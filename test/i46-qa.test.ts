@@ -209,6 +209,10 @@ beforeEach(async () => {
   await raw.query(`delete from plan_readings`);
   await raw.query(`insert into plan_readings (at, source, status, five_hour_pct, five_hour_resets_at) values (now(), 'stream', 'allowed', 10, now() + interval '3 hours')`);
   await raw.query(`delete from agent_runs`);
+  // PLA-182: each test drives its own delivery. A lane an earlier test left open would share the sweep's single
+  // checking slot with this test's lane: whichever loses that race stays queued with an empty verify list after
+  // one tick (seen on a slow macOS runner). Close them so a test's tick only runs its own lane.
+  await raw.query(`update qa_lanes set status = 'error', hold = 'closed between tests', ended_at = now() where status in ('queued', 'checking', 'reviewing')`);
   execCalls.length = 0;
   repo.calls.length = 0;
   verifyOut = { "pnpm test": { code: 0, out: "ℹ tests 14\nℹ pass 14\nℹ fail 0\n" }, "pnpm typecheck": { code: 0, out: "" } };
