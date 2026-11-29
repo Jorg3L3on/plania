@@ -9,7 +9,7 @@ import { accentInk, projectAccent } from "@/components/plan/visuals";
 import { towerLabel, type District, type Tower, type WindowTone } from "@/lib/city";
 import type { Headline } from "@/lib/home";
 import type { InboxItem } from "@/lib/types";
-import { Titular } from "./parts";
+import { FechaCielo } from "./parts";
 import { words } from "@/lib/i18n";
 import { HOME_CITY } from "@/lib/home-pieces-words";
 
@@ -138,10 +138,57 @@ function Legend() {
   );
 }
 
-export function Ciudad({ districts, loose, headline, envLines, nowMs }: {
+// PLA-31, PLA-I77-2: the legend opens from an «i» in the sky's top-right corner; Esc or a second click closes it and
+// focus goes back to the «i». Inicio and Compañía's Oficina share it.
+function LegendButton({ id }: { id: string }) {
+  const w = words(HOME_CITY);
+  const [open, setOpen] = useState(false);
+  const iRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+      iRef.current?.focus();
+    };
+    // A click anywhere outside the «i» and its card closes it too.
+    const onDown = (e: PointerEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [open]);
+  return (
+    <div ref={boxRef} className="pointer-events-auto relative flex-none">
+      <button
+        ref={iRef}
+        type="button"
+        className="city-i"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={w.legendButton}
+        title={w.legendButton}
+        onClick={() => setOpen((x) => !x)}
+        data-control="city-legend"
+      >
+        i
+      </button>
+      <div id={id} className="city-legend" hidden={!open}>
+        <Legend />
+      </div>
+    </div>
+  );
+}
+
+export function Ciudad({ districts, loose, envLines, nowMs }: {
   districts: District[];
   loose: InboxItem[];
-  headline: Headline;
   envLines: Record<string, string>;
   nowMs: number;
 }) {
@@ -156,10 +203,9 @@ export function Ciudad({ districts, loose, headline, envLines, nowMs }: {
       >
         {STARS.map(([x, y, d], i) => <span key={i} aria-hidden className="city-star" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${d}s` }} />)}
 
-        <div className="pointer-events-none relative z-[3] flex flex-wrap items-start justify-between gap-x-8 gap-y-3 px-5 pt-6 md:px-10 md:pt-8">
-          <Titular headline={headline} nowMs={nowMs} />
-          <div className="pointer-events-auto grid justify-items-start gap-2.5 md:justify-items-end md:pt-1">
-            <Legend />
+        <div className="pointer-events-none relative z-[3] flex items-start justify-between gap-x-6 gap-y-3 px-5 pt-5 md:px-8 md:pt-6">
+          <div className="pointer-events-auto grid justify-items-start gap-3">
+            <FechaCielo nowMs={nowMs} />
             {loose.length > 0 && (
               <Link
                 to="/inbox"
@@ -169,6 +215,7 @@ export function Ciudad({ districts, loose, headline, envLines, nowMs }: {
               </Link>
             )}
           </div>
+          <LegendButton id="city-legend-inicio" />
         </div>
 
         <div className="relative -mt-24 overflow-x-auto overscroll-x-contain [scrollbar-width:none] md:-mt-36 [&::-webkit-scrollbar]:hidden">
@@ -207,19 +254,6 @@ export function CiudadOficina({ districts, pre, headline, links, plateFor, under
 }) {
   const w = words(HOME_CITY);
   const wide = useWide();
-  const [legend, setLegend] = useState(false);
-  const iRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!legend) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      setLegend(false);
-      iRef.current?.focus();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [legend]);
   let offset = 0;
   return (
     <div className="city-of" data-city-oficina={districts.length}>
@@ -237,23 +271,7 @@ export function CiudadOficina({ districts, pre, headline, links, plateFor, under
             </p>
             {links && <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1.5" data-city-links>{links}</div>}
           </div>
-          <div className="relative flex-none">
-            <button
-              ref={iRef}
-              type="button"
-              className="city-i"
-              aria-expanded={legend}
-              aria-controls="city-legend"
-              aria-label={w.legendButton}
-              onClick={() => setLegend((x) => !x)}
-              data-control="city-legend"
-            >
-              i
-            </button>
-            <div id="city-legend" className="city-legend" hidden={!legend}>
-              <Legend />
-            </div>
-          </div>
+          <LegendButton id="city-legend" />
         </header>
 
         <div className="relative min-h-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

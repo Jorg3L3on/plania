@@ -1,4 +1,4 @@
-// Inicio: la ciudad of open initiatives, with the headline in its sky and whatever waits on the owner
+// Inicio: la ciudad of open initiatives, with the date in its sky (PLA-I77: no headline) and whatever waits on the owner
 // decided from a tower's ficha; under it, what the machine runs and the projects as a rail. The data
 // comes from the same three queries the other screens use. Which sections show follows the first-delivery guide
 // (lib/inicio-secciones.ts): while it runs the page is the guide and what already holds something.
@@ -15,7 +15,7 @@ import { LaMaquina, Proximo } from "@/components/home/parts";
 import { proximoOf } from "@/lib/due";
 import { api } from "@/lib/api";
 import { cityOf, looseInbox, waitingOf, workingCity } from "@/lib/city";
-import { envLine, flightsOf, headlineOf, liveServersOf, tileOf } from "@/lib/home";
+import { envLine, liveServersOf, tileOf } from "@/lib/home";
 import { HOME_PAGE } from "@/lib/home-words";
 import { words } from "@/lib/i18n";
 import { listedProjects } from "@/lib/proyectos-visibles";
@@ -73,9 +73,8 @@ export function HomePage() {
     // F7: the home project stays off Inicio while it holds no work.
     const list = listedProjects(projects.data ?? []);
     const items = machine.data?.items ?? [];
-    const flights = flightsOf(list, items);
     const all = cityOf(list, decisions);
-    // The headline and the tiles count every open initiative waiting on the owner, shown or not.
+    // The tiles count every open initiative waiting on the owner, shown or not.
     const waiting = waitingOf(all, decisions);
     // The sky shows only what is En curso or En revisión; decisions on hidden towers go to the loose pile.
     const districts = workingCity(all);
@@ -83,7 +82,6 @@ export function HomePage() {
       districts,
       loose: looseInbox(districts, decisions),
       envLines: Object.fromEntries(list.map((p) => [p.slug, envLine(p.envs, nowMs)])),
-      headline: headlineOf({ projects: list, flights, inbox: waiting, totals: machine.data?.totals ?? null, nowMs }),
       servers: liveServersOf(items, nowMs),
       proximo: proximoOf(list),
       tiles: list.map((p) => tileOf(p, waiting.by_project[p.slug] ?? 0, nowMs)).sort((a, b) => a.rank - b.rank || a.slug.localeCompare(b.slug)),
@@ -121,7 +119,7 @@ export function HomePage() {
       {/* 2.12: what changed since "Visto", and what waits on the owner, above the city. */}
       <Hoy names={names} />
 
-      <Ciudad districts={model.districts} loose={model.loose} headline={model.headline} envLines={model.envLines} nowMs={nowMs} />
+      <Ciudad districts={model.districts} loose={model.loose} envLines={model.envLines} nowMs={nowMs} />
 
       <Proximo lines={model.proximo} names={names} nowMs={nowMs} />
 

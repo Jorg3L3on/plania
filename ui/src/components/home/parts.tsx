@@ -1,4 +1,4 @@
-// Inicio's pieces around the city: the headline with its voice line, what the machine runs, and the
+// Inicio's pieces around the city: the date in its sky, what the machine runs, and the
 // projects as a compact rail.
 import { CalendarIcon, CpuIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type TargetAndTransition } from "motion/react";
@@ -8,7 +8,7 @@ import { ProjectMark } from "@/components/plania-mark";
 import { Glyph, Kicker, accentInk, projectAccent, TONE_TEXT, toneVar } from "@/components/plan/visuals";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { dayText, type DateLine } from "@/lib/due";
-import type { Headline, LiveServer, Tile } from "@/lib/home";
+import type { LiveServer, Tile } from "@/lib/home";
 import type { StationTone } from "@/lib/lanes";
 import { avisosMaquina } from "@/lib/avisos-maquina";
 import { ago } from "@/lib/time";
@@ -49,24 +49,12 @@ function Cambia({ clave, children }: { clave: string; children: ReactNode }) {
   );
 }
 
-export function Titular({ headline, nowMs }: { headline: Headline; nowMs: number }) {
-  const when = `${DATE.format(nowMs)} · ${TIME.format(nowMs)}`;
+// PLA-I77-1: Inicio's sky keeps only the date; the headline and its voice line are gone (the page below says the same).
+export function FechaCielo({ nowMs }: { nowMs: number }) {
   return (
-    <div className="grid max-w-[860px] animate-rise gap-3">
-      <p className="font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase first-letter:uppercase">{when}</p>
-      {/* When the state changes the headline crossfades (in 200ms with a 2px blur, out in 140ms) instead of swapping. The
-          h1 and the p stay put for screen readers; only their text is keyed. */}
-      <h1 className="font-display text-4xl leading-[0.98] font-extrabold tracking-[-0.03em] sm:text-5xl lg:text-[56px]">
-        <Cambia clave={headline.title}>{headline.title}</Cambia>
-      </h1>
-      <p className="font-voice text-2xl leading-[1.15] text-foreground/75 italic sm:text-[28px]">
-        <Cambia clave={headline.voice.map((p) => p.text).join("")}>
-          {headline.voice.map((part, i) => (
-            <span key={i} className={cn(part.tone === "owner" && "text-ink-owner")}>{part.text}</span>
-          ))}
-        </Cambia>
-      </p>
-    </div>
+    <p className="animate-rise font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase first-letter:uppercase" data-city-date>
+      {`${DATE.format(nowMs)} · ${TIME.format(nowMs)}`}
+    </p>
   );
 }
 
