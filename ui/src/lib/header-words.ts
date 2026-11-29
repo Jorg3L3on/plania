@@ -4,7 +4,7 @@ import { defineWords } from "./i18n.js";
 export const HEADER_WORDS = defineWords({
   es: {
     company: "Compañía",
-    corriente: "Corriente",
+    corriente: "Panel",
     tetoca: "Te toca",
     asistente: "Asistente",
     plomeria: "Plomería",
@@ -17,7 +17,7 @@ export const HEADER_WORDS = defineWords({
   },
   en: {
     company: "Company",
-    corriente: "Corriente",
+    corriente: "Panel",
     tetoca: "Your turn",
     asistente: "Asistente",
     plomeria: "Plomería",

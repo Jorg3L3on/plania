@@ -43,11 +43,10 @@ const withPulso = () => {
   return c;
 };
 
-test("I3-2, PLA-I77-5: the head holds no meta line and no sentence; the pulse's count is a figure", () => {
+test("I3-2, PLA-I77-5: the head holds no meta line, no sentence and no pulse", () => {
   const out = html(h(todo.Cabeza, { slug: "filmia" }), withPulso());
   assert.ok(!out.includes("data-pmeta") && !out.includes("data-frase") && !out.includes("<h2"), "no meta line, no sentence");
-  assert.match(out, /<b class="cor-figure">13<\/b><span class="cor-label">Pasos hechos en 14 días<\/span>/);
-  assert.equal((out.match(/<i /g) ?? []).length, 14, "the pulse keeps its 14 bars");
+  assert.ok(!out.includes("cor-pulso") && !out.includes("<i "), "the pulse is gone");
   assert.ok(!out.includes("data-reanudar"), "running: no Reanudar");
 });
 

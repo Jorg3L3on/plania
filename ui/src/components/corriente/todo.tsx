@@ -4,8 +4,7 @@
 // otras N»). A row opens today's view of the thing (the idea, the initiative, the step) and comes back here.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { useQuery } from "@tanstack/react-query";
-import { api, type Decision, type OrgProject, type Pulso } from "@/lib/api";
+import type { Decision, OrgProject } from "@/lib/api";
 import { cosasOf, grupoName, tipoName, type Cosa, type Cosas, type Grupo, type Hecha } from "@/lib/cosas";
 import { cuentaAria, cuentasOf, filtrar, tokensLabel, tokensTitle, type Filtro } from "@/lib/fila";
 import { Hilo, HiloHead } from "./hilo";
@@ -17,7 +16,6 @@ import { getLanguage, words, type Language } from "@/lib/i18n";
 import { TODO_WORDS } from "@/lib/todo-words";
 import { TramosBoton, TramosHoja } from "./tramos";
 import { tramoWords } from "@/lib/tramo";
-import { pulsoLabel, pulsoLine } from "@/lib/barra";
 
 export type TodoLinks = {
   /** Where a row opens (today's view of the thing). */
@@ -409,53 +407,15 @@ export const Todo = ({
   );
 };
 
-// ---- PLA-I64-3: the pulse (board A2). PLA-I77-5: the meta line and the sentence above it are gone; Reanudar or the
-// pulse are what the project's head holds (PLA-I77-6: Reanudar lives in the project bar).
-
-const shortDay = (iso: string) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replace(".", "").toUpperCase();
-
-/** Steps done per day, the last 14 days; today lit. Read-only; the numbers are said in words for screen readers. */
-export const PulsoView = ({ pulso }: { pulso: Pulso | null }) => {
-  const w = words(TODO_WORDS);
-  if (!pulso) return <div className="cor-pulso" aria-hidden />;
-  const max = Math.max(1, ...pulso.days.map((d) => d.n));
-  const first = pulso.days[0]?.day;
-  return (
-    <figure className="cor-pulso" data-pulso={pulso.total}>
-      <figcaption className="cor-pulso-n">
-        <b className="cor-figure">{pulso.total}</b>
-        <span className="cor-label">{pulsoLabel(pulso.days.length)}</span>
-      </figcaption>
-      <div className="cor-pulso-chart">
-        <div className="cor-pulso-bars" role="img" aria-label={w.pulseAria(pulso.days.map((d) => `${shortDay(d.day)} ${d.n}`).join(", "))}>
-          {pulso.days.map((d, i) => (
-            <i key={d.day} className={cls(d.n === 0 && "z", i === pulso.days.length - 1 && "hoy")} style={{ height: d.n === 0 ? 2 : Math.max(4, Math.round((d.n / max) * 44)) }} />
-          ))}
-        </div>
-        <div className="cor-pulso-ends" aria-hidden>
-          <span>{first ? shortDay(first) : ""}</span>
-          <span>{w.today}</span>
-        </div>
-      </div>
-      {/* PLA-I3-7: a phone shows this line instead of the figure and the bars. */}
-      <p className="cor-pulso-line" data-pulso-line>
-        {pulsoLine(pulso.total, pulso.days.length)}
-      </p>
-    </figure>
-  );
-};
-
-export const usePulso = (slug: string) => useQuery({ queryKey: ["pulso", slug], queryFn: () => api.pulso(slug), staleTime: 60_000, refetchInterval: 120_000, retry: 1 });
+// The owner asked for the pulse (steps done in 14 days) to go: the head holds only the nudge.
 
 // PLA-I77-6: no Reanudar here; the project bar resumes a paused project.
-export const Cabeza = ({ slug, nudge }: { slug: string; nudge?: ReactNode }) => {
-  const q = usePulso(slug);
+export const Cabeza = ({ nudge }: { slug: string; nudge?: ReactNode }) => {
   return (
     <div className="cor-cabeza" data-cabeza>
       <div className="cor-cabeza-l">
         {nudge && <div className="cor-nudge">{nudge}</div>}
       </div>
-      <PulsoView pulso={q.data ?? null} />
     </div>
   );
 };

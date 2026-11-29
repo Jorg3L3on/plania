@@ -68,7 +68,7 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   for (const c of ["cor-dot", "cor-agent", "cor-you", "cor-flowline", "cor-logo"]) assert.match(out, new RegExp(`class="([^"]* )?${c}[ "]`), c);
   assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1);
   const head = html(h(header.Head, { view: "corriente", waiting: 2, asistenteUnread: 1, now: Date.parse("2026-11-17T21:06:00Z"), timeZone: "America/Mexico_City", pedirTo: "/ceo", tocaTo: "/corriente?v=tetoca" }));
-  assert.match(head, /aria-current="page"[^>]*>Corriente</);
+  assert.match(head, /aria-current="page"[^>]*>Panel</);
   assert.match(head, /2 te esperan/);
   assert.match(head, /class="cor-btn secondary" data-pedir="true" href="\/ceo"[^>]*>Pedir</);
   assert.match(head, /href="\/machine"[^>]*>Plomería</);
