@@ -48,6 +48,7 @@ import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } 
 import { runConnections } from "./conexiones-store.js";
 import { kitLines, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
 import { rolePrompt } from "./prompts.js";
+import { runActor } from "./run-actor.js";
 import { mannerBlock, mannerVersion, resolvedKit } from "./skills.js";
 import { lessonBlock, lessonsForRun, recordKnowledge } from "./lessons.js";
 import { voiceBlock } from "../brand/voz.js";
@@ -985,6 +986,7 @@ export function userPrompt(input: {
     input.task ? `Ticket: ${input.task.key}: ${input.task.title}` : "Ticket: none. Read the project in Plania (get_resume) and take the next step toward the goal.",
   ];
   if (company) lines.splice(1, 2, input.task ? `Ticket: ${input.task.key}: ${input.task.title}` : "Ticket: none. Read the company thread (thread_read company) first.");
+  lines.push(`Every Plania write takes ${runActor(input.sessionId)}.`); // PLA-183
   if (input.reason) lines.push(`Why you woke: ${input.reason}.`);
   // PLA-71: a delivery the owner sent back. Without this line a fresh session saw only «ticket ready», took the work
   // for unfinished, re-ran the checks and delivered the same thing again.

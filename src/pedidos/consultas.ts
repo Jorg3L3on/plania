@@ -8,6 +8,7 @@
 //                   and the fix as request text when there is something to fix.
 //   listConsultas   the project's questions for the side page, each with its state and what the PO read so far
 //                   (from the run's stream log).
+import { runActor } from "../runner/run-actor.js";
 import { readFileSync } from "node:fs";
 import { defineWords, ownerIn, say } from "../words.js";
 import { installLanguage } from "../language.js";
@@ -115,7 +116,7 @@ export function consultaPrompt(input: {
     "First see which branch is checked out and its commit (git rev-parse --abbrev-ref HEAD; git rev-parse --short HEAD). If what they ask about is not on that branch, look for it on the open branches (git for-each-ref refs/heads refs/remotes, then git show <branch>:<path>) and say which branch you read.",
     "Answer in the language of their question, in plain words: one short answer (two sentences at most), then the reasons (up to four, one or two sentences each). Name every file you rely on with its line. Say whether you saw it in the code or are guessing, and that you did not try it live. If knowing for sure needs running the app, say so instead of guessing.",
     `If there is something to fix, write it as a request they could send to the team (fix: one or two sentences in ${ownerLanguage()}, naming the branch when it is not main). Otherwise leave fix out. Never start the fix.`,
-    `Finish with exactly one call: answer_consulta {project: "${input.project.slug}", id: "${input.consulta.id}", short, why, sources [{path, line}], branch, commit, sure ("seen" or "guess"), fix?} with actor session_id ${input.sessionId}. Paths are relative to the repo root; a file you looked for that does not exist goes in sources with missing true. Then stop.`,
+    `Finish with exactly one call: answer_consulta {project: "${input.project.slug}", id: "${input.consulta.id}", short, why, sources [{path, line}], branch, commit, sure ("seen" or "guess"), fix?} with ${runActor(input.sessionId)}. Paths are relative to the repo root; a file you looked for that does not exist goes in sources with missing true. Then stop.`,
   ].join("\n");
 }
 
