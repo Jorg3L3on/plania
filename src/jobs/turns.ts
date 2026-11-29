@@ -5,6 +5,8 @@
 // One heal and one card per step within HEAL_WINDOW, so a step that keeps falling back never loops.
 // PLA-170: a merged step whose production build failed is healed by asking Taller for the fix (the same step «Pedir
 // arreglo» makes, one per failed deploy); its card, if that could not be asked, says the build failed.
+// PLA-188: a step a run handed back is not healed (waking the same agent changes nothing): its card names who returned
+// it and quotes what the run said. A card says Plania woke someone only when the heal did wake them.
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, events, projects, tasks, type Project } from "../db/schema.js";
@@ -24,11 +26,25 @@ import type { Job } from "./index.js";
 
 export const NOBODY_GRACE_MS = 2 * 60_000;
 export const HEAL_WINDOW_MS = 30 * 60_000;
+// PLA-188: how much of what a run said goes on the card (and in turn.healed).
+const SAID_MAX = 280;
+// The run's words reach the owner's screen: ticket keys are left out (rule 9).
+const clip = (s: string) => {
+  const one = s
+    .replace(/\(?\b[A-Z][A-Z0-9]{1,9}-(?:IDEA|I)?\d+(?:-\d+)?\b\)?/g, "")
+    .replace(/\s+([.,;:])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  return one.length > SAID_MAX ? `${one.slice(0, SAID_MAX - 1).trimEnd()}…` : one;
+};
 
 export const TURN_WORDS = defineWords({
   es: {
     card: (title: string, who: string | null, why: string) =>
       `Nadie mueve «${title}»: ${why}. Plania ${who ? `despertó a ${who}` : "lo intentó"} y el paso sigue quieto. Dile al equipo qué hacer, o muévelo tú.`,
+    handedBack: (title: string, who: string, said: string | null) =>
+      `${who} tomó «${title}» y lo devolvió sin terminar${said ? `. Dijo: «${said}»` : ""}. Plania no lo vuelve a despertar sin un cambio. Dale lo que falta o dile al equipo qué hacer.`,
+    team: "El equipo",
     why: {
       not_woken: "estaba listo y nadie lo tomó",
       held_by_ended_run: "lo retenía un trabajo que ya terminó",
@@ -37,12 +53,16 @@ export const TURN_WORDS = defineWords({
       ci_red: "las pruebas fallan y nadie las arregla",
       overdue: "espera algo de fuera que no llega",
       deploy_failed: "la construcción de producción falló y no se pudo pedir el arreglo",
+      handed_back: "lo tomaron y lo devolvieron sin terminar",
       deploy_unseen: "espera publicarse y Plania no ve ningún despliegue; conecta en Camino › Despliegue el servicio que publica",
     } as Record<string, string>,
   },
   en: {
     card: (title: string, who: string | null, why: string) =>
       `“${title}” has nobody moving it: ${why}. Plania ${who ? `woke ${who}` : "tried"} and it is still stuck. Tell the team what to do, or move it yourself.`,
+    handedBack: (title: string, who: string, said: string | null) =>
+      `${who} took “${title}” and handed it back unfinished${said ? `. It said: “${said}”` : ""}. Plania will not wake it again without a change. Give it what is missing or tell the team what to do.`,
+    team: "The team",
     why: {
       not_woken: "it was ready and nobody took it",
       held_by_ended_run: "a run that already ended held it",
@@ -51,6 +71,7 @@ export const TURN_WORDS = defineWords({
       ci_red: "the checks fail and nobody fixes them",
       overdue: "it waits on something outside that does not come",
       deploy_failed: "the production build failed and the fix could not be asked for",
+      handed_back: "it was taken and handed back unfinished",
       deploy_unseen: "it waits to be published and Plania sees no deploy; connect the service that publishes in Camino › Despliegue",
     } as Record<string, string>,
   },
@@ -121,6 +142,7 @@ async function healOrCard(db: Db, p: Project, key: string, title: string, turn: 
         released: heal?.released ?? false,
         woke: heal?.woke ?? false,
         run_id: heal?.run_id ?? null,
+        ...(turn.detail ? { said: clip(turn.detail) } : {}),
         skipped: heal?.skipped ?? (fix && "error" in fix ? fix.error : null),
         ...(fix && "key" in fix ? { fix_key: fix.key } : {}),
       },
@@ -138,11 +160,15 @@ async function healOrCard(db: Db, p: Project, key: string, title: string, turn: 
     .orderBy(sql`${events.createdAt} desc`)
     .limit(1);
   const slug = typeof last?.payload?.agent === "string" ? last.payload.agent : null;
-  const who = slug ? ((await db.select({ name: agents.name }).from(agents).where(eq(agents.slug, slug)).limit(1))[0]?.name ?? null) : null;
+  const name = slug ? ((await db.select({ name: agents.name }).from(agents).where(eq(agents.slug, slug)).limit(1))[0]?.name ?? null) : null;
+  // PLA-188: «despertó a X» only when the heal woke X.
+  const who = last?.payload?.woke === true ? name : null;
   try {
     // PLA-170: a merged step past its deploy wait, with no host answer at all, says what is missing instead of «outside».
     const why = turn.why === "overdue" && status === ST.merged && !(await readDeployTruth(db, p.id)) ? "deploy_unseen" : turn.why;
-    await ask(db, { project: p.slug, key, question: w.card(title, who, w.why[why] ?? w.why.not_woken!), human_only: true, urgency: "soon" }, { actor: SYSTEM_ACTOR, tool: "turn.watchdog" });
+    const said = turn.detail ? clip(turn.detail) : null;
+    const question = turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
+    await ask(db, { project: p.slug, key, question, human_only: true, urgency: "soon" }, { actor: SYSTEM_ACTOR, tool: "turn.watchdog" });
   } catch (e) {
     if (!(e instanceof ToolError)) throw e;
     return null;
