@@ -275,6 +275,8 @@ export type Cosa = {
   since: string | null;
   /** PLA-I3-3: what an initiative spent (phase 1's roll-up); absent on other things and from older servers. */
   tokens?: Tokens | null;
+  /** PLA-190: who works one of its steps now, when the thing sits in another group (a step of it waits on him). */
+  trabaja?: string;
 };
 export type Hecha = { key: string; title: string; idea_key: string | null; done_at: string | null };
 export type Cosas = {
@@ -403,7 +405,26 @@ function ticketThing(
     const rest = after.startsWith(": ") ? after.slice(2) : after.startsWith(w.ownIs) ? w.ownIsCap + after.slice(w.ownIs.length) : after;
     return rest ? rest[0]!.toUpperCase() + rest.slice(1) : e;
   };
-  const out = (grupo: Cosa["grupo"], espera: string, word: string, palanca: Palanca | null, s: string | null): Cosa => ({ ...base, grupo, hilo, espera: own(espera), cap: cap(word), palanca, decisions: decisions.map((d) => d.id), since: s });
+  // Se mueve's sentence for the step someone works now (PLA-190: also carried when the thing lands in another group).
+  const vivo = focusOf(ts, paused, "vivo");
+  const worksLine = vivo
+    ? (() => {
+        const m = workerOn(vivo.key, p);
+        const who = m ? seatName(m.role) : vivo.etapa.holder ? seatName(vivo.etapa.holder.role) : w.someone;
+        return w.works(who, quote(vivo.title));
+      })()
+    : null;
+  const out = (grupo: Cosa["grupo"], espera: string, word: string, palanca: Palanca | null, s: string | null): Cosa => ({
+    ...base,
+    grupo,
+    hilo,
+    espera: own(espera),
+    cap: cap(word),
+    palanca,
+    decisions: decisions.map((d) => d.id),
+    since: s,
+    ...(grupo !== "mueve" && worksLine ? { trabaja: worksLine } : {}),
+  });
 
   // Te toca: deliveries, another decision on one of its steps, Cerrar.
   const tocaT = ts.filter((t) => tonoOf(t, paused) === "toca");
@@ -432,12 +453,10 @@ function ticketThing(
   }
 
   // Se mueve: someone works one of its steps now.
-  const vivo = focusOf(ts, paused, "vivo");
   if (vivo) {
     const m = workerOn(vivo.key, p);
-    const who = m ? seatName(m.role) : vivo.etapa.holder ? seatName(vivo.etapa.holder.role) : w.someone;
     const run = runOn(vivo.key, p);
-    return out("mueve", w.works(who, quote(vivo.title)), etapaWord(vivo.etapa.etapa, language), run ? { kind: "detener", run } : null, m?.now?.since ?? since(vivo));
+    return out("mueve", worksLine!, etapaWord(vivo.etapa.etapa, language), run ? { kind: "detener", run } : null, m?.now?.since ?? since(vivo));
   }
   // En fila: it starts by itself or is in review.
   const fila = focusOf(ts, paused, "fila");

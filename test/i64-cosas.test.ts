@@ -226,3 +226,23 @@ test("Publicar espera: migrations and no production path turn the row's lever in
   assert.equal(ok.title, "Publicar MiCasa");
   assert.deepEqual(ok.palanca, { kind: "publicar" });
 });
+
+test("PLA-190: a step worked inside an initiative that waits on the owner shows on its card", () => {
+  const steps = [tk("ZZ-1", "te_toca", { title: "Teléfono tocable" }), tk("ZZ-2", "construyendo", { phase: 2, title: "Arreglar la construcción" }, { live: true })];
+  const p = project("tienda", { team: [member("taller-tienda", "taller", "ZZ-2", "run-zz")], tablero: { initiatives: [ini("ZZ-I1", steps)], loose: [], loose_done: 0, done_initiatives: [] } });
+  const c = cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } });
+  const row = find(c, "ZZ-I1");
+  assert.equal(row.grupo, "toca", "it still waits on him first");
+  assert.equal(row.trabaja, "Taller trabaja «Arreglar la construcción».");
+  assert.deepEqual(flat(c), ["toca:ZZ-I1"], "counted once");
+  // The run ends: nobody works, the line goes.
+  const idle = project("tienda", { tablero: { initiatives: [ini("ZZ-I1", [steps[0], tk("ZZ-2", "lista", { phase: 2 })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  assert.equal(find(cosasOf({ p: idle, decisions: [], ficha: { ideas: [], promoted: [] } }), "ZZ-I1").trabaja, undefined);
+});
+
+test("PLA-190: a moving row carries no extra line (its sentence already says who works)", () => {
+  const p = project("tienda", { team: [member("taller-tienda", "taller", "ZZ-5", "run-5")], tablero: { initiatives: [ini("ZZ-I2", [tk("ZZ-5", "construyendo", {}, { live: true })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const row = find(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }), "ZZ-I2");
+  assert.equal(row.grupo, "mueve");
+  assert.equal(row.trabaja, undefined);
+});
