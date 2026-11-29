@@ -722,6 +722,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `REPO_SSH_HOST_UNKNOWN` | 400 | open over SSH: this machine has never accepted the server's host key (known_hosts); Plania never accepts one for the owner |
 | `REPO_SSH_NOT_FOUND` | 400 | open over SSH: no repository at that URL for these keys |
 | `RESERVED_ACTOR` | 400 | actor.agent is owner: only the screen writes as the owner |
+| `SECRET_IN_TEXT` | 400 | a write's text holds a secret (a token, a private key, a real password in a URL, or one of Plania's own secret values; detail: field, rule): write it again naming the variable, never its value |
 | `SECRET_LIKE_VALUE` | 400 | an env flag looks like a secret (a key name, a token prefix, or 20+ random characters); flags record whether something is configured, never the value |
 | `SKILL_IMPORT_FORMAT` | 400 | the link is not a skill Plania can bring: not a SKILL.md, a GitHub folder or a GitHub file or raw address; no SKILL.md with a name and a description; or more files or folders than a skill holds (detail: reason) |
 | `SKILL_INVALID` | 400 | a skill does not fit the Agent Skills format: slug, name, description (1-1024, no angle brackets), body (1-500 lines) or a supporting file's path or size (detail: field, hint) |
@@ -822,6 +823,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `RESOURCE_HELD` | 409 | another session holds the resource (detail: holder, lease_until, purpose) |
 | `SEAT_REQUIRED` | 409 | the product owner cannot be retired: every project keeps one |
 | `SEAT_TAKEN` | 409 | that role already has a seat on this team, or a role of the owner's own with that name exists |
+| `SECRET_IN_DIFF` | 409 | finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}], never the value): take it out of the code and the history, then call finish again |
 | `SEQUENCE_TAKEN` | 409 | the requested sequence value is held by another live ticket |
 | `SKILL_EXISTS` | 409 | a live skill already has that slug (detail: slug) |
 | `SKILL_IMPORT_CHANGED` | 409 | the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash) |

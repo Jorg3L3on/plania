@@ -8,8 +8,9 @@
 //   says so and carries the version it was reviewed at.
 // - Reading is on, writing is off: every tool that writes is denied (mcp__<server>__<tool>) until the owner turns that
 //   one tool on. Denied tools are not even shown to the run. Some tools are never allowed (merging a PR).
-// - Keys go by name only: the config says ${NAME}, the value reaches the child env and nothing else; nothing stores,
-//   shows or copies a value.
+// - Keys go by name only: the config says ${NAME}; nothing stores, shows or copies a value. PLA-I76-1: the value never
+//   reaches the run either: a local server gets it from a one-shot key file (scripts/mcp-key-launch.mjs), a remote one
+//   through Plania's proxy (src/api/mcp-conexion.ts).
 // - A database connection points at one of Plania's throwaway copies (<db>_prueba, <db>_entrega, <db>_ini_…), never
 //   the app's own database and never Plania's.
 // - A version change is accepted by the owner after reading which tools it adds, drops or turns into writers.

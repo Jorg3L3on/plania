@@ -55,6 +55,8 @@ const fakeGit = async (args: string[], cwd: string) => {
 // Fake processes: each spawn is a child whose exit the test triggers.
 type FakeChild = { pid: number; command: string; cwd: string; env: NodeJS.ProcessEnv; exit: (code: number) => void; stdout: any; stderr: any; once: any };
 let children: FakeChild[] = [];
+// PLA-I76-4: what an app may print on a failed start; none of it may reach the screen.
+const PLANTED_TOKEN = ["ghp", "_", "Q".repeat(36)].join("");
 let killed: [number, string][] = [];
 let nextPid = 7000;
 const fakeSpawn: Deps["spawn"] = (command, { cwd, env }) => {
@@ -69,7 +71,7 @@ const fakeSpawn: Deps["spawn"] = (command, { cwd, env }) => {
     stderr: stream(),
     once: (e: string, f: (...a: any[]) => void) => (listeners[e] ??= []).push(f),
     exit: (code) => {
-      for (const f of listeners.data ?? []) f("Error: falló el arranque\n");
+      for (const f of listeners.data ?? []) f(`db postgres://app:Hunter2Real@db.internal/app key ${PLANTED_TOKEN}\nError: falló el arranque\n`); // gitleaks:allow (fake fixture)
       for (const f of listeners.exit ?? []) f(code, null);
     },
   };
@@ -211,6 +213,7 @@ describe("Encenderla", () => {
     const r = await read("zigzag");
     assert.match(r.prueba.error, /se cerró al arrancar \(código 1\)/);
     assert.match(r.prueba.detail, /falló el arranque/);
+    assert.ok(!r.prueba.detail.includes("Hunter2Real") && !r.prueba.detail.includes(PLANTED_TOKEN), "PLA-I76-4: the detail is scrubbed");
     assert.equal((await liveServers()).length, 0, "nothing left registered");
     // Reintentar = Encenderla again.
     await post("zigzag", "encender");

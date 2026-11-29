@@ -30,7 +30,7 @@ import {
   type ToolsSnapshot,
   type VersionChange,
 } from "./conexiones.js";
-import { accessSync, constants as fsConstants } from "node:fs";
+import { accessSync, constants as fsConstants, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { isPlaniaOwn } from "./run-env.js";
@@ -430,7 +430,7 @@ export type RunConnections = {
   deny: string[];
   /** Per server, the only tools the run may call (the PreToolUse hook reads this). */
   allow: Record<string, string[]>;
-  /** Key values for the child env only (never logged, never in a file). */
+  /** Key values, by name: sealConnections puts them in one-shot key files or Plania's proxy, never the run's env. */
   env: Record<string, string>;
   skipped: { server: string; why: "needs-key" | "not-a-copy" | "needs-review" | "needs-login" | "unknown" | "qa-browser" | "no-command" }[];
 };
@@ -470,7 +470,7 @@ const canRun = (file: string): boolean => {
 
 /**
  * What one run of this seat gets: each connection's server block (keys as ${NAME}), the deny rules for every write tool
- * not turned on (all of them on a read-only run) and every never tool, and the key values for the child env. A
+ * not turned on (all of them on a read-only run) and every never tool, and the key values (for sealConnections). A
  * connection with a missing key, a database that is not a throwaway copy, or an unreviewed custom server is left out.
  */
 export async function runConnections(
@@ -565,4 +565,84 @@ export async function runPreview(db: Db, project: string, agent: string, env: No
   const p = await projectOf(db, project);
   const r = await runConnections(db, a, { project: p, env, readOnly: false, planiaDb: null, qaBrowser: false, hasCommand });
   return { servers: r.servers, allow: r.allow, deny: r.deny, skipped: r.skipped, keys: Object.keys(r.env).sort() };
+}
+
+// ---- PLA-I76-1: keys never in the run's environment
+
+/** The launcher a keyed local server starts through (it reads and deletes its key file, then starts the server). */
+export const KEY_LAUNCHER = path.resolve(import.meta.dirname, "../../scripts/mcp-key-launch.mjs");
+const PLACEHOLDER = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
+const BEARER_PLACEHOLDER = /^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$/;
+
+/** Where a run's keyed remote servers are reached: Plania's own proxy, which adds the key itself. */
+export const proxyUrlOf = (planiaMcpUrl: string, server: string): string => `${planiaMcpUrl.replace(/\/mcp\/?$/, "")}/mcp-conexion/${encodeURIComponent(server)}`;
+
+/**
+ * The servers a run's --mcp-config really carries. A local server with keys starts through KEY_LAUNCHER and a 0600
+ * key file in the run's temp folder (read and deleted before the server runs); a remote server with a key goes through
+ * Plania's proxy with the run's own token. The values never reach the run's environment, so nothing the agent runs
+ * can print them. Writes one key file per keyed local server; returns the config without a single value in it.
+ */
+export function sealConnections(
+  servers: Record<string, McpServerConfig>,
+  values: Record<string, string>,
+  opts: { tmp: string; planiaMcpUrl: string; node?: string; write?: (file: string, text: string) => void },
+): Record<string, McpServerConfig> {
+  const write = opts.write ?? ((file: string, text: string) => writeFileSync(file, text, { mode: 0o600 }));
+  const out: Record<string, McpServerConfig> = {};
+  for (const [name, config] of Object.entries(servers)) {
+    if (config.type === "http") {
+      const auth = config.headers?.Authorization;
+      out[name] = auth && BEARER_PLACEHOLDER.test(auth) ? { type: "http", url: proxyUrlOf(opts.planiaMcpUrl, name), headers: { Authorization: "Bearer ${PLANIA_RUNNER_TOKEN}" } } : config;
+      continue;
+    }
+    const keep: Record<string, string> = {};
+    const secret: Record<string, string> = {};
+    for (const [k, v] of Object.entries(config.env ?? {})) {
+      const m = PLACEHOLDER.exec(v);
+      if (!m) keep[k] = v;
+      else if (values[m[1]!] !== undefined) secret[k] = values[m[1]!]!;
+    }
+    if (!Object.keys(secret).length) {
+      out[name] = { command: config.command, args: config.args, ...(Object.keys(keep).length ? { env: keep } : {}) };
+      continue;
+    }
+    const file = path.join(opts.tmp, `keys-${name}.json`);
+    write(file, JSON.stringify({ env: secret }));
+    out[name] = { command: opts.node ?? process.execPath, args: [KEY_LAUNCHER, file, config.command, ...config.args], ...(Object.keys(keep).length ? { env: keep } : {}) };
+  }
+  return out;
+}
+
+/** Whether a run is read-only, recorded when it starts; unknown (after a restart) counts as read-only. */
+export const runModes = new Map<string, boolean>();
+
+/** What Plania's proxy forwards one run's call to: the upstream address, the key header, and the tools it may call. */
+export type ProxyTarget = { url: string; headers: Record<string, string>; allow: string[] };
+
+/**
+ * The proxy's view of one remote connection of a running run, read again from the database on every call (a server
+ * restart loses nothing). readOnly null (unknown) counts as read-only: the read address and no write tool.
+ */
+export async function proxyTarget(db: Db, runId: string, server: string, readOnly: boolean | null, env: NodeJS.ProcessEnv = process.env): Promise<ProxyTarget | null> {
+  const [run] = await db.select({ agentId: agentRuns.agentId, projectId: agentRuns.projectId, status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, runId)).limit(1);
+  if (!run || !["starting", "running"].includes(run.status) || !run.projectId) return null;
+  const [c] = await db.select().from(agentConnections).where(and(eq(agentConnections.agentId, run.agentId), eq(agentConnections.server, server))).limit(1);
+  if (!c || c.custom) return null;
+  const [proj] = await db.select({ slug: projects.slug }).from(projects).where(eq(projects.id, run.projectId)).limit(1);
+  if (!proj) return null;
+  const ro = readOnly ?? true;
+  const row = ro ? { ...rowOf(c), writesOn: [] } : rowOf(c);
+  const keys = keySource(await projectOf(db, proj.slug), env);
+  const config = serverConfig(row, keys.has);
+  if (!config || config.type !== "http") return null;
+  const headers: Record<string, string> = {};
+  for (const [h, v] of Object.entries(config.headers ?? {})) {
+    const m = BEARER_PLACEHOLDER.exec(v);
+    const value = m ? keys.value(m[1]!) : undefined;
+    if (!m) headers[h] = v;
+    else if (value !== undefined) headers[h] = `Bearer ${value}`;
+    else return null;
+  }
+  return { url: config.url, headers, allow: allowedTools(row, ro, seenOf(c)) };
 }

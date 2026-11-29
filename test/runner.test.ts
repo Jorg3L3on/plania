@@ -234,7 +234,9 @@ test("I29-2 #1 / I2-13 #1 #2: the child env keeps Claude's sign-in, holds no Pla
   assert.equal(env.ANTHROPIC_API_KEY, "sk-ant-buyer-key", "the machine's key reaches the run unchanged");
   assert.equal(env.ANTHROPIC_BASE_URL, "http://127.0.0.1/never");
   for (const k of ["DATABASE_URL", "MCP_BEARER_TOKEN", "SESSION_SECRET", "GITHUB_TOKEN", "VAPID_PRIVATE_KEY", "PLANIA_PROMPTS_PROJECT"]) assert.equal(env[k], undefined, k);
-  assert.equal(env.PLANIA_RUNNER_TOKEN, "runner-token");
+  // PLA-I76-1: the run's own token, never the runner's long-lived one.
+  assert.notEqual(env.PLANIA_RUNNER_TOKEN, "runner-token");
+  assert.match(env.PLANIA_RUNNER_TOKEN ?? "", /^pla_/);
   assert.equal(command, "/fake/bin/claude");
   for (const flag of ["-p", "--verbose", "--strict-mcp-config", "--settings", "--mcp-config", "--max-turns", "--append-system-prompt-file"]) {
     assert.equal(args.includes(flag), true, flag);

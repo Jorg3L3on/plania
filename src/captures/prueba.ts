@@ -25,7 +25,8 @@ import type { Ctx } from "../mcp/tx.js";
 import { defaultGit, isInside, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
 import { checkoutEnv, runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec } from "./run.js";
 import type { CaptureSettings } from "./settings.js";
-import { ENV_FILES, scrub as scrubLine, secretValues as secretValuesOf, type MaquinasSettings } from "../maquinas/env.js";
+import { ENV_FILES, parseEnv, scrub as scrubLine, secretValues as secretValuesOf, type MaquinasSettings } from "../maquinas/env.js";
+import { scrubText } from "../lib/scan/delivery.js";
 import { pgSearchPath } from "../lib/pg-bin.js";
 import { readPg, type PgReading } from "../lib/pg-connect.js";
 import { supported } from "../lib/system-support.js";
@@ -318,9 +319,22 @@ function read(c: Copy): PruebaRead {
     port: c.port,
     url: c.port ? urlOf(c.port) : null,
     started_at: new Date(c.startedAt).toISOString(),
-    error: c.error,
-    detail: c.tail.length ? c.tail.slice(-DETAIL_LINES).join("\n") : null,
+    // PLA-I76-4: the same scrub as the copy's log (Plania's env, the copy's base, its env file), plus token shapes.
+    detail: c.tail.length ? scrubText(c.tail.slice(-DETAIL_LINES).map((l) => scrubLine(l, copySecrets(c))).join("\n")) : null,
+    error: c.error ? scrubText(scrubLine(c.error, copySecrets(c))) : null,
   });
+}
+
+// PLA-I76-4: the values a copy's output may echo: Plania's own, its base's address, and its env file's.
+function copySecrets(c: Copy): string[] {
+  const file = c.worktree ? ENV_FILES.map((f) => path.join(c.worktree!, f)).find((f) => existsSync(f)) : undefined;
+  let app: Map<string, string> = new Map();
+  try {
+    if (file) app = parseEnv(readFileSync(file, "utf8"));
+  } catch {
+    // unreadable: Plania's own and the base's still apply
+  }
+  return secretValuesOf(env(), c.dbEnv ?? {}, app);
 }
 
 async function settingsOf(db: Db, slug: string): Promise<{ p: typeof projects.$inferSelect; s: CaptureSettings }> {
@@ -644,7 +658,7 @@ export function pruebaLog(slug: string, secrets: string[] = []): string[] {
   const c = copies.get(slug);
   if (!c) return [];
   const own = secretValuesOf(env());
-  return c.tail.slice(-TAIL_LINES).map((l) => scrubLine(l, [...own, ...secrets]));
+  return c.tail.slice(-TAIL_LINES).map((l) => scrubText(scrubLine(l, [...own, ...secrets])));
 }
 
 // Reiniciar: Apagar, then Encenderla, with the same port rule (the first free port from settings.capture.port up).

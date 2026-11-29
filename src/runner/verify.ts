@@ -8,6 +8,7 @@ import { hostname } from "node:os";
 import { checkoutEnv, shellExec, type Exec } from "../captures/run.js";
 import type { Project, Task } from "../db/schema.js";
 import { verifyListOf, type ReadFile } from "./build-step.js";
+import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 
 export const VERIFY_WORK = new Set(["code", "bug", "debt"]);
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -19,8 +20,11 @@ const MAX_MINUTES = 15;
 export type VerifyItem = { name: string; command: string; timeout_minutes?: number };
 export type VerifyOutcome = { name: string; command: string; ok: boolean; exit_code: number | null; duration_s: number; tail: string };
 
-export function tailOf(out: string): string {
-  const lines = out.replace(ANSI, "").replace(/\r/g, "").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim());
+// PLA-I76-4: a check's output is stored on the ticket and shown on the screen, and its command ran with database
+// URLs and keys in its environment: every tail is scrubbed (Plania's own secret values, the ones passed in, token
+// shapes, passwords in URLs) before it is kept.
+export function tailOf(out: string, known: string[] = []): string {
+  const lines = scrubText(out.replace(ANSI, ""), [...known, ...knownSecrets(process.env)]).replace(/\r/g, "").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim());
   const tail = lines.slice(-TAIL_LINES).join("\n");
   return tail.length > TAIL_CHARS ? tail.slice(-TAIL_CHARS) : tail;
 }

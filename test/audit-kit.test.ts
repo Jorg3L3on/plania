@@ -245,14 +245,20 @@ test("AUDIT-1: the builder's prompt names the project's checks, and its settings
   await wake("taller", f.deps, "KIT-V");
   const taller = f.spawned[0]!;
   assert.match(taller.prompt, /finish runs them again and refuses a delivery that fails one:\n- test: `pnpm test`\n- types: `pnpm tsc --noEmit`/);
-  assert.deepEqual(taller.settings.hooks, { PostToolUse: [{ matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: "pnpm prettier --write .", timeout: 20 }] }] });
+  const hooks = taller.settings.hooks as { PreToolUse: { matcher: string; hooks: { command: string }[] }[]; PostToolUse: unknown };
+  assert.deepEqual(hooks.PostToolUse, [{ matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: "pnpm prettier --write .", timeout: 20 }] }]);
+  // PLA-I76-2: every writing run also checks its commits and pushes for secrets.
+  assert.deepEqual(hooks.PreToolUse.map((h) => h.matcher), ["Bash"]);
+  assert.match(hooks.PreToolUse[0]!.hooks[0]!.command, /secret-delivery-hook\.mjs/);
   assert.ok(Array.isArray((taller.settings.permissions as { deny: string[] }).deny), "the deny rules are still there");
   taller.child.exit(0);
   await runner.waitForAllRuns();
   await wake("research", f.deps, "KIT-V");
   const research = f.spawned[1]!;
   assert.doesNotMatch(research.prompt, /Checks Plania runs/);
-  assert.equal(research.settings.hooks, undefined);
+  // No after-edit hook for research; only the secret check (PLA-I76-2).
+  assert.deepEqual(Object.keys(research.settings.hooks as object), ["PreToolUse"]);
+  assert.match(JSON.stringify(research.settings.hooks), /secret-delivery-hook/);
   research.child.exit(0);
 });
 
@@ -491,9 +497,18 @@ test("PLA-I75 review: a run with a connection carries its server, its deny rules
   await wake("research", f.deps, "KIT-CX");
   const run = f.spawned[0]!;
   const mcp = JSON.parse(readFileSync(argAfter(run.args, "--mcp-config")!, "utf8")) as { mcpServers: Record<string, { url?: string; headers?: Record<string, string> }> };
-  assert.equal(mcp.mcpServers.github?.headers?.Authorization, "Bearer ${MY_GH_RO}");
-  assert.doesNotMatch(JSON.stringify(mcp), /ghp_fake_for_test/, "no value in the config");
-  assert.equal(run.env.MY_GH_RO, "ghp_fake_for_test", "the value reaches the child env");
+  // PLA-I76-1: the remote server goes through Plania's proxy with the run's own token; the key stays on the server.
+  try {
+    assert.equal(mcp.mcpServers.github?.headers?.Authorization, "Bearer ${PLANIA_RUNNER_TOKEN}");
+    assert.match(mcp.mcpServers.github?.url ?? "", /\/mcp-conexion\/github$/);
+    assert.doesNotMatch(JSON.stringify(mcp), /ghp_fake_for_test|MY_GH_RO/, "no value and no key name in the config");
+    assert.equal(run.env.MY_GH_RO, undefined, "the value never reaches the run's environment");
+    assert.ok(!Object.values(run.env).includes("ghp_fake_for_test"));
+  } catch (e) {
+    run.child.exit(0);
+    await runner.waitForAllRuns();
+    throw e;
+  }
   const deny = (run.settings.permissions as { deny: string[] }).deny;
   assert.ok(deny.includes("mcp__github__push_files") && deny.includes("mcp__github__merge_pull_request"));
   const pre = (run.settings.hooks as { PreToolUse: { matcher: string; hooks: { command: string }[] }[] }).PreToolUse;

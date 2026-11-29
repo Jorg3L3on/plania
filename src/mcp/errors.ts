@@ -15,6 +15,8 @@ export const ERRORS = {
   INVALID_SEVERITY: [400, "a bug needs severity S1, S2, S3 or S4; found_in, introduced_by, regression and cost_note belong to bugs and debt"],
   BRANCH_NAME_INVALID: [400, "the branch name does not match the project's branch_pattern (detail: pattern)"],
   DEPLOY_SOURCE_REQUIRED: [400, "set_env deployed needs a source {provider, deployment_id, url}: the server stores where the time came from"],
+  // PLA-I76-5: an agent's write whose text holds a secret (detail: field, rule; never the value).
+  SECRET_IN_TEXT: [400, "a write's text holds a secret (a token, a private key, a real password in a URL, or one of Plania's own secret values; detail: field, rule): write it again naming the variable, never its value"],
   SECRET_LIKE_VALUE: [400, "an env flag looks like a secret (a key name, a token prefix, or 20+ random characters); flags record whether something is configured, never the value"],
   MARKS_INVALID: [400, "deliver_marks: no mark was usable after cleaning and checking (detail: reasons)"],
   INVALID_FILTER: [400, "a list filter is malformed (detail: field), e.g. updated_since is not an ISO-8601 time"],
@@ -131,6 +133,8 @@ export const ERRORS = {
   BLOCKER_NOT_WITHDRAWABLE: [409, "set_task withdraw_blocker: not a pending blocker parsed from a note on this task, or another session's note (detail: reason)"],
   BRANCH_IN_USE: [409, "the branch belongs to another live initiative (detail: owner_key); pass share_branch: true with a reason to share it"],
   CHECKS_OPEN: [409, "In review, Merged, Released or Done while a check is neither done nor waived (detail: open, the check numbers)"],
+  // PLA-I76-2: a delivery that carries a secret never leaves.
+  SECRET_IN_DIFF: [409, "finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}], never the value): take it out of the code and the history, then call finish again"],
   VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
   EVIDENCE_STALE: [409, "In review needs a pass recorded against the branch's current head; the passes found are for older commits (detail: head, results)"],
   QUOTA_EXCEEDED: [409, "consume would pass the daily quota (detail: limit, used, remaining)"],
