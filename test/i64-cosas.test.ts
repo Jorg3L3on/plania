@@ -188,43 +188,7 @@ test("I64-1 while the ficha loads, the pedidos stand in; a shelved request is co
   assert.ok(!find(c, "MIA-IDEA8"));
 });
 
-// ---- PLA-I64-3: the sentence on top.
-const { fraseOf } = (await import(new URL("../ui/src/lib/cosas.ts", import.meta.url).href)) as Record<string, any>;
-const NOW = Date.parse("2026-11-17T13:18:00Z");
-const quiet = { state: "idle", say: "Nadie tiene trabajo ahora.", why: "" };
-
-test("I64-3 #1 the sentence: quiet, someone working, paused with deliveries, empty, a stuck pedido", () => {
-  // Mianovia: stuck pedido (since 08:53Z → 4 h), nobody works, steps left.
-  const { p, ficha } = mianovia();
-  const f = fraseOf(p, cosasOf({ p, decisions: [], ficha }), quiet, { now: NOW, totals: { open: 2, done: 46 } });
-  assert.deepEqual(f, { mueve: "Nadie trabaja ahora.", toca: "Tu «Constrúyelo» lleva 4 h sin subir al tablero.", falta: "Faltan 2 pasos de 48 para terminar mianovia. Falta «Hosting, dominio y despliegue». Está en Backlog: nadie la pasó a Lista." });
-  // Someone works: today's line says who (nowLine, wrapped as is).
-  const w = project("micasa", { team: [member("taller-micasa", "taller", "MIC-1")], tablero: { initiatives: [ini("MIC-I1", [tk("MIC-1", "construyendo", {}, { live: true }), tk("MIC-2", "lista")])], loose: [], loose_done: 0, done_initiatives: [] } });
-  const fw = fraseOf(w, cosasOf({ p: w, decisions: [], ficha: { ideas: [], promoted: [] } }), { state: "work", say: "Taller construye «Paso MIC-1».", why: "Trabaja 20 min." }, { now: NOW, totals: { open: 2, done: 0 } });
-  assert.equal(fw.mueve, "Taller construye «Paso MIC-1».");
-  assert.equal(fw.toca, null, "amber only when something waits on him");
-  // Filmia paused with seven deliveries.
-  const steps = [1, 2, 3, 4, 5, 6, 7].map((n) => tk(`FIL-${n}`, "te_toca", { phase: n }));
-  const fp = project("filmia", { title: "Filmia", paused: true, tablero: { initiatives: [ini("FIL-I60", steps), ini("FIL-I50", [tk("FIL-21", "lista")])], loose: [], loose_done: 0, done_initiatives: [] } });
-  const ff = fraseOf(fp, cosasOf({ p: fp, decisions: [1, 2, 3, 4, 5, 6, 7].map((n) => delivery(`d${n}`, `FIL-${n}`, "filmia")), ficha: { ideas: [], promoted: [] } }), { state: "off", say: "Este proyecto está en pausa.", why: "Nada arranca hasta que lo reanudes." }, { now: NOW });
-  assert.deepEqual(ff, { mueve: "Filmia está en pausa.", toca: "Siete entregas te esperan.", falta: "Puedes aceptarlas en pausa. Nada nuevo arranca hasta que lo reanudes: una cosa tiene un paso listo." });
-  // Empty.
-  const e = project("nueva", { title: "Tienda Nueva" });
-  const fe = fraseOf(e, cosasOf({ p: e, decisions: [], ficha: { ideas: [], promoted: [] } }), quiet, { now: NOW });
-  assert.deepEqual(fe, { mueve: "Todavía no hay nada aquí.", toca: null, sub: "Pide lo primero y se vuelve una fila.", falta: "Cada cosa que pidas avanza sola de Buzón a Lista. Nadie escribe código hasta que digas «Constrúyelo»." });
-  // Only quiet things: what they wait for.
-  const q = project("workia", { tablero: { initiatives: [ini("WRK-I1", [tk("WRK-1", "despues", { status: "Backlog", title: "Alta" }, { reason: "Está en Backlog: nadie la pasó a Lista." })])], loose: [], loose_done: 0, done_initiatives: [] } });
-  assert.equal(fraseOf(q, cosasOf({ p: q, decisions: [], ficha: { ideas: [], promoted: [] } }), quiet, { now: NOW, totals: { open: 1, done: 0 } }).falta, "Falta 1 paso de 1 para terminar workia. Falta «Alta». Está en Backlog: nadie la pasó a Lista.");
-});
-
-test("I64-3 #3 amber only when something is the owner's", () => {
-  const { p, ficha } = mianovia();
-  p.pedidos = [];
-  const f2 = { ...ficha, ideas: ficha.ideas.filter((i: any) => i.key !== "MIA-IDEA2") };
-  assert.equal(fraseOf(p, cosasOf({ p, decisions: [], ficha: f2 }), quiet, { now: NOW, totals: null }).toca, null);
-  const withMove = fraseOf(p, cosasOf({ p, decisions: [], ficha }), { state: "you", say: "Despierta al PO.", why: "" }, { now: NOW, totals: null });
-  assert.ok(withMove.toca);
-});
+// PLA-I64-3's sentence on top is gone (PLA-I77-5); its tests went with it.
 
 test("I64-7: a server move that is no decision (start, plan, goal) is a Te toca row; an empty project gets none", () => {
   const p = project("workia", {
@@ -243,7 +207,6 @@ test("PLA-62 #4: a stuck pedido's clock is its «Constrúyelo», not the idea's 
   const ficha = { ideas: [fIdea("MIA-IDEA2", { origin: "owner", stop: "lista", state: "valvula", updated_at: "2026-11-17T17:00:00Z", ordered_at: "2026-11-17T08:53:00Z" })], promoted: [] };
   const c = cosasOf({ p, decisions: [], ficha });
   assert.equal(find(c, "MIA-IDEA2").since, "2026-11-17T08:53:00Z");
-  assert.equal(fraseOf(p, c, quiet, { now: Date.parse("2026-11-17T13:18:00Z") }).toca, "Tu «Constrúyelo» lleva 4 h sin subir al tablero.");
   // Without the event (an older server) it falls back to the idea's time.
   const f2 = { ideas: [fIdea("MIA-IDEA2", { origin: "owner", stop: "lista", state: "valvula", updated_at: "2026-11-17T12:00:00Z" })], promoted: [] };
   assert.equal(find(cosasOf({ p, decisions: [], ficha: f2 }), "MIA-IDEA2").since, "2026-11-17T12:00:00Z");
@@ -264,7 +227,7 @@ test("Publicar espera: migrations and no production path turn the row's lever in
   assert.deepEqual(ok.palanca, { kind: "publicar" });
 });
 
-test("PLA-190: a step worked inside an initiative that waits on the owner shows on its card and in the headline", () => {
+test("PLA-190: a step worked inside an initiative that waits on the owner shows on its card", () => {
   const steps = [tk("ZZ-1", "te_toca", { title: "Teléfono tocable" }), tk("ZZ-2", "construyendo", { phase: 2, title: "Arreglar la construcción" }, { live: true })];
   const p = project("tienda", { team: [member("taller-tienda", "taller", "ZZ-2", "run-zz")], tablero: { initiatives: [ini("ZZ-I1", steps)], loose: [], loose_done: 0, done_initiatives: [] } });
   const c = cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } });
@@ -272,15 +235,9 @@ test("PLA-190: a step worked inside an initiative that waits on the owner shows 
   assert.equal(row.grupo, "toca", "it still waits on him first");
   assert.equal(row.trabaja, "Taller trabaja «Arreglar la construcción».");
   assert.deepEqual(flat(c), ["toca:ZZ-I1"], "counted once");
-  const f = fraseOf(p, c, quiet, { now: NOW, totals: null });
-  assert.equal(f.mueve, "Taller trabaja «Arreglar la construcción».", "not «Nadie trabaja ahora.»");
-  // The server's own «now» line wins when it says work.
-  assert.equal(fraseOf(p, c, { state: "work", say: "Taller construye «Arreglar la construcción».", why: "" }, { now: NOW, totals: null }).mueve, "Taller construye «Arreglar la construcción».");
   // The run ends: nobody works, the line goes.
   const idle = project("tienda", { tablero: { initiatives: [ini("ZZ-I1", [steps[0], tk("ZZ-2", "lista", { phase: 2 })])], loose: [], loose_done: 0, done_initiatives: [] } });
-  const ci = cosasOf({ p: idle, decisions: [], ficha: { ideas: [], promoted: [] } });
-  assert.equal(find(ci, "ZZ-I1").trabaja, undefined);
-  assert.equal(fraseOf(idle, ci, quiet, { now: NOW, totals: null }).mueve, "Nadie trabaja ahora.");
+  assert.equal(find(cosasOf({ p: idle, decisions: [], ficha: { ideas: [], promoted: [] } }), "ZZ-I1").trabaja, undefined);
 });
 
 test("PLA-190: a moving row carries no extra line (its sentence already says who works)", () => {

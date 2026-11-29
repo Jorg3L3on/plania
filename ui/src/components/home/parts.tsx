@@ -1,14 +1,13 @@
-// Inicio's pieces around the city: the headline with its voice line, what the machine runs, and the
+// Inicio's pieces around the city: the date in its sky, what the machine runs, and the
 // projects as a compact rail.
-import { CalendarIcon, CpuIcon } from "lucide-react";
+import { CpuIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion, type TargetAndTransition } from "motion/react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { ProjectMark } from "@/components/plania-mark";
-import { Glyph, Kicker, accentInk, projectAccent, TONE_TEXT, toneVar } from "@/components/plan/visuals";
+import { Glyph, accentInk, projectAccent, TONE_TEXT, toneVar } from "@/components/plan/visuals";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
-import { dayText, type DateLine } from "@/lib/due";
-import type { Headline, LiveServer, Tile } from "@/lib/home";
+import type { LiveServer, Tile } from "@/lib/home";
 import type { StationTone } from "@/lib/lanes";
 import { avisosMaquina } from "@/lib/avisos-maquina";
 import { ago } from "@/lib/time";
@@ -19,9 +18,6 @@ import { words } from "@/lib/i18n";
 import { HOME_PARTS } from "@/lib/home-pieces-words";
 import { Cifra } from "./cifra";
 import { EnlaceVer, TituloTarjeta } from "./tarjeta";
-
-// Hover tints only where there is a real pointer, so a tap on a phone does not leave a row lit.
-const HOVER_ROW = "transition-colors [@media(hover:hover)_and_(pointer:fine)]:hover:bg-foreground/[0.05]";
 
 const DATE = new Intl.DateTimeFormat(LOCALE, { weekday: "long", day: "numeric", month: "long" });
 const TIME = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
@@ -49,24 +45,12 @@ function Cambia({ clave, children }: { clave: string; children: ReactNode }) {
   );
 }
 
-export function Titular({ headline, nowMs }: { headline: Headline; nowMs: number }) {
-  const when = `${DATE.format(nowMs)} · ${TIME.format(nowMs)}`;
+// PLA-I77-1: Inicio's sky keeps only the date; the headline and its voice line are gone (the page below says the same).
+export function FechaCielo({ nowMs }: { nowMs: number }) {
   return (
-    <div className="grid max-w-[860px] animate-rise gap-3">
-      <p className="font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase first-letter:uppercase">{when}</p>
-      {/* When the state changes the headline crossfades (in 200ms with a 2px blur, out in 140ms) instead of swapping. The
-          h1 and the p stay put for screen readers; only their text is keyed. */}
-      <h1 className="font-display text-4xl leading-[0.98] font-extrabold tracking-[-0.03em] sm:text-5xl lg:text-[56px]">
-        <Cambia clave={headline.title}>{headline.title}</Cambia>
-      </h1>
-      <p className="font-voice text-2xl leading-[1.15] text-foreground/75 italic sm:text-[28px]">
-        <Cambia clave={headline.voice.map((p) => p.text).join("")}>
-          {headline.voice.map((part, i) => (
-            <span key={i} className={cn(part.tone === "owner" && "text-ink-owner")}>{part.text}</span>
-          ))}
-        </Cambia>
-      </p>
-    </div>
+    <p className="animate-rise font-mono text-[11px] tracking-[0.14em] text-muted-foreground uppercase first-letter:uppercase" data-city-date>
+      {`${DATE.format(nowMs)} · ${TIME.format(nowMs)}`}
+    </p>
   );
 }
 
@@ -327,47 +311,6 @@ export function LaMaquina({ machine, servers, tiles, cifras, nowMs }: { machine:
       <span className="flex justify-end px-1">
         <EnlaceVer to="/machine" cuenta={warn} etiqueta={warn > 0 ? w.seeMachineWarnings(warn) : undefined}>{w.seeMachine}</EnlaceVer>
       </span>
-    </section>
-  );
-}
-
-// 2.10: "Próximo", one line per date in the next two weeks; what is past its due day comes first, in warning tone.
-export function Proximo({ lines, names, nowMs }: { lines: DateLine[]; names: (slug: string) => string; nowMs: number }) {
-  const w = words(HOME_PARTS);
-  if (lines.length === 0) return null;
-  return (
-    <section aria-label={w.next} className="grid animate-rise gap-3 rounded-[22px] border bg-card px-5 py-4" style={{ animationDelay: "200ms" }}>
-      <Kicker>
-        <CalendarIcon className="size-3.5" aria-hidden />
-        {w.next}
-      </Kicker>
-      <ul className="grid gap-1">
-        {lines.map((l) => {
-          const [a] = projectAccent(l.project);
-          return (
-            <li key={`${l.project}:${l.key}:${l.kind}`}>
-              <Link
-                to={`/p/${l.project}?task=${encodeURIComponent(l.key)}`}
-                className={cn(
-                  "flex min-h-11 flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-xl px-2.5 py-1.5 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:min-h-9",
-                  HOVER_ROW,
-                  l.overdue && "bg-status-blocked/10",
-                )}
-              >
-                <span className={cn("w-16 shrink-0 font-mono text-xs tabular-nums", l.overdue ? "font-semibold text-ink-blocked" : "text-muted-foreground")}>{dayText(l.on, nowMs)}</span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: accentInk(a) }}>
-                  <span aria-hidden className="size-1.5 rounded-full" style={{ background: a }} />
-                  {names(l.project)}
-                </span>
-                <span className="min-w-0 flex-1 truncate"><span className="mr-1.5 font-mono text-[11px] text-muted-foreground">{l.key}</span>{l.title}</span>
-                <span className={cn("text-xs", l.overdue ? "font-medium text-ink-blocked" : "text-muted-foreground")}>
-                  {l.overdue ? w.overdue : l.kind === "due" ? w.due : w.notBefore}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
     </section>
   );
 }

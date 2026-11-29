@@ -1,5 +1,5 @@
 // 2.10 fix c: due dates on screen. GET /api/projects carries upcoming and overdue per project, the
-// task rows carry due_on and time_after, and Inicio's Próximo puts overdue first.
+// task rows carry due_on and time_after.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import type pg from "pg";
@@ -11,7 +11,7 @@ const { datesOf } = await import("../src/api/routes.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { makeDb } = await import("../src/db/client.js");
 const { createTask } = await import("../src/mcp/writes.js");
-const { dayText, dueText, isOverdue, proximoOf } = await import("../ui/src/lib/due.js");
+const { dayText, dueText, isOverdue } = await import("../ui/src/lib/due.js");
 
 type Json = Record<string, any>;
 let raw: pg.Client;
@@ -83,13 +83,5 @@ describe("dates on screen (ui/src/lib/due.ts)", () => {
     assert.equal(isOverdue({ due_on: "2026-10-12", status: "In progress" }, now), true);
     assert.equal(dueText({ due_on: "2026-10-12", status: "Done" }, now), null);
     assert.equal(dayText("2027-01-03", now), "3 ene 2027");
-  });
-
-  test("Próximo: overdue first, then by date across projects", () => {
-    const lines = proximoOf([
-      { slug: "filmia", tasks: [{ key: "FIL-02", title: "Rotate", status: "Ready", due_on: "2026-10-13" }], upcoming: [{ key: "FIL-01", title: "Compare", on: "2026-10-24", kind: "due" }], overdue: ["FIL-02"] },
-      { slug: "zigzag", tasks: [], upcoming: [{ key: "ZIG-03", title: "Trial", on: "2026-10-18T06:00:00.000Z", kind: "time_after" }], overdue: [] },
-    ]);
-    assert.deepEqual(lines.map((l) => [l.key, l.overdue]), [["FIL-02", true], ["ZIG-03", false], ["FIL-01", false]]);
   });
 });

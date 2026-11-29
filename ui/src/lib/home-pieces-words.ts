@@ -1,5 +1,5 @@
 // PLA-I2-10: the words of Inicio's pieces (components/home/): the city, «Hoy», the machine card, the project
-// tiles, «Próximo» and «Te toca». The page shell's own words are in home-words.ts. Pure: no "@/" imports.
+// tiles and «Te toca». The page shell's own words are in home-words.ts. Pure: no "@/" imports.
 import { defineWords } from "./i18n.js";
 
 /** components/home/ciudad.tsx */
@@ -105,10 +105,6 @@ export const HOME_PARTS = defineWords({
     paused: (n: number) => `${n} en pausa`,
     upToDate: (n: number) => `${n} al día`,
     projects: "Proyectos",
-    next: "Próximo",
-    overdue: "venció",
-    due: "vence",
-    notBefore: "no antes de",
   },
   en: {
     machine: "The machine",
@@ -141,10 +137,6 @@ export const HOME_PARTS = defineWords({
     paused: (n: number) => `${n} paused`,
     upToDate: (n: number) => `${n} up to date`,
     projects: "Projects",
-    next: "Coming up",
-    overdue: "overdue",
-    due: "due",
-    notBefore: "not before",
   },
 });
 
