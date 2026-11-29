@@ -11,8 +11,7 @@ import { GoalsHome } from "@/components/goals/goals-board";
 import { Ciudad } from "@/components/home/ciudad";
 import { Hoy } from "@/components/home/hoy";
 import { GuiaPrimeraEntrega } from "@/components/home/guia-primera-entrega";
-import { LaMaquina, Proximo } from "@/components/home/parts";
-import { proximoOf } from "@/lib/due";
+import { LaMaquina } from "@/components/home/parts";
 import { api } from "@/lib/api";
 import { cityOf, looseInbox, waitingOf, workingCity } from "@/lib/city";
 import { envLine, liveServersOf, tileOf } from "@/lib/home";
@@ -83,7 +82,6 @@ export function HomePage() {
       loose: looseInbox(districts, decisions),
       envLines: Object.fromEntries(list.map((p) => [p.slug, envLine(p.envs, nowMs)])),
       servers: liveServersOf(items, nowMs),
-      proximo: proximoOf(list),
       tiles: list.map((p) => tileOf(p, waiting.by_project[p.slug] ?? 0, nowMs)).sort((a, b) => a.rank - b.rank || a.slug.localeCompare(b.slug)),
     };
   }, [projects.data, decisions, machine.data, nowMs]);
@@ -120,8 +118,6 @@ export function HomePage() {
       <Hoy names={names} />
 
       <Ciudad districts={model.districts} loose={model.loose} envLines={model.envLines} nowMs={nowMs} />
-
-      <Proximo lines={model.proximo} names={names} nowMs={nowMs} />
 
       {/* La máquina holds the projects: its own figures stay small, the projects are most of it. */}
       {/* One row from xl: La máquina takes the room (its project tiles need it), Metas a 320px column beside it that

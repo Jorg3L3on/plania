@@ -41,19 +41,3 @@ export function dueText(t: { due_on?: string | null; status: string }, nowMs = D
 }
 
 export type Upcoming = { key: string; title: string; on: string; kind: "due" | "time_after" };
-export type DateLine = Upcoming & { project: string; overdue: boolean };
-
-/** Inicio's Próximo: overdue first (oldest first), then what comes in date order. */
-export function proximoOf(projects: { slug: string; tasks: { key: string; title: string; status: string; due_on?: string | null }[]; upcoming?: Upcoming[]; overdue?: string[] }[]): DateLine[] {
-  const overdue: DateLine[] = [];
-  const next: DateLine[] = [];
-  for (const p of projects) {
-    for (const key of p.overdue ?? []) {
-      const t = p.tasks.find((x) => x.key === key);
-      if (t?.due_on) overdue.push({ project: p.slug, key, title: t.title, on: t.due_on, kind: "due", overdue: true });
-    }
-    for (const u of p.upcoming ?? []) next.push({ ...u, project: p.slug, overdue: false });
-  }
-  const byDate = (a: DateLine, b: DateLine) => asDate(a.on).getTime() - asDate(b.on).getTime() || a.key.localeCompare(b.key);
-  return [...overdue.sort(byDate), ...next.sort(byDate)];
-}

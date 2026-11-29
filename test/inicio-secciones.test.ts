@@ -78,7 +78,7 @@ test("La máquina holds the projects, each tile with its own ports; the block ke
   const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(parts, /export function (LaMac|Proyectos)\b/, "no separate machine card or projects rail");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"), parts.indexOf('// 2.10: "Próximo"'));
+  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
   assert.match(bloque, /<TileCard t=\{x\} puertos=\{porProyecto\.get\(x\.slug\) \?\? \[\]\} \/>/);
   // «Proyectos» is a quiet subheading under the machine's title, with the owner's classes.
   assert.match(bloque, /<h3 id="proyectos-titulo" className="font-medium text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none \[@media\(hover:hover\)_and_\(pointer:fine\)\]:hover:text-foreground">/);
@@ -93,8 +93,9 @@ test("La máquina holds the projects, each tile with its own ports; the block ke
   assert.doesNotMatch(aviso, /<Link|<button/);
   assert.match(bloque, /bg-status-now" \},\s*\{ kind: "orphan"[^}]*bg-status-owner" \},\s*\{ kind: "stale"[^}]*bg-status-pending" \}/, "each kind its own colour");
   assert.equal(bloque.match(/to="\/machine"/g)?.length, 1, "one way to the machine");
-  // In the plan's order: Próximo, La máquina, then the goals.
-  const orden = ["<Proximo", "<LaMaquina", '<Seccion show={ver.metas}'].map((t) => page.indexOf(t));
+  // In the plan's order: La máquina, then the goals (PLA-I77-4: Próximo is gone).
+  assert.doesNotMatch(page, /<Proximo/);
+  const orden = ["<LaMaquina", '<Seccion show={ver.metas}'].map((t) => page.indexOf(t));
   assert.ok(orden.every((n, k) => n > 0 && (k === 0 || n > orden[k - 1]!)), String(orden));
 });
 
@@ -102,7 +103,7 @@ test("La máquina and Metas read the same way: a green kicker that is only a tit
   const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
   const goals = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
   const tarjeta = readFileSync(new URL("../ui/src/components/home/tarjeta.tsx", import.meta.url), "utf8");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"), parts.indexOf('// 2.10: "Próximo"'));
+  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
   const metas = goals.slice(goals.indexOf("export function GoalsHome"), goals.indexOf("function Barra"));
   assert.match(bloque, /<TituloTarjeta id="la-mac-titulo" icon=\{CpuIcon\}>/);
   assert.match(metas, /<TituloTarjeta id="metas-titulo" icon=\{TargetIcon\}>/);

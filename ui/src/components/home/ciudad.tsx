@@ -199,7 +199,7 @@ export function Ciudad({ districts, loose, envLines, nowMs }: {
     <div className="grid gap-3">
       <section
         aria-label={w.cityLabel}
-        className="city dark relative overflow-hidden rounded-[22px] border border-white/[0.07] text-foreground md:rounded-[26px]"
+        className="city city-inicio dark relative overflow-hidden rounded-[22px] border border-white/[0.07] text-foreground md:rounded-[26px]"
       >
         {STARS.map(([x, y, d], i) => <span key={i} aria-hidden className="city-star" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${d}s` }} />)}
 
@@ -218,11 +218,12 @@ export function Ciudad({ districts, loose, envLines, nowMs }: {
           <LegendButton id="city-legend-inicio" />
         </div>
 
-        <div className="relative -mt-24 overflow-x-auto overscroll-x-contain [scrollbar-width:none] md:-mt-36 [&::-webkit-scrollbar]:hidden">
-          <div className="relative flex w-max min-w-full items-end justify-between gap-4 px-3 pt-36 md:gap-8 md:px-8 md:pt-52">
+        {/* PLA-I77-3: the skyline starts right under the date; no fixed band of empty sky above the tallest tower. */}
+        <div className="relative overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="relative flex w-max min-w-full items-end justify-between gap-4 px-3 pt-4 md:gap-8 md:px-8 md:pt-6">
             <div aria-hidden className="absolute inset-x-0 bottom-0 border-t border-white/10" style={{ height: "var(--street-h)", background: "var(--street)" }} />
             {districts.length === 0 ? (
-              <p className="relative z-[1] w-full pb-32 text-center font-voice text-2xl text-foreground/70 italic">{w.asleep}</p>
+              <p className="relative z-[1] w-full pt-10 pb-32 text-center font-voice text-2xl text-foreground/70 italic">{w.asleep}</p>
             ) : (
               districts.map((d) => {
                 const view = <DistrictView key={d.slug} d={d} envLine={envLines[d.slug] ?? ""} offset={offset} />;
