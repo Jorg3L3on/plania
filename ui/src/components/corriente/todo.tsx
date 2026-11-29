@@ -122,6 +122,11 @@ const Row = ({ c, links, act, lado, tramos }: { c: Cosa; links: TodoLinks; act?:
           <span className="cor-cosa-espera" title={c.espera}>
             {c.espera}
           </span>
+          {c.trabaja && (
+            <span className="cor-cosa-trabaja" data-trabaja>
+              {c.trabaja}
+            </span>
+          )}
         </span>
         {act}
       </div>

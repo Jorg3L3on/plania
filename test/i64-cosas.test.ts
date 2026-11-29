@@ -263,3 +263,29 @@ test("Publicar espera: migrations and no production path turn the row's lever in
   assert.equal(ok.title, "Publicar MiCasa");
   assert.deepEqual(ok.palanca, { kind: "publicar" });
 });
+
+test("PLA-190: a step worked inside an initiative that waits on the owner shows on its card and in the headline", () => {
+  const steps = [tk("ZZ-1", "te_toca", { title: "Teléfono tocable" }), tk("ZZ-2", "construyendo", { phase: 2, title: "Arreglar la construcción" }, { live: true })];
+  const p = project("tienda", { team: [member("taller-tienda", "taller", "ZZ-2", "run-zz")], tablero: { initiatives: [ini("ZZ-I1", steps)], loose: [], loose_done: 0, done_initiatives: [] } });
+  const c = cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } });
+  const row = find(c, "ZZ-I1");
+  assert.equal(row.grupo, "toca", "it still waits on him first");
+  assert.equal(row.trabaja, "Taller trabaja «Arreglar la construcción».");
+  assert.deepEqual(flat(c), ["toca:ZZ-I1"], "counted once");
+  const f = fraseOf(p, c, quiet, { now: NOW, totals: null });
+  assert.equal(f.mueve, "Taller trabaja «Arreglar la construcción».", "not «Nadie trabaja ahora.»");
+  // The server's own «now» line wins when it says work.
+  assert.equal(fraseOf(p, c, { state: "work", say: "Taller construye «Arreglar la construcción».", why: "" }, { now: NOW, totals: null }).mueve, "Taller construye «Arreglar la construcción».");
+  // The run ends: nobody works, the line goes.
+  const idle = project("tienda", { tablero: { initiatives: [ini("ZZ-I1", [steps[0], tk("ZZ-2", "lista", { phase: 2 })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const ci = cosasOf({ p: idle, decisions: [], ficha: { ideas: [], promoted: [] } });
+  assert.equal(find(ci, "ZZ-I1").trabaja, undefined);
+  assert.equal(fraseOf(idle, ci, quiet, { now: NOW, totals: null }).mueve, "Nadie trabaja ahora.");
+});
+
+test("PLA-190: a moving row carries no extra line (its sentence already says who works)", () => {
+  const p = project("tienda", { team: [member("taller-tienda", "taller", "ZZ-5", "run-5")], tablero: { initiatives: [ini("ZZ-I2", [tk("ZZ-5", "construyendo", {}, { live: true })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const row = find(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }), "ZZ-I2");
+  assert.equal(row.grupo, "mueve");
+  assert.equal(row.trabaja, undefined);
+});
