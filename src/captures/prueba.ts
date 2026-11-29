@@ -75,6 +75,7 @@ export const PRUEBA_WORDS = defineWords({
     migrateFailed: (cmd: string) => `Las migraciones de la entrega fallaron (${cmd})`,
     dbTest: (slug: string) => `Base de la copia de prueba de ${slug} (copia de la de la app, con las migraciones de sandbox)`,
     dbDelivery: (slug: string) => `Base de la copia de la entrega de ${slug} (copia de la de la app, con las migraciones de la rama), para El Probador`,
+    dbQa: (slug: string) => `Base de las fotos de QA de ${slug} (copia de la de la app, con las migraciones de la rama); se borra al terminar`,
     copyOff: "la copia no está encendida",
     noOwnDb: "la copia no tiene base propia (settings.capture.database); los datos nunca van a la base de la app",
     otherDatos: "la copia ya tiene los datos de otra muestra",
@@ -123,6 +124,7 @@ export const PRUEBA_WORDS = defineWords({
     migrateFailed: (cmd: string) => `The delivery's migrations failed (${cmd})`,
     dbTest: (slug: string) => `Database of ${slug}'s test copy (a copy of the app's, with the test branch's migrations)`,
     dbDelivery: (slug: string) => `Database of ${slug}'s delivery copy (a copy of the app's, with the branch's migrations), for El Probador`,
+    dbQa: (slug: string) => `Database of ${slug}'s QA photos (a copy of the app's, with the branch's migrations); dropped when they end`,
     copyOff: "the copy is not on",
     noOwnDb: "the copy has no database of its own (settings.capture.database); the data never goes to the app's database",
     otherDatos: "the copy already holds another preview's data",
@@ -889,7 +891,7 @@ export function envValue(text: string, name: string): string | null {
 }
 
 /** The delivery database's URL: the app's URL with its database name + _entrega. Null for anything unexpected. */
-export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" = "_entrega"): { url: string; name: string } | null {
+export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_qa" = "_entrega"): { url: string; name: string } | null {
   let u: URL;
   try {
     u = new URL(base);
@@ -955,6 +957,53 @@ export async function plantillaOf(
 }
 export const resetPlantillasForTests = (): void => plantillas.clear();
 
+/** A throwaway copy of the app's database for a checkout: a copy of the database the app's env file names (local
+ * Postgres only), migrated to the checkout's branch, registered as a footprint. PLA-191: El Probador's copies and
+ * QA's photo pass share it. The URLs go in the environment, never in a command line. */
+export type CopyDb = { ok: true; env: Record<string, string>; name: string; drop: () => Promise<void> } | { ok: false; error: string; tail: string[] };
+export async function makeCopyDatabase(
+  db: Db,
+  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string }; suffix: "_entrega" | "_prueba" | "_qa"; purpose: string; footprints?: boolean },
+): Promise<CopyDb> {
+  const { slug, wt, envFile, cfg, suffix } = input;
+  const w = say(PRUEBA_WORDS);
+  const file = envFile ? path.join(wt, envFile) : null;
+  const base = file && existsSync(file) ? envValue(readFileSync(file, "utf8"), cfg.env_var) : null;
+  if (!base) return { ok: false, error: w.noVar(cfg.env_var), tail: [] };
+  const target = entregaUrl(base, suffix);
+  if (!target) return { ok: false, error: w.notLocal(cfg.env_var), tail: [] };
+  const exec = deps.exec ?? shellExec;
+  const pgPath = await pgPathFor(base);
+  const dumpCmd = `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name}' && pg_dump --no-owner --no-privileges "$PLANIA_BASE_URL" | psql -v ON_ERROR_STOP=1 -q "$PLANIA_NEW_URL"`;
+  // PLA-I73-4: a template of the app's database, refreshed every few hours, makes each copy a file copy
+  // (CREATE DATABASE … TEMPLATE) instead of a dump and restore. Any trouble falls back to the dump.
+  const tpl = await plantillaOf(exec, wt, pgPath, base);
+  const tplCmd = tpl ? `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name} template ${tpl}'` : null;
+  const env = checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: base, PLANIA_NEW_URL: target.url });
+  const u = new URL(target.url);
+  const host = u.hostname || "localhost";
+  const port = u.port || "5432";
+  const locator = `${target.name}@${u.hostname || "127.0.0.1"}:${port}`;
+  const footprints = input.footprints ?? deps.footprints !== false;
+  const drop = async () => {
+    await exec(`psql "$PLANIA_BASE_URL" -X -q -c 'drop database if exists ${target.name} with (force)'`, { cwd: wt, timeoutMs: 60_000, env }).catch(() => null);
+    if (footprints) await releaseFootprint(db, { project: slug, kind: "database", locator }, ctx()).catch(() => undefined);
+  };
+  let copied = tplCmd ? await exec(tplCmd, { cwd: wt, timeoutMs: 120_000, env }) : null;
+  if (!copied || copied.code !== 0) copied = await exec(dumpCmd, { cwd: wt, timeoutMs: 300_000, env });
+  if (copied.code !== 0) {
+    await drop();
+    return { ok: false, error: w.noCopyDb(target.name), tail: tailOf(copied.stderr || copied.stdout) };
+  }
+  if (footprints) await registerFootprint(db, { project: slug, kind: "database", locator, purpose: input.purpose, teardown: `dropdb --if-exists -h ${host} -p ${port} ${target.name}` }, ctx()).catch(() => undefined);
+  const migrated = await exec(cfg.migrate_command, { cwd: wt, timeoutMs: 300_000, env: checkoutEnv({ [cfg.env_var]: target.url }) });
+  if (migrated.code !== 0) {
+    await drop();
+    return { ok: false, error: w.migrateFailed(cfg.migrate_command), tail: tailOf(migrated.stderr || migrated.stdout) };
+  }
+  return { ok: true, env: { [cfg.env_var]: target.url }, name: target.name, drop };
+}
+
 async function entregaDatabase(
   db: Db,
   c: Copy,
@@ -965,41 +1014,13 @@ async function entregaDatabase(
   suffix: "_entrega" | "_prueba" = "_entrega",
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const w = say(PRUEBA_WORDS);
-  const file = envFile ? path.join(wt, envFile) : null;
-  const base = file && existsSync(file) ? envValue(readFileSync(file, "utf8"), cfg.env_var) : null;
-  if (!base) return { ok: false, error: w.noVar(cfg.env_var) };
-  const target = entregaUrl(base, suffix);
-  if (!target) return { ok: false, error: w.notLocal(cfg.env_var) };
-  const exec = deps.exec ?? shellExec;
-  const pgPath = await pgPathFor(base);
-  // The URLs go in the environment, never in the command line.
-  const dumpCmd = `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name}' && pg_dump --no-owner --no-privileges "$PLANIA_BASE_URL" | psql -v ON_ERROR_STOP=1 -q "$PLANIA_NEW_URL"`;
-  // PLA-I73-4: a template of the app's database, refreshed every few hours, makes each copy a file copy
-  // (CREATE DATABASE … TEMPLATE) instead of a dump and restore. Any trouble falls back to the dump.
-  const tpl = await plantillaOf(exec, wt, pgPath, base);
-  const tplCmd = tpl ? `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name} template ${tpl}'` : null;
-  const env = checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: base, PLANIA_NEW_URL: target.url });
-  let copied = tplCmd ? await exec(tplCmd, { cwd: wt, timeoutMs: 120_000, env }) : null;
-  if (!copied || copied.code !== 0) copied = await exec(dumpCmd, { cwd: wt, timeoutMs: 300_000, env });
-  if (copied.code !== 0) {
-    c.tail = tailOf(copied.stderr || copied.stdout);
-    return { ok: false, error: w.noCopyDb(target.name) };
+  const made = await makeCopyDatabase(db, { slug, wt, envFile, cfg, suffix, purpose: suffix === "_prueba" ? w.dbTest(slug) : w.dbDelivery(slug) });
+  if (!made.ok) {
+    if (made.tail.length) c.tail = made.tail;
+    return { ok: false, error: made.error };
   }
-  const migrated = await exec(cfg.migrate_command, { cwd: wt, timeoutMs: 300_000, env: checkoutEnv({ [cfg.env_var]: target.url }) });
-  if (migrated.code !== 0) {
-    c.tail = tailOf(migrated.stderr || migrated.stdout);
-    return { ok: false, error: w.migrateFailed(cfg.migrate_command) };
-  }
-  c.dbEnv = { [cfg.env_var]: target.url };
-  c.database = target.name;
-  if (deps.footprints !== false) {
-    const u = new URL(target.url);
-    await registerFootprint(
-      db,
-      { project: slug, kind: "database", locator: `${target.name}@${u.hostname || "127.0.0.1"}:${u.port || "5432"}`, purpose: suffix === "_prueba" ? w.dbTest(slug) : w.dbDelivery(slug), teardown: `dropdb --if-exists -h ${u.hostname || "localhost"} -p ${u.port || "5432"} ${target.name}` },
-      ctx(),
-    ).catch(() => undefined);
-  }
+  c.dbEnv = made.env;
+  c.database = made.name;
   return { ok: true };
 }
 

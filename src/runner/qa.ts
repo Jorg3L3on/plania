@@ -50,6 +50,7 @@ import {
   type Task,
 } from "../db/schema.js";
 import { runCapture, checkoutEnv, shellExec, type CaptureDeps, type CaptureInput, type CaptureSummary, type Exec } from "../captures/run.js";
+import { makeCopyDatabase, PRUEBA_WORDS, syncEnvFile, type CopyDb } from "../captures/prueba.js";
 import { imageUrl } from "../captures/store.js";
 import { workPatternOf } from "../camino/store.js";
 import { addResult, type AddResultInput } from "../mcp/evidence.js";
@@ -182,7 +183,7 @@ const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const SHA = /^[0-9a-f]{7,40}$/;
 
 export type StartedApp = { ok: boolean; error: string | null; stop: () => Promise<void> };
-export type StartApp = (input: { cwd: string; command: string; url: string; port: number; timeoutMs: number }) => Promise<StartedApp>;
+export type StartApp = (input: { cwd: string; command: string; url: string; port: number; timeoutMs: number; env?: Record<string, string> }) => Promise<StartedApp>;
 
 export type QaDeps = {
   exec?: Exec;
@@ -192,6 +193,8 @@ export type QaDeps = {
   startApp?: StartApp;
   capture?: (db: Db, input: CaptureInput, deps?: CaptureDeps) => Promise<CaptureSummary>;
   captureDeps?: CaptureDeps;
+  // PLA-191: the photo pass's throwaway database (El Probador's own copy maker by default).
+  copyDatabase?: typeof makeCopyDatabase;
   freePort?: () => Promise<number>;
   readLog?: (path: string) => string | null;
   runner?: RunnerDeps;
@@ -458,9 +461,9 @@ export function freePort(): Promise<number> {
 }
 
 /** Starts the test copy in the checkout (its own process group), waits until url answers below 500. */
-export const startApp: StartApp = async ({ cwd, command, url, port, timeoutMs }) => {
+export const startApp: StartApp = async ({ cwd, command, url, port, timeoutMs, env: extra }) => {
   // PLA-I2-19 (audit B5): cmd.exe and taskkill /T on Windows (src/lib/proc-tree.ts); sh and the group elsewhere.
-  const env = checkoutEnv({ PORT: String(port) });
+  const env = checkoutEnv({ PORT: String(port), ...(extra ?? {}) });
   const sh = shellCommand(command, process.platform, env);
   const child = spawn(sh.file, sh.args, { ...sh.options, cwd, env, detached: true, stdio: "ignore" });
   let exited = false;
@@ -652,15 +655,26 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     const port = await (deps.freePort ?? freePort)();
     const base = `http://localhost:${port}`;
     let app: StartedApp | null = null;
+    let copy: Extract<CopyDb, { ok: true }> | null = null;
     try {
-      app = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms });
-      const sum = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: t.key, actor: qaActor("qa") }, deps.captureDeps);
+      // PLA-191: the app and the test-user command need a database. Like El Probador, the photos run on a throwaway
+      // copy of the app's own (never the app's), migrated to this branch, dropped when the photos end.
+      if (cs.database) {
+        const envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
+        const got = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt: cwd, envFile, cfg: cs.database, suffix: "_qa", purpose: say(PRUEBA_WORDS).dbQa(p.slug) });
+        if (!got.ok) throw new Error(got.error);
+        copy = got;
+      }
+      const dbEnv = copy?.env ?? {};
+      app = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
+      const sum = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: t.key, actor: qaActor("qa"), env: dbEnv }, deps.captureDeps);
       const firstError = sum.stills.find((x) => x.error)?.error ?? null;
       capture = { run_id: sum.run_id, ok: sum.ok, failed: sum.failed, still_ids: sum.stills.filter((x) => x.status === "ok").map((x) => x.id), error: app.ok ? firstError : (app.error ?? firstError) };
     } catch (e) {
       capture = { run_id: null, ok: 0, failed: 0, still_ids: [], error: cut(e instanceof Error ? e.message : String(e), 300) };
     } finally {
       await app?.stop().catch(() => undefined);
+      await copy?.drop().catch(() => undefined);
     }
   }
 
