@@ -41,6 +41,7 @@ import { zonasOf, type Zona } from "./zonas.js";
 import { failReason, startFailureOf } from "../runner/start-failures.js";
 import { SIGNED_OUT } from "../runner/signed-out.js";
 import { defineWords, say } from "../words.js";
+import { ST } from "../state/status.js";
 import { isRunSession, sessionsOf } from "../runner/run-session.js";
 import { projectTurns } from "../state/turn-facts.js";
 import type { TurnOrNobody } from "../state/turn.js";
@@ -81,7 +82,8 @@ export type EtapaFacts = {
     applies: boolean;
     lane: { status: string; returned: boolean; attempt: number; commit: string | null; createdAt: Date; startedAt: Date | null; endedAt: Date | null } | null;
   };
-  pr: { state: string; ci: string | null; head: string | null } | null;
+  // PLA-187: mergedAt, when the PR merged (optional: older callers and tests leave it out).
+  pr: { state: string; ci: string | null; head: string | null; mergedAt?: Date | null } | null;
   // Titles of the unfinished tickets it waits on (blocker not In review or later).
   waitsOn: string[];
   // The text of an open typed blocker (human action, env, flag, time, metric), null when none holds it.
@@ -159,6 +161,10 @@ const ciOf = (pr: EtapaFacts["pr"]): Ci | null => {
   return c === "pending" || c === "success" || c === "failure" || c === "none" ? c : "none";
 };
 
+/** PLA-187: the step's PR merged after the step's last status change. */
+export const mergedSinceMove = (f: Pick<EtapaFacts, "pr" | "statusChangedAt">): boolean =>
+  f.pr?.state === "merged" && !!f.pr.mergedAt && (!f.statusChangedAt || f.pr.mergedAt.getTime() > f.statusChangedAt.getTime());
+
 // Pure: the stage of one ticket. Won't do has none (null).
 export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
   const ci = ciOf(f.pr);
@@ -217,6 +223,10 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
     return make("devuelto", { holder: worker?.holder ?? f.owner, live: !!worker, since: worker?.since ?? sentAt, reason: worker ? null : ew().returned });
   }
   if (worker) return make("construyendo", { holder: worker.holder, live: true, since: worker.since });
+  // PLA-187: a Ready or Backlog step whose PR merged after its last move is shipped work the poller is about to move
+  // (jobs/github.ts mergeLateReviews, the same rule): it reads as merged, not as queued. A merge from before that move
+  // is old work the step was reopened from, so the step still counts.
+  if ((f.status === ST.ready || f.status === ST.backlog) && mergedSinceMove(f)) return make("integrado", { since: iso(f.pr!.mergedAt) ?? at });
   if (f.status === "Ready") {
     if (f.postponed) return make("pospuesto", { reason: ew().postponed });
     if (f.held) return make("bloqueado", { reason: f.held });
@@ -384,7 +394,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
   ).rows as Row[];
   const prs = (
     await db.execute(sql`
-      select distinct on (pr.task_id) pr.task_id, pr.state, pr.ci_state, pr.head_sha
+      select distinct on (pr.task_id) pr.task_id, pr.state, pr.ci_state, pr.head_sha, pr.merged_at
       from ${pullRequests} pr where pr.project_id = ${p.id} and pr.task_id is not null
       order by pr.task_id, (pr.state = 'open') desc, pr.updated_at desc`)
   ).rows as Row[];
@@ -469,7 +479,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
           ? { status: String(lane.status), returned: !!lane.returned, attempt: Number(lane.attempt), commit: (lane.commit as string | null) ?? null, createdAt: date(lane.created_at)!, startedAt: date(lane.started_at), endedAt: date(lane.ended_at) }
           : null,
       },
-      pr: pr ? { state: String(pr.state), ci: (pr.ci_state as string | null) ?? null, head: (pr.head_sha as string | null) ?? null } : null,
+      pr: pr ? { state: String(pr.state), ci: (pr.ci_state as string | null) ?? null, head: (pr.head_sha as string | null) ?? null, mergedAt: date(pr.merged_at) } : null,
       waitsOn: waitBy.get(t.id) ?? [],
       held: heldBy.get(t.id) ?? null,
       blockedNote: t.blockedNote ?? null,

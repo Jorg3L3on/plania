@@ -31,6 +31,10 @@ export const TICKET_MOVES: Record<string, string[]> = {
 };
 // What the pollers may do on their own, from GitHub and deploy data.
 export const SYSTEM_MOVES: Record<string, string[]> = {
+  // PLA-187: a step whose linked PR merged after it went back to Ready or Backlog follows the merge; a step a red
+  // check sent back from review returns once that check is green again (jobs/github.ts mergeLateReviews, pollCi).
+  [ST.backlog]: [ST.merged],
+  [ST.ready]: [ST.merged, ST.inReview],
   [ST.inReview]: [ST.merged, ST.ready],
   [ST.merged]: [ST.released],
   // PLA-I56-1: a released code ticket with nothing left open closes by the rule (jobs/github.ts closeReleased).

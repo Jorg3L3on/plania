@@ -1,10 +1,11 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { runInGroup, type GroupRun } from "./gh-process.js";
 import { oneLine, readTokenFile } from "./gh-token.js";
 import { ghLoginOn } from "../install-state.js";
 import { commandPath } from "./machine/run.js";
-import { branches, checks, pollState, projects, pullRequests, questions, tasks, type Project, type Task } from "../db/schema.js";
+import { branches, checks, events, pollState, projects, pullRequests, questions, tasks, type Project, type Task } from "../db/schema.js";
 import { DRIFT_STATUSES } from "../mcp/audit.js";
 import { touchBranch } from "../mcp/branches.js";
 import { addResult } from "../mcp/evidence.js";
@@ -18,6 +19,7 @@ import { probeLive, productionUrlOf, readDeployTruth, writeDeployTruth } from ".
 import { setTask, setTaskLinks } from "../mcp/writes.js";
 import type { Job } from "./index.js";
 import { defineWords, say } from "../words.js";
+import { ST } from "../state/status.js";
 
 // The GitHub poller (R-21, R-12, R-09, R-17). Outbound only: the server is not reachable, so it
 // asks GitHub every minute, with ETags, for the repo named in projects.settings.github:
@@ -231,6 +233,18 @@ export function ciStateOf(runs: CheckRuns["check_runs"], statuses: NonNullable<C
   return { state: failed ? "failure" : green ? "success" : "pending", failed, url, count };
 }
 
+/** PLA-187: the step's last move was the red-check bounce (pr.ci_failed, then In review → Ready). */
+export async function bouncedByCi(db: Db, taskId: string): Promise<boolean> {
+  const last = await db
+    .select({ type: events.type, payload: events.payload })
+    .from(events)
+    .where(and(eq(events.taskId, taskId), inArray(events.type, ["task.status", "pr.ci_failed"])))
+    .orderBy(desc(events.id))
+    .limit(2);
+  const [move, cause] = last;
+  return move?.type === "task.status" && move.payload.from === ST.inReview && move.payload.to === ST.ready && cause?.type === "pr.ci_failed";
+}
+
 async function pollCi(
   db: Db,
   p: Project,
@@ -268,6 +282,16 @@ async function pollCi(
     systemCtx(`gh:${repo}#${pr.number}:ci:${pr.sha}:${ciState}`, "jobs.github"),
   );
   summary.ci!++;
+  // PLA-187: a step a red check sent back from review returns to it once that PR is green again (a flaky job re-run,
+  // or a fix pushed with nobody claiming the step). Only when its last move was that bounce: a step someone sent back
+  // for other reasons, or claimed since, stays where it is.
+  if (ciState === "success" && task.status === ST.ready && (await bouncedByCi(db, task.id))) {
+    await setTask(
+      db,
+      { project: p.slug, key: task.key, status: ST.inReview, note: `CI green again on PR #${pr.number}; back in review` },
+      systemCtx(`gh:${repo}#${pr.number}:ci_green:${pr.sha}:${task.version}`, "jobs.github"),
+    );
+  }
   if (ciState === "failure" && task.status === "In review") {
     await writeTx(db, p, systemCtx(`gh:${repo}#${pr.number}:ci_failed:${pr.sha}`, "jobs.github"), async (_tx, emit) => {
       await emit("pr.ci_failed", task, { pr: pr.url, sha: pr.sha, url: failed!.url, check: failed!.name });
@@ -424,11 +448,14 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
     const waiting = await db
       .select()
       .from(pullRequests)
-      .where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.repo, cfg.repo), eq(pullRequests.state, "open"), sql`${pullRequests.taskId} is not null`, sql`(${pullRequests.ciState} is null or ${pullRequests.ciState} = 'pending')`));
+      .where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.repo, cfg.repo), eq(pullRequests.state, "open"), sql`${pullRequests.taskId} is not null`, sql`(${pullRequests.ciState} is null or ${pullRequests.ciState} in ('pending', 'failure'))`));
     for (const row of waiting) {
       if (seen.has(row.number) || !row.headSha || !row.headBranch) continue;
       const [task] = await db.select().from(tasks).where(eq(tasks.id, row.taskId!)).limit(1);
       if (!task) continue;
+      // PLA-187: a re-run that turns a red check green touches neither the PR nor its head, so a red PR is asked
+      // again too, but only while its step waits on that bounce (two calls a tick per such PR, none otherwise).
+      if (row.ciState === "failure" && !(task.status === ST.ready && (await bouncedByCi(db, task.id)))) continue;
       await pollCi(db, p, deps, token, { number: row.number, url: row.url, sha: row.headSha, ref: row.headBranch }, task, false, summary);
     }
 
@@ -466,9 +493,11 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
     if (release) summary.release_shipped = await pollRelease(db, p, deps, token, cfg.repo, cursor);
 
     // PLA-07: a ticket can reach In review after its PR was already read as merged. The loop above
-    // skips that PR (same updated_at, or a 304), so move those tickets from the stored rows.
+    // skips that PR (same updated_at, or a 304), so move those tickets from the stored rows. PLA-187: also a Ready or
+    // Backlog ticket whose PR merged after its last move, and the In review phases of an initiative whose PR merged.
     summary.merged! += await mergeLateReviews(db, p, cfg.repo);
-    // PLA-03: a merged PR whose ticket has not reached In review is said once, never moved.
+    // PLA-03: a merged PR whose ticket has not reached In review (and that mergeLateReviews did not move, PLA-187) is
+    // said once, never moved.
     summary.drift = await flagStatusDrift(db, p, cfg.repo);
 
     // PLA-I74-8: with the host set and no host token, the host's own commit statuses on the release branch say
@@ -542,18 +571,35 @@ async function pollRelease(db: Db, p: Project, deps: GithubDeps, token: string, 
 
 // In review tickets whose PR is already stored as merged (linked to the ticket, or the same pr_url)
 // move to Merged as the system, with the note the live path writes. No GitHub call.
+// PLA-187: two more shapes follow the merge here, so shipped work stops counting as queued:
+// - a Ready or Backlog ticket whose PR merged after its last status change (a red check sent it back from review, or
+//   it never went through finish). A PR merged before that change is old work the step was reopened from: it stays a
+//   drift (flagStatusDrift) and the owner decides;
+// - an In review phase with no PR of its own under an initiative whose PR merged (one PR per initiative).
 export async function mergeLateReviews(db: Db, p: Project, repo: string): Promise<number> {
-  const rows = await db
+  const prOf = and(eq(pullRequests.projectId, tasks.projectId), eq(pullRequests.repo, repo), sql`(${pullRequests.taskId} = ${tasks.id} or ${pullRequests.url} = ${tasks.prUrl})`);
+  const own = await db
     .select({ t: tasks, pr: pullRequests })
     .from(tasks)
-    .innerJoin(
-      pullRequests,
-      and(eq(pullRequests.projectId, tasks.projectId), eq(pullRequests.repo, repo), sql`(${pullRequests.taskId} = ${tasks.id} or ${pullRequests.url} = ${tasks.prUrl})`),
+    .innerJoin(pullRequests, prOf)
+    .where(
+      and(
+        eq(tasks.projectId, p.id),
+        eq(pullRequests.state, "merged"),
+        sql`(${tasks.status} = ${ST.inReview} or (${tasks.kind} = 'ticket' and ${tasks.status} in (${ST.ready}, ${ST.backlog}) and ${pullRequests.mergedAt} > coalesce(${tasks.statusChangedAt}, ${tasks.createdAt})))`,
+      ),
     )
-    .where(and(eq(tasks.projectId, p.id), eq(tasks.status, "In review"), eq(pullRequests.state, "merged")))
+    .orderBy(tasks.key);
+  const parent = alias(tasks, "parent");
+  const phases = await db
+    .select({ t: tasks, pr: pullRequests })
+    .from(tasks)
+    .innerJoin(parent, and(eq(parent.id, tasks.parentId), eq(parent.kind, "initiative")))
+    .innerJoin(pullRequests, and(eq(pullRequests.projectId, parent.projectId), eq(pullRequests.repo, repo), sql`(${pullRequests.taskId} = ${parent.id} or ${pullRequests.url} = ${parent.prUrl})`))
+    .where(and(eq(tasks.projectId, p.id), eq(tasks.kind, "ticket"), eq(tasks.status, ST.inReview), isNull(tasks.prUrl), eq(pullRequests.state, "merged")))
     .orderBy(tasks.key);
   const seen = new Set<string>();
-  for (const { t, pr } of rows) {
+  for (const { t, pr } of [...own, ...phases]) {
     if (seen.has(t.id)) continue;
     seen.add(t.id);
     await setTask(
@@ -564,7 +610,6 @@ export async function mergeLateReviews(db: Db, p: Project, repo: string): Promis
   }
   return seen.size;
 }
-
 
 // PLA-03: one pr.status_drift event per (PR, ticket) when a merged PR's ticket (linked, or the same
 // pr_url) is still before In review. The request id makes a later tick replay instead of writing again.
