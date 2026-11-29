@@ -70,9 +70,10 @@ export const COSAS_WORDS = defineWords({
     answer: "Responder",
     decide: "Decidir",
     of: (done: number, total: number) => `${done} de ${total}`,
-    aDelivery: "Una entrega",
     delivered: "entregada: espera que la aceptes.",
     manyDelivered: (n: number) => `Taller entregó ${n} pasos; cada uno espera que lo aceptes o pidas ajuste.`,
+    stepWaits: (t: string) => `${t} espera algo de ti.`,
+    manyStepsWait: (n: number) => `${n} pasos esperan algo de ti.`,
     waitsForYou: "Te espera",
     manyWaitForYou: (n: number) => `${n} te esperan`,
     closeIt: "Todos sus pasos están hechos: ciérrala.",
@@ -149,9 +150,10 @@ export const COSAS_WORDS = defineWords({
     answer: "Answer",
     decide: "Decide",
     of: (done: number, total: number) => `${done} of ${total}`,
-    aDelivery: "A delivery",
     delivered: "delivered: it waits for you to accept it.",
     manyDelivered: (n: number) => `Taller delivered ${n} steps; each waits for you to accept it or ask for changes.`,
+    stepWaits: (t: string) => `${t} waits for something from you.`,
+    manyStepsWait: (n: number) => `${n} steps wait for something from you.`,
     waitsForYou: "Waiting for you",
     manyWaitForYou: (n: number) => `${n} waiting for you`,
     closeIt: "All its steps are done: close it.",
@@ -428,17 +430,26 @@ function ticketThing(
 
   // Te toca: deliveries, another decision on one of its steps, Cerrar.
   const tocaT = ts.filter((t) => tonoOf(t, paused) === "toca");
-  if (deliveries.length > 0 || tocaT.length > 0) {
+  const t0 = tocaT[0] ?? null;
+  if (deliveries.length > 0) {
     const nd = Math.max(deliveries.length, tocaT.length);
-    const first = deliveries[0] ?? null;
-    const palanca: Palanca = first && moveDecision(p) && deliveries.some((d) => d.id === moveDecision(p)) && p.next_move
+    const first = deliveries[0]!;
+    const palanca: Palanca = moveDecision(p) && deliveries.some((d) => d.id === moveDecision(p)) && p.next_move
       ? { kind: "jugada", action: p.next_move.accion, decision: moveDecision(p) }
       : { kind: "entregas", ids: deliveries.map((d) => d.id) };
-    const t0 = tocaT[0] ?? null;
-    const espera = nd === 1 ? `${t0 ? quote(t0.title) : (first?.title ?? w.aDelivery)}: ${t0?.etapa.reason ?? w.delivered}` : w.manyDelivered(nd);
-    return out("toca", espera, nd === 1 ? w.waitsForYou : w.manyWaitForYou(nd), palanca, since(t0) ?? first?.at ?? null);
+    const espera = deliveries.length === 1 ? `${t0 ? quote(t0.title) : first.title}: ${t0?.etapa.reason ?? w.delivered}` : w.manyDelivered(deliveries.length);
+    return out("toca", espera, nd === 1 ? w.waitsForYou : w.manyWaitForYou(nd), palanca, since(t0) ?? first.at ?? null);
   }
   const other = decisions[0];
+  // PLA-194: steps that wait on the owner with no delivery (merged but no deploy seen, a question) say their own
+  // reason and carry their question's lever; «Taller entregó…» with «Ver antes y después» opened an empty Entrega.
+  if (t0) {
+    const reason = t0.etapa.reason;
+    const one = reason ? (reason.includes(quote(t0.title)) ? reason : `${quote(t0.title)}: ${reason}`) : w.stepWaits(quote(t0.title));
+    const espera = tocaT.length === 1 ? one : `${w.manyStepsWait(tocaT.length)} ${one}`;
+    const palanca = other ? decisionLever(other, p, w) : null;
+    return out("toca", espera, tocaT.length === 1 ? w.waitsForYou : w.manyWaitForYou(tocaT.length), palanca, since(t0) ?? other?.at ?? null);
+  }
   if (other) return out("toca", other.title, w.tipos.decision, decisionLever(other, p, w), other.at);
   if (base.tipo === "iniciativa" && ctx.canClose) return out("toca", w.closeIt, w.readyToClose, { kind: "cerrar", key: base.key, version: ctx.version }, null);
 

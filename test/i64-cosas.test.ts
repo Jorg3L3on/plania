@@ -246,3 +246,26 @@ test("PLA-190: a moving row carries no extra line (its sentence already says who
   assert.equal(row.grupo, "mueve");
   assert.equal(row.trabaja, undefined);
 });
+
+test("PLA-194: steps that wait on the owner with no delivery say their own reason and carry their question, never an empty Entrega", () => {
+  const why = (t: string) => `Nadie mueve «${t}»: espera publicarse y Plania no ve ningún despliegue.`;
+  const steps = [1, 2, 3].map((n) => tk(`TND-${n}`, "te_toca", { phase: n, status: "Needs owner" }, { reason: why(`Paso TND-${n}`) }));
+  const p = project("tienda", { tablero: { initiatives: [ini("TND-I4", steps)], loose: [], loose_done: 0, done_initiatives: [] } });
+  const question = (id: string, ref: string) => ({ ...delivery(id, ref, "tienda"), kind: "question", actions: ["responder"], title: why(`Paso ${ref}`) });
+
+  const c = cosasOf({ p, decisions: [question("q1", "TND-1"), question("q2", "TND-2"), question("q3", "TND-3")], ficha: { ideas: [], promoted: [] } });
+  const i4 = find(c, "TND-I4");
+  assert.equal(i4.grupo, "toca");
+  assert.equal(i4.cap, "0 DE 3 · 3 TE ESPERAN");
+  assert.equal(i4.espera, `3 pasos esperan algo de ti. ${why("Paso TND-1")}`);
+  assert.ok(!i4.espera.includes("Taller entregó"));
+  assert.deepEqual(i4.palanca, { kind: "decision", id: "q1", action: "responder", label: "Responder" });
+
+  // No question either: no lever, and never { kind: "entregas", ids: [] }.
+  const bare = find(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }), "TND-I4");
+  assert.equal(bare.palanca, null);
+  const one = project("tienda", { tablero: { initiatives: [ini("TND-I5", [tk("TND-9", "te_toca", {}, { reason: "Falta tu llave de pagos." })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const i5 = find(cosasOf({ p: one, decisions: [], ficha: { ideas: [], promoted: [] } }), "TND-I5");
+  assert.equal(i5.espera, "«Paso TND-9»: Falta tu llave de pagos.");
+  assert.equal(i5.cap, "0 DE 1 · TE ESPERA");
+});

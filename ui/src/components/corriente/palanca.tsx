@@ -83,6 +83,8 @@ export const Palanca = ({ p, c, primary, acts, decisions, links, onFijar }: { p:
           </>
         );
       case "entregas":
+        // PLA-194: never a link to an Entrega with no id.
+        if (a.ids.length === 0) return null;
         if (a.ids.length > 1) return link(w.seeDeliveries, links.entrega(a.ids[0]!), "ver-entregas");
         return (
           <>
