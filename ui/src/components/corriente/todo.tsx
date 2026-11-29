@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Decision, type OrgProject, type Pulso } from "@/lib/api";
-import { cosasOf, grupoName, tipoName, type Cosa, type Cosas, type Frase, type Grupo, type Hecha } from "@/lib/cosas";
+import { cosasOf, grupoName, tipoName, type Cosa, type Cosas, type Grupo, type Hecha } from "@/lib/cosas";
 import { cuentaAria, cuentasOf, filtrar, tokensLabel, tokensTitle, type Filtro } from "@/lib/fila";
 import { Hilo, HiloHead } from "./hilo";
 import { ladoFits } from "./lado";
@@ -17,7 +17,7 @@ import { getLanguage, words, type Language } from "@/lib/i18n";
 import { TODO_WORDS } from "@/lib/todo-words";
 import { TramosBoton, TramosHoja } from "./tramos";
 import { tramoWords } from "@/lib/tramo";
-import { pulsoLabel, reanudarLine, pulsoLine, reanudarLabel, type MetaLine } from "@/lib/barra";
+import { pulsoLabel, pulsoLine } from "@/lib/barra";
 
 export type TodoLinks = {
   /** Where a row opens (today's view of the thing). */
@@ -404,25 +404,8 @@ export const Todo = ({
   );
 };
 
-// ---- PLA-I64-3: the sentence and the pulse (board A1, A2). PLA-I3-2: the meta line sits above the sentence, the
-// sentence takes the page's title size, Reanudar sits under it while the project is paused, and the pulse's count is
-// a figure beside the bars.
-
-export const FraseView = ({ f }: { f: Frase }) => (
-  <div className="cor-frase" data-frase>
-    <h2 className="cor-frase-h cor-h1">
-      <span>{f.mueve}</span>
-      {f.toca && (
-        <span className="amber" data-frase-toca>
-          {f.toca}
-        </span>
-      )}
-      {f.sub && <span className="sub">{f.sub}</span>}
-    </h2>
-    {/* PLA-I3-2: paused, the same line sits beside Reanudar; it is not said twice. */}
-    {f.falta !== reanudarLine() && <p className="cor-frase-falta">{f.falta}</p>}
-  </div>
-);
+// ---- PLA-I64-3: the pulse (board A2). PLA-I77-5: the meta line and the sentence above it are gone; Reanudar or the
+// pulse are what the project's head holds (PLA-I77-6: Reanudar lives in the project bar).
 
 const shortDay = (iso: string) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replace(".", "").toUpperCase();
 
@@ -459,35 +442,13 @@ export const PulsoView = ({ pulso }: { pulso: Pulso | null }) => {
 
 export const usePulso = (slug: string) => useQuery({ queryKey: ["pulso", slug], queryFn: () => api.pulso(slug), staleTime: 60_000, refetchInterval: 120_000, retry: 1 });
 
-/** The meta line above the sentence: «Meta · Sin meta todavía · Fijar meta». */
-export const MetaView = ({ m, href }: { m: MetaLine; href: string }) => (
-  <div className="cor-pmeta" data-pmeta>
-    <span className="cor-label">Meta</span>
-    <span className="cor-pmeta-tx">{m.text}</span>
-    <Link to={href} className="cor-btn link" data-control="fijar">
-      {m.link}
-    </Link>
-  </div>
-);
-
-/** PLA-I3-2: the paused project's one white button, under its sentence. */
-export const ReanudarView = ({ title, href }: { title: string; href: string }) => (
-  <div className="cor-reanudar" data-reanudar>
-    <Link className="cor-btn primary" to={href} data-control="reanudar">
-      {reanudarLabel(title)}
-    </Link>
-    <span className="cor-text">{reanudarLine()}</span>
-  </div>
-);
-
-export const Cabeza = ({ f, slug, nudge, meta, reanudar }: { f: Frase; slug: string; nudge?: ReactNode; meta?: { m: MetaLine; href: string }; reanudar?: { title: string; href: string } }) => {
+// PLA-I77-6: no Reanudar here; the project bar resumes a paused project.
+export const Cabeza = ({ slug, nudge }: { slug: string; nudge?: ReactNode }) => {
   const q = usePulso(slug);
   return (
     <div className="cor-cabeza" data-cabeza>
       <div className="cor-cabeza-l">
-        {meta && <MetaView m={meta.m} href={meta.href} />}
-        <FraseView f={f} />
-        {reanudar ? <ReanudarView title={reanudar.title} href={reanudar.href} /> : nudge && <div className="cor-nudge">{nudge}</div>}
+        {nudge && <div className="cor-nudge">{nudge}</div>}
       </div>
       <PulsoView pulso={q.data ?? null} />
     </div>

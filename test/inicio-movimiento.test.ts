@@ -28,12 +28,27 @@ test("Hoy: an arriving decision folds in, keyed by the decision and never by its
   assert.match(hoy, /<AnimatePresence initial=\{false\}>\s*\{waiting\.slice/);
 });
 
-test("the headline and a tile's signals crossfade or fold when they change, and not on first paint", () => {
+test("a tile's signals crossfade or fold when they change, and not on first paint", () => {
   const parts = read("components/home/parts.tsx");
-  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("export function Titular"));
+  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("export function FechaCielo"));
   assert.match(cambia, /<AnimatePresence initial=\{false\} mode="popLayout">/);
-  assert.match(parts, /<Cambia clave=\{headline\.title\}>/);
+  // PLA-I77-1: Inicio's sky has no headline any more; only the date stays.
+  assert.doesNotMatch(parts, /headline[.=}]/);
   // Signals are keyed by their kind, so «2 decisiones» → «3 decisiones» is the same line changing its words.
   assert.match(parts, /<motion\.span key=\{s\.kind\}/);
   assert.match(parts, /className="grid text-sm leading-snug empty:hidden"/);
+});
+
+test("PLA-I77: Inicio's sky shows the date and opens its legend from an «i», shared with the Oficina", () => {
+  const ciudad = read("components/home/ciudad.tsx");
+  const inicio = ciudad.slice(ciudad.indexOf("export function Ciudad("), ciudad.indexOf("export function CiudadOficina("));
+  assert.match(inicio, /<FechaCielo nowMs=\{nowMs\} \/>/);
+  assert.match(inicio, /<LegendButton id="city-legend-inicio" \/>/);
+  assert.doesNotMatch(inicio, /<Legend \/>/);
+  assert.doesNotMatch(inicio, /headline[.=}]/);
+  const button = ciudad.slice(ciudad.indexOf("function LegendButton("), ciudad.indexOf("export function Ciudad("));
+  assert.match(button, /aria-expanded=\{open\}/);
+  assert.match(button, /aria-label=\{w\.legendButton\}/);
+  assert.match(button, /e\.key !== "Escape"/);
+  assert.match(button, /hidden=\{!open\}/);
 });

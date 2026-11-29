@@ -50,13 +50,12 @@ import { thingVer } from "@/lib/docs-proyecto";
 import { Camino } from "@/components/corriente/camino";
 import { Ajustes } from "@/components/corriente/ajustes";
 import { Marca } from "@/components/corriente/marca";
-import { cosasOf, fraseOf } from "@/lib/cosas";
-import { metaLine, teamWord } from "@/lib/barra";
+import { cosasOf } from "@/lib/cosas";
+import { teamWord } from "@/lib/barra";
 import { nowLine } from "@/lib/edificio";
-import { rumboText } from "@/lib/v2";
 import { ApiError, api, type Decision, type OrgCompany, type OrgProject } from "@/lib/api";
 import { OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
-import { doneOf, headlineOf, lanesOf, projectOfKey, totalsOf } from "@/lib/corriente-stream";
+import { headlineOf, lanesOf, projectOfKey, totalsOf } from "@/lib/corriente-stream";
 import { pending } from "@/lib/v2";
 import { useMinute } from "@/lib/use-minute";
 import { words } from "@/lib/i18n";
@@ -276,8 +275,6 @@ export const CorrientePage = () => {
   const focusParam = new URLSearchParams(location.search).get("decision");
 
   const projectBody = (p: OrgProject) => {
-    const summary = summaries.data?.find((s) => s.slug === p.slug);
-    const totals = summary ? { open: p.work.open, done: doneOf(summary) } : null;
     if (!isBuilt({ slug: p.slug, tab: at.tab, ver: at.ver })) return <NotYet what={at.ver ? w.thisOne : w.theTab(at.tab)} to={legacyHref(at)} />;
     // PLA-I64: opened from the list, a thing's view comes back to the list.
     const todoHref = linkTo({ slug: p.slug, tab: "todo" });
@@ -411,15 +408,11 @@ export const CorrientePage = () => {
                   {reason.action.label}
                 </Link>
               ) : null;
-            const r = rumboText(p);
-            // PLA-I3-2: the meta line above the sentence; a paused project's Reanudar under it (the bar shows the state only).
+            // PLA-I77-5, -6: the nudge beside the pulse; none while the project is paused (the bar resumes it).
             return (
               <Cabeza
                 slug={p.slug}
-                f={fraseOf(p, cosas, line, { now, companyPaused: paused, totals })}
-                nudge={nudge}
-                meta={{ m: metaLine(r.goal, r.date, r.missing), href: hojaHref("meta", p.slug) }}
-                reanudar={pausaDe(paused, p.paused) === "proyecto" ? { title: p.title, href: hojaHref("reanudar", p.slug) } : undefined}
+                nudge={pausaDe(paused, p.paused) === "proyecto" ? undefined : nudge}
               />
             );
           }}
@@ -642,6 +635,7 @@ export const CorrientePage = () => {
       open={project.work.open}
       paused={project.paused}
       pauseHref={hojaHref("pausar", project.slug)}
+      resumeHref={pausaDe(paused, project.paused) === "proyecto" ? hojaHref("reanudar", project.slug) : undefined}
     />
   ) : null;
 
