@@ -124,10 +124,11 @@ function TileCard({ t, puertos }: { t: Tile; puertos: LiveServer[] }) {
       className="grid h-full content-start gap-3 rounded-2xl border bg-card p-4 transition-[border-color,background-color,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.985] motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:hover:border-foreground/25"
       data-tile={t.slug}
     >
-      <span className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 items-center gap-2.5">
-          <ProjectMark slug={t.slug} className="size-5 shrink-0" />
-          <span className="truncate font-display text-lg leading-tight font-bold tracking-tight">{t.title}</span>
+      <span className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 items-start gap-2.5">
+          <ProjectMark slug={t.slug} className="mt-0.5 size-5 shrink-0" />
+          {/* PLA-186: two lines before an ellipsis; one cut «Agenda de citas» to «Agenda de c…» beside its state at 240px. */}
+          <span className="line-clamp-2 font-display text-lg leading-tight font-bold tracking-tight [overflow-wrap:anywhere]">{t.title}</span>
         </span>
         {/* Every state shows, «te espera» too: hiding it made the badge vanish the moment a project began to wait. */}
         <Estado t={t} />
