@@ -31,7 +31,7 @@ export const GRUPOS = ["toca", "mueve", "fila", "quieto", "hecho"] as const;
 export type Grupo = (typeof GRUPOS)[number];
 
 // PLA-I2-10: every word of the list and its sentence, in both languages. The Spanish constants (PARADA_NAME,
-// TIPO_NAME, GRUPO_NAME, RETRY) stay for callers that read them; cosasOf and fraseOf take the language last.
+// TIPO_NAME, GRUPO_NAME, RETRY) stay for callers that read them; cosasOf takes the language last.
 export const COSAS_WORDS = defineWords({
   es: {
     paradas: {
@@ -114,31 +114,6 @@ export const COSAS_WORDS = defineWords({
     publishTitle: (title: string) => `Publicar ${title}`,
     acceptedWaits: "Lo aceptado espera publicarse.",
     stepReady: (t: string) => `${t} está listo y espera tu señal.`,
-    minutes: (m: number) => `${m} min`,
-    hours: (h: number) => `${h} h`,
-    days: (d: number) => `${d} días`,
-    // Feminine number words (cosa, entrega), 0 to 10.
-    numF: ["Cero", "Una", "Dos", "Tres", "Cuatro", "Cinco", "Seis", "Siete", "Ocho", "Nueve", "Diez"],
-    emptyMueve: "Todavía no hay nada aquí.",
-    emptySub: "Pide lo primero y se vuelve una fila.",
-    emptyFalta: "Cada cosa que pidas avanza sola de Buzón a Lista. Nadie escribe código hasta que digas «Constrúyelo».",
-    companyStopped: "La compañía está detenida.",
-    projectPaused: (title: string) => `${title} está en pausa.`,
-    movingNow: (num: string, n: number) => `${num} ${n === 1 ? "cosa se mueve" : "cosas se mueven"} ahora.`,
-    nobodyWorks: "Nadie trabaja ahora.",
-    stuckFor: (t: string) => `Tu «Constrúyelo» lleva ${t} sin subir al tablero.`,
-    stuckNoTime: "Tu «Constrúyelo» no ha subido al tablero.",
-    deliveriesWait: (num: string, n: number) => `${num} ${n === 1 ? "entrega te espera" : "entregas te esperan"}.`,
-    thingsWait: (num: string, n: number) => `${num} ${n === 1 ? "cosa te espera" : "cosas te esperan"}.`,
-    // The word the deliveries sentence carries (the paused line says «aceptarlas» after it).
-    deliveriesWord: "entregas",
-    nothingYet: "Todavía no hay nada aquí: pide lo primero, o pide al PO que arme el plan.",
-    pausedToca: (one: boolean, company: boolean, fila: number) =>
-      `Puedes ${one ? "atenderla" : "aceptarlas"} en pausa. Nada nuevo arranca hasta que ${company ? "reanudes la compañía" : "lo reanudes"}${fila ? `: ${fila === 1 ? "una cosa tiene" : `${fila} cosas tienen`} un paso listo.` : "."}`,
-    pausedNothing: "Nada arranca hasta que lo reanudes.",
-    stepsLeft: (open: number, total: number, title: string) => `${open === 1 ? "Falta 1 paso" : `Faltan ${open} pasos`} de ${total} para terminar ${title}.`,
-    filaWait: (num: string, n: number) => `${num} ${n === 1 ? "cosa espera" : "cosas esperan"} turno; no te necesitan.`,
-    nothingElse: "Nada más por ahora.",
   },
   en: {
     paradas: {
@@ -218,29 +193,6 @@ export const COSAS_WORDS = defineWords({
     publishTitle: (title: string) => `Publish ${title}`,
     acceptedWaits: "What you accepted waits to be published.",
     stepReady: (t: string) => `${t} is ready and waits for your signal.`,
-    minutes: (m: number) => `${m} min`,
-    hours: (h: number) => `${h} h`,
-    days: (d: number) => `${d} days`,
-    numF: ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],
-    emptyMueve: "There is nothing here yet.",
-    emptySub: "Ask for the first thing and it becomes a row.",
-    emptyFalta: "Each thing you ask for moves by itself from Inbox to Ready. Nobody writes code until you say “Build it”.",
-    companyStopped: "The company is stopped.",
-    projectPaused: (title: string) => `${title} is paused.`,
-    movingNow: (num: string, n: number) => `${num} ${n === 1 ? "thing is moving" : "things are moving"} now.`,
-    nobodyWorks: "Nobody is working now.",
-    stuckFor: (t: string) => `Your “Build it” has waited ${t} to reach the board.`,
-    stuckNoTime: "Your “Build it” has not reached the board.",
-    deliveriesWait: (num: string, n: number) => `${num} ${n === 1 ? "delivery waits for you" : "deliveries wait for you"}.`,
-    thingsWait: (num: string, n: number) => `${num} ${n === 1 ? "thing waits for you" : "things wait for you"}.`,
-    deliveriesWord: "deliveries",
-    nothingYet: "There is nothing here yet: ask for the first thing, or ask the PO to make the plan.",
-    pausedToca: (one: boolean, company: boolean, fila: number) =>
-      `You can ${one ? "handle it" : "accept them"} while paused. Nothing new starts until you ${company ? "resume the company" : "resume it"}${fila ? `: ${fila === 1 ? "one thing has" : `${fila} things have`} a step ready.` : "."}`,
-    pausedNothing: "Nothing starts until you resume it.",
-    stepsLeft: (open: number, total: number, title: string) => `${open === 1 ? "1 step" : `${open} steps`} of ${total} left to finish ${title}.`,
-    filaWait: (num: string, n: number) => `${num} ${n === 1 ? "thing waits its" : "things wait their"} turn; they do not need you.`,
-    nothingElse: "Nothing else for now.",
   },
 });
 type W = (typeof COSAS_WORDS)["es"];
@@ -717,69 +669,3 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
 // ---- PLA-I64-3: the sentence on top (LIB-0137), generated from the list and today's line (lib/edificio.ts nowLine,
 // wrapped, not changed): what moves; in amber, what waits on the owner (only when something does); one line on what
 // is left.
-export type Frase = { mueve: string; toca: string | null; falta: string; /** A grey second line (the empty project). */ sub?: string };
-
-const elapsed = (since: string | null, now: number, w: W): string | null => {
-  if (!since) return null;
-  const m = Math.max(0, Math.round((now - Date.parse(since)) / 60_000));
-  if (m < 60) return w.minutes(m);
-  const h = Math.floor(m / 60);
-  return h < 48 ? w.hours(h) : w.days(Math.floor(h / 24));
-};
-
-export function fraseOf(
-  p: OrgProject,
-  c: Cosas,
-  line: { state: string; say: string; why: string },
-  opts: { now: number; companyPaused?: boolean; totals?: { open: number; done: number } | null },
-  language: Language = getLanguage(),
-): Frase {
-  const w = words(COSAS_WORDS, language);
-  const num = (n: number) => (n <= 10 ? w.numF[n]! : String(n));
-  const g = (k: Exclude<Grupo, "hecho">) => c.grupos.find((x) => x.grupo === k)?.cosas ?? [];
-  const toca = g("toca");
-  const mueve = g("mueve");
-  const fila = g("fila");
-  const quieto = g("quieto");
-  const paused = !!opts.companyPaused || p.paused;
-
-  // An empty project: what will happen when he asks (board A4).
-  if (c.abiertas === 0 && c.hecho.iniciativas.length === 0 && c.hecho.sueltos === 0 && !paused)
-    return { mueve: w.emptyMueve, toca: null, sub: w.emptySub, falta: w.emptyFalta };
-
-  // What moves.
-  let first: string;
-  if (opts.companyPaused) first = w.companyStopped;
-  else if (p.paused) first = w.projectPaused(p.title);
-  else if ((line.state === "work" || line.state === "back") && mueve.length > 0) first = line.say;
-  else if (mueve.length === 1) first = mueve[0]!.espera;
-  else if (mueve.length > 1) first = w.movingNow(num(mueve.length), mueve.length);
-  else first = w.nobodyWorks;
-
-  // What waits on him (amber), only when something does.
-  let amber: string | null = null;
-  if (toca.length > 0) {
-    const stuck = toca.find((x) => x.hilo.valvula === "atorada");
-    const deliveries = toca.reduce((n, x) => n + (x.palanca?.kind === "entregas" ? x.palanca.ids.length : x.palanca?.kind === "jugada" && x.tipo === "iniciativa" ? 1 : 0), 0);
-    if (stuck) {
-      const t = elapsed(stuck.since, opts.now, w);
-      amber = t ? w.stuckFor(t) : w.stuckNoTime;
-    } else if (deliveries > 1) amber = w.deliveriesWait(num(deliveries), deliveries);
-    else if (line.state === "you") amber = line.say;
-    else if (toca.length === 1) amber = toca[0]!.espera;
-    else amber = w.thingsWait(num(toca.length), toca.length);
-  }
-
-  // What is left.
-  let last: string;
-  if (c.abiertas === 0) last = w.nothingYet;
-  else if (paused && toca.length > 0) last = w.pausedToca(toca.length === 1 && !!amber && !amber.includes(w.deliveriesWord), !!opts.companyPaused, fila.length);
-  else if (paused) last = line.why || w.pausedNothing;
-  else {
-    const t = opts.totals;
-    const left = t && t.open > 0 ? w.stepsLeft(t.open, t.open + t.done, p.title) : null;
-    const still = mueve.length === 0 && fila.length === 0 && quieto.length > 0 ? quieto[0]!.espera : null;
-    last = [left, still].filter(Boolean).join(" ") || (fila.length ? w.filaWait(num(fila.length), fila.length) : w.nothingElse);
-  }
-  return { mueve: first, toca: amber, falta: last };
-}

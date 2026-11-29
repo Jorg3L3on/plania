@@ -16,10 +16,6 @@ export const BARRA_WORDS = defineWords({
     teEspera: ", te espera",
     todoCount: (open: number) => `${open} ${open === 1 ? "ABIERTA" : "ABIERTAS"}`,
     teamAgents: (n: number) => `${n} ${n === 1 ? "AGENTE" : "AGENTES"}`,
-    noGoal: "Sin meta todavía",
-    noDate: "sin fecha",
-    setGoal: "Fijar meta",
-    changeGoal: "Cambiar meta",
     pulsoLabel: (days: number) => `Pasos hechos en ${days} días`,
     pulsoLine: (total: number, days: number) => `${total} ${total === 1 ? "paso hecho" : "pasos hechos"} en ${days} días`,
   },
@@ -33,10 +29,6 @@ export const BARRA_WORDS = defineWords({
     teEspera: ", waiting on you",
     todoCount: (open: number) => `${open} OPEN`,
     teamAgents: (n: number) => `${n} ${n === 1 ? "AGENT" : "AGENTS"}`,
-    noGoal: "No goal yet",
-    noDate: "no date",
-    setGoal: "Set a goal",
-    changeGoal: "Change the goal",
     pulsoLabel: (days: number) => `Steps done in ${days} days`,
     pulsoLine: (total: number, days: number) => `${total} ${total === 1 ? "step done" : "steps done"} in ${days} days`,
   },
@@ -68,14 +60,6 @@ export const todoCount = (open: number, language: Language = getLanguage()): str
 
 /** Equipo's word beside its door: «4 AGENTES» (PLA-I71-1: Equipo is about the agents; who works shows on the list). */
 export const teamWord = (members: number, language: Language = getLanguage()): string => w(language).teamAgents(members);
-
-/** The meta line above the sentence: «Meta · <goal · date>» and its link. */
-export type MetaLine = { text: string; missing: boolean; link: string };
-export const metaLine = (goal: string | null | undefined, date: string | null | undefined, missing: boolean, language: Language = getLanguage()): MetaLine => ({
-  text: [goal ?? w(language).noGoal, date ?? (goal ? w(language).noDate : null)].filter(Boolean).join(" · "),
-  missing,
-  link: missing ? w(language).setGoal : w(language).changeGoal,
-});
 
 /** The pulse's label beside its figure. */
 export const pulsoLabel = (days: number, language: Language = getLanguage()): string => w(language).pulsoLabel(days);

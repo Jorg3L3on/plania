@@ -33,13 +33,11 @@ test("I3-2: the bar's words", () => {
   assert.equal(words.teamWord(4), "4 AGENTES");
   assert.equal(words.teamWord(1), "1 AGENTE");
   assert.equal(words.teamWord(4, "en"), "4 AGENTS");
-  assert.deepEqual(words.metaLine(null, null, true), { text: "Sin meta todavía", missing: true, link: "Fijar meta" });
-  assert.deepEqual(words.metaLine("Primera venta", null, false), { text: "Primera venta · sin fecha", missing: false, link: "Cambiar meta" });
-  assert.deepEqual(words.metaLine("Primera venta", "15 DIC", false), { text: "Primera venta · 15 DIC", missing: false, link: "Cambiar meta" });
+  // PLA-I77-5: the meta line above the head is gone.
+  assert.equal((words as Record<string, unknown>).metaLine, undefined);
   assert.equal(words.pulsoLabel(14), "Pasos hechos en 14 días");
 });
 
-const frase = { mueve: "Taller construye el registro.", toca: null, falta: "Faltan 3 pasos para la meta." };
 const pulso = { days: Array.from({ length: 14 }, (_, i) => ({ day: `2026-11-${String(5 + i).padStart(2, "0")}`, n: i % 3 })), total: 13, tz: "UTC" };
 const withPulso = () => {
   const c = new QueryClient();
@@ -47,22 +45,17 @@ const withPulso = () => {
   return c;
 };
 
-test("I3-2: the head: the meta line above the sentence, the sentence at the title size, the pulse's count a figure", () => {
-  const out = html(h(todo.Cabeza, { f: frase, slug: "filmia", meta: { m: words.metaLine(null, null, true), href: "/meta" } }), withPulso());
-  const meta = out.indexOf("data-pmeta");
-  const sentence = out.indexOf("data-frase");
-  assert.ok(meta > 0 && meta < sentence, "the meta line comes before the sentence");
-  assert.match(out, />Meta<\/span><span class="cor-pmeta-tx">Sin meta todavía<\/span><a [^>]*href="\/meta"[^>]*>Fijar meta</);
-  assert.match(out, /<h2 class="cor-frase-h cor-h1">/);
+test("I3-2, PLA-I77-5: the head holds no meta line and no sentence; the pulse's count is a figure", () => {
+  const out = html(h(todo.Cabeza, { slug: "filmia" }), withPulso());
+  assert.ok(!out.includes("data-pmeta") && !out.includes("data-frase") && !out.includes("<h2"), "no meta line, no sentence");
   assert.match(out, /<b class="cor-figure">13<\/b><span class="cor-label">Pasos hechos en 14 días<\/span>/);
   assert.equal((out.match(/<i /g) ?? []).length, 14, "the pulse keeps its 14 bars");
   assert.ok(!out.includes("data-reanudar"), "running: no Reanudar");
 });
 
-test("I3-2: paused, Reanudar <project> is the one white button under the sentence, beside its line", () => {
+test("I3-2: paused, Reanudar <project> is the head's one white button, beside its line", () => {
   const nudge = h("a", { className: "cor-btn secondary", href: "/x" }, "Sumar a alguien");
-  const out = html(h(todo.Cabeza, { f: frase, slug: "filmia", nudge, reanudar: { title: "Filmia", href: "/ceo?proyecto=filmia&hoja=reanudar:filmia" } }), withPulso());
-  assert.ok(out.indexOf("data-reanudar") > out.indexOf("data-frase"), "under the sentence");
+  const out = html(h(todo.Cabeza, { slug: "filmia", nudge, reanudar: { title: "Filmia", href: "/ceo?proyecto=filmia&hoja=reanudar:filmia" } }), withPulso());
   assert.match(out, /<a class="cor-btn primary" data-control="reanudar" href="\/ceo\?proyecto=filmia&amp;hoja=reanudar:filmia"[^>]*>Reanudar Filmia<\/a><span class="cor-text">Nada arranca hasta que lo reanudes\.<\/span>/);
   assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1, "one white primary");
   assert.ok(!out.includes("Sumar a alguien"), "Reanudar takes the nudge's place");
