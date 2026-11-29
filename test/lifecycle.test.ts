@@ -42,8 +42,9 @@ test("where an agent may set Done depends on the work type", () => {
 });
 
 test("the pollers (via system) make only the merge and release moves, and close a released ticket (PLA-I56-1)", () => {
+  // PLA-187: a Ready or Backlog step whose PR merged follows it, and a red check's bounce undoes itself once green.
   assert.deepEqual(allowed("ticket", TICKET_STATUSES, { via: "system" }), [
-    "In review → Merged", "In review → Ready", "Merged → Released", "Released → Done", "Released → Merged",
+    "Backlog → Merged", "In review → Merged", "In review → Ready", "Merged → Released", "Ready → In review", "Ready → Merged", "Released → Done", "Released → Merged",
   ]);
 });
 

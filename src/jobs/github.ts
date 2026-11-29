@@ -19,6 +19,7 @@ import { probeLive, productionUrlOf, readDeployTruth, writeDeployTruth } from ".
 import { setTask, setTaskLinks } from "../mcp/writes.js";
 import type { Job } from "./index.js";
 import { defineWords, say } from "../words.js";
+import { ST } from "../state/status.js";
 
 // The GitHub poller (R-21, R-12, R-09, R-17). Outbound only: the server is not reachable, so it
 // asks GitHub every minute, with ETags, for the repo named in projects.settings.github:
@@ -241,7 +242,7 @@ export async function bouncedByCi(db: Db, taskId: string): Promise<boolean> {
     .orderBy(desc(events.id))
     .limit(2);
   const [move, cause] = last;
-  return move?.type === "task.status" && move.payload.from === "In review" && move.payload.to === "Ready" && cause?.type === "pr.ci_failed";
+  return move?.type === "task.status" && move.payload.from === ST.inReview && move.payload.to === ST.ready && cause?.type === "pr.ci_failed";
 }
 
 async function pollCi(
@@ -284,10 +285,10 @@ async function pollCi(
   // PLA-187: a step a red check sent back from review returns to it once that PR is green again (a flaky job re-run,
   // or a fix pushed with nobody claiming the step). Only when its last move was that bounce: a step someone sent back
   // for other reasons, or claimed since, stays where it is.
-  if (ciState === "success" && task.status === "Ready" && (await bouncedByCi(db, task.id))) {
+  if (ciState === "success" && task.status === ST.ready && (await bouncedByCi(db, task.id))) {
     await setTask(
       db,
-      { project: p.slug, key: task.key, status: "In review", note: `CI green again on PR #${pr.number}; back in review` },
+      { project: p.slug, key: task.key, status: ST.inReview, note: `CI green again on PR #${pr.number}; back in review` },
       systemCtx(`gh:${repo}#${pr.number}:ci_green:${pr.sha}:${task.version}`, "jobs.github"),
     );
   }
@@ -454,7 +455,7 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
       if (!task) continue;
       // PLA-187: a re-run that turns a red check green touches neither the PR nor its head, so a red PR is asked
       // again too, but only while its step waits on that bounce (two calls a tick per such PR, none otherwise).
-      if (row.ciState === "failure" && !(task.status === "Ready" && (await bouncedByCi(db, task.id)))) continue;
+      if (row.ciState === "failure" && !(task.status === ST.ready && (await bouncedByCi(db, task.id)))) continue;
       await pollCi(db, p, deps, token, { number: row.number, url: row.url, sha: row.headSha, ref: row.headBranch }, task, false, summary);
     }
 
@@ -585,7 +586,7 @@ export async function mergeLateReviews(db: Db, p: Project, repo: string): Promis
       and(
         eq(tasks.projectId, p.id),
         eq(pullRequests.state, "merged"),
-        sql`(${tasks.status} = 'In review' or (${tasks.kind} = 'ticket' and ${tasks.status} in ('Ready', 'Backlog') and ${pullRequests.mergedAt} > coalesce(${tasks.statusChangedAt}, ${tasks.createdAt})))`,
+        sql`(${tasks.status} = ${ST.inReview} or (${tasks.kind} = 'ticket' and ${tasks.status} in (${ST.ready}, ${ST.backlog}) and ${pullRequests.mergedAt} > coalesce(${tasks.statusChangedAt}, ${tasks.createdAt})))`,
       ),
     )
     .orderBy(tasks.key);
@@ -595,7 +596,7 @@ export async function mergeLateReviews(db: Db, p: Project, repo: string): Promis
     .from(tasks)
     .innerJoin(parent, and(eq(parent.id, tasks.parentId), eq(parent.kind, "initiative")))
     .innerJoin(pullRequests, and(eq(pullRequests.projectId, parent.projectId), eq(pullRequests.repo, repo), sql`(${pullRequests.taskId} = ${parent.id} or ${pullRequests.url} = ${parent.prUrl})`))
-    .where(and(eq(tasks.projectId, p.id), eq(tasks.kind, "ticket"), eq(tasks.status, "In review"), isNull(tasks.prUrl), eq(pullRequests.state, "merged")))
+    .where(and(eq(tasks.projectId, p.id), eq(tasks.kind, "ticket"), eq(tasks.status, ST.inReview), isNull(tasks.prUrl), eq(pullRequests.state, "merged")))
     .orderBy(tasks.key);
   const seen = new Set<string>();
   for (const { t, pr } of [...own, ...phases]) {

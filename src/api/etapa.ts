@@ -41,6 +41,7 @@ import { zonasOf, type Zona } from "./zonas.js";
 import { failReason, startFailureOf } from "../runner/start-failures.js";
 import { SIGNED_OUT } from "../runner/signed-out.js";
 import { defineWords, say } from "../words.js";
+import { ST } from "../state/status.js";
 import { isRunSession, sessionsOf } from "../runner/run-session.js";
 import { projectTurns } from "../state/turn-facts.js";
 import type { TurnOrNobody } from "../state/turn.js";
@@ -225,7 +226,7 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
   // PLA-187: a Ready or Backlog step whose PR merged after its last move is shipped work the poller is about to move
   // (jobs/github.ts mergeLateReviews, the same rule): it reads as merged, not as queued. A merge from before that move
   // is old work the step was reopened from, so the step still counts.
-  if ((f.status === "Ready" || f.status === "Backlog") && mergedSinceMove(f)) return make("integrado", { since: iso(f.pr!.mergedAt) ?? at });
+  if ((f.status === ST.ready || f.status === ST.backlog) && mergedSinceMove(f)) return make("integrado", { since: iso(f.pr!.mergedAt) ?? at });
   if (f.status === "Ready") {
     if (f.postponed) return make("pospuesto", { reason: ew().postponed });
     if (f.held) return make("bloqueado", { reason: f.held });
