@@ -294,9 +294,11 @@ describe("status drift (PLA-03)", () => {
       p = await findProject(db, "micasa");
       const ready = await createTask(db, { project: "micasa", title: "Drift", scope: "s", checks: ["c"], status: "Ready" }, ctx);
       const taskId = (await findTask(db, p.id, ready.key))!.id;
+      // PLA-187: the PR merged before the ticket's last move (it was reopened from that work), so nothing moves it.
+      await raw.query("update tasks set status_changed_at = now() where id = $1", [taskId]);
       await raw.query(
         `insert into pull_requests (project_id, repo, number, url, title, task_id, state, head_branch, base_branch, merged_at, merge_sha, gh_updated_at)
-         values ($1, 'Jorg3L3on/micasa', 88, 'https://github.com/Jorg3L3on/micasa/pull/88', 'Drift', $2, 'merged', 'jl/drift', 'sandbox', now(), 'eeeeeee555555555555555555555555555555555', now())`,
+         values ($1, 'Jorg3L3on/micasa', 88, 'https://github.com/Jorg3L3on/micasa/pull/88', 'Drift', $2, 'merged', 'jl/drift', 'sandbox', now() - interval '1 hour', 'eeeeeee555555555555555555555555555555555', now())`,
         [p.id, taskId],
       );
       const SECRET = "ghp_drift_test_token_value_0123456789";
