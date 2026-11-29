@@ -45,15 +45,32 @@ export async function readDeployTruth(db: Db, projectId: string): Promise<Deploy
   return t && typeof t.state === "string" ? t : null;
 }
 
-/** Store the newest production deploy. A fix step already asked for the same deploy is kept. */
+/** PLA-189: two readings of one failed release. The GitHub status and Vercel's own API name the same deploy with
+ * different ids, so a failure on the same commit read by the other reader is the same release. */
+export function sameFailedRelease(a: Pick<DeployTruth, "deployment_id" | "state" | "sha">, b: Pick<DeployTruth, "deployment_id" | "state" | "sha">): boolean {
+  if (a.deployment_id === b.deployment_id) return true;
+  if (a.state !== "error" || b.state !== "error" || !a.sha || !b.sha) return false;
+  const x = a.sha.toLowerCase();
+  const y = b.sha.toLowerCase();
+  return Math.min(x.length, y.length) >= 7 && (x.startsWith(y) || y.startsWith(x));
+}
+
+/** Store the newest production deploy. A fix step already asked for the same deploy is kept (PLA-189: also when the
+ * other reader names it), and an open fix step gets a build log that arrived after it was made. */
 export async function writeDeployTruth(db: Db, projectId: string, next: Omit<DeployTruth, "fix_key" | "seen_at"> & { seen_at?: string }, now = new Date()): Promise<DeployTruth> {
   const before = await readDeployTruth(db, projectId);
-  const t: DeployTruth = { ...next, seen_at: next.seen_at ?? now.toISOString(), fix_key: before?.deployment_id === next.deployment_id ? (before.fix_key ?? null) : null };
+  const kept = before?.fix_key && sameFailedRelease(before, { ...next }) ? before.fix_key : null;
+  const t: DeployTruth = { ...next, seen_at: next.seen_at ?? now.toISOString(), fix_key: kept };
   const cursor = { prod: t };
   await db
     .insert(pollState)
     .values({ projectId, source: DEPLOY_SOURCE, cursor, polledAt: sql`now()`, error: t.state === "error" ? "production deploy failed" : null })
     .onConflictDoUpdate({ target: [pollState.projectId, pollState.source], set: { cursor, polledAt: sql`now()`, error: t.state === "error" ? "production deploy failed" : null } });
+  if (kept && t.log && t.log !== before?.log) {
+    // Loaded on use: deploy-fix imports this file.
+    const { refreshFixLog } = await import("../api/deploy-fix.js");
+    await refreshFixLog(db, projectId, t).catch((e) => console.error(`[jobs] deploy fix log: ${e instanceof Error ? e.message : String(e)}`));
+  }
   return t;
 }
 

@@ -13,12 +13,12 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Project } from "../db/schema.js";
 import type { Db } from "../db/client.js";
-import { pullRequests, tasks, type Task } from "../db/schema.js";
+import { projects, pullRequests, tasks, type Task } from "../db/schema.js";
 import { readDeployTruth, setDeployFix, type DeployState, type DeployTruth } from "../jobs/deploy-truth.js";
 import { findProject } from "../mcp/queries.js";
 import { ST } from "../state/status.js";
 import { SYSTEM_ACTOR, webCtx, type Ctx } from "../mcp/tx.js";
-import { createTask } from "../mcp/writes.js";
+import { createTask, setTask } from "../mcp/writes.js";
 import { serviceAgent } from "../runner/events.js";
 import { defineWords, say } from "../words.js";
 
@@ -161,4 +161,20 @@ async function askFix(db: Db, p: Project, parentKey: string | null, kids: Pick<T
   )) as { key: string };
   await setDeployFix(db, p.id, t.deployment_id, made.key);
   return { key: made.key, existing: false };
+}
+
+/** PLA-189: a fix step made before the host's build log could be read (from a commit status, or before a key was
+ * saved) gets the log once it arrives, so the agent sees the error instead of a one-line status. Plania writes it
+ * (system); the step's status and owner are left alone, and a closed step is not touched. */
+export async function refreshFixLog(db: Db, projectId: string, t: Pick<DeployTruth, "fix_key" | "sha" | "url" | "log">): Promise<boolean> {
+  if (!t.fix_key || !t.log) return false;
+  const [p] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+  if (!p) return false;
+  const [step] = await db.select().from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.key, t.fix_key))).limit(1);
+  if (!step || OUT.includes(step.status)) return false;
+  const [parent] = step.parentId ? await db.select({ key: tasks.key }).from(tasks).where(eq(tasks.id, step.parentId)).limit(1) : [];
+  const scope = say(DEPLOY_FIX_WORDS).scope(parent?.key ?? step.key, t.sha, t.url, t.log);
+  if (scope === step.scope) return false;
+  await setTask(db, { project: p.slug, key: step.key, scope }, { actor: SYSTEM_ACTOR, system: true, tool: "jobs.deploy_fix_log" });
+  return true;
 }
