@@ -295,7 +295,9 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
     const pulls = await gh(deps, token, `/repos/${cfg.repo}/pulls?state=all&sort=updated&direction=desc&per_page=50`, cursor.pulls_etag as string | undefined);
     const seen = new Set<number>();
     if (pulls.status === 200) {
-      cursor.pulls_etag = pulls.etag;
+      // PLA-192: the list's new ETag is kept only once every PR in it was stored. Saved before, a pass that threw
+      // partway (the catch saves the cursor) made the next reads answer 304, and the PRs after the failure (a merge
+      // among them) were never seen until some PR changed the list again.
       for (const pr of pulls.data as Pr[]) {
         const [current] = await db
           .select()
@@ -414,6 +416,7 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
           seen.add(pr.number);
         }
       }
+      cursor.pulls_etag = pulls.etag;
     }
 
     // PLA-14: a GitHub check finishing does not touch the PR's updated_at, and the list may answer 304, so an open
