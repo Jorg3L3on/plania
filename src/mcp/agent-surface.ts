@@ -13,6 +13,9 @@ import { ToolError, findProject, requireTask } from "./queries.js";
 import { writeTx, type Ctx } from "./tx.js";
 import { claim, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
+import { execFile } from "node:child_process";
+import { knownSecrets, scanDelivery } from "../lib/scan/delivery.js";
+import { appEnvOf, projectOf } from "../maquinas/machines.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
 export const SURFACE_WORDS = defineWords({
@@ -125,11 +128,69 @@ async function muestraCheck(
   return { muestra, cambio };
 }
 
+// PLA-I76-2: git with room for a big diff (the default 1 MB buffer would read a large delivery as unreadable).
+const bigGit: GitFn = (args, cwd) =>
+  new Promise((resolve) => {
+    execFile("git", args, { cwd, timeout: 120_000, maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : 1) : 0;
+      resolve({ code, stdout: String(stdout), stderr: String(stderr) });
+    });
+  });
+
+// PLA-I76-2: a delivery with a secret in its diff is refused before anything is written: token shapes, private keys,
+// a real password in a URL, an env file, or any secret value Plania holds (its own environment, the app's env file).
+// The error names file, line and rule, never the value. When the diff cannot be read, the finish goes on with a warning.
+async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, deps: FinishDeps): Promise<{ warning?: string }> {
+  const t = await requireTask(db, p.id, input.key);
+  if (t.kind !== "ticket" || !["code", "bug", "debt"].includes(t.workType ?? "code")) return {};
+  const branch = input.branch?.trim() || t.branch || t.workspace?.branch;
+  if (!branch) return {};
+  let base = p.settings?.release?.from ?? "main";
+  if (t.parentId) {
+    const [parent] = await db.select({ base: tasks.baseBranch }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1);
+    if (parent?.base) base = parent.base;
+  }
+  const repo = repoPathOf(p.slug, p.settings ?? null);
+  const git = deps.git ?? bigGit;
+  await git(["fetch", "--quiet", "origin", base, branch], repo).catch(() => null);
+  let diff: string | null = null;
+  for (const [b, h] of [
+    [`origin/${base}`, `origin/${branch}`],
+    [base, branch],
+    [`origin/${base}`, branch],
+  ] as const) {
+    const r = await git(["diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", `${b}...${h}`], repo).catch(() => null);
+    if (r && r.code === 0) {
+      diff = r.stdout;
+      break;
+    }
+  }
+  if (diff === null) return { warning: `secrets not checked: could not read ${base}...${branch} in ${repo}` };
+  let app: Map<string, string> = new Map();
+  try {
+    app = appEnvOf(await projectOf(db, p.slug)).env.values;
+  } catch {
+    // no app folder on this machine
+  }
+  const findings = scanDelivery(diff, knownSecrets(process.env, app));
+  if (findings.length) {
+    throw new ToolError("SECRET_IN_DIFF", {
+      key: t.key,
+      base,
+      branch,
+      findings: findings.slice(0, 20),
+      hint: "Take the secret out of the code (read it from the environment at run time; keep env files in .gitignore). If an earlier commit holds it, rewrite that commit, force-push the branch, then call finish again. A fake value in a test fixture may end its line with a `gitleaks:allow` comment; a real value is never allowed. Never print or copy the value.",
+    });
+  }
+  return {};
+}
+
 export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const p = await findProject(db, input.project);
+  const secrets = await secretCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
   const checked = await verifyCheck(db, p, input, ctx, deps);
-  const warnings = [sample.warning, checked.warning].filter((w): w is string => !!w);
+  const warnings = [secrets.warning, sample.warning, checked.warning].filter((w): w is string => !!w);
   return writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
     if (t.kind !== "ticket") throw new ToolError("INVALID_TRANSITION", { from: t.status, to: "In review", hint: "finish is for tickets; an initiative closes with set_task" });

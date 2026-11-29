@@ -17,6 +17,7 @@
 // three past misses of QA on the project (the owner disagreed with it), and, with settings.qa.browser and a
 // settings.capture, how to start the test copy and walk through the change in a browser.
 // AUDIT-10: a delivery QA sends back queues one retro (src/runner/retro.ts) when settings.qa.retro is true.
+import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { spawn } from "node:child_process";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -304,10 +305,10 @@ export function parseCounts(out: string): { pass: number | null; fail: number | 
   return { pass: p ? Number(p[1]) : 0, fail: f ? Number(f[1]) : 0 };
 }
 
+// PLA-I76-4: QA notes reach the ticket, the screen and every agent that reads it: scrubbed before they are kept.
 const tailOf = (out: string, lines = 15) =>
   cut(
-    out
-      .replace(ANSI, "")
+    scrubText(out.replace(ANSI, ""), knownSecrets(process.env))
       .split("\n")
       .map((l) => l.trimEnd())
       .filter(Boolean)

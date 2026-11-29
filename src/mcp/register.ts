@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { refuseSecretText } from "./secret-text.js";
 import { branchRoles } from "../camino/roles.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -158,6 +159,8 @@ type WriteInput = { actor: z.infer<typeof actor>; request_id?: string; verbose?:
 // agent and machine and refuses values that disagree) and the idempotency key.
 function writeCtx(tool: string, input: WriteInput, identity: Identity | undefined): Ctx {
   checkSizes(input);
+  // PLA-I76-5: no secret in an agent's words (set_env has its own check, SECRET_LIKE_VALUE).
+  if (tool !== "set_env") refuseSecretText(input);
   let { agent, machine } = input.actor;
   if (identity) {
     if (agent !== undefined && agent !== identity.agent) throw new ToolError("ACTOR_MISMATCH", { field: "agent", expected: identity.agent });
@@ -336,6 +339,23 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     const register = server.registerTool.bind(server);
     server.registerTool = ((name: string, config: { description?: string }, cb: never) =>
       register(name, (config.description ? { ...config, description: personalize(config.description) } : config) as never, cb)) as typeof server.registerTool;
+  }
+
+  // PLA-I76-5: every write tool, whichever module registers it, refuses an agent's text that holds a secret before its
+  // handler runs (writeCtx checks again; the first one to see it answers).
+  {
+    const register = server.registerTool.bind(server);
+    server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (input: unknown, extra: unknown) => unknown) =>
+      register(name, config as never, (config.annotations?.readOnlyHint || name === "set_env"
+        ? cb
+        : (input: unknown, extra: unknown) => {
+            try {
+              refuseSecretText(input);
+            } catch (e) {
+              return fail(e);
+            }
+            return cb(input, extra);
+          }) as never)) as typeof server.registerTool;
   }
 
   // Tools the token may not use are dropped as soon as they are registered, so they never show

@@ -45,7 +45,10 @@ import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
 import { CONSULTA_DENY_RULES, QA_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
 import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } from "./conexiones.js";
-import { runConnections } from "./conexiones-store.js";
+import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
+import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
+import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
+import { appEnvOf } from "../maquinas/machines.js";
 import { kitLines, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
 import { rolePrompt } from "./prompts.js";
 import { runActor } from "./run-actor.js";
@@ -913,6 +916,8 @@ async function endWithoutProcess(db: Q, run: AgentRun, status: "skipped" | "fail
   await db.transaction(async (tx) => {
     await tx.update(agentRuns).set({ status, summary: summary.slice(0, 500), endedAt: now, heldCode: null }).where(eq(agentRuns.id, run.id));
     await releaseLocks(tx, run.id);
+    // PLA-I76-1: a run that ends before its process (or never had one) gives its token back too.
+    await revokeRunToken(tx, run.id);
     // PLA-I67-6: a trial that never started says why (the plan guard, a paused project, its copy could not be made).
     const trialId = trialIdOfRun(run);
     if (trialId) await setTrial(tx, trialId, { status: trialStatusOf(status), summary, finishedAt: now });
@@ -1379,7 +1384,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // the owner asked); only once the owner chose them in Camino.
   const commitHook = !readOnly && role === "taller" ? await commitHooks(db, project, tmp, startBranchOf(project.settings)).catch(() => null) : null;
   // PLA-I75 (Conexiones): the seat's own tools from the catalog, pinned, reading only unless the owner turned a write
-  // tool on (a read-only run gets none). Keys reach the child env only; the config names them as ${NAME}. A trial
+  // tool on (a read-only run gets none). PLA-I76-1: keys never reach the run (sealConnections, below). A trial
   // carries none. A read that fails leaves the run with Plania alone, and the run's events say so.
   const conn = trial
     ? null
@@ -1397,9 +1402,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
       .values({ projectId: project.id, taskKey: run.taskKey, type: "run.connections_skipped", actor: { agent: "plania", session_id: "plania-runner" }, payload: { run_id: run.id, agent: ctx.agent.slug, skipped: conn.skipped } })
       .catch(() => undefined);
   }
-  const pre = [...(commitHook?.PreToolUse ?? []), ...(connHook ? [connHook] : [])];
+  // PLA-I76-2: a run that can write checks every commit, push and PR for secrets before it leaves (patterns, plus every
+  // secret value Plania holds, passed as salted hashes only).
+  const secretHook = readOnly ? null : deliveryHook(tmp, startBranchOf(project.settings), knownSecrets(env, appValuesOf(project)));
+  const pre = [...(secretHook ? [secretHook] : []), ...(commitHook?.PreToolUse ?? []), ...(connHook ? [connHook] : [])];
   const hooks =
-    editHooks || commitHook || connHook
+    editHooks || commitHook || connHook || secretHook
       ? { ...(pre.length ? { PreToolUse: pre } : {}), ...(editHooks?.PostToolUse || commitHook?.PostToolUse ? { PostToolUse: [...(editHooks?.PostToolUse ?? []), ...(commitHook?.PostToolUse ?? [])] } : {}) }
       : undefined;
   // PLA-I2-9: a run of Plania itself also may not reach the live database or apply a migration.
@@ -1409,7 +1417,11 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...(self ? [...laneRules, ...selfRules(liveDatabaseName(env.DATABASE_URL))] : laneRules), ...connDeny]), ...(hooks ? { hooks } : {}) }), { mode: 0o600 });
   const mcpConfigPath = path.join(tmp, "mcp.json");
   // PLA-I67-6: a trial reaches no Plania server at all, so it cannot write to the delivery's ticket.
-  writeFileSync(mcpConfigPath, JSON.stringify(trial ? { mcpServers: {} } : mcpConfig(env.PLANIA_MCP_URL || "http://127.0.0.1:3737/mcp", qa?.browser ? browserServer(env) : null, runSession(run.id), conn?.servers ?? {})), { mode: 0o600 });
+  // PLA-I76-1: keyed servers start through the key launcher (local) or Plania's proxy (remote); no value in the config.
+  const planiaMcpUrl = env.PLANIA_MCP_URL || "http://127.0.0.1:3737/mcp";
+  const sealed = conn ? sealConnections(conn.servers, conn.env, { tmp, planiaMcpUrl }) : {};
+  runModes.set(run.id, readOnly);
+  writeFileSync(mcpConfigPath, JSON.stringify(trial ? { mcpServers: {} } : mcpConfig(planiaMcpUrl, qa?.browser ? browserServer(env) : null, runSession(run.id), sealed)), { mode: 0o600 });
 
   // PLA-I46-12: only this role's packs, written fresh (whatever an earlier run left is cleared first).
   // AUDIT-3: by default they go in a plugin in the run's temp folder, loaded with --plugin-dir, and the worktree is
@@ -1512,7 +1524,10 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   }
   // PLA-I73-5: Taller's heavy commands take turns through the heavy-work queue.
   const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly ? heavyEnv(root, env) : {};
-  const runEnvValue = childEnv(env, { ...tallerEnv, ...heavy, ...(conn?.env ?? {}), PLANIA_RUNNER_TOKEN: token, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+  // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
+  // here either: sealConnections put them in one-shot key files and Plania's proxy.
+  const runToken = await issueRunToken(db, run.id);
+  const runEnvValue = childEnv(env, { ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: runToken, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   // PLA-I2-9: the check behind the deny rules: a run of Plania itself never starts pointed at the live database.
   const selfProblem = self ? selfRunProblem(runEnvValue, cwd, env.DATABASE_URL) : null;
   if (selfProblem) return fail(`fail: ${selfProblem}`);
@@ -1574,6 +1589,15 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   return { kind: "started", runId: run.id, summary: `started${resume ? " (resumed)" : ""}`, taskKey };
 }
 
+// PLA-I76-2: the app env file's values (for the delivery hook's hashed list); none when the app is not on this machine.
+function appValuesOf(project: Project): Map<string, string> {
+  try {
+    return appEnvOf(project).env.values;
+  } catch {
+    return new Map();
+  }
+}
+
 // ---- Finish
 
 type FinishInput = {
@@ -1607,6 +1631,9 @@ const mcpCallsOf = (reader: StreamReader) => {
 
 export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {}): Promise<void> {
   const { run, agent, project, reader, exit } = input;
+  // PLA-I76-1: the run is over; its token stops working before anything else is recorded.
+  runModes.delete(run.id);
+  await revokeRunToken(db, run.id).catch(() => undefined);
   const heads = await askHeadCheck(run.id, input.cwd, deps.git ?? defaultGit);
   if (heads?.moved) {
     await db
@@ -1729,7 +1756,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   if (trialId) {
     const git = deps.git ?? defaultGit;
     const diff = await trialResult(git, repoPathOf(project.slug, project.settings, deps.env ?? process.env), input.cwd).catch(() => null);
-    await setTrial(db, trialId, { status: trialStatusOf(status), summary, afterOutput: result?.resultText?.trim().slice(0, 6000) || null, afterDiff: diff, finishedAt: endedAt });
+    await setTrial(db, trialId, { status: trialStatusOf(status), summary, afterOutput: result?.resultText?.trim() ? scrubText(result.resultText.trim(), knownSecrets(deps.env ?? process.env)).slice(0, 6000) : null, afterDiff: diff ? scrubText(diff, knownSecrets(deps.env ?? process.env)) : diff, finishedAt: endedAt });
     await db.insert(heartbeatRuns).values({ agentId: agent.id, startedAt: run.startedAt ?? run.queuedAt, endedAt, status: status === "stopped" ? "skipped" : status, adapter: RUNNER_ADAPTER, summary: summary.slice(0, 500), taskKey: null });
     await notifyQueue(db);
     return;
@@ -1955,6 +1982,8 @@ export async function sweepOrphans(db: Db, deps: RunnerDeps = {}): Promise<numbe
     });
     n += 1;
   }
+  // PLA-I76-1: a run token whose run is over (a restart, a path that did not revoke it) stops working here.
+  await sweepRunTokens(db).catch(() => undefined);
   return n;
 }
 

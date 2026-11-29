@@ -31,8 +31,10 @@ export function tokenShape(t: TokenRow) {
   };
 }
 
+// PLA-I76-1: a run's own token (run:<id>, src/auth/run-tokens.ts) lives as long as its run; the screen lists the
+// tokens the owner issued.
 export async function listTokens(db: Q) {
-  const rows = await db.select().from(agentTokens).orderBy(sql`${agentTokens.revokedAt} is not null, ${agentTokens.createdAt} desc`);
+  const rows = await db.select().from(agentTokens).where(sql`${agentTokens.name} not like 'run:%'`).orderBy(sql`${agentTokens.revokedAt} is not null, ${agentTokens.createdAt} desc`);
   return rows.map(tokenShape);
 }
 
@@ -74,6 +76,8 @@ export type Identity = {
   // PLA-82 (F-12): the runner names the run it started (X-Plania-Run), so a run whose agent invents its own
   // session_id is still known as its roster agent. It grants nothing a run session in actor.session_id does not.
   runSession?: string;
+  // PLA-I76-1: the run a run token belongs to (its name is run:<id>).
+  runId?: string;
 };
 
 // The live token behind a secret, or null. last_used_at moves at most once a minute.
@@ -88,5 +92,6 @@ export async function findToken(db: Db, secret: string): Promise<Identity | null
   if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 60_000) {
     await db.update(agentTokens).set({ lastUsedAt: sql`now()` }).where(eq(agentTokens.id, row.id));
   }
-  return { tokenId: row.id, agent: row.agent, machine: row.machine, scopes: row.scopes as TokenScope[] };
+  const runId = row.name.startsWith("run:") ? row.name.slice(4) : null;
+  return { tokenId: row.id, agent: row.agent, machine: row.machine, scopes: row.scopes as TokenScope[], ...(runId ? { runId } : {}) };
 }
