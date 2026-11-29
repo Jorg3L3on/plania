@@ -224,10 +224,12 @@ test("I62-3, I64-7, I3-2: Esc steps out one level at a time; one bar: the switch
   for (const t of ["Ahora", "Pedidos", "Tablero", "Ideas", "Diseño", "PRs", "Docs", "Archivo", "Motores", "Borrar"]) assert.ok(!bar.includes(`>${t}<`), `no ${t} in the bar`);
   assert.match(bar, /aria-current="page"[^>]*>Equipo/, "Motores opens from Equipo");
   assert.match(bar, /data-estado="marcha"[^>]*>.*En marcha/);
-  // Paused, the bar shows the state only: no Reanudar, no Pausar.
+  // Paused, the bar shows the state and (PLA-I77-6) Reanudar when it is given; never Pausar.
   const paused = html(h(strip.ProjectBar, { ...base, tab: "todo", paused: true }));
   assert.match(paused, /data-estado="pausa"[^>]*>.*En pausa/);
-  assert.ok(!/Reanudar/.test(paused) && !paused.includes('data-control="pausar"'));
+  assert.ok(!/Reanudar/.test(paused) && !paused.includes('data-control="pausar"'), "no resumeHref (company stopped): no Reanudar");
+  const own = html(h(strip.ProjectBar, { ...base, tab: "todo", paused: true, resumeHref: "/reanudar" }));
+  assert.match(own, /<a class="cor-btn secondary small" data-control="reanudar" href="\/reanudar"[^>]*>Reanudar<\/a>/);
   assert.match(paused, /aria-current="page"[^>]*>Todo/, "Todo is the current door by default");
 });
 

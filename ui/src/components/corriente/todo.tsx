@@ -17,7 +17,7 @@ import { getLanguage, words, type Language } from "@/lib/i18n";
 import { TODO_WORDS } from "@/lib/todo-words";
 import { TramosBoton, TramosHoja } from "./tramos";
 import { tramoWords } from "@/lib/tramo";
-import { pulsoLabel, reanudarLine, pulsoLine, reanudarLabel } from "@/lib/barra";
+import { pulsoLabel, pulsoLine } from "@/lib/barra";
 
 export type TodoLinks = {
   /** Where a row opens (today's view of the thing). */
@@ -405,7 +405,7 @@ export const Todo = ({
 };
 
 // ---- PLA-I64-3: the pulse (board A2). PLA-I77-5: the meta line and the sentence above it are gone; Reanudar or the
-// nudge and the pulse are what the project's head holds.
+// pulse are what the project's head holds (PLA-I77-6: Reanudar lives in the project bar).
 
 const shortDay = (iso: string) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replace(".", "").toUpperCase();
 
@@ -442,22 +442,13 @@ export const PulsoView = ({ pulso }: { pulso: Pulso | null }) => {
 
 export const usePulso = (slug: string) => useQuery({ queryKey: ["pulso", slug], queryFn: () => api.pulso(slug), staleTime: 60_000, refetchInterval: 120_000, retry: 1 });
 
-/** PLA-I3-2: the paused project's one white button, under its sentence. */
-export const ReanudarView = ({ title, href }: { title: string; href: string }) => (
-  <div className="cor-reanudar" data-reanudar>
-    <Link className="cor-btn primary" to={href} data-control="reanudar">
-      {reanudarLabel(title)}
-    </Link>
-    <span className="cor-text">{reanudarLine()}</span>
-  </div>
-);
-
-export const Cabeza = ({ slug, nudge, reanudar }: { slug: string; nudge?: ReactNode; reanudar?: { title: string; href: string } }) => {
+// PLA-I77-6: no Reanudar here; the project bar resumes a paused project.
+export const Cabeza = ({ slug, nudge }: { slug: string; nudge?: ReactNode }) => {
   const q = usePulso(slug);
   return (
     <div className="cor-cabeza" data-cabeza>
       <div className="cor-cabeza-l">
-        {reanudar ? <ReanudarView title={reanudar.title} href={reanudar.href} /> : nudge && <div className="cor-nudge">{nudge}</div>}
+        {nudge && <div className="cor-nudge">{nudge}</div>}
       </div>
       <PulsoView pulso={q.data ?? null} />
     </div>

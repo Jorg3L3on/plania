@@ -408,12 +408,11 @@ export const CorrientePage = () => {
                   {reason.action.label}
                 </Link>
               ) : null;
-            // PLA-I77-5: no meta line or sentence; a paused project's Reanudar, else the nudge, beside the pulse.
+            // PLA-I77-5, -6: the nudge beside the pulse; none while the project is paused (the bar resumes it).
             return (
               <Cabeza
                 slug={p.slug}
-                nudge={nudge}
-                reanudar={pausaDe(paused, p.paused) === "proyecto" ? { title: p.title, href: hojaHref("reanudar", p.slug) } : undefined}
+                nudge={pausaDe(paused, p.paused) === "proyecto" ? undefined : nudge}
               />
             );
           }}
@@ -636,6 +635,7 @@ export const CorrientePage = () => {
       open={project.work.open}
       paused={project.paused}
       pauseHref={hojaHref("pausar", project.slug)}
+      resumeHref={pausaDe(paused, project.paused) === "proyecto" ? hojaHref("reanudar", project.slug) : undefined}
     />
   ) : null;
 

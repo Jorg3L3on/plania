@@ -20,10 +20,8 @@ const page = readFileSync(new URL("../ui/src/pages/corriente.tsx", import.meta.u
 const strip = readFileSync(new URL("../ui/src/components/corriente/strip.tsx", import.meta.url), "utf8");
 
 test("I3-2: the bar's words", () => {
-  assert.deepEqual(words.barState(false), { label: "En marcha", pausar: "Pausar" });
-  assert.deepEqual(words.barState(true), { label: "En pausa", pausar: null });
-  assert.equal(words.reanudarLabel("Filmia"), "Reanudar Filmia");
-  assert.equal(words.REANUDAR_LINE, "Nada arranca hasta que lo reanudes.");
+  assert.deepEqual(words.barState(false), { label: "En marcha", pausar: "Pausar", reanudar: null });
+  assert.deepEqual(words.barState(true), { label: "En pausa", pausar: null, reanudar: "Reanudar" });
   assert.equal(words.todoCount(0), null);
   assert.equal(words.todoCount(1), "1 ABIERTA");
   assert.equal(words.todoCount(7), "7 ABIERTAS");
@@ -53,15 +51,11 @@ test("I3-2, PLA-I77-5: the head holds no meta line and no sentence; the pulse's 
   assert.ok(!out.includes("data-reanudar"), "running: no Reanudar");
 });
 
-test("I3-2: paused, Reanudar <project> is the head's one white button, beside its line", () => {
-  const nudge = h("a", { className: "cor-btn secondary", href: "/x" }, "Sumar a alguien");
-  const out = html(h(todo.Cabeza, { slug: "filmia", nudge, reanudar: { title: "Filmia", href: "/ceo?proyecto=filmia&hoja=reanudar:filmia" } }), withPulso());
-  assert.match(out, /<a class="cor-btn primary" data-control="reanudar" href="\/ceo\?proyecto=filmia&amp;hoja=reanudar:filmia"[^>]*>Reanudar Filmia<\/a><span class="cor-text">Nada arranca hasta que lo reanudes\.<\/span>/);
-  assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1, "one white primary");
-  assert.ok(!out.includes("Sumar a alguien"), "Reanudar takes the nudge's place");
-  // The page passes it only while the project is paused, and keeps the other primaries off then.
-  // F6: with the company stopped too, the banner's one button resumes both, so the head shows no second Reanudar.
-  assert.match(page, /reanudar=\{pausaDe\(paused, p\.paused\) === "proyecto" \? \{ title: p\.title, href: hojaHref\("reanudar", p\.slug\) \} : undefined\}/);
+test("PLA-I77-6: paused, the head shows no Reanudar and no nudge; the bar resumes it", () => {
+  assert.match(page, /resumeHref=\{pausaDe\(paused, project\.paused\) === "proyecto" \? hojaHref\("reanudar", project\.slug\) : undefined\}/);
+  assert.equal((words as Record<string, unknown>).reanudarLabel, undefined);
+  assert.doesNotMatch(page, /reanudar=\{/);
+  assert.match(page, /nudge=\{pausaDe\(paused, p\.paused\) === "proyecto" \? undefined : nudge\}/);
   assert.match(page, /primary=\{!p\.paused && c\.grupo === "toca"/);
   assert.match(page, /primary=\{!p\.paused && !cosas\.grupos\[0\]\?\.cosas\.length\}/);
 });
