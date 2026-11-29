@@ -9,6 +9,9 @@
 // limit. The board's working/queued/waiting text reads the turn, so «Taller trabaja» never shows without a live run.
 // PLA-170: a merged step whose production build failed is not «waiting on the deploy» (that wait would only run out
 // into a vague owner card): it is nobody's until its fix step exists (the watchdog asks for it), then it waits on it.
+// PLA-188: a Ready step an agent's run took and handed back (that run itself set it back to Ready, nothing moved it
+// since) is not «nobody took it»: waking the same agent again changes nothing. It is nobody's with no heal,
+// and the owner's card quotes what the run said.
 // Pure: turnFacts (src/state/turn-facts.ts) reads the facts.
 import { ST } from "./status.js";
 
@@ -19,7 +22,7 @@ export const OUTSIDE_LIMIT_MIN = { ci: 30, photos: 20, review: 30, merge: 15, de
 export type QueueReason = "run_queued" | "agent_busy" | "waits_step" | "qa_queued";
 export type OwnerCard = "question" | "delivery" | "own_step" | "action" | "postponed" | "backlog" | "blocked" | "paused";
 export type OutsideOn = keyof typeof OUTSIDE_LIMIT_MIN | "time";
-export type NobodyWhy = "not_woken" | "held_by_ended_run" | "lease_lapsed" | "sent_back" | "ci_red" | "overdue" | "deploy_failed";
+export type NobodyWhy = "not_woken" | "held_by_ended_run" | "lease_lapsed" | "sent_back" | "ci_red" | "overdue" | "deploy_failed" | "handed_back";
 // What one heal does: wake the agent that works the step (after releasing a hold an ended run left), or nothing
 // (an overdue outside wait has no agent to wake: it goes straight to the owner's card).
 // deploy_fix (PLA-170): ask Taller for the fix of the failed production build (src/api/deploy-fix.ts arregloDePaso).
@@ -31,7 +34,8 @@ export type Turn =
   | { turn: "owner"; card: OwnerCard; detail: string | null }
   | { turn: "outside"; on: OutsideOn; until: string | null }
   | { turn: "failed"; detail: string | null };
-export type Nobody = { turn: "nobody"; why: NobodyWhy; heal: Heal; agent: string | null };
+// detail: what the run said when it handed the step back (handed_back).
+export type Nobody = { turn: "nobody"; why: NobodyWhy; heal: Heal; agent: string | null; detail?: string | null };
 export type TurnOrNobody = Turn | Nobody;
 export const TURNS = ["agent_working", "agent_queued", "owner", "outside", "failed"] as const;
 
@@ -70,6 +74,9 @@ export type TurnInput = {
   workerBusy: boolean;
   // PLA-170: the production build that carries this step's merge failed; fix: the Taller step asked for it, if any.
   deployFailed?: { fix: string | null } | null;
+  // PLA-188: the newest move to Ready was a runner run's own (it handed the step back); agent: that run's agent; text: its
+  // newest warn/fail result on the step, written by the same session.
+  handedBack?: { agent: string; text: string | null } | null;
 };
 
 const plus = (d: Date | null, minutes: number, now: Date) => new Date((d ?? now).getTime() + minutes * MIN);
@@ -107,6 +114,7 @@ export function turnOf(f: TurnInput, now: Date): TurnOrNobody | null {
       if (f.personOwned) return { turn: "owner", card: "own_step", detail: null };
       const t = typed() ?? waitsStep();
       if (t) return t;
+      if (f.handedBack) return { turn: "nobody", why: "handed_back", heal: { kind: "none" }, agent: f.handedBack.agent, detail: f.handedBack.text };
       if (f.etapa === "devuelto") return f.workerBusy ? { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null } : nobody("sent_back", wake("sent back, nobody took it"));
       if (f.workerBusy) return { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null };
       return nobody("not_woken", wake("ready, no wake reached it"));

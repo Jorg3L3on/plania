@@ -3,13 +3,13 @@
 // questions, blockers, and the board's stage of each ticket (projectEtapas, passed in).
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agentRuns, agents, blockers, envStates, pullRequests, questions, taskBlockers, tasks, type Actor, type Agent, type Project } from "../db/schema.js";
+import { agentRuns, agents, blockers, envStates, events, pullRequests, questions, results, taskBlockers, tasks, type Actor, type Agent, type Project } from "../db/schema.js";
 import { carries } from "../api/deploy-fix.js";
 import { readDeployTruth } from "../jobs/deploy-truth.js";
 import { typedBlockerOpen } from "../mcp/blockers.js";
 import { loadSettings, roleOf } from "../runner/limits.js";
 import { isRunSession, sessionsOf } from "../runner/run-session.js";
-import { serviceAgent } from "../runner/events.js";
+import { agentOfActor, serviceAgent } from "../runner/events.js";
 import { ST, SETTLED, sqlNotIn } from "./status.js";
 import { turnOf, type TurnInput, type TurnOrNobody } from "./turn.js";
 import { notPersonOwned, parentNotOnHold, workable } from "./workable.js";
@@ -94,6 +94,42 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
     }
   }
 
+  // PLA-188: Ready steps a run handed back: the move that made the current Ready (a status write, a claim release, or the
+  // lease reaper's) was written by a runner run's session, and that run's agent is the one that works the step (a PO
+  // making a step Ready for Taller is not a hand-back). What it said: its newest warn/fail result on the step, written
+  // by that same session. A run still live on it wins in turnOf; a later move (the owner's, a heal's) is not a hand-back.
+  const handedBack = new Map<string, { agent: string; text: string | null }>();
+  const ready = rows.filter((r) => r.status === ST.ready);
+  if (ready.length) {
+    const readyIds = sql.join(ready.map((r) => sql`${r.id}::uuid`), sql`, `);
+    const moves = (
+      await db.execute<{ task_id: string; session: string | null; at: Date }>(sql`
+        select distinct on (e.task_id) e.task_id, e.actor->>'session_id' as session, e.created_at as at from ${events} e
+        where e.task_id in (${readyIds}) and e.type in ('task.status', 'claim.released', 'claim.expired') and e.payload->>'to' = ${ST.ready}
+        order by e.task_id, e.created_at desc, e.id desc`)
+    ).rows.filter((m) => {
+      // The move that made the current Ready (a reaper's or a heal's is the system's, never a run's).
+      const changed = ready.find((r) => r.id === String(m.task_id))?.statusChangedAt;
+      return isRunSession(m.session) && !!changed && new Date(m.at).getTime() >= changed.getTime() - 5_000;
+    });
+    if (moves.length) {
+      const said = (
+        await db.execute<{ task_id: string; session: string; cite: string }>(sql`
+          select distinct on (r.task_id, r.actor->>'session_id') r.task_id, r.actor->>'session_id' as session, r.cite from ${results} r
+          where r.task_id in (${readyIds}) and r.verdict in ('warn', 'fail') and r.actor->>'session_id' in (${sql.join(moves.map((m) => sql`${m.session}`), sql`, `)})
+          order by r.task_id, r.actor->>'session_id', r.created_at desc`)
+      ).rows;
+      const keyOf = new Map(ready.map((r) => [r.id, r.key]));
+      for (const m of moves) {
+        const agent = await agentOfActor(db, { agent: "", session_id: m.session! } as Actor);
+        const key = keyOf.get(String(m.task_id));
+        if (!agent || !key) continue;
+        const text = said.find((x) => String(x.task_id) === String(m.task_id) && x.session === m.session)?.cite.trim() || null;
+        handedBack.set(key, { agent: agent.slug, text });
+      }
+    }
+  }
+
   const live = new Map<string, (typeof runs)[number]>();
   const queued = new Map<string, (typeof runs)[number]>();
   for (const r of runs) {
@@ -138,6 +174,7 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       worker: worker?.slug ?? null,
       workerBusy: !!worker && busy.has(worker.id),
       deployFailed: failedOf.get(t.id) ?? null,
+      handedBack: worker && handedBack.get(t.key)?.agent === worker.slug ? handedBack.get(t.key)! : null,
     };
     const turn = turnOf(input, now);
     return turn ? [{ key: t.key, id: t.id, title: t.title, status: t.status, statusChangedAt: input.statusChangedAt, turn, worker }] : [];

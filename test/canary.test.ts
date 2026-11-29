@@ -326,6 +326,43 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
+  test("PLA-188: Taller takes the step, cannot finish, says why and sets it back to Ready; Plania does not wake it again and the owner's card quotes it", async () => {
+    let first = true;
+    const said = "No pude reproducir el fallo: no tengo acceso al log del build del host.";
+    const taller = async (run: Run, w: World) => {
+      if (first && run.key) {
+        first = false;
+        await run.call("start", { project: run.project, key: run.key, workspace: { worktree_path: run.workspace!.path, branch: run.workspace!.branch } });
+        await run.call("add_result", { project: run.project, key: run.key, kind: "verify", verdict: "warn", cite: said });
+        const t = await run.call("get_task", { project: run.project, key: run.key });
+        await run.call("set_task", { project: run.project, key: run.key, status: "Ready", version: t.version });
+        await run.call("thread_post", { project: run.project, thread: run.project, body: "Devolví el paso: sin el log del build no puedo seguir." });
+        return "Devolví el paso a Listo.";
+      }
+      return SCRIPTS.taller!(run, w);
+    };
+    await row("npm", { scripts: { taller } }, async (w) => {
+      await pedir(w);
+      await asiEs(w);
+      await meGusta(w);
+      await construir(w);
+      await w.until("the first Taller run over, its step back in Ready", async () => !first && (await liveRuns(w)) === 0 && (await w.task(w.stepKey!))?.status === "Ready", 8);
+      const card = async () => (await w.one(`select id, question from questions where project_id = $1 and answered_at is null and question like '%devolvió sin terminar%'`, [w.pid])) as { id: string; question: string } | null;
+      await w.until("the owner's card quoting what Taller said", async () => !!(await card()), 8);
+      assert.ok((await card())!.question.includes(said), (await card())!.question);
+      assert.equal(await runsOn(w, w.stepKey!), 1, "Taller is not woken again on a step it handed back");
+      const heal = (await w.one(`select payload from events where project_id = $1 and type = 'turn.healed' order by id limit 1`, [w.pid]))!.payload;
+      assert.deepEqual([heal.reason, heal.heal, heal.woke], ["handed_back", "none", false]);
+      const vague = (await raw.query("select question from questions where project_id = $1 and question like '%nadie lo tomó%'", [w.pid])).rows;
+      assert.deepEqual(vague, [], "no «estaba listo y nadie lo tomó» card");
+      // The owner gives what was missing; Taller wakes on the answer and delivers.
+      const r = await w.click("responder", `/api/projects/${w.slug}/questions/${(await card())!.id}/answer`, { answer: "El log dice: falta la variable de la base en producción." });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      await w.until("Taller back on the step after the answer", async () => (await runsOn(w, w.stepKey!)) >= 2, 6);
+      assert.deepEqual(w.fakeErrors, []);
+    });
+  });
+
   test("PLA-166/168: the app compiles slowly on its first start; the check-up measures it, El Probador waits that long and the photos come", async () => {
     await row("npm", {}, async (w) => {
       // Every new copy answers 200 s after its start (fast clock): longer than the old fixed 180 s wait.

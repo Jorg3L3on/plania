@@ -10,6 +10,7 @@
 //                                             route makes a Ready PO ticket instead, which wakes the PO
 //   ticket → Merged, Released or Done          wakes Taller, on the first Ready ticket it was blocking (PLA-15)
 //   a runner run's lease expired (reaper)      wakes Taller (or the PO that owns it), on that ticket (PLA-16)
+//   a run moving its own ticket to Ready        wakes nobody: it handed it back (PLA-188, src/state/turn.ts)
 // A run that ended in fail holding its ticket is not an event: src/runner/failed.ts sweeps it each tick.
 // The hook runs inside writeTx, in the same transaction as the write, and only queues: it inserts an
 // agent_runs row with status queued. The heartbeat job's drainQueue starts it through every runner
@@ -341,6 +342,7 @@ export async function onWriteEvent(
   task: TaskRef,
   payload: Record<string, unknown>,
   env: NodeJS.ProcessEnv = process.env,
+  actor?: Actor | null,
 ): Promise<EventWake | null> {
   if (!WATCHED.has(type) || !eventWakesEnabled(env)) return null;
   // PLA-I49-6: a project's runs coming back also wake the Artist or Research who own a Ready request of the owner's
@@ -348,6 +350,9 @@ export async function onWriteEvent(
   if (type === "project.runs_resumed") await wakeReadyOwners(tx, project);
   const target = await targetOf(tx, project, type, task, payload);
   if (!target) return null;
+  // PLA-188: a run that sets its own step back to Ready handed it back unsolved; waking the same agent on it again
+  // changes nothing (twice on one step, seen 2026-11-29). The owner's card for it comes from the watchdog.
+  if (type === "task.status" && payload.to === ST.ready && target.agent && isRunSession(actor?.session_id) && (await agentOfActor(tx, actor))?.id === target.agent.id) return null;
   return queueWake(tx, project, task, target, type);
 }
 

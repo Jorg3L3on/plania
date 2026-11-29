@@ -150,3 +150,123 @@ test("with wakes off the watchdog does nothing", async () => {
   assert.deepEqual(s, { projects: 0, items: 0, nobody: 0, healed: 0, cards: 0 });
   assert.equal((await raw.query(`select count(*)::int as n from events where type = 'turn.healed' and task_key = $1`, [key])).rows[0].n, 0);
 });
+
+// PLA-188: a Taller run claimed the step, could not finish, wrote a warn result and set it back to Ready itself.
+async function handedBack(key: string, opts: { cite?: string; citeBy?: string } = {}) {
+  const id = randomUUID();
+  const session = runSession(id);
+  await raw.query(
+    `insert into agent_runs (id, agent_id, project_id, role, status, summary, task_key, work_key, trigger, started_at, ended_at)
+     values ($1, $2, $3, 'taller', 'ok', 'ok: success, 9 turns', $4, 'task:' || $4, 'event', now() - interval '10 minutes', now() - interval '1 minute')`,
+    [id, taller, pid, key],
+  );
+  await raw.query(`update tasks set status = 'Ready', owner = null, lease_until = null, status_changed_at = now() - interval '2 minutes' where key = $1`, [key]);
+  await moveToReady(key, session, "2 minutes");
+  if (opts.cite !== undefined)
+    await raw.query(
+      `insert into results (task_id, kind, verdict, cite, actor, created_at) select id, 'verify', 'warn', $2, jsonb_build_object('agent', 'taller-micasa', 'session_id', $3::text), now() - interval '3 minutes' from tasks where key = $1`,
+      [key, opts.cite, opts.citeBy ?? session],
+    );
+  return session;
+}
+const moveToReady = (key: string, session: string, ago: string) =>
+  raw.query(
+    `insert into events (project_id, task_id, task_key, type, actor, payload, created_at)
+     select project_id, id, key, 'task.status', jsonb_build_object('agent', 'x', 'session_id', $2::text), '{"from":"In progress","to":"Ready"}'::jsonb, now() - $3::interval from tasks where key = $1`,
+    [key, session, ago],
+  );
+
+test("a step a run handed back with a reason is not «nobody took it»: no second wake, and the card quotes the run (PLA-188)", async () => {
+  const key = await ticket("Arreglar la construcción");
+  await handedBack(key, { cite: "No pude reproducir el fallo: sin acceso al log del build del host (MIC-12)." });
+  const row = await turnOfKey(key);
+  assert.equal(row.turn?.turn === "nobody" && row.turn.why, "handed_back");
+  assert.equal(row.turn?.turn === "nobody" && row.turn.heal.kind, "none");
+
+  const t0 = new Date();
+  await sweepTurns(db, t0, ON);
+  let s = await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
+  assert.equal(s.healed, 1);
+  const healed = (await raw.query(`select payload from events where type = 'turn.healed' and task_key = $1`, [key])).rows;
+  assert.deepEqual([healed[0].payload.reason, healed[0].payload.heal, healed[0].payload.woke], ["handed_back", "none", false]);
+  assert.equal((await raw.query(`select count(*)::int as n from agent_runs where status = 'queued'`)).rows[0].n, 0, "the same agent is not woken again");
+
+  s = await sweepTurns(db, new Date(t0.getTime() + 6 * MIN), ON);
+  assert.equal(s.cards, 1);
+  const q = (await raw.query(`select q.question from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows;
+  assert.equal(q.length, 1);
+  assert.match(q[0].question, /^.+ tomó «Arreglar la construcción» y lo devolvió sin terminar\. Dijo: «No pude reproducir el fallo: sin acceso al log del build del host\.»/);
+  assert.doesNotMatch(q[0].question, /nadie lo tomó|despertó/);
+  assert.doesNotMatch(q[0].question, /MIC-|[A-Z]{2,}-\d/, "no ticket key in the owner's words");
+});
+
+test("only the run's own move and its own result count: a later move by someone else is woken as before (PLA-188)", async () => {
+  // A warn written by another session is not what this run said; the runner's summary is not either.
+  const other = await ticket("Con un aviso ajeno");
+  await handedBack(other, { cite: "aviso de otra sesión", citeBy: "s-other" });
+  const t1 = (await turnOfKey(other)).turn;
+  assert.deepEqual(t1?.turn === "nobody" && [t1.why, t1.detail], ["handed_back", null]);
+  // The owner (or a heal) moved it to Ready after the run: the newest move is not a hand-back.
+  const later = await ticket("Listo más tarde");
+  await handedBack(later, { cite: "algo" });
+  await moveToReady(later, "s-owner", "30 seconds");
+  const t2 = (await turnOfKey(later)).turn;
+  assert.equal(t2?.turn === "nobody" && t2.why, "not_woken");
+  // Handed back once, taken again, and the second hold's lease ran out: the reaper's Ready is not the old hand-back.
+  const reaped = await ticket("Reservado otra vez");
+  await handedBack(reaped, { cite: "la primera vez" });
+  await raw.query(`update tasks set status_changed_at = now() where key = $1`, [reaped]);
+  await raw.query(
+    `insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'claim.expired', '{"agent":"plania","session_id":"system"}'::jsonb, '{"from":"In progress","to":"Ready"}'::jsonb from tasks where key = $1`,
+    [reaped],
+  );
+  const t3 = (await turnOfKey(reaped)).turn;
+  assert.equal(t3?.turn === "nobody" && t3.why, "not_woken");
+  // A PO's run making a Taller step Ready is the PO's job, not a hand-back: Taller is still woken for it.
+  const poId = (await raw.query(`select id from agents where role = 'product-owner' limit 1`)).rows[0]?.id;
+  assert.ok(poId, "the seed has a product owner");
+  const byPo = await ticket("Listo por el PO");
+  const runId = randomUUID();
+  await raw.query(`insert into agent_runs (id, agent_id, project_id, role, status, task_key, work_key, trigger, started_at, ended_at) values ($1, $2, $3, 'product-owner', 'ok', $4, 'task:' || $4, 'event', now(), now())`, [runId, poId, pid, byPo]);
+  await raw.query(`update tasks set status_changed_at = now() where key = $1`, [byPo]);
+  await moveToReady(byPo, runSession(runId), "0 seconds");
+  const t4 = (await turnOfKey(byPo)).turn;
+  assert.equal(t4?.turn === "nobody" && t4.why, "not_woken");
+  // With nothing said, the card still names the hand-back, with no quote and no «despertó».
+  const t0 = new Date();
+  await sweepTurns(db, t0, ON);
+  await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
+  await sweepTurns(db, new Date(t0.getTime() + 6 * MIN), ON);
+  const q = (await raw.query(`select q.question from questions q join tasks t on t.id = q.task_id where t.key = $1`, [other])).rows;
+  assert.equal(q.length, 1);
+  assert.match(q[0].question, /tomó «Con un aviso ajeno» y lo devolvió sin terminar\. Plania no lo vuelve/);
+});
+
+test("Taller setting its own step back to Ready does not queue a wake for Taller; another session's move does (PLA-188)", async () => {
+  const { setTask } = writes as unknown as { setTask: (...a: unknown[]) => Promise<unknown> };
+  const before = process.env.PLANIA_EVENT_WAKES;
+  process.env.PLANIA_EVENT_WAKES = "1";
+  try {
+    const moveBack = async (title: string, actor: { agent: string; session_id: string }) => {
+      const key = await ticket(title);
+      const v = (await raw.query(`update tasks set status = 'In progress', owner = $2::jsonb, lease_until = now() + interval '20 minutes' where key = $1 returning version`, [key, JSON.stringify(actor)])).rows[0].version;
+      await setTask(db, { project: "micasa", key, status: "Ready", version: v } as never, { actor });
+      return key;
+    };
+    const wakes = async (key: string) => (await raw.query(`select count(*)::int as n from events where type = 'wake.queued' and task_key = $1`, [key])).rows[0].n;
+    // The run is over by the time its write lands (as in a run's last calls): nothing coalesces the wake away.
+    const id = randomUUID();
+    await raw.query(
+      `insert into agent_runs (id, agent_id, project_id, role, status, task_key, work_key, trigger, started_at, ended_at) values ($1, $2, $3, 'taller', 'ok', 'x', 'task:x', 'event', now(), now())`,
+      [id, taller, pid],
+    );
+    const own = await moveBack("Devuelto por su run", { agent: "taller-micasa", session_id: runSession(id) });
+    assert.equal(await wakes(own), 0, "no wake for the agent that handed it back");
+    assert.equal(((await turnOfKey(own)).turn as { why?: string }).why, "handed_back");
+    const others = await moveBack("Devuelto por otra sesión", A.actor);
+    assert.equal(await wakes(others), 1, "a move by another session still wakes Taller");
+  } finally {
+    if (before === undefined) delete process.env.PLANIA_EVENT_WAKES;
+    else process.env.PLANIA_EVENT_WAKES = before;
+  }
+});
