@@ -291,3 +291,4 @@
   .cam-chiprow { grid-template-columns: minmax(0, 1fr); }
   .cam-chiprow > small { padding-top: 0; }
 }
+.cam-sec-v .cam-chip { margin-left: 8px; }

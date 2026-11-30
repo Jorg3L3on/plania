@@ -96,7 +96,8 @@ export function sentenceOf(wf: Workflow, language: Language = getLanguage()): st
   if (wf.on.dispatch) when.push(w.dispatch);
   const steps = wf.jobs.flatMap((j) => j.steps).filter((s) => !isSetup(s) && !s.off).length;
   const services = [...new Set(wf.jobs.flatMap((j) => j.services ?? []))];
-  const names = wf.checkNames.filter((n) => n !== "ci-ok" || wf.checkNames.length === 1);
+  // A check only turns a PR red when the workflow runs on PRs.
+  const names = wf.on.pr ? wf.checkNames.filter((n) => n !== "ci-ok" || wf.checkNames.length === 1) : [];
   return w.full(when.length ? w.join(when) : w.never, steps, services, names);
 }
 
@@ -167,9 +168,7 @@ export const FLUJOS_WORDS = defineWords({
         when.charAt(0).toUpperCase() +
         when.slice(1) +
         (services.length ? ", con " + services.join(" y ") + "," : "") +
-        " corre " +
-        steps +
-        (steps === 1 ? " revisión." : " revisiones.") +
+        (steps ? " corre " + steps + (steps === 1 ? " revisión." : " revisiones.") : " prepara la máquina y termina.") +
         (names.length ? " Si una falla, " + (names.length === 1 ? "la prueba «" + names[0] + "» se pone" : "las pruebas «" + names.join("», «") + "» se ponen") + " en rojo." : ""),
     },
   },
@@ -196,9 +195,7 @@ export const FLUJOS_WORDS = defineWords({
         when.charAt(0).toUpperCase() +
         when.slice(1) +
         (services.length ? ", with " + services.join(" and ") + "," : "") +
-        " it runs " +
-        steps +
-        (steps === 1 ? " check." : " checks.") +
+        (steps ? " it runs " + steps + (steps === 1 ? " check." : " checks.") : " it prepares the machine and stops.") +
         (names.length ? " If one fails, " + (names.length === 1 ? "the check «" + names[0] + "» turns" : "the checks «" + names.join("», «") + "» turn") + " red." : ""),
     },
   },

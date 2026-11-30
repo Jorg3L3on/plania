@@ -440,7 +440,7 @@ function useRequire(r: CaminoRead, cambios: Cambios) {
   const stagedRule = (b: string) => (cambios.staged(`rule:${b}`) as { rule: BranchRule } | undefined)?.rule;
   const write = (lists: Record<string, string[]>, rules: Record<string, BranchRule | null>) => {
     const next = { ...req, ...lists };
-    const label = pruebasWords().label.required(Object.keys(lists).join(", "));
+    const label = pruebasWords().label.required(Object.keys(next).filter((k) => !same(next[k]!, orig(k))).join(", ") || Object.keys(lists).join(", "));
     if (Object.keys(next).every((k) => same(next[k]!, orig(k)))) cambios.drop("required");
     else cambios.stage({ key: "required", change: { kind: "config", label, patch: { required_checks: next } }, dest: "plania", from: Object.entries(r.config.required_checks).map(([k, v]) => `${k}: ${v.join(", ") || "—"}`).join(" · ") || "—", to: Object.entries(next).map(([k, v]) => `${k}: ${v.join(", ") || "—"}`).join(" · ") });
     // On a repo with rules, the branch's ruleset carries the checks (applied after the record, in the set's order).
@@ -453,7 +453,9 @@ function useRequire(r: CaminoRead, cambios: Cambios) {
       }
       const rule = rules[b] ?? stagedRule(b) ?? r.config.rules[b] ?? DEFAULT_RULE;
       const protects = !!r.config.rules[b]?.on || protectedOn(r, b);
-      cambios.stage({ key: `rule:${b}`, change: { kind: "ruleset", label: protects ? pw.label.rule(b) : pw.label.protectRequire(b, nextList.join(", ") || "—"), branch: b, rule: { ...rule, on: true } }, dest: "github", from: orig(b).join(", ") || "—", to: nextList.join(", ") || "—" });
+      // PLA-I78-2: a new ruleset's line names every rule it brings, as confirmed.
+      const extra = landingOf(r, b).kind === "new" ? [rule.pr ? pw.exigir.words.pr : null, rule.nodel ? pw.exigir.words.nodel : null, rule.nodel ? pw.exigir.words.noforce : null, pw.exigir.words.nobypass].filter(Boolean).join(" · ") : "";
+      cambios.stage({ key: `rule:${b}`, change: { kind: "ruleset", label: protects ? pw.label.rule(b) : pw.label.protectRequire(b, nextList.join(", ") || "—"), branch: b, rule: { ...rule, on: true } }, dest: "github", from: orig(b).join(", ") || "—", to: (nextList.join(", ") || "—") + (extra ? " · " + extra : "") });
     }
   };
   /** PLA-I78-2: a branch whose first tick creates a Plania ruleset: confirm what it brings before staging. */
@@ -518,7 +520,7 @@ const Exigir = ({ r, cambios, req, onSeeFlow }: { r: CaminoRead; cambios: Cambio
               return (
                 <li key={x.id} className="cam-find" data-regla-gh={x.name}>
                   <i className={cls("cam-dot", ghost.length ? "warn" : "ok")} aria-hidden />
-                  <span className="cam-find-t">{ghost.length ? w.leftover(x.name, on ? w.on : w.off, pruebasWords().quoted(ghost)) : w.ruleLine(x.name, on ? w.on : w.off, x.required_checks.join(", ") || "—")}</span>
+                  <span className="cam-find-t">{ghost.length ? w.leftover(x.name, on ? w.on : w.off, pruebasWords().quoted(ghost)) : (x.required_checks.length ? w.ruleLine(x.name, on ? w.on : w.off, x.required_checks.join(", ")) : w.ruleNoChecks(x.name, on ? w.on : w.off))}</span>
                   <span className="cam-find-s">{ghost.length ? (on ? w.leftoverOn : w.leftoverOff) : ruleWords(x).map((y) => ruleWord(y)).join(" · ")}</span>
                   {ghost.length > 0 && !x.plania && (
                     <span className="cam-find-a">
@@ -800,13 +802,14 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const f = (cambios.staged("deps") as { patch: { deps: DepsForm } } | undefined)?.patch.deps ?? orig;
   // The ecosystems the file already lists (never invented); a repo without a file gets the one its scripts show.
   const fileEcos = [...new Set((file?.entries ?? []).map((e) => e.ecosystem).filter((e) => e && e !== "github-actions"))];
-  const ecosystems = [...(fileEcos.length ? fileEcos : r.discovery?.mac.scripts ? ["npm"] : []), ...(f.actions ? ["github-actions"] : [])];
+  const baseEcos = fileEcos.length ? fileEcos : ["npm"];
+  const ecosOf = (x: DepsForm) => [...baseEcos, ...(x.actions ? ["github-actions"] : [])];
   const required = (f.target && r.config.required_checks[f.target]?.length) || g?.rules.list.some((x) => x.enforcement === "active" && x.required_checks.length && f.target && x.branches.includes(f.target));
   const set = (patch: Partial<DepsForm>) => {
     const next = { ...f, ...patch };
     if (!required) next.auto_patch = false;
     cambios.stage({ key: "deps", change: { kind: "config", label: pw.label.depsCfg, patch: { deps: next } }, dest: "plania", from: orig.on ? `${orig.interval} → ${orig.target}` : "—", to: next.on ? `${next.interval} → ${next.target}` : "—" });
-    stage(DEPS_FILE, existing, next.on ? dependabotYml(next, ecosystems.length || next.actions ? (next.actions ? [...new Set([...ecosystems.filter((e) => e !== "github-actions"), "github-actions"])] : ecosystems.filter((e) => e !== "github-actions")) : ["npm"]) : existing ? null : "", pw.label.deps);
+    stage(DEPS_FILE, existing, next.on ? dependabotYml(next, ecosOf(next)) : existing ? null : "", pw.label.deps);
     if (!next.on && !existing) cambios.drop(`file:${DEPS_FILE}`);
     const autoNow = g?.workflow_files.find((x) => x.path === AUTO_FILE)?.text ?? "";
     if (next.on && next.auto_patch) stage(AUTO_FILE, autoNow, AUTO_PATCH_YML, pw.label.autoMerge);
@@ -821,13 +824,13 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const versions = !file ? w.noFile : !versionUpdatesOn(file) ? w.offLimit : w.fileOn(w.intervals[orig.interval] ?? orig.interval, [...new Set(file.entries.filter((e) => e.limit !== 0).map((e) => e.ecosystem))].join(", "), orig.target ?? def);
   const unread = (["alerts", "fixes"] as const).map((k) => sec?.[k]).find((x) => x?.state === "unknown");
   const integ = r.config.model === "integ" ? r.config.branches.integration : null;
-  const SecRow = ({ k }: { k: SecSetting }) => {
+  const secRow = (k: SecSetting) => {
     const st = stateOf(k);
     const reason = sec?.[k].reason ?? null;
     const isStaged = staged(k) !== undefined;
     const blocked = k === "fixes" && st !== "on" && stateOf("alerts") !== "on";
     return (
-      <div className="cam-sec-row" data-seguridad={k} data-estado={st}>
+      <div key={k} className="cam-sec-row" data-seguridad={k} data-estado={st}>
         <span className="cam-sec-v">
           <b>{what(k)}</b>: <span className={st === "on" ? "ok-t" : st === "off" ? "warn-t" : "bad-t"}>{w.state[st]}</span>
           {k === "fixes" && sec?.fixes.paused && st === "on" ? ` · ${w.state.paused}` : ""}
@@ -856,7 +859,7 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
       {g && (
         <section className="cam-sec" aria-label={w.secTitle} data-seguridad-gh>
           <h4 className="cam-door-h">{w.secTitle}</h4>
-          <SecRow k="alerts" />
+          {secRow("alerts")}
           {stateOf("alerts") === "on" && sec?.alerts.state === "on" && (
             <div className="cam-sevs" data-alertas-abiertas={sec.open ? sec.open.critical + sec.open.high + sec.open.medium + sec.open.low : "sin-leer"}>
               {sec.open ? (
@@ -875,7 +878,7 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
               )}
             </div>
           )}
-          <SecRow k="fixes" />
+          {secRow("fixes")}
           <div className="cam-sec-row" data-seguridad="versions" data-estado={file && versionUpdatesOn(file) ? "on" : "off"}>
             <span className="cam-sec-v">
               <b>{w.versions}</b>: <span className={file && versionUpdatesOn(file) ? "ok-t" : "warn-t"}>{versions}</span>
