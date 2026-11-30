@@ -46,7 +46,7 @@ export function newEnv(existing: CaminoEnv[], kind: EnvKind, name: string, branc
 }
 
 /** PLA-I79-10: a production environment with no server yet: nothing is published anywhere, so it has no database,
- * gates or copy to talk about, and Resumen raises no production warning for it. */
+ * checks or copy to talk about, and Resumen raises no production warning for it. */
 export const notLiveYet = (e: Pick<CaminoEnv, "kind" | "server" | "record">, recs: { env: string; commit: string | null; deployed_at: string | null }[] = []): boolean => {
   if (e.kind !== "produccion" || e.server.provider) return false;
   // A record that says it runs something means it is published, even if nobody named the server here.
@@ -415,11 +415,11 @@ export const ENTORNOS_WORDS = defineWords({
     when: "Cuándo se migra",
     whenOpts: {
       // PLA-I79-2: «paso» is read as «build»; its name stays only for the review of an old value.
-      paso: { name: "En la construcción", sub: "" },
+      paso: { name: "En la construcción", sub: "El servicio construye la versión y su script de construcción corre las migraciones." },
       build: { name: "En la construcción", sub: "El servicio construye la versión y su script de construcción corre las migraciones." },
       llegar: { name: "Plania tras publicar", sub: "Cuando una publicación se fusiona, Plania migra esta base (con una copia antes)." },
       mano: { name: "A mano", sub: "Alguien corre la migración. Fácil de olvidar." },
-      nunca: { name: "Al arrancar la app", sub: "" },
+      nunca: { name: "Al arrancar la app", sub: "Cada reinicio o copia de la app migraría a la vez." },
     } as Record<MigrateWhen, { name: string; sub: string }>,
     whenSeen: (file: string, line: string) => `Lo vi en ${file}: ${line}`,
     whenPlania: "Lo hace Publicar: migra la copia después de fusionar.",
@@ -467,7 +467,7 @@ export const ENTORNOS_WORDS = defineWords({
     who: { deploy: "el despliegue migra producción", owner: "tú migras producción a mano", none: "no hay base que migrar" } as Record<string, string>,
     vars: "Variables",
     varsHint: "Nombres que el código lee y los de .env.example, contra el servicio; nunca los valores.",
-    varKind: { needed: "", test: "de prueba", platform: "la pone la plataforma", optional: "opcional" } as Record<string, string>,
+    varKind: { needed: "necesaria", test: "de prueba", platform: "la pone la plataforma", optional: "opcional" } as Record<string, string>,
     varOnlyExample: "solo en .env.example",
     varPickProject: "Elige el proyecto del servicio arriba para comparar sus variables.",
     varScanned: (read: number, total: number) => `Leí ${read} de ${total} archivos del código.`,
@@ -623,11 +623,11 @@ export const ENTORNOS_WORDS = defineWords({
     appliedNeon: "On Neon only the migrations table is counted; nothing else.",
     when: "When it migrates",
     whenOpts: {
-      paso: { name: "In the build", sub: "" },
+      paso: { name: "In the build", sub: "The service builds the version and its build script runs the migrations." },
       build: { name: "In the build", sub: "The service builds the version and its build script runs the migrations." },
       llegar: { name: "Plania after releasing", sub: "When a release merges, Plania migrates this database (backing it up first)." },
       mano: { name: "By hand", sub: "Someone runs the migration. Easy to forget." },
-      nunca: { name: "When the app starts", sub: "" },
+      nunca: { name: "When the app starts", sub: "Every restart or copy of the app would migrate at once." },
     } as Record<MigrateWhen, { name: string; sub: string }>,
     whenSeen: (file: string, line: string) => `Seen in ${file}: ${line}`,
     whenPlania: "Release does it: it migrates the copy after merging.",
@@ -674,7 +674,7 @@ export const ENTORNOS_WORDS = defineWords({
     who: { deploy: "the deploy migrates production", owner: "you migrate production by hand", none: "there is no database to migrate" } as Record<string, string>,
     vars: "Variables",
     varsHint: "Names the code reads and .env.example's, against the service; never the values.",
-    varKind: { needed: "", test: "test only", platform: "set by the platform", optional: "optional" } as Record<string, string>,
+    varKind: { needed: "needed", test: "test only", platform: "set by the platform", optional: "optional" } as Record<string, string>,
     varOnlyExample: "only in .env.example",
     varPickProject: "Pick the service's project above to compare its variables.",
     varScanned: (read: number, total: number) => `Read ${read} of ${total} code files.`,

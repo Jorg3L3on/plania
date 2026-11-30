@@ -266,7 +266,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   // PLA-132: «Fusionar desde Plania» (settings.release.mode), moved here from Ajustes.
   const release = r.settings.release;
   const merge = ((cambios.staged("release_mode") as { mode: "command" | "merge" } | undefined)?.mode ?? release?.mode ?? "command") === "merge";
-  // PLA-I79-10: production with no server: only «elige dónde vivirá». Database, gates and copy wait for a server.
+  // PLA-I79-10: production with no server: only «elige dónde vivirá». Database, checks and copy wait for a server.
   if (notLiveYet(e, r.plania.envs))
     return (
       <Ed id={`env-${e.id}`} title={e.name} lead={w.notLiveLead} right={<span className="cam-chip dim" data-aun-no-publicada>{w.notLive}</span>}>
