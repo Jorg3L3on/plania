@@ -337,7 +337,7 @@ export function flaky(runs: RunRow[]): Set<number> {
 export const minutesOf = (runs: RunRow[]): number => Math.round(runs.reduce((a, r) => a + Math.max(0, new Date(r.updated_at).getTime() - new Date(r.created_at).getTime()), 0) / 60000);
 
 // ---- the dependency bot
-export type DepsForm = { on: boolean; interval: "daily" | "weekly" | "monthly"; target: string | null; group: boolean; auto_patch: boolean };
+export type DepsForm = { on: boolean; interval: "daily" | "weekly" | "monthly"; target: string | null; group: boolean; auto_patch: boolean; actions?: boolean };
 export function dependabotYml(f: DepsForm, ecosystems: string[]): string {
   const lines = ["# Proposed by Plania (Camino › Tests › Updates).", "version: 2", "updates:"];
   for (const eco of ecosystems) {
@@ -348,6 +348,41 @@ export function dependabotYml(f: DepsForm, ecosystems: string[]): string {
   lines.push("");
   return lines.join("\n");
 }
+/** PLA-I78-3: what .github/dependabot.yml really says, entry by entry. No target-branch means the default branch, no
+ * groups means none, and open-pull-requests-limit 0 turns version updates off for that ecosystem. */
+export type DepEntry = { ecosystem: string; directory: string; interval: string | null; target: string | null; groups: boolean; limit: number | null };
+export type DepFile = { entries: DepEntry[]; error: string | null };
+export function readDependabot(text: string): DepFile {
+  const doc = parseDocument(text);
+  if (doc.errors.length) return { entries: [], error: doc.errors[0]!.message.split("\n")[0]! };
+  const js = (doc.toJS() ?? {}) as { updates?: any[] };
+  const entries = (Array.isArray(js.updates) ? js.updates : []).map((u) => ({
+    ecosystem: String(u?.["package-ecosystem"] ?? ""),
+    directory: String(u?.directory ?? u?.directories?.[0] ?? "/"),
+    interval: str(u?.schedule?.interval),
+    target: str(u?.["target-branch"]),
+    groups: !!u?.groups && typeof u.groups === "object" && Object.keys(u.groups).length > 0,
+    limit: typeof u?.["open-pull-requests-limit"] === "number" ? u["open-pull-requests-limit"] : null,
+  }));
+  return { entries, error: null };
+}
+/** Version updates are on when some entry may open PRs (GitHub's default limit is 5). */
+export const versionUpdatesOn = (f: DepFile): boolean => f.entries.some((e) => e.limit !== 0);
+/** The form's starting values from the real file, never from a recommendation. */
+export function depsFormOf(f: DepFile | null, defaultBranch: string): DepsForm {
+  const live = f?.entries.filter((e) => e.limit !== 0) ?? [];
+  const first = live[0] ?? f?.entries[0];
+  const iv = first?.interval;
+  return {
+    on: !!f && versionUpdatesOn(f),
+    interval: iv === "daily" || iv === "weekly" || iv === "monthly" ? iv : "weekly",
+    target: first?.target ?? defaultBranch,
+    group: !!first?.groups,
+    auto_patch: false,
+    actions: !!f?.entries.some((e) => e.ecosystem === "github-actions" && e.limit !== 0),
+  };
+}
+
 /** Merges patch PRs from the dependency bot once the required checks pass (auto-merge waits for them). No third-party action. */
 export const AUTO_PATCH_YML = [
   "name: Dependabot patch auto-merge",

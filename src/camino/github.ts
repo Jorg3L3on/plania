@@ -299,7 +299,7 @@ export async function discoverGithub(api: GhApi, repo: string, roles: string[], 
   // PLA-I78-1: a check is requirable for branch B when it shows on PRs whose base is B, not on B's own commits (Vercel
   // reports on main only after a merge). The last PRs into each role branch, with what their head commit got.
   const roleBases = [...new Set([...roles, def])];
-  const pullsRes = await getJson<{ number: number; state: "open" | "closed"; created_at: string; merged_at: string | null; head: { sha: string; ref: string }; base: { ref: string } }[]>(api, `${R}/pulls?state=all&sort=created&direction=desc&per_page=100`);
+  const pullsRes = await getJson<{ number: number; state: "open" | "closed"; created_at: string; merged_at: string | null; head: { sha: string; ref: string }; base: { ref: string }; user?: { login?: string } | null }[]>(api, `${R}/pulls?state=all&sort=created&direction=desc&per_page=100`);
   const pulls = pullsRes.data ?? [];
   const pr_checks: GhPrBase[] = await Promise.all(
     roleBases.map(async (base) => {
@@ -320,7 +320,7 @@ export async function discoverGithub(api: GhApi, repo: string, roles: string[], 
             got[s.context] = statusState(s);
             note(s.context, null, `pr:${base}`, s.updated_at ?? x.created_at);
           }
-          return { number: x.number, head: x.head.ref, state: x.state, created_at: x.created_at, merged_at: x.merged_at, checks: got };
+          return { number: x.number, head: x.head.ref, state: x.state, created_at: x.created_at, merged_at: x.merged_at, checks: got, author: x.user?.login ?? null };
         }),
       );
       return { base, prs };

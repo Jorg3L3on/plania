@@ -76,6 +76,8 @@ export const ChangeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("delete_ruleset"), label, id: z.number().int().positive(), name: z.string().min(1).max(200) }).strict(),
   // GitHub (PLA-I68-5): turn a workflow on or off; the screen shows what a rule loses first.
   z.object({ kind: z.literal("workflow_state"), label, id: z.number().int().positive(), name: z.string().min(1).max(200), enable: z.boolean() }).strict(),
+  // GitHub (PLA-I78-5): the repo's own security settings, a direct setting (not a PR). Owner only: the screen's session.
+  z.object({ kind: z.literal("security"), label, setting: z.enum(["alerts", "fixes"]), enable: z.boolean() }).strict(),
   // PR (PLA-I68-4/5): one of the project's own workflow or config files under .github/, changed only by a PR opened
   // with the owner's token on a new branch from base (so a new workflow runs on its own PR). content null deletes it.
   z.object({ kind: z.literal("file_pr"), label, path: z.string().regex(GITHUB_FILE), content: z.string().max(200_000).nullable(), base: z.string().regex(BRANCH), title: z.string().min(1).max(200), body: z.string().max(5000) }).strict(),
@@ -170,7 +172,7 @@ const needGithub = (x: Ctx): { api: GhApi; repo: string } => {
 };
 
 /** Applies one change. Returns its undo sentence (for Historial) and an optional note for the screen. */
-async function applyOne(x: Ctx, c: Change): Promise<{ undo: string | null; note?: string; pr?: { number: number; url: string } }> {
+async function applyOne(x: Ctx, c: Change): Promise<{ undo: string | null; note?: string; pr?: { number: number; url: string }; revert?: Change }> {
   const w = caminoSay();
   const { db, p } = x;
   switch (c.kind) {
@@ -328,6 +330,17 @@ async function applyOne(x: Ctx, c: Change): Promise<{ undo: string | null; note?
       await ghCall(api, "PUT", `/repos/${enc(repo)}/actions/workflows/${c.id}/${c.enable ? "enable" : "disable"}`, c.enable ? "enable" : "disable");
       return { undo: c.enable ? w.undoWfOn(c.name) : w.undoWfOff(c.name) };
     }
+    case "security": {
+      const { api, repo } = needGithub(x);
+      const R = `/repos/${enc(repo)}`;
+      // GitHub only turns security updates on while alerts are on: say so instead of a bare 422.
+      if (c.setting === "fixes" && c.enable) {
+        const a = await api.call("GET", `${R}/vulnerability-alerts`).catch(() => null);
+        if (a && a.status !== 204) throw new ToolError("CAMINO_CHANGE_INVALID", { field: "setting", reason: "alerts_off" });
+      }
+      await ghCall(api, c.enable ? "PUT" : "DELETE", `${R}/${c.setting === "alerts" ? "vulnerability-alerts" : "automated-security-fixes"}`, `security_${c.setting}`);
+      return { undo: w.undoSecurity(c.setting, c.enable), revert: { kind: "security" as const, label: w.securityLabel(c.setting, !c.enable), setting: c.setting, enable: !c.enable } };
+    }
     case "delete_ruleset": {
       const { api, repo } = needGithub(x);
       await ghCall(api, "DELETE", `/repos/${enc(repo)}/rulesets/${c.id}`, "delete_ruleset");
@@ -352,7 +365,7 @@ export async function applyChanges(db: Db, slug: string, input: { version: numbe
     const fresh = await findProject(db, slug);
     try {
       const out = await applyOne({ db, p: fresh, deps, api, rulesAvailable }, it.c);
-      await addHistory(db, p.id, { who: "owner", label: it.c.label, dest: it.dest, undo: out.undo, detail: { kind: it.c.kind, ...(out.pr ? { pr: out.pr } : {}) } });
+      await addHistory(db, p.id, { who: "owner", label: it.c.label, dest: it.dest, undo: out.undo, detail: { kind: it.c.kind, ...(out.pr ? { pr: out.pr } : {}), ...(out.revert ? { revert: out.revert } : {}) } });
       results.push({ index: it.index, kind: it.c.kind, dest: it.dest, ok: true, ...(out.note ? { note: out.note } : {}), ...(out.pr ? { pr: out.pr } : {}) });
     } catch (e) {
       const err = e instanceof ToolError ? { error: e.code, detail: e.detail } : { error: "CAMINO_GITHUB_REFUSED", detail: { message: e instanceof Error ? e.message.slice(0, 200) : "" } };

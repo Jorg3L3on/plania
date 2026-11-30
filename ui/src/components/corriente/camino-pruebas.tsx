@@ -3,10 +3,10 @@
 // on rules shown first, a new workflow from the project's scripts, a workflow deleted; every edit is a PR in the change
 // set, checked by actionlint first. Exigir: required checks picked only from the names GitHub reported. Corridas: the
 // last runs, flaky ones, re-run what failed, minutes. Actualizaciones: the dependency bot, as a PR.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { AUTO_PATCH_YML, dependabotYml, edits, fixEdit, flaky, minutesOf, newWorkflow, readWorkflow, requiredIn, runOf, UNSAFE_SCRIPT, warnings, type DepsForm, type Workflow } from "@/lib/camino-ci";
+import { AUTO_PATCH_YML, dependabotYml, depsFormOf, readDependabot, versionUpdatesOn, edits, fixEdit, flaky, minutesOf, newWorkflow, readWorkflow, requiredIn, runOf, UNSAFE_SCRIPT, warnings, type DepsForm, type Workflow } from "@/lib/camino-ci";
 import { pruebasWords } from "@/lib/camino-pruebas-words";
 import { agoText, baseBranch, baseBranches, caminoWords, githubStale, openProposalFor, protectedOn } from "@/lib/camino";
 import { blockedOpen, landingOf, leftover, newRules, producers, proofOf, recommendGroups, recommendRequired, refusedPushes, requirable, ruleWords, rulesetsOn, todayOf, type Proof, type RuleWord } from "@/lib/camino-exigir";
@@ -30,8 +30,24 @@ export function requiredNames(r: CaminoRead): string[] {
 
 export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const w = pruebasWords();
-  const [tab, setTab] = useState<Tab>("flujos");
-  const [open, setOpen] = useState(false);
+  // PLA-I78-4: a Resumen item lands on a tab with #ci-<tab> (e.g. #ci-deps), Modo experto open.
+  const fromHash = (): Tab | null => {
+    const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#ci-/, "");
+    return (TABS as readonly string[]).includes(h) ? (h as Tab) : null;
+  };
+  const [tab, setTab] = useState<Tab>(() => fromHash() ?? "flujos");
+  const [open, setOpen] = useState(() => fromHash() !== null);
+  useEffect(() => {
+    const on = () => {
+      const t = fromHash();
+      if (t) {
+        setTab(t);
+        setOpen(true);
+      }
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const nw = useNewWorkflow(r, cambios);
   const req = useRequire(r, cambios);
@@ -717,62 +733,165 @@ const Corridas = ({ r }: { r: CaminoRead }) => {
   );
 };
 
-// ---- Actualizaciones
+// ---- Actualizaciones (PLA-I78-3/5/6/13: the real state first, then the owner's switches, then the file)
 const DEPS_FILE = ".github/dependabot.yml";
 const AUTO_FILE = ".github/workflows/dependabot-auto-merge.yml";
+type SecSetting = "alerts" | "fixes";
 const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const w = pruebasWords().deps;
   const pw = pruebasWords();
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const stage = useStageFile(r, cambios);
   const existing = g?.dependabot?.text ?? "";
-  const orig: DepsForm = { ...r.config.deps, on: r.config.deps.on || !!existing, target: r.config.deps.target ?? baseBranch(r) };
+  const file = existing ? readDependabot(existing) : null;
+  const def = g?.repo.default_branch ?? r.config.branches.published;
+  const orig: DepsForm = depsFormOf(file, def);
   const f = (cambios.staged("deps") as { patch: { deps: DepsForm } } | undefined)?.patch.deps ?? orig;
-  const ecosystems = [...(r.discovery?.mac.scripts ? ["npm"] : []), ...(g?.workflows.length ? ["github-actions"] : [])];
+  // The ecosystems the file already lists (never invented); a repo without a file gets the one its scripts show.
+  const fileEcos = [...new Set((file?.entries ?? []).map((e) => e.ecosystem).filter((e) => e && e !== "github-actions"))];
+  const ecosystems = [...(fileEcos.length ? fileEcos : r.discovery?.mac.scripts ? ["npm"] : []), ...(f.actions ? ["github-actions"] : [])];
   const required = (f.target && r.config.required_checks[f.target]?.length) || g?.rules.list.some((x) => x.enforcement === "active" && x.required_checks.length && f.target && x.branches.includes(f.target));
   const set = (patch: Partial<DepsForm>) => {
     const next = { ...f, ...patch };
     if (!required) next.auto_patch = false;
     cambios.stage({ key: "deps", change: { kind: "config", label: pw.label.depsCfg, patch: { deps: next } }, dest: "plania", from: orig.on ? `${orig.interval} → ${orig.target}` : "—", to: next.on ? `${next.interval} → ${next.target}` : "—" });
-    stage(DEPS_FILE, existing, next.on ? dependabotYml(next, ecosystems.length ? ecosystems : ["npm"]) : existing ? null : "", pw.label.deps);
+    stage(DEPS_FILE, existing, next.on ? dependabotYml(next, ecosystems.length || next.actions ? (next.actions ? [...new Set([...ecosystems.filter((e) => e !== "github-actions"), "github-actions"])] : ecosystems.filter((e) => e !== "github-actions")) : ["npm"]) : existing ? null : "", pw.label.deps);
     if (!next.on && !existing) cambios.drop(`file:${DEPS_FILE}`);
     const autoNow = g?.workflow_files.find((x) => x.path === AUTO_FILE)?.text ?? "";
     if (next.on && next.auto_patch) stage(AUTO_FILE, autoNow, AUTO_PATCH_YML, pw.label.autoMerge);
     else cambios.drop(`file:${AUTO_FILE}`);
   };
   const branches = baseBranches(r);
+  const sec = g?.security;
+  const staged = (k: SecSetting) => (cambios.staged(`sec:${k}`) as { enable: boolean } | undefined)?.enable;
+  const stateOf = (k: SecSetting): "on" | "off" | "unknown" => (staged(k) !== undefined ? (staged(k) ? "on" : "off") : (sec?.[k].state ?? "unknown"));
+  const [ask, setAsk] = useState<{ k: SecSetting; on: boolean } | null>(null);
+  const what = (k: SecSetting) => (k === "alerts" ? w.alerts : w.fixes);
+  const versions = !file ? w.noFile : !versionUpdatesOn(file) ? w.offLimit : w.fileOn(w.intervals[orig.interval] ?? orig.interval, [...new Set(file.entries.filter((e) => e.limit !== 0).map((e) => e.ecosystem))].join(", "), orig.target ?? def);
+  const unread = (["alerts", "fixes"] as const).map((k) => sec?.[k]).find((x) => x?.state === "unknown");
+  const integ = r.config.model === "integ" ? r.config.branches.integration : null;
+  const SecRow = ({ k }: { k: SecSetting }) => {
+    const st = stateOf(k);
+    const reason = sec?.[k].reason ?? null;
+    const isStaged = staged(k) !== undefined;
+    const blocked = k === "fixes" && st !== "on" && stateOf("alerts") !== "on";
+    return (
+      <div className="cam-sec-row" data-seguridad={k} data-estado={st}>
+        <span className="cam-sec-v">
+          <b>{what(k)}</b>: <span className={st === "on" ? "ok-t" : st === "off" ? "warn-t" : "bad-t"}>{w.state[st]}</span>
+          {k === "fixes" && sec?.fixes.paused && st === "on" ? ` · ${w.state.paused}` : ""}
+          {st !== "on" && <span className="cam-hint"> · {w.recommended(w.recAlerts)}</span>}
+          {isStaged && <span className="cam-chip warn">{w.staged}</span>}
+        </span>
+        {st !== "unknown" && g?.repo.admin ? (
+          <span className="cam-find-a">
+            <Btn kind={st === "on" ? "quiet" : "secondary"} small disabled={blocked || githubStale(r)} title={blocked ? w.needAlerts : undefined} onClick={() => (isStaged ? cambios.drop(`sec:${k}`) : setAsk({ k, on: st !== "on" }))} data-control={`seguridad-${k}`}>
+              {isStaged ? pw.cancel : st === "on" ? w.turnOff : w.turnOn}
+            </Btn>
+          </span>
+        ) : (
+          <span />
+        )}
+        <span className="cam-find-s">
+          {k === "alerts" ? w.alertsSub : w.fixesSub(def, integ)}
+          {st === "unknown" && reason ? ` ${w.reason[reason]}` : ""}
+          {blocked ? ` ${w.needAlerts}` : ""}
+        </span>
+      </div>
+    );
+  };
   return (
     <div className="cam-deps">
-      <Tg on={f.on} title={w.on} sub={w.onSub} onClick={() => set({ on: !f.on })} data-control="dependabot" />
-      {existing && <p className="cam-hint">{w.current}</p>}
-      {f.on && (
-        <>
-          <div className="cam-grid3">
-            <label className="cam-field">
-              <span className="cam-lab">{w.interval}</span>
-              <select className="cor-input" value={f.interval} onChange={(e) => set({ interval: e.target.value as DepsForm["interval"] })} data-campo="intervalo">
-                {(["daily", "weekly", "monthly"] as const).map((v) => (
-                  <option key={v} value={v}>
-                    {w.intervals[v]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="cam-field">
-              <span className="cam-lab">{w.target}</span>
-              <select className="cor-input cor-mono" value={f.target ?? ""} onChange={(e) => set({ target: e.target.value })} data-campo="destino">
-                {branches.map((b) => (
-                  <option key={b}>{b}</option>
-                ))}
-              </select>
-            </label>
+      {g && (
+        <section className="cam-sec" aria-label={w.secTitle} data-seguridad-gh>
+          <h4 className="cam-door-h">{w.secTitle}</h4>
+          <SecRow k="alerts" />
+          {stateOf("alerts") === "on" && sec?.alerts.state === "on" && (
+            <div className="cam-sevs" data-alertas-abiertas={sec.open ? sec.open.critical + sec.open.high + sec.open.medium + sec.open.low : "sin-leer"}>
+              {sec.open ? (
+                sec.open.critical + sec.open.high + sec.open.medium + sec.open.low === 0 ? (
+                  <span className="cam-chip ok">{w.openNone}</span>
+                ) : (
+                  <>
+                    {(["critical", "high", "medium", "low"] as const).map((s) => (sec.open![s] > 0 ? <span key={s} className={cls("cam-chip", s === "critical" || s === "high" ? "bad" : "warn")}>{`${sec.open![s]} ${w.sev[s]}`}</span> : null))}
+                    <a className="cor-inline" href={sec.open.url} target="_blank" rel="noreferrer">
+                      {w.openSee}
+                    </a>
+                  </>
+                )
+              ) : (
+                <span className="cam-hint">{w.openUnread} {sec.open_reason === "no_scope" ? w.reason.no_scope : ""}</span>
+              )}
+            </div>
+          )}
+          <SecRow k="fixes" />
+          <div className="cam-sec-row" data-seguridad="versions" data-estado={file && versionUpdatesOn(file) ? "on" : "off"}>
+            <span className="cam-sec-v">
+              <b>{w.versions}</b>: <span className={file && versionUpdatesOn(file) ? "ok-t" : "warn-t"}>{versions}</span>
+              {!(file && versionUpdatesOn(file)) && <span className="cam-hint"> · {w.recommended(w.recVersions)}</span>}
+            </span>
+            <span />
+            <span className="cam-find-s">{w.versionsSub}</span>
           </div>
-          <Tg on={f.group} title={w.group} sub={w.groupSub} onClick={() => set({ group: !f.group })} />
-          <Tg on={f.auto_patch} title={w.auto} sub={required ? w.autoSub : w.autoNeeds} disabled={!required} onClick={() => set({ auto_patch: !f.auto_patch })} data-control="auto-parches" />
-          {g && <div className="cam-box info">{w.security(g.repo.default_branch, f.target ?? g.repo.default_branch)}</div>}
-        </>
+          {ask && (
+            <div className="cam-box warn" role="alertdialog" aria-label={w.confirmTitle(what(ask.k), ask.on)} data-confirmar-seguridad={ask.k}>
+              <b>{w.confirmTitle(what(ask.k), ask.on)}</b>
+              <p className="cam-hint">{w.confirmBody}</p>
+              <div className="cam-acts">
+                <Btn
+                  kind="primary"
+                  small
+                  onClick={() => {
+                    const was = sec?.[ask.k].state ?? "unknown";
+                    cambios.stage({ key: `sec:${ask.k}`, change: { kind: "security", label: w.label(what(ask.k), ask.on), setting: ask.k, enable: ask.on }, dest: "github", from: w.state[was], to: w.state[ask.on ? "on" : "off"] });
+                    setAsk(null);
+                  }}
+                  data-control="confirmar-seguridad"
+                >
+                  {w.confirm}
+                </Btn>
+                <Btn kind="quiet" small onClick={() => setAsk(null)}>
+                  {pw.cancel}
+                </Btn>
+              </div>
+            </div>
+          )}
+          {unread && <div className="cam-box warn" data-permiso-seguridad={unread.reason ?? ""}>{w.reason[unread.reason ?? "error"]}</div>}
+          <p className="cam-hint">{w.ownerOnly}</p>
+        </section>
       )}
-      <p className="cam-hint">{w.file}</p>
+      <Blk cap={w.formTitle}>
+        <Tg on={f.on} title={w.on} sub={w.onSub} onClick={() => set({ on: !f.on })} data-control="dependabot" />
+        {existing && <p className="cam-hint">{w.current}</p>}
+        {f.on && (
+          <>
+            <div className="cam-grid3">
+              <label className="cam-field">
+                <span className="cam-lab">{w.interval}</span>
+                <select className="cor-input" value={f.interval} onChange={(e) => set({ interval: e.target.value as DepsForm["interval"] })} data-campo="intervalo">
+                  {(["daily", "weekly", "monthly"] as const).map((v) => (
+                    <option key={v} value={v}>
+                      {w.intervals[v]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="cam-field">
+                <span className="cam-lab">{w.target}</span>
+                <select className="cor-input cor-mono" value={f.target ?? def} onChange={(e) => set({ target: e.target.value })} data-campo="destino">
+                  {[...new Set([def, ...branches])].map((b) => (
+                    <option key={b}>{b}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <Tg on={f.group} title={w.group} sub={w.groupSub} onClick={() => set({ group: !f.group })} />
+            <Tg on={!!f.actions} title={w.actions} sub={w.actionsSub} onClick={() => set({ actions: !f.actions })} data-control="dependabot-acciones" />
+            <Tg on={f.auto_patch} title={w.auto} sub={required ? w.autoSub : w.autoNeeds} disabled={!required} onClick={() => set({ auto_patch: !f.auto_patch })} data-control="auto-parches" />
+          </>
+        )}
+        <p className="cam-hint" data-destino-archivo={baseBranch(r)}>{w.fileTarget(baseBranch(r))}</p>
+      </Blk>
     </div>
   );
 };

@@ -61,7 +61,7 @@ export type CommitSettings = {
 };
 
 // PLA-I68-5: Dependabot settings Camino proposes as a PR to .github/dependabot.yml.
-export type DepsSettings = { on: boolean; interval: "daily" | "weekly" | "monthly"; target: string | null; group: boolean; auto_patch: boolean };
+export type DepsSettings = { on: boolean; interval: "daily" | "weekly" | "monthly"; target: string | null; group: boolean; auto_patch: boolean; /** PLA-I78-13: also watch the workflows' actions. */ actions?: boolean };
 
 // PLA-I68-6: environments, any number.
 export type EnvKind = "temporal" | "permanente" | "produccion" | "versiones";
@@ -127,7 +127,7 @@ export type GhCheckSeen = { name: string; app: string | null; branches: string[]
 /** PLA-I78-12: pr is the proposal the run belongs to (same-repo PRs only), failed_step the first step that failed. */
 export type GhRun = { id: number; name: string; branch: string; event: string; status: string; conclusion: string | null; head_sha: string; created_at: string; updated_at: string; attempt: number; url: string; workflow_id: number | null; pr?: { number: number; base: string } | null; failed_step?: { job: string; step: string } | null };
 /** PLA-I78-1: the recent PRs into one branch and the checks each one's head commit got (ok, bad, or still running). */
-export type GhPrBase = { base: string; prs: { number: number; head: string; state: "open" | "closed"; created_at: string; merged_at: string | null; checks: Record<string, "ok" | "bad" | "wait"> }[] };
+export type GhPrBase = { base: string; prs: { number: number; head: string; state: "open" | "closed"; created_at: string; merged_at: string | null; checks: Record<string, "ok" | "bad" | "wait">; author?: string | null }[] };
 /** PLA-I78-2: a push straight to a branch (not a PR merge), from GitHub's activity list. */
 export type GhPush = { at: string; actor: string | null; sha: string };
 /** PLA-I78-3: one security setting as read: on, off, or unknown with why (a missing scope or admin right, an error). */

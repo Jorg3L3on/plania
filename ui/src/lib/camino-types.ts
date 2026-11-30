@@ -38,5 +38,6 @@ export type CaminoRead = {
     keys_store: "keychain" | "file" | "memory";
   };
   proposals: CaminoProposal[];
-  history: { at: string; who: string; label: string; dest: CaminoDest; undo: string | null }[];
+  // PLA-I78-5: revert is the change that undoes it with one button (GitHub's security settings).
+  history: { at: string; who: string; label: string; dest: CaminoDest; undo: string | null; revert?: { kind: "security"; label: string; setting: "alerts" | "fixes"; enable: boolean } }[];
 };

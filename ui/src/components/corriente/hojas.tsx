@@ -409,6 +409,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   const [kept] = useState(release);
   const [since, setSince] = useState<number | null>(null);
   const [t, setT] = useState(Date.now());
+  const [alertsSeen, setAlertsSeen] = useState(false);
   useEffect(() => {
     if (since === null) return;
     const id = window.setInterval(() => setT(Date.now()), 1000);
@@ -494,6 +495,19 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
           ))}
         </div>
       )}
+      {r.alerts && !done && (
+        <div className="cor-hoja-block" data-publish-alerts={r.alerts.critical + r.alerts.high}>
+          <p className="cor-text">
+            {w.alertsWarn(r.alerts.critical, r.alerts.high)}{" "}
+            <a className="cor-inline" href={r.alerts.url} target="_blank" rel="noreferrer">
+              {w.alertsSee}
+            </a>
+          </p>
+          <label className="cor-text">
+            <input type="checkbox" checked={alertsSeen} onChange={(e) => setAlertsSeen(e.target.checked)} data-control="publicar-alertas-visto" /> {w.alertsOk}
+          </label>
+        </div>
+      )}
       {blocked && !done && (
         <p className="cor-hoja-block" data-publish-blocked>
           <You small flat />
@@ -538,7 +552,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
                 {prodFix.label}
               </Link>
             ) : (
-              <Btn kind="primary" disabled={ship.isPending || blocked} onClick={() => ship.mutate()} data-control="publicar-si">
+              <Btn kind="primary" disabled={ship.isPending || blocked || (!!r.alerts && !alertsSeen)} onClick={() => ship.mutate()} data-control="publicar-si">
                 {ship.isPending ? w.publishing : w.publishChanges}
               </Btn>
             )}
