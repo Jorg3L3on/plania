@@ -394,7 +394,7 @@ test("AUDIT-1: finish runs the project's checks in the ticket's workspace and re
     ran.push(`${command} @ ${opts.cwd}`);
     return command === "pnpm test" ? { code: 1, stdout: `${"noise\n".repeat(60)}\x1b[31m✖ sucursales.test.ts: expected 2, got 3\x1b[0m\n`, stderr: "1 failing\n" } : { code: 0, stdout: "ok", stderr: "" };
   };
-  await assert.rejects(surface.finish(db, input as never, me as never, { exec: failing }), (e: { code: string; detail: { failed: { name: string; exit_code: number; tail: string }; passed: string[]; hint: string } }) => {
+  await assert.rejects(surface.finish(db, input as never, me as never, { exec: failing, load: () => 0 }), (e: { code: string; detail: { failed: { name: string; exit_code: number; tail: string }; passed: string[]; hint: string } }) => {
     assert.equal(e.code, "VERIFY_FAILED");
     assert.equal(e.detail.failed.name, "test");
     assert.equal(e.detail.failed.exit_code, 1);
