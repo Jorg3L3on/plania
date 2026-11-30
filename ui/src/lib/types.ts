@@ -184,6 +184,8 @@ export type ReleasePlan = {
   mode: "command" | "merge";
   merged: { sha: string; pr_url: string; at: string } | null;
   ship: { ready: boolean; reason: ShipBlock | null };
+  // PLA-I78-6: open critical/high security alerts (null: none, off or unread). Publicar warns and asks.
+  alerts?: { critical: number; high: number; url: string } | null;
 };
 
 export type ShipBlock = "mode_command" | "no_repo" | "no_github_data" | "nothing_to_ship" | "before_steps" | "open_checks" | "merged";

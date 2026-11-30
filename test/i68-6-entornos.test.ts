@@ -142,7 +142,7 @@ describe("production drives Publicar", () => {
     assert.equal(frozen(prod({ freeze: true }) as never, new Date(2026, 10, 20, 17, 59)), false);
     assert.equal(frozen(prod({ freeze: false }) as never, fri), false);
     assert.equal(E.inFreeze(fri), true);
-    assert.deepEqual(destructive("ALTER TABLE users ADD COLUMN age int;\n-- DROP TABLE x;\nDROP TABLE old_logs;\nALTER TABLE users DROP COLUMN nick;\nDELETE FROM sessions;\nDELETE FROM carts WHERE id = 1;\nTRUNCATE events;"), ["DROP TABLE old_logs", "ALTER TABLE users DROP COLUMN nick", "TRUNCATE events", "DELETE FROM sessions"]);
+    assert.deepEqual(destructive("ALTER TABLE users ADD COLUMN age int;\n-- DROP TABLE x;\nDROP TABLE old_logs;\nALTER TABLE users DROP COLUMN nick;\nDELETE FROM sessions;\nDELETE FROM carts WHERE id = 1;\nTRUNCATE events;"), ["DROP TABLE old_logs", "ALTER TABLE users DROP COLUMN nick", "DELETE FROM sessions", "TRUNCATE events"]);
     assert.match(E.rolesSql("tienda"), /CREATE ROLE tienda_migrate LOGIN/);
   });
 
@@ -220,7 +220,8 @@ describe("production drives Publicar", () => {
       let err: any;
       await shipRelease(db, "zigzag", human).catch((e) => (err = e));
       assert.equal(err?.code, "CAMINO_NEEDS_APPROVAL");
-      assert.deepEqual(err.detail.files[0], { path: "drizzle/0009_cleanup.sql", sha256: sha256(SQL), statements: ["DROP TABLE old_logs"] });
+      assert.deepEqual(err.detail.files[0], { path: "drizzle/0009_cleanup.sql", sha256: sha256(SQL), statements: ["DROP TABLE old_logs"], also: [] });
+      assert.equal(err.detail.backup, "proveedor", "PLA-195: the hold says what protects production");
       assert.ok(!gh.some((a) => a[1] === "merge"));
       const res = await post("/projects/zigzag/camino/approve", { path: "drizzle/0009_cleanup.sql", sha256: sha256(SQL) });
       assert.equal(res.status, 200);

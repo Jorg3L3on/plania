@@ -129,6 +129,11 @@ export async function discover(db: Db, p: Project, deps: CaminoDeps = caminoDeps
         ? github
         : { ...github, source: api?.source ?? null };
   const d: Discovery = { checked_at: now.toISOString(), took_ms: Date.now() - t0, github: kept, mac };
+  // PLA-I78-13: security fixes merged into the published branch come back to the integration branch as a PR.
+  if (api && github.ok) {
+    const { bringBackSecurity } = await import("./security-back.js");
+    await bringBackSecurity(db, p, api, github, base, now).catch(() => {});
+  }
   // PLA-I68-3: what changed on GitHub since the last read and was not Plania's own doing goes to Historial.
   if (row.discovery) {
     // A merge-option change Plania itself applied since the last read is not someone else's.
@@ -206,7 +211,8 @@ export type CaminoRead = {
     keys_store: "keychain" | "file" | "memory";
   };
   proposals: Proposal[];
-  history: { at: string; who: string; label: string; dest: CaminoDest; undo: string | null }[];
+  /** PLA-I78-5: revert is the change that undoes it, when one button can (GitHub's security settings). */
+  history: { at: string; who: string; label: string; dest: CaminoDest; undo: string | null; revert?: unknown }[];
 };
 
 export async function caminoRead(db: Db, slug: string): Promise<CaminoRead> {
@@ -267,7 +273,7 @@ export async function caminoRead(db: Db, slug: string): Promise<CaminoRead> {
       merged_at: pr.mergedAt?.toISOString() ?? null,
       updated_at: (pr.ghUpdatedAt ?? pr.updatedAt).toISOString(),
     })),
-    history: hist.map((h) => ({ at: h.at.toISOString(), who: h.who, label: h.label, dest: h.dest, undo: h.undo })),
+    history: hist.map((h) => ({ at: h.at.toISOString(), who: h.who, label: h.label, dest: h.dest, undo: h.undo, ...((h.detail as { revert?: unknown } | null)?.revert ? { revert: (h.detail as { revert: unknown }).revert } : {}) })),
   };
 }
 

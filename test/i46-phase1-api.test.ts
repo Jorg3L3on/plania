@@ -16,6 +16,7 @@ await useOwnerCode();
 process.env.PLANIA_HOME_PROJECT = "zigzag";
 process.env.PLANIA_PROMPTS_PROJECT = "micasa";
 const { makeDb } = await import("../src/db/client.js");
+const { weekBounds } = await import("../src/runner/limits.js");
 const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { seedOrg } = await import("../scripts/seed-org.js");
@@ -67,8 +68,8 @@ before(async () => {
 
   await raw.query(
     `insert into agent_runs (agent_id, project_id, task_key, role, status, started_at, ended_at, input_tokens, output_tokens, cache_read_tokens, cache_create_tokens, tokens_total)
-     select id, $1, 'MIC-I1-4', 'research', 'ok', now() - interval '1 hour', now() - interval '50 minutes', $2, $3, $4, $5, $6 from agents where slug = 'research-micasa'`,
-    [pid, RUN.input, RUN.output, RUN.cache_read, RUN.cache_create, RUN.input + RUN.output + RUN.cache_read + RUN.cache_create],
+     select id, $1, 'MIC-I1-4', 'research', 'ok', greatest(now() - interval '1 hour', $7::timestamptz), greatest(now() - interval '50 minutes', $7::timestamptz), $2, $3, $4, $5, $6 from agents where slug = 'research-micasa'`,
+    [pid, RUN.input, RUN.output, RUN.cache_read, RUN.cache_create, RUN.input + RUN.output + RUN.cache_read + RUN.cache_create, (await weekBounds(db, new Date())).startsAt.toISOString()],
   );
   // What the runner reports for that run (src/runner/runner.ts): the four parts.
   await reportTokens(db, { project: "micasa", agent: "research-micasa", task_key: "MIC-I1-4", run_id: "r-1/opus", model: "opus", ...RUN, at: new Date().toISOString() }, { actor: { agent: "plania", session_id: "system" } } as never);
