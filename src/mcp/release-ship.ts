@@ -1,7 +1,7 @@
 import type { Db } from "../db/client.js";
 import { eq } from "drizzle-orm";
 import { camino } from "../db/schema.js";
-import { destructive, sha256 } from "../camino/prod.js";
+import { sha256, sqlChanges } from "../camino/prod.js";
 import { runSquawk, type SqlReview } from "../camino/squawk.js";
 import { mergeRules, missingChecks, type Rollup } from "../camino/guard.js";
 import { runInGroup } from "../jobs/gh-process.js";
@@ -133,7 +133,7 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx, opts: { skip_b
     const [cam] = await db.select({ config: camino.config }).from(camino).where(eq(camino.projectId, p.id)).limit(1);
     const approvals = cam?.config.approvals ?? {};
     const review: { path: string; issues: { rule: string; level: string; message: string }[] }[] = [];
-    const approve: { path: string; sha256: string; statements: string[] }[] = [];
+    const approve: { path: string; sha256: string; statements: string[]; also: string[] }[] = [];
     for (const file of plan.migration_files.slice(0, 20)) {
       const body = JSON.parse(await gh("read", ["api", `repos/${repo}/contents/${file}?ref=${plan.from.head_sha ?? plan.from.branch}`])) as { content?: string };
       const sql = Buffer.from(body.content ?? "", "base64").toString("utf8");
@@ -142,11 +142,14 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx, opts: { skip_b
         const errors = out.issues.filter((x) => x.level.toLowerCase() === "error");
         if (errors.length) review.push({ path: file, issues: errors });
       }
-      const bad = destructive(sql);
-      if (plan.prod_env.approve_destructive && bad.length && approvals[file] !== sha256(sql)) approve.push({ path: file, sha256: sha256(sql), statements: bad });
+      // PLA-195: only statements that lose data hold the release; the rest of what the file reshapes rides along as `also`.
+      const changes = sqlChanges(sql);
+      const bad = changes.filter((c) => c.loses).map((c) => c.sql);
+      if (plan.prod_env.approve_destructive && bad.length && approvals[file] !== sha256(sql))
+        approve.push({ path: file, sha256: sha256(sql), statements: bad, also: changes.filter((c) => !c.loses).map((c) => c.sql) });
     }
     if (review.length) throw new ToolError("CAMINO_SQL_REVIEW", { files: review });
-    if (approve.length) throw new ToolError("CAMINO_NEEDS_APPROVAL", { files: approve });
+    if (approve.length) throw new ToolError("CAMINO_NEEDS_APPROVAL", { files: approve, backup: plan.prod_env.backup ?? null });
   }
 
   // PLA-I79-9: a release that adds migrations copies production onto this Mac first (pg_dump, free), when the

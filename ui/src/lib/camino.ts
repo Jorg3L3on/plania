@@ -6,6 +6,8 @@ import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
 import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus, missingFromRecord, notLiveYet, recordDisagrees, varsTable } from "./camino-entornos.js";
+import { pruebasWords } from "./camino-pruebas-words.js";
+import { openWarnings } from "./camino-flujos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
@@ -118,6 +120,11 @@ export const CAMINO_WORDS = defineWords({
       noWorkflows: ["No hay pruebas en GitHub", "Nada revisa una propuesta antes de fusionarla. Plania puede proponer un flujo con tus scripts."] as Pair,
       ghostCheck: (r: string, state: string) => [`La regla «${r}» exige una prueba que nadie produce`, `Está ${state}. Si se enciende, ninguna propuesta se podrá fusionar.`] as Pair,
       nothingRequired: (b: string) => [`Nada exige pruebas en verde para entrar a ${b}`, "Hoy una propuesta en rojo se puede fusionar."] as Pair,
+      // PLA-I78-4/6: GitHub's security, read on its own.
+      alertsOff: ["Alertas de seguridad apagadas", "GitHub no avisa cuando un paquete que usas tiene un fallo conocido. En un repo público son gratis."] as Pair,
+      secUnread: (why: string) => ["No se pudo leer la seguridad del repo", why] as Pair,
+      openAlerts: (n: number, critical: number, high: number) => [`${n} ${n === 1 ? "alerta de seguridad abierta" : "alertas de seguridad abiertas"}`, `${critical} ${critical === 1 ? "crítica" : "críticas"}, ${high} ${high === 1 ? "alta" : "altas"}. Publicar avisa mientras haya críticas o altas.`] as Pair,
+      wfWarnings: (n: number) => [`${n} ${n === 1 ? "aviso" : "avisos"} en los flujos de pruebas`, "Cada uno tiene su arreglo, o se puede aceptar el riesgo con un motivo."] as Pair,
       envBehind: (e: string, commit: string, head: string, b: string) => [`${e}: el registro no coincide con ${b}`, `El registro dice ${commit}; ${b} ya está en ${head}.`] as Pair,
       envCount: (e: string, last: number, listLast: number, names: number) => [`${e}: las migraciones no cuadran`, `El registro dice que llegó hasta la ${String(last).padStart(4, "0")}, pero su lista (${names}) termina en la ${String(listLast).padStart(4, "0")}.`] as Pair,
       envMissing: (e: string, n: number, first: string) => [`${e}: ${n === 1 ? "falta 1 migración" : `faltan ${n} migraciones`}`, `Están en el código de su rama y no en el registro: ${first}${n > 3 ? "…" : ""}.`] as Pair,
@@ -148,6 +155,7 @@ export const CAMINO_WORDS = defineWords({
       connChange: "Cambiar la llave",
       recheck: "Volver a leer",
       ci: "Abrir Pruebas",
+      deps: "Abrir Actualizaciones",
       env: "Abrir el entorno",
       commits: "Elegir",
       who: "Decir quién migra",
@@ -239,6 +247,8 @@ export const CAMINO_WORDS = defineWords({
       what: "Qué",
       where: "Dónde",
       undo: "Cómo se deshace",
+      undoBtn: "Deshacer",
+      undoStaged: "En el cambio: revisa y aplica",
       none: "Todavía no hay cambios.",
       table: "Tabla de cambios",
       whoOwner: "Tú",
@@ -348,6 +358,10 @@ export const CAMINO_WORDS = defineWords({
       noWorkflows: ["No tests on GitHub", "Nothing checks a PR before it merges. Plania can propose a workflow with your scripts."] as Pair,
       ghostCheck: (r: string, state: string) => [`The rule «${r}» requires a check nobody produces`, `It is ${state}. If it is turned on, no PR can merge.`] as Pair,
       nothingRequired: (b: string) => [`Nothing requires green tests to enter ${b}`, "Today a red PR can be merged."] as Pair,
+      alertsOff: ["Security alerts are off", "GitHub does not warn when a package you use has a known flaw. On a public repo they are free."] as Pair,
+      secUnread: (why: string) => ["The repo's security could not be read", why] as Pair,
+      openAlerts: (n: number, critical: number, high: number) => [`${n} open security ${n === 1 ? "alert" : "alerts"}`, `${critical} critical, ${high} high. Publishing warns while there are critical or high ones.`] as Pair,
+      wfWarnings: (n: number) => [`${n} ${n === 1 ? "warning" : "warnings"} in the test workflows`, "Each has its fix, or the risk can be accepted with a reason."] as Pair,
       envBehind: (e: string, commit: string, head: string, b: string) => [`${e}: the record does not match ${b}`, `The record says ${commit}; ${b} is already at ${head}.`] as Pair,
       envCount: (e: string, last: number, listLast: number, names: number) => [`${e}: the migrations do not add up`, `The record says it reached ${String(last).padStart(4, "0")}, but its list (${names}) ends at ${String(listLast).padStart(4, "0")}.`] as Pair,
       envMissing: (e: string, n: number, first: string) => [`${e}: ${n} ${n === 1 ? "migration" : "migrations"} missing`, `In its branch's code and not in the record: ${first}${n > 3 ? "…" : ""}.`] as Pair,
@@ -378,6 +392,7 @@ export const CAMINO_WORDS = defineWords({
       connChange: "Change the key",
       recheck: "Read again",
       ci: "Open Tests",
+      deps: "Open Updates",
       env: "Open the environment",
       commits: "Pick",
       who: "Say who migrates",
@@ -467,6 +482,8 @@ export const CAMINO_WORDS = defineWords({
       what: "What",
       where: "Where",
       undo: "How to undo",
+      undoBtn: "Undo",
+      undoStaged: "In the change: review and apply",
       none: "No changes yet.",
       table: "Changes table",
       whoOwner: "You",
@@ -666,6 +683,20 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     }
     const requiredByRule = g.rules.list.some((rs) => rs.enforcement === "active" && rs.required_checks.length && ruleCovers(rs.branches, pub, g.repo.default_branch));
     if (g.workflows.length && !requiredByRule && !(c.required_checks[pub]?.length)) add(`nothing-required:${pub}`, "warn", "ci", w.f.nothingRequired(pub), { label: w.fix.ci, go: "ci" });
+    // PLA-I78-10: workflow warnings count here until fixed or accepted; an unused or kept workflow's do not.
+    const wfw = openWarnings(r, now);
+    if (wfw.length) add("wf-warnings", "warn", "ci", w.f.wfWarnings(wfw.length), { label: w.fix.ci, go: "ci" });
+    // PLA-I78-4/6: alerts off where they are free, the permission that is missing, open alerts by severity.
+    const sec = g.security;
+    if (sec) {
+      const unread = [sec.alerts, sec.fixes].find((x) => x.state === "unknown");
+      const why = unread ? pruebasWords(language).deps.reason[unread.reason ?? "error"] : "";
+      if (unread) add("sec-unread", "warn", "conn", w.f.secUnread(why), { label: w.fix.deps, go: "ci", focus: "ci-deps" });
+      else if (sec.alerts.state === "off" && !g.repo.private) add("alerts-off", "warn", "ci", w.f.alertsOff, { label: w.fix.deps, go: "ci", focus: "ci-deps" });
+      const o = sec.open;
+      const n = o ? o.critical + o.high + o.medium + o.low : 0;
+      if (o && n) add("open-alerts", o.critical + o.high ? "warn" : "info", "ci", w.f.openAlerts(n, o.critical, o.high), { label: w.fix.deps, go: "ci", focus: "ci-deps" });
+    }
 
     // commits
     const ai = g.commits.filter((x) => /^co-authored-by:.*\b(claude|anthropic|copilot|chatgpt|openai|gpt|cursor|codex|gemini|devin)\b/im.test(x.message)).length;

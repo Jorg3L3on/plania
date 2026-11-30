@@ -61,6 +61,9 @@ export type ReleasePlan = {
   // PLA-158 (F-25): db_missing says the environment has a database whose service nobody picked, the one field that
   // keeps «who migrates» unanswered (prodMigrationsFromEnv), so the screen can name it.
   prod_env: { id: string; name: string; sql_review: boolean; approve_destructive: boolean; backup: string | null; health: { url: string | null; pages: string[] }; freeze: boolean; db_missing?: "provider" | null } | null;
+  // PLA-I78-6: open critical and high security alerts on the repo, from Camino's last read (null: none, off or unread).
+  // They make Publicar warn and ask; they never block the release.
+  alerts: { critical: number; high: number; url: string } | null;
 };
 
 /** PLA-I68-1: the release adds migrations (reserved numbers or files in the compare) and the project names nobody to
@@ -162,7 +165,9 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     : [{ n: 0 }];
 
   // PLA-I68-6: Camino's production environment: who migrates it, its freeze window, its SQL review and approval.
-  const [cam] = await db.select({ config: camino.config }).from(camino).where(eq(camino.projectId, p.id)).limit(1);
+  const [cam] = await db.select({ config: camino.config, discovery: camino.discovery }).from(camino).where(eq(camino.projectId, p.id)).limit(1);
+  const secOpen = cam?.discovery?.github.ok ? cam.discovery.github.security?.open : null;
+  const alerts = secOpen && secOpen.critical + secOpen.high > 0 ? { critical: secOpen.critical, high: secOpen.high, url: secOpen.url } : null;
   const prodEnv = prodEnvOf(cam?.config ?? {}, r);
   // PLA-132: once the owner has saved Camino's environments, its production environment is the one place that says
   // who migrates; the older settings.release.prod_migrations only answers while Camino has said nothing.
@@ -205,6 +210,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     prod_env: prodEnv
       ? { id: prodEnv.id, name: prodEnv.name, sql_review: !!prodEnv.database?.sql_review, approve_destructive: !!prodEnv.database?.approve_destructive, backup: prodEnv.database?.backup ?? null, health: prodEnv.health, freeze: prodEnv.freeze, db_missing: prodEnv.database && !prodEnv.database.provider ? "provider" : null }
       : null,
+    alerts,
   };
 }
 

@@ -246,6 +246,8 @@ export type DecisionRelease = {
   prod_migrations?: "deploy" | "owner" | "none" | null;
   // PLA-158 (F-25): while nobody said, the production environment to open and the field it lacks (null: only when).
   prod_fix?: { env: string; name: string; missing: "provider" | null };
+  // PLA-I78-6: open critical/high security alerts: Publicar warns and asks, it does not block.
+  alerts?: { critical: number; high: number; url: string };
 };
 export type Decision = {
   id: string;
@@ -744,6 +746,7 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
             open_checks: plan.open_checks,
             ...releaseMigrations(p, plan),
             before: plan.before.length,
+            ...(plan.alerts ? { alerts: plan.alerts } : {}),
             ...(await releaseReel(db, p.id, p.slug, plan.tickets).then((reel) => (reel.length ? { reel } : {}))),
           },
         });

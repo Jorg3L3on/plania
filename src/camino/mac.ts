@@ -159,6 +159,49 @@ export async function discoverMac(folder: string | null, repo: string | null, de
     scripts: trusted && pkg?.scripts ? Object.keys(pkg.scripts) : null,
     folders: trusted ? folders : null,
     migrations: trusted ? migrationsOf(folder!, pkg) : null,
+    script_cmds: trusted && pkg?.scripts ? Object.fromEntries(Object.entries(pkg.scripts as Record<string, unknown>).filter(([, v]) => typeof v === "string").map(([k, v]) => [k, String(v).slice(0, 300)])) : null,
+    script_notes: trusted && pkg?.scripts ? scriptNotes(folder!, pkg.scripts as Record<string, unknown>) : null,
     pm: !trusted || !pkg ? null : existsSync(path.join(folder!, "pnpm-lock.yaml")) ? "pnpm" : existsSync(path.join(folder!, "yarn.lock")) ? "yarn" : "npm",
   };
+}
+
+/** PLA-I78-8: the first comment of the file a script runs (node/tsx/bash/sh <file>), as one line, for step meanings. */
+export function scriptNotes(folder: string, scripts: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, cmd] of Object.entries(scripts).slice(0, 80)) {
+    if (typeof cmd !== "string") continue;
+    const m = /(?:^|&&\s*)(?:node|tsx|ts-node|bash|sh|python3?)\s+(?:--[\w-]+(?:=\S+)?\s+)*([\w./-]+\.(?:m?[jt]s|cjs|sh|py))\b/.exec(cmd);
+    if (!m) continue;
+    const file = path.join(folder, m[1]!);
+    if (!file.startsWith(folder + path.sep)) continue;
+    const text = readText(file);
+    if (!text) continue;
+    const note = firstComment(text);
+    if (note) out[name] = note;
+  }
+  return out;
+}
+/** The first comment block of a file (after a shebang), joined into one line of at most 240 characters. */
+export function firstComment(text: string): string | null {
+  const lines = text.split(/\r?\n/);
+  let i = lines[0]?.startsWith("#!") ? 1 : 0;
+  while (i < lines.length && !lines[i]!.trim()) i++;
+  const out: string[] = [];
+  const first = lines[i]?.trim() ?? "";
+  if (first.startsWith("/*")) {
+    for (; i < lines.length; i++) {
+      const l = lines[i]!.trim().replace(/^\/\*\*?|\*\/$|^\*\s?/g, "").trim();
+      if (l) out.push(l);
+      if (lines[i]!.includes("*/")) break;
+    }
+  } else {
+    for (; i < lines.length; i++) {
+      const l = lines[i]!.trim();
+      const c = /^(\/\/|#)\s?(.*)$/.exec(l);
+      if (!c) break;
+      if (c[2]) out.push(c[2]);
+    }
+  }
+  const s = out.join(" ").replace(/\s+/g, " ").trim();
+  return s ? s.slice(0, 240) : null;
 }

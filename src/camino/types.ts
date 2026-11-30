@@ -61,7 +61,7 @@ export type CommitSettings = {
 };
 
 // PLA-I68-5: Dependabot settings Camino proposes as a PR to .github/dependabot.yml.
-export type DepsSettings = { on: boolean; interval: "daily" | "weekly" | "monthly"; target: string | null; group: boolean; auto_patch: boolean };
+export type DepsSettings = { on: boolean; interval: "daily" | "weekly" | "monthly"; target: string | null; group: boolean; auto_patch: boolean; /** PLA-I78-13: also watch the workflows' actions. */ actions?: boolean };
 
 // PLA-I68-6: environments, any number.
 export type EnvKind = "temporal" | "permanente" | "produccion" | "versiones";
@@ -131,7 +131,16 @@ export type CaminoConfig = {
   accepted?: Record<string, AcceptedWarning>;
   /** PLA-I68-6: a destructive migration the owner approved, by repo path → the sha256 of the exact file approved. */
   approvals?: Record<string, string>;
+  /** PLA-I78-8: a workflow step's meaning written in Plania (never in the repo), by step id (path#job#step). */
+  meanings?: Record<string, StepMeaning>;
+  /** PLA-I78-10: workflow warnings the owner accepted, by path#warning. at is the server's; fp the facts it was accepted on. */
+  risks?: Record<string, AcceptedRisk>;
+  /** PLA-I78-9: unused workflows the owner keeps on purpose as a fallback (their warnings stay quiet). */
+  kept_flows?: string[];
 };
+export type StepMeaning = { text: string; by: "owner" | "agent" };
+export const RISK_REASONS = ["github_actions", "no_secrets", "pinning_freezes", "read_only", "other"] as const;
+export type AcceptedRisk = { reason: (typeof RISK_REASONS)[number]; note: string; fp: string; at: string; by: "owner" };
 
 /** PLA-I79-3: «Aceptar con razón». Only the owner writes it (the screen's cookie route); it lasts 90 days, and fp is
  * what was true when it was accepted: when that changes (a second branch starts deploying, the code starts migrating
@@ -141,10 +150,27 @@ export type AcceptedWarning = { reason: string; at: string; until: string; by: "
 // ---- discovery
 
 export type GhBranch = { name: string; sha: string; ahead: number | null; behind: number | null; protected: boolean };
-export type GhRuleset = { id: number; name: string; enforcement: string; target: string; branches: string[]; required_checks: string[]; plania: boolean };
+/** PLA-I78-11: rule_types are GitHub's rule types (pull_request, deletion…), bypass the number of actors who may skip it. */
+export type GhRuleset = { id: number; name: string; enforcement: string; target: string; branches: string[]; required_checks: string[]; plania: boolean; rule_types?: string[]; bypass?: number; approvals?: number | null };
 export type GhWorkflow = { id: number; name: string; path: string; state: string };
 export type GhCheckSeen = { name: string; app: string | null; branches: string[]; last_at: string };
-export type GhRun = { id: number; name: string; branch: string; event: string; status: string; conclusion: string | null; head_sha: string; created_at: string; updated_at: string; attempt: number; url: string; workflow_id: number | null };
+/** PLA-I78-12: pr is the proposal the run belongs to (same-repo PRs only), failed_step the first step that failed. */
+export type GhRun = { id: number; name: string; branch: string; event: string; status: string; conclusion: string | null; head_sha: string; created_at: string; updated_at: string; attempt: number; url: string; workflow_id: number | null; pr?: { number: number; base: string } | null; failed_step?: { job: string; step: string } | null };
+/** PLA-I78-1: the recent PRs into one branch and the checks each one's head commit got (ok, bad, or still running). */
+export type GhPrBase = { base: string; prs: { number: number; head: string; state: "open" | "closed"; created_at: string; merged_at: string | null; checks: Record<string, "ok" | "bad" | "wait">; author?: string | null }[] };
+/** PLA-I78-2: a push straight to a branch (not a PR merge), from GitHub's activity list. */
+export type GhPush = { at: string; actor: string | null; sha: string };
+/** PLA-I78-3: one security setting as read: on, off, or unknown with why (a missing scope or admin right, an error). */
+export type GhSecState = { state: "on" | "off" | "unknown"; reason?: "no_admin" | "no_scope" | "error" | null };
+export type GhSecurity = {
+  alerts: GhSecState;
+  fixes: GhSecState & { paused?: boolean };
+  /** PLA-I78-6: open alerts by severity, null when they could not be read (off, or no permission). */
+  open: { critical: number; high: number; medium: number; low: number; url: string } | null;
+  open_reason?: "off" | "no_scope" | "error" | null;
+};
+/** PLA-I78-9: a workflow's runs over a longer window, read per workflow so a rarely-run one still shows. */
+export type GhWfHealth = { total: number; success: number; last: { conclusion: string | null; at: string; event: string; url: string } | null; recent: { conclusion: string | null; at: string }[] };
 export type GhCommit = { sha: string; message: string; date: string };
 export type GhFile = { path: string; text: string; sha: string };
 export type GhMerge = { squash: boolean; merge: boolean; rebase: boolean; delete_on_merge: boolean; suggest_update: boolean };
@@ -163,6 +189,18 @@ export type DiscoveryGithub =
       checks: GhCheckSeen[];
       runs: GhRun[];
       commits: GhCommit[];
+      /** PLA-I78-1: per role branch, the last PRs into it and the checks they got (absent in reads made before). */
+      pr_checks?: GhPrBase[];
+      /** PLA-I78-2: direct pushes to each role branch in the last 30 days. */
+      direct_pushes?: Record<string, GhPush[]>;
+      /** PLA-I78-3: the repo's security settings, read separately from the dependency file. */
+      security?: GhSecurity;
+      /** PLA-I78-7: the files at the root of the default branch (what the repo tracks, not the local folder). */
+      root_files?: string[] | null;
+      /** PLA-I78-9: workflow id → its runs over 90 days. */
+      wf_health?: Record<string, GhWfHealth>;
+      /** PLA-I78-12: how many days of runs «runs» holds. */
+      runs_days?: number;
       repos: string[];
       /** PLA-I70-3: set when the last read failed (network, 5xx): this block is the last good one, with its age. */
       stale?: { since: string; error: string };
@@ -195,8 +233,12 @@ export type DiscoveryMac = {
   scripts: string[] | null;
   folders: string[] | null;
   migrations: { dir: string; count: number; tool: string | null } | null;
-  /** PLA-I68-5: the package manager the lockfile names (absent in reads made before). */
+  /** PLA-I68-5: the package manager the lockfile in this folder names (absent in reads made before). PLA-I78-7: the
+   * screen trusts the repo's own files and workflows first; a lockfile here may be untracked. */
   pm?: "npm" | "pnpm" | "yarn" | null;
+  /** PLA-I78-8: each package.json script's command, and the first comment of the file it runs (when it runs one). */
+  script_cmds?: Record<string, string> | null;
+  script_notes?: Record<string, string> | null;
 };
 
 // PLA-I79: what an environment's branch says about how it deploys (src/camino/repo-facts.ts).
