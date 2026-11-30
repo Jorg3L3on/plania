@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, serviceName } from "@/lib/camino";
-import { DATA_OPTS, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
+import { DATA_OPTS, varsTable, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
@@ -213,7 +213,6 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const mac = r.discovery?.mac;
   const cat = catalog();
-  const [present, setPresent] = useState<string[] | null>(null);
   // PLA-158 (F-25): a link that names a part of this environment (#env-<id>-base, -cuando: «Decir quién migra», a
   // finding's fix) opens Modo experto and lands on that field.
   const location = useLocation();
@@ -231,10 +230,12 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
     if (h === envFocus(id, "base") || h === envFocus(id, "cuando")) land(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.hash, id]);
+  // PLA-I79-8: the Vercel project is the environment's own, else the one the deploy poller reads (settings.vercel).
+  const vercelProject = e?.server.provider === "vercel" ? (e.server.project ?? r.settings.vercel_config?.project_id ?? null) : null;
   const vars = useQuery({
-    queryKey: ["camino-vars", r.slug, e?.server.provider ?? "", e?.server.project ?? ""],
-    queryFn: () => api.caminoProviderVars(r.slug, e!.server.provider!, e!.server.project!, e!.kind === "produccion" ? "production" : "preview"),
-    enabled: !!e?.server.provider && !!e.server.project && e.server.provider === "vercel",
+    queryKey: ["camino-vars", r.slug, e?.server.provider ?? "", vercelProject ?? ""],
+    queryFn: () => api.caminoProviderVars(r.slug, "vercel", vercelProject!, e!.kind === "produccion" ? "production" : "preview"),
+    enabled: !!vercelProject,
     staleTime: 60_000,
   });
   const localDb = e?.database?.provider === "local_postgres" && e.database.name ? e.database : null;
@@ -255,9 +256,6 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   const server = e.server.provider ? cat.find((s) => s.id === e.server.provider) : null;
   const dbInfo = e.database?.provider ? cat.find((s) => s.id === e.database!.provider) : null;
   const saved = (p: ProviderId | null) => !!p && !!r.config.connections[p];
-  const example = mac?.env_example ?? [];
-  const have = vars.data?.connected ? vars.data.names : (present ?? e.vars);
-  const diff = varsDiff(example, have);
   const who = whoMigrates(e);
   // PLA-158 (F-25): a database service with a saved key counts as known for production's recommendation.
   const knownDb = (Object.keys(r.config.connections) as ProviderId[]).find((p) => cat.find((s) => s.id === p)?.kind === "db") ?? null;
@@ -620,39 +618,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         </Blk>
       )}
 
-      <Blk cap={w.vars} hint={<>{w.varsHint} <SrcTag s={src.vars} /></>}>
-        {example.length === 0 ? (
-          <p className="cam-hint">{w.varsNone}</p>
-        ) : (
-          <>
-            {!vars.data?.connected && <p className="cam-hint">{w.varsNoKey}</p>}
-            <div className="cam-chips" data-variables={diff.missing.length}>
-              {example.map((n) => {
-                const ok = diff.ok.includes(n);
-                return vars.data?.connected ? (
-                  <span key={n} className={cls("cam-chip", ok ? "ok" : "warn")}>
-                    {ok ? `✓ ${n}` : w.missing(n)}
-                  </span>
-                ) : (
-                  <button
-                    key={n}
-                    type="button"
-                    className="cam-pill"
-                    aria-pressed={ok}
-                    onClick={() => {
-                      const next = ok ? have.filter((x) => x !== n) : [...have, n];
-                      setPresent(next);
-                      set({ vars: next });
-                    }}
-                  >
-                    {n}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </Blk>
+      <Variables r={r} e={e} set={set} src={src} service={vars.data?.connected && !vars.data.refused ? vars.data.names : null} connected={!!vars.data?.connected} />
 
       {e.kind !== "versiones" && <Salud r={r} e={e} set={set} prod={prod} src={src} />}
 
@@ -681,6 +647,53 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
       </Blk>
       </Experto>
     </Ed>
+  );
+};
+
+/** PLA-I79-8: the names the code reads, with .env.example's, against the service when it is connected. Test-only,
+ * platform and optional names never read «falta». Without a service, the owner ticks the ones already set. */
+const Variables = ({ r, e, set, src, service, connected }: { r: CaminoRead; e: CaminoEnv; set: (p: Partial<CaminoEnv>) => void; src: ReturnType<typeof envSources>; service: string[] | null; connected: boolean }) => {
+  const w = entornosWords();
+  const rows = varsTable(e, r, service);
+  const facts = e.runs.kind === "branch" ? r.discovery?.repo?.[e.runs.branch] : null;
+  const vercelKey = !!r.config.connections.vercel;
+  const missing = rows.filter((x) => x.kind === "needed" && x.present === false).length;
+  return (
+    <Blk cap={w.vars} hint={<>{w.varsHint} <SrcTag s={src.vars} /></>}>
+      {rows.length === 0 ? (
+        <p className="cam-hint">{w.varsNone}</p>
+      ) : (
+        <>
+          {!service && (e.server.provider === "vercel" && vercelKey && !connected ? <p className="cam-hint">{w.varPickProject}</p> : !service && <p className="cam-hint">{w.varsNoKey}</p>)}
+          {facts?.ok && e.runs.kind === "branch" && (
+            <p className="cam-hint">
+              {w.varsCode(facts.vars.length, e.runs.branch)} · {w.varScanned(facts.scanned.read, facts.scanned.total)}
+            </p>
+          )}
+          <div className="cam-chips" data-variables={missing}>
+            {rows.map((x) => {
+              const label = `${x.name}${x.kind !== "needed" ? ` · ${w.varKind[x.kind]}` : ""}${!x.in_code ? ` · ${w.varOnlyExample}` : ""}`;
+              if (service)
+                return (
+                  <span key={x.name} className={cls("cam-chip", x.kind !== "needed" ? "dim" : x.present ? "ok" : "warn")} title={x.files.join(", ") || undefined} data-variable={x.name} data-estado={x.kind !== "needed" ? x.kind : x.present ? "ok" : "falta"}>
+                    {x.kind !== "needed" ? label : x.present ? `✓ ${label}` : w.missing(label)}
+                  </span>
+                );
+              const ok = e.vars.includes(x.name);
+              return x.kind !== "needed" ? (
+                <span key={x.name} className="cam-chip dim" data-variable={x.name} data-estado={x.kind}>
+                  {label}
+                </span>
+              ) : (
+                <button key={x.name} type="button" className="cam-pill" aria-pressed={ok} title={x.files.join(", ") || undefined} onClick={() => set({ vars: ok ? e.vars.filter((n) => n !== x.name) : [...e.vars, x.name] })} data-variable={x.name}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </Blk>
   );
 };
 

@@ -610,6 +610,72 @@ describe("PLA-I79-7: address, health and pages that are checked", () => {
   });
 });
 
+describe("PLA-I79-8: the variables the code reads", () => {
+  const REPO_FILES = {
+    "package.json": JSON.stringify({ scripts: { build: "next build" } }),
+    ".env.example": "DATABASE_URL=\nE2E_EMAIL=\nNODE_ENV=development\nSENTRY_DSN=\n",
+    "src/lib/env.ts": "export const db = process.env.DATABASE_URL; export const s = process.env.AUTH_SECRET;",
+    "src/lib/push.ts": "const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY } = process.env;",
+    "src/lib/sentry.ts": "if (process.env.SENTRY_DSN) init({ dsn: process.env.SENTRY_DSN }); const env = process.env.NODE_ENV;",
+    "src/lib/flags.ts": "export const on = process.env.FLAG_NEW ?? 'off';",
+    "e2e/login.spec.ts": "const u = process.env.E2E_EMAIL; const base = process.env.PLAYWRIGHT_BASE_URL;",
+  };
+  test("#1 #2 names read in the code appear without .env.example; test-only, platform and optional names never read «falta»", async () => {
+    const g = fakeGh(REPO_FILES);
+    const facts = await RF.readRepoFacts(g.api, "acme/tienda", "main", g.sha, new Date());
+    assert.ok(facts.ok);
+    const env = vercelProd("build");
+    const rows = E.varsTable(env, { discovery: { repo: { main: facts } } } as never, ["DATABASE_URL"]);
+    const by = Object.fromEntries(rows.map((x) => [x.name, [x.kind, x.present]]));
+    assert.deepEqual(by, {
+      AUTH_SECRET: ["needed", false],
+      DATABASE_URL: ["needed", true],
+      E2E_EMAIL: ["test", false],
+      FLAG_NEW: ["optional", false],
+      NODE_ENV: ["platform", false],
+      PLAYWRIGHT_BASE_URL: ["test", false],
+      SENTRY_DSN: ["optional", false],
+      VAPID_PRIVATE_KEY: ["needed", false],
+      VAPID_PUBLIC_KEY: ["needed", false],
+    });
+    // Only needed names can be «falta».
+    assert.deepEqual(rows.filter((x) => x.kind === "needed" && x.present === false).map((x) => x.name), ["AUTH_SECRET", "VAPID_PRIVATE_KEY", "VAPID_PUBLIC_KEY"]);
+    // A second read of a branch that moved re-reads only the files that changed.
+    const g2 = fakeGh({ ...REPO_FILES, "src/lib/new.ts": "process.env.NEW_ONE" }, "f".repeat(40));
+    const tree = Object.keys({ ...REPO_FILES, "src/lib/new.ts": "" }).map((p) => ({ path: p, size: 10, sha: p === "src/lib/new.ts" ? "blob-new" : `blob-${p}` }));
+    const reads: string[] = [];
+    const prevFacts = await RF.factsFrom("main", "x", tree.filter((t) => t.path !== "src/lib/new.ts"), async (p) => (reads.push(p), (REPO_FILES as Record<string, string>)[p] ?? null), new Date());
+    reads.length = 0;
+    await RF.factsFrom("main", "y", tree, async (p) => (reads.push(p), ({ ...REPO_FILES, "src/lib/new.ts": "process.env.NEW_ONE" } as Record<string, string>)[p] ?? null), new Date(), prevFacts);
+    assert.ok(reads.includes("src/lib/new.ts") && !reads.includes("src/lib/env.ts"), JSON.stringify(reads));
+    void g2;
+  });
+
+  test("#3 #4 with Vercel connected the comparison runs (the poller's project when the environment names none); no value is read or shown", async () => {
+    const { varsFor } = await import("../src/camino/envs.js");
+    const keys = await import("../src/camino/keys.js");
+    const store = new keys.MemoryCaminoKeyStore();
+    keys.useCaminoKeyStore(store);
+    await store.set(SLUG, "vercel", "vcp_test_key_123456");
+    try {
+      const urls: string[] = [];
+      const fetch = async (url: string) => (urls.push(url), ok({ envs: [{ key: "DATABASE_URL", value: "postgres://secret@x/y", target: ["production"] }, { key: "AUTH_SECRET", value: "shh-secret", target: ["production"] }] }));
+      const p = await findProject(db, SLUG);
+      const out = await varsFor(p, "vercel", fetch as never, "prj_poller", "production");
+      assert.deepEqual(out, { names: ["DATABASE_URL", "AUTH_SECRET"], connected: true });
+      assert.ok(urls.every((u) => !u.includes("decrypt")), "decrypted values are never asked for");
+      assert.ok(!JSON.stringify(out).includes("secret"));
+      const res = await post(`/projects/${SLUG}/camino/providers/vercel/vars`, { project: "prj_poller", target: "production" });
+      void res;
+    } finally {
+      keys.useCaminoKeyStore(null);
+    }
+    // The screen asks Vercel with the poller's project id when the environment has no project picked.
+    const src = FS.readFileSync(new URL("../ui/src/components/corriente/camino-entornos.tsx", import.meta.url), "utf8");
+    assert.match(src, /e\.server\.project \?\? r\.settings\.vercel_config\?\.project_id/);
+  });
+});
+
 function await_fs() {
   // node:fs, loaded at module level for the describe body.
   return FS;

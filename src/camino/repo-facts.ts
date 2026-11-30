@@ -92,6 +92,13 @@ export function healthRoutes(paths: string[]): string[] {
 // ---- variables the code reads
 const VAR_RE = /\b(?:process\.env|import\.meta\.env|Deno\.env\.get\(|Bun\.env)(?:\.([A-Z][A-Z0-9_]{1,63})|\[\s*["'`]([A-Z][A-Z0-9_]{1,63})["'`]\s*\]|\(\s*["'`]([A-Z][A-Z0-9_]{1,63})["'`])/g;
 const DESTRUCT_RE = /(?:const|let|var)\s*\{([^}]{1,600})\}\s*=\s*(?:process\.env|import\.meta\.env)\b/g;
+/** PLA-I79-8: names the code reads with a fallback or only behind a check (?? / || / ? / && / if (…)): optional. */
+export function guardedIn(text: string, names: string[]): string[] {
+  return names.filter((n) => {
+    const v = `(?:process\\.env|import\\.meta\\.env)(?:\\.${n}\\b|\\[\\s*["'\`]${n}["'\`]\\s*\\])`;
+    return new RegExp(`${v}\\s*(?:\\?\\?|\\|\\||\\?(?!\\.)|&&)|if\\s*\\(\\s*!?\\s*${v}\\s*\\)`).test(text);
+  });
+}
 export function varsIn(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(VAR_RE)) out.add((m[1] ?? m[2] ?? m[3])!);
@@ -104,10 +111,10 @@ export function varsIn(text: string): string[] {
 const SOURCE = /\.(?:m?[jt]sx?|cjs|mts|cts|svelte|vue|astro)$/;
 const SKIP = /(?:^|\/)(?:node_modules|dist|build|out|\.next|coverage|vendor|public|\.turbo|\.vercel|generated)\//;
 export const TEST_FILE = /(?:^|\/)(?:e2e|tests?|__tests__|playwright|cypress|spec)\/|\.(?:test|spec|e2e)\.[a-z]+$|(?:^|\/)(?:playwright|vitest|jest|cypress)\.config\./;
-const FILE_MAX = 150;
+const FILE_MAX = 400;
 const BLOB_MAX = 200_000;
 /** The files worth reading for variables, most likely first: env schemas and config, then server code, then the rest. */
-export function varFiles(tree: { path: string; size: number }[]): { pick: string[]; total: number } {
+export function varFiles(tree: { path: string; size: number; sha?: string }[]): { pick: string[]; total: number } {
   const all = tree.filter((t) => SOURCE.test(t.path) && !SKIP.test(t.path) && t.size <= BLOB_MAX);
   const rank = (p: string) => (/(?:^|\/)env\b|\benv\.|config/i.test(p) ? 0 : /(?:^|\/)(?:lib|server|api|auth|db|middleware|instrumentation|app\/api)\b/i.test(p) ? 1 : TEST_FILE.test(p) ? 3 : 2);
   const sorted = [...all].sort((a, b) => rank(a.path) - rank(b.path) || a.path.length - b.path.length);
@@ -134,7 +141,8 @@ export function envNames(text: string): string[] {
 }
 
 /** The facts from a branch's file list and a reader of its files (pure but for read: tests pass a map). */
-export async function factsFrom(branch: string, sha: string, tree: { path: string; size: number }[], read: (p: string) => Promise<string | null>, now: Date): Promise<RepoFacts> {
+/** prev: the last read of this branch; a file whose blob did not change since is not read again (its names are kept). */
+export async function factsFrom(branch: string, sha: string, tree: { path: string; size: number; sha?: string }[], read: (p: string) => Promise<string | null>, now: Date, prev?: RepoFacts | null): Promise<RepoFacts> {
   const paths = tree.map((t) => t.path);
   const has = new Set(paths);
   const cache = new Map<string, Promise<string | null>>();
@@ -195,14 +203,30 @@ export async function factsFrom(branch: string, sha: string, tree: { path: strin
     }
   // Variables.
   const vf = varFiles(tree);
+  const blobOf = new Map(tree.map((t) => [t.path, t.sha ?? null]));
+  const known = prev?.var_blobs ?? {};
+  const var_blobs: Record<string, { names: string[]; guarded: string[] }> = {};
   const texts = await limited(
     6,
-    vf.pick.map((p) => async () => ({ p, t: await get(p) })),
+    vf.pick.map((p) => async () => {
+      const blob = blobOf.get(p);
+      if (blob && known[blob]) return { p, found: known[blob]!, blob };
+      const t = await get(p);
+      if (!t) return { p, found: null, blob };
+      const names = varsIn(t);
+      return { p, found: { names, guarded: guardedIn(t, names) }, blob };
+    }),
   );
   const byName = new Map<string, Set<string>>();
-  for (const { p, t } of texts) if (t) for (const n of varsIn(t)) (byName.get(n) ?? byName.set(n, new Set()).get(n)!).add(p);
+  const guarded = new Set<string>();
+  for (const { p, found, blob } of texts) {
+    if (!found) continue;
+    if (blob) var_blobs[blob] = found;
+    for (const n of found.names) (byName.get(n) ?? byName.set(n, new Set()).get(n)!).add(p);
+    for (const n of found.guarded) guarded.add(n);
+  }
   const vars = [...byName.entries()]
-    .map(([name, files]) => ({ name, files: [...files].sort().slice(0, 5), test_only: [...files].every((f) => TEST_FILE.test(f)) }))
+    .map(([name, files]) => ({ name, files: [...files].sort().slice(0, 5), test_only: [...files].every((f) => TEST_FILE.test(f)), optional: guarded.has(name) }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const example = await get(".env.example");
   return {
@@ -217,11 +241,12 @@ export async function factsFrom(branch: string, sha: string, tree: { path: strin
     env_example: example ? envNames(example) : null,
     hosting,
     scanned: { read: vf.pick.length, total: vf.total },
+    var_blobs,
   };
 }
 
 /** Reads one branch at one commit through GitHub. */
-export async function readRepoFacts(api: GhApi, repo: string, branch: string, sha: string, now: Date): Promise<RepoRead> {
+export async function readRepoFacts(api: GhApi, repo: string, branch: string, sha: string, now: Date, prev?: RepoFacts | null): Promise<RepoRead> {
   const R = `/repos/${enc(repo)}`;
   let tree: { path: string; size: number }[];
   try {
@@ -229,7 +254,7 @@ export async function readRepoFacts(api: GhApi, repo: string, branch: string, sh
     if (r.status === 404) return { ok: false, branch, error: "no_branch" };
     if (r.status !== 200) return { ok: false, branch, error: "network" };
     const j = (await r.json()) as { tree: { path: string; type: string; size?: number }[]; truncated?: boolean };
-    tree = j.tree.filter((t) => t.type === "blob").map((t) => ({ path: t.path, size: t.size ?? 0 }));
+    tree = j.tree.filter((t) => t.type === "blob").map((t) => ({ path: t.path, size: t.size ?? 0, sha: (t as { sha?: string }).sha }));
     if (j.truncated && tree.length < 50) return { ok: false, branch, error: "too_big" };
   } catch {
     return { ok: false, branch, error: "network" };
@@ -240,7 +265,7 @@ export async function readRepoFacts(api: GhApi, repo: string, branch: string, sh
     const j = (await r.json()) as { content?: string; encoding?: string };
     return j.content && j.encoding === "base64" ? Buffer.from(j.content, "base64").toString("utf8") : null;
   };
-  return factsFrom(branch, sha, tree, read, now);
+  return factsFrom(branch, sha, tree, read, now, prev);
 }
 
 /** Each branch once, reusing the last read when the branch's head did not move. At most four branches. */
@@ -248,7 +273,7 @@ export async function readBranches(api: GhApi, repo: string, branches: { name: s
   const out: Record<string, RepoRead> = {};
   for (const b of branches.slice(0, 4)) {
     const last = prev?.[b.name];
-    out[b.name] = last && last.ok && last.sha === b.sha ? last : await readRepoFacts(api, repo, b.name, b.sha, now);
+    out[b.name] = last && last.ok && last.sha === b.sha ? last : await readRepoFacts(api, repo, b.name, b.sha, now, last?.ok ? last : null);
   }
   return out;
 }

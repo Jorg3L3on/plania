@@ -5,7 +5,7 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
-import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus, missingFromRecord, recordDisagrees } from "./camino-entornos.js";
+import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus, missingFromRecord, recordDisagrees, varsTable } from "./camino-entornos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
@@ -723,9 +723,9 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     const facts = e.runs.kind === "branch" ? d?.repo?.[e.runs.branch] : null;
     if (facts?.ok && facts.migrate_in.start && e.database) add(`start-migrates:${e.id}`, "warn", sec, w.f.startMigrates(e.name, facts.migrate_in.start.file, facts.migrate_in.start.line), fix);
     if (e.kind === "produccion" && e.runs.kind !== "none" && e.server.provider && e.server.provider !== "mac_service" && !e.health.url && !e.health.pages.length) add(`health:${e.id}`, "warn", sec, w.f.noHealth(e.name), fix);
-    const example = d?.mac.env_example ?? [];
-    if (e.kind === "produccion" && example.length && e.vars.length) {
-      const miss = example.filter((n) => !e.vars.includes(n));
+    // PLA-I79-8: the names the code needs (not test-only, platform or optional) against the ones ticked as set.
+    if (e.kind === "produccion" && e.vars.length) {
+      const miss = varsTable(e, r, e.vars).filter((x) => x.kind === "needed" && x.present === false).map((x) => x.name);
       if (miss.length) add(`vars:${e.id}`, "info", sec, w.f.missingVars(e.name, miss.length, miss.join(", ")), fix);
     }
   }

@@ -209,11 +209,13 @@ export type RepoFacts = {
   migrations: { dir: string; count: number; tool: string | null; names: string[] } | null;
   migrate_in: { build: Evidence | null; start: Evidence | null; manual: Evidence | null };
   health: string[];
-  vars: { name: string; files: string[]; test_only: boolean }[];
+  vars: { name: string; files: string[]; test_only: boolean; optional?: boolean }[];
   env_example: string[] | null;
   hosting: { file: string; host: string; build_command: string | null }[];
   /** Source files read for variables, and how many there were (the read stops at FILE_MAX). */
   scanned: { read: number; total: number };
+  /** Per file blob, the names it reads: a later read of the branch skips files that did not change. */
+  var_blobs?: Record<string, { names: string[]; guarded: string[] }>;
 };
 export type RepoRead = RepoFacts | { ok: false; branch: string; error: "no_branch" | "network" | "too_big" };
 

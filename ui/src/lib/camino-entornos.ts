@@ -179,6 +179,27 @@ export function evidenceLine(ev: Evidence, data: EnvData, language: Language = g
   return { text, tone: "ok" };
 }
 
+// ---- PLA-I79-8: the variables the code reads
+/** Set by the platform or the runtime, never by the owner. */
+export const PLATFORM_VAR = /^(NODE_ENV|NEXT_RUNTIME|NEXT_PHASE|VERCEL|VERCEL_[A-Z0-9_]+|CI|PORT|HOSTNAME|HOME|PWD|TZ|NETLIFY|CONTEXT|DEPLOY_URL|URL|RENDER|RENDER_[A-Z0-9_]+|FLY_[A-Z0-9_]+|RAILWAY_[A-Z0-9_]+|CF_PAGES[A-Z0-9_]*|GITHUB_[A-Z0-9_]+|npm_[a-z_]+|NEXT_PUBLIC_VERCEL_[A-Z0-9_]+)$/;
+/** Only tests and test tools read these. */
+export const TEST_VAR = /^(E2E_[A-Z0-9_]+|PLAYWRIGHT_[A-Z0-9_]+|CYPRESS_[A-Z0-9_]+|VITEST[A-Z0-9_]*|JEST_[A-Z0-9_]+|[A-Z0-9_]*_TEST|[A-Z0-9_]*_DB_TEST|TEST_[A-Z0-9_]+)$/;
+export type VarRow = { name: string; kind: "needed" | "test" | "platform" | "optional"; in_code: boolean; in_example: boolean; present: boolean | null; files: string[] };
+/** The names the environment's branch reads in its code, with .env.example's, each marked: needed (shows «falta» when
+ * the service lacks it), test-only, set by the platform, or optional (read with a fallback). present is null when there
+ * is no service list to compare with. Names only. */
+export function varsTable(e: CaminoEnv, r: Pick<CaminoRead, "discovery">, service: string[] | null): VarRow[] {
+  const facts = e.runs.kind === "branch" ? r.discovery?.repo?.[e.runs.branch] : null;
+  const code = facts?.ok ? facts.vars : [];
+  const example = (facts?.ok ? facts.env_example : null) ?? r.discovery?.mac?.env_example ?? [];
+  const names = [...new Set([...code.map((v) => v.name), ...example])].sort();
+  return names.map((name) => {
+    const c = code.find((v) => v.name === name);
+    const kind: VarRow["kind"] = PLATFORM_VAR.test(name) ? "platform" : TEST_VAR.test(name) || c?.test_only ? "test" : c?.optional ? "optional" : "needed";
+    return { name, kind, in_code: !!c, in_example: example.includes(name), present: service ? service.includes(name) : null, files: c?.files ?? [] };
+  });
+}
+
 /** The .env.example names an environment lacks, and the ones it has; never a value. */
 export function varsDiff(example: string[], present: string[]): { ok: string[]; missing: string[] } {
   return { ok: example.filter((n) => present.includes(n)), missing: example.filter((n) => !present.includes(n)) };
@@ -425,7 +446,12 @@ export const ENTORNOS_WORDS = defineWords({
     publicar: (who: string) => `Publicar lee esto: ${who}`,
     who: { deploy: "el despliegue migra producción", owner: "tú migras producción a mano", none: "no hay base que migrar" } as Record<string, string>,
     vars: "Variables",
-    varsHint: "Nombres de .env.example contra el servicio; nunca los valores.",
+    varsHint: "Nombres que el código lee y los de .env.example, contra el servicio; nunca los valores.",
+    varKind: { needed: "", test: "de prueba", platform: "la pone la plataforma", optional: "opcional" } as Record<string, string>,
+    varOnlyExample: "solo en .env.example",
+    varPickProject: "Elige el proyecto del servicio arriba para comparar sus variables.",
+    varScanned: (read: number, total: number) => `Leí ${read} de ${total} archivos del código.`,
+    varsCode: (n: number, branch: string) => `${n} nombres en el código de ${branch}`,
     varsNoKey: "Conecta el servicio para comparar sus variables; mientras, marca las que ya están.",
     varsNone: "No hay .env.example en esta Mac.",
     missing: (n: string) => `falta ${n}`,
@@ -618,7 +644,12 @@ export const ENTORNOS_WORDS = defineWords({
     publicar: (who: string) => `Release reads this: ${who}`,
     who: { deploy: "the deploy migrates production", owner: "you migrate production by hand", none: "there is no database to migrate" } as Record<string, string>,
     vars: "Variables",
-    varsHint: ".env.example names against the service; never the values.",
+    varsHint: "Names the code reads and .env.example's, against the service; never the values.",
+    varKind: { needed: "", test: "test only", platform: "set by the platform", optional: "optional" } as Record<string, string>,
+    varOnlyExample: "only in .env.example",
+    varPickProject: "Pick the service's project above to compare its variables.",
+    varScanned: (read: number, total: number) => `Read ${read} of ${total} code files.`,
+    varsCode: (n: number, branch: string) => `${n} names in ${branch}'s code`,
     varsNoKey: "Connect the service to compare its variables; meanwhile, mark the ones already there.",
     varsNone: "There is no .env.example on this Mac.",
     missing: (n: string) => `missing ${n}`,
