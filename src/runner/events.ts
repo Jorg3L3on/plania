@@ -309,7 +309,8 @@ async function targetOf(
   }
   if (type === "question.answered") {
     const id = typeof payload.question_id === "string" ? payload.question_id : null;
-    if (!id) return null;
+    // PLA-197: the owner dismissed it («Descartar»): nobody wakes to act on a non-answer.
+    if (!id || payload.dismissed === true) return null;
     const [q] = await tx.execute<{ asked_by: Actor }>(sql`select asked_by from questions where id = ${id}::uuid limit 1`).then((r) => r.rows);
     return { agent: await agentOfActor(tx, q?.asked_by), taskKey: task.key, reason: "question answered" };
   }
