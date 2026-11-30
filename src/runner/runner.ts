@@ -216,19 +216,31 @@ export function reserveSlot(label: string): boolean {
   reservation = { label: label.slice(0, 80), since: new Date() };
   const holder = `${workerId()}:${reservation.since.getTime()}`;
   reservationHolder = holder;
-  void makeDb()
-    .db.insert(runnerReservations)
-    .values({ label: reservation.label, slots: 1, holder, expiresAt: new Date(Date.now() + 3 * 60 * MINUTE) })
-    .catch(() => undefined);
+  const row = { label: reservation.label, slots: 1, holder, expiresAt: new Date(Date.now() + 3 * 60 * MINUTE) };
+  void queueReservationWrite(() => makeDb().db.insert(runnerReservations).values(row));
   return true;
 }
 
+// PLA-202: the row's insert and delete were fire-and-forget on separate pool clients. A drain right after a release
+// could still read the row (reserved 1, so a ceiling of 1 admitted nothing), and a slow insert could land after its
+// delete and hold a slot for 3 hours. The writes now run one after another, and admission waits for them.
+let reservationWrites: Promise<void> = Promise.resolve();
+function queueReservationWrite(write: () => Promise<unknown>): Promise<void> {
+  reservationWrites = reservationWrites.then(write).then(
+    () => undefined,
+    () => undefined,
+  );
+  return reservationWrites;
+}
+
 let reservationHolder: string | null = null;
-export function releaseReservation(): void {
+// Resolves once the row is gone; callers may ignore it, since admission waits for pending reservation writes.
+export function releaseReservation(): Promise<void> {
   reservation = null;
   const holder = reservationHolder;
   reservationHolder = null;
-  if (holder) void makeDb().db.delete(runnerReservations).where(eq(runnerReservations.holder, holder)).catch(() => undefined);
+  if (!holder) return reservationWrites;
+  return queueReservationWrite(() => makeDb().db.delete(runnerReservations).where(eq(runnerReservations.holder, holder)));
 }
 
 export const slotReservation = (): { label: string; since: Date } | null => (reservation ? { ...reservation } : null);
@@ -562,6 +574,8 @@ async function machineFacts(deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<M
 export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: AdmitOptions = {}): Promise<AdmitResult> {
   const env = deps.env ?? process.env;
   const result: AdmitResult = { started: 0, dropped: 0, outcomes: new Map() };
+  // PLA-202: a reservation taken or released in this process is in runner_reservations before the counters read it.
+  await reservationWrites;
   const settings = await loadSettings(db);
   // The free /usage probe runs outside the transaction.
   // PLA-144: probe whenever the last reading is stale, also with the override on (state "ok" there), so the screen's
