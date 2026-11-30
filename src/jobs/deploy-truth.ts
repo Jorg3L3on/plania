@@ -45,6 +45,24 @@ export async function readDeployTruth(db: Db, projectId: string): Promise<Deploy
   return t && typeof t.state === "string" ? t : null;
 }
 
+// PLA-I56-1: what "released" means for a project. env: the release target env runs the merge commit (a
+// deploy the pollers see). branch: the release branch contains it, for a project with no deploy (local
+// apps, libraries). settings.release_on says it; unset, a project with a deploy integration (Vercel) or
+// with a commit recorded for its release env is env, any other is branch.
+export const releaseBranchOf = (p: Pick<Project, "settings">): string => p.settings.release?.into ?? "main";
+export const mayReleaseByBranch = (p: Pick<Project, "settings">): boolean => p.settings.release_on === "branch" || (p.settings.release_on === undefined && !p.settings.vercel);
+
+/** PLA-207: the project releases by branch now: release_on says so, or it may and neither a deploy for its release env
+ * nor any host answer was ever seen (PLA-170: once a host spoke, the branch alone no longer counts). The release rule
+ * (jobs/github.ts releaseMerged) and a merged step's turn (state/turn-facts.ts) read this one answer. */
+export async function releasesByBranch(db: Db, p: Pick<Project, "id" | "settings">): Promise<boolean> {
+  if (p.settings.release_on === "branch") return true;
+  if (!mayReleaseByBranch(p)) return false;
+  const env = p.settings.release_target ?? "prod";
+  const [state] = await db.execute<{ commit: string | null }>(sql`select commit from env_states where project_id = ${p.id} and env = ${env}`).then((r) => r.rows);
+  return !state?.commit && !(await readDeployTruth(db, p.id));
+}
+
 /** PLA-189: two readings of one failed release. The GitHub status and Vercel's own API name the same deploy with
  * different ids, so a failure on the same commit read by the other reader is the same release. */
 export function sameFailedRelease(a: Pick<DeployTruth, "deployment_id" | "state" | "sha">, b: Pick<DeployTruth, "deployment_id" | "state" | "sha">): boolean {

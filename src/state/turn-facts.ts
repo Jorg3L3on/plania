@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, blockers, envStates, events, pullRequests, questions, results, taskBlockers, tasks, type Actor, type Agent, type Project } from "../db/schema.js";
 import { carries } from "../api/deploy-fix.js";
-import { readDeployTruth } from "../jobs/deploy-truth.js";
+import { readDeployTruth, releasesByBranch } from "../jobs/deploy-truth.js";
 import { typedBlockerOpen } from "../mcp/blockers.js";
 import { loadSettings, roleOf } from "../runner/limits.js";
 import { isRunSession, sessionsOf } from "../runner/run-session.js";
@@ -22,7 +22,7 @@ export type BoardRow = { etapa: { etapa: string; qa: string | null; ci: string |
 
 export type ItemTurn = { key: string; id: string; title: string; status: string; statusChangedAt: Date | null; turn: TurnOrNobody; worker: Agent | null };
 
-export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "runsPaused">, board: Map<string, BoardRow>, now = new Date()): Promise<ItemTurn[]> {
+export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "runsPaused" | "settings">, board: Map<string, BoardRow>, now = new Date()): Promise<ItemTurn[]> {
   const rows = await db
     .select({
       id: tasks.id,
@@ -82,6 +82,8 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
   const failedOf = new Map<string, { fix: string | null }>();
   const merged = rows.filter((r) => r.status === ST.merged);
   const truth = merged.length ? await readDeployTruth(db, p.id) : null;
+  // PLA-207: how a merged step of this project gets released (TurnInput.release).
+  const release: TurnInput["release"] = !merged.length || !(await releasesByBranch(db, p)) ? "deploy" : p.settings.release?.from ? "publish" : "branch";
   if (truth?.state === "error") {
     const prs = await db
       .select({ taskId: pullRequests.taskId, sha: pullRequests.mergeSha, at: pullRequests.mergedAt })
@@ -175,6 +177,7 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       workerBusy: !!worker && busy.has(worker.id),
       deployFailed: failedOf.get(t.id) ?? null,
       handedBack: worker && handedBack.get(t.key)?.agent === worker.slug ? handedBack.get(t.key)! : null,
+      release,
     };
     const turn = turnOf(input, now);
     return turn ? [{ key: t.key, id: t.id, title: t.title, status: t.status, statusChangedAt: input.statusChangedAt, turn, worker }] : [];
