@@ -72,7 +72,8 @@ export const api = {
   task: (slug: string, key: string) =>
     request<TaskDetail>("GET", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}`),
   // version is the one shown on screen; if the task moved since, the server answers STALE_VERSION.
-  patchTask: (slug: string, key: string, patch: { status?: string; priority?: string; note?: string; reason?: string; version: number }) =>
+  // PLA-I80-3: also title, summary, due_on (null clears), blocked_by (the tasks it waits for) and parent_key (a move).
+  patchTask: (slug: string, key: string, patch: { status?: string; priority?: string; note?: string; reason?: string; title?: string; summary?: string; due_on?: string | null; blocked_by?: string[]; parent_key?: string; version: number }) =>
     request<TaskDetail>("PATCH", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}`, patch),
   // 2.12 Pedir: a Backlog ticket as the owner (origin owner); the reply is the new task.
   createTask: (slug: string, input: { title: string; summary?: string; priority?: string; parent_key?: string }) =>

@@ -8,6 +8,7 @@ import {
   envCommits,
   envStates,
   results,
+  taskBlockers,
   tasks,
   type Task,
   type Workspace,
@@ -146,7 +147,7 @@ function rejectFields(kind: string, input: Record<string, unknown>, fields: stri
   }
 }
 
-const TICKET_ONLY = ["parent_key", "priority", "origin", "work_type", "phase", "severity", "found_in", "introduced_by", "regression", "cost_note"];
+const TICKET_ONLY = ["parent_key", "wait_for", "priority", "origin", "work_type", "phase", "severity", "found_in", "introduced_by", "regression", "cost_note"];
 const IDEA_ONLY = ["stage", "promoted_to"];
 // A ticket is born Backlog or Ready; anything else is reached through the state machine.
 const CREATE_STATUSES = ["Backlog", "Ready"];
@@ -367,6 +368,7 @@ const FIELD_NAMES: Partial<Record<keyof Task, string>> = {
   branch: "branch",
   prUrl: "pr_url",
   summary: "summary",
+  title: "title",
   scope: "scope",
   phase: "phase",
   baseBranch: "base_branch",
@@ -467,6 +469,11 @@ export type SetTaskInput = {
    * the owner's own words in it, as fields on the note event, so the trail never reads the note's sentence back. */
   note_kind?: string;
   note_words?: string;
+  /** PLA-I80-3: the screen only (its PATCH route): a new name. Agents keep the title they were given. */
+  title?: string;
+  /** PLA-I80-3: the screen only: the tasks this one waits for, replacing only those; env, time, metric and human
+   *  blockers stay as they are (blocked_by replaces the whole list). */
+  wait_for?: string[];
   stage?: string;
   promoted_to?: string | null;
   owner_agent?: string | null;
@@ -674,10 +681,13 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   }
 
   const blockerIds = blockedBy ? await resolveTaskBlockers(tx, p.id, blockedBy.keys, t.key) : undefined;
+  // PLA-I80-3: the waits the screen sets (tasks only), resolved before anything is written.
+  const waitIds = input.wait_for !== undefined ? await resolveTaskBlockers(tx, p.id, [...new Set(input.wait_for)], t.key) : undefined;
 
   if (input.branch !== undefined && t.kind === "ticket") patch.branch = input.branch;
   if (input.pr_url !== undefined) patch.prUrl = input.pr_url;
   if (input.summary !== undefined) patch.summary = input.summary;
+  if (input.title !== undefined && input.title.trim()) patch.title = input.title.trim();
   if (input.scope !== undefined) patch.scope = input.scope;
   if (input.phase !== undefined) patch.phase = input.phase;
   if (input.base_branch !== undefined) patch.baseBranch = input.base_branch;
@@ -703,6 +713,11 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   if (blockedBy && blockerIds) {
     await replaceBlockers(tx, t.id, blockerIds, blockedBy.typed);
     changes.blocked_by = [null, [...blockedBy.keys.sort(), ...blockedBy.typed]];
+  }
+  if (waitIds && input.wait_for) {
+    await tx.delete(taskBlockers).where(eq(taskBlockers.taskId, t.id));
+    if (waitIds.length) await tx.insert(taskBlockers).values(waitIds.map((blockerId) => ({ taskId: t.id, blockerId })));
+    changes.blocked_by = [null, [...new Set(input.wait_for)].sort()];
   }
   if (input.checks !== undefined) {
     const changed = await replaceChecks(tx, t.id, input.checks);
