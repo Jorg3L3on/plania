@@ -9,6 +9,7 @@ import { ToolError } from "./errors.js";
 import { TERMINAL, assertTransition } from "./lifecycle.js";
 import { findProject, liveOwner, requireTask, writeReply } from "./queries.js";
 import { WEB_ACTOR, isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { ST } from "../state/status.js";
 
 // Evidence answer_delegated already checked. The stored actor on the question stays the owner.
 export type AnswerDelegation = { messageId: string; quote: string; actor: Actor };
@@ -253,7 +254,7 @@ export async function answerInTx(
     }
     if (to === "In progress" && !owner) to = "Ready";
     // PLA-197: a dismissed question leaves its ticket parked, not queued for a run that would ask again.
-    if (dismissed && to === "Ready") to = "Backlog";
+    if (dismissed && to === ST.ready) to = ST.backlog;
     assertTransition(t.kind, t.status, to, { via: "answer" });
     await tx
       .update(tasks)
