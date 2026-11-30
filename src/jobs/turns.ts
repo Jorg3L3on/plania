@@ -13,7 +13,7 @@ import { agents, events, projects, tasks, type Project } from "../db/schema.js";
 import { projectEtapas } from "../api/etapa.js";
 import { arregloDePaso } from "../api/deploy-fix.js";
 import { ask } from "../mcp/questions.js";
-import { readDeployTruth } from "./deploy-truth.js";
+import { readDeployTruth, releasesByBranch } from "./deploy-truth.js";
 import { ST } from "../state/status.js";
 import { SYSTEM_ACTOR } from "../mcp/tx.js";
 import { ToolError } from "../mcp/errors.js";
@@ -177,7 +177,8 @@ async function healOrCard(db: Db, p: Project, key: string, title: string, turn: 
   const who = last?.payload?.woke === true ? name : null;
   try {
     // PLA-170: a merged step past its deploy wait, with no host answer at all, says what is missing instead of «outside».
-    const why = turn.why === "overdue" && status === ST.merged && !(await readDeployTruth(db, p.id)) ? "deploy_unseen" : turn.why;
+    // PLA-207: never on a project that releases by branch: it has no deploy service to connect.
+    const why = turn.why === "overdue" && status === ST.merged && !(await readDeployTruth(db, p.id)) && !(await releasesByBranch(db, p)) ? "deploy_unseen" : turn.why;
     const said = turn.detail ? clip(turn.detail) : null;
     const question = turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
     await ask(db, { project: p.slug, key, question, human_only: true, urgency: "soon" }, { actor: SYSTEM_ACTOR, tool: "turn.watchdog" });

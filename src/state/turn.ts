@@ -20,7 +20,8 @@ const MIN = 60_000;
 export const OUTSIDE_LIMIT_MIN = { ci: 30, photos: 20, review: 30, merge: 15, deploy: 60, close: 30, env: 60 } as const;
 
 export type QueueReason = "run_queued" | "agent_busy" | "waits_step" | "qa_queued";
-export type OwnerCard = "question" | "delivery" | "own_step" | "action" | "postponed" | "backlog" | "blocked" | "paused";
+// publish (PLA-207): a merged step of a project that releases by branch waits for the owner's Publicar.
+export type OwnerCard = "question" | "delivery" | "own_step" | "action" | "postponed" | "backlog" | "blocked" | "paused" | "publish";
 export type OutsideOn = keyof typeof OUTSIDE_LIMIT_MIN | "time";
 export type NobodyWhy = "not_woken" | "held_by_ended_run" | "lease_lapsed" | "sent_back" | "ci_red" | "overdue" | "deploy_failed" | "handed_back";
 // What one heal does: wake the agent that works the step (after releasing a hold an ended run left), or nothing
@@ -77,6 +78,10 @@ export type TurnInput = {
   // PLA-188: the newest move to Ready was a runner run's own (it handed the step back); agent: that run's agent; text: its
   // newest warn/fail result on the step, written by the same session.
   handedBack?: { agent: string; text: string | null } | null;
+  // PLA-207: how the project releases. publish: by branch through the owner's Publicar (an integration branch merged
+  // into the published one); branch: by branch with no publish step (the merge itself lands on the release branch,
+  // and the release rule moves it on its next pass); deploy (or unset): a deploy the pollers see.
+  release?: "publish" | "branch" | "deploy";
 };
 
 const plus = (d: Date | null, minutes: number, now: Date) => new Date((d ?? now).getTime() + minutes * MIN);
@@ -138,6 +143,10 @@ export function turnOf(f: TurnInput, now: Date): TurnOrNobody | null {
       return wait("review");
     case ST.merged:
       if (f.deployFailed) return f.deployFailed.fix ? { turn: "agent_queued", agent: f.worker, reason: "waits_step", detail: f.deployFailed.fix } : nobody("deploy_failed", { kind: "deploy_fix" });
+      // PLA-207: a project with no deploy never sees one: waiting for it only ran out into a card asking the owner to
+      // connect a service the project does not have. Its next move is the owner's Publicar, or the release rule.
+      if (f.release === "publish") return { turn: "owner", card: "publish", detail: null };
+      if (f.release === "branch") return wait("close");
       return wait("deploy");
     case ST.released:
       return wait("close");

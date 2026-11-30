@@ -15,7 +15,7 @@ import { recordRelease } from "../mcp/releases.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { setEnv } from "../mcp/env.js";
 import { vercelTargetOf } from "./deploy-host.js";
-import { probeLive, productionUrlOf, readDeployTruth, writeDeployTruth } from "./deploy-truth.js";
+import { mayReleaseByBranch, probeLive, productionUrlOf, readDeployTruth, releaseBranchOf, releasesByBranch, writeDeployTruth } from "./deploy-truth.js";
 import { setTask, setTaskLinks } from "../mcp/writes.js";
 import type { Job } from "./index.js";
 import { defineWords, say } from "../words.js";
@@ -662,6 +662,46 @@ async function yieldToMerge(db: Db, p: Project, t: Task, prNumber: number): Prom
   });
 }
 
+// PLA-207: before the fix, a merged step of a project that releases by branch waited for a deploy that never comes;
+// after an hour the watchdog asked the owner to «connect the service that publishes» and the ask moved the step from
+// Merged to Needs owner, where the release rule never looks, so even a published step stayed there. On such a project
+// every card the system raised on a Merged step was that wrong one: it is withdrawn (closed as answered by the
+// system) and the step goes back to Merged, for releaseMerged to release on this same pass. A step that has any other
+// open question (a person's, or the system's on another status) is left for the owner.
+export const WITHDRAWN_DEPLOY_CARD = "Withdrawn: this project publishes by branch, with no deploy service to wait for";
+export async function withdrawDeployCards(db: Db, p: Project): Promise<number> {
+  const stuck = await db
+    .select({ t: tasks })
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.projectId, p.id),
+        eq(tasks.kind, "ticket"),
+        eq(tasks.status, ST.needsOwner),
+        sql`exists (select 1 from ${questions} q where q.task_id = ${tasks.id} and q.answered_at is null)`,
+        sql`not exists (select 1 from ${questions} q where q.task_id = ${tasks.id} and q.answered_at is null
+          and not (q.asked_by->>'session_id' = ${SYSTEM_ACTOR.session_id} and q.status_before = ${ST.merged}))`,
+      ),
+    )
+    .orderBy(tasks.key);
+  for (const { t } of stuck) {
+    await writeTx(db, p, systemCtx(`deploy-card-withdrawn:${t.key}:${t.version}`, "jobs.release"), async (tx, emit) => {
+      const open = await tx
+        .update(questions)
+        .set({ answer: WITHDRAWN_DEPLOY_CARD, answeredBy: { ...SYSTEM_ACTOR, machine: "poller" }, answeredAt: sql`now()` })
+        .where(and(eq(questions.taskId, t.id), isNull(questions.answeredAt)))
+        .returning({ id: questions.id });
+      for (const q of open) await emit("question.answered", { id: t.id, key: t.key }, { question_id: q.id, answer: WITHDRAWN_DEPLOY_CARD, withdrawn: true });
+    });
+    await setTask(
+      db,
+      { project: p.slug, key: t.key, status: ST.merged, note: "Back to Merged: the «no deploy» card was wrong for a project that publishes by branch (PLA-207)." },
+      systemCtx(`deploy-card-merged:${t.key}:${t.version}`, "jobs.release"),
+    );
+  }
+  return stuck.length;
+}
+
 // PLA-198: the one GitHub read the watchdog makes before it wakes anyone on a step: is the step's PR merged already?
 // The poller may be up to a minute behind the owner's merge, and a wake in that minute started a run on shipped work.
 // A merged PR is stored and followed here (mergeLateReviews); true when the step is Merged after it.
@@ -725,12 +765,8 @@ export async function flagStatusDrift(db: Db, p: Project, repo: string): Promise
   return seen.size;
 }
 
-// PLA-I56-1: what "released" means for a project. env: the release target env runs the merge commit (a
-// deploy the pollers see). branch: the release branch contains it, for a project with no deploy (local
-// apps, libraries). settings.release_on says it; unset, a project with a deploy integration (Vercel) or
-// with a commit recorded for its release env is env, any other is branch.
-export const releaseBranchOf = (p: Pick<Project, "settings">): string => p.settings.release?.into ?? "main";
-export const mayReleaseByBranch = (p: Pick<Project, "settings">): boolean => p.settings.release_on === "branch" || (p.settings.release_on === undefined && !p.settings.vercel);
+// PLA-207: releaseBranchOf, mayReleaseByBranch and releasesByBranch moved to deploy-truth.ts (the turn reads them too).
+export { mayReleaseByBranch, releaseBranchOf };
 
 // PLA-I74-8: the commit statuses a host posts to GitHub (Vercel, Netlify, Render…), read when the host is set but
 // Plania has no token for it. The release branch's head is the production commit: a red status is a failed
@@ -806,7 +842,9 @@ export async function releaseMerged(db: Db, p: Project, contains?: (mergeSha: st
   const [state] = await db.execute<{ commit: string | null }>(sql`select commit from env_states where project_id = ${p.id} and env = ${env}`).then((r) => r.rows);
   // PLA-170: once a host has said anything about production (deploy truth), the branch alone no longer counts: a red
   // build on the release branch must not read as «En producción».
-  const byBranch = p.settings.release_on === "branch" || (mayReleaseByBranch(p) && !state?.commit && !(await readDeployTruth(db, p.id)));
+  const byBranch = await releasesByBranch(db, p);
+  // PLA-207: steps a wrong «no deploy» card pulled into Needs owner go back to Merged first, so this pass releases them.
+  if (byBranch) await withdrawDeployCards(db, p);
   let target: { label: string; commit: string };
   if (byBranch) {
     const name = releaseBranchOf(p);
