@@ -1,5 +1,6 @@
-// PLA-I81-4: the Panel's read (src/api/company-panel.ts): how long a run of each seat usually takes, from that seat's
-// own finished runs in this project. Throwaway database, fictional project only.
+// PLA-I81-4, PLA-203: the Panel's read (src/api/company-panel.ts): how long each seat usually takes on one thing, from
+// that seat's own finished runs in this project (the runs on one ticket add up). Throwaway database, fictional
+// project only.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type pg from "pg";
@@ -20,8 +21,10 @@ const run = (agent: string, ago: number, mins: number | null, status = "ok", o: 
      select a.id, coalesce((select id from projects where slug = $7), a.project_id), a.role, $2, 'x', now() - make_interval(mins => $3), now() - make_interval(mins => $3),
             case when $4::int is null then null else now() - make_interval(mins => $3) + make_interval(mins => $4::int) end, $5, $6
      from agents a where a.slug = $1`,
-    [agent, status, ago, mins, o.lane ?? "work", o.task === undefined ? "TLU-1" : o.task, o.project ?? null],
+    // Each run is on a thing of its own unless the test names one.
+    [agent, status, ago, mins, o.lane ?? "work", o.task === undefined ? `TLU-${++thing}` : o.task, o.project ?? null],
   );
+let thing = 100;
 
 before(async () => {
   raw = await resetTestDb();
@@ -83,4 +86,20 @@ test("I81-4: only the newest runs count, and a project with no runs answers an e
   assert.equal(missing.status, 404);
   assert.equal(((await missing.json()) as { error: string }).error, "PROJECT_NOT_FOUND");
   assert.equal((await app.request("/api/company/projects/tienda/panel")).status, 401, "the screen's session only");
+});
+
+test("PLA-203: the usual time is per thing: a build and its brief wake-ups on one ticket add up", async () => {
+  await raw.query(`insert into projects (slug, title, key_prefix) values ('obra', 'Obra', 'OBR')`);
+  await raw.query(`insert into agents (slug, name, role, kind, project_id, role_template) select 'taller-obra', 'Taller', 'taller', 'bot', id, 'taller' from projects where slug = 'obra'`);
+  // Three things, each built in one long run (20, 30 and 40 minutes) with four one-minute wake-ups around it:
+  // twelve runs of a minute and three long ones. By run the median would be one minute.
+  for (const [i, long] of [20, 30, 40].entries()) {
+    await run("taller-obra", 5000 - i * 1000, long, "ok", { task: `OBR-${i + 1}` });
+    for (let k = 0; k < 4; k++) await run("taller-obra", 4900 - i * 1000 - k * 5, 1, "ok", { task: `OBR-${i + 1}` });
+  }
+  const read = async () => ((await (await get("/api/company/projects/obra/panel")).json()) as { usual: { role: string; seconds: number | null; runs: number }[] }).usual;
+  assert.deepEqual(await read(), [{ role: "taller", seconds: 34 * 60, runs: 3 }], "24, 34 and 44 minutes a thing: the median is 34");
+  // Two things only: nothing is claimed, however many runs they took.
+  await raw.query(`delete from agent_runs where task_key = 'OBR-3'`);
+  assert.deepEqual(await read(), [{ role: "taller", seconds: null, runs: 2 }]);
 });
