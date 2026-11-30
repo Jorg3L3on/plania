@@ -82,9 +82,11 @@ type Verified = { name: string; ok: boolean; duration_s: number; attempts?: numb
 
 // PLA-200: whether GitHub's checks are green on the commit the workspace stands on (the stored PR row, as the poller
 // last read it). Unknown is false.
-async function ciGreenAtHead(db: Db, t: { id: string; prUrl: string | null }, cwd: string, prUrl: string | undefined, git: GitFn): Promise<boolean> {
+async function headOf(cwd: string, git: GitFn): Promise<string> {
   const head = await git(["rev-parse", "HEAD"], cwd).catch(() => null);
-  const sha = head && head.code === 0 ? head.stdout.trim() : "";
+  return head && head.code === 0 ? head.stdout.trim() : "";
+}
+async function ciGreenAtHead(db: Db, t: { id: string; prUrl: string | null }, sha: string, prUrl: string | undefined): Promise<boolean> {
   if (!sha) return false;
   const url = prUrl?.trim() || t.prUrl || "";
   const [row] = await db
@@ -116,10 +118,24 @@ async function verifyCheck(
     // no app folder on this machine
   }
   const env = workspaceEnvExtra(plan.cwd, app);
-  const ciGreen = await ciGreenAtHead(db, t, plan.cwd, input.pr_url, deps.git ?? defaultGit);
+  const head = await headOf(plan.cwd, deps.git ?? defaultGit);
+  const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
   const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load });
   const failed = ran.find((v) => !v.ok);
   if (failed) {
+    // PLA-201: the refusal is kept on the step (verify.failed, with the commit it ran on), so the screen can say why a
+    // step whose PR is ready never became a delivery, and offer to deliver it anyway.
+    await db
+      .insert(events)
+      .values({
+        projectId: p.id,
+        taskId: t.id,
+        taskKey: t.key,
+        type: "verify.failed",
+        actor: ctx.actor,
+        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null },
+      })
+      .catch(() => undefined);
     throw new ToolError("VERIFY_FAILED", {
       key: t.key,
       failed: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail, attempts: failed.attempts ?? 1, load: failed.load ?? null },

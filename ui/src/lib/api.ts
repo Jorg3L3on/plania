@@ -450,6 +450,8 @@ export const api = {
   setProjectOptions: (slug: string, input: { plan_approval?: boolean; preview_url?: string | null; auto_accept?: boolean; auto_accept_invisible?: boolean }) =>
     request<{ plan_approval: boolean; preview_url: string | null }>("PUT", `/company/projects/${encodeURIComponent(slug)}/options`, input),
   stopRun: (id: string) => request<{ stopped: true; ticket: string | null }>("POST", `/company/runs/${encodeURIComponent(id)}/stop`),
+  // PLA-201: «Entregar así» (src/api/entrega-rota.ts).
+  entregar: (slug: string, key: string) => request<{ delivered: true; key: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/entregar`),
   resumeRun: (id: string) => request<{ woke: boolean; reason: string; ticket: string | null }>("POST", `/company/runs/${encodeURIComponent(id)}/resume`),
   // PLA-I54-3: the Pedido tab (a note uses noteTask, an answer the screen's answer route).
   pedido: (slug: string, key: string) => request<PedidoDetail>("GET", `/company/projects/${encodeURIComponent(slug)}/pedidos/${encodeURIComponent(key)}`),
@@ -770,7 +772,9 @@ export type Turn =
   | { turn: "outside"; on: "ci" | "photos" | "review" | "merge" | "deploy" | "close" | "env" | "time"; until: string | null }
   | { turn: "failed"; detail: string | null }
   | { turn: "nobody"; why: string; agent: string | null };
-export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; zonas?: Zona[]; arranque?: { summary: string; at: string | null } | null; tokens?: Tokens; turn?: Turn };
+// PLA-201: entrega_rota when the step's PR is open and green but its delivery was refused (check: the local check that failed).
+export type EntregaRota = { check: string; line: string | null; at: string; pr: string };
+export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; zonas?: Zona[]; arranque?: { summary: string; at: string | null } | null; tokens?: Tokens; turn?: Turn; entrega_rota?: EntregaRota };
 export type DoneInitiative = { key: string; title: string; done_at: string | null };
 // PLA-I56-1: done counts landed tickets (Merged, Released, Done); closed only Done; can_close when every ticket is Done.
 // An older server sends none of the three (then landed counts as closed, and there is no Cerrar).

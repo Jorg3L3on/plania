@@ -96,6 +96,7 @@ export function useCorrienteActs() {
     busy: quick,
     failed,
     stopRun: (id: string) => run(`stop-${id}`, () => api.stopRun(id)),
+    entregar: (slug: string, key: string) => run(`entregar-${key}`, () => api.entregar(slug, key), () => w.entregado),
     resumeRun: (id: string) => run(`resume-${id}`, () => api.resumeRun(id)),
     start: (slug: string, agent: string, pastGuard = false, key: string | null = null) => run(`${slug}:start`, () => api.startTeammate(slug, agent, pastGuard, key), (r) => (r.started ? null : ((r.reason === "fail" && arranqueLine(r.summary)) || (w.start[r.reason] ?? w.notStarted)))),
     plan: (slug: string, text: string) => run(`${slug}:plan`, () => api.askProject(slug, { text, mode: "ya" }), () => w.planAsked),

@@ -40,6 +40,9 @@ export const PALANCA = defineWords({
     publish: "Publicar",
     stop: "Detener",
     stopping: "Deteniendo…",
+    // PLA-201: a green PR whose delivery was refused becomes a delivery.
+    entregar: "Entregar así",
+    entregando: "Entregando…",
     first: "Hacer primero",
     toReady: "Pasar a Lista",
     postpone: "Aplazar",
@@ -62,6 +65,8 @@ export const PALANCA = defineWords({
     publish: "Publish",
     stop: "Stop",
     stopping: "Stopping…",
+    entregar: "Deliver as it is",
+    entregando: "Delivering…",
     first: "Do first",
     toReady: "Move to Ready",
     postpone: "Postpone",
