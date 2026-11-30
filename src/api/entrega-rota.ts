@@ -6,7 +6,8 @@
 // (Ver antes y después, Aprobar merges), with the failed local check named on the card so the owner decides knowingly.
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agentRuns, events, pullRequests, questions, tasks, type Project, type Task } from "../db/schema.js";
+import { agentRuns, checks, events, pullRequests, questions, type Project, type Task } from "../db/schema.js";
+import { waiveCheckInTx } from "../mcp/checks.js";
 import { findProject, findTask } from "../mcp/queries.js";
 import { WEB_ACTOR, webCtx, writeTx } from "../mcp/tx.js";
 import { setTask } from "../mcp/writes.js";
@@ -21,6 +22,7 @@ export const ENTREGA_ROTA_WORDS = defineWords({
     body: (check: string, line: string | null) =>
       `El PR está listo y las pruebas de GitHub pasan, pero la revisión local «${check}» no pasó al entregar${line ? `: ${line}` : ""}. Míralo antes de aprobar.`,
     answered: "Entregado desde la pantalla",
+    waived: (check: string) => `Entregado desde la pantalla con las pruebas de GitHub en verde y la revisión local «${check}» en rojo.`,
     notHere: "Este paso no tiene un PR en verde esperando entrega.",
     noStep: "No encontré ese paso.",
   },
@@ -29,6 +31,7 @@ export const ENTREGA_ROTA_WORDS = defineWords({
     body: (check: string, line: string | null) =>
       `The PR is ready and GitHub's checks pass, but the local check “${check}” failed at delivery${line ? `: ${line}` : ""}. Look before you approve.`,
     answered: "Delivered from the screen",
+    waived: (check: string) => `Delivered from the screen with GitHub's checks green and the local check “${check}” red.`,
     notHere: "This step has no green PR waiting to be delivered.",
     noStep: "That step was not found.",
   },
@@ -108,7 +111,13 @@ export async function entregarPr(db: Db, slug: string, key: string): Promise<{ d
     const { stopRun } = await import("../runner/runner.js");
     for (const r of live) if (!stopRun(r.id, w.answered)) await db.update(agentRuns).set({ stopRequested: w.answered }).where(eq(agentRuns.id, r.id));
   }
-  // A question the run left (what to do with the step) is answered by this.
+  // A question the run left (what to do with the step) is answered by this. The step's open checks were never ticked
+  // (finish was refused): the owner delivering past the failed check waives them, each with that reason on record, so
+  // his Aceptar is not held for them.
+  await writeTx(db, p, { ...webCtx, tool: "screen.entregar_pr" }, async (tx, emit) => {
+    const open = await tx.select({ n: checks.n }).from(checks).where(and(eq(checks.taskId, t.id), isNull(checks.doneAt), isNull(checks.waivedAt)));
+    for (const c of open) await waiveCheckInTx(tx, emit, p, { project: p.slug, key: t.key, n: c.n, reason: w.waived(rota.check) } as never, { ...webCtx, tool: "screen.entregar_pr" });
+  });
   await writeTx(db, p, { ...webCtx, tool: "screen.entregar_pr" }, async (tx, emit) => {
     const open = await tx
       .update(questions)

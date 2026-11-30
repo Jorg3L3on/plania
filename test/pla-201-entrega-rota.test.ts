@@ -90,6 +90,8 @@ test("a refused finish marks the step; «Entregar así» makes it a delivery the
   const t = (await raw.query(`select status, owner, pr_url from tasks where id = $1`, [tid])).rows[0];
   assert.deepEqual([t.status, t.owner, t.pr_url], ["In review", null, url]);
   assert.equal((await raw.query(`select count(*)::int as n from questions where task_id = $1 and answered_at is null`, [tid])).rows[0].n, 0);
+  const waived = (await raw.query(`select waive_reason from checks where task_id = $1`, [tid])).rows;
+  assert.ok(waived.length > 0 && waived.every((c: { waive_reason: string | null }) => /revisión local «test» en rojo/.test(c.waive_reason ?? "")), "open checks waived with the owner's reason, so Aceptar is not held");
   const msg = (await raw.query(`select * from thread_messages where links::text like $1 order by at desc limit 1`, [`%${key}%`])).rows[0];
   assert.match(msg.body, /la revisión local «test» no pasó/);
   assert.doesNotMatch(msg.body, new RegExp(key), "no ticket key in the words");
