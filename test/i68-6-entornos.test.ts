@@ -151,7 +151,8 @@ describe("production drives Publicar", () => {
     // PLA-I79-2: the moment is the one the branch's code shows («build» here), never one the host lacks.
     const seen = { value: "build" as const, file: "scripts/build.mjs" };
     const known = E.prodRecommended({ ...db, provider: "neon", migrate_when: "mano", sql_review: false, backup: "ninguna" }, null, seen);
-    assert.deepEqual(known.patch, { sql_review: true, approve_destructive: true, backup: "proveedor", provider: "neon", migrate_when: "build" });
+    // PLA-I79-9: the recommended copy is the service's history and Plania's dump on this Mac.
+    assert.deepEqual(known.patch, { sql_review: true, approve_destructive: true, backup: "dump", provider: "neon", migrate_when: "build" });
     assert.equal(known.missing, null);
     assert.equal(known.done, false);
     const after = { ...db, ...known.patch } as never;
@@ -190,6 +191,8 @@ describe("production drives Publicar", () => {
     let content = SQL;
     beforeEach(() => {
       gh = [];
+      // PLA-I79-9: a release with migrations copies production first; here that copy is a fake.
+      shipDeps.backup = async () => ({ ok: true, path: "/tmp/copia.dump", bytes: 10, kept: 1, removed: [] });
       releaseGh.run = async (args) => {
         gh.push(args);
         if (args[0] === "api") return { ok: true, stdout: JSON.stringify({ content: Buffer.from(content).toString("base64") }), stderr: "" };
@@ -233,6 +236,25 @@ describe("production drives Publicar", () => {
       await raw.query(`delete from events where type = 'release.merged'`);
       await assert.rejects(shipRelease(db, "zigzag", human), (e: any) => e.code === "CAMINO_NEEDS_APPROVAL");
       content = SQL;
+    });
+
+    test("PLA-I79-9: the copy of production is taken before merging; a failed copy stops it and the owner may go on without it", async () => {
+      await raw.query(`delete from events where type = 'release.merged'`);
+      shipDeps.backup = async () => (gh.push(["copia"]), { ok: true, path: "/Users/x/plania-backups/zigzag/prod-20261201-1200-antes-de-publicar.dump", bytes: 2048, kept: 1, removed: [] });
+      const out = (await shipRelease(db, "zigzag", human)) as { backup: { path: string; bytes: number } | null };
+      const order = gh.map((a) => (a[0] === "copia" ? "copia" : a[1]));
+      assert.ok(order.indexOf("copia") >= 0 && order.indexOf("copia") < order.indexOf("merge"), order.join(","));
+      assert.deepEqual(out.backup, { path: "/Users/x/plania-backups/zigzag/prod-20261201-1200-antes-de-publicar.dump", bytes: 2048 });
+      await raw.query(`delete from events where type = 'release.merged'`);
+      gh = [];
+      shipDeps.backup = async () => ({ ok: false, reason: "failed", detail: "connection refused" });
+      await assert.rejects(shipRelease(db, "zigzag", human), (e: any) => e.code === "RELEASE_BACKUP_FAILED" && e.detail.reason === "failed" && /plania-backups\/zigzag$/.test(e.detail.folder));
+      assert.ok(!gh.some((a) => a[1] === "merge" || a[1] === "create"), "nothing on GitHub moved");
+      const skipped = (await shipRelease(db, "zigzag", human, { skip_backup: true })) as { backup: unknown; merge_sha: string };
+      assert.equal(skipped.backup, null);
+      assert.equal(skipped.merge_sha, "f".repeat(40));
+      shipDeps.backup = async () => ({ ok: true, path: "/tmp/copia.dump", bytes: 10, kept: 1, removed: [] });
+      await raw.query(`delete from events where type = 'release.merged'`);
     });
 
     test("the freeze window holds the release", async () => {

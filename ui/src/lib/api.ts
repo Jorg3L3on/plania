@@ -96,7 +96,7 @@ export const api = {
   inbox: (project?: string) => request<Inbox>("GET", project ? `/inbox?project=${encodeURIComponent(project)}` : "/inbox"),
   // 2.13: the owner ships the release step (merge mode): a PR from → into, merged with a merge commit.
   // PLA-I36-11: publishing carries the owner's code.
-  shipRelease: (slug: string) => request<ShipResult>("POST", `/projects/${encodeURIComponent(slug)}/release/ship`, {}),
+  shipRelease: (slug: string, opts: { skip_backup?: boolean } = {}) => request<ShipResult>("POST", `/projects/${encodeURIComponent(slug)}/release/ship`, opts),
   // PLA-160: one throttled GitHub poll of the project, before the Publicar sheet says there is nothing to publish.
   releaseRecheck: (slug: string) => request<{ checked: boolean }>("POST", `/projects/${encodeURIComponent(slug)}/release/recheck`, {}),
   resolveBlocker: (slug: string, id: string, note?: string) =>

@@ -585,7 +585,9 @@ api.post("/projects/:slug/blockers/:id/resolve", async (c) => {
 api.post("/projects/:slug/release/ship", async (c) => {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "HUMAN_ONLY", hint: "the release ships from the screen only" }, 403);
   try {
-    return c.json(await withDb((db) => shipRelease(db, c.req.param("slug"), webCtx)));
+    // PLA-I79-9: skip_backup, only after the sheet said Plania could not copy production and the owner chose to go on.
+    const body = (await c.req.json().catch(() => ({}))) as { skip_backup?: unknown };
+    return c.json(await withDb((db) => shipRelease(db, c.req.param("slug"), webCtx, { skip_backup: body?.skip_backup === true })));
   } catch (e) {
     return errorResponse(c, e);
   }

@@ -605,6 +605,16 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
                       ))}
                     </select>
                   </label>
+                  {dbInfo && rollbackOf(dbInfo.id) && <p className="cam-hint" data-historia-servicio>{w.provHistory(rollbackOf(dbInfo.id)!.window, !dbInfo.paid)}</p>}
+                  {(e.database.backup === "dump" || e.assumed?.includes("backup")) && (
+                    <div className="cam-box info" data-copia-mac>
+                      <p>{w.dumpWhere(r.settings.backup_dir ?? "~/plania-backups")}</p>
+                      <p>
+                        <b>{w.dumpPrivacy}</b> {w.dumpKeep} {w.dumpDelete(r.settings.backup_dir ?? "~/plania-backups")}
+                      </p>
+                      <p>{w.dumpFail}</p>
+                    </div>
+                  )}
                   <div className="cam-box info">{w.restoreNote}</div>
                 </>
               )}

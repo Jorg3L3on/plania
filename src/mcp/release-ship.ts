@@ -11,6 +11,11 @@ import { ghLoginOn } from "../install-state.js";
 import { ToolError, findProject } from "./queries.js";
 import { releasePlan, type ReleasePlan } from "./release-plan.js";
 import { writeTx, type Ctx } from "./tx.js";
+import { dumpBeforeRelease, dumpFolder, wantsDump, type DumpOut } from "../camino/backup.js";
+import { effectiveConfig } from "../camino/config.js";
+import { prodEnvOf } from "../camino/prod.js";
+import { caminoDeps, serversFor } from "../camino/store.js";
+import type { CaminoEnv } from "../camino/types.js";
 
 // 2.13 (item 2, phase two): the owner ships the release from the screen. In settings.release.mode "merge"
 // the server opens (or reuses) a PR from → into titled "Release: <keys>", merges it with
@@ -103,9 +108,18 @@ export function migrateMode(p: { settings: { capture?: { database?: unknown } } 
 }
 
 // Test seam: the background migration.
-export const shipDeps: { migrar?: (db: Db, p: Awaited<ReturnType<typeof findProject>>, into: string, migrations: string[]) => Promise<unknown>; sqlReview?: SqlReview } = {};
+export const shipDeps: {
+  migrar?: (db: Db, p: Awaited<ReturnType<typeof findProject>>, into: string, migrations: string[]) => Promise<unknown>;
+  sqlReview?: SqlReview;
+  /** PLA-I79-9: the dump of production taken before a release with migrations (tests fake it). */
+  backup?: (p: Awaited<ReturnType<typeof findProject>>, env: CaminoEnv) => Promise<DumpOut>;
+} = {};
 
-export async function shipRelease(db: Db, slug: string, ctx: Ctx) {
+/** PLA-I79-9: a release that adds no migration takes no copy. */
+export const addsMigrations = (plan: Pick<ReleasePlan, "migrations" | "migration_files">): boolean => plan.migrations.length > 0 || plan.migration_files.length > 0;
+
+/** opts.skip_backup: the owner chose to publish after Plania could not take its copy (the sheet asked). */
+export async function shipRelease(db: Db, slug: string, ctx: Ctx, opts: { skip_backup?: boolean } = {}) {
   if (!ctx.human) throw new ToolError("HUMAN_ONLY", { hint: "only the owner ships a release, from the screen" });
   const p = await findProject(db, slug);
   const plan = await releasePlan(db, p);
@@ -133,6 +147,19 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx) {
     }
     if (review.length) throw new ToolError("CAMINO_SQL_REVIEW", { files: review });
     if (approve.length) throw new ToolError("CAMINO_NEEDS_APPROVAL", { files: approve });
+  }
+
+  // PLA-I79-9: a release that adds migrations copies production onto this Mac first (pg_dump, free), when the
+  // environment wants that copy. A copy that fails stops here and the sheet asks the owner before merging.
+  let backup: { path: string; bytes: number } | null = null;
+  if (addsMigrations(plan)) {
+    const [row] = await db.select({ config: camino.config }).from(camino).where(eq(camino.projectId, p.id)).limit(1);
+    const env = prodEnvOf({ envs: effectiveConfig(p.settings, row?.config ?? {}, null).envs }, p.settings.release ?? null);
+    if (env && wantsDump(env) && !opts.skip_backup) {
+      const out = await (shipDeps.backup ?? ((pp, e) => dumpBeforeRelease(pp, e, { servers: serversFor(pp), fetch: caminoDeps.fetch, now: new Date() })))(p, env);
+      if (!out.ok) throw new ToolError("RELEASE_BACKUP_FAILED", { reason: out.reason, ...(out.detail ? { output: out.detail } : {}), folder: dumpFolder(p.slug) });
+      backup = { path: out.path, bytes: out.bytes };
+    }
   }
 
   // An open PR from → into is reused (its title and body brought up to date); otherwise one is opened.
@@ -172,6 +199,7 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx) {
     merge_sha: mergeSha,
     tickets: plan.tickets.map((t) => t.key),
     migrations: plan.migrations,
+    backup,
   };
   // PLA-82 (F-32): a release that adds migrations migrates the app's own local database after a backup, in the
   // background (src/captures/publicado.ts); the sheet already said so.

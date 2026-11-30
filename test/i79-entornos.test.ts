@@ -253,7 +253,7 @@ describe("PLA-I79-2: moments that exist on the server", () => {
     assert.equal(rec.patch.migrate_when, "build");
     assert.match(rec.lines.find((l) => l.key === "when")!.text, /En la construcción \(como hace scripts\/vercel-build\.mjs\)/);
     // Nothing detected: the moment is never invented and does not hold the box open.
-    const none = E.prodRecommended({ ...prod.database, backup: "proveedor" }, null, null, "es");
+    const none = E.prodRecommended({ ...prod.database, backup: "dump" }, null, null, "es");
     assert.equal(none.patch.migrate_when, undefined);
     assert.equal(none.done, true);
     // Detected and saved agree: the source reads detectado with the file.
@@ -673,6 +673,67 @@ describe("PLA-I79-8: the variables the code reads", () => {
     // The screen asks Vercel with the poller's project id when the environment has no project picked.
     const src = FS.readFileSync(new URL("../ui/src/components/corriente/camino-entornos.tsx", import.meta.url), "utf8");
     assert.match(src, /e\.server\.project \?\? r\.settings\.vercel_config\?\.project_id/);
+  });
+});
+
+describe("PLA-I79-9: a copy before migrating that exists", () => {
+  test("#1 the page shows the provider's restore window and whether it is free", () => {
+    const w = E.entornosWords("es");
+    assert.equal(E.rollbackOf("neon", "es")!.window, "Plan gratis: 6 horas");
+    assert.equal(w.provHistory("Plan gratis: 6 horas", true), "Historia del servicio: Plan gratis: 6 horas · gratis");
+    assert.match(w.provHistory("Según el plan", false), /de pago$/);
+  });
+
+  test("#2 #3 the dump lands in the project's folder, credentials only in the child's environment; old copies are pruned", async () => {
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const { dumpBeforeRelease, runDump, pruneDumps, wantsDump, DUMP_KEEP } = await import("../src/camino/backup.js");
+    const { localServers } = await import("../src/camino/local-db.js");
+    const dir = FS.mkdtempSync(path.join(tmpdir(), "plania-i79-9-"));
+    const prevDir = process.env.PLANIA_BACKUP_DIR;
+    process.env.PLANIA_BACKUP_DIR = dir;
+    try {
+      const env = { ...vercelProd("build"), database: { ...vercelProd("build").database, provider: "local_postgres" as const, name: TEST_DB, backup: "dump" as const } };
+      assert.equal(wantsDump(env as never), true);
+      assert.equal(wantsDump({ ...env, assumed: [], database: { ...env.database, backup: "ninguna" } } as never), false);
+      const seen: { url: string; file: string }[] = [];
+      const p = await findProject(db, SLUG);
+      const out = await dumpBeforeRelease(p, env as never, { servers: localServers(TEST_DATABASE_URL, null), fetch: (async () => ok({})) as never, now: new Date(2026, 11, 1, 12, 5), run: async (_bin, url, file) => (seen.push({ url, file }), FS.writeFileSync(file, "PGDMP")) });
+      assert.ok(out.ok);
+      assert.equal(out.path, path.join(dir, SLUG, "produccion-20261201-1205-antes-de-publicar.dump"));
+      assert.equal(out.bytes, 5);
+      assert.equal(new URL(seen[0]!.url).pathname, `/${TEST_DB}`);
+      // Old copies: the newest 5 stay, nothing older than 30 days.
+      for (let i = 0; i < 7; i++) FS.writeFileSync(path.join(dir, SLUG, `produccion-2026110${i}-0000-antes-de-publicar.dump`), "x");
+      FS.writeFileSync(path.join(dir, SLUG, "mine.txt"), "kept: not Plania's");
+      const pr = await pruneDumps(path.join(dir, SLUG), new Date());
+      assert.equal(pr.kept, DUMP_KEEP);
+      assert.ok(FS.existsSync(path.join(dir, SLUG, "mine.txt")));
+      // The real runner never puts the URL on the command line.
+      if (process.platform !== "win32") {
+        const bin = path.join(dir, "fake-pg_dump");
+        FS.writeFileSync(bin, `#!/bin/sh\necho "$@" > "${dir}/argv"\necho "$PGHOST $PGPORT $PGUSER $PGDATABASE" > "${dir}/pgenv"\nwhile [ $# -gt 0 ]; do if [ "$1" = "--file" ]; then shift; echo x > "$1"; fi; shift; done\n`);
+        FS.chmodSync(bin, 0o755);
+        await runDump(bin, "postgres://app:s3cret@localhost:5433/tienda", path.join(dir, "out.dump"));
+        const argv = FS.readFileSync(path.join(dir, "argv"), "utf8");
+        assert.ok(!argv.includes("s3cret") && !argv.includes("postgres://"), argv);
+        assert.equal(FS.readFileSync(path.join(dir, "pgenv"), "utf8").trim(), "localhost 5433 app tienda");
+      }
+      const w = E.entornosWords("es");
+      assert.match(w.dumpWhere("~/plania-backups/tienda"), /pg_dump de producción en ~\/plania-backups\/tienda/);
+      assert.match(w.dumpKeep, /últimas 5 copias y ninguna de más de 30 días/);
+      assert.match(w.dumpDelete("~/plania-backups/tienda"), /borra la carpeta/);
+      assert.match(w.dumpPrivacy, /datos reales/);
+    } finally {
+      if (prevDir === undefined) delete process.env.PLANIA_BACKUP_DIR;
+      else process.env.PLANIA_BACKUP_DIR = prevDir;
+    }
+  });
+
+  test("#5 a release that adds no migration takes no copy", async () => {
+    const { addsMigrations } = await import("../src/mcp/release-ship.js");
+    assert.equal(addsMigrations({ migrations: [], migration_files: [] }), false);
+    assert.equal(addsMigrations({ migrations: [], migration_files: ["drizzle/0009_x.sql"] }), true);
   });
 });
 

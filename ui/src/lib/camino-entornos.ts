@@ -35,7 +35,7 @@ export function newEnv(existing: CaminoEnv[], kind: EnvKind, name: string, branc
     url: null,
     server: { provider: null, project: null, note: null },
     // PLA-I79-1: data starts unconfirmed; everything Plania fills in here is its guess until the owner changes it.
-    database: kind === "versiones" ? null : { provider: null, name: null, data: "sin_confirmar", migrate_when: prod ? "build" : "llegar", sql_review: prod, approve_destructive: prod, backup: prod ? "proveedor" : "ninguna" },
+    database: kind === "versiones" ? null : { provider: null, name: null, data: "sin_confirmar", migrate_when: prod ? "build" : "llegar", sql_review: prod, approve_destructive: prod, backup: prod ? "dump" : "ninguna" },
     vars: [],
     health: { url: null, pages: [] },
     publisher: "owner",
@@ -230,13 +230,14 @@ export function prodRecommended(
 ): { patch: Partial<DbSettings>; done: boolean; missing: "provider" | null; lines: RecLine[] } {
   const w = words(ENTORNOS_WORDS, language).rec;
   const provider = db.provider ?? known;
-  const backup = db.backup === "ninguna" ? "proveedor" : db.backup;
+  // PLA-I79-9: the service's history and Plania's copy on this Mac before a release with migrations.
+  const backup = "dump" as const;
   const patch: Partial<DbSettings> = { sql_review: true, approve_destructive: true, backup, ...(provider ? { provider } : {}), ...(detected ? { migrate_when: detected.value } : {}) };
   const lines: RecLine[] = [
     ...(db.provider ? [] : [{ key: "provider" as const, text: provider ? w.provider(provider) : w.pickDb, done: false }]),
     { key: "sql", text: w.sql, done: db.sql_review },
     { key: "approve", text: w.approve, done: db.approve_destructive },
-    { key: "backup", text: w.backup, done: db.backup !== "ninguna" },
+    { key: "backup", text: w.backup, done: db.backup === "dump" },
     detected
       ? { key: "when", text: w.when(words(ENTORNOS_WORDS, language).whenOpts[detected.value].name, detected.file), done: db.migrate_when === detected.value }
       : { key: "when", text: w.whenPick, done: false },
@@ -417,7 +418,7 @@ export const ENTORNOS_WORDS = defineWords({
       provider: (p: string) => `Base de datos: ${p}`,
       sql: "Revisar el SQL antes de migrar",
       approve: "Pedir tu aprobación si una migración borra datos",
-      backup: "Copia antes de migrar: la del servicio",
+      backup: "Copia antes de migrar: la del servicio y una en esta Mac",
       when: (moment: string, file: string | null) => `Cuándo se migra: ${moment}${file ? ` (como hace ${file})` : ""}`,
       whenPick: "Cuándo se migra: elígelo abajo (el código no lo dice)",
     },
@@ -441,7 +442,14 @@ export const ENTORNOS_WORDS = defineWords({
     approve: "Pedir mi aprobación si una migración borra datos",
     approveSub: "Atada a ese archivo: si cambia, se vuelve a pedir. Un agente nunca puede aprobar.",
     backup: "Copia antes de migrar",
-    backupOpts: { proveedor: "La del servicio (rama o punto en el tiempo)", dump: "Un respaldo completo de la base, hecho en esta Mac", ninguna: "Ninguna" } as Record<string, string>,
+    backupOpts: { proveedor: "Solo la historia del servicio", dump: "La del servicio y una copia en esta Mac antes de publicar migraciones", ninguna: "Ninguna" } as Record<string, string>,
+    // PLA-I79-9: where Plania's copy is, how long it stays, how to delete it.
+    provHistory: (window: string, free: boolean) => `Historia del servicio: ${window} · ${free ? "gratis" : "de pago"}`,
+    dumpWhere: (dir: string) => `Antes de publicar migraciones Plania hace un pg_dump de producción en ${dir}.`,
+    dumpPrivacy: "Esto copia datos reales de tus clientes a esta Mac.",
+    dumpKeep: "Se guardan las últimas 5 copias y ninguna de más de 30 días; las demás se borran solas.",
+    dumpDelete: (dir: string) => `Para borrarlas, borra la carpeta ${dir}.`,
+    dumpFail: "Si la copia falla, Publicar te pregunta antes de fusionar.",
     restoreNote: "Restaurar la copia borra lo que la gente guardó después. Si lo roto es el código, se vuelve atrás el código; la base solo si los datos se dañaron.",
     publicar: (who: string) => `Publicar lee esto: ${who}`,
     who: { deploy: "el despliegue migra producción", owner: "tú migras producción a mano", none: "no hay base que migrar" } as Record<string, string>,
@@ -615,7 +623,7 @@ export const ENTORNOS_WORDS = defineWords({
       provider: (p: string) => `Database: ${p}`,
       sql: "Review the SQL before migrating",
       approve: "Ask for your approval when a migration deletes data",
-      backup: "Backup before migrating: the service's",
+      backup: "Backup before migrating: the service's and one on this Mac",
       when: (moment: string, file: string | null) => `When it migrates: ${moment}${file ? ` (as ${file} does)` : ""}`,
       whenPick: "When it migrates: pick it below (the code does not say)",
     },
@@ -639,7 +647,13 @@ export const ENTORNOS_WORDS = defineWords({
     approve: "Ask for my approval when a migration deletes data",
     approveSub: "Tied to that file: if it changes, it asks again. An agent can never approve.",
     backup: "Backup before migrating",
-    backupOpts: { proveedor: "The service's (branch or point in time)", dump: "pg_dump on this Mac", ninguna: "None" } as Record<string, string>,
+    backupOpts: { proveedor: "Only the service's history", dump: "The service's and a copy on this Mac before releasing migrations", ninguna: "None" } as Record<string, string>,
+    provHistory: (window: string, free: boolean) => `Service history: ${window} · ${free ? "free" : "paid"}`,
+    dumpWhere: (dir: string) => `Before releasing migrations Plania takes a pg_dump of production into ${dir}.`,
+    dumpPrivacy: "This copies your customers' real data onto this Mac.",
+    dumpKeep: "The last 5 copies are kept and none older than 30 days; the rest are deleted on their own.",
+    dumpDelete: (dir: string) => `To delete them, delete the folder ${dir}.`,
+    dumpFail: "If the copy fails, Release asks you before merging.",
     restoreNote: "Restoring a backup erases what people saved afterwards. If the code is what broke, roll the code back; the database only if the data was damaged.",
     publicar: (who: string) => `Release reads this: ${who}`,
     who: { deploy: "the deploy migrates production", owner: "you migrate production by hand", none: "there is no database to migrate" } as Record<string, string>,
