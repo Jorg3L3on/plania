@@ -91,7 +91,7 @@ test("I3-7: the phone's words", () => {
 test("I3-7 #1: the bar keeps back, the switcher and the state on one row; the doors and the counts alone scroll sideways", () => {
   const out = html(h(strip.ProjectBar, { slug: "filmia", title: "Filmia", lanes: [], tab: "todo", href: (t: string) => `/t/${t}`, projectHref: () => "/p", back: "/c", paused: false, pauseHref: "/pausar" }));
   // Back keeps its word as its name; a phone shows the chevron alone.
-  assert.match(out, /data-control="corriente" href="\/c"[^>]*><svg[^]*?<\/svg><span class="cor-strip-back-t">Panel<\/span><\/a>/);
+  assert.match(out, /data-control="corriente" href="\/c"[^>]*><svg[^]*?<\/svg><span class="cor-strip-back-t">Proyectos<\/span><\/a>/);
   assert.match(rule(".cor-topbar"), /display: grid; grid-template-columns: auto minmax\(0, 1fr\) auto; grid-template-areas: "back switch end" "doors doors doors";/);
   assert.match(rule(".cor-topbar .cor-strip-back-t"), /position: absolute; width: 1px; height: 1px;/);
   assert.match(rule(".cor-topbar .cor-doors"), /grid-area: doors;[^]*flex-wrap: nowrap; overflow-x: auto;/);
