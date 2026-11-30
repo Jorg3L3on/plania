@@ -103,7 +103,14 @@ button.pn-blk:hover { background: rgba(255, 255, 255, 0.04); }
 .pn-leg { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12px; color: var(--cor-body); }
 .pn-leg span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .pn-leg i { width: 7px; height: 7px; border-radius: 2px; background: rgba(255, 255, 255, 0.3); }
+.pn-leg i.toca { background: var(--cor-amber); }
+.pn-leg i.vivo { background: #fff; }
+.pn-leg i.fila { background: var(--cor-violet-2); }
+.pn-ln { display: inline-flex; align-items: center; gap: 6px; }
+.pn-hecho:hover { background: rgba(255, 255, 255, 0.04); }
 .pn-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+/* a link inside a tight block: a 44 px target without taking the room */
+.pn-between a, .pn-tall { display: inline-flex; align-items: center; min-height: 44px; margin: -14px 0; }
 .pn-team { display: flex; flex-direction: column; gap: 2px; }
 .pn-seat { display: grid; grid-template-columns: 70px minmax(0, 1fr) 124px; align-items: center; column-gap: 10px; height: 21px; font-size: 12px; }
 .pn-seat > span:last-child { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; color: var(--cor-muted); white-space: nowrap; }

@@ -1,29 +1,277 @@
 // PLA-I81 (PLA-IDEA40): a project's Panel, its entry. The project drawn as a circuit (circuito.tsx), the card of
 // what is picked on the right, and the same Pedir bar at the foot as every other door. The list (Todo) is one door to
-// the right and is not changed by this.
-import { useRef, type ReactNode } from "react";
-import type { OrgProject } from "@/lib/api";
+// the right and is not changed by this. Every thing on the circuit comes from the list's own read (lib/cosas.ts), so
+// the Panel and the list never disagree; the rules are lib/circuito.ts.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { api, type Decision, type OrgProject } from "@/lib/api";
+import { LANE_STOPS, MAX_LANES, TONOS, circuitoOf, fraseOf, liveStretches, place, stopViews, type Frase, type Stop } from "@/lib/circuito";
+import { cosasOf, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
+import { LOCALE } from "@/lib/locale";
 import { PANEL } from "@/lib/panel-words";
-import { Circuito, geoFor, useBox } from "./circuito";
+import { Circuito, geoFor, useBox, type StopLabel } from "./circuito";
+import { useFicha } from "./listas";
 
-export const Panel = ({ p, bottom }: { p: OrgProject; bottom?: ReactNode }) => {
+const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
+const DAYS = 14;
+
+export type PanelLinks = {
+  /** The list (Todo). */
+  todo: string;
+  /** Everything done (the Hecho door). */
+  hecho: string;
+};
+
+/** What changes in the project's own snapshot when a thing moves: the reads that the live stream does not refresh by
+ *  itself (the ideas' stops, the steps done per day) are read again when it does. */
+const markOf = (p: OrgProject): string =>
+  [
+    ...(p.pedidos ?? []).map((x) => `${x.key}:${x.stop}:${x.state ?? ""}`),
+    ...(p.tablero?.initiatives ?? []).flatMap((i) => i.tickets.map((t) => `${t.key}:${t.etapa.etapa}`)),
+    ...(p.tablero?.loose ?? []).map((t) => `${t.key}:${t.etapa.etapa}`),
+    p.tablero?.loose_done ?? 0,
+    p.tablero?.done_initiatives?.length ?? 0,
+  ].join("|");
+
+const fraseText = (title: string, f: Frase): { main: string; you: string; mute: string } => {
+  const w = words(PANEL).frase;
+  const main = f.lanesFull ? w.lanesFull(f.lanesFull) : f.main === "empty" ? w.empty(title) : f.main === "paused" ? w.paused(title) : f.main === "full" ? w.full(title, f.working) : f.main === "moving" ? w.moving(title, f.working) : w.still(title);
+  if (f.lanesFull) return { main, you: w.lanesFree, mute: "" };
+  const you = f.you.kind === "delivery" ? w.youDelivery(f.you.n) : f.you.kind === "publish" ? w.youPublish : f.you.kind === "thing" ? w.you(f.you.n) : "";
+  return { main, you, mute: you ? "" : f.main === "empty" ? w.emptyHint : w.clear };
+};
+
+/** Hecho, on the left: how much is done and the last days. */
+const Hecho = ({ slug, cosas, to, left, top }: { slug: string; cosas: Cosas; to: string; left: number; top: number }) => {
   const w = words(PANEL);
+  const pulso = useQuery({ queryKey: ["panel-pulso", slug], queryFn: () => api.pulso(slug), staleTime: 60_000 });
+  const ini = cosas.hecho.iniciativas.length;
+  const loose = cosas.hecho.sueltos;
+  const days = pulso.data?.days ?? [];
+  const max = Math.max(1, ...days.map((d) => d.n));
+  return (
+    <Link className="pn-blk pn-hecho" style={{ left, top, whiteSpace: "nowrap", textDecoration: "none" }} to={to} data-control="panel-hecho">
+      <span className="cor-label green">{w.done}</span>
+      <span className="pn-big">{ini + loose}</span>
+      <span className="pn-mu">{w.doneLoose(ini, loose)}</span>
+      {days.length > 0 && (
+        <>
+          <span className="pn-bars" role="img" aria-label={w.doneAria(days.length)}>
+            {days.map((d, i) => (
+              <i key={d.day} className={cls(d.n > 0 && "on", d.n > 0 && i === days.length - 1 && "today")} style={d.n > 0 ? { height: Math.max(4, Math.round((26 * d.n) / max)) } : undefined} />
+            ))}
+          </span>
+          <span className="pn-mu">{w.doneDays(pulso.data?.total ?? 0, days.length)}</span>
+        </>
+      )}
+    </Link>
+  );
+};
+
+export const Panel = ({
+  p,
+  decisions,
+  companyPaused = false,
+  now,
+  timeZone,
+  links,
+  bottom,
+}: {
+  p: OrgProject;
+  decisions: Decision[];
+  companyPaused?: boolean;
+  /** The minute's clock (lib/use-minute). */
+  now: number;
+  timeZone?: string;
+  links: PanelLinks;
+  bottom?: ReactNode;
+}) => {
+  const w = words(PANEL);
+  const client = useQueryClient();
+  const f = useFicha(p.slug);
+  const cosas = useMemo(() => cosasOf({ p, decisions, ficha: f.data ?? null, companyPaused }), [p, decisions, f.data, companyPaused]);
+  const c = useMemo(() => circuitoOf(cosas), [cosas]);
+  const mark = markOf(p);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    void client.invalidateQueries({ queryKey: ["company-ficha", p.slug] });
+    void client.invalidateQueries({ queryKey: ["panel-pulso", p.slug] });
+  }, [mark, p.slug, client]);
+
+  const [picked, setPicked] = useState<Stop | null>(null);
+  const paused = p.paused || companyPaused;
   const boxRef = useRef<HTMLElement | null>(null);
   const box = useBox(boxRef);
-  const geo = geoFor(box);
+  const geo = useMemo(() => geoFor(box, c.lanes.length), [box, c.lanes.length]);
+  const { tokens, more } = useMemo(() => place(geo, c), [geo, c]);
+  const live = useMemo(() => (paused ? [] : liveStretches(geo, c)), [geo, c, paused]);
+  const views = stopViews(p, c, now);
+  const frase = fraseOf(p, c, companyPaused);
+  const tx = fraseText(p.title, frase);
   const { inner } = geo;
+  const time = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(new Date(now));
+
+  const label = (s: Stop): StopLabel => {
+    const v = views[s];
+    const seats = v.seats > 0 && s !== "pruebas" ? Array.from({ length: Math.min(v.seats, 3) }, (_, i) => <span key={i} className={cls("pn-st", i < v.lit && "on")} aria-hidden />) : null;
+    return {
+      count: v.n,
+      countTone: v.tone === "toca" ? "toca" : undefined,
+      state: v.state ? (
+        <span className={cls("e", v.state.tone === "toca" && "pn-am", v.state.tone === "vivo" && "pn-wh", v.state.tone === "ok" && "pn-gr", v.state.tone === "bad" && "pn-rd", v.state.tone === "mute" && "pn-mu")}>
+          {v.state.tone === "toca" && <span className="pn-dot toca" aria-hidden />}
+          {v.state.tone === "vivo" && <span className="pn-st on" aria-hidden />}
+          {v.state.tone === "ok" && <span className="pn-dot" aria-hidden />}
+          {v.state.tone === "bad" && <span className="pn-dot bad" aria-hidden />}
+          {v.state.text}
+        </span>
+      ) : undefined,
+      line: v.line ? (
+        <span className={cls("pn-ln", v.lit > 0 && "pn-wh")}>
+          {seats}
+          {v.line}
+        </span>
+      ) : undefined,
+    };
+  };
+  const ring = Object.fromEntries(Object.entries(views).map(([s, v]) => [s, v.tone])) as Record<Stop, "" | "vivo" | "toca" | "ok" | "bad">;
+  ring.hecho = "ok";
+
+  const valve = c.at.valvula;
+  const order = valve.filter((x) => x.tono === "toca").length;
+  const quiet = valve.filter((x) => x.tono === "quieto").length;
+  const obra = [...c.lanes, ...c.at.obra.filter((x) => x.lane === null)].slice(0, MAX_LANES);
+  const laneN = geo.lanes.length;
+
   return (
     <div className="pn" data-panel={p.slug} aria-label={w.aria(p.title)}>
       <div className="pn-mid">
-        <Circuito geo={geo} boxRef={boxRef} paused={p.paused}>
+        <Circuito
+          geo={geo}
+          boxRef={boxRef}
+          paused={paused}
+          label={label}
+          ring={ring}
+          picked={picked}
+          onPick={(s) => setPicked((x) => (x === s ? null : s))}
+          under={live.map((d, i) => <path key={i} className="live" d={d} />)}
+          over={
+            <>
+              {laneN > 0 &&
+                LANE_STOPS.map((s) => {
+                  const a = geo.laneAt[0]![s];
+                  const b = geo.laneAt[laneN - 1]![s];
+                  const m = geo.at[s];
+                  const upright = s !== "obra";
+                  const span = Math.abs(upright ? m[1] - b[1] : m[0] - b[0]) + 15;
+                  return (
+                    <span
+                      key={s}
+                      className={cls("pn-stn", views[s].tone, picked === s && "sel")}
+                      style={{ left: upright ? a[0] : (m[0] + b[0]) / 2, top: upright ? (m[1] + b[1]) / 2 : a[1], width: upright ? 15 : span, height: upright ? span : 15 }}
+                      aria-hidden
+                      data-ring={s}
+                    />
+                  );
+                })}
+              {Array.from({ length: laneN }, (_, k) => (
+                <span key={`n${k}`} className="pn-lnn" style={{ left: geo.laneAt[k]!.obra[0], top: geo.laneAt[k]!.obra[1] - 27 }} aria-hidden>
+                  {k + 1}
+                </span>
+              ))}
+              {tokens.map((t) => (
+                <span key={t.key} className={cls("pn-tok", t.tono)} style={{ left: t.x, top: t.y }} aria-hidden data-token={t.key} data-at={t.stop} />
+              ))}
+            </>
+          }
+        >
           <div className="pn-blk" style={{ left: inner.left + 22, top: geo.tu[1] - 22, padding: "2px 4px", gap: 0 }}>
             <b>{w.tu}</b>
             <span className="pn-mu">{w.tuLine}</span>
           </div>
-          <div className="pn-blk" style={{ left: inner.left + 18, top: geo.at.hecho[1] - 60 }}>
-            <span className="cor-label green">{w.done}</span>
+          <Hecho slug={p.slug} cosas={cosas} to={links.hecho} left={inner.left + 18} top={geo.at.hecho[1] - 38} />
+
+          <div className="pn-mid-box" style={{ left: geo.w * 0.25, width: geo.w * 0.49, top: inner.top + 23 }} data-panel-centre>
+            <div className="pn-row">
+              <span className={cls("pn-pill", paused ? "off" : frase.you.n ? "toca" : "ok")} data-pill>
+                {!paused && <span className={cls("pn-dot", frase.you.n > 0 && "toca")} aria-hidden />}
+                {paused ? w.pillPaused : frase.you.n ? w.pillYou(frase.you.n) : w.pillClear}
+              </span>
+              {frase.working > 0 && !paused && (
+                <span className="pn-pill vivo">
+                  <span className="pn-st on" aria-hidden />
+                  {w.working(frase.working)}
+                </span>
+              )}
+              <span className="cor-label" style={{ marginLeft: "auto" }}>
+                {w.at(time)}
+              </span>
+            </div>
+            <p className="pn-frase" data-frase>
+              {tx.main} {tx.you && <em>{tx.you}</em>}
+              {tx.mute && <i>{tx.mute}</i>}
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+              <div className="pn-between">
+                <span className="cor-label" style={{ color: "var(--cor-text)" }} data-abiertas={c.counts.total}>
+                  {w.open(c.counts.total)}
+                </span>
+                <Link className="cor-label pn-vi" to={links.todo} data-control="panel-todo">
+                  {w.seeInTodo}
+                </Link>
+              </div>
+              {c.counts.total > 0 && (
+                <>
+                  <div className="pn-segs" role="img" aria-label={w.segsAria(c.counts.total, c.counts.toca, c.counts.vivo, c.counts.fila, c.counts.quieto)}>
+                    {TONOS.flatMap((t) => Array.from({ length: c.counts[t] }, (_, i) => <i key={`${t}${i}`} className={t} />))}
+                  </div>
+                  <div className="pn-leg">
+                    {TONOS.map((t) => (
+                      <span key={t}>
+                        <i className={t} />
+                        {w.legend[t](c.counts[t])}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
+
+          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: inner.top + 30 }} aria-pressed={picked === "valvula"} onClick={() => setPicked((x) => (x === "valvula" ? null : "valvula"))} data-stop="valvula">
+            <span className="cor-label">{w.stops.valvula}</span>
+            <b className={cls(order > 0 && "pn-am")}>{w.order(order)}</b>
+            <span className="pn-mu">{quiet ? w.quiet(quiet) : w.quietNone}</span>
+          </button>
+          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: geo.at.obra[1] - 55, gap: 5, maxWidth: geo.w * 0.2 }} aria-pressed={picked === "obra"} onClick={() => setPicked((x) => (x === "obra" ? null : "obra"))} data-stop="obra">
+            <span className="cor-label violet">
+              {w.stops.obra}
+              {more.obra ? ` ${w.moreHere(more.obra)}` : ""}
+            </span>
+            {obra.length === 0 && <span className="pn-mu">{views.obra.line}</span>}
+            {obra.map((x) => (
+              <span key={x.key} className="pn-cl">
+                <b>
+                  {x.lane !== null && (
+                    <span className="k" aria-hidden>
+                      {x.lane + 1}
+                    </span>
+                  )}
+                  <span className="cor-ellipsis">{x.title}</span>
+                </b>
+                <span className={cls(x.tono === "toca" && "pn-am", x.tono === "vivo" && "pn-wh", (x.tono === "fila" || x.tono === "quieto") && "pn-mu")}>
+                  {x.cosa.cap.toLocaleLowerCase(LOCALE)}
+                  {x.tono === "vivo" && <span className="pn-st on" aria-hidden />}
+                </span>
+              </span>
+            ))}
+          </button>
         </Circuito>
         <aside className="pn-side" aria-label={w.card} />
       </div>

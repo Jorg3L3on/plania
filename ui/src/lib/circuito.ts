@@ -3,6 +3,11 @@
 // bueno, Integración, Publicar, Producción), done on the left (Hecho) and back to the owner. This file is the circuit's
 // geometry and its rules, pure, so the tests call it without a browser. The things on it come from lib/cosas.ts, the
 // same read the list (Todo) uses, so the two can never disagree.
+import type { OrgMember, OrgProject } from "./api";
+import type { Cosa, Cosas } from "./cosas";
+import { seatName } from "./corriente";
+import { getLanguage, words, type Language } from "./i18n.js";
+import { PANEL } from "./panel-words";
 
 export const STOPS = ["buzon", "entender", "investigar", "disenar", "planear", "lista", "valvula", "obra", "pruebas", "visto", "integracion", "publicar", "produccion", "hecho"] as const;
 export type Stop = (typeof STOPS)[number];
@@ -193,4 +198,234 @@ export function geoOf(w: number, h: number, lanes = 0): Geo {
     return s;
   });
   return { w, h, track, lanes: lanePaths, at, tu, laneAt, routes, stopS, inner: { left: x0, right: x1, top: y0, bottom: y1 } };
+}
+
+// ---- the things on the circuit (PLA-I81-2)
+
+
+/** How a thing looks on the line: it waits on the owner, someone works it now, it waits its turn, nobody moves it. */
+export type Tono = "toca" | "vivo" | "fila" | "quieto";
+export const TONOS: Tono[] = ["toca", "vivo", "fila", "quieto"];
+const TONO: Record<Cosa["grupo"], Tono> = { toca: "toca", mueve: "vivo", fila: "fila", quieto: "quieto" };
+
+/** One open thing of the project (a row of the list, lib/cosas.ts) at its stop. */
+export type Ficha = { key: string; title: string; tono: Tono; stop: Stop; lane: number | null; cosa: Cosa };
+
+const IDEA_STOP: Record<string, Stop> = { buzon: "buzon", entendido: "entender", investigacion: "investigar", diseno: "disenar", plan: "planear", lista: "lista", valvula: "valvula" };
+/** Where a step stands by its stage (src/api/etapa.ts). What does not move by itself waits before building. */
+const ETAPA_STOP: Record<string, Stop> = {
+  despues: "valvula",
+  pospuesto: "valvula",
+  en_espera: "valvula",
+  bloqueado: "valvula",
+  sin_dueno: "valvula",
+  lista: "obra",
+  construyendo: "obra",
+  devuelto: "obra",
+  en_qa: "pruebas",
+  en_revision: "pruebas",
+  te_toca: "visto",
+  integrado: "integracion",
+  publicado: "produccion",
+  hecho: "produccion",
+};
+
+/** The stop a thing stands at. The same thing the list shows, read for its place on the circuit. */
+export function stopOf(c: Cosa): Stop {
+  const lever = c.palanca?.kind;
+  if (c.tipo === "publicar") return "publicar";
+  if (lever === "reenviar") return "buzon";
+  if (c.hilo.tramos.length === 0) {
+    if (c.tipo !== "pedido" && c.tipo !== "idea") return "obra";
+    // A request whose plan is ready waits for the owner's «Constrúyelo»: that is the valve.
+    if (c.hilo.at === "valvula" || lever === "construir") return "valvula";
+    return IDEA_STOP[c.hilo.at] ?? "buzon";
+  }
+  if (lever === "cerrar") return "produccion";
+  if (lever === "entregar") return "pruebas";
+  const tono = TONO[c.grupo];
+  // The step that puts the thing in its group; else its first step still open.
+  const t = c.hilo.tramos.find((x) => x.tono === tono) ?? c.hilo.tramos.find((x) => x.tono !== "hecho");
+  if (c.grupo === "toca" && lever === "entregas" && t?.etapa !== "te_toca") return "visto";
+  if (t) return ETAPA_STOP[t.etapa] ?? "obra";
+  // Every step landed and the thing is still open: it waits to be published or closed.
+  return c.hilo.tramos.some((x) => x.etapa === "integrado") ? "integracion" : "produccion";
+}
+
+const ORDER: Record<Tono, number> = { vivo: 0, toca: 1, fila: 2, quieto: 3 };
+const byKey = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+
+export type Circuito = {
+  fichas: Ficha[];
+  /** The things at each stop, in the order they stand: the one being worked first, then what waits on the owner,
+   *  then the line, then what is quiet; the longest waiting first. */
+  at: Record<Stop, Ficha[]>;
+  /** The initiatives under construction that have a lane, in lane order. */
+  lanes: Ficha[];
+  /** Initiatives under construction beyond the lanes drawn (they ride the main line and are counted). */
+  lanesOver: number;
+  counts: Record<Tono, number> & { total: number };
+};
+
+/** Every open thing of the project at its stop. `cosas` is the list's own read, so the totals are the list's. */
+export function circuitoOf(cosas: Cosas): Circuito {
+  const fichas: Ficha[] = cosas.grupos.flatMap((g) => g.cosas.map((c) => ({ key: c.key, title: c.title, tono: TONO[c.grupo], stop: stopOf(c), lane: null, cosa: c })));
+  const building = fichas.filter((f) => f.cosa.tipo === "iniciativa" && (LANE_STOPS as readonly string[]).includes(f.stop)).sort((a, b) => byKey(a.key, b.key));
+  const lanes = building.slice(0, MAX_LANES);
+  lanes.forEach((f, k) => (f.lane = k));
+  const at = {} as Record<Stop, Ficha[]>;
+  for (const s of STOPS) at[s] = [];
+  for (const f of fichas) at[f.stop].push(f);
+  for (const s of STOPS) at[s].sort((a, b) => ORDER[a.tono] - ORDER[b.tono] || (a.cosa.since ?? "9").localeCompare(b.cosa.since ?? "9") || byKey(a.key, b.key));
+  const counts = { total: fichas.length, toca: 0, vivo: 0, fila: 0, quieto: 0 };
+  for (const f of fichas) counts[f.tono]++;
+  return { fichas, at, lanes, lanesOver: building.length - lanes.length, counts };
+}
+
+/** A thing drawn on the line. */
+export type Token = { key: string; tono: Tono; stop: Stop; lane: number | null; x: number; y: number };
+
+/** Where each thing is drawn. A thing with a lane sits where its lane crosses its stop; the rest stand in line behind
+ *  their stop on the main line, and past the cap a stop shows a count instead (`more`). */
+export function place(geo: Geo, c: Circuito): { tokens: Token[]; more: Partial<Record<Stop, number>> } {
+  const tokens: Token[] = [];
+  const more: Partial<Record<Stop, number>> = {};
+  for (const s of STOPS) {
+    let i = 0;
+    for (const f of c.at[s]) {
+      if (f.lane !== null && f.lane < geo.lanes.length) {
+        const p = geo.laneAt[f.lane]![s as LaneStop];
+        tokens.push({ key: f.key, tono: f.tono, stop: s, lane: f.lane, x: p[0], y: p[1] });
+        continue;
+      }
+      if (i >= GEO.cap) {
+        more[s] = (more[s] ?? 0) + 1;
+        continue;
+      }
+      const p = pointAt(geo.routes[0]!, geo.stopS[0]![s] - GEO.gap * i);
+      tokens.push({ key: f.key, tono: f.tono, stop: s, lane: null, x: n1(p[0]), y: n1(p[1]) });
+      i++;
+    }
+  }
+  return { tokens, more };
+}
+
+/** The stop after each one, the way a thing travels. */
+const NEXT: Partial<Record<Stop, Stop>> = { entender: "investigar", investigar: "disenar", disenar: "planear", planear: "lista", obra: "pruebas", pruebas: "visto", integracion: "publicar" };
+
+/** The stretches where work moves now: from each stop where someone works to the next one, on its lane if it has one. */
+export function liveStretches(geo: Geo, c: Circuito): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const f of c.fichas) {
+    if (f.tono !== "vivo") continue;
+    const to = NEXT[f.stop];
+    if (!to) continue;
+    const r = f.lane !== null && f.lane < geo.lanes.length ? f.lane + 1 : 0;
+    const id = `${r}:${f.stop}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(stretch(geo.routes[r]!, geo.stopS[r]![f.stop], geo.stopS[r]![to]));
+  }
+  return out;
+}
+
+// ---- who works where
+
+/** The seat that works each stop (the others are the owner's, or nobody's). */
+export const STOP_ROLE: Partial<Record<Stop, string>> = { entender: "product-owner", investigar: "research", disenar: "artist", planear: "product-owner", obra: "taller", pruebas: "qa" };
+
+/** The teammates running on a thing that stands at this stop. */
+export function workersAt(p: Pick<OrgProject, "team">, c: Circuito, s: Stop): OrgMember[] {
+  const keys = new Set<string>();
+  for (const f of c.at[s]) {
+    keys.add(f.key);
+    for (const t of f.cosa.hilo.tramos) keys.add(t.key);
+  }
+  return p.team.filter((m) => m.state === "running" && !!m.now?.ticket && keys.has(m.now.ticket));
+}
+
+/** Minutes since an ISO time, never negative. */
+export const minutesSince = (iso: string | null | undefined, now: number): number => (iso ? Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000)) : 0);
+
+// ---- the sentence and the bar
+
+export type Frase = { main: "empty" | "paused" | "full" | "moving" | "still"; working: number; you: { kind: "none" | "delivery" | "publish" | "thing"; n: number }; lanesFull: number };
+
+/** What the centre says: how the project is doing, and in amber what waits on the owner (only when something does). */
+export function fraseOf(p: Pick<OrgProject, "team" | "paused">, c: Circuito, companyPaused = false): Frase {
+  const working = p.team.filter((m) => m.state === "running").length;
+  const toca = c.fichas.filter((f) => f.tono === "toca");
+  const deliveries = toca.filter((f) => f.stop === "visto").length;
+  const publish = toca.filter((f) => f.stop === "publicar").length;
+  const you: Frase["you"] =
+    toca.length === 0 ? { kind: "none", n: 0 } : deliveries === toca.length ? { kind: "delivery", n: deliveries } : publish === toca.length ? { kind: "publish", n: publish } : { kind: "thing", n: toca.length };
+  // The lanes are full, something waits for one, and a delivery of the owner's holds a lane.
+  const waiting = c.lanesOver + c.at.obra.filter((f) => f.cosa.tipo === "iniciativa" && f.lane === null && f.tono === "fila").length;
+  const lanesFull = c.lanes.length === MAX_LANES && c.lanes.some((f) => f.tono === "toca") ? waiting : 0;
+  const main: Frase["main"] = c.counts.total === 0 ? "empty" : p.paused || companyPaused ? "paused" : working >= 5 ? "full" : working >= 1 ? "moving" : "still";
+  return { main, working, you, lanesFull };
+}
+
+// ---- what each stop says under its name
+
+export type StopTone = "" | "vivo" | "toca" | "ok" | "bad";
+export type StopView = {
+  /** How many things stand here. */
+  n: number;
+  /** The ring: someone works here, something here waits on the owner. */
+  tone: StopTone;
+  /** The line under the name. */
+  line: string;
+  /** The seats that work this stop, and how many of them work here now (one lit dot each). */
+  seats: number;
+  lit: number;
+  /** The state in words (the deliver side). */
+  state?: { tone: "vivo" | "toca" | "ok" | "bad" | "mute"; text: string };
+};
+
+export function stopViews(p: Pick<OrgProject, "team">, c: Circuito, now: number, language: Language = getLanguage()): Record<Stop, StopView> {
+  const w = words(PANEL, language);
+  const out = {} as Record<Stop, StopView>;
+  const mins = (m: OrgMember) => w.minutes(minutesSince(m.now?.since, now));
+  for (const s of STOPS) {
+    const here = c.at[s];
+    const toca = here.filter((f) => f.tono === "toca").length;
+    const role = STOP_ROLE[s];
+    const seats = role ? p.team.filter((m) => m.role === role) : [];
+    const workers = role ? workersAt(p, c, s) : [];
+    const v: StopView = { n: here.length, tone: workers.length || here.some((f) => f.tono === "vivo") ? "vivo" : toca ? "toca" : "", line: "", seats: seats.length, lit: workers.length };
+    if (role) {
+      const seat = seatName(role);
+      const idle = seats.filter((m) => m.state !== "running").length;
+      v.line =
+        workers.length > 1
+          ? w.atOnce(seat, workers.length)
+          : workers.length === 1
+            ? w.seatAt(seat, mins(workers[0]!))
+            : seats.length === 0
+              ? w.noSeat
+              : idle === 0
+                ? w.busy(seat)
+                : here.some((f) => f.tono === "fila")
+                  ? w.waitsFor(seat)
+                  : seats.length > 1
+                    ? w.frees(seat)
+                    : w.free(seat);
+    }
+    if (s === "buzon") v.line = here.length ? w.unread(here.length) : w.nothingNew;
+    if (s === "lista") v.line = w.listaLine(here.length);
+    // A project with no QA seat still has its checks: the stop says nothing about a seat then.
+    if (s === "pruebas" && seats.length === 0) v.line = "";
+    if (s === "pruebas") v.state = workers.length ? { tone: "vivo", text: w.testing } : here.length ? { tone: "mute", text: w.inReview(here.length) } : { tone: "mute", text: w.noTests };
+    if (s === "visto") {
+      v.state = toca ? { tone: "toca", text: w.deliveries(toca) } : { tone: "mute", text: w.noDelivery };
+      v.line = toca ? w.withPictures : w.youAccept;
+    }
+    if (s === "integracion") v.state = here.length ? { tone: "mute", text: w.joined(here.length) } : { tone: "mute", text: w.upToDate };
+    if (s === "publicar") v.state = toca ? { tone: "toca", text: w.readyToShip } : { tone: "mute", text: w.nothingToPublish };
+    if (s === "produccion" && toca) v.state = { tone: "toca", text: w.readyToClose(toca) };
+    out[s] = v;
+  }
+  return out;
 }

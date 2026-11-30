@@ -324,7 +324,17 @@ export const CorrientePage = () => {
     if (at.ver?.kind === "paso") return <Paso p={p} k={at.ver.key} links={boardLinks} back={todoHref} backLabel={home === ENTRY ? w.panelOf(p.title) : w.all(p.title)} acts={acts} decisions={decisions} />;
     // PLA-I81-1: the Panel, the project's entry.
     if (at.tab === ENTRY && !at.ver)
-      return <Panel p={p} bottom={<PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />} />;
+      return (
+        <Panel
+          p={p}
+          decisions={decisions}
+          companyPaused={paused}
+          now={now}
+          timeZone={timeZone}
+          links={{ todo: linkTo({ slug: p.slug, tab: "todo" }), hecho: linkTo({ slug: p.slug, tab: "hecho" }) }}
+          bottom={<PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
+        />
+      );
     if (at.tab === "todo" && !at.ver) {
       const todoLinks: TodoLinks = {
         open: (c) =>
