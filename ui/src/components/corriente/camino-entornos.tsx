@@ -213,9 +213,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const mac = r.discovery?.mac;
   const cat = catalog();
-  const [count, setCount] = useState<number | null>(null);
   const [present, setPresent] = useState<string[] | null>(null);
-  useEffect(() => setCount(null), [id]);
   // PLA-158 (F-25): a link that names a part of this environment (#env-<id>-base, -cuando: «Decir quién migra», a
   // finding's fix) opens Modo experto and lands on that field.
   const location = useLocation();
@@ -262,7 +260,6 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   const diff = varsDiff(example, have);
   const pages = ["/", ...(r.settings.capture_pages ?? [])];
   const who = whoMigrates(e);
-  const tool = mac?.migrations;
   // PLA-158 (F-25): a database service with a saved key counts as known for production's recommendation.
   const knownDb = (Object.keys(r.config.connections) as ProviderId[]).find((p) => cat.find((s) => s.id === p)?.kind === "db") ?? null;
   // PLA-I79-2: the moment the branch's code shows, if any, with its file.
@@ -527,22 +524,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
                 {e.database.data === "real" && <span className="cam-hint">{w.realNote}</span>}
                 {e.database.data === "copia_real" && <span className="cam-hint warn-t">{w.copiaRealNote}</span>}
               </div>
-              {tool && (
-                <p className="cam-line">
-                  <span className="cor-mono">{w.tool(tool.tool ?? "SQL", tool.dir)}</span> <span className="cam-src">{w.detected}</span>
-                  {e.database.provider === "local_postgres" && e.database.name && tool.tool && (
-                    <>
-                      {count !== null ? (
-                        <span className={count < tool.count ? "warn-t" : "ok-t"}>{w.history(count, tool.count)}</span>
-                      ) : (
-                        <Btn kind="link" small onClick={() => api.caminoMigrations(r.slug, e.database!.name!, tool.tool!).then((x) => setCount(x.count))} data-control="leer-migraciones">
-                          {w.historyRead}
-                        </Btn>
-                      )}
-                    </>
-                  )}
-                </p>
-              )}
+              <Migraciones r={r} e={e} />
               <div className="cam-field" id={envFocus(e.id, "cuando")} tabIndex={-1}>
                 <span className="cam-lab">
                   {w.when} <SrcTag s={src.when} />
@@ -690,6 +672,55 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
       </Blk>
       </Experto>
     </Ed>
+  );
+};
+
+/** PLA-I79-5: the migrations, counted where they are true: the files on the environment's branch on GitHub (the local
+ * folder may be behind, and says so), and the ones applied read from the database itself; otherwise the record's
+ * number, labelled as the record's. */
+const Migraciones = ({ r, e }: { r: CaminoRead; e: CaminoEnv }) => {
+  const w = entornosWords();
+  const [applied, setApplied] = useState<Awaited<ReturnType<typeof api.caminoApplied>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setApplied(null), [e.id]);
+  const branch = e.runs.kind === "branch" ? e.runs.branch : null;
+  const facts = branch ? r.discovery?.repo?.[branch] : null;
+  const code = facts?.ok ? facts.migrations : null;
+  const local = r.discovery?.mac.migrations;
+  const head = r.discovery?.mac.folder?.head;
+  const total = code?.count ?? (facts?.ok ? null : (local?.count ?? null));
+  const rec = e.record ? r.plania.envs.find((x) => x.env === e.record) : null;
+  const tool = code?.tool ?? local?.tool ?? null;
+  if (!code && !local && !rec) return null;
+  return (
+    <div className="cam-field" data-migraciones>
+      {code && branch ? (
+        <p className="cam-line">
+          <span className="cor-mono">{w.codeCount(code.count, branch, code.tool ?? "SQL")}</span> <span className="cam-vsrc detectado">{w.src.detectado}</span>
+        </p>
+      ) : local ? (
+        <p className="cam-line">
+          <span className="cor-mono">{w.codeLocal(local.count, local.tool ?? "SQL")}</span>
+        </p>
+      ) : null}
+      {head && branch && head.branch === branch && (head.behind ?? 0) > 0 && <span className="cam-hint warn-t" data-carpeta-atras={head.behind}>{w.folderBehind(head.behind!, branch)}</span>}
+      {head && branch && head.branch === branch && head.behind == null && head.remote_sha && head.remote_sha !== head.sha && <span className="cam-hint warn-t">{w.folderOther(branch)}</span>}
+      <p className="cam-line" data-aplicadas={applied?.ok ? applied.source : rec?.migrations_applied != null ? "registro" : "no"}>
+        {applied?.ok ? (
+          <span className={total !== null && applied.count < total ? "warn-t" : "ok-t"}>{w.appliedRead(applied.count, total, applied.where)}</span>
+        ) : applied && !applied.ok ? (
+          <span className="cam-hint">{w.appliedNot[applied.reason] ?? w.appliedNot.unreachable}</span>
+        ) : rec?.migrations_applied != null ? (
+          <span>{w.appliedRecord(rec.migrations_applied, total)}</span>
+        ) : null}{" "}
+        {tool && (e.database?.provider === "local_postgres" || e.database?.provider === "neon") && e.database.name && !applied?.ok && (
+          <Btn kind="link" small disabled={busy} onClick={() => (setBusy(true), api.caminoApplied(r.slug, e.id).then(setApplied).finally(() => setBusy(false)))} data-control="leer-migraciones">
+            {busy ? w.loading : w.historyRead}
+          </Btn>
+        )}
+      </p>
+      {e.database?.provider === "neon" && <span className="cam-hint">{w.appliedNeon}</span>}
+    </div>
   );
 };
 

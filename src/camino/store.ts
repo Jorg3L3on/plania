@@ -21,6 +21,7 @@ import { caminoSay } from "./words.js";
 import { dataEvidence, type DataEvidence } from "./evidence.js";
 import { localDbUrl, localServers, type LocalServer } from "./local-db.js";
 import { readBranches } from "./repo-facts.js";
+import { appliedFor, type Applied } from "./applied.js";
 import { runActionlint, type Actionlint } from "./actionlint.js";
 import type { HttpFetch } from "./providers.js";
 import type { CaminoConfig, Discovery, ProviderId } from "./types.js";
@@ -128,6 +129,17 @@ export async function dataEvidenceFor(p: Project, name: string, port: number | n
   return url ? dataEvidence(url) : { ok: false, reason: "not_local" };
 }
 
+/** PLA-I79-5: how many migrations an environment's database applied, read from that database (see applied.ts). */
+export async function appliedForEnv(db: Db, p: Project, envId: string, deps: CaminoDeps = caminoDeps): Promise<Applied> {
+  const row = await caminoRow(db, p.id);
+  const env = effectiveConfig(p.settings, row.config, null).envs.find((e) => e.id === envId);
+  if (!env) return { ok: false, reason: "no_database" };
+  const branch = env.runs.kind === "branch" ? env.runs.branch : null;
+  const facts = branch ? row.discovery?.repo?.[branch] : null;
+  const tool = (facts?.ok ? facts.migrations?.tool : null) ?? row.discovery?.mac.migrations?.tool ?? null;
+  return appliedFor(p, env, tool, serversFor(p, deps), deps.fetch);
+}
+
 /** Runs discovery and stores it. Errors become the discovery's own ok:false, never a throw. */
 export async function discover(db: Db, p: Project, deps: CaminoDeps = caminoDeps): Promise<Discovery> {
   const t0 = Date.now();
@@ -161,6 +173,23 @@ export async function discover(db: Db, p: Project, deps: CaminoDeps = caminoDeps
       return b ? [{ name: n, sha: b.sha }] : [];
     });
     repoFacts = await readBranches(api, repo, heads, row.discovery?.repo, now).catch(() => row.discovery?.repo);
+  }
+  // PLA-I79-5: the local folder against its branch on GitHub (one compare call when they differ).
+  const head = mac.folder?.head;
+  if (head?.branch && api && repo && github.ok) {
+    const remote = github.branches.find((b) => b.name === head.branch)?.sha ?? null;
+    head.remote_sha = remote;
+    if (remote && remote !== head.sha) {
+      try {
+        const r = await api.call("GET", `/repos/${repo.split("/").map(encodeURIComponent).join("/")}/compare/${head.sha}...${remote}`);
+        const j = r.status === 200 ? ((await r.json()) as { ahead_by: number; behind_by: number }) : null;
+        // compare local...remote: commits the remote has (ahead_by) are the ones the folder is behind.
+        head.behind = j?.ahead_by ?? null;
+        head.ahead = j?.behind_by ?? null;
+      } catch {
+        head.behind = null;
+      }
+    } else if (remote) head.behind = 0;
   }
   const d: Discovery = { checked_at: now.toISOString(), took_ms: Date.now() - t0, github: kept, mac, ...(repoFacts ? { repo: repoFacts } : {}) };
   // PLA-I68-3: what changed on GitHub since the last read and was not Plania's own doing goes to Historial.

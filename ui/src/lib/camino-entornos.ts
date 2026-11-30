@@ -328,6 +328,15 @@ export const ENTORNOS_WORDS = defineWords({
     tool: (t: string, dir: string) => `Migraciones: ${t} · ${dir}`,
     history: (n: number, total: number) => `${n} aplicadas de ${total} en el código`,
     historyRead: "Leer cuántas se aplicaron",
+    // PLA-I79-5: counts read where they are true.
+    codeCount: (n: number, branch: string, tool: string) => `${n} ${n === 1 ? "migración" : "migraciones"} en ${branch} (GitHub) · ${tool}`,
+    codeLocal: (n: number, tool: string) => `${n} ${n === 1 ? "migración" : "migraciones"} en la carpeta de esta Mac · ${tool}`,
+    folderBehind: (n: number, branch: string) => `La carpeta de esta Mac está ${n} ${n === 1 ? "commit" : "commits"} atrás de ${branch} en GitHub; los números de aquí salen de GitHub.`,
+    folderOther: (branch: string) => `La carpeta de esta Mac no coincide con ${branch} en GitHub; los números de aquí salen de GitHub.`,
+    appliedRead: (n: number, total: number | null, where: string) => `${n} aplicadas${total !== null ? ` de ${total}` : ""} · leído de ${where}`,
+    appliedRecord: (n: number, total: number | null) => `${n} aplicadas${total !== null ? ` de ${total}` : ""} · según el registro`,
+    appliedNot: { no_tool: "No sé qué herramienta de migraciones usa.", no_database: "Elige la base para leerlo.", no_key: "Guarda la llave de Neon para leerlo.", unreachable: "No pude leer la base.", not_found: "La llave no abre ese proyecto.", refused: "Neon rechazó la llave guardada." } as Record<string, string>,
+    appliedNeon: "En Neon solo se cuenta la tabla de migraciones; ninguna otra.",
     when: "Cuándo se migra",
     whenOpts: {
       // PLA-I79-2: «paso» is read as «build»; its name stays only for the review of an old value.
@@ -493,6 +502,14 @@ export const ENTORNOS_WORDS = defineWords({
     tool: (t: string, dir: string) => `Migrations: ${t} · ${dir}`,
     history: (n: number, total: number) => `${n} applied of ${total} in the code`,
     historyRead: "Read how many were applied",
+    codeCount: (n: number, branch: string, tool: string) => `${n} ${n === 1 ? "migration" : "migrations"} on ${branch} (GitHub) · ${tool}`,
+    codeLocal: (n: number, tool: string) => `${n} ${n === 1 ? "migration" : "migrations"} in this Mac's folder · ${tool}`,
+    folderBehind: (n: number, branch: string) => `This Mac's folder is ${n} ${n === 1 ? "commit" : "commits"} behind ${branch} on GitHub; the numbers here come from GitHub.`,
+    folderOther: (branch: string) => `This Mac's folder does not match ${branch} on GitHub; the numbers here come from GitHub.`,
+    appliedRead: (n: number, total: number | null, where: string) => `${n} applied${total !== null ? ` of ${total}` : ""} · read from ${where}`,
+    appliedRecord: (n: number, total: number | null) => `${n} applied${total !== null ? ` of ${total}` : ""} · per the record`,
+    appliedNot: { no_tool: "Unknown migration tool.", no_database: "Pick the database to read it.", no_key: "Save the Neon key to read it.", unreachable: "Could not read the database.", not_found: "The key does not open that project.", refused: "Neon refused the saved key." } as Record<string, string>,
+    appliedNeon: "On Neon only the migrations table is counted; nothing else.",
     when: "When it migrates",
     whenOpts: {
       paso: { name: "In the build", sub: "" },

@@ -53,6 +53,31 @@ export function originOf(folder: string): string | null {
   return block?.match(/^\s*url\s*=\s*(.+)$/m)?.[1]?.trim() ?? null;
 }
 
+/** PLA-I79-5: the branch and commit a clone has checked out, read from its files (no git process), or null. */
+export function headOf(folder: string): { branch: string | null; sha: string } | null {
+  let gitDir = path.join(folder, ".git");
+  try {
+    if (statSync(gitDir).isFile()) {
+      const m = readText(gitDir)?.match(/^gitdir:\s*(.+)$/m);
+      if (!m) return null;
+      gitDir = path.resolve(folder, m[1]!.trim());
+    }
+  } catch {
+    return null;
+  }
+  const head = readText(path.join(gitDir, "HEAD"))?.trim();
+  if (!head) return null;
+  if (/^[0-9a-f]{40}$/.test(head)) return { branch: null, sha: head };
+  const ref = head.match(/^ref:\s*(refs\/heads\/(.+))$/);
+  if (!ref) return null;
+  const common = readText(path.join(gitDir, "commondir"))?.trim();
+  const base = common ? path.resolve(gitDir, common) : gitDir;
+  const loose = readText(path.join(base, ref[1]!))?.trim() ?? readText(path.join(gitDir, ref[1]!))?.trim();
+  const packed = loose ? null : readText(path.join(base, "packed-refs"))?.split("\n").find((l) => l.endsWith(` ${ref[1]}`))?.split(" ")[0];
+  const sha = loose || packed;
+  return sha && /^[0-9a-f]{40}$/.test(sha) ? { branch: ref[2]!, sha } : null;
+}
+
 /** owner/name from a GitHub remote (https or ssh), or null. */
 export function repoOfRemote(url: string | null): string | null {
   const m = url?.match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i);
@@ -128,7 +153,7 @@ export async function discoverMac(folder: string | null, repo: string | null, de
   const foreign = !!repo && exists && matches === false;
   const trusted = exists && !foreign;
   return {
-    folder: folder ? { path: folder, exists, clone: !!remote, remote, matches, clones } : null,
+    folder: folder ? { path: folder, exists, clone: !!remote, remote, matches, clones, head: trusted && remote ? headOf(folder!) : null } : null,
     postgres: databases ? { ok: true, databases: pickDatabases(databases, deps.ownDatabase), own: deps.ownDatabase ?? null } : { ok: false, databases: deps.ownDatabase ? [deps.ownDatabase] : [], own: deps.ownDatabase ?? null },
     env_example: trusted && envText ? envNames(envText) : null,
     scripts: trusted && pkg?.scripts ? Object.keys(pkg.scripts) : null,

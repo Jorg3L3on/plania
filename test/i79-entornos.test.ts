@@ -20,6 +20,7 @@ const E = (await import(new URL("../ui/src/lib/camino-entornos.ts", import.meta.
 const C = (await import(new URL("../ui/src/lib/camino.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino.js");
 
 type Json = Record<string, any>;
+const FS = await import("node:fs");
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
 let closeDb: () => Promise<void>;
@@ -396,5 +397,105 @@ describe("PLA-I79-4: the record counts migrations; it does not keep the last num
     assert.match(f.detail, /0038_m38, 0039_m39/);
   });
 });
+
+describe("PLA-I79-5: migrations counted on the branch and in the database", () => {
+  const REPO = "acme/tienda";
+  const MAIN = "d".repeat(40);
+  const OLD = "e".repeat(40);
+  const { mkdtempSync, mkdirSync, writeFileSync } = await_fs();
+  test("#1 #2 discovery counts the files on the environment's branch on GitHub, and says the folder is behind", async () => {
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const dir = mkdtempSync(path.join(tmpdir(), "plania-i79-5-"));
+    mkdirSync(path.join(dir, ".git", "refs", "heads"), { recursive: true });
+    writeFileSync(path.join(dir, ".git", "config"), `[remote "origin"]\n\turl = git@github.com:${REPO}.git\n`);
+    writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(path.join(dir, ".git", "refs", "heads", "main"), `${OLD}\n`);
+    // The folder is behind: it only has two migrations locally.
+    mkdirSync(path.join(dir, "drizzle"), { recursive: true });
+    for (const n of ["0000_a", "0001_b"]) writeFileSync(path.join(dir, "drizzle", `${n}.sql`), "select 1;");
+    const files: Record<string, string> = { "package.json": JSON.stringify({ scripts: { build: "next build" }, devDependencies: { "drizzle-kit": "1" } }) };
+    for (let i = 0; i < 5; i++) files[`drizzle/000${i}_m.sql`] = "select 1;";
+    const g = fakeGh(files, MAIN);
+    const fetch = async (url: string) => {
+      const p = url.replace("https://api.github.com", "");
+      if (p === "/user") return ok({ login: "acme" });
+      if (p.startsWith("/user/repos")) return ok([{ full_name: REPO }]);
+      if (p === `/repos/${REPO}`) return ok({ full_name: REPO, private: true, default_branch: "main", html_url: "", permissions: { admin: true, push: true } });
+      if (p.startsWith(`/repos/${REPO}/branches`)) return ok([{ name: "main", commit: { sha: MAIN }, protected: false }]);
+      if (p.startsWith(`/repos/${REPO}/compare/${OLD}...${MAIN}`)) return ok({ ahead_by: 23, behind_by: 0 });
+      if (p.includes("/git/trees/") || p.includes("/contents/")) return (g.api as { call: (m: string, p: string) => Promise<unknown> }).call("GET", p);
+      return ok({}, 404);
+    };
+    const p0 = await findProject(db, SLUG);
+    await raw.query(`update projects set settings = $1 where slug = $2`, [{ ...p0.settings, github: { repo: REPO }, local: { repo_path: dir } }, SLUG]);
+    const saved = { ...caminoDeps };
+    Object.assign(caminoDeps, { fetch, env: { ...process.env, GITHUB_TOKEN: "ghp_test" } });
+    try {
+      const { discover } = await import("../src/camino/store.js");
+      const d = await discover(db, await findProject(db, SLUG));
+      const facts = d.repo?.main;
+      assert.ok(facts?.ok);
+      assert.equal(facts.migrations!.count, 5, "the branch on GitHub, not the folder's 2");
+      assert.equal(d.mac.migrations!.count, 2);
+      assert.deepEqual([d.mac.folder!.head!.branch, d.mac.folder!.head!.sha, d.mac.folder!.head!.behind], ["main", OLD, 23]);
+      assert.match(E.entornosWords("es").folderBehind(23, "main"), /23 commits atrás de main en GitHub/);
+    } finally {
+      Object.assign(caminoDeps, saved);
+      await raw.query(`update projects set settings = $1 where slug = $2`, [p0.settings, SLUG]);
+    }
+  });
+
+  test("#3 #4 #5 applied is read from the migration table: locally, on Neon with the saved key (that table only), else per the record", async () => {
+    const { appliedFor, MIGRATION_TABLES } = await import("../src/camino/applied.js");
+    const { localServers } = await import("../src/camino/local-db.js");
+    const keys = await import("../src/camino/keys.js");
+    const store = new keys.MemoryCaminoKeyStore();
+    keys.useCaminoKeyStore(store);
+    // The test database has no drizzle schema of its own; one is made here and dropped after (never touched if present).
+    const had = (await raw.query(`select to_regclass('drizzle.__drizzle_migrations') as t`)).rows[0].t;
+    assert.equal(had, null, "the test database must not have its own drizzle table");
+    await raw.query(`create schema drizzle; create table drizzle.__drizzle_migrations (id serial, hash text); insert into drizzle.__drizzle_migrations (hash) values ('a'), ('b'), ('c')`);
+    try {
+      const p = await findProject(db, SLUG);
+      const servers = localServers(TEST_DATABASE_URL, null);
+      const base = vercelProd("build");
+      const local = { ...base, database: { ...base.database, provider: "local_postgres" as const, name: TEST_DB } };
+      const a = await appliedFor(p, local as never, "drizzle", servers, (async () => ok({})) as never);
+      assert.deepEqual(a, { ok: true, count: 3, source: "local", where: `localhost:5432 / ${TEST_DB}` });
+      // Neon: the key opens the project, Plania asks for a connection and counts the migration table only.
+      const KEY = "neon_key_0123456789";
+      await store.set(SLUG, "neon", KEY);
+      const seen: string[] = [];
+      const neonFetch = async (url: string, init?: { headers?: Record<string, string> }) => {
+        seen.push(url.replace("https://console.neon.tech/api/v2", ""));
+        if (init?.headers?.Authorization !== `Bearer ${KEY}`) return ok({}, 401);
+        if (url.endsWith("/projects?limit=100")) return ok({ projects: [{ id: "np_1", name: "tienda-db" }] });
+        if (url.endsWith("/projects/np_1/branches")) return ok({ branches: [{ id: "br_1", name: "main", default: true }] });
+        if (url.endsWith("/branches/br_1/databases")) return ok({ databases: [{ name: "neondb", owner_name: "neondb_owner" }] });
+        if (url.includes("/connection_uri?")) return ok({ uri: TEST_DATABASE_URL });
+        return ok({}, 404);
+      };
+      const counted: [string, string][] = [];
+      const spy = async (uri: string, tool: string) => (counted.push([uri, tool]), 3);
+      const n = await appliedFor(p, { ...base, database: { ...base.database, provider: "neon", name: "tienda-db" } } as never, "drizzle", servers, neonFetch as never, spy as never);
+      assert.deepEqual(n, { ok: true, count: 3, source: "neon", where: "tienda-db · main · neondb" });
+      assert.deepEqual(counted, [[TEST_DATABASE_URL, "drizzle"]], "one count, on the migration table");
+      assert.equal(MIGRATION_TABLES.drizzle, "select count(*)::int as n from drizzle.__drizzle_migrations");
+      assert.ok(seen.every((u) => /^\/projects/.test(u)), "only Neon's own API, never another call");
+      // No key, no database: the screen falls back to the record, labelled as such.
+      await store.delete(SLUG, "neon");
+      assert.deepEqual(await appliedFor(p, { ...base, database: { ...base.database, provider: "neon", name: "tienda-db" } } as never, "drizzle", servers, neonFetch as never), { ok: false, reason: "no_key" });
+      assert.match(E.entornosWords("es").appliedRecord(37, 38), /37 aplicadas de 38 · según el registro/);
+    } finally {
+      keys.useCaminoKeyStore(null);
+      await raw.query(`drop schema if exists drizzle cascade`);
+    }
+  });
+});
+function await_fs() {
+  // node:fs, loaded at module level for the describe body.
+  return FS;
+}
 
 void effectiveConfig;

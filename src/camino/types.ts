@@ -168,7 +168,16 @@ export type DiscoveryGithub =
   | { ok: false; error: "no_repo" | "no_token" | "not_found" | "unauthorized" | "network"; detail?: string; repos?: string[]; /** PLA-I70-10: where the token Plania tried came from (null: there was none). */ source?: string | null };
 
 export type DiscoveryMac = {
-  folder: { path: string; exists: boolean; clone: boolean; remote: string | null; matches: boolean | null; clones: string[] } | null;
+  folder: {
+    path: string;
+    exists: boolean;
+    clone: boolean;
+    remote: string | null;
+    matches: boolean | null;
+    clones: string[];
+    /** PLA-I79-5: what the folder has checked out, and how far it is from that branch on GitHub (filled by discovery). */
+    head?: { branch: string | null; sha: string; behind?: number | null; ahead?: number | null; remote_sha?: string | null } | null;
+  } | null;
   /** PLA-158 (F-26): own is the database the project itself names (its env file's URL), listed even on another server. */
   postgres: { ok: boolean; databases: string[]; own?: string | null } | null;
   env_example: string[] | null;

@@ -17,6 +17,8 @@
 //   POST   /projects/:slug/camino/migrations         {database, tool}: rows in the local database's migration table
 //   POST   /projects/:slug/camino/data-evidence    {database, port?}: PLA-I79-1, how many accounts use test domains
 //                                                    and how many do not, on a local database (counts only)
+//   POST   /projects/:slug/camino/applied           {env}: PLA-I79-5, migrations the environment's database applied,
+//                                                    from its migration table (local, or Neon with the saved key)
 //   POST   /projects/:slug/camino/apply              {version, changes}: the change set, in order (src/camino/changes.ts);
 //                                                    answers the results, where it stopped, and the read
 import { Hono, type Context } from "hono";
@@ -26,7 +28,7 @@ import { ToolError } from "../mcp/errors.js";
 import { findProject } from "../mcp/queries.js";
 import { removeKey, saveKey, tryKey } from "../camino/connections.js";
 import { applyChanges, ChangeSchema, GITHUB_FILE, rerunFailed, resolvePins } from "../camino/changes.js";
-import { addHistory, caminoDeps, caminoRead, caminoRow, dataEvidenceFor, discoverOnce, githubFor, STALE_MS } from "../camino/store.js";
+import { addHistory, appliedForEnv, caminoDeps, caminoRead, caminoRow, dataEvidenceFor, discoverOnce, githubFor, STALE_MS } from "../camino/store.js";
 import { listFor, varsFor } from "../camino/envs.js";
 import { approveMigration, localMigrationCount } from "../camino/approve.js";
 import { PROVIDERS, type ProviderId } from "../camino/types.js";
@@ -227,6 +229,16 @@ caminoRoutes.post("/projects/:slug/camino/data-evidence", async (c) => {
   if (input instanceof Response) return input;
   try {
     return c.json(await withDb(async (db) => dataEvidenceFor(await findProject(db, c.req.param("slug")), input.database, input.port ?? null)));
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+caminoRoutes.post("/projects/:slug/camino/applied", async (c) => {
+  const input = await json(c, z.object({ env: z.string().min(1).max(40) }).strict());
+  if (input instanceof Response) return input;
+  try {
+    return c.json(await withDb(async (db) => appliedForEnv(db, await findProject(db, c.req.param("slug")), input.env)));
   } catch (e) {
     return fail(c, e);
   }
