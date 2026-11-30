@@ -3,7 +3,7 @@
 // bueno, Integración, Publicar, Producción), done on the left (Hecho) and back to the owner. This file is the circuit's
 // geometry and its rules, pure, so the tests call it without a browser. The things on it come from lib/cosas.ts, the
 // same read the list (Todo) uses, so the two can never disagree.
-import type { OrgMember, OrgProject } from "./api";
+import type { OrgMember, OrgProject, PanelUsual } from "./api";
 import type { Cosa, Cosas } from "./cosas";
 import { seatName } from "./corriente";
 import { getLanguage, words, type Language } from "./i18n.js";
@@ -313,19 +313,24 @@ export function place(geo: Geo, c: Circuito): { tokens: Token[]; more: Partial<R
 /** The stop after each one, the way a thing travels. */
 const NEXT: Partial<Record<Stop, Stop>> = { entender: "investigar", investigar: "disenar", disenar: "planear", planear: "lista", obra: "pruebas", pruebas: "visto", integracion: "publicar" };
 
-/** The stretches where work moves now: from each stop where someone works to the next one, on its lane if it has one. */
-export function liveStretches(geo: Geo, c: Circuito): string[] {
+/** The stretches where work moves now: from each stop where someone works to the next one, on its lane if it has
+ *  one. A thing that moves counts, and so does a teammate running on a step of a thing that stands elsewhere. */
+export function liveStretches(geo: Geo, c: Circuito, team: Pick<OrgMember, "state" | "now">[] = []): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const f of c.fichas) {
-    if (f.tono !== "vivo") continue;
-    const to = NEXT[f.stop];
-    if (!to) continue;
-    const r = f.lane !== null && f.lane < geo.lanes.length ? f.lane + 1 : 0;
-    const id = `${r}:${f.stop}`;
-    if (seen.has(id)) continue;
+  const add = (f: Ficha, from: Stop) => {
+    const to = NEXT[from];
+    if (!to) return;
+    const r = f.lane !== null && f.lane < geo.lanes.length && (LANE_STOPS as readonly string[]).includes(from) ? f.lane + 1 : 0;
+    const id = `${r}:${from}`;
+    if (seen.has(id)) return;
     seen.add(id);
-    out.push(stretch(geo.routes[r]!, geo.stopS[r]![f.stop], geo.stopS[r]![to]));
+    out.push(stretch(geo.routes[r]!, geo.stopS[r]![from], geo.stopS[r]![to]));
+  };
+  for (const f of c.fichas) if (f.tono === "vivo") add(f, f.stop);
+  for (const m of team) {
+    const w = workOf(m, c);
+    if (w) add(w.ficha, w.stop);
   }
   return out;
 }
@@ -335,14 +340,22 @@ export function liveStretches(geo: Geo, c: Circuito): string[] {
 /** The seat that works each stop (the others are the owner's, or nobody's). */
 export const STOP_ROLE: Partial<Record<Stop, string>> = { entender: "product-owner", investigar: "research", disenar: "artist", planear: "product-owner", obra: "taller", pruebas: "qa" };
 
-/** The teammates running on a thing that stands at this stop. */
-export function workersAt(p: Pick<OrgProject, "team">, c: Circuito, s: Stop): OrgMember[] {
-  const keys = new Set<string>();
-  for (const f of c.at[s]) {
-    keys.add(f.key);
-    for (const t of f.cosa.hilo.tramos) keys.add(t.key);
+/** Where a running teammate works: the thing, the step of it (when it works a step) and the stop. A step has its own
+ *  stop: Taller can build one step of an initiative while another step of it waits on the owner. */
+export function workOf(m: Pick<OrgMember, "state" | "now">, c: Circuito): { ficha: Ficha; stop: Stop; step: Cosa["hilo"]["tramos"][number] | null } | null {
+  const key = m.state === "running" ? m.now?.ticket : null;
+  if (!key) return null;
+  for (const f of c.fichas) {
+    if (f.key === key) return { ficha: f, stop: f.stop, step: null };
+    const step = f.cosa.hilo.tramos.find((t) => t.key === key);
+    if (step) return { ficha: f, stop: ETAPA_STOP[step.etapa] ?? f.stop, step };
   }
-  return p.team.filter((m) => m.state === "running" && !!m.now?.ticket && keys.has(m.now.ticket));
+  return null;
+}
+
+/** The teammates working at this stop now. */
+export function workersAt(p: Pick<OrgProject, "team">, c: Circuito, s: Stop): OrgMember[] {
+  return p.team.filter((m) => workOf(m, c)?.stop === s);
 }
 
 /** Minutes since an ISO time, never negative. */
@@ -428,4 +441,76 @@ export function stopViews(p: Pick<OrgProject, "team">, c: Circuito, now: number,
     out[s] = v;
   }
   return out;
+}
+
+// ---- who works now (PLA-I81-4)
+
+/** A seat's name; when several teammates share a role they are numbered («Taller 1», «Taller 2»). */
+export function seatNames(team: Pick<OrgMember, "agent" | "role">[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  const count: Record<string, number> = {};
+  for (const m of team) count[m.role] = (count[m.role] ?? 0) + 1;
+  const seen: Record<string, number> = {};
+  for (const m of team) {
+    seen[m.role] = (seen[m.role] ?? 0) + 1;
+    out[m.agent] = count[m.role]! > 1 ? `${seatName(m.role)} ${seen[m.role]}` : seatName(m.role);
+  }
+  return out;
+}
+
+/** How far a run is against what a run of its seat usually takes: 0 to 1, or null when that is not known. */
+export function progressOf(since: string | null | undefined, usualSeconds: number | null | undefined, now: number): number | null {
+  if (!since || !usualSeconds) return null;
+  return Math.max(0.04, Math.min(1, (now - new Date(since).getTime()) / 1000 / usualSeconds));
+}
+
+export type RunNow = { agent: string; seat: string; role: string; stop: Stop | null; what: string; minutes: number; progress: number | null; run: string | null };
+
+/** Every teammate running now: its seat, the thing it works on and the stop that thing stands at, since when, and how
+ *  far the run is. */
+export function runsNow(p: Pick<OrgProject, "team">, c: Circuito, usual: PanelUsual[] | undefined, now: number, language: Language = getLanguage()): RunNow[] {
+  const w = words(PANEL, language);
+  const names = seatNames(p.team);
+  const secs = new Map((usual ?? []).map((u) => [u.role, u.seconds]));
+  const out: RunNow[] = [];
+  for (const m of p.team) {
+    if (m.state !== "running" || !m.now) continue;
+    const at = workOf(m, c);
+    const f = at?.ficha;
+    const step = at?.step;
+    const title = m.now.title ?? step?.title ?? f?.title ?? null;
+    const what = !title ? w.general : at?.stop === "entender" ? w.reads(title) : at?.stop === "planear" ? w.plans(title) : f && step && f.cosa.tipo === "iniciativa" ? `${f.title} · ${title}` : title;
+    out.push({ agent: m.agent, seat: names[m.agent]!, role: m.role, stop: at?.stop ?? null, what, minutes: minutesSince(m.now.since, now), progress: progressOf(m.now.since, secs.get(m.role), now), run: m.now.run_id ?? null });
+  }
+  return out;
+}
+
+export type TeamRow = { role: string; name: string; seats: { agent: string; working: boolean; progress: number | null }[]; working: number; paused: boolean };
+const TEAM_ORDER = ["product-owner", "research", "artist", "taller", "qa"];
+
+/** The team by role, in the order of the circuit: one bar per seat. */
+export function teamRows(p: Pick<OrgProject, "team">, runs: RunNow[]): TeamRow[] {
+  const roles = [...new Set(p.team.map((m) => m.role))].sort((a, b) => (TEAM_ORDER.indexOf(a) + 1 || 99) - (TEAM_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  return roles.map((role) => {
+    const members = p.team.filter((m) => m.role === role);
+    const seats = members.map((m) => {
+      const r = runs.find((x) => x.agent === m.agent);
+      return { agent: m.agent, working: !!r, progress: r ? r.progress : null };
+    });
+    return { role, name: seatName(role), seats, working: seats.filter((s) => s.working).length, paused: members.every((m) => m.state === "paused") };
+  });
+}
+
+/** How many rows of each kind the card shows at a given height: what waits on the owner comes first, and what runs
+ *  now takes the room that is left. */
+export const CARD = { pad: 28, head: 24, toca: 132, runHead: 30, run: 29, none: 24 } as const;
+export function fitCard(h: number, toca: number, runs: number): { toca: number; runs: number } {
+  const inner = h - CARD.pad;
+  let t = Math.min(toca, 3);
+  const room = (k: number) => inner - CARD.head - (k ? k * CARD.toca : 26) - CARD.runHead;
+  // Keep room for at least two of the runs when there are any (one, when the owner has a single thing).
+  while (t > 1 && runs > 0 && room(t) < CARD.run * Math.min(runs, 2)) t--;
+  // «Ahora mismo» always has its line, even to say nobody works.
+  while (t > 1 && room(t) < (runs > 0 ? CARD.run : CARD.none)) t--;
+  return { toca: t, runs: Math.max(0, Math.min(runs, Math.floor(room(t) / CARD.run))) };
 }

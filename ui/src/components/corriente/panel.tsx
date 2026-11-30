@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, type Decision, type OrgProject } from "@/lib/api";
-import { LANE_STOPS, MAX_LANES, TONOS, circuitoOf, fraseOf, liveStretches, place, stopViews, type Frase, type Stop } from "@/lib/circuito";
+import { LANE_STOPS, MAX_LANES, STOP_ROLE, TONOS, circuitoOf, fitCard, fraseOf, liveStretches, place, runsNow, stopViews, teamRows, type Frase, type Stop } from "@/lib/circuito";
 import { ENTRY, type Tab } from "@/lib/corriente";
 import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
@@ -14,7 +14,7 @@ import { LOCALE } from "@/lib/locale";
 import { PANEL } from "@/lib/panel-words";
 import { Circuito, geoFor, useBox, type StopLabel } from "./circuito";
 import { useFicha } from "./listas";
-import { PanelFicha } from "./panel-ficha";
+import { PanelFicha, RunsNow } from "./panel-ficha";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 const DAYS = 14;
@@ -127,8 +127,13 @@ export const Panel = ({
   const box = useBox(boxRef);
   const geo = useMemo(() => geoFor(box, c.lanes.length), [box, c.lanes.length]);
   const { tokens, more } = useMemo(() => place(geo, c), [geo, c]);
-  const live = useMemo(() => (paused ? [] : liveStretches(geo, c)), [geo, c, paused]);
+  const live = useMemo(() => (paused ? [] : liveStretches(geo, c, p.team)), [geo, c, paused, p.team]);
   const views = stopViews(p, c, now);
+  // PLA-I81-4: how long a run of each seat usually takes (the only thing the company read lacks for this).
+  const usual = useQuery({ queryKey: ["panel-usual", p.slug], queryFn: () => api.panel(p.slug), staleTime: 5 * 60_000, retry: 0 });
+  const runs = useMemo(() => (paused ? [] : runsNow(p, c, usual.data?.usual, now)), [p, c, usual.data, now, paused]);
+  const team = teamRows(p, runs);
+  const fit = fitCard(box.h, c.counts.toca, runs.length);
   const frase = fraseOf(p, c, companyPaused);
   const tx = fraseText(p.title, frase);
   const { inner } = geo;
@@ -214,7 +219,7 @@ export const Panel = ({
           </div>
           <Hecho slug={p.slug} cosas={cosas} to={links.door("hecho")} left={inner.left + 18} top={geo.at.hecho[1] - 38} />
 
-          <div className="pn-mid-box" style={{ left: geo.w * 0.25, width: geo.w * 0.49, top: inner.top + 23 }} data-panel-centre>
+          <div className="pn-mid-box" style={{ left: geo.w * 0.25, width: geo.w * 0.48, top: inner.top + 23 }} data-panel-centre>
             <div className="pn-row">
               <span className={cls("pn-pill", paused ? "off" : frase.you.n ? "toca" : "ok")} data-pill>
                 {!paused && <span className={cls("pn-dot", frase.you.n > 0 && "toca")} aria-hidden />}
@@ -259,6 +264,30 @@ export const Panel = ({
                 </>
               )}
             </div>
+            {team.length > 0 && (
+              <div className="pn-team" data-equipo>
+                <div className="pn-between" style={{ marginBottom: 3 }}>
+                  <span className="cor-label">{w.teamNow}</span>
+                  <span className="cor-label">{w.teamHint}</span>
+                </div>
+                {team.slice(0, 5).map((r) => (
+                  <div key={r.role} className="pn-seat" data-seat={r.role}>
+                    <span className="cor-ellipsis">{r.name}</span>
+                    <span className="pn-gs" aria-hidden>
+                      {r.seats.slice(0, 4).map((s) => (
+                        <span key={s.agent} className={cls("pn-gb", s.working && "on", s.working && s.progress === null && "open")}>
+                          <i style={{ width: s.working && s.progress !== null ? `${Math.round(s.progress * 100)}%` : s.working ? "100%" : 0 }} />
+                        </span>
+                      ))}
+                    </span>
+                    <span className={cls(r.working > 0 && "pn-wh")}>
+                      {r.working > 0 && <span className="pn-st on" aria-hidden />}
+                      {r.paused ? w.teamPaused : r.working > 0 ? w.teamOf(r.working, r.seats.length) : w.teamFree(r.seats.length)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: inner.top + 30 }} aria-pressed={picked === "valvula"} onClick={() => setPicked((x) => (x === "valvula" ? null : "valvula"))} data-stop="valvula">
@@ -266,7 +295,7 @@ export const Panel = ({
             <b className={cls(order > 0 && "pn-am")}>{w.order(order)}</b>
             <span className="pn-mu">{quiet ? w.quiet(quiet) : w.quietNone}</span>
           </button>
-          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: geo.at.obra[1] - 55, gap: 5, maxWidth: geo.w * 0.2 }} aria-pressed={picked === "obra"} onClick={() => setPicked((x) => (x === "obra" ? null : "obra"))} data-stop="obra">
+          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: geo.at.obra[1] - 55, gap: 5, width: geo.w * (laneN ? 0.17 : 0.2) }} aria-pressed={picked === "obra"} onClick={() => setPicked((x) => (x === "obra" ? null : "obra"))} data-stop="obra">
             <span className="cor-label violet">
               {w.stops.obra}
               {more.obra ? ` ${w.moreHere(more.obra)}` : ""}
@@ -290,7 +319,41 @@ export const Panel = ({
             ))}
           </button>
         </Circuito>
-        <PanelFicha c={c} picked={picked} onBack={() => setPicked(null)} links={links} actOf={actOf ? (x, primary) => actOf(x, primary && !paused, cosas) : undefined} />
+        <PanelFicha
+          c={c}
+          picked={picked}
+          onBack={() => setPicked(null)}
+          links={links}
+          rows={fit.toca}
+          actOf={actOf ? (x, primary) => actOf(x, primary && !paused, cosas) : undefined}
+          extra={(s) => {
+            const role = STOP_ROLE[s];
+            const seats = role ? p.team.filter((m) => m.role === role) : [];
+            if (seats.length === 0) return null;
+            const secs = usual.data?.usual.find((u) => u.role === role)?.seconds ?? null;
+            return (
+              <div data-puestos={s}>
+                {seats.map((m) => {
+                  const r = runs.find((x) => x.agent === m.agent);
+                  return (
+                    <div key={m.agent} className="pn-kv">
+                      <span>{r?.seat ?? team.find((x) => x.role === role)?.name}</span>
+                      <span className={cls(r && "pn-wh")}>{r ? w.seatWorks(w.minutes(r.minutes)) : m.state === "paused" ? w.teamPaused : w.seatFree}</span>
+                    </div>
+                  );
+                })}
+                {secs !== null && (
+                  <div className="pn-kv">
+                    <span>{w.stops[s]}</span>
+                    <span>{w.usual(w.minutes(Math.max(1, Math.round(secs / 60))))}</span>
+                  </div>
+                )}
+              </div>
+            );
+          }}
+        >
+          <RunsNow runs={runs} max={fit.runs} moreTo={links.door("equipo")} />
+        </PanelFicha>
       </div>
       {bottom?.(cosas)}
     </div>

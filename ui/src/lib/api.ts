@@ -346,6 +346,8 @@ export const api = {
   ajustesAvanzado: (slug: string, input: { version: number; field: string; value: unknown }) => request<Ajustes>("PUT", `/company/projects/${encodeURIComponent(slug)}/settings/advanced`, input),
   // PLA-I64-3: steps done per day, last 14 days.
   pulso: (slug: string) => request<Pulso>("GET", `/company/projects/${encodeURIComponent(slug)}/pulso`),
+  // PLA-I81-4: how long a run of each seat usually takes (src/api/company-panel.ts).
+  panel: (slug: string) => request<PanelRead>("GET", `/company/projects/${encodeURIComponent(slug)}/panel`),
   projectDoc: (slug: string, id: string) => request<ProjectDocBody>("GET", `/company/docs/${encodeURIComponent(id)}?project=${encodeURIComponent(slug)}`),
   // PLA-I46-13: packs are set in the same call; the server refuses an unknown pack before hiring.
   addToTeam: (slug: string, template: string, packs?: string[], motor?: MotorPatch) =>
@@ -970,6 +972,8 @@ export type OrgFicha = {
 export type HechoDay = { day: string; n: number; steps: { key: string; title: string; parent: string | null }[]; more: number; initiatives: { key: string; title: string }[]; prs: number };
 export type Hecho = { from: string; to: string; tz: string; total: number; days: HechoDay[]; initiatives: { key: string; title: string; done_at: string; steps: number; idea: string | null; origin: string | null }[]; before: string | null };
 export type Pulso = { days: { day: string; n: number }[]; total: number; tz: string };
+export type PanelUsual = { role: string; seconds: number | null; runs: number };
+export type PanelRead = { usual: PanelUsual[] };
 export type ProjectDocBody = { id: string; title: string; version: number; markdown: string; task_key: string | null };
 
 export type ThreadAction = "aceptar" | "cambios" | "responder" | "fusionar";

@@ -4,7 +4,7 @@
 // that holds its detail; a link (and Esc) comes back to «Te toca».
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { Circuito, Ficha, Stop } from "@/lib/circuito";
+import type { Circuito, Ficha, RunNow, Stop } from "@/lib/circuito";
 import { tabName, type Tab } from "@/lib/corriente";
 import type { Cosa } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
@@ -47,8 +47,46 @@ const Thing = ({ f, links, act }: { f: Ficha; links: FichaLinks; act?: ReactNode
   </li>
 );
 
-/** How many of the owner's things the card lists before it says «y N más». */
+/** How many of the owner's things the card lists before it says «y N más» (the Panel may give fewer on a short
+ *  screen, lib/circuito.ts fitCard). */
 export const TOCA_ROWS = 3;
+
+/** «Ahora mismo»: who works now, what on, since when, and how far the run is. */
+export const RunsNow = ({ runs, max, moreTo }: { runs: RunNow[]; max: number; moreTo: string }) => {
+  const w = words(PANEL);
+  const shown = runs.slice(0, Math.max(0, max));
+  return (
+    <section className="pn-now" aria-label={w.now(runs.length)} data-ahora={runs.length}>
+      <div className="pn-side-head">
+        <span className="cor-label" style={{ color: "var(--cor-text)" }}>
+          {w.now(runs.length)}
+        </span>
+        {runs.length > shown.length && (
+          <Link className="pn-link pn-tall" to={moreTo} data-control="panel-equipo">
+            {w.nowMore(runs.length - shown.length)}
+          </Link>
+        )}
+      </div>
+      {runs.length === 0 ? (
+        <p className="pn-mu">{w.nowNone}</p>
+      ) : (
+        <ul className="pn-list">
+          {shown.map((r) => (
+            <li key={r.agent} className="pn-rn" data-run={r.agent}>
+              <span className="pn-st on" aria-hidden />
+              <b>{r.seat}</b>
+              <span className="cor-ellipsis pn-bd" title={r.what}>
+                {r.what}
+              </span>
+              <span className="t">{w.minutes(r.minutes)}</span>
+              {r.progress !== null && <i style={{ width: `${Math.round(r.progress * 100)}%` }} aria-hidden />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+};
 
 export const PanelFicha = ({
   c,
@@ -58,6 +96,7 @@ export const PanelFicha = ({
   actOf,
   extra,
   children,
+  rows = TOCA_ROWS,
 }: {
   c: Circuito;
   /** The stop picked on the circuit (null: «Te toca»). */
@@ -70,6 +109,8 @@ export const PanelFicha = ({
   extra?: (s: Stop) => ReactNode;
   /** What the card shows under «Te toca» (who works now). */
   children?: ReactNode;
+  /** How many of the owner's things fit (TOCA_ROWS at most). */
+  rows?: number;
 }) => {
   const w = words(PANEL);
   // The list's own order: the row that carries the server's move first, then the longest waiting.
@@ -113,7 +154,7 @@ export const PanelFicha = ({
       </aside>
     );
   }
-  const shown = toca.slice(0, TOCA_ROWS);
+  const shown = toca.slice(0, Math.max(1, Math.min(rows, TOCA_ROWS)));
   return (
     <aside className={cls("pn-side", toca.length > 0 && "hot")} aria-label={w.card} data-ficha="toca">
       <div className="pn-side-head">

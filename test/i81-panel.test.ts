@@ -336,3 +336,84 @@ test("I81-2, I81-3: the Panel draws one token per open thing and says the list's
   for (const s of ["buzon", "entender", "investigar", "disenar", "planear", "lista", "valvula", "obra", "pruebas", "visto", "integracion", "publicar", "produccion"]) assert.match(out, new RegExp(`<button[^>]*data-stop="${s}"`), `${s} is a button`);
   assert.match(out, /Tienda avanza: 3 agentes trabajan\./);
 });
+
+// ---- PLA-I81-4: who works now
+
+test("I81-4: who works now: the seat, the thing, the stop of its own step, the minutes and how far the run is", () => {
+  const { p, c } = busy();
+  const usual = [{ role: "taller", seconds: 24 * 60, runs: 5 }, { role: "research", seconds: null, runs: 2 }];
+  const runs = cir.runsNow(p, c, usual, NOW, "es");
+  assert.deepEqual(runs.map((r: any) => [r.seat, r.stop, r.what, r.minutes]), [
+    ["PO", "entender", "Lee «Idea TND-IDEA2»", 12],
+    ["Research", "investigar", "Idea TND-IDEA3", 12],
+    ["Taller", "obra", "Iniciativa TND-I1 · Paso TND-11", 12],
+  ]);
+  const taller = runs.find((r: any) => r.role === "taller");
+  assert.equal(taller.progress, 0.5, "12 of the usual 24 minutes");
+  assert.equal(runs.find((r: any) => r.role === "research").progress, null, "too few finished runs: no progress is claimed");
+  assert.equal(runs.find((r: any) => r.role === "product-owner").progress, null);
+  assert.equal(cir.progressOf("2026-11-17T10:00:00Z", 60, NOW), 1, "never past the end");
+  assert.equal(cir.runsNow(p, c, undefined, NOW, "es").length, 3, "the read still loading: the runs show, without progress");
+  // The team, one row per role in the circuit's order, one bar per seat.
+  const team = cir.teamRows(p, runs);
+  assert.deepEqual(team.map((r: any) => [r.name, r.seats.length, r.working]), [["PO", 1, 1], ["Research", 1, 1], ["Artist", 1, 0], ["Taller", 1, 1]]);
+  assert.equal(team[3].seats[0].progress, 0.5);
+  // Nobody running: no rows, every seat free.
+  const idle = project();
+  assert.deepEqual(cir.runsNow(idle, c, usual, NOW, "es"), []);
+  assert.ok(cir.teamRows(idle, []).every((r: any) => r.working === 0));
+});
+
+test("I81-4: two teammates of one role are numbered, and each lights the stop of the step it works", () => {
+  // One initiative: a step delivered (it waits on the owner) while Taller builds the next one.
+  const p = project({
+    team: [member("taller-a", "taller", "TND-31", "r1"), member("taller-b", "taller", "TND-41", "r2"), member("po-tienda", "product-owner")],
+    tablero: {
+      initiatives: [ini("TND-I3", [tk("TND-30", "te_toca"), tk("TND-31", "construyendo", { phase: 2 }, { live: true })]), ini("TND-I4", [tk("TND-41", "construyendo", {}, { live: true })])],
+      loose: [],
+      loose_done: 0,
+      done_initiatives: [],
+    },
+  });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [delivery("d30", "TND-30")], ficha: { ideas: [], promoted: [] } }));
+  assert.equal(c.fichas.find((f: any) => f.key === "TND-I3").stop, "visto", "the thing stands where it waits on the owner");
+  assert.deepEqual(cir.seatNames(p.team), { "taller-a": "Taller 1", "taller-b": "Taller 2", "po-tienda": "PO" });
+  const runs = cir.runsNow(p, c, [], NOW, "es");
+  assert.deepEqual(runs.map((r: any) => [r.seat, r.stop]), [["Taller 1", "obra"], ["Taller 2", "obra"]]);
+  const v = cir.stopViews(p, c, NOW, "es");
+  assert.deepEqual([v.obra.tone, v.obra.lit, v.obra.line], ["vivo", 2, "Taller · 2 a la vez"]);
+  assert.equal(v.visto.tone, "toca");
+  // Both lanes show work moving out of Construcción.
+  const g = cir.geoOf(1000, 524, c.lanes.length);
+  assert.equal(cir.liveStretches(g, c, p.team).filter((d: string) => /^M9(63|50) /.test(d)).length, 2);
+  assert.deepEqual(cir.teamRows(p, runs).map((r: any) => [r.name, r.seats.length, r.working]), [["PO", 1, 0], ["Taller", 2, 2]]);
+});
+
+test("I81-4: the card shares its room: what waits on the owner first, then who works now", () => {
+  assert.deepEqual(cir.fitCard(532, 4, 2), { toca: 2, runs: 2 });
+  assert.deepEqual(cir.fitCard(532, 3, 0), { toca: 3, runs: 0 });
+  assert.deepEqual(cir.fitCard(532, 1, 9), { toca: 1, runs: 9 });
+  assert.deepEqual(cir.fitCard(532, 0, 9), { toca: 0, runs: 9 });
+  assert.deepEqual(cir.fitCard(532, 5, 9), { toca: 2, runs: 6 });
+  const small = cir.fitCard(450, 5, 9);
+  assert.ok(small.toca >= 1 && small.runs >= 2, "a short screen keeps one of each at least");
+  const fits = (h: number, t: number, r: number) => cir.CARD.pad + cir.CARD.head + (t ? t * cir.CARD.toca : 26) + cir.CARD.runHead + (r ? r * cir.CARD.run : cir.CARD.none) <= h;
+  for (const h of [450, 480, 532, 600]) for (const t of [0, 1, 2, 3, 6]) for (const r of [0, 1, 4, 9]) { const f = cir.fitCard(h, t, r); assert.ok(fits(h, f.toca, f.runs), `${h} ${t} ${r} fits`); }
+});
+
+test("I81-4: «Ahora mismo» lists who works, and says so when nobody does", () => {
+  const { p, c } = busy();
+  const runs = cir.runsNow(p, c, [{ role: "taller", seconds: 24 * 60, runs: 5 }], NOW, "es");
+  const out = html(h(fichaUi.RunsNow, { runs, max: 2, moreTo: "/equipo" }));
+  assert.match(out, />Ahora mismo · 3 a la vez</);
+  assert.equal((out.match(/data-run=/g) ?? []).length, 2);
+  assert.match(out, /y 1 más en Equipo →/);
+  assert.match(out, />12 min</);
+  const none = html(h(fichaUi.RunsNow, { runs: [], max: 5, moreTo: "/equipo" }));
+  assert.match(none, /Nadie trabaja ahora\./);
+  // The Panel: a lit dot per working seat under the stop's name, and a bar per seat in the centre.
+  const panel = html(h(panelUi.Panel, { p, decisions: [], now: NOW, links: cardLinks, actOf }));
+  assert.equal((panel.match(/data-seat=/g) ?? []).length, 4);
+  assert.equal((panel.match(/class="pn-gb on/g) ?? []).length, 3);
+  assert.match(panel, /data-ahora="3"/);
+});
