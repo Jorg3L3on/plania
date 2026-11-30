@@ -6,12 +6,16 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, type Decision, type OrgProject } from "@/lib/api";
-import { LANE_STOPS, MAX_LANES, STOP_ROLE, TONOS, circuitoOf, fitCard, fraseOf, liveStretches, place, runsNow, stopViews, teamRows, type Frase, type Stop } from "@/lib/circuito";
+import { LANE_STOPS, MAX_LANES, STOP_ROLE, TONOS, badStretches, circuitoOf, failingOf, fitCard, fraseOf, integratedOf, liveStretches, place, runsNow, stopViews, teamRows, type Frase, type Outside, type Stop } from "@/lib/circuito";
 import { ENTRY, type Tab } from "@/lib/corriente";
 import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
 import { LOCALE } from "@/lib/locale";
 import { PANEL } from "@/lib/panel-words";
+import { ago } from "@/lib/time";
+import { doorState, findings } from "@/lib/camino";
+import type { CopiasRead } from "@/lib/cuarto";
+import { useCamino } from "./camino-query";
 import { Circuito, geoFor, useBox, type StopLabel } from "./circuito";
 import { useFicha } from "./listas";
 import { PanelFicha, RunsNow } from "./panel-ficha";
@@ -128,9 +132,30 @@ export const Panel = ({
   const geo = useMemo(() => geoFor(box, c.lanes.length), [box, c.lanes.length]);
   const { tokens, more } = useMemo(() => place(geo, c), [geo, c]);
   const live = useMemo(() => (paused ? [] : liveStretches(geo, c, p.team)), [geo, c, paused, p.team]);
-  const views = stopViews(p, c, now);
+  const bad = useMemo(() => badStretches(geo, c, p), [geo, c, p]);
   // PLA-I81-4: how long a run of each seat usually takes (the only thing the company read lacks for this).
   const usual = useQuery({ queryKey: ["panel-usual", p.slug], queryFn: () => api.panel(p.slug), staleTime: 5 * 60_000, retry: 0 });
+  // PLA-I81-5: what the project's other doors already know (Despliegue, Máquinas). Each is its own read: one that
+  // fails leaves its part unsaid and the rest of the Panel stays.
+  const camino = useCamino(p.slug);
+  const copias = useQuery<CopiasRead>({ queryKey: ["maq-copias", p.slug], queryFn: () => api.copias(p.slug), staleTime: 15_000, retry: 0 });
+  const pruebas = useQuery({ queryKey: ["panel-pruebas", p.slug], queryFn: () => api.pruebas(p.slug), staleTime: 30_000, retry: 0 });
+  const outside: Outside = useMemo(() => {
+    const cam = camino.data;
+    const env = cam ? (cam.plania.envs.find((e) => e.env === (cam.settings.release?.env ?? "prod")) ?? cam.plania.envs.find((e) => e.env === "prod")) : undefined;
+    const last = pruebas.data?.last ?? null;
+    return {
+      noCode: copias.data ? copias.data.no_code || !copias.data.configured : cam ? cam.settings.no_code : undefined,
+      integration: cam ? cam.config.model === "integ" : null,
+      published: cam ? (env?.deployed_at ?? null) : undefined,
+      tests: last || pruebas.data?.running ? { ok: last?.ok ?? true, passed: last?.passed ?? null, failed: last?.failed ?? null, at: pruebas.data?.running?.started_at ?? last!.ended_at, running: !!pruebas.data?.running } : null,
+    };
+  }, [camino.data, copias.data, pruebas.data]);
+  const views = stopViews(p, c, now, undefined, outside);
+  const failing = failingOf(p);
+  const copyOf = (key: string) => copias.data?.copias.find((x) => x.kind === "iniciativa" && x.key === key) ?? null;
+  const local = copias.data?.copias.find((x) => x.kind === "inicio") ?? null;
+  const isOn = (ph: string | undefined) => ph === "live" || ph === "running" || ph === "capturing";
   const runs = useMemo(() => (paused ? [] : runsNow(p, c, usual.data?.usual, now)), [p, c, usual.data, now, paused]);
   const team = teamRows(p, runs);
   const fit = fitCard(box.h, c.counts.toca, runs.length);
@@ -182,7 +207,19 @@ export const Panel = ({
           ring={ring}
           picked={picked}
           onPick={(s) => setPicked((x) => (x === s ? null : s))}
-          under={live.map((d, i) => <path key={i} className="live" d={d} />)}
+          under={
+            <>
+              {live.map((d, i) => (
+                <path key={i} className="live" d={d} />
+              ))}
+              {bad.map((d, i) => (
+                <g key={`b${i}`} data-falla>
+                  <path className="cut" d={d} />
+                  <path className="bad" d={d} />
+                </g>
+              ))}
+            </>
+          }
           over={
             <>
               {laneN > 0 &&
@@ -300,7 +337,7 @@ export const Panel = ({
               {w.stops.obra}
               {more.obra ? ` ${w.moreHere(more.obra)}` : ""}
             </span>
-            {obra.length === 0 && <span className="pn-mu">{views.obra.line}</span>}
+            {obra.length === 0 && <span className="pn-mu">{views.obra.state?.text ?? views.obra.line}</span>}
             {obra.map((x) => (
               <span key={x.key} className="pn-cl">
                 <b>
@@ -317,6 +354,14 @@ export const Panel = ({
                 </span>
               </span>
             ))}
+            {local && (
+              <span className="pn-cl pn-local" data-copia-local={local.phase}>
+                <span className="pn-mu">
+                  {w.localCopy} · {isOn(local.phase) ? w.on : w.off}
+                  <span className={cls("pn-dot", !isOn(local.phase) && "off")} aria-hidden />
+                </span>
+              </span>
+            )}
           </button>
         </Circuito>
         <PanelFicha
@@ -327,6 +372,88 @@ export const Panel = ({
           rows={fit.toca}
           actOf={actOf ? (x, primary) => actOf(x, primary && !paused, cosas) : undefined}
           extra={(s) => {
+            if (s === "obra")
+              return (
+                <div data-carriles={c.lanes.length}>
+                  {outside.noCode && <p className="pn-mu">{w.noCode}: {w.noCodeLine}.</p>}
+                  {c.lanes.map((f) => {
+                    const cp = copyOf(f.key);
+                    const r = runs.find((x) => p.tablero?.initiatives.find((i) => i.key === f.key)?.tickets.some((tk) => tk.key === p.team.find((m) => m.agent === x.agent)?.now?.ticket));
+                    return (
+                      <div key={f.key} className="pn-kv" data-carril={f.lane! + 1}>
+                        <span>
+                          {w.lane(f.lane! + 1)} · {r ? `${r.seat} · ${w.minutes(r.minutes)}` : cp ? (isOn(cp.phase) ? w.copyOn : w.copyOff) : w.copyNone}
+                        </span>
+                        {cp?.url && isOn(cp.phase) ? (
+                          <a className="pn-link pn-tall" href={cp.url} target="_blank" rel="noreferrer" data-control="panel-copia">
+                            {w.openCopy}
+                          </a>
+                        ) : (
+                          <span className="cor-ellipsis">{f.title}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div className="pn-kv">
+                    <span>{w.lanesUsed(c.lanes.length, MAX_LANES)}</span>
+                    <span>{c.lanesOver > 0 ? w.lanesWaiting(c.lanesOver) : local ? `${w.localCopy} · ${isOn(local.phase) ? w.on : w.off}` : ""}</span>
+                  </div>
+                </div>
+              );
+            if (s === "pruebas")
+              return (
+                <div data-revisiones>
+                  {failing.slice(0, 3).map((x) => (
+                    <div key={x.key} className="pn-kv">
+                      <span className="pn-rd">{w.fails}</span>
+                      <span className="cor-ellipsis">{x.title}</span>
+                    </div>
+                  ))}
+                  {pruebas.isError && <p className="pn-mu">{w.readError}</p>}
+                  {pruebas.data?.last && (
+                    <>
+                      <div className="pn-kv">
+                        <span>{w.checks}</span>
+                        <span className={pruebas.data.last.ok ? "pn-gr" : "pn-rd"}>
+                          {(pruebas.data.last.passed ?? 0) + (pruebas.data.last.failed ?? 0) > 0
+                            ? w.testsOf(pruebas.data.last.passed ?? 0, (pruebas.data.last.passed ?? 0) + (pruebas.data.last.failed ?? 0), ago(pruebas.data.last.ended_at, now))
+                            : ago(pruebas.data.last.ended_at, now)}
+                        </span>
+                      </div>
+                      {pruebas.data.last.steps.slice(0, 6).map((st) => (
+                        <div key={st.name} className="pn-kv">
+                          <span>{st.name}</span>
+                          <span className={st.ok ? "pn-gr" : "pn-rd"}>{st.ok ? w.passes : w.fails}</span>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              );
+            if (s === "integracion" || s === "publicar" || s === "produccion") {
+              const door = camino.data ? doorState(findings(camino.data, new Date(now))) : null;
+              return (
+                <div data-despliegue>
+                  {camino.isError && <p className="pn-mu">{w.readError}</p>}
+                  <div className="pn-kv">
+                    <span>{w.aheadOfProd}</span>
+                    <span>{outside.integration === false ? w.noIntegration : w.ahead(integratedOf(p))}</span>
+                  </div>
+                  {outside.published !== undefined && (
+                    <div className="pn-kv">
+                      <span>{w.lastPublished}</span>
+                      <span>{outside.published ? ago(outside.published, now) : w.never}</span>
+                    </div>
+                  )}
+                  {door && (
+                    <div className="pn-kv">
+                      <span>{w.deployDoor}</span>
+                      <span>{door.text.toLocaleLowerCase(LOCALE)}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             const role = STOP_ROLE[s];
             const seats = role ? p.team.filter((m) => m.role === role) : [];
             if (seats.length === 0) return null;

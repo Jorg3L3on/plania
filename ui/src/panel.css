@@ -53,6 +53,7 @@
 .pn-n { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 5px; background: rgba(139, 92, 246, 0.2); font-family: var(--cor-mono); font-size: 10.5px; font-weight: 500; color: var(--cor-violet-4); }
 .pn-n.toca { background: rgba(255, 180, 84, 0.16); color: var(--cor-amber); }
 .pn-lb .s { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 11.5px; color: var(--cor-muted); white-space: nowrap; }
+.pn-lb.bot .s, .pn-lb.bot .e { max-width: 156px; overflow: hidden; }
 .pn-lb .e { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .pn-lb.bot { width: 168px; gap: 2px; }
 .pn-wh { color: var(--cor-text) !important; }
@@ -125,6 +126,8 @@ button.pn-blk:hover { background: rgba(255, 255, 255, 0.04); }
 .pn-cl b { min-width: 0; }
 .pn-cl > span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pn-cl b { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; font-size: 13px; }
+.pn-local { margin-top: 2px; }
+.pn-kv > .cor-ellipsis { display: block; }
 .pn-cl .k { display: inline-grid; place-items: center; flex: none; width: 15px; height: 15px; border-radius: 4px; background: rgba(139, 92, 246, 0.2); font-family: var(--cor-mono); font-size: 9.5px; color: var(--cor-violet-4); }
 .pn-cl > span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 

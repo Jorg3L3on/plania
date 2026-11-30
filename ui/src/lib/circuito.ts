@@ -8,6 +8,7 @@ import type { Cosa, Cosas } from "./cosas";
 import { seatName } from "./corriente";
 import { getLanguage, words, type Language } from "./i18n.js";
 import { PANEL } from "./panel-words";
+import { ago } from "./time";
 
 export const STOPS = ["buzon", "entender", "investigar", "disenar", "planear", "lista", "valvula", "obra", "pruebas", "visto", "integracion", "publicar", "produccion", "hecho"] as const;
 export type Stop = (typeof STOPS)[number];
@@ -397,7 +398,47 @@ export type StopView = {
   state?: { tone: "vivo" | "toca" | "ok" | "bad" | "mute"; text: string };
 };
 
-export function stopViews(p: Pick<OrgProject, "team">, c: Circuito, now: number, language: Language = getLanguage()): Record<Stop, StopView> {
+/** PLA-I81-5: what the Panel knows from the project's other doors (Máquinas, Despliegue). Every field is optional:
+ *  a read that is loading or failed leaves its part unsaid, and the rest of the circuit stays. */
+export type Outside = {
+  /** The project has no code prepared (it said so, or nothing is set up to run it). */
+  noCode?: boolean;
+  /** Whether what is accepted joins on an integration branch before production (null: not known). */
+  integration?: boolean | null;
+  /** When production last took a release (null: none on record; undefined: not known). */
+  published?: string | null;
+  /** The project's own checks, as last run on this machine. */
+  tests?: { ok: boolean; passed: number | null; failed: number | null; at: string; running: boolean } | null;
+};
+
+type Board = Pick<OrgProject, "tablero">;
+const ticketsOf = (p: Board) => [...(p.tablero?.initiatives.flatMap((i) => i.tickets) ?? []), ...(p.tablero?.loose ?? [])];
+const OPEN_DONE = new Set(["hecho", "publicado", "integrado"]);
+
+/** The open steps whose checks fail: a red check on its change, or a delivery that was refused. */
+export function failingOf(p: Board): { key: string; title: string }[] {
+  return ticketsOf(p)
+    .filter((t) => !OPEN_DONE.has(t.etapa.etapa) && (t.etapa.ci === "failure" || !!t.entrega_rota))
+    .map((t) => ({ key: t.key, title: t.title }));
+}
+/** The steps joined on the integration branch that production does not have yet. */
+export const integratedOf = (p: Board): number => ticketsOf(p).filter((t) => t.etapa.etapa === "integrado").length;
+
+/** The stretch after Pruebas that a failing step cuts, on its lane when its thing has one. */
+export function badStretches(geo: Geo, c: Circuito, p: Board): string[] {
+  const out: string[] = [];
+  const seen = new Set<number>();
+  for (const x of failingOf(p)) {
+    const f = c.fichas.find((y) => y.key === x.key || y.cosa.hilo.tramos.some((t) => t.key === x.key));
+    const r = f && f.lane !== null && f.lane < geo.lanes.length ? f.lane + 1 : 0;
+    if (seen.has(r)) continue;
+    seen.add(r);
+    out.push(stretch(geo.routes[r]!, geo.stopS[r]!.pruebas, geo.stopS[r]!.visto));
+  }
+  return out;
+}
+
+export function stopViews(p: Pick<OrgProject, "team"> & Partial<Board>, c: Circuito, now: number, language: Language = getLanguage(), o: Outside = {}): Record<Stop, StopView> {
   const w = words(PANEL, language);
   const out = {} as Record<Stop, StopView>;
   const mins = (m: OrgMember) => w.minutes(minutesSince(m.now?.since, now));
@@ -439,6 +480,45 @@ export function stopViews(p: Pick<OrgProject, "team">, c: Circuito, now: number,
     if (s === "publicar") v.state = toca ? { tone: "toca", text: w.readyToShip } : { tone: "mute", text: w.nothingToPublish };
     if (s === "produccion" && toca) v.state = { tone: "toca", text: w.readyToClose(toca) };
     out[s] = v;
+  }
+  // PLA-I81-5: the deliver side says what the other doors already know.
+  const failing = failingOf({ tablero: p.tablero });
+  const pr = out.pruebas;
+  if (failing.length) {
+    pr.state = { tone: "bad", text: w.failing(failing.length) };
+    pr.tone = "bad";
+    pr.line = w.failingLine;
+  } else if (pr.state?.tone !== "vivo" && pr.n === 0 && o.tests) {
+    const total = (o.tests.passed ?? 0) + (o.tests.failed ?? 0);
+    const when = ago(o.tests.at, now, language);
+    pr.state = o.tests.running ? { tone: "vivo", text: w.testsRunning } : { tone: o.tests.ok ? "ok" : "bad", text: o.tests.ok ? w.testsPass : w.testsFail };
+    pr.line = total > 0 ? w.testsOf(o.tests.passed ?? 0, total, when) : w.testsWhen(when);
+    if (!o.tests.ok && !o.tests.running) pr.tone = "bad";
+    else if (!pr.tone) pr.tone = "ok";
+  }
+  const ahead = integratedOf({ tablero: p.tablero });
+  const ig = out.integracion;
+  if (o.integration === false) {
+    ig.state = { tone: "mute", text: w.noIntegration };
+    ig.line = w.straight;
+  } else {
+    ig.state = ahead ? { tone: "mute", text: w.ahead(ahead) } : { tone: "mute", text: w.upToDate };
+    ig.line = ahead ? w.aheadLine : w.sameAsProd;
+  }
+  if (o.published) out.publicar.line = w.lastRelease(ago(o.published, now, language));
+  const prod = out.produccion;
+  if (!prod.state && o.published !== undefined) {
+    prod.state = o.published ? { tone: "ok", text: w.published } : { tone: "mute", text: w.notPublished };
+    prod.line = o.published ? ago(o.published, now, language) : "";
+    if (o.published && !prod.tone) prod.tone = "ok";
+  }
+  if (o.noCode) {
+    for (const s of ["obra", "pruebas", "integracion", "publicar", "produccion"] as Stop[]) {
+      if (out[s].n > 0 || out[s].lit > 0) continue;
+      out[s].state = { tone: "mute", text: w.noCode };
+      out[s].line = s === "obra" ? w.noCodeLine : "";
+      out[s].tone = "";
+    }
   }
   return out;
 }

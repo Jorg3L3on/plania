@@ -417,3 +417,88 @@ test("I81-4: «Ahora mismo» lists who works, and says so when nobody does", () 
   assert.equal((panel.match(/class="pn-gb on/g) ?? []).length, 3);
   assert.match(panel, /data-ahora="3"/);
 });
+
+// ---- PLA-I81-5: lanes, tests, integration and production
+
+test("I81-5: four initiatives under construction draw three lanes and count the fourth", () => {
+  const p = project({
+    tablero: { initiatives: [1, 2, 3, 4].map((n) => ini(`TND-I${n}`, [tk(`TND-${n}0`, "construyendo", {}, { live: true })])), loose: [tk("TND-90", "construyendo", {}, { live: true })], loose_done: 0, done_initiatives: [] },
+  });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  assert.deepEqual(c.lanes.map((f: any) => f.key), ["TND-I1", "TND-I2", "TND-I3"]);
+  assert.equal(c.lanesOver, 1);
+  const g = cir.geoOf(1000, 524, c.lanes.length);
+  const { tokens } = cir.place(g, c);
+  const at = (k: string) => tokens.find((t: any) => t.key === k);
+  assert.deepEqual([at("TND-I1").x, at("TND-I2").x, at("TND-I3").x], [963, 950, 937], "each on its lane");
+  // The fourth initiative and the loose step ride the main line, in line at Construcción.
+  assert.equal(at("TND-I4").x, 976);
+  assert.equal(at("TND-90").x, 976);
+  assert.notEqual(at("TND-I4").y, at("TND-90").y);
+  // Two initiatives: two lanes.
+  const two = project({ tablero: { initiatives: [1, 2].map((n) => ini(`TND-I${n}`, [tk(`TND-${n}0`, "en_qa")])), loose: [], loose_done: 0, done_initiatives: [] } });
+  const c2 = cir.circuitoOf(cosasOf({ p: two, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  assert.equal(c2.lanes.length, 2);
+  assert.equal(cir.geoOf(1000, 524, c2.lanes.length).lanes.length, 2);
+  const t2 = cir.place(cir.geoOf(1000, 524, 2), c2).tokens;
+  assert.deepEqual(t2.map((t: any) => [t.x, t.y]), [[850, 411], [850, 398]], "each at Pruebas on its own lane");
+});
+
+test("I81-5: a failing check paints the stretch after Pruebas red on its lane; green comes back when it passes", () => {
+  const mk = (ci: string) =>
+    project({ tablero: { initiatives: [ini("TND-I1", [tk("TND-10", "en_revision", {}, { ci })]), ini("TND-I2", [tk("TND-20", "construyendo", {}, { live: true })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const red = mk("failure");
+  const c = cir.circuitoOf(cosasOf({ p: red, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  assert.deepEqual(cir.failingOf(red), [{ key: "TND-10", title: "Paso TND-10" }]);
+  const g = cir.geoOf(1000, 524, c.lanes.length);
+  const bad = cir.badStretches(g, c, red);
+  assert.equal(bad.length, 1);
+  assert.match(bad[0], /^M850 411L690 411$/, "from Pruebas to Tu visto bueno on lane 1");
+  const v = cir.stopViews(red, c, NOW, "es");
+  assert.deepEqual([v.pruebas.tone, v.pruebas.state.tone, v.pruebas.state.text], ["bad", "bad", "Falla una revisión"]);
+  const ok = mk("success");
+  assert.deepEqual(cir.failingOf(ok), []);
+  assert.deepEqual(cir.badStretches(g, cir.circuitoOf(cosasOf({ p: ok, decisions: [], ficha: { ideas: [], promoted: [] } })), ok), []);
+  assert.notEqual(cir.stopViews(ok, c, NOW, "es").pruebas.tone, "bad");
+  // A delivery that was refused counts as failing too; a finished step never does.
+  const refused = project({ tablero: { initiatives: [], loose: [tk("TND-50", "en_revision", { entrega_rota: { check: "tipos", line: "x", at: "2026-11-17T12:00:00Z" } }), tk("TND-51", "hecho", {}, { ci: "failure" })], loose_done: 0, done_initiatives: [] } });
+  assert.deepEqual(cir.failingOf(refused).map((x: any) => x.key), ["TND-50"]);
+});
+
+test("I81-5: Pruebas, Integración, Publicar and Producción say what the other doors know; nothing is claimed while a read is missing", () => {
+  const p = project({ tablero: { initiatives: [ini("TND-I1", [tk("TND-10", "integrado"), tk("TND-11", "integrado"), tk("TND-12", "lista", { phase: 2 })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  assert.equal(cir.integratedOf(p), 2);
+  // Nothing known from outside: the stops say only what the project's own read says.
+  const bare = cir.stopViews(p, c, NOW, "es");
+  assert.deepEqual([bare.integracion.state.text, bare.integracion.line], ["2 pasos adelante", "de producción"]);
+  assert.equal(bare.produccion.state, undefined, "no claim about production without the deploy read");
+  assert.equal(bare.pruebas.state.text, "Nada en pruebas");
+  // With the other doors' reads.
+  const full = cir.stopViews(p, c, NOW, "es", {
+    integration: true,
+    published: "2026-11-17T15:12:00Z",
+    tests: { ok: true, passed: 6, failed: 0, at: "2026-11-17T17:12:00Z", running: false },
+  });
+  assert.deepEqual([full.pruebas.state.text, full.pruebas.line, full.pruebas.tone], ["Pasan", "6 de 6 · hace 1 h", "ok"]);
+  assert.deepEqual([full.produccion.state.text, full.produccion.line, full.produccion.tone], ["Publicada", "hace 3 h", "ok"]);
+  assert.equal(full.publicar.line, "última: hace 3 h");
+  // The project's own checks failing on this machine is red too.
+  const failed = cir.stopViews(p, c, NOW, "es", { tests: { ok: false, passed: 4, failed: 2, at: "2026-11-17T17:12:00Z", running: false } });
+  assert.deepEqual([failed.pruebas.state.text, failed.pruebas.line, failed.pruebas.tone], ["Fallan", "4 de 6 · hace 1 h", "bad"]);
+  // No integration branch: the stop says so instead of counting.
+  const trunk = cir.stopViews(p, c, NOW, "es", { integration: false, published: null });
+  assert.deepEqual([trunk.integracion.state.text, trunk.integracion.line], ["Sin rama de integración", "lo aceptado sale directo"]);
+  assert.equal(trunk.produccion.state.text, "Sin publicar todavía");
+});
+
+test("I81-5: a project with no code prepared shows the build and deliver stops off, with the reason", () => {
+  const p = project({ pedidos: [] });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas: [fIdea("TND-IDEA1", { stop: "buzon", state: "cola" })], promoted: [] } }));
+  const v = cir.stopViews(p, c, NOW, "es", { noCode: true, integration: null });
+  for (const s of ["obra", "pruebas", "integracion", "publicar", "produccion"]) assert.equal(v[s].state.text, "Sin código preparado", s);
+  assert.equal(v.obra.line, "se prepara en Ajustes");
+  assert.equal(v.buzon.line, "1 pedido sin leer", "the thinking side is untouched");
+  assert.deepEqual(cir.failingOf(p), []);
+  assert.deepEqual(cir.badStretches(cir.geoOf(1000, 524, 0), c, p), []);
+});

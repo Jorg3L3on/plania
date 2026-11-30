@@ -124,7 +124,7 @@ export const PanelFicha = ({
       <aside className={cls("pn-side", hot && "hot")} aria-label={w.card} data-ficha={picked}>
         <div className="pn-side-head">
           <span className={cls("cor-label", hot && "amber")}>{here.length ? `${w.stops[picked]} · ${here.length}` : w.stops[picked]}</span>
-          <button type="button" className="pn-link" onClick={onBack} data-control="panel-volver">
+          <button type="button" className="pn-link pn-tall" onClick={onBack} data-control="panel-volver">
             {w.backToToca}
           </button>
         </div>
