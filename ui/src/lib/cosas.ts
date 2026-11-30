@@ -82,6 +82,9 @@ export const COSAS_WORDS = defineWords({
     couldNotStart: "No pudo arrancar",
     someone: "Alguien",
     works: (who: string, t: string) => `${who} trabaja ${t}.`,
+    // PLA-201
+    entregaRota: (t: string, check: string, line: string | null) => `${t}: el PR está listo, pero la entrega no pasó: la revisión local «${check}» falló${line ? ` (${line})` : ""}.`,
+    prListo: "PR listo",
     missingStep: (t: string, why: string) => `Falta ${t}. ${why}`,
     stepsDone: "Sus pasos están hechos: espera publicarse.",
     noStepsYet: "Sin pasos todavía.",
@@ -162,6 +165,8 @@ export const COSAS_WORDS = defineWords({
     couldNotStart: "Could not start",
     someone: "Someone",
     works: (who: string, t: string) => `${who} is working on ${t}.`,
+    entregaRota: (t: string, check: string, line: string | null) => `${t}: the PR is ready, but the delivery did not go through: the local check “${check}” failed${line ? ` (${line})` : ""}.`,
+    prListo: "PR ready",
     missingStep: (t: string, why: string) => `Still to do: ${t}. ${why}`,
     stepsDone: "Its steps are done: it waits to be published.",
     noStepsYet: "No steps yet.",
@@ -250,6 +255,8 @@ export type Palanca =
   // PLA-132: that setting is Despliegue's production environment; its Resumen names it with a fix that opens it.
   | { kind: "camino"; sec: string; label: string }
   | { kind: "detener"; run: string }
+  // PLA-201: a step whose PR is green but whose delivery was refused: deliver it as it is (then Aprobar merges).
+  | { kind: "entregar"; key: string }
   // PLA-161: En fila also offers Aplazar, so the owner can hold queued work before Reanudar: a loose step goes back
   // to Backlog (Quieto, where Pasar a Lista undoes it), an initiative goes On hold (its steps read Pospuesto).
   | { kind: "primero"; key: string | null; aplazar: Aplazar }
@@ -439,6 +446,13 @@ function ticketThing(
       : { kind: "entregas", ids: deliveries.map((d) => d.id) };
     const espera = deliveries.length === 1 ? `${t0 ? quote(t0.title) : first.title}: ${t0?.etapa.reason ?? w.delivered}` : w.manyDelivered(deliveries.length);
     return out("toca", espera, nd === 1 ? w.waitsForYou : w.manyWaitForYou(nd), palanca, since(t0) ?? first.at ?? null);
+  }
+  // PLA-201: a step whose PR is open and green but whose delivery was refused is the owner's call, not «Se mueve»: what
+  // failed, and «Entregar así» (it becomes a delivery; Aprobar merges it).
+  const rota = ts.find((t) => t.entrega_rota);
+  if (rota?.entrega_rota) {
+    const e = rota.entrega_rota;
+    return out("toca", w.entregaRota(quote(rota.title), e.check, e.line), w.prListo, { kind: "entregar", key: rota.key }, e.at);
   }
   const other = decisions[0];
   // PLA-194: steps that wait on the owner with no delivery (merged but no deploy seen, a question) say their own

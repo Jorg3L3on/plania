@@ -45,6 +45,7 @@ import { ST } from "../state/status.js";
 import { isRunSession, sessionsOf } from "../runner/run-session.js";
 import { projectTurns } from "../state/turn-facts.js";
 import type { TurnOrNobody } from "../state/turn.js";
+import { entregasRotas, type EntregaRota } from "./entrega-rota.js";
 
 export const ETAPAS = ["despues", "lista", "en_espera", "pospuesto", "bloqueado", "construyendo", "devuelto", "sin_dueno", "en_qa", "en_revision", "te_toca", "integrado", "publicado", "hecho"] as const;
 export type EtapaId = (typeof ETAPAS)[number];
@@ -259,7 +260,8 @@ export type Tokens = { used: number; cache_read: number; cache_write: number; ru
 export const NO_TOKENS: Tokens = Object.freeze({ used: 0, cache_read: 0, cache_write: 0, runs: 0 }) as Tokens;
 export const addTokens = (a: Tokens, b: Tokens): Tokens => ({ used: a.used + b.used, cache_read: a.cache_read + b.cache_read, cache_write: a.cache_write + b.cache_write, runs: a.runs + b.runs });
 // PLA-I74-5: turn, whose turn the step is (src/state/turn.ts); the board's working/queued/waiting text reads it.
-export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; zonas: Zona[]; arranque: Arranque | null; tokens: Tokens; turn?: TurnOrNobody };
+// PLA-201: entrega_rota when the step's PR is open and green but its delivery was refused (src/api/entrega-rota.ts).
+export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; zonas: Zona[]; arranque: Arranque | null; tokens: Tokens; turn?: TurnOrNobody; entrega_rota?: EntregaRota };
 // A completed initiative (Done), for the board's folded line: no tickets.
 export type DoneInitiative = { key: string; title: string; done_at: string | null };
 // PLA-I56-1: done counts landed tickets (Merged, Released, Done); closed only Done. can_close: every ticket is Done,
@@ -454,6 +456,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
   const heldBy = new Map<string, string>();
   for (const b of typed) if (!heldBy.has(String(b.task_id))) heldBy.set(String(b.task_id), heldText(String(b.type), (b.spec ?? {}) as Record<string, unknown>));
   const deliveryBy = new Map(deliveries.map((d) => [String(d.ref), d]));
+  const rotas = await entregasRotas(db, p.id, tickets);
 
   const byTicket = new Map<string, ProjectTicket>();
   for (const t of tickets) {
@@ -493,7 +496,8 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
       photosWaiting: t.probador?.state === "tomando" ? (t.probador.waiting ?? null) : null,
     };
     const etapa = etapaOf(facts, now);
-    if (etapa) byTicket.set(t.key, { key: t.key, title: t.title, status: t.status, phase: t.phase ?? null, parent_key: parent?.key ?? null, etapa, zonas: zonasOf(t.areas), arranque: arranqueBy.get(t.key) ?? null, tokens: tokensBy.get(t.id) ?? NO_TOKENS });
+    const rota = rotas.get(t.id);
+    if (etapa) byTicket.set(t.key, { key: t.key, title: t.title, status: t.status, phase: t.phase ?? null, parent_key: parent?.key ?? null, etapa, zonas: zonasOf(t.areas), arranque: arranqueBy.get(t.key) ?? null, tokens: tokensBy.get(t.id) ?? NO_TOKENS, ...(rota ? { entrega_rota: rota } : {}) });
   }
 
   // PLA-I74-5: whose turn each step is.
