@@ -205,6 +205,37 @@ export function prodRecommended(
   return { patch, done, missing: provider ? null : "provider", lines };
 }
 
+// ---- PLA-I79-4: the record's migrations, compared like with like
+const lead = (name: string): number | null => {
+  const m = /^(\d+)/.exec(name);
+  return m ? Number(m[1]) : null;
+};
+type Rec = { migrations_last?: number | null; migration_names?: string[] };
+/** The record against itself: «no cuadran» only when its list ends at another number than the one it says it reached
+ * (two values written apart). 38 names 0000–0037 with 37 reached add up. */
+export function recordDisagrees(rec: Rec): { last: number; listLast: number; names: number } | null {
+  const names = rec.migration_names ?? [];
+  if (!names.length || rec.migrations_last == null) return null;
+  const nums = names.map(lead).filter((n): n is number => n !== null);
+  if (!nums.length) return null;
+  const listLast = Math.max(...nums);
+  return listLast === rec.migrations_last ? null : { last: rec.migrations_last, listLast, names: names.length };
+}
+/** The code's migrations the record does not have: by name when it keeps a list, else by number past the one reached. */
+export function missingFromRecord(rec: Rec, code: string[]): string[] {
+  const names = rec.migration_names ?? [];
+  if (names.length) {
+    const have = new Set(names);
+    const haveNum = new Set(names.map(lead).filter((n) => n !== null));
+    return code.filter((c) => {
+      const n = lead(c);
+      return !have.has(c) && !(n !== null && haveNum.has(n));
+    });
+  }
+  if (rec.migrations_last == null) return [];
+  return code.filter((c) => (lead(c) ?? -1) > rec.migrations_last!);
+}
+
 // ---- PLA-I79-3: «Aceptar con razón»
 export const ACCEPT_DAYS = 90;
 /** The warnings about a deliberate choice the owner may accept: migrating in the build (no lock on the host), and by

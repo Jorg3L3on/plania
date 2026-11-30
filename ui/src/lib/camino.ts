@@ -5,7 +5,7 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
-import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus } from "./camino-entornos.js";
+import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus, missingFromRecord, recordDisagrees } from "./camino-entornos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
@@ -119,8 +119,8 @@ export const CAMINO_WORDS = defineWords({
       ghostCheck: (r: string, state: string) => [`La regla «${r}» exige una prueba que nadie produce`, `Está ${state}. Si se enciende, ninguna propuesta se podrá fusionar.`] as Pair,
       nothingRequired: (b: string) => [`Nada exige pruebas en verde para entrar a ${b}`, "Hoy una propuesta en rojo se puede fusionar."] as Pair,
       envBehind: (e: string, commit: string, head: string, b: string) => [`${e}: el registro no coincide con ${b}`, `El registro dice ${commit}; ${b} ya está en ${head}.`] as Pair,
-      envCount: (e: string, applied: number, list: number) => [`${e}: las migraciones no cuadran`, `El registro dice ${applied} aplicadas, pero su lista tiene ${list}.`] as Pair,
-      envMissing: (e: string, n: number) => [`${e}: ${n === 1 ? "falta 1 migración" : `faltan ${n} migraciones`}`, `El código tiene más migraciones de las que el registro dice aplicadas.`] as Pair,
+      envCount: (e: string, last: number, listLast: number, names: number) => [`${e}: las migraciones no cuadran`, `El registro dice que llegó hasta la ${String(last).padStart(4, "0")}, pero su lista (${names}) termina en la ${String(listLast).padStart(4, "0")}.`] as Pair,
+      envMissing: (e: string, n: number, first: string) => [`${e}: ${n === 1 ? "falta 1 migración" : `faltan ${n} migraciones`}`, `Están en el código de su rama y no en el registro: ${first}${n > 3 ? "…" : ""}.`] as Pair,
       prodUnset: ["Nadie dijo quién migra la base de producción", "Una publicación con migraciones espera hasta que lo digas."] as Pair,
       prodNoDb: (e: string) => [`Elige la base de datos de ${e}`, "Es el dato que falta para saber quién migra. Una publicación con migraciones espera hasta entonces."] as Pair,
       noteStale: ["La nota del proyecto está vieja", "Algo cambió después de escribirla. Los agentes la leen al empezar."] as Pair,
@@ -349,8 +349,8 @@ export const CAMINO_WORDS = defineWords({
       ghostCheck: (r: string, state: string) => [`The rule «${r}» requires a check nobody produces`, `It is ${state}. If it is turned on, no PR can merge.`] as Pair,
       nothingRequired: (b: string) => [`Nothing requires green tests to enter ${b}`, "Today a red PR can be merged."] as Pair,
       envBehind: (e: string, commit: string, head: string, b: string) => [`${e}: the record does not match ${b}`, `The record says ${commit}; ${b} is already at ${head}.`] as Pair,
-      envCount: (e: string, applied: number, list: number) => [`${e}: the migrations do not add up`, `The record says ${applied} applied, but its list has ${list}.`] as Pair,
-      envMissing: (e: string, n: number) => [`${e}: ${n} ${n === 1 ? "migration" : "migrations"} missing`, "The code has more migrations than the record says were applied."] as Pair,
+      envCount: (e: string, last: number, listLast: number, names: number) => [`${e}: the migrations do not add up`, `The record says it reached ${String(last).padStart(4, "0")}, but its list (${names}) ends at ${String(listLast).padStart(4, "0")}.`] as Pair,
+      envMissing: (e: string, n: number, first: string) => [`${e}: ${n} ${n === 1 ? "migration" : "migrations"} missing`, `In its branch's code and not in the record: ${first}${n > 3 ? "…" : ""}.`] as Pair,
       prodUnset: ["Nobody said who migrates the production database", "A release with migrations waits until you say."] as Pair,
       prodNoDb: (e: string) => [`Pick ${e}'s database`, "It is the one thing missing to know who migrates. A release with migrations waits until then."] as Pair,
       noteStale: ["The project's note is stale", "Something changed after it was written. Agents read it when they start."] as Pair,
@@ -691,8 +691,14 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
       const head = g.branches.find((b) => b.name === (e.runs as { branch: string }).branch)?.sha;
       if (rec.commit && head && !head.startsWith(rec.commit) && !rec.commit.startsWith(head)) add(`env-behind:${e.id}`, "info", sec, w.f.envBehind(e.name, short(rec.commit), short(head), (e.runs as { branch: string }).branch), { label: w.fix.env, go: sec });
     }
-    if (rec && rec.migrations > 0 && rec.migrations_applied != null && rec.migrations_applied !== rec.migrations) add(`env-count:${e.id}`, "info", sec, w.f.envCount(e.name, rec.migrations_applied, rec.migrations), { label: w.fix.env, go: sec });
-    else if (rec && rec.migrations_applied != null && d?.mac.migrations && d.mac.migrations.count > rec.migrations_applied && e.kind === "produccion") add(`env-missing:${e.id}`, "info", sec, w.f.envMissing(e.name, d.mac.migrations.count - rec.migrations_applied), { label: w.fix.env, go: sec });
+    // PLA-I79-4: the record keeps the highest number reached (0000–0037 is 37) next to its list (38 names): those add up.
+    // «No cuadran» is when the list ends somewhere else; «faltan» compares the code's names on this branch with it.
+    const off = rec ? recordDisagrees(rec) : null;
+    const branchFacts = e.runs.kind === "branch" ? d?.repo?.[e.runs.branch] : null;
+    const codeNames = branchFacts?.ok ? (branchFacts.migrations?.names ?? []) : [];
+    const missing = rec && codeNames.length ? missingFromRecord(rec, codeNames) : [];
+    if (off) add(`env-count:${e.id}`, "info", sec, w.f.envCount(e.name, off.last, off.listLast, off.names), { label: w.fix.env, go: sec });
+    else if (missing.length && e.kind === "produccion") add(`env-missing:${e.id}`, "info", sec, w.f.envMissing(e.name, missing.length, missing.slice(0, 3).join(", ")), { label: w.fix.env, go: sec });
     // PLA-I79-1: good news only when the owner said so; Plania's guess is never news.
     if (e.database?.data === "falsos" && !e.assumed?.includes("data") && e.kind !== "produccion") add(`fake:${e.id}`, "ok", sec, [w.f.fakeData(e.name), ""]);
     // PLA-I68-6: production's database and checks.

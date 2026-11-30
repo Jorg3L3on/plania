@@ -235,7 +235,10 @@ export type CaminoRead = {
   checked_at: string | null;
   checking: boolean;
   plania: {
-    envs: { env: string; commit: string | null; branch: string | null; migrations_applied: number | null; migrations: number; deployed_at: string | null }[];
+    /** PLA-I79-4: migrations_applied is a COUNT (the list's length; null when the record keeps no list). The record's
+     * own column is the highest number applied (migration_gte blockers read it): it is migrations_last here. names is
+     * the list itself, so the screen can tell which ones the code has and the record does not. */
+    envs: { env: string; commit: string | null; branch: string | null; migrations_applied: number | null; migrations_last: number | null; migrations: number; migration_names: string[]; deployed_at: string | null }[];
     note_stale: boolean;
     keys_store: "keychain" | "file" | "memory";
   };
@@ -285,7 +288,16 @@ export async function caminoRead(db: Db, slug: string): Promise<CaminoRead> {
     checked_at: row.checkedAt?.toISOString() ?? null,
     checking: discovering(p.id),
     plania: {
-      envs: envRows.map((e) => ({ env: e.env, commit: e.commit, branch: e.branch, migrations_applied: e.migrationsApplied, migrations: e.migrations.length, deployed_at: e.deployedAt?.toISOString() ?? null })),
+      envs: envRows.map((e) => ({
+        env: e.env,
+        commit: e.commit,
+        branch: e.branch,
+        migrations_applied: e.migrations.length ? e.migrations.length : null,
+        migrations_last: e.migrationsApplied,
+        migrations: e.migrations.length,
+        migration_names: e.migrations,
+        deployed_at: e.deployedAt?.toISOString() ?? null,
+      })),
       note_stale: !!proj?.stale,
       keys_store: caminoKeys().kind,
     },

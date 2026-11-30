@@ -34,7 +34,7 @@ export type CaminoRead = {
   checked_at: string | null;
   checking: boolean;
   plania: {
-    envs: { env: string; commit: string | null; branch: string | null; migrations_applied: number | null; migrations: number; deployed_at: string | null }[];
+    envs: { env: string; commit: string | null; branch: string | null; migrations_applied: number | null; migrations_last?: number | null; migrations: number; migration_names?: string[]; deployed_at: string | null }[];
     note_stale: boolean;
     keys_store: "keychain" | "file" | "memory";
   };

@@ -449,7 +449,7 @@ export const envStates = pgTable(
     env: text("env").notNull(), // prod, staging, sandbox...
     commit: text("commit"),
     branch: text("branch"),
-    migrationsApplied: integer("migrations_applied"), // highest migration number applied (derived from migrations when given)
+    migrationsApplied: integer("migrations_applied"), // highest migration NUMBER applied, not a count (PLA-I79-4: 0000..0037 is 37); derived from migrations when given
     deployedAt: timestamp("deployed_at", { withTimezone: true }),
     // v2.2 (R-20): the migration tags applied, configuration flags (never secrets), and where
     // deployed_at came from ({provider, deployment_id, url}).

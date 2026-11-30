@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import type pg from "pg";
-import { TEST_BEARER, TEST_DATABASE_URL, TEST_DB, resetTestDb, useTestEnv } from "./helpers.js";
+import { TEST_BEARER, TEST_CI_TOKEN, TEST_DATABASE_URL, TEST_DB, resetTestDb, useTestEnv } from "./helpers.js";
 
 useTestEnv();
 const { app } = await import("../src/app.js");
@@ -350,6 +350,50 @@ describe("PLA-I79-3: nothing that does nothing; deliberate choices accepted with
     const { readFileSync } = await import("node:fs");
     const tools = readFileSync(new URL("../src/mcp/register.ts", import.meta.url), "utf8");
     assert.ok(!/applyChanges|writeConfig|patchConfig/.test(tools), "no MCP tool reaches Camino's writes");
+  });
+});
+
+describe("PLA-I79-4: the record counts migrations; it does not keep the last number as a count", () => {
+  const names = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `${String(from + i).padStart(4, "0")}_m${from + i}`);
+  test("#1 #4 a deploy record with 38 names 0000–0037 reads 38 applied (37 reached), and Resumen says nothing", async () => {
+    const res = await app.request("/hooks/env", { method: "POST", headers: { Authorization: `Bearer ${TEST_CI_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ project: SLUG, env: "prod", migrations: names(38), request_id: "i79-4-a" }) });
+    assert.equal(res.status, 200, await res.clone().text());
+    const read = await caminoRead(db, SLUG);
+    const rec = read.plania.envs.find((x) => x.env === "prod")!;
+    assert.deepEqual([rec.migrations_applied, rec.migrations_last, rec.migrations], [38, 37, 38]);
+    assert.equal(E.recordDisagrees(rec), null);
+    const prod = { ...vercelProd("build"), record: "prod" };
+    const F = C.findings(await readWith([prod]), new Date(), "es");
+    assert.equal(F.find((f) => f.id.startsWith("env-count:")), undefined, "38 names ending at 0037 add up");
+  });
+
+  test("#3 migration_gte keeps its documented meaning: the migration number reached", async () => {
+    const { createTask } = await import("../src/mcp/writes.js");
+    const { blockerList } = await import("../src/mcp/blockers.js");
+    const p = await findProject(db, SLUG);
+    await createTask(db, { project: SLUG, key: "TND-90", title: "Needs 0037", scope: "x", checks: ["x"], blocked_by: [{ env: "prod", condition: "migration_gte", value: "0037" }] } as never, { actor: { agent: "t", session_id: "s-i79", machine: "ci" } });
+    await createTask(db, { project: SLUG, key: "TND-91", title: "Needs 0038", scope: "x", checks: ["x"], blocked_by: [{ env: "prod", condition: "migration_gte", value: "0038" }] } as never, { actor: { agent: "t", session_id: "s-i79", machine: "ci" } });
+    const t = async (key: string) => (await raw.query(`select id, project_id as "projectId" from tasks where key = $1`, [key])).rows[0];
+    const b37 = (await blockerList(db, await t("TND-90"))) as Json[];
+    const b38 = (await blockerList(db, await t("TND-91"))) as Json[];
+    assert.deepEqual([b37[0]!.current, b37[0]!.satisfied], [37, true]);
+    assert.deepEqual([b38[0]!.current, b38[0]!.satisfied], [37, false]);
+    void p;
+  });
+
+  test("#2 «no cuadran» only when the list and the number really disagree; «faltan» names the code's migrations the record lacks", async () => {
+    // Written apart: the number says 0040, the list stops at 0034.
+    assert.deepEqual(E.recordDisagrees({ migrations_last: 40, migration_names: names(35) }), { last: 40, listLast: 34, names: 35 });
+    assert.equal(E.recordDisagrees({ migrations_last: 37, migration_names: names(38) }), null);
+    assert.equal(E.recordDisagrees({ migrations_last: 12, migration_names: [] }), null, "no list, nothing to compare");
+    assert.deepEqual(E.missingFromRecord({ migrations_last: 37, migration_names: names(38) }, names(40)), ["0038_m38", "0039_m39"]);
+    assert.deepEqual(E.missingFromRecord({ migrations_last: 37, migration_names: [] }, names(40)), ["0038_m38", "0039_m39"]);
+    const gh = fakeGh(Object.fromEntries(names(40).map((n) => [`drizzle/${n}.sql`, "select 1;"])));
+    const facts = await RF.readRepoFacts(gh.api, "acme/tienda", "main", gh.sha, new Date());
+    const prod = { ...vercelProd("build"), record: "prod" };
+    const f = C.findings(await readWith([prod], facts), new Date(), "es").find((x) => x.id === `env-missing:${prod.id}`)!;
+    assert.match(f.title, /faltan 2 migraciones/);
+    assert.match(f.detail, /0038_m38, 0039_m39/);
   });
 });
 

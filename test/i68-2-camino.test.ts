@@ -390,8 +390,9 @@ describe("findings", () => {
 
   test("environments: a record behind its branch, migrations that do not add up, fake data counted as fine", () => {
     const env = { id: "prod", name: "Producción", kind: "produccion", record: "prod", runs: { kind: "branch", branch: "main" }, url: null, server: { provider: "vercel", project: null, note: null }, database: { provider: null, data: "real" }, vars: [], health: { url: null, pages: [] }, publisher: "owner", freeze: false };
-    const copy = { ...env, id: "copia", name: "Copia de prueba", kind: "permanente", record: null, database: { provider: "local_postgres", data: "falsos" } };
-    const F = cam.findings(base({ config: { envs: [env, copy] }, plania: { envs: [{ env: "prod", commit: "1fb7188", branch: "main", migrations_applied: 73, migrations: 70, deployed_at: null }] } }), NOW, "es");
+    const copy = { ...env, id: "copia", name: "Copia de prueba", kind: "permanente", record: null, database: { provider: "local_postgres", data: "falsos" }, assumed: [] };
+    const F = cam.findings(base({ config: { envs: [env, copy] }, plania: { envs: [{ env: "prod", commit: "1fb7188", branch: "main", migrations_applied: 70, migrations_last: 73, migrations: 70, migration_names: Array.from({ length: 70 }, (_, i) => `${String(i).padStart(4, "0")}_x`), deployed_at: null }] } }), NOW, "es");
+    // PLA-I79-4: the record says it reached 0073 while its 70 names end at 0069: that does not add up.
     assert.equal(F.find((f) => f.id === "env-behind:prod")!.detail, "El registro dice 1fb7188; main ya está en aaaaaaa.");
     assert.equal(F.find((f) => f.id === "env-count:prod")!.title, "Producción: las migraciones no cuadran");
     assert.equal(F.find((f) => f.id === "fake:copia")!.sev, "ok");
