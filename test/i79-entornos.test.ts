@@ -499,7 +499,7 @@ describe("PLA-I79-6: the database picker by server and port", () => {
     const path = await import("node:path");
     const { localServers, localDbUrl } = await import("../src/camino/local-db.js");
     const dir = FS.mkdtempSync(path.join(tmpdir(), "plania-i79-6-"));
-    FS.writeFileSync(path.join(dir, ".env"), "DATABASE_URL=postgres://app:secret@localhost:5433/tienda\n");
+    FS.writeFileSync(path.join(dir, ".env"), "DATABASE_URL=postgres://app:secret@localhost:5433/tienda\n"); // gitleaks:allow (fake fixture)
     const p0 = await findProject(db, SLUG);
     await raw.query(`update projects set settings = $1 where slug = $2`, [{ ...p0.settings, local: { repo_path: dir } }, SLUG]);
     const saved = { ...caminoDeps };
@@ -524,10 +524,10 @@ describe("PLA-I79-6: the database picker by server and port", () => {
       assert.deepEqual(o.others.map((x) => x.label), ["localhost:5432 / otro", "localhost:5432 / plania", "localhost:5433 / postgres"]);
       assert.equal(o.current, "5433/tienda");
       // The URL for one port never leaves the server; it carries that server's credentials.
-      const url = localDbUrl(localServers("postgres://me@localhost:5432/plania", "postgres://app:secret@localhost:5433/tienda"), "tienda", 5433)!;
+      const url = localDbUrl(localServers("postgres://me@localhost:5432/plania", "postgres://app:secret@localhost:5433/tienda"), "tienda", 5433)!; // gitleaks:allow (fake fixture)
       assert.equal(new URL(url).port, "5433");
       // An env file on another host is marked and never offered.
-      FS.writeFileSync(path.join(dir, ".env"), "DATABASE_URL=postgres://app:secret@db.example.net:5432/tienda\n");
+      FS.writeFileSync(path.join(dir, ".env"), "DATABASE_URL=postgres://app:secret@db.example.net:5432/tienda\n"); // gitleaks:allow (fake fixture)
       const d2 = await discover(db, await findProject(db, SLUG));
       assert.deepEqual(d2.mac.postgres!.own_at, { host: "db.example.net", port: null, local: false });
       assert.equal(d2.mac.postgres!.servers!.length, 1);
@@ -714,7 +714,7 @@ describe("PLA-I79-9: a copy before migrating that exists", () => {
         const bin = path.join(dir, "fake-pg_dump");
         FS.writeFileSync(bin, `#!/bin/sh\necho "$@" > "${dir}/argv"\necho "$PGHOST $PGPORT $PGUSER $PGDATABASE" > "${dir}/pgenv"\nwhile [ $# -gt 0 ]; do if [ "$1" = "--file" ]; then shift; echo x > "$1"; fi; shift; done\n`);
         FS.chmodSync(bin, 0o755);
-        await runDump(bin, "postgres://app:s3cret@localhost:5433/tienda", path.join(dir, "out.dump"));
+        await runDump(bin, "postgres://app:s3cret@localhost:5433/tienda", path.join(dir, "out.dump")); // gitleaks:allow (fake fixture)
         const argv = FS.readFileSync(path.join(dir, "argv"), "utf8");
         assert.ok(!argv.includes("s3cret") && !argv.includes("postgres://"), argv);
         assert.equal(FS.readFileSync(path.join(dir, "pgenv"), "utf8").trim(), "localhost 5433 app tienda");
