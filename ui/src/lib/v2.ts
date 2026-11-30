@@ -113,6 +113,8 @@ export function stateText(s: DecisionState, language: Language = getLanguage()):
       return w.youChange;
     case "cancelar":
       return w.canceled;
+    case "descartar":
+      return w.dismissed;
     case "cambios":
       return w.changesAsked;
     default:
