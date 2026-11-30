@@ -262,10 +262,14 @@ describe("PLA-I79-2: moments that exist on the server", () => {
     assert.equal(E.envSources(agree, r, E.detectedOf(agree, r, "es"), "es").when!.kind, "detectado");
   });
 
-  test("#6 the test copy on this Mac reads «Plania tras publicar», which is what Publicar does", () => {
+  test("#6 the test copy on this Mac reads «Plania tras publicar», which is what Publicar does", async () => {
     const copy = derivedEnvs({ capture: CAPTURE }).find((e) => e.id === "copia")!;
     const seen = E.detectedWhen(copy, { discovery: null, settings: { capture: true } } as never)!;
     assert.equal(seen.value, "llegar");
+    // Found in the browser pass: the host's build script says nothing about a copy on this Mac.
+    const g = fakeGh(BUILD_SCRIPT_REPO);
+    const facts = await RF.readRepoFacts(g.api, "acme/tienda", "sandbox", g.sha, new Date());
+    assert.equal(E.detectedWhen(copy, { discovery: { repo: { sandbox: facts } }, settings: { capture: false } } as never), null);
     assert.equal(copy.database!.migrate_when, "llegar");
   });
 });

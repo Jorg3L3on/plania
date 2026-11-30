@@ -138,7 +138,8 @@ export function detectedWhen(e: CaminoEnv, r: Pick<CaminoRead, "discovery" | "se
   const facts = branch ? r.discovery?.repo?.[branch] : null;
   if (!facts?.ok) return null;
   const m = facts.migrate_in;
-  if (m.build) return { value: "build", file: m.build.file, line: m.build.line };
+  // A build script is evidence only for a host that runs that build; a service on this Mac never does.
+  if (m.build && e.server.provider !== "mac_service") return { value: "build", file: m.build.file, line: m.build.line };
   if (m.manual) return { value: "mano", file: m.manual.file, line: m.manual.line };
   return null;
 }
