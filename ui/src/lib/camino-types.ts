@@ -1,6 +1,6 @@
 // PLA-I68: the shape GET /api/company/projects/:slug/camino answers (src/camino/store.ts CaminoRead). The config and
 // discovery shapes are the server's own (src/camino/types.ts has no imports, so the screen reads it as types only).
-import type { BranchRule, CaminoEnv, CommitSettings, ConnMeta, DepsSettings, Discovery, MergeSettings, ProviderId, PublishModel } from "../../../src/camino/types.js";
+import type { AcceptedRisk, BranchRule, CaminoEnv, CommitSettings, ConnMeta, DepsSettings, Discovery, MergeSettings, ProviderId, PublishModel, StepMeaning } from "../../../src/camino/types.js";
 
 export type * from "../../../src/camino/types.js";
 
@@ -14,6 +14,10 @@ export type CaminoConfigRead = {
   deps: DepsSettings;
   envs: CaminoEnv[];
   connections: Partial<Record<ProviderId, ConnMeta>>;
+  // PLA-I78-8/9/10 (absent in reads made before).
+  meanings?: Record<string, StepMeaning>;
+  risks?: Record<string, AcceptedRisk>;
+  kept_flows?: string[];
   source: Record<"model" | "branches" | "merge" | "envs" | "commits", "camino" | "settings" | "github" | "default">;
 };
 
@@ -38,5 +42,6 @@ export type CaminoRead = {
     keys_store: "keychain" | "file" | "memory";
   };
   proposals: CaminoProposal[];
-  history: { at: string; who: string; label: string; dest: CaminoDest; undo: string | null }[];
+  // PLA-I78-5: revert is the change that undoes it with one button (GitHub's security settings).
+  history: { at: string; who: string; label: string; dest: CaminoDest; undo: string | null; revert?: { kind: "security"; label: string; setting: "alerts" | "fixes"; enable: boolean } }[];
 };
