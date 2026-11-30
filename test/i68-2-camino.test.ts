@@ -233,7 +233,10 @@ describe("discovery", () => {
     assert.ok(d.mac.folder?.matches);
     assert.deepEqual(d.mac.env_example, ["DATABASE_URL", "AUTH_SECRET", "TMDB_KEY"]);
     assert.deepEqual(d.mac.migrations, { dir: "drizzle", count: 2, tool: "drizzle" });
-    assert.deepEqual(d.mac.postgres, { ok: true, databases: ["zigzag_dev", "zigzag_test"], own: null });
+    const { servers: _s1, own_at: _o1, ...pg1 } = d.mac.postgres!;
+    assert.deepEqual(pg1, { ok: true, databases: ["zigzag_dev", "zigzag_test"], own: null });
+    // PLA-I79-6: the same databases, by server and port.
+    assert.deepEqual(_s1?.[0]?.databases.map((x) => x.name).sort(), ["zigzag_dev", "zigzag_test"]);
     const read = (await (await req("GET", "/projects/zigzag/camino")).json()) as Json;
     assert.ok(read.checked_at);
     assert.equal(read.config.branches.published, "main");
@@ -253,7 +256,8 @@ describe("discovery", () => {
     caminoDeps.listDatabases = async () => ["plania_test_1", "zigzag_dev", "zigzag_dev_entrega"];
     try {
       const d = await discover(db, await findProject(db, "zigzag"));
-      assert.deepEqual(d.mac.postgres, { ok: true, databases: ["zigzag_app", "zigzag_dev"], own: "zigzag_app" });
+      const { servers: _s2, own_at: _o2, ...pg2 } = d.mac.postgres!;
+      assert.deepEqual(pg2, { ok: true, databases: ["zigzag_app", "zigzag_dev"], own: "zigzag_app" });
       assert.ok(!JSON.stringify(d).includes("secreto"), "names only, never a value");
     } finally {
       caminoDeps.listDatabases = was;

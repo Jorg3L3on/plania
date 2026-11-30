@@ -140,7 +140,8 @@ export function detectedOf(e: CaminoEnv, r: Pick<CaminoRead, "discovery" | "sett
   const out: Detected = {};
   const own = r.discovery?.mac.postgres?.own;
   const d = e.database;
-  if (own && d?.provider === "local_postgres" && d.name === own) out.db = { value: fieldValue(e, "db"), from: w.envFile };
+  const at = r.discovery?.mac.postgres?.own_at;
+  if (own && d?.provider === "local_postgres" && d.name === own && (!at?.port || (d.port ?? 5432) === at.port || (d.port == null && at.port === 5432))) out.db = { value: fieldValue(e, "db"), from: w.envFile };
   const when = detectedWhen(e, r);
   if (when) out.when = { value: when.value, from: when.file ?? w.publicar };
   return out;
@@ -203,6 +204,22 @@ export function prodRecommended(
   // The moment nobody can recommend does not hold the box open: the owner picks it below.
   const done = lines.every((l) => l.done || (l.key === "when" && !detected));
   return { patch, done, missing: provider ? null : "provider", lines };
+}
+
+// ---- PLA-I79-6: local databases by server and port
+export type DbOption = { value: string; label: string; host: string; port: number; name: string; mine: boolean };
+export const dbValue = (port: number, name: string) => `${port}/${name}`;
+/** The local databases to pick from, host:port / name: this project's first, the others apart. A saved one the servers
+ * no longer list stays, so the page never drops it. Plania's own server is port null when saved before I79. */
+export function dbOptions(r: Pick<CaminoRead, "discovery">, saved: { name: string | null; port?: number | null } | null): { mine: DbOption[]; others: DbOption[]; current: string } {
+  const pg = r.discovery?.mac.postgres;
+  const servers = pg?.servers ?? (pg ? [{ host: "localhost", port: 5432, ok: pg.ok, plania: true, databases: pg.databases.map((name) => ({ name, mine: name === pg.own })) }] : []);
+  const plania = servers.find((s) => s.plania) ?? servers[0];
+  const all: DbOption[] = servers.flatMap((s) => s.databases.map((d) => ({ value: dbValue(s.port, d.name), label: `${s.host}:${s.port} / ${d.name}`, host: s.host, port: s.port, name: d.name, mine: d.mine })));
+  const port = saved?.port ?? plania?.port ?? 5432;
+  const current = saved?.name ? dbValue(port, saved.name) : "";
+  if (current && !all.some((o) => o.value === current)) all.push({ value: current, label: `${plania?.host ?? "localhost"}:${port} / ${saved!.name}`, host: plania?.host ?? "localhost", port, name: saved!.name!, mine: true });
+  return { mine: all.filter((o) => o.mine), others: all.filter((o) => !o.mine), current };
 }
 
 // ---- PLA-I79-4: the record's migrations, compared like with like
@@ -296,7 +313,11 @@ export const ENTORNOS_WORDS = defineWords({
     manualCheck: "Qué comprobar después (una cosa por línea)",
     window: "Ventana para restaurar",
     dbName: "Base",
-    dbNameHint: "de las bases de esta Mac",
+    dbNameHint: "servidor:puerto / base, en esta Mac",
+    dbMine: "Este proyecto",
+    dbOthers: "Otras bases",
+    dbRemote: (host: string) => `El .env del proyecto apunta a una base en ${host}: no está en esta Mac, así que no aparece aquí.`,
+    dbDown: (at: string) => `No pude leer el servidor ${at}.`,
     ownDb: "la del proyecto",
     data: "Datos",
     dataOpts: { sin_confirmar: "Sin confirmar", falsos: "Falsos (semilla)", copia_real: "Copia con datos reales", copia: "Copia sin datos personales", real: "Reales" } as Record<EnvData, string>,
@@ -470,7 +491,11 @@ export const ENTORNOS_WORDS = defineWords({
     manualCheck: "What to check afterwards (one per line)",
     window: "Restore window",
     dbName: "Database",
-    dbNameHint: "from this Mac's databases",
+    dbNameHint: "server:port / database, on this Mac",
+    dbMine: "This project",
+    dbOthers: "Other databases",
+    dbRemote: (host: string) => `The project's .env points at a database on ${host}: it is not on this Mac, so it is not listed.`,
+    dbDown: (at: string) => `Could not read the server ${at}.`,
     ownDb: "the project's",
     data: "Data",
     dataOpts: { sin_confirmar: "Not confirmed", falsos: "Fake (seed)", copia_real: "Copy with real data", copia: "Copy without personal data", real: "Real" } as Record<EnvData, string>,
@@ -702,7 +727,9 @@ export function envChanges(before: CaminoEnv[], after: CaminoEnv[], language: La
     const d1 = a.database;
     line(w.what.db, d0?.provider ? nameOf(d0.provider) : w.nothing, d1?.provider ? nameOf(d1.provider) : w.nothing);
     if (d1) {
-      line(w.what.dbName, nz(d0?.name), nz(d1.name));
+      // PLA-I79-6: the port is part of which database it is.
+      const at = (d: typeof d1 | null | undefined) => (d?.name ? `${d.port ? `:${d.port} / ` : ""}${d.name}` : null);
+      line(w.what.dbName, nz(at(d0)), nz(at(d1)));
       line(w.what.data, d0 ? e.dataOpts[d0.data]! : w.nothing, e.dataOpts[d1.data]!);
       line(w.what.when, d0 ? e.whenOpts[d0.migrate_when].name : w.nothing, e.whenOpts[d1.migrate_when].name);
       line(w.what.sql, yn(!!d0?.sql_review), yn(d1.sql_review));

@@ -19,7 +19,9 @@ import { envValue } from "../captures/prueba.js";
 import { ENV_FILES } from "../maquinas/env.js";
 import { caminoSay } from "./words.js";
 import { dataEvidence, type DataEvidence } from "./evidence.js";
-import { localDbUrl, localServers, type LocalServer } from "./local-db.js";
+import { listOn, localDbUrl, localServers, type LocalServer } from "./local-db.js";
+import { isLocalHost } from "./evidence.js";
+import { isLeftover } from "./mac.js";
 import { readBranches } from "./repo-facts.js";
 import { appliedFor, type Applied } from "./applied.js";
 import { runActionlint, type Actionlint } from "./actionlint.js";
@@ -35,6 +37,8 @@ export type CaminoDeps = {
   env: NodeJS.ProcessEnv;
   now: () => Date;
   listDatabases: () => Promise<string[] | null>;
+  /** PLA-I79-6: the databases on one local server other than Plania's own (listDatabases reads that one). */
+  listServer?: (s: LocalServer) => Promise<string[] | null>;
 };
 
 async function localDatabases(): Promise<string[] | null> {
@@ -190,6 +194,30 @@ export async function discover(db: Db, p: Project, deps: CaminoDeps = caminoDeps
         head.behind = null;
       }
     } else if (remote) head.behind = 0;
+  }
+  // PLA-I79-6: every local server this project can use, each with its databases.
+  if (mac.postgres) {
+    const servers = serversFor(p, deps);
+    const ownUrl = folder ? ownDatabaseUrlOf(p, folder) : null;
+    const slugish = p.slug.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const mine = (name: string, s: LocalServer) => (!!mac.postgres?.own && name === mac.postgres.own && (!ownAt || ownAt.port === s.port)) || (slugish.length >= 3 && name.toLowerCase().replace(/[^a-z0-9]/g, "").includes(slugish));
+    let ownAt: { host: string; port: number | null; local: boolean } | null = null;
+    if (ownUrl) {
+      try {
+        const u = new URL(ownUrl);
+        ownAt = isLocalHost(u.hostname) ? { host: u.hostname, port: Number(u.port || 5432), local: true } : { host: u.hostname, port: null, local: false };
+      } catch {
+        ownAt = null;
+      }
+    }
+    mac.postgres.own_at = ownAt;
+    mac.postgres.servers = await Promise.all(
+      servers.map(async (s) => {
+        const names = s.plania ? (mac.postgres!.ok ? await deps.listDatabases().catch(() => null) : null) : await (deps.listServer ?? listOn)(s).catch(() => null);
+        const shown = (names ?? []).filter((n) => !isLeftover(n) || (n === mac.postgres!.own && ownAt?.port === s.port));
+        return { host: s.host, port: s.port, ok: names !== null, plania: s.plania, databases: shown.map((name) => ({ name, mine: mine(name, s) })).sort((a, b) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name)) };
+      }),
+    );
   }
   const d: Discovery = { checked_at: now.toISOString(), took_ms: Date.now() - t0, github: kept, mac, ...(repoFacts ? { repo: repoFacts } : {}) };
   // PLA-I68-3: what changed on GitHub since the last read and was not Plania's own doing goes to Historial.

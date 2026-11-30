@@ -493,6 +493,61 @@ describe("PLA-I79-5: migrations counted on the branch and in the database", () =
     }
   });
 });
+describe("PLA-I79-6: the database picker by server and port", () => {
+  test("#1 #2 #3 #5 every local server by host:port, two «tienda» on two ports, this project's first, a remote one marked", async () => {
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const { localServers, localDbUrl } = await import("../src/camino/local-db.js");
+    const dir = FS.mkdtempSync(path.join(tmpdir(), "plania-i79-6-"));
+    FS.writeFileSync(path.join(dir, ".env"), "DATABASE_URL=postgres://app:secret@localhost:5433/tienda\n");
+    const p0 = await findProject(db, SLUG);
+    await raw.query(`update projects set settings = $1 where slug = $2`, [{ ...p0.settings, local: { repo_path: dir } }, SLUG]);
+    const saved = { ...caminoDeps };
+    const asked: string[] = [];
+    Object.assign(caminoDeps, {
+      env: { ...process.env, DATABASE_URL: "postgres://me@localhost:5432/plania" },
+      listDatabases: async () => ["plania", "tienda", "otro", "plania_test_abc123", "tienda_entrega"],
+      listServer: async (s: { port: number; url: string }) => (asked.push(`${s.port}`), s.port === 5433 ? ["tienda", "postgres"] : null),
+    });
+    try {
+      const { discover } = await import("../src/camino/store.js");
+      const d = await discover(db, await findProject(db, SLUG));
+      const pg = d.mac.postgres!;
+      assert.deepEqual(pg.own_at, { host: "localhost", port: 5433, local: true });
+      assert.deepEqual(asked, ["5433"], "the env file's server is read with its own credentials");
+      assert.deepEqual(pg.servers!.map((x) => [x.host, x.port, x.databases.map((b) => `${b.name}${b.mine ? "*" : ""}`)]), [
+        ["localhost", 5432, ["tienda*", "otro", "plania"]],
+        ["localhost", 5433, ["tienda*", "postgres"]],
+      ]);
+      const o = E.dbOptions({ discovery: d } as never, { name: "tienda", port: 5433 });
+      assert.deepEqual(o.mine.map((x) => x.label), ["localhost:5432 / tienda", "localhost:5433 / tienda"]);
+      assert.deepEqual(o.others.map((x) => x.label), ["localhost:5432 / otro", "localhost:5432 / plania", "localhost:5433 / postgres"]);
+      assert.equal(o.current, "5433/tienda");
+      // The URL for one port never leaves the server; it carries that server's credentials.
+      const url = localDbUrl(localServers("postgres://me@localhost:5432/plania", "postgres://app:secret@localhost:5433/tienda"), "tienda", 5433)!;
+      assert.equal(new URL(url).port, "5433");
+      // An env file on another host is marked and never offered.
+      FS.writeFileSync(path.join(dir, ".env"), "DATABASE_URL=postgres://app:secret@db.example.net:5432/tienda\n");
+      const d2 = await discover(db, await findProject(db, SLUG));
+      assert.deepEqual(d2.mac.postgres!.own_at, { host: "db.example.net", port: null, local: false });
+      assert.equal(d2.mac.postgres!.servers!.length, 1);
+      assert.match(E.entornosWords("es").dbRemote("db.example.net"), /no está en esta Mac/);
+      assert.ok(!JSON.stringify(d2).includes("secret") && !JSON.stringify(d).includes("secret"), "no credential is stored");
+    } finally {
+      Object.assign(caminoDeps, saved);
+      await raw.query(`update projects set settings = $1 where slug = $2`, [p0.settings, SLUG]);
+    }
+  });
+
+  test("#4 the saved environment keeps the port, and the review names it", () => {
+    const a = E.newEnv([], "permanente", "Copia", "sandbox");
+    const b = { ...a, database: { ...a.database!, provider: "local_postgres" as const, name: "tienda", port: 5433 } };
+    const c = E.touch(a, b);
+    assert.equal(c.database!.port, 5433);
+    assert.ok(E.envChanges([a], [c], "es").some((l) => l.includes(":5433 / tienda")));
+  });
+});
+
 function await_fs() {
   // node:fs, loaded at module level for the describe body.
   return FS;

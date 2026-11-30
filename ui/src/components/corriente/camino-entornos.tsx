@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, serviceName } from "@/lib/camino";
-import { DATA_OPTS, detectedOf, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
+import { DATA_OPTS, dbOptions, detectedOf, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
@@ -462,7 +462,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
             {cat
               .filter((s) => s.kind === "db")
               .map((s) => (
-                <button key={s.id} type="button" className="cam-pill" aria-pressed={e.database?.provider === s.id} onClick={() => setDb({ provider: s.id, name: null })} data-base={s.id}>
+                <button key={s.id} type="button" className="cam-pill" aria-pressed={e.database?.provider === s.id} onClick={() => setDb({ provider: s.id, name: null, port: null })} data-base={s.id}>
                   {s.name}
                   {s.paid ? ` · ${w.paid}` : ""}
                 </button>
@@ -479,22 +479,54 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
                   <dd>{rollbackOf(dbInfo.id)!.window}</dd>
                 </dl>
               )}
-              {e.database.provider === "local_postgres" && (
-                <label className="cam-field">
-                  <span className="cam-lab">
-                    {w.dbName} <i>{w.dbNameHint}</i>
-                  </span>
-                  <select className="cor-input cor-mono" value={e.database.name ?? ""} onChange={(ev) => setDb({ name: ev.target.value || null })} data-campo="base-local">
-                    <option value="">—</option>
-                    {/* PLA-158 (F-26): Plania's own test and copy bases are gone from the list; the project's own leads it. */}
-                    {[...new Set([...(mac?.postgres?.databases ?? []), ...(e.database.name ? [e.database.name] : [])])].map((d) => (
-                      <option key={d} value={d}>
-                        {d === mac?.postgres?.own ? `${d} · ${w.ownDb}` : d}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              {e.database.provider === "local_postgres" &&
+                (() => {
+                  // PLA-I79-6: every local server by host:port; this project's bases first, the rest under «Otras bases».
+                  const o = dbOptions(r, e.database);
+                  const pg = mac?.postgres;
+                  return (
+                    <label className="cam-field">
+                      <span className="cam-lab">
+                        {w.dbName} <i>{w.dbNameHint}</i>
+                      </span>
+                      <select
+                        className="cor-input cor-mono"
+                        value={o.current}
+                        onChange={(ev) => {
+                          const pick = [...o.mine, ...o.others].find((x) => x.value === ev.target.value);
+                          setDb({ name: pick?.name ?? null, port: pick?.port ?? null });
+                        }}
+                        data-campo="base-local"
+                      >
+                        <option value="">—</option>
+                        {o.mine.length > 0 && (
+                          <optgroup label={w.dbMine}>
+                            {o.mine.map((d) => (
+                              <option key={d.value} value={d.value}>
+                                {d.name === pg?.own ? `${d.label} · ${w.ownDb}` : d.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {o.others.length > 0 && (
+                          <optgroup label={w.dbOthers}>
+                            {o.others.map((d) => (
+                              <option key={d.value} value={d.value}>
+                                {d.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                      {pg?.own_at && !pg.own_at.local && <span className="cam-hint" data-base-remota>{w.dbRemote(pg.own_at.host)}</span>}
+                      {pg?.servers?.filter((x) => !x.ok).map((x) => (
+                        <span key={x.port} className="cam-hint warn-t">
+                          {w.dbDown(`${x.host}:${x.port}`)}
+                        </span>
+                      ))}
+                    </label>
+                  );
+                })()}
               {e.database.provider === "neon" &&
                 (saved("neon") ? <Picker r={r} provider="neon" value={e.database.name} onPick={(v) => setDb({ name: v || null })} label={w.project} links={links} /> : <p className="cam-hint">{w.connectToPick("Neon")}</p>)}
               <div className="cam-field" data-datos={e.database.data}>

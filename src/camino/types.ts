@@ -83,6 +83,8 @@ export type CaminoEnv = {
   database: {
     provider: ProviderId | null;
     name: string | null;
+    /** PLA-I79-6: the local server's port, so two databases with one name on two ports are two (null: Plania's own). */
+    port?: number | null;
     /** PLA-I79-1: never defaults to «falsos»: Plania cannot know, so a new or derived environment starts sin_confirmar. */
     data: EnvData;
     /** PLA-I79-3: gone («Tres usuarios» only showed SQL); old rows may still carry it, nothing reads it. */
@@ -179,7 +181,16 @@ export type DiscoveryMac = {
     head?: { branch: string | null; sha: string; behind?: number | null; ahead?: number | null; remote_sha?: string | null } | null;
   } | null;
   /** PLA-158 (F-26): own is the database the project itself names (its env file's URL), listed even on another server. */
-  postgres: { ok: boolean; databases: string[]; own?: string | null } | null;
+  postgres: {
+    ok: boolean;
+    databases: string[];
+    own?: string | null;
+    /** PLA-I79-6: every local server Plania knows, by host:port, with its databases (Plania's leftovers hidden). mine
+     * marks this project's: the one its env file names, or a name that carries the project's slug. */
+    servers?: { host: string; port: number; ok: boolean; plania: boolean; databases: { name: string; mine: boolean }[] }[];
+    /** Where the env file's database is: on this Mac (host:port) or on another host (host only, never offered). */
+    own_at?: { host: string; port: number | null; local: boolean } | null;
+  } | null;
   env_example: string[] | null;
   scripts: string[] | null;
   folders: string[] | null;
