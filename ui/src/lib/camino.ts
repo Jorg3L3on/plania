@@ -685,7 +685,8 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     }
     if (rec && rec.migrations > 0 && rec.migrations_applied != null && rec.migrations_applied !== rec.migrations) add(`env-count:${e.id}`, "info", sec, w.f.envCount(e.name, rec.migrations_applied, rec.migrations), { label: w.fix.env, go: sec });
     else if (rec && rec.migrations_applied != null && d?.mac.migrations && d.mac.migrations.count > rec.migrations_applied && e.kind === "produccion") add(`env-missing:${e.id}`, "info", sec, w.f.envMissing(e.name, d.mac.migrations.count - rec.migrations_applied), { label: w.fix.env, go: sec });
-    if (e.database?.data === "falsos" && e.kind !== "produccion") add(`fake:${e.id}`, "ok", sec, [w.f.fakeData(e.name), ""]);
+    // PLA-I79-1: good news only when the owner said so; Plania's guess is never news.
+    if (e.database?.data === "falsos" && !e.assumed?.includes("data") && e.kind !== "produccion") add(`fake:${e.id}`, "ok", sec, [w.f.fakeData(e.name), ""]);
     // PLA-I68-6: production's database and checks.
     const fix = { label: w.fix.env, go: sec } as Fix;
     if (e.kind === "produccion" && e.database?.provider) {

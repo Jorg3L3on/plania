@@ -9,7 +9,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, serviceName } from "@/lib/camino";
-import { entornosWords, envChanges, envFocus, KINDS, LISTABLE, MIGRATE_WHEN, newEnv, prodRecommended, rollbackOf, rolesSql, varsDiff, whoMigrates } from "@/lib/camino-entornos";
+import { DATA_OPTS, detectedOf, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, MIGRATE_WHEN, newEnv, prodRecommended, rollbackOf, rolesSql, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
+import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom, type CaminoLinks } from "./camino";
@@ -35,6 +36,19 @@ export function useSetEnvs(r: CaminoRead, cambios: Cambios) {
     cambios.stage({ key: "envs", change: { kind: "config", label: w.label(what), patch: { envs: next } }, dest: "plania", from, to: to === from ? `${to} · ${w.edited}` : to, lines: envChanges(r.config.envs, next, undefined, (id) => serviceName(id as ProviderId)) });
   };
 }
+
+/** PLA-I79-1: where a value comes from. Supuesto is drawn grey and dashed: it is Plania's guess, never a fact. */
+export const SrcTag = ({ s }: { s: ValueSource | undefined }) => {
+  if (!s) return null;
+  const w = entornosWords().src;
+  const from = s.kind === "elegido" && s.at ? `${s.from ?? ""} · ${fmtDay(s.at)}` : s.from;
+  return (
+    <span className={cls("cam-vsrc", s.kind)} title={from ?? undefined} data-fuente={s.kind}>
+      {w[s.kind]}
+      {from ? <span className="cam-vsrc-f"> · {from}</span> : null}
+    </span>
+  );
+};
 
 const Picker = ({ r, provider, value, onPick, project, label, links }: { r: CaminoRead; provider: ProviderId; value: string | null; onPick: (v: string, url?: string | null) => void; project?: string; label: string; links: CaminoLinks }) => {
   const w = entornosWords();
@@ -225,9 +239,19 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
     enabled: !!e?.server.provider && !!e.server.project && e.server.provider === "vercel",
     staleTime: 60_000,
   });
+  const localDb = e?.database?.provider === "local_postgres" && e.database.name ? e.database : null;
+  // PLA-I79-1: what the local database shows about its data, counts only.
+  const evidence = useQuery({
+    queryKey: ["camino-evidence", r.slug, localDb?.name ?? "", (localDb as { port?: number | null } | null)?.port ?? null],
+    queryFn: () => api.caminoDataEvidence(r.slug, localDb!.name!, (localDb as { port?: number | null }).port ?? null),
+    enabled: !!localDb,
+    staleTime: 5 * 60_000,
+  });
   if (!e) return null;
-  const set = (patch: Partial<CaminoEnv>) => setEnvs(envs.map((x) => (x.id === id ? { ...x, ...patch } : x)), e.name);
-  const setDb = (patch: Partial<NonNullable<CaminoEnv["database"]>>) => set({ database: { ...(e.database ?? { provider: null, name: null, data: "falsos", roles_split: false, migrate_when: "llegar", lock: false, sql_review: false, approve_destructive: false, backup: "ninguna" }), ...patch } });
+  // PLA-I79-1: an edit makes the fields it changed the owner's (they leave the assumed list).
+  const set = (patch: Partial<CaminoEnv>) => setEnvs(envs.map((x) => (x.id === id ? touch(x, { ...x, ...patch }) : x)), e.name);
+  const setDb = (patch: Partial<NonNullable<CaminoEnv["database"]>>) => set({ database: { ...(e.database ?? { provider: null, name: null, data: "sin_confirmar", roles_split: false, migrate_when: "llegar", lock: false, sql_review: false, approve_destructive: false, backup: "ninguna" }), ...patch } });
+  const src = envSources(e, r, detectedOf(e, r));
   const prod = e.kind === "produccion";
   const branches = g?.branches.map((b) => b.name).filter((n) => !/^(dependabot|renovate)\//.test(n)) ?? [r.config.branches.published];
   const server = e.server.provider ? cat.find((s) => s.id === e.server.provider) : null;
@@ -279,7 +303,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         />
       )}
       <Experto id={`env-${e.id}`} open={expert} onToggle={setExpert}>
-      <Blk cap={w.runs}>
+      <Blk cap={w.runs} hint={<SrcTag s={src.runs} />}>
         <div className="cam-grid3">
           <label className="cam-field">
             <span className="cam-lab">{w.runs}</span>
@@ -333,7 +357,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         {e.runs.kind === "promote" && <p className="cam-hint">{w.promoteNote}</p>}
       </Blk>
 
-      <Blk cap={w.server} hint={server ? <span className={cls("cam-bdg", server.badge)}>{cw.conn.badge[server.badge]}</span> : undefined}>
+      <Blk cap={w.server} hint={<>{server && <span className={cls("cam-bdg", server.badge)}>{cw.conn.badge[server.badge]}</span>} <SrcTag s={src.server} /></>}>
         <div className="cam-chips" role="group" aria-label={w.server}>
           <button type="button" className="cam-pill" aria-pressed={!e.server.provider} onClick={() => set({ server: { provider: null, project: null, note: null } })}>
             {w.none}
@@ -424,14 +448,14 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         )}
         <label className="cam-field">
           <span className="cam-lab">
-            {w.url} <i>{w.urlHint}</i>
+            {w.url} <i>{w.urlHint}</i> <SrcTag s={src.url} />
           </span>
           <input className="cor-input cor-mono" defaultValue={e.url ?? ""} key={`${e.url ?? ""}-${cambios.epoch}`} onBlur={(ev) => (ev.target.value.trim() || null) !== e.url && set({ url: ev.target.value.trim() || null })} placeholder="https://" data-campo="url-entorno" />
         </label>
       </Blk>
 
       {e.kind !== "versiones" && (
-        <Blk id={envFocus(e.id, "base")} tabIndex={-1} cap={w.db} hint={dbInfo ? <span className={cls("cam-bdg", dbInfo.badge)}>{cw.conn.badge[dbInfo.badge]}</span> : undefined}>
+        <Blk id={envFocus(e.id, "base")} tabIndex={-1} cap={w.db} hint={<>{dbInfo && <span className={cls("cam-bdg", dbInfo.badge)}>{cw.conn.badge[dbInfo.badge]}</span>} <SrcTag s={src.db} /></>}>
           <div className="cam-chips" role="group" aria-label={w.db}>
             <button type="button" className="cam-pill" aria-pressed={!e.database} onClick={() => set({ database: null })}>
               {w.noneDb}
@@ -474,16 +498,32 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
               )}
               {e.database.provider === "neon" &&
                 (saved("neon") ? <Picker r={r} provider="neon" value={e.database.name} onPick={(v) => setDb({ name: v || null })} label={w.project} links={links} /> : <p className="cam-hint">{w.connectToPick("Neon")}</p>)}
-              <div className="cam-field">
-                <span className="cam-lab">{w.data}</span>
+              <div className="cam-field" data-datos={e.database.data}>
+                <span className="cam-lab">
+                  {w.data} <SrcTag s={src.data} />
+                </span>
                 <div className="cam-chips" role="group" aria-label={w.data}>
-                  {(["falsos", "copia", "real"] as const).map((v) => (
-                    <button key={v} type="button" className="cam-pill" aria-pressed={e.database!.data === v} onClick={() => setDb({ data: v })}>
+                  {DATA_OPTS.map((v) => (
+                    <button key={v} type="button" className="cam-pill" aria-pressed={e.database!.data === v} onClick={() => setDb({ data: v })} data-dato={v}>
                       {w.dataOpts[v]}
                     </button>
                   ))}
                 </div>
+                {localDb &&
+                  (evidence.isPending ? (
+                    <span className="cam-hint">{w.evidence.reading}</span>
+                  ) : evidence.data ? (
+                    (() => {
+                      const l = evidenceLine(evidence.data, e.database.data);
+                      return (
+                        <span className={cls("cam-hint", l.tone === "warn" && "warn-t")} data-evidencia={evidence.data.ok ? evidence.data.other : "none"}>
+                          {l.text} <i>{w.evidence.privacy}</i>
+                        </span>
+                      );
+                    })()
+                  ) : null)}
                 {e.database.data === "real" && <span className="cam-hint">{w.realNote}</span>}
+                {e.database.data === "copia_real" && <span className="cam-hint warn-t">{w.copiaRealNote}</span>}
               </div>
               {tool && (
                 <p className="cam-line">
@@ -504,7 +544,9 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
               <Tg on={e.database.roles_split} title={w.roles} sub={w.rolesSub} onClick={() => setDb({ roles_split: !e.database!.roles_split })} />
               {e.database.roles_split && <pre className="cam-preview">{rolesSql(e.database.name ?? e.id)}</pre>}
               <div className="cam-field" id={envFocus(e.id, "cuando")} tabIndex={-1}>
-                <span className="cam-lab">{w.when}</span>
+                <span className="cam-lab">
+                  {w.when} <SrcTag s={src.when} />
+                </span>
                 <div className="cam-grid3" role="group" aria-label={w.when}>
                   {MIGRATE_WHEN.filter((k) => (prod ? k !== "llegar" : k !== "build")).map((k) => (
                     <button key={k} type="button" className="cam-choice" aria-pressed={e.database!.migrate_when === k} disabled={k === "nunca"} onClick={() => setDb({ migrate_when: k })} data-migrar={k}>
@@ -522,11 +564,13 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
               {prod && (
                 <>
                   <div className="cam-grid2">
-                    <Tg on={e.database.sql_review} title={w.sqlReview} sub={w.sqlReviewSub} onClick={() => setDb({ sql_review: !e.database!.sql_review })} data-control="revisar-sql" />
-                    <Tg on={e.database.approve_destructive} title={w.approve} sub={w.approveSub} onClick={() => setDb({ approve_destructive: !e.database!.approve_destructive })} data-control="aprobar-borrado" />
+                    <Tg on={e.database.sql_review} title={<>{w.sqlReview} <SrcTag s={src.sql} /></>} sub={w.sqlReviewSub} onClick={() => setDb({ sql_review: !e.database!.sql_review })} data-control="revisar-sql" />
+                    <Tg on={e.database.approve_destructive} title={<>{w.approve} <SrcTag s={src.approve} /></>} sub={w.approveSub} onClick={() => setDb({ approve_destructive: !e.database!.approve_destructive })} data-control="aprobar-borrado" />
                   </div>
                   <label className="cam-field">
-                    <span className="cam-lab">{w.backup}</span>
+                    <span className="cam-lab">
+                      {w.backup} <SrcTag s={src.backup} />
+                    </span>
                     <select className="cor-input" value={e.database.backup} onChange={(ev) => setDb({ backup: ev.target.value as NonNullable<CaminoEnv["database"]>["backup"] })} data-campo="copia">
                       {(["proveedor", "dump", "ninguna"] as const).map((v) => (
                         <option key={v} value={v}>
@@ -548,7 +592,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         </Blk>
       )}
 
-      <Blk cap={w.vars} hint={w.varsHint}>
+      <Blk cap={w.vars} hint={<>{w.varsHint} <SrcTag s={src.vars} /></>}>
         {example.length === 0 ? (
           <p className="cam-hint">{w.varsNone}</p>
         ) : (
@@ -586,13 +630,13 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         <Blk cap={w.health}>
           <label className="cam-field">
             <span className="cam-lab">
-              {w.healthUrl} <i>{w.healthHint}</i>
+              {w.healthUrl} <i>{w.healthHint}</i> <SrcTag s={src.health} />
             </span>
             <input key={`h-${cambios.epoch}`} className="cor-input cor-mono" defaultValue={e.health.url ?? ""} onBlur={(ev) => (ev.target.value.trim() || null) !== e.health.url && set({ health: { ...e.health, url: ev.target.value.trim() || null } })} placeholder="/api/salud" data-campo="salud" />
           </label>
           <div className="cam-field">
             <span className="cam-lab">
-              {w.pages} <i>{w.pagesHint}</i>
+              {w.pages} <i>{w.pagesHint}</i> <SrcTag s={src.pages} />
             </span>
             <div className="cam-chips" role="group" aria-label={w.pages}>
               {[...new Set([...pages, ...e.health.pages])].map((pg) => (
@@ -602,7 +646,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
               ))}
             </div>
           </div>
-          {prod && <Tg on={e.freeze} title={w.freeze} sub={w.freezeSub} onClick={() => set({ freeze: !e.freeze })} data-control="congelar" />}
+          {prod && <Tg on={e.freeze} title={<>{w.freeze} <SrcTag s={src.freeze} /></>} sub={w.freezeSub} onClick={() => set({ freeze: !e.freeze })} data-control="congelar" />}
         </Blk>
       )}
 

@@ -73,7 +73,8 @@ after(async () => {
 describe("environments of every kind", () => {
   test("a new environment of each kind carries sensible defaults and a unique id", () => {
     const a = E.newEnv([], "temporal", "Previas", "sandbox");
-    assert.deepEqual([a.id, a.runs, a.database?.data], ["previas", { kind: "pr" }, "falsos"]);
+    // PLA-I79-1: data is never guessed: a new environment starts «Sin confirmar».
+    assert.deepEqual([a.id, a.runs, a.database?.data], ["previas", { kind: "pr" }, "sin_confirmar"]);
     const p = E.newEnv([a], "produccion", "Producción", "main");
     assert.deepEqual([p.id, p.record, p.database?.migrate_when, p.database?.sql_review, p.database?.approve_destructive], ["produccion", "prod", "paso", true, true]);
     assert.equal(E.newEnv([p], "produccion", "Producción", "main").id, "produccion-2");

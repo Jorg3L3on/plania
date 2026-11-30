@@ -18,6 +18,8 @@ import path from "node:path";
 import { envValue } from "../captures/prueba.js";
 import { ENV_FILES } from "../maquinas/env.js";
 import { caminoSay } from "./words.js";
+import { dataEvidence, type DataEvidence } from "./evidence.js";
+import { localDbUrl, localServers, type LocalServer } from "./local-db.js";
 import { runActionlint, type Actionlint } from "./actionlint.js";
 import type { HttpFetch } from "./providers.js";
 import type { CaminoConfig, Discovery, ProviderId } from "./types.js";
@@ -81,6 +83,15 @@ export async function workPatternOf(db: Db, projectId: string): Promise<string> 
 /** PLA-158 (F-26): the name of the database the project's own env file (in its folder) points at, read as the copies
  * read it (appBaseUrl: the copies' variable, else the usual database variables), or null. Names only, never a value. */
 export function ownDatabaseOf(p: Project, folder: string): string | null {
+  const url = ownDatabaseUrlOf(p, folder);
+  if (!url) return null;
+  const name = decodeURIComponent(new URL(url).pathname.replace(/^\//, ""));
+  return /^[A-Za-z0-9_-]{1,63}$/.test(name) ? name : null;
+}
+
+/** PLA-I79-6: the URL itself, kept server side to reach that database's server with the project's own credentials.
+ * It never reaches the screen or a log. */
+export function ownDatabaseUrlOf(p: Project, folder: string): string | null {
   const cfg = p.settings.capture?.database;
   const vars = cfg ? [cfg.env_var] : ["DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL", "PG_URL", "DB_URL"];
   for (const f of p.settings.maquinas?.env_file ? [p.settings.maquinas.env_file] : ENV_FILES) {
@@ -95,13 +106,25 @@ export function ownDatabaseOf(p: Project, folder: string): string | null {
       if (!url || !/^postgres(ql)?:/.test(url)) continue;
       try {
         const name = decodeURIComponent(new URL(url).pathname.replace(/^\//, ""));
-        if (/^[A-Za-z0-9_-]{1,63}$/.test(name)) return name;
+        if (/^[A-Za-z0-9_-]{1,63}$/.test(name)) return url;
       } catch {
         // not a URL: try the next one
       }
     }
   }
   return null;
+}
+
+/** PLA-I79-6: the local Postgres servers this project's environments can use (Plania's own and its env file's). */
+export function serversFor(p: Project, deps: Pick<CaminoDeps, "env"> = caminoDeps): LocalServer[] {
+  const folder = p.settings.local?.no_code ? null : repoPathOf(p.slug, p.settings, deps.env);
+  return localServers(deps.env.DATABASE_URL, folder ? ownDatabaseUrlOf(p, folder) : null);
+}
+
+/** PLA-I79-1: counts of test-domain and other accounts on one local database of the project (never a value). */
+export async function dataEvidenceFor(p: Project, name: string, port: number | null, deps: Pick<CaminoDeps, "env"> = caminoDeps): Promise<DataEvidence> {
+  const url = localDbUrl(serversFor(p, deps), name, port);
+  return url ? dataEvidence(url) : { ok: false, reason: "not_local" };
 }
 
 /** Runs discovery and stores it. Errors become the discovery's own ok:false, never a throw. */

@@ -210,6 +210,12 @@
 .cam-wf-h { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cam-wf-h b { font-size: 15px; }
 .cam-tg-inline { width: auto; }
+/* PLA-I79-1: a value's source. Supuesto is grey and dashed: Plania's guess, never a fact. */
+.cam-vsrc { display: inline-flex; align-items: baseline; gap: 0; font: 10.5px var(--cor-mono); letter-spacing: 0.04em; padding: 0 6px; border-radius: 5px; border: 1px solid var(--cor-line-strong); color: var(--cor-muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: baseline; font-style: normal; text-transform: none; }
+.cam-vsrc.detectado { border-color: rgba(94, 200, 255, 0.4); color: #9fdcff; }
+.cam-vsrc.elegido { border-color: rgba(196, 181, 253, 0.45); color: var(--cor-violet-4); }
+.cam-vsrc.supuesto { border-style: dashed; color: var(--cor-muted); opacity: 0.85; }
+.cam-vsrc-f { color: var(--cor-muted); overflow: hidden; text-overflow: ellipsis; }
 .cam-src { font: 10.5px var(--cor-mono); color: var(--cor-muted); border-bottom: 1px dotted var(--cor-line-strong); }
 .cam-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cam-step { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 0 8px; border: 1px solid var(--cor-line); border-radius: 8px; background: var(--cor-surface); min-height: 44px; }

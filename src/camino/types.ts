@@ -83,7 +83,8 @@ export type CaminoEnv = {
   database: {
     provider: ProviderId | null;
     name: string | null;
-    data: "falsos" | "copia" | "real";
+    /** PLA-I79-1: never defaults to «falsos»: Plania cannot know, so a new or derived environment starts sin_confirmar. */
+    data: EnvData;
     roles_split: boolean;
     migrate_when: MigrateWhen;
     lock: boolean;
@@ -97,7 +98,16 @@ export type CaminoEnv = {
   freeze: boolean;
   /** The env_states name this environment's record is kept under (prod, sandbox…), when it has one. */
   record: string | null;
+  /** PLA-I79-1: the values that still hold Plania's own guess (derivedEnvs, newEnv), never confirmed by the owner. The
+   * screen draws them «supuesto»; an edit of one takes it off this list. Absent on environments saved before I79: read
+   * with legacyAssumed (src/camino/config.ts). */
+  assumed?: EnvField[];
 };
+
+export type EnvData = "sin_confirmar" | "falsos" | "copia_real" | "copia" | "real";
+/** PLA-I79-1: the values of an environment that carry a source (detectado, elegido or supuesto) on the screen. */
+export const ENV_FIELDS = ["runs", "url", "server", "db", "data", "when", "sql", "approve", "backup", "health", "pages", "vars", "freeze"] as const;
+export type EnvField = (typeof ENV_FIELDS)[number];
 
 /** Who migrates production, as Publicar reads it (null: nobody said). */
 export type ProdMigrationsOf = "deploy" | "owner" | "none" | null;

@@ -2,7 +2,7 @@
 // a new environment of a kind, the variables an environment lacks (names only), what each service can do and what its
 // rollback restores, what Publicar will do with production's database settings, and the freeze window.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
-import type { CaminoEnv, EnvKind, MigrateWhen, ProviderId } from "./camino-types.js";
+import type { CaminoEnv, CaminoRead, EnvData, EnvField, EnvKind, MigrateWhen, ProviderId } from "./camino-types.js";
 
 export const KINDS: EnvKind[] = ["temporal", "permanente", "produccion", "versiones"];
 export const MIGRATE_WHEN: MigrateWhen[] = ["paso", "build", "llegar", "mano", "nunca"];
@@ -29,13 +29,112 @@ export function newEnv(existing: CaminoEnv[], kind: EnvKind, name: string, branc
     runs: kind === "temporal" ? { kind: "pr" } : kind === "versiones" ? { kind: "tags", pattern: "v*" } : { kind: "branch", branch },
     url: null,
     server: { provider: null, project: null, note: null },
-    database: kind === "versiones" ? null : { provider: null, name: null, data: prod ? "real" : "falsos", roles_split: false, migrate_when: prod ? "paso" : "llegar", lock: false, sql_review: prod, approve_destructive: prod, backup: prod ? "proveedor" : "ninguna" },
+    // PLA-I79-1: data starts unconfirmed; everything Plania fills in here is its guess until the owner changes it.
+    database: kind === "versiones" ? null : { provider: null, name: null, data: "sin_confirmar", roles_split: false, migrate_when: prod ? "paso" : "llegar", lock: false, sql_review: prod, approve_destructive: prod, backup: prod ? "proveedor" : "ninguna" },
     vars: [],
     health: { url: null, pages: [] },
     publisher: "owner",
     freeze: false,
     record: prod ? "prod" : null,
+    assumed: kind === "versiones" ? ["runs", "freeze"] : ["runs", "when", "sql", "approve", "backup", "freeze"],
   };
+}
+
+export const DATA_OPTS: EnvData[] = ["sin_confirmar", "falsos", "copia_real", "copia", "real"];
+
+// ---- PLA-I79-1: where each value comes from
+export type ValueSource = { kind: "detectado" | "elegido" | "supuesto"; from: string | null; at?: string | null };
+export const FIELDS: EnvField[] = ["runs", "url", "server", "db", "data", "when", "sql", "approve", "backup", "health", "pages", "vars", "freeze"];
+
+/** One comparable string per field (what the owner would see change). */
+export function fieldValue(e: CaminoEnv, f: EnvField): string {
+  const d = e.database;
+  switch (f) {
+    case "runs":
+      return JSON.stringify(e.runs);
+    case "url":
+      return e.url ?? "";
+    case "server":
+      return `${e.server.provider ?? ""}|${e.server.project ?? ""}`;
+    case "db":
+      return d ? `${d.provider ?? ""}|${d.name ?? ""}|${(d as { port?: number | null }).port ?? ""}` : "none";
+    case "data":
+      return d?.data ?? "";
+    case "when":
+      return d?.migrate_when ?? "";
+    case "sql":
+      return String(!!d?.sql_review);
+    case "approve":
+      return String(!!d?.approve_destructive);
+    case "backup":
+      return d?.backup ?? "";
+    case "health":
+      return e.health.url ?? "";
+    case "pages":
+      return e.health.pages.join(",");
+    case "vars":
+      return e.vars.join(",");
+    case "freeze":
+      return String(e.freeze);
+  }
+}
+
+/** An edit: the fields it changed are the owner's now, so they leave the assumed list. */
+export function touch(prev: CaminoEnv, next: CaminoEnv): CaminoEnv {
+  const was = prev.assumed ?? [];
+  const assumed = was.filter((f) => fieldValue(prev, f) === fieldValue(next, f));
+  return assumed.length === was.length && next.assumed === prev.assumed ? next : { ...next, assumed };
+}
+
+/** What Plania read that names a value (a file, a service): the value and where it was read. */
+export type Detected = Partial<Record<EnvField, { value: string; from: string }>>;
+
+/** The date of the last saved change of this environment in Historial (labels «Entornos: <name>»), or null. */
+export function lastSaved(r: Pick<CaminoRead, "history">, name: string): string | null {
+  const labels = [words(ENTORNOS_WORDS, "es").label(name), words(ENTORNOS_WORDS, "en").label(name)];
+  return r.history.find((h) => labels.includes(h.label))?.at ?? null;
+}
+
+/** Detected beats everything when the value is the one read; then Plania's guess; then the owner's choice. Values that
+ * are empty carry no source (there is nothing to believe). */
+export function envSources(e: CaminoEnv, r: Pick<CaminoRead, "history" | "config">, detected: Detected = {}, language: Language = getLanguage()): Partial<Record<EnvField, ValueSource>> {
+  const w = words(ENTORNOS_WORDS, language).src;
+  const saved = r.config.source.envs === "camino";
+  const at = saved ? lastSaved(r, e.name) : null;
+  const out: Partial<Record<EnvField, ValueSource>> = {};
+  for (const f of FIELDS) {
+    const v = fieldValue(e, f);
+    const empty = v === "" || v === "none" || v === "|" || v === "||" || (f === "data" && v === "sin_confirmar");
+    const det = detected[f];
+    if (det && det.value === v) out[f] = { kind: "detectado", from: det.from };
+    else if (e.assumed?.includes(f)) out[f] = { kind: "supuesto", from: w.guess };
+    else if (empty) continue;
+    else out[f] = saved ? { kind: "elegido", from: w.you, at } : { kind: "elegido", from: w.settings };
+  }
+  return out;
+}
+
+/** Things read from this Mac that name a value of the environment (phase 1: the env file's database). */
+export function detectedOf(e: CaminoEnv, r: Pick<CaminoRead, "discovery">, language: Language = getLanguage()): Detected {
+  const w = words(ENTORNOS_WORDS, language).src;
+  const out: Detected = {};
+  const own = r.discovery?.mac.postgres?.own;
+  const d = e.database;
+  if (own && d?.provider === "local_postgres" && d.name === own) out.db = { value: fieldValue(e, "db"), from: w.envFile };
+  return out;
+}
+
+export type Evidence = { ok: true; table: string; total: number; test: number; other: number } | { ok: false; reason: string };
+/** The line under «Datos»: counts only, and what they suggest against the data the environment says it has. */
+export function evidenceLine(ev: Evidence, data: EnvData, language: Language = getLanguage()): { text: string; tone: "ok" | "warn" | "info" } {
+  const w = words(ENTORNOS_WORDS, language).evidence;
+  if (!ev.ok) return { text: ev.reason === "no_table" ? w.noTable : w.unreadable, tone: "info" };
+  const text = w.counts(ev.total, ev.test, ev.other, ev.table);
+  if (ev.total === 0) return { text: w.empty(ev.table), tone: "info" };
+  if (ev.other > 0 && data === "falsos") return { text: `${text} ${w.notFake}`, tone: "warn" };
+  if (ev.other > 0 && data === "sin_confirmar") return { text: `${text} ${w.looksReal}`, tone: "warn" };
+  if (ev.other === 0 && data === "sin_confirmar") return { text: `${text} ${w.looksFake}`, tone: "info" };
+  return { text, tone: "ok" };
 }
 
 /** The .env.example names an environment lacks, and the ones it has; never a value. */
@@ -121,7 +220,30 @@ export const ENTORNOS_WORDS = defineWords({
     dbNameHint: "de las bases de esta Mac",
     ownDb: "la del proyecto",
     data: "Datos",
-    dataOpts: { falsos: "Falsos (semilla)", copia: "Copia sin datos personales", real: "Reales" } as Record<string, string>,
+    dataOpts: { sin_confirmar: "Sin confirmar", falsos: "Falsos (semilla)", copia_real: "Copia con datos reales", copia: "Copia sin datos personales", real: "Reales" } as Record<EnvData, string>,
+    copiaRealNote: "Copia con datos reales: hay datos de personas en esta Mac. Trátala como producción.",
+    src: {
+      detectado: "detectado",
+      elegido: "elegido",
+      supuesto: "supuesto",
+      guess: "Plania lo supone; nadie lo confirmó",
+      you: "lo guardaste tú",
+      settings: "de los ajustes del proyecto",
+      envFile: "archivo .env del proyecto",
+      on: (d: string) => `el ${d}`,
+    },
+    evidence: {
+      counts: (total: number, test: number, other: number, table: string) => `${total} ${total === 1 ? "cuenta" : "cuentas"} en ${table}: ${test} con dominios de prueba, ${other} con otros dominios.`,
+      empty: (table: string) => `${table} no tiene cuentas todavía.`,
+      notFake: "No parecen datos falsos.",
+      looksReal: "Parece una copia con datos reales.",
+      looksFake: "Todo parece de prueba.",
+      noTable: "No encontré una tabla de cuentas con correo en esta base.",
+      unreadable: "No pude leer esta base desde Plania.",
+      read: "Contar cuentas",
+      reading: "Contando…",
+      privacy: "Solo se cuentan; Plania nunca lee un correo.",
+    },
     realNote: "Datos reales: ningún agente se conecta aquí. Solo el paso de migrar, con tu aprobación si borra algo.",
     tool: (t: string, dir: string) => `Migraciones: ${t} · ${dir}`,
     history: (n: number, total: number) => `${n} aplicadas de ${total} en el código`,
@@ -239,7 +361,30 @@ export const ENTORNOS_WORDS = defineWords({
     dbNameHint: "from this Mac's databases",
     ownDb: "the project's",
     data: "Data",
-    dataOpts: { falsos: "Fake (seed)", copia: "Copy without personal data", real: "Real" } as Record<string, string>,
+    dataOpts: { sin_confirmar: "Not confirmed", falsos: "Fake (seed)", copia_real: "Copy with real data", copia: "Copy without personal data", real: "Real" } as Record<EnvData, string>,
+    copiaRealNote: "Copy with real data: people's data is on this Mac. Treat it like production.",
+    src: {
+      detectado: "detected",
+      elegido: "chosen",
+      supuesto: "assumed",
+      guess: "Plania assumes it; nobody confirmed it",
+      you: "you saved it",
+      settings: "from the project's settings",
+      envFile: "the project's .env file",
+      on: (d: string) => `on ${d}`,
+    },
+    evidence: {
+      counts: (total: number, test: number, other: number, table: string) => `${total} ${total === 1 ? "account" : "accounts"} in ${table}: ${test} on test domains, ${other} on other domains.`,
+      empty: (table: string) => `${table} has no accounts yet.`,
+      notFake: "This does not look like fake data.",
+      looksReal: "It looks like a copy with real data.",
+      looksFake: "Everything looks like test data.",
+      noTable: "No accounts table with an email column in this database.",
+      unreadable: "Plania could not read this database.",
+      read: "Count accounts",
+      reading: "Counting…",
+      privacy: "Counted only; Plania never reads an email.",
+    },
     realNote: "Real data: no agent connects here. Only the migrate step, with your approval if it deletes anything.",
     tool: (t: string, dir: string) => `Migrations: ${t} · ${dir}`,
     history: (n: number, total: number) => `${n} applied of ${total} in the code`,
