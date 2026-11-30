@@ -5,7 +5,7 @@ import { runInGroup, type GroupRun } from "./gh-process.js";
 import { oneLine, readTokenFile } from "./gh-token.js";
 import { ghLoginOn } from "../install-state.js";
 import { commandPath } from "./machine/run.js";
-import { branches, checks, events, pollState, projects, pullRequests, questions, tasks, type Project, type Task } from "../db/schema.js";
+import { agentRuns, branches, checks, events, pollState, projects, pullRequests, questions, tasks, type Project, type Task } from "../db/schema.js";
 import { DRIFT_STATUSES } from "../mcp/audit.js";
 import { touchBranch } from "../mcp/branches.js";
 import { addResult } from "../mcp/evidence.js";
@@ -586,7 +586,10 @@ export async function mergeLateReviews(db: Db, p: Project, repo: string): Promis
       and(
         eq(tasks.projectId, p.id),
         eq(pullRequests.state, "merged"),
-        sql`(${tasks.status} = ${ST.inReview} or (${tasks.kind} = 'ticket' and ${tasks.status} in (${ST.ready}, ${ST.backlog}) and ${pullRequests.mergedAt} > coalesce(${tasks.statusChangedAt}, ${tasks.createdAt})))`,
+        sql`(${tasks.status} = ${ST.inReview} or (${tasks.kind} = 'ticket' and ${tasks.status} in (${ST.ready}, ${ST.backlog}) and ${pullRequests.mergedAt} > coalesce(${tasks.statusChangedAt}, ${tasks.createdAt}))
+          or (${tasks.kind} = 'ticket' and ${tasks.status} in (${ST.inProgress}, ${ST.needsOwner}) and not exists (
+            select 1 from events e where e.task_id = ${tasks.id} and e.type = 'task.status'
+            and e.payload->>'from' in (${ST.merged}, ${ST.released}, ${ST.done}) and e.created_at > ${pullRequests.mergedAt})))`,
       ),
     )
     .orderBy(tasks.key);
@@ -602,6 +605,7 @@ export async function mergeLateReviews(db: Db, p: Project, repo: string): Promis
   for (const { t, pr } of [...own, ...phases]) {
     if (seen.has(t.id)) continue;
     seen.add(t.id);
+    if (t.status === ST.inProgress || t.status === ST.needsOwner) await yieldToMerge(db, p, t, pr.number);
     await setTask(
       db,
       { project: p.slug, key: t.key, status: "Merged", note: `PR #${pr.number} merged into ${pr.baseBranch ?? "?"} (${pr.mergeSha?.slice(0, 7) ?? "?"})` },
@@ -609,6 +613,75 @@ export async function mergeLateReviews(db: Db, p: Project, repo: string): Promis
     );
   }
   return seen.size;
+}
+
+// PLA-198: a step still being worked (In progress, its finish refused) or waiting on the owner when its PR merged on
+// GitHub: the merge wins. The live run on it is stopped, and its open questions close as answered by the merge, so the
+// owner is not asked what to do with work already shipped. The move to Merged (mergeLateReviews) ends the lease.
+// A step reopened after that merge (a task.status away from Merged, Released or Done) is old work: it stays a drift.
+export const MERGE_ANSWER = "PR merged on GitHub";
+async function yieldToMerge(db: Db, p: Project, t: Task, prNumber: number): Promise<void> {
+  const live = await db
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.projectId, p.id), eq(agentRuns.taskKey, t.key), inArray(agentRuns.status, ["starting", "running"])));
+  if (live.length) {
+    // Loaded here: the runner's modules import the jobs.
+    const { stopRun } = await import("../runner/runner.js");
+    const reason = `PR #${prNumber} merged on GitHub`;
+    for (const r of live) {
+      // A run this process supervises gets its signal; one another process supervises reads stop_requested.
+      if (!stopRun(r.id, reason)) await db.update(agentRuns).set({ stopRequested: reason }).where(and(eq(agentRuns.id, r.id), inArray(agentRuns.status, ["starting", "running"])));
+    }
+  }
+  await writeTx(db, p, systemCtx(`gh:pr#${prNumber}:merge-wins:${t.key}:${t.version}`, "jobs.github"), async (tx, emit) => {
+    const open = await tx
+      .update(questions)
+      .set({ answer: MERGE_ANSWER, answeredBy: { ...SYSTEM_ACTOR, machine: "poller" }, answeredAt: sql`now()` })
+      .where(and(eq(questions.taskId, t.id), isNull(questions.answeredAt)))
+      .returning({ id: questions.id });
+    for (const q of open) await emit("question.answered", { id: t.id, key: t.key }, { question_id: q.id, answer: MERGE_ANSWER, by_merge: true });
+    await emit("pr.merge_wins", { id: t.id, key: t.key }, { number: prNumber, from: t.status, stopped_runs: live.map((r) => r.id), closed_questions: open.length });
+  });
+}
+
+// PLA-198: the one GitHub read the watchdog makes before it wakes anyone on a step: is the step's PR merged already?
+// The poller may be up to a minute behind the owner's merge, and a wake in that minute started a run on shipped work.
+// A merged PR is stored and followed here (mergeLateReviews); true when the step is Merged after it.
+export async function followMergeNow(db: Db, p: Project, key: string, deps: GithubDeps): Promise<boolean> {
+  const repo = p.settings.github?.repo;
+  if (!repo) return false;
+  const t = await findTask(db, p.id, key);
+  if (!t || t.kind !== "ticket") return false;
+  const [row] = await db
+    .select({ number: pullRequests.number })
+    .from(pullRequests)
+    .where(
+      and(
+        eq(pullRequests.projectId, p.id),
+        eq(pullRequests.repo, repo),
+        sql`(${pullRequests.taskId} = ${t.id} or ${pullRequests.url} = ${t.prUrl ?? ""} or (${t.branch ?? ""} <> '' and ${pullRequests.headBranch} = ${t.branch ?? ""}))`,
+      ),
+    )
+    .orderBy(desc(pullRequests.updatedAt))
+    .limit(1);
+  const number = row?.number ?? Number(/\/pull\/(\d+)/.exec(t.prUrl ?? "")?.[1] ?? NaN);
+  if (!Number.isFinite(number)) return false;
+  const { token } = await githubToken(deps, p.settings.github!);
+  if (!token) return false;
+  const one = await gh(deps, token, `/repos/${repo}/pulls/${number}`);
+  const pr = one.status === 200 ? (one.data as Pr) : null;
+  if (!pr?.merged_at) return false;
+  await db
+    .insert(pullRequests)
+    .values({ projectId: p.id, repo, number, url: pr.html_url, title: pr.title, taskId: t.id, state: "merged", headSha: pr.head.sha, headBranch: pr.head.ref, baseBranch: pr.base.ref, mergedAt: new Date(pr.merged_at), mergeSha: pr.merge_commit_sha })
+    .onConflictDoUpdate({
+      target: [pullRequests.projectId, pullRequests.repo, pullRequests.number],
+      set: { state: "merged", taskId: sql`coalesce(${pullRequests.taskId}, ${t.id})`, mergedAt: new Date(pr.merged_at), mergeSha: pr.merge_commit_sha, headSha: pr.head.sha, updatedAt: sql`now()` },
+    });
+  await mergeLateReviews(db, p, repo);
+  const after = await findTask(db, p.id, key);
+  return after?.status === ST.merged;
 }
 
 // PLA-03: one pr.status_drift event per (PR, ticket) when a merged PR's ticket (linked, or the same

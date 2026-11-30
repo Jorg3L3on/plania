@@ -35,6 +35,9 @@ export const SYSTEM_MOVES: Record<string, string[]> = {
   // check sent back from review returns once that check is green again (jobs/github.ts mergeLateReviews, pollCi).
   [ST.backlog]: [ST.merged],
   [ST.ready]: [ST.merged, ST.inReview],
+  // PLA-198: a step still In progress (its finish refused) or waiting on the owner when its PR merged: the merge wins.
+  [ST.inProgress]: [ST.merged],
+  [ST.needsOwner]: [ST.merged],
   [ST.inReview]: [ST.merged, ST.ready],
   [ST.merged]: [ST.released],
   // PLA-I56-1: a released code ticket with nothing left open closes by the rule (jobs/github.ts closeReleased).

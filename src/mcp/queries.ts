@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { checks, events, projects, pullRequests, taskAliases, tasks, type Actor, type Project, type Task } from "../db/schema.js";
+import { agentRuns, checks, events, projects, pullRequests, taskAliases, tasks, type Actor, type Project, type Task } from "../db/schema.js";
+import { LIVE } from "../runner/admission.js";
+import { runPrefixOf } from "../runner/run-session.js";
 import { agentRefOf } from "./team.js";
 import { blockerList, hasUnsatisfiedBlocker } from "./blockers.js";
 import { taskChecks } from "./checks.js";
@@ -130,6 +132,26 @@ async function taskLog(db: Q, taskId: string, limit = LOG_LIMIT) {
 // The lease owner, if the lease has not expired. Expired leases count as free everywhere.
 export function liveOwner(t: Pick<Task, "owner" | "leaseUntil">, now = new Date()): Actor | null {
   return t.owner && t.leaseUntil && t.leaseUntil > now ? t.owner : null;
+}
+
+// PLA-160: a claim held by a runner session whose run is no longer starting or running. Unknown runs stay held.
+export async function deadRunOwner(tx: Q, owner: Actor): Promise<boolean> {
+  const prefix = runPrefixOf(owner.session_id);
+  if (!prefix) return false;
+  const [run] = await tx
+    .select({ status: agentRuns.status })
+    .from(agentRuns)
+    .where(sql`replace(${agentRuns.id}::text, '-', '') like ${`${prefix}%`}`)
+    .orderBy(sql`${agentRuns.queuedAt} desc`)
+    .limit(1);
+  return !!run && !(LIVE as readonly string[]).includes(run.status);
+}
+
+// PLA-198: who holds a ticket for writes. A live lease, except one a runner run left when its process ended: the run
+// is gone, so its lease (up to 30 minutes more) no longer keeps others from moving the step.
+export async function heldBy(tx: Q, t: Pick<Task, "owner" | "leaseUntil">, now = new Date()): Promise<Actor | null> {
+  const owner = liveOwner(t, now);
+  return owner && (await deadRunOwner(tx, owner)) ? null : owner;
 }
 
 function claimShape(t: Task) {
