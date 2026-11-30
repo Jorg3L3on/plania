@@ -695,7 +695,7 @@ export async function withdrawDeployCards(db: Db, p: Project): Promise<number> {
     });
     await setTask(
       db,
-      { project: p.slug, key: t.key, status: ST.merged, note: "Back to Merged: the «no deploy» card was wrong for a project that publishes by branch (PLA-207)." },
+      { project: p.slug, key: t.key, status: ST.merged, note: "Back to Merged: the no-deploy card was wrong for a project that publishes by branch (PLA-207)." },
       systemCtx(`deploy-card-merged:${t.key}:${t.version}`, "jobs.release"),
     );
   }
