@@ -8,7 +8,8 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
-import { caminoWords, catalog, serviceName } from "@/lib/camino";
+import { caminoWords, catalog, findings, serviceName } from "@/lib/camino";
+import { envOpen, envPath, fichaFix, fichaRows, fichaWords, isProblem, type FichaRow } from "@/lib/camino-ficha";
 import { DATA_OPTS, notLiveYet, varsTable, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
@@ -269,6 +270,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   if (notLiveYet(e, r.plania.envs))
     return (
       <Ed id={`env-${e.id}`} title={e.name} lead={w.notLiveLead} right={<span className="cam-chip dim" data-aun-no-publicada>{w.notLive}</span>}>
+        <EnvPath r={r} links={links} current={e.id} />
         <Blk cap={w.notLivePick}>
           <div className="cam-chips" role="group" aria-label={w.server}>
             {cat
@@ -318,6 +320,8 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         </div>
       </div>
 
+      <EnvPath r={r} links={links} current={e.id} />
+      {expert !== true && <Ficha rows={fichaRows(e, r, new Date())} e={e} onFix={(next) => setEnvs(envs.map((x) => (x.id === id ? next : x)), e.name)} />}
       {prod && e.database && rec && (
         <Recom
           lines={rec.lines}
@@ -688,6 +692,114 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
       </Blk>
       </Experto>
     </Ed>
+  );
+};
+
+/** PLA-I79-11: the environment as the owner reads it: one row per question, its verdict and the evidence under it.
+ * «Corregir» lists every write it would make; nothing is staged until the owner says so, and the change review still
+ * comes before saving. */
+const Ficha = ({ rows, e, onFix }: { rows: FichaRow[]; e: CaminoEnv; onFix: (next: CaminoEnv) => void }) => {
+  const w = fichaWords();
+  const [asking, setAsking] = useState(false);
+  const fix = fichaFix(e, rows, undefined, (id) => serviceName(id as ProviderId));
+  const open = rows.filter((x) => isProblem(x.verdict)).length;
+  const accepted = rows.filter((x) => x.verdict === "aceptado").length;
+  return (
+    <section className="cam-ficha" aria-label={w.title} data-ficha={e.id}>
+      <p className="cam-hint">{w.lead}</p>
+      <ul className="cam-ficha-rows">
+        {rows.map((x) => (
+          <li key={x.key} className="cam-ficha-row" data-fila={x.key} data-veredicto={x.verdict}>
+            <span className="cam-ficha-k">{x.label}</span>
+            <span className="cam-ficha-v">
+              <span>{x.value}</span>
+              {x.evidence && <span className="cam-ficha-ev">{x.evidence}</span>}
+            </span>
+            <span className={cls("cam-verdict", x.verdict)}>{w.verdict[x.verdict]}</span>
+          </li>
+        ))}
+      </ul>
+      {(open > 0 || accepted > 0) && (
+        <div className="cam-ficha-foot">
+          <span className="cam-hint">{w.open(open, accepted)}</span>
+          {fix.lines.length > 0 && !asking && (
+            <Btn kind="secondary" small onClick={() => setAsking(true)} data-control="corregir">
+              {w.fixN(fix.lines.length)}
+            </Btn>
+          )}
+        </div>
+      )}
+      {asking && (
+        <div className="cam-box info" data-corregir={fix.lines.length}>
+          <b>{w.fixTitle}</b>
+          <ul className="cam-verbs">
+            {fix.lines.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          <p className="cam-hint">{w.fixLead}</p>
+          <div className="cam-acts">
+            <Btn kind="primary" small onClick={() => (onFix(fix.next), setAsking(false))} data-control="corregir-preparar">
+              {w.fixDo}
+            </Btn>
+            <Btn kind="quiet" small onClick={() => setAsking(false)}>
+              {w.fixCancel}
+            </Btn>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
+
+/** PLA-I79-11: the whole path on the Entornos group: branch → environment → branch → production, each with its server,
+ * database and one status, and the environments' open items underneath, failing first. */
+const EnvPath = ({ r, links, current }: { r: CaminoRead; links: CaminoLinks; current: string }) => {
+  const w = fichaWords();
+  const F = findings(r, new Date());
+  const nodes = envPath(r, F);
+  const open = envOpen(F);
+  if (!nodes.some((n) => n.kind === "env")) return null;
+  return (
+    <div className="cam-path" aria-label={w.pathTitle} data-camino-entornos>
+      <span className="cam-cap">{w.pathTitle}</span>
+      <ol className="cam-path-nodes">
+        {nodes.map((n) =>
+          n.kind === "branch" ? (
+            <li key={`b-${n.name}`} className="cam-path-branch" data-rama={n.name}>
+              <span className="cor-mono">{n.name}</span>
+              <small>
+                {w.pathBranch}
+                {n.protected ? " · 🔒" : ""}
+              </small>
+            </li>
+          ) : (
+            <li key={n.id} className={cls("cam-path-env", n.id === current && "here", n.notLive && "off")}>
+              <Link to={links.hrefOf(`env:${n.id}`)} data-entorno={n.id}>
+                <b>
+                  <span className={cls("cam-path-dot", n.dot)} aria-hidden />
+                  {n.name}
+                </b>
+                <small>{n.where}</small>
+                {n.db && <small className="cor-mono">{n.db}</small>}
+              </Link>
+            </li>
+          ),
+        )}
+      </ol>
+      {open.length ? (
+        <ul className="cam-path-open" aria-label={w.pathOpen}>
+          {open.slice(0, 5).map((f) => (
+            <li key={f.id} data-sev={f.sev}>
+              <span className={cls("cam-path-dot", f.sev === "info" ? "ok" : f.sev)} aria-hidden />
+              <Link to={links.hrefOf(f.sec)}>{f.title}</Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="cam-hint">{w.pathNothing}</p>
+      )}
+    </div>
   );
 };
 

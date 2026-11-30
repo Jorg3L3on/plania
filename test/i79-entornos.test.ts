@@ -18,6 +18,7 @@ const RF = await import("../src/camino/repo-facts.js");
 const { normalizeEnv } = await import("../src/camino/config.js");
 const E = (await import(new URL("../ui/src/lib/camino-entornos.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-entornos.js");
 const C = (await import(new URL("../ui/src/lib/camino.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino.js");
+const FI = (await import(new URL("../ui/src/lib/camino-ficha.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-ficha.js");
 
 type Json = Record<string, any>;
 const FS = await import("node:fs");
@@ -765,6 +766,56 @@ describe("PLA-I79-10: a production that is not published yet", () => {
     const picked = E.touch(e, { ...e, server: { provider: "vercel", project: null, note: null } });
     assert.equal(E.notLiveYet(picked), false);
     assert.equal(E.entornosWords("es").notLive, "Aún no publicada");
+  });
+});
+
+describe("PLA-I79-11: the environment's card and the path at a glance", () => {
+  test("#1 #3 one row per question with a verdict and its evidence; «Corregir» lists every write before staging", async () => {
+    const g = fakeGh(BUILD_SCRIPT_REPO);
+    const facts = await RF.readRepoFacts(g.api, "acme/tienda", "main", g.sha, new Date());
+    const prod = { ...vercelProd("mano"), url: "https://tienda.example.com", record: "prod" };
+    const r = await readWith([prod], facts);
+    const rows = FI.fichaRows(prod, r, new Date(), "es");
+    const by = Object.fromEntries(rows.map((x) => [x.key, x]));
+    assert.deepEqual(rows.map((x) => x.key), ["corre", "donde", "datos", "migra", "migraciones", "abre", "antes"]);
+    assert.equal(by.migra!.verdict, "revisar");
+    assert.match(by.migra!.evidence, /scripts\/vercel-build\.mjs migra «En la construcción»/);
+    assert.equal(by.abre!.verdict, "falta");
+    assert.match(by.abre!.evidence, /El código sirve \/api\/health/);
+    assert.equal(by.datos!.verdict, "supuesto", "«Sin confirmar» is never a fact");
+    assert.equal(by.antes!.verdict, "activo");
+    const fix = FI.fichaFix(prod, rows, "es");
+    assert.deepEqual(fix.lines, ["Producción: cuándo se migra pasa de A mano a En la construcción", "Producción: la dirección de salud pasa de nada a /api/health"]);
+    assert.equal(fix.next.database!.migrate_when, "build");
+    assert.equal(fix.next.health.url, "/api/health");
+    assert.ok(!fix.next.assumed!.includes("when"), "a fix the owner staged is theirs");
+  });
+
+  test("#2 Modo experto still opens the editor: the card shows only while it is closed", () => {
+    const src = FS.readFileSync(new URL("../ui/src/components/corriente/camino-entornos.tsx", import.meta.url), "utf8");
+    assert.match(src, /\{expert !== true && <Ficha /);
+    assert.match(src, /<Experto id=\{`env-\$\{e\.id\}`\} open=\{expert\} onToggle=\{setExpert\}>/);
+  });
+
+  test("#4 the path runs branch → environment → branch → production, with the open items failing first", async () => {
+    const copy = { ...E.newEnv([], "permanente", "Copia de prueba", "sandbox"), id: "copia", server: { provider: "mac_service" as const, project: null, note: null }, database: { ...E.newEnv([], "permanente", "C", "sandbox").database!, provider: "local_postgres" as const, name: "tienda", port: 5433 } };
+    const prod = { ...vercelProd("mano"), url: "https://tienda.example.com/", record: "prod" };
+    const r = await readWith([copy, prod]);
+    const F = C.findings(r, new Date(), "es");
+    const nodes = FI.envPath(r, F, "es");
+    assert.deepEqual(nodes.map((n) => (n.kind === "branch" ? `[${n.name}]` : n.name)), ["[sandbox]", "Copia de prueba", "[main]", "Producción"]);
+    const p = nodes.find((n) => n.kind === "env" && n.id === prod.id) as Json;
+    assert.equal(p.where, "Vercel · tienda.example.com");
+    assert.equal((nodes.find((n) => n.kind === "env" && n.id === "copia") as Json).db, "Postgres local :5433/tienda");
+    const open = FI.envOpen(F);
+    assert.ok(open.length > 0);
+    for (let i = 1; i < open.length; i++) assert.ok(C.SEV_ORDER[open[i - 1]!.sev] <= C.SEV_ORDER[open[i]!.sev], "failing first");
+  });
+
+  test("#5 phone width: the rows fold to one column and the path scrolls instead of overflowing", () => {
+    const css = FS.readFileSync(new URL("../ui/src/camino.css", import.meta.url), "utf8");
+    assert.match(css, /@media \(max-width: 640px\) \{\s*\.cam-ficha-row \{ grid-template-columns: minmax\(0, 1fr\) auto; \}/);
+    assert.match(css, /\.cam-path-nodes \{[^}]*overflow-x: auto/);
   });
 });
 
