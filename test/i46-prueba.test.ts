@@ -134,6 +134,10 @@ after(async () => {
 
 beforeEach(async () => {
   prueba.resetPrueba();
+  // PLA-206: the test before may have ended with its copy's start still writing its server footprint. Wait for
+  // that start to end (it releases what it wrote) before the footprints are released below: written after this
+  // cleanup, port:3100 stayed registered, the next start took 3101 and «refused on the live port» never failed.
+  await prueba.pruebaSettled();
   prueba.setPruebaDeps(fakeDeps());
   gitCalls = [];
   children = [];
