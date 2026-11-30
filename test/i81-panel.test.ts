@@ -155,7 +155,7 @@ const busy = () => {
   };
   const decisions = [delivery("d30", "TND-30"), release()];
   const cosas = cosasOf({ p, decisions, ficha });
-  return { p, cosas, c: cir.circuitoOf(cosas) };
+  return { p, cosas, ficha, c: cir.circuitoOf(cosas) };
 };
 const stopsOf = (c: any) => Object.fromEntries(c.fichas.map((f: any) => [f.key, `${f.stop}:${f.tono}`]));
 
@@ -660,4 +660,54 @@ test("I81: «Viene hacia ti» never guesses from another seat's time, and a team
   const team = project({ team: [member("research-tienda", "research", "TND-IDEA7")] });
   const tc = cir.circuitoOf(cosasOf({ p: team, decisions: [], ficha: { ideas: [fIdea("TND-IDEA7", { origin: null, stop: "investigacion", state: "trabajando" })], promoted: [] } }));
   assert.deepEqual(cir.arrivalsOf(team, tc, usual, NOW).list, []);
+});
+
+// ---- PLA-204: the bar's count beside «Todo» is the list's and the Panel's
+
+test("PLA-204: the bar, the list and the Panel say the same number of open things; nothing open, no number", async () => {
+  const strip = await load("components/corriente/strip.tsx");
+  const listas = await load("components/corriente/listas.tsx");
+  const todoUi = await load("components/corriente/todo.tsx");
+  const { p: base, ficha } = busy();
+  // The project's open tickets are another number: an initiative is one thing whatever its steps.
+  const p = { ...base, work: { open: 19, in_progress: 1 } };
+  const decisions = [delivery("d30", "TND-30"), release()];
+  const Bar = ({ of, waits = decisions }: { of: any; waits?: any[] }) =>
+    h(strip.ProjectBar, { slug: "tienda", title: "Tienda", lanes: [], tab: "panel", href: (t: string) => `/puerta/${t}`, projectHref: () => "/p", back: "/c", paused: false, pauseHref: "/pausar", open: listas.useAbiertas(of, waits, false) });
+  const render = (el: React.ReactElement, read: unknown) => {
+    const client = new QueryClient();
+    if (read) client.setQueryData(["company-ficha", "tienda", "rows"], read);
+    return renderToStaticMarkup(h(QueryClientProvider, { client }, h(MemoryRouter, { initialEntries: ["/ceo"] }, el)));
+  };
+  const barCount = (out: string) => /data-door="todo"[^>]*>[^<]*<span class="n">(\d+) ABIERTAS?<\/span>/.exec(out)?.[1] ?? null;
+  // With the project's read in hand the three agree; while it loads, the bar says what the Panel says.
+  for (const read of [ficha, null]) {
+    const cosas = cosasOf({ p, decisions, ficha: read });
+    assert.notEqual(cosas.abiertas, p.work.open, "the fixture tells things from tickets");
+    assert.equal(barCount(render(h(Bar, { of: p }), read)), String(cosas.abiertas), "the bar");
+    assert.match(render(h(panelUi.Panel, { p, decisions, now: NOW, links: cardLinks, actOf }), read), new RegExp(`data-abiertas="${cosas.abiertas}"`), "the Panel");
+    const links = { open: () => "/x", hecho: "/hecho", pedir: "/pedir" };
+    const list = render(h(todoUi.Todo, { p, decisions, links, companyPaused: false }), read);
+    // The list draws nothing countable until its read is in: it never shows another number.
+    if (read) assert.match(list, new RegExp(`data-abiertas="${cosas.abiertas}"`), "the list");
+    else assert.ok(!list.includes("data-abiertas"), "the list waits for its read");
+  }
+  assert.equal(cosasOf({ p, decisions, ficha }).abiertas, 11);
+  // Nothing open: no number beside «Todo», whatever the ticket count says.
+  const empty = project({ work: { open: 3, in_progress: 0 } });
+  const none = render(h(Bar, { of: empty, waits: [] }), { ideas: [], promoted: [] });
+  assert.match(none, /data-door="todo"/);
+  assert.equal(barCount(none), null);
+  // No project open: no number and no read asked for.
+  let asked = 0;
+  const Probe = () => (h("i", null, String(listas.useAbiertas(null, [], false))));
+  const client = new QueryClient({ defaultOptions: { queries: { queryFn: () => (asked++, null) } } });
+  assert.equal(renderToStaticMarkup(h(QueryClientProvider, { client }, h(Probe))), "<i>undefined</i>");
+  assert.equal(asked, 0);
+  // The page hands the bar that count, not the ticket count.
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("../ui/src/pages/corriente.tsx", import.meta.url), "utf8");
+  assert.match(page, /const abiertas = useAbiertas\(project, decisions, paused\);/);
+  assert.match(page, /<ProjectBar[\s\S]*?open=\{abiertas\}[\s\S]*?\/>/);
+  assert.ok(!/open=\{project\.work\.open\}/.test(page));
 });

@@ -25,7 +25,7 @@ import { TiendaPage } from "@/components/corriente/tienda";
 import { TraerPage } from "@/components/corriente/traer";
 import { AdoptarPage, CompaniaPage, EquiposPage } from "@/components/corriente/equipos";
 import { Idea } from "@/components/corriente/idea";
-import { Prs } from "@/components/corriente/listas";
+import { Prs, useAbiertas } from "@/components/corriente/listas";
 import type { FichaLinks } from "@/components/corriente/ficha";
 import { Motores } from "@/components/corriente/motores";
 import { Maquinas } from "@/components/corriente/maquinas";
@@ -170,6 +170,8 @@ export const CorrientePage = () => {
   const listed = useMemo(() => (company ? listedProjects(company.projects) : []), [company]);
   const lanes = useMemo(() => (company ? lanesOf(listed, listedProjects(summaries.data ?? []), decisions, paused) : []), [company, listed, summaries.data, decisions, paused]);
   const project = at.slug ? (company?.projects.find((p) => p.slug === at.slug) ?? null) : null;
+  // PLA-204: the bar's count beside «Todo» is the list's and the Panel's own (things, not tickets).
+  const abiertas = useAbiertas(project, decisions, paused);
   const go = (to: Partial<At>, replace = false) => {
     const href = linkTo(to);
     if (href.startsWith("/ceo")) navigate(href, { replace });
@@ -681,7 +683,7 @@ export const CorrientePage = () => {
       projectHref={(slug) => linkTo({ slug, tab: at.tab })}
       back={hrefOf({ view: "corriente" })}
       team={teamWord(project.team.length)}
-      open={project.work.open}
+      open={abiertas}
       paused={project.paused}
       pauseHref={hojaHref("pausar", project.slug)}
       resumeHref={pausaDe(paused, project.paused) === "proyecto" ? hojaHref("reanudar", project.slug) : undefined}
