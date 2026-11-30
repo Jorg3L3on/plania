@@ -267,6 +267,21 @@ export function resetPrueba(): void {
   sweeper = null;
 }
 
+// PLA-206: a start outlives the call that began it: encender answers while the copy's start is still running, and a
+// test can end while that start is writing its server footprint. The starts and failures still running are kept
+// here so a test can wait for them before it cleans up: a footprint written after the cleanup made the next
+// test's start skip that port.
+const background = new Set<Promise<unknown>>();
+function inBackground(work: Promise<unknown>): void {
+  const p: Promise<unknown> = work.catch(() => undefined).finally(() => background.delete(p));
+  background.add(p);
+}
+/** Tests: resolves once no start or failure is still running. Call it after resetPrueba: the start of a forgotten
+ * copy ends at its next step, and releases the footprint it was writing. */
+export async function pruebaSettled(): Promise<void> {
+  while (background.size) await Promise.all([...background]);
+}
+
 const now = () => (deps.now ?? Date.now)();
 const env = () => deps.env ?? process.env;
 const git = () => deps.git ?? defaultGit;
@@ -383,7 +398,7 @@ export async function encender(db: Db, slug: string, opts: { stills?: boolean } 
   c.stills = opts.stills !== false && supported("stills");
   copies.set(c.id, c);
   hook();
-  void start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
   return read(c);
 }
 
@@ -529,7 +544,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     exited = signal ? w.signal(signal) : w.code(code);
     c.pid = null;
     if (copies.get(c.id) !== c || c.stopping) return;
-    void fail(db, c, c.phase === "starting" ? w.closedAtStart(what, exited) : w.wentOff(what, exited));
+    inBackground(fail(db, c, c.phase === "starting" ? w.closedAtStart(what, exited) : w.wentOff(what, exited)));
   });
   if (deps.footprints !== false) {
     c.registering = registerFootprint(
@@ -751,7 +766,7 @@ export async function encenderEntrega(db: Db, slug: string, delivery: { key: str
   const c = newCopy(slug, "entrega", branch, delivery.key, "starting", true);
   copies.set(id, c);
   hook();
-  void start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
   return readEntrega(c);
 }
 
@@ -1153,7 +1168,7 @@ export async function encenderIni(db: Db, slug: string, ini: { key: string; bran
   c.keep = !!ini.keep;
   copies.set(id, c);
   hook();
-  void start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
   return readIni(c);
 }
 
