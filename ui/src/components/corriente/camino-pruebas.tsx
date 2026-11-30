@@ -16,6 +16,8 @@ import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom } from "./camino";
 import { Diff, Tg } from "./camino-cambios";
 import type { Cambios } from "./camino-store";
+import { DynamicCard, Fichas, HealthLine, RiskControl } from "./camino-flujos";
+import { failedStepText, healthOf, isDynamic, pmOf, riskOf, routeOf, settledBy } from "@/lib/camino-flujos";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 const TABS = ["flujos", "exigir", "corridas", "deps"] as const;
@@ -51,6 +53,7 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const nw = useNewWorkflow(r, cambios);
   const req = useRequire(r, cambios);
+  const stageFile = useStageFile(r, cambios);
   const nWf = g?.workflows.length ?? 0;
   const required = requiredNames(r);
   // PLA-I78-1: the recommendation is built from proof: every check that showed on all recent PRs into a branch.
@@ -77,6 +80,16 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
           }
         }}
       />
+      {/* PLA-I78-8: outside Modo experto each workflow is a plain-language card; Modo experto keeps the editable recipe. */}
+      {!open && <Fichas
+        r={r}
+        cambios={cambios}
+        stage={stageFile}
+        onDeps={() => {
+          setTab("deps");
+          setOpen(true);
+        }}
+      />}
       <Experto id="ci" open={open} onToggle={setOpen}>
       {/* PLA-I70-36: the tabs pattern: one tab stop, arrows (and Home/End) move between them. */}
       <div
@@ -99,7 +112,7 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
         ))}
       </div>
       <div role="tabpanel" aria-label={w.tabs[tab]}>
-        {tab === "flujos" && <Flujos r={r} cambios={cambios} />}
+        {tab === "flujos" && <Flujos r={r} cambios={cambios} onDeps={() => setTab("deps")} />}
         {tab === "exigir" && <Exigir r={r} cambios={cambios} req={req} onSeeFlow={seeFlow} />}
         {tab === "corridas" && <Corridas r={r} />}
         {tab === "deps" && <Deps r={r} cambios={cambios} />}
@@ -140,7 +153,7 @@ function useNewWorkflow(r: CaminoRead, cambios: Cambios) {
   const stage = useStageFile(r, cambios);
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const mac = r.discovery?.mac;
-  const pm = mac?.pm ?? "npm";
+  const pm = pmOf(r);
   const files = g?.workflow_files ?? [];
   const newPath = files.some((f) => f.path === ".github/workflows/ci.yml") ? ".github/workflows/ci-plania.yml" : ".github/workflows/ci.yml";
   const [making, setMaking] = useState(false);
@@ -160,14 +173,13 @@ function useNewWorkflow(r: CaminoRead, cambios: Cambios) {
   return { make, making, newPath };
 }
 
-const Flujos = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
+const Flujos = ({ r, cambios, onDeps }: { r: CaminoRead; cambios: Cambios; onDeps: () => void }) => {
   const w = pruebasWords();
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const mac = r.discovery?.mac;
   const stage = useStageFile(r, cambios);
   const files = g?.workflow_files ?? [];
-  const pm = mac?.pm ?? "npm";
-  const branches = baseBranches(r);
+  const dyn = g?.workflows.filter((x) => isDynamic(x.path)) ?? [];
   const stale = githubStale(r);
   const nw = useNewWorkflow(r, cambios);
   const newPath = nw.newPath;
@@ -180,6 +192,10 @@ const Flujos = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
         <WorkflowCard key={f.path} r={r} cambios={cambios} path={f.path} original={f.text} stage={stage} />
       ))}
       {stagedNew && <WorkflowCard r={r} cambios={cambios} path={newPath} original="" stage={stage} />}
+      {/* PLA-I78-7: a workflow GitHub runs with no file (Dependabot Updates) has its own read-only card. */}
+      {dyn.map((d) => (
+        <DynamicCard key={d.id} name={d.name} path={d.path} onDeps={onDeps} />
+      ))}
       <div className="cam-acts">
         {!stagedNew && !stale && (
           <Btn
@@ -217,7 +233,9 @@ const WorkflowCard = ({ r, cambios, path, original, stage }: { r: CaminoRead; ca
   const lastCommit = g?.commits[0]?.date;
   const quietDays = lastCommit ? Math.floor((Date.now() - new Date(lastCommit).getTime()) / 86_400_000) : null;
   const warns = warnings(wf, { required, publicRepo: !!g && !g.repo.private, quietDays });
-  const pm = mac?.pm ?? "npm";
+  const pm = pmOf(r);
+  const hl = healthOf(r, path, wf);
+  const nowD = new Date();
   // PLA-I70-26: while a proposal for this file is open, a second edit would open a conflicting one.
   const open = openProposalFor(r, path);
   const set = (next: string) => (open ? undefined : stage(path, original, next, original ? w.label.edit(path) : w.label.add(path)));
@@ -299,13 +317,18 @@ const WorkflowCard = ({ r, cambios, path, original, stage }: { r: CaminoRead; ca
             <span className={cls("cam-chip", wf.secrets.length ? "bad" : "ok")}>{wf.secrets.length ? w.chips.secrets(wf.secrets.join(", ")) : w.chips.noSecrets}</span>
             {wf.jobs.some((j) => j.ok) && <span className="cam-chip ok">{w.chips.ok}</span>}
           </div>
+          {original && <HealthLine hl={hl} path={path} r={r} cambios={cambios} stage={stage} original={original} />}
           {warns.length > 0 && (
             <ul className="cam-list">
               {warns.map((x) => (
-                <li key={x.id} className="cam-find warn" data-aviso={x.id}>
-                  <i className="cam-dot warn" aria-hidden />
+                <li key={x.id} className={cls("cam-find", riskOf(r, path, wf, x, nowD)?.live ? "accepted" : hl.unused || hl.kept ? "dim" : "warn")} data-aviso={x.id}>
+                  <i className={cls("cam-dot", riskOf(r, path, wf, x, nowD)?.live ? "" : "warn")} aria-hidden />
                   <span className="cam-find-t">{x.text}</span>
-                  <span className="cam-find-s">{x.detail}</span>
+                  <span className="cam-find-s">
+                    {x.detail}
+                    {x.fix && x.fix.kind !== "env" ? ` ${w.ficha.fixTarget(baseBranch(r))}.` : ""}
+                  </span>
+                  {original && <RiskControl r={r} cambios={cambios} path={path} wf={wf} warn={x} />}
                   {x.fix && (
                     <span className="cam-find-a">
                       <Btn
@@ -371,10 +394,11 @@ const WorkflowCard = ({ r, cambios, path, original, stage }: { r: CaminoRead; ca
                 <select className="cor-input cam-add" value="" aria-label={w.addStep} onChange={(e) => e.target.value && set(edits.stepAdd(text, j.id, runOf(pm, e.target.value)))} data-campo={`agregar-${j.id}`}>
                   <option value="">{w.addStep}</option>
                   {(mac?.scripts ?? [])
-                    .filter((sc) => !j.steps.some((s) => s.run?.endsWith(` ${sc}`)))
+                    // PLA-I78-7: scripts that start servers, deploy or touch a real database are left out, not listed greyed.
+                    .filter((sc) => !j.steps.some((s) => s.run?.endsWith(` ${sc}`)) && !UNSAFE_SCRIPT.test(sc))
                     .map((sc) => (
-                      <option key={sc} value={sc} disabled={UNSAFE_SCRIPT.test(sc)}>
-                        {`${runOf(pm, sc)}${UNSAFE_SCRIPT.test(sc) ? ` (${w.unsafe})` : ""}`}
+                      <option key={sc} value={sc}>
+                        {runOf(pm, sc)}
                       </option>
                     ))}
                 </select>
@@ -660,11 +684,12 @@ const Door = ({ r, b, req, made, okPending, onSeeFlow }: { r: CaminoRead; b: str
   );
 };
 
-// ---- Corridas
+// ---- Corridas (PLA-I78-12: from → to with the PR and ticket, the failing step, no re-run for what is already settled)
 const Corridas = ({ r }: { r: CaminoRead }) => {
   const w = pruebasWords().corridas;
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const runs = g?.runs ?? [];
+  const days = g?.runs_days ?? 7;
   const fl = flaky(runs);
   const [asked, setAsked] = useState<Set<number>>(new Set());
   const rerun = useMutation({ mutationFn: (id: number) => api.caminoRerun(r.slug, id), onSuccess: (_d, id) => setAsked((s) => new Set(s).add(id)) });
@@ -673,15 +698,15 @@ const Corridas = ({ r }: { r: CaminoRead }) => {
   return (
     <div className="cam-corridas">
       <p className="cam-line">
-        {w.summary(runs.length, runs.filter((x) => x.conclusion === "success").length, runs.filter((x) => x.conclusion === "failure").length, fl.size, minutes)} ·{" "}
+        {w.summary(runs.length, runs.filter((x) => x.conclusion === "success").length, runs.filter((x) => x.conclusion === "failure").length, fl.size, minutes, days)} ·{" "}
         {g?.repo.private ? (
-          // PLA-I70-34: «de pago» only when the month would pass the free 2,000 minutes (this is a 7-day sample).
-          (minutes / 7) * 30 > 2000 ? (
+          // PLA-I70-34: «de pago» only when the month would pass the free 2,000 minutes.
+          (minutes / days) * 30 > 2000 ? (
             <>
-              {w.paid(minutes)} <span className="cam-bdg paid">{w.paidBadge}</span>
+              {w.paidMonth(minutes, days)} <span className="cam-bdg paid">{w.paidBadge}</span>
             </>
           ) : (
-            w.paidInside(minutes)
+            w.paidInsideDays(minutes, days)
           )
         ) : (
           w.free
@@ -702,33 +727,59 @@ const Corridas = ({ r }: { r: CaminoRead }) => {
             </tr>
           </thead>
           <tbody>
-            {runs.slice(0, 20).map((x) => (
-              <tr key={x.id} data-corrida={x.id}>
-                <td>
-                  <a className="cor-inline" href={x.url} target="_blank" rel="noreferrer">
-                    {x.name}
-                  </a>
-                </td>
-                <td className="cor-mono">{x.branch}</td>
-                <td>{w.ev[x.event] ?? x.event}</td>
-                <td className={x.conclusion === "success" ? "ok-t" : x.conclusion === "failure" ? "bad-t" : ""}>
-                  {x.conclusion === "success" ? "✓" : x.conclusion === "failure" ? "✗" : x.status}
-                  {fl.has(x.id) && <span className="cam-chip warn">{w.flaky}</span>}
-                </td>
-                <td>{agoText(x.updated_at, new Date())}</td>
-                <td>
-                  {x.conclusion === "failure" && (
-                    <Btn kind="quiet" small disabled={rerun.isPending || asked.has(x.id)} onClick={() => rerun.mutate(x.id)} data-control={`volver-a-correr-${x.id}`}>
-                      {asked.has(x.id) ? w.rerunDone : rerun.isPending && rerun.variables === x.id ? w.rerunning : w.rerun}
-                    </Btn>
-                  )}
-                </td>
-              </tr>
-            ))}
+            {runs.slice(0, 20).map((x) => {
+              const route = routeOf(r, x);
+              const settled = settledBy(r, x);
+              const step = x.conclusion === "failure" ? failedStepText(r, x) : null;
+              const link = route.pr ? r.proposals.find((p) => p.number === route.pr)?.url : null;
+              return (
+                <tr key={x.id} data-corrida={x.id} data-resuelta={settled?.kind ?? ""}>
+                  <td>
+                    <a className="cor-inline" href={x.url} target="_blank" rel="noreferrer">
+                      {x.name}
+                    </a>
+                  </td>
+                  <td>
+                    <span className="cor-mono">{w.route(route.from, route.to)}</span>
+                    {(route.pr || route.ticket) && (
+                      <span className="cam-hint">
+                        {" "}
+                        {link ? (
+                          <a className="cor-inline" href={link} target="_blank" rel="noreferrer">
+                            {w.prTicket(route.pr, route.ticket)}
+                          </a>
+                        ) : (
+                          w.prTicket(route.pr, route.ticket)
+                        )}
+                      </span>
+                    )}
+                  </td>
+                  <td>{w.ev[x.event] ?? x.event}</td>
+                  <td className={x.conclusion === "success" ? "ok-t" : x.conclusion === "failure" ? "bad-t" : ""}>
+                    {x.conclusion === "success" ? "✓" : x.conclusion === "failure" ? "✗" : x.status}
+                    {fl.has(x.id) && <span className="cam-chip warn">{w.flaky}</span>}
+                    {step && <span className="cam-hint"> {w.failedAt(step)}</span>}
+                  </td>
+                  <td>{agoText(x.updated_at, new Date())}</td>
+                  <td>
+                    {x.conclusion === "failure" &&
+                      (settled ? (
+                        <span className="cam-hint ok-t" data-ya-arreglada>
+                          {settled.kind === "green" ? w.fixedGreen(settled.sha.slice(0, 7)) : w.fixedMerged(settled.number)}
+                        </span>
+                      ) : (
+                        <Btn kind="quiet" small disabled={rerun.isPending || asked.has(x.id)} onClick={() => rerun.mutate(x.id)} data-control={`volver-a-correr-${x.id}`}>
+                          {asked.has(x.id) ? w.rerunDone : rerun.isPending && rerun.variables === x.id ? w.rerunning : w.rerun}
+                        </Btn>
+                      ))}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      <p className="cam-hint">{w.flakyHint}</p>
+      {fl.size > 0 && <p className="cam-hint">{w.flakyHint}</p>}
     </div>
   );
 };

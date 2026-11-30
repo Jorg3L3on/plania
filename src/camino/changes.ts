@@ -17,7 +17,7 @@ import { GITHUB_REPO } from "../runner/repo-check.js";
 import { originOf, repoOfRemote } from "./mac.js";
 import { addHistory, caminoDeps, caminoRow, githubFor, type CaminoDeps } from "./store.js";
 import type { GhApi } from "./github.js";
-import type { BranchRule, CaminoConfig, CaminoEnv } from "./types.js";
+import { RISK_REASONS, type BranchRule, type CaminoConfig, type CaminoEnv } from "./types.js";
 import { prodEnvOf, prodMigrationsFromEnv } from "./prod.js";
 import { caminoSay } from "./words.js";
 
@@ -83,6 +83,11 @@ export const ChangeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("file_pr"), label, path: z.string().regex(GITHUB_FILE), content: z.string().max(200_000).nullable(), base: z.string().regex(BRANCH), title: z.string().min(1).max(200), body: z.string().max(5000) }).strict(),
 ]);
 export type Change = z.infer<typeof ChangeSchema>;
+const EXTRA = {
+  meanings: z.record(z.string().min(1).max(400), z.object({ text: z.string().min(1).max(240), by: z.enum(["owner", "agent"]) }).strict()),
+  risks: z.record(z.string().min(1).max(400), z.object({ reason: z.enum(RISK_REASONS), note: z.string().max(300), fp: z.string().max(2000), at: z.string().max(40).optional(), by: z.literal("owner").optional() }).strict()),
+  kept_flows: z.array(z.string().regex(GITHUB_FILE)).max(50),
+};
 export type ChangeKind = Change["kind"];
 
 // PLA-133: kinds that only write the project's settings.
@@ -177,10 +182,22 @@ async function applyOne(x: Ctx, c: Change): Promise<{ undo: string | null; note?
   const { db, p } = x;
   switch (c.kind) {
     case "config": {
-      const allowed = new Set(["commits", "deps", "envs", "required_checks", "rules", "merge"]);
+      const allowed = new Set(["commits", "deps", "envs", "required_checks", "rules", "merge", "meanings", "risks", "kept_flows"]);
       const bad = Object.keys(c.patch).find((k) => !allowed.has(k));
       if (bad) throw new ToolError("CAMINO_CHANGE_INVALID", { field: bad });
-      await patchConfig(db, p, (cfg) => ({ ...cfg, ...(c.patch as CaminoConfig) }));
+      // PLA-I78-8/10: meanings, accepted risks and kept workflows have a fixed shape; a risk's date is the server's.
+      for (const k of ["meanings", "risks", "kept_flows"] as const) {
+        if (k in c.patch && !EXTRA[k].safeParse(c.patch[k]).success) throw new ToolError("CAMINO_CHANGE_INVALID", { field: k });
+      }
+      const nowIso = x.deps.now().toISOString();
+      await patchConfig(db, p, (cfg) => {
+        const patch = { ...(c.patch as CaminoConfig) };
+        if (patch.risks) {
+          const was = cfg.risks ?? {};
+          patch.risks = Object.fromEntries(Object.entries(patch.risks).map(([id, r]) => [id, { ...r, by: "owner" as const, at: was[id] && was[id]!.fp === r.fp && was[id]!.reason === r.reason ? was[id]!.at : nowIso }]));
+        }
+        return { ...cfg, ...patch };
+      });
       if (Array.isArray(c.patch.envs)) await mirrorProduction(db, p, c.patch.envs as CaminoEnv[]);
       return { undo: w.undoConfig };
     }

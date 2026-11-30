@@ -12,8 +12,10 @@ import { isMap, isScalar, isSeq, parseDocument, Pair, Scalar, YAMLMap, YAMLSeq, 
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 const TO_STRING = { flowCollectionPadding: false, lineWidth: 0 } as const;
-export type Step = { i: number; name: string | null; uses: string | null; run: string | null; off: boolean; cont: boolean };
-export type Job = { id: string; name: string; timeout: number | null; matrix: string[] | null; cont: boolean; needs: string[]; steps: Step[]; env: string | null; ok: boolean };
+/** PLA-I78-8: note is the comment written right above the step in the YAML. */
+export type Step = { i: number; name: string | null; uses: string | null; run: string | null; off: boolean; cont: boolean; note?: string | null };
+/** PLA-I78-8: services are the job's side containers (postgres, redis…). */
+export type Job = { id: string; name: string; timeout: number | null; matrix: string[] | null; cont: boolean; needs: string[]; steps: Step[]; env: string | null; ok: boolean; services?: string[] };
 export type Workflow = {
   path: string;
   name: string;
@@ -69,7 +71,8 @@ export function readWorkflow(path: string, text: string): Workflow {
       needs: arr(j?.needs),
       env: str(j?.environment) ?? str(j?.environment?.name),
       ok: id === "ci-ok",
-      steps: ((j?.steps ?? []) as any[]).map((s, i) => ({ i, name: str(s?.name), uses: str(s?.uses), run: str(s?.run), off: s?.if === false || s?.if === "${{ false }}" || s?.if === "false" || String(s?.if ?? "").includes(PAUSED), cont: s?.["continue-on-error"] === true })),
+      services: j?.services && typeof j.services === "object" ? Object.keys(j.services) : [],
+      steps: ((j?.steps ?? []) as any[]).map((s, i) => ({ i, name: str(s?.name), uses: str(s?.uses), run: str(s?.run), off: s?.if === false || s?.if === "${{ false }}" || s?.if === "false" || String(s?.if ?? "").includes(PAUSED), cont: s?.["continue-on-error"] === true, note: stepNote(doc, id, i) })),
     };
   });
   const uses = jobs.flatMap((j) => j.steps.map((s) => s.uses).filter((u): u is string => !!u && !u.startsWith("./") && !u.startsWith("docker://")));
@@ -93,6 +96,17 @@ export function readWorkflow(path: string, text: string): Workflow {
     checkNames: jobs.flatMap((j) => (j.matrix ? j.matrix.map((v) => matrixName(j.name, v)) : [j.name])),
     error: null,
   };
+}
+
+/** PLA-I78-8: the comment right above a step (not Plania's own pause note), as one line. */
+function stepNote(doc: Document.Parsed, job: string, i: number): string | null {
+  const seq = doc.getIn(["jobs", job, "steps"], true);
+  if (!isSeq(seq)) return null;
+  const item = (seq as YAMLSeq).items[i] as { commentBefore?: string | null } | undefined;
+  const raw = item?.commentBefore ?? (i === 0 ? (seq as YAMLSeq).commentBefore : null) ?? null;
+  if (!raw || raw.includes(PAUSE_NOTE_MARK)) return null;
+  const t = raw.split("\n").map((l) => l.trim()).filter(Boolean).join(" ").trim();
+  return t ? t.slice(0, 240) : null;
 }
 
 // ---- edits (each returns the new text; untouched lines stay as they were)

@@ -39,6 +39,9 @@ export type EffectiveConfig = {
   deps: DepsSettings;
   envs: CaminoEnv[];
   connections: NonNullable<CaminoConfig["connections"]>;
+  meanings: NonNullable<CaminoConfig["meanings"]>;
+  risks: NonNullable<CaminoConfig["risks"]>;
+  kept_flows: string[];
   /** Where each top value came from: camino (the owner set it here), settings (an older setting), github, default. */
   source: Record<"model" | "branches" | "merge" | "envs" | "commits", "camino" | "settings" | "github" | "default">;
 };
@@ -122,6 +125,9 @@ export function effectiveConfig(s: ProjectSettings, stored: CaminoConfig, github
     deps: { ...DEFAULT_DEPS, ...(stored.deps ?? {}) },
     envs: stored.envs ? withOlderAddress(stored.envs, s) : derivedEnvs(s),
     connections: stored.connections ?? {},
+    meanings: stored.meanings ?? {},
+    risks: stored.risks ?? {},
+    kept_flows: stored.kept_flows ?? [],
     source: {
       model: stored.model ? "camino" : release ? "settings" : "default",
       branches: stored.branches ? "camino" : release ? "settings" : github ? "github" : "default",

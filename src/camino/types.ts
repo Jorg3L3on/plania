@@ -115,7 +115,16 @@ export type CaminoConfig = {
   connections?: Partial<Record<ProviderId, ConnMeta>>;
   /** PLA-I68-6: a destructive migration the owner approved, by repo path → the sha256 of the exact file approved. */
   approvals?: Record<string, string>;
+  /** PLA-I78-8: a workflow step's meaning written in Plania (never in the repo), by step id (path#job#step). */
+  meanings?: Record<string, StepMeaning>;
+  /** PLA-I78-10: workflow warnings the owner accepted, by path#warning. at is the server's; fp the facts it was accepted on. */
+  risks?: Record<string, AcceptedRisk>;
+  /** PLA-I78-9: unused workflows the owner keeps on purpose as a fallback (their warnings stay quiet). */
+  kept_flows?: string[];
 };
+export type StepMeaning = { text: string; by: "owner" | "agent" };
+export const RISK_REASONS = ["github_actions", "no_secrets", "pinning_freezes", "read_only", "other"] as const;
+export type AcceptedRisk = { reason: (typeof RISK_REASONS)[number]; note: string; fp: string; at: string; by: "owner" };
 
 // ---- discovery
 
@@ -185,8 +194,12 @@ export type DiscoveryMac = {
   scripts: string[] | null;
   folders: string[] | null;
   migrations: { dir: string; count: number; tool: string | null } | null;
-  /** PLA-I68-5: the package manager the lockfile names (absent in reads made before). */
+  /** PLA-I68-5: the package manager the lockfile in this folder names (absent in reads made before). PLA-I78-7: the
+   * screen trusts the repo's own files and workflows first; a lockfile here may be untracked. */
   pm?: "npm" | "pnpm" | "yarn" | null;
+  /** PLA-I78-8: each package.json script's command, and the first comment of the file it runs (when it runs one). */
+  script_cmds?: Record<string, string> | null;
+  script_notes?: Record<string, string> | null;
 };
 
 export type Discovery = { checked_at: string; took_ms: number; github: DiscoveryGithub; mac: DiscoveryMac };

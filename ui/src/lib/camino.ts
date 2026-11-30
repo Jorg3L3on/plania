@@ -7,6 +7,7 @@ import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
 import { envFocus } from "./camino-entornos.js";
 import { pruebasWords } from "./camino-pruebas-words.js";
+import { openWarnings } from "./camino-flujos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
@@ -674,6 +675,9 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     }
     const requiredByRule = g.rules.list.some((rs) => rs.enforcement === "active" && rs.required_checks.length && ruleCovers(rs.branches, pub, g.repo.default_branch));
     if (g.workflows.length && !requiredByRule && !(c.required_checks[pub]?.length)) add(`nothing-required:${pub}`, "warn", "ci", w.f.nothingRequired(pub), { label: w.fix.ci, go: "ci" });
+    // PLA-I78-10: workflow warnings count here until fixed or accepted; an unused or kept workflow's do not.
+    const wfw = openWarnings(r, now);
+    if (wfw.length) add("wf-warnings", "warn", "ci", w.f.wfWarnings(wfw.length), { label: w.fix.ci, go: "ci" });
     // PLA-I78-4/6: alerts off where they are free, the permission that is missing, open alerts by severity.
     const sec = g.security;
     if (sec) {
