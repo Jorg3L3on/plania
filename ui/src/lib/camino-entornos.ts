@@ -138,14 +138,33 @@ export function detectedWhen(e: CaminoEnv, r: Pick<CaminoRead, "discovery" | "se
 export function detectedOf(e: CaminoEnv, r: Pick<CaminoRead, "discovery" | "settings">, language: Language = getLanguage()): Detected {
   const w = words(ENTORNOS_WORDS, language).src;
   const out: Detected = {};
-  const own = r.discovery?.mac.postgres?.own;
+  const own = r.discovery?.mac?.postgres?.own;
   const d = e.database;
-  const at = r.discovery?.mac.postgres?.own_at;
+  const at = r.discovery?.mac?.postgres?.own_at;
   if (own && d?.provider === "local_postgres" && d.name === own && (!at?.port || (d.port ?? 5432) === at.port || (d.port == null && at.port === 5432))) out.db = { value: fieldValue(e, "db"), from: w.envFile };
   const when = detectedWhen(e, r);
   if (when) out.when = { value: when.value, from: when.file ?? w.publicar };
+  // PLA-I79-7: a health route the branch's code serves.
+  const facts = e.runs.kind === "branch" ? r.discovery?.repo?.[e.runs.branch] : null;
+  if (facts?.ok && e.health.url && facts.health.includes(e.health.url)) out.health = { value: e.health.url, from: w.code(e.runs.kind === "branch" ? e.runs.branch : "") };
   return out;
 }
+
+/** PLA-I79-7: the health route to suggest: the first one the branch's code serves, or null (never a made-up one). */
+export function healthSuggestion(e: CaminoEnv, r: Pick<CaminoRead, "discovery">): string | null {
+  const facts = e.runs.kind === "branch" ? r.discovery?.repo?.[e.runs.branch] : null;
+  return facts?.ok ? (facts.health[0] ?? null) : null;
+}
+
+/** The pages to offer: El Probador's (marked when they need a session; production never gets those), "/" and the
+ * ones the owner typed. */
+export function pageChoices(e: CaminoEnv, r: Pick<CaminoRead, "settings">): { path: string; session: boolean; offered: boolean }[] {
+  const session = new Set(r.settings.capture_session_pages ?? []);
+  const prod = e.kind === "produccion";
+  const all = [...new Set(["/", ...(r.settings.capture_pages ?? []), ...e.health.pages])];
+  return all.map((path) => ({ path, session: session.has(path), offered: !(prod && session.has(path)) || e.health.pages.includes(path) }));
+}
+export const isPath = (s: string) => /^\/[^\s?#]{0,200}$/.test(s);
 
 export type Evidence = { ok: true; table: string; total: number; test: number; other: number } | { ok: false; reason: string };
 /** The line under «Datos»: counts only, and what they suggest against the data the environment says it has. */
@@ -331,6 +350,7 @@ export const ENTORNOS_WORDS = defineWords({
       settings: "de los ajustes del proyecto",
       envFile: "archivo .env del proyecto",
       publicar: "Publicar",
+      code: (b: string) => `el código de ${b}`,
       on: (d: string) => `el ${d}`,
     },
     evidence: {
@@ -411,7 +431,23 @@ export const ENTORNOS_WORDS = defineWords({
     missing: (n: string) => `falta ${n}`,
     health: "Comprobar que abre",
     healthUrl: "Dirección de salud",
-    healthHint: "responde en menos de 5 s y revisa la base",
+    healthHint: "una ruta de la app que responde en menos de 5 s",
+    healthSeen: (p: string) => `Usar ${p} (está en el código)`,
+    healthNone: "No encontré una ruta de salud en el código de esta rama.",
+    pageSession: "necesita sesión",
+    pageSessionProd: "Producción solo abre páginas sin sesión.",
+    pageAdd: "Agregar",
+    pagePath: "Otra ruta, por ejemplo /precios",
+    pageBad: "Una ruta empieza con / y no lleva espacios.",
+    check: "Comprobar ahora",
+    checking: "Comprobando…",
+    checkNote: "Solo lee: abre cada dirección una vez, sin sesión, y no guarda nada.",
+    checkNoUrl: "Escribe la dirección para comprobarla.",
+    checkWhat: { url: "Dirección", health: "Salud", page: "Página" } as Record<string, string>,
+    checkResult: { ok: "abre", protected: "protegida: pide iniciar sesión", redirect: "redirige", error: "error", down: "no responde" } as Record<string, string>,
+    checkAt: (t: string) => `Comprobado a las ${t}`,
+    checkAlias: (u: string) => `La dirección pública del servicio es ${u}. ¿Usarla?`,
+    useAlias: "Usar esta",
     pages: "Páginas que abrir después de publicar",
     pagesHint: "de las páginas que ya conoce El Probador",
     freeze: "No publicar viernes después de las 18:00",
@@ -509,6 +545,7 @@ export const ENTORNOS_WORDS = defineWords({
       settings: "from the project's settings",
       envFile: "the project's .env file",
       publicar: "Release",
+      code: (b: string) => `${b}'s code`,
       on: (d: string) => `on ${d}`,
     },
     evidence: {
@@ -587,7 +624,23 @@ export const ENTORNOS_WORDS = defineWords({
     missing: (n: string) => `missing ${n}`,
     health: "Check that it opens",
     healthUrl: "Health address",
-    healthHint: "answers in under 5 s and checks the database",
+    healthHint: "an app route that answers in under 5 s",
+    healthSeen: (p: string) => `Use ${p} (it is in the code)`,
+    healthNone: "No health route in this branch's code.",
+    pageSession: "needs a session",
+    pageSessionProd: "Production only opens pages with no session.",
+    pageAdd: "Add",
+    pagePath: "Another path, e.g. /pricing",
+    pageBad: "A path starts with / and has no spaces.",
+    check: "Check now",
+    checking: "Checking…",
+    checkNote: "Read only: opens each address once, signed out, and stores nothing.",
+    checkNoUrl: "Write the address to check it.",
+    checkWhat: { url: "Address", health: "Health", page: "Page" } as Record<string, string>,
+    checkResult: { ok: "opens", protected: "protected: asks to sign in", redirect: "redirects", error: "error", down: "does not answer" } as Record<string, string>,
+    checkAt: (t: string) => `Checked at ${t}`,
+    checkAlias: (u: string) => `The service's public address is ${u}. Use it?`,
+    useAlias: "Use it",
     pages: "Pages to open after releasing",
     pagesHint: "from the pages El Probador already knows",
     freeze: "No releases on Friday after 18:00",

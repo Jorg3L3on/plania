@@ -548,6 +548,68 @@ describe("PLA-I79-6: the database picker by server and port", () => {
   });
 });
 
+describe("PLA-I79-7: address, health and pages that are checked", () => {
+  test("#1 a repo with src/app/api/health/route.ts suggests /api/health; none is made up", async () => {
+    const g = fakeGh(BUILD_SCRIPT_REPO);
+    const facts = await RF.readRepoFacts(g.api, "acme/tienda", "main", g.sha, new Date());
+    const env = vercelProd("build");
+    const r = { discovery: { repo: { main: facts } } } as never;
+    assert.equal(E.healthSuggestion(env, r), "/api/health");
+    assert.equal(E.healthSuggestion(env, { discovery: { repo: { main: { ...facts, health: [] } } } } as never), null);
+    const withHealth = { ...env, health: { url: "/api/health", pages: [] } };
+    assert.equal(E.detectedOf(withHealth, { ...(r as Json), settings: {} } as never, "es").health!.from, "el código de main");
+    assert.deepEqual(RF.healthRoutes(["app/(site)/api/healthz/route.ts", "pages/api/status.ts", "src/app/api/users/route.ts"]), ["/api/status", "/api/healthz"]);
+  });
+
+  test("#2 #5 an address that redirects to a login host is protected; «Comprobar ahora» shows status and time per item, only GETs, nothing stored", async () => {
+    const { checkEnv, isLoginRedirect } = await import("../src/camino/check.js");
+    const calls: { url: string; method?: string; redirect?: string; headers?: Json }[] = [];
+    let t = 1000;
+    const fetch = async (url: string, init?: Json) => {
+      calls.push({ url, method: init?.method, redirect: init?.redirect, headers: init?.headers });
+      t += 40;
+      if (url === "https://tienda-team.vercel.app/") return { status: 302, headers: { get: (n: string) => (n === "location" ? "https://vercel.com/sso-api?url=x&nonce=y" : null) }, json: async () => ({}) };
+      if (url.endsWith("/api/health")) return { status: 200, headers: { get: () => null }, json: async () => ({}) };
+      return { status: 404, headers: { get: () => null }, json: async () => ({}) };
+    };
+    const env = { ...vercelProd("build"), url: "https://tienda-team.vercel.app/", health: { url: "/api/health", pages: ["/precios"] } };
+    const out = await checkEnv(env, fetch as never, "https://tienda.vercel.app", () => t);
+    assert.deepEqual(out.items.map((i) => [i.what, i.status, i.result]), [["url", 302, "protected"], ["health", 200, "ok"], ["page", 404, "error"]]);
+    assert.ok(out.items.every((i) => typeof i.ms === "number"));
+    assert.equal(out.items[0]!.location, "https://vercel.com/sso-api", "no query string kept");
+    assert.equal(out.suggestion, "https://tienda.vercel.app");
+    assert.ok(calls.every((c) => c.method === "GET" && c.redirect === "manual" && !c.headers?.Cookie && !c.headers?.Authorization));
+    assert.equal(isLoginRedirect("/login?next=/", "https://x.example.com"), true);
+    assert.equal(isLoginRedirect("https://www.example.com/", "https://example.com"), false);
+    // Through the route: the stored environment, nothing written.
+    const before = await version();
+    const read = await caminoRead(db, SLUG);
+    await applyChanges(db, SLUG, { version: before, changes: [{ kind: "config", label: "x", patch: { envs: [...read.config.envs.filter((x) => x.id !== env.id), env] } } as never] });
+    const saved = { ...caminoDeps };
+    Object.assign(caminoDeps, { fetch });
+    try {
+      const v = await version();
+      const res = await post(`/projects/${SLUG}/camino/check`, { env: env.id });
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as Json;
+      assert.deepEqual(body.items.map((i: Json) => i.result), ["protected", "ok", "error"]);
+      assert.equal(await version(), v, "nothing is written");
+    } finally {
+      Object.assign(caminoDeps, saved);
+    }
+  });
+
+  test("#3 #4 a path can be typed; pages that need a session are marked and production does not offer them", () => {
+    assert.ok(E.isPath("/precios"));
+    assert.ok(!E.isPath("precios") && !E.isPath("/a b"));
+    const r = { settings: { capture_pages: ["/", "/panel", "/login"], capture_session_pages: ["/panel"] } } as never;
+    const copy = E.newEnv([], "permanente", "Copia", "sandbox");
+    assert.deepEqual(E.pageChoices(copy, r).map((c) => [c.path, c.session, c.offered]), [["/", false, true], ["/panel", true, true], ["/login", false, true]]);
+    const prod = { ...vercelProd("build"), health: { url: null, pages: ["/precios"] } };
+    assert.deepEqual(E.pageChoices(prod, r).map((c) => [c.path, c.session, c.offered]), [["/", false, true], ["/panel", true, false], ["/login", false, true], ["/precios", false, true]]);
+  });
+});
+
 function await_fs() {
   // node:fs, loaded at module level for the describe body.
   return FS;

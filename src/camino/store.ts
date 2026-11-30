@@ -24,6 +24,8 @@ import { isLocalHost } from "./evidence.js";
 import { isLeftover } from "./mac.js";
 import { readBranches } from "./repo-facts.js";
 import { appliedFor, type Applied } from "./applied.js";
+import { checkEnv, type CheckOut } from "./check.js";
+import { listFor } from "./envs.js";
 import { runActionlint, type Actionlint } from "./actionlint.js";
 import type { HttpFetch } from "./providers.js";
 import type { CaminoConfig, Discovery, ProviderId } from "./types.js";
@@ -142,6 +144,19 @@ export async function appliedForEnv(db: Db, p: Project, envId: string, deps: Cam
   const facts = branch ? row.discovery?.repo?.[branch] : null;
   const tool = (facts?.ok ? facts.migrations?.tool : null) ?? row.discovery?.mac.migrations?.tool ?? null;
   return appliedFor(p, env, tool, serversFor(p, deps), deps.fetch);
+}
+
+/** PLA-I79-7: «Comprobar ahora» for one environment, as stored, with the host's public alias when Vercel lists one. */
+export async function checkForEnv(db: Db, p: Project, envId: string, deps: CaminoDeps = caminoDeps): Promise<CheckOut> {
+  const row = await caminoRow(db, p.id);
+  const env = effectiveConfig(p.settings, row.config, null).envs.find((e) => e.id === envId);
+  if (!env) return { at: deps.now().toISOString(), items: [], suggestion: null };
+  let alias: string | null = null;
+  if (env.server.provider === "vercel" && env.server.project) {
+    const l = await listFor(p, "vercel", deps.fetch, {}).catch(() => null);
+    alias = l?.items.find((x) => x.name === env.server.project || x.id === env.server.project)?.url ?? null;
+  }
+  return checkEnv(env, deps.fetch, alias, () => deps.now().getTime());
 }
 
 /** Runs discovery and stores it. Errors become the discovery's own ok:false, never a throw. */
@@ -284,7 +299,7 @@ export type CaminoRead = {
   title: string;
   version: number;
   config: EffectiveConfig;
-  settings: { repo: string | null; folder: string | null; no_code: boolean; release: { from: string; into: string; env: string; mode: "command" | "merge"; prod_migrations: string | null } | null; capture: boolean; capture_pages: string[]; vercel: boolean;
+  settings: { repo: string | null; folder: string | null; no_code: boolean; release: { from: string; into: string; env: string; mode: "command" | "merge"; prod_migrations: string | null } | null; capture: boolean; capture_pages: string[]; capture_session_pages?: string[]; vercel: boolean;
     // PLA-133: the four settings Camino edits since they left Ajustes › Avanzado, as stored (null: the default holds).
     start_branch: string | null; start_default: string; github_token_env: string | null; release_on: "env" | "branch" | null; release_target: string | null;
     vercel_config: { project_id: string; team_id: string | null; token_env: string | null; targets: Record<string, string> | null } | null };
@@ -333,6 +348,8 @@ export async function caminoRead(db: Db, slug: string): Promise<CaminoRead> {
       release: s.release ? { from: s.release.from, into: s.release.into, env: s.release.env, mode: s.release.mode ?? "command", prod_migrations: s.release.prod_migrations ?? null } : null,
       capture: !!s.capture,
       capture_pages: [...new Set((s.capture?.pages ?? []).map((x) => x.path))],
+      // PLA-I79-7: the pages El Probador opens signed in; production never offers them.
+      capture_session_pages: [...new Set((s.capture?.pages ?? []).filter((x) => x.session).map((x) => x.path))],
       vercel: !!s.vercel,
       start_branch: s.start_branch ?? null,
       start_default: startBranchOf({}),

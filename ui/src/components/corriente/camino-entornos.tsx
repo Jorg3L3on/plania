@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, serviceName } from "@/lib/camino";
-import { DATA_OPTS, dbOptions, detectedOf, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
+import { DATA_OPTS, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
@@ -258,7 +258,6 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   const example = mac?.env_example ?? [];
   const have = vars.data?.connected ? vars.data.names : (present ?? e.vars);
   const diff = varsDiff(example, have);
-  const pages = ["/", ...(r.settings.capture_pages ?? [])];
   const who = whoMigrates(e);
   // PLA-158 (F-25): a database service with a saved key counts as known for production's recommendation.
   const knownDb = (Object.keys(r.config.connections) as ProviderId[]).find((p) => cat.find((s) => s.id === p)?.kind === "db") ?? null;
@@ -655,29 +654,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
         )}
       </Blk>
 
-      {e.kind !== "versiones" && (
-        <Blk cap={w.health}>
-          <label className="cam-field">
-            <span className="cam-lab">
-              {w.healthUrl} <i>{w.healthHint}</i> <SrcTag s={src.health} />
-            </span>
-            <input key={`h-${cambios.epoch}`} className="cor-input cor-mono" defaultValue={e.health.url ?? ""} onBlur={(ev) => (ev.target.value.trim() || null) !== e.health.url && set({ health: { ...e.health, url: ev.target.value.trim() || null } })} placeholder="/api/salud" data-campo="salud" />
-          </label>
-          <div className="cam-field">
-            <span className="cam-lab">
-              {w.pages} <i>{w.pagesHint}</i> <SrcTag s={src.pages} />
-            </span>
-            <div className="cam-chips" role="group" aria-label={w.pages}>
-              {[...new Set([...pages, ...e.health.pages])].map((pg) => (
-                <button key={pg} type="button" className="cam-pill" aria-pressed={e.health.pages.includes(pg)} onClick={() => set({ health: { ...e.health, pages: e.health.pages.includes(pg) ? e.health.pages.filter((x) => x !== pg) : [...e.health.pages, pg] } })}>
-                  {pg}
-                </button>
-              ))}
-            </div>
-          </div>
-          {prod && <Tg on={e.freeze} title={<>{w.freeze} <SrcTag s={src.freeze} /></>} sub={w.freezeSub} onClick={() => set({ freeze: !e.freeze })} data-control="congelar" />}
-        </Blk>
-      )}
+      {e.kind !== "versiones" && <Salud r={r} e={e} set={set} prod={prod} src={src} />}
 
       <Blk cap={w.whoPublishes}>
         <p className="cam-line">{w.onlyYou}</p>
@@ -704,6 +681,103 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
       </Blk>
       </Experto>
     </Ed>
+  );
+};
+
+/** PLA-I79-7: the health route (the one the code serves is suggested, never a made-up one), the pages to open (typed
+ * paths too; the ones that need a session are marked and production does not offer them), and «Comprobar ahora». */
+const Salud = ({ r, e, set, prod, src }: { r: CaminoRead; e: CaminoEnv; set: (p: Partial<CaminoEnv>) => void; prod: boolean; src: ReturnType<typeof envSources> }) => {
+  const w = entornosWords();
+  const seen = healthSuggestion(e, r);
+  const [path, setPath] = useState("");
+  const [bad, setBad] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<Awaited<ReturnType<typeof api.caminoCheck>> | null>(null);
+  useEffect(() => setOut(null), [e.id]);
+  const facts = e.runs.kind === "branch" ? r.discovery?.repo?.[e.runs.branch] : null;
+  const choices = pageChoices(e, r);
+  const togglePage = (pg: string) => set({ health: { ...e.health, pages: e.health.pages.includes(pg) ? e.health.pages.filter((x) => x !== pg) : [...e.health.pages, pg] } });
+  return (
+    <Blk cap={w.health}>
+      <label className="cam-field">
+        <span className="cam-lab">
+          {w.healthUrl} <i>{w.healthHint}</i> <SrcTag s={src.health} />
+        </span>
+        <input key={`h-${e.health.url ?? ""}`} className="cor-input cor-mono" defaultValue={e.health.url ?? ""} onBlur={(ev) => (ev.target.value.trim() || null) !== e.health.url && set({ health: { ...e.health, url: ev.target.value.trim() || null } })} placeholder={seen ?? ""} data-campo="salud" />
+        {seen && seen !== e.health.url ? (
+          <Btn kind="link" small onClick={() => set({ health: { ...e.health, url: seen } })} data-control="usar-salud">
+            {w.healthSeen(seen)}
+          </Btn>
+        ) : !seen && facts?.ok ? (
+          <span className="cam-hint">{w.healthNone}</span>
+        ) : null}
+      </label>
+      <div className="cam-field">
+        <span className="cam-lab">
+          {w.pages} <i>{w.pagesHint}</i> <SrcTag s={src.pages} />
+        </span>
+        <div className="cam-chips" role="group" aria-label={w.pages}>
+          {choices
+            .filter((c) => c.offered)
+            .map((c) => (
+              <button key={c.path} type="button" className="cam-pill" aria-pressed={e.health.pages.includes(c.path)} onClick={() => togglePage(c.path)} data-pagina={c.path}>
+                {c.path}
+                {c.session ? ` · ${w.pageSession}` : ""}
+              </button>
+            ))}
+        </div>
+        {prod && choices.some((c) => c.session) && <span className="cam-hint">{w.pageSessionProd}</span>}
+        <form
+          className="cam-add-form"
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            const v = path.trim();
+            if (!isPath(v)) return setBad(true);
+            setBad(false);
+            setPath("");
+            if (!e.health.pages.includes(v)) togglePage(v);
+          }}
+        >
+          <input className="cor-input cor-mono" value={path} onChange={(ev) => setPath(ev.target.value)} placeholder={w.pagePath} aria-label={w.pagePath} data-campo="pagina-libre" />
+          <Btn kind="secondary" small type="submit" disabled={!path.trim()} data-control="agregar-pagina">
+            {w.pageAdd}
+          </Btn>
+        </form>
+        {bad && <span className="cam-hint bad-t" role="alert">{w.pageBad}</span>}
+      </div>
+      <div className="cam-field" data-comprobar>
+        <div className="cam-acts">
+          <Btn kind="secondary" small disabled={busy || !e.url} onClick={() => (setBusy(true), api.caminoCheck(r.slug, e.id).then(setOut).finally(() => setBusy(false)))} data-control="comprobar-ahora">
+            {busy ? w.checking : w.check}
+          </Btn>
+          <span className="cam-hint">{e.url ? w.checkNote : w.checkNoUrl}</span>
+        </div>
+        {out && (
+          <>
+            <ul className="cam-verbs" data-comprobado={out.items.length}>
+              {out.items.map((it) => (
+                <li key={`${it.what}-${it.url}`} data-resultado={it.result}>
+                  <span className={it.result === "ok" ? "ok-t" : "warn-t"} aria-hidden>{it.result === "ok" ? "✓" : "!"}</span>
+                  {w.checkWhat[it.what]} <span className="cor-mono">{it.url.replace(/^https?:\/\//, "")}</span> · {it.status ?? "—"} · {w.checkResult[it.result]}
+                  {it.ms !== null ? ` · ${it.ms} ms` : ""}
+                  {it.location && it.result !== "ok" ? <span className="cam-hint"> → {it.location.replace(/^https?:\/\//, "")}</span> : null}
+                </li>
+              ))}
+            </ul>
+            <span className="cam-hint">{w.checkAt(new Date(out.at).toLocaleTimeString())}</span>
+            {out.suggestion && (
+              <p className="cam-hint warn-t" data-alias>
+                {w.checkAlias(out.suggestion)}{" "}
+                <Btn kind="link" small onClick={() => set({ url: out.suggestion })} data-control="usar-alias">
+                  {w.useAlias}
+                </Btn>
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {prod && <Tg on={e.freeze} title={<>{w.freeze} <SrcTag s={src.freeze} /></>} sub={w.freezeSub} onClick={() => set({ freeze: !e.freeze })} data-control="congelar" />}
+    </Blk>
   );
 };
 

@@ -325,6 +325,8 @@ export const api = {
     request<{ ok: true; table: string; total: number; test: number; other: number } | { ok: false; reason: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/data-evidence`, { database, port }),
   caminoApplied: (slug: string, env: string) =>
     request<{ ok: true; count: number; source: "local" | "neon"; where: string } | { ok: false; reason: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/applied`, { env }),
+  caminoCheck: (slug: string, env: string) =>
+    request<{ at: string; items: { what: "url" | "health" | "page"; url: string; status: number | null; ms: number | null; result: "ok" | "protected" | "redirect" | "error" | "down"; location: string | null }[]; suggestion: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/check`, { env }),
   caminoRemoveKey: (slug: string, provider: string) => request<{ removed: true }>("DELETE", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}`),
   ajustesCodigo: (slug: string, input: { version: number; repo_path?: string; github_repo?: string; no_code?: true }) =>
     request<Ajustes>("PUT", `/company/projects/${encodeURIComponent(slug)}/settings/code`, input),
