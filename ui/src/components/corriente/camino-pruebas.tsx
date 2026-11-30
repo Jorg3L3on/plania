@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { AUTO_PATCH_YML, dependabotYml, edits, fixEdit, flaky, minutesOf, newWorkflow, readWorkflow, requiredIn, runOf, UNSAFE_SCRIPT, warnings, type DepsForm, type Workflow } from "@/lib/camino-ci";
 import { pruebasWords } from "@/lib/camino-pruebas-words";
 import { agoText, baseBranch, baseBranches, caminoWords, githubStale, openProposalFor, protectedOn } from "@/lib/camino";
+import { blockedOpen, landingOf, leftover, newRules, producers, proofOf, recommendGroups, recommendRequired, refusedPushes, requirable, ruleWords, rulesetsOn, todayOf, type Proof, type RuleWord } from "@/lib/camino-exigir";
 import type { Staged } from "@/lib/camino-cambios";
 import type { BranchRule, CaminoRead } from "@/lib/camino-types";
 import { Btn } from "./parts";
@@ -33,20 +34,28 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
   const [open, setOpen] = useState(false);
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const nw = useNewWorkflow(r, cambios);
-  const ex = caminoWords().expert.ci;
+  const req = useRequire(r, cambios);
   const nWf = g?.workflows.length ?? 0;
-  const base = baseBranch(r);
   const required = requiredNames(r);
+  // PLA-I78-1: the recommendation is built from proof: every check that showed on all recent PRs into a branch.
+  const rec = recommendRequired(r, baseBranches(r));
+  const groups = recommendGroups(rec);
+  const seeFlow = (path: string) => {
+    setTab("flujos");
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-flujo="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" }));
+  };
+  const lines = !nWf ? [caminoWords().expert.ci.none] : [caminoWords().expert.ci.have(nWf), ...(required.length ? [] : groups.length ? groups.map((x) => w.recRequire(w.quoted(x.names), x.bases)) : [w.recNothing])];
   return (
     <Ed id="ci" title={caminoWords().sections.ci} lead={w.lead}>
       {/* PLA-I70-47: the recommendation first; the tabs wait behind «Modo experto». */}
       <Recom
-        lines={nWf ? [ex.have(nWf), ...(required.length ? [] : [ex.require(g?.checks[0]?.name ?? "ci-ok", base)])] : [ex.none]}
+        lines={lines}
         done={!!g && nWf > 0 && required.length > 0}
-        disabled={githubStale(r) || nw.making}
+        disabled={githubStale(r) || nw.making || (nWf > 0 && !groups.length)}
         onUse={() => {
           if (!nWf) void nw.make();
           else {
+            req.set(rec);
             setTab("exigir");
             setOpen(true);
           }
@@ -75,7 +84,7 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
       </div>
       <div role="tabpanel" aria-label={w.tabs[tab]}>
         {tab === "flujos" && <Flujos r={r} cambios={cambios} />}
-        {tab === "exigir" && <Exigir r={r} cambios={cambios} />}
+        {tab === "exigir" && <Exigir r={r} cambios={cambios} req={req} onSeeFlow={seeFlow} />}
         {tab === "corridas" && <Corridas r={r} />}
         {tab === "deps" && <Deps r={r} cambios={cambios} />}
       </div>
@@ -374,100 +383,103 @@ const WorkflowCard = ({ r, cambios, path, original, stage }: { r: CaminoRead; ca
   );
 };
 
-// ---- Exigir
-const Exigir = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
-  const w = pruebasWords().exigir;
+// ---- Exigir (PLA-I78-1/2/11: one door per destination branch, every check with its proof)
+type Ask = { names: string[]; pr: boolean; nodel: boolean };
+/** Staging for Exigir, shared by the tab and «Usar lo recomendado». A tick that would create a ruleset asks first. */
+function useRequire(r: CaminoRead, cambios: Cambios) {
   const g = r.discovery?.github.ok ? r.discovery.github : null;
-  const cols = [...new Set([r.config.branches.integration, r.config.branches.published].filter((b): b is string => !!b))];
+  const [ask, setAsk] = useState<Record<string, Ask>>({});
   const staged = (cambios.staged("required") as { patch: { required_checks: Record<string, string[]> } } | undefined)?.patch.required_checks;
   const req = staged ?? r.config.required_checks;
   const fromRules = (b: string) => g?.rules.list.filter((x) => x.enforcement === "active" && x.branches.includes(b)).flatMap((x) => x.required_checks) ?? [];
   const current = (b: string) => req[b] ?? fromRules(b);
   const priv = !!g && !g.rules.available;
-  const noAdmin = !!g && !g.repo.admin && !priv;
-  const okPending = !g?.checks.some((c) => c.name === "ci-ok") && (cambios.items.some((x) => x.change.kind === "file_pr" && String((x.change as { content?: string }).content ?? "").includes("ci-ok:")) || g?.workflow_files.some((f) => /\n\s{2}ci-ok:/.test(f.text)));
   // PLA-I70-13: what is staged is computed from the original read, so ticking and unticking leaves nothing behind.
   const orig = (b: string) => r.config.required_checks[b] ?? fromRules(b);
   const same = (x: string[], y: string[]) => x.length === y.length && x.every((n) => y.includes(n));
-  const toggle = (b: string, name: string, on: boolean) => {
-    const list = current(b);
-    const nextList = on ? [...new Set([...list, name])] : list.filter((x) => x !== name);
-    const next = { ...req, [b]: nextList };
-    const label = pruebasWords().label.required(b);
+  const stagedRule = (b: string) => (cambios.staged(`rule:${b}`) as { rule: BranchRule } | undefined)?.rule;
+  const write = (lists: Record<string, string[]>, rules: Record<string, BranchRule | null>) => {
+    const next = { ...req, ...lists };
+    const label = pruebasWords().label.required(Object.keys(lists).join(", "));
     if (Object.keys(next).every((k) => same(next[k]!, orig(k)))) cambios.drop("required");
     else cambios.stage({ key: "required", change: { kind: "config", label, patch: { required_checks: next } }, dest: "plania", from: Object.entries(r.config.required_checks).map(([k, v]) => `${k}: ${v.join(", ") || "—"}`).join(" · ") || "—", to: Object.entries(next).map(([k, v]) => `${k}: ${v.join(", ") || "—"}`).join(" · ") });
     // On a repo with rules, the branch's ruleset carries the checks (applied after the record, in the set's order).
     if (priv) return;
-    if (same(nextList, orig(b))) return cambios.drop(`rule:${b}`);
-    const rule = (cambios.staged(`rule:${b}`) as { rule: BranchRule } | undefined)?.rule ?? r.config.rules[b] ?? DEFAULT_RULE;
-    const protects = !!r.config.rules[b]?.on || protectedOn(r, b);
     const pw = pruebasWords();
-    cambios.stage({ key: `rule:${b}`, change: { kind: "ruleset", label: protects ? pw.label.rule(b) : pw.label.protectRequire(b, nextList.join(", ") || "—"), branch: b, rule: { ...rule, on: true } }, dest: "github", from: orig(b).join(", ") || "—", to: nextList.join(", ") || "—" });
+    for (const [b, nextList] of Object.entries(lists)) {
+      if (same(nextList, orig(b))) {
+        cambios.drop(`rule:${b}`);
+        continue;
+      }
+      const rule = rules[b] ?? stagedRule(b) ?? r.config.rules[b] ?? DEFAULT_RULE;
+      const protects = !!r.config.rules[b]?.on || protectedOn(r, b);
+      cambios.stage({ key: `rule:${b}`, change: { kind: "ruleset", label: protects ? pw.label.rule(b) : pw.label.protectRequire(b, nextList.join(", ") || "—"), branch: b, rule: { ...rule, on: true } }, dest: "github", from: orig(b).join(", ") || "—", to: nextList.join(", ") || "—" });
+    }
   };
+  /** PLA-I78-2: a branch whose first tick creates a Plania ruleset: confirm what it brings before staging. */
+  const needsAsk = (b: string) => !priv && landingOf(r, b).kind === "new" && !stagedRule(b) && !r.config.rules[b]?.on;
+  const set = (wanted: Record<string, string[]>) => {
+    const now: Record<string, string[]> = {};
+    const asks: Record<string, Ask> = { ...ask };
+    for (const [b, list] of Object.entries(wanted)) {
+      if (needsAsk(b) && list.length && !same(list, orig(b))) asks[b] = { names: list, pr: asks[b]?.pr ?? true, nodel: asks[b]?.nodel ?? true };
+      else {
+        delete asks[b];
+        now[b] = list;
+      }
+    }
+    setAsk(asks);
+    if (Object.keys(now).length) write(now, {});
+  };
+  const toggle = (b: string, name: string, on: boolean) => {
+    const list = ask[b]?.names ?? current(b);
+    set({ [b]: on ? [...new Set([...list, name])] : list.filter((x) => x !== name) });
+  };
+  const confirm = (b: string) => {
+    const a = ask[b];
+    if (!a) return;
+    write({ [b]: a.names }, { [b]: { on: true, pr: a.pr, nodel: a.nodel, agents: false } });
+    setAsk((x) => {
+      const y = { ...x };
+      delete y[b];
+      return y;
+    });
+  };
+  const cancel = (b: string) =>
+    setAsk((x) => {
+      const y = { ...x };
+      delete y[b];
+      return y;
+    });
+  return { current: (b: string) => ask[b]?.names ?? current(b), orig, ask, setAsk, set, toggle, confirm, cancel, priv };
+}
+
+const Exigir = ({ r, cambios, req, onSeeFlow }: { r: CaminoRead; cambios: Cambios; req: ReturnType<typeof useRequire>; onSeeFlow: (path: string) => void }) => {
+  const w = pruebasWords().exigir;
+  const g = r.discovery?.github.ok ? r.discovery.github : null;
+  const cols = baseBranches(r);
+  const noAdmin = !!g && !g.repo.admin && !req.priv;
+  const okPending = !g?.checks.some((c) => c.name === "ci-ok") && (cambios.items.some((x) => x.change.kind === "file_pr" && String((x.change as { content?: string }).content ?? "").includes("ci-ok:")) || g?.workflow_files.some((f) => /\n\s{2}ci-ok:/.test(f.text)));
+  const made = producers(r);
+  const produced = Object.keys(made);
   return (
     <div className="cam-exigir">
-      <p className="cam-hint">{w.lead}</p>
-      <div className="cam-tw" tabIndex={0} role="region" aria-label={w.require}>
-        <table className="cam-tbl" data-exigir>
-          <thead>
-            <tr>
-              <th scope="col">{w.check}</th>
-              <th scope="col">{w.source}</th>
-              <th scope="col">{w.last}</th>
-              {cols.map((b) => (
-                <th key={b} scope="col">
-                  {w.into(b)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {okPending && (
-              <tr data-prueba="ci-ok">
-                <td className="cor-mono">ci-ok</td>
-                <td>{w.pendingSrc}</td>
-                <td>—</td>
-                {cols.map((b) => (
-                  <td key={b} className="cam-hint">
-                    {w.pending}
-                  </td>
-                ))}
-              </tr>
-            )}
-            {(g?.checks ?? []).map((c) => (
-              <tr key={c.name} data-prueba={c.name}>
-                <td className="cor-mono">{c.name}</td>
-                <td>{c.app ?? "—"}</td>
-                <td>{agoText(c.last_at, new Date())}</td>
-                {cols.map((b) => (
-                  <td key={b}>
-                    {c.branches.includes(b) ? (
-                      <label className="cam-check">
-                        <input type="checkbox" checked={current(b).includes(c.name)} onChange={(e) => toggle(b, c.name, e.target.checked)} data-exigir-en={b} />
-                        {w.require}
-                      </label>
-                    ) : (
-                      <span className="cam-hint">{w.notHere}</span>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {priv && <div className="cam-box warn">{w.private}</div>}
+      <p className="cam-hint">{w.lead2}</p>
+      {!cols.length && <p className="cam-hint">{w.noBranches}</p>}
+      {g && cols.map((b) => <Door key={b} r={r} b={b} req={req} made={made} okPending={!!okPending} onSeeFlow={onSeeFlow} />)}
+      {req.priv && <div className="cam-box warn">{w.private}</div>}
       <Blk cap={w.existing}>
         {g?.rules.list.length ? (
           <ul className="cam-list">
             {g.rules.list.map((x) => {
-              const ghost = x.required_checks.filter((n) => !g.checks.some((c) => c.name === n));
+              const ghost = g ? leftover(g, x, produced) : [];
               const del = !!cambios.staged(`delrs:${x.id}`);
+              const on = x.enforcement === "active";
               return (
                 <li key={x.id} className="cam-find" data-regla-gh={x.name}>
                   <i className={cls("cam-dot", ghost.length ? "warn" : "ok")} aria-hidden />
-                  <span className="cam-find-t">{w.ruleLine(x.name, x.enforcement === "active" ? w.on : w.off, x.required_checks.join(", ") || "—")}</span>
-                  <span className="cam-find-s">{ghost.length ? w.ghost : ""}</span>
+                  <span className="cam-find-t">{ghost.length ? w.leftover(x.name, on ? w.on : w.off, pruebasWords().quoted(ghost)) : w.ruleLine(x.name, on ? w.on : w.off, x.required_checks.join(", ") || "—")}</span>
+                  <span className="cam-find-s">{ghost.length ? (on ? w.leftoverOn : w.leftoverOff) : ruleWords(x).map((y) => ruleWord(y)).join(" · ")}</span>
                   {ghost.length > 0 && !x.plania && (
                     <span className="cam-find-a">
                       <Btn
@@ -475,7 +487,7 @@ const Exigir = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
                         small
                         className={del ? "" : "cam-fix"}
                         disabled={noAdmin && !del}
-                        title={noAdmin ? pruebasWords().exigir.needAdmin : undefined}
+                        title={noAdmin ? w.needAdmin : undefined}
                         onClick={() => (del ? cambios.drop(`delrs:${x.id}`) : cambios.stage({ key: `delrs:${x.id}`, change: { kind: "delete_ruleset", label: pruebasWords().label.delRuleset(x.name), id: x.id, name: x.name }, dest: "github", from: x.name, to: "—" }))}
                         data-control={`borrar-regla-${x.name}`}
                       >
@@ -493,6 +505,142 @@ const Exigir = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
       </Blk>
       <p className="cam-hint">{w.planiaToo}</p>
     </div>
+  );
+};
+
+function ruleWord(y: { id: RuleWord; n?: number }): string {
+  const ww = pruebasWords().exigir.words;
+  return y.id === "approvals" ? ww.approvals(y.n ?? 0) : y.id === "bypass" ? ww.bypass(y.n ?? 0) : ww[y.id];
+}
+function reasonOf(p: Proof): string {
+  const rs = pruebasWords().exigir.reason;
+  return p.state === "few" ? rs.few(p.of) : p.state === "partial" ? rs.partial(p.seen, p.of) : p.state === "after_merge" ? rs.after_merge : rs.never;
+}
+
+const Door = ({ r, b, req, made, okPending, onSeeFlow }: { r: CaminoRead; b: string; req: ReturnType<typeof useRequire>; made: ReturnType<typeof producers>; okPending: boolean; onSeeFlow: (path: string) => void }) => {
+  const pw = pruebasWords();
+  const w = pw.exigir;
+  const g = r.discovery?.github;
+  const list = req.current(b);
+  const orig = req.orig(b);
+  const today = todayOf(r, b, orig);
+  const land = landingOf(r, b);
+  const ask = req.ask[b];
+  if (!g?.ok) return null;
+  const proofs = g.checks.map((c) => proofOf(g, c.name, b));
+  // Requirable checks first, then the greyed ones; a check already required stays listed whatever its proof.
+  const rows = [...proofs.filter((p) => requirable(p) || list.includes(p.name)), ...proofs.filter((p) => !requirable(p) && !list.includes(p.name))];
+  const changed = list.length !== orig.length || list.some((n) => !orig.includes(n));
+  const blocked = changed ? blockedOpen(r, b, list.filter((n) => !orig.includes(n))) : [];
+  const rules = rulesetsOn(g, b);
+  const pushes = refusedPushes(r, b);
+  return (
+    <section className="cam-door" data-puerta={b} aria-label={w.door(b)}>
+      <h4 className="cam-door-h">{w.door(b)}</h4>
+      <p className={cls("cam-line", today.kind !== "requires" && "warn-t")} data-hoy={today.kind}>
+        {today.kind === "unprotected" ? w.today.unprotected(b) : today.kind === "no_checks" ? w.today.noChecks(b) : w.today.requires(b, pw.quoted(today.names))}
+      </p>
+      <p className="cam-hint" data-destino={land.kind}>
+        {land.kind === "existing" ? w.landExisting(land.name) : land.kind === "new" ? w.landNew(b, land.name) : w.landPlania}
+      </p>
+      <ul className="cam-list cam-door-l">
+        {okPending && (
+          <li className="cam-find" data-prueba="ci-ok">
+            <i className="cam-dot" aria-hidden />
+            <span className="cam-find-t cor-mono">ci-ok</span>
+            <span className="cam-find-s">{w.pendingSrc} · {w.pending}</span>
+          </li>
+        )}
+        {rows.map((p) => {
+          const can = requirable(p) || list.includes(p.name);
+          const m = made[p.name];
+          return (
+            <li key={p.name} className={cls("cam-find", !can && "dim")} data-prueba={p.name} data-prueba-estado={p.state}>
+              <i className={cls("cam-dot", list.includes(p.name) ? "ok" : !can ? "" : "warn")} aria-hidden />
+              {can ? (
+                <label className="cam-check">
+                  <input type="checkbox" checked={list.includes(p.name)} onChange={(e) => req.toggle(b, p.name, e.target.checked)} data-exigir-en={b} aria-label={`${w.require} ${p.name} · ${w.door(b)}`} />
+                  <span className="cor-mono">{p.name}</span>
+                </label>
+              ) : (
+                <span className="cam-find-t cor-mono" aria-disabled>
+                  {p.name}
+                </span>
+              )}
+              <span className="cam-find-s">
+                {m ? (
+                  <button type="button" className="cor-inline" onClick={() => onSeeFlow(m.path)} title={w.seeFlow} data-ver-flujo={m.path}>
+                    {w.madeBy(m.wf, m.job)}
+                  </button>
+                ) : (
+                  w.outside
+                )}
+                {" · "}
+                {can ? w.proof(p.seen, p.of, b) : reasonOf(p)}
+                {p.red > 0 && can ? ` · ${w.red(p.red)}` : ""}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {ask && (
+        <div className="cam-box warn" role="alertdialog" aria-label={w.ask.title(land.kind === "new" ? land.name : b, b)} data-confirmar-regla={b}>
+          <b>{w.ask.title(land.kind === "new" ? land.name : b, b)}</b>
+          <p className="cam-hint">{w.ask.lead}</p>
+          <ul className="cam-list">
+            {newRules({ on: true, pr: ask.pr, nodel: ask.nodel, agents: false }, ask.names).map((x) =>
+              x.optional ? (
+                <li key={x.id}>
+                  <label className="cam-check">
+                    <input type="checkbox" checked={x.on} onChange={(e) => req.setAsk({ ...req.ask, [b]: { ...ask, [x.id]: e.target.checked } })} data-regla-extra={x.id} />
+                    {x.id === "pr" ? w.ask.pr : w.ask.nodel}
+                  </label>
+                </li>
+              ) : (
+                <li key={x.id}>✓ {w.ask.checks(pw.quoted(ask.names))}</li>
+              ),
+            )}
+          </ul>
+          <p className="cam-line">{w.ask.nobypass}</p>
+          {ask.pr && pushes.length > 0 ? (
+            <>
+              <p className="cam-hint warn-t">{w.ask.pushes(pushes.length, b)}</p>
+              <ul className="cam-list" data-empujes={pushes.length}>
+                {pushes.slice(0, 5).map((x) => (
+                  <li key={x.sha + x.at} className="cor-mono cam-hint">
+                    {w.ask.push(x.actor ?? "—", agoText(x.at, new Date()) ?? x.at, x.sha.slice(0, 7))}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : ask.pr ? (
+            <p className="cam-hint">{w.ask.noPushes(b)}</p>
+          ) : null}
+          <div className="cam-acts">
+            <Btn kind="primary" small onClick={() => req.confirm(b)} data-control={`confirmar-regla-${b}`}>
+              {w.ask.ok}
+            </Btn>
+            <Btn kind="quiet" small onClick={() => req.cancel(b)}>
+              {w.ask.cancel}
+            </Btn>
+          </div>
+        </div>
+      )}
+      {changed && !ask && (
+        <div className="cam-box info" data-impacto-exigir={b}>
+          <b>{w.impact.title}</b>
+          <ul className="cam-list">
+            {blocked.length ? blocked.map((x) => <li key={x.number}>{w.impact.blocked(x.number, x.head, pw.quoted(x.missing))}</li>) : <li>{w.impact.none}</li>}
+            {list.length > 0 && <li>{w.impact.lost(pw.quoted(list))}</li>}
+          </ul>
+        </div>
+      )}
+      {rules.length > 0 && (
+        <p className="cam-hint" data-otras-reglas={b}>
+          <b>{w.otherRules}:</b> {rules.map((x) => `${x.name} (${ruleWords(x).map(ruleWord).join(", ") || x.required_checks.join(", ")})`).join(" · ")}
+        </p>
+      )}
+    </section>
   );
 };
 

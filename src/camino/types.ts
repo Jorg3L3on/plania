@@ -120,10 +120,27 @@ export type CaminoConfig = {
 // ---- discovery
 
 export type GhBranch = { name: string; sha: string; ahead: number | null; behind: number | null; protected: boolean };
-export type GhRuleset = { id: number; name: string; enforcement: string; target: string; branches: string[]; required_checks: string[]; plania: boolean };
+/** PLA-I78-11: rule_types are GitHub's rule types (pull_request, deletion…), bypass the number of actors who may skip it. */
+export type GhRuleset = { id: number; name: string; enforcement: string; target: string; branches: string[]; required_checks: string[]; plania: boolean; rule_types?: string[]; bypass?: number; approvals?: number | null };
 export type GhWorkflow = { id: number; name: string; path: string; state: string };
 export type GhCheckSeen = { name: string; app: string | null; branches: string[]; last_at: string };
-export type GhRun = { id: number; name: string; branch: string; event: string; status: string; conclusion: string | null; head_sha: string; created_at: string; updated_at: string; attempt: number; url: string; workflow_id: number | null };
+/** PLA-I78-12: pr is the proposal the run belongs to (same-repo PRs only), failed_step the first step that failed. */
+export type GhRun = { id: number; name: string; branch: string; event: string; status: string; conclusion: string | null; head_sha: string; created_at: string; updated_at: string; attempt: number; url: string; workflow_id: number | null; pr?: { number: number; base: string } | null; failed_step?: { job: string; step: string } | null };
+/** PLA-I78-1: the recent PRs into one branch and the checks each one's head commit got (ok, bad, or still running). */
+export type GhPrBase = { base: string; prs: { number: number; head: string; state: "open" | "closed"; created_at: string; merged_at: string | null; checks: Record<string, "ok" | "bad" | "wait"> }[] };
+/** PLA-I78-2: a push straight to a branch (not a PR merge), from GitHub's activity list. */
+export type GhPush = { at: string; actor: string | null; sha: string };
+/** PLA-I78-3: one security setting as read: on, off, or unknown with why (a missing scope or admin right, an error). */
+export type GhSecState = { state: "on" | "off" | "unknown"; reason?: "no_admin" | "no_scope" | "error" | null };
+export type GhSecurity = {
+  alerts: GhSecState;
+  fixes: GhSecState & { paused?: boolean };
+  /** PLA-I78-6: open alerts by severity, null when they could not be read (off, or no permission). */
+  open: { critical: number; high: number; medium: number; low: number; url: string } | null;
+  open_reason?: "off" | "no_scope" | "error" | null;
+};
+/** PLA-I78-9: a workflow's runs over a longer window, read per workflow so a rarely-run one still shows. */
+export type GhWfHealth = { total: number; success: number; last: { conclusion: string | null; at: string; event: string; url: string } | null; recent: { conclusion: string | null; at: string }[] };
 export type GhCommit = { sha: string; message: string; date: string };
 export type GhFile = { path: string; text: string; sha: string };
 export type GhMerge = { squash: boolean; merge: boolean; rebase: boolean; delete_on_merge: boolean; suggest_update: boolean };
@@ -142,6 +159,18 @@ export type DiscoveryGithub =
       checks: GhCheckSeen[];
       runs: GhRun[];
       commits: GhCommit[];
+      /** PLA-I78-1: per role branch, the last PRs into it and the checks they got (absent in reads made before). */
+      pr_checks?: GhPrBase[];
+      /** PLA-I78-2: direct pushes to each role branch in the last 30 days. */
+      direct_pushes?: Record<string, GhPush[]>;
+      /** PLA-I78-3: the repo's security settings, read separately from the dependency file. */
+      security?: GhSecurity;
+      /** PLA-I78-7: the files at the root of the default branch (what the repo tracks, not the local folder). */
+      root_files?: string[] | null;
+      /** PLA-I78-9: workflow id → its runs over 90 days. */
+      wf_health?: Record<string, GhWfHealth>;
+      /** PLA-I78-12: how many days of runs «runs» holds. */
+      runs_days?: number;
       repos: string[];
       /** PLA-I70-3: set when the last read failed (network, 5xx): this block is the last good one, with its age. */
       stale?: { since: string; error: string };
