@@ -127,7 +127,7 @@ export async function entregarPr(db: Db, slug: string, key: string): Promise<{ d
     for (const q of open) await emit("question.answered", { id: t.id, key: t.key }, { question_id: q.id, answer: w.answered });
   });
   const now = await findTask(db, p.id, key);
-  // The owner delivers knowingly with a check that failed: the move skips the open-checks gate (system), and is logged
+  // The owner delivers knowingly with a check that failed: the move skips the open-checks rule (system), and is logged
   // as his (the screen's actor), with the note naming the check.
   await setTask(db, { project: p.slug, key: t.key, status: ST.inReview, version: now!.version, pr_url: rota.pr, note: w.note(rota.check) } as never, { ...webCtx, system: true, tool: "screen.entregar_pr" });
   // The delivery, as Taller would have posted it: the ticket and its PR, so Aprobar merges it.
