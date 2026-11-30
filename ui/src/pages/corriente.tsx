@@ -60,7 +60,7 @@ import { pending } from "@/lib/v2";
 import { useMinute } from "@/lib/use-minute";
 import { words } from "@/lib/i18n";
 import { CORRIENTE_PAGE } from "@/lib/corriente-page-words";
-import { Mando } from "@/components/corriente/mando";
+import { Mando, MandoBarra } from "@/components/corriente/mando";
 import type { Tipo } from "@/lib/cosas";
 
 // PLA-I80-1: the rows that are one item (an idea, an initiative, a loose step) carry El mando.
@@ -391,6 +391,7 @@ export const CorrientePage = () => {
           timeZone={timeZone}
           companyPaused={paused}
           mandoOf={(c) => (MANDO_TIPOS.has(c.tipo) ? <Mando slug={p.slug} k={c.key} title={c.title} href={todoLinks.open(c)} acts={acts} /> : null)}
+          barra={(chosen, clear, keep) => <MandoBarra slug={p.slug} acts={acts} items={chosen.map((c) => ({ key: c.key, title: c.title, kind: c.tipo === "iniciativa" ? "initiative" : c.tipo === "suelto" ? "ticket" : "idea" }))} onClear={clear} onLeft={keep} />}
           actOf={(c, cosas) => <Palanca p={p} c={c} primary={!p.paused && c.grupo === "toca" && cosas.grupos[0]?.cosas[0]?.key === c.key} acts={acts} decisions={decisions} links={palancaLinks} onFijar={(x) => openHoja("meta", x.slug)} />}
           bottom={(cosas) => (
             <PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused && !cosas.grupos[0]?.cosas.length} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />

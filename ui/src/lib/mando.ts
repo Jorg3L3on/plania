@@ -129,3 +129,41 @@ export const hasPriority = (item: Pick<MandoItem, "kind" | "status">) => item.ki
 
 /** A reason is one line, not blank. */
 export const reasonOk = (text: string) => text.trim().length > 0 && text.trim().length <= 500;
+
+// ---- PLA-I80-2: several at once. The bar runs one action over the chosen items, each read fresh, and says which did
+// not change and why. These are the rules it applies before writing anything.
+export type BulkAction = "discard" | "postpone" | "priority";
+
+/** Why this item cannot take the bulk action (null: it can). The same reasons the one-item menu shows. */
+export function bulkWhy(item: MandoItem, action: BulkAction, language?: Language): string | null {
+  const w = words(MANDO_WORDS, language);
+  if (isClosed(item.status)) return w.why.closed;
+  if (action === "priority") return hasPriority(item) ? null : w.why.noPriority;
+  const a = actionsOf(item, language).find((x) => x.id === action);
+  return a ? a.why : w.why.notForKind;
+}
+
+/** Shift+click: every key between the last one clicked and this one, in the list's order, both ends included. */
+export function rangeOf(order: readonly string[], from: string | null, to: string): string[] {
+  const a = from === null ? -1 : order.indexOf(from);
+  const b = order.indexOf(to);
+  if (b < 0) return [];
+  if (a < 0) return [to];
+  const [lo, hi] = a < b ? [a, b] : [b, a];
+  return order.slice(lo, hi + 1);
+}
+
+/** Toggle one key, or add a whole range (a range only adds: shift+click never unselects). */
+export function pick(sel: ReadonlySet<string>, keys: readonly string[], range: boolean): Set<string> {
+  const out = new Set(sel);
+  if (range) for (const k of keys) out.add(k);
+  else for (const k of keys) out.has(k) ? out.delete(k) : out.add(k);
+  return out;
+}
+
+export type BulkOutcome = { changed: string[]; failed: { key: string; why: string }[] };
+/** The one line after a bulk run. */
+export function bulkLine(action: BulkAction, o: BulkOutcome, steps: number, language?: Language): string {
+  const w = words(MANDO_WORDS, language);
+  return w.bulkDone[action]!(o.changed.length, steps);
+}

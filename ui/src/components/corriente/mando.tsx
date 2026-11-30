@@ -10,14 +10,15 @@ import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { MANDO_WORDS } from "@/lib/mando-words";
-import { PRIORITIES, actionsOf, chipsOf, firstStep, hasPriority, keyOf, postponeTo, reasonOk, reopenTo, stepsOf, type Action, type MandoItem, type MandoKind } from "@/lib/mando";
+import { PRIORITIES, actionsOf, bulkLine, bulkWhy, chipsOf, firstStep, hasPriority, keyOf, postponeTo, reasonOk, reopenTo, stepsOf, type Action, type BulkAction, type BulkOutcome, type MandoItem, type MandoKind } from "@/lib/mando";
 import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
 type View = "menu" | "discard" | "reopen" | "block" | "note";
-type Move = { key: string; from: string; note?: string | null };
+/** One item's change, as Deshacer needs it: the status it left (and its Blocked note), or the priority it had. */
+type Move = { key: string; from?: string; note?: string | null; priority?: string };
 
 const say = () => words(MANDO_WORDS);
 const refusal = (e: unknown) => {
@@ -28,8 +29,26 @@ const refusal = (e: unknown) => {
 
 const kindOf = (t: Pick<TaskDetail, "kind">): MandoKind => (t.kind === "initiative" ? "initiative" : t.kind === "idea" ? "idea" : "ticket");
 
-/** The writes, one item at a time. Each re-reads what it moves, so the version is always the one just read. */
-function useMandoWrites(slug: string, acts: CorrienteActs) {
+const toItem = (t: TaskDetail, kids: TaskDetail[]): MandoItem => ({
+  key: t.key,
+  kind: kindOf(t),
+  title: t.title,
+  status: t.status,
+  priority: t.priority,
+  version: t.version,
+  blocked_note: t.blocked_note,
+  ...(t.kind === "initiative" ? { children: kids.map((x) => ({ key: x.key, status: x.status, open_checks: x.checks.filter((c) => !c.done && !c.waived).length })) } : {}),
+});
+
+/** One item read fresh, with an initiative's steps (the bulk bar reads each chosen item right before it writes). */
+const readItem = async (slug: string, key: string): Promise<MandoItem> => {
+  const t = await api.task(slug, key);
+  const kids = t.kind === "initiative" ? await Promise.all(t.child_keys.map((ck) => api.task(slug, ck))) : [];
+  return toItem(t, kids);
+};
+
+/** The writes. Each re-reads what it moves, so the version is always the one just read. */
+export function useMandoWrites(slug: string, acts: CorrienteActs) {
   const client = useQueryClient();
   const refresh = () => {
     acts.refresh();
@@ -40,26 +59,54 @@ function useMandoWrites(slug: string, acts: CorrienteActs) {
     return api.patchTask(slug, key, { ...body, version: t.version });
   };
   // Undo puts every moved item back, the parent first, each with the undo reason when it leaves or enters a close.
-  const undo = (label: string, moves: Move[]) => {
+  const undo = (said: string, moves: Move[]) => {
     const w = say();
     void (async () => {
       // Each item is put back on its own: one refusal (a check reopened meanwhile) does not keep the others closed.
       const left: string[] = [];
       let why: unknown = null;
       for (const m of moves)
-        await patch(m.key, { status: m.from, reason: w.undoReason, ...(m.from === "Blocked" && m.note ? { note: m.note } : {}) }).catch((e: unknown) => {
+        await patch(m.key, { ...(m.from !== undefined ? { status: m.from } : {}), ...(m.priority ? { priority: m.priority } : {}), ...(m.from !== undefined ? { reason: w.undoReason } : {}), ...(m.from === "Blocked" && m.note ? { note: m.note } : {}) }).catch((e: unknown) => {
           left.push(m.key);
           why ??= e;
         });
       if (left.length) toast.error(w.undoPartial(left.join(", "), refusal(why)));
-      else toast(w.undone(label));
+      else toast(said);
       refresh();
     })();
   };
-  const done = (said: string, moves: Move[] | null) => {
-    if (moves?.length) toast(said, { duration: 10_000, action: { label: say().undo, onClick: () => undo(moves[0]!.key, moves) } });
+  const done = (said: string, moves: Move[] | null, undone = say().undone(moves?.[0]?.key ?? "")) => {
+    if (moves?.length) toast(said, { duration: 10_000, action: { label: say().undo, onClick: () => undo(undone, moves) } });
     else toast(said);
     refresh();
+  };
+  // An item's discard, as moves (the item first, then each step it closed), or a throw with nothing left moved.
+  const discardMoves = async (item: MandoItem, reason: string): Promise<Move[]> => {
+    const moves: Move[] = [{ key: item.key, from: item.status }];
+    if (item.kind === "idea") {
+      await api.pedidoAct(slug, item.key, "descartar", reason);
+      return moves;
+    }
+    // An initiative closes only once each step is closed. Work on main closes as Done first (the step most likely
+    // to be refused), then the open steps are discarded, then the initiative. A refusal puts back what moved.
+    const steps = stepsOf(item);
+    const from = new Map((item.children ?? []).map((c) => [c.key, c.status]));
+    const moved: Move[] = [];
+    try {
+      for (const k of steps.done) {
+        await patch(k, { status: "Done" });
+        moved.push({ key: k, from: from.get(k)! });
+      }
+      for (const k of steps.discard) {
+        await patch(k, { status: "Won't do", reason });
+        moved.push({ key: k, from: from.get(k)! });
+      }
+      await patch(item.key, { status: "Won't do", reason });
+    } catch (e) {
+      for (const m of [...moved].reverse()) await patch(m.key, { status: m.from, reason: say().undoReason }).catch(() => undefined);
+      throw e;
+    }
+    return [...moves, ...moved];
   };
   return {
     refresh,
@@ -72,36 +119,50 @@ function useMandoWrites(slug: string, acts: CorrienteActs) {
       done(say().priorityTo(item.key, p), null);
     },
     async discard(item: MandoItem, reason: string) {
-      const moves: Move[] = [{ key: item.key, from: item.status }];
-      if (item.kind === "idea") {
-        await api.pedidoAct(slug, item.key, "descartar", reason);
-      } else {
-        // An initiative closes only once each step is closed. Work on main closes as Done first (the step most likely
-        // to be refused), then the open steps are discarded, then the initiative. A refusal puts back what moved.
-        const steps = stepsOf(item);
-        const from = new Map((item.children ?? []).map((c) => [c.key, c.status]));
-        const moved: Move[] = [];
-        try {
-          for (const k of steps.done) {
-            await patch(k, { status: "Done" });
-            moved.push({ key: k, from: from.get(k)! });
-          }
-          for (const k of steps.discard) {
-            await patch(k, { status: "Won't do", reason });
-            moved.push({ key: k, from: from.get(k)! });
-          }
-          await patch(item.key, { status: "Won't do", reason });
-        } catch (e) {
-          for (const m of moved.reverse()) await patch(m.key, { status: m.from, reason: say().undoReason }).catch(() => undefined);
-          throw e;
-        }
-        moves.push(...moved);
-      }
+      const moves = await discardMoves(item, reason);
       done(say().discarded(item.key, moves.length - 1), moves);
     },
     async reopen(item: MandoItem, reason: string) {
       await api.patchTask(slug, item.key, { status: reopenTo(item.kind), reason, version: item.version });
       done(say().reopened(item.key), null);
+    },
+    /** PLA-I80-2: one action over many items. Each is read fresh and checked against the registry first; what did not
+     *  change comes back with its reason (the registry's or the server's), and one Deshacer restores all that did. */
+    async bulk(keys: string[], action: BulkAction, arg: string): Promise<BulkOutcome> {
+      const out: BulkOutcome = { changed: [], failed: [] };
+      const moves: Move[] = [];
+      let steps = 0;
+      for (const key of keys) {
+        try {
+          const item = await readItem(slug, key);
+          const why = bulkWhy(item, action);
+          if (why) {
+            out.failed.push({ key, why });
+            continue;
+          }
+          if (action === "discard") {
+            const m = await discardMoves(item, arg);
+            steps += m.length - 1;
+            moves.push(...m);
+          } else if (action === "postpone") {
+            await api.patchTask(slug, key, { status: postponeTo(item.kind), version: item.version });
+            moves.push({ key, from: item.status });
+          } else {
+            if (item.priority === arg) {
+              out.changed.push(key);
+              continue;
+            }
+            await api.patchTask(slug, key, { priority: arg, version: item.version });
+            moves.push({ key, priority: item.priority ?? undefined });
+          }
+          out.changed.push(key);
+        } catch (e) {
+          out.failed.push({ key, why: refusal(e) });
+        }
+      }
+      if (out.changed.length) done(bulkLine(action, out, steps), moves.length ? moves : null, say().undoneMany(out.changed.length));
+      else refresh();
+      return out;
     },
   };
 }
@@ -115,19 +176,7 @@ function useItem(slug: string, k: string, open: boolean): { item: MandoItem | nu
   });
   if (q.isError || kids.some((x) => x.isError)) return { item: null, error: true };
   if (!t || kids.some((x) => !x.data)) return { item: null, error: false };
-  return {
-    item: {
-      key: t.key,
-      kind: kindOf(t),
-      title: t.title,
-      status: t.status,
-      priority: t.priority,
-      version: t.version,
-      blocked_note: t.blocked_note,
-      ...(t.kind === "initiative" ? { children: kids.map((x) => ({ key: x.data!.key, status: x.data!.status, open_checks: x.data!.checks.filter((c) => !c.done && !c.waived).length })) } : {}),
-    },
-    error: false,
-  };
+  return { item: toItem(t, kids.map((x) => x.data!)), error: false };
 }
 
 /** A one-line reason form: the line, quick picks, then Volver and the action. */
@@ -417,12 +466,18 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
 };
 
 /** PLA-I80-1: a row opens its menu with «.» (while it or something in it has focus) or a right click. */
-export const mandoRowProps = (k: string | null) =>
+export const mandoRowProps = (k: string | null, onToggle?: () => void) =>
   !k
     ? {}
     : {
         onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-          if (e.key !== "." || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
+          if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input:not([type=checkbox]), textarea, [contenteditable]")) return;
+          // PLA-I80-2: «x» chooses the row (or unchooses it) for the bar.
+          if (e.key === "x" && onToggle) {
+            e.preventDefault();
+            return onToggle();
+          }
+          if (e.key !== ".") return;
           const t = e.currentTarget.querySelector<HTMLButtonElement>(`[data-mando-trigger="${CSS.escape(k)}"]`);
           if (!t) return;
           e.preventDefault();
@@ -437,3 +492,126 @@ export const mandoRowProps = (k: string | null) =>
           t.click();
         },
       };
+
+// ---- PLA-I80-2: several at once. The bar under the list while anything is chosen: Aplazar, Prioridad, Descartar…
+// (one reason for all) and Quitar. What did not change stays chosen and is listed with its reason.
+export type Elegido = { key: string; title: string; kind: MandoKind };
+
+export const MandoBarra = ({ slug, acts, items, onClear, onLeft }: { slug: string; acts: CorrienteActs; items: Elegido[]; onClear: () => void; onLeft: (keys: string[]) => void }) => {
+  const w = say();
+  const writes = useMandoWrites(slug, acts);
+  const [view, setView] = useState<"bar" | "discard">("bar");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<BulkOutcome["failed"]>([]);
+  const n = items.length;
+  const run = (action: BulkAction, arg = "") => {
+    setBusy(true);
+    setFailed([]);
+    writes
+      .bulk(
+        items.map((i) => i.key),
+        action,
+        arg,
+      )
+      .then((o) => {
+        setFailed(o.failed);
+        setView("bar");
+        setText("");
+        onLeft(o.failed.map((f) => f.key));
+      })
+      .finally(() => setBusy(false));
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (reasonOk(text) && !busy) run("discard", text.trim());
+  };
+  if (!n && !failed.length) return null;
+  return (
+    <div className="cor-barra-wrap" data-barra>
+      {failed.length > 0 && (
+        <div className="cor-barra-fallo" role="alert" data-barra-fallo={failed.length}>
+          <b>{w.failedTitle(failed.length)}</b>
+          <ul>
+            {failed.map((f) => (
+              <li key={f.key}>
+                <span className="cor-key">{f.key}</span> {f.why}
+              </li>
+            ))}
+          </ul>
+          <span className="cor-mando-hint">{w.failedHint}</span>
+          <button type="button" className="cor-btn quiet small" onClick={() => setFailed([])} data-control="barra-entendido">
+            {w.dismiss}
+          </button>
+        </div>
+      )}
+      {view === "discard" && n > 0 && (
+        <form className="cor-barra-panel" onSubmit={submit} aria-label={w.bulkDiscardTitle(n)} data-barra-panel="discard">
+          <b className="cor-mando-sub">{w.bulkDiscardTitle(n)}</b>
+          <ul className="cor-barra-lista">
+            {items.map((i) => (
+              <li key={i.key}>
+                <span className="cor-key">{i.key}</span> · {w.bulkKind[i.kind]} · <span className="cor-barra-t">{i.title}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="cor-mando-line">{w.bulkLine}</p>
+          <LineForm id="barra-why" label={w.bulkWhyLabel(n)} placeholder={w.whyPlaceholder} picks={w.discardPicks} value={text} onChange={setText} busy={busy} submit={w.bulkDiscardTitle(n)} onBack={() => setView("bar")} danger />
+          <span className="cor-mando-hint">{w.undoHint}</span>
+        </form>
+      )}
+      {n > 0 && (
+        <div className="cor-barra" role="toolbar" aria-label={w.barLabel} data-elegidos={n}>
+          <span className="cor-barra-n" aria-live="polite">
+            {w.chosen(n)}
+          </span>
+          <button type="button" className="cor-btn secondary small" disabled={busy} onClick={() => run("postpone")} data-control="barra-aplazar">
+            {busy ? w.working : w.bulkPostpone}
+          </button>
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <button type="button" className="cor-btn secondary small" disabled={busy} data-control="barra-prioridad">
+                {w.bulkPriority}
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                  <path d="M3 4.5l3 3 3-3" />
+                </svg>
+              </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content className="cor-portal cor-mando cor-barra-prio" side="top" sideOffset={8} aria-label={w.bulkPriority}>
+                <div className="cor-mando-picks" role="group" aria-label={w.bulkPriority}>
+                  {PRIORITIES.map((p) => (
+                    <Popover.Close asChild key={p}>
+                      <button type="button" className="cor-mando-chip mono" onClick={() => run("priority", p)} data-control={`barra-prioridad-${p}`}>
+                        {p}
+                      </button>
+                    </Popover.Close>
+                  ))}
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+          <button type="button" className={cls("cor-btn small", view === "discard" ? "danger on" : "danger")} aria-expanded={view === "discard"} disabled={busy} onClick={() => setView(view === "discard" ? "bar" : "discard")} data-control="barra-descartar">
+            {w.bulkDiscard}
+          </button>
+          <button type="button" className="cor-btn quiet small" aria-label={w.clearAria} disabled={busy} onClick={() => (setView("bar"), onClear())} data-control="barra-quitar">
+            {w.clear}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** PLA-I80-2: the checkbox at a row's left edge. Shift+click adds the range from the last one clicked. */
+export const Elegir = ({ k, title, on, onPick }: { k: string; title: string; on: boolean; onPick: (range: boolean) => void }) => (
+  <input
+    type="checkbox"
+    className="cor-elegir"
+    checked={on}
+    aria-label={say().pick(k, title)}
+    // A checkbox's change rides on its click: shift is read from it (Space and a plain click are not a range).
+    onChange={(e) => onPick((e.nativeEvent as globalThis.MouseEvent).shiftKey === true)}
+    data-elegir={k}
+  />
+);

@@ -15,7 +15,8 @@ import { LOCALE } from "@/lib/locale";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { TODO_WORDS } from "@/lib/todo-words";
 import { TramosBoton, TramosHoja } from "./tramos";
-import { mandoRowProps } from "./mando";
+import { Elegir, mandoRowProps } from "./mando";
+import { pick as pickKeys, rangeOf } from "@/lib/mando";
 import { tramoWords } from "@/lib/tramo";
 
 export type TodoLinks = {
@@ -93,7 +94,10 @@ export type Lado = { open: string | null; onPaso: (key: string) => void };
 /** PLA-I3-7: an initiative's steps on a phone: one control on its card, and the sheet it opens. */
 type Tramos = { open: string | null; onOpen: (key: string) => void };
 
-const Row = ({ c, links, act, mando, lado, tramos }: { c: Cosa; links: TodoLinks; act?: ReactNode; mando?: ReactNode; lado?: Lado; tramos?: Tramos }) => {
+/** PLA-I80-2: a row that can be chosen for the bar: whether it is, and how a click or «x» changes that. */
+type Pick = { on: boolean; onPick: (range: boolean) => void };
+
+const Row = ({ c, links, act, mando, pick, lado, tramos }: { c: Cosa; links: TodoLinks; act?: ReactNode; mando?: ReactNode; pick?: Pick; lado?: Lado; tramos?: Tramos }) => {
   const toca = c.grupo === "toca";
   const navigate = useNavigate();
   const paso = links.paso;
@@ -102,7 +106,8 @@ const Row = ({ c, links, act, mando, lado, tramos }: { c: Cosa; links: TodoLinks
   // PLA-I3-7: drawn only at 639 px and under (corriente.css), where it takes the thread's place.
   const control = !!paso && !!tramos && c.tipo === "iniciativa" && c.hilo.tramos.length > 0;
   return (
-    <li className={cls("cor-cosa", toca && "you", c.grupo === "mueve" && "liv")} data-cosa={c.key} data-grupo={c.grupo} {...mandoRowProps(mando ? c.key : null)}>
+    <li className={cls("cor-cosa", toca && "you", c.grupo === "mueve" && "liv", pick?.on && "elegida")} data-cosa={c.key} data-grupo={c.grupo} {...mandoRowProps(mando ? c.key : null, pick ? () => pick.onPick(false) : undefined)}>
+      {pick && <Elegir k={c.key} title={c.title} on={pick.on} onPick={pick.onPick} />}
       <Link to={links.open(c)} className="cor-cosa-nm" data-control="abrir-cosa">
         <span className="cor-cosa-ids">
           <Label tone={toca ? "amber" : undefined}>{tipoName(c.tipo)}</Label>
@@ -191,6 +196,7 @@ export const TodoList = ({
   companyPaused,
   actOf,
   mandoOf,
+  barra,
   plan,
   lado,
 }: {
@@ -202,6 +208,8 @@ export const TodoList = ({
   actOf?: (c: Cosa) => ReactNode;
   /** PLA-I80-1: El mando on a row (null: none for this kind of row). */
   mandoOf?: (c: Cosa) => ReactNode;
+  /** PLA-I80-2: the bar for the chosen rows (rows with El mando can be chosen); keep(keys) leaves only those chosen. */
+  barra?: (chosen: Cosa[], clear: () => void, keep: (keys: string[]) => void) => ReactNode;
   lado?: Lado;
   /** PLA-I64-5: the empty project's «Arma el plan» (null: not offered, e.g. a plan is already asked for). */
   plan?: ReactNode;
@@ -215,6 +223,27 @@ export const TodoList = ({
   const tramos = { open: tramosDe, onOpen: setTramosDe };
   const hojaDe = tramosDe ? (cosas.grupos.flatMap((g) => g.cosas).find((c) => c.key === tramosDe) ?? null) : null;
   const vista = filtrar(cosas, filtro);
+  // PLA-I80-2: the chosen rows (by key), and the last one clicked for shift+click. A chosen row that left the list
+  // (discarded, done) is dropped from the bar.
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  const elegibles = barra && mandoOf ? cosas.grupos.flatMap((g) => g.cosas).filter((c) => mandoOf(c) !== null) : [];
+  const order = elegibles.map((c) => c.key);
+  const chosenCosas = elegibles.filter((c) => chosen.has(c.key));
+  const pickOf = (c: Cosa): Pick | undefined =>
+    barra && order.includes(c.key)
+      ? {
+          on: chosen.has(c.key),
+          onPick: (range) => {
+            setChosen((s) => pickKeys(s, range ? rangeOf(order, anchor.current, c.key) : [c.key], range));
+            anchor.current = c.key;
+          },
+        }
+      : undefined;
+  const clear = () => {
+    setChosen(new Set());
+    anchor.current = null;
+  };
   const abiertos: ReadonlySet<Grupo> = filtro === "todo" ? open : new Set<Grupo>([filtro]);
   const paused = companyPaused || p.paused;
   // The room the list has (its scroll box), read on every resize.
@@ -292,7 +321,7 @@ export const TodoList = ({
       </div>
     );
   return (
-    <div className="cor-todo-list" ref={ref} data-todo={p.slug} data-abiertas={cosas.abiertas}>
+    <div className={cls("cor-todo-list", order.length > 0 && "elegir")} ref={ref} data-todo={p.slug} data-abiertas={cosas.abiertas}>
       <div className="cor-cosa-head" aria-hidden>
         <span className="cor-label">{w.eachThing}</span>
         <HiloHead />
@@ -317,7 +346,7 @@ export const TodoList = ({
             {k > 0 && (
               <ul>
                 {g.cosas.slice(0, k).map((c) => (
-                  <Row key={c.key} c={c} links={links} act={actOf?.(c)} mando={mandoOf?.(c)} lado={lado} tramos={tramos} />
+                  <Row key={c.key} c={c} links={links} act={actOf?.(c)} mando={mandoOf?.(c)} pick={pickOf(c)} lado={lado} tramos={tramos} />
                 ))}
               </ul>
             )}
@@ -365,6 +394,7 @@ export const TodoList = ({
         </section>
       )}
       {hojaDe && links.paso && <TramosHoja c={hojaDe} paso={links.paso} onClose={() => setTramosDe(null)} />}
+      {barra?.(chosenCosas, clear, (keys) => setChosen(new Set(keys)))}
     </div>
   );
 };
@@ -378,6 +408,7 @@ export const Todo = ({
   companyPaused,
   actOf,
   mandoOf,
+  barra,
   top,
   bottom,
   plan,
@@ -391,6 +422,7 @@ export const Todo = ({
   companyPaused: boolean;
   actOf?: (c: Cosa, cosas: Cosas) => ReactNode;
   mandoOf?: (c: Cosa) => ReactNode;
+  barra?: (chosen: Cosa[], clear: () => void, keep: (keys: string[]) => void) => ReactNode;
   top?: (cosas: Cosas) => ReactNode;
   bottom?: (cosas: Cosas) => ReactNode;
   plan?: ReactNode;
@@ -411,7 +443,7 @@ export const Todo = ({
               <ReadError what={w.readWhat} onRetry={() => void f.refetch()} />
             </div>
           ) : null}
-          {f.isLoading ? <div className="cor-skel" role="status" style={{ height: 320, margin: "8px 0" }} aria-busy="true" aria-label={w.reading} /> : <TodoList p={p} cosas={cosas} links={links} timeZone={timeZone} companyPaused={companyPaused} actOf={actOf ? (c) => actOf(c, cosas) : undefined} mandoOf={mandoOf} plan={plan} lado={lado} />}
+          {f.isLoading ? <div className="cor-skel" role="status" style={{ height: 320, margin: "8px 0" }} aria-busy="true" aria-label={w.reading} /> : <TodoList p={p} cosas={cosas} links={links} timeZone={timeZone} companyPaused={companyPaused} actOf={actOf ? (c) => actOf(c, cosas) : undefined} mandoOf={mandoOf} barra={barra} plan={plan} lado={lado} />}
         </div>
         {panel?.(cosas)}
       </div>

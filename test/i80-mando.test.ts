@@ -111,3 +111,35 @@ test("both languages name every status, action and reason", () => {
     for (const a of m.actionsOf(item({}), lang).concat(m.actionsOf(item({ status: "Done" }), lang))) assert.ok(a.label && a.label !== a.id, `${lang} ${a.id}`);
   }
 });
+
+// ---- PLA-I80-2: several at once.
+test("shift+click takes the range in the list's order, both ways; a plain click toggles one", () => {
+  const order = ["A", "B", "C", "D", "E"];
+  assert.deepEqual(m.rangeOf(order, "B", "D"), ["B", "C", "D"]);
+  assert.deepEqual(m.rangeOf(order, "D", "B"), ["B", "C", "D"]);
+  assert.deepEqual(m.rangeOf(order, null, "C"), ["C"]);
+  assert.deepEqual(m.rangeOf(order, "Z", "C"), ["C"], "an anchor that left the list starts a new range");
+  assert.deepEqual(m.rangeOf(order, "A", "Z"), []);
+  const s1 = m.pick(new Set(["A"]), ["B", "C", "D"], true);
+  assert.deepEqual([...s1].sort(), ["A", "B", "C", "D"]);
+  const s2 = m.pick(new Set(["A", "B"]), ["B"], false);
+  assert.deepEqual([...s2], ["A"]);
+  assert.deepEqual([...m.pick(s1, ["A", "B"], true)].sort(), ["A", "B", "C", "D"], "a range never unchooses");
+});
+
+test("the bar checks each item against the same rules before writing, with the same reasons", () => {
+  assert.equal(m.bulkWhy(item({ status: "Ready" }), "discard", "es"), null);
+  assert.equal(m.bulkWhy(item({ status: "Won't do" }), "discard", "es"), w.why.closed);
+  assert.equal(m.bulkWhy(item({ status: "Backlog" }), "postpone", "es"), w.why.postponeNotReady);
+  assert.equal(m.bulkWhy(item({ kind: "idea", status: "Open" }), "postpone", "es"), w.why.notForKind);
+  assert.equal(m.bulkWhy(item({ kind: "initiative", status: "Active" }), "priority", "es"), w.why.noPriority);
+  assert.equal(m.bulkWhy(item({ status: "In progress" }), "priority", "es"), null);
+  const stuck = item({ kind: "initiative", status: "Active", children: [{ key: "I-1", status: "Released", open_checks: 2 }] });
+  assert.equal(m.bulkWhy(stuck, "discard", "es"), w.why.landedChecks("I-1"));
+});
+
+test("the bar's line counts what changed and the steps that went with it", () => {
+  assert.equal(m.bulkLine("discard", { changed: ["A", "B", "C"], failed: [] }, 3, "es"), "3 descartados, 3 pasos con ellos.");
+  assert.equal(m.bulkLine("discard", { changed: ["A"], failed: [{ key: "B", why: "x" }] }, 0, "es"), "1 descartado.");
+  assert.equal(m.bulkLine("postpone", { changed: ["A", "B"], failed: [] }, 0, "en"), "2 postponed.");
+});
