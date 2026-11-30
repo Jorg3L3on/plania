@@ -120,7 +120,7 @@ export const HealthLine = ({ hl, path, r, cambios, stage, original }: { hl: Heal
               <b>{w.unused}.</b> {hl.missing.length ? w.missing(hl.missing.join(", ")) : ""} {w.quiet}
               <div className="cam-acts">
                 {!githubStale(r) && (
-                  <Btn kind="secondary" small onClick={() => stage(path, original, null, pruebasWords().label.del(path))} data-control={`borrar-sin-uso-${path}`}>
+                  <Btn kind="secondary" small onClick={() => stage(path, original, null, pruebasWords().label.del(path))} data-control={`borrar-flujo-${path}`}>
                     {w.del}
                   </Btn>
                 )}
