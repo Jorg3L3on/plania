@@ -1,13 +1,11 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { LEGACY_ASK_FIELD } from "../db/legacy-names.js";
-import { agentRuns, decisions, delegatedAnswers, questions, tasks, type Actor, type Task } from "../db/schema.js";
-import { LIVE } from "../runner/admission.js";
-import { runPrefixOf } from "../runner/run-session.js";
+import { decisions, delegatedAnswers, questions, tasks, type Actor, type Task } from "../db/schema.js";
 import { decisionShape } from "./decisions.js";
 import { ToolError } from "./errors.js";
 import { TERMINAL, assertTransition } from "./lifecycle.js";
-import { findProject, liveOwner, requireTask, writeReply } from "./queries.js";
+import { deadRunOwner, findProject, liveOwner, requireTask, writeReply } from "./queries.js";
 import { WEB_ACTOR, isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { ST } from "../state/status.js";
 
@@ -268,17 +266,4 @@ export async function answerInTx(
     question: questionShape(answered!, t.key, stamp),
     decision: d ? decisionShape(d, t.key) : null,
   });
-}
-
-// PLA-160: a claim held by a runner session whose run is no longer starting or running. Unknown runs stay held.
-async function deadRunOwner(tx: Q, owner: Actor): Promise<boolean> {
-  const prefix = runPrefixOf(owner.session_id);
-  if (!prefix) return false;
-  const [run] = await tx
-    .select({ status: agentRuns.status })
-    .from(agentRuns)
-    .where(sql`replace(${agentRuns.id}::text, '-', '') like ${`${prefix}%`}`)
-    .orderBy(sql`${agentRuns.queuedAt} desc`)
-    .limit(1);
-  return !!run && !(LIVE as readonly string[]).includes(run.status);
 }

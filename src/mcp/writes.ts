@@ -18,7 +18,7 @@ import {
   claimShape,
   findProject,
   findTask,
-  liveOwner,
+  heldBy,
   prRowOf,
   requireTask,
   writeReply,
@@ -119,8 +119,8 @@ async function findTaskById(tx: Q, id: string): Promise<Task> {
 const NO_LEASE = { owner: null, claimedAt: null, leaseUntil: null } as const;
 
 // While another session holds a live lease, only its owner (or the owner on screen) changes the task.
-function checkOwner(t: Task, ctx: Ctx): void {
-  const owner = liveOwner(t);
+async function checkOwner(tx: Q, t: Task, ctx: Ctx): Promise<void> {
+  const owner = await heldBy(tx, t);
   if (owner && owner.session_id !== ctx.actor.session_id && !ctx.human) {
     throw new ToolError("NOT_OWNER", { owner, lease_until: iso(t.leaseUntil) });
   }
@@ -548,7 +548,7 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     delegated = parseDelegationEvidence(input.delegated_by_owner);
     await assertDelegationHourlyCap(tx);
   }
-  if (!noteOnly && !ctx.system && !delegated) checkOwner(t, ctx);
+  if (!noteOnly && !ctx.system && !delegated) await checkOwner(tx, t, ctx);
   const patch: TaskPatch = {};
   let logged = false;
   const changes: Record<string, [unknown, unknown]> = {};
@@ -782,7 +782,7 @@ export async function handoff(
   const p = await findProject(db, input.project);
   return writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
-    const owner = liveOwner(t);
+    const owner = await heldBy(tx, t);
     if (owner && owner.session_id !== ctx.actor.session_id && !ctx.human) throw new ToolError("NOT_OWNER", { owner, lease_until: iso(t.leaseUntil) });
     const until = new Date(Date.now() + HANDOFF_HOLD_MIN * 60_000);
     // What the ticket still has running, so whoever takes it over knows before starting a second server.
@@ -862,7 +862,8 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
   const minutes = ttlMinutes(input.ttl_minutes);
   const t = await requireTask(tx, p.id, input.key);
   if (t.kind !== "ticket") throw new ToolError("NOT_CLAIMABLE", { reason: t.kind === "idea" ? "ideas are not claimed" : "initiatives are not claimed" });
-  const owner = liveOwner(t);
+  // PLA-198: a lease an ended run left is free to claim (heldBy).
+  const owner = await heldBy(tx, t);
   const mine = owner?.session_id === ctx.actor.session_id;
   const held = () => new ToolError("CLAIM_HELD", { owner, lease_until: iso(t.leaseUntil), workspace: t.workspace });
   let workspace = input.workspace ? { machine: ctx.actor.machine, ...input.workspace } : undefined;

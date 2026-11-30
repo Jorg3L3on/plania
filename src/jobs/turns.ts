@@ -19,6 +19,7 @@ import { SYSTEM_ACTOR } from "../mcp/tx.js";
 import { ToolError } from "../mcp/errors.js";
 import { eventWakesEnabled } from "../runner/events.js";
 import { healStep } from "../runner/heal.js";
+import { followMergeNow, type GithubDeps } from "./github.js";
 import { loadSettings } from "../runner/limits.js";
 import type { Nobody } from "../state/turn.js";
 import { defineWords, say } from "../words.js";
@@ -82,7 +83,7 @@ export const TURN_WORDS = defineWords({
 const firstSeen = new Map<string, number>();
 export const resetTurnWatchForTests = () => firstSeen.clear();
 
-export type TurnSweep = { projects: number; items: number; nobody: number; healed: number; cards: number };
+export type TurnSweep = { projects: number; items: number; nobody: number; healed: number; cards: number; merged?: number };
 
 async function lastOf(db: Db, taskId: string, type: string, since: Date): Promise<{ at: Date } | null> {
   const [e] = await db
@@ -94,7 +95,9 @@ async function lastOf(db: Db, taskId: string, type: string, since: Date): Promis
   return e ?? null;
 }
 
-export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<TurnSweep> {
+// PLA-198: gh is how the watchdog asks GitHub about a step's PR before it wakes anyone (the job passes the real one;
+// without it no call is made).
+export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEnv = process.env, gh?: GithubDeps): Promise<TurnSweep> {
   const out: TurnSweep = { projects: 0, items: 0, nobody: 0, healed: 0, cards: 0 };
   if (!eventWakesEnabled(env) || (await loadSettings(db)).companyPaused) return out;
   const all = await db.select().from(projects).where(eq(projects.runsPaused, false));
@@ -112,20 +115,29 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
       const first = firstSeen.get(mark) ?? now.getTime();
       firstSeen.set(mark, first);
       if (now.getTime() - first < NOBODY_GRACE_MS) continue;
-      const done = await healOrCard(db, p, row.key, row.title, row.turn, now, row.status);
+      const done = await healOrCard(db, p, row.key, row.title, row.turn, now, row.status, gh);
       if (done === "healed") out.healed += 1;
       if (done === "card") out.cards += 1;
+      if (done === "merged") out.merged = (out.merged ?? 0) + 1;
     }
   }
   for (const k of [...firstSeen.keys()]) if (!seen.has(k)) firstSeen.delete(k);
   return out;
 }
 
-async function healOrCard(db: Db, p: Project, key: string, title: string, turn: Nobody, now: Date, status?: string): Promise<"healed" | "card" | "waiting" | null> {
+async function healOrCard(db: Db, p: Project, key: string, title: string, turn: Nobody, now: Date, status?: string, gh?: GithubDeps): Promise<"healed" | "card" | "waiting" | "merged" | null> {
   const [t] = await db.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
   if (!t) return null;
   const since = new Date(now.getTime() - HEAL_WINDOW_MS);
   const healed = await lastOf(db, t.id, "turn.healed", since);
+  // PLA-198: a step whose PR the owner already merged on GitHub follows the merge; nobody is woken to redo it.
+  if (gh && turn.heal.kind === "wake" && status !== ST.merged && status !== ST.released) {
+    const merged = await followMergeNow(db, p, key, { ...gh, now }).catch((e: unknown) => {
+      console.error(`[jobs] turns ${p.slug} ${key}: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    });
+    if (merged) return "merged";
+  }
   if (!healed) {
     const heal = turn.heal.kind === "wake" ? await healStep(db, p, key, { reason: `${turn.heal.reason} (watchdog)`, release: turn.heal.release, from: "turn.watchdog", now }) : null;
     const fix = turn.heal.kind === "deploy_fix" ? await arregloDePaso(db, p.slug, key, { system: true }) : null;
@@ -180,5 +192,5 @@ async function healOrCard(db: Db, p: Project, key: string, title: string, turn: 
 export const turnsJob: Job = {
   name: "turns",
   intervalMs: 60_000,
-  runOnce: async (db, now) => sweepTurns(db, now),
+  runOnce: async (db, now) => sweepTurns(db, now, process.env, { fetch: (url, init) => fetch(url, init), now }),
 };
