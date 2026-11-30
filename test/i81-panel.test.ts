@@ -219,12 +219,12 @@ test("I81-2 #4: past the cap a stop shows a count and draws no more", () => {
 
 test("I81-2 #2: the sentence, the pill and the bar for nothing open, only quiet things, something of the owner's, agents working", () => {
   const empty = cir.circuitoOf(cosasOf({ p: project(), decisions: [], ficha: { ideas: [], promoted: [] } }));
-  assert.deepEqual(cir.fraseOf(project(), empty), { main: "empty", working: 0, you: { kind: "none", n: 0 }, lanesFull: 0 });
+  assert.deepEqual(cir.fraseOf(project(), empty), { main: "empty", working: 0, you: { kind: "none", n: 0 } });
   assert.equal(empty.counts.total, 0);
 
   const quietP = project({ tablero: { initiatives: [ini("TND-I4", [tk("TND-40", "despues", { status: "Backlog" })])], loose: [], loose_done: 0, done_initiatives: [] } });
   const quiet = cir.circuitoOf(cosasOf({ p: quietP, decisions: [], ficha: { ideas: [], promoted: [] } }));
-  assert.deepEqual(cir.fraseOf(quietP, quiet), { main: "still", working: 0, you: { kind: "none", n: 0 }, lanesFull: 0 });
+  assert.deepEqual(cir.fraseOf(quietP, quiet), { main: "still", working: 0, you: { kind: "none", n: 0 } });
   assert.deepEqual({ ...quiet.counts }, { total: 1, toca: 0, vivo: 0, fila: 0, quieto: 1 });
 
   const { p, c } = busy();
@@ -253,7 +253,7 @@ test("I81-2: what each stop says: who works there and since when, who is free, w
   assert.deepEqual([v.disenar.line, v.disenar.tone, v.disenar.lit], ["Artist · libre", "toca", 0]);
   // The PO is one seat: while it reads a request, Planear says it is busy.
   assert.equal(v.planear.line, "PO · ocupado");
-  assert.equal(v.visto.state.text, "1 entrega te espera");
+  assert.equal(v.visto.state.text, "1 entrega espera");
   assert.equal(v.visto.state.tone, "toca");
   assert.equal(v.publicar.state.text, "Lista para salir");
   assert.equal(v.pruebas.line, "", "no QA seat: the stop says nothing about one");
@@ -407,7 +407,7 @@ test("I81-4: «Ahora mismo» lists who works, and says so when nobody does", () 
   const out = html(h(fichaUi.RunsNow, { runs, max: 2, moreTo: "/equipo" }));
   assert.match(out, />Ahora mismo · 3 a la vez</);
   assert.equal((out.match(/data-run=/g) ?? []).length, 2);
-  assert.match(out, /y 1 más en Equipo →/);
+  assert.match(out, /\+1 en Equipo →/);
   assert.match(out, />12 min</);
   const none = html(h(fichaUi.RunsNow, { runs: [], max: 5, moreTo: "/equipo" }));
   assert.match(none, /Nadie trabaja ahora\./);
@@ -501,4 +501,59 @@ test("I81-5: a project with no code prepared shows the build and deliver stops o
   assert.equal(v.buzon.line, "1 pedido sin leer", "the thinking side is untouched");
   assert.deepEqual(cir.failingOf(p), []);
   assert.deepEqual(cir.badStretches(cir.geoOf(1000, 524, 0), c, p), []);
+});
+
+// ---- PLA-I81-6: what is on its way to the owner, a short screen, a phone
+
+test("I81-6: «Viene hacia ti»: minutes to the next delivery or order from past runs; silent without enough history", () => {
+  const { p, c } = busy();
+  // PO reads a request (12 of its usual 4 min: at least one more), Research works an idea, Taller builds a step.
+  const usual = [
+    { role: "product-owner", seconds: 4 * 60, runs: 9 },
+    { role: "research", seconds: 45 * 60, runs: 8 },
+    { role: "artist", seconds: 20 * 60, runs: 6 },
+    { role: "taller", seconds: 40 * 60, runs: 12 },
+  ];
+  const a = cir.arrivalsOf(p, c, usual, NOW);
+  assert.equal(a.known, true);
+  assert.deepEqual(a.list, [
+    // Taller: 40 − 12 = 28 min left, then no QA seat to wait for: a delivery, on its lane.
+    { key: "TND-I1", minutes: 28, kind: "delivery", lane: 0 },
+    // Research: 45 − 12 = 33, then Artist 20 and the PO's plan 4: it will ask for the order.
+    { key: "TND-IDEA3", minutes: 57, kind: "order", lane: null },
+    // The PO is past its usual time: one more minute, then Research, Artist and the plan.
+    { key: "TND-IDEA2", minutes: 70, kind: "order", lane: null },
+  ]);
+  // A seat on the way with too few runs: that thing is left out, the others stay.
+  const partial = cir.arrivalsOf(p, c, usual.filter((u) => u.role !== "artist"), NOW);
+  assert.deepEqual(partial.list.map((x: any) => x.key), ["TND-I1"]);
+  // No history at all: nothing is listed and the Panel says it cannot estimate yet.
+  assert.deepEqual(cir.arrivalsOf(p, c, [], NOW), { list: [], known: false });
+  assert.deepEqual(cir.arrivalsOf(p, c, [{ role: "taller", seconds: null, runs: 2 }], NOW), { list: [], known: false });
+  assert.deepEqual(cir.arrivalsOf(p, c, undefined, NOW), { list: [], known: false });
+  // Nobody working: nothing is on its way.
+  assert.deepEqual(cir.arrivalsOf(project(), c, usual, NOW).list, []);
+  // With a QA seat its usual time is on the way to a delivery.
+  const withQa = { ...p, team: [...p.team, member("qa-tienda", "qa")] };
+  assert.equal(cir.arrivalsOf(withQa, c, [...usual, { role: "qa", seconds: 5 * 60, runs: 9 }], NOW).list[0].minutes, 33);
+});
+
+test("I81-6: the Panel fits a short or narrow box: neighbours never touch, the centre drops what does not fit", () => {
+  assert.deepEqual(cir.fitOf(1000, 532), { compact: false, top: 134, bottom: 156, clock: true });
+  const small = cir.fitOf(896, 452);
+  assert.equal(small.compact, true);
+  for (const [w, h] of [[1000, 532], [896, 452], [840, 450], [760, 430]] as const) {
+    const g = cir.geoOf(w, h, 3);
+    const f = cir.fitOf(w, h);
+    const top = ["buzon", "entender", "investigar", "disenar", "planear", "lista"].map((s) => g.at[s][0]);
+    const bottom = ["produccion", "publicar", "integracion", "visto", "pruebas"].map((s) => g.at[s][0]);
+    for (let i = 1; i < top.length; i++) assert.ok(top[i] - top[i - 1] >= f.top, `${w}: top buttons do not touch`);
+    for (let i = 1; i < bottom.length; i++) assert.ok(bottom[i] - bottom[i - 1] >= f.bottom, `${w}: bottom buttons do not touch`);
+    // The lanes stay inside the loop and under the centre.
+    assert.ok(g.laneAt[2].pruebas[1] > g.inner.top + 150, `${w}x${h}: room over the lanes`);
+    assert.ok(g.inner.bottom <= h - cir.GEO.foot + 0.5);
+  }
+  // On a phone the circuit is a list: every stop once, in the loop's order, grouped the way it is read.
+  assert.deepEqual(cir.STOP_GROUPS.flatMap((g: any) => g.stops), cir.STOPS.filter((s: string) => s !== "hecho"));
+  assert.deepEqual(cir.STOP_GROUPS.map((g: any) => g.id), ["think", "build", "deliver"]);
 });

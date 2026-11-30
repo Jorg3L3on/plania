@@ -364,7 +364,7 @@ export const minutesSince = (iso: string | null | undefined, now: number): numbe
 
 // ---- the sentence and the bar
 
-export type Frase = { main: "empty" | "paused" | "full" | "moving" | "still"; working: number; you: { kind: "none" | "delivery" | "publish" | "thing"; n: number }; lanesFull: number };
+export type Frase = { main: "empty" | "paused" | "full" | "moving" | "still"; working: number; you: { kind: "none" | "delivery" | "publish" | "thing"; n: number } };
 
 /** What the centre says: how the project is doing, and in amber what waits on the owner (only when something does). */
 export function fraseOf(p: Pick<OrgProject, "team" | "paused">, c: Circuito, companyPaused = false): Frase {
@@ -374,11 +374,8 @@ export function fraseOf(p: Pick<OrgProject, "team" | "paused">, c: Circuito, com
   const publish = toca.filter((f) => f.stop === "publicar").length;
   const you: Frase["you"] =
     toca.length === 0 ? { kind: "none", n: 0 } : deliveries === toca.length ? { kind: "delivery", n: deliveries } : publish === toca.length ? { kind: "publish", n: publish } : { kind: "thing", n: toca.length };
-  // The lanes are full, something waits for one, and a delivery of the owner's holds a lane.
-  const waiting = c.lanesOver + c.at.obra.filter((f) => f.cosa.tipo === "iniciativa" && f.lane === null && f.tono === "fila").length;
-  const lanesFull = c.lanes.length === MAX_LANES && c.lanes.some((f) => f.tono === "toca") ? waiting : 0;
   const main: Frase["main"] = c.counts.total === 0 ? "empty" : p.paused || companyPaused ? "paused" : working >= 5 ? "full" : working >= 1 ? "moving" : "still";
-  return { main, working, you, lanesFull };
+  return { main, working, you };
 }
 
 // ---- what each stop says under its name
@@ -594,3 +591,73 @@ export function fitCard(h: number, toca: number, runs: number): { toca: number; 
   while (t > 1 && room(t) < (runs > 0 ? CARD.run : CARD.none)) t--;
   return { toca: t, runs: Math.max(0, Math.min(runs, Math.floor(room(t) / CARD.run))) };
 }
+
+// ---- what is on its way to the owner (PLA-I81-6)
+
+export type Arrival = { key: string; minutes: number; kind: "delivery" | "order" | "publish"; lane: number | null };
+
+/** The stops a thing still has to pass before it needs the owner, from where it stands (its own stop included). */
+const AHEAD: Partial<Record<Stop, { stops: Stop[]; kind: Arrival["kind"] }>> = {
+  entender: { stops: ["entender", "investigar", "disenar", "planear"], kind: "order" },
+  investigar: { stops: ["investigar", "disenar", "planear"], kind: "order" },
+  disenar: { stops: ["disenar", "planear"], kind: "order" },
+  planear: { stops: ["planear"], kind: "order" },
+  obra: { stops: ["obra", "pruebas"], kind: "delivery" },
+  pruebas: { stops: ["pruebas"], kind: "delivery" },
+};
+
+/** The next things that will need the owner and in how many minutes: only things someone works on now, and only
+ *  when the usual duration of every seat on the way is known. An estimate from past runs, never a promise:
+ *  `known` is false when no seat has enough finished runs, and the Panel then says so instead of guessing. */
+export function arrivalsOf(p: Pick<OrgProject, "team">, c: Circuito, usual: PanelUsual[] | undefined, now: number): { list: Arrival[]; known: boolean } {
+  const secs = new Map((usual ?? []).map((u) => [u.role, u.seconds]));
+  const known = [...secs.values()].some((s) => s !== null);
+  const out: Arrival[] = [];
+  const seen = new Set<string>();
+  for (const m of p.team) {
+    const at = workOf(m, c);
+    if (!at || seen.has(at.ficha.key)) continue;
+    const path = AHEAD[at.stop];
+    if (!path) continue;
+    let total = 0;
+    let ok = true;
+    for (const [i, s] of path.stops.entries()) {
+      const role = STOP_ROLE[s];
+      // A stop nobody is seated at (no QA in the team) costs no run.
+      if (!role || !p.team.some((x) => x.role === role)) continue;
+      const u = secs.get(role);
+      if (!u) {
+        ok = false;
+        break;
+      }
+      total += i === 0 ? Math.max(60, u - (now - new Date(m.now!.since).getTime()) / 1000) : u;
+    }
+    if (!ok) continue;
+    seen.add(at.ficha.key);
+    out.push({ key: at.ficha.key, minutes: Math.max(1, Math.round(total / 60)), kind: path.kind, lane: path.kind === "delivery" ? at.ficha.lane : null });
+  }
+  return { list: out.sort((a, b) => a.minutes - b.minutes), known };
+}
+
+// ---- how the Panel fits a short or narrow box (PLA-I81-6)
+
+export type Fit = {
+  /** A short box: the centre keeps the sentence and the bar; the team's bars and Hecho's days go (the card still
+   *  lists who works now). */
+  compact: boolean;
+  /** How wide a stop's button may be on the top and the bottom line, so neighbours never touch. */
+  top: number;
+  bottom: number;
+  /** Whether the centre has room for the clock beside the pills. */
+  clock: boolean;
+};
+export function fitOf(w: number, h: number): Fit {
+  return { compact: h < 500, top: Math.min(134, Math.floor(w * 0.14) - 4), bottom: Math.min(168, Math.floor(w * 0.16) - 4), clock: w * 0.48 >= 440 };
+}
+
+/** The circuit as a list, for a phone: its stops in order, grouped the way the loop is read. */
+export const STOP_GROUPS: { id: "think" | "build" | "deliver"; stops: Stop[] }[] = [
+  { id: "think", stops: ["buzon", "entender", "investigar", "disenar", "planear", "lista"] },
+  { id: "build", stops: ["valvula", "obra"] },
+  { id: "deliver", stops: ["pruebas", "visto", "integracion", "publicar", "produccion"] },
+];

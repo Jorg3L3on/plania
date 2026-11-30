@@ -54,6 +54,8 @@ export const Circuito = ({
   children,
   paused = false,
   boxRef,
+  widths,
+  compact = false,
 }: {
   geo: Geo;
   /** The words under each stop's name. */
@@ -70,6 +72,10 @@ export const Circuito = ({
   children?: ReactNode;
   paused?: boolean;
   boxRef?: RefObject<HTMLElement | null>;
+  /** How wide a stop's button may be on the top and on the bottom line (lib/circuito.ts fitOf). */
+  widths?: { top: number; bottom: number };
+  /** A short box (lib/circuito.ts fitOf). */
+  compact?: boolean;
 }) => {
   const w = words(PANEL);
   const { inner } = geo;
@@ -82,7 +88,7 @@ export const Circuito = ({
         key={s}
         type="button"
         className={cls("pn-lb", bottom && "bot")}
-        style={{ left: geo.at[s][0], top: bottom ? inner.bottom + 12 : 0 }}
+        style={{ left: geo.at[s][0], top: bottom ? inner.bottom + 12 : 0, width: widths ? (bottom ? widths.bottom : widths.top) : undefined }}
         aria-pressed={on}
         onClick={() => onPick?.(s)}
         data-stop={s}
@@ -98,7 +104,7 @@ export const Circuito = ({
     );
   };
   return (
-    <section className={cls("pn-cir", paused && "paused")} aria-label={w.circuit} ref={boxRef as RefObject<HTMLElement>} data-circuito>
+    <section className={cls("pn-cir", paused && "paused", compact && "compact")} aria-label={w.circuit} ref={boxRef as RefObject<HTMLElement>} data-circuito>
       <svg className="pn-trk" width={geo.w} height={geo.h} aria-hidden>
         <path className="halo" d={geo.track} />
         <path className="base" d={geo.track} />

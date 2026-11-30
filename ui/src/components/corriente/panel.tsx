@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, type Decision, type OrgProject } from "@/lib/api";
-import { LANE_STOPS, MAX_LANES, STOP_ROLE, TONOS, badStretches, circuitoOf, failingOf, fitCard, fraseOf, integratedOf, liveStretches, place, runsNow, stopViews, teamRows, type Frase, type Outside, type Stop } from "@/lib/circuito";
+import { LANE_STOPS, MAX_LANES, STOP_GROUPS, STOP_ROLE, TONOS, arrivalsOf, badStretches, circuitoOf, failingOf, fitCard, fitOf, fraseOf, integratedOf, liveStretches, place, runsNow, stopViews, teamRows, type Frase, type Outside, type Stop } from "@/lib/circuito";
 import { ENTRY, type Tab } from "@/lib/corriente";
 import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
@@ -21,7 +21,21 @@ import { useFicha } from "./listas";
 import { PanelFicha, RunsNow } from "./panel-ficha";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
-const DAYS = 14;
+
+/** A phone (767 px and under): the circuit is a list of stops there. */
+export const NARROW = "(max-width: 767px)";
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const m = window.matchMedia(NARROW);
+    const on = () => setNarrow(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
 
 export type PanelLinks = {
   /** A door of the project (the list, Hecho, Equipo, Máquinas, Despliegue). */
@@ -43,14 +57,13 @@ const markOf = (p: OrgProject): string =>
 
 const fraseText = (title: string, f: Frase): { main: string; you: string; mute: string } => {
   const w = words(PANEL).frase;
-  const main = f.lanesFull ? w.lanesFull(f.lanesFull) : f.main === "empty" ? w.empty(title) : f.main === "paused" ? w.paused(title) : f.main === "full" ? w.full(title, f.working) : f.main === "moving" ? w.moving(title, f.working) : w.still(title);
-  if (f.lanesFull) return { main, you: w.lanesFree, mute: "" };
+  const main = f.main === "empty" ? w.empty(title) : f.main === "paused" ? w.paused(title) : f.main === "full" ? w.full(title, f.working) : f.main === "moving" ? w.moving(title, f.working) : w.still(title);
   const you = f.you.kind === "delivery" ? w.youDelivery(f.you.n) : f.you.kind === "publish" ? w.youPublish : f.you.kind === "thing" ? w.you(f.you.n) : "";
   return { main, you, mute: you ? "" : f.main === "empty" ? w.emptyHint : w.clear };
 };
 
 /** Hecho, on the left: how much is done and the last days. */
-const Hecho = ({ slug, cosas, to, left, top }: { slug: string; cosas: Cosas; to: string; left: number; top: number }) => {
+const Hecho = ({ slug, cosas, to, left, top, compact = false }: { slug: string; cosas: Cosas; to: string; left?: number; top?: number; compact?: boolean }) => {
   const w = words(PANEL);
   const pulso = useQuery({ queryKey: ["panel-pulso", slug], queryFn: () => api.pulso(slug), staleTime: 60_000 });
   const ini = cosas.hecho.iniciativas.length;
@@ -58,11 +71,11 @@ const Hecho = ({ slug, cosas, to, left, top }: { slug: string; cosas: Cosas; to:
   const days = pulso.data?.days ?? [];
   const max = Math.max(1, ...days.map((d) => d.n));
   return (
-    <Link className="pn-blk pn-hecho" style={{ left, top, whiteSpace: "nowrap", textDecoration: "none" }} to={to} data-control="panel-hecho">
+    <Link className="pn-blk pn-hecho" style={left === undefined ? { position: "static", textDecoration: "none" } : { left, top, whiteSpace: "nowrap", textDecoration: "none" }} to={to} data-control="panel-hecho">
       <span className="cor-label green">{w.done}</span>
       <span className="pn-big">{ini + loose}</span>
       <span className="pn-mu">{w.doneLoose(ini, loose)}</span>
-      {days.length > 0 && (
+      {days.length > 0 && !compact && (
         <>
           <span className="pn-bars" role="img" aria-label={w.doneAria(days.length)}>
             {days.map((d, i) => (
@@ -145,7 +158,8 @@ export const Panel = ({
     const env = cam ? (cam.plania.envs.find((e) => e.env === (cam.settings.release?.env ?? "prod")) ?? cam.plania.envs.find((e) => e.env === "prod")) : undefined;
     const last = pruebas.data?.last ?? null;
     return {
-      noCode: copias.data ? copias.data.no_code || !copias.data.configured : cam ? cam.settings.no_code : undefined,
+      // Only what the project said on purpose (it has no code yet); a copy that is not set up is Máquinas' to say.
+      noCode: copias.data?.no_code || cam?.settings.no_code || undefined,
       integration: cam ? cam.config.model === "integ" : null,
       published: cam ? (env?.deployed_at ?? null) : undefined,
       tests: last || pruebas.data?.running ? { ok: last?.ok ?? true, passed: last?.passed ?? null, failed: last?.failed ?? null, at: pruebas.data?.running?.started_at ?? last!.ended_at, running: !!pruebas.data?.running } : null,
@@ -159,6 +173,10 @@ export const Panel = ({
   const runs = useMemo(() => (paused ? [] : runsNow(p, c, usual.data?.usual, now)), [p, c, usual.data, now, paused]);
   const team = teamRows(p, runs);
   const fit = fitCard(box.h, c.counts.toca, runs.length);
+  // PLA-I81-6: a short or narrow box, and what is on its way to the owner.
+  const shape = fitOf(box.w, box.h);
+  const coming = useMemo(() => (paused ? { list: [], known: true } : arrivalsOf(p, c, usual.data?.usual, now)), [p, c, usual.data, now, paused]);
+  const narrow = useNarrow();
   const frase = fraseOf(p, c, companyPaused);
   const tx = fraseText(p.title, frase);
   const { inner } = geo;
@@ -196,175 +214,8 @@ export const Panel = ({
   const obra = [...c.lanes, ...c.at.obra.filter((x) => x.lane === null)].slice(0, MAX_LANES);
   const laneN = geo.lanes.length;
 
-  return (
-    <div className="pn" data-panel={p.slug} aria-label={w.aria(p.title)}>
-      <div className="pn-mid">
-        <Circuito
-          geo={geo}
-          boxRef={boxRef}
-          paused={paused}
-          label={label}
-          ring={ring}
-          picked={picked}
-          onPick={(s) => setPicked((x) => (x === s ? null : s))}
-          under={
-            <>
-              {live.map((d, i) => (
-                <path key={i} className="live" d={d} />
-              ))}
-              {bad.map((d, i) => (
-                <g key={`b${i}`} data-falla>
-                  <path className="cut" d={d} />
-                  <path className="bad" d={d} />
-                </g>
-              ))}
-            </>
-          }
-          over={
-            <>
-              {laneN > 0 &&
-                LANE_STOPS.map((s) => {
-                  const a = geo.laneAt[0]![s];
-                  const b = geo.laneAt[laneN - 1]![s];
-                  const m = geo.at[s];
-                  const upright = s !== "obra";
-                  const span = Math.abs(upright ? m[1] - b[1] : m[0] - b[0]) + 15;
-                  return (
-                    <span
-                      key={s}
-                      className={cls("pn-stn", views[s].tone, picked === s && "sel")}
-                      style={{ left: upright ? a[0] : (m[0] + b[0]) / 2, top: upright ? (m[1] + b[1]) / 2 : a[1], width: upright ? 15 : span, height: upright ? span : 15 }}
-                      aria-hidden
-                      data-ring={s}
-                    />
-                  );
-                })}
-              {Array.from({ length: laneN }, (_, k) => (
-                <span key={`n${k}`} className="pn-lnn" style={{ left: geo.laneAt[k]!.obra[0], top: geo.laneAt[k]!.obra[1] - 27 }} aria-hidden>
-                  {k + 1}
-                </span>
-              ))}
-              {tokens.map((t) => (
-                <span key={t.key} className={cls("pn-tok", t.tono)} style={{ left: t.x, top: t.y }} aria-hidden data-token={t.key} data-at={t.stop} />
-              ))}
-            </>
-          }
-        >
-          <div className="pn-blk" style={{ left: inner.left + 22, top: geo.tu[1] - 22, padding: "2px 4px", gap: 0 }}>
-            <b>{w.tu}</b>
-            <span className="pn-mu">{w.tuLine}</span>
-          </div>
-          <Hecho slug={p.slug} cosas={cosas} to={links.door("hecho")} left={inner.left + 18} top={geo.at.hecho[1] - 38} />
-
-          <div className="pn-mid-box" style={{ left: geo.w * 0.25, width: geo.w * 0.48, top: inner.top + 23 }} data-panel-centre>
-            <div className="pn-row">
-              <span className={cls("pn-pill", paused ? "off" : frase.you.n ? "toca" : "ok")} data-pill>
-                {!paused && <span className={cls("pn-dot", frase.you.n > 0 && "toca")} aria-hidden />}
-                {paused ? w.pillPaused : frase.you.n ? w.pillYou(frase.you.n) : w.pillClear}
-              </span>
-              {frase.working > 0 && !paused && (
-                <span className="pn-pill vivo">
-                  <span className="pn-st on" aria-hidden />
-                  {w.working(frase.working)}
-                </span>
-              )}
-              <span className="cor-label" style={{ marginLeft: "auto" }}>
-                {w.at(time)}
-              </span>
-            </div>
-            <p className="pn-frase" data-frase>
-              {tx.main} {tx.you && <em>{tx.you}</em>}
-              {tx.mute && <i>{tx.mute}</i>}
-            </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              <div className="pn-between">
-                <span className="cor-label" style={{ color: "var(--cor-text)" }} data-abiertas={c.counts.total}>
-                  {w.open(c.counts.total)}
-                </span>
-                <Link className="cor-label pn-vi" to={links.door("todo")} data-control="panel-todo">
-                  {w.seeInTodo}
-                </Link>
-              </div>
-              {c.counts.total > 0 && (
-                <>
-                  <div className="pn-segs" role="img" aria-label={w.segsAria(c.counts.total, c.counts.toca, c.counts.vivo, c.counts.fila, c.counts.quieto)}>
-                    {TONOS.flatMap((t) => Array.from({ length: c.counts[t] }, (_, i) => <i key={`${t}${i}`} className={t} />))}
-                  </div>
-                  <div className="pn-leg">
-                    {TONOS.map((t) => (
-                      <span key={t}>
-                        <i className={t} />
-                        {w.legend[t](c.counts[t])}
-                      </span>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-            {team.length > 0 && (
-              <div className="pn-team" data-equipo>
-                <div className="pn-between" style={{ marginBottom: 3 }}>
-                  <span className="cor-label">{w.teamNow}</span>
-                  <span className="cor-label">{w.teamHint}</span>
-                </div>
-                {team.slice(0, 5).map((r) => (
-                  <div key={r.role} className="pn-seat" data-seat={r.role}>
-                    <span className="cor-ellipsis">{r.name}</span>
-                    <span className="pn-gs" aria-hidden>
-                      {r.seats.slice(0, 4).map((s) => (
-                        <span key={s.agent} className={cls("pn-gb", s.working && "on", s.working && s.progress === null && "open")}>
-                          <i style={{ width: s.working && s.progress !== null ? `${Math.round(s.progress * 100)}%` : s.working ? "100%" : 0 }} />
-                        </span>
-                      ))}
-                    </span>
-                    <span className={cls(r.working > 0 && "pn-wh")}>
-                      {r.working > 0 && <span className="pn-st on" aria-hidden />}
-                      {r.paused ? w.teamPaused : r.working > 0 ? w.teamOf(r.working, r.seats.length) : w.teamFree(r.seats.length)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: inner.top + 30 }} aria-pressed={picked === "valvula"} onClick={() => setPicked((x) => (x === "valvula" ? null : "valvula"))} data-stop="valvula">
-            <span className="cor-label">{w.stops.valvula}</span>
-            <b className={cls(order > 0 && "pn-am")}>{w.order(order)}</b>
-            <span className="pn-mu">{quiet ? w.quiet(quiet) : w.quietNone}</span>
-          </button>
-          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: geo.at.obra[1] - 55, gap: 5, width: geo.w * (laneN ? 0.17 : 0.2) }} aria-pressed={picked === "obra"} onClick={() => setPicked((x) => (x === "obra" ? null : "obra"))} data-stop="obra">
-            <span className="cor-label violet">
-              {w.stops.obra}
-              {more.obra ? ` ${w.moreHere(more.obra)}` : ""}
-            </span>
-            {obra.length === 0 && <span className="pn-mu">{views.obra.state?.text ?? views.obra.line}</span>}
-            {obra.map((x) => (
-              <span key={x.key} className="pn-cl">
-                <b>
-                  {x.lane !== null && (
-                    <span className="k" aria-hidden>
-                      {x.lane + 1}
-                    </span>
-                  )}
-                  <span className="cor-ellipsis">{x.title}</span>
-                </b>
-                <span className={cls(x.tono === "toca" && "pn-am", x.tono === "vivo" && "pn-wh", (x.tono === "fila" || x.tono === "quieto") && "pn-mu")}>
-                  {x.cosa.cap.toLocaleLowerCase(LOCALE)}
-                  {x.tono === "vivo" && <span className="pn-st on" aria-hidden />}
-                </span>
-              </span>
-            ))}
-            {local && (
-              <span className="pn-cl pn-local" data-copia-local={local.phase}>
-                <span className="pn-mu">
-                  {w.localCopy} · {isOn(local.phase) ? w.on : w.off}
-                  <span className={cls("pn-dot", !isOn(local.phase) && "off")} aria-hidden />
-                </span>
-              </span>
-            )}
-          </button>
-        </Circuito>
-        <PanelFicha
+  const card = (
+    <PanelFicha
           c={c}
           picked={picked}
           onBack={() => setPicked(null)}
@@ -395,8 +246,8 @@ export const Panel = ({
                     );
                   })}
                   <div className="pn-kv">
-                    <span>{w.lanesUsed(c.lanes.length, MAX_LANES)}</span>
-                    <span>{c.lanesOver > 0 ? w.lanesWaiting(c.lanesOver) : local ? `${w.localCopy} · ${isOn(local.phase) ? w.on : w.off}` : ""}</span>
+                    <span>{w.building(c.lanes.length + c.lanesOver)}</span>
+                    <span>{c.lanesOver > 0 ? w.drawn(MAX_LANES) : local ? `${w.localCopy} · ${isOn(local.phase) ? w.on : w.off}` : ""}</span>
                   </div>
                 </div>
               );
@@ -481,6 +332,235 @@ export const Panel = ({
         >
           <RunsNow runs={runs} max={fit.runs} moreTo={links.door("equipo")} />
         </PanelFicha>
+  );
+
+  // PLA-I81-6: on a phone the drawing does not fit; the order of the stops does. The circuit unrolled into one list,
+  // what waits on the owner first.
+  if (narrow)
+    return (
+      <div className="pn pn-phone" data-panel={p.slug} data-layout="lista" aria-label={w.aria(p.title)}>
+        <div className="pn-scroll">
+          <div className="pn-row">
+            <span className={cls("pn-pill", paused ? "off" : frase.you.n ? "toca" : "ok")} data-pill>
+              {!paused && <span className={cls("pn-dot", frase.you.n > 0 && "toca")} aria-hidden />}
+              {paused ? w.pillPaused : frase.you.n ? w.pillYou(frase.you.n) : w.pillClear}
+            </span>
+          </div>
+          <p className="pn-frase" data-frase>
+            {tx.main} {tx.you && <em>{tx.you}</em>}
+            {tx.mute && <i>{tx.mute}</i>}
+          </p>
+          {card}
+          <nav className="pn-stops" aria-label={w.stopsList}>
+            {STOP_GROUPS.map((g) => (
+              <div key={g.id} role="group" aria-label={w.groups[g.id]}>
+                <span className="cor-label pn-grp">{w.groups[g.id]}</span>
+                {g.stops.map((s) => {
+                  const v = views[s];
+                  const tone = v.state?.tone === "mute" ? "" : (v.state?.tone ?? v.tone);
+                  return (
+                    <button key={s} type="button" className="pn-stoprow" aria-pressed={picked === s} onClick={() => setPicked((x) => (x === s ? null : s))} data-stop={s}>
+                      <span className={cls("pn-stp", v.tone)} aria-hidden />
+                      <b>
+                        {w.stops[s]}
+                        {v.n > 0 && <span className={cls("pn-n", v.tone === "toca" && "toca")}>{v.n}</span>}
+                      </b>
+                      <span className={cls("pn-stoprow-s", tone === "toca" && "pn-am", tone === "vivo" && "pn-wh", tone === "ok" && "pn-gr", tone === "bad" && "pn-rd")}>{v.state?.text ?? v.line}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+          <Hecho slug={p.slug} cosas={cosas} to={links.door("hecho")} />
+        </div>
+        {bottom?.(cosas)}
+      </div>
+    );
+
+  return (
+    <div className="pn" data-panel={p.slug} aria-label={w.aria(p.title)}>
+      <div className="pn-mid">
+        <Circuito
+          geo={geo}
+          boxRef={boxRef}
+          paused={paused}
+          widths={shape}
+          compact={shape.compact}
+          label={label}
+          ring={ring}
+          picked={picked}
+          onPick={(s) => setPicked((x) => (x === s ? null : s))}
+          under={
+            <>
+              {live.map((d, i) => (
+                <path key={i} className="live" d={d} />
+              ))}
+              {bad.map((d, i) => (
+                <g key={`b${i}`} data-falla>
+                  <path className="cut" d={d} />
+                  <path className="bad" d={d} />
+                </g>
+              ))}
+            </>
+          }
+          over={
+            <>
+              {laneN > 0 &&
+                LANE_STOPS.map((s) => {
+                  const a = geo.laneAt[0]![s];
+                  const b = geo.laneAt[laneN - 1]![s];
+                  const m = geo.at[s];
+                  const upright = s !== "obra";
+                  const span = Math.abs(upright ? m[1] - b[1] : m[0] - b[0]) + 15;
+                  return (
+                    <span
+                      key={s}
+                      className={cls("pn-stn", views[s].tone, picked === s && "sel")}
+                      style={{ left: upright ? a[0] : (m[0] + b[0]) / 2, top: upright ? (m[1] + b[1]) / 2 : a[1], width: upright ? 15 : span, height: upright ? span : 15 }}
+                      aria-hidden
+                      data-ring={s}
+                    />
+                  );
+                })}
+              {Array.from({ length: laneN }, (_, k) => (
+                <span key={`n${k}`} className="pn-lnn" style={{ left: geo.laneAt[k]!.obra[0], top: geo.laneAt[k]!.obra[1] - 27 }} aria-hidden>
+                  {k + 1}
+                </span>
+              ))}
+              {tokens.map((t) => (
+                <span key={t.key} className={cls("pn-tok", t.tono)} style={{ left: t.x, top: t.y }} aria-hidden data-token={t.key} data-at={t.stop} />
+              ))}
+            </>
+          }
+        >
+          <div className="pn-blk" style={{ left: inner.left + 22, top: geo.tu[1] - 22, padding: "2px 4px", gap: 0 }}>
+            <b>{w.tu}</b>
+            <span className="pn-mu">{w.tuLine}</span>
+          </div>
+          <div className="pn-blk pn-coming" style={{ left: inner.left + 22, top: geo.tu[1] + 20, width: geo.w * 0.25 - inner.left - 30, padding: "2px 4px", gap: 2 }} data-vienen={coming.list.length}>
+            <span className="cor-label">{w.coming}</span>
+            {coming.list.slice(0, shape.compact ? 2 : 3).map((a) => (
+              <span key={a.key} className="pn-arr">
+                <span className="t">{w.approx(w.minutes(a.minutes))}</span>
+                <span className="cor-ellipsis">{a.kind === "delivery" ? (a.lane !== null ? w.arrival.deliveryLane(a.lane + 1) : w.arrival.delivery) : a.kind === "order" ? w.arrival.order : w.arrival.publish}</span>
+              </span>
+            ))}
+            {coming.list.length === 0 && <span className="pn-mu">{coming.known || runs.length === 0 ? w.comingNone : w.comingUnknown}</span>}
+          </div>
+          <Hecho slug={p.slug} cosas={cosas} to={links.door("hecho")} left={inner.left + 18} top={geo.at.hecho[1] - (shape.compact ? 38 : 62)} compact={shape.compact} />
+
+          <div className="pn-mid-box" style={{ left: geo.w * 0.25, width: geo.w * 0.48, top: inner.top + 23 }} data-panel-centre>
+            <div className="pn-row">
+              <span className={cls("pn-pill", paused ? "off" : frase.you.n ? "toca" : "ok")} data-pill>
+                {!paused && <span className={cls("pn-dot", frase.you.n > 0 && "toca")} aria-hidden />}
+                {paused ? w.pillPaused : frase.you.n ? w.pillYou(frase.you.n) : w.pillClear}
+              </span>
+              {frase.working > 0 && !paused && (
+                <span className="pn-pill vivo">
+                  <span className="pn-st on" aria-hidden />
+                  {w.working(frase.working)}
+                </span>
+              )}
+              {shape.clock && (
+                <span className="cor-label" style={{ marginLeft: "auto" }}>
+                  {w.at(time)}
+                </span>
+              )}
+            </div>
+            <p className="pn-frase" data-frase>
+              {tx.main} {tx.you && <em>{tx.you}</em>}
+              {tx.mute && <i>{tx.mute}</i>}
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+              <div className="pn-between">
+                <span className="cor-label" style={{ color: "var(--cor-text)" }} data-abiertas={c.counts.total}>
+                  {w.open(c.counts.total)}
+                </span>
+                <Link className="cor-label pn-vi" to={links.door("todo")} data-control="panel-todo">
+                  {w.seeInTodo}
+                </Link>
+              </div>
+              {c.counts.total > 0 && (
+                <>
+                  <div className="pn-segs" role="img" aria-label={w.segsAria(c.counts.total, c.counts.toca, c.counts.vivo, c.counts.fila, c.counts.quieto)}>
+                    {TONOS.flatMap((t) => Array.from({ length: c.counts[t] }, (_, i) => <i key={`${t}${i}`} className={t} />))}
+                  </div>
+                  <div className="pn-leg">
+                    {TONOS.map((t) => (
+                      <span key={t}>
+                        <i className={t} />
+                        {w.legend[t](c.counts[t])}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            {team.length > 0 && !shape.compact && (
+              <div className="pn-team" data-equipo>
+                <div className="pn-between" style={{ marginBottom: 3 }}>
+                  <span className="cor-label">{w.teamNow}</span>
+                  <span className="cor-label">{w.teamHint}</span>
+                </div>
+                {team.slice(0, 5).map((r) => (
+                  <div key={r.role} className="pn-seat" data-seat={r.role}>
+                    <span className="cor-ellipsis">{r.name}</span>
+                    <span className="pn-gs" aria-hidden>
+                      {r.seats.slice(0, 4).map((s) => (
+                        <span key={s.agent} className={cls("pn-gb", s.working && "on", s.working && s.progress === null && "open")}>
+                          <i style={{ width: s.working && s.progress !== null ? `${Math.round(s.progress * 100)}%` : s.working ? "100%" : 0 }} />
+                        </span>
+                      ))}
+                    </span>
+                    <span className={cls(r.working > 0 && "pn-wh")}>
+                      {r.working > 0 && <span className="pn-st on" aria-hidden />}
+                      {r.paused ? w.teamPaused : r.working > 0 ? w.teamOf(r.working, r.seats.length) : w.teamFree(r.seats.length)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: inner.top + 30 }} aria-pressed={picked === "valvula"} onClick={() => setPicked((x) => (x === "valvula" ? null : "valvula"))} data-stop="valvula">
+            <span className="cor-label">{w.stops.valvula}</span>
+            <b className={cls(order > 0 && "pn-am")}>{w.order(order)}</b>
+            <span className="pn-mu">{quiet ? w.quiet(quiet) : w.quietNone}</span>
+          </button>
+          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: geo.at.obra[1] - 55, gap: 5, width: geo.w * (laneN ? 0.17 : 0.2) }} aria-pressed={picked === "obra"} onClick={() => setPicked((x) => (x === "obra" ? null : "obra"))} data-stop="obra">
+            <span className="cor-label violet">
+              {w.stops.obra}
+              {c.lanesOver + (more.obra ?? 0) > 0 ? ` ${w.moreHere(c.lanesOver + (more.obra ?? 0))}` : ""}
+            </span>
+            {obra.length === 0 && <span className="pn-mu">{views.obra.state?.text ?? views.obra.line}</span>}
+            {obra.map((x) => (
+              <span key={x.key} className="pn-cl">
+                <b>
+                  {x.lane !== null && (
+                    <span className="k" aria-hidden>
+                      {x.lane + 1}
+                    </span>
+                  )}
+                  <span className="cor-ellipsis">{x.title}</span>
+                </b>
+                <span className={cls(x.tono === "toca" && "pn-am", x.tono === "vivo" && "pn-wh", (x.tono === "fila" || x.tono === "quieto") && "pn-mu")}>
+                  {x.cosa.cap.toLocaleLowerCase(LOCALE)}
+                  {x.tono === "vivo" && <span className="pn-st on" aria-hidden />}
+                </span>
+              </span>
+            ))}
+            {local && (
+              <span className="pn-cl pn-local" data-copia-local={local.phase}>
+                <span className="pn-mu">
+                  {w.localCopy} · {isOn(local.phase) ? w.on : w.off}
+                  <span className={cls("pn-dot", !isOn(local.phase) && "off")} aria-hidden />
+                </span>
+              </span>
+            )}
+          </button>
+        </Circuito>
+        {card}
       </div>
       {bottom?.(cosas)}
     </div>
