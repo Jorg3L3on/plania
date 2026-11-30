@@ -4,6 +4,7 @@
 // so «Corregir» can list every write before anything is staged.
 import { serviceName, runsText, SEV_ORDER, type Finding } from "./camino.js";
 import {
+  newEnv,
   acceptableId,
   acceptedNow,
   acceptFp,
@@ -17,7 +18,7 @@ import {
   touch,
 } from "./camino-entornos.js";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
-import type { CaminoEnv, CaminoRead } from "./camino-types.js";
+import type { CaminoEnv, CaminoRead, ProviderId } from "./camino-types.js";
 
 export type Verdict = "cierto" | "revisar" | "falta" | "supuesto" | "aceptado" | "activo" | "apagado";
 export type FichaRow = { key: "corre" | "donde" | "datos" | "migra" | "migraciones" | "abre" | "antes"; label: string; value: string; evidence: string; verdict: Verdict; fix: Partial<CaminoEnv> | null };
@@ -250,3 +251,96 @@ export function envPath(r: CaminoRead, F: Finding[], language: Language = getLan
 
 /** The environments' open findings, failing first (bad, warn, then info). */
 export const envOpen = (F: Finding[]): Finding[] => F.filter((f) => f.sec.startsWith("env:") && f.sev !== "ok").sort((a, b) => SEV_ORDER[a.sev] - SEV_ORDER[b.sev]);
+
+// ---- PLA-I79-12: «+ Agregar entorno» proposes what the repo and the services show
+export type Proposal = { id: string; title: string; env: CaminoEnv; evidence: string[] };
+export const PROPOSE_WORDS = defineWords({
+  es: {
+    prodOn: (host: string, branch: string) => `Producción en ${host} desde ${branch}`,
+    copyOn: (branch: string) => `Copia de prueba en esta Mac desde ${branch}`,
+    hostFile: (file: string, branch: string) => `${file} en ${branch}`,
+    answers: (url: string) => `${url.replace(/^https?:\/\//, "")} es la dirección del proyecto en el servicio`,
+    db: (name: string, n: number | null) => `Neon «${name}»${n !== null ? ` · ${n} migraciones en el código` : ""}`,
+    migrates: (moment: string, file: string) => `Migra ${moment.toLowerCase()}: ${file}`,
+    branchSeen: (b: string) => `la rama ${b} existe en GitHub`,
+    title: "Plania encontró esto en el repo y en tus servicios",
+    onlyPlania: "Se guarda solo en Plania. No cambia GitHub, Vercel ni la base.",
+    blank: "O agrégalo en blanco",
+    add: "Agregar",
+    none: "No encontré nada que proponer en el repo.",
+    copyName: "Copia de prueba",
+  },
+  en: {
+    prodOn: (host: string, branch: string) => `Production on ${host} from ${branch}`,
+    copyOn: (branch: string) => `Test copy on this Mac from ${branch}`,
+    hostFile: (file: string, branch: string) => `${file} on ${branch}`,
+    answers: (url: string) => `${url.replace(/^https?:\/\//, "")} is the project's address on the service`,
+    db: (name: string, n: number | null) => `Neon «${name}»${n !== null ? ` · ${n} migrations in the code` : ""}`,
+    migrates: (moment: string, file: string) => `Migrates ${moment.toLowerCase()}: ${file}`,
+    branchSeen: (b: string) => `branch ${b} exists on GitHub`,
+    title: "Plania found this in the repo and your services",
+    onlyPlania: "It is saved in Plania only. It changes nothing on GitHub, Vercel or the database.",
+    blank: "Or add a blank one",
+    add: "Add",
+    none: "Nothing to propose from the repo.",
+    copyName: "Test copy",
+  },
+});
+export const proposeWords = (language: Language = getLanguage()) => words(PROPOSE_WORDS, language);
+
+const HOST_PROVIDERS: Record<string, ProviderId> = { vercel: "vercel", netlify: "netlify", fly: "fly", render: "render", railway: "railway", cloudflare: "cloudflare" };
+
+/** What the published and integration branches show, minus what an environment already covers. services: what the
+ * saved keys open (a Vercel project with its address, Neon projects), matched by the repo's name. */
+export function proposals(
+  r: CaminoRead,
+  envs: CaminoEnv[],
+  services: { vercel?: { name: string; url?: string | null }[]; neon?: { name: string }[] } = {},
+  language: Language = getLanguage(),
+): Proposal[] {
+  const w = proposeWords(language);
+  const ew = entornosWords(language);
+  const out: Proposal[] = [];
+  const repoName = (r.settings.repo ?? "").split("/")[1]?.toLowerCase() ?? "";
+  const pub = r.config.branches.published;
+  const integ = r.config.branches.integration;
+  const g = r.discovery?.github.ok ? r.discovery.github : null;
+  const facts = r.discovery?.repo?.[pub];
+  // Production from a hosting file on the published branch.
+  const hosted = facts?.ok ? facts.hosting.find((h) => HOST_PROVIDERS[h.host]) : null;
+  if (hosted && !envs.some((e) => e.kind === "produccion" && e.server.provider)) {
+    const provider = HOST_PROVIDERS[hosted.host]!;
+    const base = newEnv(envs, "produccion", ew.kinds.produccion.replace(/^./, (c) => c.toUpperCase()), pub);
+    const evidence = [w.hostFile(hosted.file, pub)];
+    const project = provider === "vercel" ? services.vercel?.find((p) => p.name.toLowerCase() === repoName) : undefined;
+    if (project?.url) evidence.push(w.answers(project.url));
+    const neon = services.neon?.find((p) => p.name.toLowerCase() === repoName);
+    const n = facts?.ok ? (facts.migrations?.count ?? null) : null;
+    if (neon) evidence.push(w.db(neon.name, n));
+    const seen = facts?.ok ? (facts.migrate_in.build ? { v: "build" as const, f: facts.migrate_in.build.file } : facts.migrate_in.manual ? { v: "mano" as const, f: facts.migrate_in.manual.file } : null) : null;
+    if (seen) evidence.push(w.migrates(ew.whenOpts[seen.v].name, seen.f));
+    const health = facts?.ok ? (facts.health[0] ?? null) : null;
+    const env: CaminoEnv = {
+      ...base,
+      name: ew.kinds.produccion.replace(/^./, (c) => c.toUpperCase()),
+      server: { provider, project: project?.name ?? null, note: null },
+      url: project?.url ?? null,
+      database: base.database ? { ...base.database, ...(neon ? { provider: "neon" as const, name: neon.name } : {}), ...(seen ? { migrate_when: seen.v } : {}) } : null,
+      health: { url: health, pages: [] },
+      // What the evidence names is detected, not assumed; the rest stays Plania's guess.
+      assumed: (base.assumed ?? []).filter((f) => !(f === "runs" || (f === "when" && seen))),
+    };
+    out.push({ id: `prod-${provider}`, title: w.prodOn(serviceName(provider, language), pub), env, evidence });
+  }
+  // The integration branch on this Mac.
+  if (integ && integ !== pub && g?.branches.some((b) => b.name === integ) && !envs.some((e) => e.runs.kind === "branch" && e.runs.branch === integ)) {
+    const base = newEnv([...envs, ...out.map((p) => p.env)], "permanente", w.copyName, integ);
+    out.push({
+      id: "copia-mac",
+      title: w.copyOn(integ),
+      env: { ...base, server: { provider: "mac_service", project: null, note: null }, database: base.database ? { ...base.database, provider: "local_postgres" } : null, assumed: (base.assumed ?? []).filter((f) => f !== "runs") },
+      evidence: [w.branchSeen(integ)],
+    });
+  }
+  return out;
+}

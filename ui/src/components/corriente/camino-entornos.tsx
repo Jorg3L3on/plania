@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, findings, serviceName } from "@/lib/camino";
-import { envOpen, envPath, fichaFix, fichaRows, fichaWords, isProblem, type FichaRow } from "@/lib/camino-ficha";
+import { envOpen, envPath, fichaFix, fichaRows, fichaWords, isProblem, proposals, proposeWords, type FichaRow } from "@/lib/camino-ficha";
 import { DATA_OPTS, notLiveYet, varsTable, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
@@ -1070,6 +1070,18 @@ export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambio
   const [name, setName] = useState("");
   const [kind, setKind] = useState<EnvKind>("permanente");
   const setEnvs = useSetEnvs(r, cambios);
+  const pw = proposeWords();
+  // PLA-I79-12: what the saved keys open, to match the repo's project on Vercel and Neon (names and addresses only).
+  const vercel = useQuery({ queryKey: ["camino-list", r.slug, "vercel", ""], queryFn: () => api.caminoProviderList(r.slug, "vercel"), enabled: open && !!r.config.connections.vercel, staleTime: 60_000 });
+  const neon = useQuery({ queryKey: ["camino-list", r.slug, "neon", ""], queryFn: () => api.caminoProviderList(r.slug, "neon"), enabled: open && !!r.config.connections.neon, staleTime: 60_000 });
+  const found = open ? proposals(r, envsOf(r, cambios), { vercel: vercel.data?.items, neon: neon.data?.items }) : [];
+  const add = (e: CaminoEnv) => {
+    const envs = envsOf(r, cambios);
+    setEnvs([...envs, e], e.name);
+    setOpen(false);
+    setName("");
+    onAdded(e.id);
+  };
   useEffect(() => {
     const on = () => setOpen(true);
     window.addEventListener("camino:add-env", on);
@@ -1083,6 +1095,34 @@ export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambio
       </button>
     );
   return (
+    <div className="cam-add" data-agregar>
+      {found.length > 0 && (
+        <div className="cam-add-props" data-propuestas={found.length}>
+          <span className="cam-cap">{pw.title}</span>
+          <ul className="cam-list">
+            {found.map((p) => (
+              <li key={p.id} className="cam-add-prop" data-propuesta={p.id}>
+                <div>
+                  <b>{p.title}</b>
+                  <ul className="cam-verbs">
+                    {p.evidence.map((x) => (
+                      <li key={x}>
+                        <span className="ok-t" aria-hidden>✓</span>
+                        {x}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <Btn kind="secondary" small onClick={() => add(p.env)} data-control={`agregar-${p.id}`}>
+                  {pw.add}
+                </Btn>
+              </li>
+            ))}
+          </ul>
+          <p className="cam-hint">{pw.onlyPlania}</p>
+          <span className="cam-cap">{pw.blank}</span>
+        </div>
+      )}
     <form
       className="cam-add-form"
       aria-label={w.addTitle}
@@ -1097,12 +1137,7 @@ export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambio
       onSubmit={(ev) => {
         ev.preventDefault();
         if (!name.trim()) return;
-        const envs = envsOf(r, cambios);
-        const e = newEnv(envs, kind, name.trim(), kind === "produccion" ? r.config.branches.published : (r.config.branches.integration ?? r.config.branches.published));
-        setEnvs([...envs, e], e.name);
-        setOpen(false);
-        setName("");
-        onAdded(e.id);
+        add(newEnv(envsOf(r, cambios), kind, name.trim(), kind === "produccion" ? r.config.branches.published : (r.config.branches.integration ?? r.config.branches.published)));
       }}
     >
       <input className="cor-input" value={name} onChange={(ev) => setName(ev.target.value)} placeholder={w.addName} aria-label={w.addName} autoFocus data-campo="nuevo-entorno" />
@@ -1120,5 +1155,7 @@ export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambio
         {w.addCancel}
       </Btn>
     </form>
+    {found.length === 0 && <p className="cam-hint">{pw.onlyPlania}</p>}
+    </div>
   );
 };

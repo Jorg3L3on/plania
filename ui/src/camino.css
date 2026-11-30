@@ -300,3 +300,8 @@
   .cam-ficha-row { grid-template-columns: minmax(0, 1fr) auto; }
   .cam-ficha-k { grid-column: 1 / -1; }
 }
+/* PLA-I79-12: «+ Agregar entorno» proposals. */
+.cam-add { display: flex; flex-direction: column; gap: 8px; }
+.cam-add-props { display: flex; flex-direction: column; gap: 6px; }
+.cam-add-prop { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--cor-line); border-radius: 8px; background: var(--cor-surface); }
+.cam-add-prop b { font-size: 13px; }

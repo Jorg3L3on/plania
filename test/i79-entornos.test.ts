@@ -819,6 +819,43 @@ describe("PLA-I79-11: the environment's card and the path at a glance", () => {
   });
 });
 
+describe("PLA-I79-12: «+ Agregar entorno» proposes from the repo", () => {
+  const withRepo = async (files: Record<string, string>, integ: string | null) => {
+    const g = fakeGh(files);
+    const facts = await RF.readRepoFacts(g.api, "acme/tienda", "main", g.sha, new Date());
+    const read = await caminoRead(db, SLUG);
+    return {
+      ...read,
+      settings: { ...read.settings, repo: "acme/tienda" },
+      discovery: { checked_at: "", took_ms: 0, github: { ok: true, branches: [{ name: "main", sha: g.sha, protected: true }, ...(integ ? [{ name: integ, sha: "1".repeat(40), protected: false }] : [])], rules: { list: [] }, repo: { default_branch: "main" } }, mac: { folder: null, postgres: null, env_example: null, scripts: null, folders: null, migrations: null }, repo: { main: facts } },
+      config: { ...read.config, envs: [], branches: { published: "main", integration: integ, work_pattern: "plania/<clave>" } },
+    } as never;
+  };
+  test("#1 #2 #4 a project with vercel.json gets a production proposal with its evidence, and it is saved in Plania only", async () => {
+    const r = await withRepo(BUILD_SCRIPT_REPO, "sandbox");
+    const P = FI.proposals(r, [], { vercel: [{ name: "tienda", url: "https://tienda.vercel.app" }], neon: [{ name: "tienda" }] }, "es");
+    assert.deepEqual(P.map((p) => p.title), ["Producción en Vercel desde main", "Copia de prueba en esta Mac desde sandbox"]);
+    const prod = P[0]!;
+    assert.deepEqual(prod.evidence, ["vercel.json en main", "tienda.vercel.app es la dirección del proyecto en el servicio", "Neon «tienda» · 2 migraciones en el código", "Migra en la construcción: scripts/vercel-build.mjs"]);
+    assert.equal(prod.env.server.provider, "vercel");
+    assert.equal(prod.env.url, "https://tienda.vercel.app");
+    assert.deepEqual([prod.env.database!.provider, prod.env.database!.name, prod.env.database!.migrate_when], ["neon", "tienda", "build"]);
+    assert.equal(prod.env.health.url, "/api/health");
+    assert.ok(!prod.env.assumed!.includes("when"), "what the evidence names is not a guess");
+    assert.equal(FI.proposeWords("es").onlyPlania, "Se guarda solo en Plania. No cambia GitHub, Vercel ni la base.");
+    // Already covered: no second production.
+    assert.equal(FI.proposals(r, [prod.env], {}, "es").filter((p) => p.env.kind === "produccion").length, 0);
+  });
+
+  test("#3 #4 a project without vercel.json proposes no production, and a blank environment can still be added", async () => {
+    const r = await withRepo({ "package.json": JSON.stringify({ scripts: { build: "vite build" } }) }, null);
+    assert.deepEqual(FI.proposals(r, [], {}, "es"), []);
+    const src = FS.readFileSync(new URL("../ui/src/components/corriente/camino-entornos.tsx", import.meta.url), "utf8");
+    assert.match(src, /add\(newEnv\(envsOf\(r, cambios\), kind, name\.trim\(\)/, "the blank form still adds");
+    assert.match(src, /data-campo="nuevo-entorno"/);
+  });
+});
+
 function await_fs() {
   // node:fs, loaded at module level for the describe body.
   return FS;
