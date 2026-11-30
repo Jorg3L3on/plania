@@ -136,9 +136,15 @@ export async function ask(
 
 // The screen path. A human_only question needs the session cookie.
 // answer_delegated does not call this: it uses answerInTx inside its own transaction.
+// PLA-197: the stored answer of a question the owner dismissed from the screen («Descartar»). It reads as no choice,
+// wakes nobody (the event carries dismissed: true, src/runner/events.ts) and parks a ticket that would go back to Ready
+// in Backlog. Only the screen sets it: answerInTx refuses this text without the dismissed flag, and no MCP tool
+// passes that flag.
+export const DISMISSED_ANSWER = "Dismissed by the owner: no option was chosen. Do not ask this again unless something has changed.";
+
 export async function answer(
   db: Db,
-  input: { project: string; question_id: string; answer: string; decision_text?: string },
+  input: { project: string; question_id: string; answer: string; decision_text?: string; dismissed?: boolean },
   ctx: Ctx,
 ) {
   if (!input.answer.trim()) throw new ToolError("INVALID_QUESTION", { field: "answer" });
@@ -150,10 +156,13 @@ export async function answerInTx(
   tx: Q,
   emit: Emit,
   p: { id: string },
-  input: { question_id: string; answer: string; decision_text?: string },
+  input: { question_id: string; answer: string; decision_text?: string; dismissed?: boolean },
   ctx: Ctx,
   delegation?: AnswerDelegation,
 ) {
+  const dismissed = input.dismissed === true;
+  if (dismissed !== (input.answer === DISMISSED_ANSWER)) throw new ToolError("INVALID_QUESTION", { field: "answer" });
+  if (dismissed && (delegation || !ctx.human || !isScreenActor(ctx.actor))) throw new ToolError("HUMAN_ONLY", { hint: "only the owner's screen dismisses a question" });
   const [row] = await tx
     .select({ q: questions, t: tasks })
     .from(questions)
@@ -214,7 +223,7 @@ export async function answerInTx(
     .where(eq(questions.id, q.id))
     .returning();
   const evidence = stamp ? { delegated: stamp } : {};
-  await emit("question.answered", t, { question_id: q.id, answer: input.answer, decision_id: d?.id ?? null, ...evidence }, by);
+  await emit("question.answered", t, { question_id: q.id, answer: input.answer, decision_id: d?.id ?? null, ...evidence, ...(dismissed ? { dismissed: true } : {}) }, by);
   if (d) await emit("decision.added", t, { decision_id: d.id, text: d.line, tags: ["answer"] }, by);
 
   // Back to where it was once nothing is left open. In progress without a live lease is Ready.
@@ -243,6 +252,8 @@ export async function answerInTx(
       changed.push("claim");
     }
     if (to === "In progress" && !owner) to = "Ready";
+    // PLA-197: a dismissed question leaves its ticket parked, not queued for a run that would ask again.
+    if (dismissed && to === "Ready") to = "Backlog";
     assertTransition(t.kind, t.status, to, { via: "answer" });
     await tx
       .update(tasks)

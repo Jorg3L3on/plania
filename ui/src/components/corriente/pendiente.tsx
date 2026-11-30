@@ -7,6 +7,7 @@
 //                              Empezar, Cambiar algo (one line to the PO), Después, Cancelar.
 //   pregunta / opciones        the options (the suggested or recommended one chosen), Responder; combinations;
 //                              Cambiar algo writes an answer of his own.
+//                              Descartar (PLA-197) closes it with no answer, after one in-place confirm.
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
@@ -203,6 +204,8 @@ const Options = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
   const [pick, setPick] = useState<number | null>(options.find((o) => o.recommended)?.n ?? options[0]?.n ?? null);
   const [own, setOwn] = useState(false);
   const [text, setText] = useState("");
+  // PLA-197: Descartar asks once, in place, before it closes the card.
+  const [dismissing, setDismissing] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const w = words(PENDIENTE_WORDS);
   return (
@@ -230,11 +233,53 @@ const Options = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
           </Btn>
         ))}
         {d.actions.includes("responder") && (
-          <Btn kind={options.length ? "quiet" : "primary"} aria-expanded={own} onClick={() => setOwn((x) => !x)} disabled={busy} data-action="responder">
+          <Btn
+            kind={options.length ? "quiet" : "primary"}
+            aria-expanded={own}
+            onClick={() => {
+              setOwn((x) => !x);
+              setDismissing(false);
+            }}
+            disabled={busy}
+            data-action="responder"
+          >
             {options.length ? w.change : w.answer}
           </Btn>
         )}
+        {d.actions.includes("descartar") && (
+          <Btn
+            kind="quiet"
+            aria-expanded={dismissing}
+            onClick={() => {
+              setDismissing((x) => !x);
+              setOwn(false);
+            }}
+            disabled={busy}
+            data-action="descartar"
+          >
+            {w.dismiss}
+          </Btn>
+        )}
       </div>
+      {dismissing && (
+        <div className="cor-ajuste-row" role="group" aria-label={w.dismiss} data-control="descartar-confirmar">
+          <p className="cor-cap">{w.dismissAsk(d.kind === "proposal")}</p>
+          <Btn
+            kind="secondary"
+            disabled={busy}
+            onClick={() => {
+              acts.decisions.decide(d, { action: "descartar" }, "descartar");
+              setDismissing(false);
+            }}
+            data-action="descartar-si"
+          >
+            {w.dismissYes}
+          </Btn>
+          <Btn kind="quiet" disabled={busy} onClick={() => setDismissing(false)} data-action="descartar-no">
+            {w.dismissNo}
+          </Btn>
+        </div>
+      )}
       {own && (
         <form
           className="cor-ajuste-row"

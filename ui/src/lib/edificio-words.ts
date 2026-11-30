@@ -140,7 +140,7 @@ export const EDIFICIO_WORDS = defineWords({
     soloTuAuto: "Publicar. Las entregas con pruebas en verde se aprueban solas, solo a la copia de prueba.",
     autoLabel: "Aprobar sola si las pruebas pasan (solo a la copia de prueba)",
     // lastLines
-    did: { aceptar: "Aprobaste", fusionar: "Aprobaste", cambios: "Pediste cambios en", elegir: "Respondiste", responder: "Respondiste", hecho: "Marcaste hecho", aplazar: "Aplazaste", empezar: "Aprobaste el plan", cambiar: "Pediste cambiar", cancelar: "Cancelaste", despues: "Dejaste para después" } as ByRole,
+    did: { aceptar: "Aprobaste", fusionar: "Aprobaste", cambios: "Pediste cambios en", elegir: "Respondiste", responder: "Respondiste", hecho: "Marcaste hecho", aplazar: "Aplazaste", empezar: "Aprobaste el plan", cambiar: "Pediste cambiar", cancelar: "Cancelaste", despues: "Dejaste para después", descartar: "Descartaste" } as ByRole,
     didOther: "Respondiste",
     didWhat: (did: string, what: string) => `${did} ${what}`,
     testsPass: (n: number) => ` · ${n} pruebas pasan`,
@@ -279,7 +279,7 @@ export const EDIFICIO_WORDS = defineWords({
     soloTu: "Approve each delivery so the next step starts, and publish.",
     soloTuAuto: "Publish. Deliveries with green tests approve themselves, only to the test copy.",
     autoLabel: "Approve by itself if the tests pass (only to the test copy)",
-    did: { aceptar: "You approved", fusionar: "You approved", cambios: "You asked for changes on", elegir: "You answered", responder: "You answered", hecho: "You marked done", aplazar: "You postponed", empezar: "You approved the plan", cambiar: "You asked to change", cancelar: "You canceled", despues: "You left for later" },
+    did: { aceptar: "You approved", fusionar: "You approved", cambios: "You asked for changes on", elegir: "You answered", responder: "You answered", hecho: "You marked done", aplazar: "You postponed", empezar: "You approved the plan", cambiar: "You asked to change", cancelar: "You canceled", despues: "You left for later", descartar: "You dismissed" },
     didOther: "You answered",
     didWhat: (did: string, what: string) => `${did} ${what}`,
     testsPass: (n: number) => ` · ${n} tests pass`,
