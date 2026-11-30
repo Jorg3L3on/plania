@@ -250,7 +250,8 @@ test("I81-2: what each stop says: who works there and since when, who is free, w
   assert.deepEqual([v.buzon.n, v.buzon.line, v.buzon.tone], [1, "1 pedido sin leer", ""]);
   assert.deepEqual([v.entender.line, v.entender.lit, v.entender.tone], ["PO · 12 min", 1, "vivo"]);
   assert.deepEqual([v.investigar.line, v.investigar.lit], ["Research · 12 min", 1]);
-  assert.deepEqual([v.disenar.line, v.disenar.tone, v.disenar.lit], ["Artist · libre", "toca", 0]);
+  // Something here waits on the owner: the words say it, not the amber alone.
+  assert.deepEqual([v.disenar.line, v.disenar.tone, v.disenar.lit], ["1 te espera", "toca", 0]);
   // The PO is one seat: while it reads a request, Planear says it is busy.
   assert.equal(v.planear.line, "PO · ocupado");
   assert.equal(v.visto.state.text, "1 entrega espera");
@@ -259,7 +260,8 @@ test("I81-2: what each stop says: who works there and since when, who is free, w
   assert.equal(v.pruebas.line, "", "no QA seat: the stop says nothing about one");
   assert.equal(v.obra.tone, "vivo");
   assert.equal(cir.stopViews(p, c, NOW, "en").entender.line, "PO · 12 min");
-  assert.equal(cir.stopViews(p, c, NOW, "en").disenar.line, "Artist · free");
+  assert.equal(cir.stopViews(p, c, NOW, "en").disenar.line, "1 waits on you");
+  assert.equal(cir.stopViews(p, c, NOW, "en").planear.line, "PO · busy");
 });
 
 // ---- PLA-I81-3: the card (server-rendered; the clicks and the requests are checked in the browser pass)
@@ -460,9 +462,19 @@ test("I81-5: a failing check paints the stretch after Pruebas red on its lane; g
   assert.deepEqual(cir.failingOf(ok), []);
   assert.deepEqual(cir.badStretches(g, cir.circuitoOf(cosasOf({ p: ok, decisions: [], ficha: { ideas: [], promoted: [] } })), ok), []);
   assert.notEqual(cir.stopViews(ok, c, NOW, "es").pruebas.tone, "bad");
-  // A delivery that was refused counts as failing too; a finished step never does.
+  // A delivery that was refused is the owner's call (the list: «Entregar así»): amber at Pruebas, never «the team
+  // fixes it» in red. A finished step never fails.
   const refused = project({ tablero: { initiatives: [], loose: [tk("TND-50", "en_revision", { entrega_rota: { check: "tipos", line: "x", at: "2026-11-17T12:00:00Z" } }), tk("TND-51", "hecho", {}, { ci: "failure" })], loose_done: 0, done_initiatives: [] } });
-  assert.deepEqual(cir.failingOf(refused).map((x: any) => x.key), ["TND-50"]);
+  assert.deepEqual(cir.failingOf(refused), []);
+  const rc = cir.circuitoOf(cosasOf({ p: refused, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  assert.equal(stopsOf(rc)["TND-50"], "pruebas:toca");
+  const rv = cir.stopViews(refused, rc, NOW, "es").pruebas;
+  assert.deepEqual([rv.tone, rv.state.tone, rv.state.text, rv.line], ["toca", "toca", "1 entrega no pasó", "tú decides si se entrega así"]);
+  assert.deepEqual(cir.badStretches(cir.geoOf(1000, 524, 0), rc, refused), []);
+  // Several red checks: the line agrees in number.
+  const many = project({ tablero: { initiatives: [], loose: [tk("TND-60", "en_revision", {}, { ci: "failure" }), tk("TND-61", "en_revision", {}, { ci: "failure" })], loose_done: 0, done_initiatives: [] } });
+  const mv = cir.stopViews(many, cir.circuitoOf(cosasOf({ p: many, decisions: [], ficha: { ideas: [], promoted: [] } })), NOW, "es").pruebas;
+  assert.deepEqual([mv.state.text, mv.line], ["Fallan 2 revisiones", "el equipo las arregla"]);
 });
 
 test("I81-5: Pruebas, Integración, Publicar and Producción say what the other doors know; nothing is claimed while a read is missing", () => {
@@ -556,4 +568,96 @@ test("I81-6: the Panel fits a short or narrow box: neighbours never touch, the c
   // On a phone the circuit is a list: every stop once, in the loop's order, grouped the way it is read.
   assert.deepEqual(cir.STOP_GROUPS.flatMap((g: any) => g.stops), cir.STOPS.filter((s: string) => s !== "hecho"));
   assert.deepEqual(cir.STOP_GROUPS.map((g: any) => g.id), ["think", "build", "deliver"]);
+});
+
+
+// ---- the independent review's findings (2026-11-30)
+
+test("I81: «Tu visto bueno» is for deliveries, and they are counted as deliveries", () => {
+  // A step that waits on the owner with no delivery (an agent's question on it): it stands where it is built, and
+  // the Panel never calls it a delivery.
+  const q = project({ tablero: { initiatives: [ini("TND-I1", [tk("TND-10", "te_toca", {}, { reason: "Necesita tu decisión." })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const qc = cir.circuitoOf(cosasOf({ p: q, decisions: [], ficha: { ideas: [], promoted: [] } }), []);
+  assert.equal(stopsOf(qc)["TND-I1"], "obra:toca");
+  assert.deepEqual(cir.fraseOf(q, qc).you, { kind: "thing", n: 1 });
+  const qv = cir.stopViews(q, qc, NOW, "es");
+  assert.equal(qv.visto.state.text, "Nada espera");
+  assert.deepEqual([qv.obra.tone, qv.obra.line], ["toca", "1 te espera"]);
+  // One initiative with three delivered steps: three deliveries, as the list says.
+  const three = project({ tablero: { initiatives: [ini("TND-I2", [tk("TND-20", "te_toca"), tk("TND-21", "te_toca"), tk("TND-22", "te_toca")])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const ds = [delivery("d20", "TND-20"), delivery("d21", "TND-21"), delivery("d22", "TND-22")];
+  const tc = cir.circuitoOf(cosasOf({ p: three, decisions: ds, ficha: { ideas: [], promoted: [] } }), ds);
+  assert.equal(stopsOf(tc)["TND-I2"], "visto:toca");
+  assert.deepEqual(cir.fraseOf(three, tc).you, { kind: "delivery", n: 3 });
+  assert.equal(cir.stopViews(three, tc, NOW, "es").visto.state.text, "3 entregas esperan");
+});
+
+test("I81: an initiative with no steps waits for its plan and takes no lane; the plan's move stands at Planear", () => {
+  const p = project({ tablero: { initiatives: [ini("TND-I9", [])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  assert.equal(c.fichas.find((f: any) => f.key === "TND-I9").stop, "planear");
+  assert.deepEqual(c.lanes, []);
+  assert.equal(cir.stopOf({ key: "jugada", tipo: "jugada", hilo: { tramos: [], at: "construccion" }, grupo: "toca", palanca: { kind: "jugada", action: { kind: "plan", text: "x", label: "Arma el plan" }, decision: null }, decisions: [] }), "planear");
+  assert.equal(cir.stopOf({ key: "jugada", tipo: "jugada", hilo: { tramos: [], at: "construccion" }, grupo: "toca", palanca: { kind: "jugada", action: { kind: "start", agent: "taller-tienda", label: "Que empiece" }, decision: null }, decisions: [] }), "obra");
+});
+
+test("I81: a stop names who really works there, and a pause does not hide a run that is finishing", () => {
+  // The PO runs on an idea that stands at Investigar; Research is free.
+  const p = project({ team: [member("po-tienda", "product-owner", "TND-IDEA3"), member("research-tienda", "research")] });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas: [fIdea("TND-IDEA3", { stop: "investigacion", state: "trabajando" })], promoted: [] } }));
+  const v = cir.stopViews(p, c, NOW, "es").investigar;
+  assert.deepEqual([v.line, v.lit, v.tone], ["PO · 12 min", 0, "vivo"], "the PO's name, and Research's own dot stays unlit");
+  // Taller fixes a red check on a step in review: Pruebas does not say QA is testing.
+  const fix = project({ team: [member("taller-tienda", "taller", "TND-10")], tablero: { initiatives: [], loose: [tk("TND-10", "en_revision", {}, { ci: "failure", live: true })], loose_done: 0, done_initiatives: [] } });
+  const fc = cir.circuitoOf(cosasOf({ p: fix, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  const fv = cir.stopViews(fix, fc, NOW, "es").pruebas;
+  assert.notEqual(fv.state.text, "Probando ahora");
+  // Paused with a run still going: the run is listed and its stop stays lit; only the sentence says paused.
+  const paused = { ...p, paused: true };
+  assert.equal(cir.fraseOf(paused, c).main, "paused");
+  assert.equal(cir.fraseOf(paused, c).working, 1);
+  assert.equal(cir.runsNow(paused, c, [], NOW, "es").length, 1);
+  assert.equal(cir.liveStretches(cir.geoOf(1000, 524, 0), c, paused.team).length, 1);
+});
+
+test("I81: a line behind a stop never runs into the stop before it, the way in, or the valve's mark", () => {
+  for (const [w, h] of [[1000, 532], [896, 452], [640, 420]] as const) {
+    const g = cir.geoOf(w, h, 0);
+    const many = (stop: string, etapa: string | null) =>
+      etapa
+        ? project({ tablero: { initiatives: [], loose: Array.from({ length: 9 }, (_, i) => tk(`TND-${i}`, etapa, etapa === "despues" ? { status: "Backlog" } : {})), loose_done: 0, done_initiatives: [] } })
+        : project();
+    for (const [stop, etapa, ideaStop] of [["buzon", null, "buzon"], ["valvula", "despues", null], ["obra", "lista", null]] as const) {
+      const p = many(stop, etapa);
+      const ideas = ideaStop ? Array.from({ length: 9 }, (_, i) => fIdea(`TND-IDEA${i}`, { stop: ideaStop, state: "cola" })) : [];
+      const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas, promoted: [] } }));
+      assert.equal(c.at[stop].length, 9, `${w}: nine at ${stop}`);
+      const { tokens, more } = cir.place(g, c);
+      const here = tokens.filter((t: any) => t.stop === stop);
+      assert.equal(here.length + (more[stop] ?? 0), 9, `${w} ${stop}: drawn plus counted is all of them`);
+      // No two tokens on the same point, and every one a gap apart along the track.
+      for (let i = 1; i < here.length; i++) assert.ok(Math.hypot(here[i].x - here[i - 1].x, here[i].y - here[i - 1].y) > cir.GEO.gap - 2.5, `${w} ${stop}: token ${i} is not on top of the one before`);
+      if (stop === "valvula") assert.ok(here.every((t: any) => t.y >= g.inner.top + cir.GEO.radius - 0.5), `${w}: the line before building stays under the corner and the valve's mark`);
+      if (stop === "obra") assert.ok(here.every((t: any) => t.y > g.at.valvula[1] + 6), `${w}: Construcción's line stays under the valve`);
+    }
+  }
+});
+
+test("I81: old addresses for a line of the list stay on the list", () => {
+  assert.equal(lib.atOf("?proyecto=tienda&ver=sueltos").tab, "todo");
+  assert.equal(lib.atOf("?proyecto=tienda&ver=guardadas").tab, "todo");
+  assert.equal(lib.searchOf(lib.atOf("?proyecto=tienda&ver=sueltos")), "?proyecto=tienda&t=todo");
+  assert.equal(lib.atOf("?proyecto=tienda&ver=nada").tab, "panel", "anything else that names no thing is just the project");
+});
+
+test("I81: «Viene hacia ti» never guesses from another seat's time, and a team's own idea asks for no order", () => {
+  const usual = [{ role: "product-owner", seconds: 4 * 60, runs: 9 }, { role: "research", seconds: 45 * 60, runs: 8 }, { role: "artist", seconds: 20 * 60, runs: 6 }, { role: "taller", seconds: 40 * 60, runs: 12 }];
+  // Taller on a step in review, no QA seat: what is left of Taller's own run, not zero.
+  const p = project({ team: [member("taller-tienda", "taller", "TND-10")], tablero: { initiatives: [], loose: [tk("TND-10", "en_revision", {}, { live: true })], loose_done: 0, done_initiatives: [] } });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  assert.deepEqual(cir.arrivalsOf(p, c, usual, NOW).list, [{ key: "TND-10", minutes: 28, kind: "delivery", lane: null }]);
+  // A team's idea (not a request of the owner's) is on nobody's way to «Constrúyelo».
+  const team = project({ team: [member("research-tienda", "research", "TND-IDEA7")] });
+  const tc = cir.circuitoOf(cosasOf({ p: team, decisions: [], ficha: { ideas: [fIdea("TND-IDEA7", { origin: null, stop: "investigacion", state: "trabajando" })], promoted: [] } }));
+  assert.deepEqual(cir.arrivalsOf(team, tc, usual, NOW).list, []);
 });

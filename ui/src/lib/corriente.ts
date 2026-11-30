@@ -213,7 +213,9 @@ export function atOf(search: string): At {
   const t = tabOf(q.get("t"));
   // An old tab whose ver lives elsewhere (t=tablero&ver=pr:3) follows the ver.
   const step = slug && !ver ? q.get("paso")?.trim() || null : null;
-  const tab: Tab = ver && (!t || (q.get("t") && OLD_TAB[q.get("t")!] && tabOfVer(ver) !== t)) ? tabOfVer(ver) : (t ?? (step ? "todo" : ENTRY));
+  // Sueltos and Guardadas were lines of the list: their old addresses (ver=sueltos, ver=guardadas) are the list's.
+  const listLine = /^(sueltos|guardadas)(:|$)/.test(q.get("ver") ?? "");
+  const tab: Tab = ver && (!t || (q.get("t") && OLD_TAB[q.get("t")!] && tabOfVer(ver) !== t)) ? tabOfVer(ver) : (t ?? (step || listLine ? "todo" : ENTRY));
   const v = q.get("v") as View | null;
   const view: View = slug ? "corriente" : v && (VIEWS as readonly string[]).includes(v) ? v : "corriente";
   const paso = tab === "todo" ? step : null;

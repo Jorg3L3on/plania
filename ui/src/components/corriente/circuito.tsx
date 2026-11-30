@@ -1,6 +1,6 @@
 // PLA-I81 (PLA-IDEA40): the circuit of a project's Panel. The geometry and the rules are lib/circuito.ts; this file
 // only draws: the loop, its stops (each stop's name is its button), and what the Panel puts inside the loop.
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { GEO, geoOf, type Geo, type Pt, type Stop } from "@/lib/circuito";
 import { words } from "@/lib/i18n";
 import { PANEL } from "@/lib/panel-words";
@@ -10,10 +10,11 @@ const at = (p: Pt) => ({ left: p[0], top: p[1] });
 
 /** The box the circuit is drawn in. Before the first measure (and in the tests) it is the canvas's size. */
 export const BOX = { w: 1000, h: 530 } as const;
-export function useBox(ref: RefObject<HTMLElement | null>): { w: number; h: number } {
+/** `el` is the element itself (a callback ref's state), so the measure follows it when it mounts again: the Panel
+ *  swaps the circuit for a list on a phone and back. */
+export function useBox(el: HTMLElement | null): { w: number; h: number } {
   const [box, setBox] = useState<{ w: number; h: number }>(BOX);
   useLayoutEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const read = () => {
       const w = Math.round(el.clientWidth);
@@ -25,7 +26,7 @@ export function useBox(ref: RefObject<HTMLElement | null>): { w: number; h: numb
     const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
+  }, [el]);
   return box;
 }
 
@@ -51,6 +52,7 @@ export const Circuito = ({
   onPick,
   under,
   over,
+  mid,
   children,
   paused = false,
   boxRef,
@@ -68,10 +70,13 @@ export const Circuito = ({
   under?: ReactNode;
   /** What sits on the line over the rings: the things, the lanes' capsules. */
   over?: ReactNode;
-  /** What is written inside the loop. */
+  /** The stops inside the loop on its right side (Antes de construir, Construcción): between the top and the bottom
+   *  stops, so the keyboard walks the loop in its order. */
+  mid?: ReactNode;
+  /** What else is written inside the loop. */
   children?: ReactNode;
   paused?: boolean;
-  boxRef?: RefObject<HTMLElement | null>;
+  boxRef?: (el: HTMLElement | null) => void;
   /** How wide a stop's button may be on the top and on the bottom line (lib/circuito.ts fitOf). */
   widths?: { top: number; bottom: number };
   /** A short box (lib/circuito.ts fitOf). */
@@ -104,7 +109,7 @@ export const Circuito = ({
     );
   };
   return (
-    <section className={cls("pn-cir", paused && "paused", compact && "compact")} aria-label={w.circuit} ref={boxRef as RefObject<HTMLElement>} data-circuito>
+    <section className={cls("pn-cir", paused && "paused", compact && "compact")} aria-label={w.circuit} ref={boxRef} data-circuito>
       <svg className="pn-trk" width={geo.w} height={geo.h} aria-hidden>
         <path className="halo" d={geo.track} />
         <path className="base" d={geo.track} />
@@ -133,6 +138,7 @@ export const Circuito = ({
         </svg>
       </span>
       {TOP.map((s) => btn(s, false))}
+      {mid}
       {BOTTOM.map((s) => btn(s, true))}
       {children}
     </section>

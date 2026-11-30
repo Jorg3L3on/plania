@@ -3,7 +3,7 @@
 // bueno, Integración, Publicar, Producción), done on the left (Hecho) and back to the owner. This file is the circuit's
 // geometry and its rules, pure, so the tests call it without a browser. The things on it come from lib/cosas.ts, the
 // same read the list (Todo) uses, so the two can never disagree.
-import type { OrgMember, OrgProject, PanelUsual } from "./api";
+import type { Decision, OrgMember, OrgProject, PanelUsual } from "./api";
 import type { Cosa, Cosas } from "./cosas";
 import { seatName } from "./corriente";
 import { getLanguage, words, type Language } from "./i18n.js";
@@ -130,6 +130,9 @@ export type Geo = {
   routes: Route[];
   /** The distance of every stop along each route. */
   stopS: Record<Stop, number>[];
+  /** Where the right side starts (after the top-right corner, under the valve's mark): the line before building
+   *  stays below it. */
+  valveFrom: number;
   /** The loop's inner box, for what is written inside it. */
   inner: { left: number; right: number; top: number; bottom: number };
 };
@@ -155,7 +158,8 @@ export function geoOf(w: number, h: number, lanes = 0): Geo {
   // The fork sits a little under the valve; the merge just before Integración.
   const fork: Pt = [x1, n1(at.valvula[1] + 16)];
   const mx = at.integracion[0];
-  const head: Pt[] = [[x0 + r, y0], [x1 - r, y0], ...quad([x1 - r, y0], [x1, y0], [x1, y0 + r])];
+  // The way in starts on the left side and comes round the corner: a long line at the Buzón has room behind it.
+  const head: Pt[] = [[x0, y0 + r + 70], [x0, y0 + r], ...quad([x0, y0 + r], [x0, y0], [x0 + r, y0]), [x1 - r, y0], ...quad([x1 - r, y0], [x1, y0], [x1, y0 + r])];
   const tail: Pt[] = [[x0 + r, y1], ...quad([x0 + r, y1], [x0, y1], [x0, y1 - r]), at.hecho];
   const main = routeOf([...head, [x1, y1 - r], ...quad([x1, y1 - r], [x1, y1], [x1 - r, y1]), ...tail]);
   const routes: Route[] = [main];
@@ -198,7 +202,7 @@ export function geoOf(w: number, h: number, lanes = 0): Geo {
     }
     return s;
   });
-  return { w, h, track, lanes: lanePaths, at, tu, laneAt, routes, stopS, inner: { left: x0, right: x1, top: y0, bottom: y1 } };
+  return { w, h, track, lanes: lanePaths, at, tu, laneAt, routes, stopS, valveFrom: along(main, x1, y0 + r), inner: { left: x0, right: x1, top: y0, bottom: y1 } };
 }
 
 // ---- the things on the circuit (PLA-I81-2)
@@ -210,7 +214,17 @@ export const TONOS: Tono[] = ["toca", "vivo", "fila", "quieto"];
 const TONO: Record<Cosa["grupo"], Tono> = { toca: "toca", mueve: "vivo", fila: "fila", quieto: "quieto" };
 
 /** One open thing of the project (a row of the list, lib/cosas.ts) at its stop. */
-export type Ficha = { key: string; title: string; tono: Tono; stop: Stop; lane: number | null; cosa: Cosa };
+export type Ficha = {
+  /** Unique on the circuit (two rows of the list can share a key; the second gets a suffix). The thing's own key is `cosa.key`. */
+  key: string;
+  title: string;
+  tono: Tono;
+  stop: Stop;
+  lane: number | null;
+  cosa: Cosa;
+  /** How many deliveries of this thing wait for the owner's acceptance (a step that waits on him for another reason is not one). */
+  deliveries: number;
+};
 
 const IDEA_STOP: Record<string, Stop> = { buzon: "buzon", entendido: "entender", investigacion: "investigar", diseno: "disenar", plan: "planear", lista: "lista", valvula: "valvula" };
 /** Where a step stands by its stage (src/api/etapa.ts). What does not move by itself waits before building. */
@@ -232,22 +246,30 @@ const ETAPA_STOP: Record<string, Stop> = {
 };
 
 /** The stop a thing stands at. The same thing the list shows, read for its place on the circuit. */
-export function stopOf(c: Cosa): Stop {
+export function stopOf(c: Cosa, deliveries = c.palanca?.kind === "entregas" ? c.palanca.ids.length : 0): Stop {
   const lever = c.palanca?.kind;
   if (c.tipo === "publicar") return "publicar";
   if (lever === "reenviar") return "buzon";
   if (c.hilo.tramos.length === 0) {
-    if (c.tipo !== "pedido" && c.tipo !== "idea") return "obra";
-    // A request whose plan is ready waits for the owner's «Constrúyelo»: that is the valve.
-    if (c.hilo.at === "valvula" || lever === "construir") return "valvula";
-    return IDEA_STOP[c.hilo.at] ?? "buzon";
+    if (c.tipo === "pedido" || c.tipo === "idea") {
+      // A request whose plan is ready waits for the owner's «Constrúyelo»: that is the valve.
+      if (c.hilo.at === "valvula" || lever === "construir") return "valvula";
+      return IDEA_STOP[c.hilo.at] ?? "buzon";
+    }
+    // An initiative with no steps yet, or the move that asks for a plan: it waits for its plan.
+    if (c.tipo === "iniciativa" || (c.palanca?.kind === "jugada" && c.palanca.action.kind === "plan")) return "planear";
+    // A decision with no row of its own, or a teammate to start: where the work is.
+    return "obra";
   }
   if (lever === "cerrar") return "produccion";
   if (lever === "entregar") return "pruebas";
+  // «Tu visto bueno» is for deliveries. A step that waits on the owner for another reason (a question, a hold)
+  // stands where it is being built.
+  if (c.grupo === "toca" && deliveries > 0) return "visto";
+  if (c.grupo === "toca" && c.hilo.tramos.some((x) => x.tono === "toca")) return "obra";
   const tono = TONO[c.grupo];
   // The step that puts the thing in its group; else its first step still open.
   const t = c.hilo.tramos.find((x) => x.tono === tono) ?? c.hilo.tramos.find((x) => x.tono !== "hecho");
-  if (c.grupo === "toca" && lever === "entregas" && t?.etapa !== "te_toca") return "visto";
   if (t) return ETAPA_STOP[t.etapa] ?? "obra";
   // Every step landed and the thing is still open: it waits to be published or closed.
   return c.hilo.tramos.some((x) => x.etapa === "integrado") ? "integracion" : "produccion";
@@ -268,10 +290,24 @@ export type Circuito = {
   counts: Record<Tono, number> & { total: number };
 };
 
-/** Every open thing of the project at its stop. `cosas` is the list's own read, so the totals are the list's. */
-export function circuitoOf(cosas: Cosas): Circuito {
-  const fichas: Ficha[] = cosas.grupos.flatMap((g) => g.cosas.map((c) => ({ key: c.key, title: c.title, tono: TONO[c.grupo], stop: stopOf(c), lane: null, cosa: c })));
-  const building = fichas.filter((f) => f.cosa.tipo === "iniciativa" && (LANE_STOPS as readonly string[]).includes(f.stop)).sort((a, b) => byKey(a.key, b.key));
+/** A decision that is a delivery to accept (the list's own rule, lib/cosas.ts). */
+const isDelivery = (d: Pick<Decision, "kind" | "actions">) => (d.kind === "deliverable" || d.kind === "pr") && d.actions.some((a) => a === "aceptar" || a === "fusionar");
+
+/** Every open thing of the project at its stop. `cosas` is the list's own read, so the totals are the list's.
+ *  `decisions` tells a delivery from any other thing that waits on the owner; without them a thing's own lever does. */
+export function circuitoOf(cosas: Cosas, decisions: Decision[] = []): Circuito {
+  const delivery = new Set(decisions.filter(isDelivery).map((d) => d.id));
+  const used = new Map<string, number>();
+  const fichas: Ficha[] = cosas.grupos.flatMap((g) =>
+    g.cosas.map((c) => {
+      const lever = c.palanca?.kind === "entregas" ? c.palanca.ids.length : 0;
+      const deliveries = c.grupo === "toca" ? Math.max(lever, c.decisions.filter((id) => delivery.has(id)).length) : 0;
+      const n = used.get(c.key) ?? 0;
+      used.set(c.key, n + 1);
+      return { key: n ? `${c.key}#${n}` : c.key, title: c.title, tono: TONO[c.grupo], stop: stopOf(c, deliveries), lane: null, cosa: c, deliveries };
+    }),
+  );
+  const building = fichas.filter((f) => f.cosa.tipo === "iniciativa" && f.cosa.hilo.tramos.length > 0 && (LANE_STOPS as readonly string[]).includes(f.stop)).sort((a, b) => byKey(a.key, b.key));
   const lanes = building.slice(0, MAX_LANES);
   lanes.forEach((f, k) => (f.lane = k));
   const at = {} as Record<Stop, Ficha[]>;
@@ -291,7 +327,11 @@ export type Token = { key: string; tono: Tono; stop: Stop; lane: number | null; 
 export function place(geo: Geo, c: Circuito): { tokens: Token[]; more: Partial<Record<Stop, number>> } {
   const tokens: Token[] = [];
   const more: Partial<Record<Stop, number>> = {};
-  for (const s of STOPS) {
+  const sAt = geo.stopS[0]!;
+  for (const [n, s] of STOPS.entries()) {
+    // The line behind a stop never reaches the stop before it (nor the way in, nor the valve's mark).
+    const from = s === "valvula" ? geo.valveFrom : n === 0 ? 0 : sAt[STOPS[n - 1]!];
+    const room = Math.max(1, Math.min(GEO.cap, Math.floor((sAt[s] - from - 6) / GEO.gap)));
     let i = 0;
     for (const f of c.at[s]) {
       if (f.lane !== null && f.lane < geo.lanes.length) {
@@ -299,7 +339,7 @@ export function place(geo: Geo, c: Circuito): { tokens: Token[]; more: Partial<R
         tokens.push({ key: f.key, tono: f.tono, stop: s, lane: f.lane, x: p[0], y: p[1] });
         continue;
       }
-      if (i >= GEO.cap) {
+      if (i >= room) {
         more[s] = (more[s] ?? 0) + 1;
         continue;
       }
@@ -347,7 +387,7 @@ export function workOf(m: Pick<OrgMember, "state" | "now">, c: Circuito): { fich
   const key = m.state === "running" ? m.now?.ticket : null;
   if (!key) return null;
   for (const f of c.fichas) {
-    if (f.key === key) return { ficha: f, stop: f.stop, step: null };
+    if (f.cosa.key === key) return { ficha: f, stop: f.stop, step: null };
     const step = f.cosa.hilo.tramos.find((t) => t.key === key);
     if (step) return { ficha: f, stop: ETAPA_STOP[step.etapa] ?? f.stop, step };
   }
@@ -370,10 +410,15 @@ export type Frase = { main: "empty" | "paused" | "full" | "moving" | "still"; wo
 export function fraseOf(p: Pick<OrgProject, "team" | "paused">, c: Circuito, companyPaused = false): Frase {
   const working = p.team.filter((m) => m.state === "running").length;
   const toca = c.fichas.filter((f) => f.tono === "toca");
-  const deliveries = toca.filter((f) => f.stop === "visto").length;
   const publish = toca.filter((f) => f.stop === "publicar").length;
   const you: Frase["you"] =
-    toca.length === 0 ? { kind: "none", n: 0 } : deliveries === toca.length ? { kind: "delivery", n: deliveries } : publish === toca.length ? { kind: "publish", n: publish } : { kind: "thing", n: toca.length };
+    toca.length === 0
+      ? { kind: "none", n: 0 }
+      : toca.every((f) => f.deliveries > 0)
+        ? { kind: "delivery", n: toca.reduce((n, f) => n + f.deliveries, 0) }
+        : publish === toca.length
+          ? { kind: "publish", n: publish }
+          : { kind: "thing", n: toca.length };
   const main: Frase["main"] = c.counts.total === 0 ? "empty" : p.paused || companyPaused ? "paused" : working >= 5 ? "full" : working >= 1 ? "moving" : "still";
   return { main, working, you };
 }
@@ -412,10 +457,11 @@ type Board = Pick<OrgProject, "tablero">;
 const ticketsOf = (p: Board) => [...(p.tablero?.initiatives.flatMap((i) => i.tickets) ?? []), ...(p.tablero?.loose ?? [])];
 const OPEN_DONE = new Set(["hecho", "publicado", "integrado"]);
 
-/** The open steps whose checks fail: a red check on its change, or a delivery that was refused. */
+/** The open steps whose change has a red check: the team is on it. (A delivery that was refused is not here: that
+ *  one waits on the owner, in amber, with «Entregar así».) */
 export function failingOf(p: Board): { key: string; title: string }[] {
   return ticketsOf(p)
-    .filter((t) => !OPEN_DONE.has(t.etapa.etapa) && (t.etapa.ci === "failure" || !!t.entrega_rota))
+    .filter((t) => !OPEN_DONE.has(t.etapa.etapa) && t.etapa.ci === "failure" && !t.entrega_rota)
     .map((t) => ({ key: t.key, title: t.title }));
 }
 /** The steps joined on the integration branch that production does not have yet. */
@@ -426,7 +472,7 @@ export function badStretches(geo: Geo, c: Circuito, p: Board): string[] {
   const out: string[] = [];
   const seen = new Set<number>();
   for (const x of failingOf(p)) {
-    const f = c.fichas.find((y) => y.key === x.key || y.cosa.hilo.tramos.some((t) => t.key === x.key));
+    const f = c.fichas.find((y) => y.cosa.key === x.key || y.cosa.hilo.tramos.some((t) => t.key === x.key));
     const r = f && f.lane !== null && f.lane < geo.lanes.length ? f.lane + 1 : 0;
     if (seen.has(r)) continue;
     seen.add(r);
@@ -444,17 +490,24 @@ export function stopViews(p: Pick<OrgProject, "team"> & Partial<Board>, c: Circu
     const toca = here.filter((f) => f.tono === "toca").length;
     const role = STOP_ROLE[s];
     const seats = role ? p.team.filter((m) => m.role === role) : [];
-    const workers = role ? workersAt(p, c, s) : [];
-    const v: StopView = { n: here.length, tone: workers.length || here.some((f) => f.tono === "vivo") ? "vivo" : toca ? "toca" : "", line: "", seats: seats.length, lit: workers.length };
-    if (role) {
-      const seat = seatName(role);
+    // Whoever works here now, of any seat: the PO can run on an idea that stands at Investigar.
+    const workers = workersAt(p, c, s);
+    const own = workers.filter((m) => m.role === role).length;
+    const v: StopView = { n: here.length, tone: workers.length || here.some((f) => f.tono === "vivo") ? "vivo" : toca ? "toca" : "", line: "", seats: seats.length, lit: own };
+    if (role || workers.length) {
+      const seat = seatName(role ?? workers[0]!.role);
       const idle = seats.filter((m) => m.state !== "running").length;
+      const one = workers.length ? seatName(workers[0]!.role) : seat;
       v.line =
         workers.length > 1
-          ? w.atOnce(seat, workers.length)
+          ? workers.every((m) => m.role === workers[0]!.role)
+            ? w.atOnce(one, workers.length)
+            : w.severalAtOnce(workers.length)
           : workers.length === 1
-            ? w.seatAt(seat, mins(workers[0]!))
-            : seats.length === 0
+            ? w.seatAt(one, mins(workers[0]!))
+            : toca
+              ? w.needsYou(toca)
+              : seats.length === 0
               ? w.noSeat
               : idle === 0
                 ? w.busy(seat)
@@ -467,11 +520,23 @@ export function stopViews(p: Pick<OrgProject, "team"> & Partial<Board>, c: Circu
     if (s === "buzon") v.line = here.length ? w.unread(here.length) : w.nothingNew;
     if (s === "lista") v.line = w.listaLine(here.length);
     // A project with no QA seat still has its checks: the stop says nothing about a seat then.
-    if (s === "pruebas" && seats.length === 0) v.line = "";
-    if (s === "pruebas") v.state = workers.length ? { tone: "vivo", text: w.testing } : here.length ? { tone: "mute", text: w.inReview(here.length) } : { tone: "mute", text: w.noTests };
+    if (s === "pruebas" && seats.length === 0 && workers.length === 0) v.line = "";
+    if (s === "pruebas")
+      v.state = toca
+        ? // A delivery that was refused is the owner's call (the list: «Entregar así»), not something being fixed.
+          { tone: "toca", text: w.refused(toca) }
+        : own
+          ? { tone: "vivo", text: w.testing }
+          : workers.length
+            ? { tone: "vivo", text: w.fixing }
+            : here.length
+              ? { tone: "mute", text: w.inReview(here.length) }
+              : { tone: "mute", text: w.noTests };
+    if (s === "pruebas" && toca) v.line = w.refusedLine;
     if (s === "visto") {
-      v.state = toca ? { tone: "toca", text: w.deliveries(toca) } : { tone: "mute", text: w.noDelivery };
-      v.line = toca ? w.withPictures : w.youAccept;
+      const n = here.reduce((k, f) => k + f.deliveries, 0);
+      v.state = n ? { tone: "toca", text: w.deliveries(n) } : { tone: "mute", text: w.noDelivery };
+      v.line = n ? w.withPictures : w.youAccept;
     }
     if (s === "integracion") v.state = here.length ? { tone: "mute", text: w.joined(here.length) } : { tone: "mute", text: w.upToDate };
     if (s === "publicar") v.state = toca ? { tone: "toca", text: w.readyToShip } : { tone: "mute", text: w.nothingToPublish };
@@ -481,15 +546,18 @@ export function stopViews(p: Pick<OrgProject, "team"> & Partial<Board>, c: Circu
   // PLA-I81-5: the deliver side says what the other doors already know.
   const failing = failingOf({ tablero: p.tablero });
   const pr = out.pruebas;
-  if (failing.length) {
+  if (pr.state?.tone === "toca") {
+    // The owner's turn comes first; a red check elsewhere still paints its stretch.
+  } else if (failing.length) {
     pr.state = { tone: "bad", text: w.failing(failing.length) };
     pr.tone = "bad";
-    pr.line = w.failingLine;
+    pr.line = w.failingLine(failing.length);
   } else if (pr.state?.tone !== "vivo" && pr.n === 0 && o.tests) {
     const total = (o.tests.passed ?? 0) + (o.tests.failed ?? 0);
     const when = ago(o.tests.at, now, language);
     pr.state = o.tests.running ? { tone: "vivo", text: w.testsRunning } : { tone: o.tests.ok ? "ok" : "bad", text: o.tests.ok ? w.testsPass : w.testsFail };
-    pr.line = total > 0 ? w.testsOf(o.tests.passed ?? 0, total, when) : w.testsWhen(when);
+    // While they run, the counts on record are the last run's: only say since when.
+    pr.line = !o.tests.running && total > 0 ? w.testsOf(o.tests.passed ?? 0, total, when) : w.testsWhen(when);
     if (!o.tests.ok && !o.tests.running) pr.tone = "bad";
     else if (!pr.tone) pr.tone = "ok";
   }
@@ -618,10 +686,14 @@ export function arrivalsOf(p: Pick<OrgProject, "team">, c: Circuito, usual: Pane
     const at = workOf(m, c);
     if (!at || seen.has(at.ficha.key)) continue;
     const path = AHEAD[at.stop];
-    if (!path) continue;
-    let total = 0;
+    // A team's own idea never asks for the owner's order (only a request of his does).
+    if (!path || (path.kind === "order" && at.ficha.cosa.tipo !== "pedido")) continue;
+    // What is left of this run, by its own seat's usual time; then every seat on the way.
+    const mine = secs.get(m.role);
+    if (!mine) continue;
+    let total = Math.max(60, mine - (now - new Date(m.now!.since).getTime()) / 1000);
     let ok = true;
-    for (const [i, s] of path.stops.entries()) {
+    for (const s of path.stops.slice(1)) {
       const role = STOP_ROLE[s];
       // A stop nobody is seated at (no QA in the team) costs no run.
       if (!role || !p.team.some((x) => x.role === role)) continue;
@@ -630,7 +702,7 @@ export function arrivalsOf(p: Pick<OrgProject, "team">, c: Circuito, usual: Pane
         ok = false;
         break;
       }
-      total += i === 0 ? Math.max(60, u - (now - new Date(m.now!.since).getTime()) / 1000) : u;
+      total += u;
     }
     if (!ok) continue;
     seen.add(at.ficha.key);

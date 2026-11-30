@@ -12,13 +12,15 @@ const { USUAL_MIN, USUAL_SAMPLE } = await import("../src/api/company-panel.js");
 
 let raw: pg.Client;
 const get = (path: string) => app.request(path, { headers: { Cookie: `${SESSION_COOKIE}=${createSession()}` } });
-/** A run of `agent` that started `ago` minutes ago and lasted `mins` (null: still running). */
-const run = (agent: string, ago: number, mins: number | null, status = "ok") =>
+/** A run of `agent` that started `ago` minutes ago and lasted `mins` (null: still running), on a thing of `project`
+ *  (the agent's own unless given) unless `o.task` is null; `o.lane` consulta is an answer to «Preguntar». */
+const run = (agent: string, ago: number, mins: number | null, status = "ok", o: { lane?: string; task?: string | null; project?: string } = {}) =>
   raw.query(
-    `insert into agent_runs (agent_id, project_id, role, status, summary, queued_at, started_at, ended_at)
-     select a.id, a.project_id, a.role, $2, 'x', now() - make_interval(mins => $3), now() - make_interval(mins => $3), case when $4::int is null then null else now() - make_interval(mins => $3) + make_interval(mins => $4::int) end
+    `insert into agent_runs (agent_id, project_id, role, status, summary, queued_at, started_at, ended_at, lane, task_key)
+     select a.id, coalesce((select id from projects where slug = $7), a.project_id), a.role, $2, 'x', now() - make_interval(mins => $3), now() - make_interval(mins => $3),
+            case when $4::int is null then null else now() - make_interval(mins => $3) + make_interval(mins => $4::int) end, $5, $6
      from agents a where a.slug = $1`,
-    [agent, status, ago, mins],
+    [agent, status, ago, mins, o.lane ?? "work", o.task === undefined ? "TLU-1" : o.task, o.project ?? null],
   );
 
 before(async () => {
@@ -35,8 +37,16 @@ before(async () => {
   // Research: two finished runs, fewer than the least needed: no duration is claimed.
   await run("research-tienda", 300, 12);
   await run("research-tienda", 200, 14);
-  // Another project's runs never leak in.
+  // Another project's runs never leak in: neither its own agent's, nor this project's agent lent to it.
   for (let i = 0; i < 4; i++) await run("taller-otra", 400 + i * 10, 1);
+  for (let i = 0; i < 4; i++) await run("taller-tienda", 600 + i * 10, 1, "ok", { project: "otra" });
+  // The PO: three real runs of 4, 6 and 8 minutes; ten one-minute answers to «Preguntar» and five wake-ups with no
+  // ticket must not make it look fast.
+  for (const [i, m] of [4, 6, 8].entries()) await run("po-tienda", 2000 + i * 100, m);
+  for (let i = 0; i < 10; i++) await run("po-tienda", 30 + i, 1, "ok", { lane: "consulta" });
+  for (let i = 0; i < 5; i++) await run("po-tienda", 60 + i, 1, "ok", { task: null });
+  // A seat with no template whose role is not the team's word: the read names it as the team does (Taller).
+  await raw.query(`insert into agents (slug, name, role, kind, project_id) select 'ingeniera-tienda', 'Ingeniera', 'engineer', 'bot', id from projects where slug = 'tienda'`);
 });
 after(async () => {
   await raw?.end();
@@ -50,7 +60,16 @@ test("I81-4: the usual duration of a seat is the median of its finished runs her
   assert.deepEqual(by.taller, { role: "taller", seconds: 30 * 60, runs: 5 });
   assert.equal(USUAL_MIN, 3);
   assert.deepEqual(by.research, { role: "research", seconds: null, runs: 2 });
-  assert.equal(by["product-owner"], undefined, "a seat with no finished run is not listed");
+  assert.deepEqual(by["product-owner"], { role: "product-owner", seconds: 6 * 60, runs: 3 }, "answers to «Preguntar» and runs with no ticket do not count");
+  assert.equal(by.artist, undefined, "a seat with no finished run is not listed");
+});
+
+test("I81-4: a seat is named as the team names it, whatever its own role says", async () => {
+  for (const m of [50, 50, 50]) await run("ingeniera-tienda", 3000, m);
+  const body = (await (await get("/api/company/projects/tienda/panel")).json()) as { usual: { role: string; seconds: number | null; runs: number }[] };
+  assert.equal(body.usual.find((u) => u.role === "engineer"), undefined);
+  // Its three runs join Taller's five: 10, 20, 30, 40, 50, 50, 50, 200 → the median is 45.
+  assert.deepEqual(body.usual.find((u) => u.role === "taller"), { role: "taller", seconds: 45 * 60, runs: 8 });
 });
 
 test("I81-4: only the newest runs count, and a project with no runs answers an empty list", async () => {

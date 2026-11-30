@@ -22,8 +22,9 @@ import { PanelFicha, RunsNow } from "./panel-ficha";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
-/** A phone (767 px and under): the circuit is a list of stops there. */
-export const NARROW = "(max-width: 767px)";
+/** A window too narrow or too short for the drawing (a phone, a small tablet, a phone on its side): the circuit is a
+ *  list of stops there. Under 1024 px the box is under 640 px wide and the lanes no longer fit their stops. */
+export const NARROW = "(max-width: 1023px), (max-height: 599px)";
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
   useEffect(() => {
@@ -114,7 +115,7 @@ export const Panel = ({
   const client = useQueryClient();
   const f = useFicha(p.slug);
   const cosas = useMemo(() => cosasOf({ p, decisions, ficha: f.data ?? null, companyPaused }), [p, decisions, f.data, companyPaused]);
-  const c = useMemo(() => circuitoOf(cosas), [cosas]);
+  const c = useMemo(() => circuitoOf(cosas, decisions), [cosas, decisions]);
   const mark = markOf(p);
   const first = useRef(true);
   useEffect(() => {
@@ -131,6 +132,9 @@ export const Panel = ({
   useEffect(() => {
     if (!picked) return;
     const onKey = (e: KeyboardEvent) => {
+      // Never while the owner types (a change request inside a row, the Pedir bar): Esc is that field's.
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
       if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("[role=dialog]")) return;
       e.preventDefault();
       setPicked(null);
@@ -140,11 +144,12 @@ export const Panel = ({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [picked]);
   const paused = p.paused || companyPaused;
-  const boxRef = useRef<HTMLElement | null>(null);
-  const box = useBox(boxRef);
+  const [boxEl, boxRef] = useState<HTMLElement | null>(null);
+  const box = useBox(boxEl);
   const geo = useMemo(() => geoFor(box, c.lanes.length), [box, c.lanes.length]);
-  const { tokens, more } = useMemo(() => place(geo, c), [geo, c]);
-  const live = useMemo(() => (paused ? [] : liveStretches(geo, c, p.team)), [geo, c, paused, p.team]);
+  const { tokens } = useMemo(() => place(geo, c), [geo, c]);
+  // A pause stops new starts, not a run that is finishing its step: what still runs is still shown.
+  const live = useMemo(() => liveStretches(geo, c, p.team), [geo, c, p.team]);
   const bad = useMemo(() => badStretches(geo, c, p), [geo, c, p]);
   // PLA-I81-4: how long a run of each seat usually takes (the only thing the company read lacks for this).
   const usual = useQuery({ queryKey: ["panel-usual", p.slug], queryFn: () => api.panel(p.slug), staleTime: 5 * 60_000, retry: 0 });
@@ -168,14 +173,20 @@ export const Panel = ({
   const views = stopViews(p, c, now, undefined, outside);
   const failing = failingOf(p);
   const copyOf = (key: string) => copias.data?.copias.find((x) => x.kind === "iniciativa" && x.key === key) ?? null;
+  // On a phone the card sits above the list of stops: bring it into view when a stop is picked.
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (picked && narrow) cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked]);
   const local = copias.data?.copias.find((x) => x.kind === "inicio") ?? null;
   const isOn = (ph: string | undefined) => ph === "live" || ph === "running" || ph === "capturing";
-  const runs = useMemo(() => (paused ? [] : runsNow(p, c, usual.data?.usual, now)), [p, c, usual.data, now, paused]);
+  const runs = useMemo(() => runsNow(p, c, usual.data?.usual, now), [p, c, usual.data, now]);
   const team = teamRows(p, runs);
   const fit = fitCard(box.h, c.counts.toca, runs.length);
   // PLA-I81-6: a short or narrow box, and what is on its way to the owner.
   const shape = fitOf(box.w, box.h);
-  const coming = useMemo(() => (paused ? { list: [], known: true } : arrivalsOf(p, c, usual.data?.usual, now)), [p, c, usual.data, now, paused]);
+  const coming = useMemo(() => arrivalsOf(p, c, usual.data?.usual, now), [p, c, usual.data, now]);
   const narrow = useNarrow();
   const frase = fraseOf(p, c, companyPaused);
   const tx = fraseText(p.title, frase);
@@ -212,6 +223,8 @@ export const Panel = ({
   const order = valve.filter((x) => x.tono === "toca").length;
   const quiet = valve.filter((x) => x.tono === "quieto").length;
   const obra = [...c.lanes, ...c.at.obra.filter((x) => x.lane === null)].slice(0, MAX_LANES);
+  // What stands at Construcción and is not named in its block (loose steps beside three lanes, a long line).
+  const obraRest = c.at.obra.filter((x) => !obra.includes(x)).length;
   const laneN = geo.lanes.length;
 
   const card = (
@@ -228,8 +241,8 @@ export const Panel = ({
                 <div data-carriles={c.lanes.length}>
                   {outside.noCode && <p className="pn-mu">{w.noCode}: {w.noCodeLine}.</p>}
                   {c.lanes.map((f) => {
-                    const cp = copyOf(f.key);
-                    const r = runs.find((x) => p.tablero?.initiatives.find((i) => i.key === f.key)?.tickets.some((tk) => tk.key === p.team.find((m) => m.agent === x.agent)?.now?.ticket));
+                    const cp = copyOf(f.cosa.key);
+                    const r = runs.find((x) => p.tablero?.initiatives.find((i) => i.key === f.cosa.key)?.tickets.some((tk) => tk.key === p.team.find((m) => m.agent === x.agent)?.now?.ticket));
                     return (
                       <div key={f.key} className="pn-kv" data-carril={f.lane! + 1}>
                         <span>
@@ -338,7 +351,7 @@ export const Panel = ({
   // what waits on the owner first.
   if (narrow)
     return (
-      <div className="pn pn-phone" data-panel={p.slug} data-layout="lista" aria-label={w.aria(p.title)}>
+      <div className="pn pn-phone" role="group" data-panel={p.slug} data-layout="lista" aria-label={w.aria(p.title)}>
         <div className="pn-scroll">
           <div className="pn-row">
             <span className={cls("pn-pill", paused ? "off" : frase.you.n ? "toca" : "ok")} data-pill>
@@ -350,7 +363,9 @@ export const Panel = ({
             {tx.main} {tx.you && <em>{tx.you}</em>}
             {tx.mute && <i>{tx.mute}</i>}
           </p>
-          {card}
+          <div ref={cardRef} aria-live="polite">
+            {card}
+          </div>
           <nav className="pn-stops" aria-label={w.stopsList}>
             {STOP_GROUPS.map((g) => (
               <div key={g.id} role="group" aria-label={w.groups[g.id]}>
@@ -379,7 +394,7 @@ export const Panel = ({
     );
 
   return (
-    <div className="pn" data-panel={p.slug} aria-label={w.aria(p.title)}>
+    <div className="pn" role="group" data-panel={p.slug} aria-label={w.aria(p.title)}>
       <div className="pn-mid">
         <Circuito
           geo={geo}
@@ -391,6 +406,46 @@ export const Panel = ({
           ring={ring}
           picked={picked}
           onPick={(s) => setPicked((x) => (x === s ? null : s))}
+          mid={
+            <>
+          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: inner.top + 30 }} aria-pressed={picked === "valvula"} onClick={() => setPicked((x) => (x === "valvula" ? null : "valvula"))} data-stop="valvula">
+            <span className="cor-label">{w.stops.valvula}</span>
+            <b className={cls(order > 0 && "pn-am")}>{w.order(order)}</b>
+            <span className="pn-mu">{quiet ? w.quiet(quiet) : w.quietNone}</span>
+          </button>
+          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: geo.at.obra[1] - 55, gap: 5, width: geo.w * (laneN ? 0.17 : 0.2) }} aria-pressed={picked === "obra"} onClick={() => setPicked((x) => (x === "obra" ? null : "obra"))} data-stop="obra">
+            <span className="cor-label violet">
+              {w.stops.obra}
+              {obraRest > 0 ? ` ${w.moreHere(obraRest)}` : ""}
+            </span>
+            {obra.length === 0 && <span className="pn-mu">{views.obra.state?.text ?? views.obra.line}</span>}
+            {obra.map((x) => (
+              <span key={x.key} className="pn-cl">
+                <b>
+                  {x.lane !== null && (
+                    <span className="k" aria-hidden>
+                      {x.lane + 1}
+                    </span>
+                  )}
+                  <span className="cor-ellipsis">{x.title}</span>
+                </b>
+                <span className={cls(x.tono === "toca" && "pn-am", x.tono === "vivo" && "pn-wh", (x.tono === "fila" || x.tono === "quieto") && "pn-mu")}>
+                  {x.cosa.cap.toLocaleLowerCase(LOCALE)}
+                  {x.tono === "vivo" && <span className="pn-st on" aria-hidden />}
+                </span>
+              </span>
+            ))}
+            {local && (
+              <span className="pn-cl pn-local" data-copia-local={local.phase}>
+                <span className="pn-mu">
+                  {w.localCopy} · {isOn(local.phase) ? w.on : w.off}
+                  <span className={cls("pn-dot", !isOn(local.phase) && "off")} aria-hidden />
+                </span>
+              </span>
+            )}
+          </button>
+            </>
+          }
           under={
             <>
               {live.map((d, i) => (
@@ -456,7 +511,7 @@ export const Panel = ({
                 {!paused && <span className={cls("pn-dot", frase.you.n > 0 && "toca")} aria-hidden />}
                 {paused ? w.pillPaused : frase.you.n ? w.pillYou(frase.you.n) : w.pillClear}
               </span>
-              {frase.working > 0 && !paused && (
+              {frase.working > 0 && (
                 <span className="pn-pill vivo">
                   <span className="pn-st on" aria-hidden />
                   {w.working(frase.working)}
@@ -523,42 +578,6 @@ export const Panel = ({
             )}
           </div>
 
-          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: inner.top + 30 }} aria-pressed={picked === "valvula"} onClick={() => setPicked((x) => (x === "valvula" ? null : "valvula"))} data-stop="valvula">
-            <span className="cor-label">{w.stops.valvula}</span>
-            <b className={cls(order > 0 && "pn-am")}>{w.order(order)}</b>
-            <span className="pn-mu">{quiet ? w.quiet(quiet) : w.quietNone}</span>
-          </button>
-          <button type="button" className="pn-blk r" style={{ right: geo.w - inner.right + (laneN ? 56 : 22), top: geo.at.obra[1] - 55, gap: 5, width: geo.w * (laneN ? 0.17 : 0.2) }} aria-pressed={picked === "obra"} onClick={() => setPicked((x) => (x === "obra" ? null : "obra"))} data-stop="obra">
-            <span className="cor-label violet">
-              {w.stops.obra}
-              {c.lanesOver + (more.obra ?? 0) > 0 ? ` ${w.moreHere(c.lanesOver + (more.obra ?? 0))}` : ""}
-            </span>
-            {obra.length === 0 && <span className="pn-mu">{views.obra.state?.text ?? views.obra.line}</span>}
-            {obra.map((x) => (
-              <span key={x.key} className="pn-cl">
-                <b>
-                  {x.lane !== null && (
-                    <span className="k" aria-hidden>
-                      {x.lane + 1}
-                    </span>
-                  )}
-                  <span className="cor-ellipsis">{x.title}</span>
-                </b>
-                <span className={cls(x.tono === "toca" && "pn-am", x.tono === "vivo" && "pn-wh", (x.tono === "fila" || x.tono === "quieto") && "pn-mu")}>
-                  {x.cosa.cap.toLocaleLowerCase(LOCALE)}
-                  {x.tono === "vivo" && <span className="pn-st on" aria-hidden />}
-                </span>
-              </span>
-            ))}
-            {local && (
-              <span className="pn-cl pn-local" data-copia-local={local.phase}>
-                <span className="pn-mu">
-                  {w.localCopy} · {isOn(local.phase) ? w.on : w.off}
-                  <span className={cls("pn-dot", !isOn(local.phase) && "off")} aria-hidden />
-                </span>
-              </span>
-            )}
-          </button>
         </Circuito>
         {card}
       </div>
