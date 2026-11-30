@@ -27,6 +27,7 @@ import { useAgregarProyecto } from "@/components/agregar/use-agregar-proyecto";
 import type { GoalWrite } from "@/components/goals/model";
 import { words } from "@/lib/i18n";
 import { HOJAS_WORDS } from "@/lib/hojas-words";
+import { explainSql, migracionWords } from "@/lib/migracion-words";
 import { pausaDe, pausasWords } from "@/lib/pausas";
 import { githubAvisoWords } from "@/lib/github-aviso";
 import { CopyCommand } from "@/components/copy-command";
@@ -372,33 +373,85 @@ const publishError = (code: string, detail: Record<string, unknown> = {}): strin
 
 // PLA-I68-6: Camino's production environment reviews the SQL and asks for the owner's approval of the exact file of a
 // destructive migration; the sheet lists them, approves each one, and Publicar can then run again.
-type HoldFile = { path: string; sha256?: string; statements?: string[]; issues?: { rule: string; message: string }[] };
-const MigrationHold = ({ slug, code, detail }: { slug: string; code: string; detail: Record<string, unknown> }) => {
-  const w = words(HOJAS_WORDS);
-  const [done, setDone] = useState<Set<string>>(new Set());
-  const files = (Array.isArray(detail.files) ? detail.files : []) as HoldFile[];
+// PLA-195: said for someone who does not read SQL: one sentence per statement that loses data (and, quieter, what the
+// file reshapes without loss), what protects the data, «Entiendo, se pueden perder esos datos»; the file name and the
+// SQL wait behind «Ver el detalle técnico». The card wraps inside the sheet; Publicar waits until every file is accepted.
+type HoldFile = { path: string; sha256?: string; statements?: string[]; also?: string[]; issues?: { rule: string; message: string }[] };
+export const holdFiles = (detail: Record<string, unknown>): HoldFile[] => (Array.isArray(detail.files) ? detail.files : []) as HoldFile[];
+const MigrationHold = ({ p, code, detail, accepted, onAccepted }: { p: OrgProject; code: string; detail: Record<string, unknown>; accepted: Set<string>; onAccepted: (path: string) => void }) => {
+  const mw = migracionWords();
+  const files = holdFiles(detail);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (code === "CAMINO_SQL_REVIEW")
+    return (
+      <div className="cor-card you cor-migra" role="alert" data-publish-hold={code}>
+        <p className="cor-migra-head">
+          <You small flat />
+          {mw.review}
+        </p>
+        <details className="cor-migra-tech">
+          <summary>{mw.technical}</summary>
+          {files.map((f) => (
+            <div key={f.path} data-migracion={f.path}>
+              <p className="cor-migra-file">{f.path}</p>
+              <pre className="cor-migra-sql">{(f.issues ?? []).map((i) => `${i.rule}: ${i.message}`).join("\n")}</pre>
+            </div>
+          ))}
+        </details>
+      </div>
+    );
+  const backup = typeof detail.backup === "string" ? (mw.backup[detail.backup] ?? mw.noBackup) : mw.noBackup;
+  const accept = (f: HoldFile) => {
+    setBusy(f.path);
+    setFailed(null);
+    api
+      .caminoApprove(p.slug, f.path, f.sha256!)
+      .then(() => onAccepted(f.path))
+      .catch(() => setFailed(f.path))
+      .finally(() => setBusy(null));
+  };
   return (
-    <div className="cor-state bad" role="alert" data-publish-hold={code}>
-      <p>{code === "CAMINO_SQL_REVIEW" ? w.sqlReview : w.needsApproval}</p>
-      <ul className="cor-hoja-list">
-        {files.map((f) => (
-          <li key={f.path} className="cor-row" data-migracion={f.path}>
-            <span className="cor-mono cor-ellipsis">{f.path}</span>
-            <span className="cor-cap">{(f.statements ?? f.issues?.map((i) => `${i.rule}: ${i.message}`) ?? []).join(" · ")}</span>
-            {code === "CAMINO_NEEDS_APPROVAL" && f.sha256 && (
-              <Btn
-                kind="secondary"
-                small
-                disabled={done.has(f.path)}
-                onClick={() => void api.caminoApprove(slug, f.path, f.sha256!).then(() => setDone((s) => new Set(s).add(f.path)))}
-                data-control={`aprobar-${f.path}`}
-              >
-                {done.has(f.path) ? w.approved : w.approveFile}
+    <div className="cor-card you cor-migra" role="alert" data-publish-hold={code}>
+      <p className="cor-migra-head">
+        <You small flat />
+        {mw.title}
+      </p>
+      <p className="cor-text">{mw.lead(p.title)}</p>
+      {files.map((f) => (
+        <div key={f.path} className="cor-migra-file-block" data-migracion={f.path}>
+          <ul className="cor-migra-list">
+            {(f.statements ?? []).map((x) => (
+              <li key={x}>{explainSql(x)}</li>
+            ))}
+          </ul>
+          {!!f.also?.length && (
+            <>
+              <p className="cor-migra-also">{mw.also}</p>
+              <ul className="cor-migra-list quiet">
+                {f.also.map((x) => (
+                  <li key={x}>{explainSql(x)}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <details className="cor-migra-tech">
+            <summary>{mw.technical}</summary>
+            <p className="cor-migra-file">{f.path}</p>
+            <pre className="cor-migra-sql">{[...(f.statements ?? []), ...(f.also ?? [])].join(";\n")}</pre>
+          </details>
+          {f.sha256 && (
+            <div className="cor-migra-acts">
+              <Btn kind="secondary" disabled={accepted.has(f.path) || busy === f.path} onClick={() => accept(f)} data-control={`aprobar-${f.path}`}>
+                {accepted.has(f.path) ? mw.accepted : busy === f.path ? "…" : mw.accept}
               </Btn>
-            )}
-          </li>
-        ))}
-      </ul>
+              {failed === f.path && <span className="cor-migra-fail">{mw.acceptFailed}</span>}
+            </div>
+          )}
+        </div>
+      ))}
+      <p className="cor-migra-note">{backup}</p>
+      {files.some((f) => !accepted.has(f.path)) && <p className="cor-migra-note">{mw.thenPublish}</p>}
     </div>
   );
 };
@@ -407,6 +460,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   const w = words(HOJAS_WORDS);
   const client = useQueryClient();
   const [kept] = useState(release);
+  const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [since, setSince] = useState<number | null>(null);
   const [t, setT] = useState(Date.now());
   useEffect(() => {
@@ -457,6 +511,9 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   const pw = publicarWords();
   const prodFix = prodFixLink(r);
   const done = ship.isSuccess ? ship.data : null;
+  // PLA-195: a held migration keeps Publicar waiting until every file is accepted; a broken one until it is fixed.
+  const holdErr = ship.isError && ship.error instanceof ApiError ? ship.error : null;
+  const held = !!holdErr && (holdErr.code === "CAMINO_SQL_REVIEW" || (holdErr.code === "CAMINO_NEEDS_APPROVAL" && holdFiles(holdErr.detail).some((f) => !accepted.has(f.path))));
   return (
     <Hoja label={w.publish} title={w.publishIt(p.title)} onClose={onClose} wide>
       <div className="cor-card cor-hoja-what">
@@ -521,7 +578,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         </p>
       )}
       {ship.isError && ship.error instanceof ApiError && (ship.error.code === "CAMINO_NEEDS_APPROVAL" || ship.error.code === "CAMINO_SQL_REVIEW") ? (
-        <MigrationHold slug={p.slug} code={ship.error.code} detail={ship.error.detail} />
+        <MigrationHold p={p} code={ship.error.code} detail={ship.error.detail} accepted={accepted} onAccepted={(path) => setAccepted((x) => new Set(x).add(path))} />
       ) : (
         ship.isError && <p className="cor-state bad" role="alert" data-publish-error>{ship.error instanceof ApiError ? publishError(ship.error.code, ship.error.detail) : w.notNow}</p>
       )}
@@ -538,7 +595,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
                 {prodFix.label}
               </Link>
             ) : (
-              <Btn kind="primary" disabled={ship.isPending || blocked} onClick={() => ship.mutate()} data-control="publicar-si">
+              <Btn kind="primary" disabled={ship.isPending || blocked || held} onClick={() => ship.mutate()} data-control="publicar-si">
                 {ship.isPending ? w.publishing : w.publishChanges}
               </Btn>
             )}

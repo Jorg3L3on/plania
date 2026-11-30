@@ -3068,3 +3068,20 @@ button.cq-bar:hover { background: rgba(255, 255, 255, 0.03); }
   .cor-paso:hover i:not([class]), .cor-paso.on i:not([class]) { background: rgba(255, 255, 255, 0.2); }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
 }
+
+/* PLA-195: a migration held at Publicar, in words: a «te toca» card that wraps inside the sheet (no horizontal scroll). */
+.cor-migra { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; min-width: 0; text-align: left; }
+.cor-migra-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; color: var(--cor-amber); }
+.cor-migra .cor-text { margin: 0; }
+.cor-migra-file-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cor-migra-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.45; color: var(--cor-text); overflow-wrap: anywhere; }
+.cor-migra-list.quiet { color: var(--cor-muted); font-size: 13px; }
+.cor-migra-also { margin: 2px 0 0; font-size: 12.5px; color: var(--cor-muted); }
+.cor-migra-tech > summary { cursor: pointer; font-size: 12.5px; color: var(--cor-muted); width: fit-content; }
+.cor-migra-tech[open] > summary { margin-bottom: 6px; }
+.cor-migra-file { margin: 0 0 4px; font-family: var(--cor-mono); font-size: 11px; color: var(--cor-muted); overflow-wrap: anywhere; }
+.cor-migra-sql { margin: 0; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.3); font-family: var(--cor-mono); font-size: 11px; line-height: 1.5; color: var(--cor-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cor-migra-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cor-migra-fail { font-size: 12.5px; color: var(--cor-red); }
+.cor-migra-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--cor-muted); }
+.cor-migra-acts > .cor-btn { max-width: 100%; height: auto; min-height: 44px; white-space: normal; text-align: center; }
