@@ -350,7 +350,8 @@ describe("findings", () => {
   });
 
   test("PLA-132: who migrates production is fixed in its environment, and a saved environment that says it clears the finding", () => {
-    const env = { id: "prod", name: "Producción", kind: "produccion", record: "prod", runs: { kind: "branch", branch: "main" }, url: null, server: { provider: null, project: null, note: null }, database: { provider: null, name: null, data: "real", roles_split: false, migrate_when: "mano", lock: false, sql_review: false, approve_destructive: true, backup: "ninguna" }, vars: [], health: { url: null, pages: [] }, publisher: "owner", freeze: false };
+    // PLA-I79-10: a production with a server (one with none and no deploy record is «Aún no publicada»).
+    const env = { id: "prod", name: "Producción", kind: "produccion", record: "prod", runs: { kind: "branch", branch: "main" }, url: null, server: { provider: "vercel", project: null, note: null }, database: { provider: null, name: null, data: "real", roles_split: false, migrate_when: "mano", lock: false, sql_review: false, approve_destructive: true, backup: "ninguna" }, vars: [], health: { url: null, pages: [] }, publisher: "owner", freeze: false };
     const derived = cam.findings(base({ config: { envs: [env] } }), NOW, "es");
     // PLA-158 (F-25): its database has no service: that one field is named, and the fix lands on it.
     const unset = derived.find((f) => f.id === "prod-unset")!;
