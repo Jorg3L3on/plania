@@ -7,21 +7,23 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, type Decision, type OrgProject } from "@/lib/api";
 import { LANE_STOPS, MAX_LANES, TONOS, circuitoOf, fraseOf, liveStretches, place, stopViews, type Frase, type Stop } from "@/lib/circuito";
-import { cosasOf, type Cosas } from "@/lib/cosas";
+import { ENTRY, type Tab } from "@/lib/corriente";
+import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
 import { LOCALE } from "@/lib/locale";
 import { PANEL } from "@/lib/panel-words";
 import { Circuito, geoFor, useBox, type StopLabel } from "./circuito";
 import { useFicha } from "./listas";
+import { PanelFicha } from "./panel-ficha";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 const DAYS = 14;
 
 export type PanelLinks = {
-  /** The list (Todo). */
-  todo: string;
-  /** Everything done (the Hecho door). */
-  hecho: string;
+  /** A door of the project (the list, Hecho, Equipo, Máquinas, Despliegue). */
+  door: (t: Tab) => string;
+  /** Where a thing opens (its ficha, its step, its delivery), coming back to the Panel. */
+  open: (c: Cosa) => string;
 };
 
 /** What changes in the project's own snapshot when a thing moves: the reads that the live stream does not refresh by
@@ -77,6 +79,7 @@ export const Panel = ({
   now,
   timeZone,
   links,
+  actOf,
   bottom,
 }: {
   p: OrgProject;
@@ -86,7 +89,9 @@ export const Panel = ({
   now: number;
   timeZone?: string;
   links: PanelLinks;
-  bottom?: ReactNode;
+  /** A thing's lever: the list's own (components/corriente/palanca.tsx). `primary`: the screen's one white button. */
+  actOf?: (c: Cosa, primary: boolean, cosas: Cosas) => ReactNode;
+  bottom?: (cosas: Cosas) => ReactNode;
 }) => {
   const w = words(PANEL);
   const client = useQueryClient();
@@ -105,6 +110,18 @@ export const Panel = ({
   }, [mark, p.slug, client]);
 
   const [picked, setPicked] = useState<Stop | null>(null);
+  // Esc closes a stop's card first (back to «Te toca»); only then is it the page's (out of the project).
+  useEffect(() => {
+    if (!picked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("[role=dialog]")) return;
+      e.preventDefault();
+      setPicked(null);
+    };
+    // Capture: this runs before the page's own Esc (which steps out of the project) and marks the key as used.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [picked]);
   const paused = p.paused || companyPaused;
   const boxRef = useRef<HTMLElement | null>(null);
   const box = useBox(boxRef);
@@ -195,7 +212,7 @@ export const Panel = ({
             <b>{w.tu}</b>
             <span className="pn-mu">{w.tuLine}</span>
           </div>
-          <Hecho slug={p.slug} cosas={cosas} to={links.hecho} left={inner.left + 18} top={geo.at.hecho[1] - 38} />
+          <Hecho slug={p.slug} cosas={cosas} to={links.door("hecho")} left={inner.left + 18} top={geo.at.hecho[1] - 38} />
 
           <div className="pn-mid-box" style={{ left: geo.w * 0.25, width: geo.w * 0.49, top: inner.top + 23 }} data-panel-centre>
             <div className="pn-row">
@@ -222,7 +239,7 @@ export const Panel = ({
                 <span className="cor-label" style={{ color: "var(--cor-text)" }} data-abiertas={c.counts.total}>
                   {w.open(c.counts.total)}
                 </span>
-                <Link className="cor-label pn-vi" to={links.todo} data-control="panel-todo">
+                <Link className="cor-label pn-vi" to={links.door("todo")} data-control="panel-todo">
                   {w.seeInTodo}
                 </Link>
               </div>
@@ -273,9 +290,9 @@ export const Panel = ({
             ))}
           </button>
         </Circuito>
-        <aside className="pn-side" aria-label={w.card} />
+        <PanelFicha c={c} picked={picked} onBack={() => setPicked(null)} links={links} actOf={actOf ? (x, primary) => actOf(x, primary && !paused, cosas) : undefined} />
       </div>
-      {bottom}
+      {bottom?.(cosas)}
     </div>
   );
 };

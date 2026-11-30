@@ -261,3 +261,78 @@ test("I81-2: what each stop says: who works there and since when, who is free, w
   assert.equal(cir.stopViews(p, c, NOW, "en").entender.line, "PO · 12 min");
   assert.equal(cir.stopViews(p, c, NOW, "en").disenar.line, "Artist · free");
 });
+
+// ---- PLA-I81-3: the card (server-rendered; the clicks and the requests are checked in the browser pass)
+
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+(globalThis as { React?: unknown }).React = React;
+const h = React.createElement;
+const html = (el: React.ReactElement) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: ["/ceo"] }, el)));
+const fichaUi = await load("components/corriente/panel-ficha.tsx");
+const panelUi = await load("components/corriente/panel.tsx");
+const cardLinks = { open: (c: any) => `/abrir/${c.key}`, door: (t: string) => `/puerta/${t}` };
+const actOf = (c: any, primary: boolean) => h("button", { className: `cor-btn ${primary ? "primary" : "secondary"}`, "data-lever": c.palanca?.kind ?? "none" }, "x");
+
+test("I81-3: the card opens on «Te toca»: the owner's things in the list's order, each with its lever, one white button", () => {
+  const { c } = busy();
+  const out = html(h(fichaUi.PanelFicha, { c, picked: null, onBack: () => {}, links: cardLinks, actOf }));
+  assert.match(out, /data-ficha="toca"/);
+  assert.match(out, /class="pn-side hot"/);
+  assert.match(out, />Te toca · 4</);
+  assert.equal((out.match(/data-thing=/g) ?? []).length, fichaUi.TOCA_ROWS);
+  assert.match(out, /y 1 más en Todo →/);
+  assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1, "one white button");
+  assert.equal((out.match(/data-lever=/g) ?? []).length, 3, "every row carries its lever");
+  // Each thing opens from the card.
+  assert.match(out, /href="\/abrir\/TND-IDEA4"/);
+});
+
+test("I81-3 #4: with nothing waiting the card says so and has no white button", () => {
+  const p = project({ tablero: { initiatives: [ini("TND-I4", [tk("TND-40", "despues", { status: "Backlog" })])], loose: [], loose_done: 0, done_initiatives: [] } });
+  const c = cir.circuitoOf(cosasOf({ p, decisions: [], ficha: { ideas: [], promoted: [] } }));
+  const out = html(h(fichaUi.PanelFicha, { c, picked: null, onBack: () => {}, links: cardLinks, actOf }));
+  assert.match(out, /Nada te espera\. El equipo sigue solo\./);
+  assert.ok(!out.includes("primary"), "no white button");
+  assert.ok(!out.includes("hot"), "no amber on the card");
+  assert.match(out, />Te toca · 0</);
+});
+
+test("I81-3 #3: a stop's card says what the stop is for, what stands there, the door with its detail and the way back", () => {
+  const { c } = busy();
+  for (const s of cir.STOPS) assert.ok(fichaUi.STOP_DOOR[s], `${s} has a door`);
+  assert.deepEqual([fichaUi.STOP_DOOR.entender, fichaUi.STOP_DOOR.obra, fichaUi.STOP_DOOR.produccion, fichaUi.STOP_DOOR.hecho, fichaUi.STOP_DOOR.visto], ["equipo", "maquinas", "camino", "hecho", "todo"]);
+  const visto = html(h(fichaUi.PanelFicha, { c, picked: "visto", onBack: () => {}, links: cardLinks, actOf }));
+  assert.match(visto, /data-ficha="visto"/);
+  assert.match(visto, />Tu visto bueno · 1</);
+  assert.match(visto, /llega aquí con sus fotos de antes y después/);
+  assert.match(visto, /data-control="panel-volver"[^>]*>← Lo que te toca</);
+  assert.match(visto, /href="\/puerta\/todo"[^>]*data-control="panel-puerta"|data-control="panel-puerta"[^>]*href="\/puerta\/todo"/);
+  assert.equal((visto.match(/cor-btn primary/g) ?? []).length, 1);
+  // A stop with nothing: its text and no amber.
+  const lista = html(h(fichaUi.PanelFicha, { c, picked: "lista", onBack: () => {}, links: cardLinks, actOf }));
+  assert.match(lista, /Nada aquí ahora\./);
+  assert.ok(!lista.includes("hot"));
+  // Before building: the one waiting for the owner's order has «Constrúyelo» and is the white one; the quiet one keeps its own lever.
+  const valve = html(h(fichaUi.PanelFicha, { c, picked: "valvula", onBack: () => {}, links: cardLinks, actOf }));
+  assert.match(valve, /data-lever="construir"/);
+  assert.match(valve, /cor-btn primary" data-lever="construir"/);
+  assert.match(valve, /cor-btn secondary" data-lever="lista"/);
+});
+
+test("I81-2, I81-3: the Panel draws one token per open thing and says the list's total", () => {
+  const { p } = busy();
+  const decisions = [delivery("d30", "TND-30"), release()];
+  const out = html(h(panelUi.Panel, { p, decisions, now: NOW, links: cardLinks, actOf }));
+  // Without the ficha read (it loads in the browser) the ideas are the project's own requests: none here.
+  const cosas = cosasOf({ p, decisions, ficha: null });
+  assert.match(out, new RegExp(`data-abiertas="${cosas.abiertas}"`));
+  assert.equal((out.match(/data-token=/g) ?? []).length, cosas.abiertas);
+  assert.match(out, /data-panel="tienda"/);
+  assert.match(out, /aria-label="Panel de Tienda: el proyecto como un circuito"/);
+  for (const s of ["buzon", "entender", "investigar", "disenar", "planear", "lista", "valvula", "obra", "pruebas", "visto", "integracion", "publicar", "produccion"]) assert.match(out, new RegExp(`<button[^>]*data-stop="${s}"`), `${s} is a button`);
+  assert.match(out, /Tienda avanza: 3 agentes trabajan\./);
+});

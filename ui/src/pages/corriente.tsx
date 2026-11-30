@@ -322,8 +322,17 @@ export const CorrientePage = () => {
     };
     if (at.ver?.kind === "idea" || at.ver?.kind === "iniciativa") return <Idea p={p} k={at.ver.key} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={() => go({ slug: p.slug, tab: home })} extra={carried(at.ver.key)} />;
     if (at.ver?.kind === "paso") return <Paso p={p} k={at.ver.key} links={boardLinks} back={todoHref} backLabel={home === ENTRY ? w.panelOf(p.title) : w.all(p.title)} acts={acts} decisions={decisions} />;
-    // PLA-I81-1: the Panel, the project's entry.
-    if (at.tab === ENTRY && !at.ver)
+    // PLA-I81-1: the Panel, the project's entry. PLA-I81-3: its card carries the list's own levers, and what opens
+    // from it comes back to it (t=panel in the address).
+    if (at.tab === ENTRY && !at.ver) {
+      const from = { slug: p.slug, tab: ENTRY };
+      const panelLinks: PalancaLinks = {
+        entrega: (id) => linkTo({ ...from, ver: { kind: "entrega", id } }),
+        tetoca: (id) => hrefOf({ view: "tetoca", extra: { decision: id } }),
+        idea: (key) => linkTo({ ...from, ver: { kind: "idea", key } }),
+        publicar: hojaHref("publicar", p.slug),
+        ahora: ahoraLinks(p.slug),
+      };
       return (
         <Panel
           p={p}
@@ -331,10 +340,26 @@ export const CorrientePage = () => {
           companyPaused={paused}
           now={now}
           timeZone={timeZone}
-          links={{ todo: linkTo({ slug: p.slug, tab: "todo" }), hecho: linkTo({ slug: p.slug, tab: "hecho" }) }}
-          bottom={<PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
+          links={{
+            door: (t) => linkTo({ slug: p.slug, tab: t }),
+            open: (c) =>
+              c.tipo === "pedido" || c.tipo === "idea"
+                ? linkTo({ ...from, ver: { kind: "idea", key: c.key } })
+                : c.tipo === "iniciativa"
+                  ? linkTo({ ...from, ver: { kind: "iniciativa", key: c.key } })
+                  : c.tipo === "suelto"
+                    ? linkTo({ ...from, ver: { kind: "paso", key: c.key } })
+                    : c.tipo === "publicar"
+                      ? hojaHref("publicar", p.slug)
+                      : hrefOf({ view: "tetoca", extra: { decision: c.decisions[0] ?? "" } }),
+          }}
+          actOf={(c, primary) => <Palanca p={p} c={c} primary={primary} acts={acts} decisions={decisions} links={panelLinks} onFijar={(x) => openHoja("meta", x.slug)} />}
+          bottom={(cosas) => (
+            <PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused && !cosas.grupos[0]?.cosas.length} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />
+          )}
         />
       );
+    }
     if (at.tab === "todo" && !at.ver) {
       const todoLinks: TodoLinks = {
         open: (c) =>
