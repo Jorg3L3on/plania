@@ -3036,6 +3036,22 @@ button.cq-bar:hover { background: rgba(255, 255, 255, 0.03); }
   .cor-elegir, .cor-barra-wrap { display: none; }
 }
 
+/* PLA-I80-3: the old list's row and sheet show the status and El mando's «⋯» side by side. */
+.cor-mando-host { display: inline-flex; align-items: center; gap: 8px; color: inherit; }
+
+/* PLA-I80-3: the editing forms in El mando: a summary area, a date, a select, what a step waits for. */
+.cor-mando-input { color-scheme: dark; }
+.cor-mando-input.area { height: auto; min-height: 76px; padding: 10px 12px; line-height: 1.45; resize: vertical; }
+select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
+.cor-mando-row { display: flex; gap: 8px; align-items: center; }
+.cor-mando-waits { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.cor-mando-waits .cor-key { white-space: nowrap; }
+.cor-mando-waits li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 10px; border: 1px solid var(--cor-line-strong); border-radius: 10px; font-size: 13px; }
+.cor-mando-wait-t { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--cor-body); }
+.cor-mando-x { width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: var(--cor-muted); font-size: 18px; cursor: pointer; }
+.cor-mando-x:hover { color: var(--cor-text); background: rgba(255, 255, 255, 0.06); }
+.cor-mando-x:focus-visible { outline: 2px solid var(--cor-violet); outline-offset: 2px; }
+
 /* ---- PLA-I3-7 «La página del proyecto en el teléfono». Everything that changes the layout lives in the 639 px rule
    below; above it these pieces are not drawn (the steps control, the Pedir chip, the send arrow, the pulse's line). */
 /* An initiative's steps as one control on its card: the segments, «3 de 8», a chevron (components/corriente/tramos.tsx). */

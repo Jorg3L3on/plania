@@ -29,9 +29,9 @@ test("an open item offers Descartar, a closed one Reabrir, never both", () => {
 });
 
 test("each kind gets its own actions: ideas have no order, chips or priority", () => {
-  assert.deepEqual(ids(item({ kind: "ticket" })), ["first", "postpone", "note", "copy", "discard"]);
-  assert.deepEqual(ids(item({ kind: "initiative", status: "Active" })), ["first", "postpone", "note", "copy", "discard"]);
-  assert.deepEqual(ids(item({ kind: "idea", status: "Open" })), ["note", "copy", "discard"]);
+  assert.deepEqual(ids(item({ kind: "ticket" })), ["first", "postpone", "wait", "note", "edit", "date", "move", "copy", "discard"]);
+  assert.deepEqual(ids(item({ kind: "initiative", status: "Active" })), ["first", "postpone", "note", "edit", "copy", "discard"]);
+  assert.deepEqual(ids(item({ kind: "idea", status: "Open" })), ["note", "edit", "copy", "discard"]);
   assert.deepEqual(m.chipsOf(item({ kind: "idea", status: "Open" }), "es"), []);
   assert.equal(m.hasPriority(item({ kind: "ticket" })), true);
   assert.equal(m.hasPriority(item({ kind: "initiative", status: "Active" })), false);
@@ -142,4 +142,25 @@ test("the bar's line counts what changed and the steps that went with it", () =>
   assert.equal(m.bulkLine("discard", { changed: ["A", "B", "C"], failed: [] }, 3, "es"), "3 descartados, 3 pasos con ellos.");
   assert.equal(m.bulkLine("discard", { changed: ["A"], failed: [{ key: "B", why: "x" }] }, 0, "es"), "1 descartado.");
   assert.equal(m.bulkLine("postpone", { changed: ["A", "B"], failed: [] }, 0, "en"), "2 postponed.");
+});
+
+// ---- PLA-I80-3
+test("a step waits on any other open step or initiative, never itself or its own initiative; it moves to another open initiative", () => {
+  const all = [
+    { key: "I1", kind: "initiative", title: "", status: "Active", parent_key: null },
+    { key: "I1-1", kind: "ticket", title: "", status: "Ready", parent_key: "I1" },
+    { key: "I1-2", kind: "ticket", title: "", status: "Done", parent_key: "I1" },
+    { key: "I2", kind: "initiative", title: "", status: "Planning", parent_key: null },
+    { key: "I3", kind: "initiative", title: "", status: "Won't do", parent_key: null },
+    { key: "X-1", kind: "ticket", title: "", status: "Backlog", parent_key: null },
+    { key: "IDEA1", kind: "idea", title: "", status: "Open", parent_key: null },
+  ];
+  assert.deepEqual(m.waitChoices(all, { key: "I1-1", parent_key: "I1" }).map((x) => x.key), ["I2", "X-1"]);
+  assert.deepEqual(m.moveChoices(all, { parent_key: "I1" }).map((x) => x.key), ["I2"]);
+  assert.deepEqual(m.moveChoices(all, { parent_key: null }).map((x) => x.key), ["I1", "I2"], "a loose step can join any open initiative");
+  assert.equal(m.dateOk("2026-12-24"), true);
+  assert.equal(m.dateOk("24/12/2026"), false);
+  assert.equal(m.dateOk("2026-13-40"), false);
+  assert.equal(m.keyOf(item({}), "m", "es")?.id, "move");
+  assert.equal(m.keyOf(item({ kind: "initiative", status: "Active" }), "m", "es"), null, "an initiative does not move");
 });

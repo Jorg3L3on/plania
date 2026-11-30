@@ -10,15 +10,17 @@ import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { MANDO_WORDS } from "@/lib/mando-words";
-import { PRIORITIES, actionsOf, bulkLine, bulkWhy, chipsOf, firstStep, hasPriority, keyOf, postponeTo, reasonOk, reopenTo, stepsOf, type Action, type BulkAction, type BulkOutcome, type MandoItem, type MandoKind } from "@/lib/mando";
+import { PRIORITIES, actionsOf, bulkLine, bulkWhy, chipsOf, dateOk, firstStep, moveChoices, waitChoices, type Lugar, hasPriority, keyOf, postponeTo, reasonOk, reopenTo, stepsOf, type Action, type BulkAction, type BulkOutcome, type MandoItem, type MandoKind } from "@/lib/mando";
 import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
-type View = "menu" | "discard" | "reopen" | "block" | "note";
-/** One item's change, as Deshacer needs it: the status it left (and its Blocked note), or the priority it had. */
-type Move = { key: string; from?: string; note?: string | null; priority?: string };
+type View = "menu" | "discard" | "reopen" | "block" | "note" | "edit" | "date" | "wait" | "move";
+/** One item's change, as Deshacer needs it: the status it left (and its Blocked note), the priority it had, or the
+ *  fields it had (PLA-I80-3: title, summary, date, the tasks it waited for). */
+type Fields = { title?: string; summary?: string; due_on?: string | null; blocked_by?: string[] };
+type Move = { key: string; from?: string; note?: string | null; priority?: string; fields?: Fields };
 
 const say = () => words(MANDO_WORDS);
 const refusal = (e: unknown) => {
@@ -37,6 +39,10 @@ const toItem = (t: TaskDetail, kids: TaskDetail[]): MandoItem => ({
   priority: t.priority,
   version: t.version,
   blocked_note: t.blocked_note,
+  summary: t.summary,
+  due_on: (t as TaskDetail & { due_on?: string | null }).due_on ?? null,
+  parent_key: t.parent_key,
+  waits: t.blocked_by.flatMap((b) => (b.type === "task" ? [b.task] : [])),
   ...(t.kind === "initiative" ? { children: kids.map((x) => ({ key: x.key, status: x.status, open_checks: x.checks.filter((c) => !c.done && !c.waived).length })) } : {}),
 });
 
@@ -54,7 +60,7 @@ export function useMandoWrites(slug: string, acts: CorrienteActs) {
     acts.refresh();
     void client.invalidateQueries({ queryKey: ["project", slug] });
   };
-  const patch = async (key: string, body: { status?: string; priority?: string; note?: string; reason?: string }) => {
+  const patch = async (key: string, body: { status?: string; priority?: string; note?: string; reason?: string } & Fields) => {
     const t = await api.task(slug, key);
     return api.patchTask(slug, key, { ...body, version: t.version });
   };
@@ -66,7 +72,7 @@ export function useMandoWrites(slug: string, acts: CorrienteActs) {
       const left: string[] = [];
       let why: unknown = null;
       for (const m of moves)
-        await patch(m.key, { ...(m.from !== undefined ? { status: m.from } : {}), ...(m.priority ? { priority: m.priority } : {}), ...(m.from !== undefined ? { reason: w.undoReason } : {}), ...(m.from === "Blocked" && m.note ? { note: m.note } : {}) }).catch((e: unknown) => {
+        await patch(m.key, { ...m.fields, ...(m.from !== undefined ? { status: m.from } : {}), ...(m.priority ? { priority: m.priority } : {}), ...(m.from !== undefined ? { reason: w.undoReason } : {}), ...(m.from === "Blocked" && m.note ? { note: m.note } : {}) }).catch((e: unknown) => {
           left.push(m.key);
           why ??= e;
         });
@@ -121,6 +127,24 @@ export function useMandoWrites(slug: string, acts: CorrienteActs) {
     async discard(item: MandoItem, reason: string) {
       const moves = await discardMoves(item, reason);
       done(say().discarded(item.key, moves.length - 1), moves);
+    },
+    // PLA-I80-3: the four editing actions. Each but the move can be undone from its toast (the move re-keys the step;
+    // moving it back is another move).
+    async edit(item: MandoItem, title: string, summary: string) {
+      await api.patchTask(slug, item.key, { title, summary, version: item.version });
+      done(say().renamed(item.key), [{ key: item.key, fields: { title: item.title, summary: item.summary ?? "" } }]);
+    },
+    async date(item: MandoItem, due: string | null) {
+      await api.patchTask(slug, item.key, { due_on: due, version: item.version });
+      done(due ? say().dated(item.key, due) : say().undated(item.key), [{ key: item.key, fields: { due_on: item.due_on ?? null } }]);
+    },
+    async wait(item: MandoItem, keys: string[]) {
+      await api.patchTask(slug, item.key, { blocked_by: keys, version: item.version });
+      done(say().waits(item.key, keys.length), [{ key: item.key, fields: { blocked_by: item.waits ?? [] } }]);
+    },
+    async move(item: MandoItem, parent: string) {
+      const r = await api.patchTask(slug, item.key, { parent_key: parent, version: item.version });
+      done(say().moved2(item.key, r.key), null);
     },
     async reopen(item: MandoItem, reason: string) {
       await api.patchTask(slug, item.key, { status: reopenTo(item.kind), reason, version: item.version });
@@ -210,6 +234,152 @@ const LineForm = ({ id, label, placeholder, picks, value, onChange, children, bu
   );
 };
 
+/** PLA-I80-3: the four editing forms: title and summary, a date, what it waits for, the initiative it belongs to. */
+const Campos = ({ slug, view, item, writes, onBack, onDone }: { slug: string; view: "edit" | "date" | "wait" | "move"; item: MandoItem; writes: ReturnType<typeof useMandoWrites>; onBack: () => void; onDone: () => void }) => {
+  const w = say();
+  const [title, setTitle] = useState(item.title);
+  const [summary, setSummary] = useState(item.summary ?? "");
+  const [due, setDue] = useState(item.due_on ?? "");
+  const [waits, setWaits] = useState<string[]>(item.waits ?? []);
+  const [pickWait, setPickWait] = useState("");
+  const [parent, setParent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const list = useQuery({ queryKey: ["project", slug], queryFn: () => api.project(slug), enabled: view === "wait" || view === "move", staleTime: 30_000 });
+  const lugares: Lugar[] = (list.data?.tasks ?? []).map((t) => ({ key: t.key, kind: t.kind, title: t.title, status: t.status, parent_key: t.parent_key }));
+  const titleOf = (k: string) => lugares.find((x) => x.key === k)?.title ?? "";
+  const go = (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    fn()
+      .then(onDone)
+      .catch((e: unknown) => {
+        toast.error(refusal(e));
+        writes.refresh();
+      })
+      .finally(() => setBusy(false));
+  };
+  const id = (x: string) => `mando-${x}-${item.key}`;
+  const foot = (label: string, disabled: boolean, extra?: ReactNode) => (
+    <div className="cor-mando-foot">
+      {extra}
+      <button type="button" className="cor-btn quiet small" onClick={onBack} data-control="mando-volver">
+        {w.back}
+      </button>
+      <button type="submit" className="cor-btn small primary" disabled={busy || disabled} data-control="mando-confirmar">
+        {busy ? w.working : label}
+      </button>
+    </div>
+  );
+  const needsList = (view === "wait" || view === "move") && !list.data;
+  if (needsList)
+    return (
+      <p className={cls("cor-mando-pad", list.isError ? "cor-state bad" : "cor-muted")} role={list.isError ? "alert" : "status"} data-view={view}>
+        {list.isError ? w.readFailed : w.readingList}
+      </p>
+    );
+  if (view === "edit")
+    return (
+      <form className="cor-mando-body cor-mando-form" data-view="edit" onSubmit={(e) => (e.preventDefault(), title.trim() && go(() => writes.edit(item, title.trim(), summary.trim())))}>
+        <b className="cor-mando-sub">{w.editTitle}</b>
+        <label htmlFor={id("titulo")} className="cor-label">
+          {w.titleLabel}
+        </label>
+        <input id={id("titulo")} className="cor-mando-input" autoFocus value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} data-control="mando-titulo" />
+        <label htmlFor={id("resumen")} className="cor-label">
+          {w.summaryLabel}
+        </label>
+        <textarea id={id("resumen")} className="cor-mando-input area" rows={3} value={summary} maxLength={2000} onChange={(e) => setSummary(e.target.value)} data-control="mando-resumen" />
+        {foot(w.save, !title.trim() || (title.trim() === item.title && summary.trim() === (item.summary ?? "").trim()))}
+      </form>
+    );
+  if (view === "date")
+    return (
+      <form className="cor-mando-body cor-mando-form" data-view="date" onSubmit={(e) => (e.preventDefault(), dateOk(due) && go(() => writes.date(item, due)))}>
+        <b className="cor-mando-sub">{w.dateTitle}</b>
+        <label htmlFor={id("fecha")} className="cor-label">
+          {w.dateLabel}
+        </label>
+        <input id={id("fecha")} type="date" className="cor-mando-input" autoFocus value={due} onChange={(e) => setDue(e.target.value)} data-control="mando-fecha" />
+        {foot(
+          w.save,
+          !dateOk(due) || due === (item.due_on ?? ""),
+          item.due_on ? (
+            <button type="button" className="cor-btn quiet small" disabled={busy} onClick={() => go(() => writes.date(item, null))} data-control="mando-quitar-fecha">
+              {w.dateClear}
+            </button>
+          ) : undefined,
+        )}
+      </form>
+    );
+  if (view === "wait") {
+    const choices = waitChoices(lugares, { key: item.key, parent_key: item.parent_key ?? null }).filter((x) => !waits.includes(x.key));
+    const same = waits.length === (item.waits ?? []).length && waits.every((k) => item.waits?.includes(k));
+    return (
+      <form className="cor-mando-body cor-mando-form" data-view="wait" onSubmit={(e) => (e.preventDefault(), !same && go(() => writes.wait(item, waits)))}>
+        <b className="cor-mando-sub">{w.waitTitle}</b>
+        <p className="cor-mando-line">{w.waitLine}</p>
+        <span className="cor-label">{w.waitNow}</span>
+        {waits.length ? (
+          <ul className="cor-mando-waits">
+            {waits.map((k) => (
+              <li key={k}>
+                <span className="cor-key">{k}</span>
+                <span className="cor-mando-wait-t">{titleOf(k)}</span>
+                <button type="button" className="cor-mando-x" aria-label={w.waitRemove(k)} onClick={() => setWaits(waits.filter((x) => x !== k))} data-control="mando-espera-quitar">
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="cor-mando-hint">{w.waitNone}</span>
+        )}
+        <label htmlFor={id("espera")} className="cor-label">
+          {w.waitAdd}
+        </label>
+        <div className="cor-mando-row">
+          <select id={id("espera")} className="cor-mando-input" value={pickWait} onChange={(e) => setPickWait(e.target.value)} data-control="mando-espera-elegir">
+            <option value="">{w.waitPick}</option>
+            {choices.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.key} · {c.title}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="cor-btn secondary small" disabled={!pickWait} onClick={() => (setWaits([...waits, pickWait]), setPickWait(""))} data-control="mando-espera-agregar">
+            {w.waitAdd}
+          </button>
+        </div>
+        {foot(w.save, same)}
+      </form>
+    );
+  }
+  const choices = moveChoices(lugares, { parent_key: item.parent_key ?? null });
+  return (
+    <form className="cor-mando-body cor-mando-form" data-view="move" onSubmit={(e) => (e.preventDefault(), parent && go(() => writes.move(item, parent)))}>
+      <b className="cor-mando-sub">{w.moveTitle}</b>
+      <p className="cor-mando-line">{w.moveLine}</p>
+      {choices.length ? (
+        <>
+          <label htmlFor={id("mover")} className="cor-label">
+            {w.moveLabel}
+          </label>
+          <select id={id("mover")} className="cor-mando-input" autoFocus value={parent} onChange={(e) => setParent(e.target.value)} data-control="mando-mover-elegir">
+            <option value="">{w.movePick}</option>
+            {choices.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.key} · {c.title}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : (
+        <span className="cor-mando-hint">{w.moveNone}</span>
+      )}
+      {foot(w.move, !parent)}
+    </form>
+  );
+};
+
 export type MandoTrigger = "dots" | "label";
 
 /** The menu and its trigger. `href` is the item's address on this screen (Copiar enlace). */
@@ -258,7 +428,11 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
       case "postpone":
         return go(() => writes.status(item, postponeTo(item.kind)));
       case "note":
-        return setView("note");
+      case "edit":
+      case "date":
+      case "wait":
+      case "move":
+        return setView(a.id);
       case "copy":
         return void navigator.clipboard.writeText(new URL(href, window.location.origin).href).then(
           () => toast(w.copied),
@@ -422,6 +596,8 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
                 ))}
               </div>
             </div>
+          ) : view === "edit" || view === "date" || view === "wait" || view === "move" ? (
+            <Campos slug={slug} view={view} item={item} writes={writes} onBack={() => setView("menu")} onDone={() => setOpen(false)} />
           ) : (
             <form className="cor-mando-body cor-mando-form" onSubmit={submit} data-view={view}>
               {view === "discard" && (

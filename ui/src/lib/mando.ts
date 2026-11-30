@@ -17,6 +17,12 @@ export type MandoItem = {
   priority: string | null;
   version: number;
   blocked_note?: string | null;
+  /** PLA-I80-3: what the four editing forms start from. */
+  summary?: string;
+  due_on?: string | null;
+  parent_key?: string | null;
+  /** The tasks it waits for (task blockers only). */
+  waits?: string[];
   /** An initiative's steps (key and status), read when the menu opens. */
   children?: MandoChild[];
 };
@@ -75,7 +81,7 @@ export function chipsOf(item: MandoItem, language?: Language): Chip[] {
 
 type W = (typeof MANDO_WORDS)["es"];
 
-export type ActionId = "first" | "postpone" | "note" | "copy" | "discard" | "reopen";
+export type ActionId = "first" | "postpone" | "wait" | "note" | "edit" | "date" | "move" | "copy" | "discard" | "reopen";
 export type Action = { id: ActionId; label: string; key: string; why: string | null; danger?: boolean };
 
 /** Each action: the kinds it is for, its key in the menu, and why it is not allowed now (null: allowed). */
@@ -94,7 +100,12 @@ const ACTIONS: { id: ActionId; key: string; kinds: readonly MandoKind[]; open: b
     open: true,
     why: (i, w) => (i.kind === "ticket" ? (i.status === "Ready" ? null : w.why.postponeNotReady) : i.status === "On hold" ? w.why.postponeHeld : null),
   },
+  // PLA-I80-3: «Esperar a» and the date are a step's; a step moves to another initiative (it is re-keyed).
+  { id: "wait", key: "B", kinds: ["ticket"], open: true, why: () => null },
   { id: "note", key: "N", kinds: ["ticket", "initiative", "idea"], open: true, why: () => null },
+  { id: "edit", key: "E", kinds: ["ticket", "initiative", "idea"], open: true, why: () => null },
+  { id: "date", key: "T", kinds: ["ticket"], open: true, why: () => null },
+  { id: "move", key: "M", kinds: ["ticket"], open: true, why: () => null },
   { id: "copy", key: "C", kinds: ["ticket", "initiative", "idea"], open: null, why: () => null },
   { id: "discard", key: "D", kinds: ["ticket", "initiative", "idea"], open: true, danger: true, why: (i, w) => (i.kind === "initiative" && stuckLanded(i).length ? w.why.landedChecks(stuckLanded(i).join(", ")) : null) },
   { id: "reopen", key: "R", kinds: ["ticket", "initiative", "idea"], open: false, why: () => null },
@@ -167,3 +178,14 @@ export function bulkLine(action: BulkAction, o: BulkOutcome, steps: number, lang
   const w = words(MANDO_WORDS, language);
   return w.bulkDone[action]!(o.changed.length, steps);
 }
+
+// ---- PLA-I80-3: the places a step can wait on or move to, from the project's items.
+export type Lugar = { key: string; kind: string; title: string; status: string; parent_key: string | null };
+/** What a step can wait for: any other open step or initiative of the project, never itself or its own initiative. */
+export const waitChoices = (all: readonly Lugar[], self: Pick<Lugar, "key" | "parent_key">): Lugar[] =>
+  all.filter((t) => t.kind !== "idea" && t.key !== self.key && t.key !== self.parent_key && !isClosed(t.status));
+/** Where a step can move: an open initiative other than the one it is in. */
+export const moveChoices = (all: readonly Lugar[], self: Pick<Lugar, "parent_key">): Lugar[] =>
+  all.filter((t) => t.kind === "initiative" && t.key !== self.parent_key && !isClosed(t.status));
+/** A date the owner typed (the date input gives YYYY-MM-DD), or null to clear it. */
+export const dateOk = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime());
