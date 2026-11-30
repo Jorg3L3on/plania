@@ -2,7 +2,7 @@
 // a new environment of a kind, the variables an environment lacks (names only), what each service can do and what its
 // rollback restores, what Publicar will do with production's database settings, and the freeze window.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
-import type { CaminoEnv, CaminoRead, EnvData, EnvField, EnvKind, MigrateWhen, ProviderId } from "./camino-types.js";
+import type { AcceptedWarning, CaminoEnv, CaminoRead, EnvData, EnvField, EnvKind, MigrateWhen, ProviderId } from "./camino-types.js";
 
 export const KINDS: EnvKind[] = ["temporal", "permanente", "produccion", "versiones"];
 export const MIGRATE_WHEN: MigrateWhen[] = ["build", "llegar", "mano"];
@@ -35,7 +35,7 @@ export function newEnv(existing: CaminoEnv[], kind: EnvKind, name: string, branc
     url: null,
     server: { provider: null, project: null, note: null },
     // PLA-I79-1: data starts unconfirmed; everything Plania fills in here is its guess until the owner changes it.
-    database: kind === "versiones" ? null : { provider: null, name: null, data: "sin_confirmar", roles_split: false, migrate_when: prod ? "build" : "llegar", lock: false, sql_review: prod, approve_destructive: prod, backup: prod ? "proveedor" : "ninguna" },
+    database: kind === "versiones" ? null : { provider: null, name: null, data: "sin_confirmar", migrate_when: prod ? "build" : "llegar", sql_review: prod, approve_destructive: prod, backup: prod ? "proveedor" : "ninguna" },
     vars: [],
     health: { url: null, pages: [] },
     publisher: "owner",
@@ -205,19 +205,27 @@ export function prodRecommended(
   return { patch, done, missing: provider ? null : "provider", lines };
 }
 
-/** The SQL to give an app its own users instead of the database owner (run by the owner; Plania never holds them). */
-export function rolesSql(db: string): string {
-  const d = db.replace(/[^A-Za-z0-9_]/g, "_") || "app";
-  return [
-    `-- ${d}: three users instead of the owner. Choose the passwords yourself; Plania never sees them.`,
-    `CREATE ROLE ${d}_migrate LOGIN PASSWORD '…';`,
-    `GRANT CREATE, USAGE ON SCHEMA public TO ${d}_migrate;`,
-    `CREATE ROLE ${d}_app LOGIN PASSWORD '…';`,
-    `GRANT USAGE ON SCHEMA public TO ${d}_app;`,
-    `ALTER DEFAULT PRIVILEGES FOR ROLE ${d}_migrate IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${d}_app;`,
-    `CREATE ROLE ${d}_read LOGIN PASSWORD '…';`,
-    `ALTER DEFAULT PRIVILEGES FOR ROLE ${d}_migrate IN SCHEMA public GRANT SELECT ON TABLES TO ${d}_read;`,
-  ].join("\n");
+// ---- PLA-I79-3: «Aceptar con razón»
+export const ACCEPT_DAYS = 90;
+/** The warnings about a deliberate choice the owner may accept: migrating in the build (no lock on the host), and by
+ * hand. Their id is the finding's. */
+export const acceptableId = (kind: "build-lock" | "by-hand", env: string) => `${kind}:${env}`;
+/** What must stay true for an acceptance to hold. Build: which branches deploy onto this database in their build (a
+ * second one would make two builds migrate at once). By hand: the code still has no migrate step in its build. */
+export function acceptFp(kind: "build-lock" | "by-hand", e: CaminoEnv, envs: CaminoEnv[], seen: MigrateWhen | null): string {
+  if (kind === "build-lock") {
+    const same = (x: CaminoEnv) => !!x.database?.provider && x.database.provider === e.database?.provider && (x.database.name ?? "") === (e.database?.name ?? "");
+    const branches = envs.filter((x) => same(x) && x.database?.migrate_when === "build").map((x) => (x.runs.kind === "branch" ? x.runs.branch : x.runs.kind));
+    return `build|${[...new Set(branches)].sort().join(",")}`;
+  }
+  return `mano|${seen ?? "-"}`;
+}
+/** An acceptance in force: not past its 90 days, and what it accepted is still what is true. */
+export function acceptedNow(acc: Record<string, AcceptedWarning> | undefined, id: string, fp: string, now: Date): AcceptedWarning | null {
+  const a = acc?.[id];
+  if (!a) return null;
+  if (new Date(a.until).getTime() <= now.getTime()) return null;
+  return a.fp === fp ? a : null;
 }
 
 /** Friday from 18:00 on this machine's clock. */
@@ -289,8 +297,6 @@ export const ENTORNOS_WORDS = defineWords({
     tool: (t: string, dir: string) => `Migraciones: ${t} · ${dir}`,
     history: (n: number, total: number) => `${n} aplicadas de ${total} en el código`,
     historyRead: "Leer cuántas se aplicaron",
-    roles: "Usar tres usuarios: migrar, app, solo lectura",
-    rolesSub: "Mejor que el dueño de la base. Corres tú el SQL; Plania nunca ve las contraseñas.",
     when: "Cuándo se migra",
     whenOpts: {
       // PLA-I79-2: «paso» is read as «build»; its name stays only for the review of an old value.
@@ -315,8 +321,19 @@ export const ENTORNOS_WORDS = defineWords({
     },
     recommended: "recomendado",
     today: "hoy",
-    lock: "Candado para que dos builds no migren a la vez",
-    lockSub: "Un candado de la base evita que dos migren a la vez.",
+    accept: {
+      title: "Aceptar con razón",
+      lead: "Si es a propósito, di por qué. Dura 90 días, o menos si deja de ser cierto.",
+      reasonLabel: "Por qué está bien así",
+      save: "Aceptar por 90 días",
+      cancel: "Cancelar",
+      open: "Aceptar con razón…",
+      line: (reason: string, until: string) => `Aceptado: «${reason}» · hasta ${until}`,
+      remove: "Quitar",
+      build: "Migrar en la construcción sin candado",
+      byHand: "Migrar a mano",
+      label: "Avisos aceptados",
+    },
     sqlReview: "Revisar el SQL antes de migrar",
     sqlReviewSub: "Una revisión gratuita avisa si una migración borra datos o bloquea tablas.",
     approve: "Pedir mi aprobación si una migración borra datos",
@@ -445,8 +462,6 @@ export const ENTORNOS_WORDS = defineWords({
     tool: (t: string, dir: string) => `Migrations: ${t} · ${dir}`,
     history: (n: number, total: number) => `${n} applied of ${total} in the code`,
     historyRead: "Read how many were applied",
-    roles: "Use three users: migrate, app, read-only",
-    rolesSub: "Better than the database owner. You run the SQL; Plania never sees the passwords.",
     when: "When it migrates",
     whenOpts: {
       paso: { name: "In the build", sub: "" },
@@ -470,8 +485,19 @@ export const ENTORNOS_WORDS = defineWords({
     },
     recommended: "recommended",
     today: "today",
-    lock: "A lock so two builds never migrate at once",
-    lockSub: "pg_try_advisory_lock before migrating.",
+    accept: {
+      title: "Accept with a reason",
+      lead: "If it is on purpose, say why. It lasts 90 days, or less if it stops being true.",
+      reasonLabel: "Why this is fine",
+      save: "Accept for 90 days",
+      cancel: "Cancel",
+      open: "Accept with a reason…",
+      line: (reason: string, until: string) => `Accepted: «${reason}» · until ${until}`,
+      remove: "Remove",
+      build: "Migrating in the build with no lock",
+      byHand: "Migrating by hand",
+      label: "Accepted warnings",
+    },
     sqlReview: "Review the SQL before migrating",
     sqlReviewSub: "squawk warns when a migration deletes data or locks tables. It is free.",
     approve: "Ask for my approval when a migration deletes data",
@@ -631,11 +657,9 @@ export function envChanges(before: CaminoEnv[], after: CaminoEnv[], language: La
       line(w.what.dbName, nz(d0?.name), nz(d1.name));
       line(w.what.data, d0 ? e.dataOpts[d0.data]! : w.nothing, e.dataOpts[d1.data]!);
       line(w.what.when, d0 ? e.whenOpts[d0.migrate_when].name : w.nothing, e.whenOpts[d1.migrate_when].name);
-      line(w.what.lock, yn(!!d0?.lock), yn(d1.lock));
       line(w.what.sql, yn(!!d0?.sql_review), yn(d1.sql_review));
       line(w.what.approve, yn(!!d0?.approve_destructive), yn(d1.approve_destructive));
       line(w.what.backup, d0 ? e.backupOpts[d0.backup]! : w.nothing, e.backupOpts[d1.backup]!);
-      line(w.what.roles, yn(!!d0?.roles_split), yn(d1.roles_split));
     }
     line(w.what.health, nz(b.health.url), nz(a.health.url));
     line(w.what.pages, b.health.pages.join(", ") || w.nothing, a.health.pages.join(", ") || w.nothing);

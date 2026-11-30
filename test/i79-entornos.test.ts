@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import type pg from "pg";
-import { TEST_DATABASE_URL, TEST_DB, resetTestDb, useTestEnv } from "./helpers.js";
+import { TEST_BEARER, TEST_DATABASE_URL, TEST_DB, resetTestDb, useTestEnv } from "./helpers.js";
 
 useTestEnv();
 const { app } = await import("../src/app.js");
@@ -265,6 +265,91 @@ describe("PLA-I79-2: moments that exist on the server", () => {
     const seen = E.detectedWhen(copy, { discovery: null, settings: { capture: true } } as never)!;
     assert.equal(seen.value, "llegar");
     assert.equal(copy.database!.migrate_when, "llegar");
+  });
+});
+
+// A Resumen read with one production environment and, optionally, the facts of its branch.
+async function readWith(envs: Json[], repo: Json | null = null, accepted: Json = {}) {
+  const read = await caminoRead(db, SLUG);
+  return {
+    ...read,
+    discovery: { checked_at: "", took_ms: 0, github: { ok: false, error: "no_token" }, mac: { folder: null, postgres: null, env_example: null, scripts: null, folders: null, migrations: null }, ...(repo ? { repo: { main: repo } } : {}) },
+    config: { ...read.config, envs, accepted },
+  } as never;
+}
+const vercelProd = (when: "build" | "mano") => {
+  const b = E.newEnv([], "produccion", "Producción", "main");
+  return { ...b, server: { provider: "vercel" as const, project: null, note: null }, database: { ...b.database!, provider: "neon" as const, name: "tienda-db", migrate_when: when } };
+};
+
+describe("PLA-I79-3: nothing that does nothing; deliberate choices accepted with a reason", () => {
+  test("#1 Candado and Tres usuarios are gone: the stored shape reads without them, the page has no words for them", () => {
+    const old = { ...vercelProd("build"), database: { ...vercelProd("build").database, lock: true, roles_split: true } };
+    const n = normalizeEnv(old as never);
+    assert.equal("lock" in n.database!, false);
+    assert.equal("roles_split" in n.database!, false);
+    const read = effectiveConfig({}, { envs: [old as never] }, null);
+    assert.equal("lock" in read.envs[0]!.database!, false);
+    const w = E.entornosWords("es") as Json;
+    assert.equal(w.lock, undefined);
+    assert.equal(w.roles, undefined);
+    assert.equal((E as Json).rolesSql, undefined);
+    assert.ok(!("lock" in E.newEnv([], "produccion", "P", "main").database!));
+  });
+
+  test("#2 «Al arrancar la app» is not a choice; a start command that migrates is a warning with its file", async () => {
+    assert.ok(!E.MIGRATE_WHEN.includes("nunca" as never));
+    assert.equal(normalizeEnv({ ...vercelProd("build"), database: { ...vercelProd("build").database, migrate_when: "nunca" } } as never).database!.migrate_when, "mano");
+    const gh = fakeGh({ "package.json": JSON.stringify({ scripts: { build: "next build", start: "prisma migrate deploy && next start" } }) });
+    const facts = await RF.readRepoFacts(gh.api, "acme/tienda", "main", gh.sha, new Date());
+    assert.ok(facts.ok && facts.migrate_in.start);
+    const env = vercelProd("mano");
+    const f = C.findings(await readWith([env], facts), new Date(), "es").find((x) => x.id === `start-migrates:${env.id}`)!;
+    assert.equal(f.sev, "warn");
+    assert.match(f.detail, /package\.json › start: prisma migrate deploy && next start/);
+  });
+
+  test("#3 #4 «sin candado» and «a mano» can be accepted with a reason; it shows the reason, ends after 90 days or when it stops being true", async () => {
+    const now = new Date("2026-12-01T12:00:00Z");
+    const env = vercelProd("build");
+    const id = E.acceptableId("build-lock", env.id);
+    const fp = E.acceptFp("build-lock", env, [env], null);
+    const sev = async (accepted: Json, envs: Json[] = [env], at = now) => C.findings(await readWith(envs, null, accepted), at, "es").find((x) => x.id === id);
+    assert.equal((await sev({}))!.sev, "warn");
+    const acc = { [id]: { reason: "Solo main construye en Vercel", fp, by: "owner", at: now.toISOString(), until: new Date(now.getTime() + 90 * 86_400_000).toISOString() } };
+    const a = (await sev(acc))!;
+    assert.equal(a.sev, "info");
+    assert.match(a.title, /^Aceptado: /);
+    assert.match(a.detail, /Solo main construye en Vercel/);
+    // 91 days later it is a warning again.
+    assert.equal((await sev(acc, [env], new Date(now.getTime() + 91 * 86_400_000)))!.sev, "warn");
+    // A second branch starts building onto the same database: the reason no longer holds.
+    const preview = { ...env, id: "previa", name: "Previa", kind: "permanente" as const, runs: { kind: "branch" as const, branch: "sandbox" } };
+    assert.notEqual(E.acceptFp("build-lock", env, [env, preview], null), fp);
+    assert.equal((await sev(acc, [env, preview]))!.sev, "warn");
+    // By hand: accepted until the code starts migrating in its build.
+    const hand = vercelProd("mano");
+    assert.notEqual(E.acceptFp("by-hand", hand, [hand], null), E.acceptFp("by-hand", hand, [hand], "build"));
+  });
+
+  test("#3 #4 the server stamps the acceptance with its own clock and 90 days, and refuses one with no reason", async () => {
+    const env = vercelProd("build");
+    const id = E.acceptableId("build-lock", env.id);
+    const at = new Date("2026-12-02T09:00:00Z");
+    const deps = { ...caminoDeps, now: () => at };
+    await applyChanges(db, SLUG, { version: await version(), changes: [{ kind: "config", label: "Avisos aceptados", patch: { accepted: { [id]: { reason: " Una sola rama ", fp: "build|main", by: "owner", at: "1999-01-01T00:00:00Z", until: "2999-01-01T00:00:00Z" } } } } as never] }, deps);
+    const read = await caminoRead(db, SLUG);
+    assert.deepEqual(read.config.accepted[id], { reason: "Una sola rama", fp: "build|main", by: "owner", at: at.toISOString(), until: new Date(at.getTime() + 90 * 86_400_000).toISOString() });
+    const bad = await applyChanges(db, SLUG, { version: await version(), changes: [{ kind: "config", label: "x", patch: { accepted: { [id]: { reason: "  ", fp: "x" } } } } as never] }, deps);
+    assert.equal(bad.stopped?.error, "CAMINO_CHANGE_INVALID");
+  });
+
+  test("#5 agents cannot accept a warning: the route takes only the owner's cookie, and no MCP tool writes Camino", async () => {
+    const res = await app.request(`/api/company/projects/${SLUG}/camino/apply`, { method: "POST", headers: { Authorization: `Bearer ${TEST_BEARER}`, "Content-Type": "application/json" }, body: JSON.stringify({ version: await version(), changes: [{ kind: "config", label: "x", patch: { accepted: {} } }] }) });
+    assert.ok(res.status === 401 || res.status === 403, `status ${res.status}`);
+    const { readFileSync } = await import("node:fs");
+    const tools = readFileSync(new URL("../src/mcp/register.ts", import.meta.url), "utf8");
+    assert.ok(!/applyChanges|writeConfig|patchConfig/.test(tools), "no MCP tool reaches Camino's writes");
   });
 });
 

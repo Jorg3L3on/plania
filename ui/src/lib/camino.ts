@@ -5,7 +5,7 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
-import { detectedWhen, entornosWords, envFocus } from "./camino-entornos.js";
+import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus } from "./camino-entornos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
@@ -131,8 +131,10 @@ export const CAMINO_WORDS = defineWords({
       keyExpired: (s: string) => [`La llave de ${s} venció`, "Plania ya no puede usarla."] as Pair,
       keyExpiring: (s: string, d: number) => [`La llave de ${s} vence en ${d} ${d === 1 ? "día" : "días"}`, "Cámbiala antes de que venza."] as Pair,
       whenDiffers: (e: string, saved: string, seen: string, file: string) => [`${e} dice «${saved}», pero el código migra «${seen}»`, `Lo vi en ${file}. Publicar lee lo que dice aquí: corrígelo para que diga lo que pasa.`] as Pair,
-      byHand: (e: string) => [`${e} se migra a mano`, "Recomendado: un paso propio después de construir la versión y antes de que reciba visitas, con copia y candado."] as Pair,
-      buildNoLock: (e: string) => [`${e} migra al construir la versión, sin candado`, "Dos construcciones a la vez migrarían a la vez, y si la construcción falla después de migrar queda la base nueva con código viejo."] as Pair,
+      byHand: (e: string) => [`${e} se migra a mano`, "Alguien tiene que acordarse en cada publicación. Si es a propósito, acéptalo con una razón."] as Pair,
+      buildNoLock: (e: string) => [`${e} migra al construir la versión, sin candado`, "Dos construcciones a la vez migrarían a la vez, y si la construcción falla después de migrar queda la base nueva con código viejo. Si solo una rama construye aquí, acéptalo con una razón."] as Pair,
+      accepted: (title: string) => `Aceptado: ${title}`,
+      startMigrates: (e: string, file: string, line: string) => [`${e} migra al arrancar la app`, `${file}: ${line}. Cada reinicio o copia de la app migraría a la vez; mejor en la construcción o a mano.`] as Pair,
       noSqlReview: (e: string) => [`${e}: nadie revisa el SQL antes de migrar`, "squawk avisa si una migración borra datos o bloquea tablas. Es gratis."] as Pair,
       noHealth: (e: string) => [`${e} no tiene cómo comprobar que abre`, "Sin una dirección de salud ni páginas que abrir, nada avisa si una publicación rompe la app."] as Pair,
       missingVars: (e: string, n: number, list: string) => [`${e}: ${n === 1 ? "falta 1 variable" : `faltan ${n} variables`}`, list] as Pair,
@@ -359,8 +361,10 @@ export const CAMINO_WORDS = defineWords({
       keyExpired: (s: string) => [`The ${s} key expired`, "Plania can no longer use it."] as Pair,
       keyExpiring: (s: string, d: number) => [`The ${s} key expires in ${d} ${d === 1 ? "day" : "days"}`, "Change it before it expires."] as Pair,
       whenDiffers: (e: string, saved: string, seen: string, file: string) => [`${e} says «${saved}», but the code migrates «${seen}»`, `Seen in ${file}. Release reads what this says: fix it so it says what happens.`] as Pair,
-      byHand: (e: string) => [`${e} is migrated by hand`, "Recommended: its own step after the build and before traffic, with a backup and a lock."] as Pair,
-      buildNoLock: (e: string) => [`${e} migrates inside the build with no lock`, "Two builds at once would migrate at once, and a build that fails after migrating leaves a new schema with old code."] as Pair,
+      byHand: (e: string) => [`${e} is migrated by hand`, "Someone has to remember on every release. If it is on purpose, accept it with a reason."] as Pair,
+      buildNoLock: (e: string) => [`${e} migrates inside the build with no lock`, "Two builds at once would migrate at once, and a build that fails after migrating leaves a new schema with old code. If only one branch builds here, accept it with a reason."] as Pair,
+      accepted: (title: string) => `Accepted: ${title}`,
+      startMigrates: (e: string, file: string, line: string) => [`${e} migrates when the app starts`, `${file}: ${line}. Every restart or copy of the app would migrate at once; better in the build or by hand.`] as Pair,
       noSqlReview: (e: string) => [`${e}: nobody reviews the SQL before migrating`, "squawk warns when a migration deletes data or locks tables. It is free."] as Pair,
       noHealth: (e: string) => [`${e} has no way to check it opens`, "With no health address and no pages to open, nothing warns when a release breaks the app."] as Pair,
       missingVars: (e: string, n: number, list: string) => [`${e}: ${n} ${n === 1 ? "variable" : "variables"} missing`, list] as Pair,
@@ -697,10 +701,21 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
       // PLA-I79-2: the saved moment against what the branch's code does, naming the file.
       const seen = detectedWhen(e, r);
       if (seen?.file && seen.value !== e.database.migrate_when) add(`when-differs:${e.id}`, "warn", sec, w.f.whenDiffers(e.name, entornosWords(language).whenOpts[e.database.migrate_when].name, entornosWords(language).whenOpts[seen.value].name, seen.file), { ...fix, focus: envFocus(e.id, "cuando") });
-      if (e.database.migrate_when === "mano") add(`by-hand:${e.id}`, "warn", sec, w.f.byHand(e.name), fix);
-      if (e.database.migrate_when === "build" && !e.database.lock) add(`build-lock:${e.id}`, "warn", sec, w.f.buildNoLock(e.name), fix);
+      // PLA-I79-3: a deliberate choice the owner accepted with a reason shows that reason instead of a warning, until
+      // its 90 days end or what it accepted stops being true.
+      const deliberate = (kind: "build-lock" | "by-hand", pair: readonly [string, string]) => {
+        const id = acceptableId(kind, e.id);
+        const a = acceptedNow(c.accepted, id, acceptFp(kind, e, c.envs, seen?.value ?? null), now);
+        if (a) add(id, "info", sec, [w.f.accepted(pair[0]), entornosWords(language).accept.line(a.reason, a.until.slice(0, 10))], fix);
+        else add(id, "warn", sec, pair, fix);
+      };
+      if (e.database.migrate_when === "mano") deliberate("by-hand", w.f.byHand(e.name));
+      if (e.database.migrate_when === "build") deliberate("build-lock", w.f.buildNoLock(e.name));
       if (!e.database.sql_review) add(`sql:${e.id}`, "info", sec, w.f.noSqlReview(e.name), fix);
     }
+    // PLA-I79-3: «Al arrancar la app» is never a choice; when the code does it, that is a warning.
+    const facts = e.runs.kind === "branch" ? d?.repo?.[e.runs.branch] : null;
+    if (facts?.ok && facts.migrate_in.start && e.database) add(`start-migrates:${e.id}`, "warn", sec, w.f.startMigrates(e.name, facts.migrate_in.start.file, facts.migrate_in.start.line), fix);
     if (e.kind === "produccion" && e.runs.kind !== "none" && e.server.provider && e.server.provider !== "mac_service" && !e.health.url && !e.health.pages.length) add(`health:${e.id}`, "warn", sec, w.f.noHealth(e.name), fix);
     const example = d?.mac.env_example ?? [];
     if (e.kind === "produccion" && example.length && e.vars.length) {

@@ -161,6 +161,21 @@ async function mirrorProduction(db: Db, p: Project, envs: CaminoEnv[]) {
   if (Object.keys(patch).length) await settingsPatch(db, p, patch);
 }
 
+export const ACCEPT_DAYS = 90;
+export function stampAccepted(before: NonNullable<CaminoConfig["accepted"]>, next: unknown, now: Date): NonNullable<CaminoConfig["accepted"]> {
+  if (!next || typeof next !== "object" || Array.isArray(next)) throw new ToolError("CAMINO_CHANGE_INVALID", { field: "accepted" });
+  const out: NonNullable<CaminoConfig["accepted"]> = {};
+  for (const [id, raw] of Object.entries(next as Record<string, unknown>)) {
+    if (!/^[a-z-]+:[a-z0-9-]{1,40}$/.test(id)) throw new ToolError("CAMINO_CHANGE_INVALID", { field: "accepted", id });
+    const v = raw as { reason?: unknown; fp?: unknown };
+    const reason = typeof v?.reason === "string" ? v.reason.trim() : "";
+    if (!reason || reason.length > 300 || typeof v.fp !== "string" || v.fp.length > 400) throw new ToolError("CAMINO_CHANGE_INVALID", { field: "accepted", id, hint: "a reason (1-300 characters)" });
+    const old = before[id];
+    out[id] = old && old.reason === reason && old.fp === v.fp ? old : { reason, fp: v.fp, by: "owner", at: now.toISOString(), until: new Date(now.getTime() + ACCEPT_DAYS * 86_400_000).toISOString() };
+  }
+  return out;
+}
+
 type Ctx = { db: Db; p: Project; deps: CaminoDeps; api: GhApi | null; rulesAvailable: boolean };
 
 const needGithub = (x: Ctx): { api: GhApi; repo: string } => {
@@ -175,10 +190,14 @@ async function applyOne(x: Ctx, c: Change): Promise<{ undo: string | null; note?
   const { db, p } = x;
   switch (c.kind) {
     case "config": {
-      const allowed = new Set(["commits", "deps", "envs", "required_checks", "rules", "merge"]);
+      const allowed = new Set(["commits", "deps", "envs", "required_checks", "rules", "merge", "accepted"]);
       const bad = Object.keys(c.patch).find((k) => !allowed.has(k));
       if (bad) throw new ToolError("CAMINO_CHANGE_INVALID", { field: bad });
-      await patchConfig(db, p, (cfg) => ({ ...cfg, ...(c.patch as CaminoConfig) }));
+      // PLA-I79-3: an accepted warning is the owner's (this route takes only the owner's cookie); the server stamps
+      // when it was accepted and when it ends (90 days), and keeps entries it already holds as they were.
+      const patch = { ...(c.patch as CaminoConfig) };
+      if (patch.accepted !== undefined) patch.accepted = stampAccepted((await caminoRow(db, p.id)).config.accepted ?? {}, patch.accepted, x.deps.now());
+      await patchConfig(db, p, (cfg) => ({ ...cfg, ...patch }));
       if (Array.isArray(c.patch.envs)) await mirrorProduction(db, p, c.patch.envs as CaminoEnv[]);
       return { undo: w.undoConfig };
     }

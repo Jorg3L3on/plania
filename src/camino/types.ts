@@ -85,9 +85,11 @@ export type CaminoEnv = {
     name: string | null;
     /** PLA-I79-1: never defaults to «falsos»: Plania cannot know, so a new or derived environment starts sin_confirmar. */
     data: EnvData;
-    roles_split: boolean;
+    /** PLA-I79-3: gone («Tres usuarios» only showed SQL); old rows may still carry it, nothing reads it. */
+    roles_split?: boolean;
     migrate_when: MigrateWhen;
-    lock: boolean;
+    /** PLA-I79-3: gone («Candado» added no lock); old rows may still carry it, nothing reads it. */
+    lock?: boolean;
     sql_review: boolean;
     approve_destructive: boolean;
     backup: "proveedor" | "dump" | "ninguna";
@@ -123,9 +125,16 @@ export type CaminoConfig = {
   deps?: Partial<DepsSettings>;
   envs?: CaminoEnv[];
   connections?: Partial<Record<ProviderId, ConnMeta>>;
+  /** PLA-I79-3: warnings the owner accepted on purpose (migrating in the build with no lock, by hand), by finding id. */
+  accepted?: Record<string, AcceptedWarning>;
   /** PLA-I68-6: a destructive migration the owner approved, by repo path → the sha256 of the exact file approved. */
   approvals?: Record<string, string>;
 };
+
+/** PLA-I79-3: «Aceptar con razón». Only the owner writes it (the screen's cookie route); it lasts 90 days, and fp is
+ * what was true when it was accepted: when that changes (a second branch starts deploying, the code starts migrating
+ * in its build), the warning comes back before then. */
+export type AcceptedWarning = { reason: string; at: string; until: string; by: "owner"; fp: string };
 
 // ---- discovery
 

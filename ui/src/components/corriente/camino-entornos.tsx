@@ -9,9 +9,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, serviceName } from "@/lib/camino";
-import { DATA_OPTS, detectedOf, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, prodRecommended, rollbackOf, rolesSql, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
+import { DATA_OPTS, detectedOf, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
-import type { CaminoEnv, CaminoRead, EnvKind, ProviderId } from "@/lib/camino-types";
+import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom, type CaminoLinks } from "./camino";
 import { Tg } from "./camino-cambios";
@@ -543,8 +543,6 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
                   )}
                 </p>
               )}
-              <Tg on={e.database.roles_split} title={w.roles} sub={w.rolesSub} onClick={() => setDb({ roles_split: !e.database!.roles_split })} />
-              {e.database.roles_split && <pre className="cam-preview">{rolesSql(e.database.name ?? e.id)}</pre>}
               <div className="cam-field" id={envFocus(e.id, "cuando")} tabIndex={-1}>
                 <span className="cam-lab">
                   {w.when} <SrcTag s={src.when} />
@@ -574,7 +572,9 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
                 ) : (
                   r.discovery?.repo && e.runs.kind === "branch" && r.discovery.repo[e.runs.branch]?.ok && <span className="cam-hint">{w.whenNone}</span>
                 )}
-                {e.database.migrate_when === "build" && <Tg on={e.database.lock} title={w.lock} sub={w.lockSub} onClick={() => setDb({ lock: !e.database!.lock })} />}
+                {prod && e.database.provider && (e.database.migrate_when === "build" || e.database.migrate_when === "mano") && (
+                  <Accept r={r} cambios={cambios} kind={e.database.migrate_when === "build" ? "build-lock" : "by-hand"} env={e} envs={envs} seen={seenWhen?.value ?? null} />
+                )}
               </div>
               {prod && (
                 <>
@@ -690,6 +690,73 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
       </Blk>
       </Experto>
     </Ed>
+  );
+};
+
+/** PLA-I79-3: «Aceptar con razón» for a deliberate choice (migrating in the build with no lock, by hand). Staged like any
+ * change of the page; the server stamps the date and the 90 days. Only the owner's screen can save it. */
+const Accept = ({ r, cambios, kind, env, envs, seen }: { r: CaminoRead; cambios: Cambios; kind: "build-lock" | "by-hand"; env: CaminoEnv; envs: CaminoEnv[]; seen: MigrateWhen | null }) => {
+  const w = entornosWords().accept;
+  const id = acceptableId(kind, env.id);
+  const fp = acceptFp(kind, env, envs, seen);
+  const read = r.config.accepted ?? {};
+  const cur = (cambios.staged("accepted") as { patch: { accepted: typeof read } } | undefined)?.patch.accepted ?? read;
+  const live = acceptedNow(cur, id, fp, new Date());
+  const pending = cur[id] && !read[id];
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const say = (m: typeof read) => Object.keys(m).length ? Object.values(m).map((a) => a.reason).join(" · ") : "—";
+  const put = (next: typeof read) =>
+    JSON.stringify(next) === JSON.stringify(read) ? cambios.drop("accepted") : cambios.stage({ key: "accepted", change: { kind: "config", label: w.label, patch: { accepted: next } }, dest: "plania", from: say(read), to: say(next) });
+  const drop = () => {
+    const { [id]: _gone, ...rest } = cur;
+    put(rest);
+  };
+  if (live || pending)
+    return (
+      <p className="cam-hint" data-aceptado={id}>
+        {pending ? w.line(cur[id]!.reason, "—") : w.line(live!.reason, fmtDay(live!.until))}{" "}
+        <Btn kind="quiet" small onClick={drop} data-control={`quitar-aceptado-${kind}`}>
+          {w.remove}
+        </Btn>
+      </p>
+    );
+  if (!open)
+    return (
+      <Btn kind="link" small onClick={() => setOpen(true)} data-control={`aceptar-${kind}`}>
+        {w.open}
+      </Btn>
+    );
+  return (
+    <div className="cam-field" data-aceptar={kind}>
+      <span className="cam-lab">
+        {w.title} <i>{w.lead}</i>
+      </span>
+      <label className="cam-field">
+        <span className="cam-lab">{w.reasonLabel}</span>
+        <textarea className="cor-input cam-ta" value={reason} maxLength={300} onChange={(ev) => setReason(ev.target.value)} data-campo={`razon-${kind}`} />
+      </label>
+      <div className="cam-acts">
+        <Btn
+          kind="secondary"
+          small
+          disabled={!reason.trim()}
+          onClick={() => {
+            // at/until are placeholders: the server stamps both with its own clock.
+            const now = new Date().toISOString();
+            put({ ...cur, [id]: { reason: reason.trim(), fp, by: "owner", at: now, until: now } });
+            setOpen(false);
+            setReason("");
+          }}
+          data-control={`guardar-aceptado-${kind}`}
+        >
+          {w.save}
+        </Btn>
+        <Btn kind="quiet" small onClick={() => (setOpen(false), setReason(""))}>
+          {w.cancel}
+        </Btn>
+      </div>
+    </div>
   );
 };
 

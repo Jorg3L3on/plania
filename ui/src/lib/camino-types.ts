@@ -1,6 +1,6 @@
 // PLA-I68: the shape GET /api/company/projects/:slug/camino answers (src/camino/store.ts CaminoRead). The config and
 // discovery shapes are the server's own (src/camino/types.ts has no imports, so the screen reads it as types only).
-import type { BranchRule, CaminoEnv, CommitSettings, ConnMeta, DepsSettings, Discovery, MergeSettings, ProviderId, PublishModel } from "../../../src/camino/types.js";
+import type { AcceptedWarning, BranchRule, CaminoEnv, CommitSettings, ConnMeta, DepsSettings, Discovery, MergeSettings, ProviderId, PublishModel } from "../../../src/camino/types.js";
 
 export type * from "../../../src/camino/types.js";
 
@@ -14,6 +14,7 @@ export type CaminoConfigRead = {
   deps: DepsSettings;
   envs: CaminoEnv[];
   connections: Partial<Record<ProviderId, ConnMeta>>;
+  accepted?: Record<string, AcceptedWarning>;
   source: Record<"model" | "branches" | "merge" | "envs" | "commits", "camino" | "settings" | "github" | "default">;
 };
 

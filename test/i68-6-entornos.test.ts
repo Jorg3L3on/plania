@@ -76,7 +76,7 @@ describe("environments of every kind", () => {
     // PLA-I79-1: data is never guessed: a new environment starts «Sin confirmar».
     assert.deepEqual([a.id, a.runs, a.database?.data], ["previas", { kind: "pr" }, "sin_confirmar"]);
     const p = E.newEnv([a], "produccion", "Producción", "main");
-    assert.deepEqual([p.id, p.record, p.database?.migrate_when, p.database?.sql_review, p.database?.approve_destructive], ["produccion", "prod", "paso", true, true]);
+    assert.deepEqual([p.id, p.record, p.database?.migrate_when, p.database?.sql_review, p.database?.approve_destructive], ["produccion", "prod", "build", true, true]);
     assert.equal(E.newEnv([p], "produccion", "Producción", "main").id, "produccion-2");
     assert.deepEqual(E.newEnv([], "versiones", "Versiones", "main").runs, { kind: "tags", pattern: "v*" });
     assert.equal(E.newEnv([], "versiones", "Versiones", "main").database, null);
@@ -144,24 +144,25 @@ describe("production drives Publicar", () => {
     assert.equal(frozen(prod({ freeze: false }) as never, fri), false);
     assert.equal(E.inFreeze(fri), true);
     assert.deepEqual(destructive("ALTER TABLE users ADD COLUMN age int;\n-- DROP TABLE x;\nDROP TABLE old_logs;\nALTER TABLE users DROP COLUMN nick;\nDELETE FROM sessions;\nDELETE FROM carts WHERE id = 1;\nTRUNCATE events;"), ["DROP TABLE old_logs", "ALTER TABLE users DROP COLUMN nick", "TRUNCATE events", "DELETE FROM sessions"]);
-    assert.match(E.rolesSql("tienda"), /CREATE ROLE tienda_migrate LOGIN/);
   });
 
   test("PLA-158 (F-25): «Usar lo recomendado» also says when production migrates, and names the database when it is missing", () => {
     const db = prod().database!;
-    const known = E.prodRecommended({ ...db, provider: "neon", migrate_when: "mano", sql_review: false, backup: "ninguna" });
-    assert.deepEqual(known.patch, { sql_review: true, approve_destructive: true, backup: "proveedor", provider: "neon", migrate_when: "paso" });
+    // PLA-I79-2: the moment is the one the branch's code shows («build» here), never one the host lacks.
+    const seen = { value: "build" as const, file: "scripts/build.mjs" };
+    const known = E.prodRecommended({ ...db, provider: "neon", migrate_when: "mano", sql_review: false, backup: "ninguna" }, null, seen);
+    assert.deepEqual(known.patch, { sql_review: true, approve_destructive: true, backup: "proveedor", provider: "neon", migrate_when: "build" });
     assert.equal(known.missing, null);
     assert.equal(known.done, false);
     const after = { ...db, ...known.patch } as never;
     assert.equal(prodMigrationsFromEnv(prod({ database: after }) as never), "deploy", "after the click Publicar knows who migrates");
-    assert.equal(E.prodRecommended(after).done, true);
+    assert.equal(E.prodRecommended(after, null, seen).done, true);
     const unknown = E.prodRecommended({ ...db, provider: null });
     assert.equal(unknown.missing, "provider");
     assert.equal("provider" in unknown.patch, false, "the service is never guessed");
     assert.equal(unknown.done, false);
-    const saved = E.prodRecommended({ ...db, provider: null }, "supabase");
-    assert.deepEqual([saved.missing, saved.patch.provider, saved.patch.migrate_when], [null, "supabase", "paso"], "a database service with a saved key counts as known");
+    const saved = E.prodRecommended({ ...db, provider: null }, "supabase", seen);
+    assert.deepEqual([saved.missing, saved.patch.provider, saved.patch.migrate_when], [null, "supabase", "build"], "a database service with a saved key counts as known");
     assert.equal(E.envFocus("produccion", "base"), "env-produccion-base");
   });
 
