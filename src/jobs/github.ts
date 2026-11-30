@@ -29,7 +29,8 @@ import { ST } from "../state/status.js";
 //     only once merged_at is set (an open PR's is a test merge); the release target env containing
 //     the merge commit moves Merged to Released;
 //   check runs on open linked PRs → ci results with the run url; a red check on an In review
-//     ticket sends it back to Ready with a note (pr.ci_failed);
+//     ticket sends it back to Ready with a note (pr.ci_failed); a cancelled check never ran to a
+//     verdict, so the PR stays pending and the ticket only gets a note (PLA-205);
 //   branches → heads (stale_for_head), merges and deletions in the registry.
 // Every write is idempotent through request_id, so a tick may repeat without harm.
 // The token comes from the env var named in settings.github.token_env (default GITHUB_TOKEN); that
@@ -215,22 +216,29 @@ async function trailerKey(deps: GithubDeps, token: string, repo: string, pr: Pr)
 // is green, pending while any runs, and none when the head has no check run and no status at all (a repo with no
 // CI): that is not "tests running", so it never holds Aprobar. Only a change of state is written; success and
 // failure also add a ci result, and a failure on an In review ticket sends it back to Ready.
+// PLA-205: a cancelled check run reached no verdict (GitHub found no runner for the job and no step ran, someone
+// stopped it, or a newer run replaced it), so it is neither red nor green: the head stays pending until a re-run
+// passes or fails, and notRun names the check. A real failure beside it is still red and is the one named.
 export type CiState = "pending" | "success" | "failure" | "none";
+const RED_CONCLUSIONS = ["failure", "timed_out", "action_required"];
 export function ciStateOf(runs: CheckRuns["check_runs"], statuses: NonNullable<CombinedStatus["statuses"]>): {
   state: CiState;
   failed: { name: string; why: string; url: string | null } | null;
+  notRun: { name: string; url: string | null } | null;
   url: string | null;
   count: number;
 } {
   const count = runs.length + statuses.length;
-  if (count === 0) return { state: "none", failed: null, url: null, count };
-  const run = runs.find((r) => r.status === "completed" && ["failure", "timed_out", "cancelled", "action_required"].includes(r.conclusion ?? ""));
+  if (count === 0) return { state: "none", failed: null, notRun: null, url: null, count };
+  const run = runs.find((r) => r.status === "completed" && RED_CONCLUSIONS.includes(r.conclusion ?? ""));
   const status = statuses.find((x) => x.state === "failure" || x.state === "error");
   const failed = run ? { name: run.name, why: run.conclusion ?? "failure", url: run.html_url } : status ? { name: status.context, why: status.state, url: status.target_url } : null;
+  const cancelled = failed ? undefined : runs.find((r) => r.status === "completed" && r.conclusion === "cancelled");
+  const notRun = cancelled ? { name: cancelled.name, url: cancelled.html_url } : null;
   const green =
     runs.every((r) => r.status === "completed" && ["success", "neutral", "skipped"].includes(r.conclusion ?? "")) && statuses.every((x) => x.state === "success");
-  const url = failed?.url ?? runs[0]?.html_url ?? statuses[0]?.target_url ?? null;
-  return { state: failed ? "failure" : green ? "success" : "pending", failed, url, count };
+  const url = failed?.url ?? notRun?.url ?? runs[0]?.html_url ?? statuses[0]?.target_url ?? null;
+  return { state: failed ? "failure" : green ? "success" : "pending", failed, notRun, url, count };
 }
 
 /** PLA-187: the step's last move was the red-check bounce (pr.ci_failed, then In review → Ready). */
@@ -261,9 +269,18 @@ async function pollCi(
   const combined = await gh(deps, token, `/repos/${repo}/commits/${pr.sha}/status?per_page=100`);
   const list = (runs.data as CheckRuns).check_runs ?? [];
   const statuses = combined.status === 200 && Array.isArray((combined.data as CombinedStatus).statuses) ? (combined.data as CombinedStatus).statuses! : [];
-  const { state: ciState, failed, url, count } = ciStateOf(list, statuses);
+  const { state: ciState, failed, notRun, url, count } = ciStateOf(list, statuses);
   const where = and(eq(pullRequests.projectId, p.id), eq(pullRequests.repo, repo), eq(pullRequests.number, pr.number));
   const [row] = await db.select({ ciState: pullRequests.ciState }).from(pullRequests).where(where);
+  // PLA-205: a check that did not run moves nothing, and the PR may already read pending (the job was queued), so
+  // the step's log is where it is said: one note per head and check, replayed by its request id on later ticks.
+  if (notRun) {
+    await setTask(
+      db,
+      { project: p.slug, key: task.key, note: `CI did not run on PR #${pr.number} (${notRun.name}: cancelled). Nothing failed: the check needs a re-run` },
+      systemCtx(`gh:${repo}#${pr.number}:ci_not_run:${pr.sha}:${notRun.name}`, "jobs.github"),
+    );
+  }
   if (row?.ciState === ciState && !first) return;
   await db.update(pullRequests).set({ ciState, ciUrl: url }).where(where);
   if (ciState !== "success" && ciState !== "failure") return;
