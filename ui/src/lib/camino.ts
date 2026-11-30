@@ -5,7 +5,7 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
-import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus, missingFromRecord, recordDisagrees, varsTable } from "./camino-entornos.js";
+import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus, missingFromRecord, notLiveYet, recordDisagrees, varsTable } from "./camino-entornos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
@@ -685,6 +685,8 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
 
   // environments: Plania's record against GitHub and the code
   for (const e of c.envs) {
+    // PLA-I79-10: a production with no server is not published anywhere: nothing about it can be wrong yet.
+    if (notLiveYet(e, r.plania.envs)) continue;
     const rec = e.record ? r.plania.envs.find((x) => x.env === e.record) : null;
     const sec: SectionId = `env:${e.id}`;
     if (rec && g && e.runs.kind === "branch") {
@@ -737,7 +739,7 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     const fromEnv = prodEnv && c.source.envs === "camino" ? (!prodEnv.database ? "none" : prodEnv.database.provider ? prodEnv.database.migrate_when : null) : null;
     // PLA-158 (F-25): when the environment has a database but no service, that is the one field missing: say it, and land on it.
     const noDb = !!prodEnv?.database && !prodEnv.database.provider;
-    if (!fromEnv && !rel.prod_migrations)
+    if (!fromEnv && !rel.prod_migrations && !(prodEnv && notLiveYet(prodEnv, r.plania.envs)))
       add("prod-unset", "info", "resumen", noDb ? w.f.prodNoDb(prodEnv!.name) : w.f.prodUnset, prodEnv ? { label: noDb ? w.fix.pickDb : w.fix.who, go: `env:${prodEnv.id}`, focus: envFocus(prodEnv.id, noDb ? "base" : "cuando") } : undefined);
   }
 
@@ -802,8 +804,9 @@ export function sections(r: CaminoRead, F: Finding[], language: Language = getLa
   const envs: Section[] = r.config.envs.map((e) => ({
     id: `env:${e.id}` as SectionId,
     name: e.name,
-    sub: `${runsText(e.runs, language)} · ${e.server.provider ? serviceName(e.server.provider, language) : w.sub.noServer}`,
-    dot: dot(`env:${e.id}`),
+    // PLA-I79-10: a production with no server says so instead of a branch it does not run yet.
+    sub: notLiveYet(e, r.plania.envs) ? entornosWords(language).notLive : `${runsText(e.runs, language)} · ${e.server.provider ? serviceName(e.server.provider, language) : w.sub.noServer}`,
+    dot: notLiveYet(e, r.plania.envs) ? "off" : dot(`env:${e.id}`),
   }));
   return { main, envs, hist: { id: "hist", name: w.sections.hist, sub: w.sub.hist(r.history.length), dot: "off" } };
 }

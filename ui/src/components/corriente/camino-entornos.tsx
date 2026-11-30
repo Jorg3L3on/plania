@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, serviceName } from "@/lib/camino";
-import { DATA_OPTS, varsTable, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
+import { DATA_OPTS, notLiveYet, varsTable, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
@@ -265,6 +265,37 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   // PLA-132: «Fusionar desde Plania» (settings.release.mode), moved here from Ajustes.
   const release = r.settings.release;
   const merge = ((cambios.staged("release_mode") as { mode: "command" | "merge" } | undefined)?.mode ?? release?.mode ?? "command") === "merge";
+  // PLA-I79-10: production with no server: only «elige dónde vivirá». Database, gates and copy wait for a server.
+  if (notLiveYet(e, r.plania.envs))
+    return (
+      <Ed id={`env-${e.id}`} title={e.name} lead={w.notLiveLead} right={<span className="cam-chip dim" data-aun-no-publicada>{w.notLive}</span>}>
+        <Blk cap={w.notLivePick}>
+          <div className="cam-chips" role="group" aria-label={w.server}>
+            {cat
+              .filter((s) => s.kind === "server")
+              .map((s) => (
+                <button key={s.id} type="button" className="cam-pill" aria-pressed={false} onClick={() => set({ server: { provider: s.id, project: null, note: null } })} data-servidor={s.id}>
+                  {s.name}
+                  {s.paid ? ` · ${w.paid}` : ""}
+                </button>
+              ))}
+          </div>
+        </Blk>
+        <div className="cam-acts">
+          <Btn
+            kind="quiet"
+            small
+            onClick={() => {
+              setEnvs(envs.filter((x) => x.id !== id), e.name);
+              navigate(links.hrefOf("resumen"));
+            }}
+            data-control="quitar-entorno"
+          >
+            {w.remove}
+          </Btn>
+        </div>
+      </Ed>
+    );
   return (
     <Ed id={`env-${e.id}`} title={e.name} lead={`${w.leadKind[e.kind]}${e.record ? ` · ${w.record(e.record)}` : ""}`} right={<span className={cls("cam-chip", prod && "warn")}>{w.kinds[e.kind]}</span>}>
       <div className="cam-grid3">

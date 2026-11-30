@@ -45,6 +45,15 @@ export function newEnv(existing: CaminoEnv[], kind: EnvKind, name: string, branc
   };
 }
 
+/** PLA-I79-10: a production environment with no server yet: nothing is published anywhere, so it has no database,
+ * gates or copy to talk about, and Resumen raises no production warning for it. */
+export const notLiveYet = (e: Pick<CaminoEnv, "kind" | "server" | "record">, recs: { env: string; commit: string | null; deployed_at: string | null }[] = []): boolean => {
+  if (e.kind !== "produccion" || e.server.provider) return false;
+  // A record that says it runs something means it is published, even if nobody named the server here.
+  const rec = e.record ? recs.find((x) => x.env === e.record) : null;
+  return !rec?.commit && !rec?.deployed_at;
+};
+
 export const DATA_OPTS: EnvData[] = ["sin_confirmar", "falsos", "copia_real", "copia", "real"];
 
 // ---- PLA-I79-1: where each value comes from
@@ -323,6 +332,9 @@ export const inFreeze = (now: Date): boolean => now.getDay() === 5 && now.getHou
 export const ENTORNOS_WORDS = defineWords({
   es: {
     kinds: { temporal: "temporal", permanente: "permanente", produccion: "producción", versiones: "versiones" } as Record<EnvKind, string>,
+    notLive: "Aún no publicada",
+    notLiveLead: "Nada se publica todavía. Elige dónde vivirá; la base, las revisiones y la copia aparecen cuando haya un servidor.",
+    notLivePick: "Elige dónde vivirá",
     leadKind: { temporal: "Uno por propuesta, que se borra al cerrarla", permanente: "Donde se prueba", produccion: "Lo que usa la gente", versiones: "Versiones que la gente descarga e instala" } as Record<EnvKind, string>,
     name: "Nombre",
     kind: "Qué es",
@@ -530,6 +542,9 @@ export const ENTORNOS_WORDS = defineWords({
   },
   en: {
     kinds: { temporal: "temporary", permanente: "long-lived", produccion: "production", versiones: "versions" } as Record<EnvKind, string>,
+    notLive: "Not published yet",
+    notLiveLead: "Nothing is published yet. Pick where it will live; the database, the checks and the copy appear once there is a server.",
+    notLivePick: "Pick where it will live",
     leadKind: { temporal: "One per PR, deleted when it closes", permanente: "Where things are tested", produccion: "What people use", versiones: "Versions people download and install" } as Record<EnvKind, string>,
     name: "Name",
     kind: "What it is",

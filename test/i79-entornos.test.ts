@@ -737,6 +737,37 @@ describe("PLA-I79-9: a copy before migrating that exists", () => {
   });
 });
 
+describe("PLA-I79-10: a production that is not published yet", () => {
+  const unpublished = () => {
+    const b = E.newEnv([], "produccion", "Producción", "main");
+    return { ...b, database: { ...b.database!, provider: "local_postgres" as const, migrate_when: "mano" as const, sql_review: false } };
+  };
+  test("#1 #3 a production with no server reads «Aún no publicada», and Resumen raises no production warning for it", async () => {
+    const e = unpublished();
+    assert.equal(E.notLiveYet(e), true);
+    assert.equal(E.notLiveYet({ ...e, server: { provider: "vercel", project: null, note: null } }), false);
+    assert.equal(E.notLiveYet(e, [{ env: "prod", commit: "abc1234", deployed_at: null }]), false, "a deploy record means it is published");
+    const r = await readWith([e]);
+    const F = C.findings(r, new Date(), "es");
+    assert.deepEqual(F.filter((f) => f.sec === `env:${e.id}`).map((f) => f.id), []);
+    assert.equal(F.find((f) => f.id === "prod-unset"), undefined);
+    const S = C.sections(r, F, "es");
+    assert.deepEqual(S.envs.map((x) => [x.sub, x.dot]), [["Aún no publicada", "off"]]);
+  });
+
+  test("#2 #4 the page shows only «elige dónde vivirá»; picking a server shows the full page", () => {
+    const src = FS.readFileSync(new URL("../ui/src/components/corriente/camino-entornos.tsx", import.meta.url), "utf8");
+    const early = src.slice(src.indexOf("if (notLiveYet(e, r.plania.envs))"), src.indexOf("return (\n    <Ed id={`env-${e.id}`} title={e.name} lead={`${w.leadKind"));
+    assert.ok(early.includes("w.notLivePick") && early.includes('data-servidor'), "the server picker");
+    for (const hidden of ["w.db", "w.backup", "sqlReview", "approve", "Recom", "Migraciones"]) assert.ok(!early.includes(hidden), hidden);
+    // Picking a server makes it a normal production environment.
+    const e = unpublished();
+    const picked = E.touch(e, { ...e, server: { provider: "vercel", project: null, note: null } });
+    assert.equal(E.notLiveYet(picked), false);
+    assert.equal(E.entornosWords("es").notLive, "Aún no publicada");
+  });
+});
+
 function await_fs() {
   // node:fs, loaded at module level for the describe body.
   return FS;
