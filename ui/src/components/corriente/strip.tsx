@@ -39,9 +39,9 @@ const CaminoCount = ({ slug }: { slug: string }) => {
   );
 };
 
-/** PLA-129: the project's name is a link to its home (Todo), not a switcher; the strip above switches projects (on a
+/** PLA-129: the project's name is a link to its home (PLA-I81-1: the Panel), not a switcher; the strip above switches projects (on a
  *  phone, back to Corriente). The logo beside it opens Marca (PLA-I66-2). */
-export const ProjectName = ({ slug, title, todoTo, logoTo }: { slug: string; title: string; todoTo: string; logoTo?: string }) => (
+export const ProjectName = ({ slug, title, homeTo, logoTo }: { slug: string; title: string; homeTo: string; logoTo?: string }) => (
   <div className="cor-switch">
     <h1 className="cor-switch-h">
       {logoTo && (
@@ -49,7 +49,7 @@ export const ProjectName = ({ slug, title, todoTo, logoTo }: { slug: string; tit
           <Logo slug={slug} title={title} size="md" />
         </Link>
       )}
-      <Link to={todoTo} className="cor-switch-btn" data-control="abrir-todo">
+      <Link to={homeTo} className="cor-switch-btn" data-control="abrir-panel">
         {!logoTo && <Logo slug={slug} title={title} size="md" />}
         <span className="cor-ellipsis">{title}</span>
       </Link>
@@ -92,7 +92,8 @@ export const Strip = ({ slug, lanes, href, back }: { slug: string; lanes: Lane[]
   </nav>
 );
 
-export const BAR_DOORS =["todo", ...DOORS] as const;
+// PLA-I81-1: Panel first (the entry), then the list.
+export const BAR_DOORS = ["panel", "todo", ...DOORS] as const;
 
 /** PLA-I3-2: the project view's one bar. */
 export const ProjectBar = ({
@@ -143,7 +144,7 @@ export const ProjectBar = ({
         {/* PLA-I3-7: a phone shows the chevron alone; the word stays the link's name. */}
         <span className="cor-strip-back-t">{w.corriente}</span>
       </Link>
-      <ProjectName slug={slug} title={title} todoTo={href("todo")} logoTo={href("marca")} />
+      <ProjectName slug={slug} title={title} homeTo={href("panel")} logoTo={href("marca")} />
       <nav className="cor-doors" aria-label={w.doorsOf(title)}>
         {BAR_DOORS.map((t) => (
           <Link key={t} to={href(t)} className="cor-door" aria-current={on(t) ? "page" : undefined} data-door={t} data-tab={t}>

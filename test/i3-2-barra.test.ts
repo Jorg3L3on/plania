@@ -76,7 +76,7 @@ test("I3-2: the page draws one bar for a project and keeps its keys", () => {
   assert.match(page, /e\.key === "ArrowUp" \|\| e\.key === "ArrowDown"/);
   assert.match(page, /const door: Tab \| null = k === "e" \? "equipo" : k === "m" \? "maquinas" : null;/);
   assert.match(page, /go\(escFrom\(at\), true\)/);
-  // PLA-129: no project menu in the bar any more (nothing to close on Esc): the name links to Todo.
+  // PLA-129: no project menu in the bar any more (nothing to close on Esc): the name links to its home (PLA-I81-1: the Panel).
   assert.ok(!/aria-haspopup/.test(strip), "no menu");
-  assert.match(strip, /data-control="abrir-todo"/);
+  assert.match(strip, /data-control="abrir-panel"/);
 });

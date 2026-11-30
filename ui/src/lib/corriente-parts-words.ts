@@ -76,8 +76,8 @@ export const PALANCA = defineWords({
 
 export const STRIP = defineWords({
   es: {
-    nav: "El panel, en tira",
-    corriente: "Panel",
+    nav: "Los proyectos, en tira",
+    corriente: "Proyectos",
     waitsOnYou: ", te espera",
     pedir: "Pedir",
     empty: "VACÍO",
@@ -91,8 +91,8 @@ export const STRIP = defineWords({
     remove: "Borrar",
   },
   en: {
-    nav: "Panel, as a strip",
-    corriente: "Panel",
+    nav: "Projects, as a strip",
+    corriente: "Projects",
     waitsOnYou: ", waiting on you",
     pedir: "Request",
     empty: "EMPTY",
