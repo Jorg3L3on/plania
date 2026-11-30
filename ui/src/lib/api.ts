@@ -96,7 +96,7 @@ export const api = {
   inbox: (project?: string) => request<Inbox>("GET", project ? `/inbox?project=${encodeURIComponent(project)}` : "/inbox"),
   // 2.13: the owner ships the release step (merge mode): a PR from → into, merged with a merge commit.
   // PLA-I36-11: publishing carries the owner's code.
-  shipRelease: (slug: string) => request<ShipResult>("POST", `/projects/${encodeURIComponent(slug)}/release/ship`, {}),
+  shipRelease: (slug: string, opts: { skip_backup?: boolean } = {}) => request<ShipResult>("POST", `/projects/${encodeURIComponent(slug)}/release/ship`, opts),
   // PLA-160: one throttled GitHub poll of the project, before the Publicar sheet says there is nothing to publish.
   releaseRecheck: (slug: string) => request<{ checked: boolean }>("POST", `/projects/${encodeURIComponent(slug)}/release/recheck`, {}),
   resolveBlocker: (slug: string, id: string, note?: string) =>
@@ -321,6 +321,12 @@ export const api = {
     request<{ names: string[]; connected: boolean; refused?: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/providers/${encodeURIComponent(provider)}/vars`, { project, target }),
   caminoApprove: (slug: string, path: string, sha256: string) => request<{ approved: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/approve`, { path, sha256 }),
   caminoMigrations: (slug: string, database: string, tool: string) => request<{ ok: boolean; count: number | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/migrations`, { database, tool }),
+  caminoDataEvidence: (slug: string, database: string, port: number | null) =>
+    request<{ ok: true; table: string; total: number; test: number; other: number } | { ok: false; reason: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/data-evidence`, { database, port }),
+  caminoApplied: (slug: string, env: string) =>
+    request<{ ok: true; count: number; source: "local" | "neon"; where: string } | { ok: false; reason: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/applied`, { env }),
+  caminoCheck: (slug: string, env: string) =>
+    request<{ at: string; items: { what: "url" | "health" | "page"; url: string; status: number | null; ms: number | null; result: "ok" | "protected" | "redirect" | "error" | "down"; location: string | null }[]; suggestion: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/check`, { env }),
   caminoRemoveKey: (slug: string, provider: string) => request<{ removed: true }>("DELETE", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}`),
   ajustesCodigo: (slug: string, input: { version: number; repo_path?: string; github_repo?: string; no_code?: true }) =>
     request<Ajustes>("PUT", `/company/projects/${encodeURIComponent(slug)}/settings/code`, input),

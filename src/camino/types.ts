@@ -83,10 +83,15 @@ export type CaminoEnv = {
   database: {
     provider: ProviderId | null;
     name: string | null;
-    data: "falsos" | "copia" | "real";
-    roles_split: boolean;
+    /** PLA-I79-6: the local server's port, so two databases with one name on two ports are two (null: Plania's own). */
+    port?: number | null;
+    /** PLA-I79-1: never defaults to «falsos»: Plania cannot know, so a new or derived environment starts sin_confirmar. */
+    data: EnvData;
+    /** PLA-I79-3: gone («Tres usuarios» only showed SQL); old rows may still carry it, nothing reads it. */
+    roles_split?: boolean;
     migrate_when: MigrateWhen;
-    lock: boolean;
+    /** PLA-I79-3: gone («Candado» added no lock); old rows may still carry it, nothing reads it. */
+    lock?: boolean;
     sql_review: boolean;
     approve_destructive: boolean;
     backup: "proveedor" | "dump" | "ninguna";
@@ -97,7 +102,16 @@ export type CaminoEnv = {
   freeze: boolean;
   /** The env_states name this environment's record is kept under (prod, sandbox…), when it has one. */
   record: string | null;
+  /** PLA-I79-1: the values that still hold Plania's own guess (derivedEnvs, newEnv), never confirmed by the owner. The
+   * screen draws them «supuesto»; an edit of one takes it off this list. Absent on environments saved before I79: read
+   * with legacyAssumed (src/camino/config.ts). */
+  assumed?: EnvField[];
 };
+
+export type EnvData = "sin_confirmar" | "falsos" | "copia_real" | "copia" | "real";
+/** PLA-I79-1: the values of an environment that carry a source (detectado, elegido or supuesto) on the screen. */
+export const ENV_FIELDS = ["runs", "url", "server", "db", "data", "when", "sql", "approve", "backup", "health", "pages", "vars", "freeze"] as const;
+export type EnvField = (typeof ENV_FIELDS)[number];
 
 /** Who migrates production, as Publicar reads it (null: nobody said). */
 export type ProdMigrationsOf = "deploy" | "owner" | "none" | null;
@@ -113,6 +127,8 @@ export type CaminoConfig = {
   deps?: Partial<DepsSettings>;
   envs?: CaminoEnv[];
   connections?: Partial<Record<ProviderId, ConnMeta>>;
+  /** PLA-I79-3: warnings the owner accepted on purpose (migrating in the build with no lock, by hand), by finding id. */
+  accepted?: Record<string, AcceptedWarning>;
   /** PLA-I68-6: a destructive migration the owner approved, by repo path → the sha256 of the exact file approved. */
   approvals?: Record<string, string>;
   /** PLA-I78-8: a workflow step's meaning written in Plania (never in the repo), by step id (path#job#step). */
@@ -125,6 +141,11 @@ export type CaminoConfig = {
 export type StepMeaning = { text: string; by: "owner" | "agent" };
 export const RISK_REASONS = ["github_actions", "no_secrets", "pinning_freezes", "read_only", "other"] as const;
 export type AcceptedRisk = { reason: (typeof RISK_REASONS)[number]; note: string; fp: string; at: string; by: "owner" };
+
+/** PLA-I79-3: «Aceptar con razón». Only the owner writes it (the screen's cookie route); it lasts 90 days, and fp is
+ * what was true when it was accepted: when that changes (a second branch starts deploying, the code starts migrating
+ * in its build), the warning comes back before then. */
+export type AcceptedWarning = { reason: string; at: string; until: string; by: "owner"; fp: string };
 
 // ---- discovery
 
@@ -187,9 +208,27 @@ export type DiscoveryGithub =
   | { ok: false; error: "no_repo" | "no_token" | "not_found" | "unauthorized" | "network"; detail?: string; repos?: string[]; /** PLA-I70-10: where the token Plania tried came from (null: there was none). */ source?: string | null };
 
 export type DiscoveryMac = {
-  folder: { path: string; exists: boolean; clone: boolean; remote: string | null; matches: boolean | null; clones: string[] } | null;
+  folder: {
+    path: string;
+    exists: boolean;
+    clone: boolean;
+    remote: string | null;
+    matches: boolean | null;
+    clones: string[];
+    /** PLA-I79-5: what the folder has checked out, and how far it is from that branch on GitHub (filled by discovery). */
+    head?: { branch: string | null; sha: string; behind?: number | null; ahead?: number | null; remote_sha?: string | null } | null;
+  } | null;
   /** PLA-158 (F-26): own is the database the project itself names (its env file's URL), listed even on another server. */
-  postgres: { ok: boolean; databases: string[]; own?: string | null } | null;
+  postgres: {
+    ok: boolean;
+    databases: string[];
+    own?: string | null;
+    /** PLA-I79-6: every local server Plania knows, by host:port, with its databases (Plania's leftovers hidden). mine
+     * marks this project's: the one its env file names, or a name that carries the project's slug. */
+    servers?: { host: string; port: number; ok: boolean; plania: boolean; databases: { name: string; mine: boolean }[] }[];
+    /** Where the env file's database is: on this Mac (host:port) or on another host (host only, never offered). */
+    own_at?: { host: string; port: number | null; local: boolean } | null;
+  } | null;
   env_example: string[] | null;
   scripts: string[] | null;
   folders: string[] | null;
@@ -202,4 +241,31 @@ export type DiscoveryMac = {
   script_notes?: Record<string, string> | null;
 };
 
-export type Discovery = { checked_at: string; took_ms: number; github: DiscoveryGithub; mac: DiscoveryMac };
+// PLA-I79: what an environment's branch says about how it deploys (src/camino/repo-facts.ts).
+export type Evidence = { file: string; line: string };
+export type RepoFacts = {
+  ok: true;
+  branch: string;
+  sha: string;
+  read_at: string;
+  migrations: { dir: string; count: number; tool: string | null; names: string[] } | null;
+  migrate_in: { build: Evidence | null; start: Evidence | null; manual: Evidence | null };
+  health: string[];
+  vars: { name: string; files: string[]; test_only: boolean; optional?: boolean }[];
+  env_example: string[] | null;
+  hosting: { file: string; host: string; build_command: string | null }[];
+  /** Source files read for variables, and how many there were (the read stops at FILE_MAX). */
+  scanned: { read: number; total: number };
+  /** Per file blob, the names it reads: a later read of the branch skips files that did not change. */
+  var_blobs?: Record<string, { names: string[]; guarded: string[] }>;
+};
+export type RepoRead = RepoFacts | { ok: false; branch: string; error: "no_branch" | "network" | "too_big" };
+
+export type Discovery = {
+  checked_at: string;
+  took_ms: number;
+  github: DiscoveryGithub;
+  mac: DiscoveryMac;
+  /** PLA-I79: per branch an environment runs, read from GitHub at that branch's head (absent in reads made before). */
+  repo?: Record<string, RepoRead>;
+};

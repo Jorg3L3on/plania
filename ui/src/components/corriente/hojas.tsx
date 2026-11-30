@@ -470,7 +470,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
     return () => window.clearInterval(id);
   }, [since]);
   const ship = useMutation({
-    mutationFn: () => api.shipRelease(p.slug),
+    mutationFn: (opts: { skip_backup?: boolean } = {}) => api.shipRelease(p.slug, opts),
     onMutate: () => setSince(Date.now()),
     onSuccess: () => toast.success(w.publishedToast(p.title)),
     onSettled: () => {
@@ -585,7 +585,8 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         <p className="cor-state ok" role="status" data-publish-done>
           {w.published(n, done.merge_sha.slice(0, 7))}
           {done.migrate === "auto" ? w.migrateAuto : ""}
-          {done.prod_migrations ? ` ${pw.prod[done.prod_migrations]}` : ""}{" "}
+          {done.prod_migrations ? ` ${pw.prod[done.prod_migrations]}` : ""}
+          {done.backup ? ` ${w.backupDone(done.backup.path.replace(/^\/Users\/[^/]+/, "~"), done.backup.bytes > 1e6 ? `${(done.backup.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(done.backup.bytes / 1e3))} KB`)}` : ""}{" "}
           <a className="cor-inline" href={done.pr.url} target="_blank" rel="noreferrer">
             {w.seeGithub}
           </a>
@@ -593,6 +594,15 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       )}
       {ship.isError && ship.error instanceof ApiError && (ship.error.code === "CAMINO_NEEDS_APPROVAL" || ship.error.code === "CAMINO_SQL_REVIEW") ? (
         <MigrationHold p={p} code={ship.error.code} detail={ship.error.detail} accepted={accepted} onAccepted={(path) => setAccepted((x) => new Set(x).add(path))} />
+      ) : ship.isError && ship.error instanceof ApiError && ship.error.code === "RELEASE_BACKUP_FAILED" ? (
+        // PLA-I79-9: the copy failed; nothing merged. The owner decides whether to go on without it.
+        <div className="cor-state bad" role="alert" data-publish-backup="failed">
+          <p>{w.backupFailed(w.backupWhy[String(ship.error.detail.reason)] ?? String(ship.error.detail.reason), ship.error.detail.output ? String(ship.error.detail.output) : null)}</p>
+          <p className="cor-cap">{w.backupSkipNote}</p>
+          <Btn kind="secondary" small onClick={() => ship.mutate({ skip_backup: true })} data-control="publicar-sin-copia">
+            {w.backupSkip}
+          </Btn>
+        </div>
       ) : (
         ship.isError && <p className="cor-state bad" role="alert" data-publish-error>{ship.error instanceof ApiError ? publishError(ship.error.code, ship.error.detail) : w.notNow}</p>
       )}
@@ -609,7 +619,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
                 {prodFix.label}
               </Link>
             ) : (
-              <Btn kind="primary" disabled={ship.isPending || blocked || held || (!!r.alerts && !alertsSeen)} onClick={() => ship.mutate()} data-control="publicar-si">
+              <Btn kind="primary" disabled={ship.isPending || blocked || held || (!!r.alerts && !alertsSeen)} onClick={() => ship.mutate({})} data-control="publicar-si">
                 {ship.isPending ? w.publishing : w.publishChanges}
               </Btn>
             )}

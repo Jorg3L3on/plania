@@ -5,7 +5,7 @@ import type { ProviderId } from "./types.js";
 
 export type HttpFetch = (
   url: string,
-  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: "manual" | "follow" },
 ) => Promise<{ status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> }>;
 
 export type KeyTest = { ok: boolean; status: number | null; message: string; account: string | null; scopes: string[] | null; expires_at: string | null };

@@ -193,6 +193,8 @@ export type ShipBlock = "mode_command" | "no_repo" | "no_github_data" | "nothing
 // POST /api/projects/:slug/release/ship: what was merged.
 export type ShipResult = {
   merged: true;
+  /** PLA-I79-9: the copy of production taken before merging, when the release added migrations. */
+  backup?: { path: string; bytes: number } | null;
   pr: { number: number; url: string };
   merge_sha: string;
   tickets: string[];
