@@ -5,7 +5,12 @@ import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { CaminoEnv, CaminoRead, EnvData, EnvField, EnvKind, MigrateWhen, ProviderId } from "./camino-types.js";
 
 export const KINDS: EnvKind[] = ["temporal", "permanente", "produccion", "versiones"];
-export const MIGRATE_WHEN: MigrateWhen[] = ["paso", "build", "llegar", "mano", "nunca"];
+export const MIGRATE_WHEN: MigrateWhen[] = ["build", "llegar", "mano"];
+/** PLA-I79-2: the moments an environment's server really has. A host that builds (Vercel and the like) migrates in its
+ * build or by hand; a service on this Mac is migrated by Plania after a release merges, or by hand. */
+export function momentsFor(e: Pick<CaminoEnv, "server">): MigrateWhen[] {
+  return e.server.provider === "mac_service" ? ["llegar", "mano"] : ["build", "mano"];
+}
 /** Services that list what a saved key opens (src/camino/envs.ts ADAPTERS). */
 export const LISTABLE: ProviderId[] = ["vercel", "neon", "github_releases"];
 
@@ -30,7 +35,7 @@ export function newEnv(existing: CaminoEnv[], kind: EnvKind, name: string, branc
     url: null,
     server: { provider: null, project: null, note: null },
     // PLA-I79-1: data starts unconfirmed; everything Plania fills in here is its guess until the owner changes it.
-    database: kind === "versiones" ? null : { provider: null, name: null, data: "sin_confirmar", roles_split: false, migrate_when: prod ? "paso" : "llegar", lock: false, sql_review: prod, approve_destructive: prod, backup: prod ? "proveedor" : "ninguna" },
+    database: kind === "versiones" ? null : { provider: null, name: null, data: "sin_confirmar", roles_split: false, migrate_when: prod ? "build" : "llegar", lock: false, sql_review: prod, approve_destructive: prod, backup: prod ? "proveedor" : "ninguna" },
     vars: [],
     health: { url: null, pages: [] },
     publisher: "owner",
@@ -114,13 +119,30 @@ export function envSources(e: CaminoEnv, r: Pick<CaminoRead, "history" | "config
   return out;
 }
 
-/** Things read from this Mac that name a value of the environment (phase 1: the env file's database). */
-export function detectedOf(e: CaminoEnv, r: Pick<CaminoRead, "discovery">, language: Language = getLanguage()): Detected {
+/** PLA-I79-2: when the code on the environment's branch migrates, with the file and line that show it. A build script
+ * that runs a migrate command is «build»; a workflow started by hand or docs that say so are «mano»; the copy on this
+ * Mac is migrated by Plania after a release merges («llegar»). Null when nothing says. */
+export function detectedWhen(e: CaminoEnv, r: Pick<CaminoRead, "discovery" | "settings">): { value: MigrateWhen; file: string | null; line: string | null } | null {
+  if (!e.database) return null;
+  if (e.server.provider === "mac_service" && e.kind !== "produccion" && r.settings.capture) return { value: "llegar", file: null, line: null };
+  const branch = e.runs.kind === "branch" ? e.runs.branch : null;
+  const facts = branch ? r.discovery?.repo?.[branch] : null;
+  if (!facts?.ok) return null;
+  const m = facts.migrate_in;
+  if (m.build) return { value: "build", file: m.build.file, line: m.build.line };
+  if (m.manual) return { value: "mano", file: m.manual.file, line: m.manual.line };
+  return null;
+}
+
+/** Things read from this Mac or the environment's branch that name a value of the environment. */
+export function detectedOf(e: CaminoEnv, r: Pick<CaminoRead, "discovery" | "settings">, language: Language = getLanguage()): Detected {
   const w = words(ENTORNOS_WORDS, language).src;
   const out: Detected = {};
   const own = r.discovery?.mac.postgres?.own;
   const d = e.database;
   if (own && d?.provider === "local_postgres" && d.name === own) out.db = { value: fieldValue(e, "db"), from: w.envFile };
+  const when = detectedWhen(e, r);
+  if (when) out.when = { value: when.value, from: when.file ?? w.publicar };
   return out;
 }
 
@@ -154,15 +176,33 @@ export function whoMigrates(e: CaminoEnv): "deploy" | "owner" | "none" | null {
 export const envFocus = (env: string, part: "base" | "cuando"): string => `env-${env}-${part}`;
 
 type DbSettings = NonNullable<CaminoEnv["database"]>;
-/** PLA-158 (F-25): production's «Usar lo recomendado». It set the SQL review, the approval and the backup but not when
- * it migrates, so Publicar kept waiting: who migrates needs the database's service and a moment (prodMigrationsFromEnv).
- * Now the moment is the recommended «paso» whenever the service is known (the environment's own, else a database
- * service with a saved key), and when it is not, missing says so: that one field is the owner's to pick. */
-export function prodRecommended(db: DbSettings, known: ProviderId | null = null): { patch: Partial<DbSettings>; done: boolean; missing: "provider" | null } {
+/** PLA-158 (F-25), PLA-I79-2: production's «Usar lo recomendado». Each line is one value it writes, with its own state
+ * (✓ when the environment already is that way). The moment is the one the branch's code shows (never one the host
+ * lacks); when nothing shows it, that line is the owner's to pick and the patch leaves it alone. The service is the
+ * environment's own, else a database service with a saved key. */
+export type RecLine = { key: "provider" | "sql" | "approve" | "backup" | "when"; text: string; done: boolean };
+export function prodRecommended(
+  db: DbSettings,
+  known: ProviderId | null = null,
+  detected: { value: MigrateWhen; file: string | null } | null = null,
+  language: Language = getLanguage(),
+): { patch: Partial<DbSettings>; done: boolean; missing: "provider" | null; lines: RecLine[] } {
+  const w = words(ENTORNOS_WORDS, language).rec;
   const provider = db.provider ?? known;
-  const patch: Partial<DbSettings> = { sql_review: true, approve_destructive: true, backup: db.backup === "ninguna" ? "proveedor" : db.backup, ...(provider ? { provider, migrate_when: "paso" as const } : {}) };
-  const done = db.sql_review && db.approve_destructive && db.backup !== "ninguna" && !!db.provider && db.migrate_when === "paso";
-  return { patch, done, missing: provider ? null : "provider" };
+  const backup = db.backup === "ninguna" ? "proveedor" : db.backup;
+  const patch: Partial<DbSettings> = { sql_review: true, approve_destructive: true, backup, ...(provider ? { provider } : {}), ...(detected ? { migrate_when: detected.value } : {}) };
+  const lines: RecLine[] = [
+    ...(db.provider ? [] : [{ key: "provider" as const, text: provider ? w.provider(provider) : w.pickDb, done: false }]),
+    { key: "sql", text: w.sql, done: db.sql_review },
+    { key: "approve", text: w.approve, done: db.approve_destructive },
+    { key: "backup", text: w.backup, done: db.backup !== "ninguna" },
+    detected
+      ? { key: "when", text: w.when(words(ENTORNOS_WORDS, language).whenOpts[detected.value].name, detected.file), done: db.migrate_when === detected.value }
+      : { key: "when", text: w.whenPick, done: false },
+  ];
+  // The moment nobody can recommend does not hold the box open: the owner picks it below.
+  const done = lines.every((l) => l.done || (l.key === "when" && !detected));
+  return { patch, done, missing: provider ? null : "provider", lines };
 }
 
 /** The SQL to give an app its own users instead of the database owner (run by the owner; Plania never holds them). */
@@ -230,6 +270,7 @@ export const ENTORNOS_WORDS = defineWords({
       you: "lo guardaste tú",
       settings: "de los ajustes del proyecto",
       envFile: "archivo .env del proyecto",
+      publicar: "Publicar",
       on: (d: string) => `el ${d}`,
     },
     evidence: {
@@ -252,12 +293,26 @@ export const ENTORNOS_WORDS = defineWords({
     rolesSub: "Mejor que el dueño de la base. Corres tú el SQL; Plania nunca ve las contraseñas.",
     when: "Cuándo se migra",
     whenOpts: {
-      paso: { name: "Paso propio, antes del tráfico", sub: "Después de construir la versión y antes de que reciba visitas. Con copia y candado." },
-      build: { name: "Dentro de la construcción de la versión", sub: "Solo si el servicio no tiene paso propio. Con candado y solo cambios que agregan." },
-      llegar: { name: "Al llegar a la rama", sub: "Para bases con datos falsos." },
-      mano: { name: "A mano", sub: "Alguien la corre. Fácil de olvidar." },
-      nunca: { name: "Al arrancar la app", sub: "No: cada reinicio o copia de la app migraría a la vez." },
+      // PLA-I79-2: «paso» is read as «build»; its name stays only for the review of an old value.
+      paso: { name: "En la construcción", sub: "" },
+      build: { name: "En la construcción", sub: "El servicio construye la versión y su script de construcción corre las migraciones." },
+      llegar: { name: "Plania tras publicar", sub: "Cuando una publicación se fusiona, Plania migra esta base (con una copia antes)." },
+      mano: { name: "A mano", sub: "Alguien corre la migración. Fácil de olvidar." },
+      nunca: { name: "Al arrancar la app", sub: "" },
     } as Record<MigrateWhen, { name: string; sub: string }>,
+    whenSeen: (file: string, line: string) => `Lo vi en ${file}: ${line}`,
+    whenPlania: "Lo hace Publicar: migra la copia después de fusionar.",
+    whenDiffers: (saved: string, seen: string, file: string) => `Aquí dice «${saved}», pero ${file} migra «${seen}».`,
+    whenNone: "No encontré en el código de esta rama un comando que migre.",
+    rec: {
+      pickDb: "Elegir la base de datos",
+      provider: (p: string) => `Base de datos: ${p}`,
+      sql: "Revisar el SQL antes de migrar",
+      approve: "Pedir tu aprobación si una migración borra datos",
+      backup: "Copia antes de migrar: la del servicio",
+      when: (moment: string, file: string | null) => `Cuándo se migra: ${moment}${file ? ` (como hace ${file})` : ""}`,
+      whenPick: "Cuándo se migra: elígelo abajo (el código no lo dice)",
+    },
     recommended: "recomendado",
     today: "hoy",
     lock: "Candado para que dos builds no migren a la vez",
@@ -371,6 +426,7 @@ export const ENTORNOS_WORDS = defineWords({
       you: "you saved it",
       settings: "from the project's settings",
       envFile: "the project's .env file",
+      publicar: "Release",
       on: (d: string) => `on ${d}`,
     },
     evidence: {
@@ -393,12 +449,25 @@ export const ENTORNOS_WORDS = defineWords({
     rolesSub: "Better than the database owner. You run the SQL; Plania never sees the passwords.",
     when: "When it migrates",
     whenOpts: {
-      paso: { name: "Its own step, before traffic", sub: "After the build and before the new code gets visits. With a backup and a lock." },
-      build: { name: "Inside the build", sub: "Only if the service has no step of its own. With a lock and additive changes only." },
-      llegar: { name: "When it reaches the branch", sub: "For databases with fake data." },
-      mano: { name: "By hand", sub: "Someone runs it. Easy to forget." },
-      nunca: { name: "When the app starts", sub: "No: every restart or app copy would migrate at once." },
+      paso: { name: "In the build", sub: "" },
+      build: { name: "In the build", sub: "The service builds the version and its build script runs the migrations." },
+      llegar: { name: "Plania after releasing", sub: "When a release merges, Plania migrates this database (backing it up first)." },
+      mano: { name: "By hand", sub: "Someone runs the migration. Easy to forget." },
+      nunca: { name: "When the app starts", sub: "" },
     } as Record<MigrateWhen, { name: string; sub: string }>,
+    whenSeen: (file: string, line: string) => `Seen in ${file}: ${line}`,
+    whenPlania: "Release does it: it migrates the copy after merging.",
+    whenDiffers: (saved: string, seen: string, file: string) => `This says «${saved}», but ${file} migrates «${seen}».`,
+    whenNone: "No migrate command in this branch's code.",
+    rec: {
+      pickDb: "Pick the database",
+      provider: (p: string) => `Database: ${p}`,
+      sql: "Review the SQL before migrating",
+      approve: "Ask for your approval when a migration deletes data",
+      backup: "Backup before migrating: the service's",
+      when: (moment: string, file: string | null) => `When it migrates: ${moment}${file ? ` (as ${file} does)` : ""}`,
+      whenPick: "When it migrates: pick it below (the code does not say)",
+    },
     recommended: "recommended",
     today: "today",
     lock: "A lock so two builds never migrate at once",

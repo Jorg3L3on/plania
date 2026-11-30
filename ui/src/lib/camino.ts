@@ -5,7 +5,7 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
-import { envFocus } from "./camino-entornos.js";
+import { detectedWhen, entornosWords, envFocus } from "./camino-entornos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
@@ -71,6 +71,7 @@ export const CAMINO_WORDS = defineWords({
       title: "Modo experto",
       hint: "Tablas, interruptores y edición paso a paso",
       recTitle: "Recomendado para este proyecto",
+      already: "ya está así",
       use: "Usar lo recomendado",
       done: "Ya está así",
       codigo: { rule: (b: string) => `Proteger ${b}: solo entra por propuesta y no se puede borrar`, merge: "Cada propuesta entra como un solo commit y su rama se borra al fusionar" },
@@ -129,6 +130,7 @@ export const CAMINO_WORDS = defineWords({
       keyFailed: (s: string) => [`La llave de ${s} no pasó la última prueba`, "El servicio la rechazó. Cámbiala en Conexiones y llaves."] as Pair,
       keyExpired: (s: string) => [`La llave de ${s} venció`, "Plania ya no puede usarla."] as Pair,
       keyExpiring: (s: string, d: number) => [`La llave de ${s} vence en ${d} ${d === 1 ? "día" : "días"}`, "Cámbiala antes de que venza."] as Pair,
+      whenDiffers: (e: string, saved: string, seen: string, file: string) => [`${e} dice «${saved}», pero el código migra «${seen}»`, `Lo vi en ${file}. Publicar lee lo que dice aquí: corrígelo para que diga lo que pasa.`] as Pair,
       byHand: (e: string) => [`${e} se migra a mano`, "Recomendado: un paso propio después de construir la versión y antes de que reciba visitas, con copia y candado."] as Pair,
       buildNoLock: (e: string) => [`${e} migra al construir la versión, sin candado`, "Dos construcciones a la vez migrarían a la vez, y si la construcción falla después de migrar queda la base nueva con código viejo."] as Pair,
       noSqlReview: (e: string) => [`${e}: nadie revisa el SQL antes de migrar`, "squawk avisa si una migración borra datos o bloquea tablas. Es gratis."] as Pair,
@@ -297,6 +299,7 @@ export const CAMINO_WORDS = defineWords({
       title: "Expert mode",
       hint: "Tables, switches and step-by-step editing",
       recTitle: "Recommended for this project",
+      already: "already so",
       use: "Use the recommended",
       done: "Already like this",
       codigo: { rule: (b: string) => `Protect ${b}: only through a PR and it cannot be deleted`, merge: "Each PR enters as a single commit and its branch is deleted on merge" },
@@ -355,6 +358,7 @@ export const CAMINO_WORDS = defineWords({
       keyFailed: (s: string) => [`The ${s} key failed its last test`, "The service refused it. Change it in Connections and keys."] as Pair,
       keyExpired: (s: string) => [`The ${s} key expired`, "Plania can no longer use it."] as Pair,
       keyExpiring: (s: string, d: number) => [`The ${s} key expires in ${d} ${d === 1 ? "day" : "days"}`, "Change it before it expires."] as Pair,
+      whenDiffers: (e: string, saved: string, seen: string, file: string) => [`${e} says «${saved}», but the code migrates «${seen}»`, `Seen in ${file}. Release reads what this says: fix it so it says what happens.`] as Pair,
       byHand: (e: string) => [`${e} is migrated by hand`, "Recommended: its own step after the build and before traffic, with a backup and a lock."] as Pair,
       buildNoLock: (e: string) => [`${e} migrates inside the build with no lock`, "Two builds at once would migrate at once, and a build that fails after migrating leaves a new schema with old code."] as Pair,
       noSqlReview: (e: string) => [`${e}: nobody reviews the SQL before migrating`, "squawk warns when a migration deletes data or locks tables. It is free."] as Pair,
@@ -690,6 +694,9 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     // PLA-I68-6: production's database and checks.
     const fix = { label: w.fix.env, go: sec } as Fix;
     if (e.kind === "produccion" && e.database?.provider) {
+      // PLA-I79-2: the saved moment against what the branch's code does, naming the file.
+      const seen = detectedWhen(e, r);
+      if (seen?.file && seen.value !== e.database.migrate_when) add(`when-differs:${e.id}`, "warn", sec, w.f.whenDiffers(e.name, entornosWords(language).whenOpts[e.database.migrate_when].name, entornosWords(language).whenOpts[seen.value].name, seen.file), { ...fix, focus: envFocus(e.id, "cuando") });
       if (e.database.migrate_when === "mano") add(`by-hand:${e.id}`, "warn", sec, w.f.byHand(e.name), fix);
       if (e.database.migrate_when === "build" && !e.database.lock) add(`build-lock:${e.id}`, "warn", sec, w.f.buildNoLock(e.name), fix);
       if (!e.database.sql_review) add(`sql:${e.id}`, "info", sec, w.f.noSqlReview(e.name), fix);

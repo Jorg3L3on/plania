@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "@/lib/api";
 import { caminoWords, catalog, serviceName } from "@/lib/camino";
-import { DATA_OPTS, detectedOf, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, MIGRATE_WHEN, newEnv, prodRecommended, rollbackOf, rolesSql, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
+import { DATA_OPTS, detectedOf, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, prodRecommended, rollbackOf, rolesSql, touch, varsDiff, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
 import type { CaminoEnv, CaminoRead, EnvKind, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
@@ -265,7 +265,9 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
   const tool = mac?.migrations;
   // PLA-158 (F-25): a database service with a saved key counts as known for production's recommendation.
   const knownDb = (Object.keys(r.config.connections) as ProviderId[]).find((p) => cat.find((s) => s.id === p)?.kind === "db") ?? null;
-  const rec = e.database ? prodRecommended(e.database, knownDb) : null;
+  // PLA-I79-2: the moment the branch's code shows, if any, with its file.
+  const seenWhen = detectedWhen(e, r);
+  const rec = e.database ? prodRecommended(e.database, knownDb, seenWhen) : null;
   // PLA-132: «Fusionar desde Plania» (settings.release.mode), moved here from Ajustes.
   const release = r.settings.release;
   const merge = ((cambios.staged("release_mode") as { mode: "command" | "merge" } | undefined)?.mode ?? release?.mode ?? "command") === "merge";
@@ -282,7 +284,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
             {KINDS.map((k) => (
               <button key={k} type="button" className="cam-pill" aria-pressed={e.kind === k} onClick={() =>
                 // PLA-I70-18: the migration moment follows the kind: production has no «al llegar a la rama», the others no «dentro del build».
-                set({ kind: k, ...(e.database ? { database: { ...e.database, migrate_when: k === "produccion" && e.database.migrate_when === "llegar" ? "paso" : k !== "produccion" && e.database.migrate_when === "build" ? "llegar" : e.database.migrate_when } } : {}) })
+                set({ kind: k, ...(e.database ? { database: { ...e.database, migrate_when: momentsFor(e).includes(e.database.migrate_when) ? e.database.migrate_when : momentsFor(e)[0]! } } : {}) })
               }>
                 {w.kinds[k]}
               </button>
@@ -293,7 +295,7 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
 
       {prod && e.database && rec && (
         <Recom
-          lines={[...(rec.missing ? [xe.pickDb(e.name)] : []), xe.sql, xe.approve, xe.backup, xe.when]}
+          lines={rec.lines}
           done={rec.done}
           onUse={() => {
             setDb(rec.patch);
@@ -548,17 +550,30 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
                   {w.when} <SrcTag s={src.when} />
                 </span>
                 <div className="cam-grid3" role="group" aria-label={w.when}>
-                  {MIGRATE_WHEN.filter((k) => (prod ? k !== "llegar" : k !== "build")).map((k) => (
-                    <button key={k} type="button" className="cam-choice" aria-pressed={e.database!.migrate_when === k} disabled={k === "nunca"} onClick={() => setDb({ migrate_when: k })} data-migrar={k}>
+                  {/* PLA-I79-2: only the moments this server has; the one the code shows is the recommended one. */}
+                  {[...new Set([...momentsFor(e), ...(momentsFor(e).includes(e.database.migrate_when) ? [] : [e.database.migrate_when])])].map((k) => (
+                    <button key={k} type="button" className="cam-choice" aria-pressed={e.database!.migrate_when === k} onClick={() => setDb({ migrate_when: k })} data-migrar={k}>
                       <b>
                         {w.whenOpts[k].name}
-                        {k === "paso" && prod && <span className="cam-bdg rec">{w.recommended}</span>}
+                        {seenWhen?.value === k && <span className="cam-bdg rec">{w.recommended}</span>}
                         {orig?.database?.migrate_when === k && <span className="cam-bdg">{w.today}</span>}
                       </b>
                       <span>{w.whenOpts[k].sub}</span>
                     </button>
                   ))}
                 </div>
+                {seenWhen ? (
+                  <span className={cls("cam-hint", seenWhen.value !== e.database.migrate_when && "warn-t")} data-migra-visto={seenWhen.value}>
+                    {seenWhen.value !== e.database.migrate_when && seenWhen.file
+                      ? w.whenDiffers(w.whenOpts[e.database.migrate_when].name, w.whenOpts[seenWhen.value].name, seenWhen.file)
+                      : seenWhen.file
+                        ? w.whenSeen(seenWhen.file, seenWhen.line ?? "")
+                        : w.whenPlania}
+                    {seenWhen.value !== e.database.migrate_when && seenWhen.file && seenWhen.line ? <code className="cor-mono"> {seenWhen.line}</code> : null}
+                  </span>
+                ) : (
+                  r.discovery?.repo && e.runs.kind === "branch" && r.discovery.repo[e.runs.branch]?.ok && <span className="cam-hint">{w.whenNone}</span>
+                )}
                 {e.database.migrate_when === "build" && <Tg on={e.database.lock} title={w.lock} sub={w.lockSub} onClick={() => setDb({ lock: !e.database!.lock })} />}
               </div>
               {prod && (

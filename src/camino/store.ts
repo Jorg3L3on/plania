@@ -20,6 +20,7 @@ import { ENV_FILES } from "../maquinas/env.js";
 import { caminoSay } from "./words.js";
 import { dataEvidence, type DataEvidence } from "./evidence.js";
 import { localDbUrl, localServers, type LocalServer } from "./local-db.js";
+import { readBranches } from "./repo-facts.js";
 import { runActionlint, type Actionlint } from "./actionlint.js";
 import type { HttpFetch } from "./providers.js";
 import type { CaminoConfig, Discovery, ProviderId } from "./types.js";
@@ -151,7 +152,17 @@ export async function discover(db: Db, p: Project, deps: CaminoDeps = caminoDeps
       : github.ok
         ? github
         : { ...github, source: api?.source ?? null };
-  const d: Discovery = { checked_at: now.toISOString(), took_ms: Date.now() - t0, github: kept, mac };
+  // PLA-I79: each environment's branch as it is on GitHub (cached by head commit).
+  let repoFacts: Discovery["repo"] = row.discovery?.repo;
+  if (api && repo && github.ok) {
+    const names = [...new Set([...base.envs.flatMap((e) => (e.runs.kind === "branch" ? [e.runs.branch] : [])), base.branches.published])];
+    const heads = names.flatMap((n) => {
+      const b = github.branches.find((x) => x.name === n);
+      return b ? [{ name: n, sha: b.sha }] : [];
+    });
+    repoFacts = await readBranches(api, repo, heads, row.discovery?.repo, now).catch(() => row.discovery?.repo);
+  }
+  const d: Discovery = { checked_at: now.toISOString(), took_ms: Date.now() - t0, github: kept, mac, ...(repoFacts ? { repo: repoFacts } : {}) };
   // PLA-I68-3: what changed on GitHub since the last read and was not Plania's own doing goes to Historial.
   if (row.discovery) {
     // A merge-option change Plania itself applied since the last read is not someone else's.

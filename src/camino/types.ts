@@ -170,4 +170,29 @@ export type DiscoveryMac = {
   pm?: "npm" | "pnpm" | "yarn" | null;
 };
 
-export type Discovery = { checked_at: string; took_ms: number; github: DiscoveryGithub; mac: DiscoveryMac };
+// PLA-I79: what an environment's branch says about how it deploys (src/camino/repo-facts.ts).
+export type Evidence = { file: string; line: string };
+export type RepoFacts = {
+  ok: true;
+  branch: string;
+  sha: string;
+  read_at: string;
+  migrations: { dir: string; count: number; tool: string | null; names: string[] } | null;
+  migrate_in: { build: Evidence | null; start: Evidence | null; manual: Evidence | null };
+  health: string[];
+  vars: { name: string; files: string[]; test_only: boolean }[];
+  env_example: string[] | null;
+  hosting: { file: string; host: string; build_command: string | null }[];
+  /** Source files read for variables, and how many there were (the read stops at FILE_MAX). */
+  scanned: { read: number; total: number };
+};
+export type RepoRead = RepoFacts | { ok: false; branch: string; error: "no_branch" | "network" | "too_big" };
+
+export type Discovery = {
+  checked_at: string;
+  took_ms: number;
+  github: DiscoveryGithub;
+  mac: DiscoveryMac;
+  /** PLA-I79: per branch an environment runs, read from GitHub at that branch's head (absent in reads made before). */
+  repo?: Record<string, RepoRead>;
+};

@@ -14,6 +14,8 @@ const { caminoDeps, caminoRead } = await import("../src/camino/store.js");
 const { applyChanges } = await import("../src/camino/changes.js");
 const { derivedEnvs, effectiveConfig, legacyAssumed } = await import("../src/camino/config.js");
 const { dataEvidence } = await import("../src/camino/evidence.js");
+const RF = await import("../src/camino/repo-facts.js");
+const { normalizeEnv } = await import("../src/camino/config.js");
 const E = (await import(new URL("../ui/src/lib/camino-entornos.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-entornos.js");
 const C = (await import(new URL("../ui/src/lib/camino.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino.js");
 
@@ -145,6 +147,124 @@ describe("PLA-I79-1: each value says where it comes from", () => {
     const a = E.newEnv([], "permanente", "Copia", "sandbox");
     const b = { ...a, database: { ...a.database!, data: "copia_real" as const } };
     assert.deepEqual(E.envChanges([a], [b], "es"), ["Copia: los datos pasa de Sin confirmar a Copia con datos reales"]);
+  });
+});
+
+// A fake GitHub over a map of files at one commit: the tree call and the contents calls, counted.
+function fakeGh(files: Record<string, string>, sha = "a".repeat(40)) {
+  const calls: string[] = [];
+  const api = {
+    source: "test",
+    async call(_m: string, path: string) {
+      calls.push(path);
+      if (path.includes(`/git/trees/${sha}`)) return ok({ tree: Object.keys(files).map((p) => ({ path: p, type: "blob", size: files[p]!.length })), truncated: false });
+      const m = path.match(/\/contents\/(.+)\?ref=/);
+      if (m) {
+        const f = decodeURIComponent(m[1]!);
+        return f in files ? ok({ content: Buffer.from(files[f]!).toString("base64"), encoding: "base64" }) : ok({}, 404);
+      }
+      return ok({}, 404);
+    },
+  };
+  return { api: api as never, calls, sha };
+}
+// Two ways of migrating inside the host's build, as real projects do it.
+const BUILD_SCRIPT_REPO = {
+  "package.json": JSON.stringify({ scripts: { build: "node scripts/vercel-build.mjs", "migrate:deploy": "prisma migrate deploy", start: "next start" }, devDependencies: { prisma: "6" } }),
+  "scripts/vercel-build.mjs": `import { execSync } from "node:child_process";\nif (process.env.VERCEL_ENV === "production") execSync("npm run migrate:deploy", { stdio: "inherit" });\nexecSync("next build");\n`,
+  "prisma/migrations/0000_init/migration.sql": "create table a();",
+  "prisma/migrations/0001_b/migration.sql": "create table b();",
+  "src/app/api/health/route.ts": "export const GET = () => Response.json({ ok: true });",
+  "src/lib/env.ts": "export const url = process.env.DATABASE_URL; const s = process.env['AUTH_SECRET'];",
+  "e2e/login.spec.ts": "const u = process.env.E2E_USER;",
+  "vercel.json": "{}",
+};
+const INLINE_REPO = {
+  "package.json": JSON.stringify({ scripts: { build: "tsx scripts/migrate-on-deploy.ts && next build" }, devDependencies: { "drizzle-kit": "1" } }),
+  "scripts/migrate-on-deploy.ts": `import { migrate } from "drizzle-orm/node-postgres/migrator";\nawait migrate(db, { migrationsFolder: "drizzle" });`,
+  "drizzle/0000_a.sql": "select 1;",
+  "drizzle/0001_b.sql": "select 1;",
+  "drizzle/0002_c.sql": "select 1;",
+};
+
+describe("PLA-I79-2: moments that exist on the server", () => {
+  test("#1 «Paso propio» is gone; a saved «paso» reads «En la construcción» and still means the deploy migrates", () => {
+    const e = { ...E.newEnv([], "produccion", "Producción", "main"), database: { ...E.newEnv([], "produccion", "Producción", "main").database!, provider: "neon" as const, migrate_when: "paso" as const } };
+    const n = normalizeEnv(e as never);
+    assert.equal(n.database!.migrate_when, "build");
+    assert.equal(E.whoMigrates(n), "deploy");
+    assert.ok(!E.MIGRATE_WHEN.includes("paso" as never));
+    assert.equal(E.newEnv([], "produccion", "P", "main").database!.migrate_when, "build");
+  });
+
+  test("#2 a Vercel environment offers only «En la construcción» and «A mano»; a service on this Mac, «Plania tras publicar» and «A mano»", () => {
+    assert.deepEqual(E.momentsFor({ server: { provider: "vercel", project: null, note: null } }), ["build", "mano"]);
+    assert.deepEqual(E.momentsFor({ server: { provider: "mac_service", project: null, note: null } }), ["llegar", "mano"]);
+    const w = E.entornosWords("es");
+    assert.equal(w.whenOpts.build.name, "En la construcción");
+    assert.equal(w.whenOpts.llegar.name, "Plania tras publicar");
+  });
+
+  test("#3 the build script that migrates is found and shown, through a script file and through an inline command", async () => {
+    const a = fakeGh(BUILD_SCRIPT_REPO);
+    const fa = await RF.readRepoFacts(a.api, "acme/tienda", "main", a.sha, new Date());
+    assert.ok(fa.ok);
+    assert.equal(fa.migrate_in.build!.file, "scripts/vercel-build.mjs");
+    assert.match(fa.migrate_in.build!.line, /migrate:deploy/);
+    assert.equal(fa.migrate_in.start, null, "next start does not migrate");
+    assert.deepEqual(fa.migrations, { dir: "prisma/migrations", count: 2, tool: "prisma", names: ["0000_init", "0001_b"] });
+    assert.deepEqual(fa.health, ["/api/health"]);
+    const b = fakeGh(INLINE_REPO);
+    const fb = await RF.readRepoFacts(b.api, "acme/tienda", "main", b.sha, new Date());
+    assert.ok(fb.ok);
+    assert.equal(fb.migrate_in.build!.file, "package.json › build");
+    assert.match(fb.migrate_in.build!.line, /scripts\/migrate-on-deploy\.ts/);
+    assert.equal(fb.migrations!.count, 3);
+    assert.equal(fb.migrations!.tool, "drizzle");
+  });
+
+  test("a branch that did not move is not read again", async () => {
+    const a = fakeGh(BUILD_SCRIPT_REPO);
+    const first = await RF.readBranches(a.api, "acme/tienda", [{ name: "main", sha: a.sha }], undefined, new Date());
+    const n = a.calls.length;
+    await RF.readBranches(a.api, "acme/tienda", [{ name: "main", sha: a.sha }], first, new Date());
+    assert.equal(a.calls.length, n);
+  });
+
+  test("#3 #4 #5 the screen shows the file, warns when the saved moment disagrees, and the box marks each line", async () => {
+    const a = fakeGh(BUILD_SCRIPT_REPO);
+    const facts = await RF.readRepoFacts(a.api, "acme/tienda", "main", a.sha, new Date());
+    const read = await caminoRead(db, SLUG);
+    const base = E.newEnv([], "produccion", "Producción", "main");
+    const prod = { ...base, server: { provider: "vercel" as const, project: null, note: null }, database: { ...base.database!, provider: "neon" as const, migrate_when: "mano" as const, sql_review: true, approve_destructive: true, backup: "ninguna" as const } };
+    const r = { ...read, discovery: { checked_at: "", took_ms: 0, github: { ok: false, error: "no_token" }, mac: { folder: null, postgres: null, env_example: null, scripts: null, folders: null, migrations: null }, repo: { main: facts } }, config: { ...read.config, envs: [prod] } } as never;
+    const seen = E.detectedWhen(prod, r)!;
+    assert.deepEqual([seen.value, seen.file], ["build", "scripts/vercel-build.mjs"]);
+    const F = C.findings(r, new Date(), "es");
+    const diff = F.find((f) => f.id === `when-differs:${prod.id}`)!;
+    assert.ok(diff, "a warning names the file");
+    assert.match(String(diff.title), /A mano/);
+    assert.match(JSON.stringify(diff), /scripts\/vercel-build\.mjs/);
+    const rec = E.prodRecommended(prod.database, null, seen, "es");
+    const byKey = Object.fromEntries(rec.lines.map((l) => [l.key, l.done]));
+    assert.deepEqual(byKey, { sql: true, approve: true, backup: false, when: false });
+    assert.equal(rec.done, false);
+    assert.equal(rec.patch.migrate_when, "build");
+    assert.match(rec.lines.find((l) => l.key === "when")!.text, /En la construcción \(como hace scripts\/vercel-build\.mjs\)/);
+    // Nothing detected: the moment is never invented and does not hold the box open.
+    const none = E.prodRecommended({ ...prod.database, backup: "proveedor" }, null, null, "es");
+    assert.equal(none.patch.migrate_when, undefined);
+    assert.equal(none.done, true);
+    // Detected and saved agree: the source reads detectado with the file.
+    const agree = { ...prod, database: { ...prod.database, migrate_when: "build" as const } };
+    assert.equal(E.envSources(agree, r, E.detectedOf(agree, r, "es"), "es").when!.kind, "detectado");
+  });
+
+  test("#6 the test copy on this Mac reads «Plania tras publicar», which is what Publicar does", () => {
+    const copy = derivedEnvs({ capture: CAPTURE }).find((e) => e.id === "copia")!;
+    const seen = E.detectedWhen(copy, { discovery: null, settings: { capture: true } } as never)!;
+    assert.equal(seen.value, "llegar");
+    assert.equal(copy.database!.migrate_when, "llegar");
   });
 });
 

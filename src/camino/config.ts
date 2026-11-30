@@ -121,6 +121,12 @@ export function legacyAssumed(e: CaminoEnv): CaminoEnv {
   return { ...e, database: { ...db, data }, assumed };
 }
 
+/** PLA-I79-2: «Paso propio, antes del tráfico» does not exist on the hosts Plania works with: a saved «paso» meant the
+ * deploy migrates (prodMigrationsFromEnv), which is the build. It reads as «build». */
+export function normalizeEnv(e: CaminoEnv): CaminoEnv {
+  return e.database?.migrate_when === "paso" ? { ...e, database: { ...e.database, migrate_when: "build" } } : e;
+}
+
 /** PLA-132: environments saved before the production address was edited only here: the production one with no
  * address shows the older settings.preview_url instead of nothing, until the owner saves one. */
 function withOlderAddress(envs: CaminoEnv[], s: ProjectSettings): CaminoEnv[] {
@@ -146,7 +152,7 @@ export function effectiveConfig(s: ProjectSettings, stored: CaminoConfig, github
     required_checks: stored.required_checks ?? {},
     commits: { ...DEFAULT_COMMITS, ...(stored.commits ?? {}) },
     deps: { ...DEFAULT_DEPS, ...(stored.deps ?? {}) },
-    envs: stored.envs ? withOlderAddress(stored.envs.map(legacyAssumed), s) : derivedEnvs(s),
+    envs: stored.envs ? withOlderAddress(stored.envs.map(legacyAssumed).map(normalizeEnv), s) : derivedEnvs(s),
     connections: stored.connections ?? {},
     source: {
       model: stored.model ? "camino" : release ? "settings" : "default",
