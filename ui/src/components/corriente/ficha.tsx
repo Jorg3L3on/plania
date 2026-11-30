@@ -12,7 +12,8 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 import { useQuery } from "@tanstack/react-query";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
+import { Mando, mandoRowProps } from "./mando";
 import { api, type Decision, type IdeaAnswerInput, type IdeaBuilt, type IdeaDetail, type IdeaNote, type IdeaStop, type OrgProject, type PedidoStop, type PedidoTrailItem } from "@/lib/api";
 import { cardActs, deliveryFor, etapaWord, type CardAct } from "@/lib/etapas";
 import { acceptWords } from "@/lib/evidencia";
@@ -209,7 +210,7 @@ const Empty = ({ title, line, children }: { title: string; line: string; childre
 );
 const eb = (s: IdeaStop, now: number, timeZone?: string, extra?: string) => [selName(s.stop), s.by ? say().delivered(whoName(s.by)) : null, s.at ? dayHm(s.at, now, timeZone) : null, extra].filter(Boolean).join(" · ");
 
-const PlanSteps = ({ titles, chans, links, keys }: { titles: string[]; chans?: Chan[]; links?: FichaLinks; keys?: string[] }) => {
+const PlanSteps = ({ titles, chans, links, keys, mando }: { titles: string[]; chans?: Chan[]; links?: FichaLinks; keys?: string[]; mando?: (key: string, title: string) => ReactNode }) => {
   // Three per column up to four columns; more steps add rows (the panel scrolls inside).
   const w = say();
   const cols = Math.min(4, Math.max(1, Math.ceil(titles.length / 3)));
@@ -228,7 +229,7 @@ const PlanSteps = ({ titles, chans, links, keys }: { titles: string[]; chans?: C
           </>
         );
         return (
-          <li key={k} className={cls}>
+          <li key={k} className={mando && keys ? `${cls} con-mando`.trim() : cls} {...mandoRowProps(mando && keys ? keys[k]! : null)}>
             {links && keys ? (
               <Link to={links.paso(keys[k]!)} className="cor-ficha-paso" data-control="ficha-paso">
                 {inner}
@@ -236,6 +237,7 @@ const PlanSteps = ({ titles, chans, links, keys }: { titles: string[]; chans?: C
             ) : (
               <span className="cor-ficha-paso">{inner}</span>
             )}
+            {mando && keys && mando(keys[k]!, t)}
           </li>
         );
       })}
@@ -354,7 +356,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
       <>
         <Eyebrow links={links}>{[`${selName("construccion")} · ${b.key}`, w.builtDone(b.done, b.total), open.length ? w.prsOpen(open.join(", "), open.length) : null, merged ? w.prsMerged(merged) : null].filter(Boolean).join(" · ")}</Eyebrow>
         {b.steps.length ? (
-          <PlanSteps titles={b.steps.map((s) => s.title)} keys={b.steps.map((s) => s.key)} chans={b.steps.map((s) => (b.published_at ? "fin" : s.status === "Done" || s.status === "Merged" || s.status === "Released" ? "done" : s.etapa === "te_toca" ? "you" : s.etapa && ["construyendo", "en_qa", "en_revision", "devuelto"].includes(s.etapa) ? "live" : "todo"))} links={links} />
+          <PlanSteps titles={b.steps.map((s) => s.title)} keys={b.steps.map((s) => s.key)} chans={b.steps.map((s) => (b.published_at ? "fin" : s.status === "Done" || s.status === "Merged" || s.status === "Released" ? "done" : s.etapa === "te_toca" ? "you" : s.etapa && ["construyendo", "en_qa", "en_revision", "devuelto"].includes(s.etapa) ? "live" : "todo"))} links={links} mando={(key, title) => <Mando slug={slug} k={key} title={title} href={links.paso(key)} acts={acts} />} />
         ) : (
           <p className="cor-text">{w.noSteps}</p>
         )}
@@ -1125,6 +1127,7 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   const w = say();
   const q = useQuery({ queryKey: ["idea", p.slug, k], queryFn: () => api.idea(p.slug, k), refetchInterval: 15_000 });
   const d = q.data;
+  const here = useLocation();
   const [state, setUi] = useState<Ui | null>(null);
   // The first read decides where it opens; from then on the owner's clicks do.
   const ui = state ?? (d ? initialUi(d) : null);
@@ -1191,6 +1194,7 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
             {ideaName(d.summary || d.title) || d.title}
           </h2>
         </div>
+        <Mando slug={p.slug} k={d.built?.key ?? d.key} title={ideaName(d.summary || d.title) || d.title} href={`${here.pathname}${here.search}`} acts={acts} trigger="label" />
         <Btn kind="quiet" small aria-pressed={ui.sub === "recorrido"} onClick={() => set({ sub: ui.sub === "recorrido" ? "entrega" : "recorrido" })} data-control="ficha-recorrido">
           {w.trail}
         </Btn>

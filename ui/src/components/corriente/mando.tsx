@@ -1,0 +1,439 @@
+// PLA-I80-1 (PLA-IDEA41): El mando, every action on an item from wherever it is seen. One menu, opened from a Todo
+// row («⋯», right click or «.»), from the ficha («Acciones») and from each of its steps («⋯»). What it offers comes
+// from lib/mando.ts; a disallowed action shows dimmed with its reason. Writes go through the screen's PATCH route
+// (status, priority, reason, the version read when the menu opened), a request's Descartar and today's calls (Hacer
+// primero, a note); each status change can be undone from its toast.
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Popover } from "radix-ui";
+import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+import { words } from "@/lib/i18n";
+import { MANDO_WORDS } from "@/lib/mando-words";
+import { PRIORITIES, actionsOf, chipsOf, firstStep, hasPriority, keyOf, postponeTo, reasonOk, reopenTo, stepsOf, type Action, type MandoItem, type MandoKind } from "@/lib/mando";
+import type { TaskDetail } from "@/lib/types";
+import type { CorrienteActs } from "./acts";
+
+const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
+
+type View = "menu" | "discard" | "reopen" | "block" | "note";
+type Move = { key: string; from: string; note?: string | null };
+
+const say = () => words(MANDO_WORDS);
+const refusal = (e: unknown) => {
+  const w = say();
+  if (e instanceof ApiError) return w.refused[e.code] ?? (typeof e.detail?.hint === "string" && e.status === 409 ? e.detail.hint : w.failed);
+  return w.failed;
+};
+
+const kindOf = (t: Pick<TaskDetail, "kind">): MandoKind => (t.kind === "initiative" ? "initiative" : t.kind === "idea" ? "idea" : "ticket");
+
+/** The writes, one item at a time. Each re-reads what it moves, so the version is always the one just read. */
+function useMandoWrites(slug: string, acts: CorrienteActs) {
+  const client = useQueryClient();
+  const refresh = () => {
+    acts.refresh();
+    void client.invalidateQueries({ queryKey: ["project", slug] });
+  };
+  const patch = async (key: string, body: { status?: string; priority?: string; note?: string; reason?: string }) => {
+    const t = await api.task(slug, key);
+    return api.patchTask(slug, key, { ...body, version: t.version });
+  };
+  // Undo puts every moved item back, the parent first, each with the undo reason when it leaves or enters a close.
+  const undo = (label: string, moves: Move[]) => {
+    const w = say();
+    void (async () => {
+      // Each item is put back on its own: one refusal (a check reopened meanwhile) does not keep the others closed.
+      const left: string[] = [];
+      let why: unknown = null;
+      for (const m of moves)
+        await patch(m.key, { status: m.from, reason: w.undoReason, ...(m.from === "Blocked" && m.note ? { note: m.note } : {}) }).catch((e: unknown) => {
+          left.push(m.key);
+          why ??= e;
+        });
+      if (left.length) toast.error(w.undoPartial(left.join(", "), refusal(why)));
+      else toast(w.undone(label));
+      refresh();
+    })();
+  };
+  const done = (said: string, moves: Move[] | null) => {
+    if (moves?.length) toast(said, { duration: 10_000, action: { label: say().undo, onClick: () => undo(moves[0]!.key, moves) } });
+    else toast(said);
+    refresh();
+  };
+  return {
+    refresh,
+    async status(item: MandoItem, to: string, note?: string) {
+      await api.patchTask(slug, item.key, { status: to, version: item.version, ...(note ? { note } : {}) });
+      done(say().moved(item.key, say().status[to] ?? to), [{ key: item.key, from: item.status, note: item.blocked_note }]);
+    },
+    async priority(item: MandoItem, p: string) {
+      await api.patchTask(slug, item.key, { priority: p, version: item.version });
+      done(say().priorityTo(item.key, p), null);
+    },
+    async discard(item: MandoItem, reason: string) {
+      const moves: Move[] = [{ key: item.key, from: item.status }];
+      if (item.kind === "idea") {
+        await api.pedidoAct(slug, item.key, "descartar", reason);
+      } else {
+        // An initiative closes only once each step is closed. Work on main closes as Done first (the step most likely
+        // to be refused), then the open steps are discarded, then the initiative. A refusal puts back what moved.
+        const steps = stepsOf(item);
+        const from = new Map((item.children ?? []).map((c) => [c.key, c.status]));
+        const moved: Move[] = [];
+        try {
+          for (const k of steps.done) {
+            await patch(k, { status: "Done" });
+            moved.push({ key: k, from: from.get(k)! });
+          }
+          for (const k of steps.discard) {
+            await patch(k, { status: "Won't do", reason });
+            moved.push({ key: k, from: from.get(k)! });
+          }
+          await patch(item.key, { status: "Won't do", reason });
+        } catch (e) {
+          for (const m of moved.reverse()) await patch(m.key, { status: m.from, reason: say().undoReason }).catch(() => undefined);
+          throw e;
+        }
+        moves.push(...moved);
+      }
+      done(say().discarded(item.key, moves.length - 1), moves);
+    },
+    async reopen(item: MandoItem, reason: string) {
+      await api.patchTask(slug, item.key, { status: reopenTo(item.kind), reason, version: item.version });
+      done(say().reopened(item.key), null);
+    },
+  };
+}
+
+/** The item as the menu needs it, read when the menu opens (an initiative's steps too). */
+function useItem(slug: string, k: string, open: boolean): { item: MandoItem | null; error: boolean } {
+  const q = useQuery({ queryKey: ["task", slug, k], queryFn: () => api.task(slug, k), enabled: open, staleTime: 0 });
+  const t = q.data;
+  const kids = useQueries({
+    queries: (open && t?.kind === "initiative" ? t.child_keys : []).map((ck) => ({ queryKey: ["task", slug, ck], queryFn: () => api.task(slug, ck), staleTime: 0 })),
+  });
+  if (q.isError || kids.some((x) => x.isError)) return { item: null, error: true };
+  if (!t || kids.some((x) => !x.data)) return { item: null, error: false };
+  return {
+    item: {
+      key: t.key,
+      kind: kindOf(t),
+      title: t.title,
+      status: t.status,
+      priority: t.priority,
+      version: t.version,
+      blocked_note: t.blocked_note,
+      ...(t.kind === "initiative" ? { children: kids.map((x) => ({ key: x.data!.key, status: x.data!.status, open_checks: x.data!.checks.filter((c) => !c.done && !c.waived).length })) } : {}),
+    },
+    error: false,
+  };
+}
+
+/** A one-line reason form: the line, quick picks, then Volver and the action. */
+const LineForm = ({ id, label, placeholder, picks, value, onChange, children, busy, submit, onBack, danger }: { id: string; label: string; placeholder: string; picks?: string[]; value: string; onChange: (v: string) => void; children?: ReactNode; busy: boolean; submit: string; onBack: () => void; danger?: boolean }) => {
+  const w = say();
+  return (
+    <>
+      <label htmlFor={id} className="cor-label">
+        {label}
+      </label>
+      <input id={id} className="cor-mando-input" autoFocus value={value} maxLength={500} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} data-control="mando-motivo" />
+      {picks && (
+        <div className="cor-mando-picks">
+          {picks.map((p) => (
+            <button key={p} type="button" className="cor-mando-chip" onClick={() => onChange(p)} data-control="mando-motivo-rapido">
+              {p}
+            </button>
+          ))}
+        </div>
+      )}
+      {children}
+      <div className="cor-mando-foot">
+        <button type="button" className="cor-btn quiet small" onClick={onBack} data-control="mando-volver">
+          {w.back}
+        </button>
+        <button type="submit" className={cls("cor-btn small", danger ? "danger" : "primary")} disabled={busy || !reasonOk(value)} data-control="mando-confirmar">
+          {busy ? w.working : submit}
+        </button>
+      </div>
+    </>
+  );
+};
+
+export type MandoTrigger = "dots" | "label";
+
+/** The menu and its trigger. `href` is the item's address on this screen (Copiar enlace). */
+export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "end" }: { slug: string; k: string; title: string; href: string; acts: CorrienteActs; trigger?: MandoTrigger; align?: "start" | "end" }) => {
+  const w = say();
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<View>("menu");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const back = useRef<HTMLElement | null>(null);
+  const { item, error } = useItem(slug, k, open);
+  const writes = useMandoWrites(slug, acts);
+  useEffect(() => {
+    if (!open) {
+      setView("menu");
+      setText("");
+    }
+  }, [open]);
+  // Back from a form, focus lands on the menu again (the button that had it is gone), so its keys keep working.
+  const content = useRef<HTMLDivElement>(null);
+  const was = useRef<View>("menu");
+  useEffect(() => {
+    if (view === "menu" && was.current !== "menu") content.current?.querySelector<HTMLElement>(".cor-mando-item:not([aria-disabled]), .cor-mando-chip")?.focus();
+    was.current = view;
+  }, [view]);
+
+  const go = (fn: () => Promise<unknown>, close = true) => {
+    setBusy(true);
+    fn()
+      .then(() => close && setOpen(false))
+      .catch((e: unknown) => {
+        toast.error(refusal(e));
+        writes.refresh();
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const doAction = (a: Action) => {
+    if (!item || a.why || busy) return;
+    switch (a.id) {
+      case "first": {
+        const step = item.kind === "initiative" ? firstStep(item) : item.key;
+        if (step) acts.pickNext(slug, step);
+        return setOpen(false);
+      }
+      case "postpone":
+        return go(() => writes.status(item, postponeTo(item.kind)));
+      case "note":
+        return setView("note");
+      case "copy":
+        return void navigator.clipboard.writeText(new URL(href, window.location.origin).href).then(
+          () => toast(w.copied),
+          () => toast.error(w.copyFailed),
+        ).finally(() => setOpen(false));
+      case "discard":
+        return setView("discard");
+      case "reopen":
+        return setView("reopen");
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (view !== "menu" || !item || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+    if ((e.target as HTMLElement).closest("input, textarea")) return;
+    const a = keyOf(item, e.key);
+    if (!a) return;
+    e.preventDefault();
+    doAction(a);
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!item || !reasonOk(text) || busy) return;
+    const line = text.trim();
+    if (view === "discard") go(() => writes.discard(item, line));
+    else if (view === "reopen") go(() => writes.reopen(item, line));
+    else if (view === "block") go(() => writes.status(item, "Blocked", line));
+    else if (view === "note") {
+      acts.note(slug, item.key, line);
+      setOpen(false);
+    }
+  };
+
+  const label = w.open(title);
+  const steps = item ? stepsOf(item) : null;
+  const chips = item ? chipsOf(item) : [];
+  const actions = item ? actionsOf(item) : [];
+  const dimmedChips = [...new Set(chips.filter((c) => c.why).map((c) => c.why!))];
+  const nowLabel = item && chips.length && !chips.some((c) => c.on) ? w.now(w.status[item.status] ?? item.status) : null;
+
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(o) => {
+        if (o) back.current = (document.activeElement as HTMLElement | null) ?? null;
+        setOpen(o);
+      }}
+    >
+      <Popover.Trigger asChild>
+        {trigger === "label" ? (
+          <button type="button" className="cor-btn small cor-mando-label" aria-label={label} data-mando-trigger={k} data-control="mando-abrir">
+            {w.actions}
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+              <path d="M3 4.5l3 3 3-3" />
+            </svg>
+          </button>
+        ) : (
+          <button type="button" className="cor-mando-dots" aria-label={label} data-mando-trigger={k} data-control="mando-abrir">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="currentColor" aria-hidden>
+              <circle cx="4" cy="9" r="1.6" />
+              <circle cx="9" cy="9" r="1.6" />
+              <circle cx="14" cy="9" r="1.6" />
+            </svg>
+          </button>
+        )}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          ref={content}
+          className="cor-portal cor-mando"
+          align={align}
+          side="bottom"
+          sideOffset={6}
+          collisionPadding={12}
+          aria-label={label}
+          onKeyDown={onKeyDown}
+          onCloseAutoFocus={(e) => {
+            // Focus goes back where it was when the menu opened: the row for «.», the button for a click.
+            const el = back.current;
+            if (el && el.isConnected && el !== document.body) {
+              e.preventDefault();
+              el.focus();
+            }
+          }}
+          data-mando={k}
+        >
+          <div className="cor-mando-head">
+            <span className="cor-label">
+              {item ? w.kind[item.kind] : ""} <span className="cor-key">{k}</span>
+            </span>
+            <b className="cor-mando-title">{item?.title ?? title}</b>
+          </div>
+          {error ? (
+            <p className="cor-state bad cor-mando-pad" role="alert">
+              {w.readFailed}
+            </p>
+          ) : !item ? (
+            <p className="cor-muted cor-mando-pad" role="status" aria-busy="true">
+              {w.reading}
+            </p>
+          ) : view === "menu" ? (
+            <div className="cor-mando-body" data-view="menu">
+              {chips.length > 0 && (
+                <div className="cor-mando-sec">
+                  <span className="cor-label" id={`mando-mover-${k}`}>
+                    {w.moveTo}
+                    {nowLabel && <span className="cor-mando-now"> · {nowLabel}</span>}
+                  </span>
+                  <div className="cor-mando-picks" role="group" aria-labelledby={`mando-mover-${k}`}>
+                    {chips.map((c) => (
+                      <button
+                        key={c.status}
+                        type="button"
+                        className="cor-mando-chip"
+                        aria-pressed={c.on}
+                        aria-disabled={!!c.why || undefined}
+                        title={c.why ?? undefined}
+                        disabled={busy}
+                        onClick={() => {
+                          if (c.on || c.why) return;
+                          if (c.asks === "note") setView("block");
+                          else go(() => writes.status(item, c.status));
+                        }}
+                        data-control={`mando-estado-${c.status.toLowerCase().replace(/[^a-z]+/g, "-")}`}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                  {dimmedChips.map((x) => (
+                    <span key={x} className="cor-mando-why">
+                      {x}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {hasPriority(item) && (
+                <div className="cor-mando-sec">
+                  <span className="cor-label" id={`mando-prio-${k}`}>
+                    {w.priority}
+                  </span>
+                  <div className="cor-mando-picks" role="group" aria-labelledby={`mando-prio-${k}`}>
+                    {PRIORITIES.map((p) => (
+                      <button key={p} type="button" className="cor-mando-chip mono" aria-pressed={p === item.priority} disabled={busy} onClick={() => p !== item.priority && go(() => writes.priority(item, p))} data-control={`mando-prioridad-${p}`}>
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="cor-mando-list">
+                {actions.map((a) => (
+                  <button key={a.id} type="button" className={cls("cor-mando-item", a.danger && "danger")} aria-disabled={!!a.why || undefined} disabled={busy} onClick={() => doAction(a)} aria-keyshortcuts={a.key} data-control={`mando-${a.id}`}>
+                    <span className="cor-mando-item-t">
+                      {a.label}
+                      {a.why && <span className="cor-mando-why">{a.why}</span>}
+                    </span>
+                    <kbd aria-hidden>{a.key}</kbd>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <form className="cor-mando-body cor-mando-form" onSubmit={submit} data-view={view}>
+              {view === "discard" && (
+                <>
+                  <b className="cor-mando-sub">{w.discardTitle(item.key)}</b>
+                  <p className="cor-mando-line">{w.discardLine[item.kind]}</p>
+                  {steps && steps.discard.length + steps.done.length > 0 && (
+                    <p className="cor-mando-line" data-mando-pasos={steps.discard.length + steps.done.length}>
+                      {w.stepsMustGo(steps.discard.length + steps.done.length)}
+                      {steps.done.length > 0 && ` ${w.landedClose(steps.done.length)}`}
+                    </p>
+                  )}
+                  <LineForm id={`mando-why-${k}`} label={w.whyLabel} placeholder={w.whyPlaceholder} picks={w.discardPicks} value={text} onChange={setText} busy={busy} submit={w.discard} onBack={() => setView("menu")} danger />
+                  <span className="cor-mando-hint">{w.undoHint}</span>
+                </>
+              )}
+              {view === "reopen" && (
+                <>
+                  <b className="cor-mando-sub">{w.reopenTitle(item.key)}</b>
+                  <p className="cor-mando-line">{w.reopenLine(w.status[reopenTo(item.kind)] ?? reopenTo(item.kind))}</p>
+                  <LineForm id={`mando-why-${k}`} label={w.whyLabel} placeholder={w.whyPlaceholder} picks={w.reopenPicks} value={text} onChange={setText} busy={busy} submit={w.reopen} onBack={() => setView("menu")} />
+                </>
+              )}
+              {view === "block" && (
+                <>
+                  <b className="cor-mando-sub">{w.blockTitle(item.key)}</b>
+                  <LineForm id={`mando-why-${k}`} label={w.blockLabel} placeholder={w.blockPlaceholder} value={text} onChange={setText} busy={busy} submit={w.block} onBack={() => setView("menu")} />
+                </>
+              )}
+              {view === "note" && (
+                <>
+                  <b className="cor-mando-sub">{w.noteTitle}</b>
+                  <LineForm id={`mando-why-${k}`} label={w.noteLabel} placeholder={w.notePlaceholder} value={text} onChange={setText} busy={busy} submit={w.send} onBack={() => setView("menu")} />
+                </>
+              )}
+            </form>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+};
+
+/** PLA-I80-1: a row opens its menu with «.» (while it or something in it has focus) or a right click. */
+export const mandoRowProps = (k: string | null) =>
+  !k
+    ? {}
+    : {
+        onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+          if (e.key !== "." || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
+          const t = e.currentTarget.querySelector<HTMLButtonElement>(`[data-mando-trigger="${CSS.escape(k)}"]`);
+          if (!t) return;
+          e.preventDefault();
+          // Radix opens on pointer or click; keep focus where it is so Esc brings it back here.
+          t.click();
+        },
+        onContextMenu: (e: MouseEvent<HTMLElement>) => {
+          if ((e.target as HTMLElement).closest("a[href^='http'], input, textarea")) return;
+          const t = e.currentTarget.querySelector<HTMLButtonElement>(`[data-mando-trigger="${CSS.escape(k)}"]`);
+          if (!t) return;
+          e.preventDefault();
+          t.click();
+        },
+      };

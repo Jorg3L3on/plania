@@ -15,6 +15,7 @@ import { LOCALE } from "@/lib/locale";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { TODO_WORDS } from "@/lib/todo-words";
 import { TramosBoton, TramosHoja } from "./tramos";
+import { mandoRowProps } from "./mando";
 import { tramoWords } from "@/lib/tramo";
 
 export type TodoLinks = {
@@ -92,7 +93,7 @@ export type Lado = { open: string | null; onPaso: (key: string) => void };
 /** PLA-I3-7: an initiative's steps on a phone: one control on its card, and the sheet it opens. */
 type Tramos = { open: string | null; onOpen: (key: string) => void };
 
-const Row = ({ c, links, act, lado, tramos }: { c: Cosa; links: TodoLinks; act?: ReactNode; lado?: Lado; tramos?: Tramos }) => {
+const Row = ({ c, links, act, mando, lado, tramos }: { c: Cosa; links: TodoLinks; act?: ReactNode; mando?: ReactNode; lado?: Lado; tramos?: Tramos }) => {
   const toca = c.grupo === "toca";
   const navigate = useNavigate();
   const paso = links.paso;
@@ -101,7 +102,7 @@ const Row = ({ c, links, act, lado, tramos }: { c: Cosa; links: TodoLinks; act?:
   // PLA-I3-7: drawn only at 639 px and under (corriente.css), where it takes the thread's place.
   const control = !!paso && !!tramos && c.tipo === "iniciativa" && c.hilo.tramos.length > 0;
   return (
-    <li className={cls("cor-cosa", toca && "you", c.grupo === "mueve" && "liv")} data-cosa={c.key} data-grupo={c.grupo}>
+    <li className={cls("cor-cosa", toca && "you", c.grupo === "mueve" && "liv")} data-cosa={c.key} data-grupo={c.grupo} {...mandoRowProps(mando ? c.key : null)}>
       <Link to={links.open(c)} className="cor-cosa-nm" data-control="abrir-cosa">
         <span className="cor-cosa-ids">
           <Label tone={toca ? "amber" : undefined}>{tipoName(c.tipo)}</Label>
@@ -126,7 +127,14 @@ const Row = ({ c, links, act, lado, tramos }: { c: Cosa; links: TodoLinks; act?:
             </span>
           )}
         </span>
-        {act}
+        {mando ? (
+          <span className="cor-cosa-acts">
+            {act}
+            {mando}
+          </span>
+        ) : (
+          act
+        )}
       </div>
     </li>
   );
@@ -182,6 +190,7 @@ export const TodoList = ({
   timeZone,
   companyPaused,
   actOf,
+  mandoOf,
   plan,
   lado,
 }: {
@@ -191,6 +200,8 @@ export const TodoList = ({
   timeZone?: string;
   companyPaused: boolean;
   actOf?: (c: Cosa) => ReactNode;
+  /** PLA-I80-1: El mando on a row (null: none for this kind of row). */
+  mandoOf?: (c: Cosa) => ReactNode;
   lado?: Lado;
   /** PLA-I64-5: the empty project's «Arma el plan» (null: not offered, e.g. a plan is already asked for). */
   plan?: ReactNode;
@@ -306,7 +317,7 @@ export const TodoList = ({
             {k > 0 && (
               <ul>
                 {g.cosas.slice(0, k).map((c) => (
-                  <Row key={c.key} c={c} links={links} act={actOf?.(c)} lado={lado} tramos={tramos} />
+                  <Row key={c.key} c={c} links={links} act={actOf?.(c)} mando={mandoOf?.(c)} lado={lado} tramos={tramos} />
                 ))}
               </ul>
             )}
@@ -366,6 +377,7 @@ export const Todo = ({
   timeZone,
   companyPaused,
   actOf,
+  mandoOf,
   top,
   bottom,
   plan,
@@ -378,6 +390,7 @@ export const Todo = ({
   timeZone?: string;
   companyPaused: boolean;
   actOf?: (c: Cosa, cosas: Cosas) => ReactNode;
+  mandoOf?: (c: Cosa) => ReactNode;
   top?: (cosas: Cosas) => ReactNode;
   bottom?: (cosas: Cosas) => ReactNode;
   plan?: ReactNode;
@@ -398,7 +411,7 @@ export const Todo = ({
               <ReadError what={w.readWhat} onRetry={() => void f.refetch()} />
             </div>
           ) : null}
-          {f.isLoading ? <div className="cor-skel" role="status" style={{ height: 320, margin: "8px 0" }} aria-busy="true" aria-label={w.reading} /> : <TodoList p={p} cosas={cosas} links={links} timeZone={timeZone} companyPaused={companyPaused} actOf={actOf ? (c) => actOf(c, cosas) : undefined} plan={plan} lado={lado} />}
+          {f.isLoading ? <div className="cor-skel" role="status" style={{ height: 320, margin: "8px 0" }} aria-busy="true" aria-label={w.reading} /> : <TodoList p={p} cosas={cosas} links={links} timeZone={timeZone} companyPaused={companyPaused} actOf={actOf ? (c) => actOf(c, cosas) : undefined} mandoOf={mandoOf} plan={plan} lado={lado} />}
         </div>
         {panel?.(cosas)}
       </div>
