@@ -26,6 +26,7 @@ import {
   type WriteWarning,
 } from "./queries.js";
 import { stackedOn } from "../runner/stack.js";
+import { branchRoles } from "../camino/roles.js";
 import { planDefaults } from "./plan-step.js";
 import { defineWords, say } from "../words.js";
 import { parseBlockers, promoteUnblocked, replaceBlockers, resolveTaskBlockers, unsatisfiedBlockers, type BlockerInput } from "./blockers.js";
@@ -307,7 +308,9 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
     kind === "initiative"
       ? {
           ...common,
-          baseBranch: input.base_branch ?? "main",
+          // PLA-213: without a base, an initiative starts where the project's work collects (its integration branch,
+          // e.g. sandbox), not on main: a step under main never starts.
+          baseBranch: input.base_branch ?? (await branchRoles(tx as never, p)).integration ?? "main",
           nextAction: input.next_action ?? "",
           branch: integrationBranch ?? null,
           stateNote: input.state_note ?? "",

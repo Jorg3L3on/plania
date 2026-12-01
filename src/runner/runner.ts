@@ -42,7 +42,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, QA_DENY_RULES, TRIAL_DENY_RULES, BUILDER_ALLOW_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, TRIAL_DENY_RULES, BUILDER_ALLOW_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
 import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } from "./conexiones.js";
 import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
@@ -305,11 +305,17 @@ async function projectOfAgent(db: Q, agent: Agent): Promise<Project | null> {
 }
 
 async function taskBranchInfo(db: Q, projectId: string, key: string): Promise<{ id: string | null; branch: string | null; base: string | null }> {
-  const rows = await db.execute<{ id: string | null; branch: string | null; base: string | null }>(sql`
-    select t.id as id, t.branch as branch, coalesce(t.base_branch, p.base_branch) as base
+  const rows = await db.execute<{ id: string | null; branch: string | null; own: string | null; inherited: string | null }>(sql`
+    select t.id as id, t.branch as branch, t.base_branch as own, p.base_branch as inherited
     from tasks t left join tasks p on p.id = t.parent_id
     where t.project_id = ${projectId} and t.key = ${key} limit 1`);
-  return rows.rows[0] ?? { id: null, branch: null, base: null };
+  const r = rows.rows[0];
+  if (!r) return { id: null, branch: null, base: null };
+  // PLA-213 (guided test 4): an initiative made without a base got «main» by default, and every step under it failed
+  // «base not allowed» before it started, with nothing to tell the owner. A protected base a step only inherits is
+  // that old default: the step starts from the project's start branch. A base set on the step itself still counts.
+  const inherited = r.inherited && (PROTECTED_BRANCHES as readonly string[]).includes(r.inherited.replace(/^origin\//, "")) ? null : r.inherited;
+  return { id: r.id, branch: r.branch, base: r.own ?? inherited };
 }
 
 // PLA-89: Research and Artist are woken for an idea's stage (research, design). A wake queued for a stage the idea
