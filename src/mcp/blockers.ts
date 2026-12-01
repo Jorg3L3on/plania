@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { blockers, envCommits, envStates, events, projectMetrics, projects, taskAliases, taskBlockers, tasks, type Actor, type Task } from "../db/schema.js";
 import { ToolError } from "./errors.js";
+import { LANDED, ST, sqlNotIn } from "../state/status.js";
 import { gatingSql, isGating } from "./owner-lines.js";
 import { SYSTEM_ACTOR, iso, type Emit, type Q } from "./tx.js";
 import { neutralAssignee } from "../owner.js";
@@ -303,17 +304,17 @@ const apilarOn = sql`coalesce((select pp.settings->'velocidad'->>'apilar' from $
 // PLA-214 (guided test 4): an initiative is building once it is Active or Shipping, or, still in Planning, once the
 // owner said «Constrúyelo» to the idea it came from (PLA-164's rule): a PO that never moved it to Active left every
 // step after the first in Backlog.
-const initiativeBuilding = sql`exists (select 1 from ${tasks} i where i.id = ${tasks.parentId} and (i.status in ('Active', 'Shipping')
-  or (i.status = 'Planning' and exists (select 1 from ${tasks} idea where idea.project_id = i.project_id and idea.kind = 'idea'
+const initiativeBuilding = sql`exists (select 1 from ${tasks} i where i.id = ${tasks.parentId} and (i.status in (${ST.active}, ${ST.shipping})
+  or (i.status = ${ST.planning} and exists (select 1 from ${tasks} idea where idea.project_id = i.project_id and idea.kind = 'idea'
     and idea.promoted_to = i.key and exists (select 1 from ${events} e where e.task_id = idea.id and e.type = 'pedido.construir')))))`;
 // PLA-214: a plan step filed with no «waits for» at all (the PO skipped the plan's depends_on) waits on the steps
 // before it by phase: it goes Ready once every lower-phase step of its initiative has landed.
-const phaseChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backlog' and ${tasks.statusChangedAt} is null
+const phaseChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = ${ST.backlog} and ${tasks.statusChangedAt} is null
   and ${tasks.phase} is not null and ${initiativeBuilding}
   and not exists (select 1 from ${taskBlockers} tb where tb.task_id = ${tasks.id})
   and exists (select 1 from ${tasks} s where s.parent_id = ${tasks.parentId} and s.kind = 'ticket' and s.phase < ${tasks.phase})
   and not exists (select 1 from ${tasks} s where s.parent_id = ${tasks.parentId} and s.kind = 'ticket' and s.phase < ${tasks.phase}
-    and s.status not in ('Merged', 'Released', 'Done', 'Won''t do'))
+    and ${sqlNotIn(sql`s.status`, [...LANDED, ST.wontDo])})
   and not ${hasUnsatisfiedBlocker(tasks.id)})`;
 const linkedChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backlog' and ${tasks.statusChangedAt} is null
   and ${initiativeBuilding}

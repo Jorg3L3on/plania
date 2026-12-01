@@ -54,7 +54,7 @@ const ALLOW: Record<string, number> = {
   "src/maquinas/sobrantes.ts": 7,
   "src/mcp/agent-surface.ts": 5,
   "src/mcp/audit.ts": 26,
-  "src/mcp/blockers.ts": 29,
+  "src/mcp/blockers.ts": 27,
   "src/mcp/branches.ts": 2,
   "src/mcp/ceo-signals.ts": 19,
   "src/mcp/goals.ts": 1,
