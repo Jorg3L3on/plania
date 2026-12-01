@@ -393,8 +393,10 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
             );
           })()}
           {d.state ? (
-            <p className="cor-state ok" data-state={d.state.action}>
-              ✓ {stateText(d.state)}
+            // PLA-I82-27: a delivery Plania sent back to be brought up to date is not done: no check mark.
+            <p className={`cor-state ${d.state.result?.conflict ? "amber" : "ok"}`} data-state={d.state.action} data-conflict={d.state.result?.conflict ? "" : undefined}>
+              {d.state.result?.conflict ? "" : "✓ "}
+              {stateText(d.state)}
             </p>
           ) : (
             <>

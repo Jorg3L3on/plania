@@ -57,14 +57,22 @@ export function useCorrienteActs() {
       // PLA-I82-20 (guided test 4): an accepted delivery was still offered on the open view.
       if (v.d.project && (v.input.action === "aceptar" || v.input.action === "fusionar")) void refreshAfter(client, "aceptar", v.d.project);
     },
-    onError: (e, v) =>
+    onError: (e, v) => {
+      // PLA-I82-27 (guided test 4): a PR that clashes goes back to Taller; the card stays and says so (the server
+      // closed the message the same way), instead of an error or a card that vanishes on the next read.
+      if (e instanceof ApiError && e.code === "MERGE_CONFLICT") {
+        setActed((a) => ({ ...a, [v.d.id]: { ...v.d, state: { action: "cambios", at: new Date().toISOString(), result: { conflict: true, by: "plania" } }, actions: [] } }));
+        refresh();
+        return;
+      }
       setErrors((x) => ({
         ...x,
         [v.d.id]:
           e instanceof ApiError
             ? (w.decisionRefusal[e.code] ?? ((e.code.startsWith("FILE_") || e.code === "NOT_WOKEN" || e.code === "NO_OWNER") && typeof e.detail.hint === "string" ? e.detail.hint : w.decisionFailed(e.code)))
             : w.sleepy,
-      })),
+      }));
+    },
     onSettled: () => setBusy(null),
   });
   const decide = (d: Decision, input: DecisionInput, key: string = input.action) => act.mutate({ d, input, key });
