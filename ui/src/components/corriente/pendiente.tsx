@@ -348,7 +348,8 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
   const release = releaseText(d);
   const fileStep = d.file_step && d.actions.includes("aplicar") ? (d as Decision & { file_step: NonNullable<Decision["file_step"]> }) : null;
   const failed = delivery && d.actions.includes("verificar") && !!d.hold && !d.verify;
-  const title = d.ref && (delivery || d.kind === "action" || d.kind === "step") ? `${d.ref} · ${d.title}` : d.title;
+  // PLA-I82-8 (guided test 4): the owner reads the work by its title; ticket keys stay off the card (CLAUDE.md rule 9).
+  const title = d.title;
   const w = words(PENDIENTE_WORDS);
   const why = delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
   return (
@@ -500,7 +501,7 @@ export const PendienteRow = ({ d, p, onOpen }: { d: Decision; p: OrgProject | nu
     <You small />
     {p && <Logo slug={p.slug} title={p.title} size="sm" />}
     <div className="cor-pend-text">
-      <span className="cor-pend-title cor-ellipsis">{d.ref && isDelivery(d) ? `${d.ref} · ${d.title}` : d.title}</span>
+      <span className="cor-pend-title cor-ellipsis">{d.title}</span>
       <span className="cor-cap">{[p?.title, kindWord(d)].filter(Boolean).join(" · ")}</span>
     </div>
     {d.hold && <span className="cor-hold">{d.hold}</span>}

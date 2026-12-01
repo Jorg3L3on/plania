@@ -11,7 +11,7 @@ import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
 import { firstVista, isBlind, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
-import { Btn, Key, Label, Opt, ReadError, You } from "./parts";
+import { Btn, Label, Opt, ReadError, You } from "./parts";
 import { AutoSwitches } from "./pendiente";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useQuery } from "@tanstack/react-query";
@@ -332,7 +332,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             {w.back}
           </Link>
           <You />
-          {d.ref && <Key>{d.ref}</Key>}
+          {/* PLA-I82-8: no ticket key in the owner's heading. */}
           <h2 className="cor-ellipsis" title={d.title}>
             {d.title}
           </h2>
