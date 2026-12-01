@@ -52,6 +52,8 @@ const ROWS: [string, Partial<TurnInput>, string][] = [
   ["CI runs on its PR", { status: "In review", etapa: "en_revision", ci: "pending", statusChangedAt: ago(10) }, "outside:ci"],
   ["it waits for a set time", { workable: false, typed: { type: "time_after", at: new Date(NOW.getTime() + 3_600_000).toISOString(), text: null } }, "outside:time"],
   ["merged, waiting for the deploy", { status: "Merged", etapa: "integrado", statusChangedAt: ago(10) }, "outside:deploy"],
+  ["merged on a project that publishes by branch (PLA-207)", { status: "Merged", etapa: "integrado", statusChangedAt: ago(600), release: "publish" }, "owner:publish"],
+  ["merged on a trunk project with no deploy (PLA-207)", { status: "Merged", etapa: "integrado", statusChangedAt: ago(10), release: "branch" }, "outside:close"],
   ["released, waiting for Plania to close it", { status: "Released", etapa: "publicado", statusChangedAt: ago(10) }, "outside:close"],
   ["its PR merged, the poller has not moved it", { status: "In review", etapa: "integrado", statusChangedAt: ago(5) }, "outside:merge"],
   ["its newest run could not start", { couldNotStart: "fail: worktree: no repo" }, "failed"],
