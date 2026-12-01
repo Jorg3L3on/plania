@@ -140,6 +140,46 @@ export const workerCapacity = (env: NodeJS.ProcessEnv = process.env): number => 
 
 export type MachineFacts = { freeMb: number; freeDiskGb: number };
 
+// PLA-I82-1 (guided test 4): an 8 GB Mac ran builds one at a time for hours under the memory floor while Motores said
+// «8 a la vez». What this machine holds now, from the same rule admission uses (runner.ts admit): with a run live, no
+// more start while free memory is under the floor or free disk under its floor. RUN_MB is a run's usual share of
+// memory (the same figure workerCapacity uses), so the count is an estimate; the floor stays the guard.
+export const RUN_MB = 400;
+export type MachineRoom = {
+  /** How many runs at once this machine holds now (live ones included), never above its capacity. */
+  holds: number;
+  live: number;
+  capacity: number;
+  free_mb: number;
+  min_free_mb: number;
+  free_disk_gb: number;
+  min_free_disk_gb: number;
+  /** What is short now, if anything. */
+  short: "memory" | "disk" | null;
+};
+export function machineRoom(f: MachineFacts, live: number, capacity: number, minFreeMb: number, minFreeDiskGb: number): MachineRoom {
+  const short = f.freeDiskGb < minFreeDiskGb ? "disk" : f.freeMb < minFreeMb ? "memory" : null;
+  // Short: what is live stays, and one may start when nothing is live (admission never holds the first run).
+  // Room: one more starts now, and each RUN_MB above the floor is room for one more after it.
+  const extra = short ? (live === 0 ? 1 : 0) : 1 + (Number.isFinite(f.freeMb) ? Math.floor((f.freeMb - minFreeMb) / RUN_MB) : capacity);
+  return {
+    holds: Math.max(Math.min(capacity, live + extra), Math.min(live, capacity)),
+    live,
+    capacity,
+    free_mb: Math.round(f.freeMb),
+    min_free_mb: minFreeMb,
+    free_disk_gb: Math.round(f.freeDiskGb),
+    min_free_disk_gb: minFreeDiskGb,
+    short,
+  };
+}
+
+// The machine's memory and disk now, or null when the reading is turned off (tests: PLANIA_MACHINE_CHECK=0).
+export async function readMachine(dir: string, env: NodeJS.ProcessEnv = process.env): Promise<MachineFacts | null> {
+  if (env.PLANIA_MACHINE_CHECK === "0") return null;
+  return { freeMb: await availableMemoryMb(), freeDiskGb: await freeDiskGb(dir) };
+}
+
 let memCache: { at: number; mb: number } | null = null;
 // Memory the OS can hand out now. On macOS free pages alone are near zero most of the time (the rest is cache), so
 // inactive, speculative and purgeable pages count too.

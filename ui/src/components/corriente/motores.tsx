@@ -5,7 +5,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { MotoresSave, OrgProject } from "@/lib/api";
-import { MAX, countsOf, pendingCounts, previewAdmission, seatCap, withCounts, type Counts } from "@/lib/a-la-vez";
+import { MAX, countsOf, machineLine, pendingCounts, previewAdmission, seatCap, withCounts, type Counts } from "@/lib/a-la-vez";
 import { seatName, thousands } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
 import { EFFORTS, MODELS, applyPreset, effortWord, presetsOf, clearStrip, draftOf, isOwn, motorLine, pendingOf, planReadLine, saveOf, setEffort, setModel, shownOf, type Draft, type Strip } from "@/lib/motores";
@@ -297,6 +297,12 @@ export const Motores = ({ p, def, signIn, onSave, planTo, acts, now = Date.now()
                 <span>
                   {w.agentsIn(p.title)}
                   <span className="cor-cap">{w.workingNow(r.live.work)}</span>
+                  {/* PLA-I82-1: what the machine holds now, next to the project's number. */}
+                  {machineLine(r) && (
+                    <span className="cor-cap" data-machine-room>
+                      {machineLine(r)}
+                    </span>
+                  )}
                 </span>
                 <Stepper value={counts.floor.max_concurrent} max={MAX.floor} onChange={(v) => setCounts({ ...counts, floor: { ...counts.floor, max_concurrent: v } })} label={w.agentsIn(p.title)} />
               </li>

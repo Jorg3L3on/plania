@@ -58,7 +58,9 @@ const markOf = (p: OrgProject): string =>
 
 const fraseText = (title: string, f: Frase): { main: string; you: string; mute: string } => {
   const w = words(PANEL).frase;
-  const main = f.main === "empty" ? w.empty(title) : f.main === "paused" ? w.paused(title) : f.main === "full" ? w.full(title, f.working) : f.main === "moving" ? w.moving(title, f.working) : w.still(title);
+  const head = f.main === "empty" ? w.empty(title) : f.main === "paused" ? w.paused(title) : f.main === "full" ? w.full(title, f.working) : f.main === "moving" ? w.moving(title, f.working) : w.still(title);
+  // PLA-I82-1: say when the machine, not the project, holds work.
+  const main = f.machine ? `${head} ${w.machine(f.machine.n, f.machine.short)}` : head;
   const you = f.you.kind === "delivery" ? w.youDelivery(f.you.n) : f.you.kind === "publish" ? w.youPublish : f.you.kind === "thing" ? w.you(f.you.n) : "";
   return { main, you, mute: you ? "" : f.main === "empty" ? w.emptyHint : w.clear };
 };
