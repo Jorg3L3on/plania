@@ -23,13 +23,13 @@ test("PLA-I82-1 #1: what the machine holds follows admission's floor, never abov
   // 1.2 GB free under a 1.5 GB floor, one build live: it holds that one, nothing more.
   assert.deepEqual(
     { ...machineRoom({ freeMb: 1230, freeDiskGb: 40 }, 1, 12, 1500, 10) },
-    { holds: 1, live: 1, capacity: 12, free_mb: 1230, min_free_mb: 1500, free_disk_gb: 40, min_free_disk_gb: 10, short: "memory" },
+    { holds: 1, live: 1, capacity: 12, free_mb: 1230, min_free_mb: 1500, run_mb: 400, free_disk_gb: 40, min_free_disk_gb: 10, short: "memory" },
   );
   // Nothing live: admission always lets the first run start.
   assert.equal(machineRoom({ freeMb: 900, freeDiskGb: 40 }, 0, 12, 1500, 10).holds, 1);
-  // Room above the floor: one more now, and one more for each run's usual share above the floor.
+  // Room above the floor: one more for each run's share that fits while the floor stays free (PLA-I82-1 follow-up).
   assert.equal(RUN_MB, 400);
-  assert.equal(machineRoom({ freeMb: 1500 + 2 * RUN_MB + 10, freeDiskGb: 40 }, 1, 12, 1500, 10).holds, 4);
+  assert.equal(machineRoom({ freeMb: 1500 + 2 * RUN_MB + 10, freeDiskGb: 40 }, 1, 12, 1500, 10).holds, 3);
   assert.equal(machineRoom({ freeMb: 64000, freeDiskGb: 400 }, 0, 6, 1500, 10).holds, 6, "capacity caps it");
   // Disk under its floor is what is short.
   const disk = machineRoom({ freeMb: 6000, freeDiskGb: 8 }, 2, 12, 1500, 10);
@@ -39,7 +39,8 @@ test("PLA-I82-1 #1: what the machine holds follows admission's floor, never abov
 
 test("PLA-I82-1 #2: Motores's line and the Panel's sentence, in plain Spanish", () => {
   const m = machineRoom({ freeMb: 1230, freeDiskGb: 40 }, 1, 12, 1500, 10);
-  assert.equal(alaVez.machineLine({ machine: m }, "es"), "Esta máquina aguanta ahora 1 a la vez: tiene 1,2 GB de memoria libre y siempre deja 1,5 GB libres.");
+  assert.equal(alaVez.machineLine({ machine: m }, "es"), "Esta máquina aguanta ahora 1 a la vez: tiene 1,2 GB de memoria libre, cada trabajo usa unos 0,4 GB y siempre deja 1,5 GB libres.");
+  assert.equal(alaVez.machineLine({ machine: machineRoom({ freeMb: 1230, freeDiskGb: 40 }, 0, 12, 1500, 10) }, "es"), "Esta máquina aguanta ahora 1 a la vez: tiene 1,2 GB de memoria libre y siempre deja 1,5 GB libres.");
   assert.equal(alaVez.machineLine({ machine: machineRoom({ freeMb: 6000, freeDiskGb: 8 }, 2, 12, 1500, 10) }, "es"), "Esta máquina aguanta ahora 2 a la vez: le quedan 8 GB de disco y siempre deja 10 GB libres.");
   assert.equal(alaVez.machineLine({ machine: null }, "es"), null, "no reading, no line");
 
@@ -83,7 +84,7 @@ test("PLA-I82-1 #3: Motores's read carries the machine's room from the floor in 
   const env = { ...process.env, PLANIA_WORKER_MAX_RUNS: "8" } as NodeJS.ProcessEnv;
   delete env.PLANIA_MIN_FREE_MB;
   const v = await runnerView(db, p, new Date(), { env, machine: async () => ({ freeMb: 1230, freeDiskGb: 40 }) });
-  assert.deepEqual({ ...v.machine }, { holds: 1, live: 0, capacity: 8, free_mb: 1230, min_free_mb: 1500, free_disk_gb: 40, min_free_disk_gb: 10, short: "memory" });
+  assert.deepEqual({ ...v.machine }, { holds: 1, live: 0, capacity: 8, free_mb: 1230, min_free_mb: 1500, run_mb: 400, free_disk_gb: 40, min_free_disk_gb: 10, short: "memory" });
   // Tests turn the real reading off: no figure is made up.
   assert.equal((await runnerView(db, p)).machine, null);
 });

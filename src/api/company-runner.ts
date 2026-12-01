@@ -10,7 +10,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, projects, runnerReservations, tasks, type Project } from "../db/schema.js";
-import { agentCapOf, machineRoom, planWeight, projectLimits, readMachine, workerCapacity, type MachineFacts, type MachineRoom } from "../runner/admission.js";
+import { agentCapOf, livePidsOn, machineRoom, planWeight, projectLimits, readMachine, workerCapacity, workerId, type MachineFacts, type MachineRoom } from "../runner/admission.js";
 import { worktreeRoot } from "../runner/worktree.js";
 import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import { resolveMotor } from "../runner/motor.js";
@@ -99,7 +99,8 @@ export async function runnerView(
       })),
     queued: rows.filter((r) => r.run.agentId === a.id && r.run.status === "queued" && r.run.lane === "work").length,
   }));
-  const facts = await (opts.machine ?? (() => readMachine(worktreeRoot(env), env)))().catch(() => null);
+  // PLA-I82-1 follow-up: a run's share is measured from this worker's live runs, as admission does.
+  const facts = await (opts.machine ?? (async () => readMachine(worktreeRoot(env), env, await livePidsOn(db, workerId(env)))))().catch(() => null);
   const capacity = workerCapacity(env);
   const minFreeMb = env.PLANIA_MIN_FREE_MB !== undefined ? Number(env.PLANIA_MIN_FREE_MB) : settings.minFreeMb;
   return {
