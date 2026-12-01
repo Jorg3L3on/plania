@@ -61,7 +61,7 @@ import { consultaById, consultaPrompt } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
 import { ACTIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, workKeyOf } from "./queue.js";
-import { runSession } from "./run-session.js";
+import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
   agentCapOf,
@@ -2042,6 +2042,33 @@ export async function renewWorker(db: Db, env: NodeJS.ProcessEnv = process.env):
     .onConflictDoUpdate({ target: runnerWorkers.id, set: { capacity: workerCapacity(env), seenAt: new Date(), machine: hostname() } });
   const ids = [...live.keys()];
   if (ids.length) await db.update(agentRuns).set({ leaseUntil: new Date(Date.now() + 2 * MINUTE), workerId: me }).where(and(inArray(agentRuns.id, ids), inArray(agentRuns.status, ["starting", "running"])));
+  await keepRunClaims(db, ids).catch(() => undefined);
+}
+
+// PLA-I82-6 (guided test 4): a Taller run claimed its ticket for the default lease and worked past it; the lease ran out,
+// the ticket went back to Ready with nobody on it and the run's later writes risked NOT_OWNER. While this worker
+// supervises a live run, the tickets that run's session holds (still In progress, not yet reaped) keep a lease of at
+// least CLAIM_KEEP from `now`. A run that died is not in `runIds`, so its claim expires as before.
+export const CLAIM_KEEP_MS = 10 * MINUTE;
+export async function keepRunClaims(db: Db, runIds: string[], now: Date = new Date()): Promise<string[]> {
+  if (!runIds.length) return [];
+  const alive = await db.select({ id: agentRuns.id }).from(agentRuns).where(and(inArray(agentRuns.id, runIds), inArray(agentRuns.status, ["starting", "running"])));
+  const sessions = alive.flatMap((r) => sessionsOf(r.id));
+  if (!sessions.length) return [];
+  const until = new Date(now.getTime() + CLAIM_KEEP_MS);
+  const rows = await db
+    .update(tasks)
+    .set({ leaseUntil: until, lastSeenAt: now, expiringWarnedAt: null })
+    .where(
+      and(
+        eq(tasks.status, ST.inProgress),
+        sql`${tasks.owner} is not null`,
+        sql`${tasks.leaseUntil} < ${until.toISOString()}::timestamptz`,
+        sql`${tasks.owner}->>'session_id' in (${sql.join(sessions.map((x) => sql`${x}`), sql`, `)})`,
+      ),
+    )
+    .returning({ key: tasks.key });
+  return rows.map((r) => r.key);
 }
 
 export async function actOnStopRequests(db: Db): Promise<number> {
