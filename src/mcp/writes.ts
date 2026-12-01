@@ -716,7 +716,7 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   const u = await updateTask(tx, t, patch, !noteOnly);
   if (rekey) await addAlias(tx, p.id, t.id, rekey[0]);
   // PLA-I82-5: the idea now names its initiative, so the plan is reachable: link the steps the PO already filed.
-  if (patch.promotedTo && patch.promotedTo !== t.promotedTo) {
+  if (typeof patch.promotedTo === "string" && patch.promotedTo !== t.promotedTo) {
     const target = await requireTask(tx, p.id, patch.promotedTo);
     if (target.kind === "initiative") await linkPlanSteps(tx, emit, p.id, target);
   }
