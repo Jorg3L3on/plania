@@ -45,6 +45,7 @@ import { applyFileStep, fileStepOf, stepOf, type FileStep } from "./file-step.js
 import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js";
 import { qaGate } from "../runner/qa.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
+import { moduleReels } from "./module-review.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -248,6 +249,8 @@ export type DecisionRelease = {
   prod_fix?: { env: string; name: string; missing: "provider" | null };
   // PLA-I78-6: open critical/high security alerts: Publicar warns and asks, it does not block.
   alerts?: { critical: number; high: number; url: string };
+  // PLA-I82-29: the project releases by branch: nothing deploys, Publicar updates `into`.
+  by_branch?: boolean;
 };
 export type Decision = {
   id: string;
@@ -280,6 +283,8 @@ export type Decision = {
   verify: Verifying | null;
   // PLA-I52-7: the kind of change a delivery is (from its diff at finish), so the card shapes its proof.
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
+  // PLA-I82-13: a module review question (src/api/module-review.ts) carries every step's photos.
+  reel?: ReelItem[];
 };
 
 // ---- parsing a PO's proposal
@@ -395,13 +400,25 @@ export async function passOnHead(db: Db, t: Task | null, head: string | null, br
   return false;
 }
 
+/** PLA-I82-14 (guided test 4): the result a delivery card shows, from the ticket's results newest first. The newest
+ * decides, except that a pass which counted nothing (0 pass, 0 fail: a check with no test run) does not hide the
+ * newest pass that did count: the card read «Pruebas: 0 pasan · 0 fallan» although Taller had recorded a passing run.
+ * A newest result that failed, or is not a pass, is always the one shown. */
+export function evidenceRow<R extends { verdict: string; counts: { pass?: number; fail?: number } | null }>(rows: R[]): R | null {
+  const latest = rows[0];
+  if (!latest) return null;
+  const counted = (r: R) => (r.counts?.pass ?? 0) + (r.counts?.fail ?? 0) > 0;
+  if (latest.verdict !== "pass" || counted(latest)) return latest;
+  return rows.find((r) => r.verdict === "pass" && counted(r)) ?? latest;
+}
+
 // PLA-I36-10: what a finished piece of work shows before Aceptar: its checks and CI, the latest result (pass and
 // fail counts), how many files the PR changes, the project's preview, and why accepting is held (null: it is not).
 async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: string | null) {
   const checks = await evidenceOf(db, t, prUrl);
   let evidence: DecisionEvidence | null = null;
   if (t) {
-    const [r] = await db.select().from(results).where(eq(results.taskId, t.id)).orderBy(desc(results.createdAt)).limit(1);
+    const r = evidenceRow(await db.select().from(results).where(eq(results.taskId, t.id)).orderBy(desc(results.createdAt)).limit(20));
     if (r) evidence = { verdict: r.verdict, kind: r.kind, cite: cut(clean(r.cite), 200), pass: r.counts?.pass ?? null, fail: r.counts?.fail ?? null, at: r.createdAt.toISOString() };
   }
   const url = prUrl ?? t?.prUrl ?? null;
@@ -668,10 +685,12 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     .innerJoin(tasks, eq(tasks.id, questions.taskId))
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
   const out: Decision[] = [];
+  const reels = await moduleReels(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, ReelItem[]>());
   for (const { q, key } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
+    const reel = reels.get(q.id);
     out.push({
       id: `q-${q.id}`,
       project: p.slug,
@@ -686,6 +705,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       detail: q.humanOnly ? say(DECISION_WORDS).onlyYou : null,
       ...NO_EVIDENCE,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
+      ...(reel ? { reel } : {}),
     });
   }
   return out;
@@ -746,6 +766,7 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
             tickets: plan.tickets.map((t) => ({ key: t.key, title: t.title })),
             open_checks: plan.open_checks,
             ...releaseMigrations(p, plan),
+            ...(plan.by_branch ? { by_branch: true } : {}),
             before: plan.before.length,
             ...(plan.alerts ? { alerts: plan.alerts } : {}),
             ...(await releaseReel(db, p.id, p.slug, plan.tickets).then((reel) => (reel.length ? { reel } : {}))),

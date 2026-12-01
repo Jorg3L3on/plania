@@ -53,6 +53,8 @@ export const ERRORS = {
   INVALID_PHASE: [400, "phase is not an integer 0..999"],
   INVALID_PRIORITY: [400, "priority is not P0, P1, P2 or P3"],
   INVALID_QUESTION: [400, "ask with an empty question, or answer with an empty answer"],
+  OWNER_QUESTION_TECHNICAL: [400, "ask: the question names a command, an env variable, a branch or a check number; the owner is not a programmer. A technical blocker goes to whoever runs Plania (detail: terms, operator_card, hint)"],
+  QUESTION_ALREADY_ANSWERED: [409, "ask: the owner already answered this question on this ticket; apply the answer (detail: question_id, question, answer, answered_at)"],
   DELEGATION_EVIDENCE: [400, "a delegated answer or a Won't do / reopen move needs delegated_by_owner.message_id (8 to 200 characters) and a quote of 8 to 280 characters; empty or short evidence is refused"],
   INVALID_RESULT: [400, "add_result kind, verdict or cite is not valid, or check_ns with a verdict other than pass"],
   INVALID_SEQUENCE: [400, "sequence name is not lowercase [a-z][a-z0-9_-]*, or a number is out of range"],
@@ -178,6 +180,9 @@ export const ERRORS = {
   SKILL_EXISTS: [409, "a live skill already has that slug (detail: slug)"],
   SKILL_IMPORT_CHANGED: [409, "the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash)"],
   SEQUENCE_TAKEN: [409, "the requested sequence value is held by another live ticket"],
+  // PLA-I82-24: two builds took the same migration number because neither reserved it.
+  MIGRATION_NOT_RESERVED: [409, "finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again"],
+  MIGRATION_NUMBER_TAKEN: [409, "finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again"],
   STALE_VERSION: [409, "the task (or doc) changed since you read it (detail: current_version)"],
   // PLA-I67-4: the server's own fetch of an address (src/lib/safe-fetch.ts) and an agent's references
   // (src/references/store.ts). A refused fetch keeps the link with its code; the owner may retry it.

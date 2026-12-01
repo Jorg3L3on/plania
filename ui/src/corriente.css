@@ -402,6 +402,9 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-pend-auto > p { flex-basis: 100%; font-size: 13px; color: var(--cor-muted); }
 .cor-hold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 122, 122, 0.4); color: var(--cor-red); font-size: 13px; }
 .cor-hold.wait { border-color: var(--cor-line-strong); color: var(--cor-body); }
+/* PLA-I82-30: a photo that did not come out leads the delivery, its retake beside it. */
+.cor-photo-fail { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255, 122, 122, 0.4); font-size: 13px; }
+.cor-photo-fail .cor-state { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .cor-opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .cor-opts .cor-opt { white-space: normal; text-align: left; max-width: 100%; }
 .cor-opts .cor-opt small { font-family: var(--cor-mono); font-size: 10.5px !important; color: var(--cor-violet-3); margin-left: 6px; }
@@ -428,6 +431,17 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-entrega-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .cor-entrega-side { flex: 0 0 320px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding-right: 2px; }
 .cor-entrega-side .cor-pend-auto { padding-top: 0; border-top: 0; gap: 0 22px; }
+/* PLA-I82-16 (guided test 4): at 390-430 px the 320 px side column left the main one a few pixels: «Te toca» broke one
+   word per line and a decision's card (Te toca, Entrega) had no room to show. Below 900 px the side goes under. */
+@media (max-width: 899px) {
+  .cor-tetoca, .cor-entrega { flex-direction: column; gap: 24px; overflow-y: auto; }
+  .cor-tetoca { padding: 16px 16px 24px; }
+  .cor-tetoca-side, .cor-entrega-side { flex: none; width: 100%; overflow-y: visible; }
+  .cor-tetoca h1 { font-size: 28px; overflow-wrap: anywhere; }
+  .cor-pend { min-width: 0; padding: 16px; }
+  .cor-pend-title { overflow-wrap: anywhere; }
+  .cor-pend-shots { flex: 1 1 100%; min-width: 0; }
+}
 .cor-entrega-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .cor-entrega-head h2 { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
 .cor-entrega-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
@@ -2965,6 +2979,11 @@ button.cq-bar:hover { background: rgba(255, 255, 255, 0.03); }
 .rv-note { margin-top: 4px !important; color: var(--cq-faint, #5b5b66); }
 .rv-detail pre { margin: 6px 0 0; max-height: 160px; overflow: auto; font-size: 11.5px; line-height: 1.45; background: var(--cq-deep, #08080b); border-radius: 10px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; }
 .cor-build-warn { display: block; margin-top: 4px; color: var(--cor-amber); font-size: 12.5px; }
+/* PLA-I82-12: what «Constrúyelo» carries: size, migration, the decisions taken for him. */
+.cor-build-facts { display: block; margin-top: 4px; color: var(--cor-body); font-size: 12.5px; }
+.cor-build-assumed { display: grid; gap: 2px; margin-top: 6px; font-size: 12.5px; color: var(--cor-body); }
+.cor-build-assumed-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cor-build-assumed-row > .cor-ellipsis { min-width: 0; }
 
 
 /* PLA-195: a migration held at Publicar, in words: a «te toca» card that wraps inside the sheet (no horizontal scroll). */
@@ -3075,6 +3094,11 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cor-mando-x { width: 36px; height: 36px; border: 0; border-radius: 8px; background: none; color: var(--cor-muted); font-size: 18px; cursor: pointer; }
 .cor-mando-x:hover { color: var(--cor-text); background: rgba(255, 255, 255, 0.06); }
 .cor-mando-x:focus-visible { outline: 2px solid var(--cor-violet); outline-offset: 2px; }
+
+/* PLA-215: the owner waives an open Done when item from the step card. */
+.cor-pf-eximir { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.cor-pf-eximir-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; padding-top: 4px; }
+.cor-pf-eximir-form input { flex: 1 1 200px; min-width: 0; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--cor-line, rgba(255,255,255,.18)); background: transparent; color: inherit; }
 
 /* ---- PLA-I3-7 «La página del proyecto en el teléfono». Everything that changes the layout lives in the 639 px rule
    below; above it these pieces are not drawn (the steps control, the Pedir chip, the send arrow, the pulse's line). */
@@ -3201,8 +3225,3 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
   .cor-paso:hover i:not([class]), .cor-paso.on i:not([class]) { background: rgba(255, 255, 255, 0.2); }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
 }
-
-/* PLA-215: the owner waives an open Done when item from the step card. */
-.cor-pf-eximir { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
-.cor-pf-eximir-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; padding-top: 4px; }
-.cor-pf-eximir-form input { flex: 1 1 200px; min-width: 0; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--cor-line, rgba(255,255,255,.18)); background: transparent; color: inherit; }

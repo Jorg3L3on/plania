@@ -204,6 +204,8 @@ export type ShipResult = {
   migrate?: "auto" | "manual" | null;
   // PLA-I68-1: who migrates production.
   prod_migrations?: "deploy" | "owner" | "none" | null;
+  // PLA-I82-29: the project releases by branch (nothing deploys).
+  by_branch?: boolean;
 };
 
 // 2.11 Orden (GET /api/projects/:slug/audit): the last audit run, with what each finding offers.

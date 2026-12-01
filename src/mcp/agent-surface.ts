@@ -1,6 +1,7 @@
+import { ST } from "../state/status.js";
 import type { Db } from "../db/client.js";
-import { agents, events, pullRequests, tasks, type Workspace } from "../db/schema.js";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { agents, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
 import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
@@ -10,6 +11,7 @@ import { getContext } from "./context.js";
 import { addResultInTx, type AddResultInput } from "./evidence.js";
 import { planStepFor } from "./plan-step.js";
 import { ToolError, findProject, requireTask } from "./queries.js";
+import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { writeTx, type Ctx } from "./tx.js";
 import { claim, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
@@ -254,9 +256,67 @@ async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, i
   return {};
 }
 
+// PLA-I82-24 (guided test 4): two builds both added migration 0014 and renumbered by hand, because nobody reserved a
+// number. A code delivery that adds a numbered migration file must hold that number (reserve_sequence 'migration');
+// one another ticket holds is refused too. When the diff cannot be read, nothing is said here (secretCheck warns).
+async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, deps: FinishDeps): Promise<void> {
+  const t = await requireTask(db, p.id, input.key);
+  if (t.kind !== "ticket" || !["code", "bug", "debt"].includes(t.workType ?? "code")) return;
+  const branch = input.branch?.trim() || t.branch || t.workspace?.branch;
+  if (!branch) return;
+  let base = p.settings?.release?.from ?? "main";
+  if (t.parentId) {
+    const [parent] = await db.select({ base: tasks.baseBranch }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1);
+    if (parent?.base) base = parent.base;
+  }
+  const repo = repoPathOf(p.slug, p.settings ?? null);
+  const git = deps.git ?? bigGit;
+  let added: string[] | null = null;
+  for (const [b, h] of [
+    [`origin/${base}`, `origin/${branch}`],
+    [base, branch],
+    [`origin/${base}`, branch],
+  ] as const) {
+    const r = await git(["diff", "--name-only", "--diff-filter=A", "--no-renames", `${b}...${h}`], repo).catch(() => null);
+    if (r && r.code === 0) {
+      added = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+      break;
+    }
+  }
+  const migrations = (added ?? []).map((file) => ({ file, n: migrationNumberOf(file) })).filter((m): m is { file: string; n: number } => m.n !== null);
+  if (!migrations.length) return;
+  const held = await db
+    .select({ value: sequenceReservations.value, taskId: sequenceReservations.taskId, key: tasks.key, status: tasks.status })
+    .from(sequenceReservations)
+    .leftJoin(tasks, eq(tasks.id, sequenceReservations.taskId))
+    .where(and(eq(sequenceReservations.projectId, p.id), eq(sequenceReservations.name, MIGRATION_SEQUENCE), inArray(sequenceReservations.value, migrations.map((m) => m.n))));
+  const taken = migrations.flatMap((m) => {
+    const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo);
+    return other && !held.some((h) => h.value === m.n && h.taskId === t.id) ? [{ file: m.file, number: m.n, task_key: other.key }] : [];
+  });
+  if (taken.length) {
+    throw new ToolError("MIGRATION_NUMBER_TAKEN", {
+      key: t.key,
+      files: taken.map((x) => x.file),
+      held_by: taken.map((x) => ({ number: x.number, task_key: x.task_key })),
+      hint: "Another ticket holds that migration number. Call reserve_sequence {name: 'migration', task_key} for a new one, rename the file to it, push, then call finish again.",
+    });
+  }
+  const free = migrations.filter((m) => !held.some((h) => h.value === m.n && h.taskId === t.id));
+  if (free.length) {
+    throw new ToolError("MIGRATION_NOT_RESERVED", {
+      key: t.key,
+      files: free.map((m) => m.file),
+      numbers: free.map((m) => m.n),
+      hint: `Reserve each number for this ticket: reserve_sequence {name: 'migration', task_key: '${t.key}', value: <number>}. If it says SEQUENCE_TAKEN, reserve without value, rename the file to the number it gives, push, then call finish again.`,
+    });
+  }
+}
+
 export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const p = await findProject(db, input.project);
   const secrets = await secretCheck(db, p, input, deps);
+  await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
   const checked = await verifyCheck(db, p, input, ctx, deps);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);

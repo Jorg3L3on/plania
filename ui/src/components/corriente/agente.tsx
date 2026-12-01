@@ -6,6 +6,7 @@
 // at the foot on every tab. Reading or writing long text (the post and your manner, a skill, a version, a reference,
 // a trial) widens the panel over the chart; Esc narrows it first, then closes the panel. It replaces the separate
 // agent page (PLA-I67-1), whose panels it reuses.
+import { refreshAfter } from "@/lib/refresco";
 import { useEffect, useState } from "react";
 import { ownerText } from "@/lib/owner-text";
 import { Link, useNavigate } from "react-router";
@@ -145,7 +146,8 @@ const MotorTab = ({ p, m }: { p: OrgProject; m: OrgMember }) => {
   const onceSave = useOnce();
   const save = useMutation({
     mutationFn: () => api.saveMotores({ project: p.slug, seats: [{ agent: m.agent, motor: { model: d.model, effort: d.effort }, ...(d.at !== saved.at ? { max_parallel: d.at } : {}) }] }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["company"] }),
+    // PLA-I82-20: every read that shows this seat's motor, not only the company's.
+    onSuccess: () => refreshAfter(client, "motores", p.slug),
   });
   const floor = p.runner?.limits.max_per_agent ?? 1;
   const at = d.at ?? floor;

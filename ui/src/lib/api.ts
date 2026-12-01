@@ -544,7 +544,8 @@ export type IdeaStop = {
 // AUDIT-8: a decision of the PO's. recommended and chosen are option numbers (from 1); chosen is the one in force.
 export type IdeaDecision = { n: number; question: string; options: string[]; recommended: number; why: string; state: "assumed" | "decided"; chosen: number; at: string | null };
 export type IdeaDecisionInput = { decision: number; option: number; question?: string; text?: string };
-export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string };
+// PLA-I82-12: the server sends the whole step (src/mcp/stage-docs.ts PlanStep); files says whether it migrates.
+export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean };
 export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
 export type IdeaDetail = OrgPedido & {
   summary: string;
@@ -730,7 +731,7 @@ export type OrgProject = {
   // PLA-I35-1: the card as a report.
   plan: OrgPlan | null;
   // PLA-I40-7: the accept-by-itself switch, and why the oldest waiting delivery was not accepted.
-  auto_accept?: { on: boolean; hold: string | null; invisible?: boolean };
+  auto_accept?: { on: boolean; hold: string | null; invisible?: boolean; modulo?: boolean };
   // PLA-I40-6: what just happened here, and the owner's requests nobody took.
   latest?: OrgLatest[];
   stale_requests?: OrgStaleRequest[];
@@ -843,7 +844,7 @@ export type DecisionEvidence = { verdict: string; kind: string; cite: string; pa
 export type DecisionLink = { kind: "doc" | "pr" | "ticket" | "idea"; ref: string; title: string };
 export type DecisionChecks = { open: number; ci: "pending" | "success" | "failure" | "none" | null };
 export type ReelItem = { key: string; title: string; label: string; kind: "nueva" | "cambio"; image_url: string };
-export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string } };
+export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean };
 export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar";
 // PLA-I46-9/10: GET /api/projects/:slug/qa/:key (src/runner/qa.ts qaEvidence).
 export type QaState = "off" | "none" | "waiting" | "checking" | "reviewing" | "pass" | "fail" | "returned" | "error";
@@ -892,6 +893,8 @@ export type Decision = {
   checks?: DecisionChecks | null;
   release?: DecisionRelease | null;
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
+  // PLA-I82-13: a module review carries every step's photos.
+  reel?: ReelItem[];
   // PLA-I36-7/8/10.
   combinable?: number[][];
   recommended_reason?: string | null;

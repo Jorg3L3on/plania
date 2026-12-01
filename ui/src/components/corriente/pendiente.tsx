@@ -63,6 +63,7 @@ export const AutoSwitches = ({ p, acts, compact }: { p: OrgProject; acts: Corrie
       <Switch on={on} label={w.autoAccept} onChange={(v) => acts.autoAccept(p.slug, v)} disabled={busy} data-control="aceptar-sola" />
       {!on && <Switch on={invisible} label={w.autoInvisible} onChange={(v) => acts.autoInvisible(p.slug, v)} disabled={busy} data-control="aceptar-invisible" />}
       {(on || invisible) && p.auto_accept?.hold ? <p data-auto-hold>{w.notAccepted(p.auto_accept.hold)}</p> : !compact && <p>{w.autoHint}</p>}
+      {p.auto_accept?.modulo && <p data-auto-modulo>{w.moduloHint}</p>}
     </div>
   );
 };
@@ -347,7 +348,8 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
   const release = releaseText(d);
   const fileStep = d.file_step && d.actions.includes("aplicar") ? (d as Decision & { file_step: NonNullable<Decision["file_step"]> }) : null;
   const failed = delivery && d.actions.includes("verificar") && !!d.hold && !d.verify;
-  const title = d.ref && (delivery || d.kind === "action" || d.kind === "step") ? `${d.ref} · ${d.title}` : d.title;
+  // PLA-I82-8 (guided test 4): the owner reads the work by its title; ticket keys stay off the card (CLAUDE.md rule 9).
+  const title = d.title;
   const w = words(PENDIENTE_WORDS);
   const why = delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
   return (
@@ -393,12 +395,25 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
             );
           })()}
           {d.state ? (
-            <p className="cor-state ok" data-state={d.state.action}>
-              ✓ {stateText(d.state)}
+            // PLA-I82-27: a delivery Plania sent back to be brought up to date is not done: no check mark.
+            <p className={`cor-state ${d.state.result?.conflict ? "amber" : "ok"}`} data-state={d.state.action} data-conflict={d.state.result?.conflict ? "" : undefined}>
+              {d.state.result?.conflict ? "" : "✓ "}
+              {stateText(d.state)}
             </p>
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}
+              {/* PLA-I82-13: a module review shows every step's photos before its options. */}
+              {d.kind === "question" && !!d.reel?.length && (
+                <div className="cor-reel" data-module-reel={d.reel.length}>
+                  {d.reel.map((x) => (
+                    <figure key={`${x.key}-${x.label}`}>
+                      <img src={x.image_url} alt={`${x.title}: ${x.label}`} loading="lazy" />
+                      <figcaption className="cor-cap">{`${x.kind === "nueva" ? words(PENDIENTE_WORDS).reelNew : words(PENDIENTE_WORDS).reelChanged} · ${x.title}`}</figcaption>
+                    </figure>
+                  ))}
+                </div>
+              )}
               {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
@@ -486,7 +501,7 @@ export const PendienteRow = ({ d, p, onOpen }: { d: Decision; p: OrgProject | nu
     <You small />
     {p && <Logo slug={p.slug} title={p.title} size="sm" />}
     <div className="cor-pend-text">
-      <span className="cor-pend-title cor-ellipsis">{d.ref && isDelivery(d) ? `${d.ref} · ${d.title}` : d.title}</span>
+      <span className="cor-pend-title cor-ellipsis">{d.title}</span>
       <span className="cor-cap">{[p?.title, kindWord(d)].filter(Boolean).join(" · ")}</span>
     </div>
     {d.hold && <span className="cor-hold">{d.hold}</span>}

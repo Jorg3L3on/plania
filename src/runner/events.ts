@@ -245,6 +245,7 @@ async function targetOf(
   type: string,
   task: TaskRef,
   payload: Record<string, unknown>,
+  actor?: Actor | null,
 ): Promise<{ agent: Agent | null; taskKey: string | null; reason: string } | null> {
   if (type === "project.runs_resumed") return { agent: await poOf(tx, project), taskKey: null, reason: "project resumed" };
   if (type === "thread.message") {
@@ -318,7 +319,19 @@ async function targetOf(
     // PLA-164: or under one built from an idea the owner said «Constrúyelo» to (not On hold).
     const parentRow = type === "task.created" && t.parentId && !t.blocked ? (await tx.select({ key: tasks.key, status: tasks.status }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1))[0] : undefined;
     const parentActive = !!parentRow && (parentRow.status === ST.active || (parentRow.status !== ST.onHold && (await initiativeBuiltByOwner(tx, project, parentRow.key))));
-    if (type === "task.created" && !parentActive && !(t.ownerAgent && t.ownerAgent === taller?.id && !t.parentId && !t.blocked)) return null;
+    // PLA-I82-35 (guided test 4): a PO run that splits a «Hacerlo ya» into a standalone code ticket, Ready and unowned,
+    // waited ~3.5 min for the watchdog. A PO run creating it is the hand-off: Taller wakes on creation. Unowned tickets
+    // made by anyone else still wait for their move; the watchdog stays the fallback.
+    const poMade =
+      type === "task.created" &&
+      !t.ownerAgent &&
+      !t.parentId &&
+      !t.blocked &&
+      !!t.workType &&
+      TALLER_CODE.has(t.workType) &&
+      isRunSession(actor?.session_id) &&
+      (await agentOfActor(tx, actor).then((a) => !!a && roleOf(a) === "product-owner"));
+    if (type === "task.created" && !parentActive && !poMade && !(t.ownerAgent && t.ownerAgent === taller?.id && !t.parentId && !t.blocked)) return null;
     if (t.ownerAgent && t.ownerAgent !== taller?.id) return null;
     if (!t.ownerAgent && !(t.workType && TALLER_WORK.has(t.workType))) return null;
     // PLA-54: a chain step the server moved to Ready says which landing freed it.
@@ -385,7 +398,7 @@ export async function onWriteEvent(
   // PLA-I49-6: a project's runs coming back also wake the Artist or Research who own a Ready request of the owner's
   // there (origin owner: a sketch asked from the brief while the project was paused), once each. The PO wakes as before.
   if (type === "project.runs_resumed") await wakeReadyOwners(tx, project);
-  const target = await targetOf(tx, project, type, task, payload);
+  const target = await targetOf(tx, project, type, task, payload, actor);
   if (!target) return null;
   // PLA-188: a run that sets its own step back to Ready handed it back unsolved; waking the same agent on it again
   // changes nothing (twice on one step, seen 2026-11-29). The owner's card for it comes from the watchdog.

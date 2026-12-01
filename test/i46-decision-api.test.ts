@@ -136,7 +136,8 @@ test("I46-10 #2 #3: Devolver a Taller with a reason puts the ticket back with Ta
 
 test("I46-10 #4: the switch is off by default and only the owner's screen turns it on", async () => {
   await raw.query(`update projects set settings = settings - 'auto_accept' where slug = 'micasa'`);
-  assert.deepEqual(card(await company()).auto_accept, { on: false, hold: null });
+  // PLA-I82-13/14: with one review per module the floor also says why the waiting delivery is not accepted by itself.
+  assert.equal(card(await company()).auto_accept.on, false);
   // An agent cannot: set_project does not take it, and the options route refuses a Bearer token.
   const p = await findProject(db, "micasa");
   await assert.rejects(setProject(db, { project: "micasa", version: p.version, settings: { auto_accept: true } } as never, { actor: PO }), /INVALID_FILTER/);

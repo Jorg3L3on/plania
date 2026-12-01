@@ -6,9 +6,10 @@
 import { commitHooks, commitInstructions } from "../camino/commits.js";
 import { workPatternOf } from "../camino/store.js";
 import { canvasesRoot } from "../pedidos/frames.js";
-import { resolveMotor } from "./motor.js";
+import { isLargeStep, resolveMotor, turnsFor } from "./motor.js";
 import { execFile } from "node:child_process";
-import { projectEnvNames } from "./run-env.js";
+import { projectEnvNames, testEnvOf } from "./run-env.js";
+import { ENV_FILES, parseEnv } from "../maquinas/env.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -16,7 +17,7 @@ import { homedir, hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { resolveClaudeBin } from "../lib/claude-bin.js";
 import { defaultRunLogDir, defaultRunTmpDir } from "../lib/run-dirs.js";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
 import {
@@ -25,10 +26,11 @@ import {
   agents,
   docs,
   events,
+  footprints,
   goals,
   heartbeatRuns,
   machineState,
-  projects,
+  projects, questions,
   runLocks,
   runnerReservations,
   runnerWorkers,
@@ -61,7 +63,7 @@ import { consultaById, consultaPrompt } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
 import { ACTIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, workKeyOf } from "./queue.js";
-import { runSession } from "./run-session.js";
+import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
   agentCapOf,
@@ -128,7 +130,7 @@ import { velocidadOf } from "./velocidad.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { heavyEnv } from "./heavy.js";
 import { planStepFor } from "../mcp/plan-step.js";
-import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, removeWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
+import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
 import { personalize } from "../owner.js";
@@ -173,6 +175,8 @@ export type RunnerDeps = {
   footprints?: boolean;
   // PLA-I60-2: free memory and disk (tests pass fixed numbers).
   machine?: () => Promise<MachineFacts> | MachineFacts;
+  // PLA-I82-25: a build's test variables (tests pass a fake project env).
+  testEnv?: (project: Project, cwd: string) => Record<string, string>;
   // PLA-I60-3: start runs through wrapper.mjs (default when spawn is not injected), and how to spawn it.
   detached?: boolean;
   spawnDetached?: DetachedSpawn;
@@ -974,6 +978,21 @@ export async function ownerChangesOf(db: Db, projectId: string, taskKey: string)
   return text ? text.trim().slice(0, 1500) || null : null;
 }
 
+// PLA-I82-11 (guided test 4): a re-run asked the owner the same question again minutes after they answered it. The
+// owner's answers on the ticket (newest first, at most ANSWERS_IN_PROMPT) ride in every run on it.
+export const ANSWERS_IN_PROMPT = 6;
+export async function ownerAnswersOf(db: Db, projectId: string, taskKey: string): Promise<{ question: string; answer: string }[]> {
+  const rows = await db
+    .select({ question: questions.question, answer: questions.answer })
+    .from(questions)
+    .innerJoin(tasks, eq(tasks.id, questions.taskId))
+    .where(and(eq(questions.projectId, projectId), eq(tasks.key, taskKey), isNotNull(questions.answeredAt), isNotNull(questions.answer)))
+    .orderBy(desc(questions.answeredAt))
+    .limit(ANSWERS_IN_PROMPT);
+  const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  return rows.map((r) => ({ question: clip(r.question.replace(/\s+/g, " ").trim(), 300), answer: clip(String(r.answer).replace(/\s+/g, " ").trim(), 500) }));
+}
+
 export function userPrompt(input: {
   agent: string;
   role: string;
@@ -1000,6 +1019,8 @@ export function userPrompt(input: {
   references?: ReferenceLine[];
   // PLA-I73-2: the delivered step this one is stacked on (its branch is this worktree's starting point).
   stackedOn?: { key: string; title: string; branch: string } | null;
+  // PLA-I82-11: the owner's answers to questions on this ticket, newest first.
+  answers?: { question: string; answer: string }[];
 }): string {
   const company = input.role === "asistente";
   const startBranch = input.project.startBranch ?? DEFAULT_START_BRANCH;
@@ -1019,6 +1040,12 @@ export function userPrompt(input: {
     lines.push(
       `The owner sent your last delivery of this ticket back. Their words: «${input.changes}». Do exactly that before you call finish again; re-running the checks alone does not answer them. If what they ask is in your muestra (the views Plania shows them), fix the muestra.`,
     );
+  if (input.answers?.length) {
+    lines.push(
+      "The owner already answered these questions on this ticket. Apply the answers; do not ask them again (ask refuses a repeat):",
+      ...input.answers.map((a) => `- «${a.question}» → «${a.answer}»`),
+    );
+  }
   // PLA-I32-3/5: the conversation is where the owner reads you.
   lines.push(
     company
@@ -1484,6 +1511,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     verify,
     handoff,
     changes: ctx.task ? await ownerChangesOf(db, project.id, ctx.task.key).catch(() => null) : null,
+    answers: ctx.task ? await ownerAnswersOf(db, project.id, ctx.task.key).catch(() => []) : [],
     images: ctx.task ? await taskImagePaths(db, project.id, ctx.task.key).catch(() => []) : [],
     references,
   });
@@ -1496,7 +1524,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // PLA-I59-1: the motor this run asks for (QA lane > the seat, or its Preguntar values > the company > none).
   // PLA-I73-6: a Taller step's own effort from the plan.
   const stepRow = role === "taller" && ctx.taskRow?.id ? (await db.select({ projectId: tasks.projectId, parentId: tasks.parentId, phase: tasks.phase }).from(tasks).where(eq(tasks.id, ctx.taskRow.id)).limit(1))[0] : null;
-  const stepEffort = stepRow ? ((await planStepFor(db, stepRow).catch(() => null))?.effort ?? null) : null;
+  const planStep = stepRow ? await planStepFor(db, stepRow).catch(() => null) : null;
+  const stepEffort = planStep?.effort ?? null;
   const motor = resolveMotor({
     stepEffort,
     qaModel: qa?.model ?? null,
@@ -1509,7 +1538,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     settingsPath,
     mcpConfigPath,
     systemPromptPath,
-    maxTurns: consulta ? Math.min(settings.maxTurns, 40) : settings.maxTurns,
+    // PLA-I82-34: a Haiku build or a large step gets more turns.
+    maxTurns: turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) }),
     resume,
     model: motor.model,
     effort: motor.effort,
@@ -1542,12 +1572,15 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     if (made && !made.ok) return fail(`fail: no taller database (${made.error})`);
     if (made) tallerEnv = made.env;
   }
+  // PLA-I82-25: a build gets the project's test variables from the app's env as Plania keeps it, never by reading the
+  // main checkout itself; the worktree's own env files win, and the taller database above wins over both.
+  const testEnv = role === "taller" && run.lane === "work" && !trial && !readOnly && !self ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
   // PLA-I73-5: Taller's heavy commands take turns through the heavy-work queue.
   const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly ? heavyEnv(root, env) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
   const runToken = await issueRunToken(db, run.id);
-  const runEnvValue = childEnv(env, { ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: runToken, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+  const runEnvValue = childEnv(env, { ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: runToken, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   // PLA-I2-9: the check behind the deny rules: a run of Plania itself never starts pointed at the live database.
   const selfProblem = self ? selfRunProblem(runEnvValue, cwd, env.DATABASE_URL) : null;
   if (selfProblem) return fail(`fail: ${selfProblem}`);
@@ -1616,6 +1649,22 @@ function appValuesOf(project: Project): Map<string, string> {
   } catch {
     return new Map();
   }
+}
+
+// PLA-I82-25: the project's test variables for a build in cwd (src/runner/run-env.ts testEnvOf), from the app's env as
+// Plania keeps it; names the worktree's own env files set are left out. Nothing is written into the checkout.
+export function buildTestEnv(project: Project, cwd: string, app: Map<string, string> = appValuesOf(project)): Record<string, string> {
+  if (!app.size) return {};
+  const own = new Set<string>();
+  for (const f of ENV_FILES) {
+    try {
+      const full = path.join(cwd, f);
+      if (existsSync(full)) for (const k of parseEnv(readFileSync(full, "utf8")).keys()) own.add(k);
+    } catch {
+      // unreadable: the app's value goes in
+    }
+  }
+  return testEnvOf(app, project.settings, own);
 }
 
 // ---- Finish
@@ -2042,6 +2091,33 @@ export async function renewWorker(db: Db, env: NodeJS.ProcessEnv = process.env):
     .onConflictDoUpdate({ target: runnerWorkers.id, set: { capacity: workerCapacity(env), seenAt: new Date(), machine: hostname() } });
   const ids = [...live.keys()];
   if (ids.length) await db.update(agentRuns).set({ leaseUntil: new Date(Date.now() + 2 * MINUTE), workerId: me }).where(and(inArray(agentRuns.id, ids), inArray(agentRuns.status, ["starting", "running"])));
+  await keepRunClaims(db, ids).catch(() => undefined);
+}
+
+// PLA-I82-6 (guided test 4): a Taller run claimed its ticket for the default lease and worked past it; the lease ran out,
+// the ticket went back to Ready with nobody on it and the run's later writes risked NOT_OWNER. While this worker
+// supervises a live run, the tickets that run's session holds (still In progress, not yet reaped) keep a lease of at
+// least CLAIM_KEEP from `now`. A run that died is not in `runIds`, so its claim expires as before.
+export const CLAIM_KEEP_MS = 10 * MINUTE;
+export async function keepRunClaims(db: Db, runIds: string[], now: Date = new Date()): Promise<string[]> {
+  if (!runIds.length) return [];
+  const alive = await db.select({ id: agentRuns.id }).from(agentRuns).where(and(inArray(agentRuns.id, runIds), inArray(agentRuns.status, ["starting", "running"])));
+  const sessions = alive.flatMap((r) => sessionsOf(r.id));
+  if (!sessions.length) return [];
+  const until = new Date(now.getTime() + CLAIM_KEEP_MS);
+  const rows = await db
+    .update(tasks)
+    .set({ leaseUntil: until, lastSeenAt: now, expiringWarnedAt: null })
+    .where(
+      and(
+        eq(tasks.status, ST.inProgress),
+        sql`${tasks.owner} is not null`,
+        sql`${tasks.leaseUntil} < ${until.toISOString()}::timestamptz`,
+        sql`${tasks.owner}->>'session_id' in (${sql.join(sessions.map((x) => sql`${x}`), sql`, `)})`,
+      ),
+    )
+    .returning({ key: tasks.key });
+  return rows.map((r) => r.key);
 }
 
 export async function actOnStopRequests(db: Db): Promise<number> {
@@ -2075,17 +2151,39 @@ export async function cleanupWorktrees(db: Db, deps: RunnerDeps = {}): Promise<n
     // PLA-I60-2: under the repo's git lock, and never while a run holds this folder.
     const removed = await withRepoLock(db, repo, async () => {
       const [busy] = await db.select({ k: runLocks.lockKey }).from(runLocks).where(eq(runLocks.lockKey, `cwd:${row.path}`)).limit(1);
-      return busy ? false : removeWorktree({ repo, path: row.path }, carefulGit(deps.git ?? defaultGit));
+      return busy ? false : removeBuildFolder({ repo, path: row.path, root: rootOf(deps, env) }, carefulGit(deps.git ?? defaultGit));
     });
     if (!removed) continue;
     if (deps.footprints !== false) {
-      await releaseFootprint(db, { project: row.slug, kind: "worktree", locator: row.path }, { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: `runner-cleanup` } }).catch(
+      // PLA-I82-31: the runner registered it as runner-<seat>; releasing as anyone else was FOOTPRINT_HELD and the row
+      // stayed live. It is released as the session that holds it.
+      const [fp] = await db
+        .select({ holder: footprints.holder })
+        .from(footprints)
+        .where(and(eq(footprints.kind, "worktree"), eq(footprints.locator, row.path), isNull(footprints.releasedAt)))
+        .limit(1);
+      const session = fp?.holder?.session_id ?? "runner-cleanup";
+      await releaseFootprint(db, { project: row.slug, kind: "worktree", locator: row.path }, { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: session } }).catch(
         () => undefined,
       );
     }
     n += 1;
   }
   return n;
+}
+
+// PLA-I82-31 (guided test 4): free disk fell from 35 GB to 12 GB in two hours of builds: merged tickets' worktrees stayed,
+// because `git worktree remove` refuses a folder with changes or untracked files (a build's leftovers). The ticket has
+// landed, so the folder goes: forced, and when git still refuses (or no longer knows it), removed from disk if it is
+// inside the runner's worktree root, then pruned from git's list.
+export async function removeBuildFolder(input: { repo: string; path: string; root: string }, git: GitFn): Promise<boolean> {
+  const out = await git(["worktree", "remove", "--force", "--force", input.path], input.repo).catch(() => null);
+  if (out?.code === 0 && !existsSync(input.path)) return true;
+  const inside = path.resolve(input.path).startsWith(path.resolve(input.root) + path.sep);
+  if (!inside) return out?.code === 0;
+  rmSync(input.path, { recursive: true, force: true });
+  await git(["worktree", "prune"], input.repo).catch(() => null);
+  return !existsSync(input.path);
 }
 
 // ---- PLA-I60-6: run logs (and their exit files) older than 14 days go, except the newest 500.

@@ -4,6 +4,7 @@
 // Keys (inside a project): ↑ ↓ change project; E Equipo, M Máquinas (and back to the list); Esc steps out
 // (what is open, then the door, then the project back to the stream). PLA-I81-1: the Panel is the project's entry and
 // the list (Todo) one door to its right; 1-7 (the retired tabs) do nothing.
+import { refreshAfter } from "@/lib/refresco";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MigracionesPropias } from "@/components/corriente/migraciones-propias";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -571,7 +572,8 @@ export const CorrientePage = () => {
           timeZone={timeZone}
           onSave={async (save) => {
             const out = await api.saveMotores(save);
-            void client.invalidateQueries({ queryKey: ["company"] });
+            // PLA-I82-20 (guided test 4): the view reads the saved motors before it says «Guardado».
+            await refreshAfter(client, "motores", p.slug);
             return out;
           }}
         />

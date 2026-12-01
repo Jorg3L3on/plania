@@ -140,6 +140,9 @@ export const PANEL = defineWords({
       full: (title: string, k: number) => `${title} va a toda máquina: ${k} agentes a la vez.`,
       moving: (title: string, k: number) => `${title} avanza: ${n(k, "agente trabaja", "agentes trabajan")}.`,
       still: (title: string) => `${title} está quieto: nadie trabaja ahora.`,
+      // PLA-I82-1: work held by the machine, not by the project.
+      machine: (k: number, short: "memory" | "disk" | null) =>
+        `${k === 1 ? "Una cosa espera" : `${k} cosas esperan`} a la máquina, no al proyecto: ${short === "disk" ? "le queda poco disco libre" : short === "memory" ? "le queda poca memoria libre" : "le falta memoria o disco libre"}.`,
       you: (k: number) => (k === 1 ? "Te espera una cosa." : `Te esperan ${k} cosas.`),
       youDelivery: (k: number) => (k === 1 ? "Te espera una entrega." : `Te esperan ${k} entregas.`),
       youPublish: "Te espera una publicación.",
@@ -322,6 +325,8 @@ export const PANEL = defineWords({
       full: (title: string, k: number) => `${title} is at full speed: ${k} agents at once.`,
       moving: (title: string, k: number) => `${title} is moving: ${n(k, "agent works", "agents work")}.`,
       still: (title: string) => `${title} is still: nobody is working now.`,
+      machine: (k: number, short: "memory" | "disk" | null) =>
+        `${k === 1 ? "One thing waits" : `${k} things wait`} for the machine, not the project: ${short === "disk" ? "it is low on free disk" : short === "memory" ? "it is low on free memory" : "it is low on free memory or disk"}.`,
       you: (k: number) => (k === 1 ? "One thing waits on you." : `${k} things wait on you.`),
       youDelivery: (k: number) => (k === 1 ? "A delivery waits on you." : `${k} deliveries wait on you.`),
       youPublish: "A release waits on you.",

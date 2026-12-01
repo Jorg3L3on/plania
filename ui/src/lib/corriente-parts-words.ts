@@ -24,7 +24,7 @@ export const PARTS = defineWords({
 
 export const PALANCA = defineWords({
   es: {
-    decision: { plan: "Ver el plan", question: "Responder", proposal: "Elegir", step: "Hacerlo" } as Record<string, string>,
+    decision: { plan: "Ver el plan", question: "Responder", proposal: "Elegir", step: "Hacerlo", leccion: "Revisar la lección" } as Record<string, string>,
     see: "Ver",
     seeDeliveries: "Ver las entregas",
     beforeAfter: "Ver antes y después",
@@ -49,7 +49,7 @@ export const PALANCA = defineWords({
     moving: "Pasando…",
   },
   en: {
-    decision: { plan: "See the plan", question: "Answer", proposal: "Choose", step: "Do it" } as Record<string, string>,
+    decision: { plan: "See the plan", question: "Answer", proposal: "Choose", step: "Do it", leccion: "Review the lesson" } as Record<string, string>,
     see: "See",
     seeDeliveries: "See the deliveries",
     beforeAfter: "See before and after",

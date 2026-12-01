@@ -958,8 +958,9 @@ export async function qaMisses(db: Db, projectId: string, limit = MISSES_MAX): P
   for (const { state } of acted) {
     if (out.length >= Math.min(limit, MISSES_MAX)) break;
     const result = (state?.result ?? {}) as { ticket?: unknown; text?: unknown; by?: unknown };
-    // QA's own return and an automatic accept are not the owner's word.
-    if (!state || typeof result.ticket !== "string" || result.by === "qa" || result.by === "auto") continue;
+    // QA's own return and an automatic accept are not the owner's word; nor is Plania's return of a conflicting PR
+    // (PLA-I82-27).
+    if (!state || typeof result.ticket !== "string" || result.by === "qa" || result.by === "auto" || result.by === "plania") continue;
     const at = Date.parse(state.at);
     // The pass the owner had in front of him: the ticket's last one that had ended by then.
     const lane = lanes.find((l) => l.taskKey === result.ticket && !!l.endedAt && l.endedAt.getTime() <= at);

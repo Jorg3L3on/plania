@@ -39,6 +39,9 @@ export type CaminoRead = {
   checking: boolean;
   plania: {
     envs: { env: string; commit: string | null; branch: string | null; migrations_applied: number | null; migrations_last?: number | null; migrations: number; migration_names?: string[]; deployed_at: string | null }[];
+    // PLA-I82-29: a project that releases by branch: when its last Publicar landed (an older server sends neither).
+    by_branch?: boolean;
+    released_at?: string | null;
     note_stale: boolean;
     keys_store: "keychain" | "file" | "memory";
   };

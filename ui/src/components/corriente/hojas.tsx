@@ -14,6 +14,7 @@
 import { migrationLine, prodFixLink, prodWaits, publicarWords } from "@/lib/publicar";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshAfter } from "@/lib/refresco";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Link } from "react-router";
@@ -284,7 +285,7 @@ export const Pausar = ({ p, onClose, onDone }: { p: OrgProject; onClose: () => v
     <Hoja label={w.pause} title={w.pauseQ(p.title)} onClose={onClose}>
       <Rows
         rows={[
-          [w.closes, live.length ? w.closesLive(live.map((m) => `${seatName(m.role)}${m.now?.ticket ? ` (${m.now.ticket})` : ""}`).join(", ")) : w.nothingRunning],
+          [w.closes, live.length ? w.closesLive(live.map((m) => seatName(m.role)).join(", "), live.length) : w.nothingRunning],
           [w.noStart, w.noStartRow(p.title)],
           [w.stays, w.staysRow],
         ]}
@@ -473,10 +474,8 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
     mutationFn: (opts: { skip_backup?: boolean } = {}) => api.shipRelease(p.slug, opts),
     onMutate: () => setSince(Date.now()),
     onSuccess: () => toast.success(w.publishedToast(p.title)),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: ["company"] });
-      void client.invalidateQueries({ queryKey: ["inbox"] });
-    },
+    // PLA-I82-20 (guided test 4): right after publishing the screen still said «17 cambios listos para publicar».
+    onSettled: () => void refreshAfter(client, "publicar", p.slug),
   });
   const r = (release ?? kept)?.release ?? null;
   // PLA-160 (F-35): an empty sheet asks GitHub once more (the server throttles it), then reads the plan again.
@@ -520,6 +519,11 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       <div className="cor-card cor-hoja-what">
         <Label>{w.whatUsersSee(p.title)}</Label>
         <p className="cor-text">{w.changesGo(n, r.from, r.into, r.ahead ?? null)}</p>
+        {r.by_branch && (
+          <p className="cor-text" data-publish-by-branch>
+            {pw.branch(r.into)}
+          </p>
+        )}
       </div>
       <ul className="cor-hoja-list" data-publish-list={n}>
         {r.tickets.slice(0, 4).map((x) => (
@@ -534,7 +538,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       </ul>
       {!!r.migrations?.length && (
         <p className="cor-text" data-publish-migrations={r.migrate ?? ""} data-publish-prod={r.prod_migrations ?? "unset"}>
-          {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null)}
+          {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null, !!r.by_branch)}
         </p>
       )}
       {waits && prodFix.why && (
@@ -585,7 +589,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         <p className="cor-state ok" role="status" data-publish-done>
           {w.published(n, done.merge_sha.slice(0, 7))}
           {done.migrate === "auto" ? w.migrateAuto : ""}
-          {done.prod_migrations ? ` ${pw.prod[done.prod_migrations]}` : ""}
+          {done.prod_migrations && !done.by_branch ? ` ${pw.prod[done.prod_migrations]}` : ""}
           {done.backup ? ` ${w.backupDone(done.backup.path.replace(/^\/Users\/[^/]+/, "~"), done.backup.bytes > 1e6 ? `${(done.backup.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(done.backup.bytes / 1e3))} KB`)}` : ""}{" "}
           <a className="cor-inline" href={done.pr.url} target="_blank" rel="noreferrer">
             {w.seeGithub}

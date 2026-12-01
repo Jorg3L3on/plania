@@ -8,7 +8,7 @@ import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
 import { AGENT_ORIGINS, KINDS } from "../db/schema.js";
 import { FOOTPRINT_KINDS } from "../jobs/machine/infer.js";
-import { inbox } from "./inbox.js";
+import { inboxWithTurns } from "./inbox-turns.js";
 import { waiveCheck } from "./checks.js";
 import { addDecision, retireDecision } from "./decisions.js";
 import { choreFor } from "./orden.js";
@@ -679,6 +679,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Every check must be done or waived: CHECKS_OPEN lists each open one with its n and text (tick them with result.check_ns, set_check, or waive_check with a reason).",
         "The result must be a pass of a kind the work_type accepts, at the branch head: EVIDENCE_STALE says the head the poller sees and the commit your pass named.",
         "version: the one you read (STALE_VERSION if it moved); omit it to take the current one. note: the initiative's new next_action, when it changed.",
+        "A branch that adds a numbered migration file must hold that number (reserve_sequence name 'migration'): MIGRATION_NOT_RESERVED, or MIGRATION_NUMBER_TAKEN when another ticket holds it.",
         "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see.",
       ].join(" "),
       inputSchema: {
@@ -696,7 +697,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         muestra: muestraSchema
           .optional()
           .describe(
-            "What the owner will be shown (El Probador): frase (one sentence on what changes for the app's users), vistas (the views it touched: key, label, path, estado?, session?, follow?, acciones? [{click: a button's visible text or a CSS selector} | {fill: a CSS selector, value}]; plain CSS only: Playwright forms such as :has-text( or >> are MUESTRA_SELECTOR, PLA-158), pasos (three ways to try it). Each view must land on the screen that changed: a record page reached from a list (one client, one ticket) needs follow: the href prefix of the link to open (e.g. /panel/novias/) or a CSS selector of that link; a view whose before and after are the same shows the owner nothing (PLA-70); a page that shows the framework's error overlay or a 5xx is marked error and holds Aceptar back (PLA-76). url: the path the photo must land on (default: path; with a follow path, anything under it; :name matches one segment, a final * the rest); a photo taken on another URL is marked wrong and holds Aceptar back (PLA-I74-10). Empty-state frames Artist put on the idea become extra views, photographed before datos loads. datos: when a view needs rows the app's dev data lacks (an appointment today, a client at some stage), the SQL that inserts fake ones (example.com, times from now()); Plania runs it on both throwaway copies' databases, never the app's own, in one transaction before the pictures (PLA-78). The views run in order on that one database, every view on desktop and then every view on phone, so acciones may open, pick and fill but never press a button that saves, cancels or sends: a later view would find the data changed. Show a state after a save (a moved appointment, its history) by seeding it in datos and opening it with path or follow (PLA-107). The rows of the initiative's earlier accepted steps are loaded after yours, statement by statement, skipping what your datos already made (PLA-97): seed only what this step needs. Derive every fake id, link token and other unique value in datos from the ticket key (e.g. the key in lowercase as a prefix), never a fixed one another step could reuse: steps that shared a token showed impossible states (PLA-158). Required when the diff touches the screen on a project with settings.capture (MUESTRA_REQUIRED)",
+            "What the owner will be shown (El Probador): frase (one sentence on what changes for the app's users), vistas (the views it touched: key, label, path, estado?, session?, follow?, acciones? [{click: a button's visible text or a CSS selector} | {fill: a CSS selector, value}], scroll? (a CSS selector of the part the change is in, scrolled into view; every view is photographed as a whole page, and a #anchor in path is scrolled to, PLA-I82-4); plain CSS only: Playwright forms such as :has-text( or >> are MUESTRA_SELECTOR, PLA-158), pasos (three ways to try it). Each view must land on the screen that changed: a record page reached from a list (one client, one ticket) needs follow: the href prefix of the link to open (e.g. /panel/novias/) or a CSS selector of that link; a view whose before and after are the same shows the owner nothing (PLA-70); a page that shows the framework's error overlay or a 5xx is marked error and holds Aceptar back (PLA-76). url: the path the photo must land on (default: path; with a follow, anything under the follow path, or under path for a CSS follow; a plain url beside a follow also means anything under it; :name matches one segment, a final * the rest); a photo taken on another URL is marked wrong and holds Aceptar back (PLA-I74-10). Empty-state frames Artist put on the idea become extra views, photographed before datos loads. datos: when a view needs rows the app's dev data lacks (an appointment today, a client at some stage), the SQL that inserts fake ones (example.com, times from now()); Plania runs it on both throwaway copies' databases, never the app's own, in one transaction before the pictures (PLA-78). The views run in order on that one database, every view on desktop and then every view on phone, so acciones may open, pick and fill but never press a button that saves, cancels or sends: a later view would find the data changed. Show a state after a save (a moved appointment, its history) by seeding it in datos and opening it with path or follow (PLA-107). The rows of the initiative's earlier accepted steps are loaded after yours, statement by statement, skipping what your datos already made (PLA-97): seed only what this step needs. Derive every fake id, link token and other unique value in datos from the ticket key (e.g. the key in lowercase as a prefix), never a fixed one another step could reuse: steps that shared a token showed impossible states (PLA-158). Required when the diff touches the screen on a project with settings.capture (MUESTRA_REQUIRED)",
           ),
       },
       annotations: write,
@@ -899,6 +900,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Retrying for the same ticket returns the number it already holds (existing: true); pass additional to get another.",
         "value takes a specific number: SEQUENCE_TAKEN if another ticket holds it, unless that ticket is Won't do. at_least skips ahead.",
         "width (digits, default 4) is fixed by the first reservation of a name. get_project lists every reservation.",
+        "'migration' never hands out a number at or below the highest migration file already in the project's repo.",
       ].join(" "),
       inputSchema: {
         project,
@@ -1110,14 +1112,14 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     "get_inbox",
     {
       description: [
-        "Everything waiting on the owner, oldest first per kind, each item with its group: decisiones (open questions), pasos (human actions a task waits on, the project's release) and limpieza (what agents left on the machine).",
+        "Everything waiting on the owner, oldest first per kind, each item with its group: decisiones (open questions), pasos (human actions a task waits on, the project's release, deliveries waiting for their go-ahead as Te toca shows them, steps that could not start) and limpieza (what agents left on the machine).",
         "count and by_project count decisiones and pasos; chores counts limpieza. Each item says why it waits, how long (wait_s), the latest passing evidence and the PR. project: a slug, or 'all'. count 0 means nothing needs them.",
         "delegated lists answers plania-bot recorded and Won't do or reopen moves an agent logged (quote, message id, time), so they can review them.",
       ].join(" "),
       inputSchema: { project: z.string().min(1).describe("Project slug, or all") },
       annotations: readOnly,
     },
-    ({ project }) => run(async () => inbox(db, project === "all" ? "all" : await findProject(db, project))),
+    ({ project }) => run(async () => inboxWithTurns(db, project === "all" ? "all" : await findProject(db, project))),
   );
 
   server.registerTool(

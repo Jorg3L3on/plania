@@ -111,7 +111,7 @@ test("I36-6 #4: Pausar from the card pauses the project; it moves to En pausa", 
   const sheet = await import("node:fs").then((fs) => fs.readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8"));
   // PLA-I2-10: the sheet's words moved to its wording module.
   const sheetWords = await import("node:fs").then((fs) => fs.readFileSync(new URL("../ui/src/lib/hojas-words.ts", import.meta.url), "utf8"));
-  assert.ok(sheet.includes("api.setProjectPaused(p.slug, true)") && sheetWords.includes("Se cierra"));
+  assert.ok(sheet.includes("api.setProjectPaused(p.slug, true)") && sheetWords.includes("Se detiene ahora"));
   assert.equal((await post("/api/company/projects/filmia/switch", { paused: true })).status, 200);
   const f = await card("filmia");
   assert.deepEqual([f.paused, f.light], [true, "paused"]);
@@ -164,7 +164,7 @@ test("I36-7 #3: 1 + 2 shows and is accepted only when the proposal marks them co
 });
 
 test("I36-7 #5: the protocol is 2.21 and docs/bot-protocol.md describes propose", async () => {
-  assert.equal(PROTOCOL_VERSION, "2.28");
+  assert.equal(PROTOCOL_VERSION, "2.29");
   const { readFileSync } = await import("node:fs");
   const doc = readFileSync(new URL("../docs/bot-protocol.md", import.meta.url), "utf8");
   assert.ok(doc.includes("## Proposals (protocol 2.19)") && doc.includes('kind: "plan"') && doc.includes("combinable"));
@@ -304,16 +304,20 @@ test("I36-10 #1-#4: a delivery shows pass and fail counts, files and the preview
   assert.equal(d.hold, "Falta 1 check.");
   assert.equal(d.preview_url, null);
   let html = renderTeToca([d]);
-  assert.ok(html.includes("Pruebas: 40 pasan · 2 fallan · 8 archivos cambiados"));
+  assert.ok(html.includes("Pruebas: 40 pasan · 2 fallan (pnpm test) · 8 archivos cambiados"), "PLA-I82-14: with what ran");
   const fusionar = (h: string) => /<button[^>]*data-action="fusionar"[^>]*>/.exec(h)![0];
   assert.ok(fusionar(html).includes(' disabled=""'), "Aceptar disabled");
   assert.ok(html.includes("Sin vista previa"));
   await raw.query(`update checks set done = true where task_id = (select id from tasks where key = $1)`, [t.key]);
   await raw.query(`insert into results (task_id, kind, verdict, cite, counts, actor) select id, 'test', 'pass', 'pnpm test', '{"pass": 42, "fail": 0}'::jsonb, '{"agent":"taller"}'::jsonb from tasks where key = $1`, [t.key]);
   await post("/api/company/projects/workia/options", { preview_url: "https://workia-preview.test" }, "PUT");
+  // PLA-I82-14 (guided test 4): a later pass that counted nothing does not hide the passing run's counts.
+  await raw.query(`insert into results (task_id, kind, verdict, cite, counts, actor) select id, 'verify', 'pass', 'revisión del commit', '{"pass": 0, "fail": 0}'::jsonb, '{"agent":"plania"}'::jsonb from tasks where key = $1`, [t.key]);
   d = await find();
+  assert.deepEqual([d.evidence.pass, d.evidence.fail, d.evidence.cite], [42, 0, "pnpm test"]);
   assert.equal(d.hold, null);
   html = renderTeToca([d]);
+  assert.ok(html.includes("Pruebas: 42 pasan · 0 fallan (pnpm test)"), "the card shows the latest passing run's counts, not 0 · 0");
   assert.equal(fusionar(html).includes(' disabled=""'), false, "Aceptar enabled when all pass");
   assert.ok(html.includes('href="https://workia-preview.test"') && html.includes("Ver la vista previa"));
   assert.equal((await post("/api/company/projects/workia/options", { preview_url: "javascript:alert(1)" }, "PUT")).status, 400);

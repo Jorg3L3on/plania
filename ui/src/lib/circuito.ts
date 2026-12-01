@@ -9,6 +9,7 @@ import { seatName } from "./corriente";
 import { getLanguage, words, type Language } from "./i18n.js";
 import { PANEL } from "./panel-words";
 import { ago } from "./time";
+import { machineWaits } from "./a-la-vez";
 
 export const STOPS = ["buzon", "entender", "investigar", "disenar", "planear", "lista", "valvula", "obra", "pruebas", "visto", "integracion", "publicar", "produccion", "hecho"] as const;
 export type Stop = (typeof STOPS)[number];
@@ -404,11 +405,20 @@ export const minutesSince = (iso: string | null | undefined, now: number): numbe
 
 // ---- the sentence and the bar
 
-export type Frase = { main: "empty" | "paused" | "full" | "moving" | "still"; working: number; you: { kind: "none" | "delivery" | "publish" | "thing"; n: number } };
+// PLA-I82-1: machine, present only when queued work waits for the machine (memory or disk), not for the project.
+export type Frase = {
+  main: "empty" | "paused" | "full" | "moving" | "still";
+  working: number;
+  you: { kind: "none" | "delivery" | "publish" | "thing"; n: number };
+  machine?: { n: number; short: "memory" | "disk" | null };
+};
 
 /** What the centre says: how the project is doing, and in amber what waits on the owner (only when something does). */
-export function fraseOf(p: Pick<OrgProject, "team" | "paused">, c: Circuito, companyPaused = false): Frase {
-  const working = p.team.filter((m) => m.state === "running").length;
+export function fraseOf(p: Pick<OrgProject, "team" | "paused"> & Partial<Pick<OrgProject, "runner">>, c: Circuito, companyPaused = false): Frase {
+  // PLA-I82-19 (guided test 4): one seat per running member undercounted (three builds of one Taller read as one, and a
+  // company seat's run as none). The server's count of the project's live runs wins; older servers fall back to seats.
+  const working = p.runner?.live.total ?? p.team.filter((m) => m.state === "running").length;
+  const waits = machineWaits(p.runner);
   const toca = c.fichas.filter((f) => f.tono === "toca");
   const publish = toca.filter((f) => f.stop === "publicar").length;
   const you: Frase["you"] =
@@ -420,7 +430,7 @@ export function fraseOf(p: Pick<OrgProject, "team" | "paused">, c: Circuito, com
           ? { kind: "publish", n: publish }
           : { kind: "thing", n: toca.length };
   const main: Frase["main"] = c.counts.total === 0 ? "empty" : p.paused || companyPaused ? "paused" : working >= 5 ? "full" : working >= 1 ? "moving" : "still";
-  return { main, working, you };
+  return { main, working, you, ...(waits > 0 && !p.paused && !companyPaused ? { machine: { n: waits, short: p.runner?.machine?.short ?? null } } : {}) };
 }
 
 // ---- what each stop says under its name
@@ -733,3 +743,10 @@ export const STOP_GROUPS: { id: "think" | "build" | "deliver"; stops: Stop[] }[]
   { id: "build", stops: ["valvula", "obra"] },
   { id: "deliver", stops: ["pruebas", "visto", "integracion", "publicar", "produccion"] },
 ];
+
+/** PLA-I82-29 (guided test 4): when the project was last published, for the Panel's «Producción». A project that
+ *  releases by branch has no deploy to stamp deployed_at: its last Publicar is the release. Null: never published. */
+export function publishedAt(cam: { plania: { by_branch?: boolean; released_at?: string | null } }, env: { deployed_at: string | null } | undefined): string | null {
+  if (env?.deployed_at) return env.deployed_at;
+  return cam.plania.by_branch ? (cam.plania.released_at ?? null) : null;
+}
