@@ -2965,6 +2965,11 @@ button.cq-bar:hover { background: rgba(255, 255, 255, 0.03); }
 .rv-note { margin-top: 4px !important; color: var(--cq-faint, #5b5b66); }
 .rv-detail pre { margin: 6px 0 0; max-height: 160px; overflow: auto; font-size: 11.5px; line-height: 1.45; background: var(--cq-deep, #08080b); border-radius: 10px; padding: 8px 10px; white-space: pre-wrap; word-break: break-word; }
 .cor-build-warn { display: block; margin-top: 4px; color: var(--cor-amber); font-size: 12.5px; }
+/* PLA-I82-12: what «Constrúyelo» carries: size, migration, the decisions taken for him. */
+.cor-build-facts { display: block; margin-top: 4px; color: var(--cor-body); font-size: 12.5px; }
+.cor-build-assumed { display: grid; gap: 2px; margin-top: 6px; font-size: 12.5px; color: var(--cor-body); }
+.cor-build-assumed-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cor-build-assumed-row > .cor-ellipsis { min-width: 0; }
 
 
 /* PLA-195: a migration held at Publicar, in words: a «te toca» card that wraps inside the sheet (no horizontal scroll). */

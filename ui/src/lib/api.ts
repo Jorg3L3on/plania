@@ -544,7 +544,8 @@ export type IdeaStop = {
 // AUDIT-8: a decision of the PO's. recommended and chosen are option numbers (from 1); chosen is the one in force.
 export type IdeaDecision = { n: number; question: string; options: string[]; recommended: number; why: string; state: "assumed" | "decided"; chosen: number; at: string | null };
 export type IdeaDecisionInput = { decision: number; option: number; question?: string; text?: string };
-export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string };
+// PLA-I82-12: the server sends the whole step (src/mcp/stage-docs.ts PlanStep); files says whether it migrates.
+export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean };
 export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
 export type IdeaDetail = OrgPedido & {
   summary: string;
