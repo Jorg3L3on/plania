@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const lib = (f: string) => new URL(`../ui/src/lib/${f}`, import.meta.url).href;
-const { askedLine } = (await import(lib("edificio.ts"))) as typeof import("../ui/src/lib/edificio.js");
+const { askedLine } = (await import(lib("edificio.ts"))) as { askedLine: (r: Record<string, unknown>, project?: string, language?: "es" | "en") => string };
 const { ESTILO_WORDS } = (await import(lib("estilo.ts"))) as { ESTILO_WORDS: Record<"es" | "en", unknown> };
 const { MARCA_WORDS } = (await import(lib("marca.ts"))) as { MARCA_WORDS: Record<"es" | "en", Record<string, unknown>> };
 const { PASO_FICHA_WORDS } = (await import(lib("paso-ficha-words.ts"))) as { PASO_FICHA_WORDS: { es: Record<string, unknown>; en: Record<string, unknown> } };

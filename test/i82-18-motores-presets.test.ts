@@ -5,7 +5,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const lib = (await import(new URL("../ui/src/lib/motores.ts", import.meta.url).href)) as typeof import("../ui/src/lib/motores.js");
+type Strip = { agent: string; sub: boolean; model: string | null; effort: string | null; ownModel: boolean; ownEffort: boolean };
+type Draft = { company: unknown; strips: Strip[] };
+const lib = (await import(new URL("../ui/src/lib/motores.ts", import.meta.url).href)) as {
+  draftOf: (team: never, def: unknown) => Draft;
+  applyPreset: (d: Draft, id: string) => Draft;
+  presetsOf: (l: "es" | "en") => { id: string; label: string; note: string }[];
+  presetsLine: (l: "es" | "en") => string;
+};
 const { MOTORES } = (await import(new URL("../ui/src/lib/motores-words.ts", import.meta.url).href)) as { MOTORES: Record<"es" | "en", Record<string, unknown>> };
 
 const seat = (agent: string, role: string, model: string | null = null, effort: string | null = null) => ({
@@ -19,7 +26,7 @@ const TEAM = [seat("po-x", "product-owner"), seat("research-x", "research"), sea
 // What one hour of a seat costs, relatively: Haiku < Sonnet < Opus, and effort on top.
 const PRICE: Record<string, number> = { haiku: 1, sonnet: 3, opus: 15, fable: 15 };
 const EFF: Record<string, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
-const cost = (d: ReturnType<typeof lib.draftOf>) => d.strips.reduce((n, s) => n + PRICE[s.model!]! * EFF[s.effort!]!, 0);
+const cost = (d: Draft) => d.strips.reduce((n, s) => n + PRICE[s.model!]! * EFF[s.effort!]!, 0);
 
 test("PLA-I82-18: every preset sets every seat, Preguntar included", () => {
   const saved = lib.draftOf(TEAM, { model: null, effort: null });

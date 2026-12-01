@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const { stateText } = (await import(new URL("../ui/src/lib/v2.ts", import.meta.url).href)) as typeof import("../ui/src/lib/v2.js");
+const { stateText } = (await import(new URL("../ui/src/lib/v2.ts", import.meta.url).href)) as { stateText: (s: { action: string; at: string; result: Record<string, unknown> }, language?: "es" | "en") => string };
 
 test("PLA-I82-27: the card says it is being brought up to date and why", () => {
   const s = { action: "cambios", at: "2026-12-01T10:00:00Z", result: { conflict: true, by: "plania", ticket: "X-1" } };
