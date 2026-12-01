@@ -116,7 +116,8 @@ export function stateText(s: DecisionState, language: Language = getLanguage()):
     case "descartar":
       return w.dismissed;
     case "cambios":
-      return w.changesAsked;
+      // PLA-I82-27: Plania sent it back because its PR clashed with what was accepted before.
+      return r.conflict ? w.conflictBack : w.changesAsked;
     default:
       return w.done;
   }

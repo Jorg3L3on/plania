@@ -248,6 +248,8 @@ export type DecisionRelease = {
   prod_fix?: { env: string; name: string; missing: "provider" | null };
   // PLA-I78-6: open critical/high security alerts: Publicar warns and asks, it does not block.
   alerts?: { critical: number; high: number; url: string };
+  // PLA-I82-29: the project releases by branch: nothing deploys, Publicar updates `into`.
+  by_branch?: boolean;
 };
 export type Decision = {
   id: string;
@@ -758,6 +760,7 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
             tickets: plan.tickets.map((t) => ({ key: t.key, title: t.title })),
             open_checks: plan.open_checks,
             ...releaseMigrations(p, plan),
+            ...(plan.by_branch ? { by_branch: true } : {}),
             before: plan.before.length,
             ...(plan.alerts ? { alerts: plan.alerts } : {}),
             ...(await releaseReel(db, p.id, p.slug, plan.tickets).then((reel) => (reel.length ? { reel } : {}))),

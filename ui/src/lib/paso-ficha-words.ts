@@ -5,8 +5,9 @@ export const PASO_FICHA_WORDS = defineWords({
   es: {
     step: "Paso",
     stepOf: (n: number, total: number) => `Paso ${n} de ${total} de`,
-    stepOfAria: (key: string) => `Abrir la iniciativa ${key}`,
-    ficha: (key: string, title: string) => `Paso ${key}: ${title}`,
+    // PLA-I82-8 (guided test 4): the initiative and the step by their titles, never their keys.
+    stepOfAria: (title: string) => `Abrir la iniciativa «${title}»`,
+    ficha: (_key: string, title: string) => `Paso: ${title}`,
     reading: "Leyendo el paso",
     theStep: "el paso",
     close: "Cerrar",
@@ -40,8 +41,8 @@ export const PASO_FICHA_WORDS = defineWords({
   en: {
     step: "Step",
     stepOf: (n: number, total: number) => `Step ${n} of ${total} of`,
-    stepOfAria: (key: string) => `Open the initiative ${key}`,
-    ficha: (key: string, title: string) => `Step ${key}: ${title}`,
+    stepOfAria: (title: string) => `Open the initiative «${title}»`,
+    ficha: (_key: string, title: string) => `Step: ${title}`,
     reading: "Reading the step",
     theStep: "the step",
     close: "Close",

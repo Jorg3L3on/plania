@@ -111,7 +111,7 @@ test("I36-6 #4: Pausar from the card pauses the project; it moves to En pausa", 
   const sheet = await import("node:fs").then((fs) => fs.readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8"));
   // PLA-I2-10: the sheet's words moved to its wording module.
   const sheetWords = await import("node:fs").then((fs) => fs.readFileSync(new URL("../ui/src/lib/hojas-words.ts", import.meta.url), "utf8"));
-  assert.ok(sheet.includes("api.setProjectPaused(p.slug, true)") && sheetWords.includes("Se cierra"));
+  assert.ok(sheet.includes("api.setProjectPaused(p.slug, true)") && sheetWords.includes("Se detiene ahora"));
   assert.equal((await post("/api/company/projects/filmia/switch", { paused: true })).status, 200);
   const f = await card("filmia");
   assert.deepEqual([f.paused, f.light], [true, "paused"]);

@@ -32,6 +32,7 @@ import { LOCALE } from "@/lib/locale";
 import { FICHA_WORDS } from "@/lib/ficha-words";
 import { ideaName } from "@/lib/nombre";
 import { stopBar } from "@/lib/ficha";
+import { CONSTRUIR_WORDS, buildFacts } from "@/lib/construir";
 import { CRONO_WORDS, cronoView, type CronoBar, type Cronometro as CronoData } from "@/lib/cronometro";
 import { informeView, type RunReport } from "@/lib/informe";
 import { words } from "@/lib/i18n";
@@ -949,9 +950,33 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
           {w.ordered} <span>{w.passingLine}</span>
         </Bar>
       );
+    // PLA-I82-12 (guided test 4): before «Constrúyelo», the size, whether it migrates the database, and what the PO
+    // decided for him (each one changeable on Entendido).
+    const facts = buildFacts(d);
+    const cw = words(CONSTRUIR_WORDS);
     return (
       <Bar tone="you" label={w.yourTurn} side={<Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>}>
         {w.needsBuild} <span>{w.needsBuildLine}</span>
+        {(facts.size || facts.migration !== null) && (
+          <span className="cor-build-facts" data-construir-migracion={facts.migration === null ? "" : String(facts.migration)}>
+            {[facts.size, facts.migration === null ? null : facts.migration ? cw.migration : cw.noMigration].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        {facts.assumed.length > 0 && (
+          <span className="cor-build-assumed" data-construir-asumidas={facts.assumed.length}>
+            <span>{cw.assumedHead(facts.assumed.length)}</span>
+            {facts.assumed.map((a) => (
+              <span key={a.n} className="cor-build-assumed-row">
+                <span className="cor-ellipsis" title={a.line}>
+                  {a.line}
+                </span>
+                <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
+                  {cw.change}
+                </button>
+              </span>
+            ))}
+          </span>
+        )}
         {buildWarning(revision, Date.now()) && (
           <span className="cor-build-warn" role="note" data-aviso-revision>
             {buildWarning(revision, Date.now())}

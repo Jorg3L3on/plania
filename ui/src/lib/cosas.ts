@@ -25,7 +25,8 @@ export type Parada = (typeof PARADAS)[number];
 const IDEA_STOPS: readonly PedidoStop[] = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"];
 const STAGE_STOP: Record<string, PedidoStop> = { idea: "entendido", research: "investigacion", design: "diseno", planning: "plan", ready: "lista" };
 
-export type Tipo = "pedido" | "idea" | "iniciativa" | "suelto" | "decision" | "publicar" | "jugada";
+// PLA-I82-33: leccion, a lesson a teammate asks the owner to approve (it was shown as a «Decisión»).
+export type Tipo = "pedido" | "idea" | "iniciativa" | "suelto" | "decision" | "leccion" | "publicar" | "jugada";
 
 export const GRUPOS = ["toca", "mueve", "fila", "quieto", "hecho"] as const;
 export type Grupo = (typeof GRUPOS)[number];
@@ -47,7 +48,7 @@ export const COSAS_WORDS = defineWords({
     } as Record<Parada, string>,
     /** PLA-62: the short names, when the thread is narrow (hilo.tsx). */
     paradasShort: { entendido: "Entend.", investigacion: "Invest.", publicado: "Public." } as Partial<Record<Parada, string>>,
-    tipos: { pedido: "Pedido tuyo", idea: "Idea", iniciativa: "Iniciativa", suelto: "Paso suelto", decision: "Decisión", publicar: "Publicar", jugada: "Tu jugada" } as Record<Tipo, string>,
+    tipos: { pedido: "Pedido tuyo", idea: "Idea", iniciativa: "Iniciativa", suelto: "Paso suelto", decision: "Decisión", leccion: "Lección", publicar: "Publicar", jugada: "Tu jugada" } as Record<Tipo, string>,
     grupos: { toca: "Te toca", mueve: "Se mueve", fila: "En fila", quieto: "Quieto", hecho: "Hecho" } as Record<Grupo, string>,
     retry: "Volver a intentar",
     quote: (s: string) => `«${s}»`,
@@ -115,6 +116,9 @@ export const COSAS_WORDS = defineWords({
     nobodyTook: (t: string) => `Nadie tomó ${t}.`,
     notTaken: "Sin tomar",
     asks: (seat: string) => `${seat} pregunta`,
+    // PLA-I82-33 (guided test 4): a lesson waiting for approval says so, with whose it is.
+    lessonOf: (seat: string) => `Lección de ${seat}`,
+    reviewLesson: "Revisar la lección",
     publishTitle: (title: string) => `Publicar ${title}`,
     acceptedWaits: "Lo aceptado espera publicarse.",
     stepReady: (t: string) => `${t} está listo y espera tu señal.`,
@@ -132,7 +136,7 @@ export const COSAS_WORDS = defineWords({
       publicado: "Published",
     },
     paradasShort: { entendido: "Underst.", investigacion: "Research", publicado: "Publ." } as Partial<Record<Parada, string>>,
-    tipos: { pedido: "Your request", idea: "Idea", iniciativa: "Initiative", suelto: "Loose step", decision: "Decision", publicar: "Publish", jugada: "Your move" },
+    tipos: { pedido: "Your request", idea: "Idea", iniciativa: "Initiative", suelto: "Loose step", decision: "Decision", leccion: "Lesson", publicar: "Publish", jugada: "Your move" },
     grupos: { toca: "Your turn", mueve: "Moving", fila: "In line", quieto: "Still", hecho: "Done" },
     retry: "Try again",
     quote: (s: string) => `“${s}”`,
@@ -197,6 +201,8 @@ export const COSAS_WORDS = defineWords({
     nobodyTook: (t: string) => `Nobody took ${t}.`,
     notTaken: "Not taken",
     asks: (seat: string) => `${seat} asks`,
+    lessonOf: (seat: string) => `${seat}'s lesson`,
+    reviewLesson: "Review the lesson",
     publishTitle: (title: string) => `Publish ${title}`,
     acceptedWaits: "What you accepted waits to be published.",
     stepReady: (t: string) => `${t} is ready and waits for your signal.`,
@@ -376,7 +382,7 @@ function decisionLever(d: Decision, p: OrgProject, w: W): Palanca {
   if (moveDecision(p) === d.id && p.next_move) return { kind: "jugada", action: p.next_move.accion, decision: d.id };
   if (isDelivery(d)) return { kind: "entregas", ids: [d.id] };
   const action = d.actions[0] ?? "responder";
-  return { kind: "decision", id: d.id, action, label: d.kind === "plan" ? w.seePlan : d.kind === "question" ? w.answer : w.decide };
+  return { kind: "decision", id: d.id, action, label: d.kind === "plan" ? w.seePlan : d.kind === "question" ? w.answer : d.kind === "leccion" ? w.reviewLesson : w.decide };
 }
 
 // ---- the read
@@ -464,7 +470,8 @@ function ticketThing(
     const palanca = other ? decisionLever(other, p, w) : null;
     return out("toca", espera, tocaT.length === 1 ? w.waitsForYou : w.manyWaitForYou(tocaT.length), palanca, since(t0) ?? other?.at ?? null);
   }
-  if (other) return out("toca", other.title, w.tipos.decision, decisionLever(other, p, w), other.at);
+  // PLA-I82-33: a lesson on one of its steps is labelled a lesson, with its text.
+  if (other) return out("toca", other.title, other.kind === "leccion" ? (other.asker ? w.lessonOf(seatName(other.asker.role)) : w.tipos.leccion) : w.tipos.decision, decisionLever(other, p, w), other.at);
   if (base.tipo === "iniciativa" && ctx.canClose) return out("toca", w.closeIt, w.readyToClose, { kind: "cerrar", key: base.key, version: ctx.version }, null);
 
   // NEWPROJ-5: a step whose newest run could not start waits on the owner: what happened and what to fix, and a retry
@@ -644,15 +651,16 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
   const used = new Set(out.flatMap((c) => c.decisions));
   for (const d of mine) {
     if (used.has(d.id)) continue;
+    const lesson = d.kind === "leccion";
     out.push({
       key: d.ref ?? d.id,
-      tipo: "decision",
+      tipo: lesson ? "leccion" : "decision",
       idea_key: null,
       title: d.title,
       grupo: "toca",
       hilo: { idea: null, ideaTono: null, valvula: "abierta", tramos: [], publicado: false, at: "construccion" },
       espera: d.detail ?? d.title,
-      cap: (d.asker ? w.asks(seatName(d.asker.role)) : w.tipos.decision).toUpperCase(),
+      cap: (lesson ? (d.asker ? w.lessonOf(seatName(d.asker.role)) : w.tipos.leccion) : d.asker ? w.asks(seatName(d.asker.role)) : w.tipos.decision).toUpperCase(),
       palanca: decisionLever(d, p, w),
       decisions: [d.id],
       since: d.at,

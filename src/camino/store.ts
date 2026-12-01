@@ -1,10 +1,11 @@
 // PLA-I68-2: the camino row and its history, and the one read the screen gets (GET /api/company/projects/:slug/camino).
 // Discovery runs on «Volver a comprobar», on the first open, and in the background when the last one is older than
 // STALE_MS; one at a time per project. Every outside call is injected (caminoDeps) so tests never reach GitHub.
+import { releasesByBranch } from "../jobs/deploy-truth.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import type { Db } from "../db/client.js";
-import { camino, caminoHistory, envStates, projects, pullRequests, tasks, type CaminoDest, type Project } from "../db/schema.js";
+import { camino, caminoHistory, envStates, events, projects, pullRequests, tasks, type CaminoDest, type Project } from "../db/schema.js";
 import { githubToken } from "../jobs/github.js";
 import { startBranchOf } from "../runner/start-branch.js";
 import { projectsRoot, repoPathOf } from "../runner/worktree.js";
@@ -318,6 +319,10 @@ export type CaminoRead = {
      * own column is the highest number applied (migration_gte blockers read it): it is migrations_last here. names is
      * the list itself, so the screen can tell which ones the code has and the record does not. */
     envs: { env: string; commit: string | null; branch: string | null; migrations_applied: number | null; migrations_last: number | null; migrations: number; migration_names: string[]; deployed_at: string | null }[];
+    // PLA-I82-29 (guided test 4): a project that releases by branch has no deploy to stamp deployed_at; its last
+    // Publicar (release.merged) is when it was published.
+    by_branch: boolean;
+    released_at: string | null;
     note_stale: boolean;
     keys_store: "keychain" | "file" | "memory";
   };
@@ -343,6 +348,10 @@ export async function caminoRead(db: Db, slug: string): Promise<CaminoRead> {
     db.select().from(caminoHistory).where(eq(caminoHistory.projectId, p.id)).orderBy(desc(caminoHistory.at)).limit(80),
     db.select({ stale: projects.headlineNoteStale }).from(projects).where(eq(projects.id, p.id)),
   ]);
+  const byBranch = await releasesByBranch(db, p);
+  const [released] = byBranch
+    ? await db.select({ at: events.createdAt }).from(events).where(and(eq(events.projectId, p.id), eq(events.type, "release.merged"))).orderBy(desc(events.id)).limit(1)
+    : [];
   const s = p.settings;
   return {
     slug: p.slug,
@@ -382,6 +391,8 @@ export async function caminoRead(db: Db, slug: string): Promise<CaminoRead> {
         migration_names: e.migrations,
         deployed_at: e.deployedAt?.toISOString() ?? null,
       })),
+      by_branch: byBranch,
+      released_at: released?.at.toISOString() ?? null,
       note_stale: !!proj?.stale,
       keys_store: caminoKeys().kind,
     },

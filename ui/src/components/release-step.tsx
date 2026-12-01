@@ -3,6 +3,7 @@
 // and the command the owner runs. The row goes away on its own once the poller sees `into` contain `from`.
 // 2.13: in merge mode the command gives way to "Lanzar": a confirm sheet repeats the plan and the
 // server merges a PR from → into with a merge commit (gh pr merge --merge) as the owner.
+import { refreshAfter } from "@/lib/refresco";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -56,10 +57,8 @@ function ShipButton({ item, plan }: { item: InboxItem; plan: ReleasePlan }) {
       toast(w.merged(plan.from.branch, plan.into.branch, out.merge_sha.slice(0, 7)));
       setOpen(false);
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["inbox"] });
-      void queryClient.invalidateQueries({ queryKey: ["projects"] });
-    },
+    // PLA-I82-20: the same reads as Publicar on La corriente.
+    onSettled: () => void refreshAfter(queryClient, "publicar", item.project),
   });
   const reason = plan.ship.reason;
   return (

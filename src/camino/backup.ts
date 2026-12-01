@@ -25,6 +25,10 @@ export const dumpFolder = (slug: string) => path.join(backupDir(), slug);
 /** Whether a release with migrations takes Plania's dump: when the owner chose it, or never said (it is the default). */
 export const wantsDump = (env: CaminoEnv | null): boolean => !!env?.database?.provider && (env.database.backup === "dump" || !!env.assumed?.includes("backup"));
 
+/** PLA-I82-29 (guided test 4): a project that releases by branch has no production a deploy migrates; the copy is
+ *  taken only when its environment asked for it on purpose, not by the assumed default. */
+export const dumpBeforeShip = (env: CaminoEnv | null, byBranch: boolean): boolean => wantsDump(env) && !(byBranch && env?.database?.backup !== "dump");
+
 export type DumpOut = { ok: true; path: string; bytes: number; kept: number; removed: string[] } | { ok: false; reason: "no_access" | "no_key" | "failed"; detail?: string };
 export type DumpRun = (pgDump: string, url: string, file: string) => Promise<void>;
 

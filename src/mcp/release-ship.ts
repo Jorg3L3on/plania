@@ -11,7 +11,7 @@ import { ghLoginOn } from "../install-state.js";
 import { ToolError, findProject } from "./queries.js";
 import { releasePlan, type ReleasePlan } from "./release-plan.js";
 import { writeTx, type Ctx } from "./tx.js";
-import { dumpBeforeRelease, dumpFolder, wantsDump, type DumpOut } from "../camino/backup.js";
+import { dumpBeforeRelease, dumpFolder, dumpBeforeShip, type DumpOut } from "../camino/backup.js";
 import { effectiveConfig } from "../camino/config.js";
 import { prodEnvOf } from "../camino/prod.js";
 import { caminoDeps, serversFor } from "../camino/store.js";
@@ -158,7 +158,8 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx, opts: { skip_b
   if (addsMigrations(plan)) {
     const [row] = await db.select({ config: camino.config }).from(camino).where(eq(camino.projectId, p.id)).limit(1);
     const env = prodEnvOf({ envs: effectiveConfig(p.settings, row?.config ?? {}, null).envs }, p.settings.release ?? null);
-    if (env && wantsDump(env) && !opts.skip_backup) {
+    // PLA-I82-29 (guided test 4): not for a project that releases by branch, unless its environment asked for it.
+    if (env && dumpBeforeShip(env, plan.by_branch) && !opts.skip_backup) {
       const out = await (shipDeps.backup ?? ((pp, e) => dumpBeforeRelease(pp, e, { servers: serversFor(pp), fetch: caminoDeps.fetch, now: new Date() })))(p, env);
       if (!out.ok) throw new ToolError("RELEASE_BACKUP_FAILED", { reason: out.reason, ...(out.detail ? { output: out.detail } : {}), folder: dumpFolder(p.slug) });
       backup = { path: out.path, bytes: out.bytes };
@@ -215,5 +216,5 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx, opts: { skip_b
       .then(({ migrarBaseDeLaApp }) => (shipDeps.migrar ?? migrarBaseDeLaApp)(db, p, plan.into.branch, [...plan.migrations, ...plan.migration_files]))
       .catch((e) => console.log(`[release] ${p.slug}: migration not run: ${e instanceof Error ? e.message : String(e)}`));
   }
-  return { merged: true, ...record, migration_files: plan.migration_files, migrate, prod_migrations: plan.prod_migrations };
+  return { merged: true, ...record, migration_files: plan.migration_files, migrate, prod_migrations: plan.prod_migrations, by_branch: plan.by_branch };
 }

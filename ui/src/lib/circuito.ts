@@ -733,3 +733,10 @@ export const STOP_GROUPS: { id: "think" | "build" | "deliver"; stops: Stop[] }[]
   { id: "build", stops: ["valvula", "obra"] },
   { id: "deliver", stops: ["pruebas", "visto", "integracion", "publicar", "produccion"] },
 ];
+
+/** PLA-I82-29 (guided test 4): when the project was last published, for the Panel's «Producción». A project that
+ *  releases by branch has no deploy to stamp deployed_at: its last Publicar is the release. Null: never published. */
+export function publishedAt(cam: { plania: { by_branch?: boolean; released_at?: string | null } }, env: { deployed_at: string | null } | undefined): string | null {
+  if (env?.deployed_at) return env.deployed_at;
+  return cam.plania.by_branch ? (cam.plania.released_at ?? null) : null;
+}
