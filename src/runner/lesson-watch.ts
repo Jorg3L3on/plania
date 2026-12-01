@@ -5,8 +5,11 @@
 //   Merge. The lesson becomes one line of a skill under «Lessons from the owner» (a new skill version through
 //   editSkill; a factory skill gets the owner's copy), or a skill of its own; the lesson is retired.
 //   Budget. The text a run always carries (role prompt, «tu manera», the skill list, lessons, reference notes) has a
-//   hard cap of ALWAYS_ON_WORDS words. Lessons fill what is left, newest confirmed first, and a run never carries more;
-//   when the active lessons want more room than that, the page proposes consolidating them into a skill.
+//   cap of ALWAYS_ON_WORDS words. Lessons fill what is left, newest confirmed first; when the active lessons want more
+//   room than that, the page proposes consolidating them into a skill.
+//   PLA-I82-26 (guided test 4, owner's call 2026-12-01): a role prompt near the cap left lessons no room at all (the
+//   PO's prompt is ~1,240 words; a build seat carried 1.4 of its 4 approved lessons on average), so an approved
+//   lesson silently stopped reaching runs. Lessons now always keep LESSON_FLOOR_WORDS of room, even past the cap.
 //   Expiry. An active lesson not carried, confirmed or kept in EXPIRY_DAYS is proposed for retirement; nothing is
 //   removed without the owner.
 //   History. One list per agent of what changed, when and by whom, read from the rows that already record it.
@@ -176,8 +179,9 @@ export async function fixedWords(db: Db, a: Agent, skillsCarried: Pick<ResolvedS
   return { role: wordsIn(prompt?.markdown), manner: wordsIn(a.manner), skills: skillsCarried.reduce((n, s) => n + skillLineWords(s), 0), references: refs.reduce((n, r) => n + wordsIn(`${r.title} ${r.note}`) + 4, 0) };
 }
 
+export const LESSON_FLOOR_WORDS = 300;
 export const lessonRoomOf = (fixed: { role: number; manner: number; skills: number; references: number }, budget = ALWAYS_ON_WORDS): number =>
-  Math.max(0, budget - fixed.role - fixed.manner - fixed.skills - fixed.references);
+  Math.max(LESSON_FLOOR_WORDS, budget - fixed.role - fixed.manner - fixed.skills - fixed.references);
 
 export function budgetOf(fixed: { role: number; manner: number; skills: number; references: number }, carriedLessons: { text: string; applies_when: string | null }[], wantedLessons: { text: string; applies_when: string | null }[], budget = ALWAYS_ON_WORDS): Budget {
   const lessonsUsed = carriedLessons.reduce((n, l) => n + lessonLineWords(l), 0);
