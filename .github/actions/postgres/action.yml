@@ -1,0 +1,21 @@
+name: Postgres on localhost
+description: >-
+  PLA-210: the distribution's own Postgres on a Linux runner, trusting TCP connections from this machine, so the tests
+  connect to localhost:5432 as postgres with no password. Shared by ci.yml and full.yml.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        # The runner image may already have it.
+        sudo apt-get update -q
+        sudo apt-get install -y -q postgresql
+        sudo systemctl start postgresql.service
+        for i in $(seq 1 30); do pg_isready -h localhost -p 5432 && break; sleep 1; done
+        hba=$(sudo -u postgres psql -tAc "show hba_file")
+        # Trust TCP connections from this machine only, ahead of the packaged password rules.
+        sudo sed -i '1i host all all ::1/128 trust' "$hba"
+        sudo sed -i '1i host all all 127.0.0.1/32 trust' "$hba"
+        sudo -u postgres psql -tAc "select pg_reload_conf()"
+        pg_isready -h localhost -p 5432
+        psql -h localhost -U postgres -d postgres -tAc "select version()"

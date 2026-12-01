@@ -52,7 +52,8 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 `.github/workflows/release.yml` runs on a `v*` tag. It first runs the clean-machine install
-(`.github/workflows/install.yml`, below) on Linux, macOS and Windows; then it checks the tag names `package.json`'s
+(`.github/workflows/install.yml`, below) on Linux, macOS and Windows and the full test suite
+(`.github/workflows/full.yml`); then it checks the tag names `package.json`'s
 version, packs with `PLANIA_DOWNLOAD_BASE=https://github.com/Jorg3L3on/plania/releases/download/v<version>` and
 uploads to the release:
 
@@ -114,7 +115,7 @@ against a stand-in pnpm, with `PLANIA_BOOTSTRAP_SKIP_DEPS=1` so nothing is insta
 `.github/workflows/install.yml` packs the release on Linux, then on an `ubuntu-latest`, `macos-latest` and
 `windows-latest` runner removes the runner's own Postgres, runs the real installer (`--from <package> --yes
 --no-open`; Windows PowerShell 5.1 on Windows), checks that `http://localhost:3737/health/ui` answers and
-`/primer-arranque` serves the screen, and runs `pnpm uninstall:plania --delete-data`. It runs on pushes to `jl/**`,
+`/primer-arranque` serves the screen, and runs `pnpm uninstall:plania --delete-data`. It runs
 on pull requests that touch the installers, by hand, and before every release. Claude Code is not on the runners; the
 install goes on without it, as it does for a person. A macOS runner has 7 GB of memory, under Plania's 8, so the job
 sets `PLANIA_UNSUPPORTED_SKIP_CHECK=memory`: a comma-separated list of machine-check items the install lets
