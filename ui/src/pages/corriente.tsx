@@ -18,7 +18,8 @@ import { TeToca } from "@/components/corriente/tetoca";
 import { Pedir } from "@/components/corriente/pedir";
 import { Asistente } from "@/components/corriente/asistente";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
-import { Paso, type BoardLinks } from "@/components/corriente/tablero";
+import { type BoardLinks } from "@/components/corriente/tablero";
+import { PasoFicha } from "@/components/corriente/paso-ficha";
 import { Equipo, EquipoNav, type EquipoLinks } from "@/components/corriente/equipo";
 import { fichaTabOf } from "@/components/corriente/agente";
 import { TiendaPage } from "@/components/corriente/tienda";
@@ -328,7 +329,12 @@ export const CorrientePage = () => {
       ahora: ahoraLinks(p.slug),
     };
     if (at.ver?.kind === "idea" || at.ver?.kind === "iniciativa") return <Idea p={p} k={at.ver.key} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={() => go({ slug: p.slug, tab: home })} extra={carried(at.ver.key)} />;
-    if (at.ver?.kind === "paso") return <Paso p={p} k={at.ver.key} links={boardLinks} back={todoHref} backLabel={home === ENTRY ? w.panelOf(p.title) : w.all(p.title)} acts={acts} decisions={decisions} />;
+    // PLA-209: a step opens in the ficha's frame too; an initiative or an idea under this address opens in its own.
+    if (at.ver?.kind === "paso") {
+      const k = at.ver.key;
+      const close = () => go({ slug: p.slug, tab: home });
+      return <PasoFicha p={p} k={k} now={now} acts={acts} decisions={decisions} links={boardLinks} onClose={close} other={() => <Idea p={p} k={k} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={close} extra={carried(k)} />} />;
+    }
     // PLA-I81-1: the Panel, the project's entry. PLA-I81-3: its card carries the list's own levers, and what opens
     // from it comes back to it (t=panel in the address).
     if (at.tab === ENTRY && !at.ver) {
