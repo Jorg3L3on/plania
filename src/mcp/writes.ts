@@ -36,7 +36,7 @@ import { assertChecksClosed, replaceChecks, tickDerived, type CheckInput } from 
 import { hasDoc } from "./docs.js";
 import { liveTaskFootprint } from "./footprint-read.js";
 import { assertReviewEvidence } from "./evidence.js";
-import { syncOwnerLines, withdrawParsedBlocker, type ParsedField } from "./owner-lines.js";
+import { syncOwnerLines, withdrawParsedBlocker, writtenByRun, type ParsedField } from "./owner-lines.js";
 import { readOldSpellings } from "../owner.js";
 import { resolveInitiativeGoal } from "./goals.js";
 import { assertForwardStage, assertStageMove, assertStageOwner } from "./ideas.js";
@@ -340,7 +340,7 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
     throw e;
   }
   await replaceBlockers(tx, t.id, blockerIds, blockedBy.typed);
-  warnings.push(...(await syncOwnerLines(tx, emit, t, parsedTexts(t))));
+  warnings.push(...(await syncOwnerLines(tx, emit, t, parsedTexts(t), { fromRun: writtenByRun(ctx) })));
   await replaceChecks(tx, t.id, (input.checks ?? []).map((text) => ({ text })));
   if (integrationBranch) await registerIntegrationBranch(tx, emit, p, t, integrationBranch, input);
   await emit("task.created", t, { kind, status, parent_key: parent?.key ?? null, key_assigned: assigned.assigned });
@@ -728,7 +728,7 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   }
   if (input.withdraw_blocker) await withdrawParsedBlocker(tx, emit, u, input.withdraw_blocker, ctx);
   // A parsed line never moves the task (only blocked_note's lines hold a Blocked ticket, like any blocker).
-  const parsed = await syncOwnerLines(tx, emit, u, parsedTexts(u, input.status !== "Blocked" ? input.note : undefined));
+  const parsed = await syncOwnerLines(tx, emit, u, parsedTexts(u, input.status !== "Blocked" ? input.note : undefined), { fromRun: writtenByRun(ctx), changed: new Set(Object.keys(input)) });
   warnings.push(...parsed);
 
   const changedNames: string[] = [];
