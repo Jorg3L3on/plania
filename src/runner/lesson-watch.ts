@@ -59,7 +59,8 @@ export async function suggestRepeat(db: Db | Q, lessonId: string, fb: { id: stri
 // words) are reported: a repeat suggestion the owner confirms on the lesson's page (like the reflector's), and the
 // lessons' words for the note that goes back to the seat.
 export function mistakeSignature(error: string): string {
-  const page = /(\/[^\s«»"',;]*)\s+(?:respondió|answered|responded)\s+(\d{3})/.exec(error);
+  // A page and its HTTP status, whatever verb the install's language puts between them («/x respondió 404»).
+  const page = /(\/[^\s\u00ab\u00bb"',;]*)\s+\S+\s+([1-5]\d{2})\b/.exec(error);
   if (page) return `${page[2]} ${page[1]!.replace(/\/[0-9a-f-]{8,}(?=\/|$)/gi, "/:id")}`;
   return error
     .toLowerCase()

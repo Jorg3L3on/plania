@@ -42,7 +42,7 @@ export const PROBADOR_WORDS = defineWords({
     someMissing: (n: number, of: number, why: string | undefined) => `${n} de ${of} fotos no salieron (${why})`,
     returned: (error: string) => `Plania no pudo fotografiar la entrega para El Probador: ${error}. Revisa la muestra (rutas, sesión, acciones) o que la app arranque, y vuelve a entregar.`,
     // PLA-I82-26: the same mistake an approved lesson was learned from.
-    againstLesson: (lessons: string) => ` Es el mismo error que dejó una lección aprobada por el dueño: ${lessons}. Síguela antes de entregar otra vez.`,
+    againstLesson: (lessons: string[]) => ` Es el mismo error que dejó una lección aprobada por el dueño: ${lessons.map((l) => `«${l}»`).join(" ")}. Síguela antes de entregar otra vez.`,
     olderCommit: (sha: string) => `Las fotos son de un commit anterior (${sha})`,
     unavailable: (what: string) => `Fotos: ${what}`,
     missing: (why: string) => `Faltan fotos: ${why}`,
@@ -63,7 +63,7 @@ export const PROBADOR_WORDS = defineWords({
     noPicture: (why: string) => `No picture of the delivery came out: ${why}`,
     someMissing: (n: number, of: number, why: string | undefined) => `${n} of ${of} pictures did not come out (${why})`,
     returned: (error: string) => `Plania could not photograph the delivery for El Probador: ${error}. Check the preview (paths, session, actions) or that the app starts, and deliver again.`,
-    againstLesson: (lessons: string) => ` It is the same mistake an approved lesson of the owner came from: ${lessons}. Follow it before you deliver again.`,
+    againstLesson: (lessons: string[]) => ` It is the same mistake an approved lesson of the owner came from: ${lessons.map((l) => `«${l}»`).join(" ")}. Follow it before you deliver again.`,
     olderCommit: (sha: string) => `The pictures are of an earlier commit (${sha})`,
     unavailable: (what: string) => `Pictures: ${what}`,
     missing: (why: string) => `Pictures missing: ${why}`,
@@ -399,7 +399,7 @@ async function returnToTaller(db: Db, p: Project, t0: Task, error: string): Prom
   if (!t || t.status !== "In review") return true;
   // PLA-I82-26: a mistake an approved lesson of this seat came from is reported on the lesson and named in the note.
   const broken = await lessonsBrokenBy(db, p, await deliveringSeat(db, p.id, t), t, error).catch(() => []);
-  const text = `${say(PROBADOR_WORDS).returned(error)}${broken.length ? say(PROBADOR_WORDS).againstLesson(broken.map((l) => `«${l.text}»`).join(" ")) : ""}`.slice(0, 2000);
+  const text = `${say(PROBADOR_WORDS).returned(error)}${broken.length ? say(PROBADOR_WORDS).againstLesson(broken.map((l) => l.text)) : ""}`.slice(0, 2000);
   try {
     await setTask(db, { project: p.slug, key: t.key, status: "Ready", version: t.version, note: text } as never, ctx());
   } catch (e) {

@@ -67,7 +67,7 @@ test("the same page answering 404 again is reported on the lesson and named in t
   assert.equal(view.suggested.length, 1, "a repeat the owner confirms on the lesson's page");
   assert.equal(view.suggested[0]!.task_key, "TND-4");
   assert.equal(view.confirmed, 0);
-  const note = say(PROBADOR_WORDS, "es").againstLesson(`«${LESSON}»`);
+  const note = say(PROBADOR_WORDS, "es").againstLesson([LESSON]);
   assert.match(note, /mismo error que dejó una lección aprobada por el dueño: «Toma la captura/);
 
   // A seat with no such lesson, or no seat, reports nothing.
