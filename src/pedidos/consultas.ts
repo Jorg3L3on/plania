@@ -29,6 +29,8 @@ export const CONSULTA_WORDS = defineWords({
     // PLA-I82-9: a data question Preguntar could not count.
     calculate: "¿Quieres que lo calcule? Pídelo como pedido.",
     calculateRequest: (q: string) => `Calcula y dime: ${q}`,
+    // Words that make a question ask for a number from the data (both languages always apply).
+    dataQuestion: ["cuántos", "cuántas", "cuantos", "cuantas", "qué porcentaje", "que porcentaje", "promedio", "en total", "total de", "suma de"],
   },
   en: {
     opened: (f: string) => `Opened ${f}`,
@@ -43,6 +45,7 @@ export const CONSULTA_WORDS = defineWords({
     reason: (owner: string) => `${owner} asks something about the project; answer with answer_consulta`,
     calculate: "Want it calculated? Ask for it as a request.",
     calculateRequest: (q: string) => `Calculate and tell me: ${q}`,
+    dataQuestion: ["how many", "how much", "what percentage", "average", "in total", "total of", "sum of"],
   },
 });
 import { ownerLanguage } from "../runner/owner-language.js";
@@ -133,9 +136,12 @@ const clean = (s: unknown, max: number): string => String(s ?? "").replace(/\s+/
 // paths, DISTINCT and timestamptz. Preguntar reads code only (the safe option: no query on any database), so a data
 // question it cannot count gets a plain next step and a ready request to calculate it; the owner's text keeps no file
 // paths, code or SQL words (where it read stays in sources, behind the trail).
-const DATA_QUESTION = /\b(?:cu[aá]nt[oa]s?|how many|how much|qu[eé] porcentaje|what percentage|promedio|average|total de|en total|suma de)\b/i;
+const DATA_QUESTION = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${[...CONSULTA_WORDS.es.dataQuestion, ...CONSULTA_WORDS.en.dataQuestion].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?![\\p{L}\\p{N}])`,
+  "iu",
+);
 export const isDataQuestion = (text: string): boolean => DATA_QUESTION.test(text);
-const PATH = /(?:\.{0,2}\/)?(?:[\w@.-]+\/)+[\w@.[\]-]+(?:\.\w{1,5})?(?::\d+(?:-\d+)?)?|\b[\w-]+\.(?:tsx?|jsx?|mjs|sql|json|md|py|prisma|css|ya?ml)(?::\d+(?:-\d+)?)?\b/g;
+const PATH = /(?:\.{0,2}\/)?(?:[\w@.-]+\/)+[\w@.[\]-]+\.\w{1,5}(?::\d+(?:-\d+)?)?|(?:\.{0,2}\/)?(?:[\w@.-]+\/){2,}[\w@.[\]-]+|\b[\w-]+\.(?:tsx?|jsx?|mjs|sql|json|md|py|prisma|css|ya?ml)(?::\d+(?:-\d+)?)?\b/g;
 const SQL_WORDS = /\b(?:SELECT|DISTINCT|COUNT\(\*?\)|GROUP BY|ORDER BY|WHERE|JOIN|timestamptz|timestamp|varchar|jsonb|uuid|bigint|null)\b/g;
 export function ownerText(s: string): string {
   return s
