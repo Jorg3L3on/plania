@@ -651,6 +651,38 @@ test("PLA-54 #3: the blockers job sweeps a chain step whose blocker landed befor
   assert.equal(await promoteDue(db), 0, "once");
 });
 
+// PLA-214 (guided test 4): a small-model PO left the initiative in Planning and filed steps 2–6 with no «waits for».
+// After «Constrúyelo» the initiative counts as building, and a step with no links waits on the steps before it.
+test("PLA-214: under an initiative the owner built, a step with no links goes Ready once every lower phase landed", async () => {
+  const i = await leg("Planning");
+  const idea = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Idea construida" } as never, ctx)) as { key: string };
+  await raw.query(`update tasks set promoted_to = $2 where key = $1`, [idea.key, i]);
+  await raw.query(
+    `insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'pedido.construir', '{"agent":"owner","session_id":"web"}'::jsonb, '{}'::jsonb from tasks where key = $1`,
+    [idea.key],
+  );
+  await backlog("CH-P1", { parent_key: i, phase: 1, status: "Ready" });
+  await backlog("CH-P2", { parent_key: i, phase: 2 });
+  await backlog("CH-P3", { parent_key: i, phase: 3 });
+  // A Planning initiative nobody said «Constrúyelo» to: its unlinked steps stay put.
+  const quiet = await leg("Planning");
+  await backlog("CH-Q1", { parent_key: quiet, phase: 1, status: "Ready" });
+  await backlog("CH-Q2", { parent_key: quiet, phase: 2 });
+  await raw.query(`delete from agent_runs`);
+
+  await land("CH-P1");
+  await land("CH-Q1");
+  assert.equal(await statusOf("CH-P2"), "Ready");
+  assert.equal(await statusOf("CH-P3"), "Backlog", "step 2 has not landed");
+  assert.equal(await statusOf("CH-Q2"), "Backlog");
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["taller", "CH-P2"]]);
+  const moved = (await raw.query(`select payload from events where task_key = 'CH-P2' and type = 'task.status' order by id desc limit 1`)).rows[0].payload;
+  assert.deepEqual(moved.unblocked_by, ["CH-P1"]);
+
+  await land("CH-P2");
+  assert.equal(await statusOf("CH-P3"), "Ready");
+});
+
 // ---- PLA-16: a run that failed holding its ticket is retried once; a second failure in a row goes to Jorge.
 
 const { sweepFailedRuns, failureWords } = await import("../src/runner/failed.js");
