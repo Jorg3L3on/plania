@@ -402,6 +402,9 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-pend-auto > p { flex-basis: 100%; font-size: 13px; color: var(--cor-muted); }
 .cor-hold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 122, 122, 0.4); color: var(--cor-red); font-size: 13px; }
 .cor-hold.wait { border-color: var(--cor-line-strong); color: var(--cor-body); }
+/* PLA-I82-30: a photo that did not come out leads the delivery, its retake beside it. */
+.cor-photo-fail { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255, 122, 122, 0.4); font-size: 13px; }
+.cor-photo-fail .cor-state { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .cor-opts { display: flex; flex-wrap: wrap; gap: 8px; }
 .cor-opts .cor-opt { white-space: normal; text-align: left; max-width: 100%; }
 .cor-opts .cor-opt small { font-family: var(--cor-mono); font-size: 10.5px !important; color: var(--cor-violet-3); margin-left: 6px; }
