@@ -622,6 +622,27 @@ test("I29-5 #2: a ticket on branch main is 'fail: base not allowed' and nothing 
   assert.deepEqual(checkBase("jl/x", null), { ok: true });
 });
 
+// PLA-213 (guided test 4): an initiative made with the old default base «main» left every step failing before it
+// started. A protected base a step only inherits is ignored; a base set on the step itself still refuses.
+test("PLA-213: a step under an initiative based on main starts from the start branch; its own main base still fails", async () => {
+  await writes.createTask(db, { project: "micasa", key: "MIC-I213", kind: "initiative", title: "Base main", scope: "s", base_branch: "main" } as never, ctx);
+  await writes.createTask(db, { project: "micasa", key: "MIC-I213-1", parent_key: "MIC-I213", phase: 1, title: "Paso", scope: "s", checks: ["c"], status: "Ready" } as never, ctx);
+  const f = fakes();
+  const res = await wake("taller", f.deps, "MIC-I213-1");
+  assert.notEqual(res.run?.summary, "fail: base not allowed", JSON.stringify(res));
+  assert.equal(f.spawned.length, 1);
+  f.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+
+  await ready("micasa", "RUN-OWN-MAIN");
+  await raw.query(`update tasks set base_branch = 'main' where key = 'RUN-OWN-MAIN'`);
+  const g = fakes();
+  const own = await wake("taller", g.deps, "RUN-OWN-MAIN");
+  assert.equal(own.run!.summary, "fail: base not allowed");
+  assert.equal(g.spawned.length, 0);
+});
+
 // ---- PLA-21: no token budgets (Jorge, 2026-11-12). The week's tokens are shown, never checked.
 
 test("PLA-21 #1: however many tokens a project used this week, a new run starts and no warning is written", async () => {

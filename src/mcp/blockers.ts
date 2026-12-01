@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { blockers, envCommits, envStates, projectMetrics, projects, taskAliases, taskBlockers, tasks, type Actor, type Task } from "../db/schema.js";
+import { blockers, envCommits, envStates, events, projectMetrics, projects, taskAliases, taskBlockers, tasks, type Actor, type Task } from "../db/schema.js";
 import { ToolError } from "./errors.js";
+import { LANDED, ST, sqlNotIn } from "../state/status.js";
 import { gatingSql, isGating } from "./owner-lines.js";
 import { SYSTEM_ACTOR, iso, type Emit, type Q } from "./tx.js";
 import { neutralAssignee } from "../owner.js";
@@ -300,8 +301,23 @@ export async function promoteUnblocked(tx: Q, emit: Emit, projectId: string): Pr
 // branch counts too. The step then starts on top of that branch (src/runner/stack.ts), so Taller builds while the
 // previous step waits for its photos and the owner; it is accepted only after the one under it (stackHold).
 const apilarOn = sql`coalesce((select pp.settings->'velocidad'->>'apilar' from ${projects} pp where pp.id = ${tasks.projectId}), 'true') <> 'false'`;
-const chainedReady = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backlog' and ${tasks.statusChangedAt} is null
-  and exists (select 1 from ${tasks} i where i.id = ${tasks.parentId} and i.status in ('Active', 'Shipping'))
+// PLA-214 (guided test 4): an initiative is building once it is Active or Shipping, or, still in Planning, once the
+// owner said «Constrúyelo» to the idea it came from (PLA-164's rule): a PO that never moved it to Active left every
+// step after the first in Backlog.
+const initiativeBuilding = sql`exists (select 1 from ${tasks} i where i.id = ${tasks.parentId} and (i.status in (${ST.active}, ${ST.shipping})
+  or (i.status = ${ST.planning} and exists (select 1 from ${tasks} idea where idea.project_id = i.project_id and idea.kind = 'idea'
+    and idea.promoted_to = i.key and exists (select 1 from ${events} e where e.task_id = idea.id and e.type = 'pedido.construir')))))`;
+// PLA-214: a plan step filed with no «waits for» at all (the PO skipped the plan's depends_on) waits on the steps
+// before it by phase: it goes Ready once every lower-phase step of its initiative has landed.
+const phaseChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = ${ST.backlog} and ${tasks.statusChangedAt} is null
+  and ${tasks.phase} is not null and ${initiativeBuilding}
+  and not exists (select 1 from ${taskBlockers} tb where tb.task_id = ${tasks.id})
+  and exists (select 1 from ${tasks} s where s.parent_id = ${tasks.parentId} and s.kind = 'ticket' and s.phase < ${tasks.phase})
+  and not exists (select 1 from ${tasks} s where s.parent_id = ${tasks.parentId} and s.kind = 'ticket' and s.phase < ${tasks.phase}
+    and ${sqlNotIn(sql`s.status`, [...LANDED, ST.wontDo])})
+  and not ${hasUnsatisfiedBlocker(tasks.id)})`;
+const linkedChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backlog' and ${tasks.statusChangedAt} is null
+  and ${initiativeBuilding}
   and exists (select 1 from ${taskBlockers} tb where tb.task_id = ${tasks.id})
   and not exists (
     select 1 from ${taskBlockers} tb join ${tasks} b on b.id = tb.blocker_id
@@ -311,6 +327,7 @@ const chainedReady = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backlo
   and (select count(*) from ${taskBlockers} tb join ${tasks} b on b.id = tb.blocker_id
     where tb.task_id = ${tasks.id} and b.status not in ('Merged', 'Released', 'Done')) <= 1
   and not ${hasUnsatisfiedBlocker(tasks.id)})`;
+const chainedReady = sql`(${linkedChained} or ${phaseChained})`;
 
 export async function promoteChained(tx: Q, emit: Emit, projectId: string): Promise<string[]> {
   const rows = await tx.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, projectId), chainedReady));
@@ -328,7 +345,15 @@ export async function promoteChained(tx: Q, emit: Emit, projectId: string): Prom
       .innerJoin(tasks, eq(tasks.id, taskBlockers.blockerId))
       .where(eq(taskBlockers.taskId, r.id))
       .orderBy(asc(tasks.key));
-    const keys = waited.map((b) => b.key);
+    // PLA-214: a step chained by phase names the steps before it.
+    const before = waited.length
+      ? []
+      : (
+          await tx.execute<{ key: string }>(
+            sql`select s.key from ${tasks} s join ${tasks} t on t.id = ${r.id} where s.parent_id = t.parent_id and s.kind = 'ticket' and s.phase < t.phase order by s.phase, s.key`,
+          )
+        ).rows;
+    const keys = waited.length ? waited.map((b) => b.key) : before.map((b) => b.key);
     await emit("task.status", u, { from: "Backlog", to: "Ready", unblocked_by: keys }, SYSTEM_ACTOR);
     await emit("note", u, { text: say(BLOCKER_WORDS).promoted(keys.join(", ")) }, SYSTEM_ACTOR);
     promoted.push(u.key);
