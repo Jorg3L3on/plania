@@ -251,12 +251,17 @@ export function askedLine(r: AskResult, project?: string, language: Language = g
   // PLA-I57-1: a question creates nothing; the answer comes back in Pedir's side page.
   if (r.mode === "pregunta") return r.wake === "queued" ? w.questionQueued(Who) : w.questionBusy(Who);
   // PLA-I54-1: Darle forma lands in the tube, not on the board.
-  if (r.mode === "forma") return r.wake === "queued" ? w.formaQueued(r.key, who) : w.formaLater(r.key, who);
+  if (r.mode === "forma") return r.wake === "queued" ? w.formaQueued(shortTitle(r.title), who) : w.formaLater(shortTitle(r.title), who);
   if (r.woke?.woke) return w.wokeNow(toWho);
   if (r.woke) return w.woke(toWho, r.woke.reason === "busy" ? w.wokeBusy : r.woke.reason === "starting" ? w.wokeStarting : r.woke.reason === "queued" ? w.wokeQueued : w.wokeTurn);
   return r.wake === "busy" ? w.wakeBusy(toWho) : r.wake === "queued" ? w.wakeQueued(toWho) : w.wakeLater(toWho);
 }
 export const RECIBIRIA = EDIFICIO_WORDS.es.recibiria;
+// PLA-I82-8: a request's title in a sentence: its first line, cut at 80 characters.
+export const shortTitle = (t: string): string => {
+  const line = (t.split("\n")[0] ?? "").trim().replace(/[.:;,]+$/, "");
+  return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+};
 
 // ---- Ahora (PLA-I40-4): what is happening on a floor, why, until when, and the one thing the owner can do
 

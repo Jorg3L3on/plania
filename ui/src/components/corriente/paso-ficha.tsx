@@ -23,7 +23,7 @@ import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
 import { Bar } from "./ficha";
 import { Mando } from "./mando";
-import { Btn, Key, Label, ReadError, State } from "./parts";
+import { Btn, Label, ReadError, State } from "./parts";
 import { dayOf, logLine, PasoActs, Reabrir, RESULT_WORD } from "./tablero";
 import { Trabajo } from "./trabajo";
 
@@ -205,11 +205,11 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
     <span className="cor-ficha-line">
       <Label tone={e?.etapa === "te_toca" ? "amber" : "violet"}>{place ? w.stepOf(place.n, place.total) : w.step}</Label>
       {parentKey && (
-        <Link className="cor-key cor-pf-parent" to={links.iniciativa(parentKey)} aria-label={w.stepOfAria(parentKey)} data-control="paso-iniciativa">
-          {parentKey}
+        // PLA-I82-8 (guided test 4): the initiative by its title; the step's own key is not shown.
+        <Link className="cor-key cor-pf-parent cor-ellipsis" to={links.iniciativa(parentKey)} aria-label={w.stepOfAria(parent?.title ?? parentKey)} title={parent?.title} data-control="paso-iniciativa">
+          {parent?.title ?? parentKey}
         </Link>
       )}
-      <Key>{k}</Key>
     </span>
   );
   if (q.isError)
