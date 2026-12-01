@@ -1,0 +1,100 @@
+// PLA-I82 (guided test 4): El Probador's photo pass at the capture level. A slow copy's retake waits longer and warms
+// the pages first (PLA-I82-2). Fake browser, fake fetch, test DB only.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import type pg from "pg";
+import { resetTestDb, useTestEnv } from "./helpers.js";
+
+useTestEnv();
+const TMP = mkdtempSync(path.join(tmpdir(), "plania-i82-probador-"));
+process.env.PLANIA_CAPTURES_DIR = path.join(TMP, "captures");
+const { makeDb } = await import("../src/db/client.js");
+const { runCapture } = await import("../src/captures/run.js");
+type Browser = import("../src/captures/chrome.js").Browser;
+type Json = Record<string, any>;
+
+let raw: pg.Client;
+let db: ReturnType<typeof makeDb>["db"];
+const actor = { agent: "t", session_id: "s-i82", machine: "ci" };
+const BASE = "http://localhost:3997";
+
+function png(h = 800): Buffer {
+  const b = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write("IHDR", 12, "ascii");
+  b.writeUInt32BE(1440, 16);
+  b.writeUInt32BE(h, 20);
+  return b;
+}
+
+// A pretend app that records what the pass asked of it.
+type Seen = { gotos: [string, number | undefined][]; shots: boolean[]; scripts: string[] };
+const fakeBrowser = (seen: Seen, opts: { land?: (url: string) => string } = {}) => async (): Promise<Browser> => {
+  let at = `${BASE}/`;
+  return {
+    page: {
+      async setViewport() {},
+      async goto(url: string, ms?: number) {
+        seen.gotos.push([url, ms]);
+        at = opts.land ? opts.land(url) : url;
+        return { status: 200, url: at };
+      },
+      async evaluate<T>(js: string): Promise<T> {
+        seen.scripts.push(js);
+        if (js === "location.href") return at as T;
+        if (js === "location.pathname") return new URL(at).pathname as T;
+        if (js.includes("a ? a.href")) return `${BASE}/panel/novias/n1` as T;
+        if (js.includes("overlay")) return { overlay: "", body: "ok" } as T;
+        if (js.includes("__planiaScroll")) return (js.includes("no-existe") ? "missing" : "ok") as T;
+        throw new Error(`unexpected script ${js.slice(0, 40)}`);
+      },
+      async screenshot(full: boolean) {
+        seen.shots.push(full);
+        return png(full ? 2400 : 800);
+      },
+    },
+    async close() {},
+  } as unknown as Browser;
+};
+const exec = async () => ({ code: 0, stdout: "x\n", stderr: "" });
+const newSeen = (): Seen => ({ gotos: [], shots: [], scripts: [] });
+
+before(async () => {
+  raw = await resetTestDb();
+  ({ db } = makeDb());
+  const repo = path.join(TMP, "repo");
+  mkdirSync(repo, { recursive: true });
+  await raw.query(`update projects set settings = settings || jsonb_build_object('capture', $1::jsonb) where slug = 'zigzag'`, [
+    JSON.stringify({ start_command: "npm run dev", port: 3997, ready_path: "/", pages: [{ key: "inicio", path: "/", label: "Inicio" }] }),
+  ]);
+});
+after(async () => {
+  await raw.end();
+  rmSync(TMP, { recursive: true, force: true });
+});
+
+describe("PLA-I82-2: a retake on a slow copy", () => {
+  test("warm asks each page once before Chrome; nav_ms reaches every page load", async () => {
+    const fetched: [string, Json][] = [];
+    const fetch = (async (url: string, init: Json) => (fetched.push([url, init]), new Response("ok", { status: 200 }))) as unknown as typeof globalThis.fetch;
+    const seen = newSeen();
+    const views = [{ key: "lista", label: "Lista", path: "/panel" }];
+    const sum = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, views, side: "despues", actor, viewports: ["desktop"], nav_ms: 90_000, warm: true }, { exec, fetch, launch: fakeBrowser(seen) });
+    assert.equal(sum.ok, 1);
+    assert.deepEqual(fetched.map(([u]) => u), [`${BASE}/`, `${BASE}/panel`], "the ready check, then the warm-up of the view");
+    assert.deepEqual(seen.gotos, [[`${BASE}/panel`, 90_000]]);
+  });
+
+  test("without nav_ms the usual wait stays and nothing is warmed", async () => {
+    const fetched: string[] = [];
+    const fetch = (async (url: string) => (fetched.push(url), new Response("ok", { status: 200 }))) as unknown as typeof globalThis.fetch;
+    const seen = newSeen();
+    await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, views: [{ key: "lista", label: "Lista", path: "/panel" }], side: "despues", actor, viewports: ["desktop"] }, { exec, fetch, launch: fakeBrowser(seen) });
+    assert.deepEqual(fetched, [`${BASE}/`]);
+    assert.deepEqual(seen.gotos, [[`${BASE}/panel`, undefined]]);
+  });
+});

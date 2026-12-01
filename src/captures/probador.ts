@@ -95,7 +95,15 @@ export type ProbadorDeps = {
   pollMs?: number;
   returnToTaller?: boolean; // false: tests that only look at the state
   forHead?: string | null; // PLA-52: the PR head this retake is for (the sweep's)
+  retryNavMs?: number; // PLA-I82-2: a retake's wait per page
 };
+
+// PLA-I82-2: how long a page may take on the retake after a timeout (Chrome's usual wait is 30 s).
+export const RETRY_NAV_MS = 90_000;
+/** PLA-I82-2: a picture that did not come out only because the copy was slow to answer (Chrome's wait ran out, the
+ * copy did not answer the first request), as opposed to a page that answered with an error. */
+export const timedOut = (error: string | null | undefined): boolean =>
+  !!error && !crashed(error) && /no answer after \d+ s|no responde en |does not answer at /.test(error);
 
 const WAIT_MS = 240_000;
 const POLL_MS = 1_000;
@@ -289,21 +297,44 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   // Antes: sandbox. A view that is not there yet is a new screen, not an error.
   const sb = outside ? { port: settings.port, phase: "live" } : pruebaOf(slug);
   let antesError: string | null = null;
+  let antes: CaptureSummary | null = null;
+  const sbInfo = pruebaInfo(slug);
+  const antesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: sbInfo?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sb!.port}`, branch: sbInfo?.branch ?? BRANCH, commit: sbInfo?.commit ?? undefined, task_key: t.key, views: list, side: "antes", allow_missing: true, actor, env: pruebaEnv(slug) });
   if (sb?.phase === "live" && sb.port) {
-    const info = pruebaInfo(slug);
-    await capture(db, { project: slug, checkout: info?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sb.port}`, branch: info?.branch ?? BRANCH, commit: info?.commit ?? undefined, task_key: t.key, views, side: "antes", allow_missing: true, actor, env: pruebaEnv(slug) }).catch(
-      (err) => (antesError = say(PROBADOR_WORDS).before(short(err))),
-    );
+    antes = await capture(db, antesInput(views)).catch((err) => ((antesError = say(PROBADOR_WORDS).before(short(err))), null));
   } else antesError = say(PROBADOR_WORDS).noBefore;
   mark("antes");
   // Después: the delivery.
+  const despuesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: e.worktree ?? "", base_url: `http://localhost:${e.port}`, branch, commit: e.commit ?? undefined, task_key: t.key, views: list, side: "despues", actor, env: entregaEnv(slug) });
   let despues: CaptureSummary | null = null;
   try {
-    despues = await capture(db, { project: slug, checkout: e.worktree ?? "", base_url: `http://localhost:${e.port}`, branch, commit: e.commit ?? undefined, task_key: t.key, views, side: "despues", actor, env: entregaEnv(slug) });
+    despues = await capture(db, despuesInput(views));
   } catch (err) {
     return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps, false, lap);
   }
   mark("despues");
+  // PLA-I82-2 (guided test 4): a copy that was only slow («no answer after 30 s») is not Taller's to fix. The views whose
+  // pictures timed out are taken once more, after a warm-up request, with a longer wait; only what still fails counts.
+  // A page that showed an error, a wrong page or a missing link is not retried.
+  const slowKeys = (s: CaptureSummary | null) => new Set((s?.stills ?? []).filter((x) => x.status === "error" && timedOut(x.error)).map((x) => x.page));
+  const slowAfter = slowKeys(despues);
+  const slowBefore = slowKeys(antes);
+  if (slowAfter.size || slowBefore.size) {
+    const nav = { nav_ms: deps.retryNavMs ?? RETRY_NAV_MS, warm: true };
+    if (slowBefore.size && antes)
+      await capture(db, { ...antesInput(views.filter((v) => slowBefore.has(v.key))), ...nav }).catch((err) => console.log(`[probador] ${slug}/${t.key}: antes retake failed: ${short(err)}`));
+    if (slowAfter.size) {
+      const again = await capture(db, { ...despuesInput(views.filter((v) => slowAfter.has(v.key))), ...nav }).catch((err) => (console.log(`[probador] ${slug}/${t.key}: retake failed: ${short(err)}`), null));
+      if (again) {
+        await markDiffs(db, p, t, despues.run_id);
+        const kept = despues.stills.filter((x) => !slowAfter.has(x.page));
+        const stills = [...kept, ...again.stills];
+        const ok = stills.filter((x) => x.status === "ok").length;
+        despues = { ...again, ok, failed: stills.length - ok, stills, run_id: again.run_id };
+      }
+    }
+    mark("reintento");
+  }
   console.log(`[probador] ${slug}/${t.key}: ${lap.join(", ")}`);
   // PLA-I82-23 (guided test 4): the pass's one probador.pass event carries its verdict and its phases; a pass that
   // fails below no longer logs ok:true first.

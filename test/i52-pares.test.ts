@@ -190,6 +190,8 @@ function png(w: number, h: number, box?: { x: number; y: number; w: number; h: n
 // differ in one box. failDespues makes every después still fail.
 let failDespues = false;
 let despuesError = "pidió entrar otra vez";
+// PLA-I82-2: a slow copy. Every picture times out unless the run gives pages a longer wait (the retake).
+let slowCopy: false | "despues" | "both" | "always" = false;
 const fakeCapture = async (d: typeof db, input: Json) => {
   const [p] = (await raw.query(`select id from projects where slug = $1`, [input.project])).rows;
   const [t] = (await raw.query(`select id from tasks where key = $1`, [input.task_key])).rows;
@@ -200,6 +202,7 @@ const fakeCapture = async (d: typeof db, input: Json) => {
       const base = { projectId: p.id, taskId: t.id, runId, pageKey: v.key, pageLabel: v.label, path: v.path, viewport: vp, width: vp === "desktop" ? 1280 : 390, height: 100, commit: input.commit ?? null, branch: input.branch, actor: input.actor, side: input.side };
       let row;
       if (input.side === "antes" && v.key === "sucursales") row = await store.recordStill(d, input.project, { ...base, ok: false, error: "no existe todavía", url: null, missing: true });
+      else if (slowCopy && (slowCopy === "always" || !input.nav_ms) && (input.side === "despues" || slowCopy === "both")) row = await store.recordStill(d, input.project, { ...base, ok: false, error: `opening http://localhost:3001${v.path}: no answer after 30 s`, url: null });
       else if (input.side === "despues" && failDespues) row = await store.recordStill(d, input.project, { ...base, ok: false, error: despuesError, url: null });
       else row = await store.recordStill(d, input.project, { ...base, ok: true, png: png(40, 30, input.side === "despues" && v.key === "apagada" ? { x: 10, y: 5, w: 8, h: 6 } : undefined), url: null });
       stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, error: row.error ?? undefined });
@@ -371,6 +374,64 @@ describe("antes y después", () => {
     } finally {
       failDespues = false;
     }
+  });
+
+  describe("PLA-I82-2: a slow copy is retried, not sent back to Taller", () => {
+    const record = (list: Json[]) => (async (d: unknown, input: Json) => (list.push(input), fakeCapture(d as never, input as never))) as any;
+    test("pictures that timed out are taken again with a warm-up and a longer wait; the delivery stays with the owner", async () => {
+      slowCopy = "both";
+      try {
+        const key = await delivery("Copia lenta");
+        const calls: Json[] = [];
+        const s = await pass(key, { capture: record(calls), retryNavMs: 1234 });
+        assert.equal(s?.state, "lista");
+        assert.equal(s?.error, null, "nothing missing after the retake");
+        assert.equal((await taskRow(key)).status, "In review", "not returned to Taller");
+        const retakes = calls.filter((c) => c.nav_ms);
+        assert.deepEqual(retakes.map((c) => c.side), ["antes", "despues"], "both sides that timed out are retaken, antes first");
+        assert.ok(retakes.every((c) => c.warm === true && c.nav_ms === 1234));
+        assert.deepEqual(retakes[1]!.views.map((v: Json) => v.key), ["sucursales", "apagada"]);
+        const r = (await (await app.request(`/api/projects/zigzag/probador/${key}`, { headers: jorge() })).json()) as Json;
+        assert.deepEqual(r.vistas.map((v: Json) => v.kind), ["nueva", "cambio"], "the card reads the retake's pictures");
+        const ends = (await passEvents(key)).filter((e) => e.type === "probador.pass");
+        assert.equal(ends.length, 1);
+        assert.ok(ends[0]!.payload.phases.some((x: string) => x.startsWith("reintento")));
+      } finally {
+        slowCopy = false;
+      }
+    });
+
+    test("a copy still slow after the retake goes back with the reason; a page that showed an error is not retried", async () => {
+      slowCopy = "always";
+      try {
+        const key = await delivery("Copia que nunca contesta");
+        const calls: Json[] = [];
+        const s = await pass(key, { capture: record(calls), retryNavMs: 10 });
+        assert.equal(calls.filter((c) => c.side === "despues").length, 2, "one retake first");
+        assert.equal(s?.state, "fallo");
+        assert.match(s!.error!, /no answer after 30 s/);
+        assert.equal((await taskRow(key)).status, "Ready");
+      } finally {
+        slowCopy = false;
+      }
+      failDespues = true;
+      despuesError = "/panel/sucursales muestra un error: Unhandled Runtime Error";
+      try {
+        const key = await delivery("Pantalla que truena, sin reintento");
+        const calls: Json[] = [];
+        const s = await pass(key, { capture: record(calls) });
+        assert.equal(calls.filter((c) => c.side === "despues").length, 1, "a real page error is not retried");
+        assert.equal(s?.state, "fallo");
+        assert.equal((await taskRow(key)).status, "Ready", "a real page error still goes back to Taller");
+      } finally {
+        failDespues = false;
+        despuesError = "pidió entrar otra vez";
+      }
+      assert.equal(probador.timedOut("opening http://x/a: no answer after 30 s"), true);
+      assert.equal(probador.timedOut("No se pudo entrar: opening http://x/login: no answer after 30 s"), true);
+      assert.equal(probador.timedOut("/a respondió 502"), false);
+      assert.equal(probador.timedOut("/a muestra un error: no answer after 30 s"), false);
+    });
   });
 
   test("PLA-76: a después page that crashed reads «error», not «cambió», and holds the card with the error's line", async () => {

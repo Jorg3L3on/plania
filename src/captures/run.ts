@@ -120,6 +120,10 @@ export type CaptureInput = {
   actor: Actor;
   // PLA-75: extra variables for commands run in the checkout (the delivery copy's own database URL).
   env?: Record<string, string>;
+  // PLA-I82-2 (guided test 4): a retake on a slow copy. nav_ms is how long each page may take to load (default 30 s);
+  // warm asks every page once (and the login) before Chrome opens, so a dev server compiles them first.
+  nav_ms?: number;
+  warm?: boolean;
 };
 
 // A muestra's view as a page to shoot: the page fields plus what to do on it before the still.
@@ -439,7 +443,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   // Is the test copy up? If not, every page records why and keeps its last good still.
   let up: string | null = null;
   try {
-    const r = await doFetch(base + (settings.ready_path ?? "/"), { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    const r = await doFetch(base + (settings.ready_path ?? "/"), { redirect: "manual", signal: AbortSignal.timeout(input.nav_ms ?? 10_000) });
     if (r.status >= 500) up = say(RUN_WORDS).copyAnswered(r.status, base);
   } catch {
     up = say(RUN_WORDS).copyDown(base);
@@ -467,13 +471,30 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     );
   }
 
-  let browser: Awaited<ReturnType<LaunchBrowser>>;
+  // PLA-I82-2: the warm-up. Each page (and the login) asked once, its answer ignored: a dev server compiles a route on
+  // its first request, and that first compile is what ran past Chrome's wait.
+  if (input.warm) {
+    const paths = [...new Set([...(loginPath ? [loginPath] : []), ...pages.map((pg) => pg.path.split("#")[0]!)])];
+    for (const path of paths) {
+      try {
+        const r = await doFetch(base + path, { redirect: "manual", signal: AbortSignal.timeout(input.nav_ms ?? 90_000) });
+        await r.arrayBuffer?.().catch(() => undefined);
+      } catch {
+        // a page that still does not answer is tried by Chrome anyway
+      }
+    }
+  }
+
+  let opened: Awaited<ReturnType<LaunchBrowser>>;
   try {
-    browser = await launch();
+    opened = await launch();
   } catch (e) {
     await failAll(pages, say(RUN_WORDS).noChrome(short(e)));
     return finish();
   }
+  // PLA-I82-2: a retake gives every page (and the login) nav_ms to load instead of Chrome's usual 30 s.
+  const navMs = input.nav_ms;
+  const browser = navMs ? { page: longerNav(opened.page, navMs), close: () => opened.close() } : opened;
   try {
     // Behind the session: a fresh password on the seed's test user, then the login form. Never stored.
     let sessionError: string | null = null;
@@ -532,6 +553,17 @@ export const ACTION_POLL_MS = 250;
 
 /** PLA-73: «/panel/novias/» → a[href^="/panel/novias/"]; a CSS selector stays as it is. */
 export const followSelector = (follow: string): string => (follow.startsWith("/") ? `a[href^=${JSON.stringify(follow)}]` : follow);
+
+/** PLA-I82-2: the same tab, each page given ms to load. */
+export function longerNav(page: BrowserPage, ms: number): BrowserPage {
+  return {
+    setViewport: (v) => page.setViewport(v),
+    goto: (url) => page.goto(url, ms),
+    evaluate: <T>(e: string) => page.evaluate<T>(e),
+    screenshot: (full) => page.screenshot(full),
+    ...(page.cookies ? { cookies: () => page.cookies!() } : {}),
+  };
+}
 
 /** PLA-76 (F-22): click a button, link, tab or label by its visible text (exact first), else by a CSS selector, else by
  * a text that contains it. Taller believed it needed a selector; both now work. */
