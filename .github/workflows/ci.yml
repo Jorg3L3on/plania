@@ -1,74 +1,39 @@
 name: CI
 
-# PLA-I2-15: every supported system on every change. macOS and Linux (Windows is supported only inside WSL, which
-# is Linux, so there is no Windows job). Pull requests, and pushes to main so main itself is known to install.
+# PLA-210: the check every pull request must pass, on Linux only, in about two minutes: both type-checks and the screen
+# build, the short list of critical tests (test/critical.txt), and the canary, as two jobs side by side. The full
+# suite (pnpm test, 378 files, about 15 minutes) runs on the owner's Mac before a merge and in full.yml before a
+# release. macOS left CI here: the owner runs on a Mac, so every macOS-only test runs there. main is not built again
+# after a merge: the pull request's run is the record. (Before PLA-210: PLA-I2-15, every system on every change.)
 on:
   pull_request:
-  push:
-    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
-  # A newer push to a pull request replaces its run; runs on main always finish.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to a pull request replaces its run.
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  # The names keep "(ubuntu-latest)" because the "Protect main" ruleset requires them by that name.
   check:
-    name: Build and tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    name: Build and tests (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     env:
       # The tests connect to localhost:5432 with no password as this role and create and drop their own
-      # plania_test_* databases (test/helpers.ts, test/clean-install-harness.ts). Never a database named plania.
+      # plania_test_* databases (test/helpers.ts). Never a database named plania.
       PLANIA_TEST_PGUSER: postgres
-      # macOS: the Homebrew Postgres major. 14 is the oldest Plania supports; a new buyer installs a current one.
-      PG_MAJOR: "16"
 
     steps:
       - name: Check out
         uses: actions/checkout@v4
 
-      # Service containers run on Linux runners only, so Postgres is installed and started by the job on both
-      # systems, the way a buyer installs it: the system's package on Linux, Homebrew on macOS.
-      - name: Postgres (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          # The distribution's own Postgres (the runner image may already have it).
-          sudo apt-get update -q
-          sudo apt-get install -y -q postgresql
-          sudo systemctl start postgresql.service
-          for i in $(seq 1 30); do pg_isready -h localhost -p 5432 && break; sleep 1; done
-          hba=$(sudo -u postgres psql -tAc "show hba_file")
-          # Trust TCP connections from this machine only, ahead of the packaged password rules.
-          sudo sed -i '1i host all all ::1/128 trust' "$hba"
-          sudo sed -i '1i host all all 127.0.0.1/32 trust' "$hba"
-          sudo -u postgres psql -tAc "select pg_reload_conf()"
-
-      - name: Postgres (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew install "postgresql@${PG_MAJOR}"
-          bin="$(brew --prefix "postgresql@${PG_MAJOR}")/bin"
-          echo "$bin" >> "$GITHUB_PATH"
-          brew services start "postgresql@${PG_MAJOR}"
-          for i in $(seq 1 30); do "$bin/pg_isready" -h localhost -p 5432 && break; sleep 1; done
-          # Homebrew's cluster belongs to the runner's user and trusts local connections; the tests use postgres.
-          if [ "$("$bin/psql" -h localhost -d postgres -tAc "select 1 from pg_roles where rolname = 'postgres'")" != "1" ]; then
-            "$bin/psql" -h localhost -d postgres -c "create role postgres with login superuser"
-          fi
-
-      - name: Postgres answers
-        run: |
-          pg_isready -h localhost -p 5432
-          psql -h localhost -U postgres -d postgres -tAc "select version()"
+      - name: Postgres
+        uses: ./.github/actions/postgres
 
       - name: Set up pnpm
         # Reads the version from "packageManager" in package.json.
@@ -93,73 +58,28 @@ jobs:
           git config --global user.email "ci@plania.invalid"
           git config --global init.defaultBranch main
 
-      # The suite as `pnpm test` runs it, with a second, TAP copy of the results for the skip list below.
-      # The clean-install test (test/clean-install.test.ts) is part of it. PLA-I74-2: the canary runs in its own job
-      # (below), so it is left out here and never runs twice.
-      - name: Test
-        run: |
-          files=()
-          for f in test/*.test.ts; do [ "$f" = test/canary.test.ts ] || files+=("$f"); done
-          node --import tsx --test --test-concurrency=1 --test-force-exit --test-timeout=300000 \
-            --test-reporter=spec --test-reporter-destination=stdout \
-            --test-reporter=tap --test-reporter-destination=test-results.tap \
-            "${files[@]}"
-
-      # Every skipped test with its reason (test/platform.ts says why a test cannot run on this system).
-      - name: Skipped tests
-        if: always()
-        run: |
-          echo "Skipped on ${{ matrix.os }}:"
-          if [ -f test-results.tap ]; then
-            grep -E "# SKIP" test-results.tap | sed -E 's/^[[:space:]]*(not )?ok [0-9]+ - //' || echo "none"
-          else
-            echo "no test results (the suite did not run)"
-          fi
+      # PLA-210: only the files in test/critical.txt. The full suite is `pnpm test` (local) and full.yml.
+      - name: Critical tests
+        run: pnpm test:critical --test-reporter=spec
 
   # PLA-I74-2: the canary. One owner request from Pedir to production through the real API, runner, heartbeat, QA lane,
   # El Probador and the GitHub and deploy pollers, with every outside call faked (test/canary.test.ts). Its own job so
-  # its result is one named check that can be made required, and so a broken handoff reads as "Canary" and not as one
-  # of 340 test files. A scenario row still waiting on its fix is a todo naming that ticket: it shows, it does not fail.
+  # it runs beside the build and reads as "Canary" when a handoff breaks. A scenario row still waiting on its fix is a
+  # todo naming that ticket: it shows, it does not fail.
   canary:
-    name: Canary (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    name: Canary (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     env:
       PLANIA_TEST_PGUSER: postgres
-      PG_MAJOR: "16"
 
     steps:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Postgres (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q postgresql
-          sudo systemctl start postgresql.service
-          for i in $(seq 1 30); do pg_isready -h localhost -p 5432 && break; sleep 1; done
-          hba=$(sudo -u postgres psql -tAc "show hba_file")
-          sudo sed -i '1i host all all ::1/128 trust' "$hba"
-          sudo sed -i '1i host all all 127.0.0.1/32 trust' "$hba"
-          sudo -u postgres psql -tAc "select pg_reload_conf()"
-
-      - name: Postgres (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          brew install "postgresql@${PG_MAJOR}"
-          bin="$(brew --prefix "postgresql@${PG_MAJOR}")/bin"
-          echo "$bin" >> "$GITHUB_PATH"
-          brew services start "postgresql@${PG_MAJOR}"
-          for i in $(seq 1 30); do "$bin/pg_isready" -h localhost -p 5432 && break; sleep 1; done
-          if [ "$("$bin/psql" -h localhost -d postgres -tAc "select 1 from pg_roles where rolname = 'postgres'")" != "1" ]; then
-            "$bin/psql" -h localhost -d postgres -c "create role postgres with login superuser"
-          fi
+      - name: Postgres
+        uses: ./.github/actions/postgres
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -180,7 +100,6 @@ jobs:
           git config --global user.email "ci@plania.invalid"
           git config --global init.defaultBranch main
 
-      # Under five minutes is the bar (PLA-I74-2); the job's timeout is the ceiling, not the target.
       - name: Canary
         run: >-
           node --import tsx --test --test-force-exit --test-timeout=300000

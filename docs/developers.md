@@ -16,7 +16,27 @@ pnpm dev     # API on 3738 (tsx watch) + Vite on http://localhost:5173 with hot 
 pnpm build   # typecheck server and UI, then build the SPA into dist/ui
 pnpm start   # serve API, MCP and the built SPA on http://localhost:3737
 pnpm test    # MCP, API, live-event, hooks, seed and backup tests; rebuilds this checkout's local plania_test_<hash> database each run
+pnpm test:critical  # only the files in test/critical.txt, what CI requires on a pull request
 ```
+
+### What CI runs, and what runs only here
+
+PLA-210: CI is a short check, not the full suite. Run `pnpm test` on this machine before merging anything bigger than
+a one-line fix; CI no longer does it for you.
+
+| Where | What | When | About |
+|---|---|---|---|
+| `ci.yml` · Build and tests (ubuntu-latest) | `pnpm build` (both type-checks, the screen) + `pnpm test:critical` | every pull request; required | 2 min |
+| `ci.yml` · Canary (ubuntu-latest) | `test/canary.test.ts`, beside the job above | every pull request; required | 2 min |
+| `install.yml` | the real installer on clean Linux, macOS and Windows runners | pull requests that touch the installers, by hand, before a release | 6 min |
+| `full.yml` · Full suite | every test file | by hand (Actions → Full suite → Run workflow), before a release | 15 min |
+| this machine | `pnpm test`, every test file, including the macOS-only ones (`lsof`, keychain, file modes) | before a merge | 15 min |
+
+The "Protect main" ruleset requires exactly two checks: `Build and tests (ubuntu-latest)` and `Canary (ubuntu-latest)`.
+
+`test/critical.txt` holds the tests a broken change is most likely to trip and that a bad merge would hurt most. Keep
+it short: a file earns its place by guarding something that breaks every project at once, and the whole list should
+run in about a minute on a runner.
 
 Port 3737 avoids the 3000 that product repos use. The server only listens on 127.0.0.1.
 In dev, Vite proxies `/api` and `/mcp` to the dev API on 3738, so the service on 3737 keeps running.

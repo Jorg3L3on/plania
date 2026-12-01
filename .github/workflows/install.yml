@@ -7,9 +7,9 @@ name: Install from zero
 # Claude Code is not installed or signed in here: the install goes on without it and names it at the end, as it does
 # for a person. A macOS runner has 7 GB of memory, under the 8 Plania asks for: PLANIA_UNSUPPORTED_SKIP_CHECK=memory
 # lets the gate pass that one item. It is for this job only and unsupported for users.
+# PLA-210: no longer on every push to a work branch (six minutes on three systems for changes that rarely touch the
+# installer). It runs on pull requests that touch the install paths below, by hand, and before every release.
 on:
-  push:
-    branches: ["jl/**"]
   pull_request:
     paths:
       - "scripts/bootstrap/**"

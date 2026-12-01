@@ -15,6 +15,7 @@
     "server:restart": "node scripts/with-env.mjs PLANIA_JOBS=0 tsx --env-file=.env scripts/restart.ts",
     "build": "tsc --noEmit && tsc -p ui && vite build",
     "test": "node --import tsx --test --test-concurrency=1 --test-force-exit --test-timeout=300000 \"test/*.test.ts\"",
+    "test:critical": "node scripts/test-critical.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "plania:install": "tsx scripts/install.ts",

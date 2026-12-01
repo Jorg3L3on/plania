@@ -1,0 +1,69 @@
+name: Full suite
+
+# PLA-210: every test file (pnpm test, canary included) on Linux, about 15 minutes. Not on pull requests: those run
+# the short check in ci.yml, and the owner runs the full suite on the Mac before a merge. It runs by hand (Actions →
+# Full suite → Run workflow) and from release.yml before a release is published.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: full-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    name: Full suite (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      PLANIA_TEST_PGUSER: postgres
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Postgres
+        uses: ./.github/actions/postgres
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Git identity for tests that commit
+        run: |
+          git config --global user.name "plania-ci"
+          git config --global user.email "ci@plania.invalid"
+          git config --global init.defaultBranch main
+
+      - name: Test
+        run: |
+          node --import tsx --test --test-concurrency=1 --test-force-exit --test-timeout=300000 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination=test-results.tap \
+            test/*.test.ts
+
+      # Every skipped test with its reason (test/platform.ts says why a test cannot run on this system).
+      - name: Skipped tests
+        if: always()
+        run: |
+          if [ -f test-results.tap ]; then
+            grep -E "# SKIP" test-results.tap | sed -E 's/^[[:space:]]*(not )?ok [0-9]+ - //' || echo "none"
+          else
+            echo "no test results (the suite did not run)"
+          fi

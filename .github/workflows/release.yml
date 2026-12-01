@@ -1,7 +1,8 @@
 name: Release
 
 # PLA-I2-4 (from zero): a `v<version>` tag publishes the GitHub Release people download from. The version in
-# package.json must match the tag. First the clean-machine install (install.yml) on every system, then the package,
+# package.json must match the tag. First the clean-machine install (install.yml) on every system and the full test
+# suite (full.yml), then the package,
 # its .sha256 and the two installers go up as the release's assets:
 #   plania-<version>.tar.gz, plania-<version>.tar.gz.sha256   the package
 #   plania-latest.tar.gz, plania-latest.tar.gz.sha256         the same bytes under the name every release has
@@ -21,9 +22,13 @@ jobs:
   install-test:
     uses: ./.github/workflows/install.yml
 
+  # PLA-210: pull requests only run the short check, so a release runs every test first.
+  full-suite:
+    uses: ./.github/workflows/full.yml
+
   release:
     name: Publish ${{ github.ref_name }}
-    needs: install-test
+    needs: [install-test, full-suite]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
