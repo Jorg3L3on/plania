@@ -95,7 +95,15 @@ export type ProbadorDeps = {
   pollMs?: number;
   returnToTaller?: boolean; // false: tests that only look at the state
   forHead?: string | null; // PLA-52: the PR head this retake is for (the sweep's)
+  retryNavMs?: number; // PLA-I82-2: a retake's wait per page
 };
+
+// PLA-I82-2: how long a page may take on the retake after a timeout (Chrome's usual wait is 30 s).
+export const RETRY_NAV_MS = 90_000;
+/** PLA-I82-2: a picture that did not come out only because the copy was slow to answer (Chrome's wait ran out, the
+ * copy did not answer the first request), as opposed to a page that answered with an error. */
+export const timedOut = (error: string | null | undefined): boolean =>
+  !!error && !crashed(error) && /no answer after \d+ s|no responde en |does not answer at /.test(error);
 
 const WAIT_MS = 240_000;
 const POLL_MS = 1_000;
@@ -146,8 +154,10 @@ async function setState(db: Db, t: Task, s: Omit<ProbadorState, "at">): Promise<
   return state;
 }
 
+// PLA-I82-4 (guided test 4): every view is photographed whole (full_page), so a change below the first screen shows in
+// the pair and reads «cambió»; scroll brings the part it names into view first.
 export const viewsOf = (m: Muestra): ViewPage[] =>
-  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}) }));
+  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}) }));
 
 // Takes the delivery's pairs. Returns the new state, or null when there is nothing to show (no capture settings,
 // no muestra, no branch). Never throws for a picture problem: that is the state's error.
@@ -233,7 +243,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   try {
     await startEntrega(db, slug, { key: t.key, branch, head: deps.forHead ?? null });
   } catch (e) {
-    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps);
+    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps, false, lap);
   }
   // PLA-I74-7: a slow project's copies get the time its check-up measured (and a minute to install and copy the base).
   const until = Date.now() + (deps.waitMs ?? Math.max(WAIT_MS, (await measuredWaits(db, slug)).ready_ms + 60_000));
@@ -247,7 +257,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   }
   const e = entregaRead(slug);
   mark("copias");
-  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps);
+  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps, false, lap);
 
   // PLA-I74-10: the empty-state cases, before any row is loaded: what the app's migrations and defaults leave.
   let vacios: CaptureSummary | null = null;
@@ -267,7 +277,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   if (t.muestra.datos) {
     const load = deps.cargarDatos ?? cargarDatos;
     const d = await load(slug, "entrega", t.muestra.datos);
-    if (!d.ok) return failed(db, p, t, attempts, say(PROBADOR_WORDS).noDatos(d.error), deps);
+    if (!d.ok) return failed(db, p, t, attempts, say(PROBADOR_WORDS).noDatos(d.error), deps, false, lap);
     if (!outside && pruebaOf(slug)?.phase === "live") {
       const a = await load(slug, "sandbox", t.muestra.datos, { bestEffort: true });
       if (!a.ok) console.log(`[probador] ${slug}/${t.key}: antes without the muestra's datos: ${a.error}`);
@@ -289,23 +299,47 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   // Antes: sandbox. A view that is not there yet is a new screen, not an error.
   const sb = outside ? { port: settings.port, phase: "live" } : pruebaOf(slug);
   let antesError: string | null = null;
+  let antes: CaptureSummary | null = null;
+  const sbInfo = pruebaInfo(slug);
+  const antesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: sbInfo?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sb!.port}`, branch: sbInfo?.branch ?? BRANCH, commit: sbInfo?.commit ?? undefined, task_key: t.key, views: list, side: "antes", allow_missing: true, actor, env: pruebaEnv(slug) });
   if (sb?.phase === "live" && sb.port) {
-    const info = pruebaInfo(slug);
-    await capture(db, { project: slug, checkout: info?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sb.port}`, branch: info?.branch ?? BRANCH, commit: info?.commit ?? undefined, task_key: t.key, views, side: "antes", allow_missing: true, actor, env: pruebaEnv(slug) }).catch(
-      (err) => (antesError = say(PROBADOR_WORDS).before(short(err))),
-    );
+    antes = await capture(db, antesInput(views)).catch((err) => ((antesError = say(PROBADOR_WORDS).before(short(err))), null));
   } else antesError = say(PROBADOR_WORDS).noBefore;
   mark("antes");
   // Después: the delivery.
+  const despuesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: e.worktree ?? "", base_url: `http://localhost:${e.port}`, branch, commit: e.commit ?? undefined, task_key: t.key, views: list, side: "despues", actor, env: entregaEnv(slug) });
   let despues: CaptureSummary | null = null;
   try {
-    despues = await capture(db, { project: slug, checkout: e.worktree ?? "", base_url: `http://localhost:${e.port}`, branch, commit: e.commit ?? undefined, task_key: t.key, views, side: "despues", actor, env: entregaEnv(slug) });
+    despues = await capture(db, despuesInput(views));
   } catch (err) {
-    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps);
+    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps, false, lap);
   }
   mark("despues");
+  // PLA-I82-2 (guided test 4): a copy that was only slow («no answer after 30 s») is not Taller's to fix. The views whose
+  // pictures timed out are taken once more, after a warm-up request, with a longer wait; only what still fails counts.
+  // A page that showed an error, a wrong page or a missing link is not retried.
+  const slowKeys = (s: CaptureSummary | null) => new Set((s?.stills ?? []).filter((x) => x.status === "error" && timedOut(x.error)).map((x) => x.page));
+  const slowAfter = slowKeys(despues);
+  const slowBefore = slowKeys(antes);
+  if (slowAfter.size || slowBefore.size) {
+    const nav = { nav_ms: deps.retryNavMs ?? RETRY_NAV_MS, warm: true };
+    if (slowBefore.size && antes)
+      await capture(db, { ...antesInput(views.filter((v) => slowBefore.has(v.key))), ...nav }).catch((err) => console.log(`[probador] ${slug}/${t.key}: antes retake failed: ${short(err)}`));
+    if (slowAfter.size) {
+      const again = await capture(db, { ...despuesInput(views.filter((v) => slowAfter.has(v.key))), ...nav }).catch((err) => (console.log(`[probador] ${slug}/${t.key}: retake failed: ${short(err)}`), null));
+      if (again) {
+        await markDiffs(db, p, t, despues.run_id);
+        const kept = despues.stills.filter((x) => !slowAfter.has(x.page));
+        const stills = [...kept, ...again.stills];
+        const ok = stills.filter((x) => x.status === "ok").length;
+        despues = { ...again, ok, failed: stills.length - ok, stills, run_id: again.run_id };
+      }
+    }
+    mark("reintento");
+  }
   console.log(`[probador] ${slug}/${t.key}: ${lap.join(", ")}`);
-  await passEvent(db, t, "probador.pass", { ok: true, phases: lap });
+  // PLA-I82-23 (guided test 4): the pass's one probador.pass event carries its verdict and its phases; a pass that
+  // fails below no longer logs ok:true first.
   await markDiffs(db, p, t, despues.run_id);
   if (vacios) {
     await markDiffs(db, p, t, vacios.run_id);
@@ -314,16 +348,18 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   if (despues.ok === 0) {
     const why = despues.stills.find((x) => x.error)?.error ?? say(PROBADOR_WORDS).noView;
     const wrongAll = despues.stills.find((x) => x.wrong);
-    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll));
+    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap);
   }
   const missing = despues.stills.filter((x) => x.status === "error");
   // PLA-I74-10: a wrong page says so first, and the card cannot be accepted until the delivery is photographed right.
   const wrong = despues.stills.find((x) => x.wrong);
   if (wrong) {
     const error = say(PROBADOR_WORDS).wrongPage(wrong.error ?? "");
+    await passEvent(db, t, "probador.pass", { ok: false, wrong: true, error: error.slice(0, 300), phases: lap });
     return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null, wrong: true });
   }
   const error = [missing.length ? say(PROBADOR_WORDS).someMissing(missing.length, despues.stills.length, missing[0]!.error) : null, antesError].filter(Boolean).join(" · ") || null;
+  await passEvent(db, t, "probador.pass", { ok: true, phases: lap, ...(error ? { partial: error.slice(0, 300) } : {}) });
   return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null });
 }
 
@@ -363,9 +399,9 @@ async function markDiffs(db: Db, p: Project, t: Task, runId: string): Promise<vo
   }
 }
 
-async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false): Promise<ProbadorState> {
+async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[]): Promise<ProbadorState> {
   const n = attempts + 1;
-  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300) });
+  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}) });
   if (n >= MAX_ATTEMPTS) {
     // Second failure: the owner sees the card with what there is and why the rest is missing.
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}) });

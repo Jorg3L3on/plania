@@ -81,6 +81,12 @@ view would find the data changed (PLA-107: a «ficha» view that pressed «Mover
 appointment, and four of six photos found nobody). To show a state after a save, such as a moved
 appointment and its history, seed that state in `datos` and open it with `path` or `follow`.
 
+Every view is photographed as a whole page, so a change low on a long page shows. When the change is
+in one part of the page, name it in `scroll` (a plain CSS selector, such as `#pagos`) instead of a
+`#anchor` in `path` (PLA-I82-4: a block below the first screen read «igual» and the owner accepted
+blind). A view that opens a record from a list uses `follow`; its photo may land anywhere under its
+path, so leave `url` out unless it must be one exact page (PLA-I82-3).
+
 In a step of an initiative, the rows of its earlier accepted steps are loaded after yours, statement
 by statement, skipping what yours already made (PLA-97). Seed only what this step needs.
 
