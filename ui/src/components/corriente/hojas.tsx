@@ -519,6 +519,11 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       <div className="cor-card cor-hoja-what">
         <Label>{w.whatUsersSee(p.title)}</Label>
         <p className="cor-text">{w.changesGo(n, r.from, r.into, r.ahead ?? null)}</p>
+        {r.by_branch && (
+          <p className="cor-text" data-publish-by-branch>
+            {pw.branch(r.into)}
+          </p>
+        )}
       </div>
       <ul className="cor-hoja-list" data-publish-list={n}>
         {r.tickets.slice(0, 4).map((x) => (
@@ -533,7 +538,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       </ul>
       {!!r.migrations?.length && (
         <p className="cor-text" data-publish-migrations={r.migrate ?? ""} data-publish-prod={r.prod_migrations ?? "unset"}>
-          {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null)}
+          {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null, !!r.by_branch)}
         </p>
       )}
       {waits && prodFix.why && (
@@ -584,7 +589,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         <p className="cor-state ok" role="status" data-publish-done>
           {w.published(n, done.merge_sha.slice(0, 7))}
           {done.migrate === "auto" ? w.migrateAuto : ""}
-          {done.prod_migrations ? ` ${pw.prod[done.prod_migrations]}` : ""}
+          {done.prod_migrations && !done.by_branch ? ` ${pw.prod[done.prod_migrations]}` : ""}
           {done.backup ? ` ${w.backupDone(done.backup.path.replace(/^\/Users\/[^/]+/, "~"), done.backup.bytes > 1e6 ? `${(done.backup.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(done.backup.bytes / 1e3))} KB`)}` : ""}{" "}
           <a className="cor-inline" href={done.pr.url} target="_blank" rel="noreferrer">
             {w.seeGithub}

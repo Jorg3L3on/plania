@@ -1,4 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { Db } from "../db/client.js";
+import { releasesByBranch } from "../jobs/deploy-truth.js";
 import { frozen, prodEnvOf, prodMigrationsFromEnv } from "../camino/prod.js";
 import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events, pollState, pullRequests, sequenceReservations, tasks, type ProdMigrations, type Project, type ReleaseSettings } from "../db/schema.js";
 import { ToolError } from "./errors.js";
@@ -64,6 +66,9 @@ export type ReleasePlan = {
   // PLA-I78-6: open critical and high security alerts on the repo, from Camino's last read (null: none, off or unread).
   // They make Publicar warn and ask; they never block the release.
   alerts: { critical: number; high: number; url: string } | null;
+  // PLA-I82-29 (guided test 4): the project releases by branch (nothing deploys, src/jobs/deploy-truth.ts): Publicar
+  // updates the published branch and no production database is copied or migrated by a deploy.
+  by_branch: boolean;
 };
 
 /** PLA-I68-1: the release adds migrations (reserved numbers or files in the compare) and the project names nobody to
@@ -211,6 +216,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
       ? { id: prodEnv.id, name: prodEnv.name, sql_review: !!prodEnv.database?.sql_review, approve_destructive: !!prodEnv.database?.approve_destructive, backup: prodEnv.database?.backup ?? null, health: prodEnv.health, freeze: prodEnv.freeze, db_missing: prodEnv.database && !prodEnv.database.provider ? "provider" : null }
       : null,
     alerts,
+    by_branch: await releasesByBranch(db as Db, p),
   };
 }
 

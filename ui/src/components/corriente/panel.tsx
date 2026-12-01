@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, type Decision, type OrgProject } from "@/lib/api";
-import { LANE_STOPS, MAX_LANES, STOP_GROUPS, STOP_ROLE, TONOS, arrivalsOf, badStretches, circuitoOf, failingOf, fitCard, fitOf, fraseOf, integratedOf, liveStretches, place, runsNow, stopViews, teamRows, type Frase, type Outside, type Stop } from "@/lib/circuito";
+import { LANE_STOPS, MAX_LANES, STOP_GROUPS, STOP_ROLE, TONOS, arrivalsOf, badStretches, circuitoOf, failingOf, fitCard, fitOf, fraseOf, integratedOf, liveStretches, place, publishedAt, runsNow, stopViews, teamRows, type Frase, type Outside, type Stop } from "@/lib/circuito";
 import { ENTRY, type Tab } from "@/lib/corriente";
 import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
@@ -166,7 +166,8 @@ export const Panel = ({
       // Only what the project said on purpose (it has no code yet); a copy that is not set up is Máquinas' to say.
       noCode: copias.data?.no_code || cam?.settings.no_code || undefined,
       integration: cam ? cam.config.model === "integ" : null,
-      published: cam ? (env?.deployed_at ?? null) : undefined,
+      // PLA-I82-29 (guided test 4): a project that releases by branch has no deploy; its last Publicar is the release.
+      published: cam ? publishedAt(cam, env) : undefined,
       tests: last || pruebas.data?.running ? { ok: last?.ok ?? true, passed: last?.passed ?? null, failed: last?.failed ?? null, at: pruebas.data?.running?.started_at ?? last!.ended_at, running: !!pruebas.data?.running } : null,
     };
   }, [camino.data, copias.data, pruebas.data]);
