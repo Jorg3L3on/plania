@@ -45,6 +45,7 @@ import { applyFileStep, fileStepOf, stepOf, type FileStep } from "./file-step.js
 import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js";
 import { qaGate } from "../runner/qa.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
+import { moduleReels } from "./module-review.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -280,6 +281,8 @@ export type Decision = {
   verify: Verifying | null;
   // PLA-I52-7: the kind of change a delivery is (from its diff at finish), so the card shapes its proof.
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
+  // PLA-I82-13: a module review question (src/api/module-review.ts) carries every step's photos.
+  reel?: ReelItem[];
 };
 
 // ---- parsing a PO's proposal
@@ -668,10 +671,12 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     .innerJoin(tasks, eq(tasks.id, questions.taskId))
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
   const out: Decision[] = [];
+  const reels = await moduleReels(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, ReelItem[]>());
   for (const { q, key } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
+    const reel = reels.get(q.id);
     out.push({
       id: `q-${q.id}`,
       project: p.slug,
@@ -686,6 +691,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       detail: q.humanOnly ? say(DECISION_WORDS).onlyYou : null,
       ...NO_EVIDENCE,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
+      ...(reel ? { reel } : {}),
     });
   }
   return out;

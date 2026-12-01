@@ -730,7 +730,7 @@ export type OrgProject = {
   // PLA-I35-1: the card as a report.
   plan: OrgPlan | null;
   // PLA-I40-7: the accept-by-itself switch, and why the oldest waiting delivery was not accepted.
-  auto_accept?: { on: boolean; hold: string | null; invisible?: boolean };
+  auto_accept?: { on: boolean; hold: string | null; invisible?: boolean; modulo?: boolean };
   // PLA-I40-6: what just happened here, and the owner's requests nobody took.
   latest?: OrgLatest[];
   stale_requests?: OrgStaleRequest[];
@@ -892,6 +892,8 @@ export type Decision = {
   checks?: DecisionChecks | null;
   release?: DecisionRelease | null;
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
+  // PLA-I82-13: a module review carries every step's photos.
+  reel?: ReelItem[];
   // PLA-I36-7/8/10.
   combinable?: number[][];
   recommended_reason?: string | null;

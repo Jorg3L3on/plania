@@ -24,6 +24,7 @@ import { TEAM_TEMPLATES, TEMPLATE_ROWS, ensureMember, isTeamTemplate, teamOf, te
 import { actionsFor, companyThread, projectThread, threadSummary } from "../runner/threads.js";
 import { companyState, type CompanyState, type RunView } from "../runner/company.js";
 import { autoAcceptOf, type AutoAccept } from "./auto-accept.js";
+import { velocidadOf } from "../runner/velocidad.js";
 import { decisionsRead, inboxByProject, type Decision } from "./company-decisions.js";
 import { ordersOf, type Order } from "./company-orders.js";
 import { pedidosOf, type Pedido } from "./company-pedidos.js";
@@ -742,7 +743,7 @@ export async function companyRead(db: Db, now = new Date(), prof?: ReadProfile):
       thread: threadLine(thread),
       plan,
       route,
-      auto_accept: { on: !!p.settings.auto_accept, hold: null, ...(p.settings.auto_accept_invisible ? { invisible: true } : {}) },
+      auto_accept: { on: !!p.settings.auto_accept, hold: null, ...(p.settings.auto_accept_invisible ? { invisible: true } : {}), ...(velocidadOf(p.settings).revision === "por_modulo" ? { modulo: true } : {}) },
       latest,
       stale_requests: stale,
       this_week: thisWeek,
@@ -773,7 +774,7 @@ export async function companyRead(db: Db, now = new Date(), prof?: ReadProfile):
     }
   }
   await Promise.all(cards.map(async (c) => {
-    if (c.auto_accept.on || c.auto_accept.invisible) c.auto_accept = await t("auto_accept", autoAcceptOf(db, all.find((p) => p.slug === c.slug)!, decisions));
+    if (c.auto_accept.on || c.auto_accept.invisible || c.auto_accept.modulo) c.auto_accept = await t("auto_accept", autoAcceptOf(db, all.find((p) => p.slug === c.slug)!, decisions));
   }));
   for (const c of cards) c.next_move = nextMove(c, decisions, { companyPaused: settings.companyPaused });
   const quiet = await t("quiet_home", quietHomeSlug(db));
