@@ -789,12 +789,12 @@ const Nota = ({ d, ui, set, acts, slug }: { d: IdeaDetail; ui: Ui; set: (p: Part
 
 // ---- «Ahora»: one sentence and one white button
 
-type Tone = "you" | "live" | "calm";
+type Tone = "you" | "live" | "calm" | "bad" | "done";
 /** PLA-62: the lever the thing's row in the list offered (Pasar a Lista, Hacer primero, Detener, Reenviar): the ficha's
  *  bar carries it too, before its own buttons, so opening a thing never loses what the row could do. */
 export const FichaExtra = createContext<ReactNode>(null);
 
-const Bar = ({ tone, label, children, side }: { tone: Tone; label: string; children: ReactNode; side?: ReactNode }) => {
+export const Bar = ({ tone, label, children, side }: { tone: Tone; label: string; children: ReactNode; side?: ReactNode }) => {
   const extra = useContext(FichaExtra);
   return (
     <div className={`cor-ficha-ahora ${tone}`} data-ahora={tone} role="region" aria-label={say().now(label)}>
