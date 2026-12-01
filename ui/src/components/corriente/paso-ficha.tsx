@@ -4,8 +4,9 @@
 // Revisión · Te toca · Hecho) lit up to where it is, one panel with its parts as tabs (Qué pide, Hecho cuando,
 // Evidencia, PR y docs, Historia), and «Ahora» at the bottom with its levers. «Dile algo» and «Reabrir» open in the
 // panel from the head, as Nota does in the ficha. Calls: GET …/tasks/:key and the building's writes (acts.ts).
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Link, useLocation } from "react-router";
@@ -16,6 +17,7 @@ import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { ahoraOf, etapaOf, firstTab, PASO_TABS, placeOf, stationsView, type PasoTab } from "@/lib/paso-ficha";
 import { canReopen, prChip } from "@/lib/paso";
 import { TABLERO_WORDS } from "@/lib/tablero-words";
+import { TASK } from "@/lib/task-words";
 import { WAIVER_WORDS, waiverLine } from "@/lib/waiver";
 import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
@@ -52,7 +54,47 @@ const Rail = ({ cells, at, tone, label }: { cells: ReturnType<typeof stationsVie
 
 const Rows = ({ children }: { children: ReactNode }) => <ul className="cor-ficha-rows cor-pf-rows">{children}</ul>;
 
-const Part = ({ t, tab, links }: { t: TaskDetail; tab: PasoTab; links: PasoFichaLinks }) => {
+// PLA-215 (guided test 4): the owner waives an open Done when item from the step itself. Only the old task sheet had
+// this, so a visual check the builder may not waive and the delivery could not skip left the step with nobody able
+// to move it. Same call and words as the sheet (POST …/checks/:n/waive with the reason).
+const Eximir = ({ slug, k, n }: { slug: string; k: string; n: number }) => {
+  const w = words(TASK);
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const waive = useMutation({
+    mutationFn: () => api.waiveCheck(slug, k, n, reason.trim()),
+    onSuccess: () => {
+      toast(w.checkWaived(n));
+      setOpen(false);
+      setReason("");
+    },
+    onError: () => toast.error(w.waiveFailed),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["task", slug, k] });
+      void qc.invalidateQueries({ queryKey: ["project", slug] });
+    },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (reason.trim()) waive.mutate();
+  };
+  if (!open)
+    return (
+      <button type="button" className="cor-cap cor-pf-eximir" onClick={() => setOpen(true)} data-eximir={n}>
+        {w.waiveLink}
+      </button>
+    );
+  return (
+    <form onSubmit={submit} className="cor-pf-eximir-form">
+      <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={w.waivePlaceholder} aria-label={w.waiveReason} autoFocus />
+      <Btn type="submit" kind="primary" small disabled={!reason.trim() || waive.isPending}>{w.waive}</Btn>
+      <Btn type="button" small onClick={() => setOpen(false)}>{w.cancel}</Btn>
+    </form>
+  );
+};
+
+const Part = ({ t, tab, links, slug }: { t: TaskDetail; tab: PasoTab; links: PasoFichaLinks; slug: string }) => {
   const w = words(PASO_FICHA_WORDS);
   const tw = words(TABLERO_WORDS);
   if (tab === "pide")
@@ -74,6 +116,7 @@ const Part = ({ t, tab, links }: { t: TaskDetail; tab: PasoTab; links: PasoFicha
               {/* PLA-I74-11: who waived it and why, never a bare «No aplica». */}
               {c.waived && <span className="cor-cap" data-waived-by> · {waiverLine(c.waived)}</span>}
             </span>
+            {!c.done && !c.waived && <Eximir slug={slug} k={t.key} n={c.n} />}
           </li>
         ))}
         {t.checks.length === 0 && <li className="cor-muted">{tw.noChecks}</li>}
@@ -248,7 +291,7 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
           ))}
         </div>
         <div className="cor-ficha-entrega cor-pf-panel" id={`paso-panel-${k}`} role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `paso-tab-${k}-${sub}` : undefined} tabIndex={tabbed ? 0 : undefined} data-panel={sub}>
-          {sub === "decir" && acts ? <Trabajo p={p} k={k} acts={acts} /> : sub === "reabrir" && reopen ? <Reabrir slug={p.slug} k={k} version={t.version} hasMuestra={!!t.muestra} /> : <Part t={t} tab={tabbed ? (sub as PasoTab) : "pide"} links={links} />}
+          {sub === "decir" && acts ? <Trabajo p={p} k={k} acts={acts} /> : sub === "reabrir" && reopen ? <Reabrir slug={p.slug} k={k} version={t.version} hasMuestra={!!t.muestra} /> : <Part t={t} tab={tabbed ? (sub as PasoTab) : "pide"} links={links} slug={p.slug} />}
         </div>
         <Bar
           tone={now_.tone}
