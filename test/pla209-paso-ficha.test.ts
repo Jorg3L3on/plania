@@ -125,7 +125,8 @@ const tk = (key: string, e: any) => ({ key, title: `Paso ${key}`, status: "Ready
 test("PLA-209 #1/#2: the step opens in the ficha frame with its place, its rail and «Ahora»", () => {
   const p = project([tk("FIL-1", etapa("hecho")), tk("FIL-2", etapa("lista")), tk("FIL-3", etapa("despues"))]);
   const out = draw(task(), p);
-  const order = ['class="cor-ficha cor-pficha', "Paso 2 de 3 de", 'href="/ini/FIL-I1"', "FIL-2", "Pure helper to group rows", "cor-pf-rail", "Por hacer", "Hecho cuando", "cor-pf-panel", "Rows group by lender", "cor-ficha-ahora calm", "En el tablero", "Lista para empezar."];
+  // PLA-I82-8: the head names the initiative by its title and no longer shows the step's key.
+  const order = ['class="cor-ficha cor-pficha', "Paso 2 de 3 de", 'href="/ini/FIL-I1"', "Pure helper to group rows", "cor-pf-rail", "Por hacer", "Hecho cuando", "cor-pf-panel", "Rows group by lender", "cor-ficha-ahora calm", "En el tablero", "Lista para empezar."];
   let at = -1;
   for (const s of order) {
     const i = out.indexOf(s, at + 1);

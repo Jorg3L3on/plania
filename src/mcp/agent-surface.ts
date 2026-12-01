@@ -1,3 +1,4 @@
+import { ST } from "../state/status.js";
 import type { Db } from "../db/client.js";
 import { agents, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -290,7 +291,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
     .leftJoin(tasks, eq(tasks.id, sequenceReservations.taskId))
     .where(and(eq(sequenceReservations.projectId, p.id), eq(sequenceReservations.name, MIGRATION_SEQUENCE), inArray(sequenceReservations.value, migrations.map((m) => m.n))));
   const taken = migrations.flatMap((m) => {
-    const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== "Won't do");
+    const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo);
     return other && !held.some((h) => h.value === m.n && h.taskId === t.id) ? [{ file: m.file, number: m.n, task_key: other.key }] : [];
   });
   if (taken.length) {

@@ -8,6 +8,7 @@
 //   responder answers the message's question (the screen's answer, as on Solo tú).
 // Each writes action_state {action, at, result} on the message, so the buttons go away. A refusal is 409 with
 // a reason and changes nothing; a message already acted on is 409 ALREADY_ACTED.
+import { ST } from "../state/status.js";
 import { stackHold } from "../runner/stack.js";
 import { mergeRules, missingChecks, type Rollup } from "../camino/guard.js";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -191,7 +192,7 @@ async function conflictBack(db: Db, msg: ThreadMessage, t: Task, number: number,
   const base = startBranchOf(project.settings);
   const ctx = { actor: SYSTEM_ACTOR, system: true, tool: "plania.merge_conflict" };
   await setTask(db, { project: project.slug, key: t.key, status: "Ready", version: t.version, note: w().conflictNote(number) } as never, ctx);
-  await record(db, msg, { action: "cambios", at: new Date().toISOString(), result: { ticket: t.key, status: "Ready", text: w().conflict, by: "plania", conflict: true, pr: url } });
+  await record(db, msg, { action: "cambios", at: new Date().toISOString(), result: { ticket: t.key, status: ST.ready, text: w().conflict, by: "plania", conflict: true, pr: url } });
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);
     if (owner) await enqueueWake(db, { agent: owner, project, taskKey: t.key, reason: conflictWake(base), appendReason: true }).catch(() => undefined);
