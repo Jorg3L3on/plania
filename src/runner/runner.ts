@@ -69,6 +69,10 @@ import {
   agentCapOf,
   availableMemoryMb,
   bump,
+  memoryRoom,
+  runFootprintMb,
+  runShareMb,
+  livePidsOn,
   freeDiskGb,
   lockKeysOf,
   planWeight,
@@ -574,11 +578,14 @@ const HOLD_SUMMARY: Record<HeldCode, string> = {
   seat_paused: "queued: the owner paused this seat",
 };
 
-async function machineFacts(deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<MachineFacts> {
+async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<MachineFacts> {
   if (deps.machine) return deps.machine();
   // Tests turn the real memory and disk reading off (helpers.ts); a test that needs it passes deps.machine.
   if (process.env.PLANIA_MACHINE_CHECK === "0") return { freeMb: Number.POSITIVE_INFINITY, freeDiskGb: Number.POSITIVE_INFINITY };
-  return { freeMb: await availableMemoryMb(), freeDiskGb: await freeDiskGb(rootOf(deps, env)) };
+  // PLA-I82-1 follow-up: a run's share is what this worker's live runs take now.
+  const pids = await livePidsOn(db, workerId(env));
+  const runMb = await runFootprintMb(pids);
+  return { freeMb: await availableMemoryMb(), freeDiskGb: await freeDiskGb(rootOf(deps, env)), ...(runMb ? { runMb } : {}) };
 }
 
 export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: AdmitOptions = {}): Promise<AdmitResult> {
@@ -591,7 +598,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
   // PLA-144: probe whenever the last reading is stale, also with the override on (state "ok" there), so the screen's
   // meter gets a fresh figure without waiting for a run to start.
   if (readingStale(await lastReading(db), now)) await probeIfUnknown(db, deps, now);
-  const machine = await machineFacts(deps, env);
+  const machine = await machineFacts(db, deps, env);
   const worker = workerId(env);
   const capacity = workerCapacity(env);
   const minFreeMb = env.PLANIA_MIN_FREE_MB !== undefined ? Number(env.PLANIA_MIN_FREE_MB) : settings.minFreeMb;
@@ -607,6 +614,8 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
     await reapLostWorkers(tx, worker, now);
     await tx.delete(runnerReservations).where(sql`${runnerReservations.expiresAt} <= ${now.toISOString()}::timestamptz`);
     const c = await readCounters(tx, now, reservation ? 1 : 0);
+    // PLA-I82-1 follow-up: runs this pass started have not taken their memory yet; each counts its share.
+    let startedHere = 0;
     const reading = await lastReading(tx);
     const queued = await tx
       .select({ run: agentRuns, priority: tasks.priority, slug: projects.slug })
@@ -743,8 +752,10 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
 
       const onWorker = c.byWorker.get(worker) ?? 0;
-      if (onWorker >= capacity || (onWorker > 0 && (machine.freeMb < minFreeMb || machine.freeDiskGb < settings.minFreeDiskGb))) {
-        await holdRest(n, "machine", { free_mb: Math.round(machine.freeMb), free_disk_gb: Math.round(machine.freeDiskGb), running: onWorker, capacity });
+      // PLA-I82-1 follow-up (owner's call, 2026-12-01): with a run live, one more starts only if, after it and the
+      // ones this pass already started take their measured share, the floor is still free.
+      if (onWorker >= capacity || (onWorker > 0 && (!memoryRoom(machine, minFreeMb, startedHere) || machine.freeDiskGb < settings.minFreeDiskGb))) {
+        await holdRest(n, "machine", { free_mb: Math.round(machine.freeMb), run_mb: Math.round(runShareMb(machine)), free_disk_gb: Math.round(machine.freeDiskGb), running: onWorker, capacity });
         break;
       }
       if (c.startsLastMinute >= settings.maxStartsPerMinute) {
@@ -790,6 +801,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         continue;
       }
       bump(c, { projectId: run.projectId, lane: run.lane, agentId: agent.id, team, weight }, worker, now);
+      startedHere += 1;
       out.push({ run: updated, ctx });
       lastAdmitted = q.slug;
     }
