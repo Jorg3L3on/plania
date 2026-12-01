@@ -111,7 +111,7 @@ const Row = ({ c, links, act, mando, pick, lado, tramos }: { c: Cosa; links: Tod
       <Link to={links.open(c)} className="cor-cosa-nm" data-control="abrir-cosa">
         <span className="cor-cosa-ids">
           <Label tone={toca ? "amber" : undefined}>{tipoName(c.tipo)}</Label>
-          {c.tipo !== "publicar" && c.tipo !== "decision" && c.tipo !== "jugada" && <span className="cor-key">{c.key}</span>}
+          {c.tipo !== "publicar" && c.tipo !== "decision" && c.tipo !== "leccion" && c.tipo !== "jugada" && <span className="cor-key">{c.key}</span>}
         </span>
         <b className="cor-cosa-t" title={c.full ?? c.title}>
           {c.title}
