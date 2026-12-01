@@ -154,8 +154,10 @@ async function setState(db: Db, t: Task, s: Omit<ProbadorState, "at">): Promise<
   return state;
 }
 
+// PLA-I82-4 (guided test 4): every view is photographed whole (full_page), so a change below the first screen shows in
+// the pair and reads «cambió»; scroll brings the part it names into view first.
 export const viewsOf = (m: Muestra): ViewPage[] =>
-  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}) }));
+  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}) }));
 
 // Takes the delivery's pairs. Returns the new state, or null when there is nothing to show (no capture settings,
 // no muestra, no branch). Never throws for a picture problem: that is the state's error.

@@ -132,3 +132,38 @@ describe("PLA-I82-3: a view with follow lands anywhere under its path", () => {
     assert.equal(noFollow.stills[0]!.wrong, true);
   });
 });
+
+describe("PLA-I82-4: whole-page photos and a part to scroll to", () => {
+  const fetch = (async () => new Response("ok", { status: 200 })) as unknown as typeof globalThis.fetch;
+  test("a muestra view is photographed whole and carries its scroll; a scroll selector is checked like the others", async () => {
+    const { viewsOf } = await import("../src/captures/probador.js");
+    const { muestraSchema, muestraSelectorIssue } = await import("../src/captures/muestra.js");
+    const m = muestraSchema.parse({ frase: "f", vistas: [{ key: "ficha", label: "Ficha", path: "/panel", scroll: "#pagos" }], pasos: ["a", "b", "c"] });
+    assert.deepEqual(viewsOf(m), [{ key: "ficha", label: "Ficha", path: "/panel", full_page: true, scroll: "#pagos" }]);
+    const bad = muestraSchema.parse({ frase: "f", vistas: [{ key: "ficha", label: "Ficha", path: "/panel", scroll: 'div:has-text("Pagos")' }], pasos: ["a", "b", "c"] });
+    assert.equal(muestraSelectorIssue(bad)?.field, "muestra.vistas.0.scroll");
+  });
+
+  test("the photo is the whole page, after scrolling to the named part; a missing part is the reason", async () => {
+    const seen = newSeen();
+    const ok = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, views: [{ key: "ficha", label: "Ficha", path: "/panel", full_page: true, scroll: "section.pagos" }], side: "despues", actor, viewports: ["desktop"] }, { exec, fetch, launch: fakeBrowser(seen) });
+    assert.equal(ok.ok, 1);
+    assert.deepEqual(seen.shots, [true]);
+    assert.ok(seen.scripts.some((s) => s.includes("__planiaScroll") && s.includes("section.pagos")));
+    const missing = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, views: [{ key: "ficha", label: "Ficha", path: "/panel", scroll: "#no-existe" }], side: "despues", actor, viewports: ["desktop"] }, { exec, fetch, launch: fakeBrowser(newSeen()) });
+    assert.equal(missing.ok, 0);
+    assert.match(missing.stills[0]!.error!, /no está #no-existe/);
+  });
+
+  test("a #anchor in the path is scrolled to, not navigated to; a hash route is kept", async () => {
+    const { splitAnchor } = await import("../src/captures/run.js");
+    assert.deepEqual(splitAnchor("/panel/x#pagos"), ["/panel/x", "pagos"]);
+    assert.deepEqual(splitAnchor("/#/panel"), ["/#/panel", null]);
+    assert.deepEqual(splitAnchor("/panel"), ["/panel", null]);
+    const seen = newSeen();
+    const sum = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, views: [{ key: "ficha", label: "Ficha", path: "/panel#pagos" }], side: "despues", actor, viewports: ["desktop"] }, { exec, fetch, launch: fakeBrowser(seen) });
+    assert.equal(sum.ok, 1, JSON.stringify(sum.stills));
+    assert.deepEqual(seen.gotos.map(([u]) => u), [`${BASE}/panel`]);
+    assert.ok(seen.scripts.some((s) => s.includes("__planiaScroll") && s.includes('"#pagos"')));
+  });
+});

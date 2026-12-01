@@ -192,6 +192,7 @@ let failDespues = false;
 let despuesError = "pidió entrar otra vez";
 // PLA-I82-2: a slow copy. Every picture times out unless the run gives pages a longer wait (the retake).
 let slowCopy: false | "despues" | "both" | "always" = false;
+let belowFold = false;
 const fakeCapture = async (d: typeof db, input: Json) => {
   const [p] = (await raw.query(`select id from projects where slug = $1`, [input.project])).rows;
   const [t] = (await raw.query(`select id from tasks where key = $1`, [input.task_key])).rows;
@@ -204,6 +205,9 @@ const fakeCapture = async (d: typeof db, input: Json) => {
       if (input.side === "antes" && v.key === "sucursales") row = await store.recordStill(d, input.project, { ...base, ok: false, error: "no existe todavía", url: null, missing: true });
       else if (slowCopy && (slowCopy === "always" || !input.nav_ms) && (input.side === "despues" || slowCopy === "both")) row = await store.recordStill(d, input.project, { ...base, ok: false, error: `opening http://localhost:3001${v.path}: no answer after 30 s`, url: null });
       else if (input.side === "despues" && failDespues) row = await store.recordStill(d, input.project, { ...base, ok: false, error: despuesError, url: null });
+      // PLA-I82-4: a fixture page 90 px tall whose first screen is 30 px; the delivery's change sits at y 60, below it.
+      // A first-screen photo shows the same 30 px on both sides; only a whole-page photo shows the change.
+      else if (belowFold) row = await store.recordStill(d, input.project, { ...base, ok: true, png: v.full_page ? png(40, 90, input.side === "despues" ? { x: 10, y: 60, w: 8, h: 6 } : undefined) : png(40, 30), url: null });
       else row = await store.recordStill(d, input.project, { ...base, ok: true, png: png(40, 30, input.side === "despues" && v.key === "apagada" ? { x: 10, y: 5, w: 8, h: 6 } : undefined), url: null });
       stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, error: row.error ?? undefined });
     }
@@ -373,6 +377,23 @@ describe("antes y después", () => {
       assert.ok(Array.isArray(ends[0]!.payload.phases) && ends[0]!.payload.phases.length > 0, "the phases are logged once, with the verdict");
     } finally {
       failDespues = false;
+    }
+  });
+
+  test("PLA-I82-4: a change below the first screen reads «cambió»: every view is photographed whole", async () => {
+    belowFold = true;
+    try {
+      const key = await delivery("Bloque al final de la ficha");
+      const calls: Json[] = [];
+      const s = await pass(key, { capture: (async (d: unknown, input: Json) => (calls.push(input), fakeCapture(d as never, input as never))) as any });
+      assert.equal(s?.state, "lista");
+      assert.ok(calls.every((c) => c.views.every((v: Json) => v.full_page === true)), "full-page photos on both sides");
+      const r = (await (await app.request(`/api/projects/zigzag/probador/${key}`, { headers: jorge() })).json()) as Json;
+      const apagada = r.vistas.find((v: Json) => v.key === "apagada");
+      assert.equal(apagada.kind, "cambio");
+      assert.ok(apagada.desktop.diff.y >= 0.6, "the box is below the first screen");
+    } finally {
+      belowFold = false;
     }
   });
 

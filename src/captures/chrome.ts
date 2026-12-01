@@ -195,6 +195,9 @@ class CdpPage implements BrowserPage {
   async screenshot(fullPage: boolean): Promise<Buffer> {
     const params: Record<string, unknown> = { format: "png" };
     if (fullPage && this.viewport) {
+      // PLA-I82-4: the clip is the whole document from its top; a view scrolled to a part (which also made lazy parts
+      // render) is taken from the top again so the picture lines up with its pair.
+      await this.evaluate("window.scrollTo(0, 0)").catch(() => undefined);
       const m = await this.cdp.send<{ cssContentSize: { width: number; height: number } }>("Page.getLayoutMetrics");
       const height = Math.min(Math.ceil(m.cssContentSize.height), 8000);
       params.clip = { x: 0, y: 0, width: this.viewport.width, height, scale: 1 };

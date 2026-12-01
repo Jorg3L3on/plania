@@ -31,6 +31,7 @@ export const RUN_WORDS = defineWords({
     leaves: (follow: string) => `${follow} lleva fuera de la copia de prueba`,
     noClick: (path: string, click: string) => `En ${path} no encontré «${click}»`,
     noFill: (path: string, fill: string) => `En ${path} no hay ${fill}`,
+    noScroll: (path: string, target: string) => `En ${path} no está ${target} para bajar hasta ahí`,
     noOption: (path: string, fill: string, value: string) => `En ${path}, ${fill} no tiene la opción «${value}»`,
     crash: (path: string, crash: string) => `${path} muestra un error: ${crash}`,
     noUserCode: (code: number | null) => `No se pudo preparar el usuario de prueba (código ${code})`,
@@ -55,6 +56,7 @@ export const RUN_WORDS = defineWords({
     leaves: (follow: string) => `${follow} leads outside the test copy`,
     noClick: (path: string, click: string) => `On ${path} I did not find «${click}»`,
     noFill: (path: string, fill: string) => `On ${path} there is no ${fill}`,
+    noScroll: (path: string, target: string) => `On ${path} there is no ${target} to scroll to`,
     noOption: (path: string, fill: string, value: string) => `On ${path}, ${fill} has no option «${value}»`,
     crash: (path: string, crash: string) => `${path} shows an error: ${crash}`,
     noUserCode: (code: number | null) => `Could not prepare the test user (code ${code})`,
@@ -127,7 +129,8 @@ export type CaptureInput = {
 };
 
 // A muestra's view as a page to shoot: the page fields plus what to do on it before the still.
-export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[] };
+// PLA-I82-4: scroll, a CSS selector of the part to bring into view before the photo.
+export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string };
 class Missing extends Error {}
 // PLA-I74-10: the photo was of another page than the one the view declares.
 class WrongPage extends Error {
@@ -261,7 +264,10 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
 
 // Opens one page (and its follow), checks it is the page and not an error or the login, and takes the still.
 async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings, allowMissing = false): Promise<{ png: Buffer; url: string }> {
-  let nav = await page.goto(base + pg.path);
+  // PLA-I82-4 (guided test 4): a #anchor in the path is not navigated to (a view with one timed out): the page opens
+  // without it and the element is scrolled to before the photo. A hash route («#/x», «#!/x») is kept.
+  const [bare, anchor] = splitAnchor(pg.path);
+  let nav = await page.goto(base + bare);
   const check = () => {
     if (allowMissing && nav.status === 404) throw new Missing(say(RUN_WORDS).notYet(pg.path));
     if (nav.status !== null && nav.status >= 400) throw new Error(say(RUN_WORDS).answered(pg.path, nav.status));
@@ -316,6 +322,17 @@ async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: Ca
   // PLA-76 (F-24): a page that answered 200 but shows the framework's error (Next's overlay, «Application error»)
   // is not a picture of the delivery: it becomes an error with the error's first line, so the card says «error»
   // and holds Aceptar back instead of calling it «cambió».
+  // PLA-I82-4: the part the view names (or its #anchor) is brought into view; it may show after an async load.
+  const target = pg.scroll ?? (anchor ? `#${anchor}` : null);
+  if (target) {
+    let done = await page.evaluate<string>(scrollScript(target, !pg.scroll));
+    for (let waited = 0; done === "missing" && waited < ACTION_WAIT_MS; waited += ACTION_POLL_MS) {
+      await new Promise((res) => setTimeout(res, ACTION_POLL_MS));
+      done = await page.evaluate<string>(scrollScript(target, !pg.scroll));
+    }
+    if (done === "missing") throw new Error(say(RUN_WORDS).noScroll(pg.path, target));
+    await new Promise((res) => setTimeout(res, 300));
+  }
   const crash = pageError(await page.evaluate<PageText>(PAGE_TEXT_SCRIPT).catch(() => null));
   if (crash) throw new Error(say(RUN_WORDS).crash(pg.path, crash));
   // PLA-I74-10: the page the browser is on now (after the follow and the actions) must be the declared one; a photo of
@@ -553,6 +570,26 @@ export const ACTION_POLL_MS = 250;
 
 /** PLA-73: «/panel/novias/» → a[href^="/panel/novias/"]; a CSS selector stays as it is. */
 export const followSelector = (follow: string): string => (follow.startsWith("/") ? `a[href^=${JSON.stringify(follow)}]` : follow);
+
+/** PLA-I82-4: «/x#bloque» → ["/x", "bloque"]; a hash route («/#/x», «/#!/x») and a path without one stay whole. */
+export function splitAnchor(path: string): [string, string | null] {
+  const i = path.indexOf("#");
+  if (i < 0) return [path, null];
+  const hash = path.slice(i + 1);
+  if (!hash || hash.startsWith("/") || hash.startsWith("!")) return [path, null];
+  return [path.slice(0, i), hash];
+}
+
+/** PLA-I82-4: scroll the element into view; byId reads target as «#id» (an anchor, any characters). */
+export const scrollScript = (target: string, byId: boolean): string => `(() => { /* __planiaScroll */
+  const raw = ${JSON.stringify(target)};
+  let el = null;
+  if (${byId}) el = document.getElementById(decodeURIComponent(raw.slice(1))) || document.getElementsByName(decodeURIComponent(raw.slice(1)))[0] || null;
+  else { try { el = document.querySelector(raw); } catch { el = null; } }
+  if (!el) return 'missing';
+  el.scrollIntoView({ block: 'start' });
+  return 'ok';
+})()`;
 
 /** PLA-I82-2: the same tab, each page given ms to load. */
 export function longerNav(page: BrowserPage, ms: number): BrowserPage {
