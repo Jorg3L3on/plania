@@ -63,6 +63,7 @@ export const AutoSwitches = ({ p, acts, compact }: { p: OrgProject; acts: Corrie
       <Switch on={on} label={w.autoAccept} onChange={(v) => acts.autoAccept(p.slug, v)} disabled={busy} data-control="aceptar-sola" />
       {!on && <Switch on={invisible} label={w.autoInvisible} onChange={(v) => acts.autoInvisible(p.slug, v)} disabled={busy} data-control="aceptar-invisible" />}
       {(on || invisible) && p.auto_accept?.hold ? <p data-auto-hold>{w.notAccepted(p.auto_accept.hold)}</p> : !compact && <p>{w.autoHint}</p>}
+      {p.auto_accept?.modulo && <p data-auto-modulo>{w.moduloHint}</p>}
     </div>
   );
 };
@@ -401,6 +402,17 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}
+              {/* PLA-I82-13: a module review shows every step's photos before its options. */}
+              {d.kind === "question" && !!d.reel?.length && (
+                <div className="cor-reel" data-module-reel={d.reel.length}>
+                  {d.reel.map((x) => (
+                    <figure key={`${x.key}-${x.label}`}>
+                      <img src={x.image_url} alt={`${x.title}: ${x.label}`} loading="lazy" />
+                      <figcaption className="cor-cap">{`${x.kind === "nueva" ? words(PENDIENTE_WORDS).reelNew : words(PENDIENTE_WORDS).reelChanged} · ${x.title}`}</figcaption>
+                    </figure>
+                  ))}
+                </div>
+              )}
               {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (

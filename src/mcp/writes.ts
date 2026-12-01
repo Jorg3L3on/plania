@@ -27,7 +27,7 @@ import {
 } from "./queries.js";
 import { stackedOn } from "../runner/stack.js";
 import { branchRoles } from "../camino/roles.js";
-import { planDefaults } from "./plan-step.js";
+import { linkPlanSteps, planDefaults } from "./plan-step.js";
 import { defineWords, say } from "../words.js";
 import { parseBlockers, promoteUnblocked, replaceBlockers, resolveTaskBlockers, unsatisfiedBlockers, type BlockerInput } from "./blockers.js";
 import { LEGACY_APPROVAL_HINT, assertDelegationHourlyCap, delegationEnabled, parseDelegationEvidence } from "./delegate.js";
@@ -36,7 +36,7 @@ import { assertChecksClosed, replaceChecks, tickDerived, type CheckInput } from 
 import { hasDoc } from "./docs.js";
 import { liveTaskFootprint } from "./footprint-read.js";
 import { assertReviewEvidence } from "./evidence.js";
-import { syncOwnerLines, withdrawParsedBlocker, type ParsedField } from "./owner-lines.js";
+import { syncOwnerLines, withdrawParsedBlocker, writtenByRun, type ParsedField } from "./owner-lines.js";
 import { readOldSpellings } from "../owner.js";
 import { resolveInitiativeGoal } from "./goals.js";
 import { assertForwardStage, assertStageMove, assertStageOwner } from "./ideas.js";
@@ -340,10 +340,12 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
     throw e;
   }
   await replaceBlockers(tx, t.id, blockerIds, blockedBy.typed);
-  warnings.push(...(await syncOwnerLines(tx, emit, t, parsedTexts(t))));
+  warnings.push(...(await syncOwnerLines(tx, emit, t, parsedTexts(t), { fromRun: writtenByRun(ctx) })));
   await replaceChecks(tx, t.id, (input.checks ?? []).map((text) => ({ text })));
   if (integrationBranch) await registerIntegrationBranch(tx, emit, p, t, integrationBranch, input);
   await emit("task.created", t, { kind, status, parent_key: parent?.key ?? null, key_assigned: assigned.assigned });
+  // PLA-I82-5: a step filed after the ones that depend on it links them now (and itself, when the PO gave no links).
+  if (kind === "ticket" && parent && input.phase && !input.blocked_by?.length) await linkPlanSteps(tx, emit, p.id, parent);
   return writeReply(tx, t, ctx, ["created"], { kind, parent_key: parent?.key ?? null }, warnings);
 }
 
@@ -713,6 +715,11 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
 
   const u = await updateTask(tx, t, patch, !noteOnly);
   if (rekey) await addAlias(tx, p.id, t.id, rekey[0]);
+  // PLA-I82-5: the idea now names its initiative, so the plan is reachable: link the steps the PO already filed.
+  if (typeof patch.promotedTo === "string" && patch.promotedTo !== t.promotedTo) {
+    const target = await requireTask(tx, p.id, patch.promotedTo);
+    if (target.kind === "initiative") await linkPlanSteps(tx, emit, p.id, target);
+  }
   if (blockedBy && blockerIds) {
     await replaceBlockers(tx, t.id, blockerIds, blockedBy.typed);
     changes.blocked_by = [null, [...blockedBy.keys.sort(), ...blockedBy.typed]];
@@ -728,7 +735,7 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   }
   if (input.withdraw_blocker) await withdrawParsedBlocker(tx, emit, u, input.withdraw_blocker, ctx);
   // A parsed line never moves the task (only blocked_note's lines hold a Blocked ticket, like any blocker).
-  const parsed = await syncOwnerLines(tx, emit, u, parsedTexts(u, input.status !== "Blocked" ? input.note : undefined));
+  const parsed = await syncOwnerLines(tx, emit, u, parsedTexts(u, input.status !== "Blocked" ? input.note : undefined), { fromRun: writtenByRun(ctx), changed: new Set(Object.keys(input)) });
   warnings.push(...parsed);
 
   const changedNames: string[] = [];

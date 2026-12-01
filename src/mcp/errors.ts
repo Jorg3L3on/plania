@@ -53,6 +53,8 @@ export const ERRORS = {
   INVALID_PHASE: [400, "phase is not an integer 0..999"],
   INVALID_PRIORITY: [400, "priority is not P0, P1, P2 or P3"],
   INVALID_QUESTION: [400, "ask with an empty question, or answer with an empty answer"],
+  OWNER_QUESTION_TECHNICAL: [400, "ask: the question names a command, an env variable, a branch or a check number; the owner is not a programmer. A technical blocker goes to whoever runs Plania (detail: terms, operator_card, hint)"],
+  QUESTION_ALREADY_ANSWERED: [409, "ask: the owner already answered this question on this ticket; apply the answer (detail: question_id, question, answer, answered_at)"],
   DELEGATION_EVIDENCE: [400, "a delegated answer or a Won't do / reopen move needs delegated_by_owner.message_id (8 to 200 characters) and a quote of 8 to 280 characters; empty or short evidence is refused"],
   INVALID_RESULT: [400, "add_result kind, verdict or cite is not valid, or check_ns with a verdict other than pass"],
   INVALID_SEQUENCE: [400, "sequence name is not lowercase [a-z][a-z0-9_-]*, or a number is out of range"],

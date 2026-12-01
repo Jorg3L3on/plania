@@ -8,6 +8,7 @@ import { TERMINAL, assertTransition } from "./lifecycle.js";
 import { deadRunOwner, findProject, liveOwner, requireTask, writeReply } from "./queries.js";
 import { WEB_ACTOR, isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { ST } from "../state/status.js";
+import { TECHNICAL_HINT, answeredRepeat, operatorCard, technicalTerms } from "./ask-guard.js";
 
 // Evidence answer_delegated already checked. The stored actor on the question stays the owner.
 export type AnswerDelegation = { messageId: string; quote: string; actor: Actor };
@@ -83,8 +84,29 @@ export async function ask(
   const legacy = input[LEGACY_ASK_FIELD];
   const ignoredLegacy = legacy !== undefined && legacy !== null;
   const p = await findProject(db, input.project);
+  // PLA-I82-10: an agent's technical question never reaches the owner; it becomes the operator's card.
+  if (!ctx.human) {
+    const terms = technicalTerms([input.question, ...(input.options ?? [])].join("\n"));
+    if (terms.length) {
+      const t = await requireTask(db, p.id, input.key);
+      const card = await operatorCard(db, p, t, input.question, terms).catch(() => null);
+      throw new ToolError("OWNER_QUESTION_TECHNICAL", { terms, operator_card: card, hint: card ? TECHNICAL_HINT : `${TECHNICAL_HINT} This install has no project for Plania's own work, so no card was filed: say it in your result.` });
+    }
+  }
   return writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
+    // PLA-I82-11: the owner answered this already on this ticket.
+    if (!ctx.human) {
+      const done = await answeredRepeat(tx, t, input.question);
+      if (done)
+        throw new ToolError("QUESTION_ALREADY_ANSWERED", {
+          question_id: done.id,
+          question: done.question,
+          answer: done.answer,
+          answered_at: iso(done.answeredAt),
+          hint: "apply the owner's answer; if something changed since, ask about the new fact itself",
+        });
+    }
     // blocks: other keys this answer holds up; each must exist (canonical keys are stored).
     const blocks: string[] = [];
     for (const k of input.blocks ?? []) {

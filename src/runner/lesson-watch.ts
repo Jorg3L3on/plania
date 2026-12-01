@@ -52,6 +52,45 @@ export async function suggestRepeat(db: Db | Q, lessonId: string, fb: { id: stri
   await db.insert(lessonRepeats).values({ lessonId, feedbackId: fb.id, taskKey: fb.taskKey, words: fb.words.slice(0, 600), by: "reflector", confirmed: false }).onConflictDoNothing();
 }
 
+// PLA-I82-26 (guided test 4): the owner approved «toma la captura en una pantalla que exista» after El Probador sent a
+// delivery back for a sample page that answered 404; a later run of the same seat made the same sample and got the
+// same refusal, and nothing said a lesson was broken. When El Probador sends a delivery back, the seat's active
+// lessons born on a ticket that El Probador had refused for the same mistake (same page and status, or the same
+// words) are reported: a repeat suggestion the owner confirms on the lesson's page (like the reflector's), and the
+// lessons' words for the note that goes back to the seat.
+export function mistakeSignature(error: string): string {
+  // A page and its HTTP status, whatever verb the install's language puts between them («/x respondió 404»).
+  const page = /(\/[^\s\u00ab\u00bb"',;]*)\s+\S+\s+([1-5]\d{2})\b/.exec(error);
+  if (page) return `${page[2]} ${page[1]!.replace(/\/[0-9a-f-]{8,}(?=\/|$)/gi, "/:id")}`;
+  return error
+    .toLowerCase()
+    .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/g, ":id")
+    .replace(/\d+/g, "n")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+}
+
+export async function lessonsBrokenBy(db: Db, p: { id: string }, seat: string | null, t: { key: string }, error: string): Promise<{ id: string; text: string }[]> {
+  if (!seat) return [];
+  const sign = mistakeSignature(error);
+  const active = await db
+    .select({ id: lessons.id, text: lessons.text, taskKey: lessons.taskKey, createdAt: lessons.createdAt })
+    .from(lessons)
+    .where(and(eq(lessons.agentId, seat), eq(lessons.state, "active")));
+  const out: { id: string; text: string }[] = [];
+  for (const l of active) {
+    if (!l.taskKey) continue;
+    const before = await db.execute<{ error: string | null }>(sql`
+      select e.payload->>'error' as error from events e
+      where e.project_id = ${p.id} and e.task_key = ${l.taskKey} and e.type = 'probador.returned' and e.created_at <= ${l.createdAt.toISOString()}::timestamptz`);
+    if (!before.rows.some((r) => r.error && mistakeSignature(r.error) === sign)) continue;
+    await db.insert(lessonRepeats).values({ lessonId: l.id, taskKey: t.key, words: `El Probador: ${error}`.slice(0, 600), by: "reflector", confirmed: false });
+    out.push({ id: l.id, text: l.text });
+  }
+  return out;
+}
+
 export async function confirmRepeat(db: Db, repeatId: string, yes: boolean, by: Decider, now: Date = new Date()): Promise<void> {
   if (!by.owner) throw new ToolError("LESSON_OWNER_ONLY", { repeat: repeatId });
   const [r] = await db.select().from(lessonRepeats).where(eq(lessonRepeats.id, repeatId)).limit(1);

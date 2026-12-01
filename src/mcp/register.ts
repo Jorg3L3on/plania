@@ -8,7 +8,7 @@ import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
 import { AGENT_ORIGINS, KINDS } from "../db/schema.js";
 import { FOOTPRINT_KINDS } from "../jobs/machine/infer.js";
-import { inbox } from "./inbox.js";
+import { inboxWithTurns } from "./inbox-turns.js";
 import { waiveCheck } from "./checks.js";
 import { addDecision, retireDecision } from "./decisions.js";
 import { choreFor } from "./orden.js";
@@ -1110,14 +1110,14 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     "get_inbox",
     {
       description: [
-        "Everything waiting on the owner, oldest first per kind, each item with its group: decisiones (open questions), pasos (human actions a task waits on, the project's release) and limpieza (what agents left on the machine).",
+        "Everything waiting on the owner, oldest first per kind, each item with its group: decisiones (open questions), pasos (human actions a task waits on, the project's release, deliveries waiting for their go-ahead as Te toca shows them, steps that could not start) and limpieza (what agents left on the machine).",
         "count and by_project count decisiones and pasos; chores counts limpieza. Each item says why it waits, how long (wait_s), the latest passing evidence and the PR. project: a slug, or 'all'. count 0 means nothing needs them.",
         "delegated lists answers plania-bot recorded and Won't do or reopen moves an agent logged (quote, message id, time), so they can review them.",
       ].join(" "),
       inputSchema: { project: z.string().min(1).describe("Project slug, or all") },
       annotations: readOnly,
     },
-    ({ project }) => run(async () => inbox(db, project === "all" ? "all" : await findProject(db, project))),
+    ({ project }) => run(async () => inboxWithTurns(db, project === "all" ? "all" : await findProject(db, project))),
   );
 
   server.registerTool(

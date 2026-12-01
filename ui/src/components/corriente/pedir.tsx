@@ -60,7 +60,8 @@ const Thread = ({ c, po, onPedirlo, onMore, busy }: { c: ConsultaView; po: strin
               <span className="cor-label">{w.why}</span> {a.why.join(" ")}
             </p>
           )}
-          {a.sources.length > 0 && (
+          {/* PLA-I82-9: file paths stay behind the trail's click, out of the owner's answer. */}
+          {trail && a.sources.length > 0 && (
             <p className="cor-cap">
               {w.whereSeen} {a.sources.map((s) => `${s.path}${s.line ? `:${s.line}` : ""}${s.missing ? w.missing : ""}`).join(" · ")}
             </p>
