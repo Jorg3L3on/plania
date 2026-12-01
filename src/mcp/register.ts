@@ -679,6 +679,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Every check must be done or waived: CHECKS_OPEN lists each open one with its n and text (tick them with result.check_ns, set_check, or waive_check with a reason).",
         "The result must be a pass of a kind the work_type accepts, at the branch head: EVIDENCE_STALE says the head the poller sees and the commit your pass named.",
         "version: the one you read (STALE_VERSION if it moved); omit it to take the current one. note: the initiative's new next_action, when it changed.",
+        "A branch that adds a numbered migration file must hold that number (reserve_sequence name 'migration'): MIGRATION_NOT_RESERVED, or MIGRATION_NUMBER_TAKEN when another ticket holds it.",
         "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see.",
       ].join(" "),
       inputSchema: {
@@ -899,6 +900,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Retrying for the same ticket returns the number it already holds (existing: true); pass additional to get another.",
         "value takes a specific number: SEQUENCE_TAKEN if another ticket holds it, unless that ticket is Won't do. at_least skips ahead.",
         "width (digits, default 4) is fixed by the first reservation of a name. get_project lists every reservation.",
+        "'migration' never hands out a number at or below the highest migration file already in the project's repo.",
       ].join(" "),
       inputSchema: {
         project,

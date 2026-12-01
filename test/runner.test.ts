@@ -570,7 +570,8 @@ test("I29-4 #3: a runner worktree is removed once its ticket is Done", async () 
   await raw.query(`update tasks set status = 'Done' where key = 'RUN-DONE'`);
   assert.equal(await runner.cleanupWorktrees(db, { ...f.deps, git }), 1);
   assert.deepEqual(removed[0]!.slice(0, 2), ["worktree", "remove"]);
-  assert.equal(removed[0]![2], worktreePathFor(wtRoot, "micasa", "RUN-DONE"));
+  // PLA-I82-31: forced, so a build's leftovers no longer keep the folder.
+  assert.equal(removed[0]!.at(-1), worktreePathFor(wtRoot, "micasa", "RUN-DONE"));
 });
 
 // ---- PLA-I29-5: deny rules and base branch
