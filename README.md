@@ -511,6 +511,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `claim` | Lease a ticket so no other session works on it. |
 | `add_decision` | Append one decision to the log. |
 | `reserve_sequence` | Reserve the next number of a per-project sequence (e.g. name 'migration' gives '0009') for a ticket, so two initiatives never take the same one. |
+| `open_pr` | Open the pull request for a ticket you hold, from the server: use it instead of gh pr create. |
 | `ask` | Ask the owner a question about a task, in Plania rather than only in your chat, so any session can see it and its answer. |
 | `answer` | Record the owner's answer to a question that is not human_only (they answer those on the screen; otherwise they may tell you in chat and you record it here, quoting them). |
 | `answer_delegated` | Record one answer the owner gave actor agent plania-bot in their own chat. |
@@ -811,6 +812,8 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
 | `NOT_CLAIMABLE` | 409 | the ticket cannot be claimed (detail: status, or unsatisfied blocked_by) |
 | `NOT_OWNER` | 409 | another session holds a live lease on this task (detail: owner, lease_until) |
+| `OPEN_PR_FAILED` | 409 | open_pr: a gh call failed (detail: step list | create, output); nothing was recorded |
+| `OPEN_PR_REFUSED` | 409 | open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base) |
 | `PEDIDO_SIN_ORDEN` | 409 | an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab |
 | `PING_PONG` | 409 | this owner pair already assigned the other way (detail: from, to). The owner stays |
 | `PROPOSAL_DECIDED` | 409 | the seat proposal was already accepted or declined |

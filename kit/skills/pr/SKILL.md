@@ -28,7 +28,9 @@ take it back.
 2. Check whether the pull request already exists: `gh pr view`. Phases of one initiative share its
    branch and its pull request. If it exists, update the body (`gh pr edit --body-file`); do not open a
    second one.
-3. Otherwise `gh pr create --base <base> --title … --body-file …`.
+3. Otherwise open it with the `open_pr` tool: `open_pr {key, title, body}`. Plania opens it from the server, from your
+   ticket's branch to the start branch, adds "Plania: <KEY>" and records the URL. Use `gh pr create` only if open_pr
+   fails (OPEN_PR_FAILED); an OPEN_PR_REFUSED reason says what to fix (push first, not ahead, not your ticket).
 4. Write the body with the four sections below. The template is in [template.md](template.md).
 5. Pass the URL to `finish`.
 

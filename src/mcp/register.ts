@@ -29,6 +29,7 @@ import {
   taskWithChildren,
 } from "./queries.js";
 import { resumeDigest } from "./resume.js";
+import { openPr } from "./open-pr.js";
 import { projectSequences, reserveSequence } from "./sequences.js";
 import { nextKeys } from "./keys.js";
 import { runBatch } from "./batch.js";
@@ -913,6 +914,29 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       annotations: write,
     },
     writeHandler("reserve_sequence", (input, ctx) => reserveSequence(db, input, ctx)),
+  );
+
+  // PLA-212: the server opens a build's PR, so the agent's own gh (refused at times by its permission classifier) is not needed.
+  server.registerTool(
+    "open_pr",
+    {
+      description: [
+        "Open the pull request for a ticket you hold, from the server: use it instead of gh pr create.",
+        "head is the ticket's own work branch (push it first), base is the project's start branch; the body gets «Plania: KEY» and the ticket's pr_url is recorded.",
+        "An open PR from the same branch is returned (created: false).",
+        "OPEN_PR_REFUSED (detail reason): not_your_ticket, protected_head, protected_base, branch_of_other_ticket, not_pushed, not_ahead, no_repo, no_title. OPEN_PR_FAILED: gh failed (step, output).",
+      ].join(" "),
+      inputSchema: {
+        project,
+        actor,
+        request_id,
+        key,
+        title: z.string().min(1).max(200).describe("The PR title: the outcome in plain words, with the ticket key"),
+        body: z.string().max(20_000).optional().describe("What changed, evidence, risk and how to undo it (kit skill pr)"),
+      },
+      annotations: write,
+    },
+    writeHandler("open_pr", (input, ctx) => openPr(db, input, ctx)),
   );
 
   server.registerTool(
