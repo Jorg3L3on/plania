@@ -178,6 +178,9 @@ export const ERRORS = {
   SKILL_EXISTS: [409, "a live skill already has that slug (detail: slug)"],
   SKILL_IMPORT_CHANGED: [409, "the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash)"],
   SEQUENCE_TAKEN: [409, "the requested sequence value is held by another live ticket"],
+  // PLA-I82-24: two builds took the same migration number because neither reserved it.
+  MIGRATION_NOT_RESERVED: [409, "finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again"],
+  MIGRATION_NUMBER_TAKEN: [409, "finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again"],
   STALE_VERSION: [409, "the task (or doc) changed since you read it (detail: current_version)"],
   // PLA-I67-4: the server's own fetch of an address (src/lib/safe-fetch.ts) and an agent's references
   // (src/references/store.ts). A refused fetch keeps the link with its code; the owner may retry it.
