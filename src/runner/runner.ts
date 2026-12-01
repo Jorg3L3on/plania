@@ -8,7 +8,8 @@ import { workPatternOf } from "../camino/store.js";
 import { canvasesRoot } from "../pedidos/frames.js";
 import { isLargeStep, resolveMotor, turnsFor } from "./motor.js";
 import { execFile } from "node:child_process";
-import { projectEnvNames } from "./run-env.js";
+import { projectEnvNames, testEnvOf } from "./run-env.js";
+import { ENV_FILES, parseEnv } from "../maquinas/env.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -174,6 +175,8 @@ export type RunnerDeps = {
   footprints?: boolean;
   // PLA-I60-2: free memory and disk (tests pass fixed numbers).
   machine?: () => Promise<MachineFacts> | MachineFacts;
+  // PLA-I82-25: a build's test variables (tests pass a fake project env).
+  testEnv?: (project: Project, cwd: string) => Record<string, string>;
   // PLA-I60-3: start runs through wrapper.mjs (default when spawn is not injected), and how to spawn it.
   detached?: boolean;
   spawnDetached?: DetachedSpawn;
@@ -1545,12 +1548,15 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     if (made && !made.ok) return fail(`fail: no taller database (${made.error})`);
     if (made) tallerEnv = made.env;
   }
+  // PLA-I82-25: a build gets the project's test variables from the app's env as Plania keeps it, never by reading the
+  // main checkout itself; the worktree's own env files win, and the taller database above wins over both.
+  const testEnv = role === "taller" && run.lane === "work" && !trial && !readOnly && !self ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
   // PLA-I73-5: Taller's heavy commands take turns through the heavy-work queue.
   const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly ? heavyEnv(root, env) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
   const runToken = await issueRunToken(db, run.id);
-  const runEnvValue = childEnv(env, { ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: runToken, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+  const runEnvValue = childEnv(env, { ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: runToken, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   // PLA-I2-9: the check behind the deny rules: a run of Plania itself never starts pointed at the live database.
   const selfProblem = self ? selfRunProblem(runEnvValue, cwd, env.DATABASE_URL) : null;
   if (selfProblem) return fail(`fail: ${selfProblem}`);
@@ -1619,6 +1625,22 @@ function appValuesOf(project: Project): Map<string, string> {
   } catch {
     return new Map();
   }
+}
+
+// PLA-I82-25: the project's test variables for a build in cwd (src/runner/run-env.ts testEnvOf), from the app's env as
+// Plania keeps it; names the worktree's own env files set are left out. Nothing is written into the checkout.
+export function buildTestEnv(project: Project, cwd: string, app: Map<string, string> = appValuesOf(project)): Record<string, string> {
+  if (!app.size) return {};
+  const own = new Set<string>();
+  for (const f of ENV_FILES) {
+    try {
+      const full = path.join(cwd, f);
+      if (existsSync(full)) for (const k of parseEnv(readFileSync(full, "utf8")).keys()) own.add(k);
+    } catch {
+      // unreadable: the app's value goes in
+    }
+  }
+  return testEnvOf(app, project.settings, own);
 }
 
 // ---- Finish

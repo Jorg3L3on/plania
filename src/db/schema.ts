@@ -772,7 +772,9 @@ export type DeploySource = { provider: string; deployment_id: string; url?: stri
 // PLA-58: shared_areas, the paths no single ticket owns (default src/runner/touched.ts DEFAULT_SHARED_AREAS).
 export type ProjectRunnerSettings = { max_concurrent?: number; consulta_slots?: number; max_per_agent?: number; serialize_areas?: boolean; shared_areas?: string[];
   // PLA-I2-13: names of server variables this project's runs also get (src/runner/run-env.ts). Never Plania's own.
-  env?: string[] };
+  env?: string[];
+  // PLA-I82-25: names of the app's env (as Plania keeps it) a Taller build also gets; TEST names go by default.
+  test_env?: string[] };
 
 // PLA-I73: how building goes fast (src/runner/velocidad.ts reads it with its defaults).
 export type VelocidadSettings = {
