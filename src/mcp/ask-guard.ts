@@ -77,9 +77,14 @@ export async function answeredRepeat(tx: Q, t: Pick<Task, "id">, question: strin
  * the refusal says so. Returns the card's key, or null.
  */
 export async function operatorCard(db: Db, p: Pick<Project, "slug" | "title">, t: Pick<Task, "key" | "title">, question: string, terms: string[], env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
-  const slug = env.PLANIA_PROMPTS_PROJECT || "plania";
-  const [home] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
+  // PLA-I82-10 (owner's call, 2026-12-01): an install without Plania's own project used to get no card at all, so the
+  // stuck step reached nobody. The card then goes to the project that asked, on its board.
+  const own = env.PLANIA_PROMPTS_PROJECT || "plania";
+  const [found] = await db.select().from(projects).where(eq(projects.slug, own)).limit(1);
+  const [asking] = found ? [] : await db.select().from(projects).where(eq(projects.slug, p.slug)).limit(1);
+  const home = found ?? asking;
   if (!home) return null;
+  const slug = home.slug;
   const title = `Bloqueo técnico en ${p.title}: «${t.title.slice(0, 80)}»`;
   const text = `${p.slug}/${t.key} preguntó al dueño algo técnico (${terms.join("; ")}): «${question.slice(0, 1500)}»`;
   // Loaded here: writes.ts imports questions.ts, which imports this module.
