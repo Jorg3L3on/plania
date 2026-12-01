@@ -99,7 +99,7 @@ export async function operatorCard(db: Db, p: Pick<Project, "slug" | "title">, t
       project: slug,
       title,
       work_type: "ops",
-      status: "Backlog",
+      status: ST.backlog,
       origin: "discovered",
       scope: `${text}\n\nUn agente se quedó sin poder seguir por algo que el dueño no puede resolver desde la pantalla. Arreglarlo en Plania (permisos, variables de la corrida, ramas, revisiones) para que ningún proyecto vuelva a preguntarlo.`,
       checks: ["El paso que se quedó sin seguir avanza sin preguntarle al dueño"],
