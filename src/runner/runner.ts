@@ -6,7 +6,7 @@
 import { commitHooks, commitInstructions } from "../camino/commits.js";
 import { workPatternOf } from "../camino/store.js";
 import { canvasesRoot } from "../pedidos/frames.js";
-import { resolveMotor } from "./motor.js";
+import { isLargeStep, resolveMotor, turnsFor } from "./motor.js";
 import { execFile } from "node:child_process";
 import { projectEnvNames } from "./run-env.js";
 import pg from "pg";
@@ -1496,7 +1496,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // PLA-I59-1: the motor this run asks for (QA lane > the seat, or its Preguntar values > the company > none).
   // PLA-I73-6: a Taller step's own effort from the plan.
   const stepRow = role === "taller" && ctx.taskRow?.id ? (await db.select({ projectId: tasks.projectId, parentId: tasks.parentId, phase: tasks.phase }).from(tasks).where(eq(tasks.id, ctx.taskRow.id)).limit(1))[0] : null;
-  const stepEffort = stepRow ? ((await planStepFor(db, stepRow).catch(() => null))?.effort ?? null) : null;
+  const planStep = stepRow ? await planStepFor(db, stepRow).catch(() => null) : null;
+  const stepEffort = planStep?.effort ?? null;
   const motor = resolveMotor({
     stepEffort,
     qaModel: qa?.model ?? null,
@@ -1509,7 +1510,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     settingsPath,
     mcpConfigPath,
     systemPromptPath,
-    maxTurns: consulta ? Math.min(settings.maxTurns, 40) : settings.maxTurns,
+    // PLA-I82-34: a Haiku build or a large step gets more turns.
+    maxTurns: turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) }),
     resume,
     model: motor.model,
     effort: motor.effort,
