@@ -76,6 +76,25 @@ test("an agent's technical question is refused with a hint, files one operator c
   await questions.ask(db, { project: "tienda", key, question: "Nota para mí: revisar la rama norte" }, webCtx);
 });
 
+test("PLA-I82-10: an install without Plania's own project files the card on the asking project's board", async () => {
+  const key = await step("Cobro en efectivo");
+  const was = process.env.PLANIA_PROMPTS_PROJECT;
+  process.env.PLANIA_PROMPTS_PROJECT = "no-existe";
+  try {
+    const r = await refusal(questions.ask(db, { project: "tienda", key, question: "¿Corro pnpm test:db antes de entregar?" }, run));
+    assert.equal(r.code, "OWNER_QUESTION_TECHNICAL");
+    const card = r.detail.operator_card as string;
+    assert.match(card, /^TND-/, "filed on the asking project");
+    const [made] = await db.select().from(tasks).where(eq(tasks.key, card));
+    assert.equal(made!.workType, "ops");
+    assert.equal(made!.status, "Backlog");
+    assert.equal((await db.select({ s: tasks.status }).from(tasks).where(eq(tasks.key, key)))[0]!.s, "Ready", "no Needs owner");
+  } finally {
+    if (was === undefined) delete process.env.PLANIA_PROMPTS_PROJECT;
+    else process.env.PLANIA_PROMPTS_PROJECT = was;
+  }
+});
+
 test("a question the owner already answered on the ticket is refused with the answer; a new question still goes", async () => {
   const key = await step("Recibo del abono");
   const asked = (await questions.ask(db, { project: "tienda", key, question: "¿El recibo lleva el logo de la tienda o solo el nombre?", options: ["Logo", "Nombre"] }, run)) as { question_id: string };

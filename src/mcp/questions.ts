@@ -90,7 +90,7 @@ export async function ask(
     if (terms.length) {
       const t = await requireTask(db, p.id, input.key);
       const card = await operatorCard(db, p, t, input.question, terms).catch(() => null);
-      throw new ToolError("OWNER_QUESTION_TECHNICAL", { terms, operator_card: card, hint: card ? TECHNICAL_HINT : `${TECHNICAL_HINT} This install has no project for Plania's own work, so no card was filed: say it in your result.` });
+      throw new ToolError("OWNER_QUESTION_TECHNICAL", { terms, operator_card: card, hint: card ? TECHNICAL_HINT : `${TECHNICAL_HINT} No card could be filed: say it in your result.` });
     }
   }
   return writeTx(db, p, ctx, async (tx, emit) => {
