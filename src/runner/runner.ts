@@ -25,6 +25,7 @@ import {
   agents,
   docs,
   events,
+  footprints,
   goals,
   heartbeatRuns,
   machineState,
@@ -128,7 +129,7 @@ import { velocidadOf } from "./velocidad.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { heavyEnv } from "./heavy.js";
 import { planStepFor } from "../mcp/plan-step.js";
-import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, removeWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
+import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
 import { personalize } from "../owner.js";
@@ -2104,17 +2105,39 @@ export async function cleanupWorktrees(db: Db, deps: RunnerDeps = {}): Promise<n
     // PLA-I60-2: under the repo's git lock, and never while a run holds this folder.
     const removed = await withRepoLock(db, repo, async () => {
       const [busy] = await db.select({ k: runLocks.lockKey }).from(runLocks).where(eq(runLocks.lockKey, `cwd:${row.path}`)).limit(1);
-      return busy ? false : removeWorktree({ repo, path: row.path }, carefulGit(deps.git ?? defaultGit));
+      return busy ? false : removeBuildFolder({ repo, path: row.path, root: rootOf(deps, env) }, carefulGit(deps.git ?? defaultGit));
     });
     if (!removed) continue;
     if (deps.footprints !== false) {
-      await releaseFootprint(db, { project: row.slug, kind: "worktree", locator: row.path }, { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: `runner-cleanup` } }).catch(
+      // PLA-I82-31: the runner registered it as runner-<seat>; releasing as anyone else was FOOTPRINT_HELD and the row
+      // stayed live. It is released as the session that holds it.
+      const [fp] = await db
+        .select({ holder: footprints.holder })
+        .from(footprints)
+        .where(and(eq(footprints.kind, "worktree"), eq(footprints.locator, row.path), isNull(footprints.releasedAt)))
+        .limit(1);
+      const session = fp?.holder?.session_id ?? "runner-cleanup";
+      await releaseFootprint(db, { project: row.slug, kind: "worktree", locator: row.path }, { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: session } }).catch(
         () => undefined,
       );
     }
     n += 1;
   }
   return n;
+}
+
+// PLA-I82-31 (guided test 4): free disk fell from 35 GB to 12 GB in two hours of builds: merged tickets' worktrees stayed,
+// because `git worktree remove` refuses a folder with changes or untracked files (a build's leftovers). The ticket has
+// landed, so the folder goes: forced, and when git still refuses (or no longer knows it), removed from disk if it is
+// inside the runner's worktree root, then pruned from git's list.
+export async function removeBuildFolder(input: { repo: string; path: string; root: string }, git: GitFn): Promise<boolean> {
+  const out = await git(["worktree", "remove", "--force", "--force", input.path], input.repo).catch(() => null);
+  if (out?.code === 0 && !existsSync(input.path)) return true;
+  const inside = path.resolve(input.path).startsWith(path.resolve(input.root) + path.sep);
+  if (!inside) return out?.code === 0;
+  rmSync(input.path, { recursive: true, force: true });
+  await git(["worktree", "prune"], input.repo).catch(() => null);
+  return !existsSync(input.path);
 }
 
 // ---- PLA-I60-6: run logs (and their exit files) older than 14 days go, except the newest 500.
