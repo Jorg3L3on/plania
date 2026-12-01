@@ -6,11 +6,12 @@
 import { hostname } from "node:os";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agents, captureStills, events, projects, pullRequests, tasks, threadMessages, threads, type Project, type Task } from "../db/schema.js";
+import { agentRuns, agents, captureStills, events, projects, pullRequests, tasks, threadMessages, threads, type Project, type Task } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import type { Ctx } from "../mcp/tx.js";
 import { setTask } from "../mcp/writes.js";
 import { enqueueWake } from "../runner/events.js";
+import { lessonsBrokenBy } from "../runner/lesson-watch.js";
 import { supported } from "../lib/system-support.js";
 import { pngDiff, type DiffBox } from "./diff.js";
 import type { Muestra } from "./muestra.js";
@@ -40,6 +41,8 @@ export const PROBADOR_WORDS = defineWords({
     noPicture: (why: string) => `No salió ninguna foto de la entrega: ${why}`,
     someMissing: (n: number, of: number, why: string | undefined) => `${n} de ${of} fotos no salieron (${why})`,
     returned: (error: string) => `Plania no pudo fotografiar la entrega para El Probador: ${error}. Revisa la muestra (rutas, sesión, acciones) o que la app arranque, y vuelve a entregar.`,
+    // PLA-I82-26: the same mistake an approved lesson was learned from.
+    againstLesson: (lessons: string) => ` Es el mismo error que dejó una lección aprobada por el dueño: ${lessons}. Síguela antes de entregar otra vez.`,
     olderCommit: (sha: string) => `Las fotos son de un commit anterior (${sha})`,
     unavailable: (what: string) => `Fotos: ${what}`,
     missing: (why: string) => `Faltan fotos: ${why}`,
@@ -60,6 +63,7 @@ export const PROBADOR_WORDS = defineWords({
     noPicture: (why: string) => `No picture of the delivery came out: ${why}`,
     someMissing: (n: number, of: number, why: string | undefined) => `${n} of ${of} pictures did not come out (${why})`,
     returned: (error: string) => `Plania could not photograph the delivery for El Probador: ${error}. Check the preview (paths, session, actions) or that the app starts, and deliver again.`,
+    againstLesson: (lessons: string) => ` It is the same mistake an approved lesson of the owner came from: ${lessons}. Follow it before you deliver again.`,
     olderCommit: (sha: string) => `The pictures are of an earlier commit (${sha})`,
     unavailable: (what: string) => `Pictures: ${what}`,
     missing: (why: string) => `Pictures missing: ${why}`,
@@ -379,10 +383,23 @@ async function failed(db: Db, p: Project, t: Task, attempts: number, error: stri
 }
 
 // False when the ticket is still In review and could not be sent back.
+// The seat whose work this delivery is: the agent of the ticket's newest work run, else the ticket's owner agent.
+async function deliveringSeat(db: Db, projectId: string, t: Pick<Task, "key" | "ownerAgent">): Promise<string | null> {
+  const [r] = await db
+    .select({ agentId: agentRuns.agentId })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.taskKey, t.key), eq(agentRuns.lane, "work"), ne(agentRuns.role, "qa")))
+    .orderBy(desc(agentRuns.queuedAt))
+    .limit(1);
+  return r?.agentId ?? t.ownerAgent ?? null;
+}
+
 async function returnToTaller(db: Db, p: Project, t0: Task, error: string): Promise<boolean> {
   const [t] = await db.select().from(tasks).where(eq(tasks.id, t0.id)).limit(1);
   if (!t || t.status !== "In review") return true;
-  const text = say(PROBADOR_WORDS).returned(error).slice(0, 2000);
+  // PLA-I82-26: a mistake an approved lesson of this seat came from is reported on the lesson and named in the note.
+  const broken = await lessonsBrokenBy(db, p, await deliveringSeat(db, p.id, t), t, error).catch(() => []);
+  const text = `${say(PROBADOR_WORDS).returned(error)}${broken.length ? say(PROBADOR_WORDS).againstLesson(broken.map((l) => `«${l.text}»`).join(" ")) : ""}`.slice(0, 2000);
   try {
     await setTask(db, { project: p.slug, key: t.key, status: "Ready", version: t.version, note: text } as never, ctx());
   } catch (e) {
