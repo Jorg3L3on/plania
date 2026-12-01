@@ -395,13 +395,25 @@ export async function passOnHead(db: Db, t: Task | null, head: string | null, br
   return false;
 }
 
+/** PLA-I82-14 (guided test 4): the result a delivery card shows, from the ticket's results newest first. The newest
+ * decides, except that a pass which counted nothing (0 pass, 0 fail: a check with no test run) does not hide the
+ * newest pass that did count: the card read «Pruebas: 0 pasan · 0 fallan» although Taller had recorded a passing run.
+ * A newest result that failed, or is not a pass, is always the one shown. */
+export function evidenceRow<R extends { verdict: string; counts: { pass?: number; fail?: number } | null }>(rows: R[]): R | null {
+  const latest = rows[0];
+  if (!latest) return null;
+  const counted = (r: R) => (r.counts?.pass ?? 0) + (r.counts?.fail ?? 0) > 0;
+  if (latest.verdict !== "pass" || counted(latest)) return latest;
+  return rows.find((r) => r.verdict === "pass" && counted(r)) ?? latest;
+}
+
 // PLA-I36-10: what a finished piece of work shows before Aceptar: its checks and CI, the latest result (pass and
 // fail counts), how many files the PR changes, the project's preview, and why accepting is held (null: it is not).
 async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: string | null) {
   const checks = await evidenceOf(db, t, prUrl);
   let evidence: DecisionEvidence | null = null;
   if (t) {
-    const [r] = await db.select().from(results).where(eq(results.taskId, t.id)).orderBy(desc(results.createdAt)).limit(1);
+    const r = evidenceRow(await db.select().from(results).where(eq(results.taskId, t.id)).orderBy(desc(results.createdAt)).limit(20));
     if (r) evidence = { verdict: r.verdict, kind: r.kind, cite: cut(clean(r.cite), 200), pass: r.counts?.pass ?? null, fail: r.counts?.fail ?? null, at: r.createdAt.toISOString() };
   }
   const url = prUrl ?? t?.prUrl ?? null;
