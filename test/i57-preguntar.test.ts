@@ -153,6 +153,8 @@ test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy 
   assert.match(child.args[1]!, /read-only copy of the project at origin\/sandbox 92111e1/);
   const deny = (JSON.parse(child.settings) as { permissions: { deny: string[] } }).permissions.deny;
   for (const rule of ["Edit", "Write", "Bash(git commit*)", "Bash(rm*)", "Bash(pnpm*)", "mcp__plania__create_task"]) assert.ok(deny.includes(rule), rule);
+  // PLA-212: the builder's allow rule never reaches a Preguntar run.
+  assert.equal((JSON.parse(child.settings) as { permissions: { allow?: string[] } }).permissions.allow, undefined);
   const prompt = child.args[1]!;
   assert.match(prompt, /answer one question from the owner/);
   assert.match(prompt, /«¿Dónde se guarda el teléfono\?»/);

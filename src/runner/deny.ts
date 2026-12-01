@@ -229,7 +229,7 @@ export const DENY_RULES: readonly string[] = rulesOf(...RUN_GROUP_IDS);
 
 // AUDIT-1: hooks ride in the same settings file, so a project's after-edit command never lands in its repo.
 export type HookEntry = { matcher?: string; hooks: { type: "command"; command: string; timeout?: number }[] };
-export type DenySettings = { permissions: { deny: string[]; defaultMode?: string }; hooks?: { PreToolUse?: HookEntry[]; PostToolUse?: HookEntry[] } };
+export type DenySettings = { permissions: { deny: string[]; allow?: string[]; defaultMode?: string }; hooks?: { PreToolUse?: HookEntry[]; PostToolUse?: HookEntry[] } };
 
 // The hook for settings.qa.after_edit: the command runs after every file edit of the run.
 export const afterEditHooks = (h: { command: string; timeout_seconds?: number } | undefined | null): DenySettings["hooks"] | undefined =>
@@ -247,7 +247,15 @@ export const TRIAL_DENY_RULES: readonly string[] = rulesOf("probar");
 /** A run of the Plania project itself, on top of its lane's rules, for the live database's name. */
 export const selfRules = (liveName: string | null): string[] => selfDenyRules(liveName || "plania").map((r) => r.rule);
 
-export const denySettings = (extra: readonly string[] = []): DenySettings => ({ permissions: { deny: [...DENY_RULES, ...extra] } });
+export const denySettings = (extra: readonly string[] = [], allow: readonly string[] = []): DenySettings => ({
+  permissions: { deny: [...DENY_RULES, ...extra], ...(allow.length ? { allow: [...allow] } : {}) },
+});
+
+/** PLA-212 (guided test 4): a builder's run starts in auto mode, and the auto-mode classifier refused `gh pr create`
+ * («Destructive or Unwanted Actions»), so a finished, pushed build waited on the owner to open its PR. Opening the PR
+ * is the builder's job (kit/roles/taller.md), so it is allowed outright. Deny rules still win: a PR aimed at a
+ * protected branch, a merge and every other rule above stay refused. Never for a read-only run. */
+export const BUILDER_ALLOW_RULES: readonly string[] = ["Bash(gh pr create:*)"];
 
 const globToRegex = (glob: string): RegExp =>
   new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`, "s");

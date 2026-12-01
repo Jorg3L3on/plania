@@ -42,7 +42,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, QA_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, QA_DENY_RULES, TRIAL_DENY_RULES, BUILDER_ALLOW_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
 import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } from "./conexiones.js";
 import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
@@ -1428,7 +1428,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const self = isSelfProject(repoPathOf(project.slug, project.settings, env), deps.serverRoot ?? serverRoot());
   const laneRules = consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : [];
   const connDeny = conn?.deny ?? [];
-  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...(self ? [...laneRules, ...selfRules(liveDatabaseName(env.DATABASE_URL))] : laneRules), ...connDeny]), ...(hooks ? { hooks } : {}) }), { mode: 0o600 });
+  // PLA-212: a builder may open its PR without the auto-mode classifier's say (deny rules still win).
+  const allowRules = !readOnly && !trial && role === "taller" ? BUILDER_ALLOW_RULES : [];
+  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...(self ? [...laneRules, ...selfRules(liveDatabaseName(env.DATABASE_URL))] : laneRules), ...connDeny], allowRules), ...(hooks ? { hooks } : {}) }), { mode: 0o600 });
   const mcpConfigPath = path.join(tmp, "mcp.json");
   // PLA-I67-6: a trial reaches no Plania server at all, so it cannot write to the delivery's ticket.
   // PLA-I76-1: keyed servers start through the key launcher (local) or Plania's proxy (remote); no value in the config.
