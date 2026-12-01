@@ -327,7 +327,18 @@ const linkedChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backl
   and (select count(*) from ${taskBlockers} tb join ${tasks} b on b.id = tb.blocker_id
     where tb.task_id = ${tasks.id} and b.status not in ('Merged', 'Released', 'Done')) <= 1
   and not ${hasUnsatisfiedBlocker(tasks.id)})`;
-const chainedReady = sql`(${linkedChained} or ${phaseChained})`;
+// PLA-I82-7 (guided test 4): a chain of loose steps (no initiative) waited in Backlog step by step until the owner
+// pressed «Pasar a Lista» on each. The owner starting the first step starts the chain: a loose step filed in Backlog
+// that never moved goes Ready once every step it waits on has landed and one of them was started by the owner (moved
+// to Ready from the screen: WEB_ACTOR's session, spelled here because tx.js loads after this module) or went Ready by
+// this same rule. A loose step nobody started keeps its chain in Backlog.
+const chainStarted = sql`exists (select 1 from ${events} e where e.task_id = b.id and e.type = 'task.status' and e.payload->>'to' = ${ST.ready}
+  and (e.actor->>'session_id' = 'web' or e.payload ? 'unblocked_by'))`;
+const looseChained = sql`(${tasks.kind} = 'ticket' and ${tasks.parentId} is null and ${tasks.status} = ${ST.backlog} and ${tasks.statusChangedAt} is null
+  and not exists (select 1 from ${taskBlockers} tb join ${tasks} b on b.id = tb.blocker_id where tb.task_id = ${tasks.id} and ${sqlNotIn(sql`b.status`, LANDED)})
+  and exists (select 1 from ${taskBlockers} tb join ${tasks} b on b.id = tb.blocker_id where tb.task_id = ${tasks.id} and b.parent_id is null and ${chainStarted})
+  and not ${hasUnsatisfiedBlocker(tasks.id)})`;
+const chainedReady = sql`(${linkedChained} or ${phaseChained} or ${looseChained})`;
 
 export async function promoteChained(tx: Q, emit: Emit, projectId: string): Promise<string[]> {
   const rows = await tx.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, projectId), chainedReady));

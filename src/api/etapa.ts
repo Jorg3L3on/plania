@@ -97,6 +97,8 @@ export type EtapaFacts = {
   photos?: boolean;
   // PLA-158 (F-27): what that pass waits on (probador.waiting), so the board line says it instead of only «toma las fotos».
   photosWaiting?: string | null;
+  // PLA-I82-7: how many loose steps wait on this one in Backlog, never moved (they follow once it lands).
+  leadsChain?: number;
 };
 
 // PLA-I2-10: each stage's reason in the install's language; the Spanish is unchanged.
@@ -119,6 +121,8 @@ export const ETAPA_WORDS = defineWords({
     returned: "La devolvieron: espera que la arreglen.",
     postponed: "Pospuesto a propósito.",
     backlog: "Está en Backlog: nadie la pasó a Lista.",
+    // PLA-I82-7: a loose step others wait on: starting it starts the chain.
+    backlogChain: (n: number) => `Está en Backlog: pásala a Lista y ${n === 1 ? "el paso que espera a esta sigue solo" : `los ${n} pasos que esperan a esta siguen solos`}.`,
     humanAction: "Espera una acción tuya.",
     until: (at: string) => `Espera hasta ${at}`,
     env: (env: string, cond: string, value: string) => `Espera a ${env}: ${cond} ${value}`,
@@ -144,6 +148,7 @@ export const ETAPA_WORDS = defineWords({
     returned: "It was sent back: waits to be fixed.",
     postponed: "Postponed on purpose.",
     backlog: "It is in Backlog: nobody moved it to Ready.",
+    backlogChain: (n: number) => `It is in Backlog: move it to Ready and ${n === 1 ? "the step waiting on it follows by itself" : `the ${n} steps waiting on it follow by themselves`}.`,
     humanAction: "Waits for an action of yours.",
     until: (at: string) => `Waits until ${at}`,
     env: (env: string, cond: string, value: string) => `Waits for ${env}: ${cond} ${value}`,
@@ -238,7 +243,7 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
   if (f.status === "Backlog") {
     // A postponed step that waits on another says so: that is what is next, not the postponing.
     if (f.postponed) return make("pospuesto", { reason: f.waitsOn.length > 0 ? ew().waitsFor(quoted(f.waitsOn[0]!)) : ew().postponed });
-    return make("despues", { reason: f.waitsOn.length > 0 ? ew().waitsFor(quoted(f.waitsOn[0]!)) : ew().backlog });
+    return make("despues", { reason: f.waitsOn.length > 0 ? ew().waitsFor(quoted(f.waitsOn[0]!)) : f.leadsChain ? ew().backlogChain(f.leadsChain) : ew().backlog });
   }
   // An unknown status reads as not started.
   return make("despues");
@@ -409,6 +414,14 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
           or (w.status = 'Backlog' and b.status = 'In review'))
       order by b.phase nulls last, b.key`)
   ).rows as Row[];
+  // PLA-I82-7: loose steps waiting in Backlog (never moved) on each ticket: they follow it by themselves.
+  const chained = (
+    await db.execute(sql`
+      select tb.blocker_id, count(*)::int as n from ${taskBlockers} tb join ${tasks} w on w.id = tb.task_id
+      where tb.blocker_id in (${idList}) and w.parent_id is null and w.kind = 'ticket' and w.status = ${ST.backlog} and w.status_changed_at is null
+      group by tb.blocker_id`)
+  ).rows as Row[];
+  const chainBy = new Map(chained.map((r) => [String(r.blocker_id), Number(r.n)]));
   const typed = (
     await db.execute(sql`
       select bl.task_id, bl.type, bl.spec from ${blockers} bl
@@ -494,6 +507,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
       delivery: d ? { returned: action === "cambios", open: !action, at: date(d.at)! } : null,
       photos: !!pr && probadorGate(p, t, (pr.head_sha as string | null) ?? null).pending,
       photosWaiting: t.probador?.state === "tomando" ? (t.probador.waiting ?? null) : null,
+      leadsChain: t.parentId ? 0 : (chainBy.get(t.id) ?? 0),
     };
     const etapa = etapaOf(facts, now);
     const rota = rotas.get(t.id);
