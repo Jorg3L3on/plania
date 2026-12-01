@@ -428,6 +428,17 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-entrega-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .cor-entrega-side { flex: 0 0 320px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding-right: 2px; }
 .cor-entrega-side .cor-pend-auto { padding-top: 0; border-top: 0; gap: 0 22px; }
+/* PLA-I82-16 (guided test 4): at 390-430 px the 320 px side column left the main one a few pixels: «Te toca» broke one
+   word per line and a decision's card (Te toca, Entrega) had no room to show. Below 900 px the side goes under. */
+@media (max-width: 899px) {
+  .cor-tetoca, .cor-entrega { flex-direction: column; gap: 24px; overflow-y: auto; }
+  .cor-tetoca { padding: 16px 16px 24px; }
+  .cor-tetoca-side, .cor-entrega-side { flex: none; width: 100%; overflow-y: visible; }
+  .cor-tetoca h1 { font-size: 28px; overflow-wrap: anywhere; }
+  .cor-pend { min-width: 0; padding: 16px; }
+  .cor-pend-title { overflow-wrap: anywhere; }
+  .cor-pend-shots { flex: 1 1 100%; min-width: 0; }
+}
 .cor-entrega-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .cor-entrega-head h2 { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
 .cor-entrega-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
