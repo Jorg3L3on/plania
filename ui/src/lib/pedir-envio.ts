@@ -9,7 +9,7 @@ import { PEDIR } from "./pedir-words.js";
 export const onItsWayLine = (text: string, question: boolean, language: Language = getLanguage()): string => {
   const name = ideaName(text);
   // ideaName drops the closing mark; a Spanish question keeps both of its own.
-  return words(PEDIR, language).onItsWay(name.startsWith("¿") && !/[?…]$/.test(name) ? `${name}?` : name, question);
+  return words(PEDIR, language).onItsWay(name.startsWith("\u00bf") && !/[?…]$/.test(name) ? `${name}?` : name, question);
 };
 
 /** What goes back in the box after a failed send: the sent words, unless the box holds new ones. */
