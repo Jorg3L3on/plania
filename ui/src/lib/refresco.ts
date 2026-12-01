@@ -78,3 +78,14 @@ export function afterAction(action: OwnerAction, slug: string, key?: string): Qu
       return [...base, ["inbox"], ["digest"], ["release"], ["camino", slug], ["panel-pulso", slug], ["task", slug], ["idea", slug]];
   }
 }
+
+/** Reads again, right away, what the open view shows after one of the owner's actions. Resolves once those reads
+ *  are done, so a caller that awaits it shows the new state, never the old one. */
+export function refreshAfter(
+  client: { invalidateQueries: (filters: { queryKey: QueryKey }) => Promise<unknown> },
+  action: OwnerAction,
+  slug: string,
+  key?: string,
+): Promise<unknown> {
+  return Promise.all(afterAction(action, slug, key).map((queryKey) => client.invalidateQueries({ queryKey })));
+}

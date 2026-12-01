@@ -14,6 +14,7 @@
 import { migrationLine, prodFixLink, prodWaits, publicarWords } from "@/lib/publicar";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshAfter } from "@/lib/refresco";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Link } from "react-router";
@@ -473,10 +474,8 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
     mutationFn: (opts: { skip_backup?: boolean } = {}) => api.shipRelease(p.slug, opts),
     onMutate: () => setSince(Date.now()),
     onSuccess: () => toast.success(w.publishedToast(p.title)),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: ["company"] });
-      void client.invalidateQueries({ queryKey: ["inbox"] });
-    },
+    // PLA-I82-20 (guided test 4): right after publishing the screen still said «17 cambios listos para publicar».
+    onSettled: () => void refreshAfter(client, "publicar", p.slug),
   });
   const r = (release ?? kept)?.release ?? null;
   // PLA-160 (F-35): an empty sheet asks GitHub once more (the server throttles it), then reads the plan again.

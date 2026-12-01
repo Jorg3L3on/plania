@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError, api, uploadPedidoImages, type Decision, type DecisionInput, type IdeaAnswerInput, type IdeaDecisionInput, type PedidoStop } from "@/lib/api";
 import { arranqueLine } from "@/lib/arranque";
+import { refreshAfter } from "@/lib/refresco";
 import { words } from "@/lib/i18n";
 import { ACTS_WORDS } from "@/lib/acts-words";
 
@@ -53,6 +54,8 @@ export function useCorrienteActs() {
       if (v.input.action === "cambiar" && v.d.project && typeof r.state?.result?.text === "string") setPrefill((x) => ({ ...x, [v.d.project!]: r.state.result.text as string }));
       refresh();
       void client.invalidateQueries({ queryKey: ["thread"] });
+      // PLA-I82-20 (guided test 4): an accepted delivery was still offered on the open view.
+      if (v.d.project && (v.input.action === "aceptar" || v.input.action === "fusionar")) void refreshAfter(client, "aceptar", v.d.project);
     },
     onError: (e, v) =>
       setErrors((x) => ({
@@ -170,6 +173,8 @@ export function useCorrienteActs() {
         async () => {
           const t = await api.task(slug, key);
           await api.patchTask(slug, key, { status: "Ready", version: t.version });
+          // PLA-I82-20 (guided test 4): the card kept «Está en Backlog» after «Pasar a Lista».
+          await refreshAfter(client, "a-lista", slug, key);
         },
         () => w.toReady,
         (e) => (e instanceof ApiError && e.code === "INVALID_TRANSITION" ? w.notInBacklog : e instanceof ApiError && e.code === "STALE_VERSION" ? w.stale : refusal(e)),
