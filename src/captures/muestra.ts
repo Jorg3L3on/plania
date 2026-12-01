@@ -24,7 +24,7 @@ const vista = z
     session: z.boolean().optional(), // behind the test user's login
     follow: z.string().min(1).max(200).optional(), // as in settings.capture.pages: go to the first matching href
     acciones: z.array(accion).max(6).optional(),
-    // PLA-I74-10: the path the photo must be on (default: path; with a follow path, anything under it). A photo taken
+    // PLA-I74-10: the path the photo must be on (default: path; with a follow, anything under it: PLA-I82-3). A photo taken
     // on another URL is marked wrong and holds «Aceptar» back.
     url: z.string().regex(LANDING, LANDING_HINT).max(300).optional(),
   })

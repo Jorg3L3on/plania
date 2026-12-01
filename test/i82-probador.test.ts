@@ -98,3 +98,37 @@ describe("PLA-I82-2: a retake on a slow copy", () => {
     assert.deepEqual(seen.gotos, [[`${BASE}/panel`, undefined]]);
   });
 });
+
+describe("PLA-I82-3: a view with follow lands anywhere under its path", () => {
+  test("the rule: follow (path or selector) is under the path; an exact path without follow stays exact", async () => {
+    const { landingOf, landsOn } = await import("../src/captures/settings.js");
+    assert.equal(landingOf({ path: "/panel/novias/", follow: "a.ficha" }), "/panel/novias/**");
+    assert.equal(landingOf({ path: "/panel", follow: "a.ficha", url: "/panel/novias/" }), "/panel/novias/**", "a plain url beside a follow is a prefix");
+    assert.equal(landingOf({ path: "/panel", follow: "a.ficha", url: "/panel/novias/:id" }), "/panel/novias/:id", "a pattern keeps its own rule");
+    assert.equal(landingOf({ path: "/panel", follow: "/panel/novias/" }), "/panel/novias/*");
+    assert.equal(landingOf({ path: "/panel/novias/" }), "/panel/novias/");
+    assert.ok(landsOn("/panel/novias/**", "http://x/panel/novias/abc-123"));
+    assert.ok(landsOn("/panel/novias/**", "http://x/panel/novias/"));
+    assert.ok(landsOn("/panel/novias/**", "http://x/panel/novias/abc/pagos"));
+    assert.ok(!landsOn("/panel/novias/**", "http://x/panel/noviasx"));
+    assert.ok(!landsOn("/panel/novias/**", "http://x/panel"));
+    assert.ok(!landsOn("/panel/novias/", "http://x/panel/novias/abc-123"), "no follow: exact");
+  });
+
+  test("a selector follow from a list into a record is the right photo; the same landing without follow is wrong", async () => {
+    const fetch = (async () => new Response("ok", { status: 200 })) as unknown as typeof globalThis.fetch;
+    const withFollow = await runCapture(
+      db,
+      { project: "zigzag", checkout: TMP, base_url: BASE, views: [{ key: "ficha", label: "Ficha", path: "/panel/novias/", follow: "table a", url: "/panel/novias/" }], side: "despues", actor, viewports: ["desktop"] },
+      { exec, fetch, launch: fakeBrowser(newSeen()) },
+    );
+    assert.equal(withFollow.ok, 1, JSON.stringify(withFollow.stills));
+    const noFollow = await runCapture(
+      db,
+      { project: "zigzag", checkout: TMP, base_url: BASE, views: [{ key: "lista", label: "Lista", path: "/panel/novias/" }], side: "despues", actor, viewports: ["desktop"] },
+      { exec, fetch, launch: fakeBrowser(newSeen(), { land: () => `${BASE}/panel/novias/n1` }) },
+    );
+    assert.equal(noFollow.ok, 0);
+    assert.equal(noFollow.stills[0]!.wrong, true);
+  });
+});
