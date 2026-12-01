@@ -54,7 +54,8 @@ export function overlap(a: string, b: string): number {
   if (x.size === 0 || y.size === 0) return 0;
   let both = 0;
   for (const w of x) if (y.has(w)) both += 1;
-  return both / Math.min(x.size, y.size);
+  // Against the longer of the two, so a short question is not taken for a repeat of a longer, different one.
+  return both / Math.max(x.size, y.size);
 }
 export const REPEAT_AT = 0.7;
 
