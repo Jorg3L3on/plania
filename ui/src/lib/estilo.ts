@@ -403,6 +403,8 @@ export const ESTILO_WORDS = defineWords({
       old: (n: number) => (n === 1 ? "1 archivo con colores viejos escritos a mano" : `${n} archivos con colores viejos escritos a mano`),
       cancel: "Cancelar",
       go: "Pedírselo a Taller",
+      // PLA-I82-15: the button while the request is on its way.
+      going: "Enviando a Taller…",
       sent: (_k: string) => "Taller tiene el pedido del estilo.",
     },
     expert: {
@@ -596,6 +598,7 @@ export const ESTILO_WORDS = defineWords({
       old: (n: number) => (n === 1 ? "1 file with old colours written by hand" : `${n} files with old colours written by hand`),
       cancel: "Cancel",
       go: "Ask Taller",
+      going: "Sending to Taller…",
       sent: (_k: string) => "Taller has the style request.",
     },
     expert: {

@@ -311,6 +311,8 @@ export const MARCA_WORDS = defineWords({
       count: (n: number) => (n === 1 ? "1 cambio · un pedido para Taller" : `${n} cambios · un pedido para Taller`),
       cancel: "Cancelar",
       send: "Pedírselo a Taller",
+      // PLA-I82-15: the button while the request is on its way.
+      sending: "Enviando a Taller…",
       // PLA-I82-8: no ticket key in the owner's words.
       sent: (_key: string) => `Taller tiene el pedido «Los íconos de la marca». Las filas se ponen verdes cuando llega a la rama de inicio.`,
       loading: "Armando los archivos…",
@@ -701,6 +703,7 @@ export const MARCA_WORDS = defineWords({
       count: (n: number) => `${n} changes · one request for Taller`,
       cancel: "Cancel",
       send: "Ask Taller",
+      sending: "Sending to Taller…",
       sent: (_key: string) => `Taller has the request «The brand's icons». The rows turn green when it lands on the start branch.`,
       loading: "Making the files…",
     },
