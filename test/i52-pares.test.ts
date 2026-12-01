@@ -357,6 +357,22 @@ describe("antes y después", () => {
     }
   });
 
+  test("PLA-I82-23: a failed pass writes one probador.pass event, with the verdict and the phases", async () => {
+    failDespues = true;
+    try {
+      const key = await delivery("Una sola verdad por pase");
+      const s = await pass(key, { returnToTaller: false });
+      assert.equal(s?.state, "fallo");
+      const ends = (await passEvents(key)).filter((e) => e.type === "probador.pass");
+      assert.equal(ends.length, 1, "never ok:true and then ok:false");
+      assert.equal(ends[0]!.payload.ok, false);
+      assert.match(ends[0]!.payload.error, /pidió entrar otra vez/);
+      assert.ok(Array.isArray(ends[0]!.payload.phases) && ends[0]!.payload.phases.length > 0, "the phases are logged once, with the verdict");
+    } finally {
+      failDespues = false;
+    }
+  });
+
   test("PLA-76: a después page that crashed reads «error», not «cambió», and holds the card with the error's line", async () => {
     failDespues = true;
     despuesError = '/panel/sucursales muestra un error: Unhandled Runtime Error: Error: relation "citas" does not exist';

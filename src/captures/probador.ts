@@ -233,7 +233,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   try {
     await startEntrega(db, slug, { key: t.key, branch, head: deps.forHead ?? null });
   } catch (e) {
-    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps);
+    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps, false, lap);
   }
   // PLA-I74-7: a slow project's copies get the time its check-up measured (and a minute to install and copy the base).
   const until = Date.now() + (deps.waitMs ?? Math.max(WAIT_MS, (await measuredWaits(db, slug)).ready_ms + 60_000));
@@ -247,7 +247,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   }
   const e = entregaRead(slug);
   mark("copias");
-  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps);
+  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps, false, lap);
 
   // PLA-I74-10: the empty-state cases, before any row is loaded: what the app's migrations and defaults leave.
   let vacios: CaptureSummary | null = null;
@@ -267,7 +267,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   if (t.muestra.datos) {
     const load = deps.cargarDatos ?? cargarDatos;
     const d = await load(slug, "entrega", t.muestra.datos);
-    if (!d.ok) return failed(db, p, t, attempts, say(PROBADOR_WORDS).noDatos(d.error), deps);
+    if (!d.ok) return failed(db, p, t, attempts, say(PROBADOR_WORDS).noDatos(d.error), deps, false, lap);
     if (!outside && pruebaOf(slug)?.phase === "live") {
       const a = await load(slug, "sandbox", t.muestra.datos, { bestEffort: true });
       if (!a.ok) console.log(`[probador] ${slug}/${t.key}: antes without the muestra's datos: ${a.error}`);
@@ -301,11 +301,12 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   try {
     despues = await capture(db, { project: slug, checkout: e.worktree ?? "", base_url: `http://localhost:${e.port}`, branch, commit: e.commit ?? undefined, task_key: t.key, views, side: "despues", actor, env: entregaEnv(slug) });
   } catch (err) {
-    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps);
+    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps, false, lap);
   }
   mark("despues");
   console.log(`[probador] ${slug}/${t.key}: ${lap.join(", ")}`);
-  await passEvent(db, t, "probador.pass", { ok: true, phases: lap });
+  // PLA-I82-23 (guided test 4): the pass's one probador.pass event carries its verdict and its phases; a pass that
+  // fails below no longer logs ok:true first.
   await markDiffs(db, p, t, despues.run_id);
   if (vacios) {
     await markDiffs(db, p, t, vacios.run_id);
@@ -314,16 +315,18 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   if (despues.ok === 0) {
     const why = despues.stills.find((x) => x.error)?.error ?? say(PROBADOR_WORDS).noView;
     const wrongAll = despues.stills.find((x) => x.wrong);
-    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll));
+    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap);
   }
   const missing = despues.stills.filter((x) => x.status === "error");
   // PLA-I74-10: a wrong page says so first, and the card cannot be accepted until the delivery is photographed right.
   const wrong = despues.stills.find((x) => x.wrong);
   if (wrong) {
     const error = say(PROBADOR_WORDS).wrongPage(wrong.error ?? "");
+    await passEvent(db, t, "probador.pass", { ok: false, wrong: true, error: error.slice(0, 300), phases: lap });
     return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null, wrong: true });
   }
   const error = [missing.length ? say(PROBADOR_WORDS).someMissing(missing.length, despues.stills.length, missing[0]!.error) : null, antesError].filter(Boolean).join(" · ") || null;
+  await passEvent(db, t, "probador.pass", { ok: true, phases: lap, ...(error ? { partial: error.slice(0, 300) } : {}) });
   return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null });
 }
 
@@ -363,9 +366,9 @@ async function markDiffs(db: Db, p: Project, t: Task, runId: string): Promise<vo
   }
 }
 
-async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false): Promise<ProbadorState> {
+async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[]): Promise<ProbadorState> {
   const n = attempts + 1;
-  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300) });
+  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}) });
   if (n >= MAX_ATTEMPTS) {
     // Second failure: the owner sees the card with what there is and why the rest is missing.
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}) });
