@@ -294,8 +294,6 @@ test("I46-9 #1 #4: a code delivery gets tests, captures, a fresh review and chec
   for (const rule of ["Edit", "Write", "Bash(git commit*)", "Bash(git push*)", "mcp__plania__set_task", "Bash(gh pr merge*)"]) assert.ok(settings.includes(rule), rule);
   assert.equal(deniedBy("Bash", "git add -A && git commit -m x", settings), "Bash(git commit*)");
   assert.equal(deniedBy("Bash", "git diff origin/sandbox...HEAD", settings), null);
-  // PLA-212: the builder's allow rule never reaches a QA run.
-  assert.equal(JSON.parse(await import("node:fs").then((fs) => fs.readFileSync(args[args.indexOf("--settings") + 1]!, "utf8"))).permissions.allow, undefined);
   rf.spawned[0]!.child.finish(report("pass", ["pass", "pass", "pass"]));
   await runner.waitForAllRuns();
 

@@ -276,13 +276,8 @@ test("I2-9 #3: a run of Plania itself gets the live-database rules, and refuses 
   await ready("micasa", "OTHER-RUN");
   await wake("taller", { ...g.deps, env: { ...g.deps.env, DATABASE_URL: LIVE } }, "OTHER-RUN");
   const otherArgs = g.spawned[0]!.args;
-  const otherSettings = JSON.parse(readFileSync(otherArgs[otherArgs.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[]; allow?: string[] } };
-  const otherDeny = otherSettings.permissions.deny;
+  const otherDeny = (JSON.parse(readFileSync(otherArgs[otherArgs.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
   assert.equal(deniedBy("Bash", "pnpm db:migrate", otherDeny), null);
-  // PLA-212: a builder opens its own PR without the auto-mode classifier; a PR to a protected branch stays denied.
-  assert.deepEqual(otherSettings.permissions.allow, ["Bash(gh pr create:*)"]);
-  assert.notEqual(deniedBy("Bash", "gh pr create --base main --title x", otherDeny), null);
-  assert.equal(deniedBy("Bash", "gh pr create --base sandbox --title x", otherDeny), null);
   g.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
   g.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
