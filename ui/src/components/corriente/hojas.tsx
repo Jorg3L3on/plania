@@ -284,7 +284,7 @@ export const Pausar = ({ p, onClose, onDone }: { p: OrgProject; onClose: () => v
     <Hoja label={w.pause} title={w.pauseQ(p.title)} onClose={onClose}>
       <Rows
         rows={[
-          [w.closes, live.length ? w.closesLive(live.map((m) => `${seatName(m.role)}${m.now?.ticket ? ` (${m.now.ticket})` : ""}`).join(", ")) : w.nothingRunning],
+          [w.closes, live.length ? w.closesLive(live.map((m) => seatName(m.role)).join(", "), live.length) : w.nothingRunning],
           [w.noStart, w.noStartRow(p.title)],
           [w.stays, w.staysRow],
         ]}
