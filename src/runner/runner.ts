@@ -16,7 +16,7 @@ import { homedir, hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { resolveClaudeBin } from "../lib/claude-bin.js";
 import { defaultRunLogDir, defaultRunTmpDir } from "../lib/run-dirs.js";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
 import {
@@ -28,7 +28,7 @@ import {
   goals,
   heartbeatRuns,
   machineState,
-  projects,
+  projects, questions,
   runLocks,
   runnerReservations,
   runnerWorkers,
@@ -974,6 +974,21 @@ export async function ownerChangesOf(db: Db, projectId: string, taskKey: string)
   return text ? text.trim().slice(0, 1500) || null : null;
 }
 
+// PLA-I82-11 (guided test 4): a re-run asked the owner the same question again minutes after they answered it. The
+// owner's answers on the ticket (newest first, at most ANSWERS_IN_PROMPT) ride in every run on it.
+export const ANSWERS_IN_PROMPT = 6;
+export async function ownerAnswersOf(db: Db, projectId: string, taskKey: string): Promise<{ question: string; answer: string }[]> {
+  const rows = await db
+    .select({ question: questions.question, answer: questions.answer })
+    .from(questions)
+    .innerJoin(tasks, eq(tasks.id, questions.taskId))
+    .where(and(eq(questions.projectId, projectId), eq(tasks.key, taskKey), isNotNull(questions.answeredAt), isNotNull(questions.answer)))
+    .orderBy(desc(questions.answeredAt))
+    .limit(ANSWERS_IN_PROMPT);
+  const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  return rows.map((r) => ({ question: clip(r.question.replace(/\s+/g, " ").trim(), 300), answer: clip(String(r.answer).replace(/\s+/g, " ").trim(), 500) }));
+}
+
 export function userPrompt(input: {
   agent: string;
   role: string;
@@ -1000,6 +1015,8 @@ export function userPrompt(input: {
   references?: ReferenceLine[];
   // PLA-I73-2: the delivered step this one is stacked on (its branch is this worktree's starting point).
   stackedOn?: { key: string; title: string; branch: string } | null;
+  // PLA-I82-11: the owner's answers to questions on this ticket, newest first.
+  answers?: { question: string; answer: string }[];
 }): string {
   const company = input.role === "asistente";
   const startBranch = input.project.startBranch ?? DEFAULT_START_BRANCH;
@@ -1019,6 +1036,12 @@ export function userPrompt(input: {
     lines.push(
       `The owner sent your last delivery of this ticket back. Their words: «${input.changes}». Do exactly that before you call finish again; re-running the checks alone does not answer them. If what they ask is in your muestra (the views Plania shows them), fix the muestra.`,
     );
+  if (input.answers?.length) {
+    lines.push(
+      "The owner already answered these questions on this ticket. Apply the answers; do not ask them again (ask refuses a repeat):",
+      ...input.answers.map((a) => `- «${a.question}» → «${a.answer}»`),
+    );
+  }
   // PLA-I32-3/5: the conversation is where the owner reads you.
   lines.push(
     company
@@ -1484,6 +1507,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     verify,
     handoff,
     changes: ctx.task ? await ownerChangesOf(db, project.id, ctx.task.key).catch(() => null) : null,
+    answers: ctx.task ? await ownerAnswersOf(db, project.id, ctx.task.key).catch(() => []) : [],
     images: ctx.task ? await taskImagePaths(db, project.id, ctx.task.key).catch(() => []) : [],
     references,
   });
