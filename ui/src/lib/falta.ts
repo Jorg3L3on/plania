@@ -128,6 +128,11 @@ export const FALTA = defineWords({
     again: "Revisar otra vez",
     optional: "opcional",
     checkedAt: (time: string) => `Revisada: ${time}`,
+    /** The wizard's tooltip on an optional item's mark: what is lost without it, in one sentence. */
+    optionalHint: {
+      gh: "Sin GitHub (gh) Plania no puede trabajar en proyectos con código; hace falta antes del primero.",
+      chrome: "Las capturas de pantalla estarán deshabilitadas si Google Chrome no está instalado.",
+    } as Partial<Record<MachineItemId, string>>,
   },
   en: {
     names: {
@@ -201,6 +206,10 @@ export const FALTA = defineWords({
     again: "Check again",
     optional: "optional",
     checkedAt: (time: string) => `Checked: ${time}`,
+    optionalHint: {
+      gh: "Without GitHub (gh) Plania cannot work on projects with code; it is needed before the first one.",
+      chrome: "Screenshots will be turned off if Google Chrome is not installed.",
+    } as Partial<Record<MachineItemId, string>>,
   },
 });
 
@@ -220,6 +229,9 @@ export const REQUIRED: Record<MachineItemId, boolean> = {
   memory: true,
   chrome: false,
 };
+
+/** The machine items with every required one before the optional ones, each group in MACHINE_ITEMS order. */
+export const MACHINE_ITEMS_BY_NEED: readonly MachineItemId[] = [...MACHINE_ITEMS.filter((id) => REQUIRED[id]), ...MACHINE_ITEMS.filter((id) => !REQUIRED[id])];
 
 /** The state words in Spanish (kept for older readers; words(FALTA).states is the screen's language). */
 export const STATE_WORD: Record<MachineState, string> = FALTA.es.states;

@@ -1,20 +1,22 @@
-// Which of Inicio's sections show, by how far the owner is into the first delivery (GET /api/guia) and by what each
-// section would hold. A section that would only show an empty shell, or a second way to do what the guide asks for
-// right now, waits until it has something to say. The city is not here: it is Inicio's face and always shows,
-// asleep until its first tower. Pure: the page (ui/src/pages/home.tsx) passes the counts in.
+// How Inicio is laid out, by how far the company is (GET /api/guia and the projects listed), and which of its sections
+// show. A section that would only show an empty shell waits until it has something to say. The city is not here: it is
+// Inicio's face and always shows, asleep until its first tower. Pure: the page (ui/src/pages/home.tsx) passes the
+// counts in.
 import { pasosDe, tarjetaDe, type GuiaRead } from "./primera-entrega.js";
 import type { Machine } from "./types.js";
 
 /**
- * guia: the wizard's three steps are not done yet. equipo: they are, and the guide waits on the team's plan or
- * delivery. normal: no guide (a first delivery was accepted). Unknown (no reading) counts as normal, so a failed
- * /api/guia never hides an established owner's page.
+ * bienvenida: no project yet. The first-delivery guide leads the page: it is the one thing to do.
+ * arranque: a project, the guide's first task not sent yet. The page is the usual one and the guide is one line on top.
+ * normal: the guide is done (or gone). Unknown (no reading) counts as normal, so a failed /api/guia never hides an
+ * established owner's page.
  */
-export type Etapa = "guia" | "equipo" | "normal";
+export type Modo = "bienvenida" | "arranque" | "normal";
 
-export function etapaDe(r: GuiaRead | null | undefined): Etapa {
+export function modoDe(r: GuiaRead | null | undefined, proyectos: number): Modo {
   if (!r || !r.visible) return "normal";
-  return tarjetaDe(pasosDe(r)).enAsistente ? "guia" : "equipo";
+  if (proyectos === 0) return "bienvenida";
+  return tarjetaDe(pasosDe(r)).enAsistente && r.proyecto ? "arranque" : "normal";
 }
 
 /** The machine holds something worth a look: a port, a database, worktrees on disk, or a finding. */
@@ -28,19 +30,18 @@ export function maquinaEnUso(m: Machine | null | undefined, servidores: number):
 export type Secciones = { metas: boolean; maquina: boolean; cifrasMaquina: boolean };
 
 export function seccionesDe(i: {
-  etapa: Etapa;
+  modo: Modo;
   /** Projects listed on Inicio. */
   proyectos: number;
   /** Company goals; null while unknown. */
   metas: number | null;
   maquinaEnUso: boolean;
 }): Secciones {
-  // The guide card leaves Inicio once the wizard is done, so the team's turn reads like a normal day.
-  const normal = i.etapa !== "guia";
   return {
-    // Goals are for later: shown once there is one, or once the guide is done (with its empty state and its button).
-    metas: (i.metas ?? 0) > 0 || normal,
-    // La máquina holds the projects, so it shows with the first one, at any stage.
+    // Goals come with the first project (with their empty state and button), or before it once there is one: the
+    // welcome page is the guide and nothing that competes with it.
+    metas: (i.metas ?? 0) > 0 || i.modo !== "bienvenida",
+    // La máquina holds the projects, so it shows with the first one.
     maquina: i.proyectos > 0,
     // Its figures (databases, worktrees) only once it holds something: a row of zeros says nothing.
     cifrasMaquina: i.maquinaEnUso,
