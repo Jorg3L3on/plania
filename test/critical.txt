@@ -27,3 +27,4 @@ test/scan-detectors.test.ts
 
 # Install, the migration record and the start-up check.
 test/install.test.ts
+test/test-template.test.ts # PLA-255: the template copy equals a rebuild from the migrations
