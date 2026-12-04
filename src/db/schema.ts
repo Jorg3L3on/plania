@@ -2428,3 +2428,123 @@ export const scenarioResults = pgTable(
 export type ScenarioResultBy = "plania" | "verifier";
 export type ScenarioOutcome = "passed" | "failed" | "error";
 export type ScenarioResultRow = typeof scenarioResults.$inferSelect;
+
+// PLA-I84-3 (Tu uso es la ley, the fork's PLA-I3-9 on Postgres; migration 0086): the owner's walk through a change's
+// preview, recorded by the script Plania injects when it serves the preview (src/world/walk-proxy.ts,
+// src/world/recorder.ts, docs/world.md "Walks"). A walk is intent, not coordinates: each step names what was acted on
+// by role and visible name («pulsa el botón "Guardar"»). The raw event trail is never stored: each posted event is
+// cleaned into a step on arrival, and a password, one-time code or card field keeps only that it was filled. «Así está
+// bien» (the owner's screen only) makes the walk the scenario of its behaviour; the scenarios it replaces stay, listed
+// in supersedes. Plania replays a saved walk itself in its pass of the checks (src/world/replay.ts).
+export type WalkStepData = { action: string; role?: string; name?: string; text?: string; secret?: true; path?: string };
+export const WALK_STATES = ["recording", "saved", "discarded"] as const;
+export type WalkState = (typeof WALK_STATES)[number];
+export const WALK_REVIEWS = ["ok", "needs_review"] as const;
+export type WalkReview = (typeof WALK_REVIEWS)[number];
+export const walks = pgTable(
+  "walks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    behaviourId: uuid("behaviour_id")
+      .notNull()
+      .references(() => behaviours.id, { onDelete: "cascade" }),
+    state: text("state").$type<WalkState>().notNull().default("recording"),
+    steps: jsonb("steps").$type<WalkStepData[]>().notNull().default([]),
+    // How many posted events were dropped or had a value stripped (a secret field's, or past the step limit).
+    stripped: integer("stripped").notNull().default(0),
+    // The scenario «Así está bien» made from it, and the ones it replaced (kept, marked superseded on read).
+    scenarioId: uuid("scenario_id"),
+    supersedes: jsonb("supersedes").$type<string[]>().notNull().default([]),
+    // needs_review («sin revisar»): Plania's replay on the new version could not find a step's target. Not passing,
+    // not proof, until a verifier repairs the step or a replay on the new version finds every step again.
+    review: text("review").$type<WalkReview>().notNull().default("ok"),
+    reviewStep: integer("review_step"),
+    // When the steps last changed (saved, or repaired): only results recorded since count for its proof. Written from
+    // the write's own clock reading, never the column default (the transaction's start, before the write lock).
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+    recordedBy: jsonb("recorded_by").$type<Actor>().notNull(),
+    savedAt: timestamp("saved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("walks_task_idx").on(t.taskId),
+    index("walks_scenario_idx").on(t.scenarioId),
+    uniqueIndex("walks_scenario_once").on(t.scenarioId).where(sql`${t.scenarioId} is not null`),
+    check("walks_state_check", sql`${t.state} in ('recording', 'saved', 'discarded')`),
+    check("walks_review_check", sql`${t.review} in ('ok', 'needs_review')`),
+  ],
+);
+export type WalkRow = typeof walks.$inferSelect;
+
+// One replay of a saved walk on the change's old or new version. source plania: Plania's own replay in its pass of the
+// checks; passed / failed also writes the scenario's result (scenario_results, by plania); target_not_found on the new
+// version marks the walk «sin revisar» instead (not a failure of the behaviour), on the old version it is the behaviour
+// missing there, a failed result; error (no browser, a secret step with no test user to fill it) never counts. source
+// verifier: a verifier run's own report (record_walk_replay), kept as a note: no result, no review change, never proof.
+export const WALK_OUTCOMES = ["passed", "failed", "target_not_found", "error"] as const;
+export type WalkOutcome = (typeof WALK_OUTCOMES)[number];
+export type WalkReplaySource = "plania" | "verifier";
+export const walkReplays = pgTable(
+  "walk_replays",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    walkId: uuid("walk_id")
+      .notNull()
+      .references(() => walks.id, { onDelete: "cascade" }),
+    version: text("version").$type<ScenarioVersion>().notNull(),
+    commit: text("commit").notNull(),
+    outcome: text("outcome").$type<WalkOutcome>().notNull(),
+    step: integer("step"),
+    note: text("note"),
+    runId: uuid("run_id"),
+    source: text("source").$type<WalkReplaySource>().notNull().default("plania"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("walk_replays_walk_idx").on(t.walkId, t.at),
+    index("walk_replays_task_idx").on(t.taskId),
+    check("walk_replays_version_check", sql`${t.version} in ('old', 'new')`),
+    check("walk_replays_outcome_check", sql`${t.outcome} in ('passed', 'failed', 'target_not_found', 'error')`),
+    check("walk_replays_source_check", sql`${t.source} in ('plania', 'verifier')`),
+  ],
+);
+export type WalkReplayRow = typeof walkReplays.$inferSelect;
+
+// A verifier's repair of one step of a saved walk: the step before and after, who and when. Never deleted; shown on
+// the owner's screen data. A repair never changes the behaviour's words.
+export const walkRepairs = pgTable(
+  "walk_repairs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    walkId: uuid("walk_id")
+      .notNull()
+      .references(() => walks.id, { onDelete: "cascade" }),
+    step: integer("step").notNull(),
+    before: jsonb("before").$type<WalkStepData>().notNull(),
+    after: jsonb("after").$type<WalkStepData>().notNull(),
+    note: text("note"),
+    runId: uuid("run_id"),
+    actor: jsonb("actor").$type<Actor>().notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("walk_repairs_walk_idx").on(t.walkId, t.at), index("walk_repairs_task_idx").on(t.taskId)],
+);
+export type WalkRepairRow = typeof walkRepairs.$inferSelect;
