@@ -23,6 +23,12 @@
 // reaches the shell: the pass hands it to the walk replayer (src/world/replay.ts), one Chrome tab on the same copy,
 // and records the replay through recordWalkReplay with source plania (the result, or «sin revisar» on new). A walk's
 // result counts, and is cached, only from its steps' last change (a repair), so a repair is always replayed again.
+//
+// PLA-I84-4 (Video de prueba): a pass on both versions also takes the proof clip's frames (src/world/clip-frames.ts).
+// After each scenario is measured on a version, and while that version's copy is still the live one, the pass calls
+// the clip hook (onVersionMeasured). A scenario whose results are cached but whose clip is still to take is
+// photographed on the copy without running its check again. At the end, the frames of a scenario Plania's own results
+// prove become its clip (recordPlaniaClip).
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -42,6 +48,7 @@ import { serverRoot } from "../self/plania-self.js";
 import { recordPlaniaResult, sameCommit, type WorldProof } from "./records.js";
 import { replayWalk, type ReplayDeps, type ReplayInput, type ReplayResult } from "./replay.js";
 import { isWalkCheck } from "./walk-rules.js";
+import { startClipPass, type ClipFrameDeps, type ClipPass, type Measured } from "./clip-frames.js";
 import { recordWalkReplay } from "./walks.js";
 import { worldOn } from "./settings.js";
 import { wallCommand, wallProbe, type Walled } from "./wall.js";
@@ -70,6 +77,8 @@ export type CheckDeps = {
   /** PLA-I84-3: the walk replayer (a fake page in tests) and the copy's lane (El Probador's, one pass at a time). */
   replay?: (input: ReplayInput, deps?: ReplayDeps) => Promise<ReplayResult>;
   lane?: <T>(slug: string, work: () => Promise<T>) => Promise<T>;
+  /** PLA-I84-4: the proof clip's frame takers (fakes in tests); false takes no frames. */
+  clips?: ClipFrameDeps | false;
 };
 let deps: CheckDeps = {};
 /** Tests inject the shell, the world and git; null puts the real ones back. */
@@ -131,16 +140,18 @@ async function checkable(db: Db, taskId: string): Promise<Checkable[]> {
   return out;
 }
 
-/** Scenario ids that already have a counting Plania result for this version at this commit (the cache). A walk's
- * counts only from its steps' last change. */
-async function measured(db: Db, list: Checkable[], version: ScenarioVersion, commit: string): Promise<Set<string>> {
-  if (!list.length) return new Set();
+/** Scenario ids that already have a counting Plania result for this version at this commit (the cache), with how the
+ * latest one ended (PLA-I84-4: the clip hook needs it). A walk's counts only from its steps' last change. */
+async function measured(db: Db, list: Checkable[], version: ScenarioVersion, commit: string): Promise<Map<string, "passed" | "failed">> {
+  if (!list.length) return new Map();
   const rows = await db
-    .select({ id: scenarioResults.scenarioId, commit: scenarioResults.commit, at: scenarioResults.at })
+    .select({ id: scenarioResults.scenarioId, commit: scenarioResults.commit, at: scenarioResults.at, passed: scenarioResults.passed })
     .from(scenarioResults)
     .where(and(inArray(scenarioResults.scenarioId, list.map((c) => c.s.id)), eq(scenarioResults.by, "plania"), eq(scenarioResults.version, version), ne(scenarioResults.outcome, "error")));
   const since = new Map(list.filter((c) => c.walk).map((c) => [c.s.id, c.walk!.changedAt.getTime()]));
-  return new Set(rows.filter((r) => sameCommit(r.commit, commit) && r.at.getTime() >= (since.get(r.id) ?? 0)).map((r) => r.id));
+  const out = new Map<string, "passed" | "failed">();
+  for (const r of rows.filter((x) => sameCommit(x.commit, commit) && x.at.getTime() >= (since.get(x.id) ?? 0)).sort((a, b) => a.at.getTime() - b.at.getTime())) out.set(r.id, r.passed ? "passed" : "failed");
+  return out;
 }
 
 /** The check's script for `sh -s`: it marks that the wall let it start, runs the check in a shell of its own (a
@@ -183,9 +194,10 @@ async function runOne(p: Project, s: ScenarioRow, version: ScenarioVersion, w: O
 }
 
 /** One walk replayed on the open copy, on El Probador's lane so it never meets a photo pass on the same copy. */
-async function replayOne(p: Project, walk: WalkRow, w: OpenWorld): Promise<ReplayResult> {
+async function replayOne(p: Project, walk: WalkRow, w: OpenWorld, hooks?: ReplayDeps): Promise<ReplayResult> {
   const input: ReplayInput = { steps: walk.steps, base: w.copy.url, checkout: w.copy.worktree, env: w.data?.env ?? {}, session: p.settings.capture?.session };
-  const go = () => (deps.replay ?? replayWalk)(input);
+  // PLA-I84-4: the clip's hooks ride along only when there are any (a replay with none is the replay it was).
+  const go = () => (hooks?.onStep || hooks?.onStop ? (deps.replay ?? replayWalk)(input, hooks) : (deps.replay ?? replayWalk)(input));
   const lane = deps.lane ?? (await import("../captures/probador.js")).onLane;
   return lane(p.slug, go);
 }
@@ -225,13 +237,21 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
     const out: VersionSummary[] = [];
     let reason: string | undefined;
     let opened = false;
+    // PLA-I84-4: the clip's work, on a pass over both versions only (old then new, so both sides are taken).
+    let clip: ClipPass | null = null;
+    if (deps.clips !== false && input.versions.includes("old") && input.versions.includes("new")) {
+      const cached = { old: await measured(db, list, "old", vers.old), new: await measured(db, list, "new", vers.new) };
+      clip = await startClipPass(db, p, t, list, vers, cached, { replay: deps.replay, lane: deps.lane, ...(deps.clips ?? {}) }).catch(() => null);
+    }
     try {
       for (const version of input.versions) {
         const commit = vers[version];
         const done = await measured(db, list, version, commit);
         const todo = list.filter((c) => !done.has(c.s.id));
+        // PLA-I84-4: cached here, but its clip is still to take: photographed on the copy, its check not run again.
+        const photo = clip ? list.filter((c) => done.has(c.s.id) && clip!.wants(c.s.id)) : [];
         const sum: VersionSummary = { version, commit, ran: 0, passed: 0, failed: 0, errors: 0, skipped_cached: list.length - todo.length };
-        if (todo.length) {
+        if (todo.length || photo.length) {
           let w: OpenWorld | null = null;
           try {
             w = await (deps.open ?? openWorld)(db, { project: p.slug, key: t.key, version });
@@ -250,13 +270,14 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
               }
               if (walk) {
                 // PLA-I84-3: the dispatcher. A walk check never reaches the shell.
-                const r = await replayOne(p, walk, w);
+                const r = await replayOne(p, walk, w, clip?.replayDeps(s.id, version));
                 const out = await recordWalkReplay(db, { project: p.slug, scenario_id: s.id, version, commit: ran, outcome: r.outcome, step: r.step, note: r.note }, { source: "plania", lane: w.copy.lane, durationMs: r.durationMs }, CHECKS_CTX);
                 sum.ran += 1;
                 if (r.outcome === "error") sum.errors += 1;
                 else if (r.outcome === "passed") sum.passed += 1;
                 else if (out.review === "needs_review") sum.needs_review = (sum.needs_review ?? 0) + 1;
                 else sum.failed += 1;
+                await clip?.onVersionMeasured({ version, world: w, scenario: s, walk, outcome: out.review === "needs_review" ? "needs_review" : r.outcome });
                 continue;
               }
               const r = await runOne(p, s, version, w);
@@ -265,6 +286,15 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
               if (r.outcome === "passed") sum.passed += 1;
               else if (r.outcome === "failed") sum.failed += 1;
               else sum.errors += 1;
+              // PLA-I84-4: the hook, while this version's copy is still the live one.
+              await clip?.onVersionMeasured({ version, world: w, scenario: s, walk: null, outcome: r.outcome });
+            }
+            for (const { s, walk } of photo) {
+              if (Date.now() - started > budget) {
+                reason = "incomplete";
+                break;
+              }
+              await clip!.onVersionMeasured({ version, world: w, scenario: s, walk, outcome: done.get(s.id) as Measured["outcome"] });
             }
           }
         }
@@ -276,6 +306,8 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
     } finally {
       if (opened) await (deps.close ?? closeWorld)(db, { project: p.slug, key: t.key }).catch(() => undefined);
     }
+    // PLA-I84-4: the clips, once the copies are off: only scenarios Plania's own results prove get one.
+    if (clip) await clip.finish(CHECKS_CTX).catch(() => undefined);
     return { key: t.key, versions: out, ...(reason ? { reason } : {}) };
   });
 }
