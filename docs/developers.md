@@ -142,3 +142,20 @@ a number still fence by claim order. Never fenced: the owner's screen (`human`),
 claimed the ticket, one whose lapsed lease nobody took, and one that let the ticket go itself. Only writes that emit an
 event are checked; a heartbeat from a fenced session already gets `CLAIM_HELD`. The decision is ADR 0011; the tests are
 `test/fencing.test.ts`, in `test/critical.txt`.
+
+## The loop in shadow (PLA-I83-5)
+
+`src/runner/loop/` works out the runs that should exist from the plan's state and compares them with what the wake
+table queued. `PLANIA_LOOP=shadow` records each difference as a `loop.diff` event and starts nothing; unset or `off`
+(the default) it does nothing and reads nothing. [loop.md](loop.md) maps every wake rule to the state condition that
+replaces it, describes the invariants and the seeded simulation (`test/loop-sim.test.ts`), and says how the owner turns
+shadow on and reads `loop.diff` once Cimientos is live.
+
+- `loadLoopState` (`src/runner/loop/state.ts`) is one read-only repeatable-read transaction with a fixed number of
+  queries; `test/loop-state.test.ts` fails if a larger plan makes more queries. Keep every new read bounded by status, a
+  time window or a set of ids, and write a query that embeds `src/state/workable.ts`'s fragments in plain SQL: a Drizzle
+  select list drops the table name, and an unqualified column inside the fragments' subqueries binds to the wrong table.
+- `loop.diff` is not activity (`src/state/activity.ts`): a new feed, activity count or "last activity" read leaves it
+  out with `isActivity`.
+- `scripts/loop-measure.ts` measures a pass on its own `plania_test_*_loop` database, seeded at twice the live plan, and
+  drops it after.

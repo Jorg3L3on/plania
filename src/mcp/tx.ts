@@ -19,7 +19,9 @@ export type Q = PgDatabase<NodePgQueryResultHKT, typeof schema>;
 export type Ctx = { actor: Actor; human?: boolean; system?: boolean; requestId?: string; tool?: string; verbose?: boolean; tokenId?: string; runSession?: string };
 
 const REQUEST_TTL = "30 days";
-const WRITE_LOCK = 7_264_201; // arbitrary constant: the one advisory lock every writeTx takes
+// arbitrary constant: the one advisory lock every writeTx takes. PLA-I83-5: exported, so goals and the shadow loop take
+// the same one instead of copying the number.
+export const WRITE_LOCK = 7_264_201;
 
 export const WEB_ACTOR: Actor = { agent: "owner", session_id: "web", machine: "screen" };
 
