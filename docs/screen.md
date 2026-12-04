@@ -55,7 +55,8 @@ request pictures route.
 
 ## Producto
 
-`ProductoPlace` is a slot (`data-producto-slot`): PLA-I86-7's map replaces its body.
+`ProductoPlace` (`data-producto-slot`) is the scroller that holds PLA-I86-7's map, `ProductoMapa`
+([docs/product-map.md](product-map.md)).
 
 ## Files
 

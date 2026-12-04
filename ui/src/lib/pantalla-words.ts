@@ -142,8 +142,6 @@ export const PANTALLA_WORDS = defineWords({
     forProject: "Para",
     close: "Cerrar",
     productoTitle: "Producto",
-    productoEmpty: "Aquí verás tu producto: cada pantalla y lo que hace, tal como lo aprobaste.",
-    productoLater: "Todavía no hay nada que mostrar.",
   },
   en: {
     nav: { teToca: "Your turn", pedir: "Ask", producto: "Product", compania: "Company" },
@@ -270,7 +268,5 @@ export const PANTALLA_WORDS = defineWords({
     forProject: "For",
     close: "Close",
     productoTitle: "Product",
-    productoEmpty: "Here you will see your product: each screen and what it does, as you approved it.",
-    productoLater: "There is nothing to show yet.",
   },
 });

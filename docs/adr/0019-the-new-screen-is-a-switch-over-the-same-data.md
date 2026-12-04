@@ -23,7 +23,7 @@ publishing, El mundo's behaviours, sketch rounds).
   night missions (PLA-I86-4) and «Pensarlo mejor» (PLA-I86-5) plug into its `missions` hook when they land.
 - **With the new screen on, auto-accept never takes a change of a fixed kind** (payments, deleting data, sign-in,
   releases): it always asks. Deleting data asks for the change's name and a short code before Borrar.
-- **Producto's body is a slot** (`data-producto-slot`) that PLA-I86-7's map replaces.
+- **Producto's body is a slot** (`data-producto-slot`) that scrolls PLA-I86-7's map (ADR 0018).
 
 ## Consequences
 

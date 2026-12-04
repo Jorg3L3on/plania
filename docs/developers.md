@@ -246,6 +246,16 @@ of invented people, and holds In review until hidden scenarios prove each behavi
   `test/video-prueba-ui.test.ts` renders the card's block with react-dom/server from a seeded `["world-clips", slug,
   key]` read.
 
+## Pensarlo mejor (PLA-I86-5)
+
+For a ticket at «Siempre», the owner (the step ficha's button, through a route) or a planner's run on its own ticket
+(the `deliberate` tool) starts a use: two or three tool-less, session-less drafts from different sides, run one after
+another, one critic, one judge, ordered and checked in `src/runner/deliberate/`, with the sides and rubric in
+`kit/deliberate/`. Every run goes through the run wrapper; Plania stops one past four turns, and a memory check comes
+before each. The result reaches the owner as one human-only question of at most two options.
+[deliberate.md](deliberate.md) covers what each run is given, the checks, the caps and who may start a use.
+`test/deliberate.test.ts` uses fake engines and a fake wrapper.
+
 ## Cuándo me pregunta (PLA-I86-10)
 
 `settings.asking` is the owner's level per kind of work, and «Solo si falla» lands a delivery from the heartbeat tick

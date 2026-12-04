@@ -30,6 +30,7 @@ import type { ArranqueRead } from "@/lib/ajustes-avanzado";
 import type { BaseRead, LlavesRead, MaquinasRead, PruebasRead, RecorridoRead, RowsRead, SeedResult, TableroRead, TablesRead } from "@/lib/maquinas";
 import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuarto";
 import type { WalksRead, WorldRead } from "@/lib/walk";
+import type { PensarloRead } from "@/lib/pensarlo";
 import type { ClipsRead } from "@/lib/video-prueba";
 
 const copiaQ = (copia?: string) => (copia ? `?copia=${encodeURIComponent(copia)}` : "");
@@ -90,6 +91,10 @@ export const api = {
   // The headline carries the project version on screen, like a task's.
   patchProject: (slug: string, headline: string, version: number) =>
     request<{ version: number }>("PATCH", `/projects/${encodeURIComponent(slug)}`, { headline, version }),
+  // PLA-I86-5: «Pensarlo mejor» on a step (src/api/pensarlo.ts).
+  pensarlo: (slug: string, key: string) => request<PensarloRead>("GET", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/pensarlo`),
+  startPensarlo: (slug: string, key: string, body: { question: string; facts?: string[]; sides?: string[] }) =>
+    request<{ id: string; status: "queued"; runs_planned: number; sides: string[] }>("POST", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/pensarlo`, body),
   waiveCheck: (slug: string, key: string, n: number, reason: string) =>
     request<TaskDetail>("POST", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/checks/${n}/waive`, { reason }),
   // 2.11 Orden: the last audit run, and the one-click fixes (run as the owner); the reply is the new run.
@@ -1108,4 +1113,10 @@ export const screenApi = {
     request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/behaviours/${encodeURIComponent(id)}`, { state }),
   addBehaviour: (slug: string, key: string, text: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/behaviours`, { text }),
   keepSketch: (slug: string, round: string, sketch: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/sketches/${encodeURIComponent(round)}/keep`, { sketch, pins: [] }),
+};
+
+// PLA-I86-7: Producto's map, derived from Plania's own scenario results on the server (src/screen/producto.ts). Its own
+// export so the new screen (PLA-I86-11) can mount it without touching its own API block.
+export const productoApi = {
+  map: () => request<import("./producto").MapRead>("GET", "/screen/producto"),
 };

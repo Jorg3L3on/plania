@@ -158,11 +158,8 @@
 .pan-pin-row .pan-x { margin: 0; }
 .pan-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
-/* ---- Producto: an empty place with a faint map (PLA-I86-7 fills [data-producto-slot]) */
-.pan-producto { position: relative; flex: 1; min-height: 320px; display: grid; place-items: center; overflow: hidden; background: radial-gradient(60% 60% at 75% 70%, rgba(139, 92, 246, 0.1), transparent 70%), var(--cor-surface); }
-.pan-ghosts { position: absolute; inset: 0; }
-.pan-ghosts span { position: absolute; border-radius: 12px; border: 1px dashed rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.015); }
-.pan-producto-note { position: relative; max-width: 460px; display: flex; flex-direction: column; gap: 6px; padding: 22px 28px; text-align: center; }
+/* ---- Producto: the slot that scrolls PLA-I86-7's map (ProductoMapa) */
+.pan-producto { flex: 1; min-height: 0; overflow: auto; padding: 2px 2px 24px; scrollbar-width: thin; }
 .pan-producto-lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--cor-text); }
 
 @media (prefers-reduced-motion: no-preference) {
