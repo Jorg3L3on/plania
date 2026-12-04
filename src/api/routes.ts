@@ -63,7 +63,9 @@ import { selfMigrationRoutes } from "./self-migrations.js";
 import { qaRoutes } from "./qa.js";
 import { worldRoutes } from "./world.js";
 import { askingRoutes } from "./asking.js";
+import { pensarloRoutes } from "./pensarlo.js";
 import { sketchRoutes } from "./sketches.js";
+import { productoRoutes } from "./producto.js";
 import { walkRoutes } from "./walks.js";
 import { nightRoutes } from "./night.js"; // PLA-I86-4
 import { briefApi } from "./brief.js";
@@ -834,10 +836,14 @@ api.route("/projects", worldRoutes);
 api.route("/projects", askingRoutes);
 // PLA-I86-3: «Tres borradores», a sketch round for an idea and «Qué va a pasar» (src/api/sketches.ts).
 api.route("/projects", sketchRoutes);
+// PLA-I86-7: Producto's map (src/api/producto.ts), read only, cookie only like the rest.
+api.route("/screen", productoRoutes);
 // PLA-I84-3: the owner's walks through a preview, «Así está bien» (src/api/walks.ts).
 api.route("/projects", walkRoutes);
 // PLA-I86-4: El turno de noche, the missions, the week's share and the Mac's power (src/api/night.ts).
 api.route("/projects", nightRoutes);
+// PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor», drafts, a critic and a judge for a step that cannot be undone (src/api/pensarlo.ts).
+api.route("/projects", pensarloRoutes);
 // PLA-I41-6: the Morning brief (spec §7.3).
 api.route("/brief", briefApi);
 // AUDIT-5: the quality scoreboard, read from what Plania already stores (src/api/scoreboard.ts).

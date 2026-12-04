@@ -232,7 +232,9 @@ function follow(t: Tail): Supervised {
     };
     tick();
   });
-  if (t.timeoutMs > 0)
+  // PLA-I86-5: a run whose exit file was there at the first look has already resolved; its timeout would only keep the
+  // process alive until it fired.
+  if (t.timeoutMs > 0 && !exited)
     timers.push(
       setTimeout(() => {
         timedOut = true;

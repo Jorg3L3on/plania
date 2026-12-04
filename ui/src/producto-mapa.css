@@ -1,0 +1,43 @@
+/* PLA-I86-7 (fork PLA-I3-18): Producto, the map. Inside .cor, on its night surfaces. A tile's state is a chip (dot and
+   word), never a coloured stripe on an edge; the colour is never the only signal. One column on a phone, two from
+   480px, three from 720px. */
+.pm { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pm-head { display: flex; flex-direction: column; gap: 4px; }
+.pm-title { font-size: 22px; font-weight: 600; color: var(--cor-text); letter-spacing: -0.01em; }
+.pm-lead { font-size: 14px; color: var(--cor-body); }
+.pm-search { width: 100%; max-width: 520px; }
+.pm-project { display: flex; flex-direction: column; gap: 10px; }
+.pm-project-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pm-project-head h2 { font-size: 15px; font-weight: 600; color: var(--cor-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-project-head .pm-mark { width: 22px; height: 22px; flex: 0 0 auto; }
+.pm-project-head .pm-n { margin-left: auto; font: 500 12px var(--cor-mono); color: var(--cor-muted); flex: 0 0 auto; }
+.pm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+@media (min-width: 480px) { .pm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 720px) { .pm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pm-tile { display: flex; flex-direction: column; gap: 6px; min-height: 44px; min-width: 0; padding: 14px 16px; text-align: left; font: inherit; color: inherit; border-radius: 14px; border: 1px solid var(--cor-line); background: var(--cor-surface); cursor: pointer; transition: border-color .15s, background .15s; }
+.pm-tile:hover { border-color: var(--cor-line-strong); background: rgba(255, 255, 255, .03); }
+.pm-tile-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
+.pm-tile-name { font-size: 15.5px; font-weight: 600; color: var(--cor-text); line-height: 1.3; overflow-wrap: anywhere; }
+.pm-kind { font: 500 11px var(--cor-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--cor-muted); }
+.pm-count { font-size: 20px; font-weight: 600; color: var(--cor-text); font-variant-numeric: tabular-nums; }
+.pm-line { font-size: 12.5px; color: var(--cor-muted); overflow-wrap: anywhere; }
+.pm-line.said { color: var(--cor-body); }
+.pm-chip { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 3px 9px 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid currentColor; }
+.pm-chip.ok { color: var(--cor-green); background: rgba(110, 231, 160, .08); }
+.pm-chip.warn { color: var(--cor-amber); background: rgba(255, 180, 84, .08); }
+.pm-chip.bad { color: var(--cor-red); background: rgba(255, 122, 122, .08); }
+.pm-dot { width: 7px; height: 7px; border-radius: 999px; background: currentColor; flex: 0 0 auto; }
+.pm-empty { padding: 28px 16px; border-radius: 14px; border: 1px dashed var(--cor-line-strong); text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; color: var(--cor-body); }
+.pm-detail { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 16px; border: 1px solid var(--cor-line); background: var(--cor-surface); max-width: 760px; }
+.pm-detail h2 { font-size: 19px; font-weight: 600; color: var(--cor-text); overflow-wrap: anywhere; }
+.pm-detail-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pm-section { display: flex; flex-direction: column; gap: 8px; }
+.pm-section h3 { font: 500 11px var(--cor-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--cor-muted); }
+.pm-behaviours { display: flex; flex-direction: column; gap: 8px; list-style: none; padding: 0; }
+.pm-behaviour { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .025); }
+.pm-behaviour q { color: var(--cor-text); font-size: 14px; overflow-wrap: anywhere; }
+.pm-behaviour .pm-chip { align-self: flex-start; }
+.pm-why { font-size: 13px; color: var(--cor-body); }
+.pm-changes { display: flex; flex-direction: column; gap: 4px; padding-left: 18px; list-style: disc; color: var(--cor-body); font-size: 13.5px; }
+.pm-ok { color: var(--cor-green); font-size: 14px; }
+.pm-acts { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
