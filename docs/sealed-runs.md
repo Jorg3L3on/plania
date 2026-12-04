@@ -30,6 +30,16 @@ hold no product secret.
   `allowRead` wins over the root's `denyRead`). Since a deny rule always beats an allow rule, its Read rules name each
   *other* project's folder present when the run starts. A project folder created while the run is going is not in
   that list; the sandbox still refuses it to the shell.
+- **Every other Plania place** (PLA-257), for both kinds and for El mundo's checks:
+  - What is denied: `~/.config/plania` (GitHub token file, kept test passwords), `~/.plania`, and the folder of every
+    other Plania install the Mac records. Those installs are found from the launchd service's `WorkingDirectory` and
+    the root in the last-good start record, both the default one and this server's own.
+  - Where it is denied: in `denyRead` and in the Read/Edit rules (`planiaPlaces` in src/runner/sealed.ts).
+  - Why: a second server on the same Mac, such as a guided test's throwaway, used to wall only its own checkout, so
+    its runs could read the first install's `.env`.
+  - A verifier's own scenarios folder under `~/.plania` stays readable: its rules name the other entries of that
+    folder instead of the folder itself.
+  - Never denied: the home folder, a folder that holds it, or one that holds the runner's worktrees folder.
 - Both: the live-database deny group (`selfDenyRules`, until now only for runs of Plania itself) and the start check
   that refuses a run whose environment or folder points at the live database.
 - Both: no Conexiones (MCP servers run outside the sandbox), never resumed (a session started unsealed must not go on

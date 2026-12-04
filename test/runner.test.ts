@@ -996,8 +996,10 @@ const sealedDeps = (f: ReturnType<typeof fakes>) => {
   const env: NodeJS.ProcessEnv = { ...f.deps.env, PLANIA_SCENARIOS_DIR: scenariosDir, DATABASE_URL: LIVE_DB };
   delete env.ANTHROPIC_API_KEY;
   delete env.anthropic_auth_token;
-  return { ...f.deps, env, serverRoot: planiaCheckout };
+  // PLA-257: the other Plania places come from a fixed list here, never this machine's home.
+  return { ...f.deps, env, serverRoot: planiaCheckout, planiaPlaces: () => [OTHER_PLANIA] };
 };
+const OTHER_PLANIA = "/Users/x/other-plania";
 const setSealed = async (value: unknown) =>
   raw.query(`update projects set settings = (settings - 'sealed') || $1::jsonb where slug = 'micasa'`, [JSON.stringify(value === undefined ? {} : { sealed: value })]);
 const settingsOf = (s: Spawned) => readFileSync(s.args[s.args.indexOf("--settings") + 1]!, "utf8");
@@ -1047,10 +1049,10 @@ test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the l
   assert.equal(settings.sandbox.enabled, true);
   assert.equal(settings.sandbox.failIfUnavailable, true);
   assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
-  assert.deepEqual(settings.sandbox.filesystem.denyRead, [scenariosDir, planiaCheckout]);
+  assert.deepEqual(settings.sandbox.filesystem.denyRead, [scenariosDir, planiaCheckout, OTHER_PLANIA]);
   assert.ok(settings.sandbox.filesystem.allowRead.every((p) => !p.startsWith(scenariosDir)));
   const deny = settings.permissions.deny;
-  for (const [t, c] of [["Read", `${scenariosDir}/micasa/a.md`], ["Grep", scenariosDir], ["Glob", `${scenariosDir}/workia/*.md`], ["Read", `${planiaCheckout}/.env`], ["Read", `${planiaCheckout}/.env.local`]] as const) {
+  for (const [t, c] of [["Read", `${scenariosDir}/micasa/a.md`], ["Grep", scenariosDir], ["Glob", `${scenariosDir}/workia/*.md`], ["Read", `${planiaCheckout}/.env`], ["Read", `${planiaCheckout}/.env.local`], ["Read", `${OTHER_PLANIA}/.env`]] as const) {
     assert.notEqual(deniedBy(t, c, deny), null, `${t} ${c}`);
   }
   // Check 9: the live database, as for a run of Plania itself.
