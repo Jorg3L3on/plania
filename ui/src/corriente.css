@@ -3383,3 +3383,45 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
 /* PLA-I84-3: «Grabar mi recorrido» on the delivery card (components/corriente/recorrido.tsx). */
 .cor-walk { margin-top: 12px; display: grid; gap: 6px; }
 .cor-walk-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+
+/* PLA-I86-4 «Turno de noche» in Ajustes: ui/src/components/corriente/turno-noche.tsx. Across both columns, as
+   «Cuándo me pregunta»: the Mac and the owner's choices on the left, the missions on the right. */
+.cor-ajustes-sec[data-ajustes="noche"] { grid-column: 1 / -1; }
+.tn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 28px; align-items: start; }
+.tn-left { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tn-mac { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--cor-line); background: rgba(255, 255, 255, .02); }
+.tn-mac b { display: block; font-size: 14.5px; font-weight: 600; color: var(--cor-text); }
+.tn-ico { flex: none; width: 28px; height: 28px; fill: none; stroke: var(--cor-violet-3); stroke-width: 1.5; stroke-linecap: round; }
+.tn-power { display: inline-flex; align-items: center; gap: 7px; margin-top: 2px; font-size: 13px; color: var(--cor-body); }
+.tn-power i { width: 8px; height: 8px; border-radius: 50%; background: var(--cor-muted); flex: none; }
+.tn-mac.ac .tn-power i { background: var(--cor-green); box-shadow: 0 0 6px rgba(110, 231, 160, .6); }
+.tn-mac.battery .tn-power i, .tn-mac.unknown .tn-power i { background: var(--cor-amber); }
+.tn-mac.battery .tn-power, .tn-mac.unknown .tn-power { color: var(--cor-amber); }
+.tn-note { margin: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255, 180, 84, .35); background: rgba(255, 180, 84, .07); color: var(--cor-amber); font-size: 13.5px; }
+.tn-sleeps { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--cor-body); }
+.tn-form { display: flex; flex-direction: column; gap: 8px; }
+.tn-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tn-lbl { margin: 0; font: 500 11px var(--cor-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--cor-muted); }
+.tn-seg { display: flex; padding: 3px; gap: 3px; border-radius: 12px; border: 1px solid var(--cor-line); background: rgba(255, 255, 255, .02); }
+.tn-seg button { min-height: 44px; min-width: 60px; padding: 0 12px; border-radius: 9px; border: 0; background: transparent; color: var(--cor-body); font: 500 13.5px var(--cor-sans); cursor: pointer; }
+.tn-seg button:hover:not(:disabled) { color: var(--cor-text); background: rgba(255, 255, 255, .04); }
+.tn-seg button[aria-checked="true"] { background: rgba(139, 92, 246, .2); color: var(--cor-text); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .45); }
+.tn-seg button:disabled { cursor: progress; }
+.tn-hours { display: flex; gap: 12px; }
+.tn-hours label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--cor-body); }
+.tn-hours .cor-select, .tn-narrow { width: 104px; }
+.tn-share { margin: 0; }
+.tn-missions { min-width: 0; }
+.tn-missions ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.tn-m { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--cor-line); }
+.tn-m-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tn-m-body b { font-size: 14px; font-weight: 600; color: var(--cor-text); overflow-wrap: anywhere; }
+.tn-m-state { font: 500 10.5px var(--cor-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--cor-violet-3); }
+.tn-m.passed .tn-m-state { color: var(--cor-green); }
+.tn-m.failed .tn-m-state { color: var(--cor-red); }
+.tn-m.stopped .tn-m-state, .tn-m.waiting .tn-m-state { color: var(--cor-muted); }
+.tn-m-line { font-size: 13px; color: var(--cor-body); line-height: 1.4; }
+.tn-m-line.fail { color: var(--cor-amber); }
+.tn-stop { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--cor-line-strong); border-radius: 10px; background: transparent; }
+.tn-stop:hover:not(:disabled) { border-color: rgba(255, 122, 122, .55); color: var(--cor-text); }
+@media (max-width: 1100px) { .tn { grid-template-columns: 1fr; } }

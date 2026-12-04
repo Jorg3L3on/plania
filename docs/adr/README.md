@@ -56,3 +56,4 @@ The files, rules and tests that hold the decision in place.
 | [0011](0011-a-writer-that-lost-its-lease-is-fenced.md) | A writer that lost its lease is fenced |
 | [0012](0012-functions-are-seats-the-runner-already-knows.md) | The four functions are seats the runner already knows, and the server, not the offer, keeps the worker from judging |
 | [0014](0014-asking-levels-per-kind-of-work.md) | How much reaches the owner is a level per kind of work, and only he switches it |
+| [0016](0016-night-missions-are-a-code-cycle-inside-a-share.md) | Night missions are a cycle in code, inside a weekly share the owner sets, with the MacBook kept awake only while one works |

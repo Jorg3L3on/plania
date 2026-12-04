@@ -125,6 +125,8 @@ export async function sweepFailedRuns(db: Db): Promise<{ retried: number; held: 
     from tasks t
     join agent_runs r on r.project_id = t.project_id and r.task_key = t.key and t.owner->>'session_id' in ('run-' || left(replace(r.id::text, '-', ''), 16), 'run-' || left(r.id::text, 8))
     where t.kind = 'ticket' and t.status = ${ST.inProgress} and r.status = 'fail'
+      -- PLA-I86-4: a ticket a night mission is working is the mission's: its next run takes it (src/runner/night/).
+      and not exists (select 1 from night_missions m where m.task_id = t.id and m.state in ('working', 'verifying'))
     order by r.ended_at, r.id`);
   const out = { retried: 0, held: 0 };
   for (const row of found.rows) {
@@ -183,6 +185,8 @@ export async function sweepStoppedRuns(db: Db): Promise<{ freed: number }> {
     from tasks t
     join agent_runs r on r.project_id = t.project_id and r.task_key = t.key and t.owner->>'session_id' in ('run-' || left(replace(r.id::text, '-', ''), 16), 'run-' || left(r.id::text, 8))
     where t.kind = 'ticket' and t.status = ${ST.inProgress} and r.status = 'stopped'
+      -- PLA-I86-4: a ticket a night mission is working is the mission's: its next run takes it (src/runner/night/).
+      and not exists (select 1 from night_missions m where m.task_id = t.id and m.state in ('working', 'verifying'))
     order by r.ended_at, r.id`);
   let freed = 0;
   for (const row of found.rows) {
