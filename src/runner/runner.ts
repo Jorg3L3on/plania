@@ -133,6 +133,8 @@ import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { velocidadOf } from "./velocidad.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
+import { worldHolds } from "../world/admission.js";
+import { worldBlock } from "../world/records.js";
 import { ensureScenariosDir, macWall, scenarioSiblings, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
 import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
@@ -577,6 +579,7 @@ const HOLD_SUMMARY: Record<HeldCode, string> = {
   lock: "queued: same branch or ticket is busy",
   areas: "queued: same files are busy",
   seat_paused: "queued: the owner paused this seat",
+  scenarios: "queued: hidden scenarios first",
 };
 
 async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<MachineFacts> {
@@ -688,6 +691,12 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       // PLA-I71-3: a seat the owner paused starts nothing; its runs wait in the queue until it is resumed.
       if (agent.pausedAt) {
         await hold(run, "seat_paused", {});
+        continue;
+      }
+      // PLA-I84-1: with the world on, a worker on a ticket whose approved behaviours have no hidden scenario yet waits
+      // for the verifier, which is queued here (once per approval) if nothing has queued it.
+      if (await worldHolds(tx, projectById.get(run.projectId)!, run)) {
+        await hold(run, "scenarios", { task_key: run.taskKey });
         continue;
       }
       {
@@ -1565,6 +1574,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   });
   // PLA-I67-3: the owner's approved lessons ride in the prompt, bounded (not for QA, a question, or a delivery question).
   // PLA-I67-5: within what the always-on budget leaves after the role prompt, «tu manera» and the skill list.
+  // PLA-I84-1: the world's lines: a worker reads which approved behaviours stand where (never a scenario's steps); the
+  // verifier reads what it must write. Null when the world is off or the ticket has no behaviours.
+  const worldText = consulta || trial || marksReq ? null : await worldBlock(db, { project, taskKey: ctx.task?.key ?? null, role }).catch(() => null);
   const carriedLessons = consulta || qa || asks ? [] : await lessonsForRun(db, ctx.agent, lessonRoomOf(await fixedWords(db, ctx.agent, carried, env))).catch(() => []);
   const lessonText = lessonBlock(carriedLessons);
   // PLA-I69-5, PLA-130: how the app addresses people (Marca → Estilo → Trato) rides in every run that writes for it.
@@ -1582,7 +1594,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     company: { model: settings.defaultModel, effort: settings.defaultEffort },
   });
   const args = claudeArgs({
-    prompt: [prompt, lessonText, voiceText].filter(Boolean).join("\n\n"),
+    prompt: [prompt, worldText, lessonText, voiceText].filter(Boolean).join("\n\n"),
     settingsPath,
     mcpConfigPath,
     systemPromptPath,
