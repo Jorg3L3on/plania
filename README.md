@@ -834,7 +834,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again |
 | `NOT_CLAIMABLE` | 409 | the ticket cannot be claimed (detail: status, or unsatisfied blocked_by) |
 | `NOT_OWNER` | 409 | another session holds a live lease on this task (detail: owner, lease_until) |
-| `OPEN_PR_FAILED` | 409 | open_pr: a gh call failed (detail: step list | create, output); nothing was recorded |
+| `OPEN_PR_FAILED` | 409 | open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded |
 | `OPEN_PR_REFUSED` | 409 | open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base) |
 | `PEDIDO_SIN_ORDEN` | 409 | an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab |
 | `PING_PONG` | 409 | this owner pair already assigned the other way (detail: from, to). The owner stays |

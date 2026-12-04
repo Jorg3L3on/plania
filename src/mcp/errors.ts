@@ -171,7 +171,7 @@ export const ERRORS = {
   RELEASE_BACKUP_FAILED: [409, "release/ship: Plania could not copy production before a release with migrations (detail: reason no_access | no_key | failed, output, folder); nothing was merged; the owner may publish without the copy"],
   // PLA-212: open_pr, the server opening a build's PR (src/mcp/open-pr.ts).
   OPEN_PR_REFUSED: [409, "open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base)"],
-  OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | create, output); nothing was recorded"],
+  OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded"],
   RELEASE_MERGE_FAILED: [409, "release/ship: a gh call failed (detail: step token | list | edit | create | merge | view, output); nothing was recorded"],
   NOT_OWNER: [409, "another session holds a live lease on this task (detail: owner, lease_until)"],
   HOP_CAP: [409, "assign would pass 3 hops (detail: hops, cap). The owner stays and a limpieza inbox item is posted"],
