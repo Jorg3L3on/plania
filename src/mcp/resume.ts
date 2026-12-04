@@ -1,4 +1,5 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
 import { agents, events, tasks, type Project, type Task } from "../db/schema.js";
 import { statusByAgentId, type AgentRef } from "./team.js";
 import { listDecisions } from "./decisions.js";
@@ -116,7 +117,7 @@ export async function resumeDigest(db: Q, p: Project) {
   const recent = await db
     .select()
     .from(events)
-    .where(eq(events.projectId, p.id))
+    .where(and(eq(events.projectId, p.id), isActivity(events.type)))
     .orderBy(desc(events.id))
     .limit(RECENT_EVENTS);
 

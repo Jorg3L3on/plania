@@ -18,6 +18,7 @@
     "test:critical": "node scripts/test-critical.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
+    "baseline": "tsx scripts/baseline.ts",
     "plania:install": "tsx scripts/install.ts",
     "project:add": "tsx --env-file=.env scripts/register-project.ts",
     "rekey": "tsx --env-file=.env scripts/rekey-v3.ts",

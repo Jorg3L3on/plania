@@ -749,7 +749,12 @@ export const events = pgTable(
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("events_project_id_idx").on(t.projectId, t.id), index("events_task_id_idx").on(t.taskId, t.id)],
+  (t) => [
+    index("events_project_id_idx").on(t.projectId, t.id),
+    index("events_task_id_idx").on(t.taskId, t.id),
+    // PLA-I83-5 (migration 0085): the shadow loop's reads by event type across projects.
+    index("events_type_created_at_idx").on(t.type, t.createdAt),
+  ],
 );
 
 // 2.7: where each digest reader left off. reader is the agent token id, or static:<scope> for the

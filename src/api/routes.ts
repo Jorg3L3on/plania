@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
 import { asc, desc, eq, sql } from "drizzle-orm";
+import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { verifyPassword } from "../auth/password.js";
@@ -93,7 +94,7 @@ async function activityByProject(db: Db): Promise<Map<string, number[]>> {
     await db.execute<{ project_id: string; d: string; n: number }>(sql`
       select project_id, to_char(created_at at time zone ${tz}, 'YYYY-MM-DD') as d, count(*)::int as n
       from events
-      where created_at > now() - make_interval(days => ${ACTIVITY_DAYS})
+      where created_at > now() - make_interval(days => ${ACTIVITY_DAYS}) and ${isActivity(sql`type`)}
       group by 1, 2`)
   ).rows;
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz });

@@ -7,14 +7,13 @@ import { GOAL_STATUSES, goals, projects, tasks, type Goal, type Task } from "../
 import { bus } from "../events.js";
 import { ST } from "../state/status.js";
 import { ToolError } from "./errors.js";
-import { writeTx, type Ctx, type Q } from "./tx.js";
+import { WRITE_LOCK, writeTx, type Ctx, type Q } from "./tx.js"; // the same advisory lock as writeTx, so a goal write queues with every other write
 
 // Company goals (no project) and the project goals under them. An initiative points at one goal
 // with tasks.goal_id; a ticket shows that chain through its parent. Progress is how many of the
 // linked initiatives' tickets are Done, rolled up from a project goal to its company goal.
 // Nothing here scores an OKR or enforces target_on.
 
-const WRITE_LOCK = 7_264_201; // same advisory lock as writeTx, so a goal write queues with every other write
 
 export type GoalProgress = { done: number; total: number };
 
