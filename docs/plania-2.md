@@ -83,9 +83,20 @@ The «before» is `pnpm baseline --database plania` on the owner's real database
 that Plania 2 is live. Both are the owner's runs: an agent never reads the `plania` database.
 
 Not taken yet. `pnpm baseline --database plania` (docs/developers.md, «The baseline») was not run on the real database
-before Cimientos merged, so there is no «before» on PLA-I83-3. The script measures from the plan's own records, so the
-owner can still run it now and read the weeks before Cimientos as the «before» and the weeks since as the «after»;
-both go here and in the PR when he has.
+before Cimientos merged, so there is no «before» on PLA-I83-3. The script reads the whole plan, with no time window, so
+a run today mixes both. The owner's two ways to a real «before»: run it on a backup from before Cimientos restored into
+a throwaway database (`pnpm baseline --database <that copy>`), or run it today and again after a few weeks on Plania 2.
+Both numbers go here and in the PR when he has them.
+
+## Dead code removed
+
+Only what nothing in the repo imports (`git grep`, both type-checks clean): `stageOwner` in `src/runner/stages.ts`
+(`STAGE_OWNER` stays: the loop's model reads it), `ui/src/components/delegation/rutinas-tab.tsx`,
+`ui/src/components/plan/glide.tsx`, `ui/src/lib/legs.ts`, `ui/src/lib/use-task-patch.ts`. The action button
+(`ui/src/components/arc/action-button/`) stays because the plan says so (upstream's first-delivery guide imported it),
+though no file here imports it today; whether it goes is the owner's call. The closing also gave the three
+sketch start-up failures («no such sketch», «sketch branch», «sketch copy») their place in
+`src/runner/start-failures.ts` and their words in `ui/src/lib/arranque.ts`.
 
 ## Tools no caller names
 

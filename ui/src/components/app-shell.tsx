@@ -170,7 +170,8 @@ export function AppShell() {
   // max width around it. The phone keeps room for the tab bar.
   // PLA-I62: La corriente (Compañía) and Plomería (/machine) too.
   // PLA-I86-11: the new screen's three places too.
-  const fullBleed = ["/ceo", "/machine", SCREEN_PATHS.teToca, SCREEN_PATHS.pedir, SCREEN_PATHS.producto].includes(useLocation().pathname);
+  const path = useLocation().pathname;
+  const fullBleed = ["/ceo", "/machine"].includes(path) || ([SCREEN_PATHS.teToca, SCREEN_PATHS.pedir, SCREEN_PATHS.producto] as string[]).includes(path);
   const nueva = useNewScreen();
   // Te toca's count in the nav: the same read its page shows (only fetched with the switch on).
   const screenRead = useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, enabled: nueva, refetchInterval: 30_000, staleTime: 5_000 });
