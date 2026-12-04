@@ -82,8 +82,8 @@ every Plania 2 ticket follows these rules (PLA-I83-1).
   ```
 
 - **The fork, read-only.** The Plania 2 design was first built on a fork. Its code is read from a remote named
-  `devva` (`git remote add devva https://github.com/jorgespace/plania-devva && git fetch devva`). Remotes are shared by
-  every worktree of the repository; that is fine, because nobody pushes to it.
+  `devva` (`git remote add devva <the fork's URL, in the initiative's docs in Plania> && git fetch devva`). Remotes are
+  shared by every worktree of the repository; that is fine, because nobody pushes to it.
 - **Its own install.** Run `pnpm install --frozen-lockfile` inside the worktree before any other `pnpm` command.
   Never point `node_modules` at another checkout's with a symlink or a copy: a lockfile change on the branch would then
   run against Plania 1's packages, and an install in the worktree would rewrite them.
