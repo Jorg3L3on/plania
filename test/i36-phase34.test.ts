@@ -24,6 +24,8 @@ const writes = await import("../src/mcp/writes.js");
 const { ensureMember } = await import("../src/runner/team.js");
 const { propose } = await import("../src/mcp/proposals.js");
 const { loadReady, pickReady } = await import("../src/jobs/heartbeat.js");
+const { desired } = await import("../src/runner/loop/model.js");
+const { loadLoopState } = await import("../src/runner/loop/state.js");
 const { PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
 
 (globalThis as { React?: unknown }).React = React;
@@ -195,6 +197,9 @@ test("I36-8 #1, #2: with plan approval on, the PO's plan shows in Te toca and no
   const out = (await propose(db, plan(order), PO() as never)) as Json;
   assert.equal(out.proposal.needs_approval, true);
   assert.equal((await steps()).length, before, "no ticket made yet");
+  // PLA-260: the order is parked while the plan waits, so nothing wakes the PO on it again.
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [order])).rows[0].status, "Backlog");
+  assert.ok(!desired(await loadLoopState(db, new Date())).some((w) => w.taskKey === order), "no run is wanted on the parked order");
   const row = (await company()).decisions.find((d: Json) => d.id === `m-${out.message.id}`);
   assert.equal(row.kind, "plan");
   assert.deepEqual(row.actions, ["empezar", "cambiar", "cancelar"]);
