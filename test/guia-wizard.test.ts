@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { listoSeccionWords } from "../ui/src/lib/listo.js";
+import { FALTA, MACHINE_ITEMS, MACHINE_ITEMS_BY_NEED, REQUIRED } from "../ui/src/lib/falta.js";
 import { test } from "node:test";
 import { PASOS_ASISTENTE, PASOS_DE_ASISTENTE, alcanzable, pasoInicial, pasosDe, primeraEntregaWords, puedeSeguir, tarjetaDe, type GuiaRead } from "../ui/src/lib/primera-entrega.js";
 
@@ -13,6 +14,7 @@ const base: GuiaRead = {
   maquina: "sin_revisar",
   company_paused: true,
   project_paused: true,
+  iniciado: false,
   pedido: false,
   plan: "nada",
   entrega: "nada",
@@ -81,12 +83,13 @@ test("card: the wizard's three steps, the next one, and the team's turn after th
   assert.deepEqual([t1.maquinaPendiente], [false]);
   for (const lang of ["es", "en"] as const) {
     const w = primeraEntregaWords(lang).tarjeta;
-    assert.ok(w.progreso(1, 3).includes("1") && w.progreso(1, 3).includes("3") && w.paso(2, 3).includes("2"));
+    assert.ok(w.paso(2, 3).includes("2"));
   }
-  // The card draws one segment per wizard step and the step number only inside the wizard.
+  // The welcome lists the wizard's three steps, a tick for each done, and only the current one's sentence.
   const card = readFileSync(new URL("../ui/src/components/home/guia-primera-entrega.tsx", import.meta.url), "utf8");
-  assert.match(card, /t\.segmentos\.map/);
-  assert.match(card, /\{t\.n \? <span/);
+  assert.match(card, /PASOS_ASISTENTE\.map\(\(id, i\) =>/);
+  assert.match(card, /const ahora = t\.n === i \+ 1;/);
+  assert.match(card, /\{ahora \? <p className="text-sm text-pretty text-muted-foreground">\{paso\.texto\}<\/p> : null\}/);
 });
 
 test("wizard: the pattern's rules hold in the component", () => {
@@ -94,12 +97,18 @@ test("wizard: the pattern's rules hold in the component", () => {
   const card = readFileSync(new URL("../ui/src/components/home/guia-primera-entrega.tsx", import.meta.url), "utf8");
   // A stray click outside does not throw a half-filled step away; Escape and the close button still close.
   assert.match(src, /onInteractOutside=\{\(e\) => e\.preventDefault\(\)\}/);
-  // The stepper: spread out, and a step is a button only where alcanzable allows it, never while something runs.
-  const stepper = src.slice(src.indexOf("function Stepper"), src.indexOf("function PasoRequisitos"));
-  assert.match(stepper, /justify-around/);
+  // The stepper: one labelled segment per step across the header (done green, current primary, ahead faint), and a
+  // step is a button only where alcanzable allows it, never while something runs or the check is going.
+  const stepper = src.slice(src.indexOf("function Stepper"), src.indexOf("function Marca"));
+  assert.match(stepper, /<ol className="grid grid-cols-3 gap-2 sm:gap-3"/);
+  assert.match(stepper, /hecho && !aqui \? "bg-status-done" : "bg-primary"/);
+  assert.match(stepper, /\{w\.etiquetas\[id\]\}/);
   assert.match(stepper, /const abre = !aqui && !bloqueado && alcanzable\(i, pasos\);/);
   assert.match(stepper, /disabled=\{!abre\}/);
-  assert.match(src, /<Stepper actual=\{actual\} pasos=\{pasos\} onIr=\{setActual\} bloqueado=\{busy\} \/>/);
+  assert.match(src, /<Stepper actual=\{actual\} pasos=\{pasos\} onIr=\{setActual\} bloqueado=\{busy \|\| corriendo\} \/>/);
+  // Where you are sits beside the title, not at the foot.
+  const cabecera = src.slice(src.indexOf("<DialogHeader"), src.indexOf("</DialogHeader>"));
+  assert.match(cabecera, /data-paso-contador/);
   // Step 2 draws the form in place with the shared state: no second sheet opens from the dialog.
   assert.match(src, /useAgregarProyecto\(\)/);
   assert.doesNotMatch(src, /\?nuevo|NuevoProyecto/);
@@ -111,19 +120,36 @@ test("wizard: the pattern's rules hold in the component", () => {
 test("wizard step 2: once added, the project's line and the pending items, centred in the step", () => {
   const w = primeraEntregaWords("es").asistente;
   assert.equal(w.agregadoCuerpo("CV", true), "El proyecto CV ya existe y está agregado, pero permanece en pausa junto con su equipo.");
-  assert.equal(w.pendientes(5), "Hay 5 elementos pendientes de configuración.");
-  assert.equal(w.pendientes(1), "Hay 1 elemento pendiente de configuración.");
-  const lugar = listoSeccionWords("es").lugar;
-  assert.equal(`${w.pendientesNinguno} ${lugar.ajustes}.`, "Ninguno impide iniciar el proyecto; pueden completarse posteriormente desde Ajustes.");
-  // PLA-132: the code's folder and repository are fixed in Despliegue, so the sentence names the places the items need.
-  assert.equal(`${w.pendientesNinguno} ${lugar.ajustes} ${w.o} ${lugar.camino}.`, "Ninguno impide iniciar el proyecto; pueden completarse posteriormente desde Ajustes o Despliegue.");
-  assert.equal(w.pendientesNingunoSolo, "Ninguno impide iniciar el proyecto.");
+  // Only what stops the team shows in the wizard; the optional settings are one line that points to the project's Ajustes.
+  assert.equal(w.pendientes(1), "1 ajuste detiene al equipo.");
+  assert.equal(w.pendientes(2), "2 ajustes detienen al equipo.");
+  assert.equal(w.opcionalesLuego(4), "Quedan 4 ajustes opcionales: los encuentras en Ajustes del proyecto cuando quieras.");
   const src = readFileSync(new URL("../ui/src/components/home/guia-wizard.tsx", import.meta.url), "utf8");
   const paso = src.slice(src.indexOf("function PasoProyecto"), src.indexOf("/**\n * Step 3"));
-  assert.match(paso, /<ol className="grid list-decimal/);
-  // The body is a column so my-auto centres the warning in the free space under the step's header.
-  assert.match(paso, /className="my-auto grid gap-2 rounded-md border border-amber-500\/40/);
-  assert.match(src, /className="flex min-h-80 flex-col gap-3" data-paso-alto/);
+  // Added: the project arrives as a card with its team, then the pending items, the two centred together (my-auto).
+  assert.match(paso, /<div className="my-auto grid gap-3" data-agregado>\s*<ProyectoAgregado /);
+  assert.match(paso, /\.filter\(\(l\) => l\.para\)/);
+  assert.match(paso, /<Aviso tono="owner" titulo=\{w\.asistente\.pendientes\(pendientes\.length\)\} data-pendientes/);
+  assert.match(paso, /const opcionales = listo\.data \? porHacer\(opcionalesDe\(listo\.data\.items\)\) : 0;/);
+  assert.doesNotMatch(paso, /\.que\b|\.como\b/);
+  // The arrival card: the project's letter on its own hue, «Agregado», its team asleep until step 3 starts it.
+  const card = src.slice(src.indexOf("function ProyectoAgregado"), src.indexOf("function Equipo"));
+  assert.match(card, /style=\{\{ background: hueOf\(slug\) \}\}/);
+  assert.match(card, /<Equipo seats=\{seats\} activo=\{activo\} \/>/);
+  // Its next move is named on the foot, and focus goes there once the project lands.
+  assert.match(src, /label: agregado \? w\.asistente\.irAIniciar : /);
+  assert.equal(w.irAIniciar, "Ir a Iniciar");
+  // The form in three parts, each ticking as it is filled and the next one lit; with no code, the second is skipped.
+  assert.match(paso, /ubicacion: !a\.codigo \? "luego" : a\.code \? "hecho" : "ahora"/);
+  assert.match(paso, /\{sinCodigo\s*\? null\s*: parte\(/);
+  assert.match(paso, /parte\(\s*sinCodigo \? 2 : 3,/);
+  // Each of the four options says in a few words what it means.
+  for (const o of ["carpeta", "github", "ssh", "ninguno"]) assert.ok(w.opcionCorta[o], o);
+  assert.match(paso, /<Link to=\{irHref\(slug, ir\)\}/);
+  // GitHub's warning and a refused project are cards too: the owner's, and a failure (a missing branch is an offer).
+  assert.match(paso, /<Aviso tono="owner" titulo=\{`\$\{githubAvisoWords\(\)\.titulo\}/);
+  assert.match(paso, /<Aviso tono=\{a\.sinRama \? "info" : "bad"\}/);
+  assert.match(src, /className="flex min-h-full flex-col gap-4" data-paso-alto/);
 });
 
 test("wizard step 3: «Estado del proyecto» with its badge, the start that folds away, then the first task", () => {
@@ -138,13 +164,32 @@ test("wizard step 3: «Estado del proyecto» with its badge, the start that fold
   // The badge and the fold follow the server's state, never the press: a failed start never reads as Activo.
   assert.match(paso, /const activo = !r\.company_paused && !r\.project_paused;/);
   assert.match(paso, /\{activo \? w\.activo : w\.enPausa\}/);
-  assert.match(paso, /\{activo \? null : \(\s*<motion\.div/);
+  assert.match(paso, /\{activo \? null : \(\s*<motion\.p/);
   // 300 ms, ease-in-out, height, opacity and spacing together; none of it with reduced motion.
   assert.match(paso, /duration: reducido \? 0 : 0\.3, ease: "easeInOut"/);
   assert.match(paso, /exit=\{\{ height: 0, opacity: 0, paddingTop: 0 \}\}/);
-  assert.match(paso, /<ActionButton/);
-  // The press waits for the start and the guide's refresh before the button settles.
-  assert.match(src, /onIniciar=\{\(\) => reanudar\.mutateAsync\(aReanudar\(r\)\)\}/);
+  // Two parts, the current and the next: the start, then the task (faint, one line on when it opens, until it runs).
+  assert.match(paso, /<Marca n=\{1\} estado=\{activo \? "hecho" : "ahora"\} \/>/);
+  assert.match(paso, /<Marca n=\{2\} estado=\{activo \? "ahora" : "luego"\} \/>/);
+  // The team as windows: dark while paused, each seat in its real state once it runs, the stagger only on the change.
+  const equipo = src.slice(src.indexOf("function Equipo"), src.indexOf("function LoQueSigue"));
+  assert.match(equipo, /const estado = !activo \|\| m\.state === "paused" \? "paused" : m\.state;/);
+  assert.match(equipo, /transitionDelay: activo \? `\$\{i \* 90\}ms` : "0ms"/);
+  // What comes after: four beats, the owner's marked; none is current while paused, the task while writing it, the
+  // PO's plan once it is sent.
+  const es = primeraEntregaWords("es").asistente;
+  assert.deepEqual(es.sigue.pasos.map((p) => p.tuyo), [true, false, true, true]);
+  assert.match(paso, /<LoQueSigue en=\{activo \? 0 : -1\} \/>/);
+  assert.match(paso, /<LoQueSigue en=\{1\} \/>/);
+  // Sent: the step stays open on «Tu tarea va en camino» with the PO's real state (the server's reason when it waits).
+  assert.equal(es.enviada, "Tu tarea va en camino");
+  assert.match(paso, /po\?\.state === "running" \? w\.poTrabaja : \(po\?\.next_start\?\.text \?\? w\.poEspera\)/);
+  assert.match(src, /onSuccess: \(\) => refrescar\(\),\n/);
+  assert.equal(es.pedirYTerminar, "Enviar tarea");
+  assert.match(paso, /<p className="-mt-1 text-sm text-muted-foreground">\{w\.tareaAntes\}<\/p>/);
+  // Starting is the foot's main button while the project is paused; the body holds no second one.
+  assert.doesNotMatch(paso, /<Button|ActionButton/);
+  assert.match(src, /primary = \{ label: reanudar\.isPending \? w\.asistente\.iniciando : w\.asistente\.iniciar, onClick: \(\) => reanudar\.mutate\(aReanudar\(r\)\)/);
 });
 
 test("wizard step 1: «Requisitos del entorno», its body, and Revisar that turns into Reintentar under the list", () => {
@@ -158,28 +203,58 @@ test("wizard step 1: «Requisitos del entorno», its body, and Revisar that turn
   assert.equal(t.actual?.titulo, "Requisitos del entorno");
   assert.match(es.tarjeta.maquina, /requisitos del entorno/);
   const src = readFileSync(new URL("../ui/src/components/home/guia-wizard.tsx", import.meta.url), "utf8");
-  const paso = src.slice(src.indexOf("function PasoRequisitos"), src.indexOf("/** Step 2"));
-  // Secondary style; the same list as the machine page, drawn in place without that page's own button.
-  assert.match(paso, /variant="secondary"/);
-  assert.match(paso, /<FaltaView reading=\{lectura\} againButton=\{false\} \/>/);
+  const paso = src.slice(src.indexOf("function PasoRequisitos"), src.indexOf("function Tablero"));
+  // «Revisar» is the step's next action: the foot's main button, with «Omitir» beside it (the step is optional).
+  assert.match(src, /primary = \{ label: revisando \? w\.asistente\.revisando : w\.asistente\.revisar, onClick: \(\) => void revisar\(false\)/);
+  assert.match(src, /secondary = \{ label: w\.asistente\.omitir, onClick: sigue/);
   // First press: the recent reading if any (no ?fresh); Reintentar: a new check, as «Revisar otra vez» does.
-  assert.match(paso, /api\.machineCheck\(fresh\)/);
-  assert.match(paso, /revisar\(fase !== "sin_revisar"\)/);
-  // While a check runs only its line shows (a spinner and the state's words): no list, no button to press twice.
-  const corriendo = paso.slice(paso.indexOf('if (fase === "revisando" || fase === "revisando_otra_vez")'), paso.indexOf("const boton"));
-  assert.match(corriendo, /animate-spin/);
-  assert.match(corriendo, /w\.revisandoPrimera : w\.revisandoOtraVez/);
-  assert.doesNotMatch(corriendo, /<Button|FaltaView|boton/);
-  assert.match(paso, /if \(corriendo\) return;/);
-  // The button sits after the list.
-  assert.ok(paso.lastIndexOf("{boton}") > paso.indexOf("<FaltaView"));
+  assert.match(src, /api\.machineCheck\(fresh\)/);
+  assert.match(src, /onReintentar=\{\(\) => void revisar\(true\)\}/);
+  assert.match(src, /if \(corriendo\) return;/);
+  // While a check runs only its line shows (a spinner and the state's words): no cards, no button to press twice.
+  // While a check runs: the board's dots breathe and one line says how long it takes; no fix cards, no Reintentar.
+  assert.match(paso, /const leida = !corriendo && fase !== "sin_revisar" && fase !== "error" \? lectura : undefined;/);
+  const espera = paso.slice(paso.indexOf("{corriendo ? ("), paso.indexOf("{leida ? ("));
+  assert.match(espera, /animate-spin/);
+  assert.match(espera, /fase === "revisando" \? w\.revisandoPrimera : w\.revisandoOtraVez/);
+  assert.doesNotMatch(espera, /<Button|Aviso|reintentar/);
+  // The board: the ten requirements as rows that stay put, each turning into its answer when the reading lands, one
+  // after another; the count in the display face; optional ones say so before the check, and sit after every required one.
+  const tablero = src.slice(src.indexOf("function Tablero"), src.indexOf("/** Step 2"));
+  assert.match(tablero, /\{MACHINE_ITEMS_BY_NEED\.map\(\(id, n\) =>/);
+  assert.deepEqual([...MACHINE_ITEMS_BY_NEED].sort(), [...MACHINE_ITEMS].sort());
+  assert.deepEqual(MACHINE_ITEMS_BY_NEED.slice(-2), ["gh", "chrome"]);
+  assert.ok(MACHINE_ITEMS_BY_NEED.slice(0, -2).every((id) => REQUIRED[id]));
+  assert.match(tablero, /delay: item && !reducido \? n \* 0\.045 : 0/);
+  assert.match(tablero, /font-display text-base font-black tabular-nums/);
+  assert.match(tablero, /!REQUIRED\[id\] \? w\.opcionalMarca : null/);
+  assert.equal(es.asistente.listas(9, 10), "9 de 10 listas");
+  // Then what it means and what comes next, then each missing item's fix card, then Reintentar.
+  assert.match(paso, /falta\.length === 0 \? w\.maquinaLista : w\.maquinaFalta/);
+  assert.match(es.asistente.maquinaLista, /Siguiente: agrega tu primer proyecto/);
+  assert.match(paso, /<Aviso key=\{i\.id\} tono="bad" titulo=\{i\.name\}/);
+  // An optional item has no card: one sentence in a tooltip on its mark on the board says what is lost without it.
+  assert.doesNotMatch(paso, /tono="info"/);
+  assert.match(tablero, /const pista = estado === "optional" \? fw\.optionalHint\[id\] : undefined;/);
+  assert.match(tablero, /<TooltipContent[^>]*>\s*\{pista\}/);
+  assert.equal(FALTA.es.optionalHint.chrome, "Las capturas de pantalla estarán deshabilitadas si Google Chrome no está instalado.");
+  for (const id of MACHINE_ITEMS.filter((i) => !REQUIRED[i])) {
+    assert.ok(FALTA.es.optionalHint[id] && FALTA.en.optionalHint[id], `${id} has a hint in both languages`);
+  }
+  // The foot names the next step once the machine is read.
+  assert.match(src, /id === "maquina" && lectura \? w\.asistente\.irAProyecto : w\.asistente\.continuar/);
   // The dialog is wider than the shadcn default for this list (768px).
   assert.match(src, /sm:max-w-3xl/);
   // Every step keeps the project step's height, so going from 1 to 2 does not grow the dialog; it sits inside the
   // scroller, so a short window still scrolls instead of pushing the footer out.
-  assert.match(src, /overflow-y-auto px-5 py-4" data-paso-cuerpo/);
+  assert.match(src, /overflow-y-auto px-5 py-5" data-paso-cuerpo/);
   assert.ok(src.indexOf("data-paso-cuerpo") < src.indexOf("data-paso-alto"));
-  assert.match(src, /className="flex min-h-80 flex-col gap-3" data-paso-alto/);
+  // One fixed height for the dialog, so no step or state makes it grow or shrink; Atrás is hidden on the first step.
+  assert.match(src, /"flex h-\[min\(720px,calc\(100svh-2rem\)\)\] flex-col/);
+  assert.match(src, /max-sm:h-\[min\(720px,calc\(100svh-1rem\)\)\]/);
+  assert.doesNotMatch(src, /max-h-\[min\(760px/);
+  assert.match(src, /\{actual === 0 \|\| \(id === "iniciar" && r\.pedido\) \? \(\s*<span aria-hidden \/>/);
+  assert.match(src, /className="flex min-h-full flex-col gap-4" data-paso-alto/);
   // Continuar stays at the foot and is never held by this step.
   assert.equal(puedeSeguir("maquina", pasosDe(read({ maquina: "falta" }))), true);
 });
@@ -202,4 +277,35 @@ test("wizard step 1: one line per state; a check in progress never reads as a fa
   // The headline once nothing is missing.
   const { machineHeadline } = await import("../ui/src/lib/falta.js");
   assert.equal(machineHeadline([{ state: "ok" }] as never, "es"), "El entorno está listo para continuar.");
+});
+
+test("wizard polish: focus opens on the step's next action, the code options are one radio group, every warning is a card", () => {
+  const src = readFileSync(new URL("../ui/src/components/home/guia-wizard.tsx", import.meta.url), "utf8");
+  const aviso = readFileSync(new URL("../ui/src/components/home/aviso.tsx", import.meta.url), "utf8");
+  // Opening focuses the foot's main button (the step's next action), else the step's first control; never the stepper.
+  assert.match(src, /const primero = principal\.current && !principal\.current\.disabled \? principal\.current : cuerpo\.current\?\.querySelector/);
+  // One Tab stop in the options; arrows move from the option in focus and choose it.
+  assert.match(src, /tabIndex=\{a\.codigo \? \(a\.codigo === o\.key \? 0 : -1\) : i === 0 \? 0 : -1\}/);
+  assert.match(src, /ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1/);
+  assert.match(src, /findIndex\(\(o\) => o\.key === \(enFoco \?\? a\.codigo\)\)/);
+  // A focused option is a wider offset ring, never the chosen look.
+  assert.match(src, /focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover/);
+  // The card: three tones by whose move it is; a failure is read out at once, the rest in order.
+  assert.match(aviso, /role=\{tono === "bad" \? "alert" : "status"\}/);
+  assert.match(aviso, /tono === "owner" && "border-status-owner\/40 bg-status-owner\/5"/);
+  // No hand-drawn warning boxes left in the wizard: every one goes through Aviso.
+  assert.doesNotMatch(src, /border-destructive\/40|border-status-owner\/40/);
+});
+
+test("wizard polish: a passed step with something missing stays orange; options read pressable before a choice; the close sits on the title's line", () => {
+  const src = readFileSync(new URL("../ui/src/components/home/guia-wizard.tsx", import.meta.url), "utf8");
+  // The requirements never hold the wizard back, so step 1 can be passed undone: its segment fills in the owner's colour
+  // and a screen reader hears that something is missing, instead of the bar reading as if the step was never visited.
+  assert.match(src, /const falta = !hecho && !aqui && i < actual;/);
+  assert.match(src, /falta \? "bg-status-owner" : hecho && !aqui \? "bg-status-done" : "bg-primary"/);
+  assert.match(src, /<span className="sr-only">\{` · \$\{w\.etiquetaFalta\}`\}<\/span>/);
+  assert.equal(primeraEntregaWords("es").asistente.etiquetaFalta, "falta algo");
+  // Before any choice every option is full strength; only after one do the others step back to muted.
+  assert.match(src, /a\.codigo === o\.key \? "border-foreground\/70[^"]*" : a\.codigo \? "text-muted-foreground/);
+  assert.match(src, /\[&>\[data-slot=dialog-close\]\]:top-\[1\.125rem\]/);
 });

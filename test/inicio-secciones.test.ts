@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { etapaDe, maquinaEnUso, seccionesDe } from "../ui/src/lib/inicio-secciones.js";
+import { maquinaEnUso, modoDe, seccionesDe } from "../ui/src/lib/inicio-secciones.js";
 import type { GuiaRead } from "../ui/src/lib/primera-entrega.js";
 import type { Machine } from "../ui/src/lib/types.js";
 
@@ -14,6 +14,7 @@ const guia: GuiaRead = {
   maquina: "sin_revisar",
   company_paused: true,
   project_paused: true,
+  iniciado: false,
   pedido: false,
   plan: "nada",
   entrega: "nada",
@@ -23,26 +24,29 @@ const guia: GuiaRead = {
 const proyecto = { slug: "zeep", title: "zeep" };
 const corre = { company_paused: false, project_paused: false };
 
-test("stage: the wizard's steps, then the team's turn, then no guide; no reading counts as no guide", () => {
-  assert.equal(etapaDe(guia), "guia");
-  assert.equal(etapaDe({ ...guia, maquina: "lista", proyecto, ...corre }), "guia", "started, the first task not sent");
-  assert.equal(etapaDe({ ...guia, maquina: "lista", proyecto, ...corre, pedido: true }), "equipo");
-  assert.equal(etapaDe({ ...guia, visible: false }), "normal");
-  assert.equal(etapaDe(undefined), "normal", "a failed /api/guia never hides an established owner's page");
+test("mode: no project is the welcome, a project before its first task is the start, then the usual page", () => {
+  assert.equal(modoDe(guia, 0), "bienvenida");
+  assert.equal(modoDe({ ...guia, maquina: "lista", proyecto }, 1), "arranque", "a project, paused");
+  assert.equal(modoDe({ ...guia, maquina: "lista", proyecto, ...corre }, 1), "arranque", "started, the first task not sent");
+  assert.equal(modoDe({ ...guia, maquina: "lista", proyecto, ...corre, pedido: true }, 1), "normal", "the first task went out");
+  // A project the guide does not follow (no team) has nothing to start from the line: the usual page.
+  assert.equal(modoDe(guia, 2), "normal");
+  assert.equal(modoDe({ ...guia, visible: false }, 0), "normal");
+  assert.equal(modoDe(undefined, 0), "normal", "a failed /api/guia never hides an established owner's page");
 });
 
-test("sections: La máquina comes with the first project at any stage, its figures once it holds something", () => {
+test("sections: the welcome is the guide alone; La máquina and Metas come with the first project", () => {
   const base = { proyectos: 1, metas: 0, maquinaEnUso: false };
-  // During the wizard the block of projects shows (the first project is in it), with no row of zeros and no goals.
-  assert.deepEqual(seccionesDe({ ...base, etapa: "guia" }), { metas: false, maquina: true, cifrasMaquina: false });
-  // The team's turn: the guide card is gone, so the page is the usual one. The city is not gated at all.
-  assert.deepEqual(seccionesDe({ ...base, etapa: "equipo" }), { metas: true, maquina: true, cifrasMaquina: false });
-  // Whatever already holds something shows at any stage.
-  const lleno = seccionesDe({ ...base, etapa: "guia", metas: 1, maquinaEnUso: true });
+  assert.deepEqual(seccionesDe({ ...base, modo: "arranque" }), { metas: true, maquina: true, cifrasMaquina: false });
+  assert.deepEqual(seccionesDe({ ...base, modo: "normal" }), { metas: true, maquina: true, cifrasMaquina: false });
+  // Whatever already holds something shows.
+  const lleno = seccionesDe({ ...base, modo: "arranque", metas: 1, maquinaEnUso: true });
   assert.deepEqual([lleno.metas, lleno.maquina, lleno.cifrasMaquina], [true, true, true]);
-  // No project: no block, at any stage; goals as Inicio always had them once the guide is done.
-  assert.deepEqual(seccionesDe({ ...base, etapa: "normal", proyectos: 0, metas: null }), { metas: true, maquina: false, cifrasMaquina: false });
-  assert.equal(seccionesDe({ ...base, etapa: "guia", proyectos: 0 }).maquina, false);
+  // The welcome: no project block, no empty goals; goals the owner already has still show.
+  assert.deepEqual(seccionesDe({ ...base, modo: "bienvenida", proyectos: 0 }), { metas: false, maquina: false, cifrasMaquina: false });
+  assert.equal(seccionesDe({ ...base, modo: "bienvenida", proyectos: 0, metas: 2 }).metas, true);
+  // No project and no guide: goals as Inicio always had them.
+  assert.deepEqual(seccionesDe({ ...base, modo: "normal", proyectos: 0, metas: null }), { metas: true, maquina: false, cifrasMaquina: false });
 });
 
 test("machine: in use once it runs, stores or found anything", () => {
@@ -67,9 +71,18 @@ test("the page reads the rules; the city is never gated", () => {
   assert.match(src, /queryKey: \["guia"\]/);
 });
 
-test("the guide card shows only while the wizard has a step left; the wizard stays mounted outside it", () => {
+test("the guide takes the page's mode: the welcome leads with no project, a line until the first task; the wizard stays mounted", () => {
   const card = readFileSync(new URL("../ui/src/components/home/guia-primera-entrega.tsx", import.meta.url), "utf8");
-  assert.match(card, /\{t\.enAsistente \? \(\s*<motion\.div/);
+  const page = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
+  assert.match(page, /const modo = modoDe\(guia\.data, listed\.length\);/);
+  assert.match(page, /<GuiaPrimeraEntrega modo=\{modo\} \/>/);
+  assert.match(card, /\{modo === "bienvenida" \? \(\s*<motion\.section key="bienvenida"/);
+  assert.match(card, /\) : modo === "arranque" && r\.proyecto \? \(\s*<motion\.div key="linea"/);
+  // The welcome's headline is the page's one display line; the example makes a first project in one press.
+  assert.match(card, /<h1 id="guia-titulo" className="font-display text-\[34px\] leading-\[0\.95\] font-black/);
+  assert.match(card, /mutationFn: api\.guiaEjemplo/);
+  // The line is the owner's light: it waits on the owner.
+  assert.match(card, /border-status-owner\/30 bg-status-owner\/5/);
   // The dialog sits after the card's presence, so hiding the card never cuts the dialog's close short.
   assert.ok(card.indexOf("<GuiaWizard") > card.lastIndexOf("</AnimatePresence>"));
 });

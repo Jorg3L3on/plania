@@ -284,13 +284,19 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
       break;
     }
   }
-  const migrations = (added ?? []).map((file) => ({ file, n: migrationNumberOf(file) })).filter((m): m is { file: string; n: number } => m.n !== null);
-  if (!migrations.length) return;
+  const found = (added ?? []).map((file) => ({ file, n: migrationNumberOf(file) })).filter((m): m is { file: string; n: number } => m.n !== null);
+  if (!found.length) return;
   const held = await db
-    .select({ value: sequenceReservations.value, taskId: sequenceReservations.taskId, key: tasks.key, status: tasks.status })
+    .select({ value: sequenceReservations.value, taskId: sequenceReservations.taskId, key: tasks.key, status: tasks.status, parentId: tasks.parentId })
     .from(sequenceReservations)
     .leftJoin(tasks, eq(tasks.id, sequenceReservations.taskId))
-    .where(and(eq(sequenceReservations.projectId, p.id), eq(sequenceReservations.name, MIGRATION_SEQUENCE), inArray(sequenceReservations.value, migrations.map((m) => m.n))));
+    .where(and(eq(sequenceReservations.projectId, p.id), eq(sequenceReservations.name, MIGRATION_SEQUENCE), inArray(sequenceReservations.value, found.map((m) => m.n))));
+  // PLA-254: the phases of one initiative share its integration branch, so the diff from the base also shows the
+  // migrations earlier phases added. A number a sibling phase holds is that phase's, already checked when it finished.
+  const sibling = (n: number) =>
+    t.parentId !== null && held.some((h) => h.value === n && h.taskId !== t.id && h.parentId === t.parentId && h.status !== ST.wontDo);
+  const migrations = found.filter((m) => !sibling(m.n));
+  if (!migrations.length) return;
   const taken = migrations.flatMap((m) => {
     const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo);
     return other && !held.some((h) => h.value === m.n && h.taskId === t.id) ? [{ file: m.file, number: m.n, task_key: other.key }] : [];
