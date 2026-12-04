@@ -188,7 +188,11 @@ class FakeChild extends EventEmitter {
   constructor(readonly pid: number) {
     super();
   }
+  private done = false;
+  /** Ends the fake run; a second call does nothing (finishAll may meet a child it already finished). */
   finish(): void {
+    if (this.done) return;
+    this.done = true;
     const result = { type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "sess-i60", result: "OK", modelUsage: { "claude-opus-5-5": { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } };
     this.stdout.write(`${JSON.stringify(result)}\n`);
     this.stdout.end();
@@ -242,8 +246,16 @@ const statusOf = async (runId: string) => (await raw.query(`select status, held_
 const setRunner = (slug: string, runner: Record<string, unknown>) =>
   raw.query(`update projects set settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('runner', $2::jsonb) where slug = $1`, [slug, JSON.stringify(runner)]);
 
+// PLA-252: a fake child no test finished keeps its run in the runner's live map, and beforeEach deletes the run's row,
+// so nothing shows it: every later waitForAllRuns waited until the 300 s test timeout. Fail fast and say why instead.
 const t2Reset = async () => {
-  await runner.waitForAllRuns();
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    runner.waitForAllRuns(),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("a run started by an earlier test is still live: its fake child was never finished")), 10_000);
+    }),
+  ]).finally(() => clearTimeout(timer));
   runner.resetRunnerForTests();
   await raw.query(`delete from agent_runs`);
   await raw.query(`delete from run_locks`);
@@ -542,6 +554,9 @@ test("I60-4 #3: a question run does not start the PO's rest; an event run starts
   const cad = (await raw.query(`insert into agent_runs (agent_id, project_id, role, status, summary, work_key, trigger) values ($1, $2, 'product-owner', 'queued', 'queued', 'general', 'cadence') returning id`, [po, await projectId("micasa")])).rows[0].id;
   await runner.drainQueue(db, new Date(), f.deps as never);
   assert.deepEqual(await statusOf(cad), { status: "queued", held_code: "rest" });
+  // PLA-252: the Ready ticket also woke its Taller ("ticket ready"), and this second drain started that run; end it,
+  // or it stays live after beforeEach deletes its row and the next waitForAllRuns never returns.
+  await finishAll(f);
   await raw.query(`update runner_settings set cooldown_minutes = 0`);
 });
 
