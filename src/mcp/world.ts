@@ -14,6 +14,8 @@ import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
 import { callerOf, listBehaviours, proposeBehaviour, recordScenarioResult, writeScenario, SCENARIO_CHECK_MAX, SCENARIO_STEP_MAX, SCENARIO_STEPS_MAX, BEHAVIOUR_TEXT_MAX, RESULT_NOTE_MAX } from "../world/records.js";
 import { changeVersions, closeWorld, openWorld } from "../world/world.js";
+import { checkOldInBackground } from "../world/checks.js";
+import { findProject, requireTask } from "./queries.js";
 import type { Ctx } from "./tx.js";
 
 type ActorIn = { agent?: string; session_id: string; machine?: string; model?: string };
@@ -60,12 +62,12 @@ export const registerWorldTools = (
     {
       description: [
         "A ticket's behaviours (the owner's words) and where each stands: waiting_owner (proposed), waiting_scenarios, unproven, failing (a hidden scenario failed on the change), not_proof (its scenarios pass on the old version too), proven, retired.",
-        "A worker never sees a scenario's steps or check, only which behaviour failed: build the behaviour as the owner describes it. The verifier run (the QA lane) also gets each scenario, its check and its results. WORLD_OFF on a project without the world.",
+        "A worker never sees a scenario's steps or check, only which behaviour failed: build the behaviour as the owner describes it. The verifier run (the QA lane) also gets each scenario, its check and its results (Plania's own runs, with their last lines, and its own notes). WORLD_OFF on a project without the world.",
       ].join(" "),
       inputSchema: { project, key },
       annotations: readOnly,
     },
-    (input) => run(async () => listBehaviours(db, input as { project: string; key: string }, await caller())),
+    (input) => run(async () => listBehaviours(db, input as { project: string; key: string }, await caller(), changeVersions)),
   );
 
   server.registerTool(
@@ -73,7 +75,7 @@ export const registerWorldTools = (
     {
       description: [
         "Verifier runs only (the QA lane's run, by its own token; VERIFIER_ONLY for anyone else): write one hidden scenario for an approved behaviour of the ticket (BEHAVIOUR_NOT_APPROVED otherwise), before the build starts.",
-        `steps: the intent, 1 to ${SCENARIO_STEPS_MAX} plain lines. check: one fixed command, run against the change's copy, that exits 0 when the behaviour holds. Neither ever reaches a worker. A scenario is never changed: write a new one.`,
+        `steps: the intent, 1 to ${SCENARIO_STEPS_MAX} plain lines. check: one fixed shell command that exits 0 when the behaviour holds; Plania runs it itself, walled, from a scratch folder, with PLANIA_WORLD_URL (the app), PLANIA_WORLD_CHECKOUT (the copy's code), PLANIA_WORLD_VERSION and the copy's database variable: on the old version right after it is written, on both inside finish. Neither ever reaches a worker. A scenario is never changed: write a new one.`,
       ].join(" "),
       inputSchema: {
         project,
@@ -89,7 +91,12 @@ export const registerWorldTools = (
     (raw) =>
       run(async () => {
         const input = raw as { project: string; key: string; behaviour_id: string; steps: string[]; check: string; actor: ActorIn; request_id?: string };
-        return writeScenario(db, input, await caller(), writeCtx("write_scenario", input, identity));
+        const written = await writeScenario(db, input, await caller(), writeCtx("write_scenario", input, identity));
+        // PLA-I84-2: Plania runs the new check on the old version at once, in the background.
+        const p = await findProject(db, input.project);
+        const t = await requireTask(db, p.id, written.key);
+        checkOldInBackground(db, p, t);
+        return written;
       }),
   );
 
@@ -97,8 +104,8 @@ export const registerWorldTools = (
     "record_scenario_result",
     {
       description: [
-        "Verifier runs only (VERIFIER_ONLY for anyone else): record one run of a scenario's check. version old: the commit the change branched from (the merge base of its branch and the start branch); new: the head of the ticket's branch. commit must be that version's (SCENARIO_WRONG_VERSION).",
-        "Proof is a scenario that failed on old and passed on new; one that passes on old is answered rejected: passes_on_old and never counts. A ticket with approved behaviours reaches In review only when each has a proven scenario (SCENARIO_NOT_PROOF).",
+        "Verifier runs only (VERIFIER_ONLY for anyone else): report one run of a scenario's check you made by hand. It is kept as a note (counted: false); Plania's own run of the check is the proof. version old: the commit the change branched from (the merge base of its branch and the start branch); new: the head of the ticket's branch. commit must be that version's (SCENARIO_WRONG_VERSION).",
+        "Proof is Plania's own runs: a scenario that failed on old and passed on new, at the change's current versions; one Plania finds passing on old is answered rejected: passes_on_old and never counts. A ticket with approved behaviours reaches In review only when each has a proven scenario (SCENARIO_NOT_PROOF).",
       ].join(" "),
       inputSchema: {
         project,

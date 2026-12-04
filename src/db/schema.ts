@@ -2406,7 +2406,25 @@ export const scenarioResults = pgTable(
     note: text("note"),
     runId: uuid("run_id"),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    // PLA-I84-2 (0084): plania, Plania's own walled run of the check (the only proof); verifier, a run's report (a note).
+    by: text("by").$type<ScenarioResultBy>().notNull().default("verifier"),
+    outcome: text("outcome").$type<ScenarioOutcome>(),
+    exitCode: integer("exit_code"),
+    durationMs: integer("duration_ms"),
+    tail: text("tail"),
+    lane: text("lane").$type<"sandbox" | "entrega" | "iniciativa">(),
   },
-  (t) => [index("scenario_results_scenario_idx").on(t.scenarioId, t.at), index("scenario_results_task_idx").on(t.taskId), check("scenario_results_version_check", sql`${t.version} in ('old', 'new')`)],
+  (t) => [
+    index("scenario_results_scenario_idx").on(t.scenarioId, t.at),
+    index("scenario_results_task_idx").on(t.taskId),
+    index("scenario_results_counting_idx").on(t.scenarioId, t.by, t.version, t.commit, t.at),
+    check("scenario_results_version_check", sql`${t.version} in ('old', 'new')`),
+    check("scenario_results_by_check", sql`${t.by} in ('plania', 'verifier')`),
+    check("scenario_results_outcome_check", sql`${t.outcome} is null or ${t.outcome} in ('passed', 'failed', 'error')`),
+    check("scenario_results_tail_check", sql`${t.tail} is null or char_length(${t.tail}) <= 4000`),
+    check("scenario_results_lane_check", sql`${t.lane} is null or ${t.lane} in ('sandbox', 'entrega', 'iniciativa')`),
+  ],
 );
+export type ScenarioResultBy = "plania" | "verifier";
+export type ScenarioOutcome = "passed" | "failed" | "error";
 export type ScenarioResultRow = typeof scenarioResults.$inferSelect;

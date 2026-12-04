@@ -17,7 +17,7 @@
 // other runs and connections with no token alike, is a worker for what they may read.
 import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
-import type { BehaviourRow, Project, ScenarioResultRow, ScenarioRow, ScenarioVersion, Task } from "../db/schema.js";
+import type { BehaviourRow, Project, ScenarioOutcome, ScenarioResultRow, ScenarioRow, ScenarioVersion, Task } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { findProject, requireTask } from "../mcp/queries.js";
 import { writeTx, type Ctx, type Q } from "../mcp/tx.js";
@@ -67,10 +67,22 @@ export type BehaviourStatus = "waiting_owner" | "waiting_scenarios" | "unproven"
 const latest = (rows: ScenarioResultRow[], version: ScenarioVersion): ScenarioResultRow | undefined =>
   rows.filter((r) => r.version === version).sort((a, b) => b.at.getTime() - a.at.getTime())[0];
 
-/** A scenario's standing from its results: proof only when its latest old result failed and latest new one passed. */
-export function proofOf(results: ScenarioResultRow[]): ScenarioProof {
-  const old = latest(results, "old");
-  const now = latest(results, "new");
+/** The change's two versions: old, the merge base; new, the branch head. */
+export type Versions = { old: string; new: string };
+/** Two spellings of one commit (a full id and a prefix of at least 7). */
+export const sameCommit = (a: string, b: string) => a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
+
+/** PLA-I84-2: the results that count: Plania's own runs of the check that ended (never a verifier's report, never an
+ * error). */
+const counting = (rows: ScenarioResultRow[]) => rows.filter((r) => r.by === "plania" && r.outcome !== "error");
+
+/** A scenario's standing from Plania's results: proof only when its latest old result failed and its latest new one
+ * passed. With versions, only results at the change's current merge base and head count: a push un-proves. */
+export function proofOf(results: ScenarioResultRow[], versions?: Versions | null): ScenarioProof {
+  const rows = counting(results);
+  const at = (v: ScenarioVersion) => latest(versions ? rows.filter((r) => sameCommit(r.commit, versions[v])) : rows, v);
+  const old = at("old");
+  const now = at("new");
   if (old?.passed) return "passes_on_old";
   if (now && !now.passed) return "failing";
   if (old && !old.passed && now?.passed) return "proven";
@@ -102,13 +114,19 @@ export type BehaviourView = {
   status: BehaviourStatus;
   scenarios: number;
   // Only for a verifier run and the owner's screen.
-  hidden?: { id: string; steps: string[]; check: string; proof: ScenarioProof; results: { version: ScenarioVersion; commit: string; passed: boolean; note: string | null; at: string }[] }[];
+  hidden?: {
+    id: string;
+    steps: string[];
+    check: string;
+    proof: ScenarioProof;
+    results: { version: ScenarioVersion; commit: string; passed: boolean; by: "plania" | "verifier"; outcome: ScenarioOutcome | null; exit_code: number | null; tail: string | null; lane: string | null; note: string | null; at: string }[];
+  }[];
 };
 
-function views(l: Loaded, withHidden: boolean): BehaviourView[] {
+function views(l: Loaded, withHidden: boolean, versions?: Versions | null): BehaviourView[] {
   return l.behaviours.map((b) => {
     const mine = l.scenarios.filter((s) => s.behaviourId === b.id);
-    const proofs = mine.map((s) => proofOf(l.results.filter((x) => x.scenarioId === s.id)));
+    const proofs = mine.map((s) => proofOf(l.results.filter((x) => x.scenarioId === s.id), versions));
     const v: BehaviourView = { id: b.id, text: b.text, state: b.state, status: statusOf(b, proofs), scenarios: mine.length };
     if (withHidden) {
       v.hidden = mine.map((s, i) => ({
@@ -119,7 +137,7 @@ function views(l: Loaded, withHidden: boolean): BehaviourView[] {
         results: l.results
           .filter((x) => x.scenarioId === s.id)
           .sort((a, b2) => a.at.getTime() - b2.at.getTime())
-          .map((x) => ({ version: x.version, commit: x.commit, passed: x.passed, note: x.note, at: x.at.toISOString() })),
+          .map((x) => ({ version: x.version, commit: x.commit, passed: x.passed, by: x.by, outcome: x.outcome, exit_code: x.exitCode, tail: x.tail, lane: x.lane, note: x.note, at: x.at.toISOString() })),
       }));
     }
     return v;
@@ -127,12 +145,14 @@ function views(l: Loaded, withHidden: boolean): BehaviourView[] {
 }
 
 /** list_behaviours: a ticket's behaviours and how each stands. Steps and checks only for a verifier and the owner. */
-export async function listBehaviours(db: Db, input: { project: string; key: string }, caller: Caller) {
+export async function listBehaviours(db: Db, input: { project: string; key: string }, caller: Caller, versionsOf?: VersionsOf) {
   const p = await findProject(db, input.project);
   requireWorld(p);
   const t = await requireTask(db, p.id, input.key);
   const hidden = caller.kind === "owner" || (caller.kind === "verifier" && caller.projectId === p.id && (caller.taskKey === null || caller.taskKey === t.key));
-  return { key: t.key, behaviours: views(await loadFor(db, t.id), hidden), hidden_shown: hidden };
+  // PLA-I84-2: standing at the change's current versions when they can be read here.
+  const versions = versionsOf ? await versionsOf(p, t).catch(() => null) : null;
+  return { key: t.key, behaviours: views(await loadFor(db, t.id), hidden, versions), hidden_shown: hidden };
 }
 
 /** Approved behaviours with no scenario yet: the verifier's turn before any worker's. False when the world is off. */
@@ -146,18 +166,36 @@ export async function scenariosPending(db: Q, project: Pick<Project, "settings">
   return !!hit;
 }
 
-/** In review needs a proven scenario for every approved behaviour (world on only). Names behaviours, never steps. */
-export async function assertScenarioProof(tx: Q, p: Pick<Project, "settings">, t: Pick<Task, "id" | "key">): Promise<void> {
+/** PLA-I84-2: what the In review proof needs from outside the write: the change's versions (git, read before the
+ * transaction; null when unreadable) and, from finish, what Plania's pass of the checks did. */
+export type WorldProof = { versions: Versions | null; checks?: Record<string, unknown> };
+
+const PROOF_HINT = "finish runs the hidden checks on the old and the new version; make the failing behaviours true as the owner describes them";
+
+/** In review needs a proven scenario for every approved behaviour (world on only), proven by Plania's own runs at the
+ * change's current merge base and head. Names behaviours, never steps. */
+export async function assertScenarioProof(tx: Q, p: Pick<Project, "settings">, t: Pick<Task, "id" | "key">, world?: WorldProof): Promise<void> {
   if (!worldOn(p.settings)) return;
-  const v = views(await loadFor(tx, t.id), false).filter((b) => b.state === "approved");
+  const l = await loadFor(tx, t.id);
+  if (!l.behaviours.some((b) => b.state === "approved")) return;
+  const versions = world?.versions ?? null;
+  const v = views(l, false, versions).filter((b) => b.state === "approved");
+  const checks = world?.checks ? { checks: world.checks } : {};
+  if (!versions) {
+    throw new ToolError("SCENARIO_NOT_PROOF", { key: t.key, reason: "versions_unknown", behaviours: v.map((b) => ({ id: b.id, text: b.text, status: b.status })), ...checks, hint: "the change's versions could not be read on this machine: " + PROOF_HINT });
+  }
   const open = v.filter((b) => b.status !== "proven");
   if (open.length) {
-    throw new ToolError("SCENARIO_NOT_PROOF", {
-      key: t.key,
-      behaviours: open.map((b) => ({ id: b.id, text: b.text, status: b.status })),
-      hint: "each approved behaviour needs a hidden scenario that failed on the old version and passed on the new; the QA lane records them. Make the failing behaviours true as the owner describes them",
-    });
+    throw new ToolError("SCENARIO_NOT_PROOF", { key: t.key, behaviours: open.map((b) => ({ id: b.id, text: b.text, status: b.status })), ...checks, hint: PROOF_HINT });
   }
+}
+
+/** The versions set_task and batch read before their write, for an agent's move to In review with the world on. */
+export async function readWorldProof(db: Q, p: Project, key: string, status: string | undefined, ctx: Ctx, versionsOf: VersionsOf): Promise<WorldProof | undefined> {
+  if (status !== "In review" || ctx.human || ctx.system || !worldOn(p.settings)) return undefined;
+  const [t] = await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
+  if (!t) return undefined;
+  return { versions: await versionsOf(p, t).catch(() => null) };
 }
 
 // ---- Writing
@@ -235,9 +273,33 @@ export type ResultInput = { project: string; scenario_id: string; version: Scena
 /** The change's two versions, read outside the write (git); null when they cannot be read. */
 export type VersionsOf = (p: Project, t: Task) => Promise<{ old: string; new: string } | null>;
 
-const sameCommit = (a: string, b: string) => a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
+/** PLA-I84-2: Plania's own run of a scenario's check, the only kind that counts. Written as soon as it is known, so a
+ * crash keeps what was measured. An error is kept (its tail helps the verifier repair the check) but never counts. */
+export async function recordPlaniaResult(
+  db: Db,
+  p: Project,
+  t: Pick<Task, "key">,
+  s: Pick<ScenarioRow, "id" | "behaviourId">,
+  r: { version: ScenarioVersion; commit: string; outcome: ScenarioOutcome; exitCode: number | null; durationMs: number; tail: string; lane: "sandbox" | "entrega" | "iniciativa" },
+  ctx: Ctx,
+) {
+  return writeTx(db, p, ctx, async (tx, emit) => {
+    const task = await requireTask(tx, p.id, t.key);
+    const passed = r.outcome === "passed";
+    const [row] = await tx
+      .insert(scenarioResults)
+      .values({ projectId: p.id, taskId: task.id, scenarioId: s.id, version: r.version, commit: r.commit, passed, by: "plania", outcome: r.outcome, exitCode: r.exitCode, durationMs: r.durationMs, tail: r.tail ? r.tail.slice(-4000) : null, lane: r.lane, note: null, runId: null, at: new Date() })
+      .returning();
+    if (!row) throw new Error("scenario result insert returned nothing");
+    // A domain event is a fact Plania measured: ids only, never steps, a check or a tail.
+    if (r.outcome !== "error") await emitDomainEvent(tx, { type: passed ? "scenario.passed" : "scenario.failed", projectId: p.id, taskKey: task.key, runId: null, payload: { scenario_id: s.id, behaviour_id: s.behaviourId, version: r.version, commit: r.commit } });
+    await emit("scenario.result", { id: task.id, key: task.key }, { behaviour_id: s.behaviourId, scenario_id: s.id, version: r.version, passed, by: "plania", outcome: r.outcome });
+    return row;
+  });
+}
 
-/** A verifier records one run of a scenario's check against the old or the new version of the change. */
+/** A verifier reports one run of a scenario's check. PLA-I84-2: kept as a hidden note beside Plania's own results; it
+ * never counts as proof and writes no domain event. */
 export async function recordScenarioResult(db: Db, input: ResultInput, caller: Caller, ctx: Ctx, versionsOf: VersionsOf) {
   const p = await findProject(db, input.project);
   requireWorld(p);
@@ -260,18 +322,24 @@ export async function recordScenarioResult(db: Db, input: ResultInput, caller: C
     const t = await requireTask(tx, p.id, t0.key);
     const v = verifierFor(caller, p, t);
     // The clock after the lock: "latest" is picked by at, and two results written back to back must keep their order.
-    const [row] = await tx.insert(scenarioResults).values({ projectId: p.id, taskId: t.id, scenarioId: s.id, version: input.version, commit: expected, passed: input.passed, note, runId: v.runId, at: new Date() }).returning();
+    const [row] = await tx
+      .insert(scenarioResults)
+      .values({ projectId: p.id, taskId: t.id, scenarioId: s.id, version: input.version, commit: expected, passed: input.passed, by: "verifier", outcome: input.passed ? "passed" : "failed", note, runId: v.runId, at: new Date() })
+      .returning();
     if (!row) throw new Error("scenario result insert returned nothing");
-    // The domain event goes in the same write as the result. Its payload names ids only, never steps.
-    await emitDomainEvent(tx, { type: input.passed ? "scenario.passed" : "scenario.failed", projectId: p.id, taskKey: t.key, runId: v.runId, payload: { scenario_id: s.id, behaviour_id: s.behaviourId, version: input.version, commit: expected } });
-    await emit("scenario.result", { id: t.id, key: t.key }, { behaviour_id: s.behaviourId, scenario_id: s.id, version: input.version, passed: input.passed });
+    // A note, not a fact: no domain event, and never a ticket note (those reach workers). The log names ids only.
+    await emit("scenario.result", { id: t.id, key: t.key }, { behaviour_id: s.behaviourId, scenario_id: s.id, version: input.version, passed: input.passed, by: "verifier" });
     const all = await tx.select().from(scenarioResults).where(eq(scenarioResults.scenarioId, s.id));
-    const proof = proofOf(all);
+    // The standing is Plania's own measure, at the change's current versions.
+    const proof = proofOf(all, versions);
     return {
       key: t.key,
       result: { id: row.id, scenario_id: s.id, version: row.version, commit: row.commit, passed: row.passed },
+      counted: false,
       proof,
-      ...(proof === "passes_on_old" ? { rejected: "passes_on_old", hint: "this scenario passes on the version before the change: it proves nothing. Write a scenario that fails there" } : {}),
+      ...(proof === "passes_on_old"
+        ? { rejected: "passes_on_old", hint: "Plania's own run of this check passes on the version before the change: it proves nothing. Write a scenario that fails there" }
+        : { hint: "Plania runs each check itself on the old and the new version; your report is kept as a note beside its result" }),
     };
   });
 }
@@ -290,7 +358,8 @@ export async function worldBlock(db: Q, input: { project: Pick<Project, "id" | "
     return [
       "# Hidden scenarios (you are the verifier)",
       `This change's approved behaviours, in the owner's words. For each one with no scenario, write one before the build starts: write_scenario {project: "${input.project.slug}", key: "${t.key}", behaviour_id, steps, check}. Steps are the intent in plain lines; check is one fixed command that exits 0 when the behaviour holds. The builder never sees either.`,
-      `open_world {project, key, version: "old"} serves the app at the old version (the commit the change branched from) on Plania's start copy, and then open_world {version: "new"} at its branch head on the delivery (or initiative) copy, one at a time, each with invented people in its own database. Run each check on both and record each run: record_scenario_result {project, scenario_id, version: "old" | "new", commit, passed}. A scenario that passes on the old version proves nothing: write one that fails there. close_world when done.`,
+      "Plania runs each check itself, old then new, walled: on the old version (the commit the change branched from) right after you write it, and on both inside finish. The check runs from a scratch folder of its own with PLANIA_WORLD_URL (the app), PLANIA_WORLD_CHECKOUT (the copy's code), PLANIA_WORLD_VERSION and the copy's own database variable; it may read the copy, write only its folder, reach only this machine. A scenario that passes on the old version proves nothing: write one that fails there.",
+      "list_behaviours shows Plania's results and their last lines; when a check errors or passes on old, write a better scenario. open_world {project, key, version: \"old\" | \"new\"} lets you try a check by hand (close_world after); what you record with record_scenario_result is a note, never proof.",
       ...approved.map((b) => `- [${b.id}] «${b.text}»: ${b.status}`),
     ].join("\n");
   }

@@ -36,7 +36,8 @@ import { assertChecksClosed, replaceChecks, tickDerived, type CheckInput } from 
 import { hasDoc } from "./docs.js";
 import { liveTaskFootprint } from "./footprint-read.js";
 import { assertReviewEvidence } from "./evidence.js";
-import { assertScenarioProof } from "../world/records.js";
+import { assertScenarioProof, readWorldProof, type WorldProof } from "../world/records.js";
+import { changeVersions } from "../world/world.js";
 import { syncOwnerLines, withdrawParsedBlocker, writtenByRun, type ParsedField } from "./owner-lines.js";
 import { readOldSpellings } from "../owner.js";
 import { resolveInitiativeGoal } from "./goals.js";
@@ -523,7 +524,8 @@ export const STACK_WORDS = defineWords({
   en: { sentBack: (key: string) => `The step under this one (${key}) went back to Taller. Once it is delivered again, rebase this branch onto its branch before delivering.` },
 });
 
-export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInput, ctx: Ctx) {
+// world (PLA-I84-2): the change's versions and the checks' pass, read before the write; only In review with the world on reads it.
+export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInput, ctx: Ctx, world?: WorldProof) {
   // PLA-I2-14: the old field and status spellings still read, with an OLD_SPELLING warning.
   const { input, warnings: oldSpellings } = readOldSpellings(raw);
   rejectBody(input);
@@ -578,7 +580,7 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     if (input.status === "In review" && t.kind === "ticket" && t.status !== "In review" && !ctx.human && !ctx.system) {
       await assertReviewEvidence(tx, t, hasDoc);
       // PLA-I84-1: with the world on, each approved behaviour needs a proven hidden scenario (src/world/records.ts).
-      await assertScenarioProof(tx, p, t);
+      await assertScenarioProof(tx, p, t, world);
     }
     // The pollers move on what GitHub and the deploys say (reality wins); the audit flags open checks.
     if ((GATED_STATUSES as readonly string[]).includes(input.status) && input.status !== t.status && !ctx.system) await assertChecksClosed(tx, t);
@@ -825,7 +827,9 @@ export async function handoff(
 
 export async function setTask(db: Db, input: SetTaskInput, ctx: Ctx) {
   const p = await findProject(db, input.project);
-  return writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx));
+  // PLA-I84-2: set_task never runs the hidden checks (finish does); it reads the change's versions for the proof.
+  const world = await readWorldProof(db, p, input.key, input.status, ctx, changeVersions);
+  return writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx, world));
 }
 
 // CI reports where a ticket's code is: pr_url and branch. Trusted and commutative with agent edits,

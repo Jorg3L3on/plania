@@ -216,3 +216,6 @@ of invented people, and gates In review on hidden scenarios. Everything is in [w
 - Tests inject git and the machine with `setWorldDeps`, and the copies with `setPruebaDeps`; `resetWorld()` between
   tests. `test/world-copies.test.ts` has one real-Postgres check that skips when no local Postgres answers.
 - A world project must have `sealed.runs: all`; a test fixture that turns the world on sets both.
+- PLA-I84-2: Plania runs the hidden checks itself through `srt` (`@anthropic-ai/sandbox-runtime`, pinned). Tests inject
+  the shell, the world and git with `setCheckDeps` and the wall with `setWallDeps` (`probe`, `srt`, `platform`); no test
+  runs the real srt. Background passes are off under `PLANIA_JOBS=0`, as in every test.

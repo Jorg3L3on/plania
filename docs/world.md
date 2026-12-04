@@ -46,7 +46,7 @@ project or ticket removes them). An existing store needs no data step: the table
 |---|---|---|
 | `behaviours` | The owner's screen (approved as he writes them), or an agent recording his words (`proposed` until he approves) | `text`, `state` (proposed, approved, retired), who recorded it, when it was approved |
 | `scenarios` | A verifier run only | `behaviour_id`, `steps` (intent, plain lines), `check` (one fixed command that exits 0 when the behaviour holds), the run |
-| `scenario_results` | A verifier run only | `scenario_id`, `version` (old or new), `commit`, `passed`, `note`, the run |
+| `scenario_results` | Plania itself (`by: plania`, the proof) or a verifier run (`by: verifier`, a note) | `scenario_id`, `version` (old or new), `commit`, `passed`, `note`, the run; since 0084 `by`, `outcome`, `exit_code`, `duration_ms`, `tail`, `lane` |
 
 A scenario is never edited. To change one, the verifier writes a new one.
 
@@ -85,10 +85,12 @@ Two pieces express the order as a state condition. Neither uses the wake table.
   `origin/<start branch>`, or with `<start branch>` when there is no remote. "New" is the head of the ticket's
   branch, read from `origin/<branch>` first. Both come from `changeRefs` in `src/runner/trial.ts`, the same reading a
   skill trial uses.
-- **Recording a result.** `record_scenario_result` checks that the commit is the named version's
-  (`SCENARIO_WRONG_VERSION`), and answers `WORLD_UNAVAILABLE` when the versions cannot be read. It stores the result and
-  emits the domain event `scenario.passed` or `scenario.failed` in the same write. The event payload holds ids only.
-- **Proof.** A scenario proves its behaviour when its latest old result failed and its latest new result passed.
+- **Recording a result.** Plania records its own runs of the checks (below, "Plania runs the checks"), with the
+  domain event `scenario.passed` or `scenario.failed` in the same write; the payload holds ids only.
+  `record_scenario_result`, a verifier's own report, checks that the commit is the named version's
+  (`SCENARIO_WRONG_VERSION`), answers `WORLD_UNAVAILABLE` when the versions cannot be read, and is kept as a note.
+- **Proof.** A scenario proves its behaviour when Plania's latest old result at the current merge base failed and its
+  latest new result at the current head passed.
   - A scenario that passes on the old version is answered `rejected: "passes_on_old"` and never counts.
   - A ticket with approved behaviours cannot move to In review by an agent (`finish`, `set_task`, `batch`) until each
     approved behaviour has a proven scenario: `SCENARIO_NOT_PROOF`.
@@ -154,6 +156,86 @@ A scenario's steps, check and result notes leave the server only to the verifier
 - **No `settings.capture.database`.** The copy runs on the app's own database, `data` is null and a warning says so.
 - The initiative's copy keeps what was tried in it between starts; the people are added to it.
 
+## Plania runs the checks (PLA-I84-2)
+
+A verifier writes scenarios; Plania runs their checks itself and only Plania's own runs count as proof. Code:
+`src/world/checks.ts` (the pass), `src/world/wall.ts` (the wall). Tests: `test/world-checks.test.ts`.
+
+**When a pass runs**
+
+- Right after `write_scenario`: a background pass on the old version only (when the ticket has a branch, and
+  `PLANIA_JOBS` is not `0`). A scenario that passes on old is known before any build.
+- Inside `finish` of a world-on ticket with approved behaviours, when the caller is not the owner: `worldCheck` runs
+  old then new after the verify list and before the write. `finish` can take minutes longer on such a ticket (one copy
+  start plus the checks), as the verify list already can.
+- `POST /api/projects/:slug/world/:key/checks` (the owner's cookie only) runs one now. It is not an MCP tool.
+- `set_task` and `batch` to In review never run a pass: they read the change's versions and hold the move to them.
+
+A pass takes the verify heavy lane (`inHeavyLane`, `src/runner/verify.ts`), so a pass and a verify list never run
+together, and the world's one slot (old and new never together). Its budget is 20 minutes for the checks; past it the
+rest are not run and the pass ends `incomplete`.
+
+**Where a check runs**
+
+- From its own scratch folder, `~/.plania/scenarios/<slug>/runs/<id>` (mode 700, deleted after the run).
+- With the copy's database variable (`settings.capture.database.env_var`), `PLANIA_WORLD_URL` (the app on this
+  machine), `PLANIA_WORLD_CHECKOUT` (the copy's worktree), `PLANIA_WORLD_VERSION` (`old` or `new`) and `PORT`.
+  Nothing of Plania's (`checkoutEnv` is the allow-list).
+- The check's text goes to `sh -s` on stdin, inside a heredoc whose end word is random, never in argv or env: a
+  worker is the same OS user and could read `ps`.
+- 120 s at most; on timeout the whole process tree is killed.
+
+**Outcomes.** Exit 0 is `passed`; 1 to 125 `failed`; anything else `error`: a timeout, a signal, 126 or 127 (not
+runnable), the wall refusing to start it (the script's first line never ran), a copy that went off. An error is kept
+with its tail but never counts, on either version, so a check that cannot run on old is never taken for "fails on old".
+The script writes the check's own exit status beside it, because srt reports a signal as 1.
+
+**Records.** Each run is written as soon as it is known (`recordPlaniaResult`, migration 0084): `by: plania`, the
+outcome, exit code, duration, a scrubbed tail of at most 4000 characters (hidden like the scenario) and the copy's lane,
+with the commit the copy ran. A non-error result also writes the domain event `scenario.passed` or `scenario.failed`
+(`run_id` null). Each version of a pass logs `world.checks` with counts only.
+
+**The proof.** `proofOf` counts Plania's rows that did not error, and with the change's versions only those at its
+current merge base and head: a new push un-proves until the next pass. Old results are cached per merge base: a pass
+skips a scenario with a counting result at that commit. `assertScenarioProof` gets the versions from its caller (read
+with git before the write); unreadable versions are `SCENARIO_NOT_PROOF` with `reason: versions_unknown`. From
+`finish`, the refusal also carries `checks` (ran, passed, failed, errors, and the pass's reason when it could not run).
+
+**A verifier's report** (`record_scenario_result`) keeps every check it had, is stored `by: verifier` as a hidden note,
+answers `counted: false`, writes no domain event and never a ticket note. Its `rejected: passes_on_old` comes from
+Plania's own latest old run.
+
+**The wall** (`src/world/wall.ts`). `srt`, from `@anthropic-ai/sandbox-runtime` (Apache-2.0, free, pinned), the library
+Claude Code's own sandbox is built on; on macOS it writes a Seatbelt profile and runs the command under
+`sandbox-exec`. Its settings come from the verifier's sealed rules (`macWall`, kind verifier), narrowed:
+
+| Rule | Value |
+|---|---|
+| denyRead | the scenarios root and Plania's checkout |
+| allowRead | this project's scenarios folder and the copy's worktree |
+| allowWrite | the check's scratch folder only |
+| network | no domains; loopback only (`allowLocalBinding`), so the copy's port and its database |
+
+The settings file sits beside the scratch folder, where the check cannot write. A self-test (`wallProbe`) runs once per
+server: a walled shell must be refused Plania's checkout and a write outside its folder, and must run a plain command.
+With no srt, on another system, or a failed self-test, no check runs (`reason: no_wall`).
+
+The spike on the MacBook (PLA-I84-2's results): planted secrets in another project's scenarios folder and a fake
+Plania `.env` were refused, the project's own folder and the copy were readable, writes outside the scratch folder and
+in the home folder were refused, the internet was refused, loopback HTTP and Postgres over TCP were allowed, exit codes
+came through (a signal as 1), and a bad settings file refused to run. One walled call costs about half a second.
+
+**Gaps.**
+
+- The sandbox cannot tell the copy's database from Plania's on the same Postgres (PLA-I83-2). The owner's password
+  rule on the `plania` database is the database wall (docs/sealed-runs.md).
+- `plania:replay-walk` scenarios (a recorded walk, not a shell command) are skipped: nothing is recorded for them.
+- A project with no database of its own for its copies (`capture.database` empty) cannot prove a behaviour:
+  `reason: no_database`.
+- `/usr/bin/sandbox-exec` is deprecated by Apple. If it goes, the checks stop (they fail closed), and so does Claude
+  Code's own sandbox.
+- No screen page shows the passes yet.
+
 ## The data template
 
 Plain SQL, run on the migrated copy in one transaction.
@@ -184,5 +266,4 @@ Invented people (`src/world/people.ts`) are made on the machine with no network:
 
 - The verifier is the project's QA seat, started as a work-lane run with trigger `qa` and its own reason. Its prompt
   carries the world's instructions. No real `claude` run has written a scenario yet; the tests use fakes.
-- Running a scenario's check is still the verifier's job, from its shell (PLA-I84-2 moves it to Plania).
 - No screen page uses the owner's routes yet.

@@ -11,6 +11,7 @@ import { getContext } from "./context.js";
 import { addResultInTx, type AddResultInput } from "./evidence.js";
 import { planStepFor } from "./plan-step.js";
 import { ToolError, findProject, requireTask } from "./queries.js";
+import { worldCheck } from "../world/checks.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { writeTx, type Ctx } from "./tx.js";
 import { claim, setTaskInTx } from "./writes.js";
@@ -319,6 +320,8 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
   const checked = await verifyCheck(db, p, input, ctx, deps);
+  // PLA-I84-2: with the world on, Plania runs the hidden checks (old, then new) before the move to In review.
+  const world = await worldCheck(db, p, input.key, ctx);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
   const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
   return writeTx(db, p, ctx, async (tx, emit) => {
@@ -338,6 +341,7 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       p,
       { project: p.slug, key: t.key, status: "In review", version: input.version ?? t.version, ...(branch ? { branch } : {}), ...(input.pr_url?.trim() ? { pr_url: input.pr_url.trim() } : {}) },
       ctx,
+      world,
     );
     const changed = [...new Set(["results", ...(added.changed.includes("checks") ? ["checks"] : []), ...moved.changed])];
     // PLA-200: a flaky local check let the delivery through; the step says so, with the tests that failed.

@@ -3,6 +3,7 @@
 //   GET  /api/projects/:slug/world/:key                   behaviours, each with its scenarios, checks and results
 //   POST /api/projects/:slug/world/:key/behaviours         {text}: the owner's own words, approved as he writes them
 //   POST /api/projects/:slug/world/:key/behaviours/:id     {state: "approved" | "retired"}: approve one an agent recorded, or retire one
+//   POST /api/projects/:slug/world/:key/checks             PLA-I84-2: Plania runs the hidden checks now, old then new
 // No page uses them yet; they are the routes a screen page will call.
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -10,6 +11,8 @@ import { withDb } from "../db/client.js";
 import { ToolError } from "../mcp/errors.js";
 import { webCtx } from "../mcp/tx.js";
 import { BEHAVIOUR_TEXT_MAX, decideBehaviour, listBehaviours, proposeBehaviour } from "../world/records.js";
+import { runScenarioChecks } from "../world/checks.js";
+import { changeVersions } from "../world/world.js";
 
 export const worldRoutes = new Hono();
 
@@ -20,7 +23,7 @@ const fail = (c: Context, e: unknown) => {
 
 worldRoutes.get("/:slug/world/:key", async (c) => {
   try {
-    return c.json(await withDb((db) => listBehaviours(db, { project: c.req.param("slug"), key: c.req.param("key") }, { kind: "owner" })));
+    return c.json(await withDb((db) => listBehaviours(db, { project: c.req.param("slug"), key: c.req.param("key") }, { kind: "owner" }, changeVersions)));
   } catch (e) {
     return fail(c, e);
   }
@@ -45,6 +48,14 @@ worldRoutes.post("/:slug/world/:key/behaviours/:id", async (c) => {
   if (!body.success) return c.json({ error: "INVALID_BODY", hint: "state: approved or retired" }, 400);
   try {
     return c.json(await withDb((db) => decideBehaviour(db, { project: c.req.param("slug"), key: c.req.param("key"), id: c.req.param("id"), state: body.data.state }, webCtx)));
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+worldRoutes.post("/:slug/world/:key/checks", async (c) => {
+  try {
+    return c.json(await withDb((db) => runScenarioChecks(db, { project: c.req.param("slug"), key: c.req.param("key"), versions: ["old", "new"] })));
   } catch (e) {
     return fail(c, e);
   }

@@ -57,7 +57,8 @@ export const HEAVY_LOAD = 1;
 let lane: Promise<void> = Promise.resolve();
 let inLane = 0;
 export const verifyLaneBusy = (): boolean => inLane > 0;
-async function inHeavyLane<T>(fn: () => Promise<T>): Promise<T> {
+// PLA-I84-2: El mundo's hidden checks take the same lane (src/world/checks.ts).
+export async function inHeavyLane<T>(fn: () => Promise<T>): Promise<T> {
   const before = lane;
   let release!: () => void;
   lane = new Promise<void>((r) => (release = r));

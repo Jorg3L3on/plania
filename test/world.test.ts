@@ -27,6 +27,7 @@ const { setProject } = await import("../src/mcp/project.js");
 const { webCtx } = await import("../src/mcp/tx.js");
 const world = await import("../src/world/world.js");
 const records = await import("../src/world/records.js");
+const { CHECKS_CTX } = await import("../src/world/checks.js");
 const { inventPeople } = await import("../src/world/people.js");
 const { fillTemplate, DEFAULT_TEMPLATE } = await import("../src/world/template.js");
 
@@ -310,14 +311,22 @@ test("I84-1 check 6: only the verifier writes and judges scenarios; passing on t
   for (const c of [worker, anon]) assert.equal((await call(c, "record_scenario_result", result("old", OLD, false))).__error, "VERIFIER_ONLY");
   assert.equal((await call(verifier, "record_scenario_result", { ...result("old", OLD, false), scenario_id: "00000000-0000-4000-8000-000000000998" })).__error, "SCENARIO_NOT_FOUND");
   assert.equal((await call(verifier, "record_scenario_result", result("old", NEW, false))).__error, "SCENARIO_WRONG_VERSION");
-  // A scenario that passes on the old version is rejected as proof.
-  const onOld = await call(verifier, "record_scenario_result", result("old", OLD, true));
+  // PLA-I84-2: a verifier's report is a note: it is kept, it never counts, and it writes no domain event.
+  const noteOld = await call(verifier, "record_scenario_result", result("old", OLD, false));
+  assert.equal(noteOld.counted, false, noteOld.__raw);
+  const noteNew = await call(verifier, "record_scenario_result", result("new", NEW.slice(0, 12), true));
+  assert.equal(noteNew.proof, "unproven", "a verifier's old-fails-new-passes is no proof");
+  assert.equal((await q(`select count(*)::int as n from domain_events where project_id = $1 and type like 'scenario.%'`, [pid]))[0]!.n, 0);
+  // Plania's own runs are the proof. One that passes on the old version is rejected as proof.
+  const plania = (version: "old" | "new", commit: string, outcome: "passed" | "failed" | "error") =>
+    records.recordPlaniaResult(db, (await project()) as never, { key: KEY }, { id: sid, behaviourId: b.id as string }, { version, commit, outcome, exitCode: outcome === "passed" ? 0 : 1, durationMs: 5, tail: `printed ${MARKER}`, lane: version === "old" ? "sandbox" : "entrega" }, CHECKS_CTX);
+  await plania("old", OLD, "passed");
+  const onOld = await call(verifier, "record_scenario_result", result("old", OLD, false));
   assert.equal(onOld.rejected, "passes_on_old", onOld.__raw);
-  const onNew = await call(verifier, "record_scenario_result", result("new", NEW.slice(0, 12), true));
-  assert.equal(onNew.proof, "passes_on_old", "still no proof while it passes on the old version");
-  // The domain events landed with the results, ids only.
-  const de = await q(`select type, payload from domain_events where project_id = $1 and type like 'scenario.%' order by seq`, [pid]);
-  assert.deepEqual(de.map((e) => [e.type, e.payload.version]).sort(), [["scenario.passed", "new"], ["scenario.passed", "old"]]);
+  await plania("new", NEW, "passed");
+  // The domain events landed with Plania's results, ids only.
+  const de = await q(`select type, payload, run_id from domain_events where project_id = $1 and type like 'scenario.%' order by seq`, [pid]);
+  assert.deepEqual(de.map((e) => [e.type, e.payload.version, e.run_id]).sort(), [["scenario.passed", "new", null], ["scenario.passed", "old", null]]);
 
   // The worker's way to In review is refused while the scenario is no proof (evidence and checks are in order).
   const tid = await taskId();
@@ -338,27 +347,30 @@ test("I84-1 check 6: only the verifier writes and judges scenarios; passing on t
   assert.ok(!JSON.stringify(refused.detail).includes(MARKER));
   assert.equal(refused.detail.behaviours[0].status, "not_proof");
 
-  // The verifier runs it again: it fails on old and passes on new. Older results move back so "latest" is clear.
+  // Plania runs it again: it fails on old and passes on new. Older results move back so "latest" is clear.
   await q(`update scenario_results set at = now() - interval '60 seconds' where scenario_id = $1`, [sid]);
+  await plania("old", OLD, "failed");
   const failsOld = await call(verifier, "record_scenario_result", result("old", OLD, false));
   assert.equal(failsOld.proof, "proven", failsOld.__raw);
   assert.equal(failsOld.rejected, undefined);
   assert.equal((await call(worker, "list_behaviours", { project: "tienda", key: KEY })).behaviours.find((x: Json) => x.id === b.id).status, "proven");
   // A new run that fails on the branch: the worker reads which behaviour failed, never how.
   await q(`update scenario_results set at = now() - interval '30 seconds' where scenario_id = $1 and version = 'new'`, [sid]);
-  await call(verifier, "record_scenario_result", result("new", NEW, false));
+  await plania("new", NEW, "failed");
   const block = await records.worldBlock(db, { project: await project(), taskKey: KEY, role: "taller" });
   assert.ok(block!.includes(BEHAVIOUR) && block!.includes("FAILED"), block!);
   assert.ok(!block!.includes(MARKER), "a worker's context names the behaviour and holds no step");
   assert.ok(!block!.includes("Abrir el recibo"));
-  // The verifier's block says how to serve the two versions: one at a time.
+  // The verifier's block says Plania runs the checks, and how to try one by hand.
   const vblock = await records.worldBlock(db, { project: await project(), taskKey: KEY, role: "qa" });
+  assert.match(vblock!, /Plania runs each check itself/);
   assert.match(vblock!, /version: "old"/);
-  assert.match(vblock!, /one at a time/);
   assert.equal((await toReview())?.code, "SCENARIO_NOT_PROOF");
-  // Passing again on new makes it proof; the gate opens.
+  // A verifier's pass on new changes nothing; Plania's does: the gate opens.
   await q(`update scenario_results set at = now() - interval '20 seconds' where scenario_id = $1 and version = 'new'`, [sid]);
   await call(verifier, "record_scenario_result", result("new", NEW, true));
+  assert.equal((await toReview())?.code, "SCENARIO_NOT_PROOF");
+  await plania("new", NEW, "passed");
   const after = await toReview();
   assert.notEqual(after?.code, "SCENARIO_NOT_PROOF", JSON.stringify(after));
   // The verifier and the owner see the hidden parts.
