@@ -20,7 +20,8 @@ import { resetTestDb, useTestEnv } from "./helpers.js";
 useTestEnv();
 process.env.PLANIA_EVENT_WAKES = "1";
 const { makeDb } = await import("../src/db/client.js");
-const { agentRuns, agents, docs, domainEvents, events, planReadings, projects, questions, runnerSettings, taskBlockers, tasks } = await import("../src/db/schema.js");
+const { agentRuns, agents, behaviours, docs, domainEvents, events, planReadings, projects, questions, runnerSettings, scenarios, taskBlockers, tasks } = await import("../src/db/schema.js");
+const { SCENARIOS_REASON } = await import("../src/world/admission.js");
 const { loopPass, loopSettled, nudgeLoop } = await import("../src/runner/loop/act.js");
 const { loopMode } = await import("../src/runner/loop/model.js");
 const { runSession } = await import("../src/runner/run-session.js");
@@ -218,6 +219,32 @@ test("rule owner-message: the owner's message in the company thread wakes Asiste
   await event("thread.message", { payload: { thread_kind: "company", author: "owner" } });
   await event("thread.message", { payload: { thread_kind: "project", author: "owner" } });
   assert.deepEqual(await pass(), ["asistente:-:owner-message"]);
+});
+
+test("rule scenarios-first (El mundo): an approved behaviour with no hidden scenario wants the verifier, not the worker; a scenario written gives the ticket to Taller", async () => {
+  const [qa] = await db()
+    .insert(agents)
+    .values({ slug: "loop-qa", name: "loop-qa", role: "qa", kind: "coder", adapter: "claude_code", projectId: pid, roleTemplate: "qa" } as never)
+    .returning();
+  await raw.query(`update projects set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{world}', '{"on": true}'::jsonb) where id = $1`, [pid]);
+  try {
+    const t = await ticket();
+    const [b] = await db()
+      .insert(behaviours)
+      .values({ projectId: pid, taskId: t.id, text: "Cuando pido la lista, veo a todos.", state: "approved", recordedBy: { agent: "test", session_id: "loop-on" }, approvedAt: minutesAgo(1) } as never)
+      .returning();
+    assert.deepEqual(await pass(), [`loop-qa:${t.key}:scenarios-first`]);
+    const [run] = await db().select().from(agentRuns).where(eq(agentRuns.agentId, qa!.id));
+    assert.equal(run!.reason, SCENARIOS_REASON);
+    // The verifier ran and wrote its scenario: the worker is wanted now.
+    await raw.query(`update agent_runs set status = 'ok', started_at = now(), ended_at = now() where id = $1`, [run!.id]);
+    await db().insert(scenarios).values({ projectId: pid, taskId: t.id, behaviourId: b!.id, steps: ["abre la lista"], check: "se ven todos", runId: run!.id } as never);
+    assert.deepEqual(await pass(), [`loop-taller:${t.key}:ready-taller`]);
+  } finally {
+    await raw.query(`update projects set settings = settings - 'world' where id = $1`, [pid]);
+    await raw.query(`delete from agent_runs where agent_id = $1`, [qa!.id]);
+    await raw.query(`delete from agents where id = $1`, [qa!.id]);
+  }
 });
 
 test("a landing frees every ticket it blocked, not only the first", async () => {

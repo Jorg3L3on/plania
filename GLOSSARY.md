@@ -67,6 +67,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Handoff | Passing a claim to another session, with a note. |
 | Workspace | The folder and branch where a run works on a ticket. |
 | Trabajo encerrado (sealed run) | A run the Mac itself walls in (Claude Code's sandbox plus deny rules): it cannot read the hidden scenarios or Plania's keys. A per-project setting; QA's review may read its own project's scenarios. See docs/sealed-runs.md. |
+| El mundo (world) | A per-project setting: each change is served at its old version (where it branched) and its new one on Plania's own copies, with invented people in its database, and must prove the owner's behaviours with hidden scenarios before In review. See docs/world.md. |
+| Comportamiento (behaviour) | One thing the owner wants a change to do, in his own words («Cuando yo… veo…»). An agent may record one; only the owner approves it. |
+| Prueba oculta (hidden scenario) | A check a verifier writes from an approved behaviour; the builder never sees it. Plania runs it itself, walled, on the old and the new version; it proves the behaviour when Plania saw it fail on the old version and pass on the new one. |
 | Bucle (loop) | Plania 2's way of waking agents: from the plan as it is, work out the runs that should exist and queue the missing ones. It replaced the wake table (El bucle manda); `PLANIA_LOOP=shadow` only records what it would do. See docs/loop.md. |
 | Evento de dominio (domain event) | One fact the loop reads (a run started or ended, a change delivered or landed), written in the same transaction as the rows it explains. |
 | Valla (fence) | The claim number a ticket carries: a session that lost its claim to a newer one can no longer write to the ticket. |
