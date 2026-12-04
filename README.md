@@ -272,6 +272,28 @@ behaves as before after the upgrade. How to upgrade, and how to go back, is in
 
 The loop taking over the wakes is «Plania 2 · El bucle manda», next after Cimientos with no week of shadow before it.
 
+## Plania 2: El mundo
+
+Hidden checks per change, for a product whose owner turns them on. The owner writes what a change must do in his own
+words (behaviours); a verifier writes a hidden scenario for each before any worker starts; Plania runs each scenario
+itself, walled, on the version before the change and on the change, one copy at a time, on the copies it already runs;
+and a ticket reaches In review only when each behaviour failed before and passes now. The owner can also record his own
+walk through the change's preview («Grabar mi recorrido»), which Plania replays, and the delivery card shows a short
+«Video de prueba» per behaviour. Everything is off until a project turns it on. Details: [docs/world.md](docs/world.md);
+upgrading and going back: [docs/upgrading.md](docs/upgrading.md#upgrading-to-plania-2-el-mundo).
+
+| Part | What it does | Switch |
+|---|---|---|
+| Behaviours and hidden scenarios (migration `0082`) | `behaviours`, `scenarios`, `scenario_results`; the proof rule on In review (`SCENARIO_NOT_PROOF`); hiding from workers | `settings.world.on` per project (owner only), which needs `settings.sealed.runs: all` |
+| Old and new on the copies | `open_world` / `close_world`: the start copy pinned to the merge base, then the delivery or initiative copy; one world copy on the machine; a blank database with invented people | The same switch; `settings.world.real_data` for the app's own data |
+| Plania runs the checks (migration `0084`) | Each check runs walled by `srt` (`@anthropic-ai/sandbox-runtime`, pinned), its text on stdin; only Plania's own results count; a verifier's report is a note | The same switch; with no wall no check runs |
+| Walks (migration `0086`) | `walks`, `walk_replays`, `walk_repairs`; the walk proxy; Plania replays walks with the Mac's Chrome | The same switch |
+| Video de prueba (migration `0087`) | `scenario_clips`: paired frames Plania takes during its own pass, shown on the delivery card | The same switch |
+
+Nine MCP tools (`open_world`, `close_world`, `propose_behaviour`, `list_behaviours`, `write_scenario`,
+`record_scenario_result`, `record_walk_replay`, `repair_walk_step`, `record_clip`) and fourteen error codes are added; no
+old tool gains an input field. The owner's routes sit under `/api/projects/:slug/world/:key` (cookie only).
+
 ## Running locally as a service
 
 `pnpm service:install` (or `pnpm plania:install --service`) leaves Plania running as a service of the user who runs

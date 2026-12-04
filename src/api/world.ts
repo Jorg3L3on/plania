@@ -6,7 +6,7 @@
 //   POST /api/projects/:slug/world/:key/checks             PLA-I84-2: Plania runs the hidden checks now, old then new
 //   GET  /api/projects/:slug/world/:key/clips              PLA-I84-4: {key, on, clips, missing}: per approved behaviour Plania's latest clip
 //   GET  /api/projects/:slug/world/:key/clips/:id/:n/:side.png   one frame's old or new side (private, a day in cache)
-// No page uses them yet; they are the routes a screen page will call.
+// The delivery card's «Video de prueba» block reads the clip routes; the behaviour routes have no page yet.
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { withDb } from "../db/client.js";

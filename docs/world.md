@@ -520,4 +520,21 @@ Invented people (`src/world/people.ts`) are made on the machine with no network:
 - The verifier is the project's QA seat, started as a work-lane run with trigger `qa` and its own reason. Its prompt
   carries the world's instructions. No real `claude` run has written a scenario yet; the tests use fakes.
 - No screen page uses the owner's behaviour routes yet; the delivery card's «Grabar mi recorrido» block (PLA-I84-3) uses
-  the walk routes and the world read.
+  the walk routes and the world read, and its «Video de prueba» block (PLA-I84-4) the clip routes.
+- No real walk by the owner and no clip from a real product yet: the guided test (PLA-I84-6) is the first.
+- El Probador's own pass still runs both copies side by side; only the world's pass is one copy at a time.
+
+## Going back
+
+Main's code from before El mundo runs on a database El mundo migrated and wrote to (`test/plania1-db.test.ts` forward,
+`test/fixtures/plania1-back.check.ts` back, on main's code). The steps and what stops holding are in
+[upgrading.md](upgrading.md#upgrading-to-plania-2-el-mundo).
+
+## Open questions for the owner
+
+- The words «Lo comprobó Plania, no el que lo construyó» on the card, in place of «Lo revisó otro agente».
+- «Grabar mi recorrido» lives on the delivery card for now; the world has no page of its own.
+- A verifier's clip is kept and never shown.
+- El Probador still runs old and new side by side (only the world's pass is sequential).
+- The password rule for the `plania` database is the owner's step; turning the world on does not require it.
+- Frame files of a clip removed by a cascade stay in the capture folder until a later sweep.
