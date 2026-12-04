@@ -31,3 +31,5 @@ src/mcp/usage.ts | an English tool description for agents naming the Máquina sc
 src/mcp/writes.ts | an English error hint for agents naming «Constrúyelo»
 src/mcp/world.ts | PLA-I84-1: «Cuando yo… veo…» in propose_behaviour's description is the shape of the owner's own words the agent copies, not a sentence for the screen
 src/world/records.ts | PLA-I84-1: the « … » in the worker's prompt block quotes the owner's behaviours as written; the block itself is English
+src/world/recorder.ts | PLA-I84-3: RECORDER_JS is JavaScript run inside the browser, and the secret-field rule lists Spanish field names (contraseña, clave, código, tarjeta) as detector data; no sentence
+src/world/replay.ts | PLA-I84-3: stepScript is JavaScript run inside the browser (finding a step's target by its accessible name); no sentence
