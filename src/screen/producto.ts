@@ -22,6 +22,7 @@ import { branchHead } from "../mcp/branches.js";
 import { ST } from "../state/status.js";
 import { isPlaniaResult, proofOf, sameCommit } from "../world/records.js";
 import { worldOn } from "../world/settings.js";
+import { projectPeople } from "../world/simulated.js";
 import { countingResults, supersededIds, walkOfScenario } from "../world/walk-rules.js";
 import { mapLine, worstColor, type MapBehaviourFacts, type MapChangeFacts, type MapColor, type MapRead, type MapReason, type PartFacts } from "../../ui/src/lib/producto.js";
 
@@ -159,9 +160,12 @@ export async function productMap(db: Db, now = new Date()): Promise<MapRead> {
       if (root.goalId) byGoal.set(root.goalId, [...(byGoal.get(root.goalId) ?? []), placed]);
     }
 
-    const parts: PartFacts[] = [...byRoot.entries()].map(([id, placed]) => partOf(id, "part", tasks.get(id)!.title, placed, clips));
+    // PLA-I86-8: the simulated users' number per part, beside the colour, never in it.
+    const people = await projectPeople(db, p.id);
+    const withPeople = (part: PartFacts): PartFacts => ({ ...part, people: people.get(part.id) ?? null });
+    const parts: PartFacts[] = [...byRoot.entries()].map(([id, placed]) => withPeople(partOf(id, "part", tasks.get(id)!.title, placed, clips)));
     const goals = await db.select().from(goalsT).where(and(eq(goalsT.projectId, p.id), ne(goalsT.status, "dropped"))).orderBy(asc(goalsT.position));
-    for (const g of goals) parts.push(partOf(g.id, "goal", g.title, byGoal.get(g.id) ?? [], clips));
+    for (const g of goals) parts.push(withPeople(partOf(g.id, "goal", g.title, byGoal.get(g.id) ?? [], clips)));
     const [logo] = await db.select({ id: projectLogos.id }).from(projectLogos).where(and(eq(projectLogos.projectId, p.id), eq(projectLogos.active, true))).limit(1);
     if (logo) parts.push(partOf(`marca-${p.id}`, "marca", "", [], clips));
     if (parts.length) out.projects.push({ slug: p.slug, title: mapLine(p.title), parts });

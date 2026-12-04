@@ -173,7 +173,9 @@ test("I86-1: the kit defines the four functions: a prompt each, a short allow-li
   for (const t of VERIFIER_TOOLS) assert.ok(!defs.worker!.tools.includes(t), `worker: ${t}`);
   for (const t of ["open_pr", "finish", "start", "claim", "add_result"]) assert.ok(!defs.verifier!.tools.includes(t), `verifier: ${t}`);
   // PR #21's tender: no create_task yet (step 19 adds it).
-  for (const t of ["open_pr", "finish", "start", "claim", "create_task", ...VERIFIER_TOOLS]) assert.ok(!defs.tender!.tools.includes(t), `tender: ${t}`);
+  // PLA-I86-8: the tender proposes documents' corrections and tidy-ups as ordinary tickets (create_task), never more.
+  for (const t of ["open_pr", "finish", "start", "claim", ...VERIFIER_TOOLS]) assert.ok(!defs.tender!.tools.includes(t), `tender: ${t}`);
+  assert.ok(defs.tender!.tools.includes("create_task"), "tender: create_task, for its proposals");
   // PLA-I86-1 (00-macbook M3): the verifier's own result is a note beside the result Plania measures, never the proof.
   assert.match(fns.functionPrompt("verifier")!.markdown, /Plania measures the proof, not you/);
   assert.match(fns.functionPrompt("verifier")!.markdown, /a note beside Plania's own result, never the proof/);

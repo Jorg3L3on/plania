@@ -165,7 +165,8 @@ export const ProductoMapa = () => {
                         {m}
                       </span>
                     ))}
-                    {/* PLA-I86-8 (fork PLA-I3-19) puts the simulated users' number here (TileView.people). */}
+                    {/* PLA-I86-8: the simulated users' number, never the tile's colour. */}
+                    {t.people && <span className="pm-line pm-people">{t.people}</span>}
                   </button>
                 ))}
               </div>

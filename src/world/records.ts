@@ -30,6 +30,7 @@ import { agentRuns, behaviours, scenarioResults, scenarios, tasks, walkRepairs, 
 import { worldOn } from "./settings.js";
 import { ST } from "../state/status.js";
 import { holdsClaim, judgesAsVerifier } from "../runner/judge.js";
+import { SIMULATED_PREFIX } from "../runner/queue.js";
 
 export const BEHAVIOUR_TEXT_MAX = 500;
 export const SCENARIO_STEPS_MAX = 20;
@@ -50,6 +51,9 @@ export async function callerOf(db: Q, input: { human?: boolean; identity?: Pick<
   const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId)).limit(1);
   // PLA-I86-1: the judge rule, not the role alone: a worker function never judges, whatever role it runs as.
   if (!run || !["starting", "running"].includes(run.status) || !judgesAsVerifier(run) || run.trigger === "trial" || run.lane !== "work") return { kind: "worker" };
+  // PLA-I86-8: a simulated user's walk (work key simuser:<id>, src/runner/queue.ts) runs on the verifier's seat but never
+  // judges: its result never counts as proof of a behaviour.
+  if (run.workKey.startsWith(SIMULATED_PREFIX)) return { kind: "worker" };
   return { kind: "verifier", runId: run.id, projectId: run.projectId, taskKey: run.taskKey };
 }
 

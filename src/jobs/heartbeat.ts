@@ -17,6 +17,7 @@ import { workable } from "../state/workable.js";
 import { iso } from "../mcp/tx.js";
 import type { Job } from "./index.js";
 import { sweepProbador } from "../captures/probador.js";
+import { isTenderSeat, wakeTender } from "../runner/tender/index.js"; // PLA-I86-8
 
 // PLA-I26: on each agent's cadence, pick Ready work and wake them through their adapter.
 // Stuck agents stay on sweepStuck (src/jobs/stuck.ts). A second wake inside the cadence writes nothing.
@@ -365,9 +366,17 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
     counts.reserved = 1;
     return counts;
   }
-  const roster = await db.select({ slug: agents.slug, minutes: agents.heartbeatMinutes }).from(agents);
+  // PLA-I86-8: the whole seat, so a tender seat can be told apart (its role template) and handed to wakeTender.
+  const roster = (await db.select().from(agents)).map((a) => ({ slug: a.slug, minutes: a.heartbeatMinutes, row: a }));
   for (const row of roster) {
     if (row.minutes == null) continue;
+    // PLA-I86-8: a tender seat's cadence is the tender's own schedule: its three jobs decide what the run is asked.
+    if (isTenderSeat(row.row)) {
+      const t = await wakeTender(db, row.row, now, { git: deps?.runner?.git, env: deps?.runner?.env }).catch(() => null);
+      if (t?.kind === "queued") counts.queued += 1;
+      else counts.held += 1;
+      continue;
+    }
     const result = await wakeAgent(db, { agent: row.slug, now, trigger: "cadence" }, deps);
     if (!result.run || result.reason === "coalesced") {
       counts.held += 1;

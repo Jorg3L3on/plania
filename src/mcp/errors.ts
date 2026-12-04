@@ -232,6 +232,8 @@ export const ERRORS = {
   CAMINO_NEEDS_APPROVAL: [409, "Publicar: a migration the release carries destroys or reshapes data and the owner has not approved that exact file (detail: files [{path, sha256, statements}])"],
   CAMINO_RULE_BLOCKS: [409, "Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks)"],
   CAMINO_KEY_STORE: [409, "camino: the keychain (or the 0600 file) did not take the key; nothing else changed"],
+  // PLA-I86-8 (fork PLA-I3-19): usuarios simulados.
+  SIMULATED_USER_ONLY: [403, "only the live run Plania started for a simulated user, by its own run token, records that walk's result; every other caller is refused"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;
 
 export type ErrorCode = keyof typeof ERRORS;
