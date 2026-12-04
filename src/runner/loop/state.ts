@@ -6,9 +6,9 @@
 //
 // Written for Postgres, not ported: the fork's reads went one ticket at a time (and later read tables whole), because
 // its store had no join. The workable parts are upstream's SQL fragments (src/state/workable.ts) read as columns.
-import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { agentRuns, agents as agentsTable, behaviours, events, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
+import { agentRuns, agents as agentsTable, behaviours, events, goals as goalsTable, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
 import { DISMISSED_ANSWER } from "../../mcp/questions.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
@@ -44,6 +44,13 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     .where(eq(events.type, "project.runs_resumed"))
     .groupBy(events.projectId);
   const resumed = new Map(resumedRows.map((r) => [r.projectId, ms(r.at)!]));
+  // PLA-258: when each project's newest active goal was set.
+  const goalRows = await q
+    .select({ projectId: goalsTable.projectId, at: sql<Date>`max(${goalsTable.updatedAt})` })
+    .from(goalsTable)
+    .where(and(eq(goalsTable.status, "active"), isNotNull(goalsTable.projectId)))
+    .groupBy(goalsTable.projectId);
+  const goalAt = new Map(goalRows.map((r) => [r.projectId!, ms(r.at)!]));
   const projects: LProject[] = projectRows.map((p) => ({
     id: p.id,
     slug: p.slug,
@@ -51,6 +58,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     level: p.settings.auto_accept ? 2 : p.settings.auto_accept_invisible ? 1 : 0,
     resumedAt: resumed.get(p.id) ?? null,
     nextFirst: p.settings.next_first ?? null,
+    goalAt: goalAt.get(p.id) ?? null,
   }));
 
   // 4. The runner seats (role by roleOf, as admission reads it).
@@ -67,13 +75,13 @@ async function read(q: Db, now: Date): Promise<LoopState> {
 
   // 5. Runs: every active one, and the ended ones recent enough to discharge a want. A union, so the status index serves
   // the first half; union drops the rows both halves return.
-  const runCols = { id: agentRuns.id, agentId: agentRuns.agentId, projectId: agentRuns.projectId, taskKey: agentRuns.taskKey, workKey: agentRuns.workKey, status: agentRuns.status, trigger: agentRuns.trigger, lane: agentRuns.lane, queuedAt: agentRuns.queuedAt, stopReason: agentRuns.stopReason };
+  const runCols = { id: agentRuns.id, agentId: agentRuns.agentId, projectId: agentRuns.projectId, taskKey: agentRuns.taskKey, workKey: agentRuns.workKey, status: agentRuns.status, trigger: agentRuns.trigger, lane: agentRuns.lane, queuedAt: agentRuns.queuedAt, stopReason: agentRuns.stopReason, summary: agentRuns.summary };
   const runRows = await q
     .select(runCols)
     .from(agentRuns)
     .where(inArray(agentRuns.status, [...ACTIVE_RUN]))
     .union(q.select(runCols).from(agentRuns).where(gt(agentRuns.queuedAt, since)));
-  const runs: LRun[] = runRows.map((x) => ({ id: x.id, agentId: x.agentId, projectId: x.projectId, taskKey: x.taskKey, workKey: x.workKey, status: x.status as LRunStatus, trigger: x.trigger, lane: x.lane, queuedAt: x.queuedAt.getTime(), stopReason: x.stopReason ?? null }));
+  const runs: LRun[] = runRows.map((x) => ({ id: x.id, agentId: x.agentId, projectId: x.projectId, taskKey: x.taskKey, workKey: x.workKey, status: x.status as LRunStatus, trigger: x.trigger, lane: x.lane, queuedAt: x.queuedAt.getTime(), stopReason: x.stopReason ?? null, ...(x.status === "skipped" && x.summary === "skipped: no goal" ? { noGoal: true } : {}) }));
   // A runner session names its run by the first hex of the run id (src/runner/run-session.ts); the newest wins a tie.
   const byQueued = [...runs].sort((a, b) => b.queuedAt - a.queuedAt).map((run) => ({ run, hex: run.id.replace(/-/g, "") }));
   const runOfSession = (sessionId: string | null | undefined): LRun | null => {

@@ -319,6 +319,7 @@ export const stageReached = (stage: OrderStage | undefined) => (stage ? STAGES.f
 // NEWPROJ-5: starting, the ask answered before the PO's run started (src/api/company-actions.ts askPo).
 export function askText(r: AskResult, language: Language = getLanguage()): string {
   const w = W(language);
+  if (r.hold === "no_goal") return w.sentWhy(w.woke.no_goal!);
   if (r.woke) return r.woke.woke ? w.sentOnIt : w.sentWhy(w.woke[r.woke.reason] ?? r.woke.summary ?? r.woke.reason);
   return r.wake === "queued" ? w.sentTurn : r.wake === "busy" ? w.sentBusy : w.sentLater;
 }

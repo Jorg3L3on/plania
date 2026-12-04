@@ -521,7 +521,7 @@ export type ConsultaView = {
   /** PLA-69: why a queued question waits, when the runner holds it. */
   held?: string | null;
 };
-export type AskResult = { key: string; title: string; po: string; mode?: AskMode; consulta?: string; wake: "queued" | "busy" | "off"; woke: { woke: boolean; reason: string; ticket: string | null; summary: string } | null };
+export type AskResult = { key: string; title: string; po: string; mode?: AskMode; consulta?: string; wake: "queued" | "busy" | "off"; woke: { woke: boolean; reason: string; ticket: string | null; summary: string } | null; hold?: "no_goal" };
 // PLA-I54-1: one of the owner's ideas taking shape, a capsule in the floor's tube (src/api/company-pedidos.ts).
 export type PedidoStop = "buzon" | "entendido" | "investigacion" | "diseno" | "plan" | "lista";
 export type PedidoState = "espera" | "trabajando" | "quieta" | "cola" | "valvula";
