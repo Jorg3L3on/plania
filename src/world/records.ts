@@ -17,13 +17,15 @@
 // other runs and connections with no token alike, is a worker for what they may read.
 import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
-import type { BehaviourRow, Project, ScenarioOutcome, ScenarioResultRow, ScenarioRow, ScenarioVersion, Task } from "../db/schema.js";
+import type { Actor, BehaviourRow, Project, ScenarioOutcome, ScenarioResultRow, ScenarioRow, ScenarioVersion, Task, WalkRepairRow, WalkRow, WalkStepData } from "../db/schema.js";
+import { stepLine } from "../../ui/src/lib/walk.js";
+import { countingResults, supersededIds, walkOfScenario } from "./walk-rules.js";
 import { ToolError } from "../mcp/errors.js";
 import { findProject, requireTask } from "../mcp/queries.js";
 import { writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { emitDomainEvent } from "../store/domain-events.js";
 import { and, asc, eq, notExists, sql } from "drizzle-orm";
-import { agentRuns, behaviours, scenarioResults, scenarios, tasks } from "../db/schema.js";
+import { agentRuns, behaviours, scenarioResults, scenarios, tasks, walkRepairs, walks } from "../db/schema.js";
 import { worldOn } from "./settings.js";
 import { ST } from "../state/status.js";
 
@@ -49,7 +51,7 @@ export async function callerOf(db: Q, input: { human?: boolean; identity?: Pick<
 }
 
 /** A verifier on this project (and on this ticket, when its run has one), or VERIFIER_ONLY. */
-function verifierFor(caller: Caller, p: Project, t: Task): Extract<Caller, { kind: "verifier" }> {
+export function verifierFor(caller: Caller, p: Project, t: Task): Extract<Caller, { kind: "verifier" }> {
   if (caller.kind !== "verifier" || caller.projectId !== p.id || (caller.taskKey !== null && caller.taskKey !== t.key)) {
     throw new ToolError("VERIFIER_ONLY", { key: t.key, hint: "hidden scenarios are written and judged by the QA lane's own run; build to the behaviours instead (list_behaviours)" });
   }
@@ -62,8 +64,10 @@ const requireWorld = (p: Project) => {
 
 // ---- Reading the state of a ticket's behaviours
 
-export type ScenarioProof = "proven" | "passes_on_old" | "failing" | "unproven";
-export type BehaviourStatus = "waiting_owner" | "waiting_scenarios" | "unproven" | "failing" | "not_proof" | "proven" | "retired";
+// PLA-I84-3: needs_review (a walk Plania could not replay on the new version, «sin revisar») and superseded (replaced by
+// the owner's walk) never count as passing or as proof.
+export type ScenarioProof = "proven" | "passes_on_old" | "failing" | "unproven" | "needs_review" | "superseded";
+export type BehaviourStatus = "waiting_owner" | "waiting_scenarios" | "unproven" | "failing" | "not_proof" | "proven" | "needs_review" | "retired";
 
 const latest = (rows: ScenarioResultRow[], version: ScenarioVersion): ScenarioResultRow | undefined =>
   rows.filter((r) => r.version === version).sort((a, b) => b.at.getTime() - a.at.getTime())[0];
@@ -93,19 +97,32 @@ export function proofOf(results: ScenarioResultRow[], versions?: Versions | null
 export function statusOf(b: BehaviourRow, proofs: ScenarioProof[]): BehaviourStatus {
   if (b.state === "retired") return "retired";
   if (b.state === "proposed") return "waiting_owner";
-  if (!proofs.length) return "waiting_scenarios";
-  if (proofs.includes("failing")) return "failing";
-  if (proofs.includes("proven")) return "proven";
-  if (proofs.every((x) => x === "passes_on_old")) return "not_proof";
+  const live = proofs.filter((x) => x !== "superseded"); // PLA-I84-3: replaced scenarios are history only
+  if (!live.length) return "waiting_scenarios";
+  if (live.includes("failing")) return "failing";
+  if (live.includes("proven")) return "proven";
+  if (live.includes("needs_review")) return "needs_review";
+  if (live.every((x) => x === "passes_on_old")) return "not_proof";
   return "unproven";
 }
 
-type Loaded = { behaviours: BehaviourRow[]; scenarios: ScenarioRow[]; results: ScenarioResultRow[] };
+type Loaded = { behaviours: BehaviourRow[]; scenarios: ScenarioRow[]; results: ScenarioResultRow[]; walks: WalkRow[]; repairs: WalkRepairRow[] };
 async function loadFor(db: Q, taskId: string): Promise<Loaded> {
   const b = await db.select().from(behaviours).where(eq(behaviours.taskId, taskId)).orderBy(asc(behaviours.createdAt));
   const s = await db.select().from(scenarios).where(eq(scenarios.taskId, taskId)).orderBy(asc(scenarios.createdAt));
   const results = await db.select().from(scenarioResults).where(eq(scenarioResults.taskId, taskId)).orderBy(asc(scenarioResults.at));
-  return { behaviours: b, scenarios: s, results };
+  // PLA-I84-3: saved walks decide which scenarios are superseded or «sin revisar»; repairs are shown to the owner.
+  const walksSaved = await db.select().from(walks).where(and(eq(walks.taskId, taskId), eq(walks.state, "saved")));
+  const repairs = walksSaved.length ? await db.select().from(walkRepairs).where(eq(walkRepairs.taskId, taskId)).orderBy(asc(walkRepairs.at)) : [];
+  return { behaviours: b, scenarios: s, results, walks: walksSaved, repairs };
+}
+
+/** PLA-I84-3: one scenario's standing, with the owner's walks applied (src/world/walk-rules.ts). */
+function proofWithWalks(l: Loaded, s: ScenarioRow, superseded: Set<string>, versions?: Versions | null): ScenarioProof {
+  if (superseded.has(s.id)) return "superseded";
+  const w = walkOfScenario(l.walks, s.id);
+  if (w?.review === "needs_review") return "needs_review";
+  return proofOf(countingResults(l.results.filter((x) => x.scenarioId === s.id), w), versions);
 }
 
 export type BehaviourView = {
@@ -120,21 +137,49 @@ export type BehaviourView = {
     steps: string[];
     check: string;
     proof: ScenarioProof;
+    superseded?: boolean;
+    walk?: WalkView;
     results: { version: ScenarioVersion; commit: string; passed: boolean; by: "plania" | "verifier"; outcome: ScenarioOutcome | null; exit_code: number | null; tail: string | null; lane: string | null; note: string | null; at: string }[];
   }[];
 };
 
+// PLA-I84-3: a walk-made scenario's walk, for the verifier (to repair it) and the owner (with every repair).
+export type WalkView = {
+  id: string;
+  steps: WalkStepData[];
+  lines: string[];
+  review: WalkRow["review"];
+  review_step: number | null;
+  stripped: number;
+  repairs: { step: number; before: WalkStepData; after: WalkStepData; before_line: string; after_line: string; note: string | null; by: Actor; run_id: string | null; at: string }[];
+};
+
+const walkView = (w: WalkRow, repairs: WalkRepairRow[]): WalkView => ({
+  id: w.id,
+  steps: w.steps,
+  lines: w.steps.map((x) => stepLine(x)),
+  review: w.review,
+  review_step: w.reviewStep,
+  stripped: w.stripped,
+  repairs: repairs
+    .filter((r) => r.walkId === w.id)
+    .map((r) => ({ step: r.step, before: r.before, after: r.after, before_line: stepLine(r.before), after_line: stepLine(r.after), note: r.note, by: r.actor, run_id: r.runId, at: r.at.toISOString() })),
+});
+
 function views(l: Loaded, withHidden: boolean, versions?: Versions | null): BehaviourView[] {
+  const superseded = supersededIds(l.walks);
   return l.behaviours.map((b) => {
     const mine = l.scenarios.filter((s) => s.behaviourId === b.id);
-    const proofs = mine.map((s) => proofOf(l.results.filter((x) => x.scenarioId === s.id), versions));
-    const v: BehaviourView = { id: b.id, text: b.text, state: b.state, status: statusOf(b, proofs), scenarios: mine.length };
+    const proofs = mine.map((s) => proofWithWalks(l, s, superseded, versions));
+    const v: BehaviourView = { id: b.id, text: b.text, state: b.state, status: statusOf(b, proofs), scenarios: mine.filter((s) => !superseded.has(s.id)).length };
     if (withHidden) {
       v.hidden = mine.map((s, i) => ({
         id: s.id,
         steps: s.steps,
         check: s.check,
         proof: proofs[i]!,
+        ...(superseded.has(s.id) ? { superseded: true } : {}),
+        ...(walkOfScenario(l.walks, s.id) ? { walk: walkView(walkOfScenario(l.walks, s.id)!, l.repairs) } : {}),
         results: l.results
           .filter((x) => x.scenarioId === s.id)
           .sort((a, b2) => a.at.getTime() - b2.at.getTime())
@@ -361,6 +406,8 @@ export async function worldBlock(db: Q, input: { project: Pick<Project, "id" | "
       `This change's approved behaviours, in the owner's words. For each one with no scenario, write one before the build starts: write_scenario {project: "${input.project.slug}", key: "${t.key}", behaviour_id, steps, check}. Steps are the intent in plain lines; check is one fixed command that exits 0 when the behaviour holds. The builder never sees either.`,
       "Plania runs each check itself, old then new, walled: on the old version (the commit the change branched from) right after you write it, and on both inside finish. The check runs from a scratch folder of its own with PLANIA_WORLD_URL (the app), PLANIA_WORLD_CHECKOUT (the copy's code), PLANIA_WORLD_VERSION and the copy's own database variable; it may read the copy, write only its folder, reach only this machine. A scenario that passes on the old version proves nothing: write one that fails there.",
       "list_behaviours shows Plania's results and their last lines; when a check errors or passes on old, write a better scenario. open_world {project, key, version: \"old\" | \"new\"} lets you try a check by hand (close_world after); what you record with record_scenario_result is a note, never proof.",
+      // PLA-I84-3: walk-made scenarios.
+      `A scenario whose check starts with "plania:replay-walk" is the owner's own walk: Plania replays its steps itself (list_behaviours gives them, by role and visible name, under walk). When a step's target is gone on the new version the walk shows as needing review: if the same intent moved (a renamed button, a new label), repair that one step with repair_walk_step {project, scenario_id, step, after} (every repair is shown to the owner; Plania replays both versions again), never by changing what the behaviour says. record_walk_replay is a note, never proof.`,
       ...approved.map((b) => `- [${b.id}] «${b.text}»: ${b.status}`),
     ].join("\n");
   }
