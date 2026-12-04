@@ -60,3 +60,4 @@ The files, rules and tests that hold the decision in place.
 | [0016](0016-night-missions-are-a-code-cycle-inside-a-share.md) | Night missions are a cycle in code, inside a weekly share the owner sets, with the MacBook kept awake only while one works |
 | [0017](0017-sketches-are-a-lane-of-their-own-that-touches-nothing-real.md) | Sketches are a lane of their own, and a sketch run is built to touch nothing real |
 | [0018](0018-the-product-map-is-a-read-over-scenario-results.md) | The product map is a read over Plania's own scenario results, and a part is an initiative |
+| [0020](0020-pensarlo-mejor-is-a-procedure-in-code.md) | «Pensarlo mejor» is a procedure in code, with caps the owner does not raise |

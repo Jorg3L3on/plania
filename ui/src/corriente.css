@@ -3443,3 +3443,18 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
 .tn-stop { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--cor-line-strong); border-radius: 10px; background: transparent; }
 .tn-stop:hover:not(:disabled) { border-color: rgba(255, 122, 122, .55); color: var(--cor-text); }
 @media (max-width: 1100px) { .tn { grid-template-columns: 1fr; } }
+/* PLA-I86-5: «Pensarlo mejor», its panel in the step ficha (pensarlo.tsx). */
+.cor-pensar { display: grid; gap: 12px; }
+.cor-pensar-help { margin: 0; max-width: 72ch; }
+.cor-pensar-last { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; flex-wrap: wrap; }
+.cor-pensar-last .cor-ellipsis { min-width: 0; flex: 1 1 200px; }
+.cor-pensar-link { color: var(--cor-violet-2); text-decoration: underline; text-underline-offset: 3px; }
+.cor-pensar-off { margin: 0; }
+.cor-pensar-form { display: grid; gap: 10px; }
+.cor-pensar-field { display: grid; gap: 4px; font-size: 13px; }
+.cor-pensar-field .cor-textarea { width: 100%; min-width: 0; min-height: 0; }
+.cor-pensar-sides { display: flex; flex-wrap: wrap; gap: 6px 16px; border: 0; padding: 0; margin: 0; font-size: 13px; }
+.cor-pensar-sides legend { width: 100%; padding: 0 0 4px; }
+.cor-pensar-side { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+.cor-pensar-actions { display: flex; gap: 8px; }
+.cor-pensar-skel { height: 120px; }

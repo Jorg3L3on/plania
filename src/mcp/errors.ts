@@ -142,6 +142,11 @@ export const ERRORS = {
   QUOTA_EXCEEDED: [409, "consume would pass the daily quota (detail: limit, used, remaining)"],
   FOOTPRINT_HELD: [409, "another live session declared this footprint, or releasing one you did not declare (detail: holder, purpose)"],
   RESOURCE_HELD: [409, "another session holds the resource (detail: holder, lease_until, purpose)"],
+  // PLA-I86-5 (fork PLA-I3-16, «Pensarlo mejor», docs/deliberate.md): drafts, a critic and a judge for a step that cannot be undone.
+  DELIBERATE_BELOW_ALWAYS: [409, "deliberate: the ticket's work is not at «Siempre» (detail: kind, level); only work that always asks the owner may use it"],
+  DELIBERATE_CAP: [409, "deliberate: a cap stops this use before any run starts (detail: cap runs_per_use or uses_per_week, limit, asked or used)"],
+  DELIBERATE_FORBIDDEN: [403, "deliberate: only the owner's screen, or a planner's run on its own ticket, may start a use; a worker, a verifier, another run or an agent token is refused"],
+  DELIBERATE_OPEN: [409, "deliberate: a use is already queued or running on this ticket, or its question still waits for the owner (detail: id)"],
   DECISION_RETIRED: [409, "the decision was retired: it cannot be superseded, pinned or retired again"],
   INITIATIVE_CHILDREN_OPEN: [409, "an initiative cannot be Done or Won't do while a ticket of it is in another state (detail: open)"],
   ALREADY_ANSWERED: [409, "the question was answered already (detail: answer, answered_by)"],
