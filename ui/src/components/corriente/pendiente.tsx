@@ -105,6 +105,8 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
   const qs = plan.questions ?? [];
   const [answers, setAnswers] = useState<number[]>(qs.map((q) => q.suggested));
   const [list, setList] = useState<string[]>([...(plan.checklist ?? [])]);
+  // PLA-259: El mundo on: the order's behaviours, editable; one empty line when the PO recorded none.
+  const [bh, setBh] = useState<{ id?: string; text: string }[]>(plan.behaviours ? (plan.behaviours.length ? plan.behaviours.map((b) => ({ ...b })) : [{ text: "" }]) : []);
   const [changing, setChanging] = useState(false);
   const [text, setText] = useState("");
   const busy = acts.decisions.busy?.id === d.id;
@@ -146,6 +148,15 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
             ))}
           </div>
         )}
+        {plan.behaviours && (
+          <div data-plan-behaviours>
+            <Label>{w.behaviours}</Label>
+            {bh.map((b, i) => (
+              <input key={b.id ?? `new-${i}`} className="cor-input" value={b.text} maxLength={500} placeholder={w.behaviourEmpty} aria-label={w.behaviourItem(i + 1)} onChange={(e) => setBh((l) => l.map((v, j) => (j === i ? { ...v, text: e.target.value } : v)))} disabled={busy} />
+            ))}
+            <p className="cor-cap">{w.behavioursHint}</p>
+          </div>
+        )}
         {leg && (
           <div>
             <Label>{w.checklist}</Label>
@@ -157,7 +168,7 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
       </div>
       <div className="cor-acts">
         {d.actions.includes("empezar") && (
-          <Btn kind="primary" onClick={() => acts.decisions.decide(d, { action: "empezar", ...(leg ? { answers, checklist: list.map((c) => c.trim()) } : {}) }, "plan-empezar")} disabled={busy} data-action="empezar">
+          <Btn kind="primary" onClick={() => acts.decisions.decide(d, { action: "empezar", ...(leg ? { answers, checklist: list.map((c) => c.trim()) } : {}), ...(plan.behaviours ? { behaviours: bh.map((b) => ({ ...(b.id ? { id: b.id } : {}), text: b.text.trim() })) } : {}) }, "plan-empezar")} disabled={busy} data-action="empezar">
             {busy && acts.decisions.busy?.key === "plan-empezar" ? "…" : w.start}
           </Btn>
         )}
