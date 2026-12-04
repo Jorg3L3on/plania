@@ -19,6 +19,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Asistente | The company's chief of staff: it answers the owner in the company thread and routes work across projects. |
 | Function (planner, worker, verifier, tender) | The four seats a project can work with instead of the ten roles («Cuatro funciones»): the planner shapes and splits the work, the worker builds it, the verifier writes the hidden scenarios and reviews without having seen the build, the tender does the scheduled upkeep. |
 | Borrador (sketch) | One of up to three throwaway versions of an idea the owner asks for at once («Tres borradores»), built on a cheaper model in a sealed copy that reaches no key, no real data and nothing that lands; he keeps one with pins and the others are thrown away. Risky work and work with no screen get «Qué va a pasar» instead: what changes, the worst case and how to undo it. See docs/sketches.md. |
+| Producto (el mapa) | The new screen's map of a product: one tile per Parte, built on every read from the scenarios Plania itself proved. Nobody types it. See docs/product-map.md. |
+| Parte | One tile of the map: an initiative (or a ticket with none) whose approved behaviours it shows, named by its own title. A goal and the project's Marca are parts too. |
+| Funciona / Sin revisar / Se rompió | A part's or a behaviour's colour on the map: green when Plania's own proof passes on the code its branch is at now, red when Plania's last run of its check failed, amber for everything else. |
 
 ## The plan
 

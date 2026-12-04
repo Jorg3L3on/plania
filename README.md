@@ -1138,6 +1138,7 @@ the UI refetches what changed.
 | `POST /api/projects/:slug/questions/:id/answer` | `{ answer, decision_text? }`. Cookie only. Any `Authorization: Bearer`, or an actor in the body or a header, is refused. The stored actor is the screen actor |
 | `GET /api/export/:slug.json` | The whole project (also with an MCP token, rw or ro) |
 | `GET /api/events` | Server-sent change events |
+| `GET /api/screen/producto` | Producto's map (PLA-I86-7, read only): for each project with the world on, one tile per part (an initiative or a lone ticket, a goal, the brand) with its colour, green of total and last clip, derived on every read from Plania's own scenario results; no write route (docs/product-map.md) |
 
 ## Edge cases
 

@@ -86,7 +86,8 @@ export const sameCommit = (a: string, b: string) => a.length >= 7 && b.length >=
 
 /** PLA-I84-2: the results that count: Plania's own runs of the check that ended (never a verifier's report, never an
  * error). */
-const counting = (rows: ScenarioResultRow[]) => rows.filter((r) => r.by === "plania" && r.outcome !== "error");
+export const isPlaniaResult = (r: Pick<ScenarioResultRow, "by" | "outcome">): boolean => r.by === "plania" && r.outcome !== "error";
+const counting = (rows: ScenarioResultRow[]) => rows.filter(isPlaniaResult);
 
 /** A scenario's standing from Plania's results: proof only when its latest old result failed and its latest new one
  * passed. With versions, only results at the change's current merge base and head count: a push un-proves. */
