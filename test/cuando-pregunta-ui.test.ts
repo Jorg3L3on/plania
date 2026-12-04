@@ -138,3 +138,12 @@ test("I86-10: Ajustes mounts «Cuándo me pregunta» between Vista and Arranque"
   assert.equal(src.split("<CuandoPregunta").length - 1, 1, "mounted once");
   assert.match(src, /import \{[^}]*\bCuandoPregunta\b[^}]*\} from "\.\/cuando-pregunta(\.js)?"/);
 });
+
+test("I86-10: a landed change shows its proof clip only when one of Plania's clips still cites the latest proof", () => {
+  const clip = (current: boolean) => ({ id: "c", behaviour_id: "b", current });
+  assert.equal(ui.hasClip({ clips: [] }), false);
+  assert.equal(ui.hasClip({ clips: [clip(false)] }), false);
+  assert.equal(ui.hasClip({ clips: [clip(false), clip(true)] }), true);
+  const page = readFileSync(path.join(ROOT, "ui/src/components/corriente/cuando-pregunta.tsx"), "utf8");
+  assert.match(page, /<VideoPrueba slug=\{slug\} taskKey=\{s\.key\} heading="p" \/>/, "the clip plays inline with the delivery card's player");
+});

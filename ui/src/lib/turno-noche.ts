@@ -3,7 +3,8 @@
 // English the repo keeps beside it. The page is the «Turno de noche» section of Ajustes
 // (ui/src/components/corriente/turno-noche.tsx). The power and sleep words are new on the MacBook (00-macbook M6).
 // Pure: no "@/" imports, because node tests import this file.
-import { defineWords, words, type Language } from "./i18n.js";
+import { defineWords, getLanguage, words, type Language } from "./i18n.js";
+import { FALLBACK_LOCALES } from "./locale.js";
 
 export type MissionState = "waiting" | "working" | "verifying" | "passed" | "failed" | "stopped";
 export type NightBudgetRead = { share_pct: number; used_pct: number | null; window: "ok" | "warn" | "stopped" | "unknown"; stop: "off" | "share" | "window" | "unknown" | null };
@@ -183,9 +184,9 @@ export const canStop = (m: Pick<MissionRead, "state" | "end_reason">): boolean =
 export const powerLine = (power: Power, lang?: Language): string => words(NOCHE_WORDS, lang).power[power];
 
 /** Last night's sleeps, one line each, in the screen's clock (hh:mm). */
-export function sleepLines(slept: Slept[], tz: string, lang?: Language): string[] {
+export function sleepLines(slept: Slept[], tz: string, lang?: Language, locale = FALLBACK_LOCALES[lang ?? getLanguage()]): string[] {
   const w = words(NOCHE_WORDS, lang);
-  const hm = (iso: string) => new Intl.DateTimeFormat("es-MX", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  const hm = (iso: string) => new Intl.DateTimeFormat(locale, { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
   return slept.map((x) => (x.cause === "sleep" ? w.slept : w.stopped)(hm(x.from), hm(x.to)));
 }
 

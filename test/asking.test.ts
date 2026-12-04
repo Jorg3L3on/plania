@@ -40,7 +40,6 @@ const { behaviours, scenarios, scenarioResults, pullRequests, results, threadMes
 
 type Json = Record<string, any>;
 type Actor = import("../src/db/schema.js").Actor;
-type ClipView = import("../src/asking/clips.js").ClipView;
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
 let closeDb: () => Promise<void>;
@@ -52,10 +51,11 @@ const OLD = "a".repeat(40);
 let n = 500;
 let merges: string[][] = [];
 let draws: number[] = [];
-// El Probador's clips stand-in: there is no clips table on this branch, so each delivery's clips are kept here and
-// served through setClipsSource (the fork inserted scenarioClips rows instead).
-const clips = new Map<string, ClipView[]>();
-const clipSource = async (_db: unknown, input: { project: string; key: string }) => ({ clips: clips.get(input.key) ?? [] });
+// PLA-I84-4's clips are real here: a delivery's clip is a scenario_clips row citing the proof results, and the asking
+// levels read them through src/asking/clips.ts (Plania's own read, src/world/clips.ts). No frames are needed to hold
+// or land: only whose behaviour a clip is and whether it still cites the latest proof.
+const clipRow = (taskId: string, behaviourId: string, scenarioId: string, oldResultId: string, newResultId: string, source: "plania" | "verifier" = "plania") =>
+  db.insert(schema.scenarioClips).values({ projectId: pid, taskId, behaviourId, scenarioId, oldResultId, newResultId, source, durationMs: 1500, frames: [] } as never);
 const WORLD = { world: { on: true }, sealed: { runs: "all" } };
 const SYSTEM = { agent: "plania", session_id: "system" };
 
@@ -83,8 +83,9 @@ const newTask = async (title: string) => (await writes.createTask(db, { project:
 
 // A code ticket In review: its check done, a passing result on the PR's head, an open PR into the start branch, the
 // files it touched, and Taller's delivery message in the project thread. proven adds an approved behaviour with a
-// scenario Plania ran failing on old and passing on new; clip adds the verifier's clip of it (current unless stale).
-async function delivery(title: string, opt: { files?: string[]; cambio?: string; proven?: boolean; clip?: boolean | "stale" } = {}) {
+// scenario Plania ran failing on old and passing on new; clip adds Plania's clip of it (stale: a newer pass on new came
+// after it, so it no longer cites the latest proof; verifier: only a verifier's clip, which is never read).
+async function delivery(title: string, opt: { files?: string[]; cambio?: string; proven?: boolean; clip?: boolean | "stale" | "verifier" } = {}) {
   const num = ++n;
   const url = `https://github.com/example/micasa/pull/${num}`;
   const t = await newTask(title);
@@ -97,9 +98,10 @@ async function delivery(title: string, opt: { files?: string[]; cambio?: string;
   if (opt.proven !== false) {
     const [b] = await db.insert(behaviours).values({ projectId: pid, taskId, text: `Veo ${title}`, state: "approved", recordedBy: { agent: "owner", session_id: "web" } as Actor, approvedAt: new Date() }).returning();
     const [s] = await db.insert(scenarios).values({ projectId: pid, taskId, behaviourId: b!.id, steps: ["abrir"], check: "node check.js" }).returning();
-    await db.insert(scenarioResults).values({ projectId: pid, taskId, scenarioId: s!.id, version: "old", commit: OLD, passed: false, by: "plania", outcome: "failed" });
-    await db.insert(scenarioResults).values({ projectId: pid, taskId, scenarioId: s!.id, version: "new", commit: HEAD, passed: true, by: "plania", outcome: "passed" });
-    if (opt.clip !== false) clips.set(t.key, [{ behaviour_id: b!.id, current: opt.clip !== "stale" }]);
+    const [o] = await db.insert(scenarioResults).values({ projectId: pid, taskId, scenarioId: s!.id, version: "old", commit: OLD, passed: false, by: "plania", outcome: "failed" }).returning();
+    const [nw] = await db.insert(scenarioResults).values({ projectId: pid, taskId, scenarioId: s!.id, version: "new", commit: HEAD, passed: true, by: "plania", outcome: "passed" }).returning();
+    if (opt.clip !== false) await clipRow(taskId, b!.id, s!.id, o!.id, nw!.id, opt.clip === "verifier" ? "verifier" : "plania");
+    if (opt.clip === "stale") await db.insert(scenarioResults).values({ projectId: pid, taskId, scenarioId: s!.id, version: "new", commit: HEAD, passed: true, by: "plania", outcome: "passed", at: new Date(Date.now() + 60_000) } as never);
   }
   const [msg] = await db
     .insert(threadMessages)
@@ -151,13 +153,13 @@ before(async () => {
   // git show of a SQL file answers nothing (unread); the change's versions are the test's old and head; the random
   // source is the test's.
   setAskingDeps({ git: async () => ({ code: 1, stdout: "", stderr: "no git here" }), versions: async () => ({ old: OLD, new: HEAD }), random: () => draws.shift() ?? 0.99 });
-  setClipsSource(clipSource);
+  setClipsSource(null);
 });
 
 beforeEach(async () => {
   merges = [];
   draws = [];
-  setClipsSource(clipSource);
+  setClipsSource(null);
   // The existing automatic accept is not what these tests are about: one review per step, switches off.
   await raw.query(
     `update projects set runs_paused = (slug <> 'micasa'), settings = (settings - 'asking' - 'world' - 'sealed') || '{"auto_accept": false, "velocidad": {"revision": "por_paso"}}'::jsonb`,
@@ -334,11 +336,10 @@ test("I86-10: «Solo si falla» is not offered without the world, and a stored o
 
 // ---- Landing under «Solo si falla»
 
-test("I86-10: without El Probador's clips (production on this branch) every proven delivery holds with no_clip and nothing lands", async () => {
-  setClipsSource(null);
+test("I86-10: a proven delivery with no Plania clip (none, or only a verifier's) holds with no_clip and nothing lands", async () => {
   await setSettings({ ...WORLD, asking: { levels: { screen: "on_failure", internal: "on_failure" } } });
-  const good = await delivery("Lista con fotos sin video");
-  const internal = await delivery("Formato de horas", { cambio: "no_se_ve", files: ["src/lib/horas.ts"] });
+  const good = await delivery("Lista con fotos sin video", { clip: false });
+  const internal = await delivery("Formato de horas", { cambio: "no_se_ve", files: ["src/lib/horas.ts"], clip: "verifier" });
   const out = await sweepLevels(db);
   assert.deepEqual(out.landed, []);
   const held = Object.fromEntries(out.held.map((h) => [h.ref, h.hold]));

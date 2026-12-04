@@ -9,8 +9,8 @@
 //   - El mundo's proof rule holds for every approved behaviour, and it has at least one. The proof is Plania's own
 //     measured runs of the hidden checks (PLA-I84-2) at the change's current versions; a verifier's report is a note
 //     and never lands anything (00-macbook M3);
-//   - a verifier's clip shows every approved behaviour, citing its latest proof. The clips come with PLA-I84-4: until
-//     then src/asking/clips.ts has none and every delivery holds with no_clip;
+//   - Plania's own proof clip (PLA-I84-4) shows every approved behaviour, citing its latest proof (src/asking/clips.ts
+//     reads src/world/clips.ts): none is no_clip, an old one is clip_stale; a verifier's clip never counts;
 //   - nothing is failing: the latest result passes with no failures, CI is not failing or running, no check was
 //     waived, the photos were not taken on the wrong page;
 //   - the PR is open into the project's start branch, a pass stands on its head, and no step under it waits.

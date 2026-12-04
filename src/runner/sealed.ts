@@ -14,11 +14,12 @@
 // Not walled (docs/sealed-runs.md): hooks and MCP servers run outside the sandbox (so a sealed run carries no
 // Conexiones), loopback ports are reachable (the live database is held by the deny rules and, once the owner sets it,
 // by the password rule), and the macOS keychain. A sealed run signs in with the subscription only.
-import { chmodSync, mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { rulePath, sealedRules } from "./deny.js";
 import { claudeSignIn } from "./run-env.js";
+import { lastGoodFile } from "../ops/last-good.js";
 
 export const SEALED_MODES = ["off", "verifiers", "all"] as const;
 export type SealedMode = (typeof SEALED_MODES)[number];
@@ -110,6 +111,10 @@ export type MacWallInput = {
   shim: string;
   /** The project is Plania itself: its worktrees share the checkout's .git. */
   self: boolean;
+  /** PLA-257: every other Plania place on the Mac (planiaPlaces): denied like the checkout. */
+  others?: readonly string[];
+  /** Lists a folder's entries (tests); the real folder otherwise. */
+  list?: (dir: string) => string[];
   home?: string;
 };
 
@@ -120,24 +125,100 @@ export function macWall(input: MacWallInput): { sandbox: MacSandbox; deny: strin
   const own = input.kind === "verifier" ? scenariosDirOf(root, input.slug) : null;
   const allowRead = [...(under(input.shim, checkout) ? [input.shim] : []), ...(input.self ? [path.join(checkout, ".git")] : []), ...(own ? [own] : [])];
   const allowWrite = [path.join(input.worktreesRoot, ".plania-heavy", "slots"), ...packageCaches(home), ...(input.self ? [path.join(checkout, ".git")] : [])];
+  const others = [...(input.others ?? [])].filter((o) => o !== root && o !== checkout);
   const sandbox: MacSandbox = {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
-    filesystem: { denyRead: [root, checkout], allowRead, allowWrite },
+    filesystem: { denyRead: [root, checkout, ...others], allowRead, allowWrite },
     network: { allowLocalBinding: true, allowedDomains: [...SEALED_DOMAINS] },
   };
   assertMacWall(input.kind, sandbox, root, own);
   // A deny rule always beats an allow rule, so a verifier's rules name each other project's folder instead of the root.
   const deny =
     input.kind === "worker"
-      ? sealedRules(root, checkout)
+      ? [...sealedRules(root, checkout), ...others.flatMap((o) => placeRules(o))]
       : [
           ...input.siblings.filter((s) => s !== input.slug).flatMap((s) => [`Read(${rulePath(path.join(root, s))}/**)`]),
           `Edit(${rulePath(root)}/**)`,
           ...sealedRules(root, checkout).filter((r) => r.includes(rulePath(checkout))),
+          // A place that holds the scenarios folder (~/.plania) is named by its other entries: a Read rule on the
+          // place itself would beat the verifier's own folder (a deny rule always wins).
+          ...others.flatMap((o) => (under(root, o) ? placeEntries(o, root, input.list).flatMap((e) => placeRules(e)) : placeRules(o))),
         ];
   return { sandbox, deny };
+}
+
+const placeRules = (p: string): string[] => [`Read(${rulePath(p)}/**)`, `Edit(${rulePath(p)}/**)`];
+
+/** The entries of a place other than the one on the way to the scenarios root. */
+function placeEntries(place: string, root: string, list: ((dir: string) => string[]) | undefined): string[] {
+  let names: string[] = [];
+  try {
+    names = (list ?? ((d: string) => readdirSync(d)))(place);
+  } catch {
+    names = [];
+  }
+  return names.map((n) => path.join(place, n)).filter((e) => !under(root, e)).sort();
+}
+
+export type PlaniaPlacesInput = {
+  /** This server's checkout (serverRoot()): already denied, left out of the list. */
+  checkout: string;
+  /** The runner's worktrees folder: a place that holds it is never denied (a run works there). */
+  worktreesRoot: string;
+  env?: NodeJS.ProcessEnv;
+  home?: string;
+  /** Reads a file, null when it is missing (tests). */
+  read?: (file: string) => string | null;
+};
+
+/** The launchd service's label (src/packaging/service.ts LAUNCHD_LABEL), read here without that module. */
+const SERVICE_PLIST = ["Library", "LaunchAgents", "com.plania.server.plist"];
+
+const readOrNull = (file: string): string | null => {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/** PLA-257: every Plania place on this Mac a walled run or check may not read, beyond this server's own checkout:
+ * the folder of every other install the machine records (the launchd service's WorkingDirectory, and the root of the
+ * last good start, both the default record and this server's), and Plania's own folders in the home (~/.config/plania
+ * holds the GitHub token file and the kept test passwords; ~/.plania the capture helper and, by default, the
+ * scenarios). A second server on the same Mac (a guided test's throwaway) walled only its own checkout, so its runs
+ * could read the first install's .env. Generic: no project is named. A place that is the home folder, holds it, or
+ * holds the runner's worktrees folder is left out, so a run's own copy stays readable. */
+export function planiaPlaces(input: PlaniaPlacesInput): string[] {
+  const home = path.resolve(input.home ?? os.homedir());
+  const env = input.env ?? process.env;
+  const read = input.read ?? readOrNull;
+  const found = [path.join(home, ".config", "plania"), path.join(home, ".plania")];
+  for (const file of new Set([lastGoodFile(env), path.join(home, ".config", "plania", "last-good.json")])) {
+    const text = read(file);
+    if (!text) continue;
+    try {
+      const root = (JSON.parse(text) as { root?: unknown }).root;
+      if (typeof root === "string") found.push(root);
+    } catch {
+      // A broken record names no install.
+    }
+  }
+  const plist = read(path.join(home, ...SERVICE_PLIST));
+  const dir = plist?.match(/<key>WorkingDirectory<\/key>\s*<string>([^<]+)<\/string>/)?.[1];
+  if (dir) found.push(dir.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&"));
+  const checkout = path.resolve(input.checkout);
+  const worktrees = path.resolve(input.worktreesRoot);
+  const out = new Set<string>();
+  for (const f of found) {
+    if (!path.isAbsolute(f)) continue;
+    const p = path.resolve(f);
+    if (p === checkout || under(home, p) || under(worktrees, p)) continue;
+    out.add(p);
+  }
+  return [...out].sort();
 }
 
 /** null when a sealed run may start with this sign-in; the subscription only (CLAUDE_CODE_OAUTH_TOKEN from

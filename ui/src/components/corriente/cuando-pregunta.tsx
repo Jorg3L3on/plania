@@ -9,9 +9,11 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ajustesWords } from "@/lib/ajustes";
 import { words } from "@/lib/i18n";
+import { LOCALE } from "@/lib/locale";
 import {
   CUANDO_WORDS,
   FREE_KINDS,
+  hasClip,
   PRESETS,
   stopsOf,
   kindRows,
@@ -26,6 +28,7 @@ import {
   type WorkKind,
 } from "@/lib/cuando-pregunta";
 import { Logo, ReadError } from "./parts";
+import { VideoPrueba } from "./video-prueba";
 
 const LOCK = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -139,7 +142,7 @@ const Costo = ({ k, label, onClose }: { k: KindRead; label: string; onClose: () 
   const w = words(CUANDO_WORDS);
   const row = kindRows({ kinds: [k] } as AskingRead)[0]!;
   const known = Object.values(k.price.per_accepted).filter((x): x is number => x !== null);
-  const total = known.length ? w.tokens(new Intl.NumberFormat(w.locale).format(known.reduce((a, b) => a + b, 0))) : w.noPrice;
+  const total = known.length ? w.tokens(new Intl.NumberFormat(LOCALE).format(known.reduce((a, b) => a + b, 0))) : w.noPrice;
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const away = (e: MouseEvent) => {
@@ -252,6 +255,8 @@ const Entradas = ({ slug, title, world }: { slug: string; title: string; world: 
   const reels = useQueries({ queries: days.map((d) => ({ queryKey: ["asking-reel", slug, d], queryFn: () => api.askingReel(slug, d) })) });
   const [day, setDay] = useState(0);
   const [gone, setGone] = useState<string | null>(null);
+  // PLA-I86-10: the sample row whose proof clip is playing (Plania's own, PLA-I84-4), at most one.
+  const [open, setOpen] = useState<string | null>(null);
   const seen = useMutation({
     mutationFn: (id: string) => api.askingSeen(slug, id),
     onMutate: (id) => setGone(id),
@@ -262,8 +267,8 @@ const Entradas = ({ slug, title, world }: { slug: string; title: string; world: 
     onError: () => void toast(w.saveFailed),
   });
   const items = sample.data?.changes ?? [];
-  const label = (n: number) => (n === 0 ? w.days.today : n === 1 ? w.days.yesterday : new Intl.DateTimeFormat(w.locale, { weekday: "short" }).format(daysBack(n)).replace(".", "").replace(/^./, (c) => c.toUpperCase()));
-  const long = (n: number) => new Intl.DateTimeFormat(w.locale, { day: "numeric", month: "long" }).format(daysBack(n));
+  const label = (n: number) => (n === 0 ? w.days.today : n === 1 ? w.days.yesterday : new Intl.DateTimeFormat(LOCALE, { weekday: "short" }).format(daysBack(n)).replace(".", "").replace(/^./, (c) => c.toUpperCase()));
+  const long = (n: number) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "long" }).format(daysBack(n));
   const list: LandedChange[] = reels[day]?.data?.changes ?? [];
   const ago = (iso: string) => w.ago(Math.round((Date.now() - new Date(iso).getTime()) / 3_600_000));
   return (
@@ -275,9 +280,10 @@ const Entradas = ({ slug, title, world }: { slug: string; title: string; world: 
       <div className="cp-sample">
         {items.length ? (
           items.map((s) => {
-            const clip = s.clips.find((c) => c.current && c.url)?.url;
+            const clip = hasClip(s);
+            const playing = open === s.id;
             return (
-              <div key={s.id} className={`cp-item${gone === s.id ? " gone" : ""}`} data-landed={s.id}>
+              <div key={s.id} className={`cp-item${gone === s.id ? " gone" : ""}${playing ? " open" : ""}`} data-landed={s.id}>
                 <Logo slug={slug} title={title} size="sm" />
                 <div className="tx">
                   <b title={s.title}>{s.title}</b>
@@ -286,13 +292,24 @@ const Entradas = ({ slug, title, world }: { slug: string; title: string; world: 
                   </span>
                 </div>
                 <div className="acts">
-                  <a className="cp-mini" href={clip ?? s.pr_url} target="_blank" rel="noreferrer" data-video={s.id}>
-                    {clip ? w.video : w.pr}
-                  </a>
+                  {clip ? (
+                    <button type="button" className="cp-mini" aria-expanded={playing} aria-controls={`cp-clip-${s.id}`} onClick={() => setOpen(playing ? null : s.id)} data-video={s.id}>
+                      {w.video}
+                    </button>
+                  ) : (
+                    <a className="cp-mini" href={s.pr_url} target="_blank" rel="noreferrer" data-video={s.id}>
+                      {w.pr}
+                    </a>
+                  )}
                   <button type="button" className="cp-mini pri" data-seen={s.id} disabled={seen.isPending} onClick={() => seen.mutate(s.id)}>
                     {w.seen}
                   </button>
                 </div>
+                {playing && (
+                  <div className="cp-clip" id={`cp-clip-${s.id}`} data-clip-de={s.key}>
+                    <VideoPrueba slug={slug} taskKey={s.key} heading="p" />
+                  </div>
+                )}
               </div>
             );
           })

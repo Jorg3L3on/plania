@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { Ajustes as AjustesRead } from "@/lib/ajustes";
 import { words } from "@/lib/i18n";
+import { LOCALE } from "@/lib/locale";
 import { ATTEMPT_CHOICES, HOURS, NOCHE_WORDS, canStop, missionLines, powerLine, shareChoices, shareLine, sleepLines, withNight, type NightRead } from "@/lib/turno-noche";
 import { Falla, Seccion, useGuardar } from "./ajustes";
 import { ReadError } from "./parts";
@@ -63,7 +64,7 @@ export function TurnoNoche({ a }: { a: AjustesRead }) {
           )}
           {r.slept.length > 0 && (
             <ul className="tn-sleeps" data-noche="dormida">
-              {sleepLines(r.slept, browserTz()).map((line, i) => (
+              {sleepLines(r.slept, browserTz(), undefined, LOCALE).map((line, i) => (
                 <li key={i}>{line}</li>
               ))}
             </ul>

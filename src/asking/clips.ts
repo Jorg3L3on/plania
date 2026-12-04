@@ -1,23 +1,28 @@
-// PLA-I86-10: where «Cuándo me pregunta» reads a delivery's proof clips (El Probador's clips, fork PLA-I3-10, which is
-// PLA-I84-4 here). That step is not on this branch yet, so there are no clips: every approved behaviour reads as having
-// none, and the landing check holds every delivery with no_clip. Nothing lands by itself until the clips exist. When
-// PLA-I84-4 merges into plania2-mundo and on here, this file becomes a call to its clipsRead (the note on PLA-I86-2
-// and PLA-I86-10 says so).
+// PLA-I86-10: where «Cuándo me pregunta» reads a delivery's proof clips: Plania's own clips from PLA-I84-4 (Video de
+// prueba, src/world/clips.ts). Only Plania's clips are read there (a verifier's clip is a note, never proof), and each
+// says whether it still shows the behaviour's latest proof (current). The landing check holds a delivery with no_clip
+// when an approved behaviour has none, and with clip_stale when its clip is not current.
 import type { Db } from "../db/client.js";
+import { clipsRead as worldClipsRead } from "../world/clips.js";
 
-export type ClipView = { behaviour_id: string; current: boolean; [k: string]: unknown };
+// The part of a clip the asking levels read: whose behaviour it is, whether it is still the latest proof, and its id
+// for the page (which plays it with the delivery card's player, ui/src/components/corriente/video-prueba.tsx).
+export type ClipView = { id: string; behaviour_id: string; current: boolean };
 export type ClipsRead = { clips: ClipView[] };
 
-/** Whether this branch can read clips at all. False until PLA-I84-4 is here. */
-export const CLIPS_AVAILABLE = false;
-
 type ClipsSource = (db: Db, input: { project: string; key: string }) => Promise<ClipsRead>;
-let source: ClipsSource | null = null;
-/** Tests stand in for El Probador's clips (null puts the empty source back); production never calls this. */
+
+/** Plania's own clips of a ticket, from PLA-I84-4's read. A project with the world off has none. */
+export const planiaClips: ClipsSource = async (db, input) => ({
+  clips: (await worldClipsRead(db, input)).clips.map((c) => ({ id: c.id, behaviour_id: c.behaviour_id, current: c.current })),
+});
+
+let source: ClipsSource = planiaClips;
+/** Tests stand in for the clips (null puts Plania's own read back). */
 export const setClipsSource = (fn: ClipsSource | null): void => {
-  source = fn;
+  source = fn ?? planiaClips;
 };
 
 export async function clipsRead(db: Db, input: { project: string; key: string }): Promise<ClipsRead> {
-  return source ? source(db, input) : { clips: [] };
+  return source(db, input);
 }
