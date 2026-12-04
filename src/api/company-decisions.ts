@@ -417,13 +417,30 @@ export function evidenceRow<R extends { verdict: string; counts: { pass?: number
   return rows.find((r) => r.verdict === "pass" && counted(r)) ?? latest;
 }
 
+/** PLA-266 (guided test): whether the shown result's failures hold Aceptar. A failed verdict always holds. A pass that
+ * still counted failures (the builder's full run, red in files the change does not touch) holds only until the
+ * project's own checker passes the same commit: QA's newer «verify» pass. Before, that pass counted no tests, so the
+ * builder's 4 unrelated timeouts held the card for good («La última prueba falló») while QA, the hidden scenario and
+ * the before/after had all passed. The counts stay on the card either way. Rows are newest first. */
+export function failuresHold<R extends { verdict: string; kind: string; commit: string | null; counts: { pass?: number; fail?: number } | null }>(rows: R[], shown: R | null): boolean {
+  if (!shown) return false;
+  if (shown.verdict === "fail") return true;
+  if ((shown.counts?.fail ?? 0) === 0) return false;
+  const at = rows.indexOf(shown);
+  const newer = at < 0 ? [] : rows.slice(0, at);
+  return !newer.some((r) => r.kind === "verify" && r.verdict === "pass" && (!r.commit || !shown.commit || r.commit === shown.commit));
+}
+
 // PLA-I36-10: what a finished piece of work shows before Aceptar: its checks and CI, the latest result (pass and
 // fail counts), how many files the PR changes, the project's preview, and why accepting is held (null: it is not).
 async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: string | null) {
   const checks = await evidenceOf(db, t, prUrl);
   let evidence: DecisionEvidence | null = null;
+  let failing = false;
   if (t) {
-    const r = evidenceRow(await db.select().from(results).where(eq(results.taskId, t.id)).orderBy(desc(results.createdAt)).limit(20));
+    const rows = await db.select().from(results).where(eq(results.taskId, t.id)).orderBy(desc(results.createdAt)).limit(20);
+    const r = evidenceRow(rows);
+    failing = failuresHold(rows, r);
     if (r) evidence = { verdict: r.verdict, kind: r.kind, cite: cut(clean(r.cite), 200), pass: r.counts?.pass ?? null, fail: r.counts?.fail ?? null, at: r.createdAt.toISOString() };
   }
   const url = prUrl ?? t?.prUrl ?? null;
@@ -440,7 +457,7 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
       ? w.holdFailing
       : checks && checks.open > 0
         ? w.holdChecks(checks.open)
-        : evidence?.verdict === "fail" || (evidence?.fail ?? 0) > 0
+        : failing
           ? w.holdLastFailed
           : checks?.ci === "pending"
             ? w.holdRunning
@@ -602,10 +619,15 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
   // One card per ticket: rows come newest first, so an open message whose ticket already has a card (a newer
   // delivery, or one already accepted or sent back) is the same delivery said again and is left out.
   const carded = new Set<string>();
-  for (const { m, projectId } of rows) {
+  for (const { m, projectId: threadProject } of rows) {
     if (skip.has(m.id)) continue;
-    const p = projectId ? slugById.get(projectId) : undefined;
     const link = m.links.find((l) => l.kind === "ticket" || l.kind === "idea");
+    // PLA-266 (guided test): a message in the company thread (no project), such as the Asistente's «apliqué tus
+    // respuestas» on a step In review, belongs to its ticket's project. Read with no project, it slipped past the one
+    // card per ticket rule and found no ticket, so it became a second delivery card with no evidence and no hold:
+    // an Aceptar that skipped the held one.
+    const projectId = threadProject ?? (link ? (inReview.find((t) => t.key === link.ref)?.projectId ?? null) : null);
+    const p = projectId ? slugById.get(projectId) : undefined;
     const card = link ? `${projectId ?? ""}/${link.ref}` : null;
     if (!m.actionState && card && carded.has(card)) continue;
     let actions: MessageAction[] = [];
