@@ -60,6 +60,7 @@ import { setTask } from "../mcp/writes.js";
 import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { enqueueWake, serviceAgent } from "./events.js";
 import { loadSettings } from "./limits.js";
+import { judgeRefusal } from "./judge.js";
 import { modelFor, type QaSettings } from "./qa-settings.js";
 import { oneLine, queueRetro } from "./retro.js";
 import { canStart, type RunnerDeps } from "./runner.js";
@@ -91,6 +92,7 @@ export const QA_WORDS = defineWords({
     noCommit: "No se pudo leer el commit de la entrega",
     behindPr: (commit: string) => `La copia de trabajo no llega al commit del PR (${commit})`,
     noReport: "QA terminó sin su informe",
+    notJudge: "La revisión la hizo quien construyó la entrega o alguien que no comprueba, y no cuenta",
     reviewFailed: (why: string) => `La revisión falló (${why})`,
     failCount: (fail: number, total: number) => `: ${fail} de ${total} fallan`,
     timedOut: ": no terminó a tiempo",
@@ -141,6 +143,7 @@ export const QA_WORDS = defineWords({
     noCommit: "Could not read the delivery's commit",
     behindPr: (commit: string) => `The working copy does not reach the PR's commit (${commit})`,
     noReport: "QA ended without its report",
+    notJudge: "The review was made by whoever built the delivery or by someone who does not check, and it does not count",
     reviewFailed: (why: string) => `The review failed (${why})`,
     failCount: (fail: number, total: number) => `: ${fail} of ${total} fail`,
     timedOut: ": did not finish in time",
@@ -715,6 +718,12 @@ async function driveReview(db: Db, lane: QaLane, p: Project, t: Task, qa: Agent,
     await db.update(qaLanes).set({ runId: null, hold: cut(run.summary, 300) }).where(eq(qaLanes.id, lane.id));
     return "held";
   }
+  // PLA-I3-12 (PLA-I86-1): a verdict counts only from a run that may judge this change: a verifier (never a worker,
+  // whatever queued it), and never the run that holds the ticket. Anything else ends the lane without a verdict.
+  if (run.status === "ok" && judgeRefusal(run, (await db.select().from(tasks).where(eq(tasks.id, t.id)).limit(1))[0] ?? t)) {
+    await endLane(db, lane, "error", say(QA_WORDS).notJudge);
+    return "concluded";
+  }
   const items = (await poChecksOf(db, t.id)).map((c) => c.n);
   const text = resultTextOf(run.logPath ? (deps.readLog ?? defaultReadLog)(run.logPath) : null);
   const report = run.status === "ok" ? parseReport(text, items) : null;
@@ -958,9 +967,9 @@ export async function qaMisses(db: Db, projectId: string, limit = MISSES_MAX): P
   for (const { state } of acted) {
     if (out.length >= Math.min(limit, MISSES_MAX)) break;
     const result = (state?.result ?? {}) as { ticket?: unknown; text?: unknown; by?: unknown };
-    // QA's own return and an automatic accept are not the owner's word; nor is Plania's return of a conflicting PR
-    // (PLA-I82-27).
-    if (!state || typeof result.ticket !== "string" || result.by === "qa" || result.by === "auto" || result.by === "plania") continue;
+    // QA's own return and an automatic accept (the switch, or a level's landing, PLA-I86-10) are not the owner's word;
+    // nor is Plania's return of a conflicting PR (PLA-I82-27).
+    if (!state || typeof result.ticket !== "string" || result.by === "qa" || result.by === "auto" || result.by === "level" || result.by === "plania") continue;
     const at = Date.parse(state.at);
     // The pass the owner had in front of him: the ticket's last one that had ended by then.
     const lane = lanes.find((l) => l.taskKey === result.ticket && !!l.endedAt && l.endedAt.getTime() <= at);

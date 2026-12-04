@@ -32,12 +32,16 @@ export type LProject = {
   // The newest time its runs were resumed (a new project's first wake is one), null if never.
   resumedAt: number | null;
   nextFirst?: string | null;
+  // PLA-I86-1: settings.crew. "functions": the four functions take the work of the roles they replace; unset or
+  // "roles": the ten roles, and no function seat is ever wanted.
+  crew?: "roles" | "functions";
   // PLA-258: when its newest active goal was set (created or changed), null without one.
   goalAt?: number | null;
 };
 
 // capabilities: the project slugs a shared agent serves (a company-wide PO named in its capabilities, PLA-I3-5).
-export type LAgent = { id: string; slug: string; role: string; projectId: string | null; paused: boolean; capabilities?: string[] };
+// PLA-I86-1: fn, the function a function seat plays (its role is then the function's runs_as); null or unset otherwise.
+export type LAgent = { id: string; slug: string; role: string; projectId: string | null; paused: boolean; capabilities?: string[]; fn?: string | null };
 
 export type LTask = {
   id: string;
@@ -81,6 +85,8 @@ export type LTask = {
   // PLA-I84-1 (El mundo, the fork's PLA-I3-8): the world is on and an approved behaviour has no hidden scenario yet:
   // the verifier's turn before any worker.
   scenariosPending?: boolean;
+  // PLA-I86-4: a night mission is working or verifying it: the mission queues its runs (src/runner/night/missions.ts).
+  inMission?: boolean;
 };
 
 export const ACTIVE_RUN = ["queued", "starting", "running"] as const;
@@ -124,6 +130,9 @@ export type LoopState = {
   questions: LQuestion[];
   // The newest message the owner wrote in the company thread, and the project it was written from.
   ownerMessage: { projectId: string; at: number } | null;
+  // PLA-I86-1: which function replaces each role (kit/functions/functions.json, role → function), for projects on the
+  // four functions. Unset: no function replaces any role.
+  crewMap?: Record<string, string>;
 };
 
 export type RuleId =
@@ -168,21 +177,41 @@ type Index = ReturnType<typeof index>;
 
 // The runner agent for a role in a project, as serviceAgent (src/runner/events.ts) picks it: the project's team member,
 // else a company-level one named after the role, else the first company-level one by slug.
+// PLA-I86-1: in a project on the four functions, the seat of the function that replaces the role (seatForRole,
+// src/runner/function-seats.ts); on the ten roles a function seat is never picked.
 export function serviceAgentOf(state: LoopState, role: string, projectId: string): LAgent | null {
-  const matching = state.agents.filter((a) => a.role === role).sort((a, b) => a.slug.localeCompare(b.slug));
+  const fn = functionsOn(state, projectId) ? state.crewMap?.[role] : undefined;
+  if (fn) return functionSeatOf(state, fn, projectId);
+  const matching = state.agents.filter((a) => !a.fn && a.role === role).sort((a, b) => a.slug.localeCompare(b.slug));
   const team = matching.filter((a) => a.projectId === projectId);
   if (team.length) return team[0]!;
   const shared = matching.filter((a) => !a.projectId);
   return shared.find((a) => a.slug === role) ?? shared[0] ?? null;
 }
 
+const functionsOn = (state: LoopState, projectId: string): boolean => state.projects.find((p) => p.id === projectId)?.crew === "functions";
+const functionSeatOf = (state: LoopState, fn: string, projectId: string): LAgent | null => state.agents.find((a) => a.fn === fn && a.projectId === projectId) ?? null;
+
+// PLA-I86-1: who takes work wanted of `agent` in a project. On the four functions: a function seat as it is, the seat of
+// the function that replaces a role's seat, and Asistente (the company's, which no function replaces) except for a
+// planner's question, which goes to the owner. On the ten roles: any seat but a function seat.
+export function crewAgentOf(state: LoopState, agent: LAgent | null | undefined, projectId: string, rule?: RuleId): LAgent | null {
+  if (!agent) return null;
+  if (!functionsOn(state, projectId)) return agent.fn ? null : agent;
+  if (agent.fn) return agent;
+  const fn = state.crewMap?.[agent.role];
+  if (fn) return functionSeatOf(state, fn, projectId);
+  return rule === "po-question" ? null : agent;
+}
+
 function poOf(state: LoopState, project: LProject): LAgent | null {
-  const pos = state.agents.filter((a) => a.role === "product-owner");
+  if (project.crew === "functions") return serviceAgentOf(state, "product-owner", project.id);
+  const pos = state.agents.filter((a) => !a.fn && a.role === "product-owner");
   return pos.find((a) => a.projectId === project.id) ?? pos.find((a) => !a.projectId && (a.slug === `po-${project.slug}` || !!a.capabilities?.includes(project.slug))) ?? null;
 }
 
 function asistenteOf(state: LoopState): LAgent | null {
-  const rows = state.agents.filter((a) => a.role === "asistente").sort((a, b) => a.slug.localeCompare(b.slug));
+  const rows = state.agents.filter((a) => !a.fn && a.role === "asistente").sort((a, b) => a.slug.localeCompare(b.slug));
   return rows.find((a) => a.slug === "asistente") ?? rows[0] ?? null;
 }
 
@@ -223,7 +252,8 @@ export const isWorkable = (t: LTask): boolean => t.kind === "ticket" && t.status
 
 // Who works a ticket: its runner owner, else Taller for Taller work. Null when nobody on the runner does.
 export function workerOf(state: LoopState, t: LTask): LAgent | null {
-  if (t.owner) return state.agents.find((a) => a.id === t.owner) ?? null;
+  // PLA-I86-1: a ticket a role's seat owns is the replacing function's on the four functions.
+  if (t.owner) return crewAgentOf(state, state.agents.find((a) => a.id === t.owner), t.projectId);
   if (t.workType && TALLER_WORK.has(t.workType)) return serviceAgentOf(state, "taller", t.projectId);
   return null;
 }
@@ -246,7 +276,9 @@ export function readyWorkerOf(state: LoopState, t: LTask): { agent: LAgent; rule
 export function desired(state: LoopState): Want[] {
   const ix = index(state);
   const out = new Map<string, Want>();
-  const want = (agent: LAgent | null | undefined, projectId: string, taskKey: string | null, rule: RuleId, since: number) => {
+  const want = (wanted: LAgent | null | undefined, projectId: string, taskKey: string | null, rule: RuleId, since: number) => {
+    // PLA-I86-1: on the four functions no seat of the ten roles is wanted; on the ten roles no function seat is.
+    const agent = crewAgentOf(state, wanted, projectId, rule);
     if (!agent) return;
     const project = ix.projects.get(projectId);
     if (!project) return;
@@ -266,6 +298,8 @@ export function desired(state: LoopState): Want[] {
   }
 
   for (const t of state.tasks) {
+    // PLA-I86-4: a ticket a night mission is working is the mission's: its cycle queues every run it needs.
+    if (t.kind === "ticket" && t.inMission) continue;
     if (t.kind === "ticket") {
       // A Ready ticket that nothing holds wants its worker, unless its plan has not started or its worker handed it back.
       if (isWorkable(t) && !t.prueba && t.parentStarted !== false) {

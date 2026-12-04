@@ -45,6 +45,7 @@ import { delegationRoutes } from "./delegation.js";
 import { dashboardRoutes } from "./dashboard.js";
 import { usageRoutes } from "./usage.js";
 import { companyRoutes } from "./company.js";
+import { screenRoutes } from "./screen.js";
 import { pedidoImageRoutes } from "./pedido-images.js";
 import { oficioRefRoutes } from "./company-oficio-refs.js";
 import { marcaRoutes } from "./marca.js";
@@ -62,7 +63,13 @@ import { limitsRoutes } from "./limits.js";
 import { selfMigrationRoutes } from "./self-migrations.js";
 import { qaRoutes } from "./qa.js";
 import { worldRoutes } from "./world.js";
+import { askingRoutes } from "./asking.js";
+import { pensarloRoutes } from "./pensarlo.js";
+import { sketchRoutes } from "./sketches.js";
+import { simulatedRoutes } from "./simulated.js"; // PLA-I86-8
+import { productoRoutes } from "./producto.js";
 import { walkRoutes } from "./walks.js";
+import { nightRoutes } from "./night.js"; // PLA-I86-4
 import { briefApi } from "./brief.js";
 import { scoreboardRoutes } from "./scoreboard.js";
 import { isOwnerAgent } from "../owner.js";
@@ -225,6 +232,8 @@ api.route("/company", oficioRefRoutes);
 // PLA-I66-3: the Marca door's writes (src/api/marca.ts), cookie only, the same way.
 api.route("/company", marcaRoutes);
 api.route("/company", companyRoutes);
+// PLA-I86-11: the owner's new screen (Te toca, Pedir, Producto; «Parar todo»), cookie only (src/api/screen.ts).
+api.route("/screen", screenRoutes);
 // PLA-I32-3: the threads, the same way (src/api/threads.ts).
 api.route("/threads", threadRoutes);
 
@@ -827,8 +836,20 @@ api.route("/projects", selfMigrationRoutes);
 api.route("/projects", qaRoutes);
 // PLA-I84-1: a ticket's behaviours and hidden scenarios, for the owner (src/api/world.ts).
 api.route("/projects", worldRoutes);
+// PLA-I86-10: «Cuándo me pregunta», the asking levels per kind of work (src/api/asking.ts).
+api.route("/projects", askingRoutes);
+// PLA-I86-3: «Tres borradores», a sketch round for an idea and «Qué va a pasar» (src/api/sketches.ts).
+api.route("/projects", sketchRoutes);
+// PLA-I86-8: the owner's simulated users (src/api/simulated.ts).
+api.route("/projects", simulatedRoutes);
+// PLA-I86-7: Producto's map (src/api/producto.ts), read only, cookie only like the rest.
+api.route("/screen", productoRoutes);
 // PLA-I84-3: the owner's walks through a preview, «Así está bien» (src/api/walks.ts).
 api.route("/projects", walkRoutes);
+// PLA-I86-4: El turno de noche, the missions, the week's share and the Mac's power (src/api/night.ts).
+api.route("/projects", nightRoutes);
+// PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor», drafts, a critic and a judge for a step that cannot be undone (src/api/pensarlo.ts).
+api.route("/projects", pensarloRoutes);
 // PLA-I41-6: the Morning brief (spec §7.3).
 api.route("/brief", briefApi);
 // AUDIT-5: the quality scoreboard, read from what Plania already stores (src/api/scoreboard.ts).

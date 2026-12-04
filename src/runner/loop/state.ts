@@ -8,11 +8,12 @@
 // its store had no join. The workable parts are upstream's SQL fragments (src/state/workable.ts) read as columns.
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { agentRuns, agents as agentsTable, behaviours, events, goals as goalsTable, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
+import { agentRuns, agents as agentsTable, behaviours, events, goals as goalsTable, nightMissions, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
 import { DISMISSED_ANSWER } from "../../mcp/questions.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
 import { worldOn } from "../../world/settings.js";
+import { crewOf, functionDefs, functionOf } from "../functions.js";
 import { roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
 import { ACTIVE_RUN, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
@@ -58,6 +59,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     level: p.settings.auto_accept ? 2 : p.settings.auto_accept_invisible ? 1 : 0,
     resumedAt: resumed.get(p.id) ?? null,
     nextFirst: p.settings.next_first ?? null,
+    crew: crewOf(p.settings),
     goalAt: goalAt.get(p.id) ?? null,
   }));
 
@@ -69,7 +71,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const agents: LAgent[] = [];
   for (const a of agentRows) {
     const role = roleOf(a);
-    if (role) agents.push({ id: a.id, slug: a.slug, role, projectId: a.projectId ?? null, paused: !!a.pausedAt, capabilities: a.capabilities ?? [] });
+    // PLA-I86-1: function seats come in with fn set; the model wants them only in a project on the four functions.
+    if (role) agents.push({ id: a.id, slug: a.slug, role, projectId: a.projectId ?? null, paused: !!a.pausedAt, capabilities: a.capabilities ?? [], fn: functionOf(a) });
   }
   const runnerIds = new Set(agents.map((a) => a.id));
 
@@ -221,6 +224,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
         .where(and(inArray(behaviours.taskId, worldReady), eq(behaviours.state, "approved"), sql`not exists (select 1 from scenarios s where s.behaviour_id = ${behaviours.id})`))
     : [];
   const scenariosPendingOf = new Set(pendingRows.map((r) => r.taskId));
+  // PLA-I86-4: tickets a night mission is working or verifying.
+  const inMissionOf = new Set((await q.select({ taskId: nightMissions.taskId }).from(nightMissions).where(inArray(nightMissions.state, ["working", "verifying"]))).map((r) => r.taskId));
 
   const tasksOut: LTask[] = [];
   for (const t of ticketRows) {
@@ -256,6 +261,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       ciRedAt: reviewOf.get(`${t.id}:pr.ci_failed`) ?? null,
       reviewAt: reviewOf.get(`${t.id}:pr.reviewed`) ?? null,
       ...(scenariosPendingOf.has(t.id) ? { scenariosPending: true } : {}),
+      ...(inMissionOf.has(t.id) ? { inMission: true } : {}),
     });
   }
 
@@ -331,5 +337,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     .limit(1);
   const ownerMessage = msg ? { projectId: msg.projectId, at: msg.createdAt.getTime() } : null;
 
-  return { companyPaused: !!settings?.companyPaused, projects, agents, tasks: tasksOut, runs, questions, ownerMessage };
+  // PLA-I86-1: role → the function that replaces it (kit/functions/functions.json).
+  const crewMap: Record<string, string> = {};
+  for (const def of Object.values(functionDefs())) for (const role of def!.replaces) crewMap[role] ??= def!.name;
+  return { companyPaused: !!settings?.companyPaused, projects, agents, tasks: tasksOut, runs, questions, ownerMessage, crewMap };
 }

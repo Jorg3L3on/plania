@@ -67,7 +67,11 @@ export async function projectGoal(db: Q, projectId: string): Promise<{ title: st
 // question runs, CONSULTA_SLOTS at a time. So a question never waits behind a long Artist or Taller run, and a
 // question never takes the slot real work needs.
 export const CONSULTA_SLOTS = 1;
-export type Lane = "work" | "consulta";
+// PLA-I86-3 (fork PLA-I3-13): a sketch round's runs («Borradores») have a lane of their own, SKETCH_SLOTS live at once per
+// project on top of the project's ordinary limit, which they never take. The company ceiling counts work runs only, as
+// before. On the MacBook the machine check holds a second sketch while memory is short (admit, runner.ts).
+export const SKETCH_SLOTS = 3;
+export type Lane = "work" | "consulta" | "sketch";
 
 export async function runningCount(db: Q, lane: Lane = "work"): Promise<number> {
   const [row] = await db
@@ -109,7 +113,7 @@ export async function capacityFacts(db: Q, settings: RunnerSettings, now: Date, 
   return {
     plan: planView(await lastReading(db), settings.planGuardPct, now, settings.guardOverride),
     running: await runningCount(db, lane),
-    maxConcurrent: lane === "consulta" ? CONSULTA_SLOTS : settings.maxConcurrent,
+    maxConcurrent: lane === "consulta" ? CONSULTA_SLOTS : lane === "sketch" ? SKETCH_SLOTS : settings.maxConcurrent,
     now,
   };
 }

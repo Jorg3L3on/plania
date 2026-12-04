@@ -215,8 +215,9 @@ test("I83-5 state: the same number of queries for 5 tickets as for 60, in one re
   const many = await count();
   await pool.end();
   assert.equal(many, few, `queries: ${few} for the small plan, ${many} for the large one`);
-  // begin, the reads, commit: a fixed set.
-  assert.ok(few <= 18, `${few} queries`);
+  // begin, the reads, commit: a fixed set. PLA-265: 19 since two fixed reads joined it, one each: PLA-258's newest active
+  // goal per project and PLA-I86-4's night missions. The equality above is the guard; this cap only catches a new read.
+  assert.ok(few <= 19, `${few} queries`);
 });
 
 // PLA-I83-5 (migration 0085): the shadow pass reads a few event types across every project; at twice the live counts

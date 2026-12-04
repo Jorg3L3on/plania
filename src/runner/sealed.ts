@@ -47,11 +47,13 @@ export function sealedModeOf(settings: { sealed?: SealedSettings } | null | unde
   return r && (SEALED_MODES as readonly string[]).includes(r) ? r : "off";
 }
 
-/** Whether this run is sealed, and as what. null: as before. */
-export function sealedKindOf(settings: { sealed?: SealedSettings } | null | undefined, run: { role: string; consulta: boolean; trial: boolean }): SealedKind | null {
+/** Whether this run is sealed, and as what. null: as before.
+ *  PLA-I86-1: a function seat's run is walled by its function: the verifier as the verifier (it reads its project's
+ *  scenarios), the worker, planner and tender as a worker (they never read them). Its role (runs_as) is not asked. */
+export function sealedKindOf(settings: { sealed?: SealedSettings } | null | undefined, run: { role: string; consulta: boolean; trial: boolean; fn?: string | null }): SealedKind | null {
   const mode = sealedModeOf(settings);
   if (mode === "off" || run.consulta || run.trial) return null;
-  if (run.role === "qa") return "verifier";
+  if (run.fn ? run.fn === "verifier" : run.role === "qa") return "verifier";
   return mode === "all" ? "worker" : null;
 }
 

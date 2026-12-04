@@ -73,10 +73,17 @@ export async function openQuestions(db: Q, projectId: string) {
   return rows.map((r) => questionShape(r.q, r.key));
 }
 
+/** PLA-I86-11: an ask whose guard said no inside its own transaction; nothing was written. Not a tool error: no caller
+ * outside the server passes a guard. */
+export class AskGuarded extends Error {}
+
 export async function ask(
   db: Db,
   input: { project: string; key: string; question: string; options?: string[]; blocks?: string[]; urgency?: Urgency; human_only?: boolean } & Record<string, unknown>,
   ctx: Ctx,
+  // PLA-I86-11: runs first inside the question's own write (under the global write lock); false writes nothing and
+  // throws AskGuarded. «Pensarlo mejor» uses it so a «Parar todo» that landed first leaves no question behind.
+  opts: { guard?: (tx: Q) => Promise<boolean> } = {},
 ) {
   if (!input.question.trim()) throw new ToolError("INVALID_QUESTION");
   if (input.urgency !== undefined && !(URGENCIES as readonly string[]).includes(input.urgency)) throw new ToolError("INVALID_QUESTION", { field: "urgency", accepts: URGENCIES });
@@ -94,6 +101,7 @@ export async function ask(
     }
   }
   return writeTx(db, p, ctx, async (tx, emit) => {
+    if (opts.guard && !(await opts.guard(tx))) throw new AskGuarded("the ask's guard refused it");
     const t = await requireTask(tx, p.id, input.key);
     // PLA-I82-11: the owner answered this already on this ticket.
     if (!ctx.human) {

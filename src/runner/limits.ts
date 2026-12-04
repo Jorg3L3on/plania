@@ -10,6 +10,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { planReadings, runnerSettings, type PlanReading, type RunnerSettings } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
+import { functionDef } from "./functions.js";
 
 // A reading older than this, or past its 5-hour reset, says nothing about now.
 export const READING_TTL_MS = 30 * 60_000;
@@ -36,9 +37,17 @@ export const isRunnerRole = (v: string | null | undefined): v is RunnerRole => !
 
 // PLA-I32-2: role_template first (every team member has one); the older slug and capability rules
 // stay for rows made before 0041.
+/** PLA-I86-1: a function seat (planner, worker, verifier, tender). Its roleOf is the role it runs as, so a picker that
+ *  wants one of the ten roles' own seats (the project's PO above all) leaves it out: a project switched back to the
+ *  ten roles must find its PO, never the planner whose slug sorts first. */
+export const isFunctionSeat = (agent: { roleTemplate?: string | null; role_template?: string | null }): boolean => !!functionDef(agent.roleTemplate ?? agent.role_template ?? null);
+
 export function roleOf(agent: { slug: string; role: string; capabilities: string[]; roleTemplate?: string | null; role_template?: string | null }): RunnerRole | null {
   const template = agent.roleTemplate ?? agent.role_template ?? null;
   if (isRunnerRole(template)) return template;
+  // PLA-I3-12 (PLA-I86-1): a function seat runs with the mechanics of the role kit/functions/functions.json names (runs_as).
+  const fn = functionDef(template);
+  if (fn) return isRunnerRole(fn.runs_as) ? fn.runs_as : null;
   const caps = new Set(agent.capabilities);
   if (agent.role === "product-owner" || agent.slug.startsWith("po-")) return "product-owner";
   if (agent.slug === "asistente" || agent.role === "chief-of-staff") return "asistente";

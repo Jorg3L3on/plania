@@ -3,6 +3,42 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## Upgrading to Plania 2: El resto
+
+El resto brings seven additive migrations, `0083_agent_run_function`, `0088_level_landings`, `0089_night_missions`,
+`0090_sketches`, `0091_owner_screen`, `0092_deliberations` and `0093_simulated_users`; two MCP tools (`deliberate`,
+`record_simulated_result`) and five error codes. Every part is off, or changes nothing, until the owner turns it on for
+a project, so the plan flows as before after the restart. There is no El motor to switch on: «Trabajo encerrado»
+(`settings.sealed.runs`, Cimientos) is the Mac's wall, and nothing here asks for anything else. Cimientos, El mundo and
+El bucle manda must be in first (the sections below). Every step is the owner's.
+
+1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-resto-$(date +%Y%m%d-%H%M).dump`.
+2. **Update the code**: pull `main`, then `pnpm install --frozen-lockfile` and `pnpm build`.
+3. **Migrate**: `pnpm db:migrate`. It applies the seven files above and nothing else; the server refuses to start until
+   they are applied. Each is safe to run twice.
+4. **Leave `PLANIA_LOOP=on`** (or unset), as El bucle manda set it.
+5. **Restart**: `pnpm server:restart`.
+6. **Switch on, if and when wanted, one project at a time**, each from the screen and each the owner's alone (an agent
+   is refused):
+   1. «Cuándo me pregunta» (Ajustes): every kind starts at «Siempre», which is how Plania asked before.
+   2. «Quién trabaja en el proyecto» (Ajustes › Avanzado): «Cuatro funciones» makes the planner, worker, verifier and
+      tender seats; back to «Los diez puestos» gives the work to the role seats again.
+   3. «Turno de noche» (Ajustes): a share above 0, on a project with El mundo on (it needs approved behaviours and
+      their hidden scenarios). On the MacBook nothing starts on battery.
+   4. The tender's cadence (Equipo, on the four functions) and simulated users (from the owner's routes): upkeep that
+      proposes, never lands.
+   5. «Pantalla nueva» (the header's «…» menu), at any time: the same data, a second screen; Compañía stays one click
+      away.
+
+   «Tres borradores» and «Pensarlo mejor» have no switch: the owner starts each one for one idea or one step.
+
+**Going back.** Revert the merge on `main` (`git revert -m 1 <merge commit>`), `pnpm build`, `pnpm server:restart`. The
+seven migrations stay applied and main's start-up check passes on them. Main's code reads and writes the plan past
+every row El resto wrote: a run with a function, a sketch-lane run and its round, a `simuser:` run, a night mission, a
+deliberation, a landing, the new screen (`test/plania1-db.test.ts` writes them; `test/fixtures/plania1-back.check.ts`
+reads and writes past them under main's code, and checks that main's admission never starts a queued sketch run: it marks it skipped).
+Nothing to undo in the database; the new tables can stay.
+
 ## Upgrading to Plania 2: El bucle manda
 
 The loop adds no migration, tool, error code or setting. What changes is who wakes agents: the loop queues every

@@ -26,7 +26,7 @@ import { writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { setTaskInTx } from "../mcp/writes.js";
 import { enqueueWake } from "../runner/events.js";
 import { sessionsOf } from "../runner/run-session.js";
-import { loadSettings, roleOf } from "../runner/limits.js";
+import { isFunctionSeat, loadSettings, roleOf } from "../runner/limits.js";
 import { MAX_BODY, companyThread, homeSlug, insertMessage, postMessage, projectThread } from "../runner/threads.js";
 import { poPlanIdeasPrompt, type PlanIdea } from "./prompts.js";
 import { Idea } from "./types.js";
@@ -106,7 +106,7 @@ export function groupCodes(ideas: Idea[], codes: string[], home: string): PlanGr
 /** A project's PO bot, like idleProposals(): its team's product owner, else a company-level po-<slug> or capability. */
 export async function poFor(db: Q, project: Pick<Project, "id" | "slug">): Promise<Agent | null> {
   const rows = await db.select().from(agents).where(and(eq(agents.adapter, RUNNER_ADAPTER), sql`${agents.status} <> 'retired'`)).orderBy(asc(agents.slug));
-  const pos = rows.filter((a) => roleOf(a) === "product-owner");
+  const pos = rows.filter((a) => roleOf(a) === "product-owner" && !isFunctionSeat(a)); // PLA-I86-1
   return pos.find((a) => a.projectId === project.id) ?? pos.find((a) => !a.projectId && (a.slug === `po-${project.slug}` || a.capabilities.includes(project.slug))) ?? null;
 }
 

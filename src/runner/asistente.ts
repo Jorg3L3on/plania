@@ -19,7 +19,7 @@ import type { Db } from "../db/client.js";
 import { agentRuns, agents, events, projects, questions, tasks, threadMessages, type Actor, type Project } from "../db/schema.js";
 import { ask } from "../mcp/questions.js";
 import { writeTx } from "../mcp/tx.js";
-import { lastReading, loadSettings, planView, roleOf, screenTz } from "./limits.js";
+import { isFunctionSeat, lastReading, loadSettings, planView, roleOf, screenTz } from "./limits.js";
 import { asistenteAgent, enqueueWake, eventWakesEnabled } from "./events.js";
 import { projectGoal } from "./runner.js";
 import { asistenteHome, companyThread, postMessage, projectThread } from "./threads.js";
@@ -382,7 +382,7 @@ export async function idleProposals(db: Db, env: NodeJS.ProcessEnv, now: Date): 
   let n = 0;
   for (const p of await db.select().from(projects).where(eq(projects.runsPaused, false)).orderBy(asc(projects.slug))) {
     if (!(await projectGoal(db, p.id))) continue;
-    const pos = (await db.select().from(agents).where(and(eq(agents.adapter, "claude_code"), sql`${agents.status} <> 'retired'`))).filter((a) => roleOf(a) === "product-owner");
+    const pos = (await db.select().from(agents).where(and(eq(agents.adapter, "claude_code"), sql`${agents.status} <> 'retired'`))).filter((a) => roleOf(a) === "product-owner" && !isFunctionSeat(a)); // PLA-I86-1
     const po = pos.find((a) => a.projectId === p.id) ?? pos.find((a) => !a.projectId && (a.slug === `po-${p.slug}` || a.capabilities.includes(p.slug)));
     if (!po) continue;
     const [work] = await db
