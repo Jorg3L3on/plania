@@ -41,7 +41,7 @@ import { killTree } from "../lib/proc-tree.js";
 import { ToolError } from "../mcp/errors.js";
 import { findProject, requireTask } from "../mcp/queries.js";
 import { writeTx, type Ctx } from "../mcp/tx.js";
-import { ensureScenariosDir, scenariosRoot } from "../runner/sealed.js";
+import { ensureScenariosDir, planiaPlaces, scenariosRoot } from "../runner/sealed.js";
 import { inHeavyLane, tailOf } from "../runner/verify.js";
 import { worktreeRoot } from "../runner/worktree.js";
 import { serverRoot } from "../self/plania-self.js";
@@ -70,6 +70,8 @@ export type CheckDeps = {
   versions?: (p: Project, t: Task) => Promise<{ old: string; new: string } | null>;
   env?: NodeJS.ProcessEnv;
   checkout?: string;
+  /** PLA-257: the other Plania places the wall denies (tests); planiaPlaces otherwise. */
+  others?: readonly string[];
   timeoutMs?: number;
   budgetMs?: number;
   /** Background passes (after write_scenario): off when PLANIA_JOBS=0 unless a test turns them on. */
@@ -172,7 +174,8 @@ async function runOne(p: Project, s: ScenarioRow, version: ScenarioVersion, w: O
   mkdirSync(scratch, { mode: 0o700 });
   const t0 = Date.now();
   try {
-    const wall = wallCommand({ slug: p.slug, root, checkout: deps.checkout ?? serverRoot(), worktree: w.copy.worktree, scratch, worktreesRoot: worktreeRoot(env()) });
+    const checkout = deps.checkout ?? serverRoot();
+    const wall = wallCommand({ slug: p.slug, root, checkout, worktree: w.copy.worktree, scratch, worktreesRoot: worktreeRoot(env()), others: deps.others ?? planiaPlaces({ checkout, worktreesRoot: worktreeRoot(env()), env: env() }) });
     if (!wall) return { outcome: "error", exitCode: null, durationMs: 0, tail: "no wall on this machine: the check was not run" };
     const known = [...Object.values(w.data?.env ?? {}), w.copy.url];
     const e = checkoutEnv({ ...(w.data?.env ?? {}), PLANIA_WORLD_URL: w.copy.url, PLANIA_WORLD_CHECKOUT: w.copy.worktree ?? "", PLANIA_WORLD_VERSION: version, PORT: new URL(w.copy.url).port });
@@ -228,6 +231,7 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
         root: scenariosRoot(env()),
         checkout: deps.checkout ?? serverRoot(),
         worktreesRoot: worktreeRoot(env()),
+        others: deps.others ?? planiaPlaces({ checkout: deps.checkout ?? serverRoot(), worktreesRoot: worktreeRoot(env()), env: env() }),
         run: (w, stdin, cwd) => run(w, { cwd, env: checkoutEnv(), stdin, timeoutMs: 30_000 }),
       });
       if (!probe.ok) return { key: t.key, versions: [], reason: "no_wall" };

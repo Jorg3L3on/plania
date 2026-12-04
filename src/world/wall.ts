@@ -36,11 +36,13 @@ export type WallInput = {
   /** The check's own folder: the only place it writes. */
   scratch: string;
   worktreesRoot: string;
+  /** PLA-257: the other Plania places on the Mac (planiaPlaces), denied like the checkout. */
+  others?: readonly string[];
 };
 
 /** The wall's settings for one check: the verifier's sealed rules, narrowed to the copy and the scratch folder. */
 export function wallSettings(input: WallInput): SrtSettings {
-  const base = macWall({ kind: "verifier", slug: input.slug, root: input.root, checkout: input.checkout, siblings: [], worktreesRoot: input.worktreesRoot, shim: path.join(input.checkout, "-"), self: false }).sandbox;
+  const base = macWall({ kind: "verifier", slug: input.slug, root: input.root, checkout: input.checkout, siblings: [], worktreesRoot: input.worktreesRoot, shim: path.join(input.checkout, "-"), self: false, others: input.others }).sandbox;
   const own = scenariosDirOf(input.root, input.slug);
   return {
     filesystem: {
@@ -97,7 +99,7 @@ export type WallRun = (w: Walled, stdin: string, cwd: string) => Promise<{ code:
 
 /** The wall's self-test, once per server: a walled shell must be refused Plania's checkout and a write outside its
  * scratch folder, and must run a plain command. Cached; setWallDeps forgets it. */
-export function wallProbe(input: { root: string; checkout: string; worktreesRoot: string; run: WallRun }): Promise<WallProbe> {
+export function wallProbe(input: { root: string; checkout: string; worktreesRoot: string; others?: readonly string[]; run: WallRun }): Promise<WallProbe> {
   if (deps.probe) return (probed ??= deps.probe());
   probed ??= (async (): Promise<WallProbe> => {
     const base = path.join(os.tmpdir(), `plania-wall-probe-${process.pid}`);
@@ -105,7 +107,7 @@ export function wallProbe(input: { root: string; checkout: string; worktreesRoot
     const outside = path.join(base, "outside");
     mkdirSync(scratch, { recursive: true, mode: 0o700 });
     mkdirSync(outside, { recursive: true, mode: 0o700 });
-    const w = wallCommand({ slug: "plania-wall-probe", root: input.root, checkout: input.checkout, worktree: null, scratch, worktreesRoot: input.worktreesRoot });
+    const w = wallCommand({ slug: "plania-wall-probe", root: input.root, checkout: input.checkout, worktree: null, scratch, worktreesRoot: input.worktreesRoot, others: input.others });
     if (!w) return { ok: false, reason: "srt is not installed, or this is not macOS" };
     const script = [
       `if cat ${JSON.stringify(path.join(input.checkout, "package.json"))} >/dev/null 2>&1; then echo READ_CHECKOUT; fi`,
