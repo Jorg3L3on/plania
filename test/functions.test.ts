@@ -263,6 +263,25 @@ test("I86-1: settings.crew is the owner's: an agent is refused, a bad value is r
   assert.deepEqual(AVANZADO.crew, { key: "crew", editor: "select", options: ["roles", "functions"] });
 });
 
+test("I86-1: Equipo on the four functions reads only the function seats, by their function's name, each under the owner; on the ten roles it reads as before", async () => {
+  const { projectRead } = await import("../src/api/company-org.js");
+  const p0 = await projectRef();
+  assert.equal(p0.settings.crew, "functions");
+  const on = (await projectRead(db, "obra")).team.map((m) => [m.agent, m.template, m.puesto, m.reports_to]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  assert.deepEqual(on, [
+    ["planner-obra", "planner", "Planificador", null],
+    ["tender-obra", "tender", "Cuidador", null],
+    ["verifier-obra", "verifier", "Verificador", null],
+    ["worker-obra", "worker", "Constructor", null],
+  ]);
+  // Back on the ten roles: every seat the project has, as before, and a function seat keeps no function name.
+  await setProject(db, { project: "obra", version: p0.version, settings: { crew: "roles" } }, webCtx);
+  const off = (await projectRead(db, "obra")).team;
+  for (const slug of LEGACY) assert.ok(off.some((m) => m.agent === slug), slug);
+  assert.ok(off.filter((m) => m.template && ["planner", "worker", "verifier", "tender"].includes(m.template)).every((m) => m.puesto === null));
+  await setProject(db, { project: "obra", version: (await projectRef()).version, settings: { crew: "functions" } }, webCtx);
+});
+
 test("I86-1: a seat slug held by another project's row leaves the work on the role seat", async () => {
   const { seatIn } = await import("../src/runner/function-seats.js");
   const other = (await raw.query(`select id, slug, title from projects where slug = 'micasa'`)).rows[0];
