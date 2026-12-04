@@ -1,6 +1,6 @@
 // PLA-I86-10 (I86-2 «Cuándo me pregunta», mockup pass 1): the owner's asking level per kind of work, in Ajustes,
 // across both columns between «Planes» and «Cómo arranca la app». Each free kind is a channel from the team to the
-// app with amber gates where a delivery stops for the owner; the fixed kinds are padlocked chips; the side lists what
+// app with amber diamonds where a delivery stops for the owner; the fixed kinds are padlocked chips; the side lists what
 // went in by itself (the sample, one by one, then the day's reel). Words and pure shaping: @/lib/cuando-pregunta.
 // Server: src/api/asking.ts. Every write is the owner's click (cookie only); nothing here changes a level by itself.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,7 +13,7 @@ import {
   CUANDO_WORDS,
   FREE_KINDS,
   PRESETS,
-  gatesOf,
+  stopsOf,
   kindRows,
   parseExpert,
   presetLevel,
@@ -41,14 +41,14 @@ const daysBack = (n: number) => {
   return d;
 };
 
-// ---- The channel: particles walk from the team to the app and wait at each gate; under «Solo si falla» a red one
-// leaves the rail for the owner's gate. Drawn once per level; the loop only moves points (no React renders).
+// ---- The channel: particles walk from the team to the app and wait at each stop; under «Solo si falla» a red one
+// leaves the rail for the owner's stop. Drawn once per level; the loop only moves points (no React renders).
 const SPEED = 60;
 const PAUSE = 0.9;
 type Pt = { x: number; y: number; at?: string; hit?: boolean } | null;
-function posAt(gates: number[], t: number, red: boolean): Pt {
+function posAt(stops: number[], t: number, red: boolean): Pt {
   let x = 10;
-  for (const gx of red ? [] : gates) {
+  for (const gx of red ? [] : stops) {
     const d = (gx - x) / SPEED;
     if (t < d) return { x: x + t * SPEED, y: 22 };
     t -= d;
@@ -77,23 +77,23 @@ function posAt(gates: number[], t: number, red: boolean): Pt {
 
 const Canal = ({ kind, level }: { kind: WorkKind; level: AskLevel }) => {
   const ref = useRef<SVGSVGElement>(null);
-  const gates = gatesOf(level);
+  const stops = stopsOf(level);
   const branch = level === "on_failure";
   useEffect(() => {
     const svg = ref.current;
     if (!svg) return;
     const pts = [...svg.querySelectorAll<SVGCircleElement>(".pt")];
-    const gs = [...svg.querySelectorAll<SVGRectElement>(".gate")];
+    const ss = [...svg.querySelectorAll<SVGRectElement>(".stop")];
     const app = svg.querySelector<SVGRectElement>(".app");
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const period = 222 / SPEED + PAUSE * gates.length + 1.4;
+    const period = 222 / SPEED + PAUSE * stops.length + 1.4;
     const draw = (now: number) => {
       const T = now / 1000;
       const on = new Set<string>();
       let hit = false;
       pts.forEach((p, i) => {
         const red = p.classList.contains("red");
-        const q = posAt(gates, (T + (i * period) / 4 + kind.length * 0.37) % period, red);
+        const q = posAt(stops, (T + (i * period) / 4 + kind.length * 0.37) % period, red);
         if (!q) return p.classList.add("off");
         p.classList.remove("off");
         p.setAttribute("cx", q.x.toFixed(1));
@@ -101,7 +101,7 @@ const Canal = ({ kind, level }: { kind: WorkKind; level: AskLevel }) => {
         if (q.at !== undefined) on.add(q.at);
         if (q.hit) hit = true;
       });
-      for (const g of gs) g.classList.toggle("on", on.has(g.dataset.gx ?? ""));
+      for (const g of ss) g.classList.toggle("on", on.has(g.dataset.sx ?? ""));
       app?.classList.toggle("hit", hit);
     };
     if (still) {
@@ -113,7 +113,7 @@ const Canal = ({ kind, level }: { kind: WorkKind; level: AskLevel }) => {
       id = requestAnimationFrame(loop);
     });
     return () => cancelAnimationFrame(id);
-  }, [kind, level, gates.length]);
+  }, [kind, level, stops.length]);
   return (
     <svg ref={ref} className="cp-ch" viewBox="0 0 250 50" preserveAspectRatio="none" aria-hidden="true" data-ch={kind}>
       <path className="rail" d="M10 22 H232" />
@@ -122,10 +122,10 @@ const Canal = ({ kind, level }: { kind: WorkKind; level: AskLevel }) => {
       {[70, 125, 180].map((x) => (
         <circle key={x} className="tick" cx={x} cy="22" r="3.2" />
       ))}
-      {gates.map((x) => (
-        <rect key={x} className="gate" data-gx={x} x={x - 5.5} y={16.5} width="11" height="11" transform={`rotate(45 ${x} 22)`} />
+      {stops.map((x) => (
+        <rect key={x} className="stop" data-sx={x} x={x - 5.5} y={16.5} width="11" height="11" transform={`rotate(45 ${x} 22)`} />
       ))}
-      {branch && <rect className="gate" data-gx="b" x={194.5} y={36.5} width="11" height="11" transform="rotate(45 200 42)" />}
+      {branch && <rect className="stop" data-sx="b" x={194.5} y={36.5} width="11" height="11" transform="rotate(45 200 42)" />}
       <rect className="app" x="234" y="13" width="14" height="18" rx="4" />
       {[0, 1, 2, 3].map((i) => (
         <circle key={i} className={`pt off${branch && i === 1 ? " red" : ""}`} r="3.4" cx="10" cy="22" />
@@ -456,7 +456,7 @@ export const CuandoPregunta = ({ slug, title }: { slug: string; title: string })
               <span>{w.capKind}</span>
               <span className="flow">
                 <span>{w.capFlow}</span>
-                <em>{w.capGate}</em>
+                <em>{w.capStop}</em>
               </span>
               <span>{w.capWhen}</span>
               <span />

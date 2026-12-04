@@ -43,7 +43,7 @@ export const CUANDO_WORDS = defineWords({
     expert: "Modo experto",
     capKind: "Tipo de trabajo",
     capFlow: "equipo → tu app",
-    capGate: "◆ te llega a ti",
+    capStop: "◆ te llega a ti",
     capWhen: "Cuándo te pregunta",
     radioLabel: (kind: string) => `Cuándo te pregunta: ${kind}`,
     seeCost: "ver costo",
@@ -148,7 +148,7 @@ export const CUANDO_WORDS = defineWords({
     expert: "Expert mode",
     capKind: "Kind of work",
     capFlow: "team → your app",
-    capGate: "◆ reaches you",
+    capStop: "◆ reaches you",
     capWhen: "When it asks you",
     radioLabel: (kind: string) => `When it asks you: ${kind}`,
     seeCost: "see cost",
@@ -327,5 +327,5 @@ export function parseExpert(text: string, worldOn: boolean, language?: Language)
   return { ok: true, levels };
 }
 
-/** The gates a kind's channel draws: where a delivery stops for the owner at its effective level. */
-export const gatesOf = (level: AskLevel): number[] => (level === "always" ? [70, 125, 180] : level === "at_end" ? [214] : []);
+/** The stops a kind's channel draws: where a delivery stops for the owner at its effective level. */
+export const stopsOf = (level: AskLevel): number[] => (level === "always" ? [70, 125, 180] : level === "at_end" ? [214] : []);

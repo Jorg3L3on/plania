@@ -3286,8 +3286,8 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cp-ch .team { fill: var(--cor-violet); }
 .cp-ch .app { fill: #121218; stroke: var(--cor-green); stroke-width: 1.5; }
 .cp-ch .app.hit { fill: rgba(110, 231, 160, .3); }
-.cp-ch .gate { fill: #1a140a; stroke: var(--cor-amber); stroke-width: 1.5; transition: fill .2s; }
-.cp-ch .gate.on { fill: var(--cor-amber); filter: drop-shadow(0 0 5px rgba(255, 180, 84, .9)); }
+.cp-ch .stop { fill: #1a140a; stroke: var(--cor-amber); stroke-width: 1.5; transition: fill .2s; }
+.cp-ch .stop.on { fill: var(--cor-amber); filter: drop-shadow(0 0 5px rgba(255, 180, 84, .9)); }
 .cp-ch .pt { fill: var(--cor-violet-3); }
 .cp-ch .pt.off { visibility: hidden; }
 .cp-ch .pt.red { fill: var(--cor-red); }

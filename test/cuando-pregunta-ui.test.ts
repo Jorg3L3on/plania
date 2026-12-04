@@ -109,10 +109,10 @@ test("I86-10: «Modo experto» refuses what the server would, in the owner's wor
   assert.equal((ui.parseExpert("{", true, "en") as { why: string }).why, ui.CUANDO_WORDS.en.codeUnreadable);
 });
 
-test("I86-10: the gates a kind's channel draws: three for «Siempre», one at the end, none when it goes in by itself", () => {
-  assert.equal(ui.gatesOf("always").length, 3);
-  assert.equal(ui.gatesOf("at_end").length, 1);
-  assert.deepEqual(ui.gatesOf("on_failure"), []);
+test("I86-10: the stops a kind's channel draws: three for «Siempre», one at the end, none when it goes in by itself", () => {
+  assert.equal(ui.stopsOf("always").length, 3);
+  assert.equal(ui.stopsOf("at_end").length, 1);
+  assert.deepEqual(ui.stopsOf("on_failure"), []);
 });
 
 // Every key, at every depth, the same in both languages (functions compared by name only).

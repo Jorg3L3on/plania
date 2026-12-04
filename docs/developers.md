@@ -211,7 +211,7 @@ with no paging; for one owner's plan that is a few seconds at most.
 ## El mundo (PLA-I84-1)
 
 `settings.world` serves a change at its old and new versions on the start and delivery copies, with a blank database
-of invented people, and gates In review on hidden scenarios. Everything is in [world.md](world.md).
+of invented people, and holds In review until hidden scenarios pass. Everything is in [world.md](world.md).
 
 - Tests inject git and the machine with `setWorldDeps`, and the copies with `setPruebaDeps`; `resetWorld()` between
   tests. `test/world-copies.test.ts` has one real-Postgres check that skips when no local Postgres answers.
