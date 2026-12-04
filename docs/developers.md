@@ -129,3 +129,12 @@ password rule for the `plania` database are in [sealed-runs.md](sealed-runs.md);
 - Tests point `PLANIA_SCENARIOS_DIR` at a temporary folder; never at `~/.plania/scenarios`.
 - With the setting off a run's settings file must stay byte for byte the same (`test/runner.test.ts`, "I83-7 check 7").
 - After a major Claude Code update, re-run PLA-I83-2's `r2` and `r4c` before trusting the wall.
+
+## El mundo (PLA-I84-1)
+
+`settings.world` serves a change at its old and new versions on the start and delivery copies, with a blank database
+of invented people, and gates In review on hidden scenarios. Everything is in [world.md](world.md).
+
+- Tests inject git and the machine with `setWorldDeps`, and the copies with `setPruebaDeps`; `resetWorld()` between
+  tests. `test/world-copies.test.ts` has one real-Postgres check that skips when no local Postgres answers.
+- A world project must have `sealed.runs: all`; a test fixture that turns the world on sets both.

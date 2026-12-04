@@ -67,6 +67,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Handoff | Passing a claim to another session, with a note. |
 | Workspace | The folder and branch where a run works on a ticket. |
 | Trabajo encerrado (sealed run) | A run the Mac itself walls in (Claude Code's sandbox plus deny rules): it cannot read the hidden scenarios or Plania's keys. A per-project setting; QA's review may read its own project's scenarios. See docs/sealed-runs.md. |
+| El mundo (world) | A per-project setting: each change is served at its old version (where it branched) and its new one on Plania's own copies, with invented people in its database, and must prove the owner's behaviours with hidden scenarios before In review. See docs/world.md. |
+| Comportamiento (behaviour) | One thing the owner wants a change to do, in his own words («Cuando yo… veo…»). An agent may record one; only the owner approves it. |
+| Prueba oculta (hidden scenario) | A check a verifier writes from an approved behaviour; the builder never sees it. It proves the behaviour when it failed on the old version and passed on the new one. |
 | Sandbox | The branch where approved deliveries land before a release. On screen: «la copia de prueba». |
 | Delivery (entrega) | A ticket's finished work, handed over for review with its evidence. |
 | Evidence (result) | A record of what was run, on which commit, and what it showed. |
