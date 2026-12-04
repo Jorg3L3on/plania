@@ -203,6 +203,67 @@ test("I2-16 #3: a run that could not start shows its reason and fix on the proje
   assert.equal((await guia()).fallo, null);
 });
 
+test("I2-16: starting is a milestone, the guide follows the project the owner got going", async () => {
+  const { createProjectFromTemplate } = await import("../src/runner/new-project.js");
+  // Ejemplo has run (the test above left one run) and has its request: the three wizard steps are done, so the card
+  // shows the guide's end, outside the wizard.
+  let r = await guia();
+  assert.equal(r.visible, true);
+  assert.equal(r.iniciado, true);
+  let t = ui.tarjetaDe(ui.pasosDe(r as never));
+  assert.equal(t.terminado, true);
+  assert.equal(t.enAsistente, false);
+
+  // Pausing it later never reopens «Iniciar proyecto»: the project already ran.
+  assert.equal((await post("/api/company/projects/ejemplo/switch", { paused: true })).status, 200);
+  r = await guia();
+  assert.equal(r.project_paused, true);
+  assert.equal(estados(r).reanudar, "hecho");
+  assert.equal(ui.pasosDe(r as never)[2]!.accion, undefined, "nothing to resume for the guide");
+  assert.equal(ui.tarjetaDe(ui.pasosDe(r as never)).terminado, true);
+
+  // An older project with a team, paused and never used, does not take the guide back to step 3.
+  const made = await createProjectFromTemplate(db, { name: "Viejo", goal: "Uno que nunca arrancó.", no_code: true }, { ctx: undefined });
+  assert.ok(!("error" in made), JSON.stringify(made));
+  await raw.query(`update projects set created_at = '2000-01-01' where slug = 'viejo'`);
+  r = await guia();
+  assert.deepEqual(r.proyecto, { slug: "ejemplo", title: "Ejemplo" });
+  assert.equal(ui.tarjetaDe(ui.pasosDe(r as never)).terminado, true);
+
+  await raw.query(`delete from projects where slug = 'viejo'`);
+});
+
+test("I2-16: with no project left the guide starts over, even after a delivery was accepted", async () => {
+  const { deleteProject } = await import("../src/runner/delete-project.js");
+  // A finished guide, with a delivery accepted earlier on.
+  // As a real accept leaves it: the action and its result.
+  await raw.query(`update thread_messages set action_state = '{"action":"aceptar","result":{}}'::jsonb where id = (select id from thread_messages limit 1)`);
+  assert.equal((await guia()).visible, false);
+
+  // Every project deleted (the screen's delete, with nothing to stop or remove on disk).
+  const rows = (await raw.query(`select * from projects where slug <> 'plania'`)).rows;
+  const { projects } = await import("../src/db/schema.js");
+  const { ne } = await import("drizzle-orm");
+  for (const project of await db.select().from(projects).where(ne(projects.slug, "plania"))) {
+    await deleteProject(db, project, { stop: async () => 0, worktreeRoot: path.join(scratch, "worktrees"), git: async () => ({ code: 0, stdout: "", stderr: "" }) as never });
+  }
+  assert.ok(rows.length > 0);
+
+  // The guide is back, from its first steps.
+  const r = await guia();
+  assert.equal(r.visible, true);
+  assert.equal(r.proyecto, null);
+  assert.equal(r.entrega, "nada");
+  assert.equal(r.iniciado, false);
+  const t = ui.tarjetaDe(ui.pasosDe(r as never));
+  assert.equal(t.enAsistente, true);
+  assert.equal(t.terminado, false);
+
+  // A new project keeps the guide open while it is set up.
+  assert.equal((await post("/api/guia/ejemplo")).status, 201);
+  assert.equal((await guia()).visible, true);
+});
+
 test("I2-16: the guide's words: the plan use, the suggested request, no ticket keys or branch names", () => {
   assert.equal(ui.consumoLinea(5), "Una corrida usa más o menos el 5 % de tu plan de cinco horas, así que este pedido cabe de sobra.");
   assert.match(ui.consumoLinea(Number.NaN), /3 %/);

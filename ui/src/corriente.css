@@ -1338,6 +1338,27 @@ a.cor-prrow:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-ajustes-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; max-width: 1180px; }
 .cor-ajustes-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 18px 20px; }
 .cor-ajustes-sec[data-ajustes="contexto"] { grid-column: 1 / -1; }
+/* The project's optional settings at the top of Ajustes (components/corriente/ajustes-opcionales.tsx): a checklist
+   that ticks itself, two columns wide, one on a phone. */
+.cor-opc { display: flex; flex-direction: column; gap: 8px; max-width: 1180px; margin-bottom: 16px; padding: 18px 20px; }
+.cor-opc-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.cor-opc-head .cor-ajustes-h { flex: 1 1 auto; }
+.cor-opc-n { font-size: 13px; color: var(--cor-muted); font-variant-numeric: tabular-nums; }
+.cor-opc-n b { font-size: 16px; font-weight: 800; color: var(--cor-text); }
+.cor-opc-ocultar, .cor-opc-mostrar { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--cor-muted); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.cor-opc-ocultar:hover, .cor-opc-mostrar:hover { color: var(--cor-text); }
+.cor-opc-mostrar { display: block; margin-bottom: 16px; min-height: 44px; }
+.cor-opc-ocultar:focus-visible, .cor-opc-mostrar:focus-visible, .cor-opc-ir:focus-visible { outline: 2px solid var(--cor-violet-2); outline-offset: 3px; border-radius: 4px; }
+.cor-opc-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; margin-top: 4px; }
+.cor-opc-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 14px 0; border-top: 1px solid var(--cor-line); }
+.cor-opc-mark { display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 1.5px solid color-mix(in oklab, var(--cor-muted) 70%, transparent); color: var(--cor-green); }
+.cor-opc-item[data-hecho] .cor-opc-mark { border-color: var(--cor-green); background: color-mix(in oklab, var(--cor-green) 16%, transparent); }
+.cor-opc-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cor-opc-t { font-size: 14px; font-weight: 600; color: var(--cor-text); }
+.cor-opc-item[data-hecho] .cor-opc-t { color: var(--cor-muted); font-weight: 500; }
+.cor-opc-ok { color: var(--cor-green); font-weight: 500; }
+.cor-opc-ir { align-self: flex-start; font-size: 13px; margin-top: 2px; }
+@media (max-width: 899px) { .cor-opc-list { grid-template-columns: minmax(0, 1fr); } .cor-opc { padding: 16px; } }
 .cor-ajustes-h { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 .cor-ajustes-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 /* PLA-I74-9: the production build QA runs by default. */
@@ -3099,6 +3120,7 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cor-pf-eximir { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .cor-pf-eximir-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; padding-top: 4px; }
 .cor-pf-eximir-form input { flex: 1 1 200px; min-width: 0; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--cor-line, rgba(255,255,255,.18)); background: transparent; color: inherit; }
+
 
 /* ---- PLA-I3-7 «La página del proyecto en el teléfono». Everything that changes the layout lives in the 639 px rule
    below; above it these pieces are not drawn (the steps control, the Pedir chip, the send arrow, the pulse's line). */

@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 const MARK = { ready: CheckIcon, missing: XIcon, optional: MinusIcon } as const;
 
-function Fix({ fix }: { fix: string }) {
+export function Fix({ fix }: { fix: string }) {
   const { before, url, after } = fixParts(fix);
   return (
     <p className="text-sm text-muted-foreground">
