@@ -67,6 +67,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Handoff | Passing a claim to another session, with a note. |
 | Workspace | The folder and branch where a run works on a ticket. |
 | Trabajo encerrado (sealed run) | A run the Mac itself walls in (Claude Code's sandbox plus deny rules): it cannot read the hidden scenarios or Plania's keys. A per-project setting; QA's review may read its own project's scenarios. See docs/sealed-runs.md. |
+| Bucle (loop) | Plania 2's way of waking agents: from the plan as it is, work out the runs that should exist and close the difference. Today it only watches (`PLANIA_LOOP=shadow`) and records what it would do differently; it starts nothing. See docs/loop.md. |
+| Evento de dominio (domain event) | One fact the loop reads (a run started or ended, a change delivered or landed), written in the same transaction as the rows it explains. |
+| Valla (fence) | The claim number a ticket carries: a session that lost its claim to a newer one can no longer write to the ticket. |
 | Sandbox | The branch where approved deliveries land before a release. On screen: «la copia de prueba». |
 | Delivery (entrega) | A ticket's finished work, handed over for review with its evidence. |
 | Evidence (result) | A record of what was run, on which commit, and what it showed. |

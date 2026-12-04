@@ -7,7 +7,7 @@
 // No database, no clock, no env: src/runner/loop/state.ts builds a LoopState from Postgres, src/runner/loop/sim.ts from an
 // in-memory world. docs/loop.md maps every wake rule in src/runner/events.ts to the rule here that replaces it.
 // PLA-I83-5: ported from the fork with PR #20's rule changes (PO by capabilities, questions before tickets, a resumed
-// project's PO not wanted twice), so the week of shadow measures the loop that will be switched on; loopMode keeps off.
+// project's PO not wanted twice), so shadow measures the loop that will be switched on; loopMode keeps off.
 import { ST } from "../../state/status.js";
 
 export type LoopMode = "off" | "shadow" | "on";

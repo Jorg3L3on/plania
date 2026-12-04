@@ -3,6 +3,55 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## Upgrading to Plania 2: Cimientos
+
+Three migrations, all additive and safe to run twice: `0080_domain_events` (the `domain_events` table and two row
+triggers, `tasks_domain_events` and `agent_runs_domain_events`), `0081_task_fence` (`tasks.fence`, default 0) and
+`0085_events_type_index` (`events_type_created_at_idx`). No row is rewritten; the triggers fire on writes after the
+migration. Every step is the owner's; an agent never runs them on the live database.
+
+1. **Take the baseline first**, on the build from before Cimientos, so the numbers are Plania 1's:
+   `pnpm baseline --database plania --out ~/baselines/plania1.json` (details in
+   [developers.md](developers.md#the-baseline-measuring-plania-1-pla-i83-3)).
+2. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-cimientos-$(date +%Y%m%d-%H%M).dump`.
+3. **Update the code**: pull `main`, then `pnpm install --frozen-lockfile` and `pnpm build`.
+4. **Migrate**: `pnpm db:migrate`. It applies `0080`, `0081` and `0085` and nothing else; the server refuses to start
+   until they are applied.
+5. **The example env file**: add this line to `.env.example` (agents cannot write that file), under the runner's
+   variables:
+
+   ```
+   # PLA-I83-5: the loop in shadow. off (default) does nothing; shadow records loop.diff events and starts nothing.
+   PLANIA_LOOP=off
+   ```
+
+6. **Restart**: `pnpm server:restart`. With `PLANIA_LOOP` unset Plania behaves as before; the triggers and the fence are
+   the only change, and neither changes what the screen or an agent sees.
+7. **Turn the loop on in shadow** when you want it: `PLANIA_LOOP=shadow` in the service's env file (the one with
+   `DATABASE_URL`), then `pnpm server:restart`. There is no week of shadow to wait out: «Plania 2 · El bucle manda»
+   follows straight away and reads `loop.diff` while it is built ([loop.md](loop.md#reading-loopdiff-after-cimientos-goes-live)).
+8. **Optional, before turning on sealed runs**: the password rule for the `plania` database, so a run cannot reach it
+   over TCP ([sealed-runs.md](sealed-runs.md#the-owners-optional-password-rule-for-the-plania-database)). Sealed runs
+   stay off until a project's `settings.sealed.runs` says `verifiers` or `all`.
+
+**Going back.** Main's code from before Cimientos runs on a database Cimientos migrated: its start-up check passes, its
+`pnpm db:migrate` has nothing to apply, and the screen and the tools work (`test/fixtures/plania1-back.check.ts` proves
+it). Restore the old build and restart; leave the database as it is. Two things to know:
+
+- The triggers keep writing `domain_events` under the old code. Nothing reads them there; the table grows by one row per
+  run start, run end and delivery. To stop them, run once in `psql plania`:
+
+  ```sql
+  drop trigger if exists tasks_domain_events on tasks;
+  drop trigger if exists agent_runs_domain_events on agent_runs;
+  ```
+
+  Coming forward again, `pnpm db:migrate` does not recreate them (the migration is recorded as applied): run
+  `psql plania -f drizzle/migrations/0080_domain_events.sql` once, which is safe to run twice.
+- `tasks.fence` stays at the value it had; the old code never reads or moves it. `domain_events`, `tasks.fence` and the
+  index are not in the old code's schema and need no removal. Restoring the pre-Cimientos dump instead loses every
+  write made since.
+
 ## Upgrading to 2.3 (audit, context, handoff)
 
 Migration `0018` adds `audit_runs`, `releases`, `tasks.state_note` / `state_note_at` / `handoff` and `checks.derived_from`.
