@@ -160,6 +160,8 @@
 
 /* ---- Producto: the slot that scrolls PLA-I86-7's map (ProductoMapa) */
 .pan-producto { flex: 1; min-height: 0; overflow: auto; padding: 2px 2px 24px; scrollbar-width: thin; }
+/* The screen header already says «Producto»: the map keeps its heading for screen readers only. */
+.pan-producto .pm-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pan-producto-lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--cor-text); }
 
 @media (prefers-reduced-motion: no-preference) {
