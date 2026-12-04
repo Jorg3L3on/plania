@@ -1,7 +1,8 @@
 // Inicio: la ciudad of open initiatives, with the date in its sky (PLA-I77: no headline) and whatever waits on the owner
 // decided from a tower's ficha; under it, what the machine runs and the projects as a rail. The data
-// comes from the same three queries the other screens use. Which sections show follows the first-delivery guide
-// (lib/inicio-secciones.ts): while it runs the page is the guide and what already holds something.
+// comes from the same three queries the other screens use. The layout follows the company's mode
+// (lib/inicio-secciones.ts): with no project the first-delivery guide leads the page and the sleeping city sits under
+// it; with one, the page is the usual one and the guide is a line on top until the first task goes out.
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -18,7 +19,7 @@ import { envLine, liveServersOf, tileOf } from "@/lib/home";
 import { HOME_PAGE } from "@/lib/home-words";
 import { words } from "@/lib/i18n";
 import { listedProjects } from "@/lib/proyectos-visibles";
-import { etapaDe, maquinaEnUso, seccionesDe } from "@/lib/inicio-secciones";
+import { maquinaEnUso, modoDe, seccionesDe } from "@/lib/inicio-secciones";
 import { cn } from "@/lib/utils";
 
 /**
@@ -87,9 +88,9 @@ export function HomePage() {
   }, [projects.data, decisions, machine.data, nowMs]);
 
   const listed = useMemo(() => listedProjects(projects.data ?? []), [projects.data]);
-  const etapa = etapaDe(guia.data);
+  const modo = modoDe(guia.data, listed.length);
   const ver = seccionesDe({
-    etapa,
+    modo,
     proyectos: listed.length,
     metas: goals.data ? goals.data.goals.filter((g) => g.project === null).length : null,
     maquinaEnUso: maquinaEnUso(machine.data, model.servers.length),
@@ -109,9 +110,9 @@ export function HomePage() {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 sm:gap-7">
-      {/* PLA-I2-16: the guide to a first delivery, until one is accepted. */}
-      <GuiaPrimeraEntrega />
+    <div className="grid grid-cols-1 gap-6 sm:gap-7" data-modo={modo}>
+      {/* PLA-I2-16: the guide to a first delivery: the page's lead with no project, a line on top until the first task. */}
+      <GuiaPrimeraEntrega modo={modo} />
 
       {/* Pedir is no longer a field here: the palette (⌘K, or the header's button) asks from every screen. ADR 0008. */}
       {/* 2.12: what changed since "Visto", and what waits on the owner, above the city. */}

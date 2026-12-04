@@ -16,6 +16,8 @@ export const SHELL = defineWords({
     pushFailed: "No se pudieron cambiar los avisos.",
     pushLabel: "Avisarme cuando me toque",
     more: "Más",
+    // The close button of every dialog and sheet, read out by screen readers (components/ui/dialog.tsx, sheet.tsx).
+    close: "Cerrar",
     quality: "Calidad del trabajo",
     tokens: "Tokens de agentes",
     theme: "Tema",
@@ -43,6 +45,7 @@ export const SHELL = defineWords({
     pushFailed: "Could not change notifications.",
     pushLabel: "Tell me when it is my turn",
     more: "More",
+    close: "Close",
     quality: "Quality of the work",
     tokens: "Agent tokens",
     theme: "Theme",
