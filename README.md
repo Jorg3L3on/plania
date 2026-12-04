@@ -991,6 +991,7 @@ Only the owner's screen sets these; `set_project` from an agent refuses them (IN
 | `next_first` | it overrides the step the owner picked to go first |
 | `velocidad` | It decides when work is accepted without the owner and how much runs at once. |
 | `sealed` | Off, a builder's run could read the hidden scenarios and Plania's own secrets. |
+| `crew` | it decides who works on the project and which tools each run is offered |
 
 Advanced settings, which can be left alone:
 
@@ -1002,6 +1003,7 @@ Advanced settings, which can be left alone:
 | `auto_done` | on | On is what a new owner wants; off keeps every closing by hand. |
 | `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
 | `sealed` | off | PLA-I83-7: the Mac wall; the world needs it on all. |
+| `crew` | roles: the ten roles, every run as before | Projects work as before on the ten roles; switch one product at a time once its behaviours are written. |
 | `branch_pattern` | none: any branch name | The runner already names its branches; a pattern only binds outside clients. |
 | `claim_from` | backlog | The PO decides what is Ready; the default suits a team the PO leads. |
 | `resources` | none: leases with the server's limits | Leases work without it; it only caps how long one may be held. |

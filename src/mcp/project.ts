@@ -8,6 +8,8 @@ import { checkReleaseSettings } from "./release-plan.js";
 import { parseCaptureSettings } from "../captures/settings.js";
 import { parseQaSettings } from "../runner/qa-settings.js";
 import { parseSealedSettings } from "../runner/sealed.js";
+import { CREWS, onFunctions } from "../runner/functions.js";
+import { ensureFunctionSeats } from "../runner/function-seats.js";
 import { parseMaquinasSettings } from "../maquinas/settings.js";
 import { parseLocalSettings } from "../runner/repo-check.js";
 import { startBranchProblem } from "../runner/start-branch.js";
@@ -79,6 +81,8 @@ function mergeSettings(current: ProjectSettings, patch: Record<string, unknown>,
     if (!v.ok) throw new ToolError("INVALID_FILTER", { field: v.field, hint: v.hint });
     next.sealed = v.settings;
   }
+  // PLA-I3-12 (PLA-I86-1): the ten roles or the four functions (src/runner/functions.ts).
+  if (next.crew !== undefined && next.crew !== null && !(CREWS as readonly string[]).includes(String(next.crew))) throw new ToolError("INVALID_FILTER", { field: "settings.crew", allowed: [...CREWS] });
   // PLA-I48-2: the floor's Máquinas (src/maquinas/settings.ts): env file name, migrate and seed commands, migrations folder.
   if (next.maquinas !== undefined) {
     const m = parseMaquinasSettings(next.maquinas);
@@ -158,6 +162,8 @@ export async function setProject(
       })
       .where(eq(projects.id, p.id))
       .returning();
+    // PLA-I3-12 (PLA-I86-1): switching to the four functions makes the project's function seats in the same write.
+    if (changes.settings && onFunctions(settings) && !onFunctions(current.settings)) await ensureFunctionSeats(tx, u!);
     await emit("project.updated", null, { changes });
     return warnings.length ? { ...projectShape(u!), warnings } : projectShape(u!);
   });

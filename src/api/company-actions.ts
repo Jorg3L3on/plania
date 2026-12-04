@@ -22,7 +22,7 @@ import { setProject } from "../mcp/project.js";
 import { createPoIdea } from "./company-pedidos.js";
 import { answerNote, askConsulta } from "../pedidos/consultas.js";
 import { eventWakesEnabled, queueWake } from "../runner/events.js";
-import { loadSettings, roleOf } from "../runner/limits.js";
+import { isFunctionSeat, loadSettings, roleOf } from "../runner/limits.js";
 import { startNow } from "../runner/runner.js";
 import { ACTIVE_STATUSES, workKeyOf } from "../runner/queue.js";
 import { teamOf } from "../runner/team.js";
@@ -35,7 +35,7 @@ export type ActionRefusal = { error: "PROJECT_NOT_FOUND" | "PROJECT_PAUSED" | "C
 // template; a row from before 0041 is still found by po-<slug> or a capability naming the project.
 export async function projectPo(db: Db, project: { id: string; slug: string }): Promise<Agent | null> {
   const rows = await db.select().from(agents).where(and(eq(agents.adapter, "claude_code"), sql`${agents.status} <> 'retired'`));
-  const pos = rows.filter((a) => roleOf(a) === "product-owner");
+  const pos = rows.filter((a) => roleOf(a) === "product-owner" && !isFunctionSeat(a)); // PLA-I86-1
   return (
     pos.find((a) => a.projectId === project.id) ??
     pos.find((a) => !a.projectId && (a.slug === `po-${project.slug}` || a.capabilities.includes(project.slug))) ??

@@ -24,8 +24,9 @@ import { LANDED, ST, sqlNotIn } from "../state/status.js";
 import { wakeOf } from "../state/transitions.js";
 import { workable } from "../state/workable.js";
 import type { Q } from "../mcp/tx.js";
-import { loadSettings, roleOf, type RunnerRole } from "./limits.js";
+import { isFunctionSeat, loadSettings, roleOf, type RunnerRole } from "./limits.js";
 import { insertRun, kickQueue } from "./queue.js";
+import { seatForRole } from "./function-seats.js";
 import { STAGE_REASON, stageOwner, type IdeaStage } from "./stages.js";
 import { isRunSession, runPrefixOf } from "./run-session.js";
 import { ownerEs } from "../owner.js";
@@ -81,13 +82,12 @@ type TaskRef = { id: string; key: string } | null;
 // PLA-I32-5: the runner agent for a role in a project is that project's team member (project_id). Only when
 // the project has no such member does a company-level row (no project, before 0041) take it: the one named
 // after the role first, else the first by slug. A member of another project's team never does.
+// PLA-I3-12 (PLA-I86-1): a project on the four functions (settings.crew) gets the function seat that replaces the role
+// instead; a project on the ten roles never gets a function seat (seatForRole, src/runner/function-seats.ts).
 export async function serviceAgent(tx: Q, role: RunnerRole, project: ProjectRef): Promise<Agent | null> {
   const rows = await tx.select().from(agents).where(and(eq(agents.adapter, RUNNER_ADAPTER), sql`${agents.status} <> 'retired'`)).orderBy(asc(agents.slug));
-  const matching = rows.filter((a) => roleOf(a) === role);
-  const team = matching.filter((a) => a.projectId === project.id);
-  if (team.length) return team[0]!;
-  const shared = matching.filter((a) => !a.projectId);
-  return shared.find((a) => a.slug === role) ?? shared[0] ?? null;
+  const [p] = await tx.select({ settings: projects.settings }).from(projects).where(eq(projects.id, project.id)).limit(1);
+  return seatForRole(rows, role, { id: project.id, settings: p?.settings ?? {} });
 }
 
 // Who asked: a runner session is run-<first 8 of the agent_runs id> (see userPrompt); otherwise the
@@ -128,7 +128,7 @@ export async function asistenteAgent(tx: Q): Promise<Agent | null> {
 
 async function poOf(tx: Q, project: ProjectRef): Promise<Agent | null> {
   const rows = await tx.select().from(agents).where(and(eq(agents.adapter, RUNNER_ADAPTER), sql`${agents.status} <> 'retired'`)).orderBy(asc(agents.slug));
-  const pos = rows.filter((a) => roleOf(a) === "product-owner");
+  const pos = rows.filter((a) => roleOf(a) === "product-owner" && !isFunctionSeat(a)); // PLA-I86-1
   return (
     pos.find((a) => a.projectId === project.id) ??
     pos.find((a) => !a.projectId && (a.slug === `po-${project.slug}` || a.capabilities.includes(project.slug))) ??
