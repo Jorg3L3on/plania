@@ -57,6 +57,9 @@ before(async () => {
   const p = (await raw.query(`select id, slug, title from projects where slug = 'workia'`)).rows[0] as { id: string; slug: string; title: string };
   await ensureMember(db, p, "product-owner", { reportsTo: "ceo", note: "test" });
   po = (await raw.query(`select slug from agents where project_id = $1 and role_template = 'product-owner'`, [p.id])).rows[0].slug;
+  // PLA-265: these tests cover a project with a goal; since PLA-258 one without a goal holds the PO («espera la meta»).
+  await raw.query(`delete from goals where project_id = $1`, [p.id]);
+  await raw.query(`insert into goals (project_id, title, status) values ($1, 'Portada lista', 'active')`, [p.id]);
 });
 
 after(async () => {
@@ -73,6 +76,17 @@ test("I36-6 #1: a message from the card creates the PO's ticket and shows its wa
   assert.equal(out.wake, "queued");
   assert.equal(out.woke, null);
   assert.equal(lib.askText(out), "Enviado · el PO lo toma en su turno");
+  // PLA-265: without an active goal the same message says the PO waits for it (PLA-258), and nothing else changes.
+  await raw.query(`update goals set status = 'done' where project_id = (select id from projects where slug = 'workia')`);
+  try {
+    const held = (await (await post("/api/company/projects/workia/ask", { text: "Pon el horario en la portada", kind: "cambio", now: false })).json()) as Json;
+    assert.equal(held.hold, "no_goal");
+    assert.equal(lib.askText(held), "Enviado · el PO espera la meta del proyecto: fíjala en su Panel y empieza");
+    // The card lists only the first Ready tickets: this extra request must not change what the later tests read.
+    await raw.query(`delete from tasks where key = $1`, [held.key]);
+  } finally {
+    await raw.query(`update goals set status = 'active' where project_id = (select id from projects where slug = 'workia')`);
+  }
   const scope = (await raw.query(`select scope, origin, status from tasks where key = $1`, [out.key])).rows[0];
   assert.deepEqual([scope.origin, scope.status], ["owner", "Ready"]);
   assert.match(scope.scope, /\(un cambio\): "Agrega un botón de WhatsApp"/);
