@@ -93,7 +93,8 @@ export const ClipPlayer = ({ b }: { b: ClipBlock }) => {
 };
 
 /** The card's clip section: one player per behaviour with a clip that still proves it. */
-export const VideoPrueba = ({ slug, taskKey }: { slug: string; taskKey: string | null | undefined }) => {
+// heading: the title's level where the block sits (PLA-I86-10 plays it inside an Ajustes section, under its h3).
+export const VideoPrueba = ({ slug, taskKey, heading = "h2" }: { slug: string; taskKey: string | null | undefined; heading?: "h2" | "p" }) => {
   const w = words(VIDEO_WORDS);
   const q = useQuery({ queryKey: ["world-clips", slug, taskKey], queryFn: () => api.worldClips(slug, taskKey!), enabled: !!taskKey, staleTime: 30_000, retry: false });
   const blocks = clipBlocks(q.data);
@@ -101,7 +102,7 @@ export const VideoPrueba = ({ slug, taskKey }: { slug: string; taskKey: string |
   if (!blocks.length && !missing) return null;
   return (
     <section className="cor-ev cor-clips" aria-label={w.title} data-video-prueba>
-      <Label as="h2">{w.title}</Label>
+      <Label as={heading}>{w.title}</Label>
       {blocks.map((b) => (
         <ClipPlayer key={b.id} b={b} />
       ))}

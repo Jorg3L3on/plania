@@ -239,6 +239,7 @@ export async function setAdvanced(db: Db, slug: string, input: { version: number
       patch = { [field]: typeof value === "string" ? value.trim() : null };
       break;
     case "claim_from":
+    case "crew": // PLA-I86-1
       if (value !== null && !AVANZADO[field].options!.includes(String(value))) return bad;
       patch = { [field]: value };
       break;
@@ -260,6 +261,7 @@ export async function setAdvanced(db: Db, slug: string, input: { version: number
     case "velocidad":
     case "sealed":
     case "world": // PLA-I84-1
+    case "night": // PLA-I86-4
       if (value !== null && !isObj(value)) return bad;
       patch = { [field]: value };
       break;

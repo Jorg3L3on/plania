@@ -6,16 +6,28 @@
 // A wake that coalesces into a queued run appends its reason there (the run reads every event it absorbed). One that
 // coalesces into a live run is kept in `absorbed`; when that run finishes, one retry is queued for it (finishRun).
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { agentRuns, type Agent, type AgentRun, type RunLane, type RunTrigger } from "../db/schema.js";
+import { agentRuns, agents, projects, type Agent, type AgentRun, type RunLane, type RunTrigger } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
+import { roleOf } from "./limits.js";
+import { functionOf } from "./functions.js";
+import { crewSeatFor } from "./function-seats.js";
 
 export const ACTIVE_STATUSES = ["queued", "starting", "running"] as const;
 export const LIVE_STATUSES = ["starting", "running"] as const;
 const REASON_MAX = 2000;
 
 // PLA-I67-6: trial:<id> is a skill trial (src/runner/trial.ts); it has no task key.
-export const workKeyOf = (taskKey: string | null | undefined, consultaId?: string | null, trialId?: string | null): string =>
-  trialId ? `trial:${trialId}` : consultaId ? `consulta:${consultaId}` : taskKey ? `task:${taskKey}` : "general";
+// PLA-I86-3 (fork PLA-I3-13): sketch:<id> is a «Borrador» of a sketch round (src/sketches/); it has no task key either.
+// PLA-I86-8 (fork PLA-I3-19): simuser:<id> is a simulated user's walk of the test copy (src/runner/night/people.ts); no
+// task key either.
+export const workKeyOf = (taskKey: string | null | undefined, consultaId?: string | null, trialId?: string | null, sketchId?: string | null, simulatedUserId?: string | null): string =>
+  simulatedUserId ? `${SIMULATED_PREFIX}${simulatedUserId}` : sketchId ? `sketch:${sketchId}` : trialId ? `trial:${trialId}` : consultaId ? `consulta:${consultaId}` : taskKey ? `task:${taskKey}` : "general";
+
+export const SIMULATED_PREFIX = "simuser:";
+/** PLA-I86-8: the simulated user a run walks for, or null when it is not such a run. */
+export const simulatedUserOfRun = (run: Pick<AgentRun, "workKey">): string | null => (run.workKey.startsWith(SIMULATED_PREFIX) ? run.workKey.slice(SIMULATED_PREFIX.length) : null);
+
+export const sketchIdOfRun = (run: Pick<AgentRun, "workKey">): string | null => (run.workKey.startsWith("sketch:") ? run.workKey.slice("sketch:".length) : null);
 
 export const consultaIdOfRun = (run: Pick<AgentRun, "workKey">): string | null => (run.workKey.startsWith("consulta:") ? run.workKey.slice("consulta:".length) : null);
 
@@ -26,6 +38,10 @@ export type RunInsert = {
   taskKey: string | null;
   consultaId?: string | null;
   trialId?: string | null;
+  // PLA-I86-3: a sketch's run: lane sketch, work key sketch:<id>.
+  sketchId?: string | null;
+  // PLA-I86-8: a simulated user's walk: lane work, work key simuser:<id>.
+  simulatedUserId?: string | null;
   trigger: RunTrigger;
   reason?: string | null;
   // Display text for the queued row (the screen shows it); never read for meaning.
@@ -39,18 +55,33 @@ export type RunInsert = {
 
 export type RunInserted = { kind: "queued"; run: AgentRun } | { kind: "coalesced"; existing: Pick<AgentRun, "id" | "status"> };
 
+// PLA-I3-12 (PLA-I86-1): in a project on the four functions, work queued for one of the ten roles' seats goes to the
+// function that replaces it (the screen's buttons, the brief, consultas and the QA lane alike), so no run of the ten
+// roles is queued there. A seat's cadence wake is upkeep and goes to the tender. A skill trial stays on the seat it
+// tries. On the ten roles nothing changes: the seat is the agent given, and a run of a role seat has no function.
+async function seatOf(tx: Q, input: RunInsert): Promise<{ agentId: string; role: string; fn: string | null }> {
+  const [row] = await tx.select().from(agents).where(eq(agents.id, input.agent.id)).limit(1);
+  if (!row) return { agentId: input.agent.id, role: input.role, fn: null };
+  const [project] = input.trialId ? [] : await tx.select().from(projects).where(eq(projects.id, input.project.id)).limit(1);
+  const seat = project ? await crewSeatFor(tx, row, project, input.trigger === "cadence") : row;
+  return seat.id === row.id ? { agentId: row.id, role: input.role, fn: functionOf(seat) } : { agentId: seat.id, role: roleOf(seat) ?? input.role, fn: functionOf(seat) };
+}
+
 // Insert a queued run, or coalesce into the active run on the same work key.
-export async function insertRun(tx: Q, input: RunInsert): Promise<RunInserted> {
-  const lane: RunLane = input.consultaId ? "consulta" : "work";
-  const workKey = workKeyOf(input.taskKey, input.consultaId, input.trialId);
+// `seated` is the seat an earlier pass already chose (the retry below), so the crew lookup runs once.
+export async function insertRun(tx: Q, input: RunInsert, seated?: { agentId: string; role: string; fn: string | null }): Promise<RunInserted> {
+  const lane: RunLane = input.sketchId ? "sketch" : input.consultaId ? "consulta" : "work";
+  const workKey = workKeyOf(input.taskKey, input.consultaId, input.trialId, input.sketchId, input.simulatedUserId);
   const reason = input.reason?.trim() ? input.reason.trim().slice(0, REASON_MAX) : null;
+  const seat = seated ?? (await seatOf(tx, input));
   const [row] = await tx
     .insert(agentRuns)
     .values({
-      agentId: input.agent.id,
+      agentId: seat.agentId,
       projectId: input.project.id,
       taskKey: input.taskKey,
-      role: input.role,
+      role: seat.role,
+      function: seat.fn,
       status: "queued",
       summary: input.summary.slice(0, 500),
       queuedAt: input.queuedAt ?? new Date(),
@@ -71,10 +102,10 @@ export async function insertRun(tx: Q, input: RunInsert): Promise<RunInserted> {
   const [existing] = await tx
     .select({ id: agentRuns.id, status: agentRuns.status })
     .from(agentRuns)
-    .where(and(eq(agentRuns.agentId, input.agent.id), eq(agentRuns.projectId, input.project.id), eq(agentRuns.workKey, workKey), inArray(agentRuns.status, [...ACTIVE_STATUSES])))
+    .where(and(eq(agentRuns.agentId, seat.agentId), eq(agentRuns.projectId, input.project.id), eq(agentRuns.workKey, workKey), inArray(agentRuns.status, [...ACTIVE_STATUSES])))
     .limit(1);
   // The other run ended between the conflict and this read: try once more.
-  if (!existing) return insertRun(tx, input);
+  if (!existing) return insertRun(tx, input, seat);
   if (reason && input.appendReason !== false) {
     // Appended in SQL, so two wakes coalescing at once never overwrite each other's reason.
     const col = existing.status === "queued" ? agentRuns.reason : agentRuns.absorbed;

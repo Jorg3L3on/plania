@@ -35,6 +35,7 @@ import type { InboxItem } from "../mcp/inbox.js";
 import { projectEtapas, tableroOf, type AhoraItem, type Tablero } from "./etapa.js";
 import { byKey, ceoAgentId, planOf, readyOf, routeOf, type Route, type QueuedTicket, type ReadyLine, thisWeekOf, workOf, type NextLine, type PlanLine, type ThisWeek, type WorkLine } from "./company-plan.js";
 import { defineWords, say } from "../words.js";
+import { functionOf, onFunctions } from "../runner/functions.js";
 import { ToolError } from "../mcp/errors.js";
 import { addSeat, catalog } from "../runner/puestos.js";
 import { quietHomeSlug } from "./onboarding.js";
@@ -68,6 +69,8 @@ export const COMPANY_ORG_WORDS = defineWords({
     late: (n: number, due: string | null) => `Va ${n} ${n === 1 ? "semana" : "semanas"} atrás de la entrega del ${due}.`,
     quietDays: (n: number) => `Nada se movió en ${n} ${n === 1 ? "día" : "días"}.`,
     quietNever: "Nada se movió todavía.",
+    // PLA-I86-1: a function seat's name on Equipo when the project works on the four functions.
+    fnSeat: { planner: "Planificador", worker: "Constructor", verifier: "Verificador", tender: "Cuidador" } as Record<string, string>,
     rest: "Descansa entre un trabajo y otro.",
     usageUnknown: "No se sabe cuánto uso de Claude queda.",
     usageLimit: "Claude avisó que el uso está al límite.",
@@ -107,6 +110,7 @@ export const COMPANY_ORG_WORDS = defineWords({
     late: (n: number, due: string | null) => `${n} ${n === 1 ? "week" : "weeks"} behind the ${due} delivery.`,
     quietDays: (n: number) => `Nothing moved in ${n} ${n === 1 ? "day" : "days"}.`,
     quietNever: "Nothing has moved yet.",
+    fnSeat: { planner: "Planner", worker: "Worker", verifier: "Verifier", tender: "Tender" } as Record<string, string>,
     rest: "Resting between one job and the next.",
     usageUnknown: "How much Claude usage is left is unknown.",
     usageLimit: "Claude warned that usage is at the limit.",
@@ -342,7 +346,7 @@ function skillsOnCount(a: Agent): number {
   return role && process.env.PLANIA_DEFAULT_KITS !== "0" ? defaultSkills(role).length : 0;
 }
 
-async function memberView(db: Db, a: Agent, ctx: { paused: boolean; threadId: string; waiting: Map<string, string>; settings: RunnerSettings }): Promise<TeamMember> {
+async function memberView(db: Db, a: Agent, ctx: { paused: boolean; threadId: string; waiting: Map<string, string>; settings: RunnerSettings; fns?: boolean }): Promise<TeamMember> {
   const { running, ended } = await lastRunOf(db, a.id);
   const waiting = ctx.waiting.get(a.id) ?? null;
   const state: MemberState = running ? "running" : ctx.paused || a.pausedAt ? "paused" : waiting ? "waiting_owner" : "idle";
@@ -367,7 +371,7 @@ async function memberView(db: Db, a: Agent, ctx: { paused: boolean; threadId: st
     lessons: { active: 0, proposed: 0 },
     connections: 0,
     paused_at: a.pausedAt ? a.pausedAt.toISOString() : null,
-    puesto: a.role && a.roleTemplate && a.role !== a.roleTemplate && !isRunnerRole(a.role) ? a.title || a.role : null,
+    puesto: ctx.fns && functionOf(a) ? (ow().fnSeat[functionOf(a)!] ?? a.title) : a.role && a.roleTemplate && a.role !== a.roleTemplate && !isRunnerRole(a.role) ? a.title || a.role : null,
   };
 }
 
@@ -507,8 +511,12 @@ async function teamView(db: Db, p: Project, ctx: { paused: boolean; threadId: st
   const waiting = await openQuestionsByAgent(db, p.id);
   const settings = await loadSettings(db);
   const out: TeamMember[] = [];
-  const seats = (await teamOf(db, p.id)).sort(byTemplate);
-  for (const a of seats) out.push(await memberView(db, a, { ...ctx, waiting, settings }));
+  // PLA-I86-1: on the four functions only the function seats work, so Equipo shows them alone, each hanging from the
+  // owner; until they exist (the switch makes them) the team is drawn as it is. On the ten roles nothing changes.
+  const all = (await teamOf(db, p.id)).sort(byTemplate);
+  const fns = onFunctions(p.settings) && all.some((a) => functionOf(a));
+  const seats = fns ? all.filter((a) => functionOf(a)) : all;
+  for (const a of seats) out.push(await memberView(db, a, { ...ctx, waiting, settings, fns }));
   // PLA-I59-2: this week's usage per seat, as a share of the project's total.
   const used = await weekUsedBySeat(db, p.id, (await weekBounds(db, new Date())).startsAt);
   const total = [...used.values()].reduce((a, b) => a + b, 0);
@@ -537,7 +545,7 @@ async function teamView(db: Db, p: Project, ctx: { paused: boolean; threadId: st
     : [];
   const cableCount = new Map(cables.map((c) => [c.agent, c.n]));
   seats.forEach((a, i) => {
-    out[i]!.reports_to = a.reportsTo ? (slugOf.get(a.reportsTo) ?? null) : null;
+    out[i]!.reports_to = !fns && a.reportsTo ? (slugOf.get(a.reportsTo) ?? null) : null;
     for (const c of counts) if (c.agent === a.id) out[i]!.lessons[c.state as "active" | "proposed"] = c.n;
     out[i]!.connections = cableCount.get(a.id) ?? 0;
   });

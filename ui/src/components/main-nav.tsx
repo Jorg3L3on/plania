@@ -1,13 +1,15 @@
 // PLA-I30-2: the nav is Inicio (the logo) · Compañía · Bandeja · Progreso · Máquina (PLA-I63-5: Brief moved into Compañía). On the machine the four sit in
 // the header; on a phone they move to a bottom tab bar, so the header never overflows at 390 px.
 // Presentational: the counts come in as props (test/compania-ui.test.ts renders it).
-import { BuildingIcon, CpuIcon, FlameIcon, InboxIcon } from "lucide-react";
+import { BuildingIcon, CpuIcon, FlameIcon, HandIcon, InboxIcon, SendIcon, WaypointsIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link, NavLink } from "react-router";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { Cifra } from "@/components/home/cifra";
 import { PlaniaMark } from "@/components/plania-mark";
 import { navItems } from "@/lib/compania";
+import { screenNav } from "@/lib/pantalla";
+import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { words } from "@/lib/i18n";
 import { SHELL } from "@/lib/shell-words";
 import { cn } from "@/lib/utils";
@@ -109,3 +111,80 @@ export const TabBar = ({ counts }: { counts: NavCounts }) => (
     </ul>
   </nav>
 );
+
+// PLA-I86-11 (mockup pass 1, item 1): with «Pantalla nueva» on, the header is Te toca (with its count) · Pedir (⌘K) ·
+// Producto · Compañía; Bandeja, Progreso and Máquina move into the «…» menu. The logo still goes to Inicio. With the
+// switch off neither of these renders and the nav above is exactly as before.
+const SCREEN_ICON = { teToca: HandIcon, pedir: SendIcon, producto: WaypointsIcon, compania: BuildingIcon } as const;
+
+const ScreenBadge = ({ n }: { n: number }) =>
+  n > 0 ? (
+    <span className="inline-flex rounded-full bg-amber-400 px-1.5 text-[11px] font-semibold text-black tabular-nums" data-badge="te-toca">
+      <Cifra value={n} />
+    </span>
+  ) : null;
+
+export const ScreenHeaderNav = ({ waiting }: { waiting: number }) => {
+  const nav = screenNav("nueva")!;
+  const w = words(PANTALLA_WORDS);
+  return (
+    <nav aria-label={w.navAria} className="hidden items-center gap-1 sm:flex" data-nav="screen">
+      {nav.map(({ to, label, place }) => {
+        const Icon = SCREEN_ICON[place];
+        return (
+          <NavLink
+            key={to}
+            to={to}
+            aria-label={place === "teToca" && waiting > 0 ? `${label}: ${w.teTocaCount(waiting)}` : undefined}
+            className={({ isActive }) =>
+              cn(
+                // PLA-I3-32 (fork #32): the active tab keeps its dark label under the pointer.
+                "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition",
+                isActive ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
+              )
+            }
+            data-nav-place={place}
+          >
+            <Icon className="size-4" aria-hidden />
+            {label}
+            {place === "teToca" && <ScreenBadge n={waiting} />}
+            {place === "pedir" && (
+              <kbd className="hidden rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground lg:inline" aria-hidden>
+                ⌘K
+              </kbd>
+            )}
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+};
+
+export const ScreenTabBar = ({ waiting }: { waiting: number }) => {
+  const nav = screenNav("nueva")!;
+  const w = words(PANTALLA_WORDS);
+  return (
+    <nav aria-label={w.navAria} data-nav="screen-tabs" className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden">
+      <ul className="grid grid-cols-4">
+        {nav.map(({ to, label, place }) => {
+          const Icon = SCREEN_ICON[place];
+          return (
+            <li key={to}>
+              <NavLink to={to} className={({ isActive }) => cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium", isActive ? "text-foreground" : "text-muted-foreground")}>
+                <span className="relative">
+                  <Icon className="size-5" aria-hidden />
+                  {place === "teToca" && (
+                    <span className="absolute -top-1.5 left-3.5">
+                      <ScreenBadge n={waiting} />
+                    </span>
+                  )}
+                </span>
+                {label}
+              </NavLink>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+};

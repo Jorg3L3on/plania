@@ -278,6 +278,19 @@
       "verbose": "optional",
       "work_type": "optional"
     },
+    "deliberate": {
+      "actor": "required",
+      "actor.agent": "optional",
+      "actor.machine": "optional",
+      "actor.model": "optional",
+      "actor.session_id": "required",
+      "facts": "optional",
+      "key": "required",
+      "project": "required",
+      "question": "required",
+      "request_id": "optional",
+      "sides": "optional"
+    },
     "deliver_marks": {
       "actor": "required",
       "actor.agent": "optional",
@@ -601,6 +614,17 @@
       "request_id": "optional",
       "scenario_id": "required",
       "version": "required"
+    },
+    "record_simulated_result": {
+      "actor": "required",
+      "actor.agent": "optional",
+      "actor.machine": "optional",
+      "actor.model": "optional",
+      "actor.session_id": "required",
+      "note": "optional",
+      "project": "required",
+      "reached": "required",
+      "request_id": "optional"
     },
     "record_walk_replay": {
       "actor": "required",
@@ -1013,6 +1037,10 @@
     "DELEGATION_EVIDENCE",
     "DELEGATION_LIMIT",
     "DELEGATION_OFF",
+    "DELIBERATE_BELOW_ALWAYS",
+    "DELIBERATE_CAP",
+    "DELIBERATE_FORBIDDEN",
+    "DELIBERATE_OPEN",
     "DEPLOY_SOURCE_REQUIRED",
     "DOC_EXISTS",
     "DOC_NOT_FOUND",
@@ -1141,6 +1169,7 @@
     "SECRET_IN_TEXT",
     "SECRET_LIKE_VALUE",
     "SEQUENCE_TAKEN",
+    "SIMULATED_USER_ONLY",
     "SKILL_EXISTS",
     "SKILL_IMPORT_CHANGED",
     "SKILL_IMPORT_FORMAT",

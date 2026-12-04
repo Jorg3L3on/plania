@@ -159,6 +159,7 @@ const ALLOWED: Record<string, string> = {
   "src/captures/vacios.ts|vac[ií]": "PLA-I74-10: tells an empty-state frame by Artist's own words, in both languages; finds no ticket or note",
   "src/world/recorder.ts|contrase": "PLA-I84-3: names of secret fields the recorder never reads, both languages; finds no ticket or note",
   "src/world/walks.ts|contrase": "PLA-I84-3: the server's copy of the same secret-field names; finds no ticket or note",
+  "src/sketches/twins.ts|api externa": "PLA-I86-3: tells that an idea names an outside service, words in both languages; finds no ticket or note",
 };
 
 test("check 5: no server code finds a ticket or a note by a Spanish sentence, apart from the listed fallbacks and markers", () => {

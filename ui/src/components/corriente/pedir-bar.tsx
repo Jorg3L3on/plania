@@ -152,6 +152,7 @@ export const PedirBar = ({
   pedirTo,
   fixed,
   primary = true,
+  onText,
 }: {
   projects: OrgProject[];
   /** PLA-I64-5: the bar at the foot of one project: no project picker. */
@@ -163,12 +164,15 @@ export const PedirBar = ({
   onAsk: (slug: string, input: AskInput) => Promise<AskResult>;
   /** The Pedir page for this project (pictures, past questions, the answer to a question). */
   pedirTo: (slug: string) => string;
+  /** PLA-I86-11: the new screen's Pedir shows what reaches the team as it is written. */
+  onText?: (text: string) => void;
 }) => {
   const w = words(PEDIR);
   const live = fixed ? [fixed] : projects.filter((p) => !p.paused && p.light !== "paused");
   const held = !!fixed && fixed.paused;
   const [slug, setSlug] = useState<string>(initial && live.some((p) => p.slug === initial) ? initial : (live[0]?.slug ?? ""));
   const [text, setText] = useState("");
+  useEffect(() => onText?.(text), [text, onText]);
   const [mode, setMode] = useState<AskMode>("forma");
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(false);

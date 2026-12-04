@@ -1,4 +1,4 @@
-// PLA-I2-10: the words of a status or priority change from the screen (lib/use-task-patch.ts), in both languages.
+// PLA-I2-10: the words of a status or priority change from the screen, in both languages.
 import { defineWords } from "./i18n.js";
 
 export const TASK_PATCH_WORDS = defineWords({

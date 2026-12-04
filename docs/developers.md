@@ -245,3 +245,44 @@ of invented people, and holds In review until hidden scenarios prove each behavi
   `setClipEnv({PLANIA_WORKTREES_ROOT})` to scratch folders at the top and builds frames from bytes; no browser.
   `test/video-prueba-ui.test.ts` renders the card's block with react-dom/server from a seeded `["world-clips", slug,
   key]` read.
+
+## Pensarlo mejor (PLA-I86-5)
+
+For a ticket at «Siempre», the owner (the step ficha's button, through a route) or a planner's run on its own ticket
+(the `deliberate` tool) starts a use: two or three tool-less, session-less drafts from different sides, run one after
+another, one critic, one judge, ordered and checked in `src/runner/deliberate/`, with the sides and rubric in
+`kit/deliberate/`. Every run goes through the run wrapper; Plania stops one past four turns, and a memory check comes
+before each. The result reaches the owner as one human-only question of at most two options.
+[deliberate.md](deliberate.md) covers what each run is given, the checks, the caps and who may start a use.
+`test/deliberate.test.ts` uses fake engines and a fake wrapper.
+
+## Cuándo me pregunta (PLA-I86-10)
+
+`settings.asking` is the owner's level per kind of work, and «Solo si falla» lands a delivery from the heartbeat tick
+(`sweepLevels`, right after the automatic accept). Everything is in [asking.md](asking.md).
+
+- Tests inject git, the random source of the sample and the change's versions with `setAskingDeps`. The clips are
+  Plania's own (`scenario_clips`, PLA-I84-4); `setClipsSource` can stand in for them (null puts the real read back).
+- No MCP tool or agent route lands a change: `test/asking-no-agent-lands.test.ts` walks every one, and is slow.
+
+## El turno de noche (PLA-I86-4)
+
+`settings.night` gives a project a weekly share of the plan for night missions; `nightTick` runs from the heartbeat
+right after the switches. Everything is in [night-shift.md](night-shift.md).
+
+- Tests inject Plania's check pass and the change's versions with `setMissionDeps`, and `pmset`, `sysctl` and
+  `caffeinate` with `setPowerDeps({exec, spawn, pid})`; no test runs them for real. `passesSettled()` waits for a
+  background check pass.
+- `nightTick` is serialized in one process; the scheduler starts one mission at a time company-wide.
+
+## Mantenimiento y usuarios simulados (PLA-I86-8)
+
+The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), simulated
+users are `src/world/simulated.ts` and `src/runner/night/people.ts`, and the prompt trial is `scripts/kit-trial.ts`
+(`pnpm kit-trial`, started by a person, with an injectable engine and git). Everything is in
+[maintenance.md](maintenance.md).
+
+- `test/maintenance.test.ts` covers the tender, a tidy-up held like any change, when a walk may start (the machine's
+  reading is injected: `peopleTick(db, now, {copyUrl, machine})`, `runnerDeps.machine` for admission) and the number on
+  the tile; `test/kit-trial.test.ts` covers the replay set's prompt cases and the trial's verdict with fake engines only,
+  with `PLANIA_MACHINE_CHECK=0`. A test never starts a real `claude`.

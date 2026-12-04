@@ -8,7 +8,7 @@ import type { OrgMember } from "./api";
 export type OrgNode = { m: OrgMember; children: OrgNode[]; depth: number; parent: string | null };
 export type OrgTree = { top: OrgNode[]; loose: OrgNode[] };
 
-const ORDER = ["product-owner", "research", "artist", "taller", "qa"];
+const ORDER = ["product-owner", "research", "artist", "taller", "qa", "planner", "worker", "verifier", "tender"];
 const rank = (m: OrgMember) => {
   const i = ORDER.indexOf(m.template ?? m.role);
   return i < 0 ? ORDER.length : i;

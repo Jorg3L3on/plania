@@ -9,6 +9,10 @@ import { parseCaptureSettings } from "../captures/settings.js";
 import { parseQaSettings } from "../runner/qa-settings.js";
 import { parseSealedSettings, sealedModeOf } from "../runner/sealed.js";
 import { parseWorldSettings } from "../world/settings.js";
+import { parseNightSettings } from "../runner/night/settings.js"; // PLA-I86-4
+import { parseAskingSettings } from "../asking/levels.js";
+import { CREWS, onFunctions } from "../runner/functions.js";
+import { ensureFunctionSeats } from "../runner/function-seats.js";
 import { parseMaquinasSettings } from "../maquinas/settings.js";
 import { parseLocalSettings } from "../runner/repo-check.js";
 import { startBranchProblem } from "../runner/start-branch.js";
@@ -80,6 +84,21 @@ function mergeSettings(current: ProjectSettings, patch: Record<string, unknown>,
     if (!v.ok) throw new ToolError("INVALID_FILTER", { field: v.field, hint: v.hint });
     next.sealed = v.settings;
   }
+  // PLA-I86-10 (fork PLA-I3-15): «Cuándo me pregunta» (src/asking/levels.ts). A fixed kind below always is refused here,
+  // from any caller.
+  if (next.asking !== undefined && next.asking !== null) {
+    const ak = parseAskingSettings(next.asking);
+    if (!ak.ok) throw new ToolError("INVALID_FILTER", { field: ak.field, hint: ak.hint });
+    next.asking = ak.settings;
+  }
+  // PLA-I86-4 (fork PLA-I3-14): El turno de noche (src/runner/night/settings.ts).
+  if (next.night !== undefined) {
+    const nt = parseNightSettings(next.night);
+    if (!nt.ok) throw new ToolError("INVALID_FILTER", { field: nt.field, hint: nt.hint });
+    next.night = nt.settings as never;
+  }
+  // PLA-I3-12 (PLA-I86-1): the ten roles or the four functions (src/runner/functions.ts).
+  if (next.crew !== undefined && next.crew !== null && !(CREWS as readonly string[]).includes(String(next.crew))) throw new ToolError("INVALID_FILTER", { field: "settings.crew", allowed: [...CREWS] });
   // PLA-I84-1: El mundo (src/world/settings.ts). Hidden scenarios a worker could read are not hidden: the world turns
   // on only with the Mac wall for every run (sealed.runs all), and the wall cannot be lowered while it is on.
   if (next.world !== undefined && next.world !== null) {
@@ -173,6 +192,8 @@ export async function setProject(
       })
       .where(eq(projects.id, p.id))
       .returning();
+    // PLA-I3-12 (PLA-I86-1): switching to the four functions makes the project's function seats in the same write.
+    if (changes.settings && onFunctions(settings) && !onFunctions(current.settings)) await ensureFunctionSeats(tx, u!);
     await emit("project.updated", null, { changes });
     return warnings.length ? { ...projectShape(u!), warnings } : projectShape(u!);
   });

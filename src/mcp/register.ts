@@ -65,6 +65,7 @@ import { registerHeartbeatTools } from "./heartbeat.js";
 import { closingLine, questionLine, registerThreadTools } from "./threads.js";
 import { registerConsultaTools } from "./consultas.js";
 import { registerSeatTools } from "./seats.js";
+import { registerDeliberateTools } from "./deliberate.js";
 import { registerConnectionTools } from "./connections.js";
 import { registerMarksTools } from "./marks.js";
 import { registerProposalTools } from "./proposals.js";
@@ -73,6 +74,7 @@ import { finish, start } from "./agent-surface.js";
 import { registerWorldTools } from "./world.js";
 import { registerWalkTools } from "./walks.js";
 import { registerClipTools } from "./clip.js";
+import { registerSimulatedTools } from "./simulated.js";
 import { muestraSchema } from "../captures/muestra.js";
 import { afterFinish, warmOn } from "../captures/entrega.js";
 import { projectReleases } from "./releases.js";
@@ -1301,6 +1303,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   // PLA-I71-3: the PO proposes a seat; the owner decides it on the screen.
   registerSeatTools(server, { db, identity, actor, request_id, run, write });
   registerConnectionTools(server, { db, identity, actor, request_id, run, write });
+  // PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor» (src/mcp/deliberate.ts).
+  registerDeliberateTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   registerMarksTools(server, { db, identity, actor, request_id, run, write });
   registerProposalTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // AUDIT-8: deliver_stage, an idea stage as data with content checks (src/mcp/stage-docs.ts).
@@ -1311,6 +1315,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   registerWalkTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // PLA-I84-4: Video de prueba, a verifier's clip kept as a note (src/mcp/clip.ts); Plania takes the card's clip itself.
   registerClipTools(server, { db, identity, writeCtx, actor, request_id, run, write });
+  // PLA-I86-8: a simulated user's walk records its result (src/mcp/simulated.ts).
+  registerSimulatedTools(server, { db, identity, writeCtx, actor, request_id, run, write });
 
   return server;
 }
