@@ -318,7 +318,7 @@ test("I84-1 check 6: only the verifier writes and judges scenarios; passing on t
   assert.equal(noteNew.proof, "unproven", "a verifier's old-fails-new-passes is no proof");
   assert.equal((await q(`select count(*)::int as n from domain_events where project_id = $1 and type like 'scenario.%'`, [pid]))[0]!.n, 0);
   // Plania's own runs are the proof. One that passes on the old version is rejected as proof.
-  const plania = (version: "old" | "new", commit: string, outcome: "passed" | "failed" | "error") =>
+  const plania = async (version: "old" | "new", commit: string, outcome: "passed" | "failed" | "error") =>
     records.recordPlaniaResult(db, (await project()) as never, { key: KEY }, { id: sid, behaviourId: b.id as string }, { version, commit, outcome, exitCode: outcome === "passed" ? 0 : 1, durationMs: 5, tail: `printed ${MARKER}`, lane: version === "old" ? "sandbox" : "entrega" }, CHECKS_CTX);
   await plania("old", OLD, "passed");
   const onOld = await call(verifier, "record_scenario_result", result("old", OLD, false));

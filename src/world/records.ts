@@ -25,6 +25,7 @@ import { emitDomainEvent } from "../store/domain-events.js";
 import { and, asc, eq, notExists, sql } from "drizzle-orm";
 import { agentRuns, behaviours, scenarioResults, scenarios, tasks } from "../db/schema.js";
 import { worldOn } from "./settings.js";
+import { ST } from "../state/status.js";
 
 export const BEHAVIOUR_TEXT_MAX = 500;
 export const SCENARIO_STEPS_MAX = 20;
@@ -192,7 +193,7 @@ export async function assertScenarioProof(tx: Q, p: Pick<Project, "settings">, t
 
 /** The versions set_task and batch read before their write, for an agent's move to In review with the world on. */
 export async function readWorldProof(db: Q, p: Project, key: string, status: string | undefined, ctx: Ctx, versionsOf: VersionsOf): Promise<WorldProof | undefined> {
-  if (status !== "In review" || ctx.human || ctx.system || !worldOn(p.settings)) return undefined;
+  if (status !== ST.inReview || ctx.human || ctx.system || !worldOn(p.settings)) return undefined;
   const [t] = await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
   if (!t) return undefined;
   return { versions: await versionsOf(p, t).catch(() => null) };

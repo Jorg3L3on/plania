@@ -109,7 +109,7 @@ const project = async () => {
 };
 let tid = "";
 let bid = "";
-const scenario = async (check: string, behaviour = bid) => (await q(`insert into scenarios (project_id, task_id, behaviour_id, steps, "check") values ($1, $2, $3, $4, $5) returning id`, [pid, tid, behaviour, [`step ${MARKER}`], check]))[0]!.id as string;
+const scenario = async (check: string, behaviour = bid) => (await q(`insert into scenarios (project_id, task_id, behaviour_id, steps, "check") values ($1, $2, $3, $4, $5) returning id`, [pid, tid, behaviour, JSON.stringify([`step ${MARKER}`]), check]))[0]!.id as string;
 const rows = async () => q(`select scenario_id, version, "commit", passed, "by", outcome, exit_code, tail, lane, run_id from scenario_results where task_id = $1 order by at`, [tid]);
 const proof = async () => (await records.listBehaviours(db, { project: "zigzag", key: KEY }, { kind: "worker" }, async () => versions)).behaviours.find((b: Json) => b.id === bid)!.status;
 const assertProof = async () => {
@@ -247,7 +247,7 @@ test("I84-2 check 10: a verifier's report is a note that never satisfies In revi
   await pass();
   assert.equal(await proof(), "not_proof");
   const c = await report("old", false);
-  assert.equal(c.rejected, "passes_on_old");
+  assert.equal((c as { rejected?: string }).rejected, "passes_on_old");
   const refused = await assertProof();
   assert.equal(refused?.code, "SCENARIO_NOT_PROOF");
   assert.equal(refused.detail.behaviours[0].status, "not_proof");
