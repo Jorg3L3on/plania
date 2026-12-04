@@ -22,3 +22,4 @@ release/
 
 # PLA-I83-3: pnpm baseline output
 baseline-*.json
+test/fixtures/plania1-back.sql
