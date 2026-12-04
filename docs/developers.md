@@ -129,3 +129,16 @@ password rule for the `plania` database are in [sealed-runs.md](sealed-runs.md);
 - Tests point `PLANIA_SCENARIOS_DIR` at a temporary folder; never at `~/.plania/scenarios`.
 - With the setting off a run's settings file must stay byte for byte the same (`test/runner.test.ts`, "I83-7 check 7").
 - After a major Claude Code update, re-run PLA-I83-2's `r2` and `r4c` before trusting the wall.
+
+## Fencing (PLA-I83-6)
+
+`tasks.fence` (migration 0081) counts the claims that gave a ticket to a holder: `claimInTx` bumps it on every
+new-holder claim, the same session claiming again after its lease lapsed included, and the `claim.acquired` event
+records the value. `writeTx`'s `emit` calls `assertFence` (`src/mcp/tx.ts`) before it writes a task event: a session
+that held the ticket, never gave it up itself (no release, handoff or status move of its own since its claim), and lost
+it to another session that holds a live lease now, gets `CLAIM_FENCED` and the whole write rolls back. It lost the
+ticket when its claim's number is below the ticket's or when its claim is not the newest one, so claims written without
+a number still fence by claim order. Never fenced: the owner's screen (`human`), system writes, a session that never
+claimed the ticket, one whose lapsed lease nobody took, and one that let the ticket go itself. Only writes that emit an
+event are checked; a heartbeat from a fenced session already gets `CLAIM_HELD`. The decision is ADR 0011; the tests are
+`test/fencing.test.ts`, in `test/critical.txt`.

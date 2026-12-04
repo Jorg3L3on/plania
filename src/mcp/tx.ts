@@ -1,9 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.js";
 import type * as schema from "../db/schema.js";
-import { events, writeRequests, type Actor, type Project } from "../db/schema.js";
+import { events, tasks, writeRequests, type Actor, type Project } from "../db/schema.js";
 import { bus, type PlaniaEvent } from "../events.js";
 import { onWriteEvent } from "../runner/events.js";
 import { ToolError } from "./errors.js";
@@ -75,7 +75,15 @@ export async function writeTx<T>(
       if (seen) return ((seen.response as { __void?: boolean })?.__void ? undefined : seen.response) as T;
     }
     for (const key of await reapExpiredLeases(tx, project.id, project.slug)) touched("claim.expired", key);
+    // PLA-I83-6: tickets whose fence this write already passed (only passes are kept: a refusal aborts the write).
+    const fenced = new Set<string>();
     const emit: Emit = async (type, task, payload = {}, actor = ctx.actor) => {
+      // PLA-I83-6 (fork PLA-I3-5): fencing. A session that lost its lease on this ticket to another session is
+      // refused (CLAIM_FENCED); the throw rolls back the whole write.
+      if (task && actor === ctx.actor && !ctx.human && !ctx.system && !fenced.has(task.id)) {
+        await assertFence(tx, task.id, ctx.actor.session_id);
+        fenced.add(task.id);
+      }
       touched(type, task?.key ?? null);
       await tx.insert(events).values({
         projectId: project.id,
@@ -114,6 +122,49 @@ export async function writeTx<T>(
   }
   for (const change of changes.values()) bus.publish(change);
   return result;
+}
+
+// PLA-I83-6 (fork PLA-I3-5): fencing. Every claim that gives a ticket to a holder bumps tasks.fence and records the
+// value in its claim.acquired event. A write by a session that held the ticket, never gave it up itself (no release,
+// no handoff, no status move of its own since), and lost it to another session that now holds a live lease, is
+// refused. It lost the ticket when its claim's number is below the ticket's, or when its claim is not the newest one:
+// claims written by code without fencing carry no number and do not bump it, so both are read (a mixed history still
+// fences). A session that holds its live claim writes exactly as before; so does any session that never claimed the
+// ticket, or that let it go itself.
+export async function assertFence(tx: Q, taskId: string, sessionId: string | undefined): Promise<void> {
+  if (!sessionId) return;
+  const [t] = await tx
+    .select({ owner: tasks.owner, leaseUntil: tasks.leaseUntil, fence: tasks.fence, live: sql<boolean>`${tasks.leaseUntil} > now()` })
+    .from(tasks)
+    .where(eq(tasks.id, taskId));
+  if (!t || !t.owner || !t.leaseUntil || !t.live) return;
+  if (t.owner.session_id === sessionId) return;
+  const claimOf = (s?: string) =>
+    tx
+      .select({ id: events.id, payload: events.payload })
+      .from(events)
+      .where(and(eq(events.taskId, taskId), eq(events.type, "claim.acquired"), s ? sql`${events.actor}->>'session_id' = ${s}` : undefined))
+      .orderBy(desc(events.id))
+      .limit(1);
+  const [mine] = await claimOf(sessionId);
+  if (!mine) return;
+  const [gaveUp] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.taskId, taskId),
+        gt(events.id, mine.id),
+        inArray(events.type, ["claim.released", "claim.handoff", "task.status"]),
+        sql`${events.actor}->>'session_id' = ${sessionId}`,
+      ),
+    )
+    .limit(1);
+  if (gaveUp) return;
+  const [newest] = await claimOf();
+  const yours = typeof mine.payload?.fence === "number" ? mine.payload.fence : null;
+  const lost = (yours !== null && yours < t.fence) || newest!.id !== mine.id;
+  if (lost) throw new ToolError("CLAIM_FENCED", { owner: t.owner, lease_until: iso(t.leaseUntil), fence: t.fence, your_fence: yours });
 }
 
 // PLA-I60-6: how long writes wait for the global write lock and hold it, over the last 2 000 writes. The load test

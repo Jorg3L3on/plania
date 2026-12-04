@@ -199,6 +199,10 @@ export const tasks = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     leaseUntil: timestamp("lease_until", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    // PLA-I83-6 (fork PLA-I3-5): fencing. Bumped by every claim that gives the ticket to a holder (the same session
+    // claiming again after its lease lapsed counts); claim.acquired records the value, and writeTx refuses a task event
+    // from a session whose lease was lost and taken over (CLAIM_FENCED, assertFence in src/mcp/tx.ts). Migration 0081.
+    fence: integer("fence").notNull().default(0),
     workspace: jsonb("workspace").$type<Workspace>(),
     // v2.1: when the status last moved (the inbox shows how long something has waited).
     statusChangedAt: timestamp("status_changed_at", { withTimezone: true }),
