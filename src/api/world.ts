@@ -4,6 +4,8 @@
 //   POST /api/projects/:slug/world/:key/behaviours         {text}: the owner's own words, approved as he writes them
 //   POST /api/projects/:slug/world/:key/behaviours/:id     {state: "approved" | "retired"}: approve one an agent recorded, or retire one
 //   POST /api/projects/:slug/world/:key/checks             PLA-I84-2: Plania runs the hidden checks now, old then new
+//   GET  /api/projects/:slug/world/:key/clips              PLA-I84-4: {key, on, clips, missing}: per approved behaviour Plania's latest clip
+//   GET  /api/projects/:slug/world/:key/clips/:id/:n/:side.png   one frame's old or new side (private, a day in cache)
 // No page uses them yet; they are the routes a screen page will call.
 import { Hono, type Context } from "hono";
 import { z } from "zod";
@@ -13,6 +15,8 @@ import { webCtx } from "../mcp/tx.js";
 import { BEHAVIOUR_TEXT_MAX, decideBehaviour, listBehaviours, proposeBehaviour } from "../world/records.js";
 import { runScenarioChecks } from "../world/checks.js";
 import { changeVersions } from "../world/world.js";
+import { clipFrameFile, clipsRead } from "../world/clips.js";
+import { readClipFile } from "../captures/clip.js";
 
 export const worldRoutes = new Hono();
 
@@ -59,4 +63,22 @@ worldRoutes.post("/:slug/world/:key/checks", async (c) => {
   } catch (e) {
     return fail(c, e);
   }
+});
+
+// PLA-I84-4 (Video de prueba): Plania's own clips of a ticket, for the delivery card, and each frame's picture. A
+// verifier's clip (a note) is never read here.
+worldRoutes.get("/:slug/world/:key/clips", async (c) => {
+  try {
+    return c.json(await withDb((db) => clipsRead(db, { project: c.req.param("slug"), key: c.req.param("key") })));
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
+worldRoutes.get("/:slug/world/:key/clips/:id/:n/:side", async (c) => {
+  const side = c.req.param("side").replace(/\.png$/, "");
+  const at = await withDb((db) => clipFrameFile(db, { project: c.req.param("slug"), key: c.req.param("key"), id: c.req.param("id"), n: Number(c.req.param("n")), side }));
+  const png = at ? readClipFile(at.slug, at.file) : null;
+  if (!png) return c.json({ error: "NOT_FOUND" }, 404);
+  return c.body(new Uint8Array(png), 200, { "Content-Type": "image/png", "Cache-Control": "private, max-age=86400" });
 });
