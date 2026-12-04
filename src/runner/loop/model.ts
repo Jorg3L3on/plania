@@ -32,6 +32,8 @@ export type LProject = {
   // The newest time its runs were resumed (a new project's first wake is one), null if never.
   resumedAt: number | null;
   nextFirst?: string | null;
+  // PLA-258: when its newest active goal was set (created or changed), null without one.
+  goalAt?: number | null;
 };
 
 // capabilities: the project slugs a shared agent serves (a company-wide PO named in its capabilities, PLA-I3-5).
@@ -97,6 +99,8 @@ export type LRun = {
   lane: string;
   queuedAt: number;
   stopReason?: string | null;
+  // PLA-258: skipped because the project had no goal (the runner's «skipped: no goal»).
+  noGoal?: boolean;
 };
 
 export type LQuestion = {
@@ -189,7 +193,10 @@ const hadItsTurn = (r: LRun): boolean =>
 // The want is already answered: a run of that agent on that work, queued at or after `since`, ended having had its turn.
 // A live or queued run does not discharge it: it is the run that meets it.
 function discharged(ix: Index, agentId: string, projectId: string, taskKey: string | null, since: number): boolean {
-  return (ix.runsBySlot.get(slotOf(agentId, projectId, workKeyOfWant(taskKey))) ?? []).some((r) => r.queuedAt >= since && hadItsTurn(r));
+  // PLA-258: a run skipped for want of a goal had no turn once a goal was set after it: the owner's request waits for
+  // the goal, then wakes the PO once, without a second «Que empiece ya».
+  const goalAt = ix.projects.get(projectId)?.goalAt ?? null;
+  return (ix.runsBySlot.get(slotOf(agentId, projectId, workKeyOfWant(taskKey))) ?? []).some((r) => r.queuedAt >= since && hadItsTurn(r) && !(r.noGoal && goalAt != null && goalAt > r.queuedAt));
 }
 
 // The same question asked of a plain state (the turn rule reads it without the index).

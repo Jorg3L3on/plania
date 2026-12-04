@@ -115,7 +115,7 @@ export const V2_WORDS = defineWords({
       { id: "listo", word: "Listo" },
     ] as { id: OrderStage; word: string }[],
     // askText
-    woke: { starting: "el PO arranca ahora", queued: "en cola: el PO arranca en cuanto haya lugar", busy: "el PO termina lo que corre y sigue con esto", idle: "el PO no tenía trabajo listo" } as ByKey,
+    woke: { starting: "el PO arranca ahora", queued: "en cola: el PO arranca en cuanto haya lugar", busy: "el PO termina lo que corre y sigue con esto", idle: "el PO no tenía trabajo listo", no_goal: "el PO espera la meta del proyecto: fíjala en su Panel y empieza" } as ByKey,
     sentOnIt: "Enviado · el PO ya está en ello",
     sentWhy: (why: string) => `Enviado · ${why}`,
     sentTurn: "Enviado · el PO lo toma en su turno",
@@ -235,7 +235,7 @@ export const V2_WORDS = defineWords({
       { id: "pruebalo", word: "Try it" },
       { id: "listo", word: "Ready" },
     ],
-    woke: { starting: "the PO starts now", queued: "queued: the PO starts as soon as there is room", busy: "the PO finishes the current run, then takes this", idle: "the PO had no work ready" },
+    woke: { starting: "the PO starts now", queued: "queued: the PO starts as soon as there is room", busy: "the PO finishes the current run, then takes this", idle: "the PO had no work ready", no_goal: "the PO waits for the project's goal: set it on its Panel and it starts" },
     sentOnIt: "Sent · the PO is already on it",
     sentWhy: (why: string) => `Sent · ${why}`,
     sentTurn: "Sent · the PO takes it on its turn",
