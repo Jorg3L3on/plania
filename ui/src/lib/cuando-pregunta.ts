@@ -23,8 +23,11 @@ export type KindRead = {
   price: { kind: WorkKind; accepted: number; layers: Record<Layer, LayerUse>; per_accepted: Record<Layer, number | null>; unknown_runs: number };
 };
 export type AskingRead = { project: string; version: number; world_on: boolean; offer_after: number; sample_rate: number; fixed: string[]; kinds: KindRead[]; unknown_runs: number };
-// A change Plania landed by itself (src/asking/read.ts LandedView). clips stay empty until El Probador's clips land.
-export type LandedChange = { id: string; key: string; title: string; kind: WorkKind; pr_url: string; merge_sha: string | null; landed_at: string; sampled: boolean; seen_at: string | null; clips: { behaviour_id: string; current: boolean; url?: string }[] };
+// A change Plania landed by itself (src/asking/read.ts LandedView), with Plania's own proof clips (PLA-I84-4).
+export type LandedChange = { id: string; key: string; title: string; kind: WorkKind; pr_url: string; merge_sha: string | null; landed_at: string; sampled: boolean; seen_at: string | null; clips: { id: string; behaviour_id: string; current: boolean }[] };
+
+/** Whether a landed change has a clip to show: one of Plania's that still cites the latest proof. */
+export const hasClip = (c: Pick<LandedChange, "clips">): boolean => c.clips.some((x) => x.current);
 
 export const CUANDO_WORDS = defineWords({
   es: {
@@ -80,7 +83,7 @@ export const CUANDO_WORDS = defineWords({
     factFixed: "Fijos en always",
     saveFailed: "No se pudo guardar. Vuelve a intentarlo.",
     readWhat: "cuándo te pregunta",
-    locale: "es-MX",
+    locale: FALLBACK_LOCALES.es,
     ago: (h: number) => (h < 1 ? "hace un momento" : h < 24 ? `hace ${h} h` : h < 48 ? "ayer" : `hace ${Math.round(h / 24)} días`),
     shortKinds: { screen: "se ve", behaviour: "hace", internal: "adentro", research: "decide", payments: "pagos", deleting_data: "borra", sign_in: "sesión", releases: "publica" } as Record<WorkKind, string>,
     kinds: {
@@ -185,7 +188,7 @@ export const CUANDO_WORDS = defineWords({
     factFixed: "Fixed at always",
     saveFailed: "It could not be saved. Try again.",
     readWhat: "when it asks you",
-    locale: "en-US",
+    locale: FALLBACK_LOCALES.en,
     ago: (h: number) => (h < 1 ? "just now" : h < 24 ? `${h} h ago` : h < 48 ? "yesterday" : `${Math.round(h / 24)} days ago`),
     shortKinds: { screen: "seen", behaviour: "does", internal: "inside", research: "decides", payments: "payments", deleting_data: "deletes", sign_in: "sign-in", releases: "publishes" } as Record<WorkKind, string>,
     kinds: {

@@ -99,9 +99,9 @@ sweep. `src/asking/offers.ts` writes nothing.
 3. El mundo's proof rule holds for every approved behaviour (each has a hidden scenario that failed on the old version
    and passed on the new), and there is at least one. The proof is Plania's own measured results
    (`assertScenarioProof` with the change's versions, `changeVersions`), never a verdict a verifier sent.
-4. A verifier's clip shows every approved behaviour, citing its latest proof. **Not on this branch yet**: the clips
-   are El Probador's (PLA-I84-4). Until they land, `src/asking/clips.ts` returns none, so every delivery holds with
-   `no_clip` and nothing lands by itself. When PLA-I84-4 merges, that file becomes a call to its `clipsRead`.
+4. Every approved behaviour has one of Plania's own proof clips (PLA-I84-4, Video de prueba: `src/asking/clips.ts`
+   reads `clipsRead` in `src/world/clips.ts`), and it still cites the behaviour's latest proof. None is `no_clip`;
+   one that no longer cites the latest proof is `clip_stale`. A verifier's clip is a note and never counts.
 5. Nothing is failing: the latest result passes with no failures, CI is not failing or still running, no check was
    waived, El Probador's photos were not taken on the wrong page.
 6. The PR is open into the project's start branch, a pass stands on its head, and no step under it waits.
@@ -166,13 +166,14 @@ not priced.
 
 - The verifier never gives the scenario verdict (00-macbook M3): Plania runs each scenario on the old and the new
   version and that measured result is the proof the landing check reads. A verifier's `record_scenario_result` is a note.
-- Nothing lands by itself until El Probador's clips (PLA-I84-4) are on this branch: the hold is `no_clip`.
+- The proof clip is Plania's own too: it takes the frames during its own pass of the checks (PLA-I84-4). In the
+  sample, «Ver video» plays it under the row with the delivery card's player.
 
 ## Tests
 
 - `test/asking-kinds.test.ts`: the classifier, the parser, the level that holds, the offer from facts, the layers, the
   screen's words. Pure.
-- `test/asking.test.ts`: on the test database, checks 1, 2, 3 and 5, landing with and without proof (clips through
-  `setClipsSource`), the sample and the reel, the routes' auth and refusals. gh, git and the random source are faked.
+- `test/asking.test.ts`: on the test database, checks 1, 2, 3 and 5, landing with and without proof (real
+  `scenario_clips` rows: Plania's, stale, a verifier's only, none), the sample and the reel, the routes' auth and refusals. gh, git and the random source are faked.
 - `test/cuando-pregunta-ui.test.ts`: the page's words and pure helpers, and where the section is mounted.
 - `test/asking-no-agent-lands.test.ts`: check 4.

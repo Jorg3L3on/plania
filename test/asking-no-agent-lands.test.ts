@@ -10,8 +10,8 @@
 //      and no tool or route module names the sweep.
 // After each, nothing merged (gh is faked and records any `pr merge`), no pr.merged or change.accepted or change.landed
 // was written, and the ticket is still In review. Last, the same delivery does land from Plania's own sweep, so the
-// bait was real. The clip comes from setClipsSource (El Probador's clips are not on this branch; the fork inserted a
-// scenarioClips row), the change's versions from setAskingDeps.
+// bait was real. The clip comes from setClipsSource (a stand-in for Plania's own clip read, which
+// src/asking/clips.ts uses by default), the change's versions from setAskingDeps.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -97,7 +97,7 @@ before(async () => {
   const [s] = await db.insert(scenarios).values({ projectId: pid, taskId: TASK_ID, behaviourId, steps: ["abrir"], check: "node check.js" }).returning();
   await db.insert(scenarioResults).values({ projectId: pid, taskId: TASK_ID, scenarioId: s!.id, version: "old", commit: OLD, passed: false, by: "plania", outcome: "failed" });
   await db.insert(scenarioResults).values({ projectId: pid, taskId: TASK_ID, scenarioId: s!.id, version: "new", commit: HEAD, passed: true, by: "plania", outcome: "passed" });
-  setClipsSource(async (_db, input) => ({ clips: input.key === KEY ? [{ behaviour_id: behaviourId, current: true }] : [] }));
+  setClipsSource(async (_db, input) => ({ clips: input.key === KEY ? [{ id: "00000000-0000-4000-8000-0000000000c1", behaviour_id: behaviourId, current: true }] : [] }));
   threadId = (await raw.query(`select id from threads where kind = 'project' and project_id = $1`, [pid])).rows[0].id;
   const [msg] = await db
     .insert(threadMessages)
