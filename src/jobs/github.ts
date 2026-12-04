@@ -18,6 +18,8 @@ import { vercelTargetOf } from "./deploy-host.js";
 import { mayReleaseByBranch, probeLive, productionUrlOf, readDeployTruth, releaseBranchOf, releasesByBranch, writeDeployTruth } from "./deploy-truth.js";
 import { setTask, setTaskLinks } from "../mcp/writes.js";
 import type { Job } from "./index.js";
+import { refreshAfterMerge } from "../captures/prueba.js";
+import { startBranchOf } from "../runner/start-branch.js";
 import { defineWords, say } from "../words.js";
 import { ST } from "../state/status.js";
 
@@ -415,6 +417,8 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
             });
           });
           summary.pr_events = (summary.pr_events ?? 0) + 1;
+          // PLA-261: a merge into the branch the start copy runs (made outside the screen) re-makes the copy.
+          if (prEvent === "pr.merged" && pr.base.ref === startBranchOf(p.settings)) void refreshAfterMerge(db, p.slug, pr.base.ref, mergeSha);
         }
         await touchBranch(db, p.id, pr.head.ref, { headSha: pr.head.sha, headAt: new Date(pr.updated_at), prNumber: pr.number, ...(pr.merged_at ? { mergedAt: new Date(pr.merged_at) } : {}) });
         if (!task) continue;

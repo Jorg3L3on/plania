@@ -23,6 +23,7 @@ import { setTask } from "../mcp/writes.js";
 import { enqueueWake } from "../runner/events.js";
 import { queueRetro } from "../runner/retro.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "../runner/start-branch.js";
+import { refreshAfterMerge } from "../captures/prueba.js";
 import type { ThreadRef } from "../runner/threads.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -175,6 +176,7 @@ async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: Accep
       await emitDomainEvent(tx, { type: "change.accepted", projectId: project.id, taskKey: t.key, payload: { by, pr: Number(number), url: after.url || view.url, merge_sha: sha } });
     });
     await mergedNow(db, project, t, { repo: repo!, number: Number(number), url: after.url || view.url, sha });
+    void refreshAfterMerge(db, project.slug, base, sha); // PLA-261
     return record(db, msg, { action: "aceptar", at: new Date().toISOString(), result: { merged: true, pr: url, base, sha, ticket: t.key, ...(auto ? { by: "auto" } : {}) } });
   } catch (e) {
     if (e instanceof ToolError && e.code === "RELEASE_MERGE_FAILED") return refuse("MERGE_FAILED", w().mergeFailed, e.detail);
