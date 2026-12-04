@@ -55,7 +55,7 @@ after(async () => {
 test("I75 #1: the migration is the next number and safe to run twice", async () => {
   const dir = new URL("../drizzle/migrations/", import.meta.url);
   const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  assert.equal(files.at(-1), "0079_agent_connections.sql");
+  assert.ok(files.includes("0079_agent_connections.sql")); // PLA-I83-4: later migrations follow it
   const sql = readFileSync(new URL("0079_agent_connections.sql", dir), "utf8");
   await raw.query(sql);
   await raw.query(sql);
