@@ -159,3 +159,51 @@ shadow on and reads `loop.diff` once Cimientos is live.
   out with `isActivity`.
 - `scripts/loop-measure.ts` measures a pass on its own `plania_test_*_loop` database, seeded at twice the live plan, and
   drops it after.
+
+## The baseline: measuring Plania 1 (PLA-I83-3)
+
+`scripts/baseline.ts` measures Plania 1 from the plan's own records, so what Plania 2 changes is measured against
+numbers, not claimed. The definitions at the top of the script are the contract: they are the fork's word for word, so
+a baseline taken here and one taken on the fork mean the same thing. Per project and overall it reports:
+
+| Measure | What it counts |
+|---|---|
+| Accepted | Tickets that landed: status Merged, Released or Done |
+| Runs per accepted | Agent runs that started, per accepted ticket; also the runs on the accepted tickets alone |
+| Sent back | Share of deliveries (each move into In review) sent back: out of In review to Ready, In progress or Backlog, or returned by El Probador or QA |
+| Idea to first delivery | From an idea's creation to the first delivery of what it was promoted to: median, mean, and ideas still waiting |
+| Owner per accepted | The owner's approvals, answers and accepts on screen (`owner.click`), per accepted ticket; send-backs and requests are listed apart. A project with no `owner.click` events is counted from the screen's own writes and marked estimated (`*`) |
+| Tokens per accepted | Reported tokens (`token_usage`, input + output + cache) on the accepted tickets, per accepted ticket; also all reported tokens per accepted ticket |
+| Max live | The most runs live at the same moment, and when |
+
+**Running it on the real database is the owner's step; an agent never does.** Take it before Cimientos merges, so the
+numbers are Plania 1's. From the Cimientos worktree, with the service left running:
+
+```bash
+pnpm baseline --database plania                        # every project, DATABASE_URL from .env pointed at plania
+pnpm baseline --database plania --project plania       # one project
+pnpm baseline --database plania --out ~/baselines/plania1.json
+pnpm baseline --database plania --json > plania1.json
+```
+
+A worktree has no `.env` of its own. The script reads `.env` from the checkout it runs in when there is one; without
+it, give the whole address instead of `--database`: `pnpm baseline --url postgres://<user>@localhost:5432/plania`.
+
+Where the output goes:
+
+- The terminal gets a short table: one row per project, then the overall row.
+- The full JSON (`generated_at`, `overall`, and `projects`, each with every measure) is written to `--out`, by
+  default `baseline-<YYYY-MM-DD>.json` in the folder you run it from. The file is git-ignored; keep it outside the
+  repo if it should outlive the checkout.
+- `--json` prints the JSON to the terminal instead and writes no file.
+- `--database <name>` reads another database on the server `DATABASE_URL` names (the same flag `pnpm db:migrate`
+  takes); `--url` reads any address.
+
+How it stays harmless: it opens its own connection (not the service's pool), read-only at the session
+(`default_transaction_read_only=on`), so any insert, update, delete or DDL on it fails with SQLSTATE `25006`. It reads
+everything in one repeatable-read, read-only transaction, so the five reads see one moment even while the service
+writes, and a read-only snapshot blocks no writer. A database with no migration record or no project is refused; a
+missing one is a connection error, and the script never creates a database. `test/baseline.test.ts` proves all of it
+on test databases: every table's fingerprint is unchanged after the script runs, its connection refuses a write with
+`25006`, and a missing or bare database is refused and left as it was. It reads whole tables for the chosen projects,
+with no paging; for one owner's plan that is a few seconds at most.
