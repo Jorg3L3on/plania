@@ -180,3 +180,44 @@ test("PLA-254: a phase on the initiative's shared branch is not refused for the 
   assert.equal(r4.__error, "MIGRATION_NOT_RESERVED", JSON.stringify(r4));
   assert.deepEqual(r4.numbers, [20, 21]);
 });
+
+test("PLA-256: a phase whose branch merged another initiative's branch is not refused for that initiative's migrations", async () => {
+  const mk = async (title: string, branch: string) => {
+    const ini = await call("create_task", { ...P, kind: "initiative", title, scope: "s", integration_branch: branch });
+    assert.ok(!ini.__error, JSON.stringify(ini));
+    return ini.key as string;
+  };
+  const phaseOn = async (ini: string, title: string, branch: string) => {
+    const t = await call("create_task", { ...P, title, parent_key: ini, scope: "s", checks: [`${title} works`], status: "Ready" });
+    const s = await call("start", { ...P, key: t.key, workspace: { worktree_path: repo, branch } });
+    assert.ok(!s.__error, JSON.stringify(s));
+    return t.key as string;
+  };
+  // Initiative A adds 0022 on its branch; initiative B is stacked on it: B's branch merges A's, then adds 0023.
+  git("checkout", "-qb", "jl/base-a");
+  commitFile("drizzle/migrations/0022_base.sql", "select 1;\n");
+  git("checkout", "-qb", "jl/encima-b");
+  commitFile("drizzle/migrations/0023_encima.sql", "select 1;\n");
+  git("checkout", "-q", "main");
+  git("checkout", "-qb", "jl/otra-c");
+  commitFile("drizzle/migrations/0022_otra.sql", "select 1;\n");
+  git("checkout", "-q", "main");
+
+  const a = await mk("Base", "jl/base-a");
+  const a1 = await phaseOn(a, "Base uno", "jl/base-a");
+  await call("reserve_sequence", { ...P, name: "migration", task_key: a1, value: 22 });
+  const b = await mk("Encima", "jl/encima-b");
+  const b1 = await phaseOn(b, "Encima uno", "jl/encima-b");
+  await call("reserve_sequence", { ...P, name: "migration", task_key: b1, value: 23 });
+
+  // B's diff from main shows 0022 (A's, carried by the merge) and 0023 (its own): it finishes.
+  const rb = await call("finish", { ...P, key: b1, result: pass(), pr_url: PR, branch: "jl/encima-b" });
+  assert.ok(!rb.__error, JSON.stringify(rb));
+  assert.equal(rb.status, "In review");
+
+  // A different file with A's number, on a branch that never merged A's: still refused.
+  const c = await ticket("Otra con 0022", "jl/otra-c");
+  const rc = await call("finish", { ...P, key: c, result: pass(), pr_url: PR, branch: "jl/otra-c" });
+  assert.equal(rc.__error, "MIGRATION_NUMBER_TAKEN", JSON.stringify(rc));
+  assert.deepEqual(rc.held_by, [{ number: 22, task_key: a1 }]);
+});

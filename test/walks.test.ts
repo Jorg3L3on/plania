@@ -212,6 +212,8 @@ const setDeps = (background = false) =>
     background,
     replay: (input) => replayWalk(input, replayDeps),
     lane: (_slug, work) => work(),
+    // PLA-I84-4: no proof-clip frames here (they would reopen a cached old for its pictures); world-clip.test.ts has them.
+    clips: false,
   });
 const pass = (v: ("old" | "new")[] = ["old", "new"]) => checks.runScenarioChecks(db, { project: "tienda", key: KEY, versions: v });
 

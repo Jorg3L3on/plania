@@ -3,6 +3,37 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## Upgrading to Plania 2: El mundo
+
+Four migrations, all additive and safe to run twice: `0082_world` (`behaviours`, `scenarios`, `scenario_results`),
+`0084_world_checks` (who ran a result, its outcome, exit code, duration, tail and lane), `0086_walks` (`walks`,
+`walk_replays`, `walk_repairs`) and `0087_scenario_clips` (`scenario_clips`). Every table starts empty and no row is
+rewritten. Every step is the owner's; an agent never runs them on the live database.
+
+1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-mundo-$(date +%Y%m%d-%H%M).dump`.
+2. **Update the code**: pull `main`, then `pnpm install --frozen-lockfile` (it brings `@anthropic-ai/sandbox-runtime`,
+   the wall the hidden checks run in) and `pnpm build`.
+3. **Migrate**: `pnpm db:migrate`. It applies `0082`, `0084`, `0086` and `0087`; the server refuses to start until they
+   are applied.
+4. **Restart**: `pnpm server:restart`. No project has the world on, so Plania behaves as before.
+5. **Before turning it on for a product**: the password rule for the `plania` database
+   ([sealed-runs.md](sealed-runs.md#the-owners-optional-password-rule-for-the-plania-database)). The wall around a check
+   cannot tell the copy's database from Plania's on the same Postgres; that rule is what keeps a check out of the plan.
+6. **Turn it on, per product, in this order**: Ajustes › Avanzado, first «Trabajo encerrado» for every run
+   (`settings.sealed.runs: all`), then «Pruebas ocultas de cada cambio» (`settings.world.on`). The second is refused
+   without the first. The product needs a database of its own for its copies (`settings.capture.database`), or no
+   behaviour can be proven.
+
+**Going back.** Main's code from before El mundo runs on a database El mundo migrated and wrote to: its start-up check
+passes, its `pnpm db:migrate` has nothing to apply, the screen and the tools read and write the plan, `settings.world`
+is kept as an unknown key, and deleting a project removes El mundo's rows with it (`test/plania1-db.test.ts` and
+`test/fixtures/plania1-back.check.ts` prove it). Restore the old build and restart; leave the database as it is.
+
+- The old build does not hold In review on hidden scenarios: a world-on ticket moves as any other. Turn the world off
+  for each product before going back if you want the screen to say so.
+- The old build cannot change `settings.world` (it refuses the unknown key); other settings save as before.
+- The four tables stay, unread. Restoring the pre-El mundo dump instead loses every write made since.
+
 ## Upgrading to Plania 2: Cimientos
 
 Three migrations, all additive and safe to run twice: `0080_domain_events` (the `domain_events` table and two row
