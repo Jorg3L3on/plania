@@ -55,6 +55,11 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Human-only question | A question only the owner's own screen may answer. |
 | Needs owner | The state of a ticket that waits on the owner's answer. |
 | Te toca | Everything that cannot go on until the owner acts, across all projects, one card at a time. |
+| Pantalla nueva | The owner's switch for the new screen: Te toca, Pedir and Producto in the header, Compañía one click away. Off, nothing changes. |
+| Antes de empezar | Te toca's first pile: what he decides before work starts (behaviours, «Qué va a pasar», sketches). |
+| Listo para ver | Te toca's second pile: finished work to look at and accept or send back. |
+| Siempre me pregunta | Te toca's third pile: what never goes in on its own (payments, deleting data, sign-in, releases), publishing, undo and other questions. |
+| Parar todo | The header's stop button: pauses the company, stops every run and ends every queued one, and says who was doing what. |
 | Bandeja | The inbox: the list of what waits on the owner. |
 | Thread | The conversation where a project's agents report and the owner answers. The company thread is the Asistente's. |
 

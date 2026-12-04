@@ -1083,3 +1083,29 @@ export async function uploadPedidoImages(slug: string, key: string, files: Blob[
 
 export const deletePedidoImage = (slug: string, key: string, id: string) =>
   request<{ deleted: true }>("DELETE", `${pedidoImagesPath(slug, key)}/${encodeURIComponent(id)}`);
+
+// PLA-I86-11: the owner's new screen (src/api/screen.ts): the switch, Te toca's read, «Parar todo», Borrar's check, and
+// the existing routes its cards act through (El mundo's behaviours, a sketch round's keep).
+export type ScreenRead = {
+  screen: import("./pantalla").Screen;
+  now: string;
+  stopped: import("./pantalla").StoppedFacts;
+  plan: import("./pantalla").PlanFacts;
+  watch: import("./pantalla").WatchFacts;
+  projects: { slug: string; title: string }[];
+  cards: import("./pantalla").CardFacts[];
+  elsewhere: number;
+};
+export type ScreenQuestionCard = Extract<import("./pantalla").CardFacts, { kind: "pregunta" }>;
+export type StopAllResult = { paused: true; already: boolean; stopped: import("./pantalla").StoppedItem[]; lines: string[] };
+export const screenApi = {
+  setting: () => request<{ screen: import("./pantalla").Screen }>("GET", "/screen/setting"),
+  setSetting: (screen: import("./pantalla").Screen) => request<{ screen: import("./pantalla").Screen }>("PUT", "/screen/setting", { screen }),
+  read: () => request<ScreenRead>("GET", "/screen"),
+  stopAll: () => request<StopAllResult>("POST", "/screen/stop", {}),
+  confirmDelete: (id: string, input: { name: string; code: string }) => request<DecisionResult>("POST", `/screen/delete/${encodeURIComponent(id)}`, input),
+  decideBehaviour: (slug: string, key: string, id: string, state: "approved" | "retired") =>
+    request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/behaviours/${encodeURIComponent(id)}`, { state }),
+  addBehaviour: (slug: string, key: string, text: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/behaviours`, { text }),
+  keepSketch: (slug: string, round: string, sketch: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/sketches/${encodeURIComponent(round)}/keep`, { sketch, pins: [] }),
+};

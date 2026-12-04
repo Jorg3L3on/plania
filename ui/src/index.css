@@ -9,6 +9,8 @@
 /* PLA-I62: La corriente, scoped under .cor. */
 @import "./corriente.css";
 @import "./camino.css";
+/* PLA-I86-11: the owner's new screen (Te toca, Pedir, Producto). */
+@import "./pantalla.css";
 @import "./panel.css";
 @import "./equipo.css";
 @plugin "@tailwindcss/typography";
