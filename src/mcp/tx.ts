@@ -1,11 +1,11 @@
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
-import type { PgDatabase } from "drizzle-orm/pg-core";
+import { PgTransaction, type PgDatabase } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.js";
 import type * as schema from "../db/schema.js";
 import { events, tasks, writeRequests, type Actor, type Project } from "../db/schema.js";
 import { bus, type PlaniaEvent } from "../events.js";
-import { onWriteEvent } from "../runner/events.js";
+import { LOOP_CHANNEL, LOOP_PROCESS, loopWaits, nudgeLoop, nudges } from "../runner/loop/act.js";
 import { ToolError } from "./errors.js";
 
 // A Db or an open transaction. Reads that run inside writeTx must use the transaction.
@@ -16,7 +16,9 @@ export type Q = PgDatabase<NodePgQueryResultHKT, typeof schema>;
 // verbose: writes return the full task besides the compact {key, status, version, changed} reply.
 // system: a poller acting on GitHub or deploy data (moves In review → Merged → Released).
 // An app-repo code ticket still needs a scan pass before Merged.
-export type Ctx = { actor: Actor; human?: boolean; system?: boolean; requestId?: string; tool?: string; verbose?: boolean; tokenId?: string; runSession?: string };
+// noNudge (PLA-I85-1): the first write of a two-write step (src/runner/failed.ts, the screen's Seguir) does not nudge the
+// loop, so no pass acts on its middle state; the second write nudges.
+export type Ctx = { actor: Actor; human?: boolean; system?: boolean; requestId?: string; tool?: string; verbose?: boolean; tokenId?: string; runSession?: string; noNudge?: boolean };
 
 const REQUEST_TTL = "30 days";
 // arbitrary constant: the one advisory lock every writeTx takes. PLA-I83-5: exported, so goals and the shadow loop take
@@ -58,6 +60,8 @@ export async function writeTx<T>(
       : { type: type.startsWith("decision.") ? "decision" : "project", project: project.slug };
     changes.set(JSON.stringify(change), change);
   };
+  // PLA-I85-1: every event type this write emitted (claim.expired for each lease it reaped), for the loop's nudge.
+  const emitted = new Set<string>();
   let lockedAt = 0;
   let waitMs = 0;
   const result = await db.transaction(async (tx) => {
@@ -76,7 +80,10 @@ export async function writeTx<T>(
       if (seen && seen.tool !== ctx.tool) throw new ToolError("REQUEST_ID_REUSED", { tool: seen.tool });
       if (seen) return ((seen.response as { __void?: boolean })?.__void ? undefined : seen.response) as T;
     }
-    for (const key of await reapExpiredLeases(tx, project.id, project.slug)) touched("claim.expired", key);
+    for (const key of await reapExpiredLeases(tx, project.id)) {
+      touched("claim.expired", key);
+      emitted.add("claim.expired");
+    }
     // PLA-I83-6: tickets whose fence this write already passed (only passes are kept: a refusal aborts the write).
     const fenced = new Set<string>();
     const emit: Emit = async (type, task, payload = {}, actor = ctx.actor) => {
@@ -87,6 +94,7 @@ export async function writeTx<T>(
         fenced.add(task.id);
       }
       touched(type, task?.key ?? null);
+      emitted.add(type);
       await tx.insert(events).values({
         projectId: project.id,
         taskId: task?.id ?? null,
@@ -96,8 +104,6 @@ export async function writeTx<T>(
         tokenId: actor === ctx.actor ? (ctx.tokenId ?? null) : null,
         payload,
       });
-      // PLA-I31-1: an event that should wake a role queues it in this same transaction.
-      await onWriteEvent(tx, project, type, task, payload, process.env, actor);
     };
     const result = await fn(tx, emit);
     if (ctx.requestId) {
@@ -112,6 +118,10 @@ export async function writeTx<T>(
         response: result === undefined ? { __void: true } : JSON.parse(JSON.stringify(result)),
       });
     }
+    // PLA-I85-1: other processes' loops hear this write once it commits (Postgres delivers a NOTIFY at commit, drops it
+    // on rollback, and folds the same one sent twice in a transaction). The payload names this process, whose own
+    // listener skips it: the in-process nudge below already asked for the pass.
+    if (!ctx.noNudge && nudges(emitted)) await tx.execute(sql`select pg_notify(${LOOP_CHANNEL}, ${LOOP_PROCESS})`).catch(() => undefined);
     return result;
   });
   if (lockedAt) {
@@ -123,6 +133,13 @@ export async function writeTx<T>(
     if (waitMs > SLOW_WRITE_MS || holdMs > SLOW_WRITE_MS) console.log(`[write] ${ctx.tool ?? "write"} on ${project.slug}: waited ${Math.round(waitMs / 100) / 10}s, held ${Math.round(holdMs / 100) / 10}s`);
   }
   for (const change of changes.values()) bus.publish(change);
+  // PLA-I85-1 (fork PLA-I3-5, PLA-I3-20): the loop takes the wakes. After the outermost commit a write that changed what
+  // the plan wants nudges one shared pass; the write does not wait for it unless PLANIA_LOOP_WAIT=1 (tests). A writeTx
+  // handed an open transaction runs as a savepoint: the outer write nudges once it commits.
+  if (emitted.size && !ctx.noNudge && !(db instanceof PgTransaction)) {
+    const pass = nudgeLoop(db, emitted);
+    if (loopWaits()) await pass;
+  }
   return result;
 }
 
@@ -198,9 +215,9 @@ export const resetWriteLockStats = (): void => {
 // afterwards clears the owner (In progress goes back to Ready) and logs claim.expired. The leases
 // job runs an empty writeTx on projects with an expired lease, so this fires within a minute even
 // when nobody writes. The workspace stays, so whoever claims next knows where the code is.
-// PLA-16: with the project's slug, claim.expired goes through the event hook like an emitted event, so a
-// runner run's ticket that falls back to Ready wakes its role again.
-export async function reapExpiredLeases(tx: Q, projectId: string, slug?: string): Promise<string[]> {
+// PLA-16, PLA-I85-1: a runner run's ticket that falls back to Ready wakes its role again through the loop: writeTx
+// nudges it with claim.expired.
+export async function reapExpiredLeases(tx: Q, projectId: string): Promise<string[]> {
   const expired = await tx.execute<{ id: string; key: string; owner: Actor; from: string; to: string; lease_until: Date }>(sql`
     with expired as (
       select id, owner, status, lease_until from tasks
@@ -218,7 +235,6 @@ export async function reapExpiredLeases(tx: Q, projectId: string, slug?: string)
   for (const r of expired.rows) {
     const payload = { owner: r.owner, from: r.from, to: r.to, lease_until: iso(new Date(r.lease_until)) };
     await tx.insert(events).values({ projectId, taskId: r.id, taskKey: r.key, type: "claim.expired", actor: SYSTEM_ACTOR, payload });
-    if (slug) await onWriteEvent(tx, { id: projectId, slug }, "claim.expired", { id: r.id, key: r.key }, payload);
   }
   return expired.rows.map((r) => r.key);
 }

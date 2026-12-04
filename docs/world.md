@@ -21,7 +21,7 @@ Code: `src/world/` (records, people, template, settings, admission, the world it
 
 | Key | Default | Meaning |
 |---|---|---|
-| `on` | off | Off (or unset): the project flows exactly as before. No ticket is held, no proof is asked for, no data step is needed. On needs `settings.sealed.runs: all` (below). |
+| `on` | off | Off (or unset): the project flows exactly as before. No ticket is held, no hold applies, no data step is needed. On needs `settings.sealed.runs: all` (below). |
 | `real_data` | off | Off: the data copy is filled from the template with invented people and the app's database is never opened. On: the copy is a dump of the app's local database. |
 | `people` | 12 | How many invented people (1 to 200). |
 | `seed` | the ticket's key | The seed of the invented people. The same seed always gives the same people. |

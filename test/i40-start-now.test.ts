@@ -80,9 +80,12 @@ const aid = async (slug: string) => (await raw.query(`select id from agents wher
 const runs = async (slug: string) =>
   (await raw.query(`select r.id, r.status, r.task_key from agent_runs r join agents a on a.id = r.agent_id where a.slug = $1 order by r.queued_at, r.id`, [slug])).rows as { id: string; status: string; task_key: string | null }[];
 const ticket = async (title: string) => ((await writes.createTask(db, { project: "micasa", title, scope: "s", checks: ["c"], status: "Ready" } as never, A)) as { key: string }).key;
-const queue = async (key: string) =>
+const queue = async (key: string) => {
+  // PLA-I85-1: the loop already queued Taller on the new Ready ticket; this run takes that one's place.
+  await raw.query(`delete from agent_runs where agent_id = $1 and work_key = 'task:' || $2 and status = 'queued'`, [await aid("taller-micasa"), key]);
   // PLA-I60: the agent's own periodic wake (trigger cadence) is the one the rest paces.
-  (await raw.query(`insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger) values ($1, $2, 'taller', 'queued', $3, $4, 'task:' || $4, 'cadence') returning id`, [await aid("taller-micasa"), await pid("micasa"), `${EVENT_SUMMARY} unblocked`, key])).rows[0].id as string;
+  return (await raw.query(`insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger) values ($1, $2, 'taller', 'queued', $3, $4, 'task:' || $4, 'cadence') returning id`, [await aid("taller-micasa"), await pid("micasa"), `${EVENT_SUMMARY} unblocked`, key])).rows[0].id as string;
+};
 const rested = (minutesAgo: number) =>
   raw.query(`insert into agent_runs (agent_id, project_id, role, status, summary, queued_at, started_at, ended_at, trigger) values ($1, $2, 'taller', 'ok', 'listo', now() - interval '1 hour', now() - interval '1 hour', now() - $3 * interval '1 minute', 'cadence')`, [aid_taller, pid_micasa, minutesAgo]);
 const go = (f: ReturnType<typeof fakes>, opts: Record<string, unknown> = {}) => actions.startTeammateNow(db, "micasa", "taller-micasa", opts, { runner: f.deps } as never) as Promise<Record<string, any>>;
@@ -150,6 +153,8 @@ test("I40-2 #1: a queued run inside the rest starts on Que empiece ya, is logged
 
 test("I40-2 #2: refused while the company or the project is paused, for a stranger, and from a Bearer", async () => {
   await ticket("Ficha de la casa");
+  // PLA-I85-1: the loop queued Taller on the new Ready ticket; a refusal adds nothing to that.
+  const before = await runs("taller-micasa");
   const url = "/api/company/projects/micasa/team/taller-micasa/start";
   const bearer = await post(url, { Authorization: "Bearer plania_x", Cookie: jorge().Cookie!, "Content-Type": "application/json" });
   assert.equal(bearer.status, 403);
@@ -166,7 +171,7 @@ test("I40-2 #2: refused while the company or the project is paused, for a strang
   await raw.query(`update projects set runs_paused = false where slug = 'micasa'`);
   const stranger = await post("/api/company/projects/micasa/team/taller-workia/start");
   assert.deepEqual([stranger.status, ((await stranger.json()) as { error: string }).error], [404, "AGENT_NOT_FOUND"]);
-  assert.deepEqual(await runs("taller-micasa"), [], "no refusal left a run behind");
+  assert.deepEqual(await runs("taller-micasa"), before, "no refusal left a run behind");
 });
 
 test("I40-2 #3: with Ready work and no queued run it queues and starts one run; asked again while it works, it is busy", async () => {

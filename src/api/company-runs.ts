@@ -144,7 +144,8 @@ export async function resumeRun(db: Db, id: string, deps?: HeartbeatDeps): Promi
       .where(and(eq(projects.slug, r.project), eq(tasks.key, r.taskKey)))
       .limit(1);
     if (t?.status === ST.inProgress && isSessionOf(t.owner?.session_id, r.id)) {
-      await claim(db, { project: r.project, key: r.taskKey, action: "release" } as never, { ...webCtx, tool: "screen.run_resume" });
+      // PLA-I85-1: the release and the wake below are one step; the loop must not queue the ticket in between.
+      await claim(db, { project: r.project, key: r.taskKey, action: "release" } as never, { ...webCtx, tool: "screen.run_resume", noNudge: true });
     }
   }
   const out = await wakeAgent(db, { agent: r.agent, taskKey: r.taskKey ?? undefined }, deps);
