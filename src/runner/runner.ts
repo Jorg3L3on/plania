@@ -2290,19 +2290,28 @@ export const runLogDir = (deps: RunnerDeps = {}): string => logDirOf(deps, deps.
 
 // ---- The free /usage probe
 
-export function defaultProbeUsage(env: NodeJS.ProcessEnv = process.env): () => Promise<string | null> {
+// PLA-263: /usage also sums this Mac's own sessions now, and took 52-61 s here; at a 60 s timeout it was killed
+// every time, so an idle server never got a fresh reading and the plan guard skipped every run ("usage unknown").
+export const PROBE_TIMEOUT_MS = 180_000;
+export function defaultProbeUsage(env: NodeJS.ProcessEnv = process.env, timeoutMs = PROBE_TIMEOUT_MS): () => Promise<string | null> {
   return () =>
     new Promise((resolve) => {
       const command = claudeCommand(null, env);
       const cwd = defaultRunTmpDir(env);
       mkdirSync(cwd, { recursive: true });
-      execFile(command, ["-p", "/usage", "--output-format", "json", "--strict-mcp-config"], { cwd, env: childEnv(env), timeout: 60_000 }, (err, stdout) => {
-        if (err) return resolve(null);
+      const started = Date.now();
+      const failed = (why: string) => {
+        console.log(`[runner] /usage probe failed after ${Math.round((Date.now() - started) / 1000)} s: ${why}`);
+        resolve(null);
+      };
+      execFile(command, ["-p", "/usage", "--output-format", "json", "--strict-mcp-config"], { cwd, env: childEnv(env), timeout: timeoutMs }, (err, stdout) => {
+        if (err) return failed((err as { killed?: boolean }).killed ? `timed out (${Math.round(timeoutMs / 1000)} s)` : `exit ${(err as { code?: unknown }).code ?? "?"}`);
         try {
           const parsed = JSON.parse(String(stdout)) as { result?: unknown; num_turns?: unknown };
-          resolve(typeof parsed.result === "string" ? parsed.result : null);
+          if (typeof parsed.result === "string") return resolve(parsed.result);
+          failed("no result text");
         } catch {
-          resolve(null);
+          failed("not JSON");
         }
       });
     });
