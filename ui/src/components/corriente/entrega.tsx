@@ -11,6 +11,8 @@ import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
 import { firstVista, isBlind, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
+import { Recorrido } from "./recorrido";
+import { VideoPrueba } from "./video-prueba";
 import { Btn, Label, Opt, ReadError, You } from "./parts";
 import { AutoSwitches } from "./pendiente";
 import { useProbadorRead, useQaRead } from "./reads";
@@ -464,6 +466,8 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             {[vivo.error, vivo.hint].filter(Boolean).join(". ")}
           </p>
         )}
+        {/* PLA-I84-3: «Grabar mi recorrido», only with El mundo on. */}
+        {d.ref && <Recorrido slug={p.slug} taskKey={d.ref} />}
       </div>
       <aside className="cor-entrega-side" aria-label={w.decisionAndEvidence}>
         <section className="cor-decide" data-decide>
@@ -507,6 +511,8 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
           )}
         </section>
         <AutoSwitches p={p} acts={acts} compact />
+        {/* PLA-I84-4: Plania's proof clip, old failing beside new passing (world on only). */}
+        <VideoPrueba slug={p.slug} taskKey={d.ref} />
         <section className="cor-ev" aria-label={w.evidence} data-evidencia>
           <Label as="h2">{w.evidence}</Label>
           <dl>

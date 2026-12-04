@@ -203,6 +203,23 @@ export const ERRORS = {
   REFERENCE_FILE_TOO_LARGE: [400, "a reference file over 5 MB (detail: max_bytes)"],
   REFERENCE_LIMIT: [409, "the seat already has the most references it may keep (detail: max)"],
   REFERENCE_NOT_FOUND: [404, "no reference with that id on this seat"],
+  // PLA-I84-1 (El mundo, docs/world.md): behaviours, hidden scenarios and the change's copies.
+  WORLD_OFF: [409, "the project does not run with the world on (settings.world.on, the owner's setting); behaviours, scenarios and world copies are not used there"],
+  WORLD_UNAVAILABLE: [409, "the change's copy could not be served, or its versions could not be read (detail: reason: no_branch, no_repo, no_capture, versions_unknown, world_busy (another change holds the machine's one world copy, held_by), machine_short (free_mb, min_free_mb), copy_failed (error), template_invalid; hint)"],
+  VERIFIER_ONLY: [403, "only a verifier run (the QA lane's run, role qa, by its own run token, on this project and ticket) writes hidden scenarios and reports on them (a report is a note; Plania runs the checks itself); every other caller is refused; record_clip also refuses the run that holds the ticket (detail reason built_by_this_run)"],
+  BEHAVIOUR_NOT_FOUND: [404, "no behaviour with that id on this ticket"],
+  BEHAVIOUR_NOT_APPROVED: [409, "the behaviour is not approved by the owner (detail: state): scenarios are written only from approved behaviours"],
+  SCENARIO_NOT_FOUND: [404, "no hidden scenario with that id in this project"],
+  SCENARIO_WRONG_VERSION: [409, "record_scenario_result: the commit is not the change's version it names (detail: version, expected): old is the commit the change branched from, new the head of the ticket's branch"],
+  SCENARIO_NOT_PROOF: [409, "In review refused: an approved behaviour has no proven hidden scenario, one Plania's own runs saw fail on the old version and pass on the new, at the change's current merge base and head (detail: behaviours [{id, text, status}]; reason versions_unknown when the versions could not be read; from finish, checks {ran, passed, failed, errors, reason?}; never a scenario's steps)"],
+  // PLA-I84-3 (Tu uso es la ley, docs/world.md "Walks"): the owner's walks through a preview, replayed by Plania, repaired by a verifier.
+  WALK_NOT_FOUND: [404, "no walk with that id on this ticket, or the scenario was not made from the owner's walk (Plania runs a verifier-written scenario's check itself)"],
+  WALK_CLOSED: [409, "the walk is no longer recording (detail: state saved or discarded): events and «Así está bien» apply to a walk being recorded"],
+  WALK_EMPTY: [409, "«Así está bien» on a walk with no steps: nothing was done in the preview yet"],
+  WALK_STEP_INVALID: [400, "a walk step does not fit (detail: step, steps, field): step is an index from 0 within the walk; after is one step {action, role, name, text?} and never a secret field's value"],
+  // PLA-I84-4 (Video de prueba, docs/world.md): a verifier's record_clip, kept as a note (the card shows Plania's own clip).
+  CLIP_INVALID: [400, "record_clip: the clip is not one the owner could watch (detail: reason, frame, hint): no frames, more than 60, a frame missing its old or new side or not a PNG in the change's video folder, a side over 3 MB, a timing outside 100-10000 ms, 30 seconds or more in all, the same picture on both sides in every frame, or the project's world on real data"],
+  CLIP_NOT_PROOF: [409, "record_clip: the cited results are not this behaviour's proof (detail: reason: result_not_found, different_scenarios, other_behaviour, old_not_failing, new_not_passing, not_latest): both must be Plania's own results of one scenario of the behaviour, the old one failing and the new one passing, each the latest of its version"],
   CAMINO_PROVIDER_UNKNOWN: [400, "camino: no key can be saved for that service; it is Detected or Manual, or not a service Camino knows (detail: provider)"],
   CAMINO_KEY_INVALID: [400, "camino: the pasted key has spaces, quotes or a label in it, or is shorter than 8 characters; nothing was saved"],
   CAMINO_KEY_REJECTED: [400, "camino: the service refused the key on its read-only test; nothing was saved (detail: status, message: the service's own words)"],
