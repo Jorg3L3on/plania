@@ -219,3 +219,8 @@ of invented people, and gates In review on hidden scenarios. Everything is in [w
 - PLA-I84-2: Plania runs the hidden checks itself through `srt` (`@anthropic-ai/sandbox-runtime`, pinned). Tests inject
   the shell, the world and git with `setCheckDeps` and the wall with `setWallDeps` (`probe`, `srt`, `platform`); no test
   runs the real srt. Background passes are off under `PLANIA_JOBS=0`, as in every test.
+- PLA-I84-3 (walks, world.md "Walks"): the owner's walk goes through a loopback proxy per walk and is replayed by
+  Plania's pass in headless Chrome. `test/walks.test.ts` runs the recorder's own script in `node:vm` with fake
+  elements, a fake preview on a loopback port, and `setCheckDeps({replay, lane})` with `replayWalk` on a fake page; no
+  browser. `setWalkRouteDeps({target})` points the walk routes at any app's port instead of the delivery's live copy,
+  which is how a real-browser check drives the card against a throwaway app.
