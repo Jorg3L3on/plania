@@ -22,7 +22,7 @@ import { classifyTask } from "../../asking/facts.js";
 import { effectiveLevel } from "../../asking/levels.js";
 import { ToolError } from "../../mcp/errors.js";
 import { findProject, requireTask } from "../../mcp/queries.js";
-import { ask } from "../../mcp/questions.js";
+import { AskGuarded, ask } from "../../mcp/questions.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx, type Q } from "../../mcp/tx.js";
 import { questionOf, type PensarloView } from "../../../ui/src/lib/pensarlo.js";
 import { lastReading, loadSettings, planView, weekBounds } from "../limits.js";
@@ -158,7 +158,14 @@ function sweepFolders(root: string, now: Date): void {
   }
 }
 
-export type RunDeps = { engine?: ThinkEngine; env?: NodeJS.ProcessEnv; now?: () => Date; machine?: () => Promise<MachineFacts | null> | MachineFacts | null };
+export type RunDeps = {
+  engine?: ThinkEngine;
+  env?: NodeJS.ProcessEnv;
+  now?: () => Date;
+  machine?: () => Promise<MachineFacts | null> | MachineFacts | null;
+  /** Tests: runs after the judge answered and before the owner's question is written (PLA-I86-11's stop race). */
+  beforeAsk?: () => Promise<void>;
+};
 let seams: RunDeps = {};
 /** Tests replace the engine (a fake: no real claude) and the clock; null puts the real ones back. */
 export const setDeliberateDeps = (d: RunDeps | null): void => {
@@ -295,18 +302,31 @@ export async function runUse(db: Db, id: string, deps: RunDeps = {}): Promise<De
   }
   const result: DeliberationResult = { options: out.judge.options.map(({ from: _from, ...o }) => o), pick: out.judge.pick, why: out.judge.why };
   const q = questionOf(d.question, result, language);
-  // PLA-I86-11: stopped while the judge answered: nothing half-judged reaches the owner.
-  if (!(await stillRunning(db, d.id))) return "failed";
+  await deps.beforeAsk?.();
+  // PLA-I86-11: the use turns done inside the question's own write, under the global write lock that «Parar todo»'s
+  // stopUses also takes. A use stopped first is not running there: the guard refuses, nothing is written and no question
+  // reaches the owner. A stop that comes after finds the use done and leaves it.
   let questionId: string;
   try {
-    const asked = (await ask(db, { project: p.slug, key: t.key, question: q.question, options: q.options, human_only: true, urgency: "soon" }, SYSTEM_CTX)) as { question_id: string };
+    const asked = (await ask(db, { project: p.slug, key: t.key, question: q.question, options: q.options, human_only: true, urgency: "soon" }, SYSTEM_CTX, {
+      guard: async (tx) =>
+        (await tx
+          .update(deliberations)
+          .set({ status: "done", result })
+          .where(and(eq(deliberations.id, d.id), eq(deliberations.status, "running")))
+          .returning({ id: deliberations.id })).length > 0,
+    })) as { question_id: string };
     questionId = asked.question_id;
   } catch (e) {
+    if (e instanceof AskGuarded) return "failed";
     const code = e instanceof ToolError ? e.code : e instanceof Error ? e.message : String(e);
     await end(db, d, { status: "failed", reason: "ask_failed", detail: String(code).slice(0, 500) }, "deliberation.failed", { reason: "ask_failed" });
     return "failed";
   }
-  await end(db, d, { status: "done", result, questionId }, "deliberation.done", { question_id: questionId });
+  await writeTx(db, p, SYSTEM_CTX, async (tx, emit) => {
+    await tx.update(deliberations).set({ questionId, endedAt: new Date() }).where(and(eq(deliberations.id, d.id), eq(deliberations.status, "done")));
+    await emit("deliberation.done", { id: d.taskId, key: d.taskKey }, { deliberation_id: d.id, question_id: questionId });
+  });
   return "done";
 }
 
