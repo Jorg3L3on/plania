@@ -1,4 +1,4 @@
-# 0017. «Pensarlo mejor» is a procedure in code, with caps the owner does not raise
+# 0020. «Pensarlo mejor» is a procedure in code, with caps the owner does not raise
 
 Status: Accepted
 Recorded: 2026-12-03 (the fork's PLA-I3-16); ported 2026-12-04 (PLA-I86-5)

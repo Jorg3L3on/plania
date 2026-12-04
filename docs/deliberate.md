@@ -4,7 +4,7 @@ For a step that cannot be undone, Plania thinks it through before the owner deci
 runs, each looking from a different side; one critic that saw none of them being written; one judge with a written
 rubric whose answer the code checks. The owner gets at most two options, each with its worst case, as one question he
 answers. He never sees the drafts, the critic's notes or anything like models arguing. There are no debate rounds.
-[ADR 0017](adr/0017-pensarlo-mejor-is-a-procedure-in-code.md) records the decisions.
+[ADR 0020](adr/0020-pensarlo-mejor-is-a-procedure-in-code.md) records the decisions.
 
 The procedure is code in `src/runner/deliberate/`; what each run is told is data in `kit/deliberate/`.
 
@@ -106,7 +106,7 @@ drafts, the critic's notes or a side.
 A use over either is refused with `DELIBERATE_CAP` (`cap: runs_per_use` with `asked`, or `uses_per_week` with `used`)
 before anything is written and before any run starts. Asking for four sides (six runs) is refused this way. A use that
 failed before any run does not count; one that failed after it started does. Why three a week, and why it is **not a
-setting**: see the comment on `USES_PER_WEEK` and ADR 0017. In short, a use spends up to five long runs of the one
+setting**: see the comment on `USES_PER_WEEK` and ADR 0020. In short, a use spends up to five long runs of the one
 plan, a step that cannot be undone is rare, and a cap the owner would raise the first time it stops him guards nothing.
 
 One use at a time per ticket: while one is queued or running, or its question still waits for the owner,

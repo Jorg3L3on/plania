@@ -2730,7 +2730,7 @@ export const scenarioClips = pgTable(
 );
 export type ScenarioClip = typeof scenarioClips.$inferSelect;
 
-// PLA-I86-5 (fork PLA-I3-16, «Pensarlo mejor», docs/deliberate.md): one row per use of the procedure on a step that cannot be undone,
+// PLA-I86-5 (fork PLA-I3-16, «Pensarlo mejor», docs/deliberate.md; migration 0092): one row per use of the procedure on a step that cannot be undone,
 // and one row per run it started (two or three drafts, a critic, a judge), kept for audit with exactly what each run
 // was given and what it answered. result holds what the owner may see: at most two options, each with its worst case,
 // and the judge's pick with one sentence of why; it reaches him as a human-only question (questionId). No route for the
