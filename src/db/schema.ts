@@ -858,6 +858,9 @@ export type ProjectSettings = {
   // PLA-I84-1 (El mundo): behaviours and hidden scenarios per change, checked on Plania's own copies: {on, real_data,
   // people, seed, template} (src/world/settings.ts). Unset: off, every ticket flows as before. on needs sealed.runs all.
   world?: import("../world/settings.js").WorldSettings;
+  // PLA-I86-10 (fork PLA-I3-15, «Cuándo me pregunta»): {levels: {<kind>: always | at_end | on_failure}} (src/asking/levels.ts).
+  // Owner-only. Unset: every kind at always, every delivery flows as before. The four fixed kinds never go below always.
+  asking?: import("../asking/levels.js").AskingSettings;
 };
 
 // 2.13: mode "command" (default) shows the command the owner runs; "merge" lets him ship from the screen
@@ -2434,3 +2437,29 @@ export const scenarioResults = pgTable(
 export type ScenarioResultBy = "plania" | "verifier";
 export type ScenarioOutcome = "passed" | "failed" | "error";
 export type ScenarioResultRow = typeof scenarioResults.$inferSelect;
+
+// PLA-I86-10 (fork PLA-I3-15, «Cuándo me pregunta», migration 0088): one row per change Plania's server landed by itself
+// under «Solo si falla» (src/asking/land.ts): its ticket and kind of work, the PR and merge commit, and whether the
+// server drew it for the sample that reaches the owner one by one (seen_at once he looked). The others are the day's
+// reel. The accept itself is recorded as for any merge (pr.merged, change.accepted with by "level").
+export const levelLandings = pgTable(
+  "level_landings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskKey: text("task_key").notNull(),
+    kind: text("kind").notNull(),
+    prUrl: text("pr_url").notNull(),
+    mergeSha: text("merge_sha"),
+    sampled: boolean("sampled").notNull().default(false),
+    seenAt: timestamp("seen_at", { withTimezone: true }),
+    landedAt: timestamp("landed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("level_landings_project_idx").on(t.projectId, t.landedAt)],
+);
+export type LevelLanding = typeof levelLandings.$inferSelect;

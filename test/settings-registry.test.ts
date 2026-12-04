@@ -138,10 +138,11 @@ const OWNER_ONLY_SAMPLE: Record<string, unknown> = {
   sealed: { runs: "verifiers" }, // PLA-I83-7
   crew: "functions", // PLA-I86-1
   world: { people: 20 }, // PLA-I84-1 (on needs sealed runs for every run: test/world.test.ts)
+  asking: { levels: { screen: "at_end" } }, // PLA-I86-10
 };
 
 test("PLA-I2-6: every owner-only key is refused from an agent (INVALID_FILTER, nothing written) and taken from the screen", async () => {
-  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["auto_accept", "auto_accept_invisible", "crew", "next_first", "plan_approval", "preview_url", "runner", "sealed", "velocidad", "world"]);
+  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["asking", "auto_accept", "auto_accept_invisible", "crew", "next_first", "plan_approval", "preview_url", "runner", "sealed", "velocidad", "world"]);
   for (const k of reg.OWNER_ONLY_KEYS) {
     assert.ok(k in OWNER_ONLY_SAMPLE, `a sample value for ${k}`);
     const value = OWNER_ONLY_SAMPLE[k];
@@ -174,7 +175,7 @@ test("PLA-I2-6 check 2: every key has a control and a sentence; every advanced k
   assert.deepEqual(advancedWithoutField(), [], "every advanced key has a field in «Avanzado»");
   for (const f of AVANZADO_FIELDS) assert.ok(av.AVANZADO_ETIQUETAS[f], `«Avanzado» has a label for ${f}`);
   // The screen's sections that the registry names exist in the Ajustes view.
-  const view = ["ajustes.tsx", "ajustes-avanzado.tsx"].map((f) => readFileSync(path.join(ROOT, "ui/src/components/corriente", f), "utf8")).join("\n");
+  const view = ["ajustes.tsx", "ajustes-avanzado.tsx", "cuando-pregunta.tsx"].map((f) => readFileSync(path.join(ROOT, "ui/src/components/corriente", f), "utf8")).join("\n");
   for (const c of new Set(reg.SETTING_KEYS.map((k) => reg.SETTINGS[k].control).filter((c) => c.startsWith("ajustes.")))) {
     assert.match(view, new RegExp(`(id|data-ajustes)="${c.slice("ajustes.".length)}"`), `the Ajustes view has the section ${c}`);
   }

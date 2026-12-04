@@ -364,6 +364,12 @@ export const api = {
   exportFiles: (opts: { lessons: boolean; references: boolean }) => request<{ files: { path: string; content: string }[] }>("GET", `/company/export?lessons=${opts.lessons ? 1 : 0}&references=${opts.references ? 1 : 0}`),
   importPreview: (source: PackageSource) => request<CompanyImportPreview>("POST", "/company/import/preview", { source }),
   importCompany: (source: PackageSource, choices: Record<string, "create" | "rename" | "skip">) => request<{ created: string[]; renamed: string[]; skipped: string[]; agents: string[] }>("POST", "/company/import", { source, choices }),
+  // PLA-I86-10: «Cuándo me pregunta» (src/api/asking.ts), the owner's session only.
+  asking: (slug: string) => request<import("./cuando-pregunta").AskingRead>("GET", `/projects/${encodeURIComponent(slug)}/asking`),
+  setAskLevel: (slug: string, kind: string, level: string) => request<import("./cuando-pregunta").AskingRead>("PUT", `/projects/${encodeURIComponent(slug)}/asking/${encodeURIComponent(kind)}`, { level }),
+  askingSample: (slug: string) => request<{ project: string; changes: import("./cuando-pregunta").LandedChange[] }>("GET", `/projects/${encodeURIComponent(slug)}/asking/sample`),
+  askingSeen: (slug: string, id: string) => request<{ ok: true }>("POST", `/projects/${encodeURIComponent(slug)}/asking/sample/${encodeURIComponent(id)}/seen`),
+  askingReel: (slug: string, day?: string) => request<{ project: string; day: string; changes: import("./cuando-pregunta").LandedChange[] }>("GET", `/projects/${encodeURIComponent(slug)}/asking/reel${day ? `?day=${encodeURIComponent(day)}` : ""}`),
   // PLA-I71-4: the skill store.
   tienda: (slug: string) => request<import("./tienda").Tienda>("GET", `/company/projects/${encodeURIComponent(slug)}/tienda`),
   seatBelow: (slug: string, agent: string) => request<{ below: string[] }>("GET", `${seatPath(slug, agent)}/below`),

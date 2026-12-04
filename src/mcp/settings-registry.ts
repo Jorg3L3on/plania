@@ -18,6 +18,8 @@ export type SettingControl =
   | "camino.entornos"
   | "ajustes.pruebas"
   | "ajustes.vista"
+  // PLA-I86-10: «Cuándo me pregunta», its own section in Ajustes (ui/src/components/corriente/cuando-pregunta.tsx).
+  | "ajustes.pregunta"
   | "ajustes.arranque"
   | "ajustes.avanzado"
   | "motores"
@@ -55,6 +57,7 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       velocidad: "Cómo se construye rápido: el siguiente paso empieza encima del entregado, revisas una vez por módulo, cuántos pasos a la vez y si el esqueleto empieza antes de «Constrúyelo».",
       sealed: "Las revisiones de QA, o todo el trabajo, corren encerradas en la Mac: quien construye no lee los escenarios ocultos ni las claves de Plania; solo QA ve los escenarios ocultos de su proyecto.",
       crew: "Quién trabaja en este proyecto: los diez puestos de siempre, o cuatro funciones (una planea, otra construye, otra comprueba sin haber visto la obra y otra mantiene el orden), cada una con pocas herramientas. Con cuatro funciones, encierra al menos las revisiones en «Trabajo encerrado».",
+      asking: "Cuándo te pregunta, por tipo de trabajo: siempre, al final o solo si falla. Pagos, borrar datos, iniciar sesión y publicar siempre te preguntan.",
       world: "Cada cambio se prueba en las copias de siempre con personas inventadas, y lo que apruebas con tus palabras se vuelve una prueba oculta que quien construye no puede leer. Tus datos reales solo si tú lo enciendes. Necesita «Trabajo encerrado» para todo el trabajo.",
       branch_pattern: "La forma que debe tener el nombre de cada rama (una expresión regular).",
       claim_from: "De dónde toma trabajo un agente que pide el siguiente: de lo pendiente o solo de lo listo.",
@@ -105,6 +108,7 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       velocidad: "How building goes fast: the next step starts on top of the delivered one, you review once per module, how many steps at once, and whether the skeleton starts before «Build it».",
       sealed: "QA's reviews, or all the work, run shut in on the Mac: the builder does not read the hidden scenarios or Plania's keys; only QA sees its own project's hidden scenarios.",
       crew: "Who works on this project: the usual ten seats, or four functions (one plans, one builds, one checks without having seen the build, one keeps things tidy), each with few tools. With four functions, shut in at least the reviews in «Shut-in work».",
+      asking: "When you are asked, per kind of work: always, at the end or only if it fails. Payments, deleting data, signing in and publishing always ask you.",
       world: "Each change is tried on the usual copies with invented people, and what you approve in your own words becomes a hidden test the builder cannot read. Your real data only if you turn it on. It needs shut-in work for all the work.",
       branch_pattern: "The shape every branch name must have (a regular expression).",
       claim_from: "Where an agent asking for the next one takes work from: what is pending, or only what is ready.",
@@ -221,6 +225,14 @@ export const SETTINGS = {
     get frase() { return say(SETTING_WORDS).frase.crew; },
     reason: "Projects work as before on the ten roles; switch one product at a time once its behaviours are written.",
     owner_only: "it decides who works on the project and which tools each run is offered",
+  },
+  // PLA-I86-10 (fork PLA-I3-15): «Cuándo me pregunta», per kind of work (src/asking/levels.ts, docs/asking.md).
+  asking: {
+    tier: "basic",
+    control: "ajustes.pregunta",
+    default: "every kind always: each delivery flows as before",
+    get frase() { return say(SETTING_WORDS).frase.asking; },
+    owner_only: "a lighter level lets changes land without the owner looking at each one",
   },
   // PLA-I84-1: El mundo, behaviours and hidden scenarios checked on the usual copies (src/world/, docs/world.md).
   world: {

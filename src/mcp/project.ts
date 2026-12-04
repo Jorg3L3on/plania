@@ -9,6 +9,7 @@ import { parseCaptureSettings } from "../captures/settings.js";
 import { parseQaSettings } from "../runner/qa-settings.js";
 import { parseSealedSettings, sealedModeOf } from "../runner/sealed.js";
 import { parseWorldSettings } from "../world/settings.js";
+import { parseAskingSettings } from "../asking/levels.js";
 import { CREWS, onFunctions } from "../runner/functions.js";
 import { ensureFunctionSeats } from "../runner/function-seats.js";
 import { parseMaquinasSettings } from "../maquinas/settings.js";
@@ -81,6 +82,13 @@ function mergeSettings(current: ProjectSettings, patch: Record<string, unknown>,
     const v = parseSealedSettings(next.sealed);
     if (!v.ok) throw new ToolError("INVALID_FILTER", { field: v.field, hint: v.hint });
     next.sealed = v.settings;
+  }
+  // PLA-I86-10 (fork PLA-I3-15): «Cuándo me pregunta» (src/asking/levels.ts). A fixed kind below always is refused here,
+  // from any caller.
+  if (next.asking !== undefined && next.asking !== null) {
+    const ak = parseAskingSettings(next.asking);
+    if (!ak.ok) throw new ToolError("INVALID_FILTER", { field: ak.field, hint: ak.hint });
+    next.asking = ak.settings;
   }
   // PLA-I3-12 (PLA-I86-1): the ten roles or the four functions (src/runner/functions.ts).
   if (next.crew !== undefined && next.crew !== null && !(CREWS as readonly string[]).includes(String(next.crew))) throw new ToolError("INVALID_FILTER", { field: "settings.crew", allowed: [...CREWS] });

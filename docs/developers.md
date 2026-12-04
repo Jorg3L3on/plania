@@ -219,3 +219,12 @@ of invented people, and gates In review on hidden scenarios. Everything is in [w
 - PLA-I84-2: Plania runs the hidden checks itself through `srt` (`@anthropic-ai/sandbox-runtime`, pinned). Tests inject
   the shell, the world and git with `setCheckDeps` and the wall with `setWallDeps` (`probe`, `srt`, `platform`); no test
   runs the real srt. Background passes are off under `PLANIA_JOBS=0`, as in every test.
+
+## Cuándo me pregunta (PLA-I86-10)
+
+`settings.asking` is the owner's level per kind of work, and «Solo si falla» lands a delivery from the heartbeat tick
+(`sweepLevels`, right after the automatic accept). Everything is in [asking.md](asking.md).
+
+- Tests inject git, the random source of the sample and the change's versions with `setAskingDeps`, and El Probador's
+  clips with `setClipsSource` (until PLA-I84-4 is here there are none, so every delivery holds with `no_clip`).
+- No MCP tool or agent route lands a change: `test/asking-no-agent-lands.test.ts` walks every one, and is slow.

@@ -267,6 +267,7 @@ behaves as before after the upgrade. How to upgrade, and how to go back, is in
 | The loop in shadow | Works out the runs that should exist and records each difference with the wake table as a `loop.diff` event. Starts nothing. [docs/loop.md](docs/loop.md) | `PLANIA_LOOP`: unset or `off` (default) does nothing; `shadow` records; `on` is the same as `shadow` until «El bucle manda» |
 | `events_type_created_at_idx` (migration `0085`) | The index the loop's read uses on `events` | Always on once migrated |
 | Sealed runs | A run walled in by Claude Code's sandbox and deny rules. ADR 0010, [docs/sealed-runs.md](docs/sealed-runs.md) | `settings.sealed.runs` per project: `off` (default), `verifiers`, `all` |
+| Cuándo me pregunta (migration `0088`) | Per kind of work, when a delivery reaches the owner; «Solo si falla» lands a proven delivery from the heartbeat tick, and one in five still reaches him. ADR 0014, [docs/asking.md](docs/asking.md) | `settings.asking.levels` per project, owner only, from Ajustes: every kind `always` by default |
 | The baseline | `pnpm baseline --database plania` measures Plania 1 from the plan's records, before Cimientos merges. [docs/developers.md](docs/developers.md#the-baseline-measuring-plania-1-pla-i83-3) | The owner runs it once |
 | The MCP contract | `test/mcp-contract.json` pins every tool's input and every error code; `pnpm mcp-contract` rewrites it and `test/mcp-contract.test.ts` fails on a change it does not hold | Run `pnpm mcp-contract` after changing a tool or an error |
 
@@ -1024,6 +1025,7 @@ Only the owner's screen sets these; `set_project` from an agent refuses them (IN
 | `velocidad` | It decides when work is accepted without the owner and how much runs at once. |
 | `sealed` | Off, a builder's run could read the hidden scenarios and Plania's own secrets. |
 | `crew` | it decides who works on the project and which tools each run is offered |
+| `asking` | a lighter level lets changes land without the owner looking at each one |
 | `world` | with real_data on, an agent would put real personal data in a copy; off, it would drop the hidden scenarios a change must pass |
 
 Advanced settings, which can be left alone:

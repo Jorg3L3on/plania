@@ -18,6 +18,7 @@ import { words } from "@/lib/i18n";
 import { AJUSTES_VIEW_WORDS } from "@/lib/ajustes-words";
 import { Arranque, Avanzado } from "./ajustes-avanzado";
 import { DocsProyecto, type Seat } from "./docs-proyecto";
+import { CuandoPregunta } from "./cuando-pregunta";
 import { docsWords } from "@/lib/docs-proyecto";
 
 const errorOf = (e: unknown) => (e instanceof ApiError ? ajustesError(e.code, e.detail) : ajustesError(null));
@@ -206,6 +207,8 @@ export const Ajustes = ({ p, borrarTo, docTo }: { p: { slug: string; title: stri
           <DocsProyecto a={a} p={p} docTo={docTo} />
           <Pruebas a={a} />
           <Vista a={a} />
+          {/* PLA-I86-10: across both columns, between «Planes» and «Cómo arranca la app». */}
+          <CuandoPregunta slug={p.slug} title={p.title} />
           <Arranque a={a} />
           <Avanzado a={a} />
           {borrarTo && <AjustesBorrar title={p.title} to={borrarTo} />}

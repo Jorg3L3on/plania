@@ -7,6 +7,7 @@ import { spawn, type SpawnDeps, type SpawnTask } from "../adapters/index.js";
 import { requeueHeld, sweepFailedRuns, sweepStoppedRuns } from "../runner/failed.js";
 import { sweepTouched } from "../runner/touched.js";
 import { sweepAutoAccept } from "../api/auto-accept.js";
+import { sweepLevels } from "../asking/land.js";
 import { sweepModuleReviews } from "../api/module-review.js";
 import { sweepQa } from "../runner/qa.js";
 import { cleanupWorktrees, drainQueue, prewarmQueued, enforceLive, pruneRunLogs, runLogDir, slotReservation, wakeClaude, type RunnerDeps } from "../runner/runner.js";
@@ -308,6 +309,10 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   const held = await requeueHeld(db, now, deps?.runner);
   // PLA-I40-7: deliveries whose tests pass are accepted into the test copy where the project's switch is on.
   const auto = await sweepAutoAccept(db, now).catch((e) => (console.log(`[jobs] heartbeat: auto-accept failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), { accepted: [] as string[], held: [] }));
+  // PLA-I86-10: «Solo si falla»: a delivery whose approved behaviours are all proven lands by itself (src/asking/land.ts).
+  const levelsAt = Date.now();
+  await sweepLevels(db, now).catch((e) => console.log(`[jobs] heartbeat: levels failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
+  console.log(`[jobs] heartbeat: levels took ${Date.now() - levelsAt}ms`);
   // PLA-I82-13: a por_modulo initiative whose steps all landed asks the owner for its one module review.
   await sweepModuleReviews(db).catch((e) => console.log(`[jobs] heartbeat: module review failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-I46-9: QA passes on code deliveries; a review run it queues starts in the drain below.
