@@ -26,6 +26,11 @@ export const START_FAILURES = [
   // PLA-I67-6: the trial's copy of the work: a base that is not a commit, or a copy git could not make (trial.ts).
   "trial base",
   "trial copy",
+  // PLA-I86-9 (closing): a sketch run whose sketch row is gone (runner.ts), whose branch is not a sketch branch, or
+  // whose throwaway copy git could not make (sketch-run.ts).
+  "no such sketch",
+  "sketch branch",
+  "sketch copy",
   // start() threw before the process ran: "fail: start (<error>)" (runner.ts, where admitted runs start).
   "start",
 ] as const;

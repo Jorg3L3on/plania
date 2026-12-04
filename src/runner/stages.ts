@@ -43,4 +43,3 @@ export const STAGE_REASON: Record<IdeaStage, string> = {
   ready: "",
 };
 
-export const stageOwner = (stage: string | null | undefined): RunnerRole | null => (stage && stage in STAGE_OWNER ? STAGE_OWNER[stage as IdeaStage] : null);
