@@ -48,8 +48,11 @@ never leave the server: `test/producto.test.ts` plants a marker in each and chec
 pure logic are `ui/src/lib/producto.ts` and `ui/src/lib/producto-words.ts`, tested without a browser in
 `test/producto-words.test.ts`.
 
-Not here: the simulated users' number per part (PLA-I86-8), twins (dropped), any table, column, write route, MCP tool,
-error code or setting.
+Below the green-of-total line, the simulated users' number (`people` on a part or goal, `TileView.people`): «7 de 10
+personas lo logran», empty until one of the part's simulated users has walked. It is never proof and never changes the
+colour ([maintenance.md](maintenance.md), PLA-I86-8). The brand tile has none.
+
+Not here: twins (dropped), any table, column, write route, MCP tool, error code or setting of the map's own.
 
 ## Wiring it into Producto (PLA-I86-11)
 

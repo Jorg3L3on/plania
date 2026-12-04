@@ -90,6 +90,8 @@ same report as a button. More in [Getting help](#getting-help).
 - [docs/releasing.md](docs/releasing.md): packing a release, the installers, the manifest.
 - [docs/upgrading.md](docs/upgrading.md): upgrade notes for 2.1 to 2.18, the agents' kit and the migration record.
 - [docs/agents-kit.md](docs/agents-kit.md): what a runner agent knows, and how runs are checked.
+- [docs/maintenance.md](docs/maintenance.md): the tender's schedule, simulated users, and `pnpm kit-trial`, the prompt
+  trial a person runs on one change to `kit/` (after a model upgrade or once a quarter). No setting or variable of its own.
 - [CLAUDE.md](CLAUDE.md) is the map for coding agents, [GLOSSARY.md](GLOSSARY.md) has Plania's words, and
   [docs/adr/](docs/adr/README.md) the decisions already made.
 
@@ -269,6 +271,7 @@ behaves as before after the upgrade. How to upgrade, and how to go back, is in
 | Sealed runs | A run walled in by Claude Code's sandbox and deny rules. ADR 0010, [docs/sealed-runs.md](docs/sealed-runs.md) | `settings.sealed.runs` per project: `off` (default), `verifiers`, `all` |
 | Cuándo me pregunta (migration `0088`) | Per kind of work, when a delivery reaches the owner; «Solo si falla» lands a proven delivery from the heartbeat tick, and one in five still reaches him. ADR 0014, [docs/asking.md](docs/asking.md) | `settings.asking.levels` per project, owner only, from Ajustes: every kind `always` by default |
 | Turno de noche (migration `0089`) | Approved changes run overnight as missions inside a weekly share; Plania's check pass judges each attempt; the MacBook is kept awake (`caffeinate`) only while one works, nothing starts on battery, and a sleep is told in the morning. ADR 0016, [docs/night-shift.md](docs/night-shift.md) | `settings.night` per project, owner only, from Ajustes: `share_pct` 0 (off) by default |
+| Mantenimiento y usuarios simulados (migration `0093`) | The tender on its seat's cadence proposes document fixes and tidy-ups as ordinary tickets; simulated users walk the local test copy on nights with plan left over, only while the Mac has memory to spare, and their number shows on Producto's tiles; `pnpm kit-trial` proves one kit change on the replay set's prompt cases. ADR 0021, [docs/maintenance.md](docs/maintenance.md) | The tender seat's `heartbeat_minutes` (none by default); simulated users from the owner's routes; a night share |
 | The baseline | `pnpm baseline --database plania` measures Plania 1 from the plan's records, before Cimientos merges. [docs/developers.md](docs/developers.md#the-baseline-measuring-plania-1-pla-i83-3) | The owner runs it once |
 | The MCP contract | `test/mcp-contract.json` pins every tool's input and every error code; `pnpm mcp-contract` rewrites it and `test/mcp-contract.test.ts` fails on a change it does not hold | Run `pnpm mcp-contract` after changing a tool or an error |
 
@@ -1161,6 +1164,7 @@ the UI refetches what changed.
 | `GET /api/export/:slug.json` | The whole project (also with an MCP token, rw or ro) |
 | `GET /api/events` | Server-sent change events |
 | `GET /api/screen/producto` | Producto's map (PLA-I86-7, read only): for each project with the world on, one tile per part (an initiative or a lone ticket, a goal, the brand) with its colour, green of total and last clip, derived on every read from Plania's own scenario results; no write route (docs/product-map.md) |
+| `GET` / `POST /api/projects/:slug/simulated-users`, `POST /api/projects/:slug/simulated-users/:id/retire` | Simulated users: list, add one (goal, part, steps) and retire one; their number shows on Producto's tiles (docs/maintenance.md) |
 
 ## Edge cases
 

@@ -80,6 +80,10 @@ It reads nothing more while no project has a share above 0.
 - **Stops.** Between any two runs of a mission is a boundary. Past the night's hours, off AC power, at the share, at
   the window's limit or on the owner's stop, the mission stops there: nothing new starts, and a running run is never
   killed.
+- **Plan left over.** After the night's tick, `peopleTick` may start one simulated user's walk, only when this
+  scheduler's readings say the project has plan left over: night, AC power, share and window not at their stop, and no
+  mission that could still run (`planLeftOver`, `src/runner/night/people.ts`), and only while the Mac has memory and
+  disk to spare. Walks count in the project's night share ([maintenance.md](maintenance.md)).
 
 ## On the MacBook (00-macbook M6)
 

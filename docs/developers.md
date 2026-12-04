@@ -274,3 +274,15 @@ right after the switches. Everything is in [night-shift.md](night-shift.md).
   `caffeinate` with `setPowerDeps({exec, spawn, pid})`; no test runs them for real. `passesSettled()` waits for a
   background check pass.
 - `nightTick` is serialized in one process; the scheduler starts one mission at a time company-wide.
+
+## Mantenimiento y usuarios simulados (PLA-I86-8)
+
+The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), simulated
+users are `src/world/simulated.ts` and `src/runner/night/people.ts`, and the prompt trial is `scripts/kit-trial.ts`
+(`pnpm kit-trial`, started by a person, with an injectable engine and git). Everything is in
+[maintenance.md](maintenance.md).
+
+- `test/maintenance.test.ts` covers the tender, a tidy-up held like any change, when a walk may start (the machine's
+  reading is injected: `peopleTick(db, now, {copyUrl, machine})`, `runnerDeps.machine` for admission) and the number on
+  the tile; `test/kit-trial.test.ts` covers the replay set's prompt cases and the trial's verdict with fake engines only,
+  with `PLANIA_MACHINE_CHECK=0`. A test never starts a real `claude`.
