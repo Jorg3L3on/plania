@@ -604,6 +604,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `record_walk_replay` | Verifier runs only (VERIFIER_ONLY for anyone else): note one replay you made of a scenario made from the owner's walk (its check starts with plania:replay-walk; WALK_NOT_FOUND otherwise), on the change's old or new version (commit must be that version's: SCENARIO_WRONG_VERSION). |
 | `repair_walk_step` | Verifier runs only (VERIFIER_ONLY for anyone else): replace one step of the owner's walk whose target moved after a redesign (Plania's replay could not find it: the walk needs review), with the same intent (after: {action, role, name, text?}). |
 | `record_clip` | Verifier runs only (the QA lane's run, by its own token, and never the run that holds the ticket; VERIFIER_ONLY otherwise): keep a short clip of one approved behaviour of the ticket as a note, on a project with the world on (WORLD_OFF otherwise). |
+| `record_simulated_result` | Simulated users' walks only (the run Plania started at night for one simulated user, by its own run token; SIMULATED_USER_ONLY otherwise): record whether this walk of the product's test copy reached the user's goal. |
 <!-- mcp-tools:end -->
 
 Rules every write follows:
@@ -809,6 +810,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MARKS_FORBIDDEN` | 403 | deliver_marks by an agent that is not the Artist the request woke (detail: id, agent) |
 | `NOT_DELEGABLE` | 403 | answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored |
 | `SEAT_PROPOSAL_NOT_PO` | 403 | propose_seat: only the project's product owner proposes a seat; runs never create, change or retire seats |
+| `SIMULATED_USER_ONLY` | 403 | only the live run Plania started for a simulated user, by its own run token, records that walk's result; every other caller is refused |
 | `THREAD_FORBIDDEN` | 403 | thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member only its own project's (detail: thread, agent) |
 | `VERIFIER_ONLY` | 403 | only a verifier run (the QA lane's run, role qa, or the verifier function; by its own run token, on this project and ticket) writes hidden scenarios and reports on them (a report is a note; Plania runs the checks itself); every other caller is refused, and so is the run holding the ticket's claim (detail reason built_by_this_run) |
 | `WAIVE_VISUAL_FORBIDDEN` | 403 | waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result or ask the owner |
