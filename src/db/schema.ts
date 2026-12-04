@@ -1813,9 +1813,15 @@ export const ownerProfile = pgTable(
   {
     id: integer("id").primaryKey().default(1),
     displayName: text("display_name"),
+    // PLA-I86-11 (migration 0091): which screen the owner uses; null is Compañía (src/screen/setting.ts).
+    screen: text("screen").$type<"compania" | "nueva">(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("owner_profile_singleton", sql`${t.id} = 1`), check("owner_profile_name_check", sql`${t.displayName} is null or char_length(${t.displayName}) between 1 and 80`)],
+  (t) => [
+    check("owner_profile_singleton", sql`${t.id} = 1`),
+    check("owner_profile_name_check", sql`${t.displayName} is null or char_length(${t.displayName}) between 1 and 80`),
+    check("owner_profile_screen_check", sql`${t.screen} is null or ${t.screen} in ('compania', 'nueva')`),
+  ],
 );
 
 // PLA-I2-2: what the install command and the first-start screen made (migration 0063). One row, id 1.

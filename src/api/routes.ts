@@ -45,6 +45,7 @@ import { delegationRoutes } from "./delegation.js";
 import { dashboardRoutes } from "./dashboard.js";
 import { usageRoutes } from "./usage.js";
 import { companyRoutes } from "./company.js";
+import { screenRoutes } from "./screen.js";
 import { pedidoImageRoutes } from "./pedido-images.js";
 import { oficioRefRoutes } from "./company-oficio-refs.js";
 import { marcaRoutes } from "./marca.js";
@@ -231,6 +232,8 @@ api.route("/company", oficioRefRoutes);
 // PLA-I66-3: the Marca door's writes (src/api/marca.ts), cookie only, the same way.
 api.route("/company", marcaRoutes);
 api.route("/company", companyRoutes);
+// PLA-I86-11: the owner's new screen (Te toca, Pedir, Producto; «Parar todo»), cookie only (src/api/screen.ts).
+api.route("/screen", screenRoutes);
 // PLA-I32-3: the threads, the same way (src/api/threads.ts).
 api.route("/threads", threadRoutes);
 
