@@ -212,6 +212,11 @@ export const ERRORS = {
   SCENARIO_NOT_FOUND: [404, "no hidden scenario with that id in this project"],
   SCENARIO_WRONG_VERSION: [409, "record_scenario_result: the commit is not the change's version it names (detail: version, expected): old is the commit the change branched from, new the head of the ticket's branch"],
   SCENARIO_NOT_PROOF: [409, "In review refused: an approved behaviour has no proven hidden scenario, one Plania's own runs saw fail on the old version and pass on the new, at the change's current merge base and head (detail: behaviours [{id, text, status}]; reason versions_unknown when the versions could not be read; from finish, checks {ran, passed, failed, errors, reason?}; never a scenario's steps)"],
+  // PLA-I84-3 (Tu uso es la ley, docs/world.md "Walks"): the owner's walks through a preview, replayed by Plania, repaired by a verifier.
+  WALK_NOT_FOUND: [404, "no walk with that id on this ticket, or the scenario was not made from the owner's walk (Plania runs a verifier-written scenario's check itself)"],
+  WALK_CLOSED: [409, "the walk is no longer recording (detail: state saved or discarded): events and «Así está bien» apply to a walk being recorded"],
+  WALK_EMPTY: [409, "«Así está bien» on a walk with no steps: nothing was done in the preview yet"],
+  WALK_STEP_INVALID: [400, "a walk step does not fit (detail: step, steps, field): step is an index from 0 within the walk; after is one step {action, role, name, text?} and never a secret field's value"],
   CAMINO_PROVIDER_UNKNOWN: [400, "camino: no key can be saved for that service; it is Detected or Manual, or not a service Camino knows (detail: provider)"],
   CAMINO_KEY_INVALID: [400, "camino: the pasted key has spaces, quotes or a label in it, or is shorter than 8 characters; nothing was saved"],
   CAMINO_KEY_REJECTED: [400, "camino: the service refused the key on its read-only test; nothing was saved (detail: status, message: the service's own words)"],

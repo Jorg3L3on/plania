@@ -18,6 +18,11 @@
 // The check runs from a scratch folder of its own (~/.plania/scenarios/<slug>/runs/<id>, mode 700, deleted after),
 // with the copy's database variable, PLANIA_WORLD_URL, PLANIA_WORLD_CHECKOUT, PLANIA_WORLD_VERSION and PORT, and
 // nothing of Plania's (checkoutEnv is the allow-list). Its text goes in on stdin, never argv or env.
+//
+// PLA-I84-3: a scenario made from the owner's walk carries "plania:replay-walk <walk id>" instead of a command. It never
+// reaches the shell: the pass hands it to the walk replayer (src/world/replay.ts), one Chrome tab on the same copy,
+// and records the replay through recordWalkReplay with source plania (the result, or «sin revisar» on new). A walk's
+// result counts, and is cached, only from its steps' last change (a repair), so a repair is always replayed again.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -25,7 +30,7 @@ import path from "node:path";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { checkoutEnv } from "../captures/run.js";
 import type { Db } from "../db/client.js";
-import { behaviours, scenarioResults, scenarios, type Project, type ScenarioRow, type ScenarioVersion, type Task } from "../db/schema.js";
+import { behaviours, scenarioResults, scenarios, walks, type Project, type ScenarioRow, type ScenarioVersion, type Task, type WalkRow } from "../db/schema.js";
 import { killTree } from "../lib/proc-tree.js";
 import { ToolError } from "../mcp/errors.js";
 import { findProject, requireTask } from "../mcp/queries.js";
@@ -35,13 +40,16 @@ import { inHeavyLane, tailOf } from "../runner/verify.js";
 import { worktreeRoot } from "../runner/worktree.js";
 import { serverRoot } from "../self/plania-self.js";
 import { recordPlaniaResult, sameCommit, type WorldProof } from "./records.js";
+import { replayWalk, type ReplayDeps, type ReplayInput, type ReplayResult } from "./replay.js";
+import { isWalkCheck } from "./walk-rules.js";
+import { recordWalkReplay } from "./walks.js";
 import { worldOn } from "./settings.js";
 import { wallCommand, wallProbe, type Walled } from "./wall.js";
 import { changeVersions, closeWorld, openWorld, type OpenWorld } from "./world.js";
 
 export const CHECK_TIMEOUT_MS = 120_000;
 export const PASS_BUDGET_MS = 20 * 60_000;
-// Step 9's walk-made scenarios name a recorded walk, not a shell command: Plania cannot run them (yet).
+// PLA-I84-3: step 9's walk-made scenarios name a recorded walk, not a shell command: the replayer runs them.
 export const REPLAY_PREFIX = "plania:replay-walk";
 export const CHECKS_CTX: Ctx = { actor: { agent: "plania", session_id: "plania-world" }, system: true };
 
@@ -59,6 +67,9 @@ export type CheckDeps = {
   budgetMs?: number;
   /** Background passes (after write_scenario): off when PLANIA_JOBS=0 unless a test turns them on. */
   background?: boolean;
+  /** PLA-I84-3: the walk replayer (a fake page in tests) and the copy's lane (El Probador's, one pass at a time). */
+  replay?: (input: ReplayInput, deps?: ReplayDeps) => Promise<ReplayResult>;
+  lane?: <T>(slug: string, work: () => Promise<T>) => Promise<T>;
 };
 let deps: CheckDeps = {};
 /** Tests inject the shell, the world and git; null puts the real ones back. */
@@ -92,27 +103,44 @@ export const defaultCheckRun: CheckRun = (w, { cwd, env: e, stdin, timeoutMs }) 
     child.stdin.end(stdin);
   });
 
-export type VersionSummary = { version: ScenarioVersion; commit: string; ran: number; passed: number; failed: number; errors: number; skipped_cached: number; reason?: string };
+export type VersionSummary = { version: ScenarioVersion; commit: string; ran: number; passed: number; failed: number; errors: number; skipped_cached: number; needs_review?: number; reason?: string };
 export type PassSummary = { key: string; versions: VersionSummary[]; reason?: string };
 
-/** The scenarios Plania checks: those of the ticket's approved behaviours whose check is a shell command. */
-async function checkable(db: Db, taskId: string): Promise<ScenarioRow[]> {
+type Checkable = { s: ScenarioRow; walk: WalkRow | null };
+
+/** The scenarios Plania checks: those of the ticket's approved behaviours whose check is a shell command, and
+ * (PLA-I84-3) those made from a saved walk of the owner's, which it replays. A walk check whose walk is not saved is
+ * left out: there is nothing to replay. */
+async function checkable(db: Db, taskId: string): Promise<Checkable[]> {
   const rows = await db
     .select({ s: scenarios })
     .from(scenarios)
     .innerJoin(behaviours, eq(behaviours.id, scenarios.behaviourId))
     .where(and(eq(scenarios.taskId, taskId), eq(behaviours.state, "approved")));
-  return rows.map((r) => r.s).filter((s) => !s.check.trim().startsWith(REPLAY_PREFIX));
+  const saved = await db.select().from(walks).where(and(eq(walks.taskId, taskId), eq(walks.state, "saved")));
+  const superseded = new Set(saved.flatMap((w) => w.supersedes ?? []));
+  const out: Checkable[] = [];
+  for (const { s } of rows) {
+    if (superseded.has(s.id)) continue; // replaced by the owner's walk: history only
+    if (!isWalkCheck(s.check)) out.push({ s, walk: null });
+    else {
+      const walk = saved.find((w) => w.scenarioId === s.id);
+      if (walk) out.push({ s, walk });
+    }
+  }
+  return out;
 }
 
-/** Scenario ids that already have a counting Plania result for this version at this commit (the cache). */
-async function measured(db: Db, ids: string[], version: ScenarioVersion, commit: string): Promise<Set<string>> {
-  if (!ids.length) return new Set();
+/** Scenario ids that already have a counting Plania result for this version at this commit (the cache). A walk's
+ * counts only from its steps' last change. */
+async function measured(db: Db, list: Checkable[], version: ScenarioVersion, commit: string): Promise<Set<string>> {
+  if (!list.length) return new Set();
   const rows = await db
-    .select({ id: scenarioResults.scenarioId, commit: scenarioResults.commit })
+    .select({ id: scenarioResults.scenarioId, commit: scenarioResults.commit, at: scenarioResults.at })
     .from(scenarioResults)
-    .where(and(inArray(scenarioResults.scenarioId, ids), eq(scenarioResults.by, "plania"), eq(scenarioResults.version, version), ne(scenarioResults.outcome, "error")));
-  return new Set(rows.filter((r) => sameCommit(r.commit, commit)).map((r) => r.id));
+    .where(and(inArray(scenarioResults.scenarioId, list.map((c) => c.s.id)), eq(scenarioResults.by, "plania"), eq(scenarioResults.version, version), ne(scenarioResults.outcome, "error")));
+  const since = new Map(list.filter((c) => c.walk).map((c) => [c.s.id, c.walk!.changedAt.getTime()]));
+  return new Set(rows.filter((r) => sameCommit(r.commit, commit) && r.at.getTime() >= (since.get(r.id) ?? 0)).map((r) => r.id));
 }
 
 /** The check's script for `sh -s`: it marks that the wall let it start, runs the check in a shell of its own (a
@@ -154,6 +182,14 @@ async function runOne(p: Project, s: ScenarioRow, version: ScenarioVersion, w: O
   }
 }
 
+/** One walk replayed on the open copy, on El Probador's lane so it never meets a photo pass on the same copy. */
+async function replayOne(p: Project, walk: WalkRow, w: OpenWorld): Promise<ReplayResult> {
+  const input: ReplayInput = { steps: walk.steps, base: w.copy.url, checkout: w.copy.worktree, env: w.data?.env ?? {}, session: p.settings.capture?.session };
+  const go = () => (deps.replay ?? replayWalk)(input);
+  const lane = deps.lane ?? (await import("../captures/probador.js")).onLane;
+  return lane(p.slug, go);
+}
+
 async function logPass(db: Db, p: Project, t: Task, sum: VersionSummary): Promise<void> {
   await writeTx(db, p, CHECKS_CTX, async (_tx, emit) => {
     await emit("world.checks", { id: t.id, key: t.key }, { ...sum });
@@ -174,13 +210,16 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
     if (!list.length) return { key: t.key, versions: [], reason: "no_scenarios" };
     if (!p.settings.capture?.database) return { key: t.key, versions: [], reason: "no_database" };
     const run = deps.run ?? defaultCheckRun;
-    const probe = await wallProbe({
-      root: scenariosRoot(env()),
-      checkout: deps.checkout ?? serverRoot(),
-      worktreesRoot: worktreeRoot(env()),
-      run: (w, stdin, cwd) => run(w, { cwd, env: checkoutEnv(), stdin, timeoutMs: 30_000 }),
-    });
-    if (!probe.ok) return { key: t.key, versions: [], reason: "no_wall" };
+    // The wall is for shell checks; a walk is replayed by Plania's own browser, not by a command the builder could read.
+    if (list.some((c) => !c.walk)) {
+      const probe = await wallProbe({
+        root: scenariosRoot(env()),
+        checkout: deps.checkout ?? serverRoot(),
+        worktreesRoot: worktreeRoot(env()),
+        run: (w, stdin, cwd) => run(w, { cwd, env: checkoutEnv(), stdin, timeoutMs: 30_000 }),
+      });
+      if (!probe.ok) return { key: t.key, versions: [], reason: "no_wall" };
+    }
     const started = Date.now();
     const budget = deps.budgetMs ?? PASS_BUDGET_MS;
     const out: VersionSummary[] = [];
@@ -189,8 +228,8 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
     try {
       for (const version of input.versions) {
         const commit = vers[version];
-        const done = await measured(db, list.map((s) => s.id), version, commit);
-        const todo = list.filter((s) => !done.has(s.id));
+        const done = await measured(db, list, version, commit);
+        const todo = list.filter((c) => !done.has(c.s.id));
         const sum: VersionSummary = { version, commit, ran: 0, passed: 0, failed: 0, errors: 0, skipped_cached: list.length - todo.length };
         if (todo.length) {
           let w: OpenWorld | null = null;
@@ -204,10 +243,21 @@ export async function runScenarioChecks(db: Db, input: { project: string; key: s
           if (w && !w.data) reason = "no_database";
           if (w && w.data) {
             const ran = w.copy.commit ?? w.versions[version];
-            for (const s of todo) {
+            for (const { s, walk } of todo) {
               if (Date.now() - started > budget) {
                 reason = "incomplete";
                 break;
+              }
+              if (walk) {
+                // PLA-I84-3: the dispatcher. A walk check never reaches the shell.
+                const r = await replayOne(p, walk, w);
+                const out = await recordWalkReplay(db, { project: p.slug, scenario_id: s.id, version, commit: ran, outcome: r.outcome, step: r.step, note: r.note }, { source: "plania", lane: w.copy.lane, durationMs: r.durationMs }, CHECKS_CTX);
+                sum.ran += 1;
+                if (r.outcome === "error") sum.errors += 1;
+                else if (r.outcome === "passed") sum.passed += 1;
+                else if (out.review === "needs_review") sum.needs_review = (sum.needs_review ?? 0) + 1;
+                else sum.failed += 1;
+                continue;
               }
               const r = await runOne(p, s, version, w);
               await recordPlaniaResult(db, p, t, s, { version, commit: ran, ...r, lane: w.copy.lane }, CHECKS_CTX);
@@ -240,9 +290,15 @@ export async function checksSettled(): Promise<void> {
 
 /** The old version's pass right after a scenario is written: a scenario that passes on old is known before any build. */
 export function checkOldInBackground(db: Db, project: Pick<Project, "slug" | "settings">, t: Pick<Task, "key" | "branch">): void {
+  checkInBackground(db, project, t, ["old"]);
+}
+
+/** A pass in the background on the versions asked. PLA-I84-3: a walk's repair queues old and new (results from before
+ * it no longer count). */
+export function checkInBackground(db: Db, project: Pick<Project, "slug" | "settings">, t: Pick<Task, "key" | "branch">, versions: ScenarioVersion[]): void {
   const on = deps.background ?? env().PLANIA_JOBS !== "0";
   if (!on || !worldOn(project.settings) || !t.branch?.trim()) return;
-  const job = runScenarioChecks(db, { project: project.slug, key: t.key, versions: ["old"] }).catch(() => undefined);
+  const job = runScenarioChecks(db, { project: project.slug, key: t.key, versions }).catch(() => undefined);
   pending.add(job);
   void job.finally(() => pending.delete(job));
 }

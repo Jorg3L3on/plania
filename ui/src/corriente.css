@@ -3380,3 +3380,6 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
   .cp-help { grid-column: 1 / -1; }
   .cp-lock { grid-template-columns: 1fr; row-gap: 6px; }
 }
+/* PLA-I84-3: «Grabar mi recorrido» on the delivery card (components/corriente/recorrido.tsx). */
+.cor-walk { margin-top: 12px; display: grid; gap: 6px; }
+.cor-walk-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
