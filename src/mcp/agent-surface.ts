@@ -286,7 +286,7 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
   const found = (added ?? []).map((file) => ({ file, n: migrationNumberOf(file) })).filter((m): m is { file: string; n: number } => m.n !== null);
   if (!found.length) return;
   const held = await db
-    .select({ value: sequenceReservations.value, taskId: sequenceReservations.taskId, key: tasks.key, status: tasks.status, parentId: tasks.parentId })
+    .select({ value: sequenceReservations.value, taskId: sequenceReservations.taskId, key: tasks.key, status: tasks.status, parentId: tasks.parentId, branch: tasks.branch, workspace: tasks.workspace })
     .from(sequenceReservations)
     .leftJoin(tasks, eq(tasks.id, sequenceReservations.taskId))
     .where(and(eq(sequenceReservations.projectId, p.id), eq(sequenceReservations.name, MIGRATION_SEQUENCE), inArray(sequenceReservations.value, found.map((m) => m.n))));
@@ -294,7 +294,29 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
   // migrations earlier phases added. A number a sibling phase holds is that phase's, already checked when it finished.
   const sibling = (n: number) =>
     t.parentId !== null && held.some((h) => h.value === n && h.taskId !== t.id && h.parentId === t.parentId && h.status !== ST.wontDo);
-  const migrations = found.filter((m) => !sibling(m.n));
+  // PLA-256: stacked initiatives. A branch that merged another initiative's branch carries that initiative's migrations,
+  // held by its phases: a number whose file the holder's own branch (or its initiative's) also has is the holder's.
+  const parentIds = [...new Set(held.map((h) => h.parentId).filter((x): x is string => !!x))];
+  const parentBranch = new Map(
+    parentIds.length ? (await db.select({ id: tasks.id, branch: tasks.branch }).from(tasks).where(inArray(tasks.id, parentIds))).map((r) => [r.id, r.branch]) : [],
+  );
+  const carried = async (m: { file: string; n: number }): Promise<boolean> => {
+    for (const h of held) {
+      if (h.value !== m.n || h.taskId === t.id || h.status === ST.wontDo) continue;
+      const names = [h.branch, (h.workspace as Workspace | null)?.branch, h.parentId ? parentBranch.get(h.parentId) : null]
+        .map((b) => b?.trim().replace(/^origin\//, ""))
+        .filter((b): b is string => !!b && b !== branch.replace(/^origin\//, ""));
+      for (const b of new Set(names)) {
+        for (const ref of [`origin/${b}`, b]) {
+          const r = await git(["cat-file", "-e", `${ref}:${m.file}`], repo).catch(() => null);
+          if (r && r.code === 0) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const migrations: typeof found = [];
+  for (const m of found) if (!sibling(m.n) && !(await carried(m))) migrations.push(m);
   if (!migrations.length) return;
   const taken = migrations.flatMap((m) => {
     const other = held.find((h) => h.value === m.n && h.taskId !== t.id && h.status !== ST.wontDo);
