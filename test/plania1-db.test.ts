@@ -29,7 +29,8 @@ type Json = Record<string, any>;
 const FIX = path.resolve(import.meta.dirname, "fixtures");
 const meta = JSON.parse(readFileSync(path.join(FIX, "plania1-db.files.json"), "utf8")) as { main: string; keys: Record<string, string>; files: string[] };
 const K = meta.keys;
-const CIMIENTOS = ["0080_domain_events.sql", "0081_task_fence.sql", "0085_events_type_index.sql"];
+// Cimientos' three, and El mundo's two (PLA-I84-1, PLA-I84-2), which reach main in the same PR as El bucle manda.
+const CIMIENTOS = ["0080_domain_events.sql", "0081_task_fence.sql", "0082_world.sql", "0084_world_checks.sql", "0085_events_type_index.sql"];
 const A = { agent: "Claude Code", session_id: "p2-session", machine: "mac", model: "test" };
 
 let raw: pg.Client;
@@ -104,11 +105,11 @@ after(async () => {
   await raw?.end();
 });
 
-test("PLA-I83-8: on main's database, only Cimientos' three migrations are pending; they apply, twice is a no-op, nothing main wrote changes", async () => {
+test("PLA-I83-8: on main's database, only Cimientos' and El mundo's migrations are pending; they apply, twice is a no-op, nothing main wrote changes", async () => {
   const s = await migrationStatus(raw);
   assert.deepEqual(s.pending, CIMIENTOS);
   assert.deepEqual(s.changed, []);
-  assert.match((await startupProblem(TEST_DATABASE_URL)) ?? "", / 3 .*\(\S+ 0080_domain_events\.sql\)/);
+  assert.match((await startupProblem(TEST_DATABASE_URL)) ?? "", / 5 .*\(\S+ 0080_domain_events\.sql\)/);
 
   const first = await migrate(raw, { named: true });
   assert.deepEqual(first.applied, CIMIENTOS);
