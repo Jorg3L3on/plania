@@ -55,4 +55,5 @@ The files, rules and tests that hold the decision in place.
 | [0010](0010-sealed-runs-on-the-mac-are-the-sandbox-and-deny-rules.md) | Sealed runs on the Mac are Claude Code's sandbox and deny rules |
 | [0011](0011-a-writer-that-lost-its-lease-is-fenced.md) | A writer that lost its lease is fenced |
 | [0012](0012-functions-are-seats-the-runner-already-knows.md) | The four functions are seats the runner already knows, and the server, not the offer, keeps the worker from judging |
+| [0013](0013-the-loop-wakes-agents.md) | The loop wakes agents; the wake table is gone |
 | [0014](0014-asking-levels-per-kind-of-work.md) | How much reaches the owner is a level per kind of work, and only he switches it |

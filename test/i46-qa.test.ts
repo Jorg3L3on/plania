@@ -142,6 +142,8 @@ async function deliver(key: string, head: string, prNumber: number) {
   if (t.status !== "In review") await raw.query(`update tasks set status = 'In review', status_changed_at = now(), pr_url = $2, branch = $3 where key = $1`, [key, url, `jl/${key.toLowerCase()}`]);
   // Taller ticked its Done when before delivering.
   await raw.query(`update checks set done = true, done_at = now() where task_id = (select id from tasks where key = $1)`, [key]);
+  // PLA-I85-1: Taller's run on it (the loop queued it when the ticket was made Ready) is what delivered it.
+  await raw.query(`delete from agent_runs where task_key = $1 and role = 'taller' and status = 'queued'`, [key]);
   await raw.query(
     `insert into pull_requests (project_id, repo, number, url, task_id, state, head_sha, head_branch, base_branch, ci_state)
      values ($1, 'jorg3l3on/zigzag', $2, $3, (select id from tasks where key = $4), 'open', $5, $6, 'sandbox', 'none')

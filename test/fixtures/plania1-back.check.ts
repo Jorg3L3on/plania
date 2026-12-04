@@ -9,6 +9,8 @@
 // the server start, that the screen and the MCP tools read the plan, that a ticket can be started and delivered, and
 // that Cimientos' row triggers keep writing domain_events under main's code (nothing reads them there; they are
 // harmless, and the owner can drop them: docs/upgrading.md). plania1-back.sql is not committed: it is made on demand.
+// PLA-I85-2: the dump also holds the rows only El bucle manda writes; the check reads them under main's code and lets
+// main's admission start a run the loop queued.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -83,10 +85,84 @@ await call("start", { project: "workia", key: K.backlog, workspace: { branch: "p
 await call("finish", { project: "workia", key: K.backlog, branch: "plania/pedidos", no_pr_reason: "check", result: { kind: "test", verdict: "pass", cite: "pnpm test: 1 pass", commit: "abcdef3", check_ns: [1, 2] } });
 assert.equal((await call("get_task", { project: "workia", key: K.backlog })).status, "In review");
 const fence = (await raw.query(`select fence from tasks where key = $1`, [K.backlog])).rows[0].fence as number;
-assert.equal(fence, 0, "main's code never moves the fence: the column keeps its default");
+// PLA-I85-2: once Cimientos is on main, main's code fences (start bumps it); before, it never moves the column.
+const fences = "assertFence" in (await import("../../src/mcp/tx.js"));
+assert.equal(fence, fences ? 1 : 0, fences ? "main's code with the fence bumps it on start" : "main's code never moves the fence: the column keeps its default");
 const de = await raw.query(`select type, task_key from domain_events order by seq offset $1`, [before]);
 assert.deepEqual(de.rows, [{ type: "change.delivered", task_key: K.backlog }]);
-pass("main's start and finish work; the fence stays 0; the triggers keep writing domain_events");
+pass(`main's start and finish work; the fence is ${fence}; the triggers keep writing domain_events`);
+
+// PLA-I85-2: El bucle manda's rows (test/plania1-db.test.ts writes them before the dump). Main's code reads them as
+// ordinary rows: its tools list them, its watchdog sweeps past a turn.healed with heal "loop", and its admission starts
+// the run the loop queued. A dump made before El bucle manda has none of them: then this part is skipped.
+if ((await raw.query(`select 1 from tasks where key = 'WRK-L1'`)).rowCount) {
+  const types = ["wake.queued", "turn.healed", "claim.released", "task.assigned"];
+  const listed = (await call("list_events", { project: "workia", types, limit: 200 })) as Json;
+  const rows = (listed.events ?? listed.items ?? []) as Json[];
+  const seen = (type: string, key: string) => rows.some((e) => e.type === type && (e.task_key ?? e.taskKey) === key);
+  assert.ok(seen("wake.queued", "WRK-L1") && seen("wake.queued", "WRK-L2"), `wake.queued from the loop: ${JSON.stringify(rows).slice(0, 400)}`);
+  assert.ok(seen("turn.healed", "WRK-L2") && seen("claim.released", "WRK-L2") && seen("task.assigned", "WRK-L1"));
+  assert.equal((await call("get_task", { project: "workia", key: "WRK-L2" })).status, "Ready");
+  await call("get_inbox", { project: "workia" });
+  await call("get_resume", { project: "workia" });
+  for (const p of ["/api/projects/workia", "/api/projects/workia/tasks/WRK-L2"]) assert.equal((await get(p)).status, 200, p);
+  pass("main's tools and screen read the loop's rows (wake.queued from the loop, turn.healed heal loop, its release and hand-over)");
+
+  const { sweepTurns } = await import("../../src/jobs/turns.js");
+  await sweepTurns(db, new Date(), { PLANIA_JOBS: "1" } as NodeJS.ProcessEnv);
+  pass("main's turn watchdog sweeps a plan holding turn.healed with heal loop");
+
+  // Main's admission starts the run the loop queued (spawn injected; nothing real starts).
+  const { EventEmitter } = await import("node:events");
+  const { PassThrough } = await import("node:stream");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const runner = await import("../../src/runner/runner.js");
+  class FakeChild extends EventEmitter {
+    stdout = new PassThrough();
+    stderr = new PassThrough();
+    constructor(readonly pid: number) {
+      super();
+      setTimeout(() => {
+        this.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "s", result: "OK" })}\n`);
+        this.stdout.end();
+        setImmediate(() => this.emit("exit", 0, null));
+      }, 20);
+    }
+  }
+  const scratch = mkdtempSync(path.join(tmpdir(), "plania-back-"));
+  const repo = mkdtempSync(path.join(tmpdir(), "plania-back-repo-"));
+  await raw.query(`update runner_settings set company_paused = false, max_concurrent = 20, cooldown_minutes = 0, max_starts_per_minute = 600, est_pct_per_run = 0, guard_override = true`); // usage is unknown here: the plan guard would skip
+  await raw.query(`update projects set runs_paused = (slug <> 'workia')`);
+  // The role's prompt, as a project's Context holds it.
+  await raw.query(
+    `insert into docs (project_id, title, markdown, actor) select id, 'Prompt: Taller', 'Work the ticket.', '{"agent":"check","session_id":"back"}' from projects where slug = 'workia'
+     and not exists (select 1 from docs d join projects p on p.id = d.project_id where p.slug = 'workia' and d.title = 'Prompt: Taller')`,
+  );
+  // The fixture's project has no checkout; a scratch folder stands in (git is injected, nothing is cloned).
+  await raw.query(`update projects set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{local}', $1::jsonb) where slug = 'workia'`, [JSON.stringify({ repo_path: repo })]);
+  const queued = (await raw.query(`select id, task_key from agent_runs where status = 'queued' and task_key in ('WRK-L1', 'WRK-L2')`)).rows;
+  assert.equal(queued.length, 2, "the two runs the loop queued are in the dump");
+  let pid = 300_000;
+  const admitted = await runner.admit(db, new Date(), {
+    env: { HOME: scratch, PATH: "/usr/bin:/bin", PLANIA_RUNNER_TOKEN: "t", PLANIA_PROMPTS_PROJECT: "workia", CLAUDE_CODE_BIN: "/fake/claude", PLANIA_EVENT_WAKES: "1", PLANIA_WORKER_ID: "back", PLANIA_WORKER_MAX_RUNS: "10" } as NodeJS.ProcessEnv,
+    logDir: path.join(scratch, "logs"),
+    tmpDir: path.join(scratch, "tmp"),
+    worktreeRoot: path.join(scratch, "worktrees"),
+    graceMs: 10,
+    footprints: false,
+    git: async () => ({ code: 0, stdout: "", stderr: "" }),
+    spawn: () => new FakeChild(++pid),
+    kill: () => undefined,
+    reportTokens: async () => undefined,
+    probeUsage: async () => null,
+    machine: () => ({ freeMb: 99_999, freeDiskGb: 999 }),
+  } as never);
+  if (typeof (runner as Json).waitForAllRuns === "function") await (runner as Json).waitForAllRuns();
+  const after = (await raw.query(`select task_key, status, stop_reason from agent_runs where id = any($1::uuid[]) order by task_key`, [queued.map((r) => r.id)])).rows;
+  assert.ok(admitted.started >= 1 && after.some((r) => r.status !== "queued"), `main's admission took a loop-queued run: ${JSON.stringify({ admitted, after })}`);
+  pass(`main's admission starts a run the loop queued (${after.map((r) => `${r.task_key} ${r.status}`).join(", ")})`);
+}
 
 await client.close();
 await close();

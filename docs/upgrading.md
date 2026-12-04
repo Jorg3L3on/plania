@@ -3,6 +3,37 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## Upgrading to Plania 2: El bucle manda
+
+The loop adds no migration, tool, error code or setting. El mundo (PLA-I84-1, PLA-I84-2) reaches `main` in the same PR
+and brings two additive migrations, `0082_world` and `0084_world_checks`, its tools and `settings.world`, off for every
+project until the owner turns it on ([world.md](world.md)). What changes is who wakes agents: the loop queues every state-driven
+run, and the wake table is gone (ADR 0013, [loop.md](loop.md)). Cimientos must be in first (`0080`, `0081`, `0085`
+applied). Every step is the owner's.
+
+1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-bucle-$(date +%Y%m%d-%H%M).dump`.
+2. **Update the code**: pull `main`, then `pnpm install --frozen-lockfile` and `pnpm build`.
+3. **Migrate**: `pnpm db:migrate`. It applies El mundo's `0082` and `0084` and nothing else; the server refuses to start
+   until they are applied.
+4. **Before restarting, set `PLANIA_LOOP=on`** in the service's env file (the one with `DATABASE_URL`), or remove the
+   line. Cimientos' notes left it on `off` or `shadow`; with this build either one means **nothing state-driven
+   wakes**: no Taller on a Ready ticket, no product owner after an answer. A server started on `shadow` says so in its
+   log (`[loop] PLANIA_LOOP=shadow: no state-driven wakes`).
+5. **The example env file**: replace the Cimientos line in `.env.example` (agents cannot write that file) with:
+
+   ```
+   # PLANIA_LOOP: unset or on = the loop wakes agents; shadow = records loop.diff only, wakes nobody; off = nothing
+   PLANIA_LOOP=on
+   ```
+
+6. **Restart**: `pnpm server:restart`. To see it work, move a ticket to Ready: within a second Taller's run is queued,
+   and `list_events {types: ["wake.queued"]}` shows it with `from_event: "loop"` and the rule.
+
+**Going back.** Revert the merge on `main` (`git revert -m 1 <merge commit>`), `pnpm build`, `pnpm server:restart`. Leave
+`PLANIA_LOOP` as it is: Cimientos' code reads `on` as `shadow`, and its wake table wakes again. Nothing to undo in the
+database: the loop's rows (`wake.queued` with `from_event: "loop"`, `run.wanted`, `turn.healed` with `heal: "loop"`, a
+`claim.released` by `plania/loop`) are ordinary rows the older code reads (`test/plania1-db.test.ts`).
+
 ## Upgrading to Plania 2: Cimientos
 
 Three migrations, all additive and safe to run twice: `0080_domain_events` (the `domain_events` table and two row

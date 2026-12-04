@@ -9,6 +9,8 @@ import { resetTestDb, useTestEnv } from "./helpers.js";
 
 useTestEnv();
 process.env.PLANIA_EVENT_WAKES = "1";
+// PLA-I85-1: this file drives the wake rules by hand; the loop stays off so it queues nothing of its own.
+process.env.PLANIA_LOOP = "off";
 const { makeDb } = await import("../src/db/client.js");
 const { seedOrg } = await import("../scripts/seed-org.js");
 const queue = await import("../src/runner/queue.js");
@@ -203,7 +205,7 @@ function fakes(gitCalls: string[][] = []) {
   const spawned: FakeChild[] = [];
   let n = 90_000;
   const deps = {
-    env: { HOME: scratch, PATH: "/usr/bin:/bin", PLANIA_RUNNER_TOKEN: "runner-token", PLANIA_PROMPTS_PROJECT: "micasa", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_EVENT_WAKES: "1", PLANIA_WORKER_ID: "test:main", PLANIA_WORKER_MAX_RUNS: "50" } as NodeJS.ProcessEnv,
+    env: { HOME: scratch, PATH: "/usr/bin:/bin", PLANIA_RUNNER_TOKEN: "runner-token", PLANIA_PROMPTS_PROJECT: "micasa", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_EVENT_WAKES: "1", PLANIA_WORKER_ID: "test:main", PLANIA_WORKER_MAX_RUNS: "50", PLANIA_LOOP: "off" } as NodeJS.ProcessEnv,
     logDir: path.join(scratch, "logs"),
     tmpDir: path.join(scratch, "tmp"),
     worktreeRoot: path.join(scratch, "worktrees"),
@@ -486,7 +488,7 @@ test("I60-3 #4: a stop asked from any process reaches the run's own worker; a wa
 
 // ---- T4: the idea pipeline
 
-const { sweepStalledIdeas } = await import("../src/runner/stalled.js");
+const { loopPass } = await import("../src/runner/loop/act.js");
 
 const ideaIn = async (title: string, stage: string) => {
   const key = ((await writes.createTask(db, { project: "micasa", kind: "idea", title, scope: "s" } as never, ACT)) as { key: string }).key;
@@ -505,17 +507,18 @@ test("I60-4 #1: an idea moved to planning wakes the PO on it (before, nothing di
   await writes.setTask(db, { project: "micasa", key, stage: "planning", version: v } as never, ACT).catch(async () => {
     // Without the Design doc the move is refused; write the event the hook reads instead.
     await raw.query(`update tasks set stage = 'planning' where key = $1`, [key]);
-    const { onWriteEvent } = await import("../src/runner/events.js");
     const t = (await raw.query(`select id from tasks where key = $1`, [key])).rows[0];
-    await onWriteEvent(db, { id: await projectId("micasa"), slug: "micasa" }, "task.updated", { id: t.id, key }, { changes: { stage: ["design", "planning"] } }, { PLANIA_EVENT_WAKES: "1" } as never);
+    await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'task.updated', '{"agent":"po-micasa","session_id":"s"}', '{"changes":{"stage":["design","planning"]}}')`, [await projectId("micasa"), t.id, key]);
   });
+  // PLA-I85-1: the loop queues the wake (this file keeps it off, so the pass is called by hand with its own env).
+  await loopPass(db, new Date(), { env: { PLANIA_EVENT_WAKES: "1" } as never, source: "test" });
   const runs = await runsOn(key);
   assert.equal(runs.length, 1, JSON.stringify(runs));
   assert.equal(runs[0]!.slug, "po-micasa");
   assert.equal(runs[0]!.status, "queued");
 });
 
-test("I60-4 #2: an idea left in a stage with no run of its owner gets one retry; a second sweep queues nothing", async () => {
+test("I60-4 #2: an idea left in a stage with no run of its owner gets one wake from the loop; a second pass queues nothing", async () => {
   await t2Reset();
   await raw.query(`update projects set runs_paused = false where slug = 'micasa'`);
   const key = await ideaIn("Panel de usuarios", "planning");
@@ -525,12 +528,13 @@ test("I60-4 #2: an idea left in a stage with no run of its owner gets one retry;
   const t = (await raw.query(`select id from tasks where key = $1`, [key])).rows[0];
   await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'task.updated', '{"agent":"artist-micasa","session_id":"s"}', '{"changes":{"stage":["design","planning"]}}')`, [await projectId("micasa"), t.id, key]);
   const env = { PLANIA_EVENT_WAKES: "1" } as NodeJS.ProcessEnv;
-  assert.ok((await sweepStalledIdeas(db, new Date(), env)) >= 1);
+  const pass = await loopPass(db, new Date(), { env, source: "test" });
+  assert.ok(pass.queued.some((q) => q.taskKey === key && q.rule === "idea-stage"), JSON.stringify(pass.queued));
   const runs = (await runsOn(key)).filter((r) => r.status === "queued");
-  assert.deepEqual(runs.map((r) => [r.slug, r.trigger]), [["po-micasa", "retry"]]);
+  assert.deepEqual(runs.map((r) => [r.slug, r.trigger]), [["po-micasa", "event"]]);
   assert.equal((await runsOn(key)).filter((r) => r.status === "queued").length, 1);
-  await sweepStalledIdeas(db, new Date(), env);
-  assert.equal((await runsOn(key)).filter((r) => r.status === "queued").length, 1, "the second sweep queues nothing more");
+  await loopPass(db, new Date(), { env, source: "test" });
+  assert.equal((await runsOn(key)).filter((r) => r.status === "queued").length, 1, "the second pass queues nothing more");
 });
 
 test("I60-4 #3: a question run does not start the PO's rest; an event run starts at once; a cadence run waits", async () => {
