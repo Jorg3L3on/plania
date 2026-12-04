@@ -11,6 +11,10 @@
 // arreglo» makes, one per failed deploy); its card, if that could not be asked, says the build failed.
 // PLA-188: a step a run handed back is not healed (waking the same agent changes nothing): its card names who returned
 // it and quotes what the run said. A card says Plania woke someone only when the heal did wake them.
+// PLA-264: while the plan guard holds every new run (usage unknown, or a warning/limit at or over the owner's guard)
+// (a server that has read the plan at least once), the step waiting for its run is nobody's fault: no card. A card moves the step to Needs owner, which kept it from
+// running after the hold ended (the guided test's request stopped twice that way). turn.healed says why, with the
+// time the hold ends when known; the company banner already shows the hold.
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, events, projects, tasks, type Project } from "../db/schema.js";
@@ -23,7 +27,7 @@ import { SYSTEM_ACTOR } from "../mcp/tx.js";
 import { ToolError } from "../mcp/errors.js";
 import { eventWakesEnabled } from "../runner/events.js";
 import { followMergeNow, type GithubDeps } from "./github.js";
-import { loadSettings } from "../runner/limits.js";
+import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import type { Nobody } from "../state/turn.js";
 import { defineWords, say } from "../words.js";
 import type { Job } from "./index.js";
@@ -102,7 +106,11 @@ async function lastOf(db: Db, taskId: string, type: string, since: Date): Promis
 // without it no call is made).
 export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEnv = process.env, gh?: GithubDeps): Promise<TurnSweep> {
   const out: TurnSweep = { projects: 0, items: 0, nobody: 0, healed: 0, cards: 0 };
-  if (!eventWakesEnabled(env) || (await loadSettings(db)).companyPaused) return out;
+  const settings = await loadSettings(db);
+  if (!eventWakesEnabled(env) || settings.companyPaused) return out;
+  const reading = await lastReading(db);
+  const plan = planView(reading, settings.planGuardPct, now, settings.guardOverride);
+  const planHolds = reading && (plan.state === "stopped" || plan.state === "unknown") ? { until: plan.hold_until ?? (plan.state === "stopped" ? plan.resets_at : null) } : null;
   const all = await db.select().from(projects).where(eq(projects.runsPaused, false));
   const seen = new Set<string>();
   for (const p of all) {
@@ -118,7 +126,7 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
       const first = firstSeen.get(mark) ?? now.getTime();
       firstSeen.set(mark, first);
       if (now.getTime() - first < NOBODY_GRACE_MS) continue;
-      const done = await healOrCard(db, p, row.key, row.title, row.turn, now, row.status, gh);
+      const done = await healOrCard(db, p, row.key, row.title, row.turn, now, row.status, gh, planHolds);
       if (done === "healed") out.healed += 1;
       if (done === "card") out.cards += 1;
       if (done === "merged") out.merged = (out.merged ?? 0) + 1;
@@ -128,7 +136,7 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
   return out;
 }
 
-async function healOrCard(db: Db, p: Project, key: string, title: string, turn: Nobody, now: Date, status?: string, gh?: GithubDeps): Promise<"healed" | "card" | "waiting" | "merged" | null> {
+async function healOrCard(db: Db, p: Project, key: string, title: string, turn: Nobody, now: Date, status?: string, gh?: GithubDeps, planHolds?: { until: string | null } | null): Promise<"healed" | "card" | "waiting" | "merged" | null> {
   const [t] = await db.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
   if (!t) return null;
   const since = new Date(now.getTime() - HEAL_WINDOW_MS);
@@ -140,6 +148,19 @@ async function healOrCard(db: Db, p: Project, key: string, title: string, turn: 
       return false;
     });
     if (merged) return "merged";
+  }
+  // PLA-264: a step that only waits for its run while the plan guard holds every run: logged once, never a card.
+  if (planHolds && turn.heal.kind === "wake") {
+    if (healed) return "waiting";
+    await db.insert(events).values({
+      projectId: p.id,
+      taskId: t.id,
+      taskKey: t.key,
+      type: "turn.healed",
+      actor: SYSTEM_ACTOR,
+      payload: { reason: "plan_guard", heal: "loop", agent: turn.agent, released: false, woke: false, run_id: null, skipped: "the plan guard holds new runs", hold_until: planHolds.until },
+    });
+    return "healed";
   }
   if (!healed) {
     const fix = turn.heal.kind === "deploy_fix" ? await arregloDePaso(db, p.slug, key, { system: true }) : null;

@@ -900,7 +900,7 @@ test("I29-8 #3: resuming the company leaves a self-paused project paused; new pr
   assert.equal(state.week.timezone, "UTC");
   const machine = (await (await app.request("/api/machine", { headers: cookie })).json()) as { plumbing: Awaited<ReturnType<typeof companyState>> & { usage: unknown; log: unknown } };
   const plan = machine.plumbing.plan;
-  assert.deepEqual(Object.keys(plan).sort(), ["five_hour_pct", "guard_pct", "override", "read_at", "resets_at", "seven_day_pct", "seven_day_resets_at", "source", "state", "status"]);
+  assert.deepEqual(Object.keys(plan).sort(), ["five_hour_pct", "guard_pct", "hold_until", "override", "read_at", "resets_at", "seven_day_pct", "seven_day_resets_at", "source", "state", "status", "warning_window"]);
   assert.equal(plan.guard_pct, 70);
   assert.equal("roles" in machine.plumbing, false, "no role budgets anywhere");
   // A project created now starts paused (the column default PLA-I31-3 relies on).
