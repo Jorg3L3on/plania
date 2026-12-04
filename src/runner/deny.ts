@@ -11,7 +11,7 @@
 /** The branch names no run may move or aim at. The runner's base check (worktree.ts) uses the same list. */
 export const PROTECTED_BRANCHES = ["main", "master", "production", "prod"] as const;
 
-export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "qa" | "preguntar" | "probar" | "sealed" | "plania-self";
+export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "qa" | "preguntar" | "probar" | "borrador" | "sealed" | "plania-self";
 
 export type DenyRule = {
   /** The rule as Claude Code reads it: Bash(<glob>), Read(<path glob>), Edit(<path glob>) or a tool name. */
@@ -235,6 +235,22 @@ export const DENY_GROUPS: readonly DenyGroup[] = [
       bash("gh pr*", "change-pr", "gh pr comment 12 --body x"),
     ],
   },
+  // PLA-I86-3 (fork PLA-I3-13): a «Borrador» (sketch run) builds a throwaway version in its own copy, on top of the
+  // trial's rules (no Plania, no commit, no push, no branch move, no PR). It reads no key and touches no real data: no
+  // env file, no printing the environment, no database client, no migration. Its environment holds none of them anyway
+  // (src/runner/sketch-run.ts); these say what it should not try.
+  {
+    id: "borrador",
+    rules: [
+      bash("*.env*", "read-keys", "cat ../app/.env.local"),
+      bash("printenv*", "read-keys", "printenv"),
+      bash("env", "read-keys", "env"),
+      bash("*DATABASE_URL*", "real-data", "echo $DATABASE_URL"),
+      bash("*psql*", "real-data", "psql postgres://localhost/app"),
+      bash("*pg_dump*", "real-data", "pg_dump app"),
+      bash("*migrate*", "real-data", "pnpm db:migrate"),
+    ],
+  },
   // PLA-I83-7: on top of the others, for a sealed worker run (settings.sealed); the page shows display paths.
   { id: "sealed", rules: sealedDenyRules("~/.plania/scenarios", "<plania>") },
   // PLA-I2-9: on top of the others, when the project is Plania itself. PLA-I83-7: and for every sealed run.
@@ -264,6 +280,9 @@ export const CONSULTA_DENY_RULES: readonly string[] = rulesOf("qa", "preguntar")
 
 /** PLA-I67-6: a skill trial, on top of DENY_RULES. */
 export const TRIAL_DENY_RULES: readonly string[] = rulesOf("probar");
+
+/** PLA-I86-3: a sketch run («Borrador»), on top of DENY_RULES: the trial's rules and its own. */
+export const SKETCH_DENY_RULES: readonly string[] = rulesOf("probar", "borrador");
 
 /** A run of the Plania project itself, on top of its lane's rules, for the live database's name. */
 export const selfRules = (liveName: string | null): string[] => selfDenyRules(liveName || "plania").map((r) => r.rule);

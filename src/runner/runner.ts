@@ -35,6 +35,8 @@ import {
   runLocks,
   runnerReservations,
   runnerWorkers,
+  sketchRounds,
+  sketches,
   tasks,
   type Agent,
   type AgentRun,
@@ -45,7 +47,9 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
+import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
+import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
 import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } from "./conexiones.js";
 import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
@@ -63,7 +67,7 @@ import { fixedWords, lessonRoomOf } from "./lesson-watch.js";
 import { consultaById, consultaPrompt } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
-import { ACTIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, workKeyOf } from "./queue.js";
+import { ACTIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, sketchIdOfRun, workKeyOf } from "./queue.js";
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
@@ -94,7 +98,7 @@ import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent, wakePoIfWaiting } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
-import { capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
+import { SKETCH_SLOTS, capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
 // PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
 import { loopMode } from "./loop/model.js";
 import { shadowPass, startShadowTimer } from "./loop/shadow.js";
@@ -373,7 +377,7 @@ async function probeIfUnknown(db: Db, deps: RunnerDeps, now: Date): Promise<void
 // PLA-I40-2: skipRest and pastGuard are the owner's "start now" from the screen, for one run: the rest between
 // runs is not counted, and the plan guard reads as with the override on. Every other check stands.
 // noCap (PLA-I60-2): admission checks the plan and the caps itself, inside its transaction.
-async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, opts: { fromQueue?: string; skipRest?: boolean; pastGuard?: boolean; consulta?: boolean; trial?: boolean; marks?: boolean; trigger?: RunTrigger; noCap?: boolean } = {}): Promise<Preflight> {
+async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, opts: { fromQueue?: string; skipRest?: boolean; pastGuard?: boolean; consulta?: boolean; trial?: boolean; marks?: boolean; sketch?: boolean; trigger?: RunTrigger; noCap?: boolean } = {}): Promise<Preflight> {
   const settings = await loadSettings(db);
   const { agent, role, project, task } = ctx;
   if (!project) return { ok: false, kind: "skipped", summary: "skipped: no project" };
@@ -391,7 +395,8 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   // PLA-I67-6: a skill trial is the owner's own ask, about a delivery already made: no goal and no ticket needed.
   // PLA-118: logo marks (Artist, «[marcas <id>]») are the owner's own ask too: no ticket and no goal needed.
   if (own?.code === "no_goal" && !opts.consulta && !opts.trial && !opts.marks) return { ok: false, kind: "skipped", summary: "skipped: no goal" };
-  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks) return { ok: false, kind: "skipped", summary: "no ready work" };
+  // PLA-I86-3: a sketch run is the owner's ask for one idea, with no ticket of its own.
+  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch) return { ok: false, kind: "skipped", summary: "no ready work" };
 
   if (task) {
     // PLA-I2-5: the project's start branch is the only base (settings.start_branch, never a protected one).
@@ -403,7 +408,7 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   if (opts.noCap) return { ok: true };
   const guard = opts.pastGuard ? { ...settings, guardOverride: true } : settings;
   // PLA-50: a question counts against its own lane, not the general cap.
-  const lane = opts.consulta ? "consulta" : "work";
+  const lane = opts.consulta ? "consulta" : opts.sketch ? "sketch" : "work";
   let capacity = await capacityFacts(db, guard, now, lane);
   if (capacity.plan.state === "unknown") {
     await probeIfUnknown(db as Db, deps, now);
@@ -509,7 +514,7 @@ export async function startNow(
     const ctx = await loadContext(db, input.agent, task);
     if (!ctx.project && queued) ctx.project = (await db.select().from(projects).where(eq(projects.id, queued.projectId)).limit(1))[0] ?? null;
     const marksRun = !task && ctx.role === "artist" && queued?.lane === "work" && !!ctx.project && !!marksRequestOfRun(ctx.project.slug, queued.reason);
-    const pre = await preflight(db, ctx, input.now, deps, { skipRest: true, pastGuard: input.pastGuard, consulta: queued?.lane === "consulta", marks: marksRun });
+    const pre = await preflight(db, ctx, input.now, deps, { skipRest: true, pastGuard: input.pastGuard, consulta: queued?.lane === "consulta", sketch: queued?.lane === "sketch", marks: marksRun });
     if (!pre.ok && pre.kind !== "cap") return { kind: "held", summary: pre.summary };
     let run = queued;
     if (!run) {
@@ -714,9 +719,10 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         // work runs at once (2 by default) and its Taller seat that many steps; areas still never overlap (below).
         const carriles = velocidadOf(ps).carriles;
         const workCap = ps?.runner?.max_concurrent ?? Math.max(lim.maxConcurrent, carriles);
-        if (run.lane === "consulta" || agent.projectId) {
+        // PLA-I86-3: a sketch run counts against SKETCH_SLOTS of its project, never against the work cap.
+        if (run.lane !== "work" || agent.projectId) {
           const used = c.byProjectLane.get(`${run.projectId}:${run.lane}`) ?? 0;
-          const cap = run.lane === "consulta" ? lim.consultaSlots : workCap;
+          const cap = run.lane === "consulta" ? lim.consultaSlots : run.lane === "sketch" ? SKETCH_SLOTS : workCap;
           if (used >= cap) {
             await hold(run, "project_cap", { running: used, cap, lane: run.lane });
             continue;
@@ -737,7 +743,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const mine = opts.only === run.id;
       // PLA-118: a task-less Artist run woken for a marks request still drawing.
       const marksRun = !task && ctx.role === "artist" && run.lane === "work" && !!ctx.project && !!marksRequestOfRun(ctx.project.slug, run.reason);
-      const pre = await preflight(tx, ctx, now, deps, { fromQueue: run.id, consulta: run.lane === "consulta", trial: run.trigger === "trial", marks: marksRun, trigger: run.trigger, skipRest: mine && opts.skipRest, noCap: true });
+      const pre = await preflight(tx, ctx, now, deps, { fromQueue: run.id, consulta: run.lane === "consulta", trial: run.trigger === "trial", marks: marksRun, sketch: run.lane === "sketch", trigger: run.trigger, skipRest: mine && opts.skipRest, noCap: true });
       if (!pre.ok && pre.summary === "skipped: cooldown") {
         await hold(run, "rest", {});
         continue;
@@ -770,6 +776,15 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
 
       const onWorker = c.byWorker.get(worker) ?? 0;
+      // PLA-I86-3 (00-macbook M5): on 8 GB the sketches of one round run one after another. A sketch waits (machine) while
+      // another sketch of its project is live, unless the machine's measured room holds one more; an unread machine
+      // (the reading off) is no room. Only that sketch waits: the rest of the queue goes on.
+      const liveSketches = run.lane === "sketch" ? (c.byProjectLane.get(`${run.projectId}:sketch`) ?? 0) : 0;
+      if (liveSketches > 0 && (!Number.isFinite(machine.freeMb) || !memoryRoom(machine, minFreeMb, startedHere))) {
+        await hold(run, "machine", { free_mb: Number.isFinite(machine.freeMb) ? Math.round(machine.freeMb) : null, run_mb: Math.round(runShareMb(machine)), running: liveSketches, lane: "sketch" });
+        result.outcomes.set(run.id, { kind: "held", code: "machine", summary: "queued: one sketch at a time" });
+        continue;
+      }
       // PLA-I82-1 follow-up (owner's call, 2026-12-01): with a run live, one more starts only if, after it and the
       // ones this pass already started take their measured share, the floor is still free.
       if (onWorker >= capacity || (onWorker > 0 && (!memoryRoom(machine, minFreeMb, startedHere) || machine.freeDiskGb < settings.minFreeDiskGb))) {
@@ -788,6 +803,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
           await holdRest(n, "plan", { pct: view.five_hour_pct, projected: Math.round(projected), guard: view.guard_pct });
           stopped.add("work");
           stopped.add("consulta");
+          stopped.add("sketch");
           continue;
         }
       }
@@ -796,8 +812,11 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const project = ctx.project!;
       const branch = task ? ctx.taskRow?.branch?.trim() || branchFor(task.key, await workPatternOf(db, project.id)) : null;
       const trialId = trialIdOfRun(run);
-      const cwd = run.lane === "consulta" ? null : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : task ? safePath(() => worktreePathFor(root, project.slug, task.key)) : scratchPathFor(root, project.slug, agent.slug);
-      const keys = lockKeysOf({ projectId: project.id, taskKey: run.taskKey, branch: run.lane === "consulta" ? null : branch, cwd });
+      // PLA-I86-3: a sketch's own folder and branch are its lock keys, so the sketches of one idea never share them.
+      const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
+      const sketchRow = sketchId ? await sketchById(tx, sketchId) : null;
+      const cwd = run.lane === "consulta" ? null : sketchId ? safePath(() => sketchPathFor(root, project.slug, sketchId)) : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : task ? safePath(() => worktreePathFor(root, project.slug, task.key)) : scratchPathFor(root, project.slug, agent.slug);
+      const keys = lockKeysOf({ projectId: project.id, taskKey: run.taskKey, branch: run.lane === "consulta" ? null : (sketchRow?.branch ?? branch), cwd });
       const taken = await takeLocks(tx, run.id, run.lane === "consulta" ? keys.filter((k) => !k.startsWith("task:")) : keys);
       if (!taken.ok) {
         await hold(run, "lock", { keys: taken.held });
@@ -894,6 +913,7 @@ async function motorOfRun(tx: Q, agent: Agent, run: AgentRun): Promise<{ model: 
   const settings = await loadSettings(tx);
   const m = resolveMotor({
     consulta: run.lane === "consulta",
+    sketch: run.lane === "sketch",
     seat: { model: agent.motorModel, effort: agent.motorEffort, consultaModel: agent.consultaModel, consultaEffort: agent.consultaEffort },
     company: { model: settings.defaultModel, effort: settings.defaultEffort },
   });
@@ -978,6 +998,9 @@ async function endWithoutProcess(db: Q, run: AgentRun, status: "skipped" | "fail
     // PLA-I67-6: a trial that never started says why (the plan guard, a paused project, its copy could not be made).
     const trialId = trialIdOfRun(run);
     if (trialId) await setTrial(tx, trialId, { status: trialStatusOf(status), summary, finishedAt: now });
+    // PLA-I86-3: so does a sketch.
+    const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
+    if (sketchId) await tx.update(sketches).set({ status: "failed", summary: summary.slice(0, 500), endedAt: now }).where(and(eq(sketches.id, sketchId), inArray(sketches.status, ["queued", "running"])));
   });
   await db.insert(heartbeatRuns).values({
     agentId: run.agentId,
@@ -1354,6 +1377,10 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const trialId = trialIdOfRun(run);
   const trial = trialId ? await trialById(db, trialId) : null;
   if (trialId && !trial) return fail("fail: no such trial");
+  // PLA-I86-3: a sketch («Borrador»), in its own copy on its own local branch (src/runner/sketch-run.ts).
+  const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
+  const sketch = sketchId ? await sketchById(db, sketchId) : null;
+  if (sketchId && !sketch) return fail("fail: no such sketch");
 
   // Where the run works: the ticket's worktree, or a scratch folder for a PO with no ticket.
   let cwd: string;
@@ -1361,7 +1388,25 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   let stacked: StackBase | null = null;
   let branch: string | null = null;
   let readCopy: { branch: string | null; commit: string | null; fallback?: string } | null = null;
-  if (trial) {
+  if (sketch) {
+    const repo = repoPathOf(project.slug, project.settings, env);
+    const target = sketchPathFor(root, project.slug, sketch.id);
+    const made = await withRepoLock(db, repo, () => addSketchCopy({ repo, target, branch: sketch.branch, base: startBranchOf(project.settings) }, carefulGit(deps.git ?? defaultGit)));
+    if (!made.ok) {
+      await setSketch(db, sketch, { status: "failed", summary: made.summary, endedAt: new Date() }).catch(() => undefined);
+      return fail(made.summary);
+    }
+    cwd = target;
+    worktree = target;
+    branch = sketch.branch;
+    if (deps.footprints !== false) {
+      await registerFootprint(
+        db,
+        { project: project.slug, kind: "worktree", locator: target, purpose: `Sketch (Borrador) ${sketch.n} of ${sketch.taskKey}`, teardown: `git -C ${repo} worktree remove --force ${target} && git -C ${repo} branch -D ${sketch.branch}`, task_key: sketch.taskKey },
+        { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: `runner-${ctx.agent.slug}` } },
+      ).catch(() => undefined);
+    }
+  } else if (trial) {
     const repo = repoPathOf(project.slug, project.settings, env);
     const target = trialPathFor(root, project.slug, trial.id);
     const made = await withRepoLock(db, repo, () => addTrialCopy({ repo, target, base: trial.baseCommit ?? "" }, carefulGit(deps.git ?? defaultGit)));
@@ -1435,13 +1480,14 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     .limit(1);
   // PLA-I46-9: a QA run is always a fresh session, so its review has not seen anyone's earlier reasoning.
   const qa = role === "qa" ? await qaBriefFor(db, run.id, cwd) : null;
-  const resumable = !qa && !consulta && !trial && session && session.cwd === cwd ? session.claudeSessionId : null;
+  const resumable = !qa && !consulta && !trial && !sketch && session && session.cwd === cwd ? session.claudeSessionId : null;
   // PLA-I83-7 (Trabajo encerrado): whether this run is walled in on the Mac, and as what (src/runner/sealed.ts).
   // PLA-I3-12 (PLA-I86-1): a function seat (planner, worker, verifier, tender) runs with its function's prompt, skills and
   // tool allow-list from the kit (kit/functions/), and with the mechanics of the role it runs as (role, above).
   const fn = functionOf(ctx.agent, env);
   const fnDef = fn ? functionDef(fn, env) : null;
-  const sealedKind: SealedKind | null = sealedKindOf(project.settings, { role, fn, consulta: !!consulta, trial: !!trial });
+  // PLA-I86-3 (00-macbook M2): a sketch is always sealed as a worker, whatever settings.sealed says.
+  const sealedKind: SealedKind | null = sketch ? "worker" : sealedKindOf(project.settings, { role, fn, consulta: !!consulta, trial: !!trial });
   const checkout = deps.serverRoot ?? serverRoot();
   const scenarios = sealedKind ? scenariosRoot(env) : null;
   if (sealedKind && scenarios) {
@@ -1505,15 +1551,16 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const marksReq = !consulta && !trial && role === "artist" && !ctx.task ? marksRequestOfRun(project.slug, run.reason) : null;
   const readOnly = !!consulta || role === "qa" || asks || !!marksReq;
   // AUDIT-1: a builder's run formats or type-checks after each edit when the project names a command for it.
-  const editHooks = !readOnly && role === "taller" ? afterEditHooks(project.settings?.qa?.after_edit) : undefined;
+  const editHooks = !readOnly && !sketch && role === "taller" ? afterEditHooks(project.settings?.qa?.after_edit) : undefined;
   // PLA-I68-4: Camino's commit rules, checked before a builder's run pushes or opens a PR (and after each commit when
   // the owner asked); only once the owner chose them in Camino.
-  const commitHook = !readOnly && role === "taller" ? await commitHooks(db, project, tmp, startBranchOf(project.settings)).catch(() => null) : null;
+  const commitHook = !readOnly && !sketch && role === "taller" ? await commitHooks(db, project, tmp, startBranchOf(project.settings)).catch(() => null) : null;
   // PLA-I75 (Conexiones): the seat's own tools from the catalog, pinned, reading only unless the owner turned a write
   // tool on (a read-only run gets none). PLA-I76-1: keys never reach the run (sealConnections, below). A trial
   // carries none. A read that fails leaves the run with Plania alone, and the run's events say so.
   // PLA-I83-7: MCP servers run outside the Mac's sandbox, so a sealed run carries none of the seat's connections.
-  const conn = trial || sealedKind
+  // PLA-I86-3: nor does a sketch: it reaches no key.
+  const conn = trial || sealedKind || sketch
     ? null
     : await runConnections(db, ctx.agent, { project, env, readOnly, planiaDb: liveDatabaseName(env.DATABASE_URL), qaBrowser: !!qa?.browser }).catch((e: unknown) => {
         console.warn(`[runner] run ${run.id}: connections not read, Plania only (${e instanceof Error ? e.message : String(e)})`);
@@ -1539,7 +1586,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
       : undefined;
   // PLA-I2-9: a run of Plania itself also may not reach the live database or apply a migration.
   const self = isSelfProject(repoPathOf(project.slug, project.settings, env), deps.serverRoot ?? serverRoot());
-  const laneRules = consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : [];
+  const laneRules = sketch ? [...SKETCH_DENY_RULES, ...sketchRunRules(repoPathOf(project.slug, project.settings, env))] : consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : [];
   const connDeny = conn?.deny ?? [];
   // PLA-I83-7: a sealed run also carries the live-database group and the Mac wall (sandbox block + path deny rules).
   // With the setting off the file is byte for byte what it was.
@@ -1561,7 +1608,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const planiaMcpUrl = env.PLANIA_MCP_URL || "http://127.0.0.1:3737/mcp";
   const sealed = conn ? sealConnections(conn.servers, conn.env, { tmp, planiaMcpUrl }) : {};
   runModes.set(run.id, readOnly);
-  writeFileSync(mcpConfigPath, JSON.stringify(trial ? { mcpServers: {} } : mcpConfig(planiaMcpUrl, qa?.browser ? browserServer(env) : null, runSession(run.id), sealed)), { mode: 0o600 });
+  // PLA-I86-3: a sketch reaches no Plania server either, so it cannot open a PR, finish or write to the plan.
+  writeFileSync(mcpConfigPath, JSON.stringify(trial || sketch ? { mcpServers: {} } : mcpConfig(planiaMcpUrl, qa?.browser ? browserServer(env) : null, runSession(run.id), sealed)), { mode: 0o600 });
 
   // PLA-I46-12: only this role's packs, written fresh (whatever an earlier run left is cleared first).
   // AUDIT-3: by default they go in a plugin in the run's temp folder, loaded with --plugin-dir, and the worktree is
@@ -1579,11 +1627,15 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // PLA-I67-4: the seat's references, copied into this run's temp folder and recorded as carried. Not for a question
   // (Preguntar) or a QA review, which judge on their own.
   const refsDir = path.join(tmp, "refs");
-  const references = consulta || qa || trial ? [] : await carryReferences(db, { projectId: project.id, agentId: ctx.agent.id, runId: run.id, dir: refsDir }).catch(() => [] as ReferenceLine[]);
+  const references = consulta || qa || trial || sketch ? [] : await carryReferences(db, { projectId: project.id, agentId: ctx.agent.id, runId: run.id, dir: refsDir }).catch(() => [] as ReferenceLine[]);
 
   const goal = await projectGoal(db, project.id);
   const planiaSession = runSession(run.id);
-  const prompt = trial
+  const [idea] = sketch ? await db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, sketch.taskKey))).limit(1) : [];
+  const [sketchRound] = sketch ? await db.select({ count: sketchRounds.count }).from(sketchRounds).where(eq(sketchRounds.id, sketch.roundId)).limit(1) : [];
+  const prompt = sketch
+    ? sketchPrompt({ agent: ctx.agent.name, role, project: { slug: project.slug, title: project.title }, idea: { key: sketch.taskKey, title: idea?.title ?? sketch.taskKey, scope: idea?.scope?.trim() ? idea.scope.slice(0, 4000) : null, ownerWords: idea?.ownerWords ?? null }, angle: sketch.angle as SketchAngle, n: sketch.n, count: sketchRound?.count ?? 1, cwd, branch: sketch.branch, kit })
+    : trial
     ? trialPrompt({ agent: ctx.agent.name, role, project: { slug: project.slug, title: project.title }, trial, scope: await trialScope(db, trial.projectId, trial.taskKey).catch(() => null), cwd, kit })
     : consulta
     ? consultaPrompt({ agent: ctx.agent.name, project: { slug: project.slug, title: project.title }, consulta, cwd, sessionId: planiaSession, copy: readCopy })
@@ -1613,7 +1665,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // PLA-I67-5: within what the always-on budget leaves after the role prompt, «tu manera» and the skill list.
   // PLA-I84-1: the world's lines: a worker reads which approved behaviours stand where (never a scenario's steps); the
   // verifier reads what it must write. Null when the world is off or the ticket has no behaviours.
-  const worldText = consulta || trial || marksReq ? null : await worldBlock(db, { project, taskKey: ctx.task?.key ?? null, role }).catch(() => null);
+  const worldText = consulta || trial || sketch || marksReq ? null : await worldBlock(db, { project, taskKey: ctx.task?.key ?? null, role }).catch(() => null);
   const carriedLessons = consulta || qa || asks ? [] : await lessonsForRun(db, ctx.agent, lessonRoomOf(await fixedWords(db, ctx.agent, carried, env))).catch(() => []);
   const lessonText = lessonBlock(carriedLessons);
   // PLA-I69-5, PLA-130: how the app addresses people (Marca → Estilo → Trato) rides in every run that writes for it.
@@ -1627,6 +1679,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     stepEffort,
     qaModel: qa?.model ?? null,
     consulta: !!consulta,
+    sketch: !!sketch,
     seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort },
     company: { model: settings.defaultModel, effort: settings.defaultEffort },
   });
@@ -1635,7 +1688,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
   // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  if (fnDef && !trial && !consulta) {
+  if (fnDef && !trial && !sketch && !consulta) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {
       rmSync(tmp, { recursive: true, force: true });
@@ -1691,8 +1744,17 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly ? heavyEnv(root, env) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
-  const runToken = await issueRunToken(db, run.id);
-  const runEnvValue = childEnv(env, { ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: runToken, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+  // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
+  // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
+  const runEnvValue = sketch
+    ? childEnv(env, {}, [])
+    : childEnv(env, { ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+  const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
+  if (sketch && sketchProblem) {
+    rmSync(tmp, { recursive: true, force: true });
+    await setSketch(db, sketch, { status: "failed", summary: `fail: ${sketchProblem}`, endedAt: new Date() }).catch(() => undefined);
+    return fail(`fail: ${sketchProblem}`);
+  }
   // PLA-I2-9: the check behind the deny rules: a run of Plania itself never starts pointed at the live database.
   const selfProblem = self || sealedKind ? selfRunProblem(runEnvValue, cwd, env.DATABASE_URL) : null;
   if (selfProblem) return fail(`fail: ${selfProblem}`);
@@ -1734,7 +1796,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     .where(eq(agentRuns.id, run.id));
   // PLA-I67-3: one row per skill, lesson and manner version this run carried.
   // PLA-I67-6: not for a trial, so the seat's counts read only real work.
-  if (!trial) await recordKnowledge(db, run.id, { skills: carried, manner: mannerStamp, lessons: carriedLessons }).catch(() => undefined);
+  if (sketch) await setSketch(db, sketch, { status: "running", runId: run.id, worktreePath: worktree, summary: "running" });
+  else if (!trial) await recordKnowledge(db, run.id, { skills: carried, manner: mannerStamp, lessons: carriedLessons }).catch(() => undefined);
   else await setTrial(db, trial.id, { status: "running", summary: "running", afterSkills: carried.map(skillVersion) });
 
   const entry: LiveRun = { runId: run.id, agentId: ctx.agent.id, projectId: project.id, role, proc, finished: Promise.resolve(), stopReason: null };
@@ -1932,6 +1995,25 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // PLA-I67-4: which of the references it carried the run opened.
   await markOpened(db, run.id, reader.filesRead).catch(() => 0);
 
+  // PLA-I86-3: a sketch keeps its answer and what it built; its copy stays until the owner keeps one and the round
+  // discards the others (src/sketches/round.ts). Nothing else follows: it keeps no session and delivers nothing.
+  const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
+  if (sketchId) {
+    const row = await sketchById(db, sketchId);
+    if (row && (row.status === "running" || row.status === "queued")) {
+      const secrets = knownSecrets(deps.env ?? process.env, appValuesOf(project));
+      const diff = await sketchResult(deps.git ?? defaultGit, input.cwd).catch(() => null);
+      await setSketch(db, row, {
+        status: sketchStatusOf(status),
+        summary,
+        output: result?.resultText?.trim() ? scrubText(result.resultText.trim(), secrets).slice(0, SKETCH_OUTPUT_MAX) : null,
+        diff: diff ? scrubText(diff, secrets) : null,
+        endedAt,
+      }).catch(() => undefined);
+    }
+    await notifyQueue(db);
+    return;
+  }
   // PLA-I67-6: a trial keeps its answer and what it changed in its copy, then the copy goes. Nothing else follows.
   const trialId = trialIdOfRun(run);
   if (trialId) {
