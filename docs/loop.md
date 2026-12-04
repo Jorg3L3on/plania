@@ -10,12 +10,13 @@ them with the runs there are, and close the difference. Nothing is remembered be
 or a restart costs one pass, not a run.
 
 This step builds the loop and runs it **in shadow** beside the wake table. It starts nothing. The loop taking over the
-wakes is the initiative «Plania 2 · El bucle manda» (PLA-I85), which reads the `loop.diff` week this step makes
-possible.
+wakes is the initiative «Plania 2 · El bucle manda» (PLA-I85), which follows Cimientos straight away: the owner dropped
+the planned week of shadow before it (2026-12-04), so `loop.diff` is read while that initiative is built, not waited on
+first.
 
 The model carries the fork's PR #20 rule changes already (a company-wide PO found by its capabilities, questions read
 before tickets so an answer wins a slot an idea's stage also wants, a resumed project's PO not wanted a second time,
-PR #20's blocker hold time and hand-back reading), so the shadow week measures the loop that will be switched on, not
+PR #20's blocker hold time and hand-back reading), so what shadow records is the loop that will be switched on, not
 an older one.
 
 ## The parts
@@ -175,10 +176,23 @@ is a count of appearances, not of passes.
 ticket a landing freed instead of the first (`missing`, `ready-taller`), and wakes on a ticket that was not workable when
 queued (`extra`).
 
-**Explained, before the loop takes over:** after a week, group the rows by `rule` × `kind` (and `trigger` for `extra`).
+**Explained, before the loop takes over:** while «El bucle manda» is built (there is no week of shadow first), group the rows by `rule` × `kind` (and `trigger` for `extra`).
 Every pair seen is either in the expected list above or has a ticket under «Plania 2 · El bucle manda» that says which
 side is wrong and what changes. A pair with neither is a blocker for switching the loop on.
 
 **What a pass costs** (measured on the MacBook, `pnpm exec tsx scripts/loop-measure.ts`, a `plania_test_*` copy seeded
-at twice the live plan): see the PLA-I83-5 result in Plania for the numbers (p50, p95, max, queries per pass) and the
-index decision. A pass runs once per admission tick and once a minute.
+at twice the live plan: 12 projects, 3,900 tasks with 600 open tickets, 84,000 events, 6,000 runs, 300 questions; 3
+warm-ups, 30 passes; 2026-12-04):
+
+| | p50 | p95 | max |
+|---|---|---|---|
+| First build | 194 ms | 259 ms | 285 ms |
+| With `events_type_created_at_idx` (migration 0085) | 99 ms | 115 ms | 117 ms |
+| And two quadratic loops in `loadLoopState` made linear | 43 ms | 51 ms | 60 ms |
+
+17 queries a pass (begin and commit included), whatever the number of tickets. Of the last 43 ms, about 27 are the
+statements, 15 are building the state in memory, and under 2 are the model (`desired` and `diff`). Before the index,
+the reads by event type across every project (`project.runs_resumed`, `pedido.construir`, the owner's company
+`thread.message`) each scanned the whole events table (about 17 ms each); with it each takes under 0.5 ms. The script
+prints the split and the slowest statements, so a later regression shows where it is. A pass runs once per admission
+tick and once a minute.

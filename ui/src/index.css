@@ -409,13 +409,43 @@
   /* A window that changes state (a ticket closes, work starts) eases into its new colour and glow instead of snapping:
      the city's one message while it sits open all day. Colour only, nothing moves, so it stays with reduced motion. */
   .city-win { display: block; height: var(--win-h); border-radius: 3px; transition: background-color 300ms ease, box-shadow 300ms ease, border-color 300ms ease; }
-  .city-win[data-tone="lit"] { background: var(--lit); box-shadow: 0 0 8px rgb(255 217 138 / 0.55); }
-  .city-win[data-tone="now"] { background: var(--status-now); box-shadow: 0 0 10px color-mix(in oklab, var(--status-now) 70%, transparent); animation: city-flicker 1.6s ease-in-out infinite; }
-  .city-win[data-tone="review"] { background: var(--status-review); box-shadow: 0 0 8px color-mix(in oklab, var(--status-review) 50%, transparent); }
-  .city-win[data-tone="ready"] { background: var(--status-ready); box-shadow: 0 0 8px color-mix(in oklab, var(--status-ready) 45%, transparent); }
-  .city-win[data-tone="blocked"] { background: var(--status-blocked); box-shadow: 0 0 8px color-mix(in oklab, var(--status-blocked) 50%, transparent); }
-  .city-win[data-tone="owner"] { background: var(--status-owner); box-shadow: 0 0 8px color-mix(in oklab, var(--status-owner) 55%, transparent); }
+  .city-win[data-tone="lit"] { --tone: var(--lit); background: var(--lit); box-shadow: 0 0 8px rgb(255 217 138 / 0.55); }
+  .city-win[data-tone="now"] { --tone: var(--status-now); background: var(--status-now); box-shadow: 0 0 10px color-mix(in oklab, var(--status-now) 70%, transparent); }
+  .city-win[data-tone="review"] { --tone: var(--status-review); background: var(--status-review); box-shadow: 0 0 8px color-mix(in oklab, var(--status-review) 50%, transparent); }
+  .city-win[data-tone="ready"] { --tone: var(--status-ready); background: var(--status-ready); box-shadow: 0 0 8px color-mix(in oklab, var(--status-ready) 45%, transparent); }
+  .city-win[data-tone="blocked"] { --tone: var(--status-blocked); background: var(--status-blocked); box-shadow: 0 0 8px color-mix(in oklab, var(--status-blocked) 50%, transparent); }
+  .city-win[data-tone="owner"] { --tone: var(--status-owner); background: var(--status-owner); box-shadow: 0 0 8px color-mix(in oklab, var(--status-owner) 55%, transparent); }
   .city-win[data-tone="dark"] { background: rgb(255 255 255 / 0.03); border: 1px solid rgb(255 255 255 / 0.13); }
+
+  /* The city lights up, once per app load (ciudad.tsx sets data-enciende on its first paint only). A tower builds up
+     from the street, bottom to top; then its windows switch on, floor by floor from the ground, each a short
+     over-bright flash that settles into its glow; then what stands on the roof (the crane, the beacon) and the label
+     fade in. Delays come inline from the tower (--td, --wd), fixed when it mounts. Later, a window whose ticket changed
+     state relights alone with the same glow (ciudad.tsx, through the Web Animations API). The flash stays in the
+     window's own colour (--tone): it starts as a dim trace of that colour and peaks as a wider glow of it, never a
+     brightness filter, which clips amber to lemon. Clip, filter and opacity only, no layout. Dark windows never light. */
+  .city[data-enciende] .city-bld { animation: city-build 620ms cubic-bezier(0.16, 1, 0.3, 1) var(--td, 0ms) backwards; }
+  .city[data-enciende] .city-tower > :not(.city-bld, .city-beam) { animation: city-after 360ms ease-out calc(var(--td, 0ms) + 420ms) backwards; }
+  .city[data-enciende] .city-beam { animation: city-after 360ms ease-out backwards, city-sweep 7s ease-in-out infinite alternate; }
+  .city-win[data-switch]:not([data-tone="dark"]) { animation: city-switch 460ms cubic-bezier(0.16, 1, 0.3, 1) var(--wd, 0ms) backwards; }
+  /* Work in progress flickers, after its switch-on when it has one. */
+  .city-win[data-tone="now"] { animation: city-flicker 1.6s ease-in-out infinite; }
+  .city-win[data-switch][data-tone="now"] {
+    animation: city-switch 460ms cubic-bezier(0.16, 1, 0.3, 1) var(--wd, 0ms) backwards, city-flicker 1.6s ease-in-out calc(var(--wd, 0ms) + 460ms) infinite;
+  }
+  @keyframes city-build {
+    from { clip-path: inset(100% 0 0 0 round 6px 6px 0 0); }
+    to { clip-path: inset(0 0 0 0 round 6px 6px 0 0); }
+  }
+  @keyframes city-switch {
+    from { background-color: color-mix(in oklab, var(--tone) 8%, transparent); box-shadow: none; filter: drop-shadow(0 0 0 transparent); }
+    45% { filter: drop-shadow(0 0 9px var(--tone)); }
+  }
+  @keyframes city-after { from { opacity: 0; } }
+
+  /* Off screen or in a hidden tab the sky's loops hold still (ciudad.tsx sets data-quiet); an entrance waits there too
+     and plays when the city comes into view. */
+  .city[data-quiet] *, .city[data-quiet] *::after { animation-play-state: paused !important; }
   .city-tower[data-stage="planning"] .city-win[data-tone="dark"] { background: transparent; border-style: dashed; border-color: rgb(255 255 255 / 0.22); }
   .city-door { grid-column: 1 / -1; justify-self: center; width: 14px; height: 16px; margin-top: 2px; border-radius: 3px 3px 0 0; background: var(--lit); opacity: 0.6; }
   .city-tower[data-stage="planning"] .city-door { opacity: 0.25; }
@@ -432,6 +462,7 @@
     transform-origin: 50% 100%;
     clip-path: polygon(50% 100%, 16% 0, 84% 0);
     background: linear-gradient(to top, color-mix(in oklab, var(--status-owner) 55%, transparent), transparent 88%);
+    /* On the city's first paint it fades in after its tower is built (two delays inline: the entrance, the sweep). */
     animation: city-sweep 7s ease-in-out infinite alternate;
   }
   /* Shipping: a red light on the roof. */
@@ -773,6 +804,9 @@
   @media (prefers-reduced-motion: reduce) {
     .city-star, .city-win, .city-beam, .city-beacon::after, .city-crane i { animation: none !important; }
     .city-tower:hover .city-bld { transform: none; }
+    /* Reduced motion: no entrance at all, the city is just there (DESIGN.md: every animation stops). A window's new
+       state still eases its colour (300ms), and the live relight is skipped in ciudad.tsx. */
+    .city[data-enciende] .city-bld, .city[data-enciende] .city-tower > *, .city-win[data-switch] { animation: none !important; }
   }
 
   /* The Compañía strip stays in view while the seats scroll under it. */

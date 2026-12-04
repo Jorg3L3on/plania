@@ -218,3 +218,25 @@ test("I83-5 state: the same number of queries for 5 tickets as for 60, in one re
   // begin, the reads, commit: a fixed set.
   assert.ok(few <= 18, `${few} queries`);
 });
+
+// PLA-I83-5 (migration 0085): the shadow pass reads a few event types across every project; at twice the live counts
+// those reads scanned the whole events table (scripts/loop-measure.ts). The index is there, the planner can use it for a
+// read by type, and the migration runs twice.
+test("migration 0085 adds events_type_created_at_idx, serves a read by type, and applies twice", async () => {
+  const { readFileSync } = await import("node:fs");
+  const path = await import("node:path");
+  const text = readFileSync(path.resolve(import.meta.dirname, "..", "drizzle", "migrations", "0085_events_type_index.sql"), "utf8");
+  await raw.query(text);
+  await raw.query(text);
+  const idx = await raw.query(`select indexdef from pg_indexes where tablename = 'events' and indexname = 'events_type_created_at_idx'`);
+  assert.equal(idx.rowCount, 1);
+  assert.match(idx.rows[0].indexdef, /\(type, created_at\)/);
+  await raw.query("begin");
+  try {
+    await raw.query("set local enable_seqscan = off");
+    const plan = (await raw.query(`explain select project_id, max(created_at) from events where type = 'project.runs_resumed' group by project_id`)).rows.map((r) => r["QUERY PLAN"]).join("\n");
+    assert.match(plan, /events_type_created_at_idx/);
+  } finally {
+    await raw.query("rollback");
+  }
+});
