@@ -22,6 +22,9 @@ export const COMPANIA_LIB_WORDS = defineWords({
     untilDown: "hasta que baje",
     planBanner: (head: string, until: string) =>
       `${head} · la ventana de 5 h pasó el guardia · no arrancan corridas nuevas ${until} para que te quede plan a ti · las que corren terminan su paso`,
+    // PLA-264: a weekly warning at or over the guard holds until the week's reset.
+    planBannerWeek: (head: string, until: string) =>
+      `${head} · la semana pasó el guardia · no arrancan corridas nuevas ${until} para que te quede plan a ti · las que corren terminan su paso`,
     pausedSince: (clock: string) => `La compañía está detenida · desde ${clock}, por ti`,
     paused: "La compañía está detenida, por ti",
     // the En marcha header
@@ -48,6 +51,8 @@ export const COMPANIA_LIB_WORDS = defineWords({
     untilDown: "until it goes down",
     planBanner: (head: string, until: string) =>
       `${head} · the 5 h window passed the guard · no new runs start ${until} so you keep some plan for yourself · the ones running finish their step`,
+    planBannerWeek: (head: string, until: string) =>
+      `${head} · the week passed the guard · no new runs start ${until} so you keep some plan for yourself · the ones running finish their step`,
     pausedSince: (clock: string) => `The company is stopped · since ${clock}, by you`,
     paused: "The company is stopped, by you",
     cap: (n: number) => `Limit: ${n} at a time`,
@@ -106,6 +111,9 @@ export type CompanyPlan = {
   read_at: string | null;
   source: string | null;
   override?: boolean;
+  // PLA-264: the window a warning is about, and when the window that stops runs resets.
+  warning_window?: string | null;
+  hold_until?: string | null;
 };
 
 export type CompanyProjectRow = { slug: string; title: string; paused: boolean; paused_at: string | null; usage: Usage };
@@ -193,6 +201,14 @@ export function clock(iso: string | null, timeZone?: string): string {
   return new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(new Date(iso));
 }
 
+// PLA-264: a reset days away: «mié 10 dic, 12:00».
+export function dayClock(iso: string | null, timeZone?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const day = new Intl.DateTimeFormat(LOCALE, { weekday: "short", day: "numeric", month: "short", timeZone }).format(d).replace(/\./g, "");
+  return `${day}, ${clock(iso, timeZone)}`;
+}
+
 // 0:42, 14:32, 1:02:45. Never wraps.
 export function elapsed(fromIso: string | null, now: number): string {
   if (!fromIso) return "—";
@@ -237,8 +253,15 @@ export function bannersOf(c: Plumbed): Banner[] {
 // Copy for the banners, kept here so the tests pin the words and that there is no money in them.
 export function planBannerText(plan: CompanyPlan, timeZone?: string, language: Language = getLanguage()): string {
   const w = words(COMPANIA_LIB_WORDS, language);
+  // PLA-264: a weekly warning names the week's figure and its reset day, not the five-hour window.
+  if (plan.warning_window === "seven_day") {
+    const head = plan.seven_day_pct == null ? w.planHead : `${pct(plan.seven_day_pct)}`;
+    const at = plan.hold_until ?? plan.seven_day_resets_at;
+    return w.planBannerWeek(head, at ? w.until(dayClock(at, timeZone)) : w.untilDown);
+  }
   const head = plan.five_hour_pct == null ? w.planHead : `${pct(plan.five_hour_pct)}`;
-  const until = plan.resets_at ? w.until(clock(plan.resets_at, timeZone)) : w.untilDown;
+  const at = plan.hold_until ?? plan.resets_at;
+  const until = at ? w.until(clock(at, timeZone)) : w.untilDown;
   return w.planBanner(head, until);
 }
 

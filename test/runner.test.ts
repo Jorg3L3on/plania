@@ -777,13 +777,14 @@ test("I29-7 #2: a rate_limit_event allowed_warning makes the next wake 'skipped:
   await freshReading(10);
   await wake("taller", f.deps, "RUN-PG");
   const resets = Math.floor(Date.now() / 1000) + 3600;
-  f.spawned[0]!.child.write([rateLimit("allowed_warning", 0.5, resets), resultEvent({ m: { inputTokens: 1, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } })]);
+  // PLA-264: a warning stops runs when the window it warns about is at or over the guard (a lower one holds nothing).
+  f.spawned[0]!.child.write([rateLimit("allowed_warning", 0.75, resets), resultEvent({ m: { inputTokens: 1, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } })]);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
   await new Promise((r) => setTimeout(r, 20));
   const next = await wake("taller", f.deps, "RUN-PG");
   assert.equal(next.run!.status, "skipped");
-  assert.equal(next.run!.summary, `skipped: plan guard (status allowed_warning, resetsAt ${new Date(resets * 1000).toISOString()})`);
+  assert.equal(next.run!.summary, `skipped: plan guard (status allowed_warning five_hour, resetsAt ${new Date(resets * 1000).toISOString()})`);
   // Over the 70% guard.
   await raw.query(`delete from plan_readings`);
   await freshReading(71);
@@ -899,7 +900,7 @@ test("I29-8 #3: resuming the company leaves a self-paused project paused; new pr
   assert.equal(state.week.timezone, "UTC");
   const machine = (await (await app.request("/api/machine", { headers: cookie })).json()) as { plumbing: Awaited<ReturnType<typeof companyState>> & { usage: unknown; log: unknown } };
   const plan = machine.plumbing.plan;
-  assert.deepEqual(Object.keys(plan).sort(), ["five_hour_pct", "guard_pct", "override", "read_at", "resets_at", "seven_day_pct", "seven_day_resets_at", "source", "state", "status"]);
+  assert.deepEqual(Object.keys(plan).sort(), ["five_hour_pct", "guard_pct", "hold_until", "override", "read_at", "resets_at", "seven_day_pct", "seven_day_resets_at", "source", "state", "status", "warning_window"]);
   assert.equal(plan.guard_pct, 70);
   assert.equal("roles" in machine.plumbing, false, "no role budgets anywhere");
   // A project created now starts paused (the column default PLA-I31-3 relies on).

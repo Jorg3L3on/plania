@@ -1,8 +1,10 @@
 // PLA-I29-6/7/8: the limits a run must pass before it starts.
 // - No token budgets (PLA-21): the week's usage is shown, never checked.
 // - PLA-25: guard_override (a screen switch) lets runs go on past the guard; only status "rejected" still stops.
-// - The plan guard: no new run when the last reading is allowed_warning/rejected, or the 5-hour
-//   window is at or over the guard (default 70%). No reading, or a stale one, is unknown = stop.
+// - The plan guard: no new run when the last reading is rejected, or the 5-hour window is at or over the guard
+//   (default 70%). No reading, or a stale one, is unknown = stop. PLA-264: an allowed_warning stops only when the window
+//   it warns about is at or over the guard, or a unified window is not «allowed»; a reading that does not say which
+//   window warned (older rows, older CLI) stops as before.
 // - Company and project switches (runs_paused). Only the owner's screen session writes any of these.
 import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -126,6 +128,10 @@ export type PlanView = {
   source: string | null;
   // PLA-25: the owner's screen switch. While on, the percentage, a warning and an unknown reading do not stop a wake.
   override: boolean;
+  // PLA-264: the window an allowed_warning is about, and when the window that stops runs resets (a seven-day warning
+  // holds until the week's reset, not the five-hour one). hold_until is null while nothing stops.
+  warning_window: string | null;
+  hold_until: string | null;
 };
 
 export async function lastReading(db: Q): Promise<PlanReading | null> {
@@ -156,23 +162,40 @@ export function planView(reading: PlanReading | null, guardPct: number, now: Dat
     read_at: reading?.at.toISOString() ?? null,
     source: reading?.source ?? null,
     override,
+    warning_window: reading?.warningWindow ?? null,
+    hold_until: null as string | null,
   };
+  const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
+  const fiveReset = iso(reading?.fiveHourResetsAt);
+  const stop = (until: string | null) => ({ ...base, state: "stopped" as const, hold_until: until });
   // PLA-25: with the switch on only a real "rejected" stops (the run would fail anyway).
   // PLA-56: and only while it is still true: its five-hour reset is ahead, or (with no reset time) it is fresh.
   // An old "rejected" stopped every run for hours after its reset, and with no run no new reading ever came.
-  if (override) return { ...base, state: reading?.status === "rejected" && rejectedStillHolds(reading, now) ? "stopped" : "ok" };
+  if (override) return reading?.status === "rejected" && rejectedStillHolds(reading, now) ? stop(fiveReset) : { ...base, state: "ok" };
   if (!reading || stale) return { ...base, state: "unknown" };
-  if (reading.status === "allowed_warning" || reading.status === "rejected") return { ...base, state: "stopped" };
+  if (reading.status === "rejected") return stop(fiveReset);
+  if (reading.status === "allowed_warning") {
+    const warned = warnedWindow(reading);
+    if (reading.windowsAllowed === false || !warned || warned.pct == null || warned.pct >= guardPct) return stop(iso(warned?.resets) ?? fiveReset);
+  }
   if (reading.fiveHourPct == null) return { ...base, state: "unknown" };
-  if (reading.fiveHourPct >= guardPct) return { ...base, state: "stopped" };
+  if (reading.fiveHourPct >= guardPct) return stop(fiveReset);
   if (reading.fiveHourPct >= guardPct - 10) return { ...base, state: "warn" };
   return { ...base, state: "ok" };
 }
 
+// PLA-264: the window an allowed_warning names, with its figure and reset; null when the reading does not say.
+function warnedWindow(r: PlanReading): { pct: number | null; resets: Date | null } | null {
+  if (r.warningWindow === "five_hour") return { pct: r.fiveHourPct, resets: r.fiveHourResetsAt };
+  if (r.warningWindow === "seven_day") return { pct: r.sevenDayPct, resets: r.sevenDayResetsAt };
+  return null;
+}
+
 export function planGuardSummary(view: PlanView): string {
-  const resets = view.resets_at ? `, resetsAt ${view.resets_at}` : "";
+  const until = view.hold_until ?? view.resets_at;
+  const resets = until ? `, resetsAt ${until}` : "";
   if (view.state === "unknown") return "skipped: plan guard (usage unknown)";
-  if (view.status === "allowed_warning" || view.status === "rejected") return `skipped: plan guard (status ${view.status}${resets})`;
+  if (view.status === "allowed_warning" || view.status === "rejected") return `skipped: plan guard (status ${view.status}${view.warning_window ? ` ${view.warning_window}` : ""}${resets})`;
   return `skipped: plan guard (five_hour ${view.five_hour_pct}% >= ${view.guard_pct}%${resets})`;
 }
 
@@ -186,6 +209,8 @@ export async function recordReading(
     fiveHourResetsAt: Date | null;
     sevenDayResetsAt: Date | null;
     overageStatus: string | null;
+    warningWindow?: string | null;
+    windowsAllowed?: boolean | null;
     runId?: string | null;
     at?: Date;
   },
@@ -199,6 +224,8 @@ export async function recordReading(
     fiveHourResetsAt: reading.fiveHourResetsAt,
     sevenDayResetsAt: reading.sevenDayResetsAt,
     overageStatus: reading.overageStatus,
+    warningWindow: reading.warningWindow ?? null,
+    windowsAllowed: reading.windowsAllowed ?? null,
     runId: reading.runId ?? null,
   });
 }

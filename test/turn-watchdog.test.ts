@@ -139,6 +139,33 @@ test("the watchdog waits two minutes, logs the gap once (turn.healed, heal loop)
   assert.deepEqual([s.healed, s.cards], [0, 0], "the owner's turn now: nothing more");
 });
 
+test("PLA-264: while the plan guard holds every run, a waiting step gets no «Nadie mueve» card and stays Ready", async () => {
+  const key = await ticket("Espera al plan");
+  await heldByEndedRun(key);
+  // A seven-day warning at 80 %, over the 70 % guard: every new run is held until the week's reset.
+  await raw.query(
+    `insert into plan_readings (at, source, status, five_hour_pct, seven_day_pct, five_hour_resets_at, seven_day_resets_at, warning_window, windows_allowed)
+     values (now(), 'stream', 'allowed_warning', 5, 80, now() + interval '3 hours', now() + interval '5 days', 'seven_day', true)`,
+  );
+  try {
+    const t0 = new Date();
+    await sweepTurns(db, t0, ON);
+    let s = await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
+    assert.equal(s.healed, 1);
+    const healed = (await raw.query(`select payload from events where type = 'turn.healed' and task_key = $1`, [key])).rows;
+    assert.equal(healed.length, 1);
+    assert.equal(healed[0].payload.reason, "plan_guard");
+    assert.ok(healed[0].payload.hold_until, "the time the hold ends");
+    s = await sweepTurns(db, new Date(t0.getTime() + 7 * MIN), ON);
+    s = await sweepTurns(db, new Date(t0.getTime() + 12 * MIN), ON);
+    assert.equal(s.cards, 0);
+    assert.equal((await raw.query(`select count(*)::int as n from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows[0].n, 0, "no card blames the team");
+    assert.notEqual((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "Needs owner", "the step is not taken away from its run");
+  } finally {
+    await raw.query(`delete from plan_readings`);
+  }
+});
+
 test("a step with a live run, a queued run or an owner's question is never healed", async () => {
   const working = await ticket("En obra");
   await heldByEndedRun(working, "running");
