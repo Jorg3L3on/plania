@@ -94,6 +94,9 @@ import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent, wakePoIfWaiting } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
 import { capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
+// PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
+import { loopMode } from "./loop/model.js";
+import { shadowPass, startShadowTimer } from "./loop/shadow.js";
 
 export { projectGoal };
 import { asistenteHome } from "./threads.js";
@@ -595,6 +598,9 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
   const result: AdmitResult = { started: 0, dropped: 0, outcomes: new Map() };
   // PLA-202: a reservation taken or released in this process is in runner_reservations before the counters read it.
   await reservationWrites;
+  // PLA-I83-5: one shadow pass before admission's own write, outside it (it takes the global write lock for its rows).
+  // Never for «Que empiece ya» (only), which must not pay for a pass. Errors never reach admission.
+  if (loopMode(env) !== "off" && !opts.only) await shadowPass(db, now, { env, source: "admission" }).catch(() => undefined);
   const settings = await loadSettings(db);
   // The free /usage probe runs outside the transaction.
   // PLA-144: probe whenever the last reading is stale, also with the override on (state "ok" there), so the screen's
@@ -905,6 +911,8 @@ export function startAdmissionLoop(db: Db, deps: RunnerDeps = {}, log: (line: st
     setInterval(() => void actOnStopRequests(db).catch(() => undefined), 5_000),
   ];
   void renewWorker(db, deps.env ?? process.env).catch(() => undefined);
+  // PLA-I83-5: the shadow loop's own 60 s timer; nothing when PLANIA_LOOP is off.
+  const stopShadow = startShadowTimer(db, deps.env ?? process.env, log);
   let client: pg.Client | null = null;
   let stopped = false;
   const listen = async () => {
@@ -927,6 +935,7 @@ export function startAdmissionLoop(db: Db, deps: RunnerDeps = {}, log: (line: st
   return () => {
     stopped = true;
     timers.forEach((t) => clearInterval(t));
+    stopShadow();
     setQueueKick(() => {});
     void client?.end().catch(() => undefined);
   };
