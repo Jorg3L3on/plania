@@ -45,8 +45,8 @@ On the four functions:
 - **The loop** (not yet on this branch, see "What is still to come") will want functions: every want of a role seat
   maps to the function that replaces it, so the planner is wanted where the PO was, the worker where Taller was, the
   verifier where QA was. Until then the loop's wants reach `insertRun` like every other way in, which redirects them.
-- **Scenarios first** (El mundo, not yet on this branch): admission holds a worker run on a card with approved
-  behaviours and no scenario, and queues the verifier for it.
+- **Scenarios first** (El mundo): admission holds a worker run on a card with approved behaviours and no scenario,
+  and queues the verifier seat for it.
 - **Every way in** (the screen's buttons, the brief, consultas, the QA lane, the heartbeat, the loop) goes through
   `insertRun`, which hands work queued for a role seat to the function that replaces it, making the seat if it is
   missing. A seat's cadence wake is upkeep and goes to the tender. A skill trial stays on the seat it tries.
@@ -97,17 +97,27 @@ proof. `kit/functions/verifier.md` says so.
 
 ## What is still to come
 
-This branch has what does not need El mundo (PLA-I84) or a crew-aware loop (the shadow loop of PLA-I83-5 is here; the loop taking wakes is PLA-I85). The hooks still to add once
-they are on `plania2-resto`, as listed on the ticket:
+El mundo (PLA-I84) is on this branch and its hooks are in:
+
+- `callerOf` (`src/world/records.ts`) names a verifier by the judge rule (`judgesAsVerifier`), so a worker function never
+  is one, whatever role it runs as.
+- `verifierFor` refuses the run whose session holds the ticket's claim with `VERIFIER_ONLY`, detail reason
+  `built_by_this_run`.
+- The scenarios-first hold queues the verifier seat (not QA): `verifierAgent` is `serviceAgent`, which goes through
+  `seatForRole`.
+- A refused caller's `record_scenario_result` is never stored. A verifier's own result is a note: Plania's runs are the
+  proof (PLA-I84-2).
+
+What waits for the loop that takes the wakes («El bucle manda», PLA-I85):
 
 | File | Hook |
 |---|---|
-| `src/world/records.ts` | `callerOf` uses `judgesAsVerifier` (from `src/runner/judge.ts`) instead of `role === "qa"`; `verifierFor` refuses the claim holder (`holdsClaim`) with `VERIFIER_ONLY`, `reason: "built_by_this_run"` |
-| `src/world/admission.ts` | `verifierAgent`: on the four functions, the project's `verifier` seat; on the ten roles, the qa rule with function seats left out |
-| the Plania-run scenario check (PLA-I84-2) | ignores a `record_scenario_result` from a caller the rule refuses; the verifier's own result is a note |
 | `src/runner/loop/model.ts` | `LProject.crew`, `LAgent.fn`, `LoopState.crewMap`, `crewAgentOf`; crew-aware `serviceAgentOf`, `poOf`, `asistenteOf`, `workerOf` and `desired()` |
 | `src/runner/loop/state.ts` | `loadLoopState` fills `fn` (`functionOf`), `crew` (`crewOf`) and `crewMap` (`functionDefs`), and takes function seats back in (today it leaves them out, `isFunctionSeat`, so the shadow loop never mistakes the planner for the PO) |
-| `test/functions.test.ts` | `AWAITING_WORLD` empties; the fork's two "check 1" tests (behaviour to delivery, proof measured by Plania) and the verifier-write half of "check 3" come back |
+| `test/functions.test.ts` | the fork's two "check 1" tests (the loop's wants, from behaviour to delivery) |
+
+The verifier's `record_clip`, `record_walk_replay` and `repair_walk_step` are on its allow-list but not registered
+until El Probador's clips and the owner's walks land (`AWAITING_WORLD` in the test).
 
 ## Tests
 

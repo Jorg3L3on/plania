@@ -206,7 +206,7 @@ export const ERRORS = {
   // PLA-I84-1 (El mundo, docs/world.md): behaviours, hidden scenarios and the change's copies.
   WORLD_OFF: [409, "the project does not run with the world on (settings.world.on, the owner's setting); behaviours, scenarios and world copies are not used there"],
   WORLD_UNAVAILABLE: [409, "the change's copy could not be served, or its versions could not be read (detail: reason: no_branch, no_repo, no_capture, versions_unknown, world_busy (another change holds the machine's one world copy, held_by), machine_short (free_mb, min_free_mb), copy_failed (error), template_invalid; hint)"],
-  VERIFIER_ONLY: [403, "only a verifier run (the QA lane's run, role qa, by its own run token, on this project and ticket) writes hidden scenarios and reports on them (a report is a note; Plania runs the checks itself); every other caller is refused"],
+  VERIFIER_ONLY: [403, "only a verifier run (the QA lane's run, role qa, or the verifier function; by its own run token, on this project and ticket) writes hidden scenarios and reports on them (a report is a note; Plania runs the checks itself); every other caller is refused, and so is the run holding the ticket's claim (detail reason built_by_this_run)"],
   BEHAVIOUR_NOT_FOUND: [404, "no behaviour with that id on this ticket"],
   BEHAVIOUR_NOT_APPROVED: [409, "the behaviour is not approved by the owner (detail: state): scenarios are written only from approved behaviours"],
   SCENARIO_NOT_FOUND: [404, "no hidden scenario with that id in this project"],

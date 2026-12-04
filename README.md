@@ -771,7 +771,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `NOT_DELEGABLE` | 403 | answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored |
 | `SEAT_PROPOSAL_NOT_PO` | 403 | propose_seat: only the project's product owner proposes a seat; runs never create, change or retire seats |
 | `THREAD_FORBIDDEN` | 403 | thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member only its own project's (detail: thread, agent) |
-| `VERIFIER_ONLY` | 403 | only a verifier run (the QA lane's run, role qa, by its own run token, on this project and ticket) writes hidden scenarios and reports on them (a report is a note; Plania runs the checks itself); every other caller is refused |
+| `VERIFIER_ONLY` | 403 | only a verifier run (the QA lane's run, role qa, or the verifier function; by its own run token, on this project and ticket) writes hidden scenarios and reports on them (a report is a note; Plania runs the checks itself); every other caller is refused, and so is the run holding the ticket's claim (detail reason built_by_this_run) |
 | `WAIVE_VISUAL_FORBIDDEN` | 403 | waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result or ask the owner |
 | `AGENT_NOT_FOUND` | 404 | unknown roster slug (owner_agent or reports_to) |
 | `BEHAVIOUR_NOT_FOUND` | 404 | no behaviour with that id on this ticket |

@@ -9,8 +9,11 @@
 //     serving every tool;
 //   - check 3: the judge rule (judgeRefusal) and the QA lane, which ends with no verdict for a run it refuses;
 //   - check 4: a project left on the ten roles, or switched back, picks the same seats and starts the same command line.
-// Not here yet: the world's verifier writes and the loop's wants (fork "check 1" and the first half of "check 3"). They
-// need src/world/ and src/runner/loop/, which come with PLA-I84 and PLA-I85; the ticket's note lists each hook.
+//   - the world's verifier writes on the four functions: admission queues the verifier seat (not QA) for the hidden
+//     scenarios, the verifier writes them by its own token, and the worker holding the card, or any run holding it, is
+//     refused every verifier write, its report never stored (fork "check 3", first half).
+// Not here yet: the loop's wants on the four functions (fork "check 1"): they need the loop that takes the wakes
+// («El bucle manda»); the ticket's note lists that hook.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -55,10 +58,10 @@ const LEGACY = ["po-obra", "research-obra", "artist-obra", "taller-obra", "qa-ob
 const VERIFIER_TOOLS = ["write_scenario", "record_scenario_result", "record_clip", "record_walk_replay", "repair_walk_step"];
 // Tools that land, publish, change who works or what the owner decides: no function gets one.
 const NEVER = ["set_project", "set_env", "set_agent", "assign", "wake_agent", "create_company_project", "answer", "answer_delegated", "answer_consulta", "propose_seat", "waive_check", "batch"];
-// PLA-I86-1: the world's tools come with El mundo (PLA-I84: behaviours, the world, scenarios, walks, clips). Until that
-// code is on this branch the allow-lists name them and offeredTools leaves them out; once it lands, this set empties
-// (the note on PLA-I86-1 says so) and every allow-listed tool must be registered.
-const AWAITING_WORLD = new Set(["propose_behaviour", "list_behaviours", "open_world", "close_world", ...VERIFIER_TOOLS]);
+// PLA-I86-1: the verifier's clip and walk tools come with El Probador's clips and the owner's walks (PLA-I84's later
+// steps). Until that code is on this branch the allow-list names them and offeredTools leaves them out; once it lands,
+// this set empties and every allow-listed tool must be registered. The rest of the world's tools are registered now.
+const AWAITING_WORLD = new Set(["record_clip", "record_walk_replay", "repair_walk_step"]);
 
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
@@ -514,4 +517,99 @@ test("I86-1: migration 0083 runs a second time with no error and keeps the four 
   const agent = (await agentBySlug("taller-obra")).id;
   await assert.rejects(raw.query(`insert into agent_runs (agent_id, project_id, role, function, status, work_key) values ($1, $2, 'taller', 'builder', 'ok', 'general')`, [agent, pid]), /agent_runs_function_check/);
   assert.ok(TEST_DATABASE_URL.includes("plania_test_"), "never the plania database");
+});
+
+// ---- The world's verifier writes on the four functions (PLA-I86-1 hooks; El mundo, PLA-I84)
+
+async function call(c: Client, name: string, args: Json): Promise<Json> {
+  const r = (await c.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
+  const text = r.content[0]!.text;
+  let data: Json;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { __error: "INVALID_INPUT", __raw: text };
+  }
+  return r.isError ? { __error: data.error, __raw: text, ...data } : data;
+}
+
+test("I86-1 world: admission queues the verifier seat (not QA) for the hidden scenarios; the verifier writes them by its own token", async () => {
+  await endRuns();
+  await raw.query(`delete from agent_runs where project_id = $1`, [pid]);
+  const p0 = await projectRef();
+  await setProject(db, { project: "obra", version: p0.version, settings: { crew: "functions", sealed: { runs: "all" }, world: { on: true } } }, webCtx);
+  const made = (await writes.createTask(db, { project: "obra", key: "OBR-90", title: "Reservar una mesa", scope: "s", checks: ["c"], status: "Ready" } as never, webCtx)) as Json;
+  const key = (made.key ?? "OBR-90") as string;
+  const tid = (await raw.query(`select id from tasks where project_id = $1 and key = $2`, [pid, key])).rows[0].id as string;
+  await raw.query(`insert into behaviours (project_id, task_id, text, state, recorded_by) values ($1, $2, 'Cuando yo reservo una mesa, veo la confirmación con mi nombre', 'approved', '{}')`, [pid, tid]);
+
+  const { worldHolds } = await import("../src/world/admission.js");
+  const proj = (await db.query.projects.findFirst({ where: (x, { eq }) => eq(x.id, pid) }))!;
+  assert.equal(await worldHolds(db, proj, { lane: "work", taskKey: key, trigger: "event", role: "taller" }), true, "the build waits for the scenarios");
+  const v = (await raw.query(`select r.*, a.slug as agent_slug from agent_runs r join agents a on a.id = r.agent_id where r.project_id = $1 and r.task_key = $2`, [pid, key])).rows;
+  assert.deepEqual(v.map((r) => [r.agent_slug, r.function, r.role]), [["verifier-obra", "verifier", "qa"]]);
+  const verifierRun = v[0].id as string;
+  await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [verifierRun]);
+  const verifier = await mcpAs(verifierRun);
+  const b = (await call(verifier, "list_behaviours", { project: "obra", key })).behaviours[0] as Json;
+  const written = await call(verifier, "write_scenario", { project: "obra", key, behaviour_id: b.id, steps: ["Reservar para dos", "Abrir la confirmación"], check: "node check-reserva.js", actor: ACTOR });
+  assert.equal(written.__error, undefined, written.__raw);
+  await raw.query(`update agent_runs set status = 'ok', ended_at = now() where id = $1`, [verifierRun]);
+});
+
+test("I86-1 world check 3: the worker holding the card is refused every verifier write; so is a verifier run holding it; nothing it reports is stored", async () => {
+  const p = await projectRef();
+  const key = "OBR-90";
+  const tid = (await raw.query(`select id from tasks where project_id = $1 and key = $2`, [pid, key])).rows[0].id as string;
+  const scenarioId = (await raw.query(`select id from scenarios where task_id = $1`, [tid])).rows[0].id as string;
+  const behaviourId = (await raw.query(`select id from behaviours where task_id = $1`, [tid])).rows[0].id as string;
+  const holdCard = (runId: string, agent: string) =>
+    raw.query(`update tasks set status = 'In progress', owner = $2::jsonb, claimed_at = now(), lease_until = now() + interval '1 hour' where id = $1`, [tid, JSON.stringify({ agent, session_id: runSession(runId) })]);
+
+  // The worker: work queued for the ten roles' Taller goes to it; it runs and holds the card.
+  const out = (await enqueueWake(db, { agent: await agentBySlug("taller-obra"), project: p, taskKey: key, reason: "build it", trigger: "owner" })) as Json;
+  assert.equal(out.kind, "queued", JSON.stringify(out));
+  const workerRun = out.runId as string;
+  assert.deepEqual([(await runOf(workerRun)).agent_slug, (await runOf(workerRun)).function], ["worker-obra", "worker"]);
+  await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [workerRun]);
+  await holdCard(workerRun, "worker-obra");
+  const worker = await mcpAs(workerRun);
+  const seen = (await call(worker, "list_behaviours", { project: "obra", key })).behaviours[0] as Json;
+  assert.equal(JSON.stringify(seen).includes("check-reserva"), false, "the worker never reads the scenario");
+  const { callerOf } = await import("../src/world/records.js");
+  assert.equal((await callerOf(db, { identity: { runId: workerRun } })).kind, "worker", "a worker function never judges, whatever role it runs as");
+  // A worker run that runs as qa is still no verifier.
+  await raw.query(`update agent_runs set role = 'qa' where id = $1`, [workerRun]);
+  assert.equal((await callerOf(db, { identity: { runId: workerRun } })).kind, "worker");
+  await raw.query(`update agent_runs set role = 'taller' where id = $1`, [workerRun]);
+  const refused = async (c: Client, name: string, args: Json, reason?: string) => {
+    const r = await call(c, name, { project: "obra", ...args, actor: ACTOR });
+    assert.equal(r.__error, "VERIFIER_ONLY", `${name}: ${r.__raw}`);
+    if (reason) assert.equal(r.detail?.reason ?? r.reason, reason, r.__raw);
+  };
+  await refused(worker, "write_scenario", { key, behaviour_id: behaviourId, steps: ["x"], check: "true" });
+  await refused(worker, "record_scenario_result", { scenario_id: scenarioId, version: "new", commit: "b".repeat(40), passed: true });
+  await refused(worker, "record_scenario_result", { scenario_id: scenarioId, version: "old", commit: "a".repeat(40), passed: false });
+
+  // A verifier run whose session holds the card (it is building the ticket) is refused too: built_by_this_run.
+  const v2 = (await enqueueWake(db, { agent: await agentBySlug("qa-obra"), project: p, taskKey: key, reason: "prove it", trigger: "qa" })) as Json;
+  assert.equal(v2.kind, "queued", JSON.stringify(v2));
+  assert.equal((await runOf(v2.runId)).function, "verifier");
+  await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [v2.runId]);
+  await holdCard(v2.runId, "verifier-obra");
+  const holder = await mcpAs(v2.runId);
+  assert.equal((await callerOf(db, { identity: { runId: v2.runId } })).kind, "verifier");
+  await refused(holder, "write_scenario", { key, behaviour_id: behaviourId, steps: ["x"], check: "true" }, "built_by_this_run");
+  await refused(holder, "record_scenario_result", { scenario_id: scenarioId, version: "new", commit: "b".repeat(40), passed: true }, "built_by_this_run");
+
+  // Nothing a refused caller sent was stored: one scenario (the verifier's), no result at all.
+  assert.equal((await raw.query(`select count(*)::int as n from scenarios where task_id = $1`, [tid])).rows[0].n, 1);
+  assert.equal((await raw.query(`select count(*)::int as n from scenario_results where scenario_id = $1`, [scenarioId])).rows[0].n, 0);
+
+  await endRuns();
+  await raw.query(`update tasks set status = 'Ready', owner = null, claimed_at = null, lease_until = null where id = $1`, [tid]);
+  const p2 = await projectRef();
+  await setProject(db, { project: "obra", version: p2.version, settings: { world: { on: false } } }, webCtx);
+  const p3 = await projectRef();
+  await setProject(db, { project: "obra", version: p3.version, settings: { sealed: { runs: "off" } } }, webCtx);
 });

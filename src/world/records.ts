@@ -12,8 +12,9 @@
 //              behaviours reaches In review only when each one has a proven scenario (assertScenarioProof).
 //
 // Who the caller is comes from the server, never from what the caller says: callerOf reads the run token behind the
-// MCP connection (src/auth/tokens.ts, identity.runId). Only a live run of role qa on this project (the QA lane's seat, the
-// verifier of docs/sealed-runs.md) is a verifier. The owner is the screen's cookie (human). Everyone else, agent tokens,
+// MCP connection (src/auth/tokens.ts, identity.runId). Only a live run the judge rule names a verifier (src/runner/judge.ts:
+// on the four functions the verifier function; on the ten roles a run of role qa, the QA lane's seat, the verifier of
+// docs/sealed-runs.md) is a verifier, and never the run whose session holds the ticket's claim (PLA-I86-1). The owner is the screen's cookie (human). Everyone else, agent tokens,
 // other runs and connections with no token alike, is a worker for what they may read.
 import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
@@ -26,6 +27,7 @@ import { and, asc, eq, notExists, sql } from "drizzle-orm";
 import { agentRuns, behaviours, scenarioResults, scenarios, tasks } from "../db/schema.js";
 import { worldOn } from "./settings.js";
 import { ST } from "../state/status.js";
+import { holdsClaim, judgesAsVerifier } from "../runner/judge.js";
 
 export const BEHAVIOUR_TEXT_MAX = 500;
 export const SCENARIO_STEPS_MAX = 20;
@@ -44,7 +46,8 @@ export async function callerOf(db: Q, input: { human?: boolean; identity?: Pick<
   const runId = input.identity?.runId;
   if (!runId || !UUID.test(runId)) return { kind: "worker" };
   const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId)).limit(1);
-  if (!run || !["starting", "running"].includes(run.status) || run.role !== "qa" || run.trigger === "trial" || run.lane !== "work") return { kind: "worker" };
+  // PLA-I86-1: the judge rule, not the role alone: a worker function never judges, whatever role it runs as.
+  if (!run || !["starting", "running"].includes(run.status) || !judgesAsVerifier(run) || run.trigger === "trial" || run.lane !== "work") return { kind: "worker" };
   return { kind: "verifier", runId: run.id, projectId: run.projectId, taskKey: run.taskKey };
 }
 
@@ -52,6 +55,10 @@ export async function callerOf(db: Q, input: { human?: boolean; identity?: Pick<
 function verifierFor(caller: Caller, p: Project, t: Task): Extract<Caller, { kind: "verifier" }> {
   if (caller.kind !== "verifier" || caller.projectId !== p.id || (caller.taskKey !== null && caller.taskKey !== t.key)) {
     throw new ToolError("VERIFIER_ONLY", { key: t.key, hint: "hidden scenarios are written and judged by the QA lane's own run; build to the behaviours instead (list_behaviours)" });
+  }
+  // PLA-I86-1: the run that holds the ticket's claim is building it, so it never writes or judges its scenarios.
+  if (holdsClaim(caller.runId, t)) {
+    throw new ToolError("VERIFIER_ONLY", { key: t.key, reason: "built_by_this_run", hint: "the run building this ticket never writes or judges its hidden scenarios; a verifier run that did not build it does" });
   }
   return caller;
 }
