@@ -3251,3 +3251,17 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 /* PLA-I84-3: «Grabar mi recorrido» on the delivery card (components/corriente/recorrido.tsx). */
 .cor-walk { margin-top: 12px; display: grid; gap: 6px; }
 .cor-walk-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+
+/* PLA-I84-4: Video de prueba on the delivery card (components/corriente/video-prueba.tsx): old (left) beside new
+   (right). Outside the phone block on purpose: the pair stays side by side and shrinks with the card. */
+.cor-clip { margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cor-clip-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.cor-clip [data-side] { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cor-clip img { display: block; width: 100%; height: auto; border-radius: 6px; background: #1c1c22; }
+.cor-clip-side { font-size: 11px; }
+.cor-clip-side.bad { color: var(--cor-red); }
+.cor-clip-side.ok { color: var(--cor-green); }
+.cor-clip figcaption { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.cor-clip-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 12.5px; }
+.cor-clip-missing { margin: 6px 0 0; color: var(--cor-muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .cor-clip img { transition: none; } }
