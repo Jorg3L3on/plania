@@ -51,9 +51,10 @@ async function call(name: string, args: Json, actor: Json = PO): Promise<Json> {
 const version = async (project: string, key: string) => (await call("get_task", { project, key, view: "summary" })).version as number;
 const count = async (table: string, where = "true") => Number((await raw.query(`select count(*)::int as n from ${table} where ${where}`)).rows[0].n);
 
-// The plan: four projects with their teams and runs not paused, an initiative per 20 tickets, tickets that went every
+// The plan: the test database's projects with their teams and runs not paused, an initiative per 20 tickets, tickets that went every
 // way a real plan's go (landed, in review, sent back, ready, backlog, claimed), with notes, comments and results.
-const projects = ["micasa", "workia", "filmia", "zigzag"];
+const projects = (await raw.query(`select slug from projects order by slug`)).rows.map((r) => r.slug as string);
+if (!projects.length) throw new Error("the test database has no projects");
 const t0 = performance.now();
 for (const slug of projects) {
   const { id } = (await raw.query(`update projects set runs_paused = false where slug = $1 returning id`, [slug])).rows[0];
