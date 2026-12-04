@@ -18,6 +18,7 @@ import { ToolError } from "../mcp/errors.js";
 import { answer } from "../mcp/questions.js";
 import { releaseGh } from "../mcp/release-ship.js";
 import { SYSTEM_ACTOR, webCtx, writeTx } from "../mcp/tx.js";
+import { emitDomainEvent } from "../store/domain-events.js";
 import { setTask } from "../mcp/writes.js";
 import { enqueueWake } from "../runner/events.js";
 import { queueRetro } from "../runner/retro.js";
@@ -168,8 +169,10 @@ async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: Accep
     const auto = by === "auto";
     const [pass] = auto ? await db.select({ id: results.id }).from(results).where(and(eq(results.taskId, t.id), eq(results.verdict, "pass"))).orderBy(desc(results.createdAt)).limit(1) : [];
     const ctx = auto ? { actor: SYSTEM_ACTOR, system: true, tool: "auto.accept" } : { ...webCtx, tool: "screen.thread_merge" };
-    await writeTx(db, project, ctx, async (_tx, emit) => {
+    await writeTx(db, project, ctx, async (tx, emit) => {
       await emit("pr.merged", { id: t.id, key: t.key }, { number: Number(number), url: after.url || view.url, base, merge_sha: sha, by, message_id: msg.id, ...(auto ? { evidence_id: pass?.id ?? null } : {}) });
+      // PLA-I83-4 (fork PLA-I3-3): the accept is a fact only this writer knows; it commits with pr.merged.
+      await emitDomainEvent(tx, { type: "change.accepted", projectId: project.id, taskKey: t.key, payload: { by, pr: Number(number), url: after.url || view.url, merge_sha: sha } });
     });
     await mergedNow(db, project, t, { repo: repo!, number: Number(number), url: after.url || view.url, sha });
     return record(db, msg, { action: "aceptar", at: new Date().toISOString(), result: { merged: true, pr: url, base, sha, ticket: t.key, ...(auto ? { by: "auto" } : {}) } });

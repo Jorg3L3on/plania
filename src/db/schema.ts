@@ -1,9 +1,11 @@
 import { sql } from "drizzle-orm";
 import type { CustomSpec, McpTally, ToolsSnapshot } from "../runner/conexiones.js";
+import type { DomainEventType } from "../store/domain-events.js";
 import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -1190,6 +1192,41 @@ export const agentRuns = pgTable(
 );
 
 export type AgentRun = typeof agentRuns.$inferSelect;
+
+// PLA-I83-4: a transaction id (Postgres xid8, 13+). Read and written as its decimal text.
+const xid8 = customType<{ data: string; driverData: string }>({ dataType: () => "xid8" });
+
+// PLA-I83-4 (fork PLA-I3-3): domain events, the facts Plania 2's loop reads (a run started, a change was delivered...).
+// Unlike `events` (the per-tool activity log the screen and the digest read), each one names something that happened
+// to the product's work, from a typed list (src/store/domain-events.ts). A domain event is a row like any other, so it
+// commits in the same transaction as the rows it explains: a crash cannot keep one without the other. Rows are also
+// written by the row triggers on agent_runs and tasks in migration 0080 (Drizzle does not describe triggers). seq rises
+// with every event; xid is the writing transaction, and a reader resumes at (xid, seq) below the safe horizon
+// (readDomainEventsSince), never by seq alone. Nothing is filled in for the past.
+export const domainEvents = pgTable(
+  "domain_events",
+  {
+    seq: bigint("seq", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    // null: the write belonged to no project.
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    type: text("type").$type<DomainEventType>().notNull(),
+    taskKey: text("task_key"),
+    runId: uuid("run_id"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    xid: xid8("xid").notNull().default(sql`pg_current_xact_id()`),
+  },
+  (t) => [
+    index("domain_events_project_idx").on(t.projectId, t.seq),
+    index("domain_events_type_idx").on(t.type, t.seq),
+    index("domain_events_xid_idx").on(t.xid, t.seq),
+    check(
+      "domain_events_type_check",
+      sql`${t.type} in ('change.approved', 'run.wanted', 'run.started', 'run.ended', 'scenario.passed', 'scenario.failed', 'change.delivered', 'change.accepted', 'change.landed')`,
+    ),
+  ],
+);
+export type DomainEventRow = typeof domainEvents.$inferSelect;
 // PLA-I67-6: trial is the owner's «Probar» of a skill on a past delivery (src/runner/trial.ts).
 export const RUN_TRIGGERS = ["event", "owner", "cadence", "consulta", "retry", "qa", "brief", "trial"] as const;
 export type RunTrigger = (typeof RUN_TRIGGERS)[number];
