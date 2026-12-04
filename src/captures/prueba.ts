@@ -745,6 +745,25 @@ export async function reiniciar(db: Db, slug: string, opts: { stills?: boolean }
   return r;
 }
 
+// PLA-261: the start copy ran the branch's head as it was when it was turned on; a change accepted into that branch
+// afterwards was not in it, so Inicio and «Lo que ya se aceptó» showed the old app. A merge into the branch the copy
+// runs re-makes it at the new head, once and in the background (the card says «Encendiendo» meanwhile). A copy pinned
+// to a commit, made blank, started by El mundo, started outside Plania, failed, still starting or stopping is left.
+const refreshing = new Set<string>();
+export function refreshAfterMerge(db: Db, slug: string, base: string, sha?: string | null): Promise<PruebaRead | null> {
+  const c = copies.get(slug);
+  if (!c || !c.managed || c.lane !== "sandbox" || c.ref !== base || c.at || c.world || c.blank || c.stopping) return Promise.resolve(null);
+  if (c.phase === "failed" || c.phase === "starting" || refreshing.has(slug)) return Promise.resolve(null);
+  if (sha && c.commit === sha) return Promise.resolve(null);
+  refreshing.add(slug);
+  return reiniciar(db, slug, { stills: c.stills })
+    .catch((e) => {
+      console.log(`[prueba] ${slug}: no refresh after the merge: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    })
+    .finally(() => refreshing.delete(slug));
+}
+
 // ---- Volver a tomar (Reintentar on a capture error)
 
 // Takes the stills again from whatever serves the app: Plania's copy when it is on, else settings.capture.port.

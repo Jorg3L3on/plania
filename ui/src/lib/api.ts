@@ -535,7 +535,7 @@ export type ConsultaView = {
   /** PLA-69: why a queued question waits, when the runner holds it. */
   held?: string | null;
 };
-export type AskResult = { key: string; title: string; po: string; mode?: AskMode; consulta?: string; wake: "queued" | "busy" | "off"; woke: { woke: boolean; reason: string; ticket: string | null; summary: string } | null };
+export type AskResult = { key: string; title: string; po: string; mode?: AskMode; consulta?: string; wake: "queued" | "busy" | "off"; woke: { woke: boolean; reason: string; ticket: string | null; summary: string } | null; hold?: "no_goal" };
 // PLA-I54-1: one of the owner's ideas taking shape, a capsule in the floor's tube (src/api/company-pedidos.ts).
 export type PedidoStop = "buzon" | "entendido" | "investigacion" | "diseno" | "plan" | "lista";
 export type PedidoState = "espera" | "trabajando" | "quieta" | "cola" | "valvula";
@@ -863,6 +863,8 @@ export type DecisionPlan = {
   questions?: PlanQuestion[];
   checklist?: string[];
   later_at?: string | null;
+  // PLA-259: with El mundo on, how the owner will know it works (absent when the project does not use it).
+  behaviours?: { id: string; text: string }[];
 };
 export type DecisionEvidence = { verdict: string; kind: string; cite: string; pass: number | null; fail: number | null; at: string };
 export type DecisionLink = { kind: "doc" | "pr" | "ticket" | "idea"; ref: string; title: string };
@@ -936,7 +938,7 @@ export type Decision = {
 };
 export type DecisionAsker = { agent: string; role: string };
 export type Marca = { vista: string; side: "antes" | "despues"; width: "desktop" | "phone"; x: number; y: number; note: string };
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[] };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; behaviours?: { id?: string; text: string }[] };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
 export type OrgCompany = {

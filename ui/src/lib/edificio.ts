@@ -252,6 +252,8 @@ export function askedLine(r: AskResult, project?: string, language: Language = g
   // PLA-I57-1: a question creates nothing; the answer comes back in Pedir's side page.
   if (r.mode === "pregunta") return r.wake === "queued" ? w.questionQueued(Who) : w.questionBusy(Who);
   // PLA-I54-1: Darle forma lands in the tube, not on the board.
+  // PLA-258: no goal, no run: say what it waits for instead of promising a start.
+  if (r.hold === "no_goal") return w.waitsGoal(toWho);
   if (r.mode === "forma") return r.wake === "queued" ? w.formaQueued(ideaName(r.title), who) : w.formaLater(ideaName(r.title), who);
   if (r.woke?.woke) return w.wokeNow(toWho);
   if (r.woke) return w.woke(toWho, r.woke.reason === "busy" ? w.wokeBusy : r.woke.reason === "starting" ? w.wokeStarting : r.woke.reason === "queued" ? w.wokeQueued : w.wokeTurn);

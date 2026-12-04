@@ -11,6 +11,7 @@
 //   PUT  /api/company/projects/:slug/options {plan_approval?, preview_url?}
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ownerName } from "../owner.js";
+import { projectGoal } from "../runner/hold.js";
 import { defineWords, say } from "../words.js";
 import { placeEn } from "./places.js";
 import type { Db } from "../db/client.js";
@@ -124,7 +125,8 @@ export const ORDER_WORDS = defineWords({
 // PLA-I54-1: mode forma makes an idea for the PO to shape (company-pedidos.ts); ya is the Ready ticket plus the wake.
 export type AskMode = "forma" | "ya" | "pregunta";
 // PLA-I57-1: mode pregunta keeps a question (consulta) and creates no task: key is "" and consulta is its id.
-export type AskResult = { key: string; title: string; po: string; mode: AskMode; wake: "queued" | "busy" | "off"; woke: WakeOutcome | null; consulta?: string };
+// hold (PLA-258): why the PO will not start on it yet, when that is already known (no_goal: the project has no goal).
+export type AskResult = { key: string; title: string; po: string; mode: AskMode; wake: "queued" | "busy" | "off"; woke: WakeOutcome | null; consulta?: string; hold?: "no_goal" };
 
 // A Ready ticket owned by the project's PO, origin owner; the event hook queues the PO's wake in the same
 // write. wake says what happened: queued (on this ticket), busy (the PO already has a run), off (no wakes).
@@ -181,11 +183,15 @@ export async function askPo(db: Db, slug: string, text: string, opts: { kind?: O
   // PLA-I57-1: «Pedirlo» from an answer: the answer travels with the request.
   const note = opts.consulta ? await answerNote(db, g.project.id, opts.consulta) : null;
   if (note) text = `${text}\n\n---\n${note}`.slice(0, 3800);
+  // PLA-258: the PO does not run while its project has no goal (src/runner/hold.ts); the answer says so instead of
+  // promising a start. The request is kept, and setting the goal wakes the PO on it (the loop, rule discharged).
+  const noGoal = !(await projectGoal(db, g.project.id));
   if (opts.mode === "forma") {
     const made = await createPoIdea(db, g.project.slug, g.po, text);
-    return { key: made.key, title: made.title, po: g.po.slug, mode: "forma", wake: made.wake, woke: null };
+    return { key: made.key, title: made.title, po: g.po.slug, mode: "forma", wake: made.wake, woke: null, ...(noGoal ? { hold: "no_goal" as const } : {}) };
   }
   const made = await createPoTicket(db, g.project, g.po, text, "Compañía", opts.kind ?? null);
+  if (noGoal) return { key: made.key, title: made.title, po: g.po.slug, mode: "ya", wake: made.wake, woke: opts.now || opts.mode === "ya" ? { woke: false, reason: "no_goal", ticket: made.key, summary: "" } : null, hold: "no_goal" };
   // NEWPROJ-5: the answer leaves as soon as the ticket exists. Starting the PO's run (a worktree, the prompt, the
   // process) took eleven seconds in the new-project trial, and a run that cannot start ends on its own run row, which
   // the step's row on the project page reads. The wake itself is the same call as before, only not awaited here.

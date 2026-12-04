@@ -304,6 +304,48 @@ export async function decideBehaviour(db: Db, input: { project: string; key: str
   });
 }
 
+/** PLA-259: the behaviours recorded on an order (not retired), for the plan card. */
+export async function orderBehaviours(db: Q, projectId: string, orderKey: string): Promise<{ id: string; text: string }[]> {
+  const [t] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.key, orderKey))).limit(1);
+  if (!t) return [];
+  const rows = await db.select().from(behaviours).where(eq(behaviours.taskId, t.id)).orderBy(asc(behaviours.createdAt));
+  return rows.filter((b) => b.state !== "retired").map((b) => ({ id: b.id, text: b.text }));
+}
+
+/**
+ * PLA-259, the owner's «Empezar» on a plan: the behaviours he kept move from the order to the step that ends the plan,
+ * approved, in one write. items is the card as he left it (an id keeps and may reword one, no id adds one, an empty
+ * text or a missing id retires it); without items every recorded one is kept as written. Never reachable from MCP.
+ */
+export async function adoptBehaviours(db: Db, input: { project: string; from: string; to: string; items?: { id?: string; text: string }[] }, ctx: Ctx) {
+  if (!ctx.human) throw new ToolError("VERIFIER_ONLY", { hint: "only the owner's screen approves a behaviour" });
+  const p = await findProject(db, input.project);
+  requireWorld(p);
+  return writeTx(db, p, ctx, async (tx, emit) => {
+    const from = await requireTask(tx, p.id, input.from);
+    const to = await requireTask(tx, p.id, input.to);
+    const had = (await tx.select().from(behaviours).where(eq(behaviours.taskId, from.id))).filter((b) => b.state !== "retired");
+    const items = (input.items ?? had.map((b) => ({ id: b.id, text: b.text }))).map((x) => ({ id: x.id, text: x.text.trim() }));
+    const at = new Date();
+    const kept: string[] = [];
+    for (const item of items) {
+      if (!item.text) continue;
+      const text = cleanText(item.text, BEHAVIOUR_TEXT_MAX, "text");
+      const old = item.id ? had.find((b) => b.id === item.id) : undefined;
+      const [row] = old
+        ? await tx.update(behaviours).set({ taskId: to.id, text, state: "approved", approvedAt: at, updatedAt: at }).where(eq(behaviours.id, old.id)).returning()
+        : await tx.insert(behaviours).values({ projectId: p.id, taskId: to.id, text, state: "approved", recordedBy: ctx.actor, approvedAt: at, createdAt: at, updatedAt: at }).returning();
+      kept.push(row!.id);
+      await emit("behaviour.approved", { id: to.id, key: to.key }, { behaviour_id: row!.id, from: from.key });
+    }
+    for (const b of had.filter((x) => !kept.includes(x.id))) {
+      await tx.update(behaviours).set({ state: "retired", updatedAt: at }).where(eq(behaviours.id, b.id));
+      await emit("behaviour.retired", { id: from.id, key: from.key }, { behaviour_id: b.id });
+    }
+    return { key: to.key, approved: kept };
+  });
+}
+
 export type ScenarioInput = { project: string; key: string; behaviour_id: string; steps: string[]; check: string };
 
 /** A verifier writes one hidden scenario from an approved behaviour. */
@@ -410,7 +452,16 @@ export async function worldBlock(db: Q, input: { project: Pick<Project, "id" | "
   if (!input.taskKey || !worldOn(input.project.settings)) return null;
   const [t] = await db.select().from(tasks).where(and(eq(tasks.projectId, input.project.id), eq(tasks.key, input.taskKey))).limit(1);
   if (!t) return null;
-  const approved = views(await loadFor(db, t.id), false).filter((b) => b.state === "approved");
+  const all = views(await loadFor(db, t.id), false);
+  // PLA-259: the PO answering one of the owner's orders records how he will know it works, before the plan, so the plan
+  // card shows it and «Empezar» approves it. Without it El mundo never starts from the screen.
+  if (input.role === "product-owner" && t.origin === "owner" && t.kind === "ticket" && !all.some((b) => b.state !== "retired")) {
+    return [
+      "# El mundo is on for this project",
+      `Before you propose the plan for this order, record how the owner will know it works: propose_behaviour {project: "${input.project.slug}", key: "${t.key}", text}. One sentence from his own request, in his language, as what he does and what he then sees («Cuando abro …, veo …»). Never add what he did not ask for. The plan card shows it to him; «Empezar» approves it, and hidden scenarios check it before the build starts.`,
+    ].join("\n");
+  }
+  const approved = all.filter((b) => b.state === "approved");
   if (!approved.length) return null;
   if (input.role === "qa") {
     return [

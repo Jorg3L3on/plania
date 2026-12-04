@@ -34,6 +34,8 @@ import { setCheck } from "../mcp/checks.js";
 import { headFor, resultShape } from "../mcp/evidence.js";
 import { DISMISSED_ANSWER, answer } from "../mcp/questions.js";
 import { webCtx } from "../mcp/tx.js";
+import { adoptBehaviours, orderBehaviours } from "../world/records.js";
+import { worldOn } from "../world/settings.js";
 import { setTask } from "../mcp/writes.js";
 import { loadSettings, roleOf } from "../runner/limits.js";
 import { agentOfActor, enqueueWake, eventWakesEnabled, serviceAgent } from "../runner/events.js";
@@ -200,6 +202,9 @@ export type DecisionPlan = {
   questions?: PlanQuestion[];
   checklist?: string[];
   later_at?: string | null;
+  // PLA-259: with El mundo on, how the owner will know it works: the behaviours recorded on the order (not retired).
+  // Absent when the project does not use El mundo.
+  behaviours?: { id: string; text: string }[];
 };
 // PLA-I36-10: the latest result of the work, how many files changed, and whether accepting is held.
 export type DecisionEvidence = { verdict: string; kind: string; cite: string; pass: number | null; fail: number | null; at: string };
@@ -524,6 +529,7 @@ async function proposalRows(db: Db, since: Date, slugById: Map<string, Project>)
               needs_approval: data.needs_approval,
               created: data.created,
               ...(isLegPlan(data) ? { leg: await legRef(db, p.id, data.leg!), questions: data.questions ?? [], checklist: data.checklist ?? [], later_at: data.later_at ?? null } : {}),
+              ...(worldOn(p.settings) ? { behaviours: await orderBehaviours(db, p.id, data.order!) } : {}),
             }
           : null,
         asker: await authorOf(db, m),
@@ -807,7 +813,7 @@ export async function decisionsRead(db: Db, now = new Date(), inboxed?: Map<stri
 
 // ---- acting
 
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown; behaviours?: { id?: string; text: string }[] };
 export type DecisionRefusal = { error: string; status: 400 | 404 | 409; hint: string; [k: string]: unknown };
 export type DecisionDone = { ok: true; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 
@@ -944,6 +950,9 @@ async function actOnPlan(db: Db, id: string, m: typeof threadMessages.$inferSele
     if (input.action === "empezar") {
       const created = await makeSteps(db, p.slug, data, ctx);
       await db.update(threadMessages).set({ proposal: { ...data, created } }).where(eq(threadMessages.id, m.id));
+      // PLA-259: with El mundo on, the behaviours the owner kept are approved on the plan's last step before anything
+      // wakes, so the verifier writes the hidden scenarios first (rule scenarios-first) and the build waits for them.
+      if (worldOn(p.settings) && data.order && created.length) await adoptBehaviours(db, { project: p.slug, from: data.order, to: created[created.length - 1]!, items: input.behaviours }, ctx);
       await wakeFirstStep(db, p, data, created);
       if (order) await setTask(db, { project: p.slug, key: order.key, note: say(DECISION_WORDS).approvedPlan(created.join(", ")) } as never, ctx);
       await postMessage(db, ref, { author: OWNER_AUTHOR, body: say(DECISION_WORDS).goAhead }, ctx);
@@ -1026,6 +1035,8 @@ async function actOnLegPlan(db: Db, id: string, m: typeof threadMessages.$inferS
       const kept: ProposalData = { ...data, answers, checklist: list, later_at: null };
       const created = await makeSteps(db, p.slug, kept, ctx);
       await db.update(threadMessages).set({ proposal: { ...kept, created } }).where(eq(threadMessages.id, m.id));
+      // PLA-259: the behaviours go to the leg's last step, approved, before the order closes.
+      if (worldOn(p.settings) && data.order && created.length) await adoptBehaviours(db, { project: p.slug, from: data.order, to: created[created.length - 1]!, items: input.behaviours }, ctx);
       // The route stands on this leg now, unless another Active leg still has open steps (then it waits its turn).
       const busy = await db.execute<{ n: number }>(sql`
         select count(*)::int as n from ${tasks} t join ${tasks} i on i.id = t.parent_id
