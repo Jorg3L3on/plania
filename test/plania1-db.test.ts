@@ -40,8 +40,10 @@ const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "008
 // El resto's own (PLA-I86-1 function runs, PLA-I86-10 level landings, PLA-I86-4 night missions, PLA-I86-3 sketches,
 // PLA-I86-5 deliberations): each new El resto migration is added here, so the fixture's main still has exactly these
 // pending.
-const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_night_missions.sql", "0090_sketches.sql", "0092_deliberations.sql"];
+const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_night_missions.sql", "0090_sketches.sql", "0091_owner_screen.sql", "0092_deliberations.sql", "0093_simulated_users.sql"];
 const PENDING = [...MUNDO, ...RESTO].sort();
+// PLA-I86-9: El resto's tables (Plania 2 D), empty on main's data until its parts write.
+const RESTO_TABLES = ["level_landings", "night_missions", "sketch_rounds", "sketches", "what_happens", "deliberations", "deliberation_runs", "simulated_users", "simulated_user_results"];
 const WORLD_TABLES = ["behaviours", "scenarios", "scenario_results", "walks", "walk_replays", "walk_repairs", "scenario_clips"];
 const A = { agent: "Claude Code", session_id: "p2-session", machine: "mac", model: "test" };
 
@@ -147,6 +149,17 @@ test("PLA-I84-5: El mundo's tables start empty and no project has the world on",
   assert.deepEqual(on.rows, []);
   const cols = await raw.query(`select table_name, column_default from information_schema.columns where column_name in ('by', 'source') and table_name in ('scenario_results', 'walk_replays', 'scenario_clips') order by table_name`);
   assert.deepEqual(cols.rows.map((r) => [r.table_name, r.column_default]), [["scenario_clips", "'plania'::text"], ["scenario_results", "'verifier'::text"], ["walk_replays", "'plania'::text"]]);
+});
+
+test("PLA-I86-9: El resto's tables start empty, its new columns read as defaults, and the screen setting is Compañía", async () => {
+  for (const t of RESTO_TABLES) assert.equal((await raw.query(`select count(*)::int as n from "${t}"`)).rows[0].n, 0, t);
+  assert.equal((await raw.query(`select count(*)::int as n from agent_runs where "function" is not null`)).rows[0].n, 0, "no run has a function");
+  assert.ok((await raw.query(`select count(*)::int as n from agent_runs`)).rows[0].n > 0, "main's runs are there");
+  assert.equal((await raw.query(`select count(*)::int as n from owner_profile where screen is not null`)).rows[0].n, 0);
+  assert.equal((await raw.query(`select count(*)::int as n from projects where settings ? 'crew' or settings ? 'asking'`)).rows[0].n, 0, "no project on the functions or the asking levels");
+  const r = await get("/api/screen/setting");
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { screen: "compania" });
 });
 
 test("PLA-I83-8: the screen reads main's data", async () => {
@@ -379,6 +392,41 @@ test("PLA-I85-2: the loop writes its rows on main's data: a run it queued, run.w
   } finally {
     await close();
   }
+});
+
+// PLA-I86-9: one row of each kind only El resto writes, on main's data, before the dump: the back check reads them
+// under main's code (test/fixtures/plania1-back.check.ts, «El resto's rows»).
+test("PLA-I86-9: El resto writes its rows on main's data: a function run, a sketch run and round, a simulated user, a night mission, a deliberation, a landing, the new screen", async () => {
+  const p = (await raw.query(`select id from projects where slug = 'workia'`)).rows[0].id as string;
+  const t = (await raw.query(`select id, key from tasks where key = $1`, [K.working])).rows[0] as { id: string; key: string };
+  const agent = (await raw.query(`select id from agents order by created_at limit 1`)).rows[0].id as string;
+  const run = async (lane: string, work: string, fn: string | null) =>
+    (
+      await raw.query(
+        `insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, lane, "function", queued_at, started_at, ended_at)
+         values ($1, $2, 'taller', 'ok', 'r', $3, $4, 'event', $5, $6, now() - interval '9 minutes', now() - interval '8 minutes', now() - interval '7 minutes') returning id`,
+        [agent, p, t.key, work, lane, fn],
+      )
+    ).rows[0].id as string;
+  await run("work", `task:${t.key}`, "worker");
+  const sketchRun = await run("sketch", `sketch:${t.key}:1`, "worker");
+  const round = (await raw.query(`insert into sketch_rounds (project_id, task_id, task_key, count) values ($1, $2, $3, 1) returning id`, [p, t.id, t.key])).rows[0].id;
+  await raw.query(`insert into sketches (project_id, round_id, task_key, n, angle, branch, run_id) values ($1, $2, $3, 1, 'a', 'plania/sketch-a', $4)`, [p, round, t.key, sketchRun]);
+  await raw.query(`insert into what_happens (project_id, task_id, task_key, kind, changes, worst_case, undo) values ($1, $2, $3, 'code', 'Cambia el total.', 'Un total mal sumado.', 'Revertir el cambio.')`, [p, t.id, t.key]);
+  const user = (await raw.query(`insert into simulated_users (project_id, task_id, goal, steps) values ($1, $2, 'Guardar un pedido', '["abre","guarda"]') returning id`, [p, t.id])).rows[0].id;
+  const simRun = await run("work", `simuser:${user}`, "verifier");
+  await raw.query(`insert into simulated_user_results (project_id, user_id, run_id, reached) values ($1, $2, $3, true)`, [p, user, simRun]);
+  await raw.query(`insert into night_missions (project_id, task_id, task_key) values ($1, $2, $3)`, [p, t.id, t.key]);
+  await raw.query(
+    `insert into deliberations (project_id, task_id, task_key, question, via, requested_by, status) values ($1, $2, $3, '¿Cobramos antes?', 'screen', '{"agent":"owner","session_id":"p1"}', 'failed')`,
+    [p, t.id, t.key],
+  );
+  await raw.query(`insert into level_landings (project_id, task_id, task_key, kind, pr_url) values ($1, $2, $3, 'code', 'https://example.com/pull/1')`, [p, t.id, t.key]);
+  await raw.query(`insert into owner_profile (id, screen) values (1, 'nueva') on conflict (id) do update set screen = 'nueva'`);
+  for (const tb of RESTO_TABLES.filter((x) => x !== "deliberation_runs")) assert.ok((await raw.query(`select count(*)::int as n from "${tb}"`)).rows[0].n > 0, tb);
+  // This branch's own reads keep working on them.
+  for (const path of ["/api/projects/workia", `/api/projects/workia/tasks/${t.key}`, "/api/screen/setting"]) assert.equal((await get(path)).status, 200, path);
+  assert.equal((await call("get_task", { project: "workia", key: t.key })).__error, undefined);
 });
 
 test("PLA-I83-8: the dump for the back check (PLANIA_KEEP_P1_DUMP=1)", () => {
