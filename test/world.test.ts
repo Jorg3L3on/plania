@@ -244,6 +244,15 @@ test("I84-1 check 6: an approved behaviour holds the worker (held scenarios) and
   const taller = await agentId("taller-tienda");
   const qa = await qaId();
   assert.equal(await records.scenariosPending(db, await project(), await taskId()), true);
+  // The loop in shadow wants the verifier on the ticket instead of its worker (rule scenarios-first), and it is the
+  // verifier's turn.
+  const { loadLoopState } = await import("../src/runner/loop/state.js");
+  const loop = await import("../src/runner/loop/model.js");
+  const state = await loadLoopState(db, new Date());
+  const lt = state.tasks.find((x) => x.key === KEY)!;
+  assert.equal(lt.scenariosPending, true);
+  assert.deepEqual(loop.desired(state).filter((w) => w.taskKey === KEY).map((w) => [w.rule, w.agentId]), [["scenarios-first", qa]]);
+  assert.equal(loop.turnOf(state, lt), null, "the verifier's turn, not the owner's");
   const run = (await q(`insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, lane) values ($1, $2, 'taller', 'queued', 'q', $3, $4, 'event', 'work') returning id`, [taller, pid, KEY, `task:${KEY}`]))[0]!.id as string;
   const r = await runner.admit(db, new Date(), runDeps() as never);
   assert.deepEqual(r.outcomes.get(run), { kind: "held", code: "scenarios", summary: "queued: hidden scenarios first" });
@@ -267,6 +276,8 @@ test("I84-1 check 6: a project without the world, and a ticket with no behaviour
   assert.equal(await records.scenariosPending(db, await project(), await taskId("TND-10")), false);
   await setSettings(baseSettings({ on: false }));
   assert.equal(await records.scenariosPending(db, await project(), await taskId()), false);
+  const { loadLoopState } = await import("../src/runner/loop/state.js");
+  assert.equal((await loadLoopState(db, new Date())).tasks.find((x) => x.key === KEY)!.scenariosPending, undefined, "the loop reads nothing of the world when it is off");
   const { worldHolds } = await import("../src/world/admission.js");
   assert.equal(await worldHolds(db, await project(), { lane: "work", taskKey: KEY, trigger: "event", role: "taller" }), false);
   await setSettings(baseSettings());

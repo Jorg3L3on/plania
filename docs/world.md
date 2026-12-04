@@ -74,9 +74,10 @@ Two pieces express the order as a state condition. Neither uses the wake table.
   - On the first hold it queues the project's verifier seat (role qa) for the ticket. It queues it only once for each
     approval, so a verifier that ended without writing becomes a card for the owner instead of looping.
   - Once every approved behaviour has a scenario, the worker is admitted as before.
-- **The loop's model**: not on this branch. The fork also had a rule `scenarios-first` in its loop model; the loop
-  (`src/runner/loop/`) is not here yet, so that rule waits for it. `scenariosPending` in `src/world/records.ts` is the
-  reading it needs. Admission alone already keeps the order.
+- **The loop's model** (`src/runner/loop/model.ts`, rule `scenarios-first`; `loadLoopState` reads it in one bounded
+  query, only when a project has the world on).
+  - A workable ticket with pending scenarios wants the verifier instead of its worker.
+  - `turnOf` makes it the verifier's turn. After the verifier has run without writing, it is the owner's turn.
 
 ## The proof gate
 
@@ -185,4 +186,3 @@ Invented people (`src/world/people.ts`) are made on the machine with no network:
   carries the world's instructions. No real `claude` run has written a scenario yet; the tests use fakes.
 - Running a scenario's check is still the verifier's job, from its shell (PLA-I84-2 moves it to Plania).
 - No screen page uses the owner's routes yet.
-- The loop's `scenarios-first` rule waits for `src/runner/loop/`.
