@@ -1,5 +1,5 @@
 {
- "main": "3ece346c5592acb11221f98fd5bd8503ef1e61be",
+ "main": "117aa434499ca02d11bada58d0f77c5b5a9bf093",
  "keys": {
   "idea": "WRK-IDEA1",
   "initiative": "WRK-I1",
@@ -88,6 +88,9 @@
   "0076_skill_catalog.sql",
   "0077_team_catalog.sql",
   "0078_maquina_copias.sql",
-  "0079_agent_connections.sql"
+  "0079_agent_connections.sql",
+  "0080_domain_events.sql",
+  "0081_task_fence.sql",
+  "0085_events_type_index.sql"
  ]
 }

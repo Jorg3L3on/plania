@@ -1204,7 +1204,7 @@ export const agentRuns = pgTable(
     index("agent_runs_live_project_idx").on(t.projectId, t.lane).where(sql`${t.status} in ('starting', 'running')`),
     index("agent_runs_live_worker_idx").on(t.workerId).where(sql`${t.status} in ('starting', 'running')`),
     check("agent_runs_trigger_check", sql`${t.trigger} in ('event', 'owner', 'cadence', 'consulta', 'retry', 'qa', 'brief', 'trial')`),
-    check("agent_runs_lane_check", sql`${t.lane} in ('work', 'consulta')`),
+    check("agent_runs_lane_check", sql`${t.lane} in ('work', 'consulta', 'sketch')`),
     check("agent_runs_work_key_check", sql`char_length(${t.workKey}) between 1 and 200`),
     index("agent_runs_agent_idx").on(t.agentId, t.queuedAt),
     index("agent_runs_project_idx").on(t.projectId, t.startedAt),
@@ -1252,7 +1252,8 @@ export type DomainEventRow = typeof domainEvents.$inferSelect;
 // PLA-I67-6: trial is the owner's «Probar» of a skill on a past delivery (src/runner/trial.ts).
 export const RUN_TRIGGERS = ["event", "owner", "cadence", "consulta", "retry", "qa", "brief", "trial"] as const;
 export type RunTrigger = (typeof RUN_TRIGGERS)[number];
-export type RunLane = "work" | "consulta";
+// PLA-I86-3: sketch is a «Borrador» run of a sketch round (src/sketches/), admitted on its own slots (SKETCH_SLOTS).
+export type RunLane = "work" | "consulta" | "sketch";
 
 // PLA-I60-2: one live run per lock key (a folder, a branch, a ticket).
 export const runLocks = pgTable(
@@ -2464,6 +2465,103 @@ export const levelLandings = pgTable(
 );
 export type LevelLanding = typeof levelLandings.$inferSelect;
 
+// PLA-I86-3, PLA-I3-13 in the fork (Tres borradores, docs/sketches.md): a sketch round is the owner's ask for up to three throwaway versions
+// of one idea with a screen. Each sketch is one run of the builder seat (lane sketch) in its own worktree and local
+// branch; it reaches no Plania tool, no key and no real data, and nothing of it can land. The owner keeps one and pins
+// what is wrong with it (pins); the others are discarded. A store written before PLA-I3-13 has none and needs none.
+export const sketchRounds = pgTable(
+  "sketch_rounds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskKey: text("task_key").notNull(),
+    // open | kept | discarded
+    status: text("status").notNull().default("open"),
+    count: integer("count").notNull(),
+    keptSketchId: uuid("kept_sketch_id"),
+    pins: text("pins").array().notNull().default(sql`'{}'::text[]`),
+    // The planner's (or product owner's) run queued to propose behaviours once one was kept.
+    plannerRunId: uuid("planner_run_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("sketch_rounds_task_idx").on(t.projectId, t.taskKey),
+    uniqueIndex("sketch_rounds_open_idx").on(t.projectId, t.taskKey).where(sql`${t.status} = 'open'`),
+    check("sketch_rounds_status_check", sql`${t.status} in ('open', 'kept', 'discarded')`),
+    check("sketch_rounds_count_check", sql`${t.count} between 1 and 3`),
+  ],
+);
+export type SketchRound = typeof sketchRounds.$inferSelect;
+
+export const sketches = pgTable(
+  "sketches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    roundId: uuid("round_id")
+      .notNull()
+      .references(() => sketchRounds.id, { onDelete: "cascade" }),
+    taskKey: text("task_key").notNull(),
+    n: integer("n").notNull(),
+    // a | b | c: the direction it was told to take (SKETCH_ANGLES, src/sketches/round.ts)
+    angle: text("angle").notNull(),
+    // The local branch it works on (borrador/<key>-<n>), never pushed.
+    branch: text("branch").notNull(),
+    runId: uuid("run_id"),
+    worktreePath: text("worktree_path"),
+    // queued | running | done | failed | stopped | kept | discarded
+    status: text("status").notNull().default("queued"),
+    summary: text("summary").notNull().default(""),
+    output: text("output"),
+    diff: text("diff"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("sketches_round_idx").on(t.roundId, t.n),
+    check("sketches_angle_check", sql`${t.angle} in ('a', 'b', 'c')`),
+    check("sketches_status_check", sql`${t.status} in ('queued', 'running', 'done', 'failed', 'stopped', 'kept', 'discarded')`),
+  ],
+);
+export type Sketch = typeof sketches.$inferSelect;
+
+// PLA-I86-3: «Qué va a pasar», what work with no screen (and every risky kind) gets instead of a sketch: what changes,
+// the worst case and how to undo it, in plain Spanish, plus a dry run on a copy of the data (data work) and a test
+// connection against the service's twin (a service; src/sketches/twins.ts is the seam, no twin exists yet).
+export const whatHappens = pgTable(
+  "what_happens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskKey: text("task_key").notNull(),
+    // The kind of work (src/asking/levels.ts) and every fixed kind it counts as.
+    kind: text("kind").notNull(),
+    fixed: text("fixed").array().notNull().default(sql`'{}'::text[]`),
+    reasons: text("reasons").array().notNull().default(sql`'{}'::text[]`),
+    changes: text("changes").notNull(),
+    worstCase: text("worst_case").notNull(),
+    undo: text("undo").notNull(),
+    dryRun: jsonb("dry_run").$type<import("../sketches/dry-run.js").DryRun>(),
+    serviceCheck: jsonb("service_check").$type<import("../sketches/twins.js").ServiceCheck>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("what_happens_task_idx").on(t.projectId, t.taskKey, t.createdAt)],
+);
+export type WhatHappens = typeof whatHappens.$inferSelect;
+
 // PLA-I84-3 (Tu uso es la ley, the fork's PLA-I3-9 on Postgres; migration 0086): the owner's walk through a change's
 // preview, recorded by the script Plania injects when it serves the preview (src/world/walk-proxy.ts,
 // src/world/recorder.ts, docs/world.md "Walks"). A walk is intent, not coordinates: each step names what was acted on
@@ -2584,6 +2682,53 @@ export const walkRepairs = pgTable(
 );
 export type WalkRepairRow = typeof walkRepairs.$inferSelect;
 
+// PLA-I84-4 (Video de prueba, the fork's PLA-I3-10 on Postgres; migration 0087): a short clip per approved behaviour,
+// the old version failing on the left beside the new one passing on the right (src/world/clips.ts, docs/world.md).
+// No video encoder is on the machine, so a clip is an ordered set of paired frames with timings: frames[] is the
+// manifest, each frame's two PNGs live in the capture store (src/captures/clip.ts). It cites the two results it shows,
+// one failing on old and one passing on new, of the same scenario.
+//   source  plania: frames Plania took itself during its own pass of the checks (the only kind the owner sees);
+//           verifier: a verifier run's record_clip, kept as a note and never shown.
+//   run_id  the verifier run for a verifier's clip; null for Plania's (its pass has no run, as its results).
+// stuck on a side: that side stopped earlier (a target not found on old) and its last frame is held.
+export type ClipSide = { file: string; width: number | null; height: number | null; bytes: number; stuck?: true };
+export type ClipFrameRow = { ms: number; old: ClipSide; new: ClipSide };
+export type ClipSource = "plania" | "verifier";
+export const scenarioClips = pgTable(
+  "scenario_clips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    behaviourId: uuid("behaviour_id")
+      .notNull()
+      .references(() => behaviours.id, { onDelete: "cascade" }),
+    scenarioId: uuid("scenario_id")
+      .notNull()
+      .references(() => scenarios.id, { onDelete: "cascade" }),
+    oldResultId: uuid("old_result_id")
+      .notNull()
+      .references(() => scenarioResults.id, { onDelete: "cascade" }),
+    newResultId: uuid("new_result_id")
+      .notNull()
+      .references(() => scenarioResults.id, { onDelete: "cascade" }),
+    source: text("source").$type<ClipSource>().notNull().default("plania"),
+    runId: uuid("run_id"),
+    durationMs: integer("duration_ms").notNull(),
+    frames: jsonb("frames").$type<ClipFrameRow[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("scenario_clips_task_idx").on(t.taskId, t.behaviourId),
+    check("scenario_clips_source_check", sql`${t.source} in ('plania', 'verifier')`),
+    check("scenario_clips_duration_ms_check", sql`${t.durationMs} between 100 and 29999`),
+  ],
+);
+export type ScenarioClip = typeof scenarioClips.$inferSelect;
 
 // PLA-I86-5 (fork PLA-I3-16, «Pensarlo mejor», docs/deliberate.md): one row per use of the procedure on a step that cannot be undone,
 // and one row per run it started (two or three drafts, a critic, a judge), kept for audit with exactly what each run

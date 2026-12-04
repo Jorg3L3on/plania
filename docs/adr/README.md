@@ -57,3 +57,4 @@ The files, rules and tests that hold the decision in place.
 | [0012](0012-functions-are-seats-the-runner-already-knows.md) | The four functions are seats the runner already knows, and the server, not the offer, keeps the worker from judging |
 | [0013](0013-the-loop-wakes-agents.md) | The loop wakes agents; the wake table is gone |
 | [0014](0014-asking-levels-per-kind-of-work.md) | How much reaches the owner is a level per kind of work, and only he switches it |
+| [0017](0017-sketches-are-a-lane-of-their-own-that-touches-nothing-real.md) | Sketches are a lane of their own, and a sketch run is built to touch nothing real |

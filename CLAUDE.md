@@ -45,6 +45,7 @@ Node 22 or newer, pnpm through corepack, a local Postgres on `localhost:5432`.
 | Background jobs: pollers, audit, backup, push | `src/jobs/` |
 | Stills, El Probador, test copies | `src/captures/` |
 | Requests, Preguntar, idea frames | `src/pedidos/` |
+| El mundo: behaviours, hidden checks, walks, proof clips | `src/world/` (start at `docs/world.md`) |
 | Morning brief | `src/brief/`, `prompts/morning-brief/` |
 | Login, sessions, tokens | `src/auth/` |
 | What runs on the Mac, env files | `src/maquinas/`, `src/mcp/footprint.ts` |

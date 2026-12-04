@@ -176,7 +176,7 @@ export const ERRORS = {
   RELEASE_BACKUP_FAILED: [409, "release/ship: Plania could not copy production before a release with migrations (detail: reason no_access | no_key | failed, output, folder); nothing was merged; the owner may publish without the copy"],
   // PLA-212: open_pr, the server opening a build's PR (src/mcp/open-pr.ts).
   OPEN_PR_REFUSED: [409, "open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base)"],
-  OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | create, output); nothing was recorded"],
+  OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded"],
   RELEASE_MERGE_FAILED: [409, "release/ship: a gh call failed (detail: step token | list | edit | create | merge | view, output); nothing was recorded"],
   NOT_OWNER: [409, "another session holds a live lease on this task (detail: owner, lease_until)"],
   HOP_CAP: [409, "assign would pass 3 hops (detail: hops, cap). The owner stays and a limpieza inbox item is posted"],
@@ -222,6 +222,9 @@ export const ERRORS = {
   WALK_CLOSED: [409, "the walk is no longer recording (detail: state saved or discarded): events and «Así está bien» apply to a walk being recorded"],
   WALK_EMPTY: [409, "«Así está bien» on a walk with no steps: nothing was done in the preview yet"],
   WALK_STEP_INVALID: [400, "a walk step does not fit (detail: step, steps, field): step is an index from 0 within the walk; after is one step {action, role, name, text?} and never a secret field's value"],
+  // PLA-I84-4 (Video de prueba, docs/world.md): a verifier's record_clip, kept as a note (the card shows Plania's own clip).
+  CLIP_INVALID: [400, "record_clip: the clip is not one the owner could watch (detail: reason, frame, hint): no frames, more than 60, a frame missing its old or new side or not a PNG in the change's video folder, a side over 3 MB, a timing outside 100-10000 ms, 30 seconds or more in all, the same picture on both sides in every frame, or the project's world on real data"],
+  CLIP_NOT_PROOF: [409, "record_clip: the cited results are not this behaviour's proof (detail: reason: result_not_found, different_scenarios, other_behaviour, old_not_failing, new_not_passing, not_latest): both must be Plania's own results of one scenario of the behaviour, the old one failing and the new one passing, each the latest of its version"],
   CAMINO_PROVIDER_UNKNOWN: [400, "camino: no key can be saved for that service; it is Detected or Manual, or not a service Camino knows (detail: provider)"],
   CAMINO_KEY_INVALID: [400, "camino: the pasted key has spaces, quotes or a label in it, or is shorter than 8 characters; nothing was saved"],
   CAMINO_KEY_REJECTED: [400, "camino: the service refused the key on its read-only test; nothing was saved (detail: status, message: the service's own words)"],

@@ -33,3 +33,5 @@ src/mcp/world.ts | PLA-I84-1: «Cuando yo… veo…» in propose_behaviour's des
 src/world/records.ts | PLA-I84-1: the « … » in the worker's prompt block quotes the owner's behaviours as written; the block itself is English
 src/world/recorder.ts | PLA-I84-3: RECORDER_JS is JavaScript run inside the browser, and the secret-field rule lists Spanish field names (contraseña, clave, código, tarjeta) as detector data; no sentence
 src/world/replay.ts | PLA-I84-3: stepScript is JavaScript run inside the browser (finding a step's target by its accessible name); no sentence
+src/runner/sketch-run.ts | PLA-I86-3: sketchPrompt is agent-only English naming the screen's «Borrador»
+src/sketches/round.ts | PLA-I86-3: keptReason is agent-only English for the planner naming the screen's «Borrador» and quoting the owner's pins

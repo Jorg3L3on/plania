@@ -1,12 +1,17 @@
-// PLA-I83-8 (fork PLA-I3-20): Cimientos starts on a database main's code filled. test/fixtures/plania1-db.sql holds the
-// rows main wrote (test/fixtures/plania1-db.gen.ts, run on main); this file builds the schema main had
-// (plania1-db.files.json), loads those rows, runs this branch's migrations on top, and checks that nothing main wrote
-// changed, that the new parts start at their defaults, and that the screen and the MCP tools read and write that data.
+// PLA-I83-8 (fork PLA-I3-20), extended by PLA-I84-5: a branch starts on a database main's code filled.
+// test/fixtures/plania1-db.sql holds the rows main wrote (test/fixtures/plania1-db.gen.ts, run on main); this file
+// builds the schema main had (plania1-db.files.json), loads those rows, runs this branch's migrations on top, and checks
+// that nothing main wrote changed, that the new parts start empty or at their defaults, and that the screen and the MCP
+// tools read and write that data. PLA-I84-5: the fixture was regenerated from main after Cimientos merged (117aa434),
+// so the pending files are El mundo's; El mundo then writes through its own paths (the switches, a behaviour, a
+// scenario, Plania's results, a walk with replays and a repair, a clip).
 // With PLANIA_KEEP_P1_DUMP=1 it leaves test/fixtures/plania1-back.sql, the migrated database, for
-// test/fixtures/plania1-back.check.ts (main's code reading a database Cimientos migrated: the way back).
+// test/fixtures/plania1-back.check.ts (main's code reading a database this branch migrated: the way back).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { crc32, deflateSync } from "node:zlib";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -14,6 +19,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import pg from "pg";
 import { ADMIN_URL, TEST_DATABASE_URL, TEST_DB, useTestEnv } from "./helpers.js";
 
+process.env.PLANIA_CAPTURES_DIR = mkdtempSync(path.join(tmpdir(), "p1-clips-"));
 useTestEnv();
 const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
@@ -29,8 +35,9 @@ type Json = Record<string, any>;
 const FIX = path.resolve(import.meta.dirname, "fixtures");
 const meta = JSON.parse(readFileSync(path.join(FIX, "plania1-db.files.json"), "utf8")) as { main: string; keys: Record<string, string>; files: string[] };
 const K = meta.keys;
-// Cimientos' three, and El mundo's two (PLA-I84-1, PLA-I84-2), which reach main in the same PR as El bucle manda.
-const CIMIENTOS = ["0080_domain_events.sql", "0081_task_fence.sql", "0082_world.sql", "0084_world_checks.sql", "0085_events_type_index.sql"];
+// PLA-I84-5: El mundo's files, the only ones main does not have.
+const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "0087_scenario_clips.sql"];
+const WORLD_TABLES = ["behaviours", "scenarios", "scenario_results", "walks", "walk_replays", "walk_repairs", "scenario_clips"];
 const A = { agent: "Claude Code", session_id: "p2-session", machine: "mac", model: "test" };
 
 let raw: pg.Client;
@@ -105,14 +112,14 @@ after(async () => {
   await raw?.end();
 });
 
-test("PLA-I83-8: on main's database, only Cimientos' and El mundo's migrations are pending; they apply, twice is a no-op, nothing main wrote changes", async () => {
+test("PLA-I84-5: on main's database, only El mundo's migrations are pending; they apply, twice is a no-op, nothing main wrote changes", async () => {
   const s = await migrationStatus(raw);
-  assert.deepEqual(s.pending, CIMIENTOS);
+  assert.deepEqual(s.pending, MUNDO);
   assert.deepEqual(s.changed, []);
-  assert.match((await startupProblem(TEST_DATABASE_URL)) ?? "", / 5 .*\(\S+ 0080_domain_events\.sql\)/);
+  assert.match((await startupProblem(TEST_DATABASE_URL)) ?? "", / 4 .*\(\S+ 0082_world\.sql\)/);
 
   const first = await migrate(raw, { named: true });
-  assert.deepEqual(first.applied, CIMIENTOS);
+  assert.deepEqual(first.applied, MUNDO);
   const second = await migrate(raw, { named: true });
   assert.deepEqual(second.applied, []);
   assert.equal(await startupProblem(TEST_DATABASE_URL), null);
@@ -129,12 +136,12 @@ test("PLA-I83-8: on main's database, only Cimientos' and El mundo's migrations a
   await client.connect(ct);
 });
 
-test("PLA-I83-8: the new parts start at their defaults: every fence 0, no domain event for what main did", async () => {
-  const fences = await raw.query(`select distinct fence from tasks`);
-  assert.deepEqual(fences.rows, [{ fence: 0 }]);
-  assert.equal((await raw.query(`select count(*)::int as n from domain_events`)).rows[0].n, 0);
-  const idx = await raw.query(`select 1 from pg_indexes where indexname = 'events_type_created_at_idx'`);
-  assert.equal(idx.rowCount, 1);
+test("PLA-I84-5: El mundo's tables start empty and no project has the world on", async () => {
+  for (const t of WORLD_TABLES) assert.equal((await raw.query(`select count(*)::int as n from "${t}"`)).rows[0].n, 0, t);
+  const on = await raw.query(`select slug from projects where settings ? 'world'`);
+  assert.deepEqual(on.rows, []);
+  const cols = await raw.query(`select table_name, column_default from information_schema.columns where column_name in ('by', 'source') and table_name in ('scenario_results', 'walk_replays', 'scenario_clips') order by table_name`);
+  assert.deepEqual(cols.rows.map((r) => [r.table_name, r.column_default]), [["scenario_clips", "'plania'::text"], ["scenario_results", "'verifier'::text"], ["walk_replays", "'plania'::text"]]);
 });
 
 test("PLA-I83-8: the screen reads main's data", async () => {
@@ -165,13 +172,15 @@ test("PLA-I83-8: the MCP tools read main's data", async () => {
   assert.ok(JSON.stringify(memory).includes("never scraped"), "the pinned decision main wrote");
 });
 
-test("PLA-I83-8: the MCP tools write on main's data: start takes fence 1, finish writes change.delivered, the loop in shadow reads it", async () => {
+test("PLA-I84-5: the MCP tools write on main's data: start takes the next fence, finish writes change.delivered, the loop in shadow reads it", async () => {
+  const fence0 = (await raw.query(`select fence from tasks where key = $1`, [K.ready])).rows[0].fence as number;
+  const seq0 = (await raw.query(`select coalesce(max(seq), 0)::bigint as s from domain_events`)).rows[0].s;
   const s = await call("start", { project: "workia", key: K.ready, workspace: { branch: "plania/pedidos", worktree_path: "/tmp/p2-ready" } });
   assert.equal(s.__error, undefined, JSON.stringify(s));
-  assert.equal((await raw.query(`select fence from tasks where key = $1`, [K.ready])).rows[0].fence, 1);
+  assert.equal((await raw.query(`select fence from tasks where key = $1`, [K.ready])).rows[0].fence, fence0 + 1);
   const f = await call("finish", { project: "workia", key: K.ready, branch: "plania/pedidos", no_pr_reason: "test", result: { kind: "test", verdict: "pass", cite: "pnpm test: 3 pass", commit: "abcdef2", check_ns: [1, 2] } });
   assert.equal(f.__error, undefined, JSON.stringify(f));
-  const de = await raw.query(`select type, task_key from domain_events order by seq`);
+  const de = await raw.query(`select type, task_key from domain_events where seq > $1 and type = 'change.delivered' order by seq`, [seq0]);
   assert.deepEqual(de.rows, [{ type: "change.delivered", task_key: K.ready }]);
 
   // The loop: off reads nothing; in shadow it reads main's plan and changes no run.
@@ -188,6 +197,91 @@ test("PLA-I83-8: the MCP tools write on main's data: start takes fence 1, finish
   } finally {
     await close();
   }
+});
+
+
+// PLA-I84-5: a small PNG, for the clip's frames.
+function png(shade: number): Buffer {
+  const w = 8;
+  const h = 6;
+  const raw = Buffer.alloc((w * 3 + 1) * h, shade);
+  for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
+  const chunk = (t: string, d: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(d.length);
+    const td = Buffer.concat([Buffer.from(t), d]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc32(td) >>> 0);
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+test("PLA-I84-5: El mundo works on main's data: the switches, a behaviour, a scenario, Plania's proof, a walk and a clip", async () => {
+  const records = await import("../src/world/records.js");
+  const walks = await import("../src/world/walks.js");
+  const clips = await import("../src/world/clips.js");
+  const { CHECKS_CTX } = await import("../src/world/checks.js");
+  const OWNER = { actor: { agent: "owner", session_id: "p1-owner" }, human: true };
+  const P = "workia";
+  const KEY = K.working!;
+  const OLD = "a".repeat(40);
+  const NEW = "b".repeat(40);
+
+  // The switches are the owner's: an agent's set_project gets INVALID_FILTER; the owner turns sealed runs, then the world, on.
+  const proj = await call("get_project", { project: P });
+  assert.equal((await call("set_project", { project: P, version: proj.version, settings: { world: { on: true } } })).__error, "INVALID_FILTER");
+  await raw.query(`update projects set settings = settings || $1::jsonb where slug = $2`, [JSON.stringify({ sealed: { runs: "all" }, world: { on: true } }), P]);
+
+  const { db, close } = makeDb();
+  try {
+    const p = (await raw.query(`select * from projects where slug = $1`, [P])).rows[0];
+    const project = { ...p, id: p.id, slug: p.slug, settings: p.settings } as never;
+    // An agent records the owner's words; the owner approves them.
+    const proposed = (await records.proposeBehaviour(db, { project: P, key: KEY, text: "Cuando guardo un pedido veo «Guardado»" }, { actor: A })) as Json;
+    const bid = proposed.behaviour.id as string;
+    await records.decideBehaviour(db, { project: P, key: KEY, id: bid, state: "approved" }, OWNER);
+    // A verifier run writes the hidden scenario.
+    const agent = (await raw.query(`select id from agents order by created_at limit 1`)).rows[0].id;
+    const run = (await raw.query(`insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, lane) values ($1, $2, 'qa', 'running', 'v', $3, $4, 'qa', 'work') returning id`, [agent, p.id, KEY, `task:${KEY}`])).rows[0].id;
+    const verifier = await records.callerOf(db, { identity: { runId: run } });
+    assert.equal(verifier.kind, "verifier");
+    const written = (await records.writeScenario(db, { project: P, key: KEY, behaviour_id: bid, steps: ["abre el pedido", "pulsa Guardar"], check: "test -f guardado" }, verifier, { actor: A })) as Json;
+    const sid = written.scenario.id as string;
+    // Plania's own results: fails on old, passes on new. The domain events land with them.
+    for (const [version, commit, outcome] of [["old", OLD, "failed"], ["new", NEW, "passed"]] as const)
+      await records.recordPlaniaResult(db, project, { key: KEY }, { id: sid, behaviourId: bid }, { version, commit, outcome, exitCode: outcome === "passed" ? 0 : 1, durationMs: 9, tail: "", lane: version === "old" ? "sandbox" : "entrega" }, CHECKS_CTX);
+    const de = await raw.query(`select type from domain_events where type like 'scenario.%' order by seq`);
+    assert.deepEqual(de.rows.map((r) => r.type), ["scenario.failed", "scenario.passed"]);
+    // Plania's clip from its own pass.
+    const clip = (await clips.recordPlaniaClip(db, { project: (await (await import("../src/mcp/queries.js")).findProject(db, P)) as never, task: { id: (await raw.query(`select id from tasks where key = $1`, [KEY])).rows[0].id, key: KEY }, scenarioId: sid, versions: { old: OLD, new: NEW }, old: [png(40), png(60)], new: [png(90), png(120)] }, CHECKS_CTX)) as Json;
+    assert.ok(clip.clip, JSON.stringify(clip));
+    // The owner's walk: recorded, saved as a second scenario, replayed by Plania on old and new, a verifier's replay as a
+    // note, and a repair.
+    const b2 = ((await records.proposeBehaviour(db, { project: P, key: KEY, text: "Cuando busco un cliente lo encuentro" }, { actor: A })) as Json).behaviour.id as string;
+    await records.decideBehaviour(db, { project: P, key: KEY, id: b2, state: "approved" }, OWNER);
+    const walk = ((await walks.startWalk(db, { project: P, key: KEY, behaviour_id: b2 }, OWNER)) as Json).walk.id as string;
+    await walks.appendWalkEvents(db, { project: P, key: KEY, walk_id: walk, events: [{ action: "type", role: "textbox", name: "Buscar", text: "Ana" }, { action: "see", text: "Ana Pérez" }] }, OWNER);
+    const saved = (await walks.approveWalk(db, { project: P, key: KEY, walk_id: walk }, OWNER)) as Json;
+    const wsid = (saved.scenario?.id ?? (await raw.query(`select scenario_id from walks where id = $1`, [walk])).rows[0].scenario_id) as string;
+    await walks.recordWalkReplay(db, { project: P, scenario_id: wsid, version: "old", commit: OLD, outcome: "failed" }, { source: "plania", lane: "sandbox" }, CHECKS_CTX);
+    await walks.recordWalkReplay(db, { project: P, scenario_id: wsid, version: "new", commit: NEW, outcome: "target_not_found", step: 1 }, { source: "plania", lane: "entrega" }, CHECKS_CTX);
+    await walks.recordWalkReplay(db, { project: P, scenario_id: wsid, version: "new", commit: NEW, outcome: "passed" }, { source: "verifier", caller: verifier, versionsOf: async () => ({ old: OLD, new: NEW }) }, { actor: A });
+    await walks.repairWalkStep(db, { project: P, scenario_id: wsid, step: 1, after: { action: "see", text: "Ana P." } } as never, verifier, { actor: A });
+    const counts: Record<string, number> = {};
+    for (const t of WORLD_TABLES) counts[t] = (await raw.query(`select count(*)::int as n from "${t}"`)).rows[0].n;
+    // A replay that stops at a missing step writes no result: the walk turns «sin revisar» instead.
+    assert.deepEqual(counts, { behaviours: 2, scenarios: 2, scenario_results: 3, walks: 1, walk_replays: 3, walk_repairs: 1, scenario_clips: 1 });
+    assert.deepEqual((await raw.query(`select source, count(*)::int as n from walk_replays group by source order by source`)).rows, [{ source: "plania", n: 2 }, { source: "verifier", n: 1 }]);
+  } finally {
+    await close();
+  }
+
 });
 
 // PLA-I85-2: El bucle manda adds no migration, so its way back is about rows: what only the loop writes, on main's data,

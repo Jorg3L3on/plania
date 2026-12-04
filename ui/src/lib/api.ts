@@ -31,6 +31,7 @@ import type { BaseRead, LlavesRead, MaquinasRead, PruebasRead, RecorridoRead, Ro
 import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuarto";
 import type { WalksRead, WorldRead } from "@/lib/walk";
 import type { PensarloRead } from "@/lib/pensarlo";
+import type { ClipsRead } from "@/lib/video-prueba";
 
 const copiaQ = (copia?: string) => (copia ? `?copia=${encodeURIComponent(copia)}` : "");
 import type { AgentToken, Digest, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
@@ -191,6 +192,8 @@ export const api = {
   // PLA-I84-3: El mundo's behaviours of a change (WORLD_OFF when the project does not use it) and the owner's walks.
   world: (slug: string, key: string) => request<WorldRead>("GET", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}`),
   walks: (slug: string, key: string) => request<WalksRead>("GET", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks`),
+  // PLA-I84-4: Plania's proof clips of a delivery (Video de prueba).
+  worldClips: (slug: string, key: string) => request<ClipsRead>("GET", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/clips`),
   walkStart: (slug: string, key: string, behaviourId: string) => request<{ walk: { id: string }; url: string }>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks`, { behaviour_id: behaviourId }),
   walkOk: (slug: string, key: string, id: string) => request<{ scenario: { id: string } }>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks/${encodeURIComponent(id)}/ok`, {}),
   walkDiscard: (slug: string, key: string, id: string) => request<{ walk: { id: string } }>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks/${encodeURIComponent(id)}/discard`, {}),
