@@ -18,7 +18,8 @@ import type { Q } from "../../mcp/tx.js";
 import { agentRuns, machineState, nightMissions, projects, tasks, type NightMission, type NightSleep, type Project, type Task } from "../../db/schema.js";
 import { isSessionOf } from "../run-session.js";
 import { ST } from "../../state/status.js";
-import { ACTIVE_MISSION, RESUMABLE_STOPS, createMission, eligible, passRunning, startMission, stepMission, type EndReason } from "./missions.js";
+import { ACTIVE_MISSION, RESUMABLE_STOPS, createMission, eligible, passRunning, startMission, stepMission, stopMission, type EndReason } from "./missions.js";
+import { loadSettings } from "../limits.js";
 import { attemptEstimate, nightBudget, runsOfMission, scoreOf, valueOf } from "./plan.js";
 import { holdAwake, lastSleep, readPower, releaseAwake } from "./power.js";
 import { isNight, nightOn } from "./settings.js";
@@ -142,8 +143,42 @@ async function atWork(db: Db): Promise<boolean> {
   return (delivering?.n ?? 0) > 0;
 }
 
+/**
+ * PLA-I86-11 «Parar todo»: every mission at work stops as the owner's (end reason owner, «Lo detuviste tú»), which is
+ * final: «Reanudar» never picks it up again. The Mac may sleep. It runs in the ticks' own chain, so a tick never steps a
+ * mission this stopped. Returns each stopped mission's ticket title and project.
+ */
+export function stopNight(db: Db, now = new Date()): Promise<{ what: string; project: string }[]> {
+  const run = chain.then(() => stopAtWork(db, now));
+  chain = run.catch(() => undefined);
+  return run;
+}
+
+async function stopAtWork(db: Db, now: Date): Promise<{ what: string; project: string }[]> {
+  const rows = await db
+    .select({ m: nightMissions, what: tasks.title, project: projects.title })
+    .from(nightMissions)
+    .innerJoin(tasks, eq(tasks.id, nightMissions.taskId))
+    .innerJoin(projects, eq(projects.id, nightMissions.projectId))
+    .where(inArray(nightMissions.state, [...ACTIVE_MISSION]));
+  const out: { what: string; project: string }[] = [];
+  for (const r of rows) {
+    const m = await stopMission(db, r.m, now);
+    if (m.state === "stopped") out.push({ what: r.what, project: r.project });
+  }
+  await releaseAwake(db);
+  return out;
+}
+
 async function tick(db: Db, now: Date): Promise<NightTick> {
   const out: NightTick = { stepped: 0, created: 0, started: null, awake: false };
+  // PLA-I86-11: while the company is paused («Parar todo», or Compañía's switch) the night starts nothing, steps
+  // nothing and lets the Mac sleep, until the owner resumes.
+  if ((await loadSettings(db)).companyPaused) {
+    await releaseAwake(db);
+    await markTick(db, now);
+    return out;
+  }
   const on = (await db.select().from(projects)).filter((p) => nightOn(p.settings));
   const active = await db.select().from(nightMissions).where(inArray(nightMissions.state, [...ACTIVE_MISSION]));
   // A project whose share went back to 0 still lets its active missions reach their boundary, where they stop.

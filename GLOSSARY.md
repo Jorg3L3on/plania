@@ -62,7 +62,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Antes de empezar | Te toca's first pile: what he decides before work starts (behaviours, «Qué va a pasar», sketches). |
 | Listo para ver | Te toca's second pile: finished work to look at and accept or send back. |
 | Siempre me pregunta | Te toca's third pile: what never goes in on its own (payments, deleting data, sign-in, releases), publishing, undo and other questions. |
-| Parar todo | The header's stop button: pauses the company, stops every run and ends every queued one, and says who was doing what. |
+| Parar todo | The header's stop button: pauses the company, stops every run, the night missions at work and «Pensarlo mejor», and says who was doing what. «Reanudar» restarts none of them. |
 | Bandeja | The inbox: the list of what waits on the owner. |
 | Thread | The conversation where a project's agents report and the owner answers. The company thread is the Asistente's. |
 

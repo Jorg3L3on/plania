@@ -37,15 +37,20 @@ sweep (`lastTurnPass` in `src/jobs/turns.ts`): when it last looked, and what nob
 
 ## Parar todo
 
-`POST /api/screen/stop` (`src/screen/stop-all.ts`) does four things:
+`POST /api/screen/stop` (`src/screen/stop-all.ts`) does five things, then answers one plain sentence per thing it
+stopped:
 
 - pauses the company, keeping the first pause time;
-- stops live runs;
-- ends queued runs;
-- answers one plain sentence per thing it stopped.
+- stops live runs and ends queued ones;
+- stops every night mission at work (`stopNight`, `src/runner/night/index.ts`). The mission ends as the owner's stop
+  («Lo detuviste tú»), which is final, and the caffeinate hold is released. While the company is paused, the night
+  tick starts, steps and holds nothing;
+- ends every «Pensarlo mejor» use still queued or running (`stopUses`, `src/runner/deliberate/use.ts`) and stops its
+  live thinking runs (`stopThinking`). The use fails with reason `stopped`, asks the owner nothing and shows nothing.
+  A run that finishes after the stop cannot turn it into a result.
 
-It does not shut app copies. `StopAllDeps.missions` is the hook for night missions (PLA-I86-4) and «Pensarlo mejor»
-(PLA-I86-5), which do not exist yet. While paused, a red bar replaces the header with «Reanudar».
+It does not shut app copies. While paused, a red bar replaces the header with «Reanudar», which only lifts the pause:
+it restarts no stopped mission and no stopped use.
 
 ## Pedir
 
