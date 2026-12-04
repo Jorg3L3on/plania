@@ -66,6 +66,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Heartbeat | Two things: how often an agent may be woken, and a session renewing its claim. |
 | Handoff | Passing a claim to another session, with a note. |
 | Workspace | The folder and branch where a run works on a ticket. |
+| Trabajo encerrado (sealed run) | A run the Mac itself walls in (Claude Code's sandbox plus deny rules): it cannot read the hidden scenarios or Plania's keys. A per-project setting; QA's review may read its own project's scenarios. See docs/sealed-runs.md. |
 | Sandbox | The branch where approved deliveries land before a release. On screen: «la copia de prueba». |
 | Delivery (entrega) | A ticket's finished work, handed over for review with its evidence. |
 | Evidence (result) | A record of what was run, on which commit, and what it showed. |

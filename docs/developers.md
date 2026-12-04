@@ -119,3 +119,13 @@ every Plania 2 ticket follows these rules (PLA-I83-1).
   deliberate line in the diff. `pnpm mcp-contract` alone prints what differs and changes nothing; the script never
   removes an entry. When `main` is merged in and brings a new tool or code, the test fails until `--add` records it:
   that is intended. Never regenerate the snapshot from scratch on a branch that already carries Plania 2 code.
+
+## Sealed runs on the Mac (PLA-I83-7)
+
+`settings.sealed.runs` (`off` / `verifiers` / `all`) walls a run in with Claude Code's sandbox and deny rules, written
+into its `--settings` file (`src/runner/sealed.ts`, `macWall`). The how-to, the exact block, the gaps and the owner's
+password rule for the `plania` database are in [sealed-runs.md](sealed-runs.md); the decision is ADR 0010.
+
+- Tests point `PLANIA_SCENARIOS_DIR` at a temporary folder; never at `~/.plania/scenarios`.
+- With the setting off a run's settings file must stay byte for byte the same (`test/runner.test.ts`, "I83-7 check 7").
+- After a major Claude Code update, re-run PLA-I83-2's `r2` and `r4c` before trusting the wall.
