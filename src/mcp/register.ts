@@ -72,6 +72,7 @@ import { registerStageTools } from "./stage-docs.js";
 import { finish, start } from "./agent-surface.js";
 import { registerWorldTools } from "./world.js";
 import { registerWalkTools } from "./walks.js";
+import { registerClipTools } from "./clip.js";
 import { muestraSchema } from "../captures/muestra.js";
 import { afterFinish, warmOn } from "../captures/entrega.js";
 import { projectReleases } from "./releases.js";
@@ -926,9 +927,9 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     {
       description: [
         "Open the pull request for a ticket you hold, from the server: use it instead of gh pr create.",
-        "head is the ticket's own work branch (push it first), base is the project's start branch; the body gets «Plania: KEY» and the ticket's pr_url is recorded.",
+        "head is the ticket's own work branch (push it first); a phase may open its initiative's branch, which its sibling phases share. base is the initiative's base_branch, else the project's start branch (a trunk project without one on GitHub: its published branch); the body gets «Plania: KEY» and the ticket's pr_url is recorded.",
         "An open PR from the same branch is returned (created: false).",
-        "OPEN_PR_REFUSED (detail reason): not_your_ticket, protected_head, protected_base, branch_of_other_ticket, not_pushed, not_ahead, no_repo, no_title. OPEN_PR_FAILED: gh failed (step, output).",
+        "OPEN_PR_REFUSED (detail reason): not_your_ticket, protected_head, protected_base, branch_of_other_ticket, not_pushed (GitHub lacks the head), not_ahead, no_repo, no_title. OPEN_PR_FAILED: gh failed (step list, compare or create; output).",
       ].join(" "),
       inputSchema: {
         project,
@@ -1308,6 +1309,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   registerWorldTools(server, { db, identity, writeCtx, actor, request_id, run, readOnly, write });
   // PLA-I84-3: the verifier's tools for the owner's walks (src/mcp/walks.ts).
   registerWalkTools(server, { db, identity, writeCtx, actor, request_id, run, write });
+  // PLA-I84-4: Video de prueba, a verifier's clip kept as a note (src/mcp/clip.ts); Plania takes the card's clip itself.
+  registerClipTools(server, { db, identity, writeCtx, actor, request_id, run, write });
 
   return server;
 }

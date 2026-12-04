@@ -238,6 +238,13 @@ of invented people, and holds In review until hidden scenarios prove each behavi
   elements, a fake preview on a loopback port, and `setCheckDeps({replay, lane})` with `replayWalk` on a fake page; no
   browser. `setWalkRouteDeps({target})` points the walk routes at any app's port instead of the delivery's live copy,
   which is how a real-browser check drives the card against a throwaway app.
+- PLA-I84-4 (Video de prueba, world.md "Video de prueba"): Plania's pass of the checks takes a proof clip's frames
+  itself. `setCheckDeps({clips: {shoot, replay, lane}})` injects the frame taker (a fake returning known PNG bytes per
+  version); `clips: false` takes none. Frames are PNG pairs with timings, stored like stills under
+  `PLANIA_CAPTURES_DIR/<slug>/clips/` (no video encoder). `test/world-clip.test.ts` sets `PLANIA_CAPTURES_DIR` and
+  `setClipEnv({PLANIA_WORKTREES_ROOT})` to scratch folders at the top and builds frames from bytes; no browser.
+  `test/video-prueba-ui.test.ts` renders the card's block with react-dom/server from a seeded `["world-clips", slug,
+  key]` read.
 
 ## Cuándo me pregunta (PLA-I86-10)
 

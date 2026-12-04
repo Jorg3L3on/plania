@@ -209,7 +209,7 @@ export const formReadyScript = (passwordField: string) => `(() => { /* __planiaF
   return !react || Object.keys(pass).some((k) => k.startsWith('__react'));
 })()`;
 
-async function logIn(page: BrowserPage, base: string, s: NonNullable<CaptureSettings["session"]>, password: string, waitMs: number, formWaitMs = FORM_WAIT_MS): Promise<string | null> {
+export async function logIn(page: BrowserPage, base: string, s: NonNullable<CaptureSettings["session"]>, password: string, waitMs: number, formWaitMs = FORM_WAIT_MS): Promise<string | null> {
   const first = await logInOnce(page, base, s, password, waitMs, formWaitMs);
   if (first === null || first !== say(RUN_WORDS).noLogin(s.user, s.login_path)) return first;
   // PLA-168: still on the login after the wait: once more, now that the app has compiled what it needed.
@@ -263,7 +263,7 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
 }
 
 // Opens one page (and its follow), checks it is the page and not an error or the login, and takes the still.
-async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings, allowMissing = false): Promise<{ png: Buffer; url: string }> {
+export async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings, allowMissing = false): Promise<{ png: Buffer; url: string }> {
   // PLA-I82-4 (guided test 4): a #anchor in the path is not navigated to (a view with one timed out): the page opens
   // without it and the element is scrolled to before the photo. A hash route («#/x», «#!/x») is kept.
   const [bare, anchor] = splitAnchor(pg.path);

@@ -1,4 +1,4 @@
-// PLA-I83-8: the way back. Main's code (before Cimientos) on a database Cimientos migrated and worked: the owner who
+// PLA-I83-8: the way back; PLA-I84-5: El mundo's turn. Main's code on a database this branch migrated and worked: the owner who
 // goes back to the old build keeps his database as it is. Run on main's code, from a detached worktree of main, never
 // from this branch and never against the plania database:
 //   PLANIA_KEEP_P1_DUMP=1 node --import tsx --test test/plania1-db.test.ts      (here: writes test/fixtures/plania1-back.sql)
@@ -48,11 +48,13 @@ const pass = (what: string) => {
   console.log(`ok  ${what}`);
 };
 
-// Start-up: main knows every file it has as applied; the three it does not know stay recorded and are never touched.
+// Start-up: main knows every file it has as applied; the ones it does not know (El mundo's four) stay recorded and are
+// never touched.
+const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "0087_scenario_clips.sql"];
 assert.equal(await startupProblem(TEST_DATABASE_URL), null);
 assert.deepEqual((await migrate(raw, { named: true })).applied, []);
-const extra = (await raw.query(`select name from plania_migrations where name in ('0080_domain_events.sql', '0081_task_fence.sql', '0085_events_type_index.sql') order by name`)).rows.map((r) => r.name);
-assert.equal(extra.length, 3);
+const extra = (await raw.query(`select name from plania_migrations where name = any($1) order by name`, [MUNDO])).rows.map((r) => r.name);
+assert.deepEqual(extra, MUNDO);
 pass("main's start-up check passes and its migrate has nothing to apply");
 
 const cookie = `${SESSION_COOKIE}=${createSession()}`;
@@ -74,23 +76,25 @@ async function call(name: string, args: Json): Promise<Json> {
   if (r.isError) throw new Error(`${name}: ${r.content[0]!.text}`);
   return data;
 }
-assert.equal((await call("get_task", { project: "workia", key: K.ready })).status, "In review", "the ticket Cimientos delivered");
+assert.equal((await call("get_task", { project: "workia", key: K.ready })).status, "In review", "the ticket the branch delivered");
+const world = await call("get_task", { project: "workia", key: K.working });
+assert.equal(world.key, K.working, "the ticket with El mundo's behaviours reads");
+const settings = (await call("get_project", { project: "workia" })).settings as Json;
+assert.equal(settings.world?.on, true, "settings.world is kept as an unknown key");
+await call("list_tasks", { project: "workia" });
+await call("list_events", { project: "workia", key: K.working });
 assert.equal((await call("get_task", { project: "workia", key: K.merged })).status, "Merged");
 await call("get_resume", { project: "workia" });
-pass("the MCP tools read the plan, Cimientos' own writes included");
+pass("the MCP tools read the plan, El mundo's own writes included (settings.world kept, its events readable)");
 
 const before = (await raw.query(`select count(*)::int as n from domain_events`)).rows[0].n as number;
 await call("set_task", { project: "workia", key: K.backlog, status: "Ready", version: (await call("get_task", { project: "workia", key: K.backlog })).version });
 await call("start", { project: "workia", key: K.backlog, workspace: { branch: "plania/pedidos", worktree_path: "/tmp/back" } });
 await call("finish", { project: "workia", key: K.backlog, branch: "plania/pedidos", no_pr_reason: "check", result: { kind: "test", verdict: "pass", cite: "pnpm test: 1 pass", commit: "abcdef3", check_ns: [1, 2] } });
 assert.equal((await call("get_task", { project: "workia", key: K.backlog })).status, "In review");
-const fence = (await raw.query(`select fence from tasks where key = $1`, [K.backlog])).rows[0].fence as number;
-// PLA-I85-2: once Cimientos is on main, main's code fences (start bumps it); before, it never moves the column.
-const fences = "assertFence" in (await import("../../src/mcp/tx.js"));
-assert.equal(fence, fences ? 1 : 0, fences ? "main's code with the fence bumps it on start" : "main's code never moves the fence: the column keeps its default");
 const de = await raw.query(`select type, task_key from domain_events order by seq offset $1`, [before]);
-assert.deepEqual(de.rows, [{ type: "change.delivered", task_key: K.backlog }]);
-pass(`main's start and finish work; the fence is ${fence}; the triggers keep writing domain_events`);
+assert.deepEqual(de.rows.filter((r) => r.type === "change.delivered"), [{ type: "change.delivered", task_key: K.backlog }]);
+pass("main's start and finish work on a ticket of a world-on project (main does not hold In review on hidden scenarios)");
 
 // PLA-I85-2: El bucle manda's rows (test/plania1-db.test.ts writes them before the dump). Main's code reads them as
 // ordinary rows: its tools list them, its watchdog sweeps past a turn.healed with heal "loop", and its admission starts
@@ -163,6 +167,13 @@ if ((await raw.query(`select 1 from tasks where key = 'WRK-L1'`)).rowCount) {
   assert.ok(admitted.started >= 1 && after.some((r) => r.status !== "queued"), `main's admission took a loop-queued run: ${JSON.stringify({ admitted, after })}`);
   pass(`main's admission starts a run the loop queued (${after.map((r) => `${r.task_key} ${r.status}`).join(", ")})`);
 }
+
+// The world's rows go with their project: the foreign keys are in the database, not in main's code.
+const counts = async () => (await raw.query(`select (select count(*) from behaviours) + (select count(*) from scenarios) + (select count(*) from scenario_results) + (select count(*) from walks) + (select count(*) from walk_replays) + (select count(*) from walk_repairs) + (select count(*) from scenario_clips) as n`)).rows[0].n as string;
+assert.notEqual(await counts(), "0", "the dump holds El mundo's rows");
+await raw.query(`delete from projects where slug = 'workia'`);
+assert.equal(await counts(), "0");
+pass("deleting the project removes El mundo's rows with it");
 
 await client.close();
 await close();

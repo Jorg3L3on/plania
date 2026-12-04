@@ -5,16 +5,15 @@ applies every migration. Updating a packaged install is `pnpm update:plania` (RE
 
 ## Upgrading to Plania 2: El bucle manda
 
-The loop adds no migration, tool, error code or setting. El mundo (PLA-I84-1, PLA-I84-2) reaches `main` in the same PR
-and brings two additive migrations, `0082_world` and `0084_world_checks`, its tools and `settings.world`, off for every
-project until the owner turns it on ([world.md](world.md)). What changes is who wakes agents: the loop queues every state-driven
-run, and the wake table is gone (ADR 0013, [loop.md](loop.md)). Cimientos must be in first (`0080`, `0081`, `0085`
-applied). Every step is the owner's.
+The loop adds no migration, tool, error code or setting. What changes is who wakes agents: the loop queues every
+state-driven run, and the wake table is gone (ADR 0013, [loop.md](loop.md)). Cimientos and El mundo must be in first
+(`0080`, `0081`, `0085`, and El mundo's `0082`, `0084`, `0086`, `0087` applied: the section below). Every step is the
+owner's.
 
 1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-bucle-$(date +%Y%m%d-%H%M).dump`.
 2. **Update the code**: pull `main`, then `pnpm install --frozen-lockfile` and `pnpm build`.
-3. **Migrate**: `pnpm db:migrate`. It applies El mundo's `0082` and `0084` and nothing else; the server refuses to start
-   until they are applied.
+3. **Migrate**: `pnpm db:migrate`. With Cimientos and El mundo applied it has nothing to apply; the server refuses to
+   start while any of theirs is missing.
 4. **Before restarting, set `PLANIA_LOOP=on`** in the service's env file (the one with `DATABASE_URL`), or remove the
    line. Cimientos' notes left it on `off` or `shadow`; with this build either one means **nothing state-driven
    wakes**: no Taller on a Ready ticket, no product owner after an answer. A server started on `shadow` says so in its
@@ -33,6 +32,37 @@ applied). Every step is the owner's.
 `PLANIA_LOOP` as it is: Cimientos' code reads `on` as `shadow`, and its wake table wakes again. Nothing to undo in the
 database: the loop's rows (`wake.queued` with `from_event: "loop"`, `run.wanted`, `turn.healed` with `heal: "loop"`, a
 `claim.released` by `plania/loop`) are ordinary rows the older code reads (`test/plania1-db.test.ts`).
+
+## Upgrading to Plania 2: El mundo
+
+Four migrations, all additive and safe to run twice: `0082_world` (`behaviours`, `scenarios`, `scenario_results`),
+`0084_world_checks` (who ran a result, its outcome, exit code, duration, tail and lane), `0086_walks` (`walks`,
+`walk_replays`, `walk_repairs`) and `0087_scenario_clips` (`scenario_clips`). Every table starts empty and no row is
+rewritten. Every step is the owner's; an agent never runs them on the live database.
+
+1. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-mundo-$(date +%Y%m%d-%H%M).dump`.
+2. **Update the code**: pull `main`, then `pnpm install --frozen-lockfile` (it brings `@anthropic-ai/sandbox-runtime`,
+   the wall the hidden checks run in) and `pnpm build`.
+3. **Migrate**: `pnpm db:migrate`. It applies `0082`, `0084`, `0086` and `0087`; the server refuses to start until they
+   are applied.
+4. **Restart**: `pnpm server:restart`. No project has the world on, so Plania behaves as before.
+5. **Before turning it on for a product**: the password rule for the `plania` database
+   ([sealed-runs.md](sealed-runs.md#the-owners-optional-password-rule-for-the-plania-database)). The wall around a check
+   cannot tell the copy's database from Plania's on the same Postgres; that rule is what keeps a check out of the plan.
+6. **Turn it on, per product, in this order**: Ajustes › Avanzado, first «Trabajo encerrado» for every run
+   (`settings.sealed.runs: all`), then «Pruebas ocultas de cada cambio» (`settings.world.on`). The second is refused
+   without the first. The product needs a database of its own for its copies (`settings.capture.database`), or no
+   behaviour can be proven.
+
+**Going back.** Main's code from before El mundo runs on a database El mundo migrated and wrote to: its start-up check
+passes, its `pnpm db:migrate` has nothing to apply, the screen and the tools read and write the plan, `settings.world`
+is kept as an unknown key, and deleting a project removes El mundo's rows with it (`test/plania1-db.test.ts` and
+`test/fixtures/plania1-back.check.ts` prove it). Restore the old build and restart; leave the database as it is.
+
+- The old build does not hold In review on hidden scenarios: a world-on ticket moves as any other. Turn the world off
+  for each product before going back if you want the screen to say so.
+- The old build cannot change `settings.world` (it refuses the unknown key); other settings save as before.
+- The four tables stay, unread. Restoring the pre-El mundo dump instead loses every write made since.
 
 ## Upgrading to Plania 2: Cimientos
 
