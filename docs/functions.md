@@ -42,9 +42,10 @@ like the PO; the verifier gets QA's review brief. On a sealed project (`settings
 
 On the four functions:
 
-- **The loop** (not yet on this branch, see "What is still to come") will want functions: every want of a role seat
-  maps to the function that replaces it, so the planner is wanted where the PO was, the worker where Taller was, the
-  verifier where QA was. Until then the loop's wants reach `insertRun` like every other way in, which redirects them.
+- **The loop** (El bucle manda, `src/runner/loop/model.ts`) wants functions: `crewAgentOf` maps every want of a role
+  seat to the function that replaces it, so the planner is wanted where the PO was, the worker where Taller was, the
+  verifier where QA was (scenarios-first included). Asistente keeps its seat, except for a planner's question, which
+  goes to the owner. On the ten roles the loop reads the function seats (`LAgent.fn`) and never wants one.
 - **Scenarios first** (El mundo): admission holds a worker run on a card with approved behaviours and no scenario,
   and queues the verifier seat for it.
 - **Every way in** (the screen's buttons, the brief, consultas, the QA lane, the heartbeat, the loop) goes through
@@ -95,7 +96,7 @@ on the old version and then on the new one, and that measured result is the proo
 scenarios and reviews the delivery; a `record_scenario_result` it sends is a note beside Plania's own result, never the
 proof. `kit/functions/verifier.md` says so.
 
-## What is still to come
+## Hooks into El mundo and the loop
 
 El mundo (PLA-I84) is on this branch and its hooks are in:
 
@@ -108,20 +109,17 @@ El mundo (PLA-I84) is on this branch and its hooks are in:
 - A refused caller's `record_scenario_result` is never stored. A verifier's own result is a note: Plania's runs are the
   proof (PLA-I84-2).
 
-What waits for the loop that takes the wakes («El bucle manda», PLA-I85):
-
-| File | Hook |
-|---|---|
-| `src/runner/loop/model.ts` | `LProject.crew`, `LAgent.fn`, `LoopState.crewMap`, `crewAgentOf`; crew-aware `serviceAgentOf`, `poOf`, `asistenteOf`, `workerOf` and `desired()` |
-| `src/runner/loop/state.ts` | `loadLoopState` fills `fn` (`functionOf`), `crew` (`crewOf`) and `crewMap` (`functionDefs`), and takes function seats back in (today it leaves them out, `isFunctionSeat`, so the shadow loop never mistakes the planner for the PO) |
-| `test/functions.test.ts` | the fork's two "check 1" tests (the loop's wants, from behaviour to delivery) |
+The loop's hooks are in too (El bucle manda, PLA-I85): `loadLoopState` reads each seat's function (`fn`), each
+project's crew and the role → function map from the kit; `serviceAgentOf`, `poOf`, `asistenteOf`, `workerOf` and every
+want go through `crewAgentOf`. `test/functions.test.ts` proves it from the owner's behaviour to the delivery ("check 1").
 
 The verifier's `record_clip`, `record_walk_replay` and `repair_walk_step` are on its allow-list but not registered
 until El Probador's clips and the owner's walks land (`AWAITING_WORLD` in the test).
 
 ## Tests
 
-`test/functions.test.ts` checks the kit, the owner-only switch and its four seats, that every role seat's work goes to
+`test/functions.test.ts` checks the kit, the owner-only switch and its four seats, the loop's wants on the four functions
+from the owner's behaviour to the delivery, that every role seat's work goes to
 a function with no run of the ten roles, each function run's flags against its allow-list and the server's tool list
 against a plain connection's, the judge rule and the QA lane's refusal, sealed kinds, and the switch back to the ten
 roles. It also lists the tools with a database that throws on any query, which proves the tool list needs none. The Claude process,
