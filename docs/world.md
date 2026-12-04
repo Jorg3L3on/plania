@@ -519,8 +519,13 @@ Invented people (`src/world/people.ts`) are made on the machine with no network:
 
 - The verifier is the project's QA seat, started as a work-lane run with trigger `qa` and its own reason. Its prompt
   carries the world's instructions. No real `claude` run has written a scenario yet; the tests use fakes.
-- No screen page uses the owner's behaviour routes yet; the delivery card's «Grabar mi recorrido» block (PLA-I84-3) uses
-  the walk routes and the world read, and its «Video de prueba» block (PLA-I84-4) the clip routes.
+- Behaviours reach the screen through the plan card only (PLA-259). The PO, answering one of the owner's orders,
+  gets a world block asking it to record the behaviour on the order with `propose_behaviour` before it proposes the
+  plan. The card lists the order's behaviours under «Así sabrás que funciona» as editable lines, or one empty line
+  when none was recorded. «Empezar» (`adoptBehaviours`) moves the kept ones to the plan's last step, approved, and
+  retires an emptied one, before anything wakes; the verifier is then wanted first (scenarios-first). The owner's
+  behaviour routes have no other page yet; the delivery card's «Grabar mi recorrido» block (PLA-I84-3) uses the walk
+  routes and the world read, and its «Video de prueba» block (PLA-I84-4) the clip routes.
 - No real walk by the owner and no clip from a real product yet: the guided test (PLA-I84-6) is the first.
 - El Probador's own pass still runs both copies side by side; only the world's pass is one copy at a time.
 

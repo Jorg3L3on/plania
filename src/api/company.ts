@@ -381,6 +381,8 @@ const DecisionBody = z
     // PLA-I46-11, Aprobar el plan: the answer kept for each question (0-based) and the check list as the owner left it.
     answers: z.array(z.number().int().min(0).max(3)).max(3).optional(),
     checklist: z.array(z.string().max(200)).max(3).optional(),
+    // PLA-259, Empezar on a project with El mundo on: how the owner will know it works, as he left the lines.
+    behaviours: z.array(z.object({ id: z.string().uuid().optional(), text: z.string().max(500) }).strict()).max(5).optional(),
   })
   .strict();
 

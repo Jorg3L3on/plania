@@ -849,6 +849,8 @@ export type DecisionPlan = {
   questions?: PlanQuestion[];
   checklist?: string[];
   later_at?: string | null;
+  // PLA-259: with El mundo on, how the owner will know it works (absent when the project does not use it).
+  behaviours?: { id: string; text: string }[];
 };
 export type DecisionEvidence = { verdict: string; kind: string; cite: string; pass: number | null; fail: number | null; at: string };
 export type DecisionLink = { kind: "doc" | "pr" | "ticket" | "idea"; ref: string; title: string };
@@ -922,7 +924,7 @@ export type Decision = {
 };
 export type DecisionAsker = { agent: string; role: string };
 export type Marca = { vista: string; side: "antes" | "despues"; width: "desktop" | "phone"; x: number; y: number; note: string };
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[] };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; behaviours?: { id?: string; text: string }[] };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
 export type OrgCompany = {
