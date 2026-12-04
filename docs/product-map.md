@@ -50,3 +50,9 @@ pure logic are `ui/src/lib/producto.ts` and `ui/src/lib/producto-words.ts`, test
 
 Not here: the simulated users' number per part (PLA-I86-8), twins (dropped), any table, column, write route, MCP tool,
 error code or setting.
+
+## Wiring it into Producto (PLA-I86-11)
+
+`ProductoMapa` is a plain block: it does not scroll on its own. Mount it inside the screen's scroller, under a `.cor`
+scope for the `--cor-*` colours. Compañía's `.cor` root clips its overflow at the viewport height, so a `.cor` wrapper
+used as the page itself needs `height: auto; overflow: visible`, or the lower tiles cannot be reached.
