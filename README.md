@@ -264,13 +264,24 @@ behaves as before after the upgrade. How to upgrade, and how to go back, is in
 |---|---|---|
 | Domain events (migration `0080`) | Row triggers on `tasks` and `agent_runs` write `domain_events` (run started or ended, change delivered or landed) in the same transaction as the change. ADR 0009 | Always on once migrated |
 | The fence (migration `0081`) | `tasks.fence` numbers each claim; a session whose claim was taken over gets `CLAIM_FENCED` instead of writing. ADR 0011 | Always on once migrated |
-| The loop in shadow | Works out the runs that should exist and records each difference with the wake table as a `loop.diff` event. Starts nothing. [docs/loop.md](docs/loop.md) | `PLANIA_LOOP`: unset or `off` (default) does nothing; `shadow` records; `on` is the same as `shadow` until «El bucle manda» |
+| The loop | Works out the runs that should exist from the plan's state. Built in shadow here; it wakes agents since «El bucle manda» (below). [docs/loop.md](docs/loop.md) | `PLANIA_LOOP` (below) |
 | `events_type_created_at_idx` (migration `0085`) | The index the loop's read uses on `events` | Always on once migrated |
 | Sealed runs | A run walled in by Claude Code's sandbox and deny rules. ADR 0010, [docs/sealed-runs.md](docs/sealed-runs.md) | `settings.sealed.runs` per project: `off` (default), `verifiers`, `all` |
 | The baseline | `pnpm baseline --database plania` measures Plania 1 from the plan's records, before Cimientos merges. [docs/developers.md](docs/developers.md#the-baseline-measuring-plania-1-pla-i83-3) | The owner runs it once |
 | The MCP contract | `test/mcp-contract.json` pins every tool's input and every error code; `pnpm mcp-contract` rewrites it and `test/mcp-contract.test.ts` fails on a change it does not hold | Run `pnpm mcp-contract` after changing a tool or an error |
 
-The loop taking over the wakes is «Plania 2 · El bucle manda», next after Cimientos with no week of shadow before it.
+## Plania 2: El bucle manda
+
+The loop is the only source of state-driven wakes. Each pass reads the plan, works out the runs that should exist and
+queues the missing ones; a write that changes the plan, a run's end and a write from another process (`NOTIFY
+plania_loop`) start a pass, and a 60 s timer is the floor, so a lost event costs one pass, never a run. The wake table
+in `src/runner/events.ts`, the stalled-idea sweep and the watchdog's wake are gone. Explicit requests (Que empiece ya,
+`wake_agent`, the QA lane, the brief) still queue their run straight. ADR 0013, [docs/loop.md](docs/loop.md).
+
+| Variable | Meaning |
+|---|---|
+| `PLANIA_LOOP` | Unset or `on` (default): the loop wakes agents. `shadow`: records `loop.diff` and wakes nobody. `off`: nothing. **Only `on` wakes**: a live env file still on `shadow` or `off` from Cimientos must change before the restart ([upgrading](docs/upgrading.md#upgrading-to-plania-2-el-bucle-manda)) |
+| `PLANIA_LOOP_WAIT` | Tests only (`test/helpers.ts` sets it): a write awaits the loop pass it started |
 
 ## Plania 2: El mundo
 

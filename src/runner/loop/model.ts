@@ -12,11 +12,13 @@ import { ST } from "../../state/status.js";
 
 export type LoopMode = "off" | "shadow" | "on";
 
-// PLANIA_LOOP: off (default, and any value it does not know), shadow, on. PLA-I3-4: on is parsed but does not take over
-// the wakes yet (PLA-I3-5): today it behaves as shadow.
+// PLANIA_LOOP (PLA-I85-1, fork PLA-I3-5): on (the default: unset, empty, on, or any value it does not know) queues the
+// runs the plan wants; shadow only records what it would queue (loop.diff) and starts nothing; off does nothing. With
+// the wake table gone, shadow and off start no state-driven wake at all: they are for tests and diagnosis, never a
+// default. An unknown value is on, so a typo never silently stops the work.
 export function loopMode(env: NodeJS.ProcessEnv = process.env): LoopMode {
   const v = env.PLANIA_LOOP?.trim().toLowerCase();
-  return v === "shadow" || v === "on" ? v : "off";
+  return v === "shadow" || v === "off" ? v : "on";
 }
 
 // Times are epoch milliseconds, so the model needs no Date and a simulation can count steps.

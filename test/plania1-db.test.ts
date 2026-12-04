@@ -27,6 +27,9 @@ const { makeDb, resetPool } = await import("../src/db/client.js");
 const { createMcpServer } = await import("../src/mcp/register.js");
 const { migrate, migrationStatus, readMigrations, startupProblem } = await import("../src/db/migrate.js");
 const { shadowPass, resetShadowForTests, LOOP_DIFF_EVENT } = await import("../src/runner/loop/shadow.js");
+const { loopPass, loopSettled } = await import("../src/runner/loop/act.js");
+const { sweepTurns } = await import("../src/jobs/turns.js");
+const { runSession } = await import("../src/runner/run-session.js");
 
 type Json = Record<string, any>;
 const FIX = path.resolve(import.meta.dirname, "fixtures");
@@ -103,6 +106,7 @@ before(async () => {
 });
 
 after(async () => {
+  await loopSettled();
   await client?.close();
   await closeDb?.();
   await raw?.end();
@@ -179,12 +183,12 @@ test("PLA-I84-5: the MCP tools write on main's data: start takes the next fence,
   const de = await raw.query(`select type, task_key from domain_events where seq > $1 and type = 'change.delivered' order by seq`, [seq0]);
   assert.deepEqual(de.rows, [{ type: "change.delivered", task_key: K.ready }]);
 
-  // The loop: off by default reads nothing; in shadow it reads main's plan and changes no run.
+  // The loop: off reads nothing; in shadow it reads main's plan and changes no run.
   const { db, close } = makeDb();
   try {
     resetShadowForTests();
     const runsBefore = (await raw.query(`select id, status from agent_runs order by id`)).rows;
-    assert.deepEqual(await shadowPass(db, new Date(), { env: {} as NodeJS.ProcessEnv }), { mode: "off", differences: [], recorded: [] });
+    assert.deepEqual(await shadowPass(db, new Date(), { env: { PLANIA_LOOP: "off" } as NodeJS.ProcessEnv }), { mode: "off", differences: [], recorded: [] });
     const pass = await shadowPass(db, new Date(), { env: { PLANIA_LOOP: "shadow" } as NodeJS.ProcessEnv });
     assert.equal(pass.mode, "shadow");
     const diffs = (await raw.query(`select count(*)::int as n from events where type = $1`, [LOOP_DIFF_EVENT])).rows[0].n;
@@ -193,8 +197,8 @@ test("PLA-I84-5: the MCP tools write on main's data: start takes the next fence,
   } finally {
     await close();
   }
-
 });
+
 
 // PLA-I84-5: a small PNG, for the clip's frames.
 function png(shade: number): Buffer {
@@ -278,6 +282,101 @@ test("PLA-I84-5: El mundo works on main's data: the switches, a behaviour, a sce
     await close();
   }
 
+});
+
+// PLA-I85-2: El bucle manda adds no migration, so its way back is about rows: what only the loop writes, on main's data,
+// goes into the dump the back check restores under main's code (test/fixtures/plania1-back.check.ts reads each kind).
+test("PLA-I85-2: the loop writes its rows on main's data: a run it queued, run.wanted, wake.queued from the loop, a hold it released, a ticket it handed to Taller, a gap the watchdog left to it", async () => {
+  const ON = { PLANIA_LOOP: "on", PLANIA_EVENT_WAKES: "1" } as NodeJS.ProcessEnv;
+  const { db, close } = makeDb();
+  try {
+    await loopSettled();
+    const pid = (await raw.query(`select id from projects where slug = 'workia'`)).rows[0].id as string;
+    await raw.query(`update runner_settings set company_paused = false`);
+    await raw.query(`update projects set runs_paused = (id <> $1)`, [pid]);
+    const taller = (await raw.query(`select id from agents where slug = 'taller-workia'`)).rows[0].id as string;
+    const po = (
+      await raw.query(
+        `insert into agents (slug, name, role, kind, adapter, project_id, role_template) values ('po-workia', 'PO Workia', 'product-owner', 'bot', 'claude_code', $1, 'product-owner') returning id`,
+        [pid],
+      )
+    ).rows[0].id as string;
+    const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+
+    // po-scoped-code: a Ready code ticket the PO owns and already ran on.
+    await raw.query(
+      `insert into tasks (project_id, kind, key, title, work_type, status, status_changed_at, owner_agent) values ($1, 'ticket', 'WRK-L1', 'Loop L1', 'code', 'Ready', $2, $3)`,
+      [pid, minutesAgo(1), po],
+    );
+    await raw.query(
+      `insert into agent_runs (agent_id, project_id, role, status, task_key, work_key, trigger, queued_at, started_at, ended_at)
+       values ($1, $2, 'product-owner', 'ok', 'WRK-L1', 'task:WRK-L1', 'event', now() - interval '10 minutes', now() - interval '10 minutes', now() - interval '9 minutes')`,
+      [po, pid],
+    );
+    // held-by-ended-run: a ticket In progress held by a Taller run that ended (queued before it claimed, as a real run).
+    const run = (
+      await raw.query(
+        `insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, queued_at, started_at, ended_at)
+         values ($1, $2, 'taller', 'ok', 'listo', 'WRK-L2', 'task:WRK-L2', 'event', now() - interval '6 minutes', now() - interval '5 minutes', now() - interval '1 minute') returning id`,
+        [taller, pid],
+      )
+    ).rows[0].id as string;
+    await raw.query(
+      `insert into tasks (project_id, kind, key, title, work_type, status, status_changed_at, owner, claimed_at, lease_until)
+       values ($1, 'ticket', 'WRK-L2', 'Loop L2', 'code', 'In progress', $2, $3::jsonb, $2, $4)`,
+      [pid, minutesAgo(5), JSON.stringify({ agent: "taller-workia", session_id: runSession(run) }), new Date(Date.now() + 25 * 60_000)],
+    );
+
+    // The watchdog sees the held step as nobody's and, two minutes on, logs it as the loop's: it wakes nobody.
+    const t0 = new Date();
+    await sweepTurns(db, t0, ON);
+    await sweepTurns(db, new Date(t0.getTime() + 3 * 60_000), ON);
+    const healed = (await raw.query(`select payload from events where type = 'turn.healed' and task_key = 'WRK-L2'`)).rows;
+    assert.equal(healed.length, 1);
+    assert.deepEqual([healed[0].payload.heal, healed[0].payload.woke, healed[0].payload.skipped], ["loop", false, "the loop queues it"]);
+
+    const pass = await loopPass(db, new Date(), { env: ON, source: "test" });
+    const queued = pass.queued.map((q) => `${q.agent}:${q.taskKey}:${q.rule}`);
+    assert.ok(queued.includes("taller-workia:WRK-L1:po-scoped-code"), queued.join(", "));
+    assert.ok(queued.includes("taller-workia:WRK-L2:held-by-ended-run"), queued.join(", "));
+
+    const runs = (await raw.query(`select task_key, trigger, reason from agent_runs where status = 'queued' and task_key in ('WRK-L1', 'WRK-L2') order by task_key`)).rows;
+    assert.deepEqual(
+      runs.map((r) => [r.task_key, r.trigger]),
+      [
+        ["WRK-L1", "event"],
+        ["WRK-L2", "event"],
+      ],
+    );
+    assert.ok(runs.every((r) => typeof r.reason === "string" && r.reason.length > 0), "each run carries the reason the loop wrote");
+    const wanted = (await raw.query(`select task_key from domain_events where type = 'run.wanted' and task_key in ('WRK-L1', 'WRK-L2') order by task_key`)).rows;
+    assert.deepEqual(
+      wanted.map((r) => r.task_key),
+      ["WRK-L1", "WRK-L2"],
+    );
+    const woke = (await raw.query(`select task_key, payload from events where type = 'wake.queued' and task_key in ('WRK-L1', 'WRK-L2') order by task_key`)).rows;
+    assert.deepEqual(
+      woke.map((r) => [r.task_key, r.payload.from_event, r.payload.rule, r.payload.source]),
+      [
+        ["WRK-L1", "loop", "po-scoped-code", "test"],
+        ["WRK-L2", "loop", "held-by-ended-run", "test"],
+      ],
+    );
+    assert.equal((await raw.query(`select owner_agent from tasks where key = 'WRK-L1'`)).rows[0].owner_agent, taller, "handed to Taller");
+    assert.equal((await raw.query(`select count(*)::int as n from events where type = 'task.assigned' and task_key = 'WRK-L1'`)).rows[0].n, 1);
+    const l2 = (await raw.query(`select status, owner from tasks where key = 'WRK-L2'`)).rows[0];
+    assert.deepEqual([l2.status, l2.owner], ["Ready", null]);
+    const released = (await raw.query(`select actor from events where type = 'claim.released' and task_key = 'WRK-L2'`)).rows;
+    assert.deepEqual(
+      released.map((r) => r.actor),
+      [{ agent: "plania", session_id: "loop" }],
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("PLA-I83-8: the dump for the back check (PLANIA_KEEP_P1_DUMP=1)", () => {
   if (process.env.PLANIA_KEEP_P1_DUMP === "1") {
     const dump = execFileSync("pg_dump", ["--no-owner", "--no-privileges", TEST_DATABASE_URL], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
       .split("\n")

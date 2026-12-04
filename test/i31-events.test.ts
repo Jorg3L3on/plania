@@ -87,6 +87,10 @@ async function id(table: "agents" | "projects", slug: string): Promise<string> {
   return (await raw.query(`select id from ${table} where slug = $1`, [slug])).rows[0].id as string;
 }
 
+// PLA-I85-1: the loop wants what the plan holds, so a run deleted is a turn never had and is queued again. Clearing the
+// wakes seen so far ends them (status ok): a turn had, nothing wanted again.
+const settle = () => raw.query(`update agent_runs set status = 'ok', ended_at = now(), summary = 'settled by the test' where status in ('queued', 'running')`);
+
 // Queued or running runner rows, per agent slug.
 async function wakes(): Promise<{ agent: string; task_key: string | null; status: string; summary: string }[]> {
   return (
@@ -123,6 +127,11 @@ before(async () => {
 beforeEach(async () => {
   await runner.waitForAllRuns();
   runner.resetRunnerForTests();
+  // PLA-I85-1: close what earlier tests left open, so the loop wants nothing of theirs once their runs are gone.
+  await raw.query(`update tasks set status = 'Done', owner = null, lease_until = null where kind = 'ticket' and status <> 'Done'`);
+  await raw.query(`update tasks set status = 'Done' where kind in ('idea', 'initiative') and status <> 'Done'`);
+  await raw.query(`delete from questions`);
+  await raw.query(`delete from events where type = 'project.runs_resumed'`);
   await raw.query(`delete from agent_runs`);
   await raw.query(`delete from heartbeat_runs`);
   await raw.query(`update runner_settings set company_paused = false, max_concurrent = 1, cooldown_minutes = 0, plan_guard_pct = 70, reserve_tokens = 1000`);
@@ -140,13 +149,15 @@ after(async () => {
 });
 
 test("I31-1 #1a: a ticket moving to Ready queues exactly one wake, for Taller, on that ticket", async () => {
-  // Created straight into Ready is not a move: an unassigned ticket queues nothing.
+  // PLA-I85-1: created straight into Ready, unowned Taller work made by anyone but a PO run is wanted (loop rule
+  // ready-taller), where the wake table left it to the watchdog's heal.
   await backlog("EV-NEW", { status: "Ready" });
-  assert.deepEqual(await wakes(), []);
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["taller", "EV-NEW"]]);
+  await settle();
   // PLA-103: one created Ready and given to Taller (the PO splits a «Hacerlo ya» into one) wakes Taller on it.
   await backlog("EV-GIVEN", { status: "Ready", owner_agent: "taller" });
   assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["taller", "EV-GIVEN"]]);
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("EV-READY");
   await toReady("EV-READY");
   const w = await wakes();
@@ -156,17 +167,19 @@ test("I31-1 #1a: a ticket moving to Ready queues exactly one wake, for Taller, o
   const logged = (await raw.query(`select payload from events where type = 'wake.queued' and task_key = 'EV-READY'`)).rows;
   assert.equal(logged.length, 1);
   assert.equal(logged[0].payload.agent, "taller");
-  // A [PRUEBA] ticket and a ticket owned by another agent wake nobody.
-  await raw.query(`delete from agent_runs`);
+  // A [PRUEBA] ticket wakes nobody. PLA-I85-1: a ticket owned by another agent wakes that agent (loop rule
+  // ready-owner); the wake table woke it only when the project was resumed.
+  await settle();
   await backlog("EV-PRUEBA", { title: "[PRUEBA] nada" });
   await toReady("EV-PRUEBA");
+  assert.deepEqual(await wakes(), []);
   await backlog("EV-OWNED", { owner_agent: "research" });
   await toReady("EV-OWNED");
-  assert.deepEqual(await wakes(), []);
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["research", "EV-OWNED"]]);
 });
 
 test("PLA-151: an initiative turning Active wakes Taller on its first Ready step; a step born Ready under an Active one does too", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await writes.createTask(db, { project: "micasa", kind: "initiative", key: "EV-INI", title: "Catálogo", scope: "Plan" } as never, ctx);
   await backlog("EV-S1", { parent_key: "EV-INI", phase: 1, status: "Ready" });
   await backlog("EV-S2", { parent_key: "EV-INI", phase: 2, blocked_by: ["EV-S1"] });
@@ -175,17 +188,18 @@ test("PLA-151: an initiative turning Active wakes Taller on its first Ready step
   await writes.setTask(db, { project: "micasa", key: "EV-INI", status: "Active", version } as never, ctx);
   const w = await wakes();
   assert.deepEqual(w.map((x) => [x.agent, x.task_key]), [["taller", "EV-S1"]]);
-  assert.match(w[0]!.summary, /initiative EV-INI started/);
-  await raw.query(`delete from agent_runs`);
+  // PLA-I85-1: the loop's words for the rule (ready-taller), not the event's.
+  assert.match(w[0]!.summary, /ticket ready/);
+  await settle();
   await backlog("EV-S3", { parent_key: "EV-INI", phase: 3, status: "Ready" });
   assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["taller", "EV-S3"]], "born Ready under an Active initiative");
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("EV-S4", { parent_key: "EV-INI", phase: 4, status: "Ready", blocked_by: ["EV-S2"] });
   assert.deepEqual(await wakes(), [], "a blocked step still waits for its landing");
 });
 
 test("PLA-164: after «Constrúyelo» the idea's promotion wakes Taller on step 1, even with the initiative still Planning", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   const idea = await writes.createTask(db, { project: "micasa", kind: "idea", title: "Cómo llegar" } as never, ctx);
   const ideaKey = (idea as { key: string }).key;
   const pid = await id("projects", "micasa");
@@ -197,23 +211,23 @@ test("PLA-164: after «Constrúyelo» the idea's promotion wakes Taller on step 
   await writes.setTask(db, { project: "micasa", key: ideaKey, promoted_to: "EV-BUILT", version } as never, ctx);
   const w = await wakes();
   assert.deepEqual(w.map((x) => [x.agent, x.task_key]), [["taller", "EV-B1"]]);
-  assert.match(w[0]!.summary, /built from/);
-  await raw.query(`delete from agent_runs`);
+  assert.match(w[0]!.summary, /ticket ready/, "PLA-I85-1: the loop's words for ready-taller");
+  await settle();
   await backlog("EV-B2", { parent_key: "EV-BUILT", phase: 2, status: "Ready" });
   assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["taller", "EV-B2"]], "a later step born Ready under it wakes Taller too");
 });
 
 test("PLA-164: an ordinary Planning initiative (no «Constrúyelo») still wakes nobody on a step born Ready", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await writes.createTask(db, { project: "micasa", kind: "initiative", key: "EV-PLAIN", title: "Otro plan", scope: "Plan" } as never, ctx);
   await backlog("EV-P1", { parent_key: "EV-PLAIN", phase: 1, status: "Ready" });
   assert.deepEqual(await wakes(), []);
 });
 
 test("PLA-167: a note on a step an ended run still holds frees it and wakes Taller with the note; a live run is left alone", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("EV-NOTE", { status: "Ready" });
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await writes.claim(db, { project: "micasa", key: "EV-NOTE" } as never, { actor: { agent: "plania-runner", session_id: "run-0b4b01d4271a4e8f", machine: "m" } } as never);
   const { noteForAgent } = await import("../src/api/company-runs.js");
   const out = await noteForAgent(db, "micasa", "EV-NOTE", "Arregla la prueba inestable y vuelve a entregar.");
@@ -229,9 +243,9 @@ test("PLA-167: a note on a step an ended run still holds frees it and wakes Tall
 });
 
 test("PLA-167: a person's own lease is never released by a note", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("EV-NOTE2", { status: "Ready" });
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await writes.claim(db, { project: "micasa", key: "EV-NOTE2" } as never, { actor: { agent: "Claude Code", session_id: "cc-someone-working", machine: "m" } } as never);
   const { noteForAgent } = await import("../src/api/company-runs.js");
   assert.deepEqual(await noteForAgent(db, "micasa", "EV-NOTE2", "Hola."), { noted: true, woke: false });
@@ -239,9 +253,9 @@ test("PLA-167: a person's own lease is never released by a note", async () => {
 });
 
 test("PLA-155: a PO run that leaves its ticket In progress with uncommitted code hands it to Taller, who wakes", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("EV-PO", { status: "Ready", owner_agent: "housi" });
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await writes.claim(db, { project: "micasa", key: "EV-PO" } as never, { actor: { agent: "plania-runner", session_id: "run-0a4a01d4271a4e8f", machine: "m" } } as never);
   const project = (await raw.query(`select * from projects where slug = 'micasa'`)).rows[0];
   const p = { ...project, settings: project.settings, id: project.id, slug: project.slug };
@@ -270,7 +284,7 @@ test("I31-1 #1b: a question answered wakes whoever asked it (a runner session, o
   const asked = (await questions.ask(db, { project: "micasa", key: "EV-ASK", question: "¿A o B?" }, { actor: { agent: "Claude Code", session_id: `run-${String(run.id).slice(0, 8)}` } })) as { question_id: string };
   // PLA-I32-5: a PO's question goes to Asistente first.
   assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["asistente", "EV-ASK", "queued: event question from housi"]]);
-  await raw.query(`delete from agent_runs where status = 'queued'`);
+  await settle();
   await questions.answer(db, { project: "micasa", question_id: asked.question_id, answer: "A" }, webCtx);
   let w = await wakes();
   assert.equal(w.length, 1);
@@ -278,7 +292,7 @@ test("I31-1 #1b: a question answered wakes whoever asked it (a runner session, o
   assert.match(w[0]!.summary, /question answered/);
 
   // An asker named by its roster slug.
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("EV-ASK2");
   const q2 = (await questions.ask(db, { project: "micasa", key: "EV-ASK2", question: "¿Fuente?" }, { actor: { agent: "research", session_id: "r1" } })) as { question_id: string };
   await questions.answer(db, { project: "micasa", question_id: q2.question_id, answer: "La primera" }, webCtx);
@@ -287,7 +301,7 @@ test("I31-1 #1b: a question answered wakes whoever asked it (a runner session, o
   assert.equal(w[0]!.agent, "research");
 
   // An asker that is not on the roster wakes nobody.
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("EV-ASK3");
   const q3 = (await questions.ask(db, { project: "micasa", key: "EV-ASK3", question: "¿?" }, { actor: { agent: "Cursor", session_id: "c1" } })) as { question_id: string };
   await questions.answer(db, { project: "micasa", question_id: q3.question_id, answer: "Sí" }, webCtx);
@@ -359,7 +373,7 @@ test("I31-1 #1d: an idea moving to research wakes Research; to design wakes Arti
   assert.deepEqual({ agent: w[0]!.agent, task: w[0]!.task_key }, { agent: "research", task: key });
   assert.match(w[0]!.summary, /idea stage research/);
 
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await attachDoc(db, { project: "micasa", key, title: "Research", markdown: "# R\n## What we learned\nx\n## Options\ny\n## Recommendation\nz" }, ctx);
   t = (await raw.query(`select version from tasks where key = $1`, [key])).rows[0];
   await writes.setTask(db, { project: "micasa", key, stage: "design", version: t.version } as never, ctx);
@@ -422,12 +436,13 @@ test("I31-1 #3: with the kill switch off, events enqueue nothing (company, proje
   await toReady("EV-K2");
   assert.deepEqual(await wakes(), []);
 
-  // Without the heartbeat job (PLANIA_JOBS unset) the hook queues nothing either.
-  const t = (await raw.query(`select id, key from tasks where key = 'EV-K2'`)).rows[0];
+  // Without the heartbeat job (PLANIA_JOBS unset) the loop queues nothing either (PLA-I85-1: it replaced the hook).
   await raw.query(`update projects set runs_paused = false where slug = 'micasa'`);
-  const pid = await id("projects", "micasa");
-  const out = await db.transaction((tx) => events.onWriteEvent(tx as never, { id: pid, slug: "micasa" }, "task.status", t, { from: "Backlog", to: "Ready" }, {}));
-  assert.equal(out, null);
+  const { loopPass } = await import("../src/runner/loop/act.js");
+  const wakesVar = process.env.PLANIA_EVENT_WAKES;
+  delete process.env.PLANIA_EVENT_WAKES;
+  const out = await loopPass(db, new Date(), { env: {}, source: "test" }).finally(() => (process.env.PLANIA_EVENT_WAKES = wakesVar));
+  assert.deepEqual({ acted: out.acted, queued: out.queued }, { acted: false, queued: [] });
   assert.equal(events.eventWakesEnabled({}), false);
   assert.equal(events.eventWakesEnabled({ PLANIA_JOBS: "1" }), true);
   assert.deepEqual(await wakes(), []);
@@ -486,16 +501,17 @@ test("PLA-15 #1: a ticket landing queues one Taller wake on the Ready ticket it 
   const w = await wakes();
   assert.equal(w.length, 1);
   assert.deepEqual({ agent: w[0]!.agent, task: w[0]!.task_key, status: w[0]!.status }, { agent: "taller", task: "LD-A2", status: "queued" });
-  assert.equal(w[0]!.summary, "queued: event unblocked by LD-A1");
-  const logged = (await raw.query(`select payload from events where type = 'wake.queued' and task_key = 'LD-A1'`)).rows;
+  // PLA-I85-1: the loop queues it (rule ready-taller) and logs the wake on the freed ticket.
+  assert.equal(w[0]!.summary, "queued: event ticket ready (unblocked)");
+  const logged = (await raw.query(`select payload from events where type = 'wake.queued' and task_key = 'LD-A2'`)).rows;
   assert.equal(logged.length, 1);
   assert.deepEqual(
-    { agent: logged[0].payload.agent, reason: logged[0].payload.reason, from: logged[0].payload.from_event },
-    { agent: "taller", reason: "unblocked by LD-A1", from: "task.status" },
+    { agent: logged[0].payload.agent, reason: logged[0].payload.reason, from: logged[0].payload.from_event, rule: logged[0].payload.rule },
+    { agent: "taller", reason: "ticket ready (unblocked)", from: "loop", rule: "ready-taller" },
   );
 
   // #3: Merged → Released → Done is the same landing: no second wake.
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await move("LD-A1", "Released");
   await move("LD-A1", "Done");
   assert.equal((await raw.query(`select status from tasks where key = 'LD-A1'`)).rows[0].status, "Done");
@@ -507,12 +523,16 @@ test("PLA-15 #2: a landing queues nothing when the next ticket is not Taller's t
   await backlog("LD-B1");
   await backlog("LD-B2");
   await step("LD-B3", ["LD-B1", "LD-B2"]);
-  await raw.query(`update tasks set status = 'In review' where key = 'LD-B2'`);
+  // PLA-I85-1: with the move's event, as every real move to In review has: the loop reads when a blocker began to hold.
+  const b2 = (await raw.query(`update tasks set status = 'In review' where key = 'LD-B2' returning id, project_id`)).rows[0];
+  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, 'LD-B2', 'task.status', $3, '{"from":"Backlog","to":"In review"}')`, [b2.project_id, b2.id, JSON.stringify(ctx.actor)]);
+  // PLA-I85-1: a blocker In review holds by the blocker rule, so LD-B3 is workable once LD-B1 lands and the loop queues
+  // it; the wake table waited for LD-B2's landing and left the step to the watchdog, which woke Taller on it anyway.
   await land("LD-B1");
-  assert.deepEqual(await wakes(), [], "LD-B2 has not landed");
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["taller", "LD-B3", "queued: event ticket ready (unblocked)"]]);
   await land("LD-B2");
-  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["taller", "LD-B3", "queued: event unblocked by LD-B2"]]);
-  await raw.query(`delete from agent_runs`);
+  assert.equal((await wakes()).length, 1, "one run on LD-B3, not a second");
+  await settle();
 
   // Not Ready, owned by another agent, a [PRUEBA] ticket, or a human action still open.
   await backlog("LD-C1");
@@ -521,7 +541,9 @@ test("PLA-15 #2: a landing queues nothing when the next ticket is not Taller's t
   await step("LD-C4", ["LD-C1"], { title: "[PRUEBA] nada" });
   await step("LD-C5", ["LD-C1", { human_action: { text: "Crear la llave" } }]);
   await land("LD-C1");
-  assert.deepEqual(await wakes(), []);
+  // PLA-I85-1: the step owned by another agent is that agent's Ready work (loop rule ready-owner); Taller gets none.
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["research", "LD-C3"]]);
+  await settle();
 
   // A ticket that blocks nothing.
   await backlog("LD-D1");
@@ -539,7 +561,9 @@ test("PLA-15 #2: a landing queues nothing when the next ticket is not Taller's t
   await step("LD-F2", ["LD-F1"]);
   await setCompanyPaused(db, true);
   await land("LD-F1");
-  assert.deepEqual(await wakes(), []);
+  // PLA-I85-1: once the project ran again, LD-E2 was still wanted and the next pass (LD-F1's creation) queued it; the
+  // landing made while the company is paused queues nothing.
+  assert.deepEqual((await wakes()).map((x) => x.task_key), ["LD-E2"]);
   await setCompanyPaused(db, false);
 });
 
@@ -548,16 +572,17 @@ test("PLA-15: several tickets freed at once: Jorge's pick first, then priority; 
   await step("LD-G2", ["LD-G1"], { priority: "P2" });
   await step("LD-G3", ["LD-G1"], { priority: "P1" });
   await step("LD-G4", ["LD-G1"], { priority: "P3" });
+  // PLA-I85-1: the loop queues every freed step, one run each; the order they start in is admission's (the seat's cap).
   await land("LD-G1");
-  assert.deepEqual((await wakes()).map((x) => x.task_key), ["LD-G3"]);
+  assert.deepEqual((await wakes()).map((x) => x.task_key).sort(), ["LD-G2", "LD-G3", "LD-G4"]);
 
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("LD-H1");
   await step("LD-H2", ["LD-H1"], { priority: "P1" });
   await step("LD-H3", ["LD-H1"], { priority: "P3" });
   await raw.query(`update projects set settings = settings || '{"next_first": "LD-H3"}'::jsonb where slug = 'micasa'`);
   await land("LD-H1");
-  assert.deepEqual((await wakes()).map((x) => x.task_key), ["LD-H3"]);
+  assert.deepEqual((await wakes()).map((x) => x.task_key).sort(), ["LD-H2", "LD-H3"]);
   await raw.query(`update projects set settings = settings - 'next_first' where slug = 'micasa'`);
 
   // PLA-I60: Taller already has a run queued (LD-H3); the next landing frees another ticket, a work item of its
@@ -565,7 +590,7 @@ test("PLA-15: several tickets freed at once: Jorge's pick first, then priority; 
   await backlog("LD-I1");
   await step("LD-I2", ["LD-I1"]);
   await land("LD-I1");
-  assert.deepEqual((await wakes()).map((x) => x.task_key), ["LD-H3", "LD-I2"]);
+  assert.deepEqual((await wakes()).map((x) => x.task_key).sort(), ["LD-H2", "LD-H3", "LD-I2"]);
 });
 
 // ---- PLA-54: a PO's plan files its steps in Backlog; the landing of step N moves step N+1 to Ready and wakes Taller.
@@ -583,17 +608,17 @@ test("PLA-54 #1: landing step 1 of a Backlog chain moves step 2 to Ready and que
   await backlog("CH-A1", { parent_key: i, phase: 1, status: "Ready" });
   await backlog("CH-A2", { parent_key: i, phase: 2, blocked_by: ["CH-A1"] });
   await backlog("CH-A3", { parent_key: i, phase: 3, blocked_by: ["CH-A2"] });
-  await raw.query(`delete from agent_runs`);
+  await settle();
 
   await land("CH-A1");
   assert.equal(await statusOf("CH-A2"), "Ready");
   assert.equal(await statusOf("CH-A3"), "Backlog");
-  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["taller", "CH-A2", "queued: event unblocked by CH-A1"]]);
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["taller", "CH-A2", "queued: event ticket ready (unblocked)"]]);
   const moved = (await raw.query(`select actor, payload from events where task_key = 'CH-A2' and type = 'task.status' order by id`)).rows;
   assert.deepEqual(moved.map((e) => [e.actor.session_id, e.payload.from, e.payload.to, e.payload.unblocked_by]), [["system", "Backlog", "Ready", ["CH-A1"]]]);
 
   // Merged → Released → Done is the same landing: nothing new.
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await move("CH-A1", "Released");
   await move("CH-A1", "Done");
   assert.deepEqual(await wakes(), []);
@@ -624,7 +649,7 @@ test("PLA-54 #2: a step put back in Backlog, under a Planning or On hold initiat
   await backlog("CH-G1", { parent_key: active, status: "Ready" });
   await backlog("CH-G2", { parent_key: active, blocked_by: ["CH-G1", { human_action: { text: "Crear la llave" } }] });
 
-  await raw.query(`delete from agent_runs`); // the setup's own move of CH-B2 to Ready
+  await settle(); // the setup's own move of CH-B2 to Ready
   for (const k of ["CH-B1", "CH-D1", "CH-E1", "CH-F1", "CH-G1"]) await land(k);
   assert.equal(await promoteDue(db), 0, "the sweep finds nothing either");
   for (const k of ["CH-B2", "CH-C2", "CH-D2", "CH-E2", "CH-F2", "CH-G2"]) assert.equal(await statusOf(k), "Backlog", k);
@@ -642,12 +667,12 @@ test("PLA-54 #3: the blockers job sweeps a chain step whose blocker landed befor
   await backlog("CH-H1", { parent_key: i, status: "Ready" });
   await backlog("CH-H2", { parent_key: i, blocked_by: ["CH-H1"] });
   await raw.query(`update tasks set status = 'Done' where key = 'CH-H1'`);
-  await raw.query(`delete from agent_runs`);
+  await settle();
   assert.equal(await statusOf("CH-H2"), "Backlog");
 
   assert.equal(await promoteDue(db), 1);
   assert.equal(await statusOf("CH-H2"), "Ready");
-  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["taller", "CH-H2", "queued: event unblocked by CH-H1"]]);
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["taller", "CH-H2", "queued: event ticket ready"]]);
   assert.equal(await promoteDue(db), 0, "once");
 });
 
@@ -668,7 +693,7 @@ test("PLA-214: under an initiative the owner built, a step with no links goes Re
   const quiet = await leg("Planning");
   await backlog("CH-Q1", { parent_key: quiet, phase: 1, status: "Ready" });
   await backlog("CH-Q2", { parent_key: quiet, phase: 2 });
-  await raw.query(`delete from agent_runs`);
+  await settle();
 
   await land("CH-P1");
   await land("CH-Q1");
@@ -718,7 +743,7 @@ test("PLA-95: a run that wrote as run-<16 hex> (PLA-I60-1) is found too: its tic
   const t = await ticket("FR-N16");
   assert.deepEqual([t.status, t.owner], ["Ready", null]);
   assert.match((await eventsOf("FR-N16", "claim.released"))[0].owner.session_id, /^run-[0-9a-f]{16}$/);
-  await raw.query(`delete from agent_runs`);
+  await settle();
 });
 
 test("PLA-16 #1, #2: a failed run frees its ticket and the same agent is queued on it once; the second failure in a row goes to Jorge", async () => {
@@ -775,7 +800,7 @@ test("PLA-16: the retry waits for a closed switch, not for a busy agent (PLA-I60
     await id("projects", "micasa"),
   ]);
   assert.deepEqual(await sweepFailedRuns(db), { retried: 1, held: 0 });
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await backlog("FR-B1");
   await endedRunHolding("FR-B1");
 
@@ -789,7 +814,7 @@ test("PLA-16: the retry waits for a closed switch, not for a busy agent (PLA-I60
   await raw.query(`update runner_settings set company_paused = false`);
   assert.deepEqual(await sweepFailedRuns(db), { retried: 1, held: 0 });
   assert.deepEqual((await wakes()).map((x) => x.task_key), ["FR-B1"]);
-  await raw.query(`delete from agent_runs`);
+  await settle();
 
   // Not failures, and not runner leases.
   await backlog("FR-C1");
@@ -799,8 +824,10 @@ test("PLA-16: the retry waits for a closed switch, not for a busy agent (PLA-I60
   await backlog("FR-C3");
   await raw.query(`update tasks set status = 'In progress', owner = '{"agent":"Claude Code","session_id":"cc-a-person"}'::jsonb, lease_until = now() + interval '20 minutes' where key = 'FR-C3'`);
   assert.deepEqual(await sweepFailedRuns(db), { retried: 0, held: 0 });
-  assert.deepEqual(await Promise.all(["FR-C1", "FR-C2", "FR-C3"].map(async (k) => (await ticket(k)).status)), ["In progress", "In progress", "In progress"]);
-  assert.deepEqual(await wakes(), []);
+  // PLA-I85-1: a run that ended ok still holding its step is the loop's held-by-ended-run (the watchdog's heal before):
+  // the hold comes off and Taller is queued on it. The stopped run and the person's lease are left alone.
+  assert.deepEqual(await Promise.all(["FR-C1", "FR-C2", "FR-C3"].map(async (k) => (await ticket(k)).status)), ["In progress", "Ready", "In progress"]);
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["taller", "FR-C2"]]);
 });
 
 test("PLA-16: the heartbeat tick sweeps the failed run and starts its retry in the same tick", async () => {
@@ -827,9 +854,10 @@ test("PLA-16 #3: a runner run's lease that runs out wakes Taller on the ticket; 
   await backlog("FR-E3");
   assert.deepEqual(await Promise.all(["FR-E1", "FR-E2"].map(async (k) => (await ticket(k)).status)), ["Ready", "Ready"]);
   const w = await wakes();
-  assert.deepEqual(w.map((x) => [x.agent, x.task_key, x.summary]), [["taller", "FR-E1", "queued: event lease expired"]]);
-  assert.equal((await eventsOf("FR-E1", "wake.queued"))[0].from_event, "claim.expired");
-  assert.deepEqual(await eventsOf("FR-E2", "wake.queued"), []);
+  // PLA-I85-1: both are Ready, unowned Taller work now, so the loop queues Taller on each (rule ready-taller). The wake
+  // table woke only the runner's; the watchdog healed the person's one later.
+  assert.deepEqual(w.map((x) => [x.agent, x.task_key, x.summary]), [["taller", "FR-E1", "queued: event ticket ready"], ["taller", "FR-E2", "queued: event ticket ready"]]);
+  assert.equal((await eventsOf("FR-E1", "wake.queued"))[0].from_event, "loop");
 });
 
 // ---- PLA-18: a run a limit stopped lets go of its ticket; the work is queued again when the limit opens.
@@ -876,18 +904,19 @@ test("PLA-21: a run a budget stopped before PLA-21 frees its ticket with a note 
   assert.deepEqual([t.status, t.owner, t.lease_until], ["Ready", null, null]);
   assert.equal((await eventsOf("BS-A1", "claim.released"))[0].reason, "run stopped");
   assert.match((await eventsOf("BS-A1", "note"))[0].text, /se detuvo: se acabó el presupuesto semanal\. Plania liberó el ticket; se retoma enseguida: ya no hay límite semanal\./);
-  // No budget is left to open: the same tick's requeue queues Taller on the ticket, once.
-  assert.deepEqual(await requeueHeld(db), { requeued: 1 });
+  // No budget is left to open. PLA-I85-1: the freed ticket is Ready and Taller's, so the loop queued it in the same
+  // step, once; the tick's requeue finds it queued and adds nothing.
   const w = await wakes();
-  assert.deepEqual(w.map((x) => [x.agent, x.task_key, x.status, x.summary]), [["taller", "BS-A1", "queued", "queued: event budget open again"]]);
-  assert.equal((await eventsOf("BS-A1", "wake.queued"))[0].from_event, "run.held");
+  assert.deepEqual(w.map((x) => [x.agent, x.task_key, x.status, x.summary]), [["taller", "BS-A1", "queued", "queued: event ticket ready"]]);
+  assert.equal((await eventsOf("BS-A1", "wake.queued"))[0].from_event, "loop");
   assert.deepEqual(await requeueHeld(db), { requeued: 0 }, "the queued run is now the newest");
   assert.deepEqual(await sweepStoppedRuns(db), { freed: 0 });
 });
 
 test("PLA-56: with the override on, a plan-guard skip is queued again once the «rejected» window has reset", async () => {
   await backlog("PG-A1", { status: "Ready" });
-  await raw.query(`delete from agent_runs`);
+  // PLA-I85-1: the loop queued Taller on it; the skipped run below stands for that wake, dropped by the plan guard.
+  await raw.query(`delete from agent_runs where task_key = 'PG-A1'`);
   await raw.query(
     `insert into agent_runs (agent_id, project_id, task_key, role, status, summary, trigger, queued_at, ended_at)
      values ($1, $2, 'PG-A1', 'taller', 'skipped', 'skipped: plan guard (status rejected, resetsAt x)', 'event', now() - interval '20 minutes', now() - interval '20 minutes')`,
@@ -920,7 +949,7 @@ test("PLA-18: a switch stop frees the ticket and the work is queued again on res
   await raw.query(`update projects set runs_paused = false where slug = 'micasa'`);
   assert.deepEqual(await requeueHeld(db), { requeued: 1 });
   assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.summary]), [["taller", "BS-C1", "queued: event runs resumed"]]);
-  await raw.query(`delete from agent_runs`);
+  await settle();
 
   // Detener: the screen already released it; nothing queues it again (Seguir is Jorge's).
   await backlog("BS-D1");
@@ -941,7 +970,7 @@ async function droppedIdeaWake(key: string, agent = "housi"): Promise<void> {
 
 test("PLA-48: an open idea whose wake a restart dropped is queued again once, for the same agent", async () => {
   const { key } = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Darle forma" } as never, ctx)) as { key: string };
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await droppedIdeaWake(key);
 
   assert.deepEqual(await requeueHeld(db), { requeued: 1 });
@@ -955,7 +984,7 @@ test("PLA-48: a promoted or closed idea is not queued again", async () => {
   const { key: closed } = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Cerrada" } as never, ctx)) as { key: string };
   await raw.query(`update tasks set promoted_to = 'MC-I9' where key = $1`, [promoted]);
   await raw.query(`update tasks set status = 'Done' where key = $1`, [closed]);
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await droppedIdeaWake(promoted);
   await droppedIdeaWake(closed);
 
@@ -1010,7 +1039,7 @@ test("PLA-I73-2 #1: a step behind one delivered step goes Ready, wakes Taller an
   await backlog("ST-A1", { parent_key: i, phase: 1, status: "Ready" });
   await backlog("ST-A2", { parent_key: i, phase: 2, blocked_by: ["ST-A1"] });
   await backlog("ST-A3", { parent_key: i, phase: 3, blocked_by: ["ST-A2"] });
-  await raw.query(`delete from agent_runs`);
+  await settle();
   await deliver("ST-A1", "plania/st-a1");
   assert.equal(await statusOf("ST-A2"), "Ready");
   assert.equal(await statusOf("ST-A3"), "Backlog", "only one step ahead: ST-A2 has not been delivered");
@@ -1070,7 +1099,7 @@ const planData = (esqueleto: boolean) => ({
 });
 
 test("PLA-I73-6 #1: a plan whose first step is the skeleton wakes Taller on the idea; step 1 then starts from that branch", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   const idea = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Catálogo temprano", scope: "s" } as never, ctx)) as { key: string };
   await raw.query(`update tasks set stage = 'planning' where key = $1`, [idea.key]);
   const r = (await deliverStage(db, { project: "micasa", key: idea.key, stage: "planning", data: planData(true) } as never, ctx)) as { early_skeleton?: string };
@@ -1097,7 +1126,7 @@ test("PLA-I73-6 #1: a plan whose first step is the skeleton wakes Taller on the 
 });
 
 test("PLA-I73-6 #2: no early run when the plan has no skeleton or the project turned it off", async () => {
-  await raw.query(`delete from agent_runs`);
+  await settle();
   const a = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Sin esqueleto", scope: "s" } as never, ctx)) as { key: string };
   const r = (await deliverStage(db, { project: "micasa", key: a.key, stage: "planning", data: planData(false) } as never, ctx)) as { early_skeleton?: string };
   assert.equal(r.early_skeleton, undefined);
