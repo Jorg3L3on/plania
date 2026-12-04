@@ -12,8 +12,9 @@
 //   - the world's verifier writes on the four functions: admission queues the verifier seat (not QA) for the hidden
 //     scenarios, the verifier writes them by its own token, and the worker holding the card, or any run holding it, is
 //     refused every verifier write, its report never stored (fork "check 3", first half).
-// Not here yet: the loop's wants on the four functions (fork "check 1"): they need the loop that takes the wakes
-// («El bucle manda»); the ticket's note lists that hook.
+//   - check 1: the loop on the four functions (El bucle manda): an approved behaviour wants the verifier (not QA), its
+//     scenario frees the worker (not Taller), an idea wants the planner (not the PO), a second verifier run proves the
+//     behaviour, the worker delivers, and no run of the ten roles is queued or wanted from the behaviour to the delivery.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -482,11 +483,16 @@ test("I86-1 check 4: switched back to the ten roles, the role seats take the wor
   assert.equal((await projectPo(db, p))!.slug, "po-obra");
   const { poFor } = await import("../src/brief/plan.js");
   assert.equal((await poFor(db, p))!.slug, "po-obra");
-  // The (shadow) loop reads the ten roles' seats only until it is crew-aware.
+  // The loop reads the function seats as function seats and never wants one on the ten roles.
   const { loadLoopState } = await import("../src/runner/loop/state.js");
-  const seen = new Set((await loadLoopState(db, new Date())).agents.map((a) => a.slug));
-  assert.ok(seen.has("po-obra") && seen.has("taller-obra"));
-  for (const s of await seatSlugs()) assert.equal(seen.has(s), false, `${s} is not a loop seat`);
+  const { desired, serviceAgentOf } = await import("../src/runner/loop/model.js");
+  const state = await loadLoopState(db, new Date());
+  const fnSeats = new Set(state.agents.filter((a) => a.fn).map((a) => a.slug));
+  for (const s of await seatSlugs()) assert.ok(fnSeats.has(s), `${s} is read as a function seat`);
+  assert.equal(serviceAgentOf(state, "product-owner", pid)!.slug, "po-obra");
+  assert.equal(serviceAgentOf(state, "taller", pid)!.slug, "taller-obra");
+  const fnIds = new Set(state.agents.filter((a) => a.fn).map((a) => a.id));
+  assert.ok(desired(state).every((w) => !fnIds.has(w.agentId)), "no function seat is wanted on the ten roles");
   // Work queued for a role seat stays on it, with no function.
   await endRuns();
   const out = (await enqueueWake(db, { agent: await agentBySlug("po-obra"), project: p, taskKey: null, reason: "by hand", trigger: "owner" })) as Json;
@@ -538,10 +544,12 @@ test("I86-1 world: admission queues the verifier seat (not QA) for the hidden sc
   await raw.query(`delete from agent_runs where project_id = $1`, [pid]);
   const p0 = await projectRef();
   await setProject(db, { project: "obra", version: p0.version, settings: { crew: "functions", sealed: { runs: "all" }, world: { on: true } } }, webCtx);
-  const made = (await writes.createTask(db, { project: "obra", key: "OBR-90", title: "Reservar una mesa", scope: "s", checks: ["c"], status: "Ready" } as never, webCtx)) as Json;
+  // In Backlog until its behaviour is approved: a Ready ticket with none would wake the worker at once (the loop).
+  const made = (await writes.createTask(db, { project: "obra", key: "OBR-90", title: "Reservar una mesa", scope: "s", checks: ["c"] } as never, webCtx)) as Json;
   const key = (made.key ?? "OBR-90") as string;
   const tid = (await raw.query(`select id from tasks where project_id = $1 and key = $2`, [pid, key])).rows[0].id as string;
   await raw.query(`insert into behaviours (project_id, task_id, text, state, recorded_by) values ($1, $2, 'Cuando yo reservo una mesa, veo la confirmación con mi nombre', 'approved', '{}')`, [pid, tid]);
+  await raw.query(`update tasks set status = 'Ready', status_changed_at = now() where id = $1`, [tid]);
 
   const { worldHolds } = await import("../src/world/admission.js");
   const proj = (await db.query.projects.findFirst({ where: (x, { eq }) => eq(x.id, pid) }))!;
@@ -566,10 +574,11 @@ test("I86-1 world check 3: the worker holding the card is refused every verifier
   const holdCard = (runId: string, agent: string) =>
     raw.query(`update tasks set status = 'In progress', owner = $2::jsonb, claimed_at = now(), lease_until = now() + interval '1 hour' where id = $1`, [tid, JSON.stringify({ agent, session_id: runSession(runId) })]);
 
-  // The worker: work queued for the ten roles' Taller goes to it; it runs and holds the card.
+  // The worker: work queued for the ten roles' Taller goes to it; it runs and holds the card. Once the scenario was
+  // written the loop already queued the worker (ready-taller), so the request joins that run.
   const out = (await enqueueWake(db, { agent: await agentBySlug("taller-obra"), project: p, taskKey: key, reason: "build it", trigger: "owner" })) as Json;
-  assert.equal(out.kind, "queued", JSON.stringify(out));
-  const workerRun = out.runId as string;
+  assert.ok(out.kind === "queued" || out.reason === "coalesced", JSON.stringify(out));
+  const workerRun = (out.runId ?? out.existingRunId) as string;
   assert.deepEqual([(await runOf(workerRun)).agent_slug, (await runOf(workerRun)).function], ["worker-obra", "worker"]);
   await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [workerRun]);
   await holdCard(workerRun, "worker-obra");
@@ -612,4 +621,122 @@ test("I86-1 world check 3: the worker holding the card is refused every verifier
   await setProject(db, { project: "obra", version: p2.version, settings: { world: { on: false } } }, webCtx);
   const p3 = await projectRef();
   await setProject(db, { project: "obra", version: p3.version, settings: { sealed: { runs: "off" } } }, webCtx);
+});
+
+// ---- Check 1: the loop on the four functions (El bucle manda, PLA-I85)
+
+const ON = { PLANIA_LOOP: "on", PLANIA_EVENT_WAKES: "1" } as NodeJS.ProcessEnv;
+const C1 = "OBR-91";
+const C1_IDEA = "OBR-92";
+const OLD = "a".repeat(40);
+const NEW = "b".repeat(40);
+let c1Scenario = "";
+let c1Worker = "";
+
+test("I86-1 check 1: the loop wants the verifier (not QA) for an approved behaviour, the worker (not Taller) once its scenario is written, the planner (not the PO) for an idea", async () => {
+  const { loopPass } = await import("../src/runner/loop/act.js");
+  const { desired } = await import("../src/runner/loop/model.js");
+  const { loadLoopState } = await import("../src/runner/loop/state.js");
+  const slug = async (id: string) => (await raw.query(`select slug from agents where id = $1`, [id])).rows[0].slug as string;
+  const wantsOf = async (keys: string[]) =>
+    (await Promise.all(desired(await loadLoopState(db, new Date())).filter((w) => w.projectId === pid && keys.includes(w.taskKey ?? "")).map(async (w) => `${await slug(w.agentId)}:${w.taskKey}:${w.rule}`))).sort();
+  const pass = async () => (await loopPass(db, new Date(), { env: ON, source: "test" })).queued.filter((q) => [C1, C1_IDEA].includes(q.taskKey ?? "")).map((q) => `${q.agent}:${q.taskKey}:${q.rule}`).sort();
+
+  await endRuns();
+  // Only this test's two tasks are open work in the project.
+  await raw.query(`update tasks set status = 'Done' where project_id = $1 and kind = 'ticket' and status not in ('Done', 'Cancelled')`, [pid]);
+  const p0 = await projectRef();
+  await setProject(db, { project: "obra", version: p0.version, settings: { crew: "functions", sealed: { runs: "all" }, world: { on: true } } }, webCtx);
+  await writes.createTask(db, { project: "obra", key: C1, title: "Reservar una mesa", scope: "s", checks: ["c"] } as never, webCtx);
+  await raw.query(`update tasks set status = 'Ready', branch = 'plania/obr-91', status_changed_at = now() - interval '1 minute' where project_id = $1 and key = $2`, [pid, C1]);
+  const tid = (await raw.query(`select id from tasks where project_id = $1 and key = $2`, [pid, C1])).rows[0].id as string;
+  await raw.query(`insert into behaviours (project_id, task_id, text, state, recorded_by, approved_at) values ($1, $2, 'Cuando yo reservo una mesa, veo la confirmación con mi nombre', 'approved', '{}', now() - interval '1 minute')`, [pid, tid]);
+  // An idea at the planning stage, owned by the ten roles' PO.
+  const po = await agentBySlug("po-obra");
+  await raw.query(`insert into tasks (project_id, kind, key, title, status, stage, owner_agent, created_at) values ($1, 'idea', $2, 'Lista de espera', 'Open', 'planning', $3, now() - interval '1 minute')`, [pid, C1_IDEA, po.id]);
+
+  assert.deepEqual(await wantsOf([C1, C1_IDEA]), [`planner-obra:${C1_IDEA}:idea-stage`, `verifier-obra:${C1}:scenarios-first`]);
+  assert.deepEqual(await pass(), [`planner-obra:${C1_IDEA}:idea-stage`, `verifier-obra:${C1}:scenarios-first`]);
+  const runs = async (key: string) => (await raw.query(`select r.*, a.slug as agent_slug from agent_runs r join agents a on a.id = r.agent_id where r.project_id = $1 and r.task_key = $2 order by r.queued_at`, [pid, key])).rows;
+  const [idea] = await runs(C1_IDEA);
+  assert.deepEqual([idea.agent_slug, idea.function, idea.role], ["planner-obra", "planner", "product-owner"]);
+  await raw.query(`update agent_runs set status = 'ok', started_at = now(), ended_at = now() where id = $1`, [idea.id]);
+  const [v] = await runs(C1);
+  assert.deepEqual([v.agent_slug, v.function, v.role], ["verifier-obra", "verifier", "qa"]);
+
+  // The verifier, live by its own token, writes the hidden scenario.
+  await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [v.id]);
+  const verifier = await mcpAs(v.id);
+  const b = (await call(verifier, "list_behaviours", { project: "obra", key: C1 })).behaviours[0] as Json;
+  const written = await call(verifier, "write_scenario", { project: "obra", key: C1, behaviour_id: b.id, steps: ["Reservar para dos", "Abrir la confirmación"], check: "node check-reserva.js", actor: ACTOR });
+  assert.equal(written.__error, undefined, written.__raw);
+  c1Scenario = written.scenario.id;
+  await raw.query(`update agent_runs set status = 'ok', ended_at = now() where id = $1`, [v.id]);
+
+  // The scenario is written: the loop wants the worker, not Taller, and queues it (the scenario's write already nudged
+  // a pass, so this one may find it queued).
+  assert.deepEqual(await wantsOf([C1]), [`worker-obra:${C1}:ready-taller`]);
+  await pass();
+  const w = (await runs(C1)).find((r) => r.status === "queued")!;
+  assert.ok(w, "the worker's run is queued");
+  assert.deepEqual([w.agent_slug, w.function, w.role], ["worker-obra", "worker", "taller"]);
+  c1Worker = w.id;
+  assert.deepEqual(await pass(), [], "its run meets the want");
+});
+
+test("I86-1 check 1: a second verifier run proves the behaviour on both versions; the worker delivers; the review is the verifier's; no run of the ten roles is queued or wanted", async () => {
+  const { loopPass } = await import("../src/runner/loop/act.js");
+  const { desired } = await import("../src/runner/loop/model.js");
+  const { loadLoopState } = await import("../src/runner/loop/state.js");
+  const p = await projectRef();
+  const tid = (await raw.query(`select id from tasks where project_id = $1 and key = $2`, [pid, C1])).rows[0].id as string;
+  // The worker takes the card.
+  await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [c1Worker]);
+  const holder = { agent: "worker-obra", session_id: runSession(c1Worker) };
+  await raw.query(`update tasks set status = 'In progress', owner = $2::jsonb, claimed_at = now(), lease_until = now() + interval '1 hour' where id = $1`, [tid, JSON.stringify(holder)]);
+
+  // A fresh verifier run (it never saw the build), queued for the ten roles' QA seat, records the proof.
+  const v2 = (await enqueueWake(db, { agent: await agentBySlug("qa-obra"), project: p, taskKey: C1, reason: "prove the behaviours", trigger: "qa" })) as Json;
+  assert.equal(v2.kind, "queued", JSON.stringify(v2));
+  assert.deepEqual([(await runOf(v2.runId)).agent_slug, (await runOf(v2.runId)).function], ["verifier-obra", "verifier"]);
+  await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [v2.runId]);
+  // The world reads the two versions from git: a fake one, as the fork's test has it (no repo, no network).
+  const world = await import("../src/world/world.js");
+  const fakeGit = async (args: string[]) => {
+    if (args[0] === "rev-parse") return { code: 0, stdout: `${NEW}\n`, stderr: "" };
+    if (args[0] === "merge-base") return { code: 0, stdout: `${OLD}\n`, stderr: "" };
+    if (args[0] === "worktree" && args[1] === "add") mkdirSync(args[3]!, { recursive: true });
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  world.setWorldDeps({ git: fakeGit as never, env: { PLANIA_WORKTREES_ROOT: path.join(scratch, "worktrees") } as NodeJS.ProcessEnv });
+  after(() => world.setWorldDeps(null));
+  const verifier = await mcpAs(v2.runId);
+  const result = (version: string, commit: string, passed: boolean) => ({ project: "obra", scenario_id: c1Scenario, version, commit, passed, actor: ACTOR });
+  const old = await call(verifier, "record_scenario_result", result("old", OLD, false));
+  assert.equal(old.__error, undefined, old.__raw);
+  const proven = await call(verifier, "record_scenario_result", result("new", NEW, true));
+  assert.equal(proven.__error, undefined, proven.__raw);
+  await raw.query(`update agent_runs set status = 'ok', ended_at = now() where id = $1`, [v2.runId]);
+
+  // The worker delivers. The QA lane's review run is the verifier's.
+  await raw.query(`update tasks set status = 'In review', owner = null, lease_until = null where id = $1`, [tid]);
+  await raw.query(`update agent_runs set status = 'ok', ended_at = now() where id = $1`, [c1Worker]);
+  const lane = await qaAgentOf(db, (await db.query.projects.findFirst({ where: (x, { eq }) => eq(x.id, pid) }))!);
+  const review = (await enqueueWake(db, { agent: lane!, project: p, taskKey: C1, reason: "qa lane", trigger: "qa" })) as Json;
+  assert.equal(review.kind, "queued", JSON.stringify(review));
+  assert.equal((await runOf(review.runId)).function, "verifier");
+  await raw.query(`update agent_runs set status = 'ok', started_at = now(), ended_at = now() where id = $1`, [review.runId]);
+
+  // The loop wants nothing of the ten roles here, and queued none; every run from the behaviour on plays a function.
+  const legacyIds = new Set((await raw.query(`select id from agents where slug = any($1)`, [LEGACY])).rows.map((r) => r.id as string));
+  const state = await loadLoopState(db, new Date());
+  assert.ok(desired(state).filter((w) => w.projectId === pid).every((w) => !legacyIds.has(w.agentId)));
+  assert.equal((await loopPass(db, new Date(), { env: ON, source: "test" })).queued.filter((q) => legacyIds.has(q.agent) || LEGACY.includes(q.agent)).length, 0);
+  const all = (await raw.query(`select r.id, r.function, a.slug from agent_runs r join agents a on a.id = r.agent_id where r.project_id = $1 and r.task_key = any($2)`, [pid, [C1, C1_IDEA]])).rows;
+  assert.ok(all.length >= 5, `${all.length} runs`);
+  for (const r of all) {
+    assert.ok(fns.isFunctionName(r.function), `run ${r.id} of ${r.slug} plays a function`);
+    assert.equal(LEGACY.includes(r.slug), false, `run ${r.id} is not of a seat of the ten roles`);
+  }
+  await endRuns();
 });
