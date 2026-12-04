@@ -40,6 +40,7 @@ export const AVANZADO_WORDS = defineWords({
       velocidad: "Velocidad al construir",
       sealed: "Trabajo encerrado",
       crew: "Quién trabaja en el proyecto",
+      world: "Pruebas ocultas de cada cambio",
     } as Record<string, string>,
     opciones: {
       backlog: "De lo pendiente",
@@ -63,6 +64,9 @@ export const AVANZADO_WORDS = defineWords({
     secreto: "No se guardó: eso parece una llave o una contraseña. Aquí nunca va su valor; guárdala en una variable y escribe su nombre.",
     noVariable: "No se guardó: va el nombre de la variable (mayúsculas, números y _), nunca la llave.",
     capturaMala: "No se guardó: revisa el comando, el puerto y las páginas (cada dirección empieza con /).",
+    // PLA-I84-1: the world needs the Mac wall for every run, and the wall stays up while the world is on.
+    mundoSinMuro: "Primero enciende «Trabajo encerrado» para todos los trabajos: si un trabajador puede leer las pruebas ocultas, no son ocultas.",
+    muroConMundo: "No se guardó: mientras las pruebas ocultas estén encendidas, «Trabajo encerrado» sigue para todos los trabajos.",
   },
   en: {
     arranque: {
@@ -92,6 +96,7 @@ export const AVANZADO_WORDS = defineWords({
       velocidad: "Building speed",
       sealed: "Shut-in work",
       crew: "Who works on the project",
+      world: "Hidden tests of each change",
     },
     opciones: {
       backlog: "From what is pending",
@@ -115,6 +120,8 @@ export const AVANZADO_WORDS = defineWords({
     secreto: "Not saved: that looks like a key or a password. Its value never goes here; keep it in a variable and write its name.",
     noVariable: "Not saved: it takes the variable's name (capitals, numbers and _), never the key.",
     capturaMala: "Not saved: check the command, the port and the pages (each address starts with /).",
+    mundoSinMuro: "First turn on shut-in work for all the work: if a worker can read the hidden tests, they are not hidden.",
+    muroConMundo: "Not saved: while the hidden tests are on, shut-in work stays on for all the work.",
   },
 });
 
@@ -209,5 +216,7 @@ export function avanzadoError(code: string | null, detail: Record<string, unknow
   if (code === "SECRET_VALUE") return w.secreto;
   if (code === "NOT_A_VARIABLE_NAME") return w.noVariable;
   if (code === "INVALID_FILTER" && typeof detail.field === "string" && detail.field.startsWith("settings.capture")) return w.capturaMala;
+  if (code === "INVALID_FILTER" && detail.field === "settings.world.on") return w.mundoSinMuro;
+  if (code === "INVALID_FILTER" && detail.field === "settings.sealed.runs" && typeof detail.hint === "string" && detail.hint.startsWith("the world needs")) return w.muroConMundo;
   return null;
 }

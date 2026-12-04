@@ -207,3 +207,15 @@ missing one is a connection error, and the script never creates a database. `tes
 on test databases: every table's fingerprint is unchanged after the script runs, its connection refuses a write with
 `25006`, and a missing or bare database is refused and left as it was. It reads whole tables for the chosen projects,
 with no paging; for one owner's plan that is a few seconds at most.
+
+## El mundo (PLA-I84-1)
+
+`settings.world` serves a change at its old and new versions on the start and delivery copies, with a blank database
+of invented people, and gates In review on hidden scenarios. Everything is in [world.md](world.md).
+
+- Tests inject git and the machine with `setWorldDeps`, and the copies with `setPruebaDeps`; `resetWorld()` between
+  tests. `test/world-copies.test.ts` has one real-Postgres check that skips when no local Postgres answers.
+- A world project must have `sealed.runs: all`; a test fixture that turns the world on sets both.
+- PLA-I84-2: Plania runs the hidden checks itself through `srt` (`@anthropic-ai/sandbox-runtime`, pinned). Tests inject
+  the shell, the world and git with `setCheckDeps` and the wall with `setWallDeps` (`probe`, `srt`, `platform`); no test
+  runs the real srt. Background passes are off under `PLANIA_JOBS=0`, as in every test.

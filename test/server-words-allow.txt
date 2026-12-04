@@ -29,3 +29,5 @@ src/mcp/errors.ts | an English error description for agents naming «Constrúyel
 src/mcp/register.ts | an English tool description for agents naming the idea's Diseño stop
 src/mcp/usage.ts | an English tool description for agents naming the Máquina screen
 src/mcp/writes.ts | an English error hint for agents naming «Constrúyelo»
+src/mcp/world.ts | PLA-I84-1: «Cuando yo… veo…» in propose_behaviour's description is the shape of the owner's own words the agent copies, not a sentence for the screen
+src/world/records.ts | PLA-I84-1: the « … » in the worker's prompt block quotes the owner's behaviours as written; the block itself is English
