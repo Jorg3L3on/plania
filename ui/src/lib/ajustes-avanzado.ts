@@ -38,6 +38,7 @@ export const AVANZADO_WORDS = defineWords({
       maquinas: "Comandos de la base de la app",
       qa: "Otros ajustes de QA",
       velocidad: "Velocidad al construir",
+      sealed: "Trabajo encerrado",
     } as Record<string, string>,
     opciones: {
       backlog: "De lo pendiente",
@@ -86,6 +87,7 @@ export const AVANZADO_WORDS = defineWords({
       maquinas: "Commands for the app's database",
       qa: "Other QA settings",
       velocidad: "Building speed",
+      sealed: "Shut-in work",
     },
     opciones: {
       backlog: "From what is pending",

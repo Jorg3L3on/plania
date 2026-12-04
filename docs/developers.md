@@ -63,3 +63,69 @@ pnpm scan:diff --json <repo-path> --base main --head HEAD
 ```
 
 It prints `file:line` and a rule id. It does not print the matched value. Exit 0 when there are no findings, 1 when there is at least one, 2 when the scan does not finish (usage, git, or gitleaks). The allowlist is `~/.config/plania/scan-allowlist` or `PLANIA_SCAN_ALLOWLIST`: a literal value, `/regex/`, or `path:` entry per line.
+
+## Plania 2 on the MacBook: worktrees, a dev instance of its own, numbers
+
+Plania 2 lands in four initiatives, not one long branch: `plania2-cimientos`, `plania2-mundo`, `plania2-bucle` and
+`plania2-resto` (PLA-I83 to PLA-I86). Each has one integration branch cut from `main` and one pull request to `main`,
+merged by the owner. Its tickets commit onto that branch (or onto a short ticket branch merged into it); there is no
+pull request per ticket. Plania 1 keeps running from the main checkout as the service the owner uses every day, so
+every Plania 2 ticket follows these rules (PLA-I83-1).
+
+- **One git worktree per initiative or ticket**, outside the main checkout, for example
+  `~/Developer/Projects/plania-wt-<name>`. Never check out an integration branch in the main checkout, and never
+  install, build, restart or update anything there: the launchd service deploys from it.
+
+  ```bash
+  git -C ~/Developer/Projects/plania fetch origin
+  git -C ~/Developer/Projects/plania worktree add ~/Developer/Projects/plania-wt-<name> -b jl/<name> origin/plania2-cimientos
+  ```
+
+- **The fork, read-only.** The Plania 2 design was first built on a fork. Its code is read from a remote named
+  `devva` (`git remote add devva <the fork's URL, in the initiative's docs in Plania> && git fetch devva`). Remotes are
+  shared by every worktree of the repository; that is fine, because nobody pushes to it.
+- **Its own install.** Run `pnpm install --frozen-lockfile` inside the worktree before any other `pnpm` command.
+  Never point `node_modules` at another checkout's with a symlink or a copy: a lockfile change on the branch would then
+  run against Plania 1's packages, and an install in the worktree would rewrite them.
+- **Its own `.env`**, written from `.env.example`, never copied from the main checkout's. `DATABASE_URL` names a
+  database of the worktree's own, `plania_p2_<name>`, never `plania`. Create and migrate it once:
+
+  ```bash
+  createdb plania_p2_<name>
+  pnpm db:migrate --database plania_p2_<name>
+  ```
+
+  Tests need nothing: each checkout already gets `plania_test_<hash of its path>` from `test/helpers.ts`.
+- **Its own port**, never 3737 (the launchd service) nor 3738 (`pnpm dev:api` behind Vite). `scripts/dev.ts` rebuilds
+  `dist/ui` only for 3737, so build first:
+
+  ```bash
+  pnpm build
+  pnpm exec node scripts/with-env.mjs PLANIA_JOBS=0 tsx --env-file=.env scripts/dev.ts --port 3748
+  ```
+
+  It serves the API, `/mcp` and the built screen on `http://127.0.0.1:3748`. Pick a port no other worktree uses.
+  Register the database and the server with `register_footprint` while they live, and release them once gone.
+- **Memory.** The MacBook has 8 GB. Run one dev instance at a time, one test suite at a time, and stop the instance
+  when you are done.
+- **Numbers.** A ticket that writes a migration or an ADR reserves its number in Plania before writing the file:
+  `reserve_sequence` with `name: "migration"` or `name: "adr"` and `task_key` the ticket. The first `adr` reservation
+  passes `at_least: 9`, because the ADRs in `docs/adr/` stop at 0008 and the sequence knows nothing of the files.
+- **`main` comes in by merge**, on the integration branch, never by rebase and never by a force-push.
+- **The MCP contract holds.** `test/mcp-contract.test.ts` compares the MCP surface with the committed snapshot
+  `test/mcp-contract.json`: every tool name, each tool's input fields with which are required, and every error code.
+  It fails when one disappears, when an optional field becomes required, or when a tool that existed gains a required
+  field. An addition fails too until `pnpm mcp-contract --add` writes it into the snapshot, so it shows up as a
+  deliberate line in the diff. `pnpm mcp-contract` alone prints what differs and changes nothing; the script never
+  removes an entry. When `main` is merged in and brings a new tool or code, the test fails until `--add` records it:
+  that is intended. Never regenerate the snapshot from scratch on a branch that already carries Plania 2 code.
+
+## Sealed runs on the Mac (PLA-I83-7)
+
+`settings.sealed.runs` (`off` / `verifiers` / `all`) walls a run in with Claude Code's sandbox and deny rules, written
+into its `--settings` file (`src/runner/sealed.ts`, `macWall`). The how-to, the exact block, the gaps and the owner's
+password rule for the `plania` database are in [sealed-runs.md](sealed-runs.md); the decision is ADR 0010.
+
+- Tests point `PLANIA_SCENARIOS_DIR` at a temporary folder; never at `~/.plania/scenarios`.
+- With the setting off a run's settings file must stay byte for byte the same (`test/runner.test.ts`, "I83-7 check 7").
+- After a major Claude Code update, re-run PLA-I83-2's `r2` and `r4c` before trusting the wall.

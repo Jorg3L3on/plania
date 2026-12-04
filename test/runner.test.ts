@@ -985,3 +985,109 @@ test("I59-1: PUT /settings takes the company default and refuses a bad model", a
   const cleared = (await (await put({ default_model: null, default_effort: null })).json()) as { default_model: null };
   assert.equal(cleared.default_model, null);
 });
+
+// ---- PLA-I83-7: Trabajo encerrado (settings.sealed), the Mac wall in the run's settings
+
+const scenariosDir = path.join(scratch, "scenarios");
+const planiaCheckout = path.join(scratch, "plania-checkout");
+const LIVE_DB = "postgres://owner@localhost:5432/plania";
+// A run that may be sealed: the subscription sign-in (no API key), a scenarios folder of the test's own, a checkout.
+const sealedDeps = (f: ReturnType<typeof fakes>) => {
+  const env: NodeJS.ProcessEnv = { ...f.deps.env, PLANIA_SCENARIOS_DIR: scenariosDir, DATABASE_URL: LIVE_DB };
+  delete env.ANTHROPIC_API_KEY;
+  delete env.anthropic_auth_token;
+  return { ...f.deps, env, serverRoot: planiaCheckout };
+};
+const setSealed = async (value: unknown) =>
+  raw.query(`update projects set settings = (settings - 'sealed') || $1::jsonb where slug = 'micasa'`, [JSON.stringify(value === undefined ? {} : { sealed: value })]);
+const settingsOf = (s: Spawned) => readFileSync(s.args[s.args.indexOf("--settings") + 1]!, "utf8");
+const finish = async (s: Spawned) => {
+  s.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+  s.child.exit(0);
+  await runner.waitForAllRuns();
+};
+const sealedEvents = async (key: string) =>
+  (await raw.query(`select payload from events where type = 'run.sealed' and task_key = $1`, [key])).rows.map((r) => r.payload as Record<string, unknown>);
+
+test("I83-7 check 7: with sealed off a run's command, args, env and settings are what they were", async () => {
+  // The same ticket woken with the setting absent and with {runs: "off"}: the same run, byte for byte, and no event.
+  const seen: { text: string; args: string[]; env: string[]; command: string }[] = [];
+  for (const [i, value] of [undefined, { runs: "off" }, { runs: "verifiers" }].entries()) {
+    await setSealed(value);
+    const f = fakes();
+    const key = `SEAL-OFF-${i}`;
+    await ready("micasa", key);
+    await wake("taller", sealedDeps(f), key);
+    const s = f.spawned[0]!;
+    const tmp = path.dirname(s.args[s.args.indexOf("--settings") + 1]!);
+    const norm = (v: string) => v.split(tmp).join("<tmp>").split(key).join("<key>").split(key.toLowerCase()).join("<key>").replace(/run-[0-9a-f]{16}/g, "<run>");
+    seen.push({ text: norm(settingsOf(s)), args: s.args.map(norm), env: Object.keys(s.env).sort(), command: s.command });
+    assert.equal(JSON.parse(settingsOf(s)).sandbox, undefined);
+    assert.deepEqual(await sealedEvents(key), []);
+    await finish(s);
+  }
+  assert.deepEqual(seen[1], seen[0]);
+  assert.deepEqual(seen[2], seen[0], "verifiers leaves a builder's run as it was");
+  await setSealed(undefined);
+});
+
+test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the live-database rules, no connections, no resume", async () => {
+  const f = fakes();
+  const deps = sealedDeps(f);
+  await ready("micasa", "SEAL-W", "Sealed work");
+  // First an ordinary run, so there is a session to resume.
+  await wake("taller", deps, "SEAL-W");
+  await finish(f.spawned[0]!);
+  mkdirSync(path.join(scenariosDir, "workia"), { recursive: true });
+  await setSealed({ runs: "all" });
+  await wake("taller", deps, "SEAL-W");
+  const s = f.spawned[1]!;
+  assert.equal(s.args.includes("--resume"), false, "a sealed run is never resumed");
+  const settings = JSON.parse(settingsOf(s)) as { permissions: { deny: string[] }; sandbox: { enabled: boolean; failIfUnavailable: boolean; allowUnsandboxedCommands: boolean; filesystem: { denyRead: string[]; allowRead: string[] } } };
+  assert.equal(settings.sandbox.enabled, true);
+  assert.equal(settings.sandbox.failIfUnavailable, true);
+  assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
+  assert.deepEqual(settings.sandbox.filesystem.denyRead, [scenariosDir, planiaCheckout]);
+  assert.ok(settings.sandbox.filesystem.allowRead.every((p) => !p.startsWith(scenariosDir)));
+  const deny = settings.permissions.deny;
+  for (const [t, c] of [["Read", `${scenariosDir}/micasa/a.md`], ["Grep", scenariosDir], ["Glob", `${scenariosDir}/workia/*.md`], ["Read", `${planiaCheckout}/.env`], ["Read", `${planiaCheckout}/.env.local`]] as const) {
+    assert.notEqual(deniedBy(t, c, deny), null, `${t} ${c}`);
+  }
+  // Check 9: the live database, as for a run of Plania itself.
+  for (const cmd of ["psql plania", "pnpm db:migrate", "DATABASE_URL=postgres://localhost/plania pnpm dev"]) assert.notEqual(deniedBy("Bash", cmd, deny), null, cmd);
+  assert.equal(deniedBy("Read", `${s.cwd}/src/a.ts`, deny), null, "its own copy stays readable");
+  // No connection: the MCP config holds Plania's server only.
+  const mcp = JSON.parse(readFileSync(s.args[s.args.indexOf("--mcp-config") + 1]!, "utf8")) as { mcpServers: Record<string, unknown> };
+  assert.deepEqual(Object.keys(mcp.mcpServers), ["plania"]);
+  // The folder exists, mode 700; one event, names only.
+  const { statSync } = await import("node:fs");
+  assert.equal(statSync(path.join(scenariosDir, "micasa")).mode & 0o777, 0o700);
+  assert.equal(statSync(scenariosDir).mode & 0o777, 0o700);
+  const ev = await sealedEvents("SEAL-W");
+  assert.equal(ev.length, 1);
+  assert.deepEqual(Object.keys(ev[0]!).sort(), ["kind", "run_id"]);
+  assert.equal(ev[0]!.kind, "worker");
+  await finish(s);
+  await setSealed(undefined);
+});
+
+test("I83-7: a sealed run with an API-key sign-in, or a folder inside a hidden one, never starts", async () => {
+  await setSealed({ runs: "all" });
+  const f = fakes();
+  await ready("micasa", "SEAL-KEY");
+  // The fakes' env carries ANTHROPIC_API_KEY (and no strip): a key sign-in.
+  await wake("taller", { ...f.deps, env: { ...f.deps.env, PLANIA_SCENARIOS_DIR: scenariosDir }, serverRoot: planiaCheckout }, "SEAL-KEY");
+  assert.equal(f.spawned.length, 0, "no process started");
+  const [row] = (await raw.query(`select status, summary from agent_runs where task_key = 'SEAL-KEY' order by queued_at desc limit 1`)).rows as { status: string; summary: string }[];
+  assert.equal(row!.status, "fail");
+  assert.equal(row!.summary, "fail: sealed run needs the subscription sign-in");
+
+  // The worktrees folder inside Plania's checkout: refused, no process.
+  const g = fakes();
+  await ready("micasa", "SEAL-IN");
+  await wake("taller", { ...sealedDeps(g), serverRoot: wtRoot }, "SEAL-IN");
+  assert.equal(g.spawned.length, 0);
+  const [row2] = (await raw.query(`select summary from agent_runs where task_key = 'SEAL-IN' order by queued_at desc limit 1`)).rows as { summary: string }[];
+  assert.equal(row2!.summary, "fail: sealed run folder is inside a hidden folder");
+  await setSealed(undefined);
+});

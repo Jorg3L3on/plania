@@ -5,7 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const HEAVY_TOOLS = ["npm", "npx", "pnpm", "yarn"];
-const SHIM = fileURLToPath(new URL("./heavy-shim.mjs", import.meta.url));
+/** PLA-I83-7: exported for the sealed-run wall, which lets the run read this one file of Plania's checkout. */
+export const SHIM = fileURLToPath(new URL("./heavy-shim.mjs", import.meta.url));
 
 /** Heavy jobs at once on this machine: one per 3 GB above the 4 GB the system, Plania and the agents need. */
 export const heavySlots = (memBytes: number = totalmem(), env: NodeJS.ProcessEnv = process.env): number =>

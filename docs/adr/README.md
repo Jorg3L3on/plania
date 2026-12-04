@@ -52,3 +52,4 @@ The files, rules and tests that hold the decision in place.
 | [0007](0007-teams-are-data-and-travel-in-the-open-layout.md) | Teams are data, and a company travels as text in the open agent-companies layout |
 | [0008](0008-one-pedir-per-project-one-palette-for-the-app.md) | One Pedir bar inside a project, one Pedir palette for the app |
 | [0009](0009-domain-events-are-rows-written-with-the-rows-they-explain.md) | Domain events are rows written in the same transaction as the rows they explain |
+| [0010](0010-sealed-runs-on-the-mac-are-the-sandbox-and-deny-rules.md) | Sealed runs on the Mac are Claude Code's sandbox and deny rules |
