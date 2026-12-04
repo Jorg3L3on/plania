@@ -93,6 +93,9 @@ import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent, wakePoIfWaiting } from "./events.js";
 import { capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
+// PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
+import { loopMode } from "./loop/model.js";
+import { shadowPass, startShadowTimer } from "./loop/shadow.js";
 
 export { projectGoal };
 import { asistenteHome } from "./threads.js";
@@ -132,7 +135,8 @@ import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { velocidadOf } from "./velocidad.js";
 import { cloneModules } from "../lib/clone-modules.js";
-import { heavyEnv } from "./heavy.js";
+import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
+import { ensureScenariosDir, macWall, scenarioSiblings, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
 import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
@@ -593,6 +597,9 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
   const result: AdmitResult = { started: 0, dropped: 0, outcomes: new Map() };
   // PLA-202: a reservation taken or released in this process is in runner_reservations before the counters read it.
   await reservationWrites;
+  // PLA-I83-5: one shadow pass before admission's own write, outside it (it takes the global write lock for its rows).
+  // Never for «Que empiece ya» (only), which must not pay for a pass. Errors never reach admission.
+  if (loopMode(env) !== "off" && !opts.only) await shadowPass(db, now, { env, source: "admission" }).catch(() => undefined);
   const settings = await loadSettings(db);
   // The free /usage probe runs outside the transaction.
   // PLA-144: probe whenever the last reading is stale, also with the override on (state "ok" there), so the screen's
@@ -903,6 +910,8 @@ export function startAdmissionLoop(db: Db, deps: RunnerDeps = {}, log: (line: st
     setInterval(() => void actOnStopRequests(db).catch(() => undefined), 5_000),
   ];
   void renewWorker(db, deps.env ?? process.env).catch(() => undefined);
+  // PLA-I83-5: the shadow loop's own 60 s timer; nothing when PLANIA_LOOP is off.
+  const stopShadow = startShadowTimer(db, deps.env ?? process.env, log);
   let client: pg.Client | null = null;
   let stopped = false;
   const listen = async () => {
@@ -925,6 +934,7 @@ export function startAdmissionLoop(db: Db, deps: RunnerDeps = {}, log: (line: st
   return () => {
     stopped = true;
     timers.forEach((t) => clearInterval(t));
+    stopShadow();
     setQueueKick(() => {});
     void client?.end().catch(() => undefined);
   };
@@ -1395,9 +1405,30 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // PLA-I46-9: a QA run is always a fresh session, so its review has not seen anyone's earlier reasoning.
   const qa = role === "qa" ? await qaBriefFor(db, run.id, cwd) : null;
   const resumable = !qa && !consulta && !trial && session && session.cwd === cwd ? session.claudeSessionId : null;
+  // PLA-I83-7 (Trabajo encerrado): whether this run is walled in on the Mac, and as what (src/runner/sealed.ts).
+  const sealedKind: SealedKind | null = sealedKindOf(project.settings, { role, consulta: !!consulta, trial: !!trial });
+  const checkout = deps.serverRoot ?? serverRoot();
+  const scenarios = sealedKind ? scenariosRoot(env) : null;
+  if (sealedKind && scenarios) {
+    // Refused before anything is written or started: the wall is only what A2 measured.
+    const problem =
+      sealedSignInProblem(env) ??
+      sealedFolderProblem(cwd, scenarios, checkout) ??
+      (isolationOf(env) === "bare" ? "sealed run cannot start with run isolation bare" : null) ??
+      (() => {
+        try {
+          ensureScenariosDir(scenarios, project.slug);
+          return null;
+        } catch (e) {
+          return `sealed run has no scenarios folder (${e instanceof Error ? e.message : String(e)})`;
+        }
+      })();
+    if (problem) return fail(`fail: ${problem}`);
+  }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
   const handoff = resumable ? await freshReason(db, run, env).catch(() => null) : null;
-  const resume = handoff ? null : resumable;
+  // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
+  const resume = handoff || sealedKind ? null : resumable;
 
   const tmp = path.join(tmpDirOf(deps), run.id);
   mkdirSync(tmp, { recursive: true, mode: 0o700 });
@@ -1445,7 +1476,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // PLA-I75 (Conexiones): the seat's own tools from the catalog, pinned, reading only unless the owner turned a write
   // tool on (a read-only run gets none). PLA-I76-1: keys never reach the run (sealConnections, below). A trial
   // carries none. A read that fails leaves the run with Plania alone, and the run's events say so.
-  const conn = trial
+  // PLA-I83-7: MCP servers run outside the Mac's sandbox, so a sealed run carries none of the seat's connections.
+  const conn = trial || sealedKind
     ? null
     : await runConnections(db, ctx.agent, { project, env, readOnly, planiaDb: liveDatabaseName(env.DATABASE_URL), qaBrowser: !!qa?.browser }).catch((e: unknown) => {
         console.warn(`[runner] run ${run.id}: connections not read, Plania only (${e instanceof Error ? e.message : String(e)})`);
@@ -1473,7 +1505,20 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const self = isSelfProject(repoPathOf(project.slug, project.settings, env), deps.serverRoot ?? serverRoot());
   const laneRules = consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : [];
   const connDeny = conn?.deny ?? [];
-  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...(self ? [...laneRules, ...selfRules(liveDatabaseName(env.DATABASE_URL))] : laneRules), ...connDeny]), ...(hooks ? { hooks } : {}) }), { mode: 0o600 });
+  // PLA-I83-7: a sealed run also carries the live-database group and the Mac wall (sandbox block + path deny rules).
+  // With the setting off the file is byte for byte what it was.
+  const liveRules = self || sealedKind ? selfRules(liveDatabaseName(env.DATABASE_URL)) : [];
+  const wall =
+    sealedKind && scenarios
+      ? macWall({ kind: sealedKind, slug: project.slug, root: scenarios, checkout, siblings: scenarioSiblings(scenarios, project.slug), worktreesRoot: root, shim: HEAVY_SHIM, self })
+      : null;
+  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny]), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
+  if (sealedKind) {
+    await db
+      .insert(events)
+      .values({ projectId: project.id, taskKey: run.taskKey, type: "run.sealed", actor: { agent: "plania", session_id: "plania-runner" }, payload: { run_id: run.id, kind: sealedKind } })
+      .catch(() => undefined);
+  }
   const mcpConfigPath = path.join(tmp, "mcp.json");
   // PLA-I67-6: a trial reaches no Plania server at all, so it cannot write to the delivery's ticket.
   // PLA-I76-1: keyed servers start through the key launcher (local) or Plania's proxy (remote); no value in the config.
@@ -1594,7 +1639,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const runToken = await issueRunToken(db, run.id);
   const runEnvValue = childEnv(env, { ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: runToken, ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   // PLA-I2-9: the check behind the deny rules: a run of Plania itself never starts pointed at the live database.
-  const selfProblem = self ? selfRunProblem(runEnvValue, cwd, env.DATABASE_URL) : null;
+  const selfProblem = self || sealedKind ? selfRunProblem(runEnvValue, cwd, env.DATABASE_URL) : null;
   if (selfProblem) return fail(`fail: ${selfProblem}`);
   const supervised = {
     command,

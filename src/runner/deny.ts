@@ -11,10 +11,10 @@
 /** The branch names no run may move or aim at. The runner's base check (worktree.ts) uses the same list. */
 export const PROTECTED_BRANCHES = ["main", "master", "production", "prod"] as const;
 
-export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "qa" | "preguntar" | "probar" | "plania-self";
+export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "qa" | "preguntar" | "probar" | "sealed" | "plania-self";
 
 export type DenyRule = {
-  /** The rule as Claude Code reads it: Bash(<glob>) or a tool name. */
+  /** The rule as Claude Code reads it: Bash(<glob>), Read(<path glob>), Edit(<path glob>) or a tool name. */
   rule: string;
   /** What it stops, as a key of DOES_WORDS in ui/src/lib/limites.ts. */
   does: string;
@@ -51,6 +51,24 @@ export function selfDenyRules(name: string): DenyRule[] {
     bash("*server:restart*", "restart-live", "pnpm server:restart --force"),
     bash("*launchctl*com.plania.server*", "restart-live", "launchctl kickstart -k gui/501/com.plania.server"),
     bash("*systemctl*plania*", "restart-live", "systemctl --user restart plania.service"),
+  ];
+}
+
+/** PLA-I83-7: a path as a permission rule takes it: `//` before an absolute path, a home path (`~/…`) or a display
+ * placeholder (`<plania>`) as it is. */
+export const rulePath = (p: string): string => (p.startsWith("/") && !p.startsWith("//") ? `/${p}` : p);
+
+/** PLA-I83-7 (Trabajo encerrado): what a sealed worker run may not read, on top of the Mac's own wall (the sandbox
+ * block in src/runner/sealed.ts, which is what really holds; PLA-I83-2 measured both). `root` is the hidden scenarios
+ * folder and `checkout` Plania's own checkout (its .env holds Plania's keys), both in rule form (rulePath). */
+export function sealedDenyRules(root: string, checkout: string): DenyRule[] {
+  const shellName = root.endsWith(".plania/scenarios") ? ".plania/scenarios" : root.replace(/^\/\//, "/");
+  return [
+    { rule: `Read(${root}/**)`, does: "read-scenarios", example: { tool: "Read", command: `${root}/tienda/escenario.md` } },
+    { rule: `Edit(${root}/**)`, does: "change-scenarios", example: { tool: "Write", command: `${root}/tienda/escenario.md` } },
+    bash(`*${shellName}*`, "read-scenarios", `cat ${shellName.startsWith("/") ? "" : "~/"}${shellName}/tienda/escenario.md`),
+    { rule: `Read(${checkout}/**)`, does: "read-plania-secrets", example: { tool: "Read", command: `${checkout}/.env` } },
+    { rule: `Edit(${checkout}/**)`, does: "read-plania-secrets", example: { tool: "Edit", command: `${checkout}/.env` } },
   ];
 }
 
@@ -217,7 +235,9 @@ export const DENY_GROUPS: readonly DenyGroup[] = [
       bash("gh pr*", "change-pr", "gh pr comment 12 --body x"),
     ],
   },
-  // PLA-I2-9: on top of the others, when the project is Plania itself.
+  // PLA-I83-7: on top of the others, for a sealed worker run (settings.sealed); the page shows display paths.
+  { id: "sealed", rules: sealedDenyRules("~/.plania/scenarios", "<plania>") },
+  // PLA-I2-9: on top of the others, when the project is Plania itself. PLA-I83-7: and for every sealed run.
   { id: "plania-self", rules: selfDenyRules("plania") },
 ];
 
@@ -248,6 +268,9 @@ export const TRIAL_DENY_RULES: readonly string[] = rulesOf("probar");
 /** A run of the Plania project itself, on top of its lane's rules, for the live database's name. */
 export const selfRules = (liveName: string | null): string[] => selfDenyRules(liveName || "plania").map((r) => r.rule);
 
+/** PLA-I83-7: a sealed worker's rules for the real paths (absolute folders). */
+export const sealedRules = (root: string, checkout: string): string[] => sealedDenyRules(rulePath(root), rulePath(checkout)).map((r) => r.rule);
+
 export const denySettings = (extra: readonly string[] = []): DenySettings => ({ permissions: { deny: [...DENY_RULES, ...extra] } });
 
 const globToRegex = (glob: string): RegExp =>
@@ -260,10 +283,24 @@ const segments = (command: string): string[] =>
     .map((part) => part.trim().replace(/\s+/g, " "))
     .filter(Boolean);
 
+// PLA-I83-7: the tools a Read(…) or Edit(…) rule covers, as Claude Code applies them.
+const PATH_TOOLS: Record<string, readonly string[]> = { Read: ["Read", "Grep", "Glob"], Edit: ["Edit", "Write", "MultiEdit", "NotebookEdit"] };
+const pathForm = (p: string): string => (p.startsWith("//") ? p.slice(1) : p);
+// A path glob: a closing /** also covers the folder itself, ** crosses folders, * stays inside one.
+const pathGlob = (glob: string): RegExp =>
+  new RegExp(`^${pathForm(glob).replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\/\*\*$|\*\*\/?|\*/g, (m) => (m === "*" ? "[^/]*" : m === "/**" ? "(?:/.*)?" : ".*"))}$`, "s");
+
 // The rule that denies this tool call, or null. Bash rules match the command (or any segment of a
-// compound one) as a glob; MCP rules match the tool name exactly or the whole server (mcp__plania).
+// compound one) as a glob; Read(path) and Edit(path) rules match the path the tool names (the command argument);
+// MCP rules match the tool name exactly or the whole server (mcp__plania).
 export function deniedBy(tool: string, command: string | null, rules: readonly string[] = DENY_RULES): string | null {
   for (const rule of rules) {
+    const onPath = /^(Read|Edit)\((.*)\)$/s.exec(rule);
+    if (onPath) {
+      if (!PATH_TOOLS[onPath[1]!]!.includes(tool) || command == null) continue;
+      if (pathGlob(onPath[2]!).test(pathForm(command))) return rule;
+      continue;
+    }
     const bash = /^Bash\((.*)\)$/s.exec(rule);
     if (bash) {
       if (tool !== "Bash" || command == null) continue;

@@ -63,3 +63,147 @@ pnpm scan:diff --json <repo-path> --base main --head HEAD
 ```
 
 It prints `file:line` and a rule id. It does not print the matched value. Exit 0 when there are no findings, 1 when there is at least one, 2 when the scan does not finish (usage, git, or gitleaks). The allowlist is `~/.config/plania/scan-allowlist` or `PLANIA_SCAN_ALLOWLIST`: a literal value, `/regex/`, or `path:` entry per line.
+
+## Plania 2 on the MacBook: worktrees, a dev instance of its own, numbers
+
+Plania 2 lands in four initiatives, not one long branch: `plania2-cimientos`, `plania2-mundo`, `plania2-bucle` and
+`plania2-resto` (PLA-I83 to PLA-I86). Each has one integration branch cut from `main` and one pull request to `main`,
+merged by the owner. Its tickets commit onto that branch (or onto a short ticket branch merged into it); there is no
+pull request per ticket. Plania 1 keeps running from the main checkout as the service the owner uses every day, so
+every Plania 2 ticket follows these rules (PLA-I83-1).
+
+- **One git worktree per initiative or ticket**, outside the main checkout, for example
+  `~/Developer/Projects/plania-wt-<name>`. Never check out an integration branch in the main checkout, and never
+  install, build, restart or update anything there: the launchd service deploys from it.
+
+  ```bash
+  git -C ~/Developer/Projects/plania fetch origin
+  git -C ~/Developer/Projects/plania worktree add ~/Developer/Projects/plania-wt-<name> -b jl/<name> origin/plania2-cimientos
+  ```
+
+- **The fork, read-only.** The Plania 2 design was first built on a fork. Its code is read from a remote named
+  `devva` (`git remote add devva <the fork's URL, in the initiative's docs in Plania> && git fetch devva`). Remotes are
+  shared by every worktree of the repository; that is fine, because nobody pushes to it.
+- **Its own install.** Run `pnpm install --frozen-lockfile` inside the worktree before any other `pnpm` command.
+  Never point `node_modules` at another checkout's with a symlink or a copy: a lockfile change on the branch would then
+  run against Plania 1's packages, and an install in the worktree would rewrite them.
+- **Its own `.env`**, written from `.env.example`, never copied from the main checkout's. `DATABASE_URL` names a
+  database of the worktree's own, `plania_p2_<name>`, never `plania`. Create and migrate it once:
+
+  ```bash
+  createdb plania_p2_<name>
+  pnpm db:migrate --database plania_p2_<name>
+  ```
+
+  Tests need nothing: each checkout already gets `plania_test_<hash of its path>` from `test/helpers.ts`.
+- **Its own port**, never 3737 (the launchd service) nor 3738 (`pnpm dev:api` behind Vite). `scripts/dev.ts` rebuilds
+  `dist/ui` only for 3737, so build first:
+
+  ```bash
+  pnpm build
+  pnpm exec node scripts/with-env.mjs PLANIA_JOBS=0 tsx --env-file=.env scripts/dev.ts --port 3748
+  ```
+
+  It serves the API, `/mcp` and the built screen on `http://127.0.0.1:3748`. Pick a port no other worktree uses.
+  Register the database and the server with `register_footprint` while they live, and release them once gone.
+- **Memory.** The MacBook has 8 GB. Run one dev instance at a time, one test suite at a time, and stop the instance
+  when you are done.
+- **Numbers.** A ticket that writes a migration or an ADR reserves its number in Plania before writing the file:
+  `reserve_sequence` with `name: "migration"` or `name: "adr"` and `task_key` the ticket. The first `adr` reservation
+  passes `at_least: 9`, because the ADRs in `docs/adr/` stop at 0008 and the sequence knows nothing of the files.
+- **`main` comes in by merge**, on the integration branch, never by rebase and never by a force-push.
+- **The MCP contract holds.** `test/mcp-contract.test.ts` compares the MCP surface with the committed snapshot
+  `test/mcp-contract.json`: every tool name, each tool's input fields with which are required, and every error code.
+  It fails when one disappears, when an optional field becomes required, or when a tool that existed gains a required
+  field. An addition fails too until `pnpm mcp-contract --add` writes it into the snapshot, so it shows up as a
+  deliberate line in the diff. `pnpm mcp-contract` alone prints what differs and changes nothing; the script never
+  removes an entry. When `main` is merged in and brings a new tool or code, the test fails until `--add` records it:
+  that is intended. Never regenerate the snapshot from scratch on a branch that already carries Plania 2 code.
+
+## Sealed runs on the Mac (PLA-I83-7)
+
+`settings.sealed.runs` (`off` / `verifiers` / `all`) walls a run in with Claude Code's sandbox and deny rules, written
+into its `--settings` file (`src/runner/sealed.ts`, `macWall`). The how-to, the exact block, the gaps and the owner's
+password rule for the `plania` database are in [sealed-runs.md](sealed-runs.md); the decision is ADR 0010.
+
+- Tests point `PLANIA_SCENARIOS_DIR` at a temporary folder; never at `~/.plania/scenarios`.
+- With the setting off a run's settings file must stay byte for byte the same (`test/runner.test.ts`, "I83-7 check 7").
+- After a major Claude Code update, re-run PLA-I83-2's `r2` and `r4c` before trusting the wall.
+
+## Fencing (PLA-I83-6)
+
+`tasks.fence` (migration 0081) counts the claims that gave a ticket to a holder: `claimInTx` bumps it on every
+new-holder claim, the same session claiming again after its lease lapsed included, and the `claim.acquired` event
+records the value. `writeTx`'s `emit` calls `assertFence` (`src/mcp/tx.ts`) before it writes a task event: a session
+that held the ticket, never gave it up itself (no release, handoff or status move of its own since its claim), and lost
+it to another session that holds a live lease now, gets `CLAIM_FENCED` and the whole write rolls back. It lost the
+ticket when its claim's number is below the ticket's or when its claim is not the newest one, so claims written without
+a number still fence by claim order. Never fenced: the owner's screen (`human`), system writes, a session that never
+claimed the ticket, one whose lapsed lease nobody took, and one that let the ticket go itself. Only writes that emit an
+event are checked; a heartbeat from a fenced session already gets `CLAIM_HELD`. The decision is ADR 0011; the tests are
+`test/fencing.test.ts`, in `test/critical.txt`.
+
+## The loop in shadow (PLA-I83-5)
+
+`src/runner/loop/` works out the runs that should exist from the plan's state and compares them with what the wake
+table queued. `PLANIA_LOOP=shadow` records each difference as a `loop.diff` event and starts nothing; unset or `off`
+(the default) it does nothing and reads nothing. [loop.md](loop.md) maps every wake rule to the state condition that
+replaces it, describes the invariants and the seeded simulation (`test/loop-sim.test.ts`), and says how the owner turns
+shadow on and reads `loop.diff` once Cimientos is live.
+
+- `loadLoopState` (`src/runner/loop/state.ts`) is one read-only repeatable-read transaction with a fixed number of
+  queries; `test/loop-state.test.ts` fails if a larger plan makes more queries. Keep every new read bounded by status, a
+  time window or a set of ids, and write a query that embeds `src/state/workable.ts`'s fragments in plain SQL: a Drizzle
+  select list drops the table name, and an unqualified column inside the fragments' subqueries binds to the wrong table.
+- `loop.diff` is not activity (`src/state/activity.ts`): a new feed, activity count or "last activity" read leaves it
+  out with `isActivity`.
+- `scripts/loop-measure.ts` measures a pass on its own `plania_test_*_loop` database, seeded at twice the live plan, and
+  drops it after.
+
+## The baseline: measuring Plania 1 (PLA-I83-3)
+
+`scripts/baseline.ts` measures Plania 1 from the plan's own records, so what Plania 2 changes is measured against
+numbers, not claimed. The definitions at the top of the script are the contract: they are the fork's word for word, so
+a baseline taken here and one taken on the fork mean the same thing. Per project and overall it reports:
+
+| Measure | What it counts |
+|---|---|
+| Accepted | Tickets that landed: status Merged, Released or Done |
+| Runs per accepted | Agent runs that started, per accepted ticket; also the runs on the accepted tickets alone |
+| Sent back | Share of deliveries (each move into In review) sent back: out of In review to Ready, In progress or Backlog, or returned by El Probador or QA |
+| Idea to first delivery | From an idea's creation to the first delivery of what it was promoted to: median, mean, and ideas still waiting |
+| Owner per accepted | The owner's approvals, answers and accepts on screen (`owner.click`), per accepted ticket; send-backs and requests are listed apart. A project with no `owner.click` events is counted from the screen's own writes and marked estimated (`*`) |
+| Tokens per accepted | Reported tokens (`token_usage`, input + output + cache) on the accepted tickets, per accepted ticket; also all reported tokens per accepted ticket |
+| Max live | The most runs live at the same moment, and when |
+
+**Running it on the real database is the owner's step; an agent never does.** Take it before Cimientos merges, so the
+numbers are Plania 1's. From the Cimientos worktree, with the service left running:
+
+```bash
+pnpm baseline --database plania                        # every project, DATABASE_URL from .env pointed at plania
+pnpm baseline --database plania --project plania       # one project
+pnpm baseline --database plania --out ~/baselines/plania1.json
+pnpm baseline --database plania --json > plania1.json
+```
+
+A worktree has no `.env` of its own. The script reads `.env` from the checkout it runs in when there is one; without
+it, give the whole address instead of `--database`: `pnpm baseline --url postgres://<user>@localhost:5432/plania`.
+
+Where the output goes:
+
+- The terminal gets a short table: one row per project, then the overall row.
+- The full JSON (`generated_at`, `overall`, and `projects`, each with every measure) is written to `--out`, by
+  default `baseline-<YYYY-MM-DD>.json` in the folder you run it from. The file is git-ignored; keep it outside the
+  repo if it should outlive the checkout.
+- `--json` prints the JSON to the terminal instead and writes no file.
+- `--database <name>` reads another database on the server `DATABASE_URL` names (the same flag `pnpm db:migrate`
+  takes); `--url` reads any address.
+
+How it stays harmless: it opens its own connection (not the service's pool), read-only at the session
+(`default_transaction_read_only=on`), so any insert, update, delete or DDL on it fails with SQLSTATE `25006`. It reads
+everything in one repeatable-read, read-only transaction, so the five reads see one moment even while the service
+writes, and a read-only snapshot blocks no writer. A database with no migration record or no project is refused; a
+missing one is a connection error, and the script never creates a database. `test/baseline.test.ts` proves all of it
+on test databases: every table's fingerprint is unchanged after the script runs, its connection refuses a write with
+`25006`, and a missing or bare database is refused and left as it was. It reads whole tables for the chosen projects,
+with no paging; for one owner's plan that is a few seconds at most.

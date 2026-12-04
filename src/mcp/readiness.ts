@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
 import {
   blockers,
   branches,
@@ -488,7 +489,7 @@ export async function loadReadiness(db: Q, p: Project, cache: ReadinessCache = {
       : db
           .select({ at: sql<Date | null>`max(${events.createdAt})` })
           .from(events)
-          .where(eq(events.projectId, p.id))
+          .where(and(eq(events.projectId, p.id), isActivity(events.type)))
           .then((rows) => {
             const at = rows[0]?.at;
             return at ? (at instanceof Date ? at : new Date(at)) : null;

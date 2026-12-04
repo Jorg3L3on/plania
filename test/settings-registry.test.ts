@@ -119,6 +119,11 @@ test("PLA-I2-6 check 2: set_project from the screen accepts the keys the screen 
   await assert.rejects(setProject(db, { project: "huerto", version: out.version, settings: { colour: "red" } }, screen), /INVALID_FILTER/);
   await assert.rejects(setProject(db, { project: "huerto", version: out.version, settings: { preview_url: "huerto" } }, screen), /INVALID_FILTER/);
   await setProject(db, { project: "huerto", version: out.version, settings: { plan_approval: true, auto_accept: false, auto_accept_invisible: false, preview_url: null, runner: null } }, screen);
+  // PLA-I83-7: Trabajo encerrado takes {runs} only, even from the screen; the error names the field.
+  const now = await stored("huerto");
+  await assert.rejects(setProject(db, { project: "huerto", version: now.version, settings: { sealed: { runs: "always" } } }, screen), (e: { code?: string; detail?: { field?: string } }) => e.code === "INVALID_FILTER" && e.detail?.field === "settings.sealed.runs");
+  await assert.rejects(setProject(db, { project: "huerto", version: now.version, settings: { sealed: { image: "x" } } }, screen), (e: { code?: string; detail?: { field?: string } }) => e.code === "INVALID_FILTER" && e.detail?.field === "settings.sealed.image");
+  assert.equal((await stored("huerto")).version, now.version);
 });
 
 // A valid value for each owner-only key; the test fails when a key is marked owner-only without one here.
@@ -130,10 +135,11 @@ const OWNER_ONLY_SAMPLE: Record<string, unknown> = {
   runner: { max_concurrent: 4 },
   next_first: "HUE-1",
   velocidad: { revision: "por_paso" },
+  sealed: { runs: "verifiers" }, // PLA-I83-7
 };
 
 test("PLA-I2-6: every owner-only key is refused from an agent (INVALID_FILTER, nothing written) and taken from the screen", async () => {
-  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["auto_accept", "auto_accept_invisible", "next_first", "plan_approval", "preview_url", "runner", "velocidad"]);
+  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["auto_accept", "auto_accept_invisible", "next_first", "plan_approval", "preview_url", "runner", "sealed", "velocidad"]);
   for (const k of reg.OWNER_ONLY_KEYS) {
     assert.ok(k in OWNER_ONLY_SAMPLE, `a sample value for ${k}`);
     const value = OWNER_ONLY_SAMPLE[k];

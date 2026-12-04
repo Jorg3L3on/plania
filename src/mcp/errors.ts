@@ -147,6 +147,7 @@ export const ERRORS = {
   ALREADY_ANSWERED: [409, "the question was answered already (detail: answer, answered_by)"],
   DELEGATION_LIMIT: [409, "delegated answers and Won't do or reopen moves are limited to 10 per hour, and one answer per question"],
   CLAIM_HELD: [409, "another session holds a live lease (detail: owner, lease_until, workspace)"],
+  CLAIM_FENCED: [409, "your lease on this ticket was lost and another session holds it now, so this write was refused and nothing was written (detail: owner, lease_until, fence, your_fence): read the ticket again before doing anything else on it"],
   HANDOFF_HELD: [409, "the ticket was handed to another session; the hold lasts ten minutes (detail: to, until, note)"],
   DOC_EXISTS: [409, "attach_doc without version for a title that exists (detail: doc_id, version): pass version to replace"],
   EVIDENCE_REQUIRED: [409, "In review without evidence for the work_type from the current claim (detail: accepts, since)"],

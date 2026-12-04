@@ -19,3 +19,7 @@ replay/results/
 
 # PLA-I2-17: release packages made by pnpm release:pack.
 release/
+
+# PLA-I83-3: pnpm baseline output
+baseline-*.json
+test/fixtures/plania1-back.sql

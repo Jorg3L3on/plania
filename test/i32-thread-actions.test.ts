@@ -131,6 +131,10 @@ test("I32-4 #1: aceptar on a PR merges it into sandbox with gh pr merge --merge 
   assert.deepEqual(merge, ["pr", "merge", "9", "--repo", "example/micasa", "--merge", "--match-head-commit", "f".repeat(40)]);
   const ev = (await raw.query(`select payload from events where type = 'pr.merged' and task_key = $1`, [good.key])).rows[0].payload;
   assert.deepEqual([ev.number, ev.base, ev.merge_sha, ev.by], [9, "sandbox", "a".repeat(40), "screen"]);
+  // PLA-I83-4: the accept is a domain event too, written with pr.merged, between the delivery and the Merged move.
+  const facts = (await raw.query(`select type, payload from domain_events where task_key = $1 order by seq`, [good.key])).rows;
+  assert.deepEqual(facts.map((f) => f.type), ["change.delivered", "change.accepted", "change.landed"]);
+  assert.deepEqual(facts[1].payload, { by: "screen", pr: 9, url: "https://github.com/example/micasa/pull/9", merge_sha: "a".repeat(40) });
   // PLA-82 (F-31): the step is Merged at once, not ~40 s later when the poller sees it.
   assert.equal((await raw.query(`select status from tasks where key = $1`, [good.key])).rows[0].status, "Merged");
 

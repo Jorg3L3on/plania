@@ -254,6 +254,24 @@ Honest limit: the actor `plania-bot` is an identity declared in the request, and
 
 What proves a human on this machine answered, on the click path, is the screen session only. A bot that has the MCP bearer, or that sends the screen actor in a header or a body, cannot use that path. A process that can mint a session cookie can. The delegated path is the narrow exception above, and it does not prove the message.
 
+## Plania 2: Cimientos
+
+The foundations Plania 2 builds on. Every part is additive and off or invisible until the owner turns it on, so Plania
+behaves as before after the upgrade. How to upgrade, and how to go back, is in
+[docs/upgrading.md](docs/upgrading.md#upgrading-to-plania-2-cimientos).
+
+| Part | What it does | Switch |
+|---|---|---|
+| Domain events (migration `0080`) | Row triggers on `tasks` and `agent_runs` write `domain_events` (run started or ended, change delivered or landed) in the same transaction as the change. ADR 0009 | Always on once migrated |
+| The fence (migration `0081`) | `tasks.fence` numbers each claim; a session whose claim was taken over gets `CLAIM_FENCED` instead of writing. ADR 0011 | Always on once migrated |
+| The loop in shadow | Works out the runs that should exist and records each difference with the wake table as a `loop.diff` event. Starts nothing. [docs/loop.md](docs/loop.md) | `PLANIA_LOOP`: unset or `off` (default) does nothing; `shadow` records; `on` is the same as `shadow` until «El bucle manda» |
+| `events_type_created_at_idx` (migration `0085`) | The index the loop's read uses on `events` | Always on once migrated |
+| Sealed runs | A run walled in by Claude Code's sandbox and deny rules. ADR 0010, [docs/sealed-runs.md](docs/sealed-runs.md) | `settings.sealed.runs` per project: `off` (default), `verifiers`, `all` |
+| The baseline | `pnpm baseline --database plania` measures Plania 1 from the plan's records, before Cimientos merges. [docs/developers.md](docs/developers.md#the-baseline-measuring-plania-1-pla-i83-3) | The owner runs it once |
+| The MCP contract | `test/mcp-contract.json` pins every tool's input and every error code; `pnpm mcp-contract` rewrites it and `test/mcp-contract.test.ts` fails on a change it does not hold | Run `pnpm mcp-contract` after changing a tool or an error |
+
+The loop taking over the wakes is «Plania 2 · El bucle manda», next after Cimientos with no week of shadow before it.
+
 ## Running locally as a service
 
 `pnpm service:install` (or `pnpm plania:install --service`) leaves Plania running as a service of the user who runs
@@ -785,6 +803,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `CAMINO_RULE_BLOCKS` | 409 | Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks) |
 | `CAMINO_SQL_REVIEW` | 409 | Publicar: squawk found errors in a migration the release carries, and the production environment asks for the SQL review (detail: files [{path, issues}]) |
 | `CHECKS_OPEN` | 409 | In review, Merged, Released or Done while a check is neither done nor waived (detail: open, the check numbers) |
+| `CLAIM_FENCED` | 409 | your lease on this ticket was lost and another session holds it now, so this write was refused and nothing was written (detail: owner, lease_until, fence, your_fence): read the ticket again before doing anything else on it |
 | `CLAIM_HELD` | 409 | another session holds a live lease (detail: owner, lease_until, workspace) |
 | `CONNECTION_EXISTS` | 409 | this seat already has a connection with that name |
 | `CONNECTION_NEEDS_LOGIN` | 409 | that server needs an interactive sign-in, so an unattended run cannot use it |
@@ -989,6 +1008,7 @@ Only the owner's screen sets these; `set_project` from an agent refuses them (IN
 | `runner` | it raises how many runs go at once and which server variables runs get |
 | `next_first` | it overrides the step the owner picked to go first |
 | `velocidad` | It decides when work is accepted without the owner and how much runs at once. |
+| `sealed` | Off, a builder's run could read the hidden scenarios and Plania's own secrets. |
 
 Advanced settings, which can be left alone:
 
@@ -999,6 +1019,7 @@ Advanced settings, which can be left alone:
 | `release_on` | env with Vercel or a recorded commit, else branch | Plania picks it from what the project has; set it only when the guess is wrong. |
 | `auto_done` | on | On is what a new owner wants; off keeps every closing by hand. |
 | `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
+| `sealed` | off | PLA-I83-7: the Mac wall; the world needs it on all. |
 | `branch_pattern` | none: any branch name | The runner already names its branches; a pattern only binds outside clients. |
 | `claim_from` | backlog | The PO decides what is Ready; the default suits a team the PO leads. |
 | `resources` | none: leases with the server's limits | Leases work without it; it only caps how long one may be held. |

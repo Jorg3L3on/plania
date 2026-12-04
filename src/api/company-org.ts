@@ -6,6 +6,7 @@
 //   GET  /api/machine                   plumbing (merged into the machine inventory): week usage, plan guard, switches, runs, log
 // Tokens only, never money. Cookie-only routes (src/api/company.ts and the /api session for /api/machine).
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
 import { claudeSignInLine } from "../runner/run-env.js";
 import type { Db } from "../db/client.js";
 import { agentConnections, agentRuns, agents, docs, events, lessons, projects, questions, taskBlockers, tasks, threadMessages, type Actor, type Agent, type Project, type RunnerSettings } from "../db/schema.js";
@@ -494,7 +495,7 @@ export async function lightOf(db: Db, p: Project, c: LightCtx): Promise<{ light:
     return { light: "late", reason: { text: ow().late(n, c.plan.due_on), action: { label: ow().open, href: open } } };
   }
 
-  const [last] = await db.select({ at: events.createdAt }).from(events).where(eq(events.projectId, p.id)).orderBy(desc(events.id)).limit(1);
+  const [last] = await db.select({ at: events.createdAt }).from(events).where(and(eq(events.projectId, p.id), isActivity(events.type))).orderBy(desc(events.id)).limit(1);
   if (!last || c.now.getTime() - last.at.getTime() > QUIET_HOURS * HOUR) {
     const days = last ? Math.floor((c.now.getTime() - last.at.getTime()) / (24 * HOUR)) : null;
     return { light: "quiet", reason: { text: days ? ow().quietDays(days) : ow().quietNever, action: { label: ow().open, href: open } } };

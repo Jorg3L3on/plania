@@ -11,6 +11,7 @@
 // 0 ok, 1 late, 2 or more bad; forecast_on = delivery + weeks_behind weeks. Without a delivery date there is no
 // bar and no pace: only the active initiative and its tickets done of total.
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
 import type { Db } from "../db/client.js";
 import { agents, events, taskBlockers, tasks, type Project, type Task } from "../db/schema.js";
 import { hasUnsatisfiedBlocker } from "../mcp/blockers.js";
@@ -205,7 +206,7 @@ export async function thisWeekOf(db: Db, p: Project, now = new Date()): Promise<
         where e.project_id = ${p.id} and e.type = 'doc.put' and e.task_id is not null and e.created_at >= ${since}::timestamptz) as docs,
       (select count(*)::int from events e
         where e.project_id = ${p.id} and e.type = 'pr.merged' and e.created_at >= ${since}::timestamptz) as prs,
-      (select max(e.created_at) from events e where e.project_id = ${p.id}) as last_at`);
+      (select max(e.created_at) from events e where e.project_id = ${p.id} and ${isActivity(sql`e.type`)}) as last_at`);
   const row = r.rows[0]!;
   const last = row.last_at ? new Date(row.last_at) : null;
   return { done: Number(row.done ?? 0), docs: Number(row.docs ?? 0), prs: Number(row.prs ?? 0), last_at: last ? last.toISOString() : null };

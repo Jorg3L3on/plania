@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { limitsInput, limitsRoutes } from "../src/api/limits.js";
 import { writeSettings } from "../src/db/install.js";
 import { OUTBOUND } from "../src/outbound.js";
-import { CONSULTA_DENY_RULES, DENY_GROUPS, DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, RUN_GROUP_IDS, TRIAL_DENY_RULES, deniedBy, selfRules } from "../src/runner/deny.js";
+import { CONSULTA_DENY_RULES, DENY_GROUPS, DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, RUN_GROUP_IDS, TRIAL_DENY_RULES, deniedBy, sealedRules, selfRules } from "../src/runner/deny.js";
 import { newInstallSettings } from "../src/runner/isolation.js";
 import { claudeArgs, isolationOf } from "../src/runner/runner.js";
 import { checkBase } from "../src/runner/worktree.js";
@@ -25,7 +25,7 @@ const allText = (p: LimitsPage) => JSON.stringify(p);
 
 test("I2-7 #1: every deny group and every rule has plain words on the page", () => {
   const ids = DENY_GROUPS.map((g) => g.id);
-  assert.deepEqual(ids, ["protected-branches", "force-push", "pull-requests", "production", "plania-writes", "qa", "preguntar", "probar", "plania-self"]); // PLA-I2-9 added plania-self, PLA-I67-6 probar
+  assert.deepEqual(ids, ["protected-branches", "force-push", "pull-requests", "production", "plania-writes", "qa", "preguntar", "probar", "sealed", "plania-self"]); // PLA-I2-9 added plania-self, PLA-I67-6 probar, PLA-I83-7 sealed
   // PLA-I2-10: in every language.
   for (const lang of LANGUAGES) {
     const { groups: GROUP_WORDS, does: DOES_WORDS } = LIMITS_WORDS[lang];
@@ -61,13 +61,21 @@ test("I2-7: one example per rule, refused by deniedBy()", () => {
     for (const r of g.rules) {
       assert.equal(deniedBy(r.example.tool, r.example.command, [r.rule]), r.rule, `${r.rule} does not refuse ${r.example.command ?? r.example.tool}`);
       // PLA-I2-9: plania-self rides on top of a run of the Plania project (selfRules).
-      const lane = RUN_GROUP_IDS.includes(g.id) ? DENY_RULES : g.id === "qa" ? QA_DENY_RULES : g.id === "plania-self" ? selfRules("plania") : g.id === "probar" ? TRIAL_DENY_RULES : CONSULTA_DENY_RULES;
+      const lane = RUN_GROUP_IDS.includes(g.id) ? DENY_RULES : g.id === "qa" ? QA_DENY_RULES : g.id === "plania-self" ? selfRules("plania") : g.id === "sealed" ? DENY_GROUPS.find((x) => x.id === "sealed")!.rules.map((x) => x.rule) : g.id === "probar" ? TRIAL_DENY_RULES : CONSULTA_DENY_RULES;
       assert.notEqual(deniedBy(r.example.tool, r.example.command, lane), null, `${g.id}: ${r.example.command ?? r.example.tool}`);
     }
   }
   // A builder's ordinary work still passes.
   for (const ok of ["git push -u origin jl/pla-i2-7", "gh pr create --base sandbox --title x", "git merge origin/sandbox", "git checkout jl/pla-i2-7", "pnpm test"]) {
     assert.equal(deniedBy("Bash", ok), null, ok);
+  }
+  // PLA-I83-7: a sealed worker's ordinary reads and edits in its own copy still pass; the hidden folders do not.
+  const sealed = sealedRules("/Users/x/.plania/scenarios", "/Users/x/plania");
+  for (const [t, c] of [["Read", "/Users/x/wt/tienda/src/a.ts"], ["Edit", "/Users/x/wt/tienda/src/a.ts"], ["Bash", "cat src/a.ts"], ["Grep", "/Users/x/wt/tienda"], ["Read", "/Users/x/plania-other/a.ts"]] as const) {
+    assert.equal(deniedBy(t, c, sealed), null, `${t} ${c}`);
+  }
+  for (const [t, c] of [["Read", "/Users/x/.plania/scenarios/tienda/escenario.md"], ["Grep", "/Users/x/.plania/scenarios"], ["Glob", "/Users/x/.plania/scenarios/tienda/*.md"], ["Write", "/Users/x/.plania/scenarios/tienda/new.md"], ["Read", "/Users/x/plania/.env"], ["Bash", "cat ~/.plania/scenarios/tienda/escenario.md"], ["Bash", "ls src && head /Users/x/.plania/scenarios/a"]] as const) {
+    assert.notEqual(deniedBy(t, c, sealed), null, `${t} ${c}`);
   }
 });
 

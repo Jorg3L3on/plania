@@ -4,6 +4,8 @@
 
 # The MCP contract agents talk to: every tool, writeTx and its events, the error codes, the README tables.
 test/mcp.test.ts
+test/mcp-contract.test.ts
+test/fencing.test.ts
 test/errors.test.ts
 test/readme.test.ts
 test/batch.test.ts
