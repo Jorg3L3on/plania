@@ -264,3 +264,13 @@ before each. The result reaches the owner as one human-only question of at most 
 - Tests inject git, the random source of the sample and the change's versions with `setAskingDeps`, and El Probador's
   clips with `setClipsSource` (until PLA-I84-4 is here there are none, so every delivery holds with `no_clip`).
 - No MCP tool or agent route lands a change: `test/asking-no-agent-lands.test.ts` walks every one, and is slow.
+
+## El turno de noche (PLA-I86-4)
+
+`settings.night` gives a project a weekly share of the plan for night missions; `nightTick` runs from the heartbeat
+right after the switches. Everything is in [night-shift.md](night-shift.md).
+
+- Tests inject Plania's check pass and the change's versions with `setMissionDeps`, and `pmset`, `sysctl` and
+  `caffeinate` with `setPowerDeps({exec, spawn, pid})`; no test runs them for real. `passesSettled()` waits for a
+  background check pass.
+- `nightTick` is serialized in one process; the scheduler starts one mission at a time company-wide.

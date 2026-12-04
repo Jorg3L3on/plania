@@ -7,6 +7,7 @@ import { requeueHeld, sweepFailedRuns, sweepStoppedRuns } from "../runner/failed
 import { sweepTouched } from "../runner/touched.js";
 import { sweepAutoAccept } from "../api/auto-accept.js";
 import { sweepLevels } from "../asking/land.js";
+import { nightTick } from "../runner/night/index.js"; // PLA-I86-4
 import { sweepModuleReviews } from "../api/module-review.js";
 import { sweepQa } from "../runner/qa.js";
 import { cleanupWorktrees, drainQueue, prewarmQueued, enforceLive, pruneRunLogs, runLogDir, slotReservation, wakeClaude, type RunnerDeps } from "../runner/runner.js";
@@ -299,6 +300,8 @@ export const listHeartbeatRuns = async (db: Db, filter: { agent?: string; limit?
 export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDeps): Promise<Record<string, number>> => {
   // PLA-I29: switches stop live runs first, then queued runs take free slots.
   const stopped = await enforceLive(db, now);
+  // PLA-I86-4: night missions take their next step, before the failed-run sweep could take a mission's ticket.
+  await nightTick(db, now).catch((e) => console.log(`[jobs] heartbeat: night failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-16: a run that failed holding its ticket is retried once (queued here, started by the drain below),
   // or its ticket is handed to the owner after a second failure in a row.
   const failed = await sweepFailedRuns(db);

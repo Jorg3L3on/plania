@@ -37,9 +37,10 @@ const meta = JSON.parse(readFileSync(path.join(FIX, "plania1-db.files.json"), "u
 const K = meta.keys;
 // PLA-I84-5: El mundo's files, the only ones main does not have.
 const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "0087_scenario_clips.sql"];
-// El resto's own (PLA-I86-1 function runs, PLA-I86-10 level landings, PLA-I86-3 sketches, PLA-I86-5 deliberations): each new El resto migration
-// is added here, so the fixture's main still has exactly these pending.
-const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0090_sketches.sql", "0092_deliberations.sql"];
+// El resto's own (PLA-I86-1 function runs, PLA-I86-10 level landings, PLA-I86-4 night missions, PLA-I86-3 sketches,
+// PLA-I86-5 deliberations): each new El resto migration is added here, so the fixture's main still has exactly these
+// pending.
+const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_night_missions.sql", "0090_sketches.sql", "0092_deliberations.sql"];
 const PENDING = [...MUNDO, ...RESTO].sort();
 const WORLD_TABLES = ["behaviours", "scenarios", "scenario_results", "walks", "walk_replays", "walk_repairs", "scenario_clips"];
 const A = { agent: "Claude Code", session_id: "p2-session", machine: "mac", model: "test" };

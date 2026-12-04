@@ -128,6 +128,7 @@ test("PLA-I2-6 check 2: set_project from the screen accepts the keys the screen 
 
 // A valid value for each owner-only key; the test fails when a key is marked owner-only without one here.
 const OWNER_ONLY_SAMPLE: Record<string, unknown> = {
+  night: { share_pct: 10 }, // PLA-I86-4
   preview_url: "https://huerto.example.com",
   plan_approval: false,
   auto_accept: true,
@@ -142,7 +143,7 @@ const OWNER_ONLY_SAMPLE: Record<string, unknown> = {
 };
 
 test("PLA-I2-6: every owner-only key is refused from an agent (INVALID_FILTER, nothing written) and taken from the screen", async () => {
-  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["asking", "auto_accept", "auto_accept_invisible", "crew", "next_first", "plan_approval", "preview_url", "runner", "sealed", "velocidad", "world"]);
+  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["asking", "auto_accept", "auto_accept_invisible", "crew", "next_first", "night", "plan_approval", "preview_url", "runner", "sealed", "velocidad", "world"]);
   for (const k of reg.OWNER_ONLY_KEYS) {
     assert.ok(k in OWNER_ONLY_SAMPLE, `a sample value for ${k}`);
     const value = OWNER_ONLY_SAMPLE[k];

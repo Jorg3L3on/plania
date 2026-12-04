@@ -380,6 +380,9 @@ export const api = {
   importPreview: (source: PackageSource) => request<CompanyImportPreview>("POST", "/company/import/preview", { source }),
   importCompany: (source: PackageSource, choices: Record<string, "create" | "rename" | "skip">) => request<{ created: string[]; renamed: string[]; skipped: string[]; agents: string[] }>("POST", "/company/import", { source, choices }),
   // PLA-I86-10: «Cuándo me pregunta» (src/api/asking.ts), the owner's session only.
+  // PLA-I86-4: El turno de noche (src/api/night.ts).
+  night: (slug: string) => request<import("./turno-noche").NightRead>("GET", `/projects/${encodeURIComponent(slug)}/night`),
+  stopNightMission: (slug: string, id: string) => request<{ id: string; state: string; end_reason: string | null }>("POST", `/projects/${encodeURIComponent(slug)}/night/missions/${encodeURIComponent(id)}/stop`),
   asking: (slug: string) => request<import("./cuando-pregunta").AskingRead>("GET", `/projects/${encodeURIComponent(slug)}/asking`),
   setAskLevel: (slug: string, kind: string, level: string) => request<import("./cuando-pregunta").AskingRead>("PUT", `/projects/${encodeURIComponent(slug)}/asking/${encodeURIComponent(kind)}`, { level }),
   askingSample: (slug: string) => request<{ project: string; changes: import("./cuando-pregunta").LandedChange[] }>("GET", `/projects/${encodeURIComponent(slug)}/asking/sample`),
