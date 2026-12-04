@@ -54,10 +54,16 @@ export const LIMITS_WORDS = defineWords({
         lead: "Cuando pruebas una habilidad en una entrega pasada, el agente trabaja en una copia aparte que se borra al terminar. No toca el plan, no guarda ni sube cambios y no toca la rama ni la propuesta de esa entrega.",
         extra: "Además de todo lo anterior, cuando pruebas una habilidad.",
       },
+      // PLA-I83-7
+      sealed: {
+        title: "Con trabajo encerrado, no ve lo que no le toca",
+        lead: "En un proyecto con «Trabajo encerrado», quien construye no puede leer los escenarios ocultos con que se revisa su trabajo, ni las claves de Plania. Aquí la Mac misma le cierra la puerta a sus comandos, no solo una regla.",
+        extra: "Además de todo lo anterior, en los proyectos con «Trabajo encerrado», para quien construye.",
+      },
       "plania-self": {
         title: "Quien trabaja en Plania no toca el Plania que está corriendo",
         lead: "Cuando el proyecto es Plania mismo, el agente trabaja en su propia copia y nunca se conecta a la base de datos del Plania que usas, ni aplica migraciones, ni reinicia Plania: eso lo haces tú.",
-        extra: "Además de todo lo anterior, cuando el proyecto es Plania mismo.",
+        extra: "Además de todo lo anterior, cuando el proyecto es Plania mismo o su trabajo corre encerrado.",
       },
     } as Record<string, GroupWords>,
     /** One sentence per thing a rule stops (DenyRule.does). */
@@ -92,6 +98,9 @@ export const LIMITS_WORDS = defineWords({
       "live-database": "Conectarse a la base de datos del Plania que estás usando.",
       "apply-migrations": "Aplicar migraciones a una base de datos.",
       "restart-live": "Reiniciar el Plania que estás usando.",
+      "read-scenarios": "Leer los escenarios ocultos con que se revisa su trabajo.",
+      "change-scenarios": "Cambiar los escenarios ocultos con que se revisa su trabajo.",
+      "read-plania-secrets": "Leer las claves de Plania.",
     } as Record<string, string>,
     /** One name and sentence per destination (OUTBOUND ids, src/outbound.ts). */
     outbound: {
@@ -146,6 +155,7 @@ export const LIMITS_WORDS = defineWords({
     /** The honest paragraph: what the rules cannot stop. */
     cannot: [
       "Estas reglas las sigue el agente; no son un muro del sistema operativo. Plania se las da a Claude en cada corrida y Claude se niega a hacer lo que coincide con ellas, pero un comando escrito de otra forma puede no coincidir.",
+      "Con «Trabajo encerrado» encendido, la Mac sí cierra la puerta a los comandos del agente: no lee los escenarios ocultos ni las claves de Plania. Lo demás de esta lista sigue siendo una regla.",
       "Una corrida trabaja como tu usuario de esta máquina: puede leer cualquier archivo que tú puedes leer, incluidos tus otros proyectos y tus llaves, y puede usar internet. Lo que la contiene es que no tiene permiso para lo de arriba, que trabaja en su propia copia y que tú revisas y aceptas su trabajo.",
       "Si quieres un muro de verdad, corre Plania con un usuario propio de la máquina, o en una máquina aparte.",
     ] as readonly string[],
@@ -204,10 +214,15 @@ export const LIMITS_WORDS = defineWords({
         lead: "When you try a skill on a past delivery, the agent works in a separate copy that is deleted when it ends. It does not touch the plan, does not save or push changes and does not touch that delivery's branch or proposal.",
         extra: "On top of all the above, when you try a skill.",
       },
+      sealed: {
+        title: "With shut-in work, it does not see what is not its business",
+        lead: "In a project with «Shut-in work», the builder cannot read the hidden scenarios its work is checked against, or Plania's keys. Here the Mac itself shuts the door on its commands, not just a rule.",
+        extra: "On top of all the above, in projects with «Shut-in work», for the builder.",
+      },
       "plania-self": {
         title: "Whoever works on Plania does not touch the Plania that is running",
         lead: "When the project is Plania itself, the agent works in its own copy and never connects to the database of the Plania you use, applies migrations or restarts Plania: you do that.",
-        extra: "On top of all the above, when the project is Plania itself.",
+        extra: "On top of all the above, when the project is Plania itself or its work runs shut in.",
       },
     },
     does: {
@@ -241,6 +256,9 @@ export const LIMITS_WORDS = defineWords({
       "live-database": "Connect to the database of the Plania you are using.",
       "apply-migrations": "Apply migrations to a database.",
       "restart-live": "Restart the Plania you are using.",
+      "read-scenarios": "Read the hidden scenarios its work is checked against.",
+      "change-scenarios": "Change the hidden scenarios its work is checked against.",
+      "read-plania-secrets": "Read Plania's keys.",
     },
     outbound: {
       claude: {
@@ -292,6 +310,7 @@ export const LIMITS_WORDS = defineWords({
     ],
     cannot: [
       "The agent follows these rules; they are not a wall built by the operating system. Plania gives them to Claude on every run and Claude refuses to do what matches them, but a command written another way may not match.",
+      "With «Shut-in work» on, the Mac does shut the door on the agent's commands: it does not read the hidden scenarios or Plania's keys. The rest of this list is still a rule.",
       "A run works as your user on this machine: it can read any file you can read, including your other projects and your keys, and it can use the internet. What holds it in is that it has no permission for the above, that it works in its own copy, and that you review and accept its work.",
       "If you want a real wall, run Plania under a machine user of its own, or on a separate machine.",
     ],
