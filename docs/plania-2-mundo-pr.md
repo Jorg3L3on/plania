@@ -34,7 +34,7 @@ Plania 2 · El mundo: hidden checks per change. The owner says in his own words 
   - start and finish work.
   - Deleting the project removes El mundo's rows.
 - **Main's suite with El mundo's migrations added:** 3037 tests: 3029 pass, 3 skipped, 5 fail. The only failing file is `test/plania1-db.test.ts`, which pins main's exact pending set (Cimientos' three). On main alone it passes 5/5, and this branch replaces it with the regenerated version above.
-- **Full suite on this branch:** 3104 tests: 3101 pass, 0 fail, 3 skipped (12 min, at e149d62e).
+- **Full suite on this branch:** 3104 tests: 3101 pass, 0 fail, 3 skipped (12 min, at e149d62e). After that, `main` moved to ca0d415c (PLA-256, `open_pr` for stacked branches) and was merged in cleanly. Its touched files (pla212-open-pr 9/9, i82-24-migration-numbers 4/4, mcp-contract, readme, mcp), the type-check and `pnpm test:critical` 237/237 pass at c8a05a19.
 - **Per ticket:** each ticket's own and touched test files, both type-checks and `pnpm test:critical` 237/237.
 - **Browser checks** with the Mac's Chrome at 1440×800 and 1280×720:
   - A walk through the proxy stores intent steps; a `pg_dump` of the whole database holds neither the password nor the card number.
