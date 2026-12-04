@@ -6,6 +6,7 @@
 // Wording and checks: @/lib/ajustes. Token fields are never shown here: they stay MCP-only, as variable names.
 // PLA-135: the three context notes became «Docs del proyecto» (docs-proyecto.tsx), with the project's library beside
 // them now that Archivo is gone; the old project page (?pagina) is reached from the header here.
+import { AjustesOpcionales } from "./ajustes-opcionales";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -198,6 +199,9 @@ export const Ajustes = ({ p, borrarTo, docTo }: { p: { slug: string; title: stri
       {!a ? (
         <div className="cor-skel" style={{ height: 320 }} role="status" aria-busy="true" aria-label={w.loading} />
       ) : (
+        <>
+        {/* What spares the team a guess, still to do: a checklist that ticks itself and leaves once done. */}
+        <AjustesOpcionales slug={p.slug} />
         <div className="cor-ajustes-cols">
           <DocsProyecto a={a} p={p} docTo={docTo} />
           <Pruebas a={a} />
@@ -206,6 +210,7 @@ export const Ajustes = ({ p, borrarTo, docTo }: { p: { slug: string; title: stri
           <Avanzado a={a} />
           {borrarTo && <AjustesBorrar title={p.title} to={borrarTo} />}
         </div>
+        </>
       )}
     </div>
   );

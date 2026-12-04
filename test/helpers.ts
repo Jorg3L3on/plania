@@ -6,7 +6,7 @@ import path from "node:path";
 import pg from "pg";
 import { resetPool } from "../src/db/client.js";
 import { MemoryCaminoKeyStore, useCaminoKeyStore } from "../src/camino/keys.js";
-import { migrate } from "../src/db/migrate.js";
+import { migrate, readMigrations } from "../src/db/migrate.js";
 
 // PLANIA_TEST_PGUSER: the Postgres role the tests connect as, when it is not the OS user (a Windows machine whose
 // only role is postgres). PLA-I2-4: on Windows it defaults to postgres, so `pnpm test` needs no prefix there.
@@ -56,24 +56,87 @@ export function useTestEnv(): void {
   }
 }
 
-// Drops and recreates this checkout's test database, applies every migration, inserts the four projects.
-// Returns a raw client for assertions; the caller ends it.
+// The rows every test database starts with, after the migrations.
+export const SEED_SQL =
+  "insert into projects (slug, title, key_prefix) values ('micasa','MiCasa','MIC'), ('workia','Workia','WRK'), ('filmia','Filmia','FIL'), ('zigzag','Zigzag','ZIG')";
+
+// PLA-255: a database built from the migrations once, then copied for every reset (create database ... template),
+// instead of running every migration again (~1.5 s per reset, ~600 resets per full suite). Its name carries a hash
+// of every migration file's name and content and of the seed, so adding or changing a file makes a new one.
+export function templateName(migrations: { name: string; checksum: string }[] = readMigrations()): string {
+  const h = createHash("sha256");
+  for (const m of migrations) h.update(`${m.name}\0${m.checksum}\n`);
+  h.update(SEED_SQL);
+  return `${TEST_DB}_tpl_${h.digest("hex").slice(0, 16)}`;
+}
+const TEMPLATE_RE = new RegExp(`^${TEST_DB}_tpl_[0-9a-f]{16}$`);
+// Two test processes of this checkout must not build the same template at once.
+const TEMPLATE_LOCK = 7_173_820_255;
+
+// Builds this migration set's template when it is missing and drops the checkout's older ones. Built under another
+// name and renamed when complete, so a half-built template is never copied; marked not connectable afterwards, so
+// no stray session can block the copy.
+async function ensureTemplate(admin: pg.Client, name: string): Promise<void> {
+  if (!TEMPLATE_RE.test(name)) throw new Error(`refusing to use template database ${name}`);
+  await admin.query("select pg_advisory_lock($1)", [TEMPLATE_LOCK]);
+  try {
+    const { rows } = await admin.query("select datname from pg_database where datname like $1", [`${TEST_DB}\\_tpl\\_%`]);
+    const names = rows.map((r) => r.datname as string);
+    for (const old of names) {
+      // Older migration sets, and a build an earlier run left half done (<template>_b).
+      if (old === name || !/^plania_test_[0-9a-f]{6}_tpl_[0-9a-f]{16}(_b)?$/.test(old)) continue;
+      await admin.query(`alter database ${old} is_template false`);
+      await admin.query(`drop database if exists ${old} with (force)`);
+    }
+    if (names.includes(name)) return;
+    const building = `${name}_b`;
+    await admin.query(`create database ${building}`);
+    const raw = new pg.Client({ connectionString: `postgres://${PG_USER}@localhost:5432/${building}` });
+    await raw.connect();
+    try {
+      // PLA-I2-1: the same migrate as `pnpm db:migrate`, so every test database carries the migration record.
+      await migrate(raw, { named: true });
+      await raw.query(SEED_SQL);
+    } finally {
+      await raw.end();
+    }
+    await admin.query(`alter database ${building} rename to ${name}`);
+    await admin.query(`alter database ${name} with is_template true allow_connections false`);
+  } finally {
+    await admin.query("select pg_advisory_unlock($1)", [TEMPLATE_LOCK]);
+  }
+}
+
+let readyTemplate: string | null = null;
+
+// Drops and recreates this checkout's test database as a copy of the template (the migrations and the four
+// projects). Returns a raw client for assertions; the caller ends it.
 export async function resetTestDb(): Promise<pg.Client> {
   // The shared pool holds connections to the database about to be dropped; the next query opens a fresh one.
   await resetPool();
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
-  await admin.query(`drop database if exists ${TEST_DB} with (force)`);
-  await admin.query(`create database ${TEST_DB}`);
-  await admin.end();
-
+  try {
+    // Read once per process: the files do not change while the tests run.
+    const tpl = readyTemplate ?? templateName();
+    if (readyTemplate === null) {
+      await ensureTemplate(admin, tpl);
+      readyTemplate = tpl;
+    }
+    await admin.query(`drop database if exists ${TEST_DB} with (force)`);
+    try {
+      await admin.query(`create database ${TEST_DB} template ${tpl}`);
+    } catch (e) {
+      // Another process of this checkout dropped it for a newer migration set: build ours again once.
+      if ((e as { code?: string }).code !== "3D000") throw e;
+      await ensureTemplate(admin, tpl);
+      await admin.query(`create database ${TEST_DB} template ${tpl}`);
+    }
+  } finally {
+    await admin.end();
+  }
   const raw = new pg.Client({ connectionString: TEST_DATABASE_URL });
   await raw.connect();
-  // PLA-I2-1: the same migrate as `pnpm db:migrate`, so every test database carries the migration record.
-  await migrate(raw, { named: true });
-  await raw.query(
-    "insert into projects (slug, title, key_prefix) values ('micasa','MiCasa','MIC'), ('workia','Workia','WRK'), ('filmia','Filmia','FIL'), ('zigzag','Zigzag','ZIG')",
-  );
   return raw;
 }
 

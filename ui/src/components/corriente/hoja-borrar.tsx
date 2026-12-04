@@ -21,6 +21,9 @@ export const BorrarProyecto = ({ p, onClose, onDone }: { p: OrgProject; onClose:
     onSuccess: () => {
       toast(borrarDone(p.title));
       void client.invalidateQueries({ queryKey: ["company"] });
+      // With the last project gone the first-delivery guide starts over on Inicio (src/api/guia.ts).
+      void client.invalidateQueries({ queryKey: ["guia"] });
+      void client.invalidateQueries({ queryKey: ["projects"] });
       onDone();
     },
     onError: () => setCode(""),
