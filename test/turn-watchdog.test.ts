@@ -16,6 +16,7 @@ const { findProject } = await import("../src/mcp/queries.js");
 const { projectEtapas } = await import("../src/api/etapa.js");
 const { sweepTurns, resetTurnWatchForTests } = await import("../src/jobs/turns.js");
 const { runSession } = await import("../src/runner/run-session.js");
+const { loopPass } = await import("../src/runner/loop/act.js");
 const { isWorking, tonoOf } = (await import(new URL("../ui/src/lib/cosas.ts", import.meta.url).href)) as Record<string, any>;
 
 const A = { actor: { agent: "test-agent", session_id: "s-turns" } };
@@ -33,8 +34,9 @@ const turnOfKey = async (key: string, now = new Date()) => (await projectEtapas(
 async function heldByEndedRun(key: string, runStatus = "ok"): Promise<string> {
   const id = randomUUID();
   await raw.query(
-    `insert into agent_runs (id, agent_id, project_id, role, status, summary, task_key, work_key, trigger, started_at, ended_at)
-     values ($1, $2, $3, 'taller', $4, 'listo', $5, 'task:' || $5, 'event', now() - interval '5 minutes', ${runStatus === "running" ? "null" : "now() - interval '1 minute'"})`,
+    // PLA-I85-1: queued before it claimed the step, as a real run is (the loop reads the order).
+    `insert into agent_runs (id, agent_id, project_id, role, status, summary, task_key, work_key, trigger, queued_at, started_at, ended_at)
+     values ($1, $2, $3, 'taller', $4, 'listo', $5, 'task:' || $5, 'event', now() - interval '6 minutes', now() - interval '5 minutes', ${runStatus === "running" ? "null" : "now() - interval '1 minute'"})`,
     [id, taller, pid, runStatus, key],
   );
   await raw.query(
@@ -88,7 +90,9 @@ test("with a live run the same step is the agent's: working, and the board says 
   assert.equal(tonoOf(row, false), "vivo");
 });
 
-test("the watchdog waits two minutes, heals once (release + wake, turn.healed), then raises one owner card", async () => {
+// PLA-I85-1: the watchdog wakes nobody any more: the loop frees the hold and queues the agent (rule held-by-ended-run).
+// The watchdog still logs the gap once (turn.healed, heal "loop") and raises one owner card when it lasts.
+test("the watchdog waits two minutes, logs the gap once (turn.healed, heal loop), the loop frees and wakes, then one owner card", async () => {
   const key = await ticket("Paso atorado");
   await heldByEndedRun(key);
   const t0 = new Date();
@@ -102,14 +106,19 @@ test("the watchdog waits two minutes, heals once (release + wake, turn.healed), 
   const healed = (await raw.query(`select payload from events where type = 'turn.healed' and task_key = $1`, [key])).rows;
   assert.equal(healed.length, 1);
   assert.equal(healed[0].payload.reason, "held_by_ended_run");
-  assert.equal(healed[0].payload.heal, "release+wake");
-  assert.equal(healed[0].payload.released, true);
-  assert.equal(healed[0].payload.woke, true);
+  assert.equal(healed[0].payload.heal, "loop");
+  assert.equal(healed[0].payload.released, false);
+  assert.equal(healed[0].payload.woke, false);
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "In progress", "the watchdog releases nothing");
+  assert.equal((await raw.query(`select count(*)::int as n from agent_runs where status = 'queued'`)).rows[0].n, 0, "and wakes nobody");
+  // One loop pass frees the hold and queues the agent that held it.
+  const pass = await loopPass(db, new Date(t0.getTime() + 3 * MIN), { env: ON, source: "test" });
+  assert.deepEqual(pass.queued.map((q) => [q.taskKey, q.rule]), [[key, "held-by-ended-run"]]);
   const t = (await raw.query(`select status, owner from tasks where key = $1`, [key])).rows[0];
   assert.deepEqual([t.status, t.owner], ["Ready", null]);
   const queued = (await raw.query(`select status, task_key from agent_runs where status = 'queued'`)).rows;
   assert.deepEqual(queued, [{ status: "queued", task_key: key }]);
-  assert.equal((await turnOfKey(key)).turn?.turn, "agent_queued", "healed: a run is queued for it");
+  assert.equal((await turnOfKey(key)).turn?.turn, "agent_queued", "a run is queued for it");
 
   // The woken run never comes (dropped): the step is nobody's again. No second heal inside the window.
   await raw.query(`delete from agent_runs where status = 'queued'`);
@@ -121,7 +130,7 @@ test("the watchdog waits two minutes, heals once (release + wake, turn.healed), 
   const q = (await raw.query(`select q.question, q.human_only from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows;
   assert.equal(q.length, 1);
   assert.equal(q[0].human_only, true);
-  assert.match(q[0].question, /^Nadie mueve «Paso atorado»: estaba listo y nadie lo tomó\. Plania despertó a .+ y el paso sigue quieto\./);
+  assert.match(q[0].question, /^Nadie mueve «Paso atorado»: estaba listo y nadie lo tomó\. Plania lo intentó y el paso sigue quieto\./);
   assert.doesNotMatch(q[0].question, /MIC-|[A-Z]{2,}-\d/, "no ticket key in the owner's words");
   assert.equal((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "Needs owner");
   assert.equal((await turnOfKey(key)).turn?.turn, "owner");
@@ -249,6 +258,9 @@ test("Taller setting its own step back to Ready does not queue a wake for Taller
   try {
     const moveBack = async (title: string, actor: { agent: string; session_id: string }) => {
       const key = await ticket(title);
+      // PLA-I85-1: the loop queued Taller on the new Ready ticket; that wake is not the one under test.
+      await raw.query(`delete from agent_runs where task_key = $1 and status = 'queued'`, [key]);
+      await raw.query(`delete from events where type = 'wake.queued' and task_key = $1`, [key]);
       const v = (await raw.query(`update tasks set status = 'In progress', owner = $2::jsonb, lease_until = now() + interval '20 minutes' where key = $1 returning version`, [key, JSON.stringify(actor)])).rows[0].version;
       await setTask(db, { project: "micasa", key, status: "Ready", version: v } as never, { actor });
       return key;

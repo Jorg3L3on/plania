@@ -73,20 +73,27 @@ test("I30-6 #1 #2: a request becomes a Ready ticket the PO owns, origin jorge, a
   assert.deepEqual(await runsOf("po-micasa"), [{ status: "queued", task_key: body.key }]);
 });
 
-test("I30-6 #2: a PO-owned ticket moved to Ready wakes that PO; an unowned ops ticket created Ready wakes nobody", async () => {
-  await raw.query(`delete from agent_runs`);
+// PLA-I85-1: rewritten against the loop. Runs are ended, not deleted (a deleted run is a turn never had, and the loop
+// would want it again); an unowned ops ticket created Ready gets Taller.
+const endRuns = () => raw.query(`update agent_runs set status = 'ok', ended_at = now() where status in ('queued', 'starting', 'running')`);
+const queuedOf = async (slug: string) => (await runsOf(slug)).filter((r) => r.status === "queued");
+
+test("I30-6 #2: a PO-owned ticket moved to Ready wakes that PO; an unowned ops ticket created Ready wakes Taller", async () => {
+  await endRuns();
   const created = (await writes.createTask(
     db,
     { project: "micasa", title: "Plan de la semana", scope: "s", checks: ["c"], owner_agent: "po-micasa", work_type: "ops" },
     A,
   )) as { key: string; version: number };
-  assert.deepEqual(await runsOf("po-micasa"), [], "Backlog wakes nobody");
+  assert.deepEqual(await queuedOf("po-micasa"), [], "Backlog wakes nobody");
   await writes.setTask(db, { project: "micasa", key: created.key, status: "Ready", version: created.version }, A);
-  assert.deepEqual(await runsOf("po-micasa"), [{ status: "queued", task_key: created.key }]);
+  assert.deepEqual(await queuedOf("po-micasa"), [{ status: "queued", task_key: created.key }]);
 
-  await raw.query(`delete from agent_runs`);
-  await writes.createTask(db, { project: "micasa", title: "Suelto", scope: "s", checks: ["c"], status: "Ready", work_type: "ops" }, A);
-  assert.equal((await raw.query(`select count(*)::int as n from agent_runs`)).rows[0].n, 0, "Taller still wakes on a move only");
+  await endRuns();
+  const loose = (await writes.createTask(db, { project: "micasa", title: "Suelto", scope: "s", checks: ["c"], status: "Ready", work_type: "ops" }, A)) as { key: string };
+  assert.equal((await raw.query(`select count(*)::int as n from agent_runs where status = 'queued' and task_key = $1`, [loose.key])).rows[0].n, 1, "the loop wants Taller on it");
+  await endRuns();
+  await raw.query(`update tasks set status = 'Done' where key = $1`, [loose.key]);
 });
 
 test("I30-7 #1: Despertar ahora with no PO work answers idle and records no run; with PO work it goes through the runner", async () => {

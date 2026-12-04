@@ -112,12 +112,13 @@ test("I54-4 #1: from any stop, and a coalesced order is taken when the PO's run 
   assert.equal((await post(`/api/company/projects/micasa/pedidos/${early}/construir`)).status, 200, "from the buzón too");
   await raw.query(`delete from agent_runs`);
   await raw.query(`update tasks set status = 'Won''t do' where kind = 'idea' and key <> $1`, [early]);
-  const po = (await raw.query(`select * from agents where slug = 'po-micasa'`)).rows[0];
-  const agent = { ...po, projectId: po.project_id, roleTemplate: po.role_template, capabilities: po.capabilities } as never;
-  const out = await events.wakePoIfWaiting(db as never, agent, { id: await id("projects", "micasa"), slug: "micasa" }, "MIC-0");
-  assert.equal(out?.kind, "queued");
-  assert.equal((out as Json).taskKey, early);
-  assert.match((out as Json).reason, /Constrúyelo/);
+  // PLA-I85-1: the loop's build-asked rule wants the PO on it until the idea is promoted (it replaced wakePoIfWaiting).
+  const { loopPass } = await import("../src/runner/loop/act.js");
+  const out = (await loopPass(db as never, new Date(), { source: "test" })).queued.find((q) => q.taskKey === early);
+  assert.ok(out, "queued");
+  assert.equal(out.agent, "po-micasa");
+  assert.equal(out.rule, "build-asked");
+  assert.match(out.reason, /Constrúyelo/);
 });
 
 
@@ -144,5 +145,6 @@ test("I54-4 #3: an owner's idea at Lista is never promoted without the order; th
   await writes.setTask(db, { project: "micasa", key: own.key, promoted_to: ini2.key, version: await versionOf(own.key) } as never, PO);
   // The catalog names the new error, and the coalesced wake's words are the route's.
   assert.match(readFileSync(new URL("../README.md", import.meta.url), "utf8"), /`PEDIDO_SIN_ORDEN` \| 409/);
-  assert.ok(readFileSync(new URL("../src/runner/events.ts", import.meta.url), "utf8").includes("reason: buildReason()"));
+  // PLA-I85-1: the coalesced wake is the loop's now (rule build-asked), with the route's words.
+  assert.ok(readFileSync(new URL("../src/runner/loop/act.ts", import.meta.url), "utf8").includes("return buildReason();"));
 });

@@ -93,7 +93,8 @@ async function retry(db: Db, p: Project, agent: Agent, row: Held): Promise<boole
 }
 
 async function hold(db: Db, p: Project, agent: Agent, row: Held): Promise<boolean> {
-  const freed = await writeTx(db, p, ctx(), (tx, emit) => free(tx, emit, row, "run failed twice"));
+  // PLA-I85-1: freed and Blocked are two writes; the loop must not queue the agent on the Ready ticket in between.
+  const freed = await writeTx(db, p, { ...ctx(), noNudge: true }, (tx, emit) => free(tx, emit, row, "run failed twice"));
   if (!freed) return false;
   try {
     await setTask(
@@ -210,7 +211,7 @@ export async function requeueHeld(db: Db, now = new Date(), deps: RunnerDeps = {
   // Each Ready, free, unblocked ticket with its newest run of any status; a queued or running one is not held.
   // PLA-48: an open idea too (Darle forma, a stage's Research or Artist, «Constrúyelo»): its wake can be dropped
   // the same way, most often by a deploy restarting the server while it waited out the PO's rest. Nothing else
-  // queues it again: wakePoIfWaiting only takes ideas that never had a run.
+  // queues it again: the loop's idea-stage rule is answered by the dropped run's turn (PLA-I85-1).
   const found = await db.execute<HeldWork>(sql`
     select * from (
       select distinct on (${tasks.id}) ${tasks.id} as task_id, ${tasks.key} as key, ${tasks.projectId} as project_id,
