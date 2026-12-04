@@ -32,7 +32,7 @@ const body = z
   .strict();
 
 pensarloRoutes.post("/:slug/tasks/:key/pensarlo", async (c) => {
-  if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "HUMAN_ONLY", hint: "«Pensarlo mejor» starts from the screen only" }, 403);
+  if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "HUMAN_ONLY", hint: "a deliberation starts from the owner's screen only" }, 403);
   const b = body.safeParse(await c.req.json().catch(() => undefined));
   if (!b.success) return c.json({ error: "INVALID_BODY", hint: "question, and optionally facts and sides" }, 400);
   try {

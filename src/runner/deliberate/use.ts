@@ -220,11 +220,11 @@ export async function runUse(db: Db, id: string, deps: RunDeps = {}): Promise<De
   try {
     const engine = deps.engine ?? claudeThink({ env });
     // The memory check before each run (M5): no room ends the use before that run starts.
-    const gated: ThinkEngine = async (call) => {
+    const roomed: ThinkEngine = async (call) => {
       if (!(await roomForOne(db, deps, env))) throw new Held(`${call.label}: no room in memory`);
       return engine(call);
     };
-    out = await deliberate({ facts, sides, language }, gated, {
+    out = await deliberate({ facts, sides, language }, roomed, {
       env,
       onRun: async (run) => {
         // A held run never started: no record of it (the use ends held below).
