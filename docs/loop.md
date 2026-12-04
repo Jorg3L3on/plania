@@ -11,7 +11,7 @@ or a restart costs one pass, not a run.
 
 This step builds the loop and runs it **in shadow** beside the wake table. It starts nothing. The loop taking over the
 wakes is the initiative «Plania 2 · El bucle manda» (PLA-I85), which follows Cimientos straight away: the owner dropped
-the planned week of shadow before it (2026-12-04), so `loop.diff` is read while that initiative is built, not gated on
+the planned week of shadow before it (2026-12-04), so `loop.diff` is read while that initiative is built, not waited on
 first.
 
 The model carries the fork's PR #20 rule changes already (a company-wide PO found by its capabilities, questions read
