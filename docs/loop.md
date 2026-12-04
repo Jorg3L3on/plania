@@ -1,18 +1,19 @@
-# The loop (PLA-I83-5; the fork's PLA-I3-4)
+# The loop (PLA-I83-5, PLA-I85-1; the fork's PLA-I3-4 and PLA-I3-5)
 
-Plania 1 wakes agents from a **wake table**: `src/runner/events.ts` reads each event a write emits and, when a rule
-matches, queues one run (`queueWake`, logged as `wake.queued`). A wake that is lost (a coalesced run, a crash between a
-run's end and the wake after it, an event no rule reads) is lost for good; the watchdog (`src/jobs/turns.ts`) and the
-cadence pick some of it up later.
+Plania 1 woke agents from a **wake table**: `src/runner/events.ts` read each event a write emitted and, when a rule
+matched, queued one run (`queueWake`, logged as `wake.queued`). A wake that was lost (a coalesced run, a crash between a
+run's end and the wake after it, an event no rule read) was lost for good; the watchdog (`src/jobs/turns.ts`) and the
+cadence picked some of it up later.
 
 Plania 2 replaces the table with **one loop**: from the plan as it is now, work out the runs that should exist, compare
 them with the runs there are, and close the difference. Nothing is remembered between passes, so a lost event, a crash
 or a restart costs one pass, not a run.
 
-This step builds the loop and runs it **in shadow** beside the wake table. It starts nothing. The loop taking over the
-wakes is the initiative «Plania 2 · El bucle manda» (PLA-I85), which follows Cimientos straight away: the owner dropped
-the planned week of shadow before it (2026-12-04), so `loop.diff` is read while that initiative is built, not waited on
-first.
+«Plania 2 · Cimientos» (PLA-I83-5) built the loop and ran it in shadow beside the table. «Plania 2 · El bucle manda»
+(PLA-I85-1) made it the **only source of state-driven wakes**: the table is gone, and `PLANIA_LOOP` unset means `on`.
+Explicit requests (the screen's «Que empiece ya», `wake_agent`, the QA lane, the Morning brief, consultas, retries)
+still queue their run straight, through `enqueueWake`. The owner dropped the planned week of shadow before the switch
+(2026-12-04); the decision is ADR 0013.
 
 The model carries the fork's PR #20 rule changes already (a company-wide PO found by its capabilities, questions read
 before tickets so an answer wins a slot an idea's stage also wants, a resumed project's PO not wanted a second time,
@@ -24,10 +25,11 @@ an older one.
 | Part | Where | What |
 |---|---|---|
 | `desired(state)` | `src/runner/loop/model.ts` | The runs that should exist: one *want* per (agent, project, work key), each naming the rule (state condition) that wants it and the time since when |
-| `diff(desired, runs)` | same | `missing`: a want no active run meets (the loop would queue it, nothing did). `extra`: a run the wake table queued (trigger `event`, still queued) that nothing wants |
+| `diff(desired, runs)` | same | `missing`: a want no active run meets (the loop would queue it, nothing did). `extra`: a run queued with trigger `event`, still queued, that nothing wants |
 | `checkInvariants(state, landings)` | same | The three invariants, below |
 | `turnOf(state, ticket)` | same | Whose turn an open step is, from the facts (a run, the owner, another step), apart from `desired` |
 | `loadLoopState(db, now)` | `src/runner/loop/state.ts` | The snapshot `desired` reads, from Postgres: one read-only repeatable-read transaction, a fixed number of queries (about 15) whatever the plan's size, each bounded by status, a 14-day window or a set of ids |
+| `loopPass(db, now)` | `src/runner/loop/act.ts` | One pass in `on`: read, compute, queue every missing want (below) |
 | `shadowPass(db, now)` | `src/runner/loop/shadow.ts` | One pass in shadow: read, compute, record each new difference as `loop.diff` |
 | The simulation | `src/runner/loop/sim.ts`, `test/loop-sim.test.ts` | Seeded histories over an in-memory model: random writes, lost wakes, crashes |
 
@@ -40,12 +42,68 @@ want comes back on the next pass. That is how the loop gets past lost wakes and 
 
 | Value | What happens |
 |---|---|
-| unset, `off`, anything else | Nothing. No pass at admission, no timer, nothing read or written. Plania behaves exactly as without this step |
-| `shadow` | Admission (`admit` in `src/runner/runner.ts`) runs one pass before it takes any run, and a timer runs one every 60 s (`startAdmissionLoop`). Each pass records the differences it has not recorded yet. It queues, starts and changes no run; the wake table keeps waking |
-| `on` | Parsed, and **today the same as `shadow`**. The loop taking over the wakes (queuing what is missing, the wake table switched off) is «Plania 2 · El bucle manda» |
+| unset, `on`, anything else | The loop wakes agents: a pass at every admission, on a 60 s timer, after a write that changes what the plan wants, after a run ends and when another process's write commits. Each pass queues the runs that are missing. Nothing is queued while wakes are off (`PLANIA_JOBS=0` without `PLANIA_EVENT_WAKES=1`: dev servers and tests), the same switch the wake table had |
+| `shadow` | Each pass records the differences as `loop.diff` and **queues nothing**. With the table gone nothing state-driven wakes: a diagnostic mode, not a way back |
+| `off` | Nothing: no pass, no timer, nothing read or written. **Nothing state-driven wakes**; only explicit requests start runs |
 
-A pass that fails is swallowed: it never fails admission. «Que empiece ya» (an admission for one run, `admit(..., { only })`)
-runs no pass.
+The way back is reverting the PR, not a value of this variable (ADR 0013, and [upgrading.md](upgrading.md)). A pass that
+fails is swallowed: it never fails admission or the write that nudged it. «Que empiece ya» (an admission for one run,
+`admit(..., { only })`) runs no pass. A server started in `shadow` with wakes on logs that nothing state-driven wakes,
+so a live env file left on `shadow` shows in the log.
+
+## When a pass runs and what it writes (PLA-I85-1)
+
+A pass runs:
+
+- **at admission**, before it takes any run (`admit` in `src/runner/runner.ts`);
+- **on its own timer**, every 60 s (`startLoopTimer`, from `startAdmissionLoop`). This is the floor: whatever else is
+  lost, a want is queued within one tick;
+- **after a write** whose `writeTx` emitted a type the wants read (`LOOP_NUDGE_TYPES`: task, question, idea, PR, thread
+  and project-switch events; a note or a comment nudges nothing). `nudgeLoop` starts it once the writes pause for
+  `WRITE_PASS_DELAY_MS` (100 ms), and never later than `WRITE_PASS_MAX_WAIT_MS` (1 s) after the first of them: the
+  write answers first, every write until then shares the one pending pass, and a burst of writes gets one pass after
+  it (or one a second while it lasts) instead of one beside each write;
+- **after a run ends** (`finishRun`), so the next want of that slot is queued at once;
+- **when another process's write commits**: `writeTx` sends `pg_notify('plania_loop', <this process's token>)` inside
+  its transaction when it would nudge, so Postgres delivers it only after the commit and a rollback sends nothing. The
+  admission loop's `LISTEN` client hears it (`loopNotified`) and runs one pass, **skipping its own token**: that write
+  already nudged in process, so one write starts one pass, not two.
+
+The nudges are only for speed. The pass reads the state, not the event that nudged it, so a dropped nudge or
+notification costs at most one timer tick, never a run (`test/loop-on.test.ts`, `test/loop-notify.test.ts`).
+
+Per missing want, one transaction under `writeTx`'s global advisory lock (`WRITE_LOCK`):
+
+1. the ticket is read again, and the want dropped if a write since the read already met it;
+2. **`held-by-ended-run`** releases the hold an ended run left (In progress → Ready, `claim.released` by
+   `{agent: "plania", session_id: "loop"}`), as the watchdog's heal did (PLA-167), so the woken run can claim it;
+3. **`po-scoped-code`** hands the ticket to Taller (`task.assigned`), as PLA-211's rule did;
+4. `enqueueWake` queues the run, trigger `event`, its reason from `reasonOf` (the switches and the one active run per
+   slot are checked there);
+5. the `run.wanted` domain event;
+6. a `wake.queued` row in the events log with `from_event: "loop"`, the `rule`, the `source` (`admission`, `timer`,
+   `write`, `run.ended`, `notify`) and the `run_id`.
+
+At most 50 runs a pass; the rest are still missing on the next one. A slot whose runs crashed twice since its want began
+(`CRASH_RETRIES`) is left to the owner: the step's card says the run could not start. These rows do not go through
+`writeTx`, whose `emit` would fence and nudge; the loop's own writes must do neither.
+
+The loop **never ends a run**. A run something else queued meets a want on its slot, and a run nothing wants is still
+started (in shadow it is recorded as `extra`).
+
+**In tests**, `test/helpers.ts` sets `PLANIA_LOOP_WAIT=1`: the write awaits its pass, so a test that writes and then reads
+the queue sees what the loop queued. `loopSettled()` waits for a pending pass; call it in `beforeEach` and `after`
+before deleting rows. A test that deletes a run gives that turn back (the loop wants it again); end a run instead (status
+`ok`) when the test means "it had its turn".
+
+## What PLA-I85-1 removed, and what replaced it
+
+| Removed | Replaced by |
+|---|---|
+| The wake table in `src/runner/events.ts` (`onWriteEvent` and its rules, `wakePoIfWaiting`, `wakeTallerIfWaiting`, `freedBy`, `handToTaller`): about 400 lines | The loop's wants (table below). `events.ts` keeps `enqueueWake`, `eventWakesEnabled` and the helpers explicit requests use |
+| `src/runner/stalled.ts`, the sweep that re-woke an idea's stage owner when nothing moved it | `idea-stage` and `build-asked`, every pass |
+| The turn watchdog's wake (`src/jobs/turns.ts`) | The loop queues the step; the watchdog only logs `turn.healed` with `heal: "loop"`, `woke: false`, `skipped: "the loop queues it"`, and the owner's card says «Plania lo intentó» when the step is still stuck |
+| The wake after a failed run's release (`src/runner/failed.ts`), after a project's resume (`src/api/company-runs.ts`), after the Morning brief's actions (`src/brief/actions.ts`) and after a stage move (`src/runner/stages.ts`) | The writes stay; the loop reads the state they leave. `failed.ts` and the screen's «Seguir» mark their first write `noNudge` so a two-write step starts one pass |
 
 ## `loop.diff`: where it goes and why
 
@@ -64,8 +122,8 @@ Why the events log and not a domain event (`src/store/domain-events.ts`):
 - Domain events are the facts the loop *reads*. A record of what the loop itself thought is not a fact about the plan,
   and putting it among them would feed the loop its own output.
 - What it is compared with, `wake.queued`, is already in the events log: both read side by side with `list_events`.
-- It is inserted straight, not through `writeTx` (whose `emit` calls `onWriteEvent`), so it never passes through the
-  wake hook and no rule reads it. It adds no domain-event type, no table and no column, so there is nothing to migrate.
+- It is inserted straight, not through `writeTx` (whose `emit` fences and nudges the loop), so it neither fences nor
+  starts another pass, and no want reads it. It adds no domain-event type, no table and no column, so there is nothing to migrate.
 - It is not activity: the screen's feeds and activity bars, Compañía's «last activity», `get_resume`'s recent list and
   readiness's quiet check leave it out (`src/state/activity.ts`). Turning shadow on changes nothing the owner sees.
 
@@ -93,7 +151,7 @@ writer per workspace), an agent run's (claim, deliver, ask, hand back, hand to T
   wake does not;
 - a **process crash**: live runs end `fail` with stop reason `crash`; nothing in memory survives the restart.
 
-The wake table queues as `events.ts` does; the loop ticks now and then. In `on` the loop queues what is missing and
+The simulation keeps Plania 1's wake table as a model (it queues as `events.ts` did) to show what the loop closes; the loop ticks now and then. In `on` the loop queues what is missing and
 ends queued runs nobody wants (stop reason `not_wanted`, which answers no want). Then the faults and the owner stop and
 the history must converge within 200 rounds: no live run, nothing queued outside a paused project, `diff` empty, every
 open step someone's turn. In `shadow` every tick must leave the world unchanged. In `off` (no loop) the same faults leave
@@ -109,7 +167,7 @@ Rules of `src/runner/events.ts`, in the order of its header, then the ones its c
 |---|---|---|---|
 | 1 | Ticket moved to Ready → Taller, on it (Taller's own, or unowned code/bug/debt/ops; never `[PRUEBA]`) | A ticket is Ready and workable (no live lease, unblocked, its initiative not On hold, not a person's), not `[PRUEBA]`, its worker is Taller, its plan has started, and Taller has had no turn on it since it became workable | `ready-taller` |
 | 2 | Ticket Ready owned by a PO, moved or created Ready → that PO (PLA-I30-6) | The same, its worker the PO that owns it | `ready-owner` |
-| 3 | …and once the PO has run on it, a code/bug/debt ticket goes to Taller (PLA-211; the rule also reassigns it) | The same, the PO has a live or ok run on it and its work type is code/bug/debt: Taller is wanted. The loop does not reassign the ticket; that write stays with the wake table until the loop takes over | `po-scoped-code` |
+| 3 | …and once the PO has run on it, a code/bug/debt ticket goes to Taller (PLA-211; the rule also reassigns it) | The same, the PO has a live or ok run on it and its work type is code/bug/debt: Taller is wanted, and the pass that queues it hands the ticket to Taller (`task.assigned`) | `po-scoped-code` |
 | 4 | Question answered → whoever asked it (not when the owner dismissed it, PLA-197) | A question is answered (not dismissed), its asker is a runner agent, and the asker has had no turn on that ticket since the answer | `answer-waiting` |
 | 5 | `pr.reviewed` / `pr.ci_failed` → Taller, on the PR's ticket | A ticket is In review with a red CI or a review newer than Taller's last turn on it | `pr-feedback` |
 | 6 | Idea stage moved → the stage's owner: research → Research, design → Artist, idea/planning → the PO (PLA-I60-4) | An open, unpromoted idea is in a stage with an owner, and that owner (the idea's PO for a PO stage) has had no turn on it since the stage was set. Stage idea only for an owner's idea its PO owns (see 17) | `idea-stage` |
@@ -118,52 +176,41 @@ Rules of `src/runner/events.ts`, in the order of its header, then the ones its c
 | 8 | Question asked by a PO, not human-only → Asistente, on that ticket (PLA-I32-5) | A question is open, not human-only, asked by a PO, and Asistente has had no turn on that ticket since it was asked | `po-question` |
 | 9 | Owner's message in the company thread → Asistente (PLA-I32-3) | The owner's newest company-thread message is newer than Asistente's last turn there. (A project-thread message makes a Ready PO ticket: rule 2) | `owner-message` |
 | 10 | Ticket landed (Merged, Released or Done, once) → Taller, on the first Ready ticket it freed (PLA-15); a chain step the landing moved from Backlog to Ready wakes as a move to Ready (PLA-54) | Rule 1 on every ticket it freed: a ticket's want starts when its last blocker landed, so a run that found it still blocked does not answer it. The order among several is admission's (questions, the owner's asks, priority, age), not the wake's | `ready-taller` |
-| 11 | A runner run's lease expired (reaper) → Taller or the PO that owns it, on that ticket (PLA-16) | A ticket is In progress held by a runner run that is no longer live (it ended, or its lease lapsed), and that agent has had no turn on it since it was claimed; once the lease is cleared and it is Ready, rule 1 or 2 | `held-by-ended-run` |
+| 11 | A runner run's lease expired (reaper) → Taller or the PO that owns it, on that ticket (PLA-16) | A ticket is In progress held by a runner run that is no longer live (it ended, or its lease lapsed), and that agent has had no turn on it since it was claimed; the pass that queues it releases the hold first (In progress → Ready) | `held-by-ended-run` |
 | 12 | A run moving its own ticket back to Ready wakes nobody (PLA-188) | Rules 1-3 skip a ticket whose newest move to Ready was a run of its worker (it handed it back); it is the owner's turn (a card) | none |
 | 13 | Initiative moved to Active → Taller, on its first Ready unblocked step (PLA-151) | Rule 1: a step's plan has started once its initiative is Active | `ready-taller` |
 | 14 | Idea's `promoted_to` set after «Constrúyelo» → Taller, on the initiative's first step (PLA-164) | Rule 1: a step's plan has started once its initiative was built from an idea the owner said «Constrúyelo» to (and is not On hold) | `ready-taller` |
-| 15 | Ticket created Ready: a standalone one given to Taller (PLA-103), a step of a started plan (PLA-151, PLA-164), or an unowned code ticket a PO run made (PLA-I82-35) → Taller | Rule 1, whoever created it: the state does not say how a ticket became Ready. **Difference:** an unowned Ready ticket of Taller work that someone other than a PO run created is wanted too; the wake table leaves it to the watchdog | `ready-taller` |
+| 15 | Ticket created Ready: a standalone one given to Taller (PLA-103), a step of a started plan (PLA-151, PLA-164), or an unowned code ticket a PO run made (PLA-I82-35) → Taller | Rule 1, whoever created it: the state does not say how a ticket became Ready. **Difference:** an unowned Ready ticket of Taller work that someone other than a PO run created is wanted too; the wake table left it to the watchdog | `ready-taller` |
 | 16 | Run ended well → the PO's oldest other workable ticket, else a «Constrúyelo» idea still waiting (PLA-I54-4), else an owner's idea to shape that no run took (PLA-I54-1); code it scoped goes to Taller (`wakePoIfWaiting`, PLA-I40-6, PLA-211) | Rules 2, 3; `build-asked` (an open idea its PO owns, unpromoted, with a «Constrúyelo» newer than the PO's last turn on it); `idea-stage` on stage idea. Every ticket waiting, not only the oldest; a coalesced wake has nothing to lose | `ready-owner`, `po-scoped-code`, `build-asked`, `idea-stage` |
 | 17 | Run ended well → Taller's oldest other workable ticket it owns (`wakeTallerIfWaiting`, PLA-104) | Rule 1 | `ready-taller` |
 | 18 | A switch that is off queues nothing: the company's, a project's for all but Asistente | `desired` wants nothing under a switch that is off, with the same exception | (all) |
 | 19 | One active run per (agent, project, work key); a second wake coalesces (PLA-I60-1) | One want per slot, the first rule that wants it naming it; a want is met by any active run on the slot | (all) |
 
-Not wake rules, and left as they are:
+Not wake rules:
 
 - `src/runner/failed.ts` sweeps runs that ended in `fail` holding their ticket. In the loop a non-crash fail is a turn
   had; the step becomes the owner's (a card), as `src/state/turn.ts` reads it.
-- `src/jobs/turns.ts`, the watchdog, heals steps that are nobody's. Rules 1, 2, 5 and 11 are its state conditions; once
-  the loop is on the watchdog's «not woken» heal has nothing left to do.
+- `src/jobs/turns.ts`, the watchdog, heals steps that are nobody's. Rules 1, 2, 5 and 11 are its state conditions; since
+  PLA-I85-1 it leaves those to the loop and only logs them (`heal: "loop"`).
 - Wakes queued by jobs, not by `events.ts`: the Morning brief's plan (`src/brief/plan.ts`) and Asistente's job
   (`src/runner/asistente.ts`). Their runs are not trigger `event`, so `diff` never calls them extra.
 
-## What shadow will show
+## Reading `loop.diff` (`PLANIA_LOOP=shadow`)
 
-Expected differences, by design, before anyone reads the numbers: rule 15's unowned tickets (`missing`), every freed
-ticket after a landing instead of the first (`missing`), and wakes on a ticket that is not workable when the wake table
-queued it (a move to Ready of a blocked ticket: `extra`). Anything else in `loop.diff` is a gap one of the two has, and
-the input to «Plania 2 · El bucle manda».
-
-## Reading loop.diff after Cimientos goes live
-
-**Turning it on is the owner's step**, after «Plania 2 · Cimientos» is merged and deployed (its closing step): add
-`PLANIA_LOOP=shadow` to the service's env file (the same file as `DATABASE_URL`), then `pnpm server:restart`. To stop it,
-set `PLANIA_LOOP=off` (or remove the line) and restart. A build session never touches the live service.
-
-**Reading it** is a session's job, with MCP:
+Shadow is a diagnostic: with the table gone, a server in shadow wakes nothing state-driven, so use it on a copy, not on
+the live service. Read it with MCP:
 
 ```
 list_events {project: "all", types: ["loop"]}           # "loop" matches loop.diff by prefix
 list_events {project: "all", types: ["loop"], since: <the last id you read>}
 ```
 
-Page with `since` (the highest `id` already read). Read `wake.queued` the same way to set each `extra` beside the wake
-that queued it.
+Page with `since` (the highest `id` already read).
 
 | Field | Meaning |
 |---|---|
-| `kind` | `missing`: the loop would queue this run and nothing queued it. `extra`: the wake table queued a run (trigger `event`, still queued) the loop would not |
-| `mode`, `source` | `shadow` (or `on`, which only observes today); `admission` (the pass before an admission) or `timer` (the 60 s pass) |
+| `kind` | `missing`: a want no active run meets (in `on` the loop would queue it). `extra`: a run queued with trigger `event`, still queued, that nothing wants |
+| `mode`, `source` | `shadow`; `admission` (the pass before an admission) or `timer` (the 60 s pass) |
 | `agent`, `role` | The runner seat (slug) and its role |
 | `task_key` | The ticket or idea, or null for a general run (a project resumed, the owner's message) |
 | `rule`, `since` | `missing` only: the `RuleId` that wants the run (table above) and since when it is wanted |
@@ -172,13 +219,17 @@ that queued it.
 A difference is logged once while it lasts, again when it comes back, and once more after a restart, so a count of rows
 is a count of appearances, not of passes.
 
-**Expected by design** (see «What shadow will show»): rule 15's unowned Ready tickets (`missing`, `ready-taller`), every
-ticket a landing freed instead of the first (`missing`, `ready-taller`), and wakes on a ticket that was not workable when
-queued (`extra`).
+**What the shadow week would have shown.** The owner dropped it (2026-12-04), so no `loop.diff` from the live plan was
+read before the switch. What was compared instead, against the wake table's tests on `main`: every rule of the table
+above has a `loop-on` test (`test/loop-on.test.ts`, 23 tests), and every test of the old table that still describes a
+wake was ported to the loop's wording (`test/i31-events.test.ts` and the others the PR lists). The differences found,
+all by design:
 
-**Explained, before the loop takes over:** while «El bucle manda» is built (there is no week of shadow first), group the rows by `rule` × `kind` (and `trigger` for `extra`).
-Every pair seen is either in the expected list above or has a ticket under «Plania 2 · El bucle manda» that says which
-side is wrong and what changes. A pair with neither is a blocker for switching the loop on.
+- rule 15's unowned Ready tickets are wanted (the table left them to the watchdog);
+- every ticket a landing freed is wanted, not only the first;
+- a move to Ready of a ticket that is not workable (blocked, its initiative not started) wakes nobody;
+- a run a request queued (`wake_agent`, «Que empiece ya») meets the want on its slot, so the loop does not queue a
+  second one beside it.
 
 **What a pass costs** (measured on the MacBook, `pnpm exec tsx scripts/loop-measure.ts`, a `plania_test_*` copy seeded
 at twice the live plan: 12 projects, 3,900 tasks with 600 open tickets, 84,000 events, 6,000 runs, 300 questions; 3
@@ -194,5 +245,38 @@ warm-ups, 30 passes; 2026-12-04):
 statements, 15 are building the state in memory, and under 2 are the model (`desired` and `diff`). Before the index,
 the reads by event type across every project (`project.runs_resumed`, `pedido.construir`, the owner's company
 `thread.message`) each scanned the whole events table (about 17 ms each); with it each takes under 0.5 ms. The script
-prints the split and the slowest statements, so a later regression shows where it is. A pass runs once per admission
-tick and once a minute.
+prints the split and the slowest statements, so a later regression shows where it is. With the loop on, a pass also runs
+after a nudging write and after a run ends; writes that come together share one pass.
+
+**What a write costs with the loop on** (PLA-I85-1): see «Write latency» below.
+
+## Write latency (PLA-I85-1)
+
+Measured on the MacBook (`scripts/measure-writes.ts`, the checkout's `plania_test_*` database: 4 projects, 400 tickets
+in every state, 40 samples per tool through the MCP server), wakes on as on the service, writes back to back, three
+interleaved rounds of `main` (Cimientos, `beb02524`) and this branch with `PLANIA_LOOP=on`, 2026-12-04. Medians of the
+three rounds, in ms:
+
+| Tool | `main` p50 / p95 | loop on p50 / p95 | p50 |
+|---|---|---|---|
+| `set_task` (title) | 2.1 / 3.6 | 2.1 / 6.2 | 1.00×, +0.0 |
+| `set_task` (note) | 2.0 / 2.5 | 2.0 / 4.7 | 1.00×, +0.0 |
+| `create_task` | 3.1 / 5.6 | 3.2 / 7.4 | 1.03×, +0.1 |
+| `finish` | 17.1 / 29.7 | 17.4 / 30.7 | 1.02×, +0.3 |
+
+The owner's bar (at most 1.2 times `main` or 2 ms more) holds at p50. The p95 is up to 2.6 ms higher: the one pass a
+second that a long burst still gets runs on the same Node thread as the writes. The first build started a pass 100 ms
+after the first write of a burst, whatever came next, and writes then took about twice as long, even each started on an
+idle server (`MEASURE_SETTLE=1`: p50 `set_task` 5.7 ms, `finish` 44 ms, against 3.0 and 27.5 on `main` in the same
+session). Waiting for the writes to pause
+(`WRITE_PASS_DELAY_MS`) with a cap (`WRITE_PASS_MAX_WAIT_MS`) took that away. The same writes with `PLANIA_LOOP=off`
+cost what `main`'s do: the `NOTIFY` in the write is not measurable.
+
+```
+MEASURE_WAKES=1 PLANIA_LOOP=on node --import tsx scripts/measure-writes.ts --label loop   # this checkout
+MEASURE_WAKES=1 node --import tsx scripts/measure-writes.ts --label main                  # a main checkout, the file copied in
+```
+
+`MEASURE_SETTLE=1` starts each write on an idle server and `MEASURE_GAP=<ms>` idles longer first; `MEASURE_WAIT=1` makes
+each write await its pass, as tests do. Numbers move a lot with what else the Mac runs: interleave the two sides and
+take several rounds.

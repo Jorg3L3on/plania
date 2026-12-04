@@ -143,14 +143,28 @@ claimed the ticket, one whose lapsed lease nobody took, and one that let the tic
 event are checked; a heartbeat from a fenced session already gets `CLAIM_HELD`. The decision is ADR 0011; the tests are
 `test/fencing.test.ts`, in `test/critical.txt`.
 
-## The loop in shadow (PLA-I83-5)
+## The loop (PLA-I83-5, PLA-I85-1)
 
-`src/runner/loop/` works out the runs that should exist from the plan's state and compares them with what the wake
-table queued. `PLANIA_LOOP=shadow` records each difference as a `loop.diff` event and starts nothing; unset or `off`
-(the default) it does nothing and reads nothing. [loop.md](loop.md) maps every wake rule to the state condition that
-replaces it, describes the invariants and the seeded simulation (`test/loop-sim.test.ts`), and says how the owner turns
-shadow on and reads `loop.diff` once Cimientos is live.
+`src/runner/loop/` works out the runs that should exist from the plan's state and queues the missing ones
+(`loopPass`, `src/runner/loop/act.ts`). It is the only source of state-driven wakes: the wake table is gone.
+`PLANIA_LOOP` unset or `on` wakes; `shadow` records each difference as a `loop.diff` event and wakes nobody; `off` does
+nothing. Nothing is queued while wakes are off (`PLANIA_JOBS=0`, unless `PLANIA_EVENT_WAKES=1`). [loop.md](loop.md) maps
+every old wake rule to the state condition that replaces it, says when a pass runs and what it writes, and describes
+the invariants and the seeded simulation (`test/loop-sim.test.ts`).
 
+- **Tests.** `useTestEnv` sets `PLANIA_LOOP_WAIT=1`: a write awaits the pass it started, so read the queue right after.
+  Call `loopSettled()` (from `src/runner/loop/act.ts`) in `beforeEach` and `after` before deleting rows, so a pending
+  pass does not write into the next test. A deleted run is a turn never had and the loop wants it again: to say "it had
+  its turn", end the run (`status = 'ok'`). A test that must choose when a pass runs sets
+  `PLANIA_LOOP=off` in its process and calls `loopPass(db, now, { env })` itself with an env that has the loop on
+  (`test/i60-a-la-vez.test.ts`). The loop's own tests are `test/loop-on.test.ts` (one per rule) and
+  `test/loop-notify.test.ts` (the `NOTIFY plania_loop` path).
+- **A new state-driven wake** is a want in `desired()` (`src/runner/loop/model.ts`), a `RuleId`, a `loop-on` test and a
+  row in loop.md's rule table. If it reads a new event type, add the type to `LOOP_NUDGE_TYPES` so a write starts a
+  pass. Never queue from a write hook again.
+- **Write latency.** `scripts/measure-writes.ts` times `set_task`, `create_task` and `finish` through the MCP server on
+  this checkout's test database (`MEASURE_WAKES=1` turns wakes on, `MEASURE_SETTLE=1` starts each write on an idle
+  server). Copy it into a `main` checkout to compare; loop.md has the numbers.
 - `loadLoopState` (`src/runner/loop/state.ts`) is one read-only repeatable-read transaction with a fixed number of
   queries; `test/loop-state.test.ts` fails if a larger plan makes more queries. Keep every new read bounded by status, a
   time window or a set of ids, and write a query that embeds `src/state/workable.ts`'s fragments in plain SQL: a Drizzle
