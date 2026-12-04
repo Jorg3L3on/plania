@@ -1088,3 +1088,9 @@ export async function uploadPedidoImages(slug: string, key: string, files: Blob[
 
 export const deletePedidoImage = (slug: string, key: string, id: string) =>
   request<{ deleted: true }>("DELETE", `${pedidoImagesPath(slug, key)}/${encodeURIComponent(id)}`);
+
+// PLA-I86-7: Producto's map, derived from Plania's own scenario results on the server (src/screen/producto.ts). Its own
+// export so the new screen (PLA-I86-11) can mount it without touching its own API block.
+export const productoApi = {
+  map: () => request<import("./producto").MapRead>("GET", "/screen/producto"),
+};
