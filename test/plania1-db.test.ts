@@ -37,6 +37,10 @@ const meta = JSON.parse(readFileSync(path.join(FIX, "plania1-db.files.json"), "u
 const K = meta.keys;
 // PLA-I84-5: El mundo's files, the only ones main does not have.
 const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "0087_scenario_clips.sql"];
+// El resto's own (PLA-I86-1 function runs, PLA-I86-10 level landings, PLA-I86-3 sketches): each new El resto migration
+// is added here, so the fixture's main still has exactly these pending.
+const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0090_sketches.sql"];
+const PENDING = [...MUNDO, ...RESTO].sort();
 const WORLD_TABLES = ["behaviours", "scenarios", "scenario_results", "walks", "walk_replays", "walk_repairs", "scenario_clips"];
 const A = { agent: "Claude Code", session_id: "p2-session", machine: "mac", model: "test" };
 
@@ -114,12 +118,12 @@ after(async () => {
 
 test("PLA-I84-5: on main's database, only El mundo's migrations are pending; they apply, twice is a no-op, nothing main wrote changes", async () => {
   const s = await migrationStatus(raw);
-  assert.deepEqual(s.pending, MUNDO);
+  assert.deepEqual(s.pending, PENDING);
   assert.deepEqual(s.changed, []);
-  assert.match((await startupProblem(TEST_DATABASE_URL)) ?? "", / 4 .*\(\S+ 0082_world\.sql\)/);
+  assert.match((await startupProblem(TEST_DATABASE_URL)) ?? "", new RegExp(` ${PENDING.length} .*\\(\\S+ 0082_world\\.sql\\)`));
 
   const first = await migrate(raw, { named: true });
-  assert.deepEqual(first.applied, MUNDO);
+  assert.deepEqual(first.applied, PENDING);
   const second = await migrate(raw, { named: true });
   assert.deepEqual(second.applied, []);
   assert.equal(await startupProblem(TEST_DATABASE_URL), null);
