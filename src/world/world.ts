@@ -24,7 +24,7 @@ import { existsSync } from "node:fs";
 import { and, eq, like, not } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { runnerReservations, runnerSettings, tasks, type Project, type Task } from "../db/schema.js";
-import { apagar, apagarEntrega, apagarIni, cargarGente, copyWorldInfo, encender, encenderEntrega, encenderIni, onCopyStop, setKeep, type CopyWorldInfo, type Lane } from "../captures/prueba.js";
+import { apagar, apagarEntrega, apagarIni, cargarGente, copyWorldInfo, encender, encenderEntrega, encenderIni, entregaRead, onCopyStop, setKeep, type CopyWorldInfo, type Lane } from "../captures/prueba.js";
 import { measuredWaits } from "../captures/waits.js";
 import { ToolError } from "../mcp/errors.js";
 import { findProject, requireTask } from "../mcp/queries.js";
@@ -188,6 +188,20 @@ async function waitLive(db: Db, slug: string, lane: Lane, iniKey: string | null)
     if (Date.now() > until) return info;
     await new Promise((r) => setTimeout(r, deps.pollMs ?? POLL_MS));
   }
+}
+
+/** PLA-I84-3: the port of the change's new copy when it is live now: the delivery copy of this very ticket, else its
+ * initiative's copy when it builds on the initiative's branch. Null when none is live; it starts nothing (the owner
+ * opens the delivery's live copy first, as with «Ver en vivo»). */
+export async function newCopyPort(db: Db, p: Pick<Project, "slug">, t: Task): Promise<number | null> {
+  const e = entregaRead(p.slug);
+  if (e && e.phase === "live" && e.port && e.key === t.key) return e.port;
+  const branch = branchOf(t);
+  if (!branch) return null;
+  const home = await newHome(db, t, branch);
+  if (home.lane !== "iniciativa") return null;
+  const ini = copyWorldInfo(p.slug, "iniciativa", home.iniKey);
+  return ini && ini.phase === "live" && ini.port ? ini.port : null;
 }
 
 export type OpenWorld = {
