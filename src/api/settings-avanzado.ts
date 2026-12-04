@@ -22,6 +22,7 @@ export const AVANZADO_FIELDS = [
   "sealed",
   "crew",
   "world",
+  "night", // PLA-I86-4
 ] as const;
 export type AvanzadoField = (typeof AVANZADO_FIELDS)[number];
 export type AvanzadoEditor = "text" | "select" | "switch" | "number" | "env" | "json";
@@ -44,6 +45,8 @@ export const AVANZADO: Record<AvanzadoField, { key: SettingKey; editor: Avanzado
   crew: { key: "crew", editor: "select", options: ["roles", "functions"] },
   // PLA-I84-1: {on, real_data, people, seed, template}; on needs sealed.runs all.
   world: { key: "world", editor: "json" },
+  // PLA-I86-4: {share_pct, from_hour, to_hour, attempts, plan_tokens}.
+  night: { key: "night", editor: "json" },
 };
 
 /** Every advanced key of the registry whose control is «Avanzado» has a field here (test/settings-registry.test.ts);

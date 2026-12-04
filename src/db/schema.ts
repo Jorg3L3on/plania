@@ -855,6 +855,9 @@ export type ProjectSettings = {
   // PLA-I3-12 (PLA-I86-1): who works on the project: "roles" (the ten roles, as before) or "functions" (planner, worker,
   // verifier, tender; src/runner/functions.ts, docs/functions.md). Owner-only. Unset: the ten roles; no stored row needs it.
   crew?: import("../runner/functions.js").Crew;
+  // PLA-I86-4 (fork PLA-I3-14, El turno de noche): {share_pct, from_hour, to_hour, attempts, plan_tokens}
+  // (src/runner/night/settings.ts). Owner-only. Unset or share_pct 0: no night work, every run as before.
+  night?: import("../runner/night/settings.js").NightSettings;
   // PLA-I84-1 (El mundo): behaviours and hidden scenarios per change, checked on Plania's own copies: {on, real_data,
   // people, seed, template} (src/world/settings.ts). Unset: off, every ticket flows as before. on needs sealed.runs all.
   world?: import("../world/settings.js").WorldSettings;
@@ -2681,6 +2684,65 @@ export const walkRepairs = pgTable(
   (t) => [index("walk_repairs_walk_idx").on(t.walkId, t.at), index("walk_repairs_task_idx").on(t.taskId)],
 );
 export type WalkRepairRow = typeof walkRepairs.$inferSelect;
+
+// PLA-I86-4 (fork PLA-I3-14, El turno de noche): one approved change worked overnight against its hidden scenarios
+// (src/runner/night/, docs/night-shift.md). A mission is a ticket whose behaviours the owner approved and that has a
+// hidden scenario for each, its budget (attempts and plan used), its attempts, its state and why it ended. On the
+// MacBook (00-macbook M3) each attempt is one worker run and then Plania's own check pass (src/world/checks.ts), never
+// a verifier's report; a failed check starts a new worker run with a clean context. The cycle is code
+// (src/runner/night/missions.ts), not a prompt. card_question_id: the one owner card a failed mission raises. sleeps
+// (M6): when the Mac slept or Plania stopped during the mission's night.
+export const NIGHT_MISSION_STATES = ["waiting", "working", "verifying", "passed", "failed", "stopped"] as const;
+export type NightMissionState = (typeof NIGHT_MISSION_STATES)[number];
+export type NightAttempt = {
+  n: number;
+  worker_run: string | null;
+  // Kept for the fork's shape: a verifier run that repairs a scenario never judges here, so it stays null.
+  verifier_run: string | null;
+  // The check pass Plania ran for this attempt (the time it started, as an id: the pass writes scenario_results).
+  check_pass: string | null;
+  // passed: every approved behaviour has a proof; failing: Plania's check pass left some not proven.
+  outcome: "passed" | "failing" | null;
+  // The approved behaviours still not proven after this attempt, in the owner's words (never a scenario's steps).
+  failing: string[];
+  started_at: string;
+  ended_at: string | null;
+};
+export type NightSleep = { from: string; to: string; cause: "sleep" | "stopped" };
+export const nightMissions = pgTable(
+  "night_missions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    taskKey: text("task_key").notNull(),
+    state: text("state").$type<NightMissionState>().notNull().default("waiting"),
+    budgetAttempts: integer("budget_attempts").notNull().default(3),
+    budgetTokens: bigint("budget_tokens", { mode: "number" }).notNull().default(2_000_000),
+    attempts: jsonb("attempts").$type<NightAttempt[]>().notNull().default([]),
+    // Plan used by the mission's runs so far: input + output tokens, as the week's usage counts them.
+    usedTokens: bigint("used_tokens", { mode: "number" }).notNull().default(0),
+    // Why it ended or stopped (src/runner/night/missions.ts END_REASONS).
+    endReason: text("end_reason"),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    // The run that opens the pull request and finishes the ticket once every behaviour passes.
+    deliveryRunId: uuid("delivery_run_id"),
+    cardQuestionId: uuid("card_question_id"),
+    sleeps: jsonb("sleeps").$type<NightSleep[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("night_missions_project_idx").on(t.projectId, t.state),
+    index("night_missions_task_idx").on(t.taskId),
+    check("night_missions_state_check", sql`${t.state} in ('waiting', 'working', 'verifying', 'passed', 'failed', 'stopped')`),
+  ],
+);
+export type NightMission = typeof nightMissions.$inferSelect;
 
 // PLA-I84-4 (Video de prueba, the fork's PLA-I3-10 on Postgres; migration 0087): a short clip per approved behaviour,
 // the old version failing on the left beside the new one passing on the right (src/world/clips.ts, docs/world.md).

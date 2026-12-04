@@ -268,6 +268,7 @@ behaves as before after the upgrade. How to upgrade, and how to go back, is in
 | `events_type_created_at_idx` (migration `0085`) | The index the loop's read uses on `events` | Always on once migrated |
 | Sealed runs | A run walled in by Claude Code's sandbox and deny rules. ADR 0010, [docs/sealed-runs.md](docs/sealed-runs.md) | `settings.sealed.runs` per project: `off` (default), `verifiers`, `all` |
 | Cuándo me pregunta (migration `0088`) | Per kind of work, when a delivery reaches the owner; «Solo si falla» lands a proven delivery from the heartbeat tick, and one in five still reaches him. ADR 0014, [docs/asking.md](docs/asking.md) | `settings.asking.levels` per project, owner only, from Ajustes: every kind `always` by default |
+| Turno de noche (migration `0089`) | Approved changes run overnight as missions inside a weekly share; Plania's check pass judges each attempt; the MacBook is kept awake (`caffeinate`) only while one works, nothing starts on battery, and a sleep is told in the morning. ADR 0016, [docs/night-shift.md](docs/night-shift.md) | `settings.night` per project, owner only, from Ajustes: `share_pct` 0 (off) by default |
 | The baseline | `pnpm baseline --database plania` measures Plania 1 from the plan's records, before Cimientos merges. [docs/developers.md](docs/developers.md#the-baseline-measuring-plania-1-pla-i83-3) | The owner runs it once |
 | The MCP contract | `test/mcp-contract.json` pins every tool's input and every error code; `pnpm mcp-contract` rewrites it and `test/mcp-contract.test.ts` fails on a change it does not hold | Run `pnpm mcp-contract` after changing a tool or an error |
 
@@ -1069,6 +1070,7 @@ Only the owner's screen sets these; `set_project` from an agent refuses them (IN
 | `velocidad` | It decides when work is accepted without the owner and how much runs at once. |
 | `sealed` | Off, a builder's run could read the hidden scenarios and Plania's own secrets. |
 | `crew` | it decides who works on the project and which tools each run is offered |
+| `night` | it spends the plan while the owner sleeps and starts runs nobody watches |
 | `asking` | a lighter level lets changes land without the owner looking at each one |
 | `world` | with real_data on, an agent would put real personal data in a copy; off, it would drop the hidden scenarios a change must pass |
 
@@ -1083,6 +1085,7 @@ Advanced settings, which can be left alone:
 | `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
 | `sealed` | off | PLA-I83-7: the Mac wall; the world needs it on all. |
 | `crew` | roles: the ten roles, every run as before | Projects work as before on the ten roles; switch one product at a time once its behaviours are written. |
+| `night` | share_pct 0: no night work; from_hour 23, to_hour 7, attempts 3, plan_tokens 2000000 | Nothing runs at night until the owner gives night work a share of the weekly plan. |
 | `world` | off: no behaviour holds a ticket and no world copy is made | Tickets work as before without it; turn it on per product once behaviours are written in your own words, after sealed.runs all. |
 | `branch_pattern` | none: any branch name | The runner already names its branches; a pattern only binds outside clients. |
 | `claim_from` | backlog | The PO decides what is Ready; the default suits a team the PO leads. |

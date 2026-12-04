@@ -41,6 +41,7 @@ export const AVANZADO_WORDS = defineWords({
       sealed: "Trabajo encerrado",
       crew: "Quién trabaja en el proyecto",
       world: "Pruebas ocultas de cada cambio",
+      night: "Turno de noche",
     } as Record<string, string>,
     opciones: {
       backlog: "De lo pendiente",
@@ -97,6 +98,7 @@ export const AVANZADO_WORDS = defineWords({
       sealed: "Shut-in work",
       crew: "Who works on the project",
       world: "Hidden tests of each change",
+      night: "Night shift",
     },
     opciones: {
       backlog: "From what is pending",
