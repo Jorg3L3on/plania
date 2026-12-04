@@ -312,7 +312,7 @@ test("I84-2: a pass that cannot run says why and records nothing: the machine sh
   await q(`update projects set settings = settings || $1::jsonb where id = $2`, [JSON.stringify(settings()), pid]);
   await q(`delete from scenarios where task_id = $1`, [tid]);
   await scenario("plania:replay-walk 00000000-0000-4000-8000-000000000001");
-  assert.equal((await pass()).reason, "no_scenarios", "a walk replay is not a shell command: skipped, nothing recorded");
+  assert.equal((await pass()).reason, "no_scenarios", "a walk check with no saved walk has nothing to replay: skipped, nothing recorded");
   assert.equal((await rows()).length, 0);
 });
 

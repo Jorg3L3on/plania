@@ -225,7 +225,7 @@ with no paging; for one owner's plan that is a few seconds at most.
 ## El mundo (PLA-I84-1)
 
 `settings.world` serves a change at its old and new versions on the start and delivery copies, with a blank database
-of invented people, and holds In review until hidden scenarios prove the change. Everything is in [world.md](world.md).
+of invented people, and holds In review until hidden scenarios prove each behaviour. Everything is in [world.md](world.md).
 
 - Tests inject git and the machine with `setWorldDeps`, and the copies with `setPruebaDeps`; `resetWorld()` between
   tests. `test/world-copies.test.ts` has one real-Postgres check that skips when no local Postgres answers.
@@ -233,3 +233,15 @@ of invented people, and holds In review until hidden scenarios prove the change.
 - PLA-I84-2: Plania runs the hidden checks itself through `srt` (`@anthropic-ai/sandbox-runtime`, pinned). Tests inject
   the shell, the world and git with `setCheckDeps` and the wall with `setWallDeps` (`probe`, `srt`, `platform`); no test
   runs the real srt. Background passes are off under `PLANIA_JOBS=0`, as in every test.
+- PLA-I84-3 (walks, world.md "Walks"): the owner's walk goes through a loopback proxy per walk and is replayed by
+  Plania's pass in headless Chrome. `test/walks.test.ts` runs the recorder's own script in `node:vm` with fake
+  elements, a fake preview on a loopback port, and `setCheckDeps({replay, lane})` with `replayWalk` on a fake page; no
+  browser. `setWalkRouteDeps({target})` points the walk routes at any app's port instead of the delivery's live copy,
+  which is how a real-browser check drives the card against a throwaway app.
+- PLA-I84-4 (Video de prueba, world.md "Video de prueba"): Plania's pass of the checks takes a proof clip's frames
+  itself. `setCheckDeps({clips: {shoot, replay, lane}})` injects the frame taker (a fake returning known PNG bytes per
+  version); `clips: false` takes none. Frames are PNG pairs with timings, stored like stills under
+  `PLANIA_CAPTURES_DIR/<slug>/clips/` (no video encoder). `test/world-clip.test.ts` sets `PLANIA_CAPTURES_DIR` and
+  `setClipEnv({PLANIA_WORKTREES_ROOT})` to scratch folders at the top and builds frames from bytes; no browser.
+  `test/video-prueba-ui.test.ts` renders the card's block with react-dom/server from a seeded `["world-clips", slug,
+  key]` read.

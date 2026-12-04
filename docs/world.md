@@ -21,7 +21,7 @@ Code: `src/world/` (records, people, template, settings, admission, the world it
 
 | Key | Default | Meaning |
 |---|---|---|
-| `on` | off | Off (or unset): the project flows exactly as before. No ticket is held, no proof is asked, no data step is needed. On needs `settings.sealed.runs: all` (below). |
+| `on` | off | Off (or unset): the project flows exactly as before. No ticket is held, no hold applies, no data step is needed. On needs `settings.sealed.runs: all` (below). |
 | `real_data` | off | Off: the data copy is filled from the template with invented people and the app's database is never opened. On: the copy is a dump of the app's local database. |
 | `people` | 12 | How many invented people (1 to 200). |
 | `seed` | the ticket's key | The seed of the invented people. The same seed always gives the same people. |
@@ -79,7 +79,7 @@ Two pieces express the order as a state condition. Neither uses the wake table.
   - A workable ticket with pending scenarios wants the verifier instead of its worker.
   - `turnOf` makes it the verifier's turn. After the verifier has run without writing, it is the owner's turn.
 
-## The proof before In review
+## The proof rule
 
 - **Versions.** "Old" is the commit the change branched from: the merge base of the ticket's branch with
   `origin/<start branch>`, or with `<start branch>` when there is no remote. "New" is the head of the ticket's
@@ -229,12 +229,265 @@ came through (a signal as 1), and a bad settings file refused to run. One walled
 
 - The sandbox cannot tell the copy's database from Plania's on the same Postgres (PLA-I83-2). The owner's password
   rule on the `plania` database is the database wall (docs/sealed-runs.md).
-- `plania:replay-walk` scenarios (a recorded walk, not a shell command) are skipped: nothing is recorded for them.
+- `plania:replay-walk` scenarios are not shell commands: since PLA-I84-3 the pass replays them in Chrome (see "Walks").
+  One whose walk is not saved has nothing to replay and is skipped.
 - A project with no database of its own for its copies (`capture.database` empty) cannot prove a behaviour:
   `reason: no_database`.
 - `/usr/bin/sandbox-exec` is deprecated by Apple. If it goes, the checks stop (they fail closed), and so does Claude
   Code's own sandbox.
 - No screen page shows the passes yet.
+
+## Walks: «Tu uso es la ley» (PLA-I84-3)
+
+The owner's own use of a change's preview becomes a hidden scenario, and Plania replays it itself. Code:
+`src/world/walks.ts` (records and rules), `src/world/recorder.ts` (the script), `src/world/walk-proxy.ts` (the preview
+through Plania), `src/world/walk-rules.ts` (how walks change what counts), `src/world/replay.ts` (Plania's replayer),
+`src/mcp/walks.ts` (the verifier's tools), `src/api/walks.ts` (the owner's routes),
+`ui/src/components/corriente/recorrido.tsx` (the delivery card's block) and `ui/src/lib/walk.ts` (the words and step
+lines). Tests: `test/walks.test.ts`. Migration: `0086_walks.sql`. Everything is behind `settings.world.on`: without
+it every route answers `WORLD_OFF`, the card shows nothing, and nothing is recorded.
+
+### The preview through Plania
+
+`POST /api/projects/:slug/world/:key/walks {behaviour_id}` (cookie only) starts a walk for an approved behaviour and
+answers a `url`: a small proxy on a loopback port in front of the change's new copy while it is live (the delivery's
+copy of the same ticket, or its initiative's copy; `newCopyPort` in `src/world/world.ts`). No copy is started for a
+walk: with none live the answer is `WORLD_UNAVAILABLE` with reason `no_preview_running`, and the owner turns the
+delivery's copy on first, as for «Pruébala en vivo».
+
+- It binds 127.0.0.1 and refuses any other peer, like En vivo's proxy.
+- Every request needs the screen's session cookie. Cookies are per host, not per port, so the browser signed in to
+  Plania sends it; the proxy removes it before the request reaches the preview.
+- Every HTML page gets `<script src="/__plania/walk/recorder.js">` right after `<head>`, served by the proxy on the
+  page's own origin, so a same-origin script rule still lets it run. Other files pass through untouched.
+- The recorder posts batches to `/__plania/walk/events` on the same origin; the proxy hands them to
+  `appendWalkEvents`. The owner's route `POST …/walks/:id/events` takes the same body.
+- Proxies live in memory. A server restart leaves a walk `recording` with no proxy: the owner discards it or starts
+  another.
+
+On the screen, the delivery card has a «Grabar mi recorrido» block under the copy's state: pick an approved behaviour,
+the walk's address opens in a new tab, the block says «Grabando tu recorrido» with the step count, then «Así está bien»
+or «Descartar». Per behaviour with a walk it shows its status («sin revisar» when a replay could not find a step) and
+every repair as before and now.
+
+### Intent, not coordinates
+
+The recorder turns DOM events into steps that name what was acted on by role and visible name or label:
+
+| Step | Line the scenario stores |
+|---|---|
+| `{action: "open", path}` | abre la página /clientes |
+| `{action: "click", role: "button", name}` | pulsa el botón "Guardar" |
+| `{action: "type", role: "textbox", name, text}` | escribe "Ana" en "Nombre" |
+| `{action: "type", …, secret: true}` | rellena "Contraseña" (lo escrito no se guarda) |
+| `{action: "choose", name, text}`, `check`, `uncheck` | elige "Madrid" en "Ciudad", marca "Acepto" |
+| `{action: "see", text}` (an alert, status, dialog, live region or h1–h3 that appeared) | aparece "Guardado" |
+
+No x/y position, selector or raw value is kept: the server whitelists the fields of each step (`cleanWalkEvent`),
+keeps only the path of an opened page (no query string or hash), and never stores the raw event trail. Typing twice
+in the same field keeps the last value; at most 60 steps per walk and 100 events per post.
+
+### Secret fields
+
+A field is secret when it is `type=password`, when its `autocomplete` names a credential, a one-time code or a card
+(`current-password`, `new-password`, `one-time-code`, `cc-*`), or when its label, name or id reads like one
+(contraseña, clave, password, PIN, CVV, código, tarjeta, card…).
+
+- **The recorder** decides that before it reads anything else of the field and never reads its `.value`: the step
+  says only that the field was filled (`secret: true`).
+- **The server** applies the same rule again to every posted event. A value that arrives anyway is stripped and counted
+  (`walks.stripped`).
+- **A repair** cannot give a secret step a value (`WALK_STEP_INVALID`).
+- **A replay** fills a secret step with a fresh random password that the project's own
+  `capture.session.password_command` sets on `capture.session.user` right before it (El Probador's rule). The password
+  is never stored, logged or put in a note. Without `capture.session` the replay is an `error` with note
+  `secret_unreplayable`, which never counts, and the card says why.
+
+### «Así está bien»
+
+`POST …/walks/:id/ok`, the owner's act only (the cookie; no MCP tool, no agent).
+
+- It creates a scenario for the walk's behaviour. Its steps are the walk's lines, its check is
+  `plania:replay-walk <walk id>`, and its `run_id` is empty.
+- Every other live scenario of that behaviour (the verifier's) is listed in the walk's `supersedes`. Superseded
+  scenarios and their results stay as history; they are never counted or run again. A behaviour with no scenario
+  simply gets its first one.
+- `saved_at`, `changed_at` and the scenario's `created_at` are one clock reading taken inside the write.
+- `WALK_EMPTY` for a walk with no steps, `WALK_CLOSED` once it is saved or discarded. `POST …/walks/:id/discard`
+  drops a walk. Both stop the walk's proxy.
+
+### Plania replays the walk
+
+A `plania:replay-walk` check never reaches the shell. Plania's pass of the checks (above) hands it to `replayWalk`
+(`src/world/replay.ts`) on the copy the pass has up for that version, one at a time, on El Probador's lane of the
+project (`onLane`), so a replay never meets a photo pass on the same copy. The wall probe runs only when a pass has a
+shell check.
+
+- One headless Chrome tab (upstream's DevTools launcher, a throwaway profile, the basics of the environment only).
+- Each step's target is found by role and accessible name: a button or link by its text, `aria-label` or
+  `aria-labelledby`; a field by its `<label>`, `aria-label`, `placeholder` or `name`. Exact name first, then one that
+  contains it. A field gets its value through the native setter plus `input` and `change` events.
+- A target still missing after `ACTION_WAIT_MS`: `target_not_found` with that step. A `see` whose text never appears:
+  `failed`. Every step done: `passed`. No Chrome, the copy gone, no test user for a secret step: `error`.
+- `onStep(i, png)` is called after each step, for proof clips.
+
+`recordWalkReplay` with source `plania` writes a `walk_replays` row and:
+
+- `passed` or `failed`: the scenario's result (`scenario_results`, `by: plania`, the lane of the copy), with
+  `scenario.passed` / `scenario.failed`. A replay on new that finds every step clears `needs_review`.
+- `target_not_found` on the **new** version: no result. The walk becomes `needs_review` («sin revisar»), the
+  behaviour's status is `needs_review`, it counts neither as passing nor as proof, and the ticket cannot reach In review
+  on it (`SCENARIO_NOT_PROOF`).
+- `target_not_found` on the **old** version is the behaviour missing there: a failed result.
+- `error`: a result with outcome `error`, kept with its note, never counted.
+
+A walk-made scenario counts, and is cached by the pass, only from its steps' last change (`walks.changed_at`, saved or
+repaired). Every one of these stamps is a reading taken inside `writeTx` after the write lock, never a column default
+(the transaction's start), so a result written after a repair is never older than the repair.
+
+### The verifier's tools
+
+Two tools, for a live run of role `qa` by its run token (`VERIFIER_ONLY` for anyone else). The verifier reads a walk's
+steps in `list_behaviours` (hidden part, `walk`).
+
+- `record_walk_replay {scenario_id, version, commit, outcome, step?, note?}` on a walk-made scenario (`WALK_NOT_FOUND`
+  for a verifier-written one; the commit is checked as in `record_scenario_result`). It is a note: a `walk_replays` row
+  with source `verifier`, no result, no review change, never proof.
+- `repair_walk_step {scenario_id, step, after, note?}` replaces one step whose target moved. `walk_repairs` keeps the
+  step before and after, the run and actor, and when; the owner's route shows each repair as data and as lines; the
+  behaviour's words never change. Results from before it stop counting, and it queues Plania's pass on old and new.
+
+The owner's `GET /api/projects/:slug/world/:key` shows each walk-made scenario with `walk` {steps, lines, review,
+review_step, stripped, repairs}; a superseded scenario has `superseded: true`. `GET …/walks` lists every walk with its
+replays (with `source`) and repairs.
+
+### Records
+
+Three tables, each cascading from its project, ticket and behaviour (0086).
+
+| Table | Written by | Holds |
+|---|---|---|
+| `walks` | The owner's screen | `behaviour_id`, `state` (recording, saved, discarded), `steps` (intent), `stripped`, `scenario_id` (one walk per scenario), `supersedes`, `review` (ok, needs_review), `review_step`, `changed_at` |
+| `walk_replays` | Plania's pass; a verifier's note | `walk_id`, `version`, `commit`, `outcome` (passed, failed, target_not_found, error), `step`, `note`, `source` (plania, verifier) |
+| `walk_repairs` | A verifier run | `walk_id`, `step`, `before`, `after`, `note`, the run and actor, `at` |
+
+### Hiding
+
+Walks are hidden like every scenario. Steps, replay notes and repairs leave the server only to a verifier run and to
+the owner's screen. Events (`walk.started`, `walk.saved`, `walk.needs_review`, `walk.repaired`, `walk.discarded`,
+`walk.replay_noted`) carry ids, step indexes and outcomes only. `test/walks.test.ts` puts a marker in what the owner
+typed, a replay's note and a repair, and scans everything a worker or tokenless connection can read: it appears
+nowhere. Like `walks.steps`, a walk is only as hidden as the database is (the owner's `pg_hba` step).
+
+### Not covered yet (walks)
+
+- No real Chrome has replayed a walk in a test; the tests use a fake page. Intent matching is a heuristic: a page with
+  two «Guardar» buttons picks the first visible one, and a redesign gives «sin revisar», as designed.
+- A walk that logs in as someone other than `capture.session.user` cannot be replayed (its password is not known).
+- A page whose Content-Security-Policy forbids same-origin scripts runs no recorder: nothing is recorded, nothing leaks.
+- The proxy is reachable from this Mac only; walking from the phone is not in scope.
+
+## Video de prueba (PLA-I84-4)
+
+On the delivery card, each approved behaviour gets a short clip: the old version failing on the left, the new one
+passing on the right, the behaviour's own words as caption, with «Lo comprobó Plania, no el que lo construyó» and
+«Nada más cambió: N de N siguen bien». It is the proof of a change in a form the owner judges in seconds.
+
+The machine has no video encoder (no `ffmpeg`, no encoder package) and Plania adds no dependency, so a clip is an
+ordered set of paired PNG frames (old | new) with a duration each, under 30 seconds in all and at most 60 frames
+(`checkClip`, `src/captures/clip.ts`). The card plays them in order. The PNGs are stored like stills, in the capture
+folder under `<slug>/clips/`, named by their sha256; the stills' prune lists only `<slug>/`'s top level, so it never
+touches them.
+
+### Plania takes the frames
+
+The frames are taken by Plania itself, during its own pass of the checks, never by a verifier's shell
+(`src/world/clip-frames.ts`). On a pass over both versions, after each scenario is measured on a version and while that
+version's copy is still the live one, the pass calls its clip hook (`onVersionMeasured`):
+
+- **Walk-made scenario**: one frame per step of the replay itself (`replayWalk`'s `onStep`, 1440×900, the viewport
+  only), and the tab as it stopped when a target was not found (`onStop`).
+- **Command scenario**: right after its check ran, one frame per view of the delivery (its muestra), narrowed to the
+  paths the scenario's steps name when they name any. On old, a view the version does not have yet is photographed as
+  it answers: that is the before.
+- **Cached scenario**: old is usually measured earlier (right after the scenario is written). When its clip is still to
+  take, the pass photographs it on the copy without running its check again (a cached walk is replayed for its frames
+  only, and that replay is not recorded).
+
+El Probador's machinery takes the pictures: the Mac's Chrome over DevTools (`launchChrome`), the same sign-in (a fresh
+password on the test user, never kept) and the same way of opening a view (`shoot`: follow, acciones, scroll), on El
+Probador's lane (one Chrome per project at a time). Nothing goes into `capture_stills`, so El Probador's pairs and the
+project's stills never see these pictures.
+
+Frames are held in memory per scenario and version until the pass ends. Then, for each scenario Plania's own results
+prove at the change's current versions (latest counting old failed, latest counting new passed), `recordPlaniaClip`
+pairs frame i of old with frame i of new. When one side stopped earlier, its last frame is held and marked `stuck` (the
+card says «Se quedó aquí»). Each pair stays 1.5 s; past 19 pairs the first, the last and evenly spaced middle pairs are
+kept. No clip is made when:
+
+- old passes or new fails (there is nothing to show);
+- the delivery has no view to photograph and the scenario is a command: the card says «Sin video: la entrega no tiene
+  vistas para fotografiar» (the proof rule is unaffected);
+- the world copies the app's real data (`world.real_data`);
+- a clip already cites the same two results.
+
+### El Probador and the world's copies
+
+00-macbook M4 says old and new never run together. That holds for the world's pass: old, then new, one copy live at a
+time. El Probador's own pass is unchanged and still runs both copies side by side for its before/after pairs.
+
+### Records
+
+`scenario_clips` (migration 0087): project, ticket, behaviour, scenario, the two cited results (`old_result_id`,
+`new_result_id`), `source`, `run_id`, `duration_ms`, `frames` (the manifest `[{ms, old: {file, width, height, bytes,
+stuck?}, new: {…}}]`) and `created_at`. Deleting the project, ticket, behaviour, scenario or a cited result removes
+the row (cascades). `source` is `plania` for Plania's clip, with `run_id` null (its pass has no run, as its results);
+`verifier` for a verifier's.
+
+### A verifier's clip is a note
+
+`record_clip {project, key, behaviour_id, old_result_id, new_result_id, frames: [{old, new, ms}]}` stays in the MCP for
+the contract. Only a verifier run may call it, never the run holding the ticket (`VERIFIER_ONLY`, reason
+`built_by_this_run`). The frames are PNG files in the change's video folder
+(`<worktrees root>/<slug>/_mundo-<KEY>-video/`), and the clip must cite Plania's latest counting old-failing and
+new-passing results of one scenario of the behaviour (`CLIP_NOT_PROOF`); `CLIP_INVALID` refuses a clip that is too
+long, one-sided, not PNG, outside the folder, or on real data. It is stored with `source: verifier` and never shown:
+not in `GET …/clips`, not on the card (00-macbook M3: a verifier's word is a note). The verifier's prompt says nothing
+about it; Plania takes the clip.
+
+### The owner's read
+
+Cookie only (a Bearer gets 401, like every `/api` route):
+
+- `GET /api/projects/:slug/world/:key/clips` → `{key, on, clips, missing}`. Per approved behaviour, its latest Plania
+  clip: the frames' image links, the behaviour's text as caption, `current` (the cited results are still its latest
+  proof; the card hides a clip that is not), and `others` («Nada más cambió», or «Ojo: solo N de M siguen bien») from
+  the ticket's other proof-shaped scenarios on the new version. `missing` names proven behaviours with no clip for want
+  of a view (`reason: no_views`). With the world off: `{on: false, clips: [], missing: []}`.
+- `GET /api/projects/:slug/world/:key/clips/:id/:n/:side.png`: one frame side (`private, max-age=86400`); 404 for a
+  verifier's clip, another ticket's, or a frame or side that does not exist.
+
+No MCP tool reads a clip; the event `clip.recorded` carries `{behaviour_id, clip_id, source}` only.
+
+### The card
+
+`ui/src/components/corriente/video-prueba.tsx`, mounted on the delivery card after the automatic switches. It plays the
+frames by their timings (play, pause, «Siguiente»). With `prefers-reduced-motion` it does not play by itself: the first
+pair shows still and «Ver paso a paso» walks the frames. Its words live in `ui/src/lib/video-prueba.ts`.
+
+### Open questions (Video de prueba)
+
+1. The reviewer line. The fork said «Lo revisó otro agente, no el que lo construyó», which is no longer true: Plania
+   takes the clip. Built with the safe default «Lo comprobó Plania, no el que lo construyó» until the owner words it.
+
+### Not covered yet (Video de prueba)
+
+- No real Chrome has taken a clip's frames in a test; the tests inject the frame taker with known PNG bytes.
+- A command scenario's frames show the page after its check, not the check's own moments; only walk replays give
+  step-by-step frames.
+- Taking the frames adds Chrome time to a pass (roughly 10 to 40 s per version); not measured yet.
+- Orphan frame files: frames are written before the row, and a cascade removes rows but not files. Content
+  addressing keeps the cost small; nothing sweeps `<slug>/clips/` yet.
 
 ## The data template
 
@@ -266,4 +519,22 @@ Invented people (`src/world/people.ts`) are made on the machine with no network:
 
 - The verifier is the project's QA seat, started as a work-lane run with trigger `qa` and its own reason. Its prompt
   carries the world's instructions. No real `claude` run has written a scenario yet; the tests use fakes.
-- No screen page uses the owner's routes yet.
+- No screen page uses the owner's behaviour routes yet; the delivery card's «Grabar mi recorrido» block (PLA-I84-3) uses
+  the walk routes and the world read, and its «Video de prueba» block (PLA-I84-4) the clip routes.
+- No real walk by the owner and no clip from a real product yet: the guided test (PLA-I84-6) is the first.
+- El Probador's own pass still runs both copies side by side; only the world's pass is one copy at a time.
+
+## Going back
+
+Main's code from before El mundo runs on a database El mundo migrated and wrote to (`test/plania1-db.test.ts` forward,
+`test/fixtures/plania1-back.check.ts` back, on main's code). The steps and what stops holding are in
+[upgrading.md](upgrading.md#upgrading-to-plania-2-el-mundo).
+
+## Open questions for the owner
+
+- The words «Lo comprobó Plania, no el que lo construyó» on the card, in place of «Lo revisó otro agente».
+- «Grabar mi recorrido» lives on the delivery card for now; the world has no page of its own.
+- A verifier's clip is kept and never shown.
+- El Probador still runs old and new side by side (only the world's pass is sequential).
+- The password rule for the `plania` database is the owner's step; turning the world on does not require it.
+- Frame files of a clip removed by a cascade stay in the capture folder until a later sweep.

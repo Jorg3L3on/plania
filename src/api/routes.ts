@@ -62,6 +62,7 @@ import { limitsRoutes } from "./limits.js";
 import { selfMigrationRoutes } from "./self-migrations.js";
 import { qaRoutes } from "./qa.js";
 import { worldRoutes } from "./world.js";
+import { walkRoutes } from "./walks.js";
 import { briefApi } from "./brief.js";
 import { scoreboardRoutes } from "./scoreboard.js";
 import { isOwnerAgent } from "../owner.js";
@@ -826,6 +827,8 @@ api.route("/projects", selfMigrationRoutes);
 api.route("/projects", qaRoutes);
 // PLA-I84-1: a ticket's behaviours and hidden scenarios, for the owner (src/api/world.ts).
 api.route("/projects", worldRoutes);
+// PLA-I84-3: the owner's walks through a preview, «Así está bien» (src/api/walks.ts).
+api.route("/projects", walkRoutes);
 // PLA-I41-6: the Morning brief (spec §7.3).
 api.route("/brief", briefApi);
 // AUDIT-5: the quality scoreboard, read from what Plania already stores (src/api/scoreboard.ts).
