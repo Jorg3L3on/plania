@@ -154,22 +154,22 @@ test("Te toca groups the cards in three kinds, in order; a question (a failed ni
   assert.deepEqual(s.teTocaGroups([], "es"), []);
 });
 
-test("check 1 words: «Parar todo» lists who stopped on what and the night missions; a second press says nothing was working", () => {
+test("check 1 words: «Parar todo» lists who stopped on what, the night missions and «Pensarlo mejor»; a second press says nothing was working", () => {
   const lines = s.stopLines(
     {
       stopped: [
         { kind: "run", who: "Taller", what: "Lista de favoritas", project: "Micasa" },
         { kind: "queued", who: null, what: null, project: "Micasa" },
         { kind: "mission", what: "Arreglar el login", project: "Micasa" },
-        { kind: "finishing", what: "Elegir proveedor", project: "Micasa" },
+        { kind: "thinking", what: "¿Qué proveedor elijo?", project: "Micasa" },
       ],
     },
     "es",
   );
-  assert.equal(lines[0], PANTALLA_WORDS.es.stopDone(3));
+  assert.equal(lines[0], PANTALLA_WORDS.es.stopDone(4));
   assert.ok(lines.some((l) => l.includes("Taller") && l.includes("Lista de favoritas")));
   assert.ok(lines.some((l) => l.includes("Arreglar el login")));
-  assert.ok(lines.some((l) => l.includes("Elegir proveedor")));
+  assert.ok(lines.some((l) => l.includes("¿Qué proveedor elijo?") && l.includes("Pensarlo mejor")));
   assert.deepEqual(s.stopLines({ stopped: [] }, "es"), [PANTALLA_WORDS.es.stopNothing]);
   assert.ok(s.stopLines({ stopped: [] }, "en")[0]!.length > 0);
 });
@@ -237,7 +237,7 @@ test("check 4: no ticket key or branch name reaches any word the screen builds",
             { kind: "run", who: "Taller (PLA-I3-17)", what: dirty, project: "Micasa jl/pla-i3-17" },
             { kind: "queued", who: "QA", what: "Probar MIC-3 en plania/mic-3", project: "Micasa" },
             { kind: "mission", what: dirty, project: "Micasa" },
-            { kind: "finishing", what: dirty, project: "Micasa" },
+            { kind: "thinking", what: dirty, project: "Micasa" },
           ],
         },
         lang,

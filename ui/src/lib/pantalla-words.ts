@@ -30,7 +30,7 @@ export const PANTALLA_WORDS = defineWords({
     stopQueued: (who: string, what: string, project: string) => `${who} ya no empezará «${what}» en ${project}.`,
     stopQueuedNoTask: (who: string, project: string) => `${who} ya no empezará en ${project}.`,
     stopMission: (what: string, project: string) => `El turno de noche de «${what}» en ${project} quedó parado.`,
-    stopFinishing: (what: string, project: string) => `«${what}» en ${project} termina el paso que está pensando; no se aplica nada.`,
+    stopThinking: (what: string, project: string) => `«Pensarlo mejor» sobre «${what}» en ${project} quedó parado; no te llega nada a medias.`,
     stopFailed: "No se pudo parar todo. Vuelve a intentarlo.",
     someone: "Alguien del equipo",
     // the header: the plan
@@ -165,7 +165,7 @@ export const PANTALLA_WORDS = defineWords({
     stopQueued: (who: string, what: string, project: string) => `${who} will not start «${what}» in ${project}.`,
     stopQueuedNoTask: (who: string, project: string) => `${who} will not start in ${project}.`,
     stopMission: (what: string, project: string) => `The night shift on «${what}» in ${project} is stopped.`,
-    stopFinishing: (what: string, project: string) => `«${what}» in ${project} finishes the step it is thinking; nothing is applied.`,
+    stopThinking: (what: string, project: string) => `«Think it through» on «${what}» in ${project} is stopped; nothing half-judged reaches you.`,
     stopFailed: "Everything could not be stopped. Try again.",
     someone: "Someone on the team",
     planWindow: (pct: number) => `Window: ${pct}% used`,

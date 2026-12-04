@@ -28,7 +28,7 @@ import { questionOf, type PensarloView } from "../../../ui/src/lib/pensarlo.js";
 import { lastReading, loadSettings, planView, weekBounds } from "../limits.js";
 import { memoryRoom, readMachine, type MachineFacts } from "../admission.js";
 import { DRAFTS_MAX, DRAFTS_MIN, RUNS_PER_USE, STALE_AFTER_MS, USES_PER_WEEK, runsFor } from "./caps.js";
-import { claudeThink, thinkRoot, type ThinkEngine } from "./engine.js";
+import { claudeThink, stopThinking, thinkRoot, type ThinkEngine } from "./engine.js";
 import { sidesOf, type Side } from "./kit.js";
 import { deliberate, type Facts } from "./procedure.js";
 
@@ -167,13 +167,56 @@ export const setDeliberateDeps = (d: RunDeps | null): void => {
 
 const SYSTEM_CTX: Ctx = { actor: SYSTEM_ACTOR, system: true, tool: "deliberate" };
 
-async function end(db: Db, d: Deliberation, patch: Partial<Deliberation>, event: string, payload: Record<string, unknown>): Promise<void> {
+// PLA-I86-11: only a use still running ends here. One «Parar todo» stopped (stopUses) keeps its stop: a run that
+// finishes afterwards never turns it into done or another failure, and asks the owner nothing.
+async function end(db: Db, d: Deliberation, patch: Partial<Deliberation>, event: string, payload: Record<string, unknown>): Promise<boolean> {
   const [p] = await db.select().from(projects).where(eq(projects.id, d.projectId)).limit(1);
-  await writeTx(db, p!, SYSTEM_CTX, async (tx, emit) => {
+  return writeTx(db, p!, SYSTEM_CTX, async (tx, emit) => {
     // One clock reading, taken under the lock.
-    await tx.update(deliberations).set({ ...patch, endedAt: new Date() }).where(eq(deliberations.id, d.id));
+    const ended = await tx
+      .update(deliberations)
+      .set({ ...patch, endedAt: new Date() })
+      .where(and(eq(deliberations.id, d.id), eq(deliberations.status, "running")))
+      .returning({ id: deliberations.id });
+    if (!ended.length) return false;
     await emit(event, { id: d.taskId, key: d.taskKey }, { deliberation_id: d.id, ...payload });
+    return true;
   });
+}
+
+const stillRunning = async (db: Db, id: string): Promise<boolean> =>
+  (await db.select({ status: deliberations.status }).from(deliberations).where(eq(deliberations.id, id)).limit(1))[0]?.status === "running";
+
+// PLA-I86-11 «Parar todo»: the reason a use the owner stopped ends with. It shows nothing, as every failed use.
+export const STOPPED_REASON = "stopped";
+
+/**
+ * «Parar todo»: every use still queued or running ends failed with reason «stopped» (nothing half-judged reaches the
+ * owner), and every thinking run this process supervises is stopped. «Reanudar» starts none of them again. Returns the
+ * question and the project of each use it stopped.
+ */
+export async function stopUses(db: Db): Promise<{ what: string; project: string }[]> {
+  const open = await db
+    .select({ d: deliberations, p: projects })
+    .from(deliberations)
+    .innerJoin(projects, eq(projects.id, deliberations.projectId))
+    .where(inArray(deliberations.status, ["queued", "running"]));
+  const out: { what: string; project: string }[] = [];
+  for (const { d, p } of open) {
+    const stopped = await writeTx(db, p, SYSTEM_CTX, async (tx, emit) => {
+      const rows = await tx
+        .update(deliberations)
+        .set({ status: "failed", reason: STOPPED_REASON, detail: "Parar todo", endedAt: new Date() })
+        .where(and(eq(deliberations.id, d.id), inArray(deliberations.status, ["queued", "running"])))
+        .returning({ id: deliberations.id });
+      if (!rows.length) return false;
+      await emit("deliberation.failed", { id: d.taskId, key: d.taskKey }, { deliberation_id: d.id, reason: STOPPED_REASON });
+      return true;
+    });
+    if (stopped) out.push({ what: d.question, project: p.title });
+  }
+  stopThinking();
+  return out;
 }
 
 // PLA-I86-5 (M5): room for one more `claude` now, as admission reckons it; true when the reading is off (tests).
@@ -221,6 +264,8 @@ export async function runUse(db: Db, id: string, deps: RunDeps = {}): Promise<De
     const engine = deps.engine ?? claudeThink({ env });
     // The memory check before each run (M5): no room ends the use before that run starts.
     const roomed: ThinkEngine = async (call) => {
+      // PLA-I86-11: a use «Parar todo» stopped starts no further run.
+      if (!(await stillRunning(db, d.id))) throw new Error(`${call.label} stopped by the owner`);
       if (!(await roomForOne(db, deps, env))) throw new Held(`${call.label}: no room in memory`);
       return engine(call);
     };
@@ -250,6 +295,8 @@ export async function runUse(db: Db, id: string, deps: RunDeps = {}): Promise<De
   }
   const result: DeliberationResult = { options: out.judge.options.map(({ from: _from, ...o }) => o), pick: out.judge.pick, why: out.judge.why };
   const q = questionOf(d.question, result, language);
+  // PLA-I86-11: stopped while the judge answered: nothing half-judged reaches the owner.
+  if (!(await stillRunning(db, d.id))) return "failed";
   let questionId: string;
   try {
     const asked = (await ask(db, { project: p.slug, key: t.key, question: q.question, options: q.options, human_only: true, urgency: "soon" }, SYSTEM_CTX)) as { question_id: string };

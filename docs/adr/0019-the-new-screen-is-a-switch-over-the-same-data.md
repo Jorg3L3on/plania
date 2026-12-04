@@ -19,8 +19,9 @@ publishing, El mundo's behaviours, sketch rounds).
   behaviours and the open sketch rounds every time; it keeps no copy. Every card acts through the route that already
   exists for that decision, so the old screens and the new one never disagree.
 - **«Parar todo» is one route** (`POST /api/screen/stop`): it pauses the company (keeping the first pause time),
-  stops live runs, ends queued ones, and answers in plain sentences who was doing what. It does not shut app copies;
-  night missions (PLA-I86-4) and «Pensarlo mejor» (PLA-I86-5) plug into its `missions` hook when they land.
+  stops live runs, ends queued ones, stops the night missions at work as the owner's (final) and releases the
+  caffeinate hold, ends every «Pensarlo mejor» use as stopped with its thinking runs, and answers in plain sentences who
+  was doing what. It does not shut app copies. «Reanudar» only lifts the pause.
 - **With the new screen on, auto-accept never takes a change of a fixed kind** (payments, deleting data, sign-in,
   releases): it always asks. Deleting data asks for the change's name and a short code before Borrar.
 - **Producto's body is a slot** (`data-producto-slot`) that scrolls PLA-I86-7's map (ADR 0018).
