@@ -74,10 +74,10 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     .union(q.select(runCols).from(agentRuns).where(gt(agentRuns.queuedAt, since)));
   const runs: LRun[] = runRows.map((x) => ({ id: x.id, agentId: x.agentId, projectId: x.projectId, taskKey: x.taskKey, workKey: x.workKey, status: x.status as LRunStatus, trigger: x.trigger, lane: x.lane, queuedAt: x.queuedAt.getTime(), stopReason: x.stopReason ?? null }));
   // A runner session names its run by the first hex of the run id (src/runner/run-session.ts); the newest wins a tie.
-  const byQueued = [...runs].sort((a, b) => b.queuedAt - a.queuedAt);
+  const byQueued = [...runs].sort((a, b) => b.queuedAt - a.queuedAt).map((run) => ({ run, hex: run.id.replace(/-/g, "") }));
   const runOfSession = (sessionId: string | null | undefined): LRun | null => {
     const prefix = runPrefixOf(sessionId);
-    return prefix ? (byQueued.find((x) => x.id.replace(/-/g, "").startsWith(prefix)) ?? null) : null;
+    return prefix ? (byQueued.find((x) => x.hex.startsWith(prefix))?.run ?? null) : null;
   };
   const agentOfActor = (actor: Actor | null | undefined): string | null => {
     if (!actor) return null;
@@ -151,7 +151,11 @@ async function read(q: Db, now: Date): Promise<LoopState> {
         .orderBy(events.taskId, desc(events.id))
     : [];
   const movesOf = new Map<string, { to: string | null; at: number }[]>();
-  for (const m of blockerMoves) movesOf.set(m.taskId!, [...(movesOf.get(m.taskId!) ?? []), { to: m.to, at: m.createdAt.getTime() }]);
+  for (const m of blockerMoves) {
+    let list = movesOf.get(m.taskId!);
+    if (!list) movesOf.set(m.taskId!, (list = []));
+    list.push({ to: m.to, at: m.createdAt.getTime() });
+  }
   // The moment a blocker began to hold: its oldest move in the newest run of holding statuses, so a landed blocker moving
   // on (Merged, Released, Done) does not make the ticket wanted again.
   const heldSince = (b: (typeof blockerRows)[number]): number => {

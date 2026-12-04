@@ -180,5 +180,18 @@ Every pair seen is either in the expected list above or has a ticket under «Pla
 side is wrong and what changes. A pair with neither is a blocker for switching the loop on.
 
 **What a pass costs** (measured on the MacBook, `pnpm exec tsx scripts/loop-measure.ts`, a `plania_test_*` copy seeded
-at twice the live plan): see the PLA-I83-5 result in Plania for the numbers (p50, p95, max, queries per pass) and the
-index decision. A pass runs once per admission tick and once a minute.
+at twice the live plan: 12 projects, 3,900 tasks with 600 open tickets, 84,000 events, 6,000 runs, 300 questions; 3
+warm-ups, 30 passes; 2026-12-04):
+
+| | p50 | p95 | max |
+|---|---|---|---|
+| First build | 194 ms | 259 ms | 285 ms |
+| With `events_type_created_at_idx` (migration 0085) | 99 ms | 115 ms | 117 ms |
+| And two quadratic loops in `loadLoopState` made linear | 43 ms | 51 ms | 60 ms |
+
+17 queries a pass (begin and commit included), whatever the number of tickets. Of the last 43 ms, about 27 are the
+statements, 15 are building the state in memory, and under 2 are the model (`desired` and `diff`). Before the index,
+the reads by event type across every project (`project.runs_resumed`, `pedido.construir`, the owner's company
+`thread.message`) each scanned the whole events table (about 17 ms each); with it each takes under 0.5 ms. The script
+prints the split and the slowest statements, so a later regression shows where it is. A pass runs once per admission
+tick and once a minute.

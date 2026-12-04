@@ -153,9 +153,33 @@ async function main(): Promise<void> {
     const { desired, diff } = await import("../src/runner/loop/model.js");
     let queries = 0;
     const db = drizzle(pool, { schema, logger: { logQuery: () => void queries++ } });
+    // Where a pass goes: the reads (loadLoopState) and the model (desired + diff) apart, and each statement's time.
+    const perQuery = new Map<string, number[]>();
+    pool.on("connect", (client) => {
+      const orig = client.query.bind(client) as (...a: unknown[]) => Promise<unknown>;
+      (client as unknown as { query: unknown }).query = async (...a: unknown[]) => {
+        const text = typeof a[0] === "string" ? a[0] : ((a[0] as { text?: string })?.text ?? "");
+        const t = performance.now();
+        try {
+          return await orig(...a);
+        } finally {
+          const key = text.replace(/\s+/g, " ").slice(0, 90);
+          const list = perQuery.get(key) ?? [];
+          list.push(performance.now() - t);
+          perQuery.set(key, list);
+        }
+      };
+    });
+    const readTimes: number[] = [];
+    const modelTimes: number[] = [];
     const pass = async () => {
+      const r0 = performance.now();
       const state = await loadLoopState(db as never, new Date());
-      return diff(desired(state), state.runs);
+      const r1 = performance.now();
+      const out = diff(desired(state), state.runs);
+      readTimes.push(r1 - r0);
+      modelTimes.push(performance.now() - r1);
+      return out;
     };
     for (let i = 0; i < WARM; i++) await pass();
     const times: number[] = [];
@@ -169,6 +193,12 @@ async function main(): Promise<void> {
     const f = (x: number) => `${x.toFixed(1)} ms`;
     console.log(`pass (loadLoopState + desired + diff), ${PASSES} runs after ${WARM} warm-ups: p50 ${f(pct(times, 50))}, p95 ${f(pct(times, 95))}, max ${f(Math.max(...times))}`);
     console.log(`queries per pass: ${queries} (begin and commit included); differences found: ${last.length}`);
+    const tail = (xs: number[]) => xs.slice(-PASSES);
+    console.log(`of which reads p50 ${f(pct(tail(readTimes), 50))}, model p50 ${f(pct(tail(modelTimes), 50))}`);
+    const slowest = [...perQuery].map(([q, ts]) => [q, pct(ts.slice(-PASSES), 50)] as const).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    console.log(`statements: ${perQuery.size}, sum of their p50 ${f([...perQuery.values()].reduce((a, ts) => a + pct(ts.slice(-PASSES), 50), 0))}`);
+    console.log("slowest statements (p50):");
+    for (const [q, t] of slowest) console.log(`  ${f(t)}  ${q}`);
 
     for (const [name, q] of [
       ["project.runs_resumed", `select project_id, max(created_at) from events where type = 'project.runs_resumed' group by project_id`],
