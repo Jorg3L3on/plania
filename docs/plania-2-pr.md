@@ -56,7 +56,11 @@ reads and writes past every new row; a queued sketch run is never started (main 
 
 On the MacBook, against the checkout's own `plania_test_*` database:
 
-- Full suite (`pnpm test`, one process, nothing else running): FULL_SUITE.
+- Full suite (`pnpm test`, one process, nothing else running, 2 h 6 min): 3307 tests, 3297 pass, 6 fail, 3 skipped.
+  Two failures were El resto's and are fixed (the phone-section CSS guard, the full-bleed paths guard); their files pass.
+  Three (two Chrome stills in `captures`, `gh-process`'s process group) were load on the Mac: they pass alone here and
+  on `main`. `canary` stalled once under that load; alone its 19 tests pass on this branch (the stalled test also
+  passes alone on `main` and here). After the fixes: the touched files 133/133, `test:critical` 237/237, `pnpm build`.
 - Two-way test `test/plania1-db.test.ts`: 10/10; back check under `main`'s code: 9/9.
 - `pnpm test:critical` 237/237; both type-checks clean; `pnpm mcp-table` and `pnpm error-catalog` give no diff.
 - Each part was checked in a real browser (Playwright + axe) at 1440×800 by its own ticket; Equipo on the four
