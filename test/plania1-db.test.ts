@@ -409,6 +409,11 @@ test("PLA-I86-9: El resto writes its rows on main's data: a function run, a sket
       )
     ).rows[0].id as string;
   await run("work", `task:${t.key}`, "worker");
+  // A sketch run still queued when the owner goes back: main's admission must not start it (the back check).
+  await raw.query(
+    `insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, lane, "function", reason) values ($1, $2, 'taller', 'queued', 'r', null, 'sketch:p1-queued:a', 'event', 'sketch', 'worker', 'sketch a')`,
+    [agent, p],
+  );
   const sketchRun = await run("sketch", `sketch:${t.key}:1`, "worker");
   const round = (await raw.query(`insert into sketch_rounds (project_id, task_id, task_key, count) values ($1, $2, $3, 1) returning id`, [p, t.id, t.key])).rows[0].id;
   await raw.query(`insert into sketches (project_id, round_id, task_key, n, angle, branch, run_id) values ($1, $2, $3, 1, 'a', 'plania/sketch-a', $4)`, [p, round, t.key, sketchRun]);

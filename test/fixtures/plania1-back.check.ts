@@ -175,6 +175,10 @@ if ((await raw.query(`select to_regclass('night_missions') as t`)).rows[0].t) {
   const runs = (await raw.query(`select lane, split_part(work_key, ':', 1) as wk from agent_runs where "function" is not null`)).rows;
   assert.ok(runs.some((r) => r.lane === "sketch") && runs.some((r) => r.wk === "simuser"), JSON.stringify(runs));
   assert.equal((await raw.query(`select screen from owner_profile where id = 1`)).rows[0]?.screen, "nueva");
+  // The sketch run left queued: main's admission (run above) did not start it.
+  const sk = (await raw.query(`select status, pid, started_at from agent_runs where work_key = 'sketch:p1-queued:a'`)).rows[0];
+  assert.ok(sk && sk.status !== "running" && sk.status !== "ok" && !sk.pid, `main's admission left the sketch run alone: ${JSON.stringify(sk)}`);
+  console.log(`    the queued sketch run under main's code: ${sk.status}`);
   for (const p of ["/api/projects", "/api/projects/workia", `/api/projects/workia/tasks/${K.working}`, "/api/inbox"]) assert.equal((await get(p)).status, 200, p);
   await call("get_task", { project: "workia", key: K.working });
   await call("list_tasks", { project: "workia" });
