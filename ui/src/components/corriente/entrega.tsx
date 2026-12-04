@@ -11,6 +11,7 @@ import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
 import { firstVista, isBlind, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
+import { Recorrido } from "./recorrido";
 import { Btn, Label, Opt, ReadError, You } from "./parts";
 import { AutoSwitches } from "./pendiente";
 import { useProbadorRead, useQaRead } from "./reads";
@@ -464,6 +465,8 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             {[vivo.error, vivo.hint].filter(Boolean).join(". ")}
           </p>
         )}
+        {/* PLA-I84-3: «Grabar mi recorrido», only with El mundo on. */}
+        {d.ref && <Recorrido slug={p.slug} taskKey={d.ref} />}
       </div>
       <aside className="cor-entrega-side" aria-label={w.decisionAndEvidence}>
         <section className="cor-decide" data-decide>

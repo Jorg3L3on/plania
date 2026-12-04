@@ -26,6 +26,7 @@ export const WALK_WORDS = defineWords({
     saved: "Guardado: Plania repetirá tu recorrido en la versión de antes y en la nueva.",
     failed: "No se pudo",
     walksTitle: "Tus recorridos",
+    quoted: (t: string) => `«${t}»`,
     secretUnreplayable: "Un paso rellena una contraseña y el proyecto no tiene usuario de prueba: Plania no puede repetirlo.",
     repairWait: "Un verificador puede reparar ese paso; verás aquí el antes y el ahora.",
     okButton: "Así está bien",
@@ -75,6 +76,7 @@ export const WALK_WORDS = defineWords({
     saved: "Saved: Plania will repeat your walk on the version before and on the new one.",
     failed: "It did not work",
     walksTitle: "Your walks",
+    quoted: (t: string) => `“${t}”`,
     secretUnreplayable: "A step fills a password and the project has no test user: Plania cannot repeat it.",
     repairWait: "A verifier may repair that step; you will see the before and the now here.",
     okButton: "This is right",
@@ -146,3 +148,24 @@ export const statusWords = (status: WalkBehaviourStatus, language: Language = ge
 /** A repair as the owner reads it: the step's number (from 1), and the line before and after. */
 export const repairLine = (r: { step: number; before: WalkStep; after: WalkStep }, language: Language = getLanguage()): string =>
   words(WALK_WORDS, language).repaired(r.step + 1, stepLine(r.before, language), stepLine(r.after, language));
+
+// ---- What the screen reads (src/api/world.ts, src/api/walks.ts), only the parts the delivery card uses.
+
+export type WalkRepairRead = { step: number; before: WalkStep; after: WalkStep; before_line: string; after_line: string; at: string };
+export type WorldBehaviourRead = {
+  id: string;
+  text: string;
+  state: "proposed" | "approved" | "retired";
+  status: WalkBehaviourStatus;
+  hidden?: { id: string; proof: string; superseded?: boolean; walk?: { id: string; lines: string[]; review: "ok" | "needs_review"; review_step: number | null; stripped: number; repairs: WalkRepairRead[] } }[];
+};
+export type WorldRead = { key: string; behaviours: WorldBehaviourRead[] };
+export type WalkReplayRead = { version: "old" | "new"; outcome: "passed" | "failed" | "target_not_found" | "error"; step: number | null; note: string | null; source: "plania" | "verifier"; at: string };
+export type WalkRead = { id: string; behaviour_id: string; state: "recording" | "saved" | "discarded"; lines: string[]; stripped: number; review: "ok" | "needs_review"; review_step: number | null; replays: WalkReplayRead[]; repairs: WalkRepairRead[] };
+export type WalksRead = { key: string; walks: WalkRead[] };
+
+/** The walk of a behaviour Plania last replayed with a note the owner should read (a secret step it cannot fill). */
+export const replayTrouble = (w: Pick<WalkRead, "replays">): "secret" | null => {
+  const mine = w.replays.filter((r) => r.source === "plania");
+  return mine.length && mine[mine.length - 1]!.note === "secret_unreplayable" ? "secret" : null;
+};
