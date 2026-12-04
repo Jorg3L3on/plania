@@ -1003,6 +1003,17 @@ export const pgPathOf = (): string => pgSearchPath(checkoutEnv().PATH);
 // Mac dumps settings an older server rejects (pg_dump 17 → «transaction_timeout» on a 14 server), and every copy of a
 // project on that server failed to make its base. Cached per host and port; unknown servers fall back to the search.
 const pgPaths = new Map<string, string>();
+/** PLA-I84-1: the same server and login, database `postgres`: where a blank copy is created and dropped. */
+export function adminUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    u.pathname = "/postgres";
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 export async function pgPathFor(url: string): Promise<string> {
   let key = url;
   try {
@@ -1062,13 +1073,15 @@ export async function makeCopyDatabase(
   const target = entregaUrl(base, suffix);
   if (!target) return { ok: false, error: w.notLocal(cfg.env_var), tail: [] };
   const exec = deps.exec ?? shellExec;
-  const pgPath = await pgPathFor(base);
+  // PLA-I84-1: a blank copy connects to the server's own `postgres` database to create and drop it, never the app's.
+  const conn = input.source === "blank" ? adminUrl(base) : base;
+  const pgPath = await pgPathFor(conn);
   const dumpCmd = `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name}' && pg_dump --no-owner --no-privileges "$PLANIA_BASE_URL" | psql -v ON_ERROR_STOP=1 -q "$PLANIA_NEW_URL"`;
   // PLA-I73-4: a template of the app's database, refreshed every few hours, makes each copy a file copy
   // (CREATE DATABASE … TEMPLATE) instead of a dump and restore. Any trouble falls back to the dump.
   const tpl = input.source === "blank" ? null : await plantillaOf(exec, wt, pgPath, base);
   const tplCmd = tpl ? `psql "$PLANIA_BASE_URL" -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name} template ${tpl}'` : null;
-  const env = checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: base, PLANIA_NEW_URL: target.url });
+  const env = checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: conn, PLANIA_NEW_URL: target.url });
   const u = new URL(target.url);
   const host = u.hostname || "localhost";
   const port = u.port || "5432";
@@ -1427,8 +1440,10 @@ async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, env
     await new Promise((r) => setTimeout(r, deps.pollMs ?? POLL_MS));
   }
   const exec = deps.exec ?? shellExec;
-  const pgPath = await pgPathFor(base);
-  const pgEnv = (extra: Record<string, string>) => checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: base, ...extra });
+  // PLA-I84-1: an El mundo copy talks to the server's `postgres` database, never the app's.
+  const conn = c.blank ? adminUrl(base) : base;
+  const pgPath = await pgPathFor(conn);
+  const pgEnv = (extra: Record<string, string>) => checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: conn, ...extra });
   const there = await exec(`psql "$PLANIA_BASE_URL" -X -tA -c "select datname from pg_database where datname in ('${target.name}', '${startDb.name}')"`, { cwd: wt, timeoutMs: 30_000, env: pgEnv({}) });
   if (there.code !== 0) {
     c.tail = tailOf(there.stderr || there.stdout);
