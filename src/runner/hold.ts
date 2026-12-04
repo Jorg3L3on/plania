@@ -39,7 +39,9 @@ export function agentHold(f: AgentFacts): Hold | null {
 
 export function capacityHold(f: CapacityFacts): Hold | null {
   if (f.plan.state === "unknown" || f.plan.state === "stopped") {
-    const resets = f.plan.state === "stopped" && f.plan.resets_at ? new Date(f.plan.resets_at) : null;
+    // PLA-264: the reset of the window that stops runs (a seven-day warning holds until the week's reset).
+    const until = f.plan.hold_until ?? f.plan.resets_at;
+    const resets = f.plan.state === "stopped" && until ? new Date(until) : null;
     return { code: "usage", startsAt: resets && resets.getTime() > f.now.getTime() ? resets : null };
   }
   if (f.running >= f.maxConcurrent) return { code: "slot", startsAt: null };

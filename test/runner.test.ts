@@ -777,13 +777,14 @@ test("I29-7 #2: a rate_limit_event allowed_warning makes the next wake 'skipped:
   await freshReading(10);
   await wake("taller", f.deps, "RUN-PG");
   const resets = Math.floor(Date.now() / 1000) + 3600;
-  f.spawned[0]!.child.write([rateLimit("allowed_warning", 0.5, resets), resultEvent({ m: { inputTokens: 1, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } })]);
+  // PLA-264: a warning stops runs when the window it warns about is at or over the guard (a lower one holds nothing).
+  f.spawned[0]!.child.write([rateLimit("allowed_warning", 0.75, resets), resultEvent({ m: { inputTokens: 1, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } })]);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
   await new Promise((r) => setTimeout(r, 20));
   const next = await wake("taller", f.deps, "RUN-PG");
   assert.equal(next.run!.status, "skipped");
-  assert.equal(next.run!.summary, `skipped: plan guard (status allowed_warning, resetsAt ${new Date(resets * 1000).toISOString()})`);
+  assert.equal(next.run!.summary, `skipped: plan guard (status allowed_warning five_hour, resetsAt ${new Date(resets * 1000).toISOString()})`);
   // Over the 70% guard.
   await raw.query(`delete from plan_readings`);
   await freshReading(71);

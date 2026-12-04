@@ -21,6 +21,10 @@ export type PlanWindowReading = {
   fiveHourResetsAt: Date | null;
   sevenDayResetsAt: Date | null;
   overageStatus: string | null;
+  // PLA-264: which window an allowed_warning is about (the event's rateLimitType), and whether every unified window
+  // said «allowed». Null when the event does not say (a /usage probe, an older CLI).
+  warningWindow?: "five_hour" | "seven_day" | null;
+  windowsAllowed?: boolean | null;
 };
 
 export type RunResult = {
@@ -62,7 +66,7 @@ export function parseRateLimit(raw: unknown): PlanWindowReading | null {
   if (!raw || typeof raw !== "object") return null;
   const info = (raw as { rate_limit_info?: Record<string, unknown> }).rate_limit_info;
   if (!info || typeof info !== "object") return null;
-  const windows = (info.unifiedWindows ?? {}) as Record<string, { utilization?: unknown; resetsAt?: unknown } | undefined>;
+  const windows = (info.unifiedWindows ?? {}) as Record<string, { utilization?: unknown; resetsAt?: unknown; status?: unknown } | undefined>;
   const five = windows.five_hour;
   const seven = windows.seven_day;
   const fallbackReset = info.rateLimitType === "five_hour" ? epoch(info.resetsAt) : null;
@@ -73,7 +77,15 @@ export function parseRateLimit(raw: unknown): PlanWindowReading | null {
     fiveHourResetsAt: epoch(five?.resetsAt) ?? fallbackReset,
     sevenDayResetsAt: epoch(seven?.resetsAt),
     overageStatus: str(info.overageStatus),
+    warningWindow: info.status === "allowed_warning" && (info.rateLimitType === "five_hour" || info.rateLimitType === "seven_day") ? info.rateLimitType : null,
+    windowsAllowed: windowsAllowed(windows),
   };
+}
+
+// PLA-264: true when every unified window that carries a status says «allowed»; null when none carries one.
+function windowsAllowed(windows: Record<string, { status?: unknown } | undefined>): boolean | null {
+  const said = Object.values(windows).filter((w): w is { status: string } => typeof w?.status === "string");
+  return said.length ? said.every((w) => w.status === "allowed") : null;
 }
 
 // Accumulates one run's stream. feed() takes raw chunks; lines may split across chunks.

@@ -1316,6 +1316,9 @@ export const planReadings = pgTable(
     fiveHourResetsAt: timestamp("five_hour_resets_at", { withTimezone: true }),
     sevenDayResetsAt: timestamp("seven_day_resets_at", { withTimezone: true }),
     overageStatus: text("overage_status"),
+    // PLA-264: the window an allowed_warning is about, and whether every unified window said «allowed» (migration 0094).
+    warningWindow: text("warning_window"),
+    windowsAllowed: boolean("windows_allowed"),
     runId: uuid("run_id"),
   },
   (t) => [index("plan_readings_at_idx").on(t.at), check("plan_readings_source_check", sql`${t.source} in ('stream', 'usage_probe')`)],
