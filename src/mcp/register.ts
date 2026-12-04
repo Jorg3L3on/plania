@@ -65,6 +65,7 @@ import { registerHeartbeatTools } from "./heartbeat.js";
 import { closingLine, questionLine, registerThreadTools } from "./threads.js";
 import { registerConsultaTools } from "./consultas.js";
 import { registerSeatTools } from "./seats.js";
+import { registerDeliberateTools } from "./deliberate.js";
 import { registerConnectionTools } from "./connections.js";
 import { registerMarksTools } from "./marks.js";
 import { registerProposalTools } from "./proposals.js";
@@ -1300,6 +1301,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   // PLA-I71-3: the PO proposes a seat; the owner decides it on the screen.
   registerSeatTools(server, { db, identity, actor, request_id, run, write });
   registerConnectionTools(server, { db, identity, actor, request_id, run, write });
+  // PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor» (src/mcp/deliberate.ts).
+  registerDeliberateTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   registerMarksTools(server, { db, identity, actor, request_id, run, write });
   registerProposalTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // AUDIT-8: deliver_stage, an idea stage as data with content checks (src/mcp/stage-docs.ts).

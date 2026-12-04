@@ -30,6 +30,7 @@ import type { ArranqueRead } from "@/lib/ajustes-avanzado";
 import type { BaseRead, LlavesRead, MaquinasRead, PruebasRead, RecorridoRead, RowsRead, SeedResult, TableroRead, TablesRead } from "@/lib/maquinas";
 import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuarto";
 import type { WalksRead, WorldRead } from "@/lib/walk";
+import type { PensarloRead } from "@/lib/pensarlo";
 
 const copiaQ = (copia?: string) => (copia ? `?copia=${encodeURIComponent(copia)}` : "");
 import type { AgentToken, Digest, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
@@ -89,6 +90,10 @@ export const api = {
   // The headline carries the project version on screen, like a task's.
   patchProject: (slug: string, headline: string, version: number) =>
     request<{ version: number }>("PATCH", `/projects/${encodeURIComponent(slug)}`, { headline, version }),
+  // PLA-I86-5: «Pensarlo mejor» on a step (src/api/pensarlo.ts).
+  pensarlo: (slug: string, key: string) => request<PensarloRead>("GET", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/pensarlo`),
+  startPensarlo: (slug: string, key: string, body: { question: string; facts?: string[]; sides?: string[] }) =>
+    request<{ id: string; status: "queued"; runs_planned: number; sides: string[] }>("POST", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/pensarlo`, body),
   waiveCheck: (slug: string, key: string, n: number, reason: string) =>
     request<TaskDetail>("POST", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/checks/${n}/waive`, { reason }),
   // 2.11 Orden: the last audit run, and the one-click fixes (run as the owner); the reply is the new run.

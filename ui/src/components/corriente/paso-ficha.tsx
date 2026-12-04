@@ -4,6 +4,8 @@
 // Revisión · Te toca · Hecho) lit up to where it is, one panel with its parts as tabs (Qué pide, Hecho cuando,
 // Evidencia, PR y docs, Historia), and «Ahora» at the bottom with its levers. «Dile algo» and «Reabrir» open in the
 // panel from the head, as Nota does in the ficha. Calls: GET …/tasks/:key and the building's writes (acts.ts).
+// PLA-I86-5: «Pensarlo mejor» is a lever in «Ahora» while the step is not Done; it opens its panel in place
+// (pensarlo.tsx), and is off, with the reason as its title, for work below «Siempre» or past the week's cap.
 import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -23,12 +25,14 @@ import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
 import { Bar } from "./ficha";
 import { Mando } from "./mando";
+import { Pensarlo } from "./pensarlo";
+import { offLine, PENSARLO_WORDS } from "@/lib/pensarlo";
 import { Btn, Label, ReadError, State } from "./parts";
 import { dayOf, logLine, PasoActs, Reabrir, RESULT_WORD } from "./tablero";
 import { Trabajo } from "./trabajo";
 
 export type PasoFichaLinks = { iniciativa: (key: string) => string; entrega: (d: Decision) => string; doc: (id: string) => string };
-type Sub = PasoTab | "decir" | "reabrir";
+type Sub = PasoTab | "decir" | "reabrir" | "pensar";
 
 const Rail = ({ cells, at, tone, label }: { cells: ReturnType<typeof stationsView>["cells"]; at: number; tone: string; label: string }) => {
   const n = cells.length;
@@ -194,6 +198,8 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
   const here = useLocation();
   const [chosen, setChosen] = useState<Sub | null>(null);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const thinkable = !!acts && !!t && t.kind === "ticket" && t.status !== "Done";
+  const pq = useQuery({ queryKey: ["pensarlo", p.slug, k], queryFn: () => api.pensarlo(p.slug, k), enabled: thinkable });
   if (t && t.kind !== "ticket" && other) return <>{other()}</>;
   const inits = p.tablero?.initiatives ?? [];
   const onBoard = [...inits.flatMap((i) => i.tickets), ...(p.tablero?.loose ?? [])].find((x) => x.key === k) ?? null;
@@ -291,7 +297,7 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
           ))}
         </div>
         <div className="cor-ficha-entrega cor-pf-panel" id={`paso-panel-${k}`} role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `paso-tab-${k}-${sub}` : undefined} tabIndex={tabbed ? 0 : undefined} data-panel={sub}>
-          {sub === "decir" && acts ? <Trabajo p={p} k={k} acts={acts} /> : sub === "reabrir" && reopen ? <Reabrir slug={p.slug} k={k} version={t.version} hasMuestra={!!t.muestra} /> : <Part t={t} tab={tabbed ? (sub as PasoTab) : "pide"} links={links} slug={p.slug} />}
+          {sub === "pensar" && thinkable ? <Pensarlo slug={p.slug} k={k} title={t.title} onClose={() => setChosen(null)} /> : sub === "decir" && acts ? <Trabajo p={p} k={k} acts={acts} /> : sub === "reabrir" && reopen ? <Reabrir slug={p.slug} k={k} version={t.version} hasMuestra={!!t.muestra} /> : <Part t={t} tab={tabbed ? (sub as PasoTab) : "pide"} links={links} slug={p.slug} />}
         </div>
         <Bar
           tone={now_.tone}
@@ -299,6 +305,21 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
           side={
             <>
               {acts && onBoard && <PasoActs p={p} t={onBoard} acts={acts} decisions={decisions} noAccept={!!delivery} />}
+              {thinkable && (
+                <Btn
+                  kind="quiet"
+                  small
+                  aria-pressed={sub === "pensar"}
+                  // An open use still opens the panel (to see where it is); below «Siempre» and the week's cap do not.
+                  disabled={!pq.data || (!pq.data.allowed && pq.data.why !== "open")}
+                  title={pq.data ? (offLine(pq.data) ?? undefined) : undefined}
+                  onClick={() => setChosen(sub === "pensar" ? null : "pensar")}
+                  data-control="paso-pensarlo"
+                  data-why={pq.data?.why ?? undefined}
+                >
+                  {words(PENSARLO_WORDS).button}
+                </Btn>
+              )}
               {delivery && (
                 <Link className="cor-btn primary" to={links.entrega(delivery)} data-control="paso-ver-entrega">
                   {w.seeDelivery}
