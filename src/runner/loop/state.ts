@@ -13,7 +13,8 @@ import { DISMISSED_ANSWER } from "../../mcp/questions.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
 import { worldOn } from "../../world/settings.js";
-import { isFunctionSeat, roleOf } from "../limits.js";
+import { crewOf, functionDefs, functionOf } from "../functions.js";
+import { roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
 import { ACTIVE_RUN, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
 
@@ -51,6 +52,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     level: p.settings.auto_accept ? 2 : p.settings.auto_accept_invisible ? 1 : 0,
     resumedAt: resumed.get(p.id) ?? null,
     nextFirst: p.settings.next_first ?? null,
+    crew: crewOf(p.settings),
   }));
 
   // 4. The runner seats (role by roleOf, as admission reads it).
@@ -61,11 +63,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const agents: LAgent[] = [];
   for (const a of agentRows) {
     const role = roleOf(a);
-    // PLA-I86-1: a function seat (planner, worker, verifier, tender) answers its runs_as role, so it would read as one
-    // of the ten roles' seats here (the planner's slug sorts before the PO's). Until the loop is crew-aware (fork
-    // crewAgentOf; docs/functions.md "What is still to come") it wants the ten roles' seats only, and insertRun hands
-    // their work to the functions in a project on the four functions.
-    if (role && !isFunctionSeat(a)) agents.push({ id: a.id, slug: a.slug, role, projectId: a.projectId ?? null, paused: !!a.pausedAt, capabilities: a.capabilities ?? [] });
+    // PLA-I86-1: function seats come in with fn set; the model wants them only in a project on the four functions.
+    if (role) agents.push({ id: a.id, slug: a.slug, role, projectId: a.projectId ?? null, paused: !!a.pausedAt, capabilities: a.capabilities ?? [], fn: functionOf(a) });
   }
   const runnerIds = new Set(agents.map((a) => a.id));
 
@@ -327,5 +326,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     .limit(1);
   const ownerMessage = msg ? { projectId: msg.projectId, at: msg.createdAt.getTime() } : null;
 
-  return { companyPaused: !!settings?.companyPaused, projects, agents, tasks: tasksOut, runs, questions, ownerMessage };
+  // PLA-I86-1: role → the function that replaces it (kit/functions/functions.json).
+  const crewMap: Record<string, string> = {};
+  for (const def of Object.values(functionDefs())) for (const role of def!.replaces) crewMap[role] ??= def!.name;
+  return { companyPaused: !!settings?.companyPaused, projects, agents, tasks: tasksOut, runs, questions, ownerMessage, crewMap };
 }

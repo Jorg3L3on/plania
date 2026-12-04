@@ -17,6 +17,7 @@ const { findProject } = await import("../src/mcp/queries.js");
 const { pollGithubProject } = await import("../src/jobs/github.js");
 const { sweepTurns, resetTurnWatchForTests } = await import("../src/jobs/turns.js");
 const { runSession } = await import("../src/runner/run-session.js");
+const { loopPass } = await import("../src/runner/loop/act.js");
 const { projectEtapas } = await import("../src/api/etapa.js");
 
 const A = { actor: { agent: "test-agent", session_id: "s-198" } };
@@ -51,8 +52,9 @@ const row = async (key: string) => (await raw.query(`select id, status, owner, l
 async function heldByRun(key: string, runStatus: "ok" | "running"): Promise<string> {
   const id = randomUUID();
   await raw.query(
-    `insert into agent_runs (id, agent_id, project_id, role, status, summary, task_key, work_key, trigger, started_at, ended_at)
-     values ($1, $2, $3, 'taller', $4, 'listo', $5, 'task:' || $5, 'event', now() - interval '5 minutes', ${runStatus === "running" ? "null" : "now() - interval '1 minute'"})`,
+    // PLA-I85-1: queued before it claimed the step, as a real run is (the loop reads the order).
+    `insert into agent_runs (id, agent_id, project_id, role, status, summary, task_key, work_key, trigger, queued_at, started_at, ended_at)
+     values ($1, $2, $3, 'taller', $4, 'listo', $5, 'task:' || $5, 'event', now() - interval '6 minutes', now() - interval '5 minutes', ${runStatus === "running" ? "null" : "now() - interval '1 minute'"})`,
     [id, taller, pid, runStatus, key],
   );
   await raw.query(
@@ -118,7 +120,8 @@ test("#1 the watchdog finds a step an ended run holds whose PR merged on GitHub:
   assert.equal((await raw.query(`select count(*)::int as n from events where type = 'turn.healed' and task_key = $1`, [key])).rows[0].n, 0);
 });
 
-test("#1b with the PR still open on GitHub the watchdog heals as before", async () => {
+// PLA-I85-1: the watchdog follows no merge and wakes nobody; the loop frees the hold (rule held-by-ended-run).
+test("#1b with the PR still open on GitHub nothing follows a merge: the watchdog logs the gap and the loop frees the step", async () => {
   const key = await ticket("Paso con PR abierto");
   await heldByRun(key, "ok");
   const n = await storedPr((await row(key)).id, "open");
@@ -127,6 +130,7 @@ test("#1b with the PR still open on GitHub the watchdog heals as before", async 
   await sweepTurns(db, t0, ON, gh);
   const s = await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON, gh);
   assert.equal(s.healed, 1);
+  await loopPass(db, new Date(t0.getTime() + 3 * MIN), { env: ON, source: "test" });
   assert.equal((await row(key)).status, "Ready");
 });
 

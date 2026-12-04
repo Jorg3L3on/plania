@@ -1,6 +1,7 @@
-// PLA-I83-5 (fork PLA-I3-4): the loop in shadow against a throwaway Postgres database. It records each difference with
-// the wake table as a loop.diff event, once while it lasts, and starts, queues or changes no run. With PLANIA_LOOP off it
-// does nothing, from admission or by hand. Every outside call is injected: no claude, no usage probe, no spawn.
+// PLA-I83-5 (fork PLA-I3-4): the loop in shadow against a throwaway Postgres database. It records each difference as a
+// loop.diff event, once while it lasts, and starts, queues or changes no run. With PLANIA_LOOP off it does nothing, from
+// admission or by hand. PLA-I85-1: on (the default) queues; that is test/loop-on.test.ts. Every outside call is
+// injected: no claude, no usage probe, no spawn.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import type pg from "pg";
@@ -90,16 +91,17 @@ test("admission runs the shadow pass first, and it starts nothing of its own", a
   assert.deepEqual((await diffs()).map((p) => `${p.kind}:${p.task_key}:${p.source}`).sort(), ["extra:ZIG-L2:admission", "missing:ZIG-L1:admission"]);
 });
 
-test("on is parsed and, until the loop takes over (Plania 2 · El bucle manda), only observes like shadow", async () => {
+// PLA-I85-1: rewritten. on is the default and queues (loop-on.test.ts); here, with wakes off (PLANIA_JOBS unset, no
+// PLANIA_EVENT_WAKES), admission's pass in on queues nothing and records nothing, as the wake table did with wakes off.
+test("on with wakes off: admission's pass queues nothing and records nothing", async () => {
   const runsBefore = await runs();
-  const pass = await shadowPass(db(), new Date(), { env: { PLANIA_LOOP: "on" } as NodeJS.ProcessEnv });
-  assert.equal(pass.mode, "on");
-  assert.equal(pass.recorded.length, 2);
+  await admit(db(), new Date(), deps({ PLANIA_LOOP: "on" } as NodeJS.ProcessEnv));
   assert.deepEqual(await runs(), runsBefore);
+  assert.deepEqual(await diffs(), []);
 });
 
-test("PLANIA_LOOP off or unset: no pass, no event, from admission or by hand", async () => {
-  for (const env of [{}, { PLANIA_LOOP: "off" }] as NodeJS.ProcessEnv[]) {
+test("PLANIA_LOOP off: no pass, no event, from admission or by hand", async () => {
+  for (const env of [{ PLANIA_LOOP: "off" }] as NodeJS.ProcessEnv[]) {
     const pass = await shadowPass(db(), new Date(), { env });
     assert.deepEqual(pass, { mode: "off", differences: [], recorded: [] });
     await admit(db(), new Date(), deps(env));

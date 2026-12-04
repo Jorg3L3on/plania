@@ -165,8 +165,11 @@ async function review(finish: string): Promise<string> {
   await tick();
   const from = rf.spawned.length;
   // Only the QA run starts here: a wake of Taller or the Asistente queued by an earlier step stays out.
-  await raw.query(`delete from agent_runs where status = 'queued' and agent_id <> (select id from agents where slug = 'qa-zz')`);
-  await runner.drainQueue(db, new Date(), rf.deps as never);
+  // PLA-I85-1: ended, not deleted (a deleted run is a turn never had), and every other seat paused while admission runs:
+  // its loop pass would queue a returned ticket's Taller beside the QA run.
+  await raw.query(`update agent_runs set status = 'ok', ended_at = now(), summary = 'settled by the test' where status = 'queued' and agent_id <> (select id from agents where slug = 'qa-zz')`);
+  await raw.query(`update agents set paused_at = now() where slug <> 'qa-zz'`);
+  await runner.drainQueue(db, new Date(), rf.deps as never).finally(() => raw.query(`update agents set paused_at = null where slug <> 'qa-zz'`));
   const s = rf.spawned[from];
   assert.ok(s, "the QA run started");
   const prompt = promptOf(s);
