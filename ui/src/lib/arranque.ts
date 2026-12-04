@@ -20,6 +20,15 @@ export const ARRANQUE_WORDS = defineWords({
         por: "Faltan las instrucciones de este puesto",
         arregla: "Carga las instrucciones de los puestos en Plania y vuelve a intentarlo.",
       },
+      // PLA-I86-1: the four functions.
+      "no prompt": {
+        por: "Faltan las instrucciones de esta función",
+        arregla: "Actualiza Plania para que traiga las instrucciones de las cuatro funciones, o vuelve a los diez puestos en Ajustes › Avanzado.",
+      },
+      "the tool list could not be read": {
+        por: "Plania no pudo leer la lista de herramientas que le da a esta función",
+        arregla: "Reinicia Plania y vuelve a intentarlo. Si sigue, vuelve a los diez puestos en Ajustes › Avanzado.",
+      },
       // PLA-158 (F-31)
       "no taller database": {
         por: "No pudo preparar la copia de la base con la que trabaja el constructor",
@@ -94,6 +103,14 @@ export const ARRANQUE_WORDS = defineWords({
       "no prompt doc": {
         por: "This seat's instructions are missing",
         arregla: "Load the seats' instructions into Plania and try again.",
+      },
+      "no prompt": {
+        por: "This function's instructions are missing",
+        arregla: "Update Plania so it brings the four functions' instructions, or go back to the ten seats in Settings › Advanced.",
+      },
+      "the tool list could not be read": {
+        por: "Plania could not read the list of tools it gives this function",
+        arregla: "Restart Plania and try again. If it keeps happening, go back to the ten seats in Settings › Advanced.",
       },
       "no taller database": {
         por: "Could not prepare the database copy the builder works on",

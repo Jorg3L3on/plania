@@ -6,6 +6,10 @@
 export const START_FAILURES = [
   "missing env PLANIA_RUNNER_TOKEN",
   "no prompt doc",
+  // PLA-I86-1: a function seat's prompt file (kit/functions/<name>.md) is missing, or the server's own tool list,
+  // from which its run is offered its allow-list, could not be read (runner.ts start()).
+  "no prompt",
+  "the tool list could not be read",
   // PLA-158 (F-31): a builder run never falls back to the app's own database.
   "no taller database",
   "base not allowed",
