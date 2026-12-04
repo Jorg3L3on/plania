@@ -19,6 +19,7 @@ import { iso } from "../mcp/tx.js";
 import type { Job } from "./index.js";
 import { sweepProbador } from "../captures/probador.js";
 import { isTenderSeat, wakeTender } from "../runner/tender/index.js"; // PLA-I86-8
+import { peopleTick } from "../runner/night/people.js"; // PLA-I86-8
 
 // PLA-I26: on each agent's cadence, pick Ready work and wake them through their adapter.
 // Stuck agents stay on sweepStuck (src/jobs/stuck.ts). A second wake inside the cadence writes nothing.
@@ -303,6 +304,9 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   const stopped = await enforceLive(db, now);
   // PLA-I86-4: night missions take their next step, before the failed-run sweep could take a mission's ticket.
   await nightTick(db, now).catch((e) => console.log(`[jobs] heartbeat: night failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
+  // PLA-I86-8: simulated users walk the test copy only when the night scheduler reports plan left over after missions,
+  // on a copy already running and with memory to spare (src/runner/night/people.ts).
+  await peopleTick(db, now).catch((e) => console.log(`[jobs] heartbeat: simulated users failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-16: a run that failed holding its ticket is retried once (queued here, started by the drain below),
   // or its ticket is handed to the owner after a second failure in a row.
   const failed = await sweepFailedRuns(db);

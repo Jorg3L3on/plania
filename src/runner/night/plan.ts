@@ -1,7 +1,7 @@
 // PLA-I86-4 (fork PLA-I3-14): the plan side of the night shift: what a mission is worth per plan it uses, how much of the week's plan
 // night work has used, and whether the current window lets anything start. Read-only. docs/night-shift.md says the
 // same in words.
-import { and, eq, gt, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, like, sql } from "drizzle-orm";
 import { agentRuns, nightMissions, type AgentRun, type NightMission, type Project, type Task } from "../../db/schema.js";
 import type { Q } from "../../mcp/tx.js";
 import { lastReading, loadSettings, planView, weekBounds, weekUsage, type PlanState } from "../limits.js";
@@ -108,7 +108,13 @@ export async function nightBudget(db: Q, project: Pick<Project, "id" | "settings
   const view = planView(reading, settings.planGuardPct, now, false);
   const week = (await weekUsage(db, { kind: "all" }, start)).used;
   const ids = (await db.select({ attempts: nightMissions.attempts, deliveryRunId: nightMissions.deliveryRunId }).from(nightMissions).where(eq(nightMissions.projectId, project.id))).flatMap(runsOfMission);
-  // PLA-I86-8 adds the simulated users' walks to this share; they are not on this branch.
+  // PLA-I86-8: simulated users' walks are night work of the project too, inside the same share. Only walks queued from a
+  // day before the week's start are looked at, so the read stays bounded.
+  const walks = await db
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.projectId, project.id), gt(agentRuns.queuedAt, new Date(start.getTime() - 86_400_000)), like(agentRuns.workKey, "simuser:%")));
+  for (const w of walks) ids.push(w.id);
   const [row] = ids.length
     ? await db
         .select({ n: sql<string>`coalesce(sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens}), 0)` })
