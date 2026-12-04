@@ -840,6 +840,7 @@ export type ProjectSettings = {
   // PLA-I66-6: the Marca door also counts the native app icons and the iPhone launch screens. Off unless set.
   // PLA-I69-3: the extra surfaces the owner switched on (avisos, atajos, capturas, prueba).
   marca?: { native?: boolean; extras?: Partial<Record<"avisos" | "atajos" | "capturas" | "prueba", boolean>> };
+  sealed?: import("../runner/sealed.js").SealedSettings; // PLA-I3-7, PLA-I83-7: the Mac wall (Trabajo encerrado)
 };
 
 // 2.13: mode "command" (default) shows the command the owner runs; "merge" lets him ship from the screen

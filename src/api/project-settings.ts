@@ -258,6 +258,7 @@ export async function setAdvanced(db: Db, slug: string, input: { version: number
     case "quotas":
     case "maquinas":
     case "velocidad":
+    case "sealed":
       if (value !== null && !isObj(value)) return bad;
       patch = { [field]: value };
       break;
