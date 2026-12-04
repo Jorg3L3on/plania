@@ -387,6 +387,108 @@ nowhere. Like `walks.steps`, a walk is only as hidden as the database is (the ow
 - A page whose Content-Security-Policy forbids same-origin scripts runs no recorder: nothing is recorded, nothing leaks.
 - The proxy is reachable from this Mac only; walking from the phone is not in scope.
 
+## Video de prueba (PLA-I84-4)
+
+On the delivery card, each approved behaviour gets a short clip: the old version failing on the left, the new one
+passing on the right, the behaviour's own words as caption, with «Lo comprobó Plania, no el que lo construyó» and
+«Nada más cambió: N de N siguen bien». It is the proof of a change in a form the owner judges in seconds.
+
+The machine has no video encoder (no `ffmpeg`, no encoder package) and Plania adds no dependency, so a clip is an
+ordered set of paired PNG frames (old | new) with a duration each, under 30 seconds in all and at most 60 frames
+(`checkClip`, `src/captures/clip.ts`). The card plays them in order. The PNGs are stored like stills, in the capture
+folder under `<slug>/clips/`, named by their sha256; the stills' prune lists only `<slug>/`'s top level, so it never
+touches them.
+
+### Plania takes the frames
+
+The frames are taken by Plania itself, during its own pass of the checks, never by a verifier's shell
+(`src/world/clip-frames.ts`). On a pass over both versions, after each scenario is measured on a version and while that
+version's copy is still the live one, the pass calls its clip hook (`onVersionMeasured`):
+
+- **Walk-made scenario**: one frame per step of the replay itself (`replayWalk`'s `onStep`, 1440×900, the viewport
+  only), and the tab as it stopped when a target was not found (`onStop`).
+- **Command scenario**: right after its check ran, one frame per view of the delivery (its muestra), narrowed to the
+  paths the scenario's steps name when they name any. On old, a view the version does not have yet is photographed as
+  it answers: that is the before.
+- **Cached scenario**: old is usually measured earlier (right after the scenario is written). When its clip is still to
+  take, the pass photographs it on the copy without running its check again (a cached walk is replayed for its frames
+  only, and that replay is not recorded).
+
+El Probador's machinery takes the pictures: the Mac's Chrome over DevTools (`launchChrome`), the same sign-in (a fresh
+password on the test user, never kept) and the same way of opening a view (`shoot`: follow, acciones, scroll), on El
+Probador's lane (one Chrome per project at a time). Nothing goes into `capture_stills`, so El Probador's pairs and the
+project's stills never see these pictures.
+
+Frames are held in memory per scenario and version until the pass ends. Then, for each scenario Plania's own results
+prove at the change's current versions (latest counting old failed, latest counting new passed), `recordPlaniaClip`
+pairs frame i of old with frame i of new. When one side stopped earlier, its last frame is held and marked `stuck` (the
+card says «Se quedó aquí»). Each pair stays 1.5 s; past 19 pairs the first, the last and evenly spaced middle pairs are
+kept. No clip is made when:
+
+- old passes or new fails (there is nothing to show);
+- the delivery has no view to photograph and the scenario is a command: the card says «Sin video: la entrega no tiene
+  vistas para fotografiar» (the proof rule is unaffected);
+- the world copies the app's real data (`world.real_data`);
+- a clip already cites the same two results.
+
+### El Probador and the world's copies
+
+00-macbook M4 says old and new never run together. That holds for the world's pass: old, then new, one copy live at a
+time. El Probador's own pass is unchanged and still runs both copies side by side for its before/after pairs.
+
+### Records
+
+`scenario_clips` (migration 0087): project, ticket, behaviour, scenario, the two cited results (`old_result_id`,
+`new_result_id`), `source`, `run_id`, `duration_ms`, `frames` (the manifest `[{ms, old: {file, width, height, bytes,
+stuck?}, new: {…}}]`) and `created_at`. Deleting the project, ticket, behaviour, scenario or a cited result removes
+the row (cascades). `source` is `plania` for Plania's clip, with `run_id` null (its pass has no run, as its results);
+`verifier` for a verifier's.
+
+### A verifier's clip is a note
+
+`record_clip {project, key, behaviour_id, old_result_id, new_result_id, frames: [{old, new, ms}]}` stays in the MCP for
+the contract. Only a verifier run may call it, never the run holding the ticket (`VERIFIER_ONLY`, reason
+`built_by_this_run`). The frames are PNG files in the change's video folder
+(`<worktrees root>/<slug>/_mundo-<KEY>-video/`), and the clip must cite Plania's latest counting old-failing and
+new-passing results of one scenario of the behaviour (`CLIP_NOT_PROOF`); `CLIP_INVALID` refuses a clip that is too
+long, one-sided, not PNG, outside the folder, or on real data. It is stored with `source: verifier` and never shown:
+not in `GET …/clips`, not on the card (00-macbook M3: a verifier's word is a note). The verifier's prompt says nothing
+about it; Plania takes the clip.
+
+### The owner's read
+
+Cookie only (a Bearer gets 401, like every `/api` route):
+
+- `GET /api/projects/:slug/world/:key/clips` → `{key, on, clips, missing}`. Per approved behaviour, its latest Plania
+  clip: the frames' image links, the behaviour's text as caption, `current` (the cited results are still its latest
+  proof; the card hides a clip that is not), and `others` («Nada más cambió», or «Ojo: solo N de M siguen bien») from
+  the ticket's other proof-shaped scenarios on the new version. `missing` names proven behaviours with no clip for want
+  of a view (`reason: no_views`). With the world off: `{on: false, clips: [], missing: []}`.
+- `GET /api/projects/:slug/world/:key/clips/:id/:n/:side.png`: one frame side (`private, max-age=86400`); 404 for a
+  verifier's clip, another ticket's, or a frame or side that does not exist.
+
+No MCP tool reads a clip; the event `clip.recorded` carries `{behaviour_id, clip_id, source}` only.
+
+### The card
+
+`ui/src/components/corriente/video-prueba.tsx`, mounted on the delivery card after the automatic switches. It plays the
+frames by their timings (play, pause, «Siguiente»). With `prefers-reduced-motion` it does not play by itself: the first
+pair shows still and «Ver paso a paso» walks the frames. Its words live in `ui/src/lib/video-prueba.ts`.
+
+### Open questions (Video de prueba)
+
+1. The reviewer line. The fork said «Lo revisó otro agente, no el que lo construyó», which is no longer true: Plania
+   takes the clip. Built with the safe default «Lo comprobó Plania, no el que lo construyó» until the owner words it.
+
+### Not covered yet (Video de prueba)
+
+- No real Chrome has taken a clip's frames in a test; the tests inject the frame taker with known PNG bytes.
+- A command scenario's frames show the page after its check, not the check's own moments; only walk replays give
+  step-by-step frames.
+- Taking the frames adds Chrome time to a pass (roughly 10 to 40 s per version); not measured yet.
+- Orphan frame files: frames are written before the row, and a cascade removes rows but not files. Content
+  addressing keeps the cost small; nothing sweeps `<slug>/clips/` yet.
+
 ## The data template
 
 Plain SQL, run on the migrated copy in one transaction.
@@ -418,4 +520,21 @@ Invented people (`src/world/people.ts`) are made on the machine with no network:
 - The verifier is the project's QA seat, started as a work-lane run with trigger `qa` and its own reason. Its prompt
   carries the world's instructions. No real `claude` run has written a scenario yet; the tests use fakes.
 - No screen page uses the owner's behaviour routes yet; the delivery card's «Grabar mi recorrido» block (PLA-I84-3) uses
-  the walk routes and the world read.
+  the walk routes and the world read, and its «Video de prueba» block (PLA-I84-4) the clip routes.
+- No real walk by the owner and no clip from a real product yet: the guided test (PLA-I84-6) is the first.
+- El Probador's own pass still runs both copies side by side; only the world's pass is one copy at a time.
+
+## Going back
+
+Main's code from before El mundo runs on a database El mundo migrated and wrote to (`test/plania1-db.test.ts` forward,
+`test/fixtures/plania1-back.check.ts` back, on main's code). The steps and what stops holding are in
+[upgrading.md](upgrading.md#upgrading-to-plania-2-el-mundo).
+
+## Open questions for the owner
+
+- The words «Lo comprobó Plania, no el que lo construyó» on the card, in place of «Lo revisó otro agente».
+- «Grabar mi recorrido» lives on the delivery card for now; the world has no page of its own.
+- A verifier's clip is kept and never shown.
+- El Probador still runs old and new side by side (only the world's pass is sequential).
+- The password rule for the `plania` database is the owner's step; turning the world on does not require it.
+- Frame files of a clip removed by a cascade stay in the capture folder until a later sweep.

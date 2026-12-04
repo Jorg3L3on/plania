@@ -2681,3 +2681,51 @@ export const walkRepairs = pgTable(
   (t) => [index("walk_repairs_walk_idx").on(t.walkId, t.at), index("walk_repairs_task_idx").on(t.taskId)],
 );
 export type WalkRepairRow = typeof walkRepairs.$inferSelect;
+
+// PLA-I84-4 (Video de prueba, the fork's PLA-I3-10 on Postgres; migration 0087): a short clip per approved behaviour,
+// the old version failing on the left beside the new one passing on the right (src/world/clips.ts, docs/world.md).
+// No video encoder is on the machine, so a clip is an ordered set of paired frames with timings: frames[] is the
+// manifest, each frame's two PNGs live in the capture store (src/captures/clip.ts). It cites the two results it shows,
+// one failing on old and one passing on new, of the same scenario.
+//   source  plania: frames Plania took itself during its own pass of the checks (the only kind the owner sees);
+//           verifier: a verifier run's record_clip, kept as a note and never shown.
+//   run_id  the verifier run for a verifier's clip; null for Plania's (its pass has no run, as its results).
+// stuck on a side: that side stopped earlier (a target not found on old) and its last frame is held.
+export type ClipSide = { file: string; width: number | null; height: number | null; bytes: number; stuck?: true };
+export type ClipFrameRow = { ms: number; old: ClipSide; new: ClipSide };
+export type ClipSource = "plania" | "verifier";
+export const scenarioClips = pgTable(
+  "scenario_clips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    behaviourId: uuid("behaviour_id")
+      .notNull()
+      .references(() => behaviours.id, { onDelete: "cascade" }),
+    scenarioId: uuid("scenario_id")
+      .notNull()
+      .references(() => scenarios.id, { onDelete: "cascade" }),
+    oldResultId: uuid("old_result_id")
+      .notNull()
+      .references(() => scenarioResults.id, { onDelete: "cascade" }),
+    newResultId: uuid("new_result_id")
+      .notNull()
+      .references(() => scenarioResults.id, { onDelete: "cascade" }),
+    source: text("source").$type<ClipSource>().notNull().default("plania"),
+    runId: uuid("run_id"),
+    durationMs: integer("duration_ms").notNull(),
+    frames: jsonb("frames").$type<ClipFrameRow[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("scenario_clips_task_idx").on(t.taskId, t.behaviourId),
+    check("scenario_clips_source_check", sql`${t.source} in ('plania', 'verifier')`),
+    check("scenario_clips_duration_ms_check", sql`${t.durationMs} between 100 and 29999`),
+  ],
+);
+export type ScenarioClip = typeof scenarioClips.$inferSelect;

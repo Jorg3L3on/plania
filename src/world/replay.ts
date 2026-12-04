@@ -38,6 +38,9 @@ export type ReplayDeps = {
   pollMs?: number;
   /** After each step that ran, with a still of the tab (proof clips take their frames here). */
   onStep?: (i: number, png: Buffer) => Promise<void> | void;
+  /** PLA-I84-4: when a step's target is not found or its text not seen, with a still of the tab as it stopped (the old
+   * side of a proof clip ends on it). */
+  onStop?: (i: number, png: Buffer) => Promise<void> | void;
 };
 
 export type ReplayInput = {
@@ -186,7 +189,10 @@ export async function replayWalk(input: ReplayInput, deps: ReplayDeps = {}): Pro
           if (got !== "missing" || Date.now() >= until) break;
           await sleep(pollMs);
         }
-        if (got === "missing") return s.action === "see" ? done("failed", i, REPLAY_NOTES.notSeen(i)) : done("target_not_found", i, REPLAY_NOTES.notFound(i));
+        if (got === "missing") {
+          if (deps.onStop) await deps.onStop(i, await page.screenshot(false).catch(() => Buffer.alloc(0)));
+          return s.action === "see" ? done("failed", i, REPLAY_NOTES.notSeen(i)) : done("target_not_found", i, REPLAY_NOTES.notFound(i));
+        }
         if (got !== "ok") return done("error", i, `step ${i + 1} could not run`);
       }
       if (deps.onStep) await deps.onStep(i, await page.screenshot(false).catch(() => Buffer.alloc(0)));
