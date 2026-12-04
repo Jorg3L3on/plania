@@ -109,9 +109,15 @@ export function claudeThink(deps: ClaudeThinkDeps = {}): ThinkEngine {
       const reader = new StreamReader(() => undefined);
       const budget = deps.turns ?? THINK_MAX_TURNS;
       let sup: Supervised | null = null;
+      // The wrapper's log can be read before superviseDetached returns: a run already past its budget then is stopped
+      // as soon as its handle exists.
+      let over = false;
       const onStdout = (chunk: string) => {
         reader.feed(chunk);
-        if (reader.liveTurns > budget) sup?.stop("turns");
+        if (reader.liveTurns > budget) {
+          over = true;
+          sup?.stop("turns");
+        }
       };
       sup = (deps.start ?? superviseDetached)({
         runId,
@@ -127,6 +133,7 @@ export function claudeThink(deps: ClaudeThinkDeps = {}): ThinkEngine {
         pollMs: deps.pollMs,
         onStdout,
       });
+      if (over) sup.stop("turns");
       const exit = await sup.done;
       if (exit.stoppedBy === "turns") throw new Error(`${call.label} went past its ${budget} turns`);
       reader.end();

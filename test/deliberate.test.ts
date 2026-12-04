@@ -146,7 +146,7 @@ async function ticket(title: string, opt: { work_type?: string; files?: string[]
 }
 async function runRow(slug: string, role: string, key: string | null, extra: Json = {}): Promise<string> {
   const agent = (await store.get("agents", { slug })) ?? (await store.get("agents", { slug: "po-micasa" }))!;
-  return store.fix(async (uow: any) => (await uow.insert("agentRuns", { agentId: agent.id, projectId: pid, role, status: "running", startedAt: uow.now, summary: "r", taskKey: key, workKey: `task:${key}`, trigger: "event", lane: "work", ...extra } as never)).id);
+  return store.fix(async (uow: any) => (await uow.insert("agentRuns", { agentId: agent.id, projectId: pid, role, status: "running", startedAt: uow.now, summary: "r", taskKey: key, workKey: `task:${key}#${crypto.randomUUID().slice(0, 8)}`, trigger: "event", lane: "work", ...extra } as never)).id);
 }
 async function mcpAs(runId: string | null): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
@@ -608,10 +608,13 @@ test("I86-5: no room in memory holds the use before its first run; it does not c
 });
 
 test("I86-5: the GET says whether a use may start and why not; a Bearer alone gets 401, a Bearer with the cookie 403", async () => {
+  // With nothing set every kind is at «Siempre»: research is put lighter for this one.
+  await setSettings({ asking: { levels: { research: "at_end" } } });
   const light = await ticket("Cambiar un texto", { work_type: "research" });
   const lightView = await http("GET", `/api/projects/micasa/tasks/${light}/pensarlo`);
   assert.equal(lightView.status, 200, lightView.text);
   assert.deepEqual([lightView.json.allowed, lightView.json.why], [false, "below_always"]);
+  await setSettings({ asking: undefined });
   const key = await ticket("Cobrar la reserva", { files: ["src/payments/charge.ts"] });
   const free = (await http("GET", `/api/projects/micasa/tasks/${key}/pensarlo`)).json;
   assert.deepEqual([free.allowed, free.why], [true, null]);
