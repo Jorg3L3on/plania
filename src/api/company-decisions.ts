@@ -619,10 +619,15 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
   // One card per ticket: rows come newest first, so an open message whose ticket already has a card (a newer
   // delivery, or one already accepted or sent back) is the same delivery said again and is left out.
   const carded = new Set<string>();
-  for (const { m, projectId } of rows) {
+  for (const { m, projectId: threadProject } of rows) {
     if (skip.has(m.id)) continue;
-    const p = projectId ? slugById.get(projectId) : undefined;
     const link = m.links.find((l) => l.kind === "ticket" || l.kind === "idea");
+    // PLA-266 (guided test): a message in the company thread (no project), such as the Asistente's «apliqué tus
+    // respuestas» on a step In review, belongs to its ticket's project. Read with no project, it slipped past the one
+    // card per ticket rule and found no ticket, so it became a second delivery card with no evidence and no hold:
+    // an Aceptar that skipped the held one.
+    const projectId = threadProject ?? (link ? (inReview.find((t) => t.key === link.ref)?.projectId ?? null) : null);
+    const p = projectId ? slugById.get(projectId) : undefined;
     const card = link ? `${projectId ?? ""}/${link.ref}` : null;
     if (!m.actionState && card && carded.has(card)) continue;
     let actions: MessageAction[] = [];
