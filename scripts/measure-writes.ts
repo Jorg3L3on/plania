@@ -132,6 +132,8 @@ const timings: Record<string, number[]> = { "set_task title": [], "set_task note
 // does; without it the writes come back to back and meet the pass the previous one asked for.
 async function timed(name: string, fn: () => Promise<unknown>): Promise<void> {
   if (process.env.MEASURE_SETTLE === "1") await settled();
+  // MEASURE_GAP=<ms>: also idle that long first, so what a pass left behind (garbage, a warm CPU) is not timed.
+  if (process.env.MEASURE_GAP) await new Promise((r) => setTimeout(r, Number(process.env.MEASURE_GAP)));
   const a = performance.now();
   await fn();
   timings[name]!.push(performance.now() - a);

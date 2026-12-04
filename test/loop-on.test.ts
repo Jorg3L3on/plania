@@ -386,6 +386,35 @@ test("on the service a write does not wait for its pass, and writers share one p
   }
 });
 
+test("on the service a burst of writes pushes the pass back until they pause, and never past a second", async () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  delete process.env.PLANIA_LOOP_WAIT;
+  try {
+    // Nudges 50 ms apart for 400 ms share one pass, which starts 100 ms after the last of them.
+    const t0 = Date.now();
+    const first = nudgeLoop(db(), ["task.status"], ON);
+    for (let i = 0; i < 8; i++) {
+      await sleep(50);
+      assert.equal(nudgeLoop(db(), ["task.status"], ON), first);
+    }
+    await first;
+    assert.ok(Date.now() - t0 >= 450, `the pass waited for the writes to pause (${Date.now() - t0} ms)`);
+    // A burst that does not pause still gets its pass about a second after its first write.
+    const t1 = Date.now();
+    let ended = false;
+    void nudgeLoop(db(), ["task.status"], ON).then(() => (ended = true));
+    while (!ended && Date.now() - t1 < 3000) {
+      await sleep(40);
+      void nudgeLoop(db(), ["task.status"], ON);
+    }
+    assert.ok(ended, "the pass ran during the burst");
+    assert.ok(Date.now() - t1 < 1800, `within about a second (${Date.now() - t1} ms)`);
+  } finally {
+    process.env.PLANIA_LOOP_WAIT = "1";
+    await loopSettled();
+  }
+});
+
 test("PLANIA_LOOP: on by default (and for any unknown value); shadow and off queue nothing; wakes off queue nothing", async () => {
   assert.equal(loopMode({}), "on");
   assert.equal(loopMode({ PLANIA_LOOP: "nonsense" }), "on");

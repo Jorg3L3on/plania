@@ -229,8 +229,16 @@ export async function loopPass(db: Db, now: Date, opts: { env?: NodeJS.ProcessEn
 // (that pass reads the plan when it starts, so it sees this write too); a nudge while a pass is reading queues one more.
 // Awaiting a pass of its own made set_task, create_task and finish six to ten times slower on the fork, so writeTx does
 // not wait for it (loopWaits). The promise settles when the shared pass ends; it never rejects.
+// PLA-I85-1: the pass waits for the writes to pause (WRITE_PASS_DELAY_MS with no nudge), never longer than
+// WRITE_PASS_MAX_WAIT_MS after the first nudge. Measured on the MacBook, a pass every 100 ms inside a burst of
+// back-to-back writes shared the one Node thread and the database with them and doubled their time; after the burst
+// (or once a second during a long one) it costs them nothing.
 let pendingWrite: Promise<void> | null = null;
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingGo: (() => void) | null = null;
+let pendingSince = 0;
 export const WRITE_PASS_DELAY_MS = 100;
+export const WRITE_PASS_MAX_WAIT_MS = 1_000;
 export function nudgeLoop(db: Db, types: Iterable<string>, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   if (!nudges(types)) return Promise.resolve();
   return nudgeLoopNow(db, env);
@@ -239,17 +247,33 @@ export function nudgeLoop(db: Db, types: Iterable<string>, env: NodeJS.ProcessEn
 // The shared-pass path without the type check: a NOTIFY from another process's write (its types were checked there).
 export function nudgeLoopNow(db: Db, env: NodeJS.ProcessEnv = process.env, source: LoopSource = "write"): Promise<void> {
   if (loopMode(env) !== "on" || !wakesOn(env)) return Promise.resolve();
-  if (pendingWrite) return pendingWrite;
+  if (pendingWrite) {
+    // Not started yet: this write pushes the start back until the writes pause, never past the cap.
+    if (pendingTimer && pendingGo) {
+      clearTimeout(pendingTimer);
+      pendingTimer = setTimeout(pendingGo, Math.max(0, Math.min(WRITE_PASS_DELAY_MS, pendingSince + WRITE_PASS_MAX_WAIT_MS - Date.now())));
+    }
+    return pendingWrite;
+  }
   let mine: Promise<void> | null = null;
   const clear = () => {
-    if (pendingWrite === mine) pendingWrite = null;
+    if (pendingWrite !== mine) return;
+    pendingWrite = null;
+    if (pendingTimer) clearTimeout(pendingTimer);
+    pendingTimer = null;
+    pendingGo = null;
   };
-  // On the service the pass starts WRITE_PASS_DELAY_MS later: the write's answer leaves first (a pass started at once ran
+  // On the service the pass starts once the writes pause: the write's answer leaves first (a pass started at once ran
   // on the same thread before the answer was sent), and the writes of that moment share the pass.
   const delay = loopWaits() ? 0 : WRITE_PASS_DELAY_MS;
+  pendingSince = Date.now();
   mine = new Promise<void>((resolve) => {
-    if (delay) setTimeout(resolve, delay);
-    else resolve();
+    if (!delay) return resolve();
+    pendingGo = () => {
+      pendingTimer = null;
+      resolve();
+    };
+    pendingTimer = setTimeout(pendingGo, delay);
   })
     .then(() => loopPass(db, new Date(), { env, source, onStart: clear }))
     .then(
