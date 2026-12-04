@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { deniedBy } from "../src/runner/deny.js";
-import { assertMacWall, ensureScenariosDir, macWall, parseSealedSettings, scenarioSiblings, scenariosDirOf, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedModeOf, sealedSignInProblem } from "../src/runner/sealed.js";
+import { assertMacWall, ensureScenariosDir, macWall, parseSealedSettings, planiaPlaces, scenarioSiblings, scenariosDirOf, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedModeOf, sealedSignInProblem } from "../src/runner/sealed.js";
 
 const ROOT = "/Users/x/.plania/scenarios";
 const CHECKOUT = "/Users/x/plania";
@@ -112,5 +112,53 @@ test("I83-7: the scenarios folder is made mode 700, and the other projects are l
     assert.deepEqual(scenarioSiblings(root, "tienda"), ["agenda"]);
   } finally {
     rmSync(base, { recursive: true, force: true });
+  }
+});
+
+// PLA-257: a second Plania server on the same Mac walled only its own checkout, so its runs could read the first
+// install's .env; and ~/.config/plania (the GitHub token file) and ~/.plania were open to every walled run.
+const HOME = "/Users/x";
+const files = (m: Record<string, string>) => (f: string) => m[f] ?? null;
+test("PLA-257: planiaPlaces finds the installs the Mac records and Plania's own folders, never a run's own", () => {
+  const plist = `<plist><dict><key>Label</key><string>com.plania.server</string><key>WorkingDirectory</key><string>/Users/x/Developer/plania &amp; co</string></dict></plist>`;
+  const read = files({
+    [`${HOME}/Library/LaunchAgents/com.plania.server.plist`]: plist,
+    [`${HOME}/.config/plania/last-good.json`]: JSON.stringify({ root: "/Users/x/Developer/plania-live" }),
+    "/tmp/second/last-good.json": JSON.stringify({ root: "/Users/x/plania-second" }),
+  });
+  const places = planiaPlaces({ checkout: "/Users/x/plania-second", worktreesRoot: "/Users/x/plania/worktrees", env: { PLANIA_LAST_GOOD_FILE: "/tmp/second/last-good.json" }, home: HOME, read });
+  assert.deepEqual(places, ["/Users/x/.config/plania", "/Users/x/.plania", "/Users/x/Developer/plania & co", "/Users/x/Developer/plania-live"]);
+  // Nothing recorded: only Plania's own folders.
+  assert.deepEqual(planiaPlaces({ checkout: CHECKOUT, worktreesRoot: "/Users/x/wt", env: {}, home: HOME, read: () => null }), ["/Users/x/.config/plania", "/Users/x/.plania"]);
+  // Never the home, a folder that holds it, a relative path, a broken record, or a place holding the worktrees.
+  const odd = files({
+    [`${HOME}/.config/plania/last-good.json`]: JSON.stringify({ root: "/Users" }),
+    "/e/last-good.json": "{not json",
+    [`${HOME}/Library/LaunchAgents/com.plania.server.plist`]: "<key>WorkingDirectory</key><string>relative/dir</string>",
+  });
+  assert.deepEqual(planiaPlaces({ checkout: CHECKOUT, worktreesRoot: "/Users/x/.plania/wt", env: { PLANIA_LAST_GOOD_FILE: "/e/last-good.json" }, home: HOME, read: odd }), ["/Users/x/.config/plania"]);
+});
+
+test("PLA-257: a worker's wall denies every other Plania place to the shell and to Read/Edit", () => {
+  const OTHER = "/Users/x/Developer/plania-live";
+  const w = wall("worker", { others: [OTHER, `${HOME}/.config/plania`, `${HOME}/.plania`] });
+  assert.deepEqual(w.sandbox.filesystem.denyRead, [ROOT, CHECKOUT, OTHER, `${HOME}/.config/plania`, `${HOME}/.plania`]);
+  for (const c of [`${OTHER}/.env`, `${OTHER}/src/a.ts`, `${HOME}/.config/plania/github-token`, `${HOME}/.plania/capture/x`]) {
+    assert.notEqual(deniedBy("Read", c, w.deny), null, c);
+    assert.notEqual(deniedBy("Write", c, w.deny), null, c);
+  }
+  assert.equal(deniedBy("Read", "/Users/x/wt/tienda/PLA-1/src/a.ts", w.deny), null, "its own copy stays readable");
+  // Without others the wall is what it was.
+  assert.deepEqual(wall("worker").deny, wall("worker", { others: [] }).deny);
+});
+
+test("PLA-257: a verifier is denied the other places yet still reads its own scenarios under ~/.plania", () => {
+  const OTHER = "/Users/x/Developer/plania-live";
+  const v = wall("verifier", { others: [OTHER, `${HOME}/.config/plania`, `${HOME}/.plania`], list: (d) => (d === `${HOME}/.plania` ? ["capture", "scenarios", "notes.txt"] : []) });
+  assert.deepEqual(v.sandbox.filesystem.denyRead, [ROOT, CHECKOUT, OTHER, `${HOME}/.config/plania`, `${HOME}/.plania`]);
+  assert.ok(v.sandbox.filesystem.allowRead.includes(`${ROOT}/tienda`));
+  assert.equal(deniedBy("Read", `${ROOT}/tienda/escenario.md`, v.deny), null, "its own folder");
+  for (const c of [`${ROOT}/agenda/a.md`, `${OTHER}/.env`, `${HOME}/.config/plania/github-token`, `${HOME}/.plania/capture/x`, `${HOME}/.plania/notes.txt`]) {
+    assert.notEqual(deniedBy("Read", c, v.deny), null, c);
   }
 });

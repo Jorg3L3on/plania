@@ -269,9 +269,6 @@ behaves as before after the upgrade. How to upgrade, and how to go back, is in
 | The loop | Works out the runs that should exist from the plan's state. Built in shadow here; it wakes agents since «El bucle manda» (below). [docs/loop.md](docs/loop.md) | `PLANIA_LOOP` (below) |
 | `events_type_created_at_idx` (migration `0085`) | The index the loop's read uses on `events` | Always on once migrated |
 | Sealed runs | A run walled in by Claude Code's sandbox and deny rules. ADR 0010, [docs/sealed-runs.md](docs/sealed-runs.md) | `settings.sealed.runs` per project: `off` (default), `verifiers`, `all` |
-| Cuándo me pregunta (migration `0088`) | Per kind of work, when a delivery reaches the owner; «Solo si falla» lands a proven delivery from the heartbeat tick, and one in five still reaches him. ADR 0014, [docs/asking.md](docs/asking.md) | `settings.asking.levels` per project, owner only, from Ajustes: every kind `always` by default |
-| Turno de noche (migration `0089`) | Approved changes run overnight as missions inside a weekly share; Plania's check pass judges each attempt; the MacBook is kept awake (`caffeinate`) only while one works, nothing starts on battery, and a sleep is told in the morning. ADR 0016, [docs/night-shift.md](docs/night-shift.md) | `settings.night` per project, owner only, from Ajustes: `share_pct` 0 (off) by default |
-| Mantenimiento y usuarios simulados (migration `0093`) | The tender on its seat's cadence proposes document fixes and tidy-ups as ordinary tickets; simulated users walk the local test copy on nights with plan left over, only while the Mac has memory to spare, and their number shows on Producto's tiles; `pnpm kit-trial` proves one kit change on the replay set's prompt cases. ADR 0021, [docs/maintenance.md](docs/maintenance.md) | The tender seat's `heartbeat_minutes` (none by default); simulated users from the owner's routes; a night share |
 | The baseline | `pnpm baseline --database plania` measures Plania 1 from the plan's records, before Cimientos merges. [docs/developers.md](docs/developers.md#the-baseline-measuring-plania-1-pla-i83-3) | The owner runs it once |
 | The MCP contract | `test/mcp-contract.json` pins every tool's input and every error code; `pnpm mcp-contract` rewrites it and `test/mcp-contract.test.ts` fails on a change it does not hold | Run `pnpm mcp-contract` after changing a tool or an error |
 
@@ -286,7 +283,6 @@ in `src/runner/events.ts`, the stalled-idea sweep and the watchdog's wake are go
 | Variable | Meaning |
 |---|---|
 | `PLANIA_LOOP` | Unset or `on` (default): the loop wakes agents. `shadow`: records `loop.diff` and wakes nobody. `off`: nothing. **Only `on` wakes**: a live env file still on `shadow` or `off` from Cimientos must change before the restart ([upgrading](docs/upgrading.md#upgrading-to-plania-2-el-bucle-manda)) |
-| `PLANIA_DELIBERATE_MODEL` | «Pensarlo mejor»'s runs: the model they use (`--model`). Unset: Claude Code's default |
 | `PLANIA_LOOP_WAIT` | Tests only (`test/helpers.ts` sets it): a write awaits the loop pass it started |
 
 ## Plania 2: El mundo
@@ -310,6 +306,33 @@ upgrading and going back: [docs/upgrading.md](docs/upgrading.md#upgrading-to-pla
 Nine MCP tools (`open_world`, `close_world`, `propose_behaviour`, `list_behaviours`, `write_scenario`,
 `record_scenario_result`, `record_walk_replay`, `repair_walk_step`, `record_clip`) and fourteen error codes are added; no
 old tool gains an input field. The owner's routes sit under `/api/projects/:slug/world/:key` (cookie only).
+
+## Plania 2: El resto
+
+The rest of Plania 2, each part re-decided after the owner's guided test. Every part is off, or changes nothing, until
+the owner turns it on for a project; a project left as it is behaves as before. There is no El motor: «Trabajo
+encerrado» (sealed runs, above) is the Mac's wall. Upgrading and going back:
+[docs/upgrading.md](docs/upgrading.md#upgrading-to-plania-2-el-resto); the closing record is
+[docs/plania-2.md](docs/plania-2.md).
+
+| Part | What it does | Switch |
+|---|---|---|
+| Cuatro funciones (migration `0083`) | Planner, worker, verifier and tender instead of the ten roles; the worker never judges its own work; the loop and the runner want the function seats, and Equipo shows only them. ADR 0012, [docs/functions.md](docs/functions.md) | `settings.crew` per project, owner only, from Ajustes › Avanzado: `roles` (default) or `functions` |
+| Cuándo me pregunta (migration `0088`) | Per kind of work, when a delivery reaches the owner; «Solo si falla» lands a proven delivery from the heartbeat tick, and one in five still reaches him. ADR 0014, [docs/asking.md](docs/asking.md) | `settings.asking.levels` per project, owner only, from Ajustes: every kind `always` by default |
+| Tres borradores and «Qué va a pasar» (migration `0090`) | Up to three throwaway versions of an idea built at once on a lane of their own, kept or discarded by the owner with pins; risky or screenless work gets a «Qué va a pasar» record instead. ADR 0017, [docs/sketches.md](docs/sketches.md) | The owner starts a round for one idea; nothing starts on its own |
+| Turno de noche (migration `0089`) | Approved changes run overnight as missions inside a weekly share; Plania's check pass judges each attempt; the MacBook is kept awake (`caffeinate`) only while one works, nothing starts on battery, and a sleep is told in the morning. ADR 0016, [docs/night-shift.md](docs/night-shift.md) | `settings.night` per project, owner only, from Ajustes: `share_pct` 0 (off) by default |
+| Pensarlo mejor (migration `0092`) | For a step at «Siempre»: two or three drafts from clean runs, a critic and a judge, through the run wrapper with a turns budget; the owner gets at most two options with their worst case as one question. ADR 0020, [docs/deliberate.md](docs/deliberate.md) | The step ficha's «Pensarlo mejor» button, or a planner's run on its own ticket (`deliberate`); three uses a week |
+| Pantalla nueva (migration `0091`) | A second screen over the same data. ADR 0019, [docs/screen.md](docs/screen.md) | `owner_profile.screen`, from the header's «…» menu: Compañía (default) or the new one |
+| Producto: el mapa | One tile per part of the product from Plania's own scenario results. ADR 0018, [docs/product-map.md](docs/product-map.md) | Read only; shows once a project has El mundo's results |
+| Mantenimiento y usuarios simulados (migration `0093`) | The tender on its seat's cadence proposes document fixes and tidy-ups as ordinary tickets; simulated users walk the local test copy on nights with plan left over, only while the Mac has memory to spare, and their number shows on Producto's tiles; `pnpm kit-trial` proves one kit change on the replay set's prompt cases. ADR 0021, [docs/maintenance.md](docs/maintenance.md) | The tender seat's `heartbeat_minutes` (none by default); simulated users from the owner's routes; a night share |
+
+Two MCP tools are added, `deliberate` and `record_simulated_result`, and five error codes (`DELIBERATE_BELOW_ALWAYS`,
+`DELIBERATE_CAP`, `DELIBERATE_FORBIDDEN`, `DELIBERATE_OPEN`, `SIMULATED_USER_ONLY`); no old tool gains an input field.
+The owner's routes for sketches, Pensarlo mejor, the screen switch and the map answer only his session cookie.
+
+| Variable | Meaning |
+|---|---|
+| `PLANIA_DELIBERATE_MODEL` | «Pensarlo mejor»'s runs: the model they use (`--model`). Unset: Claude Code's default |
 
 ## Running locally as a service
 

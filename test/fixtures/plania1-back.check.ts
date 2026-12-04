@@ -10,7 +10,7 @@
 // that Cimientos' row triggers keep writing domain_events under main's code (nothing reads them there; they are
 // harmless, and the owner can drop them: docs/upgrading.md). plania1-back.sql is not committed: it is made on demand.
 // PLA-I85-2: the dump also holds the rows only El bucle manda writes; the check reads them under main's code and lets
-// main's admission start a run the loop queued.
+// main's admission start a run the loop queued. PLA-I86-9: and El resto's rows, read and written past.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -166,6 +166,29 @@ if ((await raw.query(`select 1 from tasks where key = 'WRK-L1'`)).rowCount) {
   const after = (await raw.query(`select task_key, status, stop_reason from agent_runs where id = any($1::uuid[]) order by task_key`, [queued.map((r) => r.id)])).rows;
   assert.ok(admitted.started >= 1 && after.some((r) => r.status !== "queued"), `main's admission took a loop-queued run: ${JSON.stringify({ admitted, after })}`);
   pass(`main's admission starts a run the loop queued (${after.map((r) => `${r.task_key} ${r.status}`).join(", ")})`);
+}
+
+// PLA-I86-9: El resto's rows (test/plania1-db.test.ts writes them before the dump): a run with a function, a sketch
+// lane and its round, a simuser: work key, a night mission, a deliberation, a landing and the new screen. Main's code
+// never wrote any of them; it reads and writes the plan past them. A dump made before El resto has none: skipped.
+if ((await raw.query(`select to_regclass('night_missions') as t`)).rows[0].t) {
+  const runs = (await raw.query(`select lane, split_part(work_key, ':', 1) as wk from agent_runs where "function" is not null`)).rows;
+  assert.ok(runs.some((r) => r.lane === "sketch") && runs.some((r) => r.wk === "simuser"), JSON.stringify(runs));
+  assert.equal((await raw.query(`select screen from owner_profile where id = 1`)).rows[0]?.screen, "nueva");
+  // The sketch run left queued: main's admission (run above) did not start it.
+  const sk = (await raw.query(`select status, pid, started_at from agent_runs where work_key = 'sketch:p1-queued:a'`)).rows[0];
+  assert.ok(sk && sk.status !== "running" && sk.status !== "ok" && !sk.pid, `main's admission left the sketch run alone: ${JSON.stringify(sk)}`);
+  console.log(`    the queued sketch run under main's code: ${sk.status}`);
+  for (const p of ["/api/projects", "/api/projects/workia", `/api/projects/workia/tasks/${K.working}`, "/api/inbox"]) assert.equal((await get(p)).status, 200, p);
+  await call("get_task", { project: "workia", key: K.working });
+  await call("list_tasks", { project: "workia" });
+  await call("get_memory", { project: "workia" });
+  await call("list_events", { project: "workia", key: K.working });
+  await call("get_resume", { project: "workia" });
+  await call("set_task", { project: "workia", key: K.working, note: "Nota escrita por el código de main." });
+  const made = await call("create_task", { project: "workia", title: "Paso nuevo tras volver", scope: "s", checks: ["c"], work_type: "code" });
+  assert.ok(made.key, JSON.stringify(made));
+  pass("main's code reads and writes the plan past El resto's rows (function runs, sketch lane, simulated users, night missions, deliberations, landings, the new screen)");
 }
 
 // The world's rows go with their project: the foreign keys are in the database, not in main's code.

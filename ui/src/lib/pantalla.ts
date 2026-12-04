@@ -107,21 +107,20 @@ export function stoppedLine(s: StoppedFacts | null | undefined, language: Langua
 
 export type StoppedItem =
   | { kind: "run" | "queued"; who: string | null; what: string | null; project: string }
-  // A night mission (PLA-I86-4) and a «Pensarlo mejor» use still thinking (PLA-I86-5): «Parar todo» lists them once
-  // those land; the words are here already.
+  // A night mission at work (PLA-I86-4) and a «Pensarlo mejor» use (PLA-I86-5, its question as «what»): both stopped.
   | { kind: "mission"; what: string; project: string }
-  | { kind: "finishing"; what: string; project: string };
+  | { kind: "thinking"; what: string; project: string };
 export type StopResult = { paused: true; stopped: StoppedItem[]; already: boolean };
 
 /** What «Parar todo» stopped, one plain sentence each: who was working on what, never a key or a branch. */
 export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): string[] {
   const w = W(language);
   const people = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "run" | "queued" }> => x.kind === "run" || x.kind === "queued");
-  const finishing = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "finishing" }> => x.kind === "finishing");
+  const thinking = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "thinking" }> => x.kind === "thinking");
   const missions = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "mission" }> => x.kind === "mission");
-  const counted = people.length + missions.length;
-  if (counted === 0 && finishing.length === 0) return [w.stopNothing];
-  const lines = counted ? [w.stopDone(counted)] : [];
+  const counted = people.length + missions.length + thinking.length;
+  if (counted === 0) return [w.stopNothing];
+  const lines = [w.stopDone(counted)];
   for (const x of people) {
     const who = ownerLine(x.who) || w.someone;
     const what = ownerLine(x.what);
@@ -130,7 +129,7 @@ export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): 
     else lines.push(what ? w.stopQueued(who, what, project) : w.stopQueuedNoTask(who, project));
   }
   for (const m of missions) lines.push(w.stopMission(ownerLine(m.what), ownerLine(m.project)));
-  for (const f of finishing) lines.push(w.stopFinishing(ownerLine(f.what), ownerLine(f.project)));
+  for (const f of thinking) lines.push(w.stopThinking(ownerLine(f.what), ownerLine(f.project)));
   return lines;
 }
 

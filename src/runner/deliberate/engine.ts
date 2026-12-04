@@ -92,6 +92,17 @@ export type ClaudeThinkDeps = {
 /** Where every run's folder lives: $TMPDIR/plania-deliberate/<run id>. */
 export const thinkRoot = (tmpDir?: string): string => tmpDir ?? path.join(tmpdir(), "plania-deliberate");
 
+// PLA-I86-11 «Parar todo»: every thinking run this process supervises, so the owner's stop can end them. A run stopped
+// this way fails its call (`stopped by the owner`); the use is already marked stopped (use.ts stopUses).
+const thinking = new Set<Supervised>();
+export const OWNER_STOP = "owner";
+/** Stops every live thinking run of this process; how many there were. */
+export function stopThinking(): number {
+  const n = thinking.size;
+  for (const sup of thinking) sup.stop(OWNER_STOP);
+  return n;
+}
+
 /** The real engine: one new tool-less, session-less run per call. */
 export function claudeThink(deps: ClaudeThinkDeps = {}): ThinkEngine {
   return async (call) => {
@@ -134,7 +145,14 @@ export function claudeThink(deps: ClaudeThinkDeps = {}): ThinkEngine {
         onStdout,
       });
       if (over) sup.stop("turns");
-      const exit = await sup.done;
+      thinking.add(sup);
+      let exit;
+      try {
+        exit = await sup.done;
+      } finally {
+        thinking.delete(sup);
+      }
+      if (exit.stoppedBy === OWNER_STOP) throw new Error(`${call.label} stopped by the owner`);
       if (exit.stoppedBy === "turns") throw new Error(`${call.label} went past its ${budget} turns`);
       reader.end();
       const r = reader.result;
