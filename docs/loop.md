@@ -10,12 +10,13 @@ them with the runs there are, and close the difference. Nothing is remembered be
 or a restart costs one pass, not a run.
 
 This step builds the loop and runs it **in shadow** beside the wake table. It starts nothing. The loop taking over the
-wakes is the initiative «Plania 2 · El bucle manda» (PLA-I85), which reads the `loop.diff` week this step makes
-possible.
+wakes is the initiative «Plania 2 · El bucle manda» (PLA-I85), which follows Cimientos straight away: the owner dropped
+the planned week of shadow before it (2026-12-04), so `loop.diff` is read while that initiative is built, not waited on
+first.
 
 The model carries the fork's PR #20 rule changes already (a company-wide PO found by its capabilities, questions read
 before tickets so an answer wins a slot an idea's stage also wants, a resumed project's PO not wanted a second time,
-PR #20's blocker hold time and hand-back reading), so the shadow week measures the loop that will be switched on, not
+PR #20's blocker hold time and hand-back reading), so what shadow records is the loop that will be switched on, not
 an older one.
 
 ## The parts
@@ -176,7 +177,7 @@ is a count of appearances, not of passes.
 ticket a landing freed instead of the first (`missing`, `ready-taller`), and wakes on a ticket that was not workable when
 queued (`extra`).
 
-**Explained, before the loop takes over:** after a week, group the rows by `rule` × `kind` (and `trigger` for `extra`).
+**Explained, before the loop takes over:** while «El bucle manda» is built (there is no week of shadow first), group the rows by `rule` × `kind` (and `trigger` for `extra`).
 Every pair seen is either in the expected list above or has a ticket under «Plania 2 · El bucle manda» that says which
 side is wrong and what changes. A pair with neither is a blocker for switching the loop on.
 

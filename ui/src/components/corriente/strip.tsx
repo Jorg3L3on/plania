@@ -2,7 +2,8 @@
 // Máquinas) replace the seven work tabs. PLA-I3-2 (boards «En marcha», «En pausa»): the strip and the project's bar
 // are one 56 px bar: back to Corriente; the project's mark and name as a switcher whose menu holds every project with
 // its mini stream (a tick per stage: lit when work waits there, white where an agent works, amber where something
-// waits on the owner); the doors Todo, Equipo, Máquinas, Ajustes with their small counts; the project's
+// waits on the owner); the doors Todo, Equipo, Máquinas, Ajustes with their small counts (Ajustes: the optional
+// settings still to do, lib/ajustes-opcionales.ts); the project's
 // state («En marcha» with Pausar, or «En pausa» with Reanudar, PLA-I77-6). PLA-I3-6: no Pedir here; the bar at the foot is the only one.
 // Reanudar lives under the sentence (todo.tsx) and Borrar in Ajustes. Words: @/lib/barra.
 // PLA-I3-7: on a phone (corriente.css) back, the switcher and the state share the first row and the doors scroll
@@ -18,6 +19,7 @@ import { barState, peerTitle, switcherMenu, teEspera, todoCount } from "@/lib/ba
 import { words } from "@/lib/i18n";
 import { Logo } from "./parts";
 import { MarcaCount } from "./marca";
+import { AjustesCount } from "./ajustes-opcionales";
 import { marcaWords } from "@/lib/marca";
 
 const Chevron = ({ d }: { d: string }) => (
@@ -153,6 +155,7 @@ export const ProjectBar = ({
             {t === "equipo" && team && <span className="n">{team}</span>}
             {t === "marca" && <MarcaCount slug={slug} />}
             {t === "camino" && <CaminoCount slug={slug} />}
+            {t === "ajustes" && <AjustesCount slug={slug} />}
           </Link>
         ))}
       </nav>

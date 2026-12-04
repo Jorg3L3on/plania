@@ -70,6 +70,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | El mundo (world) | A per-project setting: each change is served at its old version (where it branched) and its new one on Plania's own copies, with invented people in its database, and must prove the owner's behaviours with hidden scenarios before In review. See docs/world.md. |
 | Comportamiento (behaviour) | One thing the owner wants a change to do, in his own words («Cuando yo… veo…»). An agent may record one; only the owner approves it. |
 | Prueba oculta (hidden scenario) | A check a verifier writes from an approved behaviour; the builder never sees it. It proves the behaviour when it failed on the old version and passed on the new one. |
+| Bucle (loop) | Plania 2's way of waking agents: from the plan as it is, work out the runs that should exist and close the difference. Today it only watches (`PLANIA_LOOP=shadow`) and records what it would do differently; it starts nothing. See docs/loop.md. |
+| Evento de dominio (domain event) | One fact the loop reads (a run started or ended, a change delivered or landed), written in the same transaction as the rows it explains. |
+| Valla (fence) | The claim number a ticket carries: a session that lost its claim to a newer one can no longer write to the ticket. |
 | Sandbox | The branch where approved deliveries land before a release. On screen: «la copia de prueba». |
 | Delivery (entrega) | A ticket's finished work, handed over for review with its evidence. |
 | Evidence (result) | A record of what was run, on which commit, and what it showed. |
