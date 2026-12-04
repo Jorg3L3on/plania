@@ -132,3 +132,51 @@ test("PLA-I82-24 #2: the counter starts after the repo's highest migration; a de
   const plain = await call("finish", { ...P, key: sin, result: pass(), pr_url: PR, branch: "jl/sin" });
   assert.ok(!plain.__error, JSON.stringify(plain));
 });
+
+test("PLA-254: a phase on the initiative's shared branch is not refused for the migrations its sibling phases hold", async () => {
+  const ini = await call("create_task", { ...P, kind: "initiative", title: "Iniciativa compartida", scope: "s", integration_branch: "jl/ini" });
+  assert.ok(!ini.__error, JSON.stringify(ini));
+  const phase = async (title: string, branch: string) => {
+    const t = await call("create_task", { ...P, title, parent_key: ini.key, scope: "s", checks: [`${title} works`], status: "Ready" });
+    const s = await call("start", { ...P, key: t.key, workspace: { worktree_path: repo, branch } });
+    assert.ok(!s.__error, JSON.stringify(s));
+    return t.key as string;
+  };
+  // One shared line of history: each later branch carries the earlier phases' migrations.
+  git("checkout", "-qb", "jl/ini");
+  commitFile("drizzle/migrations/0018_uno.sql", "select 1;\n");
+  git("checkout", "-qb", "jl/ini2");
+  commitFile("drizzle/migrations/0019_dos.sql", "select 1;\n");
+  git("checkout", "-qb", "jl/ini3");
+  commitFile("drizzle/migrations/0020_tres.sql", "select 1;\n");
+  git("checkout", "-qb", "jl/ini4");
+  commitFile("drizzle/migrations/0021_cuatro.sql", "select 1;\n");
+  git("checkout", "-q", "main");
+
+  const uno = await phase("Fase uno", "jl/ini");
+  await call("reserve_sequence", { ...P, name: "migration", task_key: uno, value: 18 });
+  const r1 = await call("finish", { ...P, key: uno, result: pass(), pr_url: PR, branch: "jl/ini" });
+  assert.ok(!r1.__error, JSON.stringify(r1));
+
+  // The second phase's diff shows 0018 (its sibling's) and 0019 (its own): it finishes.
+  const dos = await phase("Fase dos", "jl/ini2");
+  await call("reserve_sequence", { ...P, name: "migration", task_key: dos, value: 19 });
+  const r2 = await call("finish", { ...P, key: dos, result: pass(), pr_url: PR, branch: "jl/ini2" });
+  assert.ok(!r2.__error, JSON.stringify(r2));
+  assert.equal(r2.status, "In review");
+
+  // A number a ticket outside the initiative holds still refuses.
+  const fuera = await ticket("Fuera", "jl/sin");
+  await call("reserve_sequence", { ...P, name: "migration", task_key: fuera, value: 20 });
+  const tres = await phase("Fase tres", "jl/ini3");
+  const r3 = await call("finish", { ...P, key: tres, result: pass(), pr_url: PR, branch: "jl/ini3" });
+  assert.equal(r3.__error, "MIGRATION_NUMBER_TAKEN", JSON.stringify(r3));
+  assert.deepEqual(r3.held_by, [{ number: 20, task_key: fuera }]);
+
+  // A new number nobody reserved still refuses, and only that number is named.
+  const cuatro = await phase("Fase cuatro", "jl/ini4");
+  await raw.query(`delete from sequence_reservations where value = 20`);
+  const r4 = await call("finish", { ...P, key: cuatro, result: pass(), pr_url: PR, branch: "jl/ini4" });
+  assert.equal(r4.__error, "MIGRATION_NOT_RESERVED", JSON.stringify(r4));
+  assert.deepEqual(r4.numbers, [20, 21]);
+});
