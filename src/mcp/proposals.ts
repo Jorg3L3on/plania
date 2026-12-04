@@ -49,6 +49,7 @@ export const PROPOSAL_WORDS = defineWords({
     scopeAnswers: (lines: string) => `Respuestas del dueño:\n${lines}`,
     scopeChecklist: (lines: string) => `Check list del PO (QA la verifica):\n${lines}`,
     parked: "Plan propuesto: espera «Aprobar el plan» en el piso.",
+    parkedOrder: "Plan propuesto: espera «Empezar» en Te toca.",
   },
   en: {
     days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
@@ -69,6 +70,7 @@ export const PROPOSAL_WORDS = defineWords({
     scopeAnswers: (lines: string) => `${ownersEn({ capital: true })} answers:\n${lines}`,
     scopeChecklist: (lines: string) => `The PO's check list (QA checks it):\n${lines}`,
     parked: "Plan proposed: it waits for «Approve the plan» on the floor.",
+    parkedOrder: "Plan proposed: it waits for «Start» in Your turn.",
   },
 });
 
@@ -243,10 +245,10 @@ export async function legOf(db: Db, projectId: string, leg: string | null, order
 }
 export const POSTPONED = ["On hold"];
 
-async function parkOrder(db: Db, slug: string, key: string, ctx: Ctx) {
+async function parkOrder(db: Db, slug: string, key: string, ctx: Ctx, note: string = say(PROPOSAL_WORDS).parked) {
   const [o] = await db.select({ status: tasks.status, version: tasks.version }).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId)).where(and(eq(projects.slug, slug), eq(tasks.key, key))).limit(1);
   if (!o || !["Ready", "In progress"].includes(o.status)) return;
-  await setTask(db, { project: slug, key, status: "Backlog", version: o.version, note: say(PROPOSAL_WORDS).parked } as never, ctx);
+  await setTask(db, { project: slug, key, status: "Backlog", version: o.version, note } as never, ctx);
 }
 
 export async function propose(db: Db, input: ProposeInput, ctx: Ctx) {
@@ -273,7 +275,10 @@ export async function propose(db: Db, input: ProposeInput, ctx: Ctx) {
   const msg = await postMessage(db, ref, { author: { agent: agent.slug, role }, body: proposalBody(data), links: data.links.slice(0, 10), proposal: data }, ctx);
   // PLA-I46-11: a leg plan is the whole answer to its order. The order is parked in Backlog so it neither wakes the
   // PO again nor reads as a delivery; the plan waits on the floor, and Aprobar el plan closes the order.
+  // PLA-260: an order's plan that waits for the owner parks the order the same way. Held In progress by the PO's run,
+  // the run ended holding it and the loop (held-by-ended-run) woke the PO again and again until the owner answered.
   if (isLegPlan(data)) await parkOrder(db, p.slug, data.order!, ctx);
+  else if (data.kind === "plan" && data.needs_approval) await parkOrder(db, p.slug, data.order!, ctx, say(PROPOSAL_WORDS).parkedOrder);
   return { thread: ref.thread.id, message: await messageView(db, msg, p.id), proposal: data };
 }
 
