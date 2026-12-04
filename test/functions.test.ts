@@ -479,6 +479,11 @@ test("I86-1 check 4: switched back to the ten roles, the role seats take the wor
   assert.equal((await projectPo(db, p))!.slug, "po-obra");
   const { poFor } = await import("../src/brief/plan.js");
   assert.equal((await poFor(db, p))!.slug, "po-obra");
+  // The (shadow) loop reads the ten roles' seats only until it is crew-aware.
+  const { loadLoopState } = await import("../src/runner/loop/state.js");
+  const seen = new Set((await loadLoopState(db, new Date())).agents.map((a) => a.slug));
+  assert.ok(seen.has("po-obra") && seen.has("taller-obra"));
+  for (const s of await seatSlugs()) assert.equal(seen.has(s), false, `${s} is not a loop seat`);
   // Work queued for a role seat stays on it, with no function.
   await endRuns();
   const out = (await enqueueWake(db, { agent: await agentBySlug("po-obra"), project: p, taskKey: null, reason: "by hand", trigger: "owner" })) as Json;

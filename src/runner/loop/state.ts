@@ -12,7 +12,7 @@ import { agentRuns, agents as agentsTable, events, projects as projectsTable, qu
 import { DISMISSED_ANSWER } from "../../mcp/questions.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
-import { roleOf } from "../limits.js";
+import { isFunctionSeat, roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
 import { ACTIVE_RUN, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
 
@@ -60,7 +60,11 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const agents: LAgent[] = [];
   for (const a of agentRows) {
     const role = roleOf(a);
-    if (role) agents.push({ id: a.id, slug: a.slug, role, projectId: a.projectId ?? null, paused: !!a.pausedAt, capabilities: a.capabilities ?? [] });
+    // PLA-I86-1: a function seat (planner, worker, verifier, tender) answers its runs_as role, so it would read as one
+    // of the ten roles' seats here (the planner's slug sorts before the PO's). Until the loop is crew-aware (fork
+    // crewAgentOf; docs/functions.md "What is still to come") it wants the ten roles' seats only, and insertRun hands
+    // their work to the functions in a project on the four functions.
+    if (role && !isFunctionSeat(a)) agents.push({ id: a.id, slug: a.slug, role, projectId: a.projectId ?? null, paused: !!a.pausedAt, capabilities: a.capabilities ?? [] });
   }
   const runnerIds = new Set(agents.map((a) => a.id));
 

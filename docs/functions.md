@@ -97,7 +97,7 @@ proof. `kit/functions/verifier.md` says so.
 
 ## What is still to come
 
-This branch has what does not need El mundo (PLA-I84) or the loop (PLA-I83-5, PLA-I85). The hooks still to add once
+This branch has what does not need El mundo (PLA-I84) or a crew-aware loop (the shadow loop of PLA-I83-5 is here; the loop taking wakes is PLA-I85). The hooks still to add once
 they are on `plania2-resto`, as listed on the ticket:
 
 | File | Hook |
@@ -106,7 +106,7 @@ they are on `plania2-resto`, as listed on the ticket:
 | `src/world/admission.ts` | `verifierAgent`: on the four functions, the project's `verifier` seat; on the ten roles, the qa rule with function seats left out |
 | the Plania-run scenario check (PLA-I84-2) | ignores a `record_scenario_result` from a caller the rule refuses; the verifier's own result is a note |
 | `src/runner/loop/model.ts` | `LProject.crew`, `LAgent.fn`, `LoopState.crewMap`, `crewAgentOf`; crew-aware `serviceAgentOf`, `poOf`, `asistenteOf`, `workerOf` and `desired()` |
-| `src/runner/loop/state.ts` | `loadLoopState` fills `fn` (`functionOf`), `crew` (`crewOf`) and `crewMap` (`functionDefs`) |
+| `src/runner/loop/state.ts` | `loadLoopState` fills `fn` (`functionOf`), `crew` (`crewOf`) and `crewMap` (`functionDefs`), and takes function seats back in (today it leaves them out, `isFunctionSeat`, so the shadow loop never mistakes the planner for the PO) |
 | `test/functions.test.ts` | `AWAITING_WORLD` empties; the fork's two "check 1" tests (behaviour to delivery, proof measured by Plania) and the verifier-write half of "check 3" come back |
 
 ## Tests
