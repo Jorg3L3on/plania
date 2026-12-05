@@ -452,3 +452,11 @@ test("PLA-I88-3: Te toca asks for the goal of a live project whose PO has none, 
   assert.match(set, /data-toca-empty/);
   assert.equal(toca.tocaHeadline([], "es", 2), "Dos cosas esperan tu decisión.");
 });
+
+test("PLA-I88-6: a queued question says it waits, with the hold when known; only a running one says the PO reads", async () => {
+  const pedir = await load("components/corriente/pedir.tsx");
+  assert.equal(pedir.consultaLine({ state: "cola", held: null, answer: null }), "le llegó tu pregunta; empieza en cuanto termine lo que corre");
+  assert.equal(pedir.consultaLine({ state: "cola", held: "Espera a que termine la corrida del PO", answer: null }), "en cola: espera a que termine la corrida del PO");
+  assert.equal(pedir.consultaLine({ state: "leyendo", held: null, answer: null }), "lee el código…");
+  assert.doesNotMatch(pedir.consultaLine({ state: "cola", held: null, answer: null }), /lee|leyendo/);
+});
