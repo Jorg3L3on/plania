@@ -380,10 +380,32 @@ describe("findings", () => {
     let F = cam.findings(base({ discovery: { checked_at: "", took_ms: 0, github: g, mac: base().discovery.mac } }), NOW, "es");
     assert.ok(ids(F).includes("no-rules-plan"));
     assert.ok(ids(F).includes("no-workflows"));
-    assert.equal(F.find((f) => f.id === "ai-trailers")!.title, "1 de 2 commits llevan coautor de IA");
+    // PLA-I91-2: no commit rule plus AI trailers is one thing to do, so one finding.
+    assert.equal(F.find((f) => f.id === "commits-rule")!.title, "Elige cómo se escriben los commits");
+    assert.ok(!ids(F).includes("ai-trailers") && !ids(F).includes("no-convention"));
     F = cam.findings(base({ config: { branches: { published: "production", integration: null, work_pattern: "" }, model: "trunk" } }), NOW, "es");
     assert.equal(F[0]!.id, "pub-missing");
     assert.equal(F[0]!.sev, "bad");
+  });
+
+  test("PLA-I91-2: a working branch missing on GitHub blocks, because Taller cuts every ticket from it", () => {
+    const F = cam.findings(base({ settings: { start_branch: null, start_default: "trabajo" } }), NOW, "es");
+    const f = F.find((x) => x.id === "start-missing")!;
+    assert.equal(f.sev, "bad");
+    assert.equal(f.title, "La rama de trabajo trabajo no existe en GitHub");
+    assert.deepEqual([f.fix?.go, f.fix?.focus], ["codigo", "rama-de-trabajo"]);
+    assert.equal(cam.findings(base({ settings: { start_branch: null, start_default: "trabajo", no_code: true } }), NOW, "es").find((x) => x.id === "start-missing"), undefined);
+  });
+
+  test("PLA-I91-2: the live path has six stops; a blocking stop breaks its segments, a production not live yet rests", () => {
+    const r = base({ settings: { start_branch: null, start_default: "trabajo" } });
+    const { stops, segs } = cam.livePath(r, cam.findings(r, NOW, "es"), "es");
+    assert.deepEqual(stops.map((s) => s.key), ["work", "proposal", "tests", "main", "prod", "people"]);
+    assert.equal(stops[0]!.state, "bad");
+    assert.equal(stops[0]!.l2, "sale de trabajo");
+    assert.equal(segs[0], "blocked");
+    assert.equal(stops[4]!.state, "off");
+    assert.equal(segs[4], "idle");
   });
 
   test("GitHub unreachable: no token is bad and points to Conexiones; a network failure offers Volver a leer", () => {

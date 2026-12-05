@@ -2,7 +2,7 @@
 // folder picked from this Mac's clones of that repo, the three ways to publish with their reason and source, branch
 // roles picked from the real branches, a work-branch pattern with its live matches, the branches with their role and
 // state, GitHub's rules per role branch in plain words, and how PRs merge. Every edit goes to the change set.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { codigoWords, kindOf, matchesOf, MODEL_SOURCES, repoFromLink, roleOptions } from "@/lib/camino-codigo";
@@ -93,6 +93,16 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const startStaged = cambios.staged("start_branch") as { branch: string | null } | undefined;
   const start = startStaged ? startStaged.branch : (r.settings.start_branch ?? null);
   const [startBad, setStartBad] = useState(false);
+  // PLA-I91-2: Resumen's «La rama de trabajo no existe» lands here (#rama-de-trabajo).
+  useEffect(() => {
+    if (typeof window === "undefined" || window.location.hash !== "#rama-de-trabajo") return;
+    const id = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>("[data-rama-trabajo]");
+      el?.scrollIntoView({ block: "center" });
+      el?.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
   const setStart = (raw: string) => {
     const next = raw.trim() || null;
     if (next && (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(next) || /\.\.|\/\/|\/$|\.$|\.lock$/.test(next) || ["main", "master", "production", "prod"].includes(next.toLowerCase()))) return setStartBad(true);

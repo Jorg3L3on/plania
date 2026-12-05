@@ -34,7 +34,8 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
   const w = pruebasWords();
   // PLA-I78-4: a Resumen item lands on a tab with #ci-<tab> (e.g. #ci-deps), Modo experto open.
   const fromHash = (): Tab | null => {
-    const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#ci-/, "");
+    // PLA-I91-2: #ci-deps.alerts also lands on that switch.
+    const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#ci-/, "").split(".")[0]!;
     return (TABS as readonly string[]).includes(h) ? (h as Tab) : null;
   };
   const [tab, setTab] = useState<Tab>(() => fromHash() ?? "flujos");
@@ -50,6 +51,16 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  useEffect(() => {
+    const k = typeof window === "undefined" ? "" : window.location.hash.split(".")[1];
+    if (!open || tab !== "deps" || !k) return;
+    const id = requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-seguridad="${CSS.escape(k)}"]`);
+      row?.scrollIntoView({ block: "center" });
+      row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [open, tab]);
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const nw = useNewWorkflow(r, cambios);
   const req = useRequire(r, cambios);

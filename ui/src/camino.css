@@ -91,31 +91,19 @@
 .cor-camino .bad-t { color: var(--cor-red); }
 .cam-list { display: flex; flex-direction: column; gap: 6px; list-style: none; padding: 0; margin: 0; }
 
-.cam-strip { display: flex; align-items: stretch; border: 1px solid var(--cor-line); border-radius: 14px; background: linear-gradient(180deg, #08080d, #0a0a10); padding: 14px; overflow-x: auto; }
-.cam-strip-cell { flex: 1; min-width: 150px; display: flex; align-items: stretch; }
-.cam-arw { flex: none; align-self: center; margin: 0 4px; }
-.cam-arw path { stroke: rgba(196, 181, 253, 0.55); stroke-width: 2; fill: none; stroke-dasharray: 4 6; animation: cam-flow 1.4s linear infinite; }
-.cam-arw path.head { stroke-dasharray: none; animation: none; }
 @keyframes cam-flow { to { stroke-dashoffset: -20; } }
-.cam-node { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--cor-line-strong); border-radius: 12px; background: var(--cor-raised); padding: 10px 12px; color: var(--cor-text); text-decoration: none; }
-.cam-node:hover { border-color: rgba(221, 214, 254, 0.45); }
-.cam-node.off { border-style: dashed; background: transparent; }
-.cam-node-t { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
-.cam-node-s { font-size: 12px; color: var(--cor-body); line-height: 1.35; overflow-wrap: anywhere; }
-.cam-node-m { font-family: var(--cor-mono); font-size: 11.5px; color: var(--cor-muted); }
 
 .cam-find { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 3px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--cor-line); border-radius: 10px; background: #09090d; }
 .cam-find-t { font-size: 14px; }
 .cam-find-s { grid-column: 2; font-size: 12.5px; color: var(--cor-muted); }
 .cam-find-a { grid-row: 1 / span 2; grid-column: 3; }
 .cam-find.ok .cam-find-t { color: var(--cor-body); }
-.cam-fix { border-color: rgba(255, 180, 84, 0.45) !important; color: var(--cor-amber); }
-.cam-find.bad .cam-fix { border-color: rgba(255, 122, 122, 0.45) !important; color: var(--cor-red); }
-.cam-find.info .cam-fix { border-color: var(--cor-line-strong) !important; color: var(--cor-body); }
+/* PLA-I91-1: a fix is a plain button (primary, secondary or link); the card or row carries the colour, not the button. */
 .cam-task { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 9px 12px; border: 1px solid var(--cor-line); border-radius: 10px; background: #09090d; }
 .cam-task small { grid-column: 2; color: var(--cor-muted); font-size: 12px; }
 .cam-task .cor-btn { grid-row: 1 / span 2; grid-column: 3; }
-.cam-mark { font-family: var(--cor-mono); font-size: 12px; grid-row: 1 / span 2; }
+.cam-mark { font-family: var(--cor-mono); font-size: 12px; grid-row: 1 / span 2; width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; }
+.cam-mark.warn:empty { border: 2px solid var(--cor-amber); border-radius: 50%; }
 .cam-mark.ok { color: var(--cor-green); }
 .cam-mark.warn { color: var(--cor-amber); }
 
@@ -285,10 +273,6 @@
   /* PLA-I70-31: phone. Steps stack their buttons under the text, the strip stacks, paths wrap, the section list is one scrolling row. */
   .cam-step { grid-template-columns: 22px minmax(0, 1fr); padding: 6px 8px; }
   .cam-step-a { grid-column: 1 / -1; flex-wrap: wrap; }
-  .cam-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; overflow-x: visible; }
-  .cam-strip-cell { min-width: 0; }
-  .cam-strip-cell .cam-node { width: 100%; }
-  .cam-arw, .cam-node-s { display: none; }
   .cam-card, .cam-find, .cam-blk, .cam-ed { overflow-wrap: anywhere; min-width: 0; }
   .cam-path { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
   .cam-path::before, .cam-path-gap, .cam-path .cam-stop-t small { display: none; }
@@ -299,7 +283,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .cam-status-o.pulse, .cam-spin { animation: none; }
-  .cam-arw path { animation: none; }
 }
 
 /* PLA-I78: Pruebas that tells the truth (doors per branch, security rows, plain-language workflow cards). */
@@ -379,3 +362,64 @@
 .cam-add-props { display: flex; flex-direction: column; gap: 6px; }
 .cam-add-prop { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--cor-line); border-radius: 8px; background: var(--cor-surface); }
 .cam-add-prop b { font-size: 13px; }
+
+/* PLA-I91-2: Resumen. The live path from the owner's work to people: rings on one line, a segment between each two
+   stops that flows (moving dots), breaks (red dashes and ✕) or rests (grey). Then what to fix as cards. */
+.cam-live { position: relative; border: 1px solid var(--cor-line); border-radius: 14px; padding: 16px 12px 16px; background: radial-gradient(120% 140% at 85% 0%, rgba(110, 231, 160, 0.06), transparent 55%), radial-gradient(90% 120% at 0% 100%, rgba(255, 122, 122, 0.06), transparent 55%), #0a0a10; }
+.cam-live-h { display: flex; align-items: center; gap: 12px; padding: 0 8px 14px; flex-wrap: wrap; }
+.cam-live-h .cam-cap { padding: 0; margin: 0; flex: 1; }
+.cam-live-key { display: flex; gap: 14px; font-size: 12px; color: var(--cor-muted); }
+.cam-live-key span { display: inline-flex; align-items: center; gap: 6px; }
+.cam-live-key i { width: 16px; height: 0; border-top: 2px solid #3a3a48; }
+.cam-live-key i.live { border-top-color: var(--cor-green); }
+.cam-live-key i.blocked { border-top: 2px dashed var(--cor-red); }
+.cam-live-row { position: relative; display: grid; list-style: none; margin: 0; padding: 0; }
+.cam-seg { position: absolute; top: 24px; height: 0; border-top: 2px solid #34343f; list-style: none; }
+.cam-seg.live { border-top-color: rgba(110, 231, 160, 0.75); }
+.cam-seg.blocked { border-top: 2px dashed var(--cor-red); }
+.cam-seg > i { position: absolute; top: -5px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: #c9f7dc; box-shadow: 0 0 10px var(--cor-green); animation: cam-live-flow 4.8s linear infinite; }
+.cam-seg > i:nth-child(2) { animation-delay: -1.6s; }
+.cam-seg > i:nth-child(3) { animation-delay: -3.2s; }
+@keyframes cam-live-flow { from { left: 0; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } to { left: calc(100% - 8px); opacity: 0; } }
+.cam-seg > b { position: absolute; left: 50%; top: -10px; margin-left: -9px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #1d0d12; border: 1px solid rgba(255, 122, 122, 0.6); color: var(--cor-red); font: 700 10px/1 var(--cor-sans); }
+.cam-live-stop { position: relative; z-index: 1; min-width: 0; }
+.cam-live-stop > a, .cam-live-stop > span { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 0 4px 4px; border-radius: 12px; color: var(--cor-text); text-decoration: none; min-width: 0; }
+.cam-live-stop > a:hover .cam-live-o { transform: scale(1.06); }
+.cam-live-stop > a:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
+.cam-live-o { width: 48px; height: 48px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--cor-green); background: #0d1a14; color: var(--cor-green); transition: transform 0.15s; margin-bottom: 8px; }
+.cam-live-o svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cam-live-o.warn { border-color: var(--cor-amber); background: #1d160a; color: var(--cor-amber); }
+.cam-live-o.bad { border-color: var(--cor-red); background: #1d0d12; color: var(--cor-red); box-shadow: 0 0 0 4px rgba(255, 122, 122, 0.12); }
+.cam-live-o.off, .cam-live-o.info { border-color: #3a3a48; border-style: dashed; background: #0c0c10; color: var(--cor-muted); }
+.cam-live-stop b { font-size: 14px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-live-stop small { font-size: 12px; color: var(--cor-body); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-live-stop small.cam-live-l2 { color: var(--cor-muted); }
+.cam-live-stop small.cam-live-l2.bad-t { color: var(--cor-red); }
+.cam-live-stop small.cam-live-l2.warn-t { color: var(--cor-amber); }
+
+.cam-finds { display: flex; flex-direction: column; gap: 12px; }
+.cam-finds-h { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
+.cam-finds-h h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.cam-finds-h .cor-btn.link { min-height: 32px; font-size: 13px; }
+.cam-finds-h .cor-btn.link.ok-t { color: var(--cor-green); }
+.cam-good { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 13px; color: var(--cor-body); }
+.cam-fgrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cam-fcard { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--cor-line-strong); border-radius: 12px; background: #0b0b10; min-width: 0; }
+.cam-fcard.bad { border-color: rgba(255, 122, 122, 0.5); background: linear-gradient(180deg, rgba(255, 122, 122, 0.07), transparent 60%), #0b0b10; }
+.cam-fcard-h { display: flex; align-items: center; gap: 8px; }
+.cam-fcard-i { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font: 700 12px/1 var(--cor-sans); font-style: normal; flex: none; background: rgba(255, 180, 84, 0.14); color: var(--cor-amber); }
+.cam-fcard-i.bad { background: rgba(255, 122, 122, 0.16); color: var(--cor-red); }
+.cam-fcard-i.info { background: rgba(255, 255, 255, 0.06); color: var(--cor-muted); }
+.cam-fcard-s { font-size: 12px; font-weight: 600; color: var(--cor-amber); }
+.cam-fcard-s.bad { color: var(--cor-red); }
+.cam-fcard-w { margin-left: auto; font-size: 12px; color: var(--cor-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cam-fcard-t { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.cam-fcard-d { font-size: 12.5px; color: var(--cor-body); line-height: 1.45; flex: 1; }
+.cam-fcard-a { margin-top: 4px; }
+@media (max-width: 1200px) { .cam-fgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 639px) {
+  .cam-fgrid { grid-template-columns: minmax(0, 1fr); }
+  .cam-live-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; row-gap: 16px; }
+  .cam-seg, .cam-live-key { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .cam-seg > i { animation: none; opacity: 0; } }

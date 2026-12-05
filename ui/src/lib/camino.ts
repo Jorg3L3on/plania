@@ -33,7 +33,7 @@ export const CAMINO_WORDS = defineWords({
     neverChecked: "Todavía sin comprobar",
     checking: "Comprobando…",
     recheck: "Volver a comprobar",
-    ready: { bad: (n: number) => (n === 1 ? "1 cosa bloquea" : `${n} cosas bloquean`), warn: "Funciona, con avisos", ok: "Todo en orden", unread: "No se pudo comprobar", more: (n: number) => `${n} por resolver` },
+    ready: { bad: (n: number) => (n === 1 ? "1 cosa bloquea" : `${n} cosas bloquean`), warn: "Funciona, con avisos", ok: "Todo en orden", unread: "No se pudo comprobar", taller: "Taller no puede empezar", more: (n: number) => `${n} por resolver` },
     sections: {
       resumen: "Todo el camino",
       conn: "Conexiones y llaves",
@@ -81,6 +81,33 @@ export const CAMINO_WORDS = defineWords({
       ci: { none: "Crear un flujo de pruebas con los scripts del proyecto", have: (n: number) => `Ya corren ${n} ${n === 1 ? "flujo" : "flujos"} de pruebas: revisa en Modo experto cuáles se exigen`, require: (names: string, b: string) => `Exigir ${names} para entrar a ${b}` },
       env: { sql: "Revisar el SQL antes de migrar", approve: "Pedir tu aprobación si una migración borra datos", backup: "Copia de la base antes de migrar", health: "Comprobar que abre después de publicar", when: "Migrar en su propio paso, antes de recibir visitas", pickDb: (e: string) => `Elige la base de datos de ${e}` },
     },
+    // PLA-I91-2: Resumen's live path, from the owner's work to the people who use the app.
+    live: {
+      title: "De tu trabajo a la gente",
+      work: "Tu trabajo",
+      proposal: "Propuesta",
+      tests: "Pruebas",
+      people: "La gente",
+      legend: { live: "corre", blocked: "bloqueado", idle: "sin uso" },
+      from: (b: string) => `sale de ${b}`,
+      open: (n: number) => (n ? `${n} ${n === 1 ? "abierta" : "abiertas"}` : "ninguna abierta"),
+      into: (b: string) => `entra a ${b}`,
+      flows: (n: number) => (n ? `${n} ${n === 1 ? "flujo" : "flujos"}` : "ninguna"),
+      required: "exigidas",
+      notRequired: "no exigidas",
+      protectedYes: "protegida",
+      protectedNo: "sin proteger",
+      published: "rama publicada",
+      noEnv: "sin entorno",
+      notLive: "aún no publica",
+      noAddress: "sin dirección",
+      noRepo: "sin repositorio",
+      unread: "sin leer",
+      aria: (label: string, state: string) => `${label}: ${state}. Abrir`,
+      state: { ok: "bien", warn: "con avisos", bad: "bloquea", info: "bien", off: "sin uso" },
+    },
+    sevWord: { bad: "Bloquea", warn: "Aviso", info: "Para saber", ok: "Bien" },
+    good: (n: number) => (n === 1 ? "1 cosa está bien" : `${n} cosas están bien`),
     strip: {
       code: "Código",
       tests: "Pruebas",
@@ -133,6 +160,8 @@ export const CAMINO_WORDS = defineWords({
       noteStale: ["La nota del proyecto está vieja", "Algo cambió después de escribirla. Los agentes la leen al empezar."] as Pair,
       aiTrailers: (n: number, of: number, chosen: boolean) => [`${n} de ${of} commits llevan coautor de IA`, chosen ? "Tu regla no lo permite. Plania quitará esa línea antes de subir." : "Todavía no elegiste una regla de commits, y por defecto no se permite. Plania quitará esa línea antes de subir."] as Pair,
       noConvention: ["Elige una convención de commits", "Los agentes escriben como quieren hasta que elijas una."] as Pair,
+      commitsRule: (n: number, of: number) => ["Elige cómo se escriben los commits", `Los agentes escriben como quieren, y ${n} de ${of} commits llevan coautor de IA. Plania ya quita esa línea antes de subir.`] as Pair,
+      startMissing: (b: string) => [`La rama de trabajo ${b} no existe en GitHub`, "Taller corta cada ticket desde ahí: sin ella no puede empezar. Créala o elige otra en Repositorio y ramas."] as Pair,
       ghSession: ["Plania usa tu sesión de gh, con control total de tus repos", "Más seguro: una llave solo para este repo, o la app de Plania en GitHub con los repos que elijas."] as Pair,
       keyFailed: (s: string) => [`La llave de ${s} no pasó la última prueba`, "El servicio la rechazó. Cámbiala en Conexiones y llaves."] as Pair,
       keyExpired: (s: string) => [`La llave de ${s} venció`, "Plania ya no puede usarla."] as Pair,
@@ -156,6 +185,8 @@ export const CAMINO_WORDS = defineWords({
       recheck: "Volver a leer",
       ci: "Abrir Pruebas",
       deps: "Abrir Actualizaciones",
+      alertsOn: "Encender alertas",
+      alertsSee: "Ver las alertas",
       env: "Abrir el entorno",
       commits: "Elegir",
       who: "Decir quién migra",
@@ -272,7 +303,7 @@ export const CAMINO_WORDS = defineWords({
     neverChecked: "Not checked yet",
     checking: "Checking…",
     recheck: "Check again",
-    ready: { bad: (n: number) => (n === 1 ? "1 thing blocks" : `${n} things block`), warn: "Works, with warnings", ok: "All in order", unread: "Could not check", more: (n: number) => `${n} to fix` },
+    ready: { bad: (n: number) => (n === 1 ? "1 thing blocks" : `${n} things block`), warn: "Works, with warnings", ok: "All in order", unread: "Could not check", taller: "Taller cannot start", more: (n: number) => `${n} to fix` },
     sections: {
       resumen: "The whole path",
       conn: "Connections and keys",
@@ -319,6 +350,32 @@ export const CAMINO_WORDS = defineWords({
       ci: { none: "Create a test workflow from the project's scripts", have: (n: number) => `${n} test ${n === 1 ? "workflow" : "workflows"} already run: see Expert mode for which ones are required`, require: (names: string, b: string) => `Require ${names} to enter ${b}` },
       env: { sql: "Review the SQL before migrating", approve: "Ask for your approval when a migration deletes data", backup: "Back up the database before migrating", health: "Check that it opens after releasing", when: "Migrate in its own step, before it takes traffic", pickDb: (e: string) => `Pick ${e}'s database` },
     },
+    live: {
+      title: "From your work to people",
+      work: "Your work",
+      proposal: "Proposal",
+      tests: "Tests",
+      people: "People",
+      legend: { live: "flows", blocked: "blocked", idle: "unused" },
+      from: (b: string) => `starts from ${b}`,
+      open: (n: number) => (n ? `${n} open` : "none open"),
+      into: (b: string) => `goes into ${b}`,
+      flows: (n: number) => (n ? `${n} ${n === 1 ? "workflow" : "workflows"}` : "none"),
+      required: "required",
+      notRequired: "not required",
+      protectedYes: "protected",
+      protectedNo: "unprotected",
+      published: "published branch",
+      noEnv: "no environment",
+      notLive: "not released yet",
+      noAddress: "no address",
+      noRepo: "no repository",
+      unread: "not read",
+      aria: (label: string, state: string) => `${label}: ${state}. Open`,
+      state: { ok: "fine", warn: "with warnings", bad: "blocks", info: "fine", off: "unused" },
+    },
+    sevWord: { bad: "Blocks", warn: "Warning", info: "Good to know", ok: "Fine" },
+    good: (n: number) => (n === 1 ? "1 thing is fine" : `${n} things are fine`),
     strip: {
       code: "Code",
       tests: "Tests",
@@ -370,6 +427,8 @@ export const CAMINO_WORDS = defineWords({
       noteStale: ["The project's note is stale", "Something changed after it was written. Agents read it when they start."] as Pair,
       aiTrailers: (n: number, of: number, chosen: boolean) => [`${n} of ${of} commits carry an AI co-author`, chosen ? "Your rule does not allow it. Plania will strip that line before pushing." : "You have not picked a commit rule yet, and by default it is not allowed. Plania will strip that line before pushing."] as Pair,
       noConvention: ["Pick a commit convention", "Agents write as they like until you pick one."] as Pair,
+      commitsRule: (n: number, of: number) => ["Pick how commits are written", `Agents write as they like, and ${n} of ${of} commits carry an AI co-author. Plania already strips that line before pushing.`] as Pair,
+      startMissing: (b: string) => [`The working branch ${b} does not exist on GitHub`, "Taller cuts every ticket from it: without it, it cannot start. Create it or pick another in Repository and branches."] as Pair,
       ghSession: ["Plania uses your gh session, with full control of your repos", "Safer: a key for this repo only, or Plania's GitHub app with the repos you pick."] as Pair,
       keyFailed: (s: string) => [`The ${s} key failed its last test`, "The service refused it. Change it in Connections and keys."] as Pair,
       keyExpired: (s: string) => [`The ${s} key expired`, "Plania can no longer use it."] as Pair,
@@ -392,6 +451,8 @@ export const CAMINO_WORDS = defineWords({
       connChange: "Change the key",
       recheck: "Read again",
       ci: "Open Tests",
+      alertsOn: "Turn on alerts",
+      alertsSee: "See the alerts",
       deps: "Open Updates",
       env: "Open the environment",
       commits: "Pick",
@@ -674,6 +735,9 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     else if (!g.rules.available && g.rules.reason === "plan") add("no-rules-plan", "warn", "codigo", w.f.noRulesPlan, { label: w.fix.code, go: "codigo" });
     else if (!protectedOn(r, pub)) add(`unprotected:${pub}`, "warn", "codigo", w.f.unprotected(pub), { label: w.fix.code, go: "codigo" });
     if (integ && !names.includes(integ)) add("integ-missing", "warn", "codigo", w.f.integMissing(integ), { label: w.fix.code, go: "codigo" });
+    // PLA-I91-2: every ticket's worktree is cut from origin/<working branch> (src/runner/start-branch.ts): without it Taller cannot start.
+    const start = r.settings.no_code ? null : (r.settings.start_branch ?? r.settings.start_default ?? null);
+    if (start && !names.includes(start) && start !== integ) add("start-missing", "bad", "codigo", w.f.startMissing(start), { label: w.fix.code, go: "codigo", focus: "rama-de-trabajo" });
 
     if (!g.workflows.length) add("no-workflows", "warn", "ci", w.f.noWorkflows, { label: w.fix.ci, go: "ci" });
     const seen = new Set(g.checks.map((x) => x.name));
@@ -692,16 +756,21 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
       const unread = [sec.alerts, sec.fixes].find((x) => x.state === "unknown");
       const why = unread ? pruebasWords(language).deps.reason[unread.reason ?? "error"] : "";
       if (unread) add("sec-unread", "warn", "conn", w.f.secUnread(why), { label: w.fix.deps, go: "ci", focus: "ci-deps" });
-      else if (sec.alerts.state === "off" && !g.repo.private) add("alerts-off", "warn", "ci", w.f.alertsOff, { label: w.fix.deps, go: "ci", focus: "ci-deps" });
+      // PLA-I91-2: the button lands on the alerts switch itself, not on the tab.
+      else if (sec.alerts.state === "off" && !g.repo.private) add("alerts-off", "warn", "ci", w.f.alertsOff, { label: w.fix.alertsOn, go: "ci", focus: "ci-deps.alerts" });
       const o = sec.open;
       const n = o ? o.critical + o.high + o.medium + o.low : 0;
-      if (o && n) add("open-alerts", o.critical + o.high ? "warn" : "info", "ci", w.f.openAlerts(n, o.critical, o.high), { label: w.fix.deps, go: "ci", focus: "ci-deps" });
+      if (o && n) add("open-alerts", o.critical + o.high ? "warn" : "info", "ci", w.f.openAlerts(n, o.critical, o.high), { label: w.fix.alertsSee, go: "ci", focus: "ci-deps" });
     }
 
     // commits
     const ai = g.commits.filter((x) => /^co-authored-by:.*\b(claude|anthropic|copilot|chatgpt|openai|gpt|cursor|codex|gemini|devin)\b/im.test(x.message)).length;
-    if (ai && !c.commits.ai) add("ai-trailers", "warn", "commits", w.f.aiTrailers(ai, g.commits.length, c.source.commits === "camino"), { label: w.fix.see, go: "commits" });
-    if (!c.commits.convention && g.commits.length) add("no-convention", "info", "commits", w.f.noConvention, { label: w.fix.commits, go: "commits" });
+    // PLA-I91-2: no rule at all and AI trailers are one thing to do (pick the rule), so one finding.
+    if (ai && !c.commits.ai && !c.commits.convention && c.source.commits !== "camino") add("commits-rule", "warn", "commits", w.f.commitsRule(ai, g.commits.length), { label: w.fix.commits, go: "commits" });
+    else {
+      if (ai && !c.commits.ai) add("ai-trailers", "warn", "commits", w.f.aiTrailers(ai, g.commits.length, c.source.commits === "camino"), { label: w.fix.see, go: "commits" });
+      if (!c.commits.convention && g.commits.length) add("no-convention", "info", "commits", w.f.noConvention, { label: w.fix.commits, go: "commits" });
+    }
 
     if (!c.connections.github && g.token.source === "gh auth token" && (g.token.scopes ?? []).includes("repo")) add("gh-session", "info", "conn", w.f.ghSession, { label: w.fix.see, go: "conn" });
     if (!g.repo.private) add("public-repo", "ok", "ci", [w.f.publicRepo, ""]);
@@ -889,6 +958,42 @@ export function strip(r: CaminoRead, F: Finding[], language: Language = getLangu
     });
   }
   return nodes;
+}
+
+/** PLA-I91-2: Resumen's live path, six stops from the owner's work to the people using the app, and the five
+ * segments between them: blocked (a side blocks), idle (a side is not in use yet) or live (changes flow). */
+export type LiveStop = { key: "work" | "proposal" | "tests" | "main" | "prod" | "people"; label: string; l1: string; l2: string; mono: boolean; state: Sev | "off"; go: SectionId | null };
+export type LiveSeg = "live" | "blocked" | "idle";
+export function livePath(r: CaminoRead, F: Finding[], language: Language = getLanguage()): { stops: LiveStop[]; segs: LiveSeg[] } {
+  const w = caminoWords(language);
+  const L = w.live;
+  const g = gh(r);
+  const c = r.config;
+  const pub = c.branches.published;
+  const integ = c.model === "integ" ? c.branches.integration : null;
+  const of = (ids: (id: string) => boolean): Sev => {
+    const f = F.filter((x) => ids(x.id));
+    return f.some((x) => x.sev === "bad") ? "bad" : f.some((x) => x.sev === "warn") ? "warn" : "ok";
+  };
+  const noRead = !g;
+  const open = r.proposals.filter((p) => p.state === "open").length;
+  const required = !!c.required_checks[pub]?.length || !!g?.rules.list.some((x) => x.enforcement === "active" && x.required_checks.length && ruleCovers(x.branches, pub, g.repo.default_branch));
+  const prod = c.envs.find((e) => e.kind === "produccion") ?? c.envs.find((e) => e.kind === "versiones") ?? null;
+  const prodOff = !prod || prod.runs.kind === "none" || notLiveYet(prod, r.plania.envs);
+  const work = ["start-missing", "integ-missing", "folder-missing", "folder-not-clone", "no-token", "unauthorized", "not-found", "no-repo"];
+  const stops: LiveStop[] = [
+    { key: "work", label: L.work, l1: c.branches.work_pattern || "—", l2: L.from(r.settings.start_branch ?? r.settings.start_default ?? integ ?? pub), mono: true, state: !r.settings.repo ? "off" : of((id) => work.includes(id)), go: "codigo" },
+    { key: "proposal", label: L.proposal, l1: L.open(open), l2: L.into(integ ?? pub), mono: false, state: noRead ? "off" : "ok", go: "propuestas" },
+    { key: "tests", label: L.tests, l1: noRead ? L.unread : L.flows(g.workflows.length), l2: noRead ? "" : required ? L.required : L.notRequired, mono: false, state: noRead ? "off" : worst(F, "ci"), go: "ci" },
+    { key: "main", label: pub, l1: L.published, l2: noRead ? L.unread : protectedOn(r, pub) ? L.protectedYes : L.protectedNo, mono: true, state: noRead ? "off" : of((id) => id === "pub-missing" || id === "no-rules-plan" || id === `unprotected:${pub}`), go: "codigo" },
+    { key: "prod", label: prod?.name ?? L.noEnv, l1: !prod ? L.noEnv : prodOff ? L.notLive : prod.server.provider ? serviceName(prod.server.provider, language) : w.sub.noServer, l2: prod && !prodOff ? runsText(prod.runs, language) : "", mono: false, state: prodOff ? "off" : worst(F, `env:${prod!.id}`), go: prod ? `env:${prod.id}` : null },
+    { key: "people", label: L.people, l1: prod?.url && !prodOff ? prod.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : L.noAddress, l2: "", mono: !!(prod?.url && !prodOff), state: prodOff ? "off" : prod?.url ? "ok" : "warn", go: prod ? `env:${prod.id}` : null },
+  ];
+  const segs: LiveSeg[] = stops.slice(1).map((b, i) => {
+    const a = stops[i]!;
+    return a.state === "bad" || b.state === "bad" ? "blocked" : a.state === "off" || b.state === "off" ? "idle" : "live";
+  });
+  return { stops, segs };
 }
 
 /** The setup list of a project that does not publish yet: each line done (✓), missing (○) or later (—). */

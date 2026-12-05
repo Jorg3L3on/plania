@@ -17,15 +17,16 @@ import {
   githubConnected,
   githubRefused,
   isSetup,
+  livePath,
   proposalGroups,
   readyLine,
   sections,
   serviceName,
   setupList,
-  strip,
   type Card,
   type Finding,
   type Fix,
+  type LiveStop,
   type Section,
   type SectionId,
   type Sev,
@@ -111,11 +112,11 @@ export const Experto = ({ id, children, open, onToggle }: { id: string; children
   );
 };
 
-const FixButton = ({ fix, links, onRecheck, busy }: { fix: Fix; links: CaminoLinks; onRecheck: () => void; busy: boolean }) => {
-  if (fix.go) return <Link className="cor-btn secondary small cam-fix" to={`${links.hrefOf(fix.go)}${fix.focus ? `#${fix.focus}` : ""}`} data-fix={fix.go}>{fix.label}</Link>;
-  if (fix.ajustes) return <Link className="cor-btn secondary small cam-fix" to={links.ajustesHref(fix.ajustes)} data-fix={`ajustes:${fix.ajustes}`}>{fix.label}</Link>;
+const FixButton = ({ fix, links, onRecheck, busy, kind = "secondary" }: { fix: Fix; links: CaminoLinks; onRecheck: () => void; busy: boolean; kind?: "primary" | "secondary" }) => {
+  if (fix.go) return <Link className={`cor-btn ${kind} small cam-fix`} to={`${links.hrefOf(fix.go)}${fix.focus ? `#${fix.focus}` : ""}`} data-fix={fix.go}>{fix.label}</Link>;
+  if (fix.ajustes) return <Link className={`cor-btn ${kind} small cam-fix`} to={links.ajustesHref(fix.ajustes)} data-fix={`ajustes:${fix.ajustes}`}>{fix.label}</Link>;
   return (
-    <Btn kind="secondary" small className="cam-fix" disabled={busy} onClick={onRecheck} data-fix="recheck">
+    <Btn kind={kind} small className="cam-fix" disabled={busy} onClick={onRecheck} data-fix="recheck">
       {fix.label}
     </Btn>
   );
@@ -135,44 +136,170 @@ const FindingRow = ({ f, links, onRecheck, busy }: { f: Finding; links: CaminoLi
 );
 
 // ---- Resumen
+// PLA-I91-2: one small drawing per stop of the live path.
+const STOP_ICON: Record<LiveStop["key"], ReactNode> = {
+  work: <path d="M8 7 3 12l5 5M16 7l5 5-5 5" />,
+  proposal: (
+    <>
+      <circle cx="6" cy="6" r="2.4" />
+      <circle cx="18" cy="18" r="2.4" />
+      <path d="M6 8.5V20M18 15.5V9a3 3 0 0 0-3-3h-4m2-3-3 3 3 3" />
+    </>
+  ),
+  tests: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  main: (
+    <>
+      <circle cx="7" cy="6" r="2.4" />
+      <circle cx="7" cy="18" r="2.4" />
+      <circle cx="17" cy="9" r="2.4" />
+      <path d="M7 8.5v7M17 11.5c0 3-4 3.5-8.5 5" />
+    </>
+  ),
+  prod: (
+    <>
+      <rect x="4" y="4.5" width="16" height="6" rx="1.6" />
+      <rect x="4" y="13.5" width="16" height="6" rx="1.6" />
+      <path d="M8 7.5h.01M8 16.5h.01" />
+    </>
+  ),
+  people: (
+    <>
+      <circle cx="9" cy="8.5" r="3" />
+      <path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6M16 5.8a3 3 0 0 1 0 5.4M17.5 14.6c1.6.6 2.6 2.2 3 4.4" />
+    </>
+  ),
+};
+
+const LivePath = ({ r, F, links }: { r: CaminoRead; F: Finding[]; links: CaminoLinks }) => {
+  const w = caminoWords();
+  const L = w.live;
+  const { stops, segs } = livePath(r, F);
+  return (
+    <div className="cam-live" data-camino-camino>
+      <div className="cam-live-h">
+        <h3 className="cam-cap">{L.title}</h3>
+        <span className="cam-live-key" aria-hidden>
+          <span>
+            <i className="live" />
+            {L.legend.live}
+          </span>
+          <span>
+            <i className="blocked" />
+            {L.legend.blocked}
+          </span>
+          <span>
+            <i className="idle" />
+            {L.legend.idle}
+          </span>
+        </span>
+      </div>
+      <ol className="cam-live-row" style={{ gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))` }}>
+        {segs.map((sg, i) => (
+          <li key={`s${i}`} className={cls("cam-seg", sg)} aria-hidden style={{ left: `${((i + 0.5) / stops.length) * 100}%`, width: `${100 / stops.length}%` }}>
+            {sg === "live" && (
+              <>
+                <i />
+                <i />
+                <i />
+              </>
+            )}
+            {sg === "blocked" && <b>✕</b>}
+          </li>
+        ))}
+        {stops.map((st) => {
+          const inner = (
+            <>
+              <span className={cls("cam-live-o", st.state)}>
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+                  {STOP_ICON[st.key]}
+                </svg>
+              </span>
+              <b>{st.label}</b>
+              <small className={cls(st.mono && "cam-mono")}>{st.l1}</small>
+              {st.l2 && <small className={cls("cam-live-l2", st.state === "bad" ? "bad-t" : st.state === "warn" ? "warn-t" : "")}>{st.l2}</small>}
+            </>
+          );
+          return (
+            <li key={st.key} className="cam-live-stop" data-parada={st.key} data-estado={st.state}>
+              {st.go ? (
+                <Link to={links.hrefOf(st.go)} aria-label={L.aria(st.label, L.state[st.state])}>
+                  {inner}
+                </Link>
+              ) : (
+                <span>{inner}</span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+};
+
+/** PLA-I91-2: a finding as a card: its weight, where it lives, what it is and the verb that fixes it. */
+const FindingCard = ({ f, first, where, links, onRecheck, busy }: { f: Finding; first: boolean; where: string; links: CaminoLinks; onRecheck: () => void; busy: boolean }) => {
+  const w = caminoWords();
+  return (
+    <li className={cls("cam-fcard", f.sev)} data-finding={f.id} data-sev={f.sev}>
+      <div className="cam-fcard-h">
+        <i className={cls("cam-fcard-i", f.sev)} aria-hidden>
+          {f.sev === "bad" ? "✕" : f.sev === "warn" ? "!" : "i"}
+        </i>
+        <span className={cls("cam-fcard-s", f.sev)}>{w.sevWord[f.sev]}</span>
+        {where && <span className="cam-fcard-w">{where}</span>}
+      </div>
+      <b className="cam-fcard-t">{f.title}</b>
+      {f.detail && <span className="cam-fcard-d">{f.detail}</span>}
+      {f.fix && (
+        <span className="cam-fcard-a">
+          <FixButton fix={f.fix} links={links} onRecheck={onRecheck} busy={busy} kind={first ? "primary" : "secondary"} />
+        </span>
+      )}
+    </li>
+  );
+};
+
 const Resumen = ({ r, F, links, onRecheck, busy }: { r: CaminoRead; F: Finding[]; links: CaminoLinks; onRecheck: () => void; busy: boolean }) => {
   const w = caminoWords();
   const [all, setAll] = useState(false);
-  // PLA-I70-28: «Necesita atención» counts what blocks and what to improve, the same two numbers as the pill and the tab; the rest is «Para saber».
+  const [good, setGood] = useState(false);
+  // PLA-I70-28: «Por resolver» counts what blocks and what to improve, the same number as the menu and the tab; the rest is «Para saber».
   const top = F.filter((f) => f.sev === "bad" || f.sev === "warn");
   const know = F.filter((f) => f.sev === "info");
   const ok = F.filter((f) => f.sev === "ok");
-  const nodes = strip(r, F);
   const setup = isSetup(r);
+  const S = sections(r, F);
+  const whereOf = (sec: SectionId) => (sec === "resumen" ? "" : ([...S.main, ...S.envs].find((x) => x.id === sec)?.name ?? ""));
   return (
     <Ed id="resumen" title={w.sections.resumen} lead={setup ? w.resumen.leadSetup : w.resumen.lead}>
-      <div className="cam-strip" role="list" aria-label={w.title(r.title)}>
-        {nodes.map((n, i) => (
-          <div key={n.go} className="cam-strip-cell" role="listitem">
-            {i > 0 && (
-              <svg className="cam-arw" width="28" height="12" aria-hidden>
-                <path d="M0 6 H24" />
-                <path d="M19 1 L25 6 L19 11" className="head" />
-              </svg>
-            )}
-            <Link to={links.hrefOf(n.go)} className={cls("cam-node", n.off && "off")} data-node={n.go}>
-              <span className="cam-node-t">
-                <Dot sev={n.dot} />
-                {n.title}
-              </span>
-              <span className="cam-node-s">{n.sub}</span>
-              <span className="cam-node-m">{n.meta}</span>
-            </Link>
-          </div>
-        ))}
-      </div>
-      <Blk cap={w.resumen.attention(top.length)} hint={w.resumen.bySeverity} data-camino-findings={top.length}>
+      <LivePath r={r} F={F} links={links} />
+      <section className="cam-finds" aria-labelledby="cam-h-resolver" data-camino-findings={top.length}>
+        <div className="cam-finds-h">
+          <h3 id="cam-h-resolver">{w.resumen.attention(top.length)}</h3>
+          {ok.length > 0 && (
+            <Btn kind="link" small className="ok-t" onClick={() => setGood((x) => !x)} aria-expanded={good} data-control="camino-bien">
+              ✓ {w.good(ok.length)}
+            </Btn>
+          )}
+        </div>
+        {good && (
+          <ul className="cam-good" data-camino-bien={ok.length}>
+            {ok.map((f) => (
+              <li key={f.id} data-finding={f.id}>
+                <span className="ok-t" aria-hidden>
+                  ✓
+                </span>{" "}
+                {f.title}
+              </li>
+            ))}
+          </ul>
+        )}
         {top.length === 0 ? (
           <p className="cam-hint">{w.resumen.nothing}</p>
         ) : (
-          <ul className="cam-list">
-            {(all ? top : top.slice(0, 6)).map((f) => (
-              <FindingRow key={f.id} f={f} links={links} onRecheck={onRecheck} busy={busy} />
+          <ul className="cam-fgrid">
+            {(all ? top : top.slice(0, 6)).map((f, i) => (
+              <FindingCard key={f.id} f={f} first={i === 0} where={whereOf(f.sec)} links={links} onRecheck={onRecheck} busy={busy} />
             ))}
           </ul>
         )}
@@ -181,23 +308,23 @@ const Resumen = ({ r, F, links, onRecheck, busy }: { r: CaminoRead; F: Finding[]
             {all ? w.resumen.seeLess : w.resumen.seeAll(top.length)}
           </Btn>
         )}
-      </Blk>
+      </section>
       {setup && (
         <Blk cap={w.resumen.setup} data-camino-setup>
           <ul className="cam-list">
             {setupList(r).map((x) => (
               <li key={x.title} className="cam-task">
                 <span className={cls("cam-mark", x.mark === "✓" ? "ok" : x.mark === "○" ? "warn" : "")} aria-hidden>
-                  {x.mark}
+                  {x.mark === "○" ? "" : x.mark}
                 </span>
                 <span>{x.title}</span>
                 <small>{x.sub}</small>
                 {x.addEnv ? (
-                  <Btn kind="quiet" small onClick={() => window.dispatchEvent(new Event("camino:add-env"))} aria-label={`${w.resumen.open}: ${x.title}`} data-control="abrir-agregar-entorno">
+                  <Btn kind="secondary" small onClick={() => window.dispatchEvent(new Event("camino:add-env"))} aria-label={`${w.resumen.open}: ${x.title}`} data-control="abrir-agregar-entorno">
                     {w.resumen.open}
                   </Btn>
                 ) : (
-                  <Link className="cor-btn quiet small" to={links.hrefOf(x.go)} aria-label={`${w.resumen.open}: ${x.title}`}>
+                  <Link className="cor-btn secondary small" to={links.hrefOf(x.go)} aria-label={`${w.resumen.open}: ${x.title}`}>
                     {w.resumen.open}
                   </Link>
                 )}
@@ -210,15 +337,6 @@ const Resumen = ({ r, F, links, onRecheck, busy }: { r: CaminoRead; F: Finding[]
         <Blk cap={w.resumen.know(know.length)} data-camino-saber={know.length}>
           <ul className="cam-list">
             {know.map((f) => (
-              <FindingRow key={f.id} f={f} links={links} onRecheck={onRecheck} busy={busy} />
-            ))}
-          </ul>
-        </Blk>
-      )}
-      {ok.length > 0 && (
-        <Blk cap={w.resumen.good}>
-          <ul className="cam-list">
-            {ok.map((f) => (
               <FindingRow key={f.id} f={f} links={links} onRecheck={onRecheck} busy={busy} />
             ))}
           </ul>
@@ -696,7 +814,13 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
               <i className={cls("cam-status-o", ready.dot, ready.dot === "bad" && "pulse")} aria-hidden />
               <b>{ready.text}</b>
             </div>
-            {ready.more && <span className="cam-status-m">{ready.more}</span>}
+            {(ready.more || F.some((f) => f.id === "start-missing")) && (
+              <span className="cam-status-m">
+                {F.some((f) => f.id === "start-missing") && <span className="bad-t">{w.ready.taller}</span>}
+                {F.some((f) => f.id === "start-missing") && ready.more && " · "}
+                {ready.more}
+              </span>
+            )}
             <div className="cam-checked" role="status">
               {checking && <i className="cam-spin" aria-hidden />}
               <span>{checking ? w.checking : ago ? w.checkedAgo(ago) : w.neverChecked}</span>
