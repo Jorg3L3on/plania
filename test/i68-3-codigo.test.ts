@@ -52,6 +52,8 @@ const fakeFetch = async (url: string, init?: { method?: string; body?: string })
   if (p === `/repos/${REPO}/rulesets` && method === "POST") return ok({ id: 77, name: body.name }, 201);
   if (/\/rulesets\/\d+$/.test(p)) return method === "DELETE" ? ok(null, 204) : ok({ id: 77 });
   if (p.startsWith(`/repos/${REPO}/git/refs/heads/`) && method === "DELETE") return ok(null, 204);
+  if (p === `/repos/${REPO}/git/ref/heads/main` && method === "GET") return ok({ ref: "refs/heads/main", object: { sha: "abc123" } });
+  if (p === `/repos/${REPO}/git/refs` && method === "POST") return ok({ ref: body.ref }, 201);
   if (p.startsWith("/repos/acme/other")) return ok({ message: "Not Found" }, 404);
   return ok({ message: "Not Found" }, 404);
 };
@@ -223,6 +225,13 @@ describe("applying in order", () => {
     out = await applyChanges(db, "zigzag", { version: await version(), changes: [{ kind: "delete_branch", label: "x", branch: "feat/old" }] });
     caminoDeps.env = env;
     assert.equal(out.stopped?.error, "CAMINO_NO_GITHUB");
+  });
+
+  test("PLA-I91-2: a missing branch is created from another one's head, and says how to undo it", async () => {
+    const out = await applyChanges(db, "zigzag", { version: await version(), changes: [{ kind: "create_branch", label: "Crear la rama trabajo", branch: "trabajo", from: "main" }] });
+    assert.deepEqual(out.results.map((r) => [r.kind, r.ok, r.dest]), [["create_branch", true, "github"]]);
+    assert.deepEqual(calls.find((c) => c.method === "POST" && c.path === `/repos/${REPO}/git/refs`)!.body, { ref: "refs/heads/trabajo", sha: "abc123" });
+    assert.equal((await history()).at(-1)!.undo, "Borrar la rama trabajo en Repositorio y ramas");
   });
 
   test("turning a rule off deletes Plania's ruleset; the body carries the required checks", async () => {

@@ -112,7 +112,18 @@ export const Experto = ({ id, children, open, onToggle }: { id: string; children
   );
 };
 
-const FixButton = ({ fix, links, onRecheck, busy, kind = "secondary" }: { fix: Fix; links: CaminoLinks; onRecheck: () => void; busy: boolean; kind?: "primary" | "secondary" }) => {
+const FixButton = ({ fix, links, onRecheck, busy, kind = "secondary", cambios }: { fix: Fix; links: CaminoLinks; onRecheck: () => void; busy: boolean; kind?: "primary" | "secondary"; cambios?: Cambios }) => {
+  // PLA-I91-2: «Crear la rama» goes into the change set like every other change; «Aplicar» creates it on GitHub.
+  if (fix.act === "create-branch" && fix.branch && fix.from && cambios) {
+    const w = caminoWords().fix;
+    const key = `create:${fix.branch}`;
+    if (cambios.staged(key)) return <span className="cam-chip warn" data-fix="create-branch-staged">{w.staged}</span>;
+    return (
+      <Btn kind={kind} small className="cam-fix" onClick={() => cambios.stage({ key, change: { kind: "create_branch", label: w.createLabel(fix.branch!, fix.from!), branch: fix.branch!, from: fix.from! }, dest: "github", from: "—", to: fix.branch! })} data-fix="create-branch">
+        {fix.label}
+      </Btn>
+    );
+  }
   if (fix.go) return <Link className={`cor-btn ${kind} small cam-fix`} to={`${links.hrefOf(fix.go)}${fix.focus ? `#${fix.focus}` : ""}`} data-fix={fix.go}>{fix.label}</Link>;
   if (fix.ajustes) return <Link className={`cor-btn ${kind} small cam-fix`} to={links.ajustesHref(fix.ajustes)} data-fix={`ajustes:${fix.ajustes}`}>{fix.label}</Link>;
   return (
@@ -237,7 +248,7 @@ const LivePath = ({ r, F, links }: { r: CaminoRead; F: Finding[]; links: CaminoL
 };
 
 /** PLA-I91-2: a finding as a card: its weight, where it lives, what it is and the verb that fixes it. */
-const FindingCard = ({ f, first, where, links, onRecheck, busy }: { f: Finding; first: boolean; where: string; links: CaminoLinks; onRecheck: () => void; busy: boolean }) => {
+const FindingCard = ({ f, first, where, links, onRecheck, busy, cambios }: { f: Finding; first: boolean; where: string; links: CaminoLinks; onRecheck: () => void; busy: boolean; cambios: Cambios }) => {
   const w = caminoWords();
   return (
     <li className={cls("cam-fcard", f.sev)} data-finding={f.id} data-sev={f.sev}>
@@ -252,14 +263,14 @@ const FindingCard = ({ f, first, where, links, onRecheck, busy }: { f: Finding; 
       {f.detail && <span className="cam-fcard-d">{f.detail}</span>}
       {f.fix && (
         <span className="cam-fcard-a">
-          <FixButton fix={f.fix} links={links} onRecheck={onRecheck} busy={busy} kind={first ? "primary" : "secondary"} />
+          <FixButton fix={f.fix} links={links} onRecheck={onRecheck} busy={busy} kind={first ? "primary" : "secondary"} cambios={cambios} />
         </span>
       )}
     </li>
   );
 };
 
-const Resumen = ({ r, F, links, onRecheck, busy }: { r: CaminoRead; F: Finding[]; links: CaminoLinks; onRecheck: () => void; busy: boolean }) => {
+const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: Finding[]; links: CaminoLinks; onRecheck: () => void; busy: boolean; cambios: Cambios }) => {
   const w = caminoWords();
   const [all, setAll] = useState(false);
   const [good, setGood] = useState(false);
@@ -299,7 +310,7 @@ const Resumen = ({ r, F, links, onRecheck, busy }: { r: CaminoRead; F: Finding[]
         ) : (
           <ul className="cam-fgrid">
             {(all ? top : top.slice(0, 6)).map((f, i) => (
-              <FindingCard key={f.id} f={f} first={i === 0} where={whereOf(f.sec)} links={links} onRecheck={onRecheck} busy={busy} />
+              <FindingCard key={f.id} f={f} first={i === 0} where={whereOf(f.sec)} links={links} onRecheck={onRecheck} busy={busy} cambios={cambios} />
             ))}
           </ul>
         )}
@@ -771,7 +782,7 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
   const body = (() => {
     switch (current.id) {
       case "resumen":
-        return <Resumen r={r} F={F} links={links} onRecheck={onRecheck} busy={checking} />;
+        return <Resumen r={r} F={F} links={links} onRecheck={onRecheck} busy={checking} cambios={cambios} />;
       case "conn":
         return <Conexiones r={r} now={now} cambios={cambios} />;
       case "propuestas":

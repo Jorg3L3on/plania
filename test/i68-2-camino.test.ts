@@ -393,7 +393,7 @@ describe("findings", () => {
     const f = F.find((x) => x.id === "start-missing")!;
     assert.equal(f.sev, "bad");
     assert.equal(f.title, "La rama de trabajo trabajo no existe en GitHub");
-    assert.deepEqual([f.fix?.go, f.fix?.focus], ["codigo", "rama-de-trabajo"]);
+    assert.deepEqual([f.fix?.label, f.fix?.act, f.fix?.branch, f.fix?.from], ["Crear la rama", "create-branch", "trabajo", "sandbox"]);
     assert.equal(cam.findings(base({ settings: { start_branch: null, start_default: "trabajo", no_code: true } }), NOW, "es").find((x) => x.id === "start-missing"), undefined);
   });
 

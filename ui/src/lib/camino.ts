@@ -15,7 +15,8 @@ export type SectionId = "resumen" | "conn" | "propuestas" | "codigo" | "commits"
 /** A fix: open a section (go), read GitHub again (recheck), or open the project's Ajustes at a section (ajustes).
  * PLA-132: no finding sends the owner to Ajustes any more; the release step and the code live here. */
 // PLA-158 (F-25): focus is the part of the section to land on (an anchor in it, e.g. an environment's database).
-export type Fix = { label: string; go?: SectionId; act?: "recheck"; ajustes?: string; focus?: string };
+// PLA-I91-2: act "create-branch" stages a create_branch change (branch from `from`) in the change set.
+export type Fix = { label: string; go?: SectionId; act?: "recheck" | "create-branch"; ajustes?: string; focus?: string; branch?: string; from?: string };
 export type Finding = { id: string; sev: Sev; sec: SectionId; title: string; detail: string; fix: Fix | null };
 
 export const SEV_ORDER: Record<Sev, number> = { bad: 0, warn: 1, info: 2, ok: 3 };
@@ -186,6 +187,9 @@ export const CAMINO_WORDS = defineWords({
       ci: "Abrir Pruebas",
       deps: "Abrir Actualizaciones",
       alertsOn: "Encender alertas",
+      createBranch: "Crear la rama",
+      createLabel: (b: string, from: string) => "Crear la rama " + b + " desde " + from,
+      staged: "En tus cambios",
       alertsSee: "Ver las alertas",
       env: "Abrir el entorno",
       commits: "Elegir",
@@ -452,6 +456,9 @@ export const CAMINO_WORDS = defineWords({
       recheck: "Read again",
       ci: "Open Tests",
       alertsOn: "Turn on alerts",
+      createBranch: "Create the branch",
+      createLabel: (b: string, from: string) => "Create the branch " + b + " from " + from,
+      staged: "In your changes",
       alertsSee: "See the alerts",
       deps: "Open Updates",
       env: "Open the environment",
@@ -737,7 +744,7 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     if (integ && !names.includes(integ)) add("integ-missing", "warn", "codigo", w.f.integMissing(integ), { label: w.fix.code, go: "codigo" });
     // PLA-I91-2: every ticket's worktree is cut from origin/<working branch> (src/runner/start-branch.ts): without it Taller cannot start.
     const start = r.settings.no_code ? null : (r.settings.start_branch ?? r.settings.start_default ?? null);
-    if (start && !names.includes(start) && start !== integ) add("start-missing", "bad", "codigo", w.f.startMissing(start), { label: w.fix.code, go: "codigo", focus: "rama-de-trabajo" });
+    if (start && !names.includes(start) && start !== integ) add("start-missing", "bad", "codigo", w.f.startMissing(start), { label: w.fix.createBranch, act: "create-branch", branch: start, from: integ && names.includes(integ) ? integ : g.repo.default_branch, go: "codigo", focus: "rama-de-trabajo" });
 
     if (!g.workflows.length) add("no-workflows", "warn", "ci", w.f.noWorkflows, { label: w.fix.ci, go: "ci" });
     const seen = new Set(g.checks.map((x) => x.name));
