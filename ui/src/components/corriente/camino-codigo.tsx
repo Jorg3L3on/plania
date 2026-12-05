@@ -17,7 +17,6 @@ import { Tg } from "./camino-cambios";
 import { caminoKey } from "./camino-query";
 import type { Cambios } from "./camino-store";
 import { PrepararCodigo } from "./preparar-codigo";
-import "@/camino-secciones.css";
 
 /** PLA-132: «Preparar el código» reads the project's settings (as Ajustes did) and shows only what is left to do.
  * PLA-I91-3: only when it has a step the callout above does not already offer (folder or repository missing, or a

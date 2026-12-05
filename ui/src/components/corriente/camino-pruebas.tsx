@@ -4,7 +4,6 @@
 // set, checked by actionlint first. Exigir: required checks picked only from the names GitHub reported. Corridas: the
 // last runs, flaky ones, re-run what failed, minutes. Actualizaciones: the dependency bot, as a PR.
 import { useEffect, useState } from "react";
-import "@/camino-pruebas.css";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { AUTO_PATCH_YML, dependabotYml, depsFormOf, readDependabot, versionUpdatesOn, edits, fixEdit, flaky, minutesOf, newWorkflow, readWorkflow, requiredIn, runOf, UNSAFE_SCRIPT, warnings, type DepsForm, type Workflow } from "@/lib/camino-ci";
