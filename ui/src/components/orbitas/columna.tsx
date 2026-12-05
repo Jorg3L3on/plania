@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import type { Cosa } from "@/lib/cosas";
 import { tipoName } from "@/lib/cosas";
-import type { Orbitas, Paso, Punto } from "@/lib/orbitas";
+import type { Orbitas, Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { words } from "@/lib/i18n";
 import { ago } from "@/lib/time";
@@ -13,16 +13,6 @@ import { COLOR } from "./glifo";
 
 /** Te toca shows this many rows; the rest open in the list. */
 export const TOCA_ROWS = 3;
-/** The card lists this many steps around the current one; the done ones before it and the rest after are counted. */
-export const STEP_ROWS = 4;
-
-/** The steps the card lists: one done step before the current one, the current one and what follows, up to `rows`. */
-export function stepWindow(pasos: Paso[], rows = STEP_ROWS): { before: number; shown: Paso[]; after: number } {
-  const now = pasos.findIndex((s) => s.s !== "done");
-  const from = Math.max(0, Math.min((now < 0 ? pasos.length : now) - 1, pasos.length - rows));
-  const shown = pasos.slice(from, from + rows);
-  return { before: from, shown, after: pasos.length - from - shown.length };
-}
 
 export type ColumnaLinks = {
   /** Where a thing opens (its ficha), coming back to the Panel. */
@@ -38,6 +28,10 @@ export function Columna({
   now,
   links,
   actOf,
+  hot = null,
+  onHot,
+  salieron = true,
+  tocaRows = TOCA_ROWS,
 }: {
   o: Orbitas;
   selected: string | null;
@@ -46,10 +40,17 @@ export function Columna({
   links: ColumnaLinks;
   /** A thing's lever (components/corriente/palanca.tsx). `primary`: the screen's one filled button. */
   actOf?: (c: Cosa, primary: boolean) => ReactNode;
+  /** The glyph lit on the orbits; pointing at a row lights its glyph. */
+  hot?: string | null;
+  onHot?: (id: string | null) => void;
+  /** «Salieron» in the column (false when the Panel shows it beside the orbits). */
+  salieron?: boolean;
+  /** How many «Te toca» rows fit (fewer on a short window); the rest open in the list. */
+  tocaRows?: number;
 }) {
   const w = words(ORBITAS);
   const p = selected ? (o.byId.get(selected) ?? null) : null;
-  const rows = o.toca.slice(0, TOCA_ROWS);
+  const rows = o.toca.slice(0, tocaRows);
   return (
     <aside className="ob-col">
       {o.toca.length > 0 && (
@@ -60,8 +61,8 @@ export function Columna({
           </header>
           <ul>
             {rows.map((c, i) => (
-              <li key={`${c.key}-${i}`}>
-                <button type="button" className="ob-tt" onClick={() => onSelect(idOf(o, c))}>
+              <li key={`${c.key}-${i}`} className={hot && drawnOf(o, c) === hot ? "hot" : undefined} onMouseEnter={() => onHot?.(drawnOf(o, c))} onMouseLeave={() => onHot?.(null)}>
+                <button type="button" className="ob-tt" onClick={() => onSelect(idOf(o, c))} onFocus={() => onHot?.(drawnOf(o, c))} onBlur={() => onHot?.(null)}>
                   <b>{c.title}</b>
                   <span>{c.espera}</span>
                 </button>
@@ -69,44 +70,54 @@ export function Columna({
               </li>
             ))}
           </ul>
-          {o.toca.length > TOCA_ROWS && (
+          {o.toca.length > tocaRows && (
             <Link className="ob-more" to={links.todo}>
-              {w.tocaMore(o.toca.length - TOCA_ROWS)}
+              {w.tocaMore(o.toca.length - tocaRows)}
             </Link>
           )}
         </section>
       )}
 
-      {p ? <Picked p={p} now={now} links={links} actOf={actOf} onSelect={onSelect} o={o} /> : o.counts.total > 0 && <p className="ob-card hint">{w.nothingSel}</p>}
+      {p ? <Picked p={p} now={now} links={links} actOf={actOf} onSelect={onSelect} o={o} tocaRows={tocaRows} /> : o.counts.total > 0 && <p className="ob-card hint">{w.nothingSel}</p>}
 
-      <section className="ob-card out" aria-labelledby="ob-out-h">
-        <div className="ob-outn">
-          <h2 id="ob-out-h" className="ob-eye green">{w.salieron}</h2>
-          <b>{o.salieron.count}</b>
-        </div>
-        <div className="ob-bars" role="img" aria-label={`${w.weeks}: ${o.salieron.weeks.join(", ")}`}>
-          {o.salieron.weeks.map((n, i) => {
-            const max = Math.max(1, ...o.salieron.weeks);
-            return <i key={i} className={i === 7 ? "now" : ""} style={{ height: `${Math.max(8, (n / max) * 100)}%` }} />;
-          })}
-        </div>
-        <ul className="ob-last">
-          {o.salieron.last.map((x, i) => (
-            <li key={i}>
-              {x.title}
-              {x.at ? ` · ${ago(x.at, now)}` : ""}
-            </li>
-          ))}
-        </ul>
-      </section>
+      {salieron && <Salieron o={o} now={now} />}
     </aside>
   );
 }
 
 /** The glyph id of a thing (a thing listed twice gets a suffix in the model; the first is the one shown). */
+/** What went out: the count, eight weekly bars and the last two. */
+export function Salieron({ o, now, className = "" }: { o: Orbitas; now: number; className?: string }) {
+  const w = words(ORBITAS);
+  return (
+  <section className={`ob-card out ${className}`} aria-labelledby="ob-out-h">
+    <div className="ob-outn">
+      <h2 id="ob-out-h" className="ob-eye green">{w.salieron}</h2>
+      <b>{o.salieron.count}</b>
+    </div>
+    <div className="ob-bars" role="img" aria-label={`${w.weeks}: ${o.salieron.weeks.join(", ")}`}>
+      {o.salieron.weeks.map((n, i) => {
+        const max = Math.max(1, ...o.salieron.weeks);
+        return <i key={i} className={i === 7 ? "now" : ""} style={{ height: `${Math.max(8, (n / max) * 100)}%` }} />;
+      })}
+    </div>
+    <ul className="ob-last">
+      {o.salieron.last.map((x, i) => (
+        <li key={i}>
+          {x.title}
+          {x.at ? ` · ${ago(x.at, now)}` : ""}
+        </li>
+      ))}
+    </ul>
+  </section>
+  );
+}
+
+/** The glyph a thing is drawn as: its own, or the «+N» cluster it is folded into. */
+const drawnOf = (o: Orbitas, c: Cosa): string | null => o.puntos.find((p) => p.cosa === c || p.folded?.includes(c))?.id ?? null;
 const idOf = (o: Orbitas, c: Cosa): string => [...o.byId.values()].find((p) => p.cosa === c)?.id ?? c.key;
 
-function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; now: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
+function Picked({ p, o, now, links, actOf, onSelect, tocaRows }: { p: Punto; o: Orbitas; now: number; tocaRows: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
   const w = words(ORBITAS);
   const c = p.cosa;
   const color = COLOR[p.estado];
@@ -134,9 +145,11 @@ function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; n
     );
   }
   if (!c) return null;
-  const steps = stepWindow(p.pasos);
+  // The step under way and the one after it; the whole list is in the ficha.
+  const nowStep = p.pasos.find((x) => x.s === "now") ?? null;
+  const nextStep = p.pasos.find((x) => x.s === "next") ?? null;
   // An owner thing already shows its lever in «Te toca»; the card repeats it only for one past those rows.
-  const shownAbove = o.toca.slice(0, TOCA_ROWS).includes(c);
+  const shownAbove = o.toca.slice(0, tocaRows).includes(c);
   const lever = c.palanca && (p.estado === "stopped" || (p.estado === "owner" && !shownAbove)) ? actOf?.(c, false) : null;
   return (
     <section className="ob-card pick" aria-labelledby="ob-pick-h">
@@ -158,17 +171,21 @@ function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; n
           <span className="ob-eye dim">{w.ofSteps(p.done, p.total)}</span>
         </div>
       )}
-      {p.total > 1 && (
-        <ol className="ob-steps">
-          {steps.before > 0 && <li className="more">{w.stepsDone(steps.before)}</li>}
-          {steps.shown.map((s, i) => (
-            <li key={i} className={s.s} style={s.s === "now" ? chip : undefined}>
-              <i aria-hidden="true" />
-              <span>{s.title}</span>
-            </li>
-          ))}
-          {steps.after > 0 && <li className="more">{w.stepsMore(steps.after)}</li>}
-        </ol>
+      {p.total > 1 && (nowStep || nextStep) && (
+        <dl className="ob-nx">
+          {nowStep && (
+            <div className="now" style={chip}>
+              <dt>{w.stepNow}</dt>
+              <dd>{nowStep.title}</dd>
+            </div>
+          )}
+          {nextStep && (
+            <div>
+              <dt>{w.stepNext}</dt>
+              <dd>{nextStep.title}</dd>
+            </div>
+          )}
+        </dl>
       )}
       {lever && <div className="ob-lever">{lever}</div>}
       <footer>

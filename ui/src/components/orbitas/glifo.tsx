@@ -25,17 +25,28 @@ export function Glifo({
   p,
   x,
   y,
+  i = 0,
   selected,
+  hot = false,
+  peek = false,
   label,
   onPick,
   onKey,
+  onHot,
 }: {
   p: Punto;
   x: number;
   y: number;
+  /** Its place in the drawing order, for the entrance's small stagger. */
+  i?: number;
   selected: boolean;
-  /** Where its name sits, or null when there is no room for it. */
+  /** Lit from «Te toca» or by the pointer: a halo, the rest dim. */
+  hot?: boolean;
+  /** Its name floats above the others (shown only because it is hot). */
+  peek?: boolean;
+  /** Where its name sits, or null when it shows none. */
   label: LabelAt | null;
+  onHot?: (id: string | null) => void;
   onPick: (id: string) => void;
   onKey?: (e: KeyboardEvent<HTMLButtonElement>, id: string) => void;
 }) {
@@ -50,17 +61,20 @@ export function Glifo({
   const hollow = p.estado === "queued" || (p.forma === "idea" && p.estado !== "moving");
   const sub = subOf(p, w);
   const name = p.folded ? w.more(p.folded.length) : p.title;
-  const style = { left: x, top: y, width: s, height: s, "--c": color } as CSSProperties;
+  const style = { left: x, top: y, width: s, height: s, "--c": color, "--i": i } as CSSProperties;
   return (
     <button
       type="button"
-      className={["ob-g", lit ? "lit" : "", p.estado, selected ? "sel" : ""].filter(Boolean).join(" ")}
+      className={["ob-g", lit ? "lit" : "", p.estado, selected ? "sel" : "", hot ? "hot" : ""].filter(Boolean).join(" ")}
       style={style}
       aria-label={w.glyph(name, p.folded ? w.estados.queued : (sub || w.estados[p.estado]))}
       aria-pressed={selected}
       data-id={p.id}
       onClick={() => onPick(p.id)}
       onKeyDown={onKey ? (e) => onKey(e, p.id) : undefined}
+      onMouseEnter={onHot ? () => onHot(p.id) : undefined}
+      onFocus={onHot ? () => onHot(p.id) : undefined}
+      onBlur={onHot ? () => onHot(null) : undefined}
     >
       <svg aria-hidden="true" width={s} height={s} className="ob-gs">
         <path d={edge.next} className={dashed ? "nx dash" : "nx"} strokeWidth={stroke} />
@@ -70,7 +84,7 @@ export function Glifo({
       </svg>
       {(p.folded || p.estado === "stopped") && <span className="ob-gi" aria-hidden="true">{p.folded ? `+${p.folded.length}` : "!"}</span>}
       {label && (
-        <span className={`ob-gl ${label.at}`} aria-hidden="true">
+        <span className={`ob-gl ${label.at}${peek ? " peek" : ""}`} aria-hidden="true">
           <span className="n" style={{ maxWidth: label.w }}>{p.folded ? w.more(p.folded.length) : p.title}</span>
           {sub && <span className="s">{sub}</span>}
         </span>

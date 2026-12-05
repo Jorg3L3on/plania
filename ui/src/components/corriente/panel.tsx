@@ -12,9 +12,9 @@ import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
 import { RINGS, orbitasOf, type Orbitas } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
-import { Columna } from "../orbitas/columna";
+import { Columna, Salieron } from "../orbitas/columna";
 import { COLOR, subOf } from "../orbitas/glifo";
-import { Leyenda, STAGE, Sistema, useBox } from "../orbitas/sistema";
+import { Leyenda, REST_NAMES, STAGE, Sistema, useBox } from "../orbitas/sistema";
 import { useFicha } from "./listas";
 
 /** A window too narrow or too short for the orbits (a phone, a small tablet, a phone on its side): the Panel is the
@@ -53,7 +53,11 @@ const markOf = (p: OrgProject): string =>
 
 /** Room the sentence and the legend need beside the orbits, and the sentence's height above them, in px. */
 const SIDE_ROOM = 220;
+/** Where «Nombres» is remembered on this device. */
+const NAMES_KEY = "plania.orbitas.nombres";
 const HEAD_H = 84;
+/** Below this height of the orbits' area (a 720 px window) «Te toca» lists two rows, so the column fits. */
+const SHORT_H = 500;
 
 /** The sentence on top: what is under way, what waits on the owner (amber), what is stopped (red), and, PLA-I82-1,
  *  when the machine and not the project holds work. */
@@ -102,6 +106,7 @@ export const Panel = ({
   const cosas = useMemo(() => cosasOf({ p, decisions, ficha: f.data ?? null, companyPaused }), [p, decisions, f.data, companyPaused]);
   const paused = p.paused || companyPaused;
   const o = useMemo(() => orbitasOf(cosas, { now, paused }), [cosas, now, paused]);
+  const [howTo, setHowTo] = useState(false);
   const mark = markOf(p);
   const first = useRef(true);
   useEffect(() => {
@@ -127,6 +132,17 @@ export const Panel = ({
       },
       { replace: true },
     );
+  // Esc closes «Cómo leerlo» first.
+  useEffect(() => {
+    if (!howTo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      setHowTo(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [howTo]);
   // Esc lets go of a thing picked by hand first; only then is it the page's (out of the project).
   useEffect(() => {
     if (!asked) return;
@@ -145,6 +161,18 @@ export const Panel = ({
   }, [asked]);
 
   const narrow = useNarrow();
+  // The glyph lit by the pointer here or from a «Te toca» row; and «Nombres», remembered on this device.
+  const [hot, setHot] = useState<string | null>(null);
+  const [allNames, setAllNames] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(NAMES_KEY) === "1");
+  const toggleNames = () =>
+    setAllNames((v) => {
+      try {
+        localStorage.setItem(NAMES_KEY, v ? "0" : "1");
+      } catch {
+        // A browser that refuses storage keeps the choice for this visit only.
+      }
+      return !v;
+    });
   // The sentence and the legend sit in the stage's empty left corners when the orbits leave room for them there (a
   // wide window); otherwise the sentence goes above the orbits and the legend is left out.
   const [leftEl, leftRef] = useState<HTMLElement | null>(null);
@@ -159,6 +187,10 @@ export const Panel = ({
       now={now}
       links={{ open: links.open, todo: links.door("todo") }}
       actOf={actOf ? (c, primary) => actOf(c, primary && !paused, cosas) : undefined}
+      hot={hot}
+      onHot={setHot}
+      salieron={narrow || !beside}
+      tocaRows={!narrow && left.h < SHORT_H ? 2 : undefined}
     />
   );
 
@@ -172,7 +204,7 @@ export const Panel = ({
           {col}
           <nav className="ob-rings" aria-label={w.system}>
             {RINGS.map((r) => {
-              const here = [...o.dock.filter((x) => x.ring === r), ...o.puntos.filter((x) => x.ring === r).sort((a, b) => a.angle - b.angle)];
+              const here = o.puntos.filter((x) => x.ring === r).sort((a, b) => a.angle - b.angle);
               if (!here.length) return null;
               return (
                 <section key={r} aria-label={w.rings[r]}>
@@ -200,11 +232,29 @@ export const Panel = ({
           {!beside && <Head p={p} o={o} paused={paused} />}
           <div className="ob-box" data-abiertas={o.counts.total}>
             <div className="ob-stage" style={{ width: STAGE.w * scale, height: STAGE.h * scale }}>
-              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} />
+              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} allNames={allNames} />
             </div>
+            {o.counts.total > 0 && (
+              <div className="ob-tools">
+                <button type="button" className="ob-tool" aria-expanded={howTo} aria-controls="ob-howto" onClick={() => setHowTo((v) => !v)} data-control="orbitas-leyenda">
+                  {w.howTo}
+                </button>
+                {o.puntos.length > REST_NAMES && (
+                  <button type="button" className="ob-tool ob-names" aria-pressed={allNames} title={w.namesHint} onClick={toggleNames} data-control="orbitas-nombres">
+                    <i aria-hidden="true" />
+                    {w.names}
+                  </button>
+                )}
+                {howTo && (
+                  <div id="ob-howto" className="ob-howto">
+                    <Leyenda />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           {beside && <Head p={p} o={o} paused={paused} />}
-          {beside && o.counts.total > 0 && <Leyenda />}
+          {beside && <Salieron o={o} now={now} className="side" />}
         </div>
         {col}
       </div>

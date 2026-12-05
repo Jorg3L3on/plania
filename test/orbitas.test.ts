@@ -74,7 +74,7 @@ const read = (over: Record<string, unknown> = {}, paused = false) => {
   const cosas = cosasOf({ p, decisions, ficha }, "es");
   return { cosas, o: orb.orbitasOf(cosas, { now: NOW, paused, language: "es" }) };
 };
-const at = (o: any, key: string) => [...o.puntos, ...o.dock].find((p: any) => p.cosa?.key === key);
+const at = (o: any, key: string) => o.puntos.find((p: any) => p.cosa?.key === key);
 
 test("I90-1 #1: ring, angle, size, state and steps for each kind of thing", () => {
   const { o } = read();
@@ -112,22 +112,18 @@ test("I90-1 #1: ring, angle, size, state and steps for each kind of thing", () =
   assert.deepEqual(idea.pasos.map((x: any) => x.s), ["done", "done", "now", "next", "next"], "understood, researched, now in design");
   // The angle is how far inside its ring: an idea in design stands past the middle of the outer ring.
   assert.ok(idea.angle > 180 && idea.angle < 300, String(idea.angle));
-  for (const p of [...o.puntos, ...o.dock]) assert.ok(p.angle >= 0 && p.angle < 360, `${p.id} ${p.angle}`);
+  for (const p of o.puntos) assert.ok(p.angle >= 0 && p.angle < 360, `${p.id} ${p.angle}`);
 });
 
-test("I90-1 #2: what waits on the owner docks at Tú, in the list's own order, with its ghost on the ring", () => {
+test("I90-1 #2: what waits on the owner stays on its ring, in amber, and «Te toca» lists it in the list's own order", () => {
   const { cosas, o } = read();
   const toca = cosas.grupos.find((g: any) => g.grupo === "toca").cosas.map((c: any) => c.key);
   assert.deepEqual(o.toca.map((c: any) => c.key), toca);
-  assert.deepEqual(o.dock.map((p: any) => p.cosa.key), toca.slice(0, orb.DOCK_SLOTS));
-  o.dock.forEach((p: any, i: number) => {
-    assert.equal(p.slot, i);
-    assert.equal(p.estado, "owner");
-    assert.ok(typeof p.angle === "number");
-  });
-  assert.ok(o.dock.some((p: any) => p.cosa.key === "TND-I3"));
-  assert.ok(!o.puntos.some((p: any) => p.estado === "owner"), "a docked thing is not also on a ring");
-  assert.equal(o.first, o.dock[0].id, "the first owner thing is selected first");
+  const owner = o.puntos.filter((p: any) => p.estado === "owner");
+  assert.deepEqual(owner.map((p: any) => p.cosa.key).sort(), [...toca].sort(), "every owner thing is a glyph on its ring");
+  assert.ok(owner.some((p: any) => p.cosa.key === "TND-I3"));
+  for (const p of owner) assert.ok(orb.RINGS.includes(p.ring) && p.angle >= 0 && p.angle < 360);
+  assert.equal(o.first, owner.find((p: any) => p.cosa.key === toca[0]).id, "the first owner thing is first");
 });
 
 test("I90-1 #3: a crowded project folds past six per ring and no two glyphs on a ring touch", () => {
@@ -155,8 +151,8 @@ test("I90-1 #3: a crowded project folds past six per ring and no two glyphs on a
       assert.ok(gap + 0.5 >= (a.size + b.size) / 2, `${ring}: ${a.id} and ${b.id} are ${gap.toFixed(1)} px apart`);
     });
   }
-  // Everything open is somewhere: on a ring, in a cluster, at Tú or counted past it.
-  const shown = o.puntos.reduce((s: number, x: any) => s + (x.folded ? x.folded.length : 1), 0) + o.dock.length + o.dockMore;
+  // Everything open is somewhere: on a ring or in a cluster.
+  const shown = o.puntos.reduce((s: number, x: any) => s + (x.folded ? x.folded.length : 1), 0);
   assert.equal(shown, cosas.grupos.reduce((s: number, g: any) => s + g.cosas.length, 0));
 });
 
@@ -214,18 +210,3 @@ test("I90-1 #6: the glyph's geometry: one arc per step, gaps between them, a sha
   for (let i = 0; i < 2; i++) assert.ok(((items[i + 1]!.angle - items[i]!.angle + 360) % 360) * (circ / 360) >= orb.needOf(40, 40) - 0.5);
 });
 
-test("PLA-I90-5: the card lists a window of steps around the current one and counts the rest", async () => {
-  const { stepWindow, STEP_ROWS } = await load("components/orbitas/columna.tsx");
-  const steps = (done: number, total: number) => Array.from({ length: total }, (_, i) => ({ title: `Paso ${i + 1}`, s: i < done ? "done" : i === done ? "now" : "next" }));
-  // Twenty steps, nine done: one done step, the current one, two after; 8 done counted before, 10 after.
-  const w = stepWindow(steps(9, 20));
-  assert.equal(STEP_ROWS, 4);
-  assert.deepEqual(w.shown.map((s: { title: string }) => s.title), ["Paso 9", "Paso 10", "Paso 11", "Paso 12"]);
-  assert.deepEqual([w.before, w.after], [8, 8]);
-  // At the start nothing is hidden before; at the end the window holds the last steps.
-  assert.deepEqual([stepWindow(steps(0, 6)).before, stepWindow(steps(0, 6)).after], [0, 2]);
-  const end = stepWindow(steps(6, 6));
-  assert.deepEqual([end.before, end.shown.length, end.after], [2, 4, 0]);
-  // Three steps: all shown.
-  assert.deepEqual([stepWindow(steps(1, 3)).before, stepWindow(steps(1, 3)).shown.length], [0, 3]);
-});

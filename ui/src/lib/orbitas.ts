@@ -2,7 +2,8 @@
 // inner one is what is being built, tested or waits on the owner's approval («Ahora»), the middle one what is planned
 // or waits its turn («Siguiente»), the outer one requests and ideas still being thought («Ideas»). Closer to the centre
 // is closer to going out. The angle on a ring is how far the thing is inside that ring (12 o'clock = just entered,
-// clockwise). What waits on the owner leaves its orbit and docks at «Tú».
+// clockwise). What waits on the owner stays where its work is, in amber; «Te toca» beside the orbits is where it is
+// acted on (PLA-I90: the docking lines to a «Tú» port were noise, the owner asked for them gone).
 // Pure, so the tests call it without a browser. The things come from lib/cosas.ts, the read the list (Todo) uses, so
 // the Panel and the list can never disagree on what is open.
 import type { Cosa, Cosas, Hecha, TramoTono } from "./cosas";
@@ -29,7 +30,7 @@ export type Punto = {
   /** The thing itself; null on a cluster. */
   cosa: Cosa | null;
   ring: Ring;
-  /** Degrees clockwise from 12 o'clock, 0 to 360. For a docked thing, where its ghost stays on the ring. */
+  /** Degrees clockwise from 12 o'clock, 0 to 360. */
   angle: number;
   /** Diameter in px. */
   size: number;
@@ -45,8 +46,6 @@ export type Punto = {
   trail: number;
   /** Whole days a stopped thing has stood still; null on anything else. */
   stoppedDays: number | null;
-  /** Its place at «Tú» (0, 1, 2) when it waits on the owner; null otherwise. */
-  slot: number | null;
   /** The things folded into a cluster («+N»). */
   folded: Cosa[] | null;
 };
@@ -59,12 +58,8 @@ export type Frase = {
 };
 
 export type Orbitas = {
-  /** The glyphs on the rings (clusters included), docked things excluded. */
+  /** The glyphs on the rings, clusters included. */
   puntos: Punto[];
-  /** What waits on the owner, docked at «Tú», in the list's own order (Todo's «Te toca» group). */
-  dock: Punto[];
-  /** Owner things past the dock's slots: counted at «Tú», listed in «Te toca». */
-  dockMore: number;
   /** Every thing that waits on the owner, in the list's order. */
   toca: Cosa[];
   counts: { moving: number; owner: number; stopped: number; queued: number; ideas: number; total: number };
@@ -82,8 +77,6 @@ export type OrbitasOpts = { now: number; paused: boolean; language?: Language };
 
 /** At most this many glyphs on a ring; past it the rest fold into one «+N» glyph. */
 export const RING_CAP = 6;
-/** Slots at «Tú»; past them the dock shows a count. */
-export const DOCK_SLOTS = 3;
 /** Room between two glyphs on a ring beyond their own radii, so their names fit under them. */
 export const GAP = 36;
 const SIZE_MIN = 28;
@@ -249,20 +242,18 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
       done: pasos.filter((p) => p.s === "done").length,
       total: pasos.length,
       movedAt,
-      trail: paused || estado === "idea" || estado === "queued" ? 0 : trailOf(movedAt, now),
+      // A tail means work moving now: only what is being worked on draws one (the owner's amber ones did not read).
+      trail: paused || estado !== "moving" ? 0 : trailOf(movedAt, now),
       stoppedDays: estado === "stopped" && c.since ? Math.max(0, Math.floor((now - new Date(c.since).getTime()) / DAY)) : null,
-      slot: null,
       folded: null,
     };
   });
 
   const toca = all.filter((c) => c.grupo === "toca");
   const owner = puntos.filter((p) => p.estado === "owner");
-  owner.forEach((p, i) => (p.slot = i < DOCK_SLOTS ? i : null));
-  const dock = owner.filter((p) => p.slot !== null);
   const orbit: Punto[] = [];
   for (const ring of RINGS) {
-    let on = puntos.filter((p) => p.ring === ring && p.estado !== "owner");
+    let on = puntos.filter((p) => p.ring === ring);
     if (on.length > RING_CAP) {
       const ranked = [...on].sort((a, b) => KEEP[a.estado] - KEEP[b.estado] || (b.movedAt ?? "").localeCompare(a.movedAt ?? ""));
       const keep = new Set(ranked.slice(0, RING_CAP - 1));
@@ -283,8 +274,7 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
         movedAt: null,
         trail: 0,
         stoppedDays: null,
-        slot: null,
-        folded: folded.map((p) => p.cosa!),
+          folded: folded.map((p) => p.cosa!),
       });
     }
     spread(on, RADIUS[ring]);
@@ -303,7 +293,7 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
   };
   const frase: Frase = { main: all.length === 0 ? "empty" : paused ? "paused" : moving > 0 ? "moving" : "still", moving, owner: owner.length, stopped };
   const first = owner[0]?.id ?? puntos.find((p) => p.estado === "moving")?.id ?? orbit[0]?.id ?? null;
-  return { puntos: orbit, dock, dockMore: owner.length - dock.length, toca, counts, frase, core: paused ? 0 : moving, salieron: salieronOf(cosas.hecho, now), first, byId: new Map([...puntos, ...orbit].map((p) => [p.id, p])) };
+  return { puntos: orbit, toca, counts, frase, core: paused ? 0 : moving, salieron: salieronOf(cosas.hecho, now), first, byId: new Map([...puntos, ...orbit].map((p) => [p.id, p])) };
 }
 
 /** What went out: the count, how many a week over the last eight (oldest first), and the last two. Loose steps have
