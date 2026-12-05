@@ -10,6 +10,7 @@
 // screen's answer route (POST /api/projects/:slug/questions/:id/answer, which wakes the PO that asked).
 // PLA-I54-5: the detail's pictures come from task_images (src/pedidos/images.ts); the tab hangs each under the
 // owner's trail item it was sent with.
+import { ST } from "../state/status.js";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { isUnderstood } from "./understood.js";
 import type { Db } from "../db/client.js";
@@ -357,12 +358,12 @@ async function mark(db: Db, slug: string, key: string, type: string, want: (guar
 export const guardarPedido = (db: Db, slug: string, key: string) => mark(db, slug, key, GUARDADA, (g) => (g ? { error: "ALREADY_SAVED", status: 409, hint: say(PEDIDO_WORDS).alreadySaved } : null));
 export const restaurarPedido = (db: Db, slug: string, key: string) => mark(db, slug, key, RESTAURADA, (g) => (!g ? { error: "NOT_SAVED", status: 409, hint: say(PEDIDO_WORDS).notSaved } : null));
 
-export async function descartarPedido(db: Db, slug: string, key: string, reason?: string): Promise<{ key: string; status: "Won't do"; already?: true } | Refusal> {
+export async function descartarPedido(db: Db, slug: string, key: string, reason?: string): Promise<{ key: string; status: typeof ST.wontDo; already?: true } | Refusal> {
   const found = await ideaOf(db, slug, key, true);
   if ("error" in found) return found;
   // PLA-I88-7: a second Descartar (a double press, a list that had not caught up) finds it already discarded: that is
   // what was asked, so it answers so and writes nothing, instead of a refusal that read as «not discarded».
-  if (found.t.status === "Won't do") return { key, status: "Won't do", already: true };
+  if (found.t.status === ST.wontDo) return { key, status: ST.wontDo, already: true };
   const closed = open(found.t);
   if (closed) return closed;
   const note = say(PEDIDO_WORDS).droppedNote(reason?.trim() ?? "");

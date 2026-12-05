@@ -18,6 +18,7 @@
 // their stage and PR, and when it was published). The key may be an initiative's: the idea promoted to it answers;
 // an initiative no idea points at answers with empty stops and its `built`.
 // Nothing waits on an answer: without one the idea keeps going.
+import { ST } from "../state/status.js";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { UNDERSTOOD_MARK, isUnderstood } from "./understood.js";
 import { Hono } from "hono";
@@ -745,7 +746,7 @@ export async function ideaMarcos(db: Db, slug: string, key: string): Promise<{ k
   const found = await anyIdea(db, slug, key);
   if ("error" in found) return found;
   const { t } = found;
-  if (t.status === "Won't do") return { error: "IDEA_CLOSED", status: 409, hint: iw().closed };
+  if (t.status === ST.wontDo) return { error: "IDEA_CLOSED", status: 409, hint: iw().closed };
   const [design] = await db.select({ id: docs.id }).from(docs).where(and(eq(docs.taskId, t.id), sql`lower(${docs.title}) = 'design'`)).limit(1);
   if (!design) return { error: "NO_DESIGN", status: 409, hint: iw().noDesign };
   const [frame] = await db.select({ id: ideaFrames.id }).from(ideaFrames).where(eq(ideaFrames.taskId, t.id)).limit(1);
