@@ -96,6 +96,7 @@ export type ProbadorDeps = {
   cargarDatos?: typeof cargarDatos; // PLA-78
   apagarEntrega?: typeof apagarEntrega; // PLA-158
   waitMs?: number;
+  installMs?: number; // PLA-I87-11: the extra wait for a copy still starting (its install limit)
   pollMs?: number;
   returnToTaller?: boolean; // false: tests that only look at the state
   forHead?: string | null; // PLA-52: the PR head this retake is for (the sweep's)
@@ -110,6 +111,8 @@ export const timedOut = (error: string | null | undefined): boolean =>
   !!error && !crashed(error) && /no answer after \d+ s|no responde en |does not answer at /.test(error);
 
 const WAIT_MS = 240_000;
+// PLA-I87-11: the copy's own install limit (src/captures/prueba.ts), waited on top while the copy is still starting.
+const INSTALL_MS = 600_000;
 const POLL_MS = 1_000;
 export const MAX_ATTEMPTS = 2;
 const SYSTEM = { agent: "plania", session_id: "plania-probador" };
@@ -247,21 +250,31 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   try {
     await startEntrega(db, slug, { key: t.key, branch, head: deps.forHead ?? null });
   } catch (e) {
-    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps, false, lap);
+    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps, false, lap, true);
   }
   // PLA-I74-7: a slow project's copies get the time its check-up measured (and a minute to install and copy the base).
-  const until = Date.now() + (deps.waitMs ?? Math.max(WAIT_MS, (await measuredWaits(db, slug)).ready_ms + 60_000));
+  const wait = deps.waitMs ?? Math.max(WAIT_MS, (await measuredWaits(db, slug)).ready_ms + 60_000);
+  const until = Date.now() + wait;
+  // PLA-I87-11: a copy still starting is making progress: it stops itself at each step's own limit (the install's
+  // ten minutes, the measured time to answer). A delivery copy that had to install from scratch took six minutes and
+  // was called late at four while it was still installing. So past the measured wait, a copy still starting is
+  // waited for, up to the install's limit on top.
+  const cap = until + (deps.installMs ?? INSTALL_MS);
   const settled = (ph: string | undefined) => ph === "live" || ph === "failed";
+  const starting = (ph: string | undefined) => ph === "starting";
   for (;;) {
     const e = entregaRead(slug);
     const s = outside ? "live" : pruebaOf(slug)?.phase;
     if (settled(e?.phase) && settled(s)) break;
-    if (Date.now() > until) break;
+    if (Date.now() > cap) break;
+    if (Date.now() > until && !starting(e?.phase) && !starting(s)) break;
     await sleep(deps.pollMs ?? POLL_MS);
   }
   const e = entregaRead(slug);
   mark("copias");
-  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps, false, lap);
+  // PLA-I87-12: a copy that never answered with no error of its own is Plania's (the machine was slow), not the
+  // delivery's: the pass is retaken, the ticket stays In review.
+  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps, false, lap, !e?.error);
 
   // PLA-I74-10: the empty-state cases, before any row is loaded: what the app's migrations and defaults leave.
   let vacios: CaptureSummary | null = null;
@@ -403,7 +416,9 @@ async function markDiffs(db: Db, p: Project, t: Task, runId: string): Promise<vo
   }
 }
 
-async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[]): Promise<ProbadorState> {
+// ours (PLA-I87-12): the failure is Plania's or the machine's (its copy did not start, or never answered): the pass is
+// retaken by the sweep and the ticket is never sent back to Taller, which would rebuild a delivery that was fine.
+async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[], ours = false): Promise<ProbadorState> {
   const n = attempts + 1;
   await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}) });
   if (n >= MAX_ATTEMPTS) {
@@ -411,7 +426,7 @@ async function failed(db: Db, p: Project, t: Task, attempts: number, error: stri
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}) });
   }
   const state = await setState(db, t, { state: "fallo", attempts: n, error, commit: null });
-  if (deps.returnToTaller !== false && !(await returnToTaller(db, p, t, error))) {
+  if (!ours && deps.returnToTaller !== false && !(await returnToTaller(db, p, t, error))) {
     // PLA-52: it could not go back to Taller: the owner sees the card with the reason, never a hidden delivery.
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}) });
   }
