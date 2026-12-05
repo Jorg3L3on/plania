@@ -303,3 +303,29 @@ test("PLA-I74-8: a failed production build opens on Publicado with the host's lo
   const live = ficha({ ...detail("lista"), promoted_to: "MIA-I4", built: { ...built, steps: steps.map((s) => ({ ...s, status: "Released" })), published_at: "2026-11-17T21:00:00Z", deploy: null } });
   assert.match(live, /En producción · /);
 });
+
+test("PLA-I88-4: a promoted idea's address says it became the initiative, with a way to its own docs; others as before", () => {
+  const steps = [{ key: "MIA-I1-1", title: "Botón Cobrar", status: "In progress", phase: 1, etapa: "construyendo", pr: null }];
+  const built = { key: "MIA-I1", title: "Cobro", status: "Active", version: 3, done: 0, total: 1, can_close: false, steps, prs: [], published_at: null, evidence: [] };
+  const viaIdea = ficha({ ...detail("lista"), promoted_to: "MIA-I1", built });
+  assert.match(viaIdea, /data-idea-promovida="MIA-IDEA5"/);
+  assert.match(viaIdea, /Abriste la idea MIA-IDEA5: pasó a ser esta iniciativa, MIA-I1\./);
+  assert.match(viaIdea, /data-control="ficha-ver-idea"[^>]*>Ver lo que se escribió de la idea</);
+  assert.equal(fichaMod.becameLine({ key: "MIA-IDEA5", kind: "idea", built }), "Abriste la idea MIA-IDEA5: pasó a ser esta iniciativa, MIA-I1.");
+  // Opened through the initiative's own key, or an idea not promoted: no line.
+  assert.equal(fichaMod.becameLine({ key: "MIA-I1", kind: "initiative", built }), null);
+  assert.doesNotMatch(ficha(detail("plan")), /data-idea-promovida/);
+});
+
+test("PLA-I88-5: Diseño with no frames: an old design offers «Traer los marcos», a pressed one says Artist is on it, a new one keeps the notice", () => {
+  const old = ficha({ ...detail("diseno"), frames: [], frames_old: true });
+  assert.match(old, /data-marcos="antiguos"/);
+  assert.match(old, /se diseñó antes de que Plania guardara los marcos/);
+  assert.match(old, /data-control="ficha-traer-marcos"[^>]*>Traer los marcos</);
+  assert.doesNotMatch(old, /no subió los marcos/, "it does not blame Artist");
+  const asked = ficha({ ...detail("diseno"), frames: [], frames_old: true, frames_asked: true });
+  assert.match(asked, /data-marcos="pedidos"/);
+  assert.doesNotMatch(asked, /ficha-traer-marcos/);
+  const fresh = ficha({ ...detail("diseno"), frames: [] });
+  assert.match(fresh, /Artist escribió el doc pero no subió los marcos/);
+});

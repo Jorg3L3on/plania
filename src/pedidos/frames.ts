@@ -23,6 +23,14 @@ import { defaultFolders } from "../folders.js";
 
 export const MAX_FRAMES = 40;
 export const FRAMES_ATTACHED = "frames.attached";
+// PLA-I88-5: frames reached Plania on 2026-11-17 (PLA-I61-2): a Design doc written before then was never asked for
+// frames, and attach_frames did not exist, so its idea has none through no fault of Artist's.
+export const FRAMES_SINCE = new Date("2026-11-17T07:20:00Z");
+// The owner's «Traer los marcos»: Artist exports the frames of a canvas it already drew, nothing else.
+export const FRAMES_ASKED = "idea.marcos";
+export const FRAMES_ONLY = "frames only:";
+export const framesOnlyReason = (key: string): string =>
+  `${FRAMES_ONLY} the owner asked for the frames of a design you already made. The canvas is under ${canvasesRoot()}/${key}/ (one tall image or an HTML page). Export one PNG per frame from it and call attach_frames (key ${key}) with each frame's id, name, group, hace and porque. Do not redraw it, do not call deliver_stage, and do not change the stage or the Design doc. If the canvas folder is missing, say so in a note on the idea and stop`;
 
 export const canvasesRoot = (): string => process.env.PLANIA_CANVASES_ROOT || defaultFolders(os.homedir()).canvases;
 

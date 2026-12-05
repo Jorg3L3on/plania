@@ -339,6 +339,27 @@ test("I84-4 check 2: a pass where old passes, or new fails, gives no clip; with 
   await q(`update tasks set muestra = $2::jsonb where id = $1`, [tid, JSON.stringify(MUESTRA)]);
 });
 
+test("PLA-I88-9: the views finish brings are photographed though the step had none yet; a proven behaviour with no clip says why", async () => {
+  // The step has no views stored: finish writes them after its pass (src/mcp/agent-surface.ts), so it hands them over.
+  await q(`update tasks set muestra = null where id = $1`, [tid]);
+  const fresh = await behaviourWithScenario("Cuando yo pago, veo el recibo");
+  shots = [];
+  shotsFor = { old: [RED], new: [GREEN] };
+  await checks.runScenarioChecks(db, { project: "tienda", key: KEY, versions: ["old", "new"], muestra: MUESTRA as never });
+  assert.deepEqual(shots.map((s) => [s.version, s.paths]), [["old", ["/recibo"]], ["new", ["/recibo"]]], "frames through the views finish brought");
+  assert.equal((await q(`select id from scenario_clips where scenario_id = $1`, [fresh.scenario])).length, 1, "the clip is made");
+  // Proven, views stored, but the pictures could not be taken: the card says so instead of nothing.
+  await q(`update behaviours set state = 'retired' where id = $1`, [fresh.behaviour]);
+  await q(`update tasks set muestra = $2::jsonb where id = $1`, [tid, JSON.stringify(MUESTRA)]);
+  const dark = await behaviourWithScenario("Cuando yo imprimo, veo la vista previa");
+  shotsFor = { old: [], new: [] };
+  await pass();
+  assert.equal((await q(`select id from scenario_clips where scenario_id = $1`, [dark.scenario])).length, 0);
+  const read = await readClips();
+  assert.deepEqual(read.missing, [{ behaviour_id: dark.behaviour, caption: "Cuando yo imprimo, veo la vista previa", reason: "not_taken" }]);
+  await q(`update behaviours set state = 'retired' where id = $1`, [dark.behaviour]);
+});
+
 test("I84-4 check 2: old measured earlier (the background pass) is photographed again on the copy without running its check, so the clip still comes", async () => {
   const late = await behaviourWithScenario("Cuando yo descargo el recibo, veo un PDF", ["Abrir /pedidos"]);
   setDeps(false);

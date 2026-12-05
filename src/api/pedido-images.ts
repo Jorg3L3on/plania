@@ -1,7 +1,7 @@
 // PLA-I54-2: pictures on a request (src/pedidos/images.ts). The owner's session cookie only, like the other company
 // routes: a Bearer (any agent token) is 403 even with a cookie, no cookie is 401. No MCP tool writes these.
 //   POST   /api/company/projects/:slug/tasks/:key/images      one picture: the raw bytes (Content-Type image/*) or
-//          multipart with one file field. PNG, JPEG or WebP by its first bytes; 5 MB; 6 per request.
+//          multipart with one file field. PNG, JPEG or WebP by its first bytes; 5 MB; no count per request (PLA-I88-13).
 //          → 201 {image} (200 when the same picture was already there); 400/404/409/413/415 {error, message}
 //   GET    /api/company/projects/:slug/tasks/:key/images      → {images: [{id, url, mime, bytes, width, height, created_at}]}
 //   GET    /api/company/projects/:slug/tasks/:key/images/:id  the bytes, private cache

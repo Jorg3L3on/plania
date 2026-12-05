@@ -320,8 +320,13 @@ export function desired(state: LoopState): Want[] {
     } else if (t.kind === "idea" && t.status === ST.open && !t.promotedTo) {
       const role = STAGE_OWNER[t.stage ?? ""] ?? null;
       const owner = t.owner ? ix.agents.get(t.owner) : undefined;
-      // The owner's «Constrúyelo» waits for the PO that owns the idea until the idea is promoted.
-      if (t.buildAskedAt != null && owner?.role === "product-owner") want(owner, t.projectId, t.key, "build-asked", t.buildAskedAt);
+      // The owner's «Constrúyelo» waits for the PO that owns the idea until the idea is promoted. PLA-I88-2: an order
+      // given before Lista is wanted again once the idea reaches Lista: a PO run in an earlier stage answered it by
+      // finishing that stage and stopping, and Lista has no stage owner to wake anyone.
+      if (t.buildAskedAt != null && owner?.role === "product-owner") {
+        const since = t.stage === "ready" && t.stageAt != null ? Math.max(t.buildAskedAt, t.stageAt) : t.buildAskedAt;
+        want(owner, t.projectId, t.key, "build-asked", since);
+      }
       if (role) {
         // Stage idea is the PO's only for an owner's idea it owns (PLA-I54-1); every other stage wants its owner.
         if (t.stage === "idea" && !(t.origin === "owner" && owner?.role === "product-owner")) continue;

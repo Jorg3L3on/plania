@@ -214,9 +214,12 @@ async function logPass(db: Db, p: Project, t: Task, sum: VersionSummary): Promis
 /** One pass of a ticket's hidden checks on the versions asked, in order. Never throws for a pass that could not run:
  * the summary's reason says why (versions_unknown, no_scenarios, no_wall, no_database, incomplete, or the world's own
  * reasons: world_busy, machine_short, copy_failed...). */
-export async function runScenarioChecks(db: Db, input: { project: string; key: string; versions: ScenarioVersion[] }): Promise<PassSummary> {
+// PLA-I88-9: muestra, the delivery's views finish is about to record (it writes them after the pass): the clip's frames
+// are taken through them, not through the views the step had before (none, on a first delivery).
+export async function runScenarioChecks(db: Db, input: { project: string; key: string; versions: ScenarioVersion[]; muestra?: Task["muestra"] }): Promise<PassSummary> {
   const p = await findProject(db, input.project);
-  const t = await requireTask(db, p.id, input.key);
+  const stored = await requireTask(db, p.id, input.key);
+  const t = input.muestra ? { ...stored, muestra: input.muestra } : stored;
   if (!worldOn(p.settings)) return { key: t.key, versions: [], reason: "world_off" };
   return inHeavyLane(async () => {
     const vers = await (deps.versions ?? changeVersions)(p, t);
@@ -344,12 +347,12 @@ export function checkInBackground(db: Db, project: Pick<Project, "slug" | "setti
 /** finish's part (src/mcp/agent-surface.ts): with the world on and approved behaviours, an agent's finish runs the
  * pass on old and new before its write, then reads the versions the proof is held to. Undefined when nothing applies
  * (the owner's moves, the world off, no approved behaviour): finish is then exactly what it was. */
-export async function worldCheck(db: Db, p: Project, key: string, ctx: Ctx): Promise<WorldProof | undefined> {
+export async function worldCheck(db: Db, p: Project, key: string, ctx: Ctx, muestra?: Task["muestra"]): Promise<WorldProof | undefined> {
   if (ctx.human || ctx.system || !worldOn(p.settings)) return undefined;
   const t = await requireTask(db, p.id, key);
   const [approved] = await db.select({ id: behaviours.id }).from(behaviours).where(and(eq(behaviours.taskId, t.id), eq(behaviours.state, "approved"))).limit(1);
   if (!approved) return undefined;
-  const pass = await runScenarioChecks(db, { project: p.slug, key: t.key, versions: ["old", "new"] });
+  const pass = await runScenarioChecks(db, { project: p.slug, key: t.key, versions: ["old", "new"], ...(muestra ? { muestra } : {}) });
   const versions = await (deps.versions ?? changeVersions)(p, t).catch(() => null);
   const totals = pass.versions.reduce((a, v) => ({ ran: a.ran + v.ran, passed: a.passed + v.passed, failed: a.failed + v.failed, errors: a.errors + v.errors }), { ran: 0, passed: 0, failed: 0, errors: 0 });
   return { versions, checks: { ...totals, ...(pass.reason ? { reason: pass.reason } : {}) } };

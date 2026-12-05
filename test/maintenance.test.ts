@@ -398,6 +398,18 @@ test("the owner writes simulated users for a part of the map; agents and bad bod
   assert.equal((await http("POST", "/api/projects/cuida/simulated-users/00000000-0000-4000-8000-000000000009/retire")).status, 404);
 });
 
+test("PLA-I88-14: a project stores 100 simulated users (no count cap)", async () => {
+  const made: string[] = [];
+  for (let i = 0; i < 99; i++) {
+    const r = await http("POST", "/api/projects/cuida/simulated-users", { part_id: partId, goal: `Meta de prueba ${i}`, steps: ["Abrir la página de inicio"] });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    made.push(r.json.id);
+  }
+  assert.equal((await http("GET", "/api/projects/cuida/simulated-users")).json.users.length, 100);
+  // Back to the one the next tests expect.
+  for (const id of made) assert.equal((await http("POST", `/api/projects/cuida/simulated-users/${id}/retire`)).status, 200);
+});
+
 test("check 2: no simulated user starts by day, on battery, with the share used, with the window at its limit or unknown, or while a mission could use the plan", async () => {
   const copyUrl = async () => COPY;
   const tick = (at = new Date()) => people.peopleTick(db, at, { copyUrl, machine: ROOMY });

@@ -130,10 +130,23 @@ test("I62-2: ideas by stage, pasos by their board stage, agents on what they wor
   assert.deepEqual(stream.COLUMNS.map((c: string) => l.cells[c].length), [1, 1, 1, 1, 2, 1, 2]);
   assert.equal(l.cells.lista.find((w: { key: string }) => w.key === "FIL-41").grey, true, "a paso waiting on a teammate is grey");
   assert.equal(l.cells.revision.find((w: { key: string }) => w.key === "FIL-30").grey, true, "waiting for publication is grey");
-  assert.deepEqual(l.agents, [{ agent: "taller-filmia", seat: "Taller", key: "FIL-42", doing: "Pruebas de subida", col: "construccion" }]);
+  assert.deepEqual(l.agents, [{ agent: "taller-filmia", seat: "Taller", key: "FIL-42", doing: "Pruebas de subida", col: "construccion", activity: null }]);
   assert.deepEqual(l.you.map((y: { col: string; verb: string }) => [y.col, y.verb]), [["revision", "Aceptar FIL-35"], ["investigacion", "Responder"]]);
   assert.equal(l.pace, "live");
   assert.equal(l.next, "FIL-42");
+});
+
+test("PLA-I88-8: Compañía's lane says what Taller is doing when the step's stage carries it", () => {
+  const building = { ...tk("FIL-42", "construyendo"), etapa: { ...etapa("construyendo"), doing: { doing: "tests", attempt: 2 } } };
+  const p = project("filmia", {
+    team: [member("taller-filmia", "taller", "running", { ticket: "FIL-42", title: "Pruebas de subida" })],
+    tablero: { initiatives: [{ key: "FIL-I1", title: "x", status: "Active", done: 0, total: 1, tickets: [building] }], loose: [], loose_done: 0 },
+  });
+  const l = stream.laneOf(p, summary("filmia", []), [], false, "es");
+  assert.equal(l.agents[0].activity, "Corriendo las pruebas (2.º intento)");
+  assert.equal(stream.laneOf(p, summary("filmia", []), [], false, "en").agents[0].activity, "Running the tests (attempt 2)");
+  const src = readFileSync(new URL("../ui/src/components/corriente/stream.tsx", import.meta.url), "utf8");
+  assert.match(src, /data-actividad=\{lane\.slug\}>\s*\{lane\.agents\[0\]\.activity\}/);
 });
 
 test("I62-2: with no board the status places the pasos; a paused project is off with no agents; why nobody works", () => {
@@ -311,13 +324,14 @@ const images = await load("components/corriente/images.tsx");
 
 // PLA-I64-7: the Pedidos tab is retired; a pedido is a row of the list (test/i64-cosas.test.ts).
 
-test("I62-5: pictures: type, size and the limit of six, said once", () => {
+test("I62-5: pictures: type and size, said once; no count per request (PLA-I88-13)", () => {
   const f = (type: string, size = 10) => ({ type, size, name: "x" }) as unknown as File;
   const png = f("image/png");
-  assert.deepEqual(images.pickImages([png, f("image/gif")], [], 6), { files: [png], error: "Solo se aceptan imágenes PNG, JPEG o WebP." });
-  assert.equal(images.pickImages([f("image/png", 6 * 1024 * 1024)], [], 6).error, "Esa imagen pesa más de 5 MB.");
-  const six = Array.from({ length: 6 }, () => f("image/png"));
-  assert.match(images.pickImages([f("image/webp")], six, 6).error, /hasta 6 imágenes/);
+  assert.deepEqual(images.pickImages([png, f("image/gif")], []), { files: [png], error: "Solo se aceptan imágenes PNG, JPEG o WebP." });
+  assert.equal(images.pickImages([f("image/png", 6 * 1024 * 1024)], []).error, "Esa imagen pesa más de 5 MB.");
+  const nineteen = Array.from({ length: 19 }, () => f("image/png"));
+  const twenty = images.pickImages([f("image/webp")], nineteen);
+  assert.deepEqual([twenty.files.length, twenty.error], [20, null]);
   assert.equal(stream.projectOfKey("MIA-IDEA9", [summary("mianovia", [ticket("MIA-1", "Done")]), summary("filmia", [ticket("FIL-1", "Done")])]), "mianovia");
   assert.equal(stream.projectOfKey("ZZZ-1", []), null);
 });
@@ -433,4 +447,30 @@ test("PLA-59/I66-1: a project's logo is its real logo when Plania has one; witho
   const none = withLogo(h(parts.Logo, { slug: "otra", title: "Otra", size: "sm" }));
   assert.match(none, /class="[^"]*cor-logo sm"/);
   assert.match(none, /<text[^>]*>O<\/text>/);
+});
+
+test("PLA-I88-3: Te toca asks for the goal of a live project whose PO has none, and drops it once set", () => {
+  const po = [member("po-filmia", "product-owner")];
+  const company = (projects: unknown[]) => ({ projects, brief: null, asistente: { thread_id: "t", state: "idle" } });
+  const { acts } = fakeActs();
+  const render = (projects: unknown[]) => html(h(toca.TeToca, { company: company(projects), decisions: [], focus: null, now: 0, timeZone: "UTC", acts, links: { ...pendLinks, consulta: () => "/c" }, onFocus: () => {}, askTo: "/pedir", onFijar: () => {} }));
+  const none = render([project("filmia", { team: po }), project("micasa", { team: po, paused: true }), project("zigzag", { team: [] })]);
+  assert.match(none, /data-sin-meta="1"/);
+  assert.match(none, /Fijar la meta de Filmia/);
+  assert.match(none, /data-action="fijar-meta"/);
+  assert.match(none, /Una cosa espera tu decisión\./);
+  assert.doesNotMatch(none, /data-toca-empty/, "no «Nada te espera» while a goal is missing");
+  assert.doesNotMatch(none, /Micasa|Zigzag/, "a paused project and one with no PO are not asked");
+  const set = render([project("filmia", { team: po, goal: "Lanzar la beta" })]);
+  assert.doesNotMatch(set, /data-sin-meta/);
+  assert.match(set, /data-toca-empty/);
+  assert.equal(toca.tocaHeadline([], "es", 2), "Dos cosas esperan tu decisión.");
+});
+
+test("PLA-I88-6: a queued question says it waits, with the hold when known; only a running one says the PO reads", async () => {
+  const pedir = await load("components/corriente/pedir.tsx");
+  assert.equal(pedir.consultaLine({ state: "cola", held: null, answer: null }), "le llegó tu pregunta; empieza en cuanto termine lo que corre");
+  assert.equal(pedir.consultaLine({ state: "cola", held: "Espera a que termine la corrida del PO", answer: null }), "en cola: espera a que termine la corrida del PO");
+  assert.equal(pedir.consultaLine({ state: "leyendo", held: null, answer: null }), "lee el código…");
+  assert.doesNotMatch(pedir.consultaLine({ state: "cola", held: null, answer: null }), /lee|leyendo/);
 });

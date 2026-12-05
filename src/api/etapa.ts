@@ -47,6 +47,7 @@ import { projectTurns } from "../state/turn-facts.js";
 import type { TurnOrNobody } from "../state/turn.js";
 import { entregasRotas, type EntregaRota } from "./entrega-rota.js";
 import { waitsOnSteps } from "../mcp/order-steps.js";
+import { runActivity, type RunActivity } from "../runner/activity.js";
 
 export const ETAPAS = ["despues", "lista", "en_espera", "pospuesto", "bloqueado", "construyendo", "devuelto", "sin_dueno", "en_qa", "en_revision", "te_toca", "integrado", "publicado", "hecho"] as const;
 export type EtapaId = (typeof ETAPAS)[number];
@@ -67,6 +68,9 @@ export type Etapa = {
   ci: Ci | null;
   // One sentence in Spanish when the stage needs a why (bloqueado, en_espera, devuelto, sin_dueno, te_toca…).
   reason: string | null;
+  // PLA-I88-8: while a builder's run works it (construyendo, devuelto), what the run is doing now, read from its stream;
+  // absent when unknown. A sub-state: the stage stays the same.
+  doing?: RunActivity;
 };
 
 const OPEN_INITIATIVE = ["Planning", "Active", "Shipping", "On hold"];
@@ -79,7 +83,7 @@ export type EtapaFacts = {
   owner: Holder;
   lease: { holder: Holder; since: Date | null; until: Date | null } | null;
   // A running agent_run on this ticket.
-  run: { holder: Holder; since: Date | null } | null;
+  run: { holder: Holder; since: Date | null; doing?: RunActivity | null } | null;
   qa: {
     applies: boolean;
     lane: { status: string; returned: boolean; attempt: number; commit: string | null; createdAt: Date; startedAt: Date | null; endedAt: Date | null } | null;
@@ -168,6 +172,8 @@ const ciOf = (pr: EtapaFacts["pr"]): Ci | null => {
   return c === "pending" || c === "success" || c === "failure" || c === "none" ? c : "none";
 };
 
+const doingOf = (f: EtapaFacts): Pick<Etapa, "doing"> => (f.run?.doing ? { doing: f.run.doing } : {});
+
 /** PLA-187: the step's PR merged after the step's last status change. */
 export const mergedSinceMove = (f: Pick<EtapaFacts, "pr" | "statusChangedAt">): boolean =>
   f.pr?.state === "merged" && !!f.pr.mergedAt && (!f.statusChangedAt || f.pr.mergedAt.getTime() > f.statusChangedAt.getTime());
@@ -227,9 +233,9 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
     return make("sin_dueno", { since: iso(f.lease?.until) ?? at, reason: sentBack ? ew().returnedLapsed : ew().nobody });
   }
   if (sentBack && (f.status === "Ready" || worker)) {
-    return make("devuelto", { holder: worker?.holder ?? f.owner, live: !!worker, since: worker?.since ?? sentAt, reason: worker ? null : ew().returned });
+    return make("devuelto", { holder: worker?.holder ?? f.owner, live: !!worker, since: worker?.since ?? sentAt, reason: worker ? null : ew().returned, ...doingOf(f) });
   }
-  if (worker) return make("construyendo", { holder: worker.holder, live: true, since: worker.since });
+  if (worker) return make("construyendo", { holder: worker.holder, live: true, since: worker.since, ...doingOf(f) });
   // PLA-187: a Ready or Backlog step whose PR merged after its last move is shipped work the poller is about to move
   // (jobs/github.ts mergeLateReviews, the same rule): it reads as merged, not as queued. A merge from before that move
   // is old work the step was reopened from, so the step still counts.
@@ -378,7 +384,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
 
   const runs = (
     await db.execute(sql`
-      select distinct on (r.task_key) r.task_key, r.role, r.started_at, a.slug
+      select distinct on (r.task_key) r.id, r.task_key, r.role, r.started_at, a.slug
       from ${agentRuns} r join ${agents} a on a.id = r.agent_id
       where r.project_id = ${p.id} and r.status = 'running' and r.task_key is not null
       order by r.task_key, r.started_at desc nulls last`)
@@ -492,7 +498,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
       statusChangedAt: t.statusChangedAt ?? t.createdAt,
       owner,
       lease: actor && t.leaseUntil && !(isRunSession(actor.session_id) && !liveSessions.has(actor.session_id)) ? { holder: leaseAgent ? { agent: leaseAgent.slug, role: roleOf(leaseAgent) ?? leaseAgent.role } : { agent: actor.agent, role: owner.role }, since: t.claimedAt ?? null, until: t.leaseUntil } : null,
-      run: run ? { holder: { agent: String(run.slug), role: String(run.role) }, since: date(run.started_at) } : null,
+      run: run ? { holder: { agent: String(run.slug), role: String(run.role) }, since: date(run.started_at), doing: runActivity(String(run.id)) } : null,
       qa: {
         applies: qaOn && qaTicket(t),
         lane: lane

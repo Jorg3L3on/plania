@@ -25,7 +25,7 @@ import { irHref } from "@/components/listo";
 import { listoGrupos, listoIrA, listoSeccionWords } from "@/lib/listo";
 import { opcionalesDe, porHacer } from "@/lib/ajustes-opcionales";
 import { META_MAX, NOMBRE_MAX, agregarError, agregarWords, codigoOpciones } from "@/lib/nuevo-proyecto";
-import { PASOS_ASISTENTE, aReanudar, alcanzable, asistenteHecho, pasoInicial, pasosDe, pedidoSugerido, primeraEntregaWords, puedeSeguir, requisitosFase, type GuiaRead, type PasoAsistente, type RequisitosFase } from "@/lib/primera-entrega";
+import { PASOS_ASISTENTE, aReanudar, alcanzable, asistenteHecho, pasoInicial, pasosDe, pedidoSugerido, primeraEntregaWords, puedeEnviar, puedeSeguir, requisitosFase, type GuiaRead, type PasoAsistente, type RequisitosFase } from "@/lib/primera-entrega";
 import { hueOf, seatName } from "@/lib/corriente";
 import { cn } from "@/lib/utils";
 import styles from "./guia-wizard.module.css";
@@ -670,8 +670,8 @@ function LoQueSigue({ en }: { en: -1 | 0 | 1 }) {
  * failed start never reads as Activo. Once the task is sent the step stays open on «Tu tarea va en camino»: the PO's
  * real state and the beats ahead, until the owner closes it.
  */
-function PasoIniciar(props: { r: GuiaRead; pedido: string; setPedido: (v: string) => void; busy: boolean }) {
-  const { r, pedido, setPedido, busy } = props;
+function PasoIniciar(props: { r: GuiaRead; pedido: string; setPedido: (v: string) => void; meta: string; setMeta: (v: string) => void; busy: boolean }) {
+  const { r, pedido, setPedido, meta, setMeta, busy } = props;
   const w = primeraEntregaWords().asistente;
   const reducido = useReducedMotion() ?? false;
   const s = swap(reducido);
@@ -779,6 +779,14 @@ function PasoIniciar(props: { r: GuiaRead; pedido: string; setPedido: (v: string
             <p className={cn("flex min-h-8 items-center font-display font-bold tracking-tight transition-colors duration-300", !activo && "text-muted-foreground")}>{w.tareaTitulo}</p>
             {activo ? (
               <div className={cn("grid gap-2", styles.aparece)}>
+                {/* PLA-I88-3: no goal yet: its one sentence comes first, saved with the task (the Panel's «Fijar meta» route). */}
+                {r.sin_meta && (
+                  <div className="grid gap-1.5" data-pide-meta>
+                    <Label htmlFor="guia-meta-proyecto">{w.metaTitulo}</Label>
+                    <p className="text-sm text-muted-foreground">{w.metaCuerpo}</p>
+                    <Input id="guia-meta-proyecto" value={meta} maxLength={240} disabled={busy} onChange={(e) => setMeta(e.target.value)} data-campo="meta-proyecto" />
+                  </div>
+                )}
                 <p className="text-sm text-muted-foreground">{w.tareaCuerpo}</p>
                 <Label htmlFor="guia-pedido" className="sr-only">
                   {w.tareaTitulo}
@@ -796,6 +804,8 @@ function PasoIniciar(props: { r: GuiaRead; pedido: string; setPedido: (v: string
   );
 }
 
+const META_FALLO = "guia-meta-fallo";
+
 export function GuiaWizard({ r, open, onOpenChange }: { r: GuiaRead; open: boolean; onOpenChange: (open: boolean) => void }) {
   const client = useQueryClient();
   const w = primeraEntregaWords();
@@ -803,6 +813,7 @@ export function GuiaWizard({ r, open, onOpenChange }: { r: GuiaRead; open: boole
   const [actual, setActual] = useState(() => pasoInicial(pasos));
   const agregar = useAgregarProyecto();
   const [pedido, setPedido] = useState(() => pedidoSugerido());
+  const [meta, setMeta] = useState("");
   const reducido = useReducedMotion() ?? false;
   const cuerpo = useRef<HTMLDivElement>(null);
   const principal = useRef<HTMLButtonElement>(null);
@@ -857,8 +868,14 @@ export function GuiaWizard({ r, open, onOpenChange }: { r: GuiaRead; open: boole
     onSuccess: () => refrescar(),
   });
   const pedir = useMutation({
-    mutationFn: (slug: string) => api.askProject(slug, { text: pedido.trim(), mode: "ya" }),
-    onError: () => toast.error(w.asistente.pedidoFallo),
+    mutationFn: async (slug: string) => {
+      // PLA-I88-3: the goal first (the same route as the Panel's «Fijar meta»), so the PO can start on the task.
+      if (r.sin_meta) await api.createGoal({ project: slug, title: meta.trim(), why: "", status: "active", target_on: null }).catch(() => {
+        throw new Error(META_FALLO);
+      });
+      return api.askProject(slug, { text: pedido.trim(), mode: "ya" });
+    },
+    onError: (e) => toast.error(e instanceof Error && e.message === META_FALLO ? w.asistente.metaFallo : w.asistente.pedidoFallo),
     // The task is out: the step turns to «Tu tarea va en camino» (the guide's refresh says r.pedido), the owner reads
     // what comes next and closes when ready. The guide leaves Inicio on its own.
     onSuccess: () => refrescar(),
@@ -898,7 +915,7 @@ export function GuiaWizard({ r, open, onOpenChange }: { r: GuiaRead; open: boole
   } else if (id === "iniciar" && r.proyecto && !r.pedido && pausado) {
     primary = { label: reanudar.isPending ? w.asistente.iniciando : w.asistente.iniciar, onClick: () => reanudar.mutate(aReanudar(r)), disabled: busy, control: "guia-iniciar", pending: reanudar.isPending };
   } else if (id === "iniciar" && r.proyecto && !r.pedido) {
-    primary = { label: pedir.isPending ? w.asistente.pidiendo : w.asistente.pedirYTerminar, onClick: () => pedir.mutate(r.proyecto!.slug), disabled: busy || !pedido.trim(), control: "guia-pedir", pending: pedir.isPending };
+    primary = { label: pedir.isPending ? w.asistente.pidiendo : w.asistente.pedirYTerminar, onClick: () => pedir.mutate(r.proyecto!.slug), disabled: busy || !puedeEnviar(r, pedido, meta), control: "guia-pedir", pending: pedir.isPending };
   } else if (id === "iniciar") {
     primary = { label: w.asistente.terminar, onClick: () => onOpenChange(false), control: "guia-terminar" };
   } else {
@@ -963,7 +980,7 @@ export function GuiaWizard({ r, open, onOpenChange }: { r: GuiaRead; open: boole
 
                 {id === "proyecto" ? <PasoProyecto r={r} a={agregar} onEjemplo={() => ejemplo.mutate()} ejemploBusy={busy} /> : null}
 
-                {id === "iniciar" ? <PasoIniciar r={r} pedido={pedido} setPedido={setPedido} busy={busy} /> : null}
+                {id === "iniciar" ? <PasoIniciar r={r} pedido={pedido} setPedido={setPedido} meta={meta} setMeta={setMeta} busy={busy} /> : null}
               </div>
             </motion.div>
           </AnimatePresence>

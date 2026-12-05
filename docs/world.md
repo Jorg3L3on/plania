@@ -409,7 +409,8 @@ version's copy is still the live one, the pass calls its clip hook (`onVersionMe
   only), and the tab as it stopped when a target was not found (`onStop`).
 - **Command scenario**: right after its check ran, one frame per view of the delivery (its muestra), narrowed to the
   paths the scenario's steps name when they name any. On old, a view the version does not have yet is photographed as
-  it answers: that is the before.
+  it answers: that is the before. Inside finish the pass runs before finish writes the muestra it brings, so finish
+  hands that muestra to the pass (PLA-I88-9: a first delivery had no views stored yet and got no clip).
 - **Cached scenario**: old is usually measured earlier (right after the scenario is written). When its clip is still to
   take, the pass photographs it on the copy without running its check again (a cached walk is replayed for its frames
   only, and that replay is not recorded).
@@ -428,8 +429,12 @@ kept. No clip is made when:
 - old passes or new fails (there is nothing to show);
 - the delivery has no view to photograph and the scenario is a command: the card says «Sin video: la entrega no tiene
   vistas para fotografiar» (the proof rule is unaffected);
-- the world copies the app's real data (`world.real_data`);
+- the world copies the app's real data (`world.real_data`): the card says «Sin video: el proyecto trabaja con datos
+  reales y Plania no lo graba»;
 - a clip already cites the same two results.
+
+A proven behaviour with views to photograph and still no clip (the pictures could not be taken) says «Sin video: Plania
+no pudo fotografiar la prueba» (PLA-I88-9: the card said nothing).
 
 ### El Probador and the world's copies
 
@@ -462,8 +467,8 @@ Cookie only (a Bearer gets 401, like every `/api` route):
 - `GET /api/projects/:slug/world/:key/clips` → `{key, on, clips, missing}`. Per approved behaviour, its latest Plania
   clip: the frames' image links, the behaviour's text as caption, `current` (the cited results are still its latest
   proof; the card hides a clip that is not), and `others` («Nada más cambió», or «Ojo: solo N de M siguen bien») from
-  the ticket's other proof-shaped scenarios on the new version. `missing` names proven behaviours with no clip for want
-  of a view (`reason: no_views`). With the world off: `{on: false, clips: [], missing: []}`.
+  the ticket's other proof-shaped scenarios on the new version. `missing` names proven behaviours with no clip and why
+  (`reason`: `no_views`, `real_data` or `not_taken`). With the world off: `{on: false, clips: [], missing: []}`.
 - `GET /api/projects/:slug/world/:key/clips/:id/:n/:side.png`: one frame side (`private, max-age=86400`); 404 for a
   verifier's clip, another ticket's, or a frame or side that does not exist.
 

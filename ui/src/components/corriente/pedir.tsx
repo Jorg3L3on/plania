@@ -22,6 +22,13 @@ const MODES = modesOf();
 // PLA-I2-10: the words live in lib/pedir-words.ts.
 const pendingQ = (c: ConsultaView) => c.state === "cola" || c.state === "leyendo";
 
+/** PLA-69, PLA-I88-6: a question whose run is still queued says it waits (with the runner's reason when known); only a
+ *  started run says the PO reads the code. */
+export const consultaLine = (c: Pick<ConsultaView, "state" | "held" | "answer">): string => {
+  const w = words(PEDIR);
+  return c.state === "cola" ? (c.held ? w.queued(c.held) : w.arrived) : c.state === "leyendo" ? w.reading : c.state === "sin_respuesta" ? w.noAnswer : w.read(c.answer?.branch ?? null);
+};
+
 const Thread = ({ c, po, onPedirlo, onMore, busy }: { c: ConsultaView; po: string; onPedirlo: (fix: string, m: AskMode) => void; onMore: (q: string) => void; busy: boolean }) => {
   const [trail, setTrail] = useState(false);
   const [more, setMore] = useState("");
@@ -33,7 +40,7 @@ const Thread = ({ c, po, onPedirlo, onMore, busy }: { c: ConsultaView; po: strin
       <p className="cor-thread-me">{c.text}</p>
       <p className="cor-cap">
         {po} ·{" "}
-        {c.state === "cola" ? (c.held ? w.queued(c.held) : w.arrived) : c.state === "leyendo" ? w.reading : c.state === "sin_respuesta" ? w.noAnswer : w.read(a?.branch ?? null)}
+        {consultaLine(c)}
       </p>
       {a && c.trail.length > 0 && (
         <Btn kind="link" onClick={() => setTrail((x) => !x)} data-control="consulta-rastro">
