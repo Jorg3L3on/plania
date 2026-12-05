@@ -4,6 +4,7 @@
 // set, checked by actionlint first. Exigir: required checks picked only from the names GitHub reported. Corridas: the
 // last runs, flaky ones, re-run what failed, minutes. Actualizaciones: the dependency bot, as a PR.
 import { useEffect, useState } from "react";
+import "@/camino-pruebas.css";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { AUTO_PATCH_YML, dependabotYml, depsFormOf, readDependabot, versionUpdatesOn, edits, fixEdit, flaky, minutesOf, newWorkflow, readWorkflow, requiredIn, runOf, UNSAFE_SCRIPT, warnings, type DepsForm, type Workflow } from "@/lib/camino-ci";
@@ -16,7 +17,7 @@ import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom } from "./camino";
 import { Diff, Tg } from "./camino-cambios";
 import type { Cambios } from "./camino-store";
-import { DynamicCard, Fichas, HealthLine, RiskControl } from "./camino-flujos";
+import { Cifras, DynamicCard, Filas, HealthLine, RiskControl } from "./camino-flujos";
 import { failedStepText, healthOf, isDynamic, pmOf, riskOf, routeOf, settledBy } from "@/lib/camino-flujos";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
@@ -77,6 +78,8 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
   const lines = !nWf ? [caminoWords().expert.ci.none] : [caminoWords().expert.ci.have(nWf), ...(required.length ? [] : groups.length ? groups.map((x) => w.recRequire(w.quoted(x.names), x.bases)) : [w.recNothing])];
   return (
     <Ed id="ci" title={caminoWords().sections.ci} lead={w.lead}>
+      {/* PLA-I91-4: four numbers on top: workflows, required for the published branch, the last run, warnings. */}
+      <Cifras r={r} />
       {/* PLA-I70-47: the recommendation first; the tabs wait behind «Modo experto». */}
       <Recom
         lines={lines}
@@ -91,8 +94,9 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
           }
         }}
       />
-      {/* PLA-I78-8: outside Modo experto each workflow is a plain-language card; Modo experto keeps the editable recipe. */}
-      {!open && <Fichas
+      {/* PLA-I78-8: outside Modo experto each workflow is in plain language; Modo experto keeps the editable recipe.
+          PLA-I91-4: one row per workflow, one open at a time. */}
+      {!open && <Filas
         r={r}
         cambios={cambios}
         stage={stageFile}
