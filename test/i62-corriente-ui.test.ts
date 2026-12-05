@@ -434,3 +434,21 @@ test("PLA-59/I66-1: a project's logo is its real logo when Plania has one; witho
   assert.match(none, /class="[^"]*cor-logo sm"/);
   assert.match(none, /<text[^>]*>O<\/text>/);
 });
+
+test("PLA-I88-3: Te toca asks for the goal of a live project whose PO has none, and drops it once set", () => {
+  const po = [member("po-filmia", "product-owner")];
+  const company = (projects: unknown[]) => ({ projects, brief: null, asistente: { thread_id: "t", state: "idle" } });
+  const { acts } = fakeActs();
+  const render = (projects: unknown[]) => html(h(toca.TeToca, { company: company(projects), decisions: [], focus: null, now: 0, timeZone: "UTC", acts, links: { ...pendLinks, consulta: () => "/c" }, onFocus: () => {}, askTo: "/pedir", onFijar: () => {} }));
+  const none = render([project("filmia", { team: po }), project("micasa", { team: po, paused: true }), project("zigzag", { team: [] })]);
+  assert.match(none, /data-sin-meta="1"/);
+  assert.match(none, /Fijar la meta de Filmia/);
+  assert.match(none, /data-action="fijar-meta"/);
+  assert.match(none, /Una cosa espera tu decisión\./);
+  assert.doesNotMatch(none, /data-toca-empty/, "no «Nada te espera» while a goal is missing");
+  assert.doesNotMatch(none, /Micasa|Zigzag/, "a paused project and one with no PO are not asked");
+  const set = render([project("filmia", { team: po, goal: "Lanzar la beta" })]);
+  assert.doesNotMatch(set, /data-sin-meta/);
+  assert.match(set, /data-toca-empty/);
+  assert.equal(toca.tocaHeadline([], "es", 2), "Dos cosas esperan tu decisión.");
+});
