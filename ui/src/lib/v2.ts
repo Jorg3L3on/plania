@@ -352,6 +352,14 @@ export function evidenceText(d: Pick<Decision, "evidence" | "files">, language: 
   return { text: e ? w.tests(parts.join(" · ")) : parts.join(" · "), tone: red ? "stop" : e?.verdict === "pass" ? "ok" : "idle" };
 }
 
+/** PLA-274 (guided test, 2026-12-05): the preview part of a delivery's evidence line. A preview address is a link; with
+ *  none, «Sin vista previa» is said only when the card shows no photos either: it sat right above the card's own
+ *  ANTES / DESPUÉS photos and read as if the owner had nothing to look at. Null: say nothing. */
+export function previewPart(d: Pick<Decision, "preview_url">, photos: boolean): { href: string } | "none" | null {
+  if (d.preview_url) return { href: d.preview_url };
+  return photos ? null : "none";
+}
+
 // Plain words for a link on the main lines: no keys, no "PR de …".
 export function plainLink(l: { kind: string; ref: string; title: string }, language: Language = getLanguage()): string {
   const w = W(language);

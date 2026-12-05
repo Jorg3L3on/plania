@@ -104,6 +104,13 @@ export function frameOf(v: ParVista, width: Width, side: "antes" | "despues", la
   return { kind: "none", why: s.error ?? (side === "antes" ? w.noStillBefore : w.noStillAfter) };
 }
 
+/** PLA-274: whether the delivery card shows at least one photo (the first view's antes or después at desktop, what
+ *  the card's two stills draw). With photos on the card, «Sin vista previa» beside them read as a contradiction. */
+export function hasShots(r: Pick<ProbadorRead, "muestra" | "vistas"> | null | undefined): boolean {
+  const v = r?.muestra ? r.vistas[0] : undefined;
+  return !!v && !!(v.desktop.antes.still || v.desktop.despues.still);
+}
+
 // PLA-I82-30 (guided test 4): a view one of whose después photos did not come out (at either width).
 const despuesFailed = (v: ParVista): boolean => !!(v.desktop.despues.error || v.phone.despues.error);
 
