@@ -1676,11 +1676,18 @@ export type BriefPlanTarget = {
   message_id?: string | null;
   note?: string | null;
   updated_at?: string;
+  // PLA-I88-17: a target made by «Cambiar forma» plans one idea again: round 2, 3… (its request ids carry
+  // <code>.<round>), with the shape the owner chose and what Plania closed from the round before.
+  round?: number;
+  hint?: { shape: PlanShape; initiative?: string; idea_key?: string; closed?: string[] };
   // PLA-I88-15: shape is what the PO chose for the idea; why its reason (always for not_now). "created" covers
   // every shape that made something (ticket, extend, initiative, research_first, sketch_first).
+  // PLA-I88-17: undone (the owner pressed Deshacer: what it made is Won't do), replaced (a later round has the idea),
+  // started (the tickets «Empezar a construir» made Ready).
   results: {
     code: string;
-    status: "created" | "duplicate" | "proposed" | "not_now" | "failed";
+    status: "created" | "duplicate" | "proposed" | "not_now" | "failed" | "undone" | "replaced";
+    started?: string[];
     shape?: PlanShape;
     why?: string;
     idea_key?: string;

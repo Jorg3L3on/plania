@@ -28,7 +28,7 @@ import { enqueueWake } from "../runner/events.js";
 import { sessionsOf } from "../runner/run-session.js";
 import { isFunctionSeat, loadSettings, roleOf } from "../runner/limits.js";
 import { MAX_BODY, companyThread, homeSlug, insertMessage, postMessage, projectThread } from "../runner/threads.js";
-import { poPlanIdeasPrompt, type PlanIdea } from "./prompts.js";
+import { poPlanIdeasPrompt, poReshapeIdeaPrompt, type PlanIdea, type ReshapeShape } from "./prompts.js";
 import { Idea } from "./types.js";
 
 /** Ideas per PO run (spec §6.4). */
@@ -126,6 +126,11 @@ export function planMessage(v: { briefDate: string; requestId: string; projectSl
   return body;
 }
 
+/** PLA-I88-17: the wake reason of a reshape round. */
+export function reshapeReason(requestId: string, t: Pick<BriefPlanTarget, "codes" | "round" | "hint">): string {
+  return `brief plan ${requestId}: the owner changed the shape of ${t.codes.join(", ")} to ${t.hint?.shape.replace("_", " ") ?? "another shape"}${t.hint?.initiative ? ` in ${t.hint.initiative}` : ""}. Read your project thread (thread_read) for the message "Plan this idea again" and plan that shape only. Tickets in Backlog, never Ready.`.slice(0, 480);
+}
+
 /** The wake reason (spec §6.4): stored in agent_runs.summary, shown to the PO as "Why you woke: …". */
 export function wakeReason(requestId: string, codes: string[]): string {
   return `brief plan ${requestId}: the owner chose ideas ${codes.join(", ")} in the Morning brief. Read your project thread (thread_read) for the message "Plan these ideas", choose a shape for each and plan it. Planned only: tickets in Backlog, never Ready.`.slice(0, 480);
@@ -142,16 +147,16 @@ export function wakeReason(requestId: string, codes: string[]): string {
 export const PLAN_STEPS = ["idea", "idea-doc", "shape", "initiative", "plan-doc", "ticket-<n>", "promoted", "constraints", "line"] as const;
 const STEP = /^(idea|idea-doc|shape|initiative|plan-doc|ticket-[1-9]\d{0,2}|promoted|constraints|line)$/;
 
-/** brief-plan:<request>:<code>:<step> */
-export function planRequestId(requestId: string, code: string, step: string): string {
+/** brief-plan:<request>:<code>:<step>, and brief-plan:<request>:<code>.<round>:<step> for a reshape (PLA-I88-17). */
+export function planRequestId(requestId: string, code: string, step: string, round = 1): string {
   if (!STEP.test(step)) throw new Error(`planRequestId: unknown step ${step}`);
-  return `brief-plan:${requestId}:${code}:${step}`;
+  return `brief-plan:${requestId}:${code}${round > 1 ? `.${round}` : ""}:${step}`;
 }
 
-/** The parts of a brief-plan request id, or null for any other id. */
-export function parsePlanRequestId(id: string): { requestId: string; code: string; step: string } | null {
-  const m = /^brief-plan:([0-9a-f-]{36}):([A-Z]\d{1,3}):([a-z0-9-]+)$/.exec(id);
-  return m && STEP.test(m[3]!) ? { requestId: m[1]!, code: m[2]!, step: m[3]! } : null;
+/** The parts of a brief-plan request id, or null for any other id. round is 1 for an id with no .<round>. */
+export function parsePlanRequestId(id: string): { requestId: string; code: string; step: string; round: number } | null {
+  const m = /^brief-plan:([0-9a-f-]{36}):([A-Z]\d{1,3})(?:\.([2-9]|[1-9]\d))?:([a-z0-9-]+)$/.exec(id);
+  return m && STEP.test(m[4]!) ? { requestId: m[1]!, code: m[2]!, step: m[4]!, round: m[3] ? Number(m[3]) : 1 } : null;
 }
 
 // ---- Request status
@@ -308,7 +313,7 @@ export async function advanceRequest(db: Db, requestId: string, opts: { now?: Da
         return;
       }
 
-      const out = await enqueueWake(tx, { agent: po, project, taskKey: null, reason: wakeReason(requestId, t.codes), now, trigger: "brief", appendReason: false });
+      const out = await enqueueWake(tx, { agent: po, project, taskKey: null, reason: t.round && t.round > 1 ? reshapeReason(requestId, t) : wakeReason(requestId, t.codes), now, trigger: "brief", appendReason: false });
       if (out.kind !== "queued") {
         // Coalesced: the PO has a run queued or going; this one is posted and woken once it ends.
         const note = out.reason === "coalesced" ? `waiting for ${po.slug}'s current run` : /paused/.test(out.reason) ? out.reason.replace(/^project (\S+) paused$/, `${project.title} runs are paused`) : out.reason;
@@ -322,7 +327,11 @@ export async function advanceRequest(db: Db, requestId: string, opts: { now?: Da
         return parsed.success && t.codes.includes(parsed.data.code) ? [parsed.data] : [];
       });
       const ideas = t.codes.map((c) => ideaRows.find((x) => x.code === c)).filter((x): x is Idea => !!x);
-      const body = planMessage({ briefDate: brief?.localDate ?? stamp(now).slice(0, 10), requestId, projectSlug: project.slug, ideas });
+      const briefDate = brief?.localDate ?? stamp(now).slice(0, 10);
+      const body =
+        t.round && t.round > 1 && t.hint && ideas[0]
+          ? poReshapeIdeaPrompt({ briefDate, requestId, idea: planIdea(ideas[0]), round: t.round, shape: t.hint.shape as ReshapeShape, initiative: t.hint.initiative, ideaKey: t.hint.idea_key ?? "none yet: make it (step idea)", closed: t.hint.closed ?? [] }).slice(0, MAX_BODY)
+          : planMessage({ briefDate, requestId, projectSlug: project.slug, ideas });
       const thread = await projectThread(tx, project.id);
       const msg = await insertMessage(tx, emit, { thread, project }, { author: AUTHOR, body, links: [{ kind: "brief_plan", ref: requestId, title: `Plan ${t.codes.join(", ")}` }] });
       await emit("wake.queued", null, { agent: out.agent, role: out.role, reason: out.reason, run_id: out.runId, from_event: "brief.plan" });
@@ -369,7 +378,7 @@ export type PlanProgress = {
   created_at: string;
   updated_at: string;
   targets: (BriefPlanTarget & { project: string; run: { status: string; started_at: string | null; ended_at: string | null } | null })[];
-  ideas: { code: string; slug: string; project: string; title: string; state: BriefPlanTarget["state"]; note: string | null; result: BriefPlanTarget["results"][number] | null }[];
+  ideas: { code: string; slug: string; project: string; title: string; state: BriefPlanTarget["state"]; note: string | null; round: number; request_id: string; initiative_title: string | null; result: BriefPlanTarget["results"][number] | null }[];
 };
 
 export async function planProgress(db: Q, id: string): Promise<PlanProgress> {
@@ -387,9 +396,16 @@ export async function planProgress(db: Q, id: string): Promise<PlanProgress> {
   );
   const ideaTitles = new Map((row.ideas as { code?: string; title?: string }[]).map((i) => [String(i.code), String(i.title ?? "")]));
   const targets = row.targets.map((t) => ({ ...t, project: titles.get(t.slug) ?? t.slug, run: t.wake_run_id ? (runs.get(t.wake_run_id) ?? null) : null }));
-  const ideas = targets.flatMap((t) =>
-    t.codes.map((code) => ({ code, slug: t.slug, project: t.project, title: ideaTitles.get(code) ?? "", state: t.state, note: t.note ?? null, result: t.results.find((r) => r.code === code) ?? null })),
-  );
+  // PLA-I88-17: one entry per idea, from the newest target that holds it (a reshape round replaces the one before).
+  const latest = new Map<string, (typeof targets)[number]>();
+  for (const t of targets) for (const code of t.codes) latest.set(code, t);
+  // The card names an initiative by its title ("Added to Contracts").
+  const iniKeys = [...new Set(row.targets.flatMap((t) => t.results.map((r) => r.initiative_key)).filter((k): k is string => !!k))];
+  const iniTitles = new Map((iniKeys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(inArray(tasks.key, iniKeys), eq(tasks.kind, "initiative"))) : []).map((x) => [x.key, x.title]));
+  const ideas = [...latest].map(([code, t]) => {
+    const result = t.results.find((r) => r.code === code) ?? null;
+    return { code, slug: t.slug, project: t.project, title: ideaTitles.get(code) ?? "", state: t.state, note: t.note ?? null, round: t.round ?? 1, request_id: row.id, initiative_title: result?.initiative_key ? (iniTitles.get(result.initiative_key) ?? null) : null, result };
+  });
   ideas.sort((a, b) => row.codes.indexOf(a.code) - row.codes.indexOf(b.code));
   return { id: row.id, brief_id: row.briefId, status: row.status, codes: row.codes, created_at: row.createdAt.toISOString(), updated_at: row.updatedAt.toISOString(), targets, ideas };
 }
@@ -476,11 +492,16 @@ export async function checkResults(
     .select({ requestId: writeRequests.requestId, tool: writeRequests.tool, response: writeRequests.response })
     .from(writeRequests)
     .where(and(eq(writeRequests.projectId, project.id), like(writeRequests.requestId, `brief-plan:${requestId}:%`)));
+  // PLA-I88-17: a reshape round reads only its own writes; the idea record is the one an earlier round made.
+  const round = t.round ?? 1;
   const steps = new Map<string, Map<string, string>>();
+  const ideaOf = new Map<string, string>();
   for (const w of wr) {
     const id = parsePlanRequestId(w.requestId);
     const key = (w.response as { key?: unknown } | null)?.key;
     if (!id || typeof key !== "string") continue;
+    if (id.step === "idea" && !ideaOf.has(id.code)) ideaOf.set(id.code, key);
+    if (id.round !== round) continue;
     steps.set(id.code, (steps.get(id.code) ?? new Map()).set(id.step, key));
   }
 
@@ -512,12 +533,13 @@ export async function checkResults(
     const entry = parseEntry(said);
     const why = entry.why ? { why: entry.why.slice(0, 300) } : {};
     const stepTicketKeys = [...s].filter(([st]) => st.startsWith("ticket-")).map(([, k]) => k);
-    const found = await byKey([...new Set([...s.values(), ...(said.match(KEY) ?? [])])]);
+    const earlierIdea = round > 1 ? (ideaOf.get(code) ?? t.hint?.idea_key) : undefined;
+    const found = await byKey([...new Set([...s.values(), ...(said.match(KEY) ?? []), ...(earlierIdea ? [earlierIdea] : [])])]);
     const get = (key: string | null | undefined, kind: string) => (key ? found.find((x) => x.key === key && x.kind === kind) : undefined);
     const madeInitiative = get(s.get("initiative"), "initiative");
     const stepTickets = stepTicketKeys.map((k) => get(k, "ticket")).filter((x): x is Found => !!x);
     // The idea this run made (its idea step), or the one its line names for research or sketch first.
-    const idea = get(s.get("idea"), "idea") ?? (entry.shape === "research_first" || entry.shape === "sketch_first" ? get(entry.key, "idea") : undefined);
+    const idea = get(s.get("idea"), "idea") ?? get(earlierIdea, "idea") ?? (entry.shape === "research_first" || entry.shape === "sketch_first" ? get(entry.key, "idea") : undefined);
     const sorted = (keys: string[]) => [...new Set(keys)].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 
     if (entry.shape === "duplicate" && entry.key) {
@@ -560,7 +582,7 @@ export async function checkResults(
       // when it stands alone (a phase is not a valid promoted_to).
       const standalone = shape === "ticket" ? found.find((x) => x.key === made!.ticket_keys?.[0] && !x.parentId)?.key : undefined;
       const to = made.initiative_key ?? standalone;
-      if (idea && !idea.promotedTo && to && s.get("idea") === idea.key) promote.push({ idea, to });
+      if (idea && !idea.promotedTo && to && (s.get("idea") === idea.key || earlierIdea === idea.key)) promote.push({ idea, to });
     } else if (entry.shape === "proposed" || proposed) {
       results.push({ code, status: "proposed", note: "proposed in Te toca instead of planned" });
     } else {
@@ -629,6 +651,8 @@ const outcome = (r: Result, project: string): string => {
   if (r.status === "duplicate") return `${r.code}: ${r.note} in ${project}.`;
   if (r.status === "not_now") return `${r.code}: not now${r.why ? `, ${r.why}` : ""}.`;
   if (r.status === "proposed") return `${r.code}: proposed in Te toca instead of planned.`;
+  if (r.status === "undone") return `${r.code}: undone by the owner${r.note ? ` (${r.note})` : ""}.`;
+  if (r.status === "replaced") return `${r.code}: planned again with another shape.`;
   return `${r.code} failed: ${r.note}.`;
 };
 
@@ -636,7 +660,7 @@ const outcome = (r: Result, project: string): string => {
 export function summaryLines(req: Pick<BriefPlanRequest, "codes" | "targets">, titles: Map<string, string>): string[] {
   const lines: string[] = [];
   for (const code of req.codes) {
-    const t = req.targets.find((x) => x.codes.includes(code));
+    const t = req.targets.findLast((x) => x.codes.includes(code));
     if (!t) continue;
     const project = titles.get(t.slug) ?? t.slug;
     const r = t.results.find((x) => x.code === code) ?? { code, status: "failed" as const, note: t.note ?? "not planned" };

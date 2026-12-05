@@ -1278,6 +1278,11 @@ a.cor-prrow:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-bf-ev dt { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cor-muted); padding-top: 2px; }
 .cor-bf-ev dd { color: var(--cor-body); overflow-wrap: anywhere; }
 .cor-bf-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+/* PLA-I88-17: a planned idea on the brief card: the line, the PO's why, its keys and the three actions; Cambiar forma opens a row of choices. */
+.cor-bf-plan { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cor-bf-why { overflow-wrap: anywhere; }
+.cor-bf-reshape { display: flex; flex-wrap: wrap; gap: 8px; }
+.cor-bf-reshape .cor-opt { white-space: normal; text-align: left; max-width: 100%; }
 .cor-bf-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .cor-bf-you { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
 .cor-bf-away { display: flex; gap: 4px; }

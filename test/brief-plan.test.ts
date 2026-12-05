@@ -224,7 +224,7 @@ test("check 3 (D7): a paused project gets no message and no wake; both happen on
   assert.equal((await messages("zigzag")).length, 0);
   assert.equal((await runsOf("po-zigzag")).length, 0);
   const waiting = await progress(out.request_id);
-  assert.deepEqual(waiting.ideas.find((i) => i.code === "Z3"), { code: "Z3", slug: "zigzag", project: "Zigzag", title: "Route history", state: "waiting_paused", note: "Zigzag runs are paused", result: null });
+  assert.deepEqual(waiting.ideas.find((i) => i.code === "Z3"), { code: "Z3", slug: "zigzag", project: "Zigzag", title: "Route history", state: "waiting_paused", note: "Zigzag runs are paused", round: 1, request_id: waiting.id, initiative_title: null, result: null });
 
   // Runs on: the asistente tick posts and wakes once.
   await raw.query(`update projects set runs_paused = false where slug = 'zigzag'`);
@@ -334,7 +334,7 @@ test("PLA-I43-2: request ids are brief-plan:<request>:<code>:<step> and parse ba
   assert.equal(plan.planRequestId(req, "W1", "idea"), `brief-plan:${req}:W1:idea`);
   assert.equal(plan.planRequestId(req, "W1", "ticket-2"), `brief-plan:${req}:W1:ticket-2`);
   assert.throws(() => plan.planRequestId(req, "W1", "anything"), /unknown step/);
-  assert.deepEqual(plan.parsePlanRequestId(`brief-plan:${req}:Z3:plan-doc`), { requestId: req, code: "Z3", step: "plan-doc" });
+  assert.deepEqual(plan.parsePlanRequestId(`brief-plan:${req}:Z3:plan-doc`), { requestId: req, code: "Z3", step: "plan-doc", round: 1 });
   assert.equal(plan.parsePlanRequestId(`brief-plan:${req}:Z3:bogus`), null);
   assert.equal(plan.parsePlanRequestId("morning_brief:projection:x"), null);
 });
