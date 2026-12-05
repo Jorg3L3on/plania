@@ -11,6 +11,9 @@ export const SHELL = defineWords({
     liveTip: "Los cambios de los agentes aparecen al instante.",
     reconnectingTip: "Sin conexión en vivo; reintentando.",
     offlineBanner: "Sin conexión: los datos pueden estar desactualizados.",
+    // PLA-273: the live stream has been down a while; what the screen shows may be old.
+    staleBanner: "Sin conexión en vivo con Plania: lo que ves puede no estar al día.",
+    reload: "Recargar",
     pushOn: "Te avisaremos en este dispositivo",
     pushNotOn: "No se activaron los avisos.",
     pushFailed: "No se pudieron cambiar los avisos.",
@@ -40,6 +43,8 @@ export const SHELL = defineWords({
     liveTip: "The agents' changes show up right away.",
     reconnectingTip: "No live connection; retrying.",
     offlineBanner: "Offline: the data may be out of date.",
+    staleBanner: "No live connection to Plania: what you see may be out of date.",
+    reload: "Reload",
     pushOn: "We will let you know on this device",
     pushNotOn: "Notifications were not turned on.",
     pushFailed: "Could not change notifications.",
