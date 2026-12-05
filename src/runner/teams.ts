@@ -5,7 +5,7 @@
 //   saveTeam        a project's team as a template; its owner skill texts travel with it; lessons and references only
 //                   when ticked.
 //   adoptPreview    what adopting would do, computed without writing: who stays, who arrives (and what each brings),
-//                   who does not fit (eight seats), and for seats that already exist, what «also» would add.
+//                   who does not fit (always nobody since PLA-I88-12), and for seats that already exist, what «also» would add.
 //   adopt           the same plan, applied: new seats arrive paused; adoption is a copy (the template never follows).
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";

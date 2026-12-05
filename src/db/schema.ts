@@ -1477,7 +1477,7 @@ export type CaptureStill = typeof captureStills.$inferSelect;
 
 // PLA-I54-2: pictures the owner attaches to a request (pasted, dropped or picked on Pedir). Migration 0056. The file lives
 // in the local store under <captures dir>/pedidos/<project>/, named by its sha256 (src/pedidos/images.ts); Plania keeps
-// the row. The same picture twice on one request is one row; at most 6 per request (checked on upload).
+// the row. The same picture twice on one request is one row; no count per request since PLA-I88-13 (5 MB each, checked on upload).
 export const IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ImageMime = (typeof IMAGE_MIMES)[number];
 export const taskImages = pgTable(

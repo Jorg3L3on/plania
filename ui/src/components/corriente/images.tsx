@@ -1,5 +1,5 @@
 // PLA-I62-5: pictures on a request, as the building's ImageDrop (PLA-I54-2): ⌘V of a screenshot in the request's
-// text, drag and drop on the box, or Elegir imágenes; PNG, JPEG or WebP up to 5 MB, six per request. It uploads
+// text, drag and drop on the box, or Elegir imágenes; PNG, JPEG or WebP up to 5 MB each, no count per request. It uploads
 // nothing: the page sends them once the request has its key (uploadPedidoImages).
 import { useEffect, useId, useRef, useState, type DragEvent, type RefObject } from "react";
 import { PEDIDO_IMAGE_MAX_BYTES } from "@/lib/api";

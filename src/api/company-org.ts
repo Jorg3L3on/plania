@@ -868,7 +868,7 @@ export async function addTeamMember(db: Db, slug: string, template: string): Pro
   const agentSlug = own ? `${own.slug}-${p.slug}`.slice(0, 60) : teamSlug(base, p.slug);
   const [taken] = await db.select({ id: agents.id, status: agents.status }).from(agents).where(eq(agents.slug, agentSlug)).limit(1);
   if (taken && taken.status !== "retired") return { error: "AGENT_EXISTS", status: 409, hint: ow().agentExists(agentSlug), agent: agentSlug };
-  // PLA-I71-3: at most eight seats; a new seat arrives paused (the owner resumes it from its panel).
+  // PLA-I71-3, PLA-I88-12: no seat cap; a new seat arrives paused (the owner resumes it from its panel).
   try {
     const made = await addSeat(db, slug, template);
     if (!own && !made.note) await db.update(agents).set({ note: promptNote(base, prompt) }).where(eq(agents.id, made.id));
