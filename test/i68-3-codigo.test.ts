@@ -294,3 +294,53 @@ describe("changes made outside Plania", () => {
     assert.deepEqual(outsideChanges(a, a), []);
   });
 });
+
+// PLA-I91-3: the redrawn Repositorio, Commits and Conexiones, and the shared «Recomendado» card.
+describe("PLA-I91-3: the sections redrawn", () => {
+  test("«Recomendado» says how many changes, where they go and that they can be undone; the button counts them", () => {
+    const es = codigo.codigoWords("es").recom;
+    assert.equal(es.count(2, es.where.github), "2 cambios en GitHub, se pueden deshacer");
+    assert.equal(es.count(1, ""), "1 cambio, se puede deshacer");
+    assert.equal(es.apply(1), "Aplicar");
+    assert.equal(es.apply(3), "Aplicar los 3");
+    const en = codigo.codigoWords("en").recom;
+    assert.equal(en.count(2, en.where.pr), "2 changes in a PR, they can be undone");
+    assert.equal(en.apply(2), "Apply the 2");
+  });
+
+  test("the card draws a ring for a pending line, never the ○ glyph", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(path.join(import.meta.dirname, "../ui/src/components/corriente/camino.tsx"), "utf8");
+    const recom = src.slice(src.indexOf("export const Recom"), src.indexOf("export const Experto"));
+    assert.ok(recom.includes("cam-ring"));
+    assert.ok(!recom.includes("○"));
+  });
+
+  test("the branch callout names the branch, never a folder; the drawing counts the required checks", () => {
+    const w = codigo.codigoWords("es");
+    const body = w.branch.body("sandbox", "main");
+    assert.match(body, /sandbox/);
+    assert.match(body, /main/);
+    assert.doesNotMatch(body, /\/Users|~\//);
+    assert.equal(w.flow.proposal(0), "propuesta, sin pruebas exigidas");
+    assert.equal(w.flow.proposal(1), "propuesta + 1 prueba");
+    assert.equal(w.flow.proposal(2), "propuesta + 2 pruebas");
+    assert.equal(codigo.codigoWords("en").flow.proposal(2), "PR + 2 checks");
+  });
+
+  test("every commit format has a one-line description in both languages; the catalog says the mode in one word or two", async () => {
+    const cw = (await import(new URL("../ui/src/lib/camino-commits-words.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-commits-words.js");
+    const conn = (await import(new URL("../ui/src/lib/camino-conexiones-words.ts", import.meta.url).href)) as typeof import("../ui/src/lib/camino-conexiones-words.js");
+    for (const lang of ["es", "en"] as const) {
+      const w = cw.commitsPageWords(lang);
+      for (const k of ["conventional", "area", "ticket", "gitmoji", "classic", "kernel", "custom"] as const) {
+        assert.ok(w.short[k] && !w.short[k].includes("\n"), `${lang} ${k}`);
+        assert.ok(w.short[k].length <= 70, `${lang} ${k} fits one line`);
+      }
+      const c = conn.conexionesWords(lang);
+      assert.ok(Object.values(c.mode).every((m) => m.split(" ").length <= 3));
+    }
+    assert.equal(cw.commitsPageWords("es").stripAiSub(1, 122), "Hoy 1 de 122 commits la lleva.");
+    assert.equal(conn.conexionesWords("es").mode.native, "Por API");
+  });
+});

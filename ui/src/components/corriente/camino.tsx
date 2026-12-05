@@ -32,6 +32,8 @@ import {
   type Sev,
 } from "@/lib/camino";
 import type { CaminoRead } from "@/lib/camino-types";
+import { codigoWords } from "@/lib/camino-codigo";
+import { conexionesWords } from "@/lib/camino-conexiones-words";
 import { LOCALE } from "@/lib/locale";
 import { Btn, ReadError } from "./parts";
 import { caminoKey, useCamino } from "./camino-query";
@@ -73,27 +75,38 @@ export const Blk = ({ cap, hint, children, ...rest }: { cap: string; hint?: Reac
 
 /** PLA-I70-47: the section's recommendation, one button. `lines` are the things it does; `done` when the project already is that way. */
 /** PLA-I79-2: a line may carry its own state, so a line already done shows ✓ while another is still open. */
-export const Recom = ({ lines, done, onUse, disabled }: { lines: (string | { text: string; done: boolean })[]; done: boolean; onUse: () => void; disabled?: boolean }) => {
-  const w = caminoWords().expert;
+/** PLA-I91-3: the same card in every section: how many changes it makes, where they go (`dest`) and that they can be
+ * undone; «Aplicar los N» stages them. A pending line shows a small ring drawn in CSS, a done one ✓. */
+export const Recom = ({ lines, done, onUse, disabled, dest }: { lines: (string | { text: string; done: boolean })[]; done: boolean; onUse: () => void; disabled?: boolean; dest?: "github" | "plania" | "pr" }) => {
+  const w = codigoWords().recom;
+  const all = lines.map((x) => (typeof x === "string" ? { text: x, done } : x));
+  const n = done ? 0 : Math.max(1, all.filter((l) => !l.done).length);
   return (
-    <div className="cam-rec" data-recomendado={done ? "hecho" : "falta"}>
-      <div>
-        <b className="cam-cap">{w.recTitle}</b>
-        <ul className="cam-verbs">
-          {lines.map((x) => {
-            const l = typeof x === "string" ? { text: x, done } : x;
-            return (
-              <li key={l.text} data-linea={l.done ? "hecha" : "falta"}>
-                <span className={l.done ? "ok-t" : "warn-t"} aria-hidden>{l.done ? "✓" : "○"}</span>
+    <div className="cam-rec cam-rec3" data-recomendado={done ? "hecho" : "falta"}>
+      <div className="cam-rec3-b">
+        <div className="cam-rec3-h">
+          <b>{w.title}</b>
+          <span className="cam-hint">{done ? w.allDone : w.count(n, dest ? w.where[dest] : "")}</span>
+        </div>
+        <ul className="cam-verbs cam-rec3-l">
+          {all.map((l) => (
+            <li key={l.text} data-linea={l.done ? "hecha" : "falta"}>
+              {l.done ? (
+                <span className="ok-t cam-rec3-m" aria-hidden>✓</span>
+              ) : (
+                <i className="cam-ring" aria-hidden />
+              )}
+              <span className="sr-only">{l.done ? w.already : w.pending}: </span>
+              <span>
                 {l.text}
                 {l.done && !done && <span className="cam-hint"> · {w.already}</span>}
-              </li>
-            );
-          })}
+              </span>
+            </li>
+          ))}
         </ul>
       </div>
       <Btn kind={done ? "quiet" : "primary"} small disabled={done || disabled} onClick={onUse} data-control="usar-recomendado">
-        {done ? w.done : w.use}
+        {done ? w.done : w.apply(n)}
       </Btn>
     </div>
   );
@@ -372,20 +385,64 @@ function keyDetail(e: unknown): string | undefined {
   return e instanceof ApiError && e.code === "CAMINO_KEY_REJECTED" && e.detail.message ? String(e.detail.message) : undefined;
 }
 
+// PLA-I91-3: each service's tile: GitHub's mark, a database drawing for the local Postgres, else its initial on its tint.
+const SVC_TINT: Record<string, [string, string]> = {
+  github: ["#eef0f6", "#0b0d14"],
+  github_releases: ["#2a2d38", "#eef0f6"],
+  vercel: ["#f4f4f5", "#0b0d14"],
+  netlify: ["#0e3a3a", "#5eead4"],
+  render: ["#2a1f4d", "#c4b5fd"],
+  railway: ["#2b2140", "#e9d5ff"],
+  fly: ["#3b1f4a", "#f0abfc"],
+  cloudflare: ["#4a2a12", "#fdba74"],
+  mac_service: ["#24262f", "#d4d4d8"],
+  own_server: ["#24262f", "#d4d4d8"],
+  neon: ["#0f3328", "#6ee7b7"],
+  supabase: ["#12331f", "#86efac"],
+  planetscale: ["#2a2d38", "#eef0f6"],
+  postgres: ["#1b2a44", "#8cc4ff"],
+  mysql: ["#13304a", "#7dd3fc"],
+  local_postgres: ["#1b2a44", "#8cc4ff"],
+};
+const SvcIcon = ({ id, name, small }: { id: string; name: string; small?: boolean }) => {
+  const [bg, fg] = SVC_TINT[id] ?? ["#24262f", "#d4d4d8"];
+  const sz = small ? 16 : 20;
+  return (
+    <span className={cls("cam-svc", small && "small")} style={{ background: bg, color: fg }} aria-hidden>
+      {id === "github" ? (
+        <svg width={sz} height={sz} viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2z" />
+        </svg>
+      ) : id === "local_postgres" || id === "postgres" ? (
+        <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <ellipse cx="12" cy="6" rx="7" ry="3" />
+          <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />
+        </svg>
+      ) : (
+        name.replace(/[^A-Za-z0-9]/g, "").slice(0, 1).toUpperCase() || "·"
+      )}
+    </span>
+  );
+};
+
 /** PLA-133: the variable that holds the GitHub key (settings.github.token_env), moved here from Ajustes › Avanzado.
  * Staged like every other change; empty removes it. A value that is not a variable's name is never staged. */
-const KeyEnv = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
+const KeyEnv = ({ r, cambios, onHide }: { r: CaminoRead; cambios: Cambios; onHide: () => void }) => {
   const w = caminoWords();
   const staged = cambios.staged("github_key_env") as { name: string | null } | undefined;
   const value = staged ? staged.name : (r.settings.github_token_env ?? null);
   const [bad, setBad] = useState(false);
   const read = r.settings.github_token_env ?? null;
+  // PLA-I91-3: the card shows this field after «Usar una variable»; it is open from the start when a variable is set or staged.
+  const cw = conexionesWords();
   return (
-    <label className="cam-field" data-llave-variable>
-      <span className="cam-lab">
+    <div className="cam-field" data-llave-variable>
+      <label className="cam-lab" htmlFor="cam-kenv">
         {w.conn.keyEnv}
-      </span>
+      </label>
       <input
+        id="cam-kenv"
+        autoFocus={!value}
         key={`kenv-${cambios.epoch}`}
         className="cor-input cor-mono"
         defaultValue={value ?? ""}
@@ -405,7 +462,14 @@ const KeyEnv = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
       <span className={cls("cam-hint", bad && "bad-t")} role={bad ? "alert" : undefined}>
         {bad ? w.conn.keyEnvBad : w.conn.keyEnvHint}
       </span>
-    </label>
+      {!value && (
+        <span className="cam-acts">
+          <Btn kind="link" small onClick={onHide} aria-expanded data-control="usar-variable">
+            {cw.hideVar}
+          </Btn>
+        </span>
+      )}
+    </div>
   );
 };
 
@@ -470,7 +534,12 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
             : c.via === "mac"
               ? w.conn.macHow
               : null;
+  const cw = conexionesWords();
+  // PLA-I91-3: «Usar una variable» opens the key variable field; open from the start when one is set or staged.
+  const [varOpen, setVarOpen] = useState(() => !!((cambios?.staged("github_key_env") as { name: string | null } | undefined)?.name ?? r.settings.github_token_env));
   const scopes = c.id === "github" ? (g?.token.scopes ?? meta?.test?.scopes ?? null) : null;
+  // PLA-I91-3: a key with «repo» can touch every repository of the account (the gh session's, or a classic token's).
+  const allRepos = !!scopes?.includes("repo");
   const can = c.id === "github" ? (scopes ? (scopes.includes("repo") ? w.conn.allRepos(scopes.join(", ")) : scopes.join(", ") || w.conn.onlyProject) : w.conn.onlyProject) : c.id === "local_postgres" ? w.conn.localDbs(r.discovery?.mac.postgres?.databases.length ?? 0) : w.conn.onlyProject;
   // PLA-I70-34: «Puede» says what the key can do; the account it belongs to is its own line, and a service with no key has no «Puede».
   const account = c.id === "github" ? null : (meta?.test?.account ?? null);
@@ -489,12 +558,16 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
     ...r.config.envs.filter((e) => e.server.provider === c.id || e.database?.provider === c.id).map((e) => e.name),
   ];
   return (
-    <div className="cam-card" data-conn={c.id} data-conectado={on ? "si" : "no"}>
-      <div className="cam-card-h">
-        <span className="cam-card-n">
+    <div className="cam-card cam-conn" data-conn={c.id} data-conectado={on ? "si" : "no"}>
+      {/* PLA-I91-3: the service's tile, its name and one line with the mode (and «De pago»), instead of coloured badges. */}
+      <div className="cam-conn-h">
+        <SvcIcon id={c.id} name={name} />
+        <span className="cam-conn-n">
           <b>{name}</b>
-          <span className={cls("cam-bdg", c.badge)}>{w.conn.badge[c.badge]}</span>
-          {info?.paid && <span className="cam-bdg paid">{w.conn.paid}</span>}
+          <small>
+            {cw.mode[c.badge]}
+            {info?.paid ? " · " + cw.paid : ""}
+          </small>
         </span>
         <span className={cls("cam-chip", chip.k)} data-chip={chip.k}>{chip.t}</span>
       </div>
@@ -504,8 +577,17 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
           <dd>{how}</dd>
           {hasKey && (
             <>
-              <dt>{w.conn.can}</dt>
-              <dd>{can}</dd>
+              <dt>{scopes?.length ? cw.scopes : w.conn.can}</dt>
+              {/* PLA-I91-3: the key's scopes as chips; what they allow is the callout below. */}
+              {scopes?.length ? (
+                <dd className="cam-chips" data-permisos={scopes.join(",")}>
+                  {scopes.map((x) => (
+                    <span key={x} className="cam-chip dim">{x}</span>
+                  ))}
+                </dd>
+              ) : (
+                <dd>{can}</dd>
+              )}
             </>
           )}
           {account && (
@@ -523,6 +605,11 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
             </>
           )}
         </dl>
+      )}
+      {allRepos && (
+        <div className="cam-callout warn cam-conn-warn" role="note" data-todos-los-repos>
+          <span>{cw.allRepos}</span>
+        </div>
       )}
       {(works.length > 0 || more.length > 0) && (
         <ul className="cam-verbs">
@@ -586,7 +673,7 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
           </div>
         </div>
       )}
-      {c.id === "github" && cambios && <KeyEnv r={r} cambios={cambios} />}
+      {c.id === "github" && cambios && varOpen && <KeyEnv r={r} cambios={cambios} onHide={() => setVarOpen(false)} />}
       {keyable && (
         <div className="cam-acts">
           {c.saved ? (
@@ -604,6 +691,11 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
           ) : (
             <Btn kind={on ? "quiet" : "primary"} small onClick={() => setOpen((x) => !x)} aria-expanded={open} data-control={`conectar-${c.id}`}>
               {on ? w.conn.change : w.conn.connect}
+            </Btn>
+          )}
+          {c.id === "github" && cambios && !varOpen && (
+            <Btn kind="link" small onClick={() => setVarOpen(true)} aria-expanded={false} data-control="usar-variable">
+              {cw.useVar}
             </Btn>
           )}
           {tested && (
@@ -628,6 +720,7 @@ const Conexiones = ({ r, now, cambios }: { r: CaminoRead; now: Date; cambios: Ca
   const list = cards(r);
   const cat = catalog();
   const [adding, setAdding] = useState<string | null>(null);
+  const cw = conexionesWords();
   const extra = adding && !list.some((c) => c.id === adding) ? [{ id: adding as Card["id"], badge: "native" as const, saved: false, via: null }] : [];
   return (
     <Ed id="conn" title={w.sections.conn} lead={r.plania.keys_store === "file" ? w.conn.leadFile : w.conn.lead}>
@@ -636,26 +729,45 @@ const Conexiones = ({ r, now, cambios }: { r: CaminoRead; now: Date; cambios: Ca
           <CardView key={c.id} r={r} c={c} now={now} cambios={cambios} />
         ))}
       </div>
-      <Blk cap={w.conn.addTitle} hint={w.conn.addHint}>
+      <Blk cap={w.conn.addTitle} hint={cw.addHint}>
+        {/* PLA-I91-3: the catalog as tiles: initial or icon, name, one line with the mode, «De pago» only when it costs. */}
         {(["server", "db"] as const).map((kind) => (
           <div key={kind} className="cam-field">
-            <span className="cam-lab">{kind === "server" ? w.conn.servers : w.conn.dbs}</span>
-            <div className="cam-chips">
+            <span className="cam-lab">{kind === "server" ? cw.servers : cw.dbs}</span>
+            <div className="cam-tiles">
               {cat
                 .filter((s) => s.kind === kind)
-                .map((s) =>
-                  s.keyed && !list.some((c) => c.id === s.id) ? (
-                    <button key={s.id} type="button" className="cam-chip btn" onClick={() => setAdding(s.id)} aria-pressed={adding === s.id} data-catalogo={s.id}>
-                      {s.name} <span className={cls("cam-bdg", s.badge)}>{w.conn.badge[s.badge]}</span>
-                      {s.paid && <span className="cam-bdg paid">{w.conn.paid}</span>}
+                .map((s) => {
+                  const added = list.some((c) => c.id === s.id);
+                  const body = (
+                    <>
+                      <SvcIcon id={s.id} name={s.name} small />
+                      <span className="cam-tile-t">
+                        <b>{s.name}</b>
+                        <small>
+                          {cw.mode[s.badge]}
+                          {s.paid && <span className="warn-t"> · {cw.paid}</span>}
+                        </small>
+                      </span>
+                    </>
+                  );
+                  return s.keyed && !added ? (
+                    <button key={s.id} type="button" className="cam-tile" onClick={() => setAdding(s.id)} aria-pressed={adding === s.id} aria-label={cw.add(s.name)} data-catalogo={s.id}>
+                      {body}
+                      <span className="cam-tile-plus" aria-hidden>+</span>
                     </button>
                   ) : (
-                    <span key={s.id} className="cam-chip" data-catalogo={s.id}>
-                      {s.name} <span className={cls("cam-bdg", s.badge)}>{w.conn.badge[s.badge]}</span>
-                      {s.paid && <span className="cam-bdg paid">{w.conn.paid}</span>}
-                    </span>
-                  ),
-                )}
+                    <div key={s.id} className={cls("cam-tile", "still", added && "on")} data-catalogo={s.id}>
+                      {body}
+                      {added && (
+                        <span className="cam-tile-plus ok-t" title={cw.added}>
+                          <span aria-hidden>✓</span>
+                          <span className="sr-only">{cw.added}</span>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </div>
         ))}
@@ -835,13 +947,13 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
               </Btn>
             </div>
           </div>
-          <nav className="cam-path" aria-label={w.title(r.title)}>
+          <nav className="cam-route" aria-label={w.title(r.title)}>
             {navRow(S.main[0]!)}
-            <div className="cam-path-gap" aria-hidden />
+            <div className="cam-route-gap" aria-hidden />
             {S.main.slice(1).map(navRow)}
             {S.envs.map(navRow)}
             <AddEnv r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />
-            <div className="cam-path-gap" aria-hidden />
+            <div className="cam-route-gap" aria-hidden />
             {navRow(S.hist)}
           </nav>
         </div>
