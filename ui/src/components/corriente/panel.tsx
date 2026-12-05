@@ -14,7 +14,7 @@ import { words } from "@/lib/i18n";
 import { orbitasOf } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { Picked, TocaLista } from "../orbitas/columna";
-import { Leyenda, OWNER_HOT, REST_NAMES, STAGE, Sistema, useBox } from "../orbitas/sistema";
+import { Leyenda, OWNER_HOT, REST_NAMES, STAGE, Sistema, placeOf, useBox } from "../orbitas/sistema";
 import { useFicha } from "./listas";
 
 export type PanelLinks = {
@@ -205,6 +205,26 @@ export const Panel = ({
     if (liveT.current) clearTimeout(liveT.current);
     liveT.current = setTimeout(() => setLive(false), 160);
   };
+  // Another project starts at the whole system, not at the last one's zoom.
+  useEffect(() => {
+    setCamRaw(FIT);
+    setHot(null);
+  }, [p.slug]);
+  // Zoomed in, the thing picked stays in view: the map slides just enough when the drawer takes its room or the
+  // glyph sits past an edge.
+  useEffect(() => {
+    if (!selected || c.z < 1.001) return;
+    const pt = o.byId.get(selected);
+    if (!pt) return;
+    const [px, py] = placeOf(pt);
+    const m = 48 + pt.size * scale;
+    const sx = tx + px * scale;
+    const sy = ty + py * scale;
+    const dx = sx < m ? m - sx : sx > aw - m ? aw - m - sx : 0;
+    const dy = sy < m ? m - sy : sy > ah - m ? ah - m - sy : 0;
+    if (dx || dy) setCam((x) => clampCam({ ...x, x: x.x + dx, y: x.y + dy }, geoRef.current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, aw]);
   const zoomBy = (f: number) => setCam((x) => zoomAt(x, x.z * f, geoRef.current.aw / 2, geoRef.current.ah / 2, geoRef.current));
   const fitAll = () => setCam(() => FIT);
 
@@ -317,6 +337,18 @@ export const Panel = ({
   );
 
   const picked = selected ? (o.byId.get(selected) ?? null) : null;
+  // What opens inside the drawer (a change request under «Pedir ajuste», an error) scrolls into view.
+  const [bodyEl, bodyRef] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!bodyEl || typeof MutationObserver === "undefined") return;
+    const mo = new MutationObserver((list) => {
+      for (const m of list)
+        for (const n of m.addedNodes)
+          if (n instanceof HTMLElement && n.matches(".cor-ajuste, [role=alert]")) n.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+    mo.observe(bodyEl, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, [bodyEl]);
   const pct = Math.round(c.z * 100);
   return (
     <div className={paused ? "ob-panel paused" : "ob-panel"} role="group" data-panel={p.slug} aria-label={w.aria(p.title)}>
@@ -424,7 +456,7 @@ export const Panel = ({
                 ×
               </button>
             </header>
-            <div className="ob-dbody" key={mode === "toca" ? TOCA : (selected ?? "")}>
+            <div className="ob-dbody" ref={bodyRef} key={mode === "toca" ? TOCA : (selected ?? "")}>
               {mode === "toca" ? (
                 <TocaLista o={o} now={now} onSelect={onSelect} actOf={act} hot={hot} onHot={setHot} />
               ) : picked ? (

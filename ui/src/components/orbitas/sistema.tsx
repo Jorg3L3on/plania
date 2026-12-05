@@ -54,14 +54,19 @@ const inside = (b: Box) => b[0] >= 0 && b[1] >= 0 && b[2] <= STAGE.w && b[3] <= 
  *  side first), else above, shortened if the full name fits nowhere; never over another name, a glyph, the core or a
  *  ring name, and never off the stage. `all`: every glyph is a candidate («Nombres»). `k`: how much names grow so
  *  they stay readable when the stage shrinks. */
-export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: readonly (readonly [number, number])[] = RINGS.map((r) => at(RADIUS[r], 180)), all = false): Map<string, LabelAt> {
+export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: readonly (readonly [number, number])[] = [], all = false): Map<string, LabelAt> {
   const glyphs = walk.map((p) => {
     const [x, y] = placeOf(p);
     const r = p.size / 2 + 2;
     return { id: p.id, box: [x - r, y - r, x + r, y + r] as Box };
   });
   const core = 59 + 8;
-  const placed: Box[] = [[STAGE.cx - core, STAGE.cy - core, STAGE.cx + core, STAGE.cy + core], ...names.map(([x, y]): Box => [x - 44 * Math.min(k, 1.6), y - 12, x + 44 * Math.min(k, 1.6), y + 12])];
+  const placed: Box[] = [[STAGE.cx - core, STAGE.cy - core, STAGE.cx + core, STAGE.cy + core], ...names.map(([x, y]): Box => {
+    // The ring name's chip as drawn (its text grows with k up to 1.6), plus a gap so a name never sits against it.
+    const hw = 46 * Math.min(k, 1.6) + 8;
+    const hh = 9 * Math.min(k, 1.6) + 8;
+    return [x - hw, y - hh, x + hw, y + hh];
+  })];
   const rank = (p: Punto) => (p.id === selected ? -1 : RANK[p.estado]);
   const ranked = [...walk].sort((a, b) => rank(a) - rank(b) || b.size - a.size);
   const candidates = all || walk.length <= FEW ? ranked : ranked.filter((p) => p.id === selected || p.estado === "moving" || p.estado === "stopped" || p.estado === "new").slice(0, REST_NAMES);
@@ -110,13 +115,18 @@ export function useBox(el: HTMLElement | null): { w: number; h: number } {
 }
 
 /** Where a ring's name sits: at the bottom of the ring, or the nearest place beside it that no glyph covers. */
-export function ringNameAt(o: Orbitas, ring: Punto["ring"], k = 1): number {
+export function ringNameAt(o: Orbitas, ring: Punto["ring"], k = 1, names: Box[] = []): number {
   // PLA-I90-5: clear of every glyph, not only its own ring's (a crowded inner ring reached over the chip). Near the
   // bottom first; when no place is free, the one with the most room.
   const half = 46 * Math.min(k, 1.6) + 8;
   const tall = 12 * Math.min(k, 1.6) + 4;
   const r = RADIUS[ring];
+  // A tail runs along its ring behind the glyph: the chip never sits on it.
+  const pad = (half / r) * (180 / Math.PI);
+  const onTail = (a: number) =>
+    o.puntos.some((p) => p.ring === ring && p.trail > 0 && (((p.angle - a) % 360) + 360) % 360 < p.trail + pad + (p.size / 2 / r) * (180 / Math.PI));
   const room = (a: number) => {
+    if (onTail(a)) return -Infinity;
     const [x, y] = at(r, a);
     return Math.min(
       Infinity,
@@ -126,6 +136,8 @@ export function ringNameAt(o: Orbitas, ring: Punto["ring"], k = 1): number {
         const dy = Math.max(0, Math.abs(py - y) - tall);
         return Math.hypot(dx, dy) - p.size / 2;
       }),
+      // The names already placed: the chip keeps clear of them too (names come first; a ring's name can move).
+      ...names.map((b) => Math.hypot(Math.max(0, b[0] - (x + half), x - half - b[2]), Math.max(0, b[1] - (y + tall), y - tall - b[3]))),
     );
   };
   const tries = Array.from({ length: 19 }, (_, i) => 180 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 10);
@@ -191,8 +203,11 @@ export function Sistema({
   // Names, ring names and the core's word keep their size on the page as the stage shrinks or is zoomed in: they read
   // at 12 px or more, and zooming makes the glyphs bigger and the room between them wider, not the words.
   const k = Math.min(2.2, Math.max(0.45, 1 / scale));
-  const names = RINGS.map((r) => at(RADIUS[r], ringNameAt(o, r, k)));
-  const named = labelsOf(walk, selected, k, names, allNames);
+  // PLA-I90-5: names first (the moving thing's name matters more than where «Ideas» sits), then each ring's name in the
+  // room they leave.
+  const named = labelsOf(walk, selected, k, [], allNames);
+  const nameBoxes = [...named].map(([id, l]) => boxOf(walk.find((p) => p.id === id)!, l.at, l.w, k));
+  const names = RINGS.map((r) => at(RADIUS[r], ringNameAt(o, r, k, nameBoxes)));
   const hotP = hot ? (walk.find((p) => p.id === hot) ?? null) : null;
   // PLA-I90-5: pointing at «Te toca» lights every glyph that waits on the owner.
   const allOwner = hot === OWNER_HOT;
