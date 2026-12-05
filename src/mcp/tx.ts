@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
+import { loadavg } from "node:os";
 import { PgTransaction, type PgDatabase } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.js";
 import type * as schema from "../db/schema.js";
@@ -64,6 +65,8 @@ export async function writeTx<T>(
   const emitted = new Set<string>();
   let lockedAt = 0;
   let waitMs = 0;
+  let bodyDoneAt = 0;
+  watchLoopLag();
   const result = await db.transaction(async (tx) => {
     // One global lock serializes every writer, so event ids commit in order across projects and a
     // single list_events / get_digest cursor over "all" never skips one. Plania is one Mac with a
@@ -106,10 +109,9 @@ export async function writeTx<T>(
       });
     };
     const result = await fn(tx, emit);
+    // PLA-I87-1: old request ids are trimmed by the leases job (trimWriteRequests), not here: the delete scanned every
+    // row the project had kept for 30 days, inside the one write lock, on every write that carried a request id.
     if (ctx.requestId) {
-      await tx
-        .delete(writeRequests)
-        .where(and(eq(writeRequests.projectId, project.id), sql`${writeRequests.createdAt} < now() - ${REQUEST_TTL}::interval`));
       await tx.insert(writeRequests).values({
         projectId: project.id,
         requestId: ctx.requestId,
@@ -122,15 +124,20 @@ export async function writeTx<T>(
     // on rollback, and folds the same one sent twice in a transaction). The payload names this process, whose own
     // listener skips it: the in-process nudge below already asked for the pass.
     if (!ctx.noNudge && nudges(emitted)) await tx.execute(sql`select pg_notify(${LOOP_CHANNEL}, ${LOOP_PROCESS})`).catch(() => undefined);
+    bodyDoneAt = performance.now();
     return result;
   });
   if (lockedAt) {
-    const holdMs = performance.now() - lockedAt;
-    noteWriteLock(waitMs, holdMs);
+    const doneAt = performance.now();
+    const holdMs = doneAt - lockedAt;
+    noteWriteLock(waitMs, holdMs, ctx.tool ?? "write");
     // PLA-I73-1: in guided test 3 two release_footprint calls took 90 s each, yet the tool does a few rows of work:
     // they waited on the one write lock behind something else. A slow wait or hold now names its tool in the log,
     // so the next one points at the writer that held everyone up.
-    if (waitMs > SLOW_WRITE_MS || holdMs > SLOW_WRITE_MS) console.log(`[write] ${ctx.tool ?? "write"} on ${project.slug}: waited ${Math.round(waitMs / 100) / 10}s, held ${Math.round(holdMs / 100) / 10}s`);
+    // PLA-I87-1: and says when (ISO time, to match an agent's reported timeout) and where the hold went: the write's
+    // own work, the commit, how long this process's event loop was stalled meanwhile (another job's synchronous work
+    // stretches every open transaction), and the machine's load. On 2026-12-04 empty writes held 7 s at load 20.
+    if (waitMs > SLOW_WRITE_MS || holdMs > SLOW_WRITE_MS) console.log(slowWriteLine(new Date(), ctx.tool ?? "write", project.slug, { waitMs, holdMs, bodyMs: (bodyDoneAt || doneAt) - lockedAt, commitMs: bodyDoneAt ? doneAt - bodyDoneAt : 0, lagMs: loopLagSince(lockedAt), load: loadavg()[0] ?? 0 }));
   }
   for (const change of changes.values()) bus.publish(change);
   // PLA-I85-1 (fork PLA-I3-5, PLA-I3-20): the loop takes the wakes. After the outermost commit a write that changed what
@@ -191,12 +198,51 @@ export async function assertFence(tx: Q, taskId: string, sessionId: string | und
 const WINDOW = 2000;
 const waits: number[] = [];
 const holds: number[] = [];
+// PLA-I87-1: the same writes with their tool, so a test can say which writer held the lock and for how long.
+const recent: { tool: string; wait_ms: number; hold_ms: number }[] = [];
 const SLOW_WRITE_MS = 5_000;
-function noteWriteLock(wait: number, hold: number): void {
+function noteWriteLock(wait: number, hold: number, tool: string): void {
   waits.push(wait);
   holds.push(hold);
+  recent.push({ tool, wait_ms: wait, hold_ms: hold });
   if (waits.length > WINDOW) waits.shift();
   if (holds.length > WINDOW) holds.shift();
+  if (recent.length > WINDOW) recent.shift();
+}
+export const recentWriteLocks = (): { tool: string; wait_ms: number; hold_ms: number }[] => [...recent];
+
+const secs = (ms: number) => `${Math.round(ms / 100) / 10}s`;
+export function slowWriteLine(at: Date, tool: string, slug: string, m: { waitMs: number; holdMs: number; bodyMs: number; commitMs: number; lagMs: number; load: number }): string {
+  return `[write] ${at.toISOString()} ${tool} on ${slug}: waited ${secs(m.waitMs)}, held ${secs(m.holdMs)} (work ${secs(m.bodyMs)}, commit ${secs(m.commitMs)}, loop stalled ${secs(m.lagMs)}, load ${Math.round(m.load * 10) / 10})`;
+}
+
+// PLA-I87-1: a timer that should fire every LAG_TICK_MS; whatever it fires late is time this process's event loop spent
+// stuck in synchronous work. The worst stall per tick is kept for a minute, so a slow write can say how much of its hold
+// was the loop and not its own queries. Started by the first write; unref'd, so it never keeps the process alive.
+const LAG_TICK_MS = 100;
+const lags: { at: number; ms: number }[] = [];
+let lagTimer: NodeJS.Timeout | null = null;
+function watchLoopLag(): void {
+  if (lagTimer) return;
+  let expected = performance.now() + LAG_TICK_MS;
+  lagTimer = setInterval(() => {
+    const now = performance.now();
+    const late = now - expected;
+    expected = now + LAG_TICK_MS;
+    if (late > 50) lags.push({ at: now, ms: late });
+    while (lags.length && lags[0]!.at < now - 60_000) lags.shift();
+  }, LAG_TICK_MS);
+  lagTimer.unref();
+}
+function loopLagSince(t0: number): number {
+  return lags.reduce((n, l) => (l.at >= t0 ? n + l.ms : n), 0);
+}
+
+// PLA-I87-1: request ids are kept REQUEST_TTL so a retry replays its first answer. Trimming them ran inside every
+// writeTx that carried one; the leases job now trims once a minute, outside the write lock (index: migration 0095).
+export async function trimWriteRequests(db: Q): Promise<number> {
+  const gone = await db.delete(writeRequests).where(sql`${writeRequests.createdAt} < now() - ${REQUEST_TTL}::interval`);
+  return gone.rowCount ?? 0;
 }
 const pct = (xs: number[], p: number): number => {
   if (!xs.length) return 0;
@@ -209,6 +255,7 @@ export function writeLockStats(): { n: number; wait_p50_ms: number; wait_p95_ms:
 export const resetWriteLockStats = (): void => {
   waits.length = 0;
   holds.length = 0;
+  recent.length = 0;
 };
 
 // Leases expire lazily: reads treat lease_until < now() as free, and the first write in the project

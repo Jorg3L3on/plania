@@ -39,13 +39,13 @@ export const SURFACE_WORDS = defineWords({
 // session opens a ticket in one call; finish = add_result + set_task In review in one transaction, so
 // a ticket never reaches review without its evidence, its branch and its PR.
 
-export type StartInput = { project: string; key: string; workspace?: Workspace; ttl_minutes?: number; since_cursor?: number };
+export type StartInput = { project: string; key: string; workspace?: Workspace; ttl_minutes?: number; since_cursor?: number; take_over?: boolean };
 
 // The claim runs first and its errors are the caller's (CLAIM_HELD, NOT_CLAIMABLE, HANDOFF_HELD...).
 // The context is then read for the workspace the claim settled on (a phase defaults to its
 // initiative's integration branch), so it always finds the ticket just claimed.
 export async function start(db: Db, input: StartInput, ctx: Ctx) {
-  const claimed = await claim(db, { project: input.project, key: input.key, workspace: input.workspace, ttl_minutes: input.ttl_minutes }, ctx);
+  const claimed = await claim(db, { project: input.project, key: input.key, workspace: input.workspace, ttl_minutes: input.ttl_minutes, take_over: input.take_over }, ctx);
   const p = await findProject(db, input.project);
   const ws: Workspace = { ...(input.workspace ?? {}), ...((claimed as { workspace?: Workspace | null }).workspace ?? {}) };
   const context = await getContext(db, p, {
