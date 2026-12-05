@@ -196,11 +196,12 @@ const TEMPLATES = [
   { slug: "data", title: "Data" },
 ];
 
-test("I33-2 project page: header with light, goal and Editar, plumbing line, Pausar; the team; the PO thread; Añadir al equipo", () => {
+test("I33-2 project page: header with light, goal (read only), plumbing line, Pausar; the team; the PO thread; Añadir al equipo", () => {
   const p = SIX[0]!;
-  const bar = html(h(org.ProjectOrgBar, { project: p, companyPaused: false, canEdit: true, onEditGoal: noop, onPause: noop, onResume: noop }));
-  for (const t of ["Te necesita", "Meta", "Editar", "Meta de prueba de Mianovia.", "912k esta semana · en marcha", "→ Máquina", "Pausar"]) assert.ok(bar.includes(t), t);
+  const bar = html(h(org.ProjectOrgBar, { project: p, companyPaused: false, canEdit: true, onPause: noop, onResume: noop }));
+  for (const t of ["Te necesita", "Meta", "Meta de prueba de Mianovia.", "912k esta semana · en marcha", "→ Máquina", "Pausar"]) assert.ok(bar.includes(t), t);
   assert.ok(bar.includes('href="/machine"'));
+  assert.equal(bar.includes("editar-meta"), false, "the goal is edited on Compañía's Meta sheet, not here");
   const runs = [{ id: "r", agent: "taller-mianovia", role: "taller", project: "mianovia", ticket: "MIA-I3-3", status: "ok", summary: "", started_at: null, ended_at: "2026-11-08T13:40:00Z", tokens: 120_000 }];
   const teamOut = html(h(org.ProjectTeam, { project: "mianovia", team: p.team, runs, templates: TEMPLATES, now: NOW, add: { kind: "idle" }, onAdd: noop, canEdit: true }));
   assert.equal(count(teamOut, /data-role-row=/g), 4);
@@ -264,7 +265,7 @@ test("I33-4 state texto largo: title, the PO's line, message and ticket clamp or
   const message = html(h(org.MessageRow, { message: msg("x", "2026-11-08T14:00:00Z", { body: long.repeat(5) }), project: null, busy: null, onAction: noop }));
   assert.ok(message.includes("line-clamp-6"));
   assert.ok(message.includes("Ver todo"));
-  const bar = html(h(org.ProjectOrgBar, { project: orgProject("largo", long, { goal: long.repeat(3) }), companyPaused: false, canEdit: true, onEditGoal: noop, onPause: noop, onResume: noop }));
+  const bar = html(h(org.ProjectOrgBar, { project: orgProject("largo", long, { goal: long.repeat(3) }), companyPaused: false, canEdit: true, onPause: noop, onResume: noop }));
   assert.ok(bar.includes("line-clamp-3"));
 });
 
@@ -275,14 +276,14 @@ test("I33-4 state proyecto en pausa: a row in the En pausa list with Reanudar, r
   assert.ok(thread.includes("Reanuda el proyecto para escribirle."));
   assert.equal(count(thread, /data-action=/g), 0, "no buttons while paused");
   assert.ok(/<textarea[^>]*disabled/.test(thread));
-  const bar = html(h(org.ProjectOrgBar, { project: p, companyPaused: false, canEdit: true, onEditGoal: noop, onPause: noop, onResume: noop }));
+  const bar = html(h(org.ProjectOrgBar, { project: p, companyPaused: false, canEdit: true, onPause: noop, onResume: noop }));
   assert.ok(bar.includes('data-control="reanudar"'));
   assert.ok(bar.includes("Su PO despierta cuando lo reanudes."));
 });
 
 test("I33-4 state compañía detenida: the plumbing line reads detenida, the project page says so", () => {
   assert.deepEqual(lib.plumbingLine({ spend: 912_000, running: 0, paused: true }), { text: "912k · detenida", tone: "idle" });
-  const bar = html(h(org.ProjectOrgBar, { project: SIX[3], companyPaused: true, canEdit: true, onEditGoal: noop, onPause: noop, onResume: noop }));
+  const bar = html(h(org.ProjectOrgBar, { project: SIX[3], companyPaused: true, canEdit: true, onPause: noop, onResume: noop }));
   assert.ok(bar.includes("La compañía está detenida"));
 });
 

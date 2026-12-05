@@ -408,20 +408,18 @@ export const TeamRows = ({ team, project, now, runs, detail }: { team: OrgMember
   );
 };
 
-// ---- PLA-I33-2: the project page's top (/p/<slug>): light, goal with Editar, plumbing line, Pausar/Reanudar
+// ---- PLA-I33-2: the project page's top (/p/<slug>): light, goal, plumbing line, Pausar/Reanudar
 
 export const ProjectOrgBar = ({
   project,
   companyPaused,
   canEdit,
-  onEditGoal,
   onPause,
   onResume,
 }: {
   project: OrgProject;
   companyPaused: boolean;
   canEdit: boolean;
-  onEditGoal: () => void;
   onPause: () => void;
   onResume: () => void;
 }) => {
@@ -448,12 +446,7 @@ export const ProjectOrgBar = ({
           ))}
       </div>
       <div className="grid min-w-0 gap-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <p className={eyebrow}>{w.goal}</p>
-          <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={onEditGoal} data-control="editar-meta">
-            {w.edit}
-          </button>
-        </div>
+        <p className={eyebrow}>{w.goal}</p>
         {project.goal ? (
           <p className="line-clamp-3 font-voice text-xl leading-snug break-words italic" title={project.goal}>
             {project.goal}
