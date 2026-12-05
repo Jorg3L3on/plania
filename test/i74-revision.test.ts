@@ -112,6 +112,8 @@ const deps = (over: Partial<RevisionDeps> = {}): RevisionDeps => ({
   footprints: true,
   serverRoot: path.join(TMP, "not-plania"),
   pgPathFor: async () => "/usr/bin",
+  // PLA-I87-17: no copy of the app's database by default, so the older cases keep the empty base.
+  copyDb: async () => ({ ok: false, error: "no copy in these tests", tail: [] }),
   ...over,
 });
 
@@ -156,6 +158,45 @@ beforeEach(async () => {
 });
 
 const stepOf = (p: Json, id: string) => p.steps.find((s: Json) => s.id === id);
+
+// PLA-I87-17: a photo test user from a second seed was never in the empty check-up base, so every check-up photo failed
+// while delivery copies (copies of the app's database) photographed fine; the failure read caution on readiness.
+test("PLA-I87-17: the app and its photo run on a copy of the app's database; the empty base still proves migrations and seed", async () => {
+  const copies: Json[] = [];
+  let dropped = 0;
+  let photoEnv: Json | undefined;
+  revision.setRevisionDeps(
+    deps({
+      copyDb: (async (_db: unknown, input: Json) => {
+        copies.push(input);
+        return { ok: true, env: { DATABASE_URL: "postgres://localhost:5432/app_dev_chequeo" }, name: "app_dev_chequeo", drop: async () => void dropped++ };
+      }) as never,
+      photo: async (i) => {
+        photoEnv = i.env;
+        return photo as any;
+      },
+    }),
+  );
+  const p = await revision.revisar(db, "zigzag", "owner");
+  assert.equal(stepOf(p, "base").estado, "ok");
+  const migrations = execCalls.filter((c) => c.command === "npx prisma migrate deploy");
+  assert.equal(migrations.length, 2);
+  for (const m of migrations) assert.equal(m.env!.DATABASE_URL, "postgres://localhost:5432/app_dev_revision", "migrations and seed on the empty base");
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0]!.suffix, "_chequeo");
+  assert.equal(copies[0]!.cfg.env_var, "DATABASE_URL");
+  assert.equal(spawned[0]!.env.DATABASE_URL, "postgres://localhost:5432/app_dev_chequeo", "the app starts on the copy");
+  assert.equal(photoEnv?.DATABASE_URL, "postgres://localhost:5432/app_dev_chequeo", "the photo's test user is made in the copy");
+  assert.equal(stepOf(p, "foto").estado, "ok");
+  assert.equal(dropped, 1, "the copy is dropped at the end");
+
+  // A copy that cannot be made falls back to the empty base, as before.
+  revision.resetRevision();
+  spawned = [];
+  revision.setRevisionDeps(deps({ copyDb: async () => ({ ok: false, error: "no", tail: [] }) }));
+  await revision.revisar(db, "zigzag", "owner");
+  assert.equal(spawned[0]!.env.DATABASE_URL, "postgres://localhost:5432/app_dev_revision");
+});
 
 describe("the check-up's eight steps", () => {
   test("#1 all eight run on a fresh copy, in order, each with a result and a measured time; the pass is one event", async () => {

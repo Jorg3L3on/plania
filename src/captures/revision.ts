@@ -35,7 +35,7 @@ import { runVerifyList, tailOf as verifyTail, type VerifyItem } from "../runner/
 import { defaultGit, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
 import { isSelfProject, serverRoot } from "../self/plania-self.js";
 import { defineWords, say } from "../words.js";
-import { entregaUrl, envValue, installCommand, pgPathFor, pickPort, syncEnvFile } from "./prueba.js";
+import { entregaUrl, envValue, installCommand, makeCopyDatabase, pgPathFor, pickPort, syncEnvFile } from "./prueba.js";
 import { checkoutEnv, photoCheck, shellExec, type Exec, type PhotoCheck } from "./run.js";
 import type { CaptureSettings } from "./settings.js";
 import { measuredWaits, REVISION_EVENT, type Waits } from "./waits.js";
@@ -95,6 +95,7 @@ export const REVISION_WORDS = defineWords({
     planUnknown: "Uso del plan: sin lectura reciente",
     failed: (why: string) => `La revisión falló: ${why}`,
     dbPurpose: (title: string) => `Base de la revisión de ${title} (vacía, migrada dos veces y sembrada); se borra al terminar`,
+    copyPurpose: (title: string) => `Copia de la base de ${title} para la foto de la revisión; se borra al terminar`,
     serverPurpose: (title: string) => `Copia de la revisión de ${title}; se apaga al terminar`,
     noProcess: "sin proceso",
     signal: (sig: string) => `señal ${sig}`,
@@ -154,6 +155,7 @@ export const REVISION_WORDS = defineWords({
     planUnknown: "Plan usage: no recent reading",
     failed: (why: string) => `The check-up failed: ${why}`,
     dbPurpose: (title: string) => `${title}'s check-up database (empty, migrated twice and seeded); dropped at the end`,
+    copyPurpose: (title: string) => `${title}'s check-up copy of the app's database, for its photo; dropped at the end`,
     serverPurpose: (title: string) => `${title}'s check-up copy; turned off at the end`,
     noProcess: "no process",
     signal: (sig: string) => `signal ${sig}`,
@@ -205,6 +207,8 @@ export type RevisionDeps = {
   footprints?: boolean;
   serverRoot?: string;
   pgPathFor?: (url: string) => Promise<string>;
+  /** PLA-I87-17: the copy of the app's database the photo runs on (src/captures/prueba.ts makeCopyDatabase). */
+  copyDb?: typeof makeCopyDatabase;
 };
 
 let deps: RevisionDeps = {};
@@ -440,6 +444,19 @@ async function pass(db: Db, p: Project, trigger: RevisionTrigger, started: numbe
       if (seeded.code !== 0) return { estado: "fallo", detalle: w.seedFailed(seed), tail: tailText(seeded) };
       return { estado: "ok", detalle: w.dbOk(seed), tail: null };
     });
+
+    // PLA-I87-17: the empty database above proves the migrations and the seed; the app and its photo run on a copy of
+    // the app's own database, made as delivery copies are, so a check-up photo fails only where a delivery's would. A
+    // test user from a second seed was never in the empty one, and the failed photo read caution on readiness.
+    // Without a copy (no database configured, or the copy failed) they run on the empty one, as before.
+    if (!self && installed && s?.database && Object.keys(dbEnv).length) {
+      const envFile = p.settings.maquinas?.env_file ?? [".env.local", ".env"].find((f) => existsSync(path.join(wt, f))) ?? null;
+      const copy = await (deps.copyDb ?? makeCopyDatabase)(db, { slug: p.slug, wt, envFile, cfg: s.database, suffix: "_chequeo", purpose: w.copyPurpose(p.title), footprints: fp }).catch(() => null);
+      if (copy?.ok) {
+        dbEnv = copy.env;
+        teardown.push(() => copy.drop());
+      }
+    }
 
     // 5. Start the copy and time its cold start.
     let base: string | null = null;
