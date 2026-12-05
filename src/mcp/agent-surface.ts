@@ -349,7 +349,8 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
   const sample = await muestraCheck(db, p, input, deps);
   const checked = await verifyCheck(db, p, input, ctx, deps);
   // PLA-I84-2: with the world on, Plania runs the hidden checks (old, then new) before the move to In review.
-  const world = await worldCheck(db, p, input.key, ctx);
+  // PLA-I88-9: with the views this finish brings, so the proof clip is taken through them (they are written below).
+  const world = await worldCheck(db, p, input.key, ctx, sample.muestra);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
   const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
   return writeTx(db, p, ctx, async (tx, emit) => {
