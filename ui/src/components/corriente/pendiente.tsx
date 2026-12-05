@@ -16,8 +16,8 @@ import { Link } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { acceptWords, evidenciaWords } from "@/lib/evidencia";
-import { frameOf } from "@/lib/probador";
-import { checksText, evidenceText, ordered, releaseText, stateText } from "@/lib/v2";
+import { frameOf, hasShots } from "@/lib/probador";
+import { checksText, evidenceText, ordered, previewPart, releaseText, stateText } from "@/lib/v2";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import type { CorrienteActs } from "./acts";
@@ -354,6 +354,10 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
   const delivery = isDelivery(d);
+  // PLA-274: the same read as the card's two stills (Shots, same query key), so the evidence line knows whether the
+  // card shows photos. Only the big card draws them.
+  const shots = useProbadorRead(p?.slug ?? "", big && delivery && p ? d.ref : null);
+  const preview = previewPart(d, big && delivery && !!p && hasShots(shots.data));
   const accept = d.actions.find((a) => a === "fusionar" || a === "aceptar");
   const checks = checksText(d);
   const release = releaseText(d);
@@ -391,17 +395,18 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
           )}
           {delivery && (() => {
             const ev = evidenceText(d);
+            if (!ev && !preview) return null;
             return (
               <p className="cor-cap" data-evidence>
                 {ev && <span>{ev.text}</span>}
-                {ev && " · "}
-                {d.preview_url ? (
-                  <a className="cor-inline" href={d.preview_url} target="_blank" rel="noreferrer" data-control="vista-previa">
+                {ev && preview && " · "}
+                {preview === "none" ? (
+                  <span data-no-preview>{w.noPreview}</span>
+                ) : preview ? (
+                  <a className="cor-inline" href={preview.href} target="_blank" rel="noreferrer" data-control="vista-previa">
                     {w.seePreview}
                   </a>
-                ) : (
-                  <span data-no-preview>{w.noPreview}</span>
-                )}
+                ) : null}
               </p>
             );
           })()}
