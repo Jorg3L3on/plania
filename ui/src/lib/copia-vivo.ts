@@ -24,8 +24,9 @@ export type CopiaControl =
 const join = (base: string, path: string | null | undefined) => base.replace(/\/+$/, "") + (path ? (path.startsWith("/") ? path : `/${path}`) : "");
 
 export function copiaControl(s: { live: Pick<EntregaRead, "phase" | "url"> | null; vivo: Pick<VivoRead, "url"> | null; path: string | null; askedAt: number | null; now: number }): CopiaControl {
-  if (s.vivo?.url) return { kind: "link", href: join(s.vivo.url, s.path), signed: true };
+  // Review fix: a copy that is no longer on links nowhere, even if its signed-in address is still remembered.
   if (s.live?.phase !== "live") return { kind: "off" };
+  if (s.vivo?.url) return { kind: "link", href: join(s.vivo.url, s.path), signed: true };
   if (s.askedAt === null) return { kind: "open" };
   // A read without an address (it failed) ends the wait at once; otherwise it lasts ENTER_WAIT_MS.
   if (!s.vivo && s.now - s.askedAt < ENTER_WAIT_MS) return { kind: "entering" };

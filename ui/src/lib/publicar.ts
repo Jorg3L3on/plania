@@ -83,8 +83,12 @@ export function publishRows(
 
 /** PLA-272: from the release plan itself (Bandeja's Lanzar reads it, not the decision): the changes no ticket above
  * says, reviewed when some Plania task owns them. The same rule as the server's releaseExtra. */
+// Review fix (rule 9): the same cleaning as the server's ownerTitle (src/api/company-decisions.ts): no ticket keys in
+// front, no PR number at the end.
+export const ownerTitle = (title: string): string =>
+  title.replace(/^(?:\[?[A-Z][A-Z0-9]*-[A-Z0-9][A-Z0-9-]*\]?[,:\s]+)+/, "").replace(/\s*\(#\d+\)\s*$/, "").trim() || title;
 export const releaseExtraOf = (plan: { changes?: { title: string; ticket: string | null; listed: boolean }[] | null }): { title: string; reviewed: boolean }[] =>
-  (plan.changes ?? []).filter((c) => !c.listed).map((c) => ({ title: c.title, reviewed: c.ticket !== null }));
+  (plan.changes ?? []).filter((c) => !c.listed).map((c) => ({ title: ownerTitle(c.title), reviewed: c.ticket !== null }));
 
 /** The release carries migrations and nobody is named to migrate production: Publicar waits. */
 export const prodWaits = (r: { migrations?: string[]; prod_migrations?: ProdMigrations | null } | null | undefined): boolean =>

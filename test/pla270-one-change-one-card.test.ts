@@ -18,6 +18,8 @@ const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js")
 const { seedOrg } = await import("../scripts/seed-org.js");
 const writes = await import("../src/mcp/writes.js");
 const { releaseGh } = await import("../src/mcp/release-ship.js");
+const { orderSteps } = await import("../src/mcp/order-steps.js");
+const { writeTx } = await import("../src/mcp/tx.js");
 
 type Json = Record<string, any>;
 let raw: pg.Client;
@@ -125,7 +127,7 @@ async function oneCardOneAccept(order: string, step: string): Promise<void> {
   assert.equal(await status(step), "Merged");
   assert.equal(await status(order), "Done");
   const note = (await one(`select payload->>'text' as text from events where type = 'note' and task_key = $1 order by id desc limit 1`, [order])).text as string;
-  assert.match(note, new RegExp(`Sus pasos ya entraron \\(${step}\\)`));
+  assert.equal(note, "Sus pasos ya entraron: el pedido queda hecho.", "no ticket keys in the owner's words");
   assert.equal((await waiting([order, step])).length, 0, "nothing left to accept");
 }
 
@@ -159,4 +161,42 @@ test("PLA-270: a request with no steps keeps its own card (a PO's own work is st
   const cards = await waiting([order]);
   assert.equal(cards.length, 1);
   assert.ok(cards[0]!.actions.includes("aceptar"));
+});
+
+const taskRow = async (key: string) => (await db.query.tasks.findFirst({ where: (t, { eq }) => eq(t.key, key) }))!;
+const micasa = async () => (await db.query.projects.findFirst({ where: (p, { eq }) => eq(p.slug, "micasa") }))!;
+
+test("PLA-270 review: a session that wrote on two owner requests links its tickets to neither", async () => {
+  const a = await request("Pedido A de dos a la vez");
+  const b = await request("Pedido B de dos a la vez");
+  const session = "run-two-requests-2703";
+  await writes.setTask(db, { project: "micasa", key: a, note: "Veo el A" } as never, po(session) as never);
+  await writes.setTask(db, { project: "micasa", key: b, note: "Veo el B" } as never, po(session) as never);
+  await writes.createTask(db, { project: "micasa", title: "Algo de esa sesión", scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, po(session));
+  assert.deepEqual((await orderSteps(db, await taskRow(a))).map((t) => t.key), []);
+  assert.deepEqual((await orderSteps(db, await taskRow(b))).map((t) => t.key), []);
+});
+
+test("PLA-270 review: a ticket the session made before it first wrote on the request is not its step", async () => {
+  const session = "run-before-2704";
+  const early = ((await writes.createTask(db, { project: "micasa", title: "Hecho antes", scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, po(session))) as Json).key as string;
+  const order = await request("Pedido visto después");
+  await writes.setTask(db, { project: "micasa", key: order, note: "Ahora veo el pedido" } as never, po(session) as never);
+  const later = ((await writes.createTask(db, { project: "micasa", title: "Hecho después", scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, po(session))) as Json).key as string;
+  assert.deepEqual((await orderSteps(db, await taskRow(order))).map((t) => t.key), [later]);
+  assert.notEqual(early, later);
+});
+
+test("PLA-270 review: a request with a PR of its own never closes through its steps", async () => {
+  const order = await request("Pedido con PR propio");
+  const session = "run-own-pr-2705";
+  await writes.setTask(db, { project: "micasa", key: order, note: "Lo hago y separo un paso" } as never, po(session) as never);
+  const step = ((await writes.createTask(db, { project: "micasa", title: "Paso aparte", scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, po(session))) as Json).key as string;
+  await raw.query(`update tasks set status = 'In review', pr_url = 'https://github.com/example/micasa/pull/9999' where key = $1`, [order]);
+  await raw.query(`update tasks set status = 'Merged' where key = $1`, [step]);
+  const p = await micasa();
+  const row = await taskRow(order);
+  const closed = await writeTx(db, p, { actor: { agent: "plania", session_id: "system" }, system: true } as never, (tx, emit) => writes.closeOrderIfLanded(tx, emit, p as never, row as never));
+  assert.equal(closed, false);
+  assert.equal(await status(order), "In review");
 });

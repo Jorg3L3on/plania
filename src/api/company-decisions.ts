@@ -262,8 +262,12 @@ export type DecisionRelease = {
 };
 
 /** PLA-272: what Publicar counts: the tickets plus every change ahead they do not already say. */
+// Review fix (rule 9): the title is a PR title or a commit subject, written for programmers. The owner reads it
+// without the ticket keys in front («ABC-12, ABC-13: …») and without the PR number at the end («… (#42)»).
+export const ownerTitle = (title: string): string =>
+  title.replace(/^(?:\[?[A-Z][A-Z0-9]*-[A-Z0-9][A-Z0-9-]*\]?[,:\s]+)+/, "").replace(/\s*\(#\d+\)\s*$/, "").trim() || title;
 export const releaseExtra = (plan: Pick<ReleasePlan, "changes">): { title: string; reviewed: boolean }[] =>
-  (plan.changes ?? []).filter((c) => !c.listed).map((c) => ({ title: c.title, reviewed: c.ticket !== null }));
+  (plan.changes ?? []).filter((c) => !c.listed).map((c) => ({ title: ownerTitle(c.title), reviewed: c.ticket !== null }));
 export type Decision = {
   id: string;
   project: string | null;

@@ -288,6 +288,14 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
     }, ENTER_POLL_MS);
     return () => clearInterval(t);
   }, [opening, p.slug, path]);
+  // Review fix (PLA-274): when the wait ends on the copy's own address, the tab opened inside the click goes there
+  // too, instead of staying blank until the slow sign-in answers (or forever, if it never does).
+  const fallbackHref = control.kind === "link" && !control.signed ? control.href : null;
+  useEffect(() => {
+    if (opening || !tabRef.current) return;
+    sendTab(tabRef.current, fallbackHref);
+    tabRef.current = null;
+  }, [opening, fallbackHref]);
   // PLA-274: a copy already signed in (asked earlier, or from another tab) is a link straight away.
   const copyOn = live?.phase === "live";
   useEffect(() => {

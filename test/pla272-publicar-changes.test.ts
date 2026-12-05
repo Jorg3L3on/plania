@@ -205,3 +205,15 @@ describe("PLA-272: the release read", () => {
     assert.equal(compares, n + 1, "cached by the pair of heads");
   });
 });
+
+test("PLA-272 review: the owner reads change titles without ticket keys or PR numbers (rule 9)", async () => {
+  const server = await import("../src/api/company-decisions.js");
+  const ui = await import("../ui/src/lib/publicar.js");
+  for (const f of [server.ownerTitle, ui.ownerTitle]) {
+    assert.equal(f("ABC-268: the baseline reads only old columns"), "the baseline reads only old columns");
+    assert.equal(f("ABC-270, ABC-271: one change, one card (#401)"), "one change, one card");
+    assert.equal(f("Agrega la línea de bienvenida (#104)"), "Agrega la línea de bienvenida");
+    assert.equal(f("Plain subject"), "Plain subject");
+    assert.equal(f("ABC-9:"), "ABC-9:", "never an empty title");
+  }
+});

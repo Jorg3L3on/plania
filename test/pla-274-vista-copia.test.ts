@@ -78,6 +78,7 @@ test("the live-copy control: a link once the copy answers, «Entrando…» for a
   assert.deepEqual(c({ live: { phase: "starting", url: null } }), { kind: "off" });
   assert.deepEqual(c({ live: null }), { kind: "off" });
   assert.deepEqual(c({ path: null, vivo: { url: "http://localhost:4350" } }), { kind: "link", href: "http://localhost:4350", signed: true });
+  assert.deepEqual(copia.copiaControl({ live: { phase: "stopped", url: null }, vivo: { url: "http://localhost:4350" }, path: null, askedAt: null, now: t0 } as never), { kind: "off" }, "review fix: a copy that is off links nowhere, even with its old address remembered");
   assert.ok(copia.ENTER_POLL_MS < copia.ENTER_WAIT_MS);
 });
 

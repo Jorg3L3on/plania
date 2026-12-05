@@ -532,13 +532,15 @@ export const STACK_WORDS = defineWords({
 // step is open (src/runner/threads.ts actionsFor), and the request closes by itself here once every step landed: the
 // step's one Aceptar closes both.
 export const ORDER_LANDED_WORDS = defineWords({
-  es: { landed: (keys: string) => `Sus pasos ya entraron (${keys}): el pedido queda hecho.` },
-  en: { landed: (keys: string) => `Its steps are in (${keys}): the request is done.` },
+  es: { landed: () => "Sus pasos ya entraron: el pedido queda hecho." },
+  en: { landed: () => "Its steps are in: the request is done." },
 });
 
 /** Closes an owner's request In review when it has steps and every one landed (Won't do aside). Server's move. */
 export async function closeOrderIfLanded(tx: Q, emit: Emit, p: Project, order: Task): Promise<boolean> {
-  if (order.kind !== "ticket" || order.origin !== "owner" || order.status !== ST.inReview) return false;
+  // Review fix: a request with a PR of its own is the owner's to accept like any delivery; only a request with nothing to
+  // merge closes through its steps.
+  if (order.kind !== "ticket" || order.origin !== "owner" || order.status !== ST.inReview || order.prUrl) return false;
   const steps = (await orderSteps(tx, order)).filter((s) => s.status !== ST.wontDo);
   if (!steps.length || !steps.every((s) => (LANDED as readonly string[]).includes(s.status))) return false;
   const [u] = await tx
@@ -548,7 +550,7 @@ export async function closeOrderIfLanded(tx: Q, emit: Emit, p: Project, order: T
     .returning();
   if (!u) return false;
   await emit("task.status", u, { from: ST.inReview, to: ST.done, closed_by: steps.map((s) => s.key) }, SYSTEM_ACTOR);
-  await emit("note", u, { text: say(ORDER_LANDED_WORDS).landed(steps.map((s) => s.key).join(", ")) }, SYSTEM_ACTOR);
+  await emit("note", u, { text: say(ORDER_LANDED_WORDS).landed() }, SYSTEM_ACTOR);
   await markHeadlineStale(tx, p.id);
   return true;
 }
