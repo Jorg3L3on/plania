@@ -15,7 +15,8 @@ could serve only one company goal.
 
 - **Three levels, set by the owner:** `urgent`, `important`, `normal` (Urgente, Importante, Normal), default
   `normal`. `set_goal` ignores `priority`; only the screen's API sets it. An agent that thinks a level is wrong
-  proposes the change to the owner (a later step) and never writes it.
+  proposes the change to the owner (`propose` kind `priority`, protocol 2.31: the goal, the level, the reason) and
+  never writes it. Te toca shows it as Sí / No; on Sí Plania sets the level, on No nothing changes. One open per goal.
 - **A project goal inherits upwards only.** Its effective level is the higher of its own and its *active* company
   goals' levels, named in `priority_from`. A company goal never lowers a project goal; a closed one lifts nothing.
 - **One order, in `src/mcp/goal-order.ts`:**
@@ -50,4 +51,5 @@ could serve only one company goal.
 - `src/mcp/goal-order.ts`, `src/mcp/goal-top.ts`, `src/mcp/goals.ts` (`set_goal`, `list_goals`, `moveGoal`)
 - `src/runner/hold.ts` (`projectGoal`), `src/api/company-org.ts` (`goalOf`), `src/api/company-extra.ts`
 - `src/api/goals.ts` (`priority`, `parent_ids`, `POST /api/goals/:id/move`)
-- `test/goal-priority.test.ts`
+- `src/mcp/proposals.ts` (kind `priority`), `src/api/company-decisions.ts` (`actOnPriority`)
+- `test/goal-priority.test.ts`, `test/goal-priority-proposal.test.ts`
