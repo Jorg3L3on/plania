@@ -8,7 +8,6 @@ import { getLanguage, words, type Language } from "./i18n.js";
 import { FALLBACK_LOCALES } from "./locale.js";
 import { PANTALLA_WORDS, type FixedKindWord } from "./pantalla-words.js";
 import { sketchTitle, whatHappensSections, type RoundRead, type WhatHappensRead } from "./borradores.js";
-
 const W = (language: Language = getLanguage()) => words(PANTALLA_WORDS, language);
 
 // ---- the setting and the nav
@@ -137,10 +136,12 @@ export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): 
 
 export type BehaviourFacts = { id: string; text: string; state: "proposed" | "approved" | "retired" };
 export type UndoFacts = { data_changes: number; service: string | null; manual_rollback: boolean; env: string | null };
+// PLA-270, PLA-271: the delivery's test counts, the same record Compañía's card reads (null when none were counted).
+export type TestCounts = { pass: number | null; fail: number | null };
 export type CardFacts =
   | { kind: "antes"; id: string; project: string; project_title: string; key: string; title: string; behaviours: BehaviourFacts[]; more: number; what_happens: WhatHappensRead | null; round: RoundRead | null }
-  | { kind: "listo"; id: string; project: string; project_title: string; key: string; title: string; actions: string[]; preview_url: string | null; branch?: string | null }
-  | { kind: "siempre"; id: string; project: string; project_title: string; key: string; title: string; fixed: FixedKindWord[]; actions: string[]; branch?: string | null }
+  | { kind: "listo"; id: string; project: string; project_title: string; key: string; title: string; actions: string[]; preview_url: string | null; branch?: string | null; tests?: TestCounts | null }
+  | { kind: "siempre"; id: string; project: string; project_title: string; key: string; title: string; fixed: FixedKindWord[]; actions: string[]; branch?: string | null; tests?: TestCounts | null }
   | { kind: "publicar"; id: string; project: string; project_title: string; steps: number; undo: UndoFacts; from?: string; into?: string; env_name?: string }
   | { kind: "deshacer"; id: string; project: string; project_title: string; at: string; undo: UndoFacts }
   | { kind: "pregunta"; id: string; project: string; project_title: string; key: string; question: string; options: { n: number; label: string }[] };
@@ -214,16 +215,22 @@ export function antesCard(c: Extract<CardFacts, { kind: "antes" }>, language?: L
 // ---- «Listo para ver»
 
 export type Act = { action: "aceptar" | "fusionar" | "cambios"; label: string };
-export type ListoView = { title: string; project: string; lead: string; acts: Act[]; previewLabel: string | null };
+export type ListoView = { title: string; project: string; lead: string; acts: Act[]; previewLabel: string | null; tests: string | null };
 
 /** The accept act this card offers: the decision's own (fusionar for a PR, aceptar otherwise), never both. */
 const acceptOf = (actions: string[]): "aceptar" | "fusionar" | null => (actions.includes("fusionar") ? "fusionar" : actions.includes("aceptar") ? "aceptar" : null);
+
+/** PLA-270: «617 pasan · 0 fallan» when the delivery's record counted its tests; null otherwise. */
+export function testsLine(t: TestCounts | null | undefined, language?: Language): string | null {
+  if (!t || (t.pass == null && t.fail == null)) return null;
+  return W(language).tests(t.pass ?? 0, t.fail ?? 0);
+}
 
 export function listoCard(c: Extract<CardFacts, { kind: "listo" }>, language?: Language): ListoView {
   const w = W(language);
   const accept = acceptOf(c.actions);
   const acts: Act[] = [...(accept ? [{ action: accept, label: w.accept }] : []), ...(c.actions.includes("cambios") ? [{ action: "cambios" as const, label: w.askChanges }] : [])];
-  return { title: ownerLine(c.title), project: ownerLine(c.project_title), lead: w.listoLead, acts, previewLabel: c.preview_url ? w.seeIt : null };
+  return { title: ownerLine(c.title), project: ownerLine(c.project_title), lead: w.listoLead, acts, previewLabel: c.preview_url ? w.seeIt : null, tests: testsLine(c.tests, language) };
 }
 
 // ---- «Siempre me pregunta»
@@ -272,7 +279,7 @@ const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/
 export const deleteConfirmed = (typed: { name: string; code: string }, name: string, id: string): boolean =>
   fold(typed.name) !== "" && fold(typed.name) === fold(name) && typed.code.trim().toUpperCase() === deleteCode(id);
 
-export type SiempreView = { title: string; project: string; why: string[]; acts: Act[]; borrar: { name: string; code: string; ask: string; act: string } | null };
+export type SiempreView = { title: string; project: string; why: string[]; acts: Act[]; borrar: { name: string; code: string; ask: string; act: string } | null; tests: string | null };
 /**
  * A change of one of the four fixed kinds. Deleting data asks for the name and the code before its Borrar; the others
  * keep Aceptar. Pedir cambios stays on every one.
@@ -286,9 +293,11 @@ export function siempreCard(c: Extract<CardFacts, { kind: "siempre" }>, language
   return {
     title: name,
     project: ownerLine(c.project_title),
-    why: c.fixed.map((k) => w.fixedWhy[k]),
+    // PLA-271: Aceptar on a delivery takes it into the test copy; it never publishes, so a delivery is never told it does.
+    why: c.fixed.map((k) => (k === "releases" ? w.deliveryReleases : w.fixedWhy[k])),
     acts: deletes || !accept ? changes : [{ action: accept, label: w.accept }, ...changes],
     borrar: deletes && accept ? { name, code: deleteCode(c.id), ask: w.borrarAsk(name, deleteCode(c.id)), act: w.borrar } : null,
+    tests: testsLine(c.tests, language),
   };
 }
 
@@ -313,7 +322,7 @@ export function peekOf(c: CardFacts, language?: Language): { title: string; proj
     case "listo":
       return { title: ownerLine(c.title), project, tag: c.preview_url ? w.tagPreview : null };
     case "siempre":
-      return { title: ownerLine(c.title), project, tag: c.fixed.length ? w.tagFixed[c.fixed[0]!] : null };
+      return { title: ownerLine(c.title), project, tag: c.fixed.length ? (c.fixed[0] === "releases" ? w.tagDeliveryReleases : w.tagFixed[c.fixed[0]!]) : null };
     case "publicar":
       return { title: w.publicarTitle(project), project, tag: w.tagPublicar };
     case "deshacer":

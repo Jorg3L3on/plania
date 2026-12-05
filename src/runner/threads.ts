@@ -23,7 +23,8 @@ import {
 import { ToolError } from "../mcp/errors.js";
 import { writeTx, type Ctx, type Emit, type Q } from "../mcp/tx.js";
 import { roleOf } from "./limits.js";
-import { ST } from "../state/status.js";
+import { CLOSED, ST } from "../state/status.js";
+import { orderSteps } from "../mcp/order-steps.js";
 
 export const MAX_BODY = 4000;
 export const MAX_LINKS = 10;
@@ -194,12 +195,15 @@ export async function actionsFor(db: Q, msg: ThreadMessage, projectId: string | 
   if (!ticket) return [];
   const pid = projectId ?? null;
   const [t] = await db
-    .select({ status: tasks.status, prUrl: tasks.prUrl, workType: tasks.workType, kind: tasks.kind })
+    .select()
     .from(tasks)
     .where(pid ? and(eq(tasks.projectId, pid), eq(tasks.key, ticket.ref)) : eq(tasks.key, ticket.ref))
     .limit(1);
   if (!t || t.status !== ST.inReview) return [];
   const pr = msg.links.find((l) => l.kind === "pr" && PR_URL.test(l.ref)) ?? (t.prUrl && PR_URL.test(t.prUrl) ? { ref: t.prUrl } : null);
+  // PLA-270 (guided test): an owner's request split into steps has nothing of its own to accept while a step is open:
+  // the step's card (photos, tests, PR) is the delivery, and its Aceptar closes the request too (src/mcp/writes.ts).
+  if (!pr && t.origin === "owner" && (await orderSteps(db, t)).some((s) => !(CLOSED as readonly string[]).includes(s.status))) return [];
   const code = (t.workType ?? "code") === "code" || t.workType === "bug" || t.workType === "debt";
   return pr && code ? ["fusionar", "cambios"] : ["aceptar", "cambios"];
 }
