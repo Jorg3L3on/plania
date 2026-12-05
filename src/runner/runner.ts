@@ -20,6 +20,7 @@ import { defaultRunLogDir, defaultRunTmpDir } from "../lib/run-dirs.js";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
+import { ActivityTracker, setRunActivity } from "./activity.js";
 import { isMissionRun } from "./night/mark.js"; // PLA-I86-4
 import { SIMULATED_TOOLS } from "./night/mark.js"; // PLA-I86-8
 import {
@@ -1365,6 +1366,18 @@ export function browserServer(env: NodeJS.ProcessEnv): McpStdio {
   return { command: words[0]!, args: words.slice(1) };
 }
 
+// PLA-I88-8: a builder's run on a step says what it is doing now (writing, testing, opening the PR); each change is
+// kept by run id (src/runner/activity.ts) and the open screens read the step again.
+function trackActivity(reader: StreamReader, run: Pick<AgentRun, "id" | "role" | "taskKey">, project: Pick<Project, "slug" | "settings">): void {
+  if (run.role !== "taller" || !run.taskKey) return;
+  const key = run.taskKey;
+  reader.activity = new ActivityTracker((project.settings?.qa?.verify ?? []).map((v) => v.command));
+  reader.onActivity = () => {
+    setRunActivity(run.id, reader.activity?.current ?? null);
+    bus.publish({ type: "task", project: project.slug, key });
+  };
+}
+
 // The stream's running totals reach agent_runs every few seconds while the run is live.
 function liveFlusher(db: Db, runId: string, reader: StreamReader, every: number): (chunk: string) => void {
   let last = 0;
@@ -1763,6 +1776,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const reader = new StreamReader((reading) => {
     readings.push(recordReading(db, { ...reading, source: "stream", runId: run.id }).catch(() => undefined));
   });
+  trackActivity(reader, run, project);
   const onStdout = liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000);
   // PLA-I60-3: the real runner starts the run through wrapper.mjs, detached, so it outlives a server restart. Tests
   // that inject spawn keep the piped child.
@@ -1916,6 +1930,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   const { run, agent, project, reader, exit } = input;
   // PLA-I76-1: the run is over; its token stops working before anything else is recorded.
   runModes.delete(run.id);
+  setRunActivity(run.id, null);
   await revokeRunToken(db, run.id).catch(() => undefined);
   const heads = await askHeadCheck(run.id, input.cwd, deps.git ?? defaultGit);
   if (heads?.moved) {
@@ -2297,6 +2312,7 @@ async function reattach(db: Db, run: AgentRun, deps: RunnerDeps, timeoutMs: numb
   const reader = new StreamReader((reading) => {
     void recordReading(db, { ...reading, source: "stream", runId: run.id }).catch(() => undefined);
   });
+  trackActivity(reader, run, project);
   const left = Math.max(60_000, timeoutMs - (Date.now() - (run.startedAt ?? run.queuedAt).getTime()));
   const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
   const cwd = run.cwd ?? "";

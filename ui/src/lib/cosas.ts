@@ -83,6 +83,9 @@ export const COSAS_WORDS = defineWords({
     couldNotStart: "No pudo arrancar",
     someone: "Alguien",
     works: (who: string, t: string) => `${who} trabaja ${t}.`,
+    // PLA-I88-8: what the run is doing now, before who works it.
+    doing: { writing: () => "Escribiendo el cambio", tests: (n: number) => (n > 1 ? `Corriendo las pruebas (${n}.º intento)` : "Corriendo las pruebas"), pr: () => "Abriendo el PR" },
+    worksDoing: (doing: string, who: string, t: string) => `${doing} · ${who} trabaja ${t}.`,
     // PLA-201
     entregaRota: (t: string, check: string, line: string | null) => `${t}: el PR está listo, pero la entrega no pasó: la revisión local «${check}» falló${line ? ` (${line})` : ""}.`,
     prListo: "PR listo",
@@ -169,6 +172,8 @@ export const COSAS_WORDS = defineWords({
     couldNotStart: "Could not start",
     someone: "Someone",
     works: (who: string, t: string) => `${who} is working on ${t}.`,
+    doing: { writing: () => "Writing the change", tests: (n: number) => (n > 1 ? `Running the tests (attempt ${n})` : "Running the tests"), pr: () => "Opening the PR" },
+    worksDoing: (doing: string, who: string, t: string) => `${doing} · ${who} is working on ${t}.`,
     entregaRota: (t: string, check: string, line: string | null) => `${t}: the PR is ready, but the delivery did not go through: the local check “${check}” failed${line ? ` (${line})` : ""}.`,
     prListo: "PR ready",
     missingStep: (t: string, why: string) => `Still to do: ${t}. ${why}`,
@@ -426,7 +431,8 @@ function ticketThing(
     ? (() => {
         const m = workerOn(vivo.key, p);
         const who = m ? seatName(m.role) : vivo.etapa.holder ? seatName(vivo.etapa.holder.role) : w.someone;
-        return w.works(who, quote(vivo.title));
+        const d = vivo.etapa.doing;
+        return d ? w.worksDoing(w.doing[d.doing](d.attempt), who, quote(vivo.title)) : w.works(who, quote(vivo.title));
       })()
     : null;
   const out = (grupo: Cosa["grupo"], espera: string, word: string, palanca: Palanca | null, s: string | null): Cosa => ({

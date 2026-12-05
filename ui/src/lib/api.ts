@@ -791,7 +791,9 @@ export type OrgProject = {
 export type EtapaId = "despues" | "lista" | "en_espera" | "pospuesto" | "bloqueado" | "construyendo" | "devuelto" | "sin_dueno" | "en_qa" | "en_revision" | "te_toca" | "integrado" | "publicado" | "hecho";
 export type EtapaCi = "pending" | "success" | "failure" | "none";
 export type EtapaHolder = { agent: string; role: string };
-export type Etapa = { etapa: EtapaId; qa: "queued" | "running" | null; holder: EtapaHolder | null; live: boolean; since: string | null; ci: EtapaCi | null; reason: string | null };
+// PLA-I88-8: doing, what a builder's live run is doing now (absent when unknown or on an older server).
+export type EtapaDoing = { doing: "writing" | "tests" | "pr"; attempt: number };
+export type Etapa = { etapa: EtapaId; qa: "queued" | "running" | null; holder: EtapaHolder | null; live: boolean; since: string | null; ci: EtapaCi | null; reason: string | null; doing?: EtapaDoing };
 export type AhoraItem = { key: string; title: string; initiative: string | null } & Pick<Etapa, "etapa" | "qa" | "holder" | "live" | "since" | "reason">;
 // PLA-I53-6: zonas, what part of the app a ticket touches (from its areas); none when it has no areas.
 export type Zona = "pantalla" | "servidor" | "datos" | "docs";

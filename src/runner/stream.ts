@@ -5,6 +5,7 @@
 // total_cost_usd is never read: Plania does not show money.
 
 import { addTally, splitMcpName, type McpTally } from "./conexiones.js";
+import type { ActivityTracker } from "./activity.js";
 
 export type ModelTokens = {
   model: string;
@@ -107,6 +108,10 @@ export class StreamReader {
   private buffer = "";
   private messages = new Map<string, { input: number; output: number; cacheRead: number; cacheCreate: number }>();
 
+  // PLA-I88-8: when set, the run's own tool calls (not a subagent's) feed it, and onActivity hears each change.
+  activity: ActivityTracker | null = null;
+  onActivity: (() => void) | null = null;
+
   constructor(private readonly onReading?: (reading: PlanWindowReading) => void) {}
 
   feed(chunk: string): void {
@@ -177,6 +182,7 @@ export class StreamReader {
         if (part.name === "Read" && typeof input.file_path === "string" && this.filesRead.size < 500) this.filesRead.add(input.file_path.slice(0, 1000));
         const mcp = typeof part.name === "string" ? splitMcpName(part.name) : null;
         if (mcp && typeof part.id === "string" && this.mcpCalls.size < 5000) this.mcpCalls.set(part.id, { ...mcp, outcome: "pending" });
+        if (this.activity && event.parent_tool_use_id == null && typeof part.name === "string" && this.activity.call(typeof part.id === "string" ? part.id : null, part.name, input)) this.onActivity?.();
       }
       const id = str(message?.id);
       if (!id) return;
@@ -195,6 +201,7 @@ export class StreamReader {
       const message = event.message as { content?: unknown } | undefined;
       for (const part of Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : []) {
         if (part?.type !== "tool_result" || typeof part.tool_use_id !== "string") continue;
+        if (this.activity?.result(part.tool_use_id)) this.onActivity?.();
         const call = this.mcpCalls.get(part.tool_use_id);
         if (!call) continue;
         const text = typeof part.content === "string" ? part.content : Array.isArray(part.content) ? (part.content as { text?: unknown }[]).map((c) => (typeof c?.text === "string" ? c.text : "")).join(" ") : "";
