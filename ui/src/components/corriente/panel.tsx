@@ -14,7 +14,7 @@ import { RINGS, orbitasOf, type Orbitas } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { Columna } from "../orbitas/columna";
 import { COLOR, subOf } from "../orbitas/glifo";
-import { STAGE, Sistema, useBox } from "../orbitas/sistema";
+import { Leyenda, STAGE, Sistema, useBox } from "../orbitas/sistema";
 import { useFicha } from "./listas";
 
 /** A window too narrow or too short for the orbits (a phone, a small tablet, a phone on its side): the Panel is the
@@ -50,6 +50,10 @@ const markOf = (p: OrgProject): string =>
     p.tablero?.loose_done ?? 0,
     p.tablero?.done_initiatives?.length ?? 0,
   ].join("|");
+
+/** Room the sentence and the legend need beside the orbits, and the sentence's height above them, in px. */
+const SIDE_ROOM = 220;
+const HEAD_H = 84;
 
 /** The sentence on top: what is under way, what waits on the owner (amber), what is stopped (red), and, PLA-I82-1,
  *  when the machine and not the project holds work. */
@@ -108,11 +112,11 @@ export const Panel = ({
     void client.invalidateQueries({ queryKey: ["company-ficha", p.slug] });
   }, [mark, p.slug, client]);
 
-  // The thing picked lives in the address (sel=), so a reload or a way back keeps it; with none, the first thing
-  // that waits on the owner, else the first that moves.
+  // The thing picked lives in the address (sel=), so a reload or a way back keeps it. With none, the first thing that
+  // moves: what waits on the owner is already in «Te toca» above, so the card never repeats it.
   const [params, setParams] = useSearchParams();
   const asked = params.get("sel");
-  const selected = asked && o.byId.has(asked) ? asked : o.first;
+  const selected = asked && o.byId.has(asked) ? asked : (o.puntos.find((x) => x.estado === "moving" && !x.folded)?.id ?? null);
   const onSelect = (id: string | null) =>
     setParams(
       (prev) => {
@@ -141,9 +145,12 @@ export const Panel = ({
   }, [asked]);
 
   const narrow = useNarrow();
-  const [boxEl, boxRef] = useState<HTMLElement | null>(null);
-  const box = useBox(boxEl);
-  const scale = Math.max(0.4, Math.min(box.w / STAGE.w, box.h / STAGE.h));
+  // The sentence and the legend sit in the stage's empty left corners when the orbits leave room for them there (a
+  // wide window); otherwise the sentence goes above the orbits and the legend is left out.
+  const [leftEl, leftRef] = useState<HTMLElement | null>(null);
+  const left = useBox(leftEl);
+  const beside = left.w - STAGE.w * Math.min(1, left.h / STAGE.h) >= SIDE_ROOM;
+  const scale = Math.max(0.4, Math.min((left.w - 18) / STAGE.w, (left.h - (beside ? 0 : HEAD_H)) / STAGE.h));
   const col = (
     <Columna
       o={o}
@@ -189,13 +196,15 @@ export const Panel = ({
   return (
     <div className={paused ? "ob-panel paused" : "ob-panel"} role="group" data-panel={p.slug} aria-label={w.aria(p.title)}>
       <div className="ob-main">
-        <div className="ob-left">
-          <Head p={p} o={o} paused={paused} />
-          <div className="ob-box" ref={boxRef} data-abiertas={o.counts.total}>
+        <div className={beside ? "ob-left beside" : "ob-left"} ref={leftRef}>
+          {!beside && <Head p={p} o={o} paused={paused} />}
+          <div className="ob-box" data-abiertas={o.counts.total}>
             <div className="ob-stage" style={{ width: STAGE.w * scale, height: STAGE.h * scale }}>
               <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} />
             </div>
           </div>
+          {beside && <Head p={p} o={o} paused={paused} />}
+          {beside && o.counts.total > 0 && <Leyenda />}
         </div>
         {col}
       </div>

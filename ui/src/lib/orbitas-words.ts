@@ -26,7 +26,8 @@ export const ORBITAS = defineWords({
       stopped: f.main === "empty" || f.main === "paused" || f.stopped === 0 ? "" : ` · ${n(f.stopped, "parado", "parados")}`,
     }),
     sub: { moving: "Más cerca del centro, más cerca de salir.", still: "Más cerca del centro, más cerca de salir.", paused: "Nada arranca hasta que reanudes. Lo que te espera sigue aquí.", empty: "Pide algo abajo: aparece en el anillo de fuera y viaja hacia el centro." } as Record<Frase["main"], string>,
-    core: (paused: boolean): string => (paused ? "en pausa" : "en marcha"),
+    // The core counts what moves; paused, that is none, and the sentence says why.
+    core: (_paused: boolean): string => "en marcha",
     // PLA-I82-1: work held by the machine, not by the project.
     machine: (k: number, short: "memory" | "disk" | null) =>
       `${k === 1 ? "Una cosa espera" : `${k} cosas esperan`} a la máquina, no al proyecto: ${short === "disk" ? "le queda poco disco libre" : short === "memory" ? "le queda poca memoria libre" : "le falta memoria o disco libre"}.`,
@@ -36,6 +37,7 @@ export const ORBITAS = defineWords({
     tu: "Tú",
     system: "Lo abierto del proyecto en tres anillos: más cerca del centro, más cerca de salir",
     glyph: (title: string, state: string) => `${title}, ${state}`,
+    legendName: "Qué significa cada punto",
     legend: { size: "Tamaño: cuánto trabajo es", steps: "Anillo: sus pasos; el blanco va ahora", trail: "Estela: se movió hoy", you: "Sale de su órbita: te necesita" },
     dockMore: (k: number) => `y ${k} más te esperan`,
     toca: (k: number) => `Te toca · ${k}`,
@@ -68,7 +70,7 @@ export const ORBITAS = defineWords({
       stopped: f.main === "empty" || f.main === "paused" || f.stopped === 0 ? "" : ` · ${f.stopped} stopped`,
     }),
     sub: { moving: "Closer to the centre, closer to going out.", still: "Closer to the centre, closer to going out.", paused: "Nothing starts until you resume. What waits on you stays here.", empty: "Ask for something below: it appears on the outer ring and travels to the centre." } as Record<Frase["main"], string>,
-    core: (paused: boolean) => (paused ? "paused" : "under way"),
+    core: (_paused: boolean) => "under way",
     machine: (k: number, short: "memory" | "disk" | null) =>
       `${k === 1 ? "One thing waits" : `${k} things wait`} for the machine, not the project: ${short === "disk" ? "it is low on free disk" : short === "memory" ? "it is low on free memory" : "it is low on free memory or disk"}.`,
     stoppedFor: (days: number) => (days < 1 ? "stopped today" : `stopped ${days} d`),
@@ -77,6 +79,7 @@ export const ORBITAS = defineWords({
     tu: "You",
     system: "What is open in the project, on three rings: closer to the centre, closer to going out",
     glyph: (title: string, state: string) => `${title}, ${state}`,
+    legendName: "What each dot means",
     legend: { size: "Size: how much work it is", steps: "Ring: its steps; the white one is now", trail: "Tail: it moved today", you: "Leaves its orbit: it needs you" },
     dockMore: (k: number) => `and ${k} more waiting on you`,
     toca: (k: number) => `Your turn · ${k}`,
