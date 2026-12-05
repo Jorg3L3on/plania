@@ -10,7 +10,8 @@ import { typedBlockerOpen } from "../mcp/blockers.js";
 import { loadSettings, roleOf } from "../runner/limits.js";
 import { isRunSession, sessionsOf } from "../runner/run-session.js";
 import { agentOfActor, serviceAgent } from "../runner/events.js";
-import { ST, SETTLED, sqlNotIn } from "./status.js";
+import { CLOSED, ST, SETTLED, sqlNotIn } from "./status.js";
+import { orderSteps } from "../mcp/order-steps.js";
 import { turnOf, type TurnInput, type TurnOrNobody } from "./turn.js";
 import { notPersonOwned, parentNotOnHold, workable } from "./workable.js";
 
@@ -36,6 +37,8 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       claimedAt: tasks.claimedAt,
       ownerAgent: tasks.ownerAgent,
       workType: tasks.workType,
+      origin: tasks.origin,
+      prUrl: tasks.prUrl,
       workable: sql<boolean>`${workable}`,
       onHold: sql<boolean>`not ${parentNotOnHold}`,
       personOwned: sql<boolean>`not ${notPersonOwned}`,
@@ -73,6 +76,17 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
         and (${sqlNotIn(sql`b.status`, SETTLED)} or (w.status = ${ST.backlog} and b.status = ${ST.inReview}))
       order by b.phase nulls last, b.key`)
   ).rows;
+  // PLA-I87-14: an owner's request in review with no PR of its own waits on the build step it was split into; the
+  // watchdog read it as stuck and asked the owner «Nadie mueve» while Taller rebuilt that step.
+  const orderStepBy = new Map<string, string>();
+  const requests = rows.filter((r) => r.status === ST.inReview && r.origin === "owner" && !r.prUrl);
+  if (requests.length) {
+    const full = await db.select().from(tasks).where(inArray(tasks.id, requests.map((r) => r.id)));
+    for (const t of full) {
+      const open = (await orderSteps(db, t)).filter((s) => !(CLOSED as readonly string[]).includes(s.status));
+      if (open[0]) orderStepBy.set(t.id, open[0].title);
+    }
+  }
   const ownerIds = [...new Set(rows.map((r) => r.ownerAgent).filter((x): x is string => !!x))];
   const owners = new Map((ownerIds.length ? await db.select().from(agents).where(inArray(agents.id, ownerIds)) : []).map((a) => [a.id, a]));
   const taller = await serviceAgent(db, "taller", p);
@@ -169,6 +183,7 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       personOwned: !!t.personOwned,
       workable: !!t.workable,
       waitsOnStep: waitBy.get(t.id) ?? null,
+      orderStep: orderStepBy.get(t.id) ?? null,
       typed: tb ? { type: String(tb.type), at: typeof tb.spec?.at === "string" ? tb.spec.at : null, text: typeof tb.spec?.text === "string" ? tb.spec.text : null } : null,
       etapa: b?.etapa.etapa ?? null,
       qa: b?.etapa.qa ?? null,

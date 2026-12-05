@@ -63,6 +63,8 @@ export type TurnInput = {
   workable: boolean;
   // The first unfinished ticket it waits on.
   waitsOnStep: string | null;
+  // PLA-I87-14: for an owner's request in review with no PR, the first open step it was split into.
+  orderStep?: string | null;
   // The first open typed blocker.
   typed: { type: string; at: string | null; text: string | null } | null;
   // The board's stage (src/api/etapa.ts), for In review.
@@ -133,6 +135,7 @@ export function turnOf(f: TurnInput, now: Date): TurnOrNobody | null {
       if (f.onHold) return { turn: "owner", card: "postponed", detail: null };
       return waitsStep() ?? { turn: "owner", card: "backlog", detail: null };
     case ST.inReview:
+      if (f.orderStep) return { turn: "agent_queued", agent: f.worker, reason: "waits_step", detail: f.orderStep };
       if (f.etapa === "en_qa" && f.qa === "running") return { turn: "agent_working", agent: "qa", run_id: null, since: null };
       if (f.etapa === "en_qa") return { turn: "agent_queued", agent: "qa", reason: "qa_queued", detail: null };
       if (f.etapa === "te_toca") return { turn: "owner", card: "delivery", detail: null };
