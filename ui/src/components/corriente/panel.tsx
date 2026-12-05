@@ -85,6 +85,7 @@ export const Panel = ({
   links,
   actOf,
   bottom,
+  mandoOf,
 }: {
   p: OrgProject;
   decisions: Decision[];
@@ -96,6 +97,8 @@ export const Panel = ({
   /** A thing's lever: the list's own (components/corriente/palanca.tsx). `primary`: the screen's one white button. */
   actOf?: (c: Cosa, primary: boolean, cosas: Cosas) => ReactNode;
   bottom?: (cosas: Cosas) => ReactNode;
+  /** PLA-I90-5: a thing's menu («⋯»: Descartar, Pausar, Mover…), Todo's own (components/corriente/mando.tsx). */
+  mandoOf?: (c: Cosa) => ReactNode;
 }) => {
   const w = words(ORBITAS);
   const client = useQueryClient();
@@ -269,7 +272,9 @@ export const Panel = ({
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; z: number } | null>(null);
-  const onBg = (t: EventTarget | null) => !(t as HTMLElement | null)?.closest?.(".ob-g, .ob-float");
+  // The empty map only: a menu opened from the drawer lives in a portal outside the map, yet its React events bubble
+  // here; a click there is not a click on the map.
+  const onBg = (t: EventTarget | null) => t instanceof Node && !!boxEl?.contains(t) && !(t as HTMLElement).closest?.(".ob-g, .ob-float");
   const spread = () => {
     const [a, b] = [...touches.current.values()];
     return a && b ? { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 } : null;
@@ -458,9 +463,9 @@ export const Panel = ({
             </header>
             <div className="ob-dbody" ref={bodyRef} key={mode === "toca" ? TOCA : (selected ?? "")}>
               {mode === "toca" ? (
-                <TocaLista o={o} now={now} onSelect={onSelect} actOf={act} hot={hot} onHot={setHot} />
+                <TocaLista o={o} now={now} onSelect={onSelect} actOf={act} mandoOf={mandoOf} hot={hot} onHot={setHot} />
               ) : picked ? (
-                <Picked p={picked} o={o} now={now} links={{ open: links.open, todo: links.door("todo") }} actOf={act} onSelect={onSelect} />
+                <Picked p={picked} o={o} now={now} mandoOf={mandoOf} links={{ open: links.open, todo: links.door("todo") }} actOf={act} onSelect={onSelect} />
               ) : null}
             </div>
           </aside>

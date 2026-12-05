@@ -265,3 +265,10 @@
 .ob-drawer .cor-palanca .cor-state.bad { text-align: left; }
 /* the drawer's words fade under its header and at its foot as they scroll */
 .ob-dbody { -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%); }
+/* PLA-I90-5: Todo's menu («⋯») on the drawer's card and on each «Te toca» card: quiet until pointed at */
+.ob-head-end { display: inline-flex; align-items: center; gap: 8px; }
+.ob-drawer .cor-mando-dots { width: 30px; height: 30px; border-color: transparent; color: var(--cor-muted); }
+.ob-drawer .cor-mando-dots:hover, .ob-drawer .cor-mando-dots[data-state="open"] { border-color: rgba(139, 92, 246, 0.55); color: var(--cor-violet-4); }
+.ob-tl li { position: relative; }
+.ob-tl .ob-menu { position: absolute; right: 10px; top: 8px; }
+.ob-tl .ob-tt { padding-right: 34px; }

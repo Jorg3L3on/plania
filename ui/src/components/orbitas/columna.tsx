@@ -25,6 +25,7 @@ export function TocaLista({
   now,
   onSelect,
   actOf,
+  mandoOf,
   hot = null,
   onHot,
 }: {
@@ -32,6 +33,7 @@ export function TocaLista({
   now: number;
   onSelect: (id: string) => void;
   actOf?: (c: Cosa, primary: boolean) => ReactNode;
+  mandoOf?: (c: Cosa) => ReactNode;
   hot?: string | null;
   onHot?: (id: string | null) => void;
 }) {
@@ -52,6 +54,7 @@ export function TocaLista({
               <span>{c.espera}</span>
             </button>
             {actOf && <div className="ob-lever">{actOf(c, i === 0)}</div>}
+            {mandoOf && <div className="ob-menu">{mandoOf(c)}</div>}
           </li>
         );
       })}
@@ -63,7 +66,7 @@ export function TocaLista({
 const drawnOf = (o: Orbitas, c: Cosa): string | null => o.puntos.find((p) => p.cosa === c || p.folded?.includes(c))?.id ?? null;
 const idOf = (o: Orbitas, c: Cosa): string => [...o.byId.values()].find((p) => p.cosa === c)?.id ?? c.key;
 
-export function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; now: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
+export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punto; o: Orbitas; now: number; links: ColumnaLinks; mandoOf?: (c: Cosa) => ReactNode; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
   const w = words(ORBITAS);
   const c = p.cosa;
   const color = COLOR[p.estado];
@@ -100,7 +103,10 @@ export function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orb
     <section className="ob-card pick" aria-labelledby="ob-pick-h">
       <header>
         <span className="ob-eye dim">{tipoName(c.tipo)}</span>
-        <span className="ob-chip" style={chip}>{p.estado === "stopped" ? w.stoppedFor(p.stoppedDays ?? 0) : w.estados[p.estado]}</span>
+        <span className="ob-head-end">
+          <span className="ob-chip" style={chip}>{p.estado === "stopped" ? w.stoppedFor(p.stoppedDays ?? 0) : w.estados[p.estado]}</span>
+          {mandoOf?.(c)}
+        </span>
       </header>
       <div>
         <h2 id="ob-pick-h" className="ob-title" title={c.full ?? c.title}>{c.title}</h2>
