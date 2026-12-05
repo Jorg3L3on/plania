@@ -8,6 +8,8 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { ToolError } from "../mcp/errors.js";
+import { topGoalsByProject } from "../mcp/goal-top.js";
+import { projects } from "../db/schema.js";
 import { loadReady, pickReady } from "../jobs/heartbeat.js";
 import { PROMPT_DOCS, RUNNER_ROLES, roleOf, type RunnerRole } from "../runner/limits.js";
 
@@ -168,12 +170,10 @@ export async function companyExtras(db: Db, now = new Date()): Promise<CompanyEx
           max(t.updated_at) as last_move_at
         from projects p left join tasks t on t.project_id = p.id group by p.slug`,
   );
-  const goalRows = await rows(
-    db,
-    sql`select distinct on (g.project_id) p.slug, g.title from goals g join projects p on p.id = g.project_id
-        where g.status = 'active' order by g.project_id, g.position, g.created_at`,
-  );
-  const goalBy = new Map(goalRows.map((g) => [String(g.slug), String(g.title)]));
+  // ADR 0022: each project's #1 goal, by the order every reader shares.
+  const tops = await topGoalsByProject(db);
+  const slugRows = await db.select({ id: projects.id, slug: projects.slug }).from(projects);
+  const goalBy = new Map(slugRows.flatMap((p) => (tops.get(p.id) ? [[p.slug, tops.get(p.id)!.title] as const] : [])));
   const botWork = await botWorkBy(db);
   const facts: Record<string, ProjectFacts> = {};
   for (const c of counts) {

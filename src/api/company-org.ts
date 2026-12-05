@@ -31,6 +31,7 @@ import { ordersOf, type Order } from "./company-orders.js";
 import { pedidosOf, type Pedido } from "./company-pedidos.js";
 import { nextMove, type NextMove } from "./company-move.js";
 import { loadReadiness } from "../mcp/readiness.js";
+import { topProjectGoal } from "../mcp/goal-top.js";
 import type { InboxItem } from "../mcp/inbox.js";
 import { projectEtapas, tableroOf, type AhoraItem, type Tablero } from "./etapa.js";
 import { byKey, ceoAgentId, planOf, readyOf, routeOf, type Route, type QueuedTicket, type ReadyLine, thisWeekOf, workOf, type NextLine, type PlanLine, type ThisWeek, type WorkLine } from "./company-plan.js";
@@ -399,16 +400,10 @@ async function weekUsedBySeat(db: Db, projectId: string, startsAt: Date): Promis
 
 type GoalRow = { id: string; title: string; why: string; target_on: string | null };
 async function goalOf(db: Db, projectId: string): Promise<GoalRow | null> {
-  const rows = await db.execute<{ id: string; title: string; why: string; target_on: string | Date | null }>(
-    // PLA-I46-4: a project's goal usually hangs under a company goal; only a sub-goal of the same project is skipped.
-    sql`select g.id, g.title, g.why, g.target_on from goals g where g.project_id = ${projectId} and g.status = 'active'
-        and not exists (select 1 from goals pg where pg.id = g.parent_id and pg.project_id = g.project_id)
-        order by g.position, g.created_at limit 1`,
-  );
-  const r = rows.rows[0];
-  if (!r) return null;
-  const target = r.target_on instanceof Date ? r.target_on.toISOString().slice(0, 10) : (r.target_on ?? null);
-  return { id: String(r.id), title: r.title, why: r.why, target_on: target };
+  // ADR 0022: the project's #1, by the order every reader shares (PLA-I46-4's skip of a same-project sub-goal included).
+  const g = await topProjectGoal(db, projectId);
+  if (!g) return null;
+  return { id: g.id, title: g.title, why: g.why, target_on: g.targetOn ?? null };
 }
 
 // PLA-I36-4: the seeded placeholder ("Avance del producto (slug)") is not a destination.

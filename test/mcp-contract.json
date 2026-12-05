@@ -815,6 +815,7 @@
       "actor.session_id": "required",
       "id": "optional",
       "parent_id": "optional",
+      "parent_ids": "optional",
       "position": "optional",
       "project": "optional",
       "request_id": "optional",

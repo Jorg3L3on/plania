@@ -4,7 +4,7 @@ import { defineWords } from "./i18n.js";
 
 export const GOALS_WORDS = defineWords({
   es: {
-    status: { active: "Activa", done: "Hecha", dropped: "Dejada" },
+    status: { active: "Activa", done: "Hecha", dropped: "Archivada" },
     progress: (done: number, total: number) => `${done} de ${total} hechos`,
     company: "Empresa",
     target: (on: string) => `Objetivo ${on}`,
@@ -41,7 +41,7 @@ export const GOALS_WORDS = defineWords({
     create: "Crear",
   },
   en: {
-    status: { active: "Active", done: "Done", dropped: "Dropped" },
+    status: { active: "Active", done: "Done", dropped: "Archived" },
     progress: (done: number, total: number) => `${done} of ${total} done`,
     company: "Company",
     target: (on: string) => `Target ${on}`,
