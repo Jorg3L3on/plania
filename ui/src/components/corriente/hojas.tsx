@@ -11,7 +11,7 @@
 //                   first) and the ship call's progress, result and refusal words (POST …/release/ship).
 //   Meta            the goal and its date (the goal routes /ceo's dialog uses).
 // Esc and Cancelar close; focus starts inside and returns where it was.
-import { migrationLine, prodFixLink, prodWaits, publicarWords } from "@/lib/publicar";
+import { migrationLine, prodFixLink, prodWaits, publicarWords, publishRows } from "@/lib/publicar";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshAfter } from "@/lib/refresco";
@@ -465,6 +465,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   const [since, setSince] = useState<number | null>(null);
   const [t, setT] = useState(Date.now());
   const [alertsSeen, setAlertsSeen] = useState(false);
+  const [unreviewedSeen, setUnreviewedSeen] = useState(false);
   useEffect(() => {
     if (since === null) return;
     const id = window.setInterval(() => setT(Date.now()), 1000);
@@ -504,7 +505,9 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         </div>
       </Hoja>
     );
-  const n = r.tickets.length;
+  // PLA-272: every change that ships counts and shows, the ones no ticket here says included (marked, and confirmed).
+  const rows = publishRows(r);
+  const n = rows.n;
   const blocked = r.open_checks > 0 || r.before > 0;
   // PLA-I68-1: migrations with nobody named for production: the sheet offers the setting instead of Publicar.
   const waits = prodWaits(r);
@@ -519,6 +522,11 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       <div className="cor-card cor-hoja-what">
         <Label>{w.whatUsersSee(p.title)}</Label>
         <p className="cor-text">{w.changesGo(n, r.from, r.into, r.ahead ?? null)}</p>
+        {rows.unreviewed > 0 && (
+          <p className="cor-text" data-publish-unreviewed={rows.unreviewed}>
+            {w.unreviewedLead(rows.unreviewed, n)}
+          </p>
+        )}
         {r.by_branch && (
           <p className="cor-text" data-publish-by-branch>
             {pw.branch(r.into)}
@@ -526,16 +534,33 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         )}
       </div>
       <ul className="cor-hoja-list" data-publish-list={n}>
-        {r.tickets.slice(0, 4).map((x) => (
-          // PLA-158 (F-30): the owner reads what changes, not ticket keys (rule 9): the title only.
-          <li key={x.key} className="cor-row">
-            <span className="cor-ellipsis" title={x.title}>
-              {x.title}
-            </span>
-          </li>
-        ))}
-        {n > 4 && <li className="cor-cap">{w.andMore(n - 4)}</li>}
+        {rows.shown
+          .filter((x) => x.reviewed)
+          .map((x) => (
+            // PLA-158 (F-30): the owner reads what changes, not ticket keys (rule 9): the title only.
+            <li key={x.id} className="cor-row">
+              <span className="cor-ellipsis" title={x.title}>
+                {x.title}
+              </span>
+            </li>
+          ))}
+        {rows.more > 0 && <li className="cor-cap">{w.andMore(rows.more)}</li>}
+        {rows.shown
+          .filter((x) => !x.reviewed)
+          .map((x) => (
+            <li key={x.id} className="cor-row" data-publish-row="unreviewed">
+              <span className="cor-ellipsis" title={x.title}>
+                {x.title}
+              </span>
+              <span className="cor-cap">{w.unreviewedMark}</span>
+            </li>
+          ))}
       </ul>
+      {rows.unreviewed > 0 && !done && (
+        <label className="cor-text">
+          <input type="checkbox" checked={unreviewedSeen} onChange={(e) => setUnreviewedSeen(e.target.checked)} data-control="publicar-sin-revisar-visto" /> {w.unreviewedOk(rows.unreviewed)}
+        </label>
+      )}
       {!!r.migrations?.length && (
         <p className="cor-text" data-publish-migrations={r.migrate ?? ""} data-publish-prod={r.prod_migrations ?? "unset"}>
           {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null, !!r.by_branch)}
@@ -623,7 +648,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
                 {prodFix.label}
               </Link>
             ) : (
-              <Btn kind="primary" disabled={ship.isPending || blocked || held || (!!r.alerts && !alertsSeen)} onClick={() => ship.mutate({})} data-control="publicar-si">
+              <Btn kind="primary" disabled={ship.isPending || blocked || held || (!!r.alerts && !alertsSeen) || (rows.unreviewed > 0 && !unreviewedSeen)} onClick={() => ship.mutate({})} data-control="publicar-si">
                 {ship.isPending ? w.publishing : w.publishChanges}
               </Btn>
             )}

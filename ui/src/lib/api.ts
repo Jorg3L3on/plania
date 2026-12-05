@@ -186,6 +186,8 @@ export const api = {
   probadorTomar: (slug: string, key: string) => request<{ ok: true }>("POST", `/projects/${encodeURIComponent(slug)}/probador/${encodeURIComponent(key)}/tomar`, {}),
   preguntar: (slug: string, key: string, text: string) => request<{ id: string; wake: string }>("POST", `/projects/${encodeURIComponent(slug)}/probador/${encodeURIComponent(key)}/preguntar`, { text }),
   vivo: (slug: string) => request<{ vivo: VivoRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/vivo`, {}),
+  // PLA-274: whether the signed-in copy already answers (null: not yet), read while «Entrando…» waits.
+  vivoEstado: (slug: string) => request<{ vivo: VivoRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega/vivo`),
   // PLA-91: the copy's state while it comes up (the card polls it; it never refreshed before).
   entregaEstado: (slug: string) => request<{ entrega: EntregaRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega`),
   entregaEncender: (slug: string, key: string) => request<{ entrega: EntregaRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/encender`, { key }),
@@ -870,7 +872,7 @@ export type DecisionEvidence = { verdict: string; kind: string; cite: string; pa
 export type DecisionLink = { kind: "doc" | "pr" | "ticket" | "idea"; ref: string; title: string };
 export type DecisionChecks = { open: number; ci: "pending" | "success" | "failure" | "none" | null };
 export type ReelItem = { key: string; title: string; label: string; kind: "nueva" | "cambio"; image_url: string };
-export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean };
+export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean; extra?: { title: string; reviewed: boolean }[] };
 export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar";
 // PLA-I46-9/10: GET /api/projects/:slug/qa/:key (src/runner/qa.ts qaEvidence).
 export type QaState = "off" | "none" | "waiting" | "checking" | "reviewing" | "pass" | "fail" | "returned" | "error";

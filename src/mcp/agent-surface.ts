@@ -14,7 +14,7 @@ import { ToolError, findProject, requireTask } from "./queries.js";
 import { worldCheck } from "../world/checks.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { writeTx, type Ctx } from "./tx.js";
-import { claim, setTaskInTx } from "./writes.js";
+import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
 import { knownSecrets, scanDelivery } from "../lib/scan/delivery.js";
@@ -407,6 +407,13 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     if (handedTo.length) {
       final = await setTaskInTx(tx, emit, p, { project: p.slug, key: t.key, status: "Done", version: moved.version, note: say(SURFACE_WORDS).handedTo(handedTo.join(", ")) }, ctx);
       changed.push("status");
+    } else if (t.origin === "owner" && !prUrl) {
+      // PLA-270: a request whose steps all landed before the PO closed it has nothing left for the owner to accept.
+      const [fresh] = await tx.select().from(tasks).where(eq(tasks.id, t.id)).limit(1);
+      if (fresh && (await closeOrderIfLanded(tx, emit, p, fresh))) {
+        final = { ...moved, status: ST.done, version: moved.version + 1 };
+        changed.push("status");
+      }
     }
     let initiative: { key: string; version: number; next_action: string } | undefined;
     if (input.note?.trim() && t.parentId) {

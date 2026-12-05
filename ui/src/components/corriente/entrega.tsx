@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "react-router";
 import { api, type Decision, type Marca, type OrgProject, type ParVista, type ProbadorQA, type VivoRead } from "@/lib/api";
+import { copiaControl, ENTER_POLL_MS, openBlank, sendTab } from "@/lib/copia-vivo";
 import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
 import { firstVista, isBlind, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
@@ -162,7 +163,10 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const [starting, setStarting] = useState(false);
   const [retaking, setRetaking] = useState(false);
   const [vivo, setVivo] = useState<VivoRead | null>(null);
-  const [opening, setOpening] = useState(false);
+  // PLA-274: when «Pruébala en vivo» was asked (null: not yet) and the clock that ends «Entrando…».
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const tabRef = useRef<ReturnType<typeof openBlank>>(null);
   useEffect(() => setLive(r?.entrega ?? null), [r?.entrega]);
   // PLA-91 (guided test PLA-86, F-14): the copy was live in seconds but the card said «Encendiendo la copia…» until a
   // reload. While it starts, the card asks every 2 s; it stops once the copy is live or failed.
@@ -245,27 +249,67 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   // PLA-111 (guided test PLA-86, F-33): «Pruébala en vivo» took two clicks, the first only got the address. The tab
   // opens inside the click (so the browser allows it) and goes to the copy once its address is known; where no tab
   // can open, the link stays on the card as before.
+  // PLA-274: a blocked popup (window.open gave null, or threw) and a slow answer left the control on «Entrando…» for
+  // minutes. While asked, the card also reads whether the signed-in copy already answers (every ENTER_POLL_MS), stops
+  // waiting after ENTER_WAIT_MS, and then shows a plain link: the signed-in address, or the copy's own (copiaControl).
   const abrir = async () => {
-    const tab = typeof window !== "undefined" ? window.open("about:blank", "_blank") : null;
-    setOpening(true);
+    const tab = openBlank(typeof window !== "undefined" ? window.open.bind(window) : undefined);
+    tabRef.current = tab;
+    setVivo(null);
+    setAskedAt(Date.now());
+    setNow(Date.now());
     try {
       const got = (await api.vivo(p.slug)).vivo;
-      setVivo(got);
-      const url = got.url && v ? got.url + v.path : null;
-      if (tab) {
-        if (url) {
-          tab.opener = null;
-          tab.location.href = url;
-        } else tab.close();
-      }
+      setVivo((had) => (had?.url ? had : got));
+      sendTab(tabRef.current, got.url ? got.url + (path ?? "") : null);
     } catch {
-      tab?.close();
-      setVivo({ url: null, local_url: null, tailnet: false, signed_in: false, user: null, error: w.liveFailed, hint: null });
+      sendTab(tabRef.current, null);
+      setVivo((had) => (had?.url ? had : { url: null, local_url: null, tailnet: false, signed_in: false, user: null, error: w.liveFailed, hint: null }));
     } finally {
-      setOpening(false);
+      tabRef.current = null;
     }
   };
-  const liveUrl = vivo?.url && v ? vivo.url + v.path : null;
+  const path = v?.path ?? null;
+  const control = copiaControl({ live, vivo, path, askedAt, now });
+  const opening = control.kind === "entering";
+  useEffect(() => {
+    if (!opening) return;
+    const t = setInterval(() => {
+      setNow(Date.now());
+      void api
+        .vivoEstado(p.slug)
+        .then((x) => {
+          if (!x.vivo?.url) return;
+          setVivo(x.vivo);
+          sendTab(tabRef.current, x.vivo.url + (path ?? ""));
+          tabRef.current = null;
+        })
+        .catch(() => undefined);
+    }, ENTER_POLL_MS);
+    return () => clearInterval(t);
+  }, [opening, p.slug, path]);
+  // Review fix (PLA-274): when the wait ends on the copy's own address, the tab opened inside the click goes there
+  // too, instead of staying blank until the slow sign-in answers (or forever, if it never does).
+  const fallbackHref = control.kind === "link" && !control.signed ? control.href : null;
+  useEffect(() => {
+    if (opening || !tabRef.current) return;
+    sendTab(tabRef.current, fallbackHref);
+    tabRef.current = null;
+  }, [opening, fallbackHref]);
+  // PLA-274: a copy already signed in (asked earlier, or from another tab) is a link straight away.
+  const copyOn = live?.phase === "live";
+  useEffect(() => {
+    if (!copyOn) return;
+    let gone = false;
+    void api
+      .vivoEstado(p.slug)
+      .then((x) => !gone && x.vivo?.url && setVivo((had) => had ?? x.vivo))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [copyOn, p.slug]);
+  const liveUrl = control.kind === "link" ? control.href : null;
   const pr = (d.links ?? []).find((l) => l.kind === "pr")?.ref ?? ev.pr;
 
   const stage = () => {
@@ -414,7 +458,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
                   {pinning ? w.stopPointing : single ? w.point : w.pointPick}
                 </Btn>
                 {liveUrl ? (
-                  <a className="cor-btn quiet" role="menuitem" href={liveUrl} target="_blank" rel="noreferrer" data-control="vivo">
+                  <a className="cor-btn quiet" role="menuitem" href={liveUrl} target="_blank" rel="noopener noreferrer" data-control="vivo">
                     {W.vivo} ↗
                   </a>
                 ) : live?.phase === "live" ? (
@@ -449,10 +493,12 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             </button>
           </p>
         )}
-        {liveUrl && (
-          <p className="cor-cap" role="status" data-copia="abierta">
-            <a className="cor-inline" href={liveUrl} target="_blank" rel="noreferrer">
-              {W.vivo} ↗
+        {/* PLA-274: once the copy answers, a plain link with its address, so it opens with or without popups. */}
+        {control.kind === "link" && (
+          <p className="cor-cap" role="status" data-copia="abierta" data-signed={control.signed ? "" : undefined}>
+            {control.signed ? w.copyReady : w.copySlow}{" "}
+            <a className="cor-inline" href={control.href} target="_blank" rel="noopener noreferrer" data-control="abrir-copia">
+              {w.openCopy} ↗
             </a>
           </p>
         )}

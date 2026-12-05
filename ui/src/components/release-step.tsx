@@ -19,6 +19,7 @@ import type { InboxItem, ReleasePlan, ShipBlock } from "@/lib/types";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { RELEASE } from "@/lib/release-words";
 import { HOJAS_WORDS } from "@/lib/hojas-words";
+import { publishRows, releaseExtraOf } from "@/lib/publicar";
 
 type ReleaseWords = (typeof RELEASE)["es"];
 
@@ -49,8 +50,13 @@ function shipError(e: unknown, w: ReleaseWords): string {
 function ShipButton({ item, plan }: { item: InboxItem; plan: ReleasePlan }) {
   const [open, setOpen] = useState(false);
   const [alertsSeen, setAlertsSeen] = useState(false);
+  const [unreviewedSeen, setUnreviewedSeen] = useState(false);
   const queryClient = useQueryClient();
   const w = words(RELEASE);
+  const hw = words(HOJAS_WORDS);
+  // PLA-272: Lanzar ships every commit ahead, so it lists the changes no ticket says and asks «Lo vi» for the unreviewed.
+  const extra = releaseExtraOf(plan);
+  const rows = publishRows({ tickets: plan.tickets, extra }, Infinity);
   const ship = useMutation({
     mutationFn: () => api.shipRelease(item.project),
     onSuccess: (out) => {
@@ -97,8 +103,22 @@ function ShipButton({ item, plan }: { item: InboxItem; plan: ReleasePlan }) {
                     <span>{t.title}</span>
                   </li>
                 ))}
+                {extra.map((x, i) => (
+                  <li key={`extra-${i}`} className="flex items-baseline gap-2" data-publish-row={x.reviewed ? "extra" : "unreviewed"}>
+                    <span>{x.title}</span>
+                    {!x.reviewed && <span className="text-xs text-muted-foreground">{hw.unreviewedMark}</span>}
+                  </li>
+                ))}
               </ul>
             </div>
+            {rows.unreviewed > 0 && (
+              <div className="grid gap-2 rounded-lg border border-amber-500/40 px-3 py-2" data-publish-unreviewed={rows.unreviewed}>
+                <p>{hw.unreviewedLead(rows.unreviewed, rows.n)}</p>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={unreviewedSeen} onChange={(e) => setUnreviewedSeen(e.target.checked)} data-control="lanzar-sin-revisar-visto" /> {hw.unreviewedOk(rows.unreviewed)}
+                </label>
+              </div>
+            )}
             {plan.migrations.length > 0 && (
               <p className="font-medium text-ink-now">
                 {w.migrationsLine(plan.migrations.length, plan.migrations.join(", "), plan.into.branch, plan.env)}
@@ -127,7 +147,7 @@ function ShipButton({ item, plan }: { item: InboxItem; plan: ReleasePlan }) {
             <Button variant="outline" className="h-11 sm:h-9" onClick={() => setOpen(false)} disabled={ship.isPending}>
               {w.cancel}
             </Button>
-            <Button className="h-11 sm:h-9" onClick={() => ship.mutate()} disabled={ship.isPending || (!!plan.alerts && !alertsSeen)}>
+            <Button className="h-11 sm:h-9" onClick={() => ship.mutate()} disabled={ship.isPending || (!!plan.alerts && !alertsSeen) || (rows.unreviewed > 0 && !unreviewedSeen)}>
               {ship.isPending ? w.releasing : w.releaseN(plan.tickets.length)}
             </Button>
           </SheetFooter>

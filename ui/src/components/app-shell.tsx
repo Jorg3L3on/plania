@@ -68,6 +68,22 @@ function OfflineBanner() {
   );
 }
 
+// PLA-273: the device has a network but the live stream has been down a while (lib/live-stream.ts): the screen says
+// what it shows may be old, and a reload is one click away. The stream keeps trying on its own meanwhile.
+function StaleBanner() {
+  const { online, stale } = useLive();
+  const w = words(SHELL);
+  if (!online || !stale) return null;
+  return (
+    <div className="flex items-center justify-center gap-3 border-b bg-status-idle/15 px-4 py-1.5 text-xs text-muted-foreground" role="status" data-live="stale">
+      <span>{w.staleBanner}</span>
+      <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => window.location.reload()} data-control="live-reload">
+        {w.reload}
+      </Button>
+    </div>
+  );
+}
+
 // 2.12: "Avisarme cuando me toque" — web push for this device. The tap itself asks for permission
 // (iOS only prompts for a gesture); the item keeps the menu open so the switch shows the result.
 function PushSwitch() {
@@ -219,6 +235,7 @@ export function AppShell() {
             </div>
           </div>
           <OfflineBanner />
+          <StaleBanner />
         </header>
         <main
           data-full-bleed={fullBleed || undefined}

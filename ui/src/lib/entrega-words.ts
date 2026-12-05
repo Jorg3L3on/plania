@@ -32,6 +32,9 @@ export const ENTREGA_WORDS = defineWords({
     entering: "Entrando…",
     taking: "Tomando…",
     copyReady: "La copia está lista.",
+    // PLA-274: the plain link to the copy, and why it is the copy's own address when the signed-in one is slow.
+    openCopy: "Abrir la copia",
+    copySlow: "La entrada con tu sesión tarda; puedes abrir la copia tal cual.",
     copyFailed: "La copia no pudo encender.",
     decisionAndEvidence: "Tu decisión y la evidencia",
     decision: "Tu decisión",
@@ -93,6 +96,8 @@ export const ENTREGA_WORDS = defineWords({
     entering: "Opening…",
     taking: "Taking…",
     copyReady: "The copy is ready.",
+    openCopy: "Open the copy",
+    copySlow: "Signing in is taking long; you can open the copy as it is.",
     copyFailed: "The copy could not start.",
     decisionAndEvidence: "Your decision and the evidence",
     decision: "Your decision",

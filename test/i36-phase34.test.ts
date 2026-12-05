@@ -543,22 +543,22 @@ test("I36-12 #1-#3: a plan whose tickets the PO moved under an initiative still 
 
 // ---- PLA-27 (last, so its orders do not push earlier ones out of the five shown)
 
-test("PLA-27: a plan that needed no approval is accepted like any delivery once its order is In review", async () => {
+// PLA-270 (guided test) replaced PLA-27's «accept the order like any delivery»: accepting the order closed it while its
+// steps still waited, so one change cost two acceptances. The order's message offers nothing while a step is open, and
+// the order closes by itself when its last step lands.
+test("PLA-27, PLA-270: a plan that needed no approval leaves its order no card of its own; the order closes when its steps land", async () => {
   await post("/api/company/projects/workia/options", { plan_approval: false }, "PUT");
   const order = ((await (await post("/api/company/projects/workia/ask", { text: "Agrega contacto por WhatsApp", now: false })).json()) as Json).key as string;
   const out = (await propose(db, plan(order, { title: "Contacto" }), PO() as never)) as Json;
   assert.equal(out.proposal.needs_approval, false);
+  assert.ok(out.proposal.created.length > 0);
   await raw.query(`update tasks set status = 'In review' where key = $1`, [order]);
   await raw.query(`update checks set done = true, done_at = now() where task_id = (select id from tasks where key = $1)`, [order]);
   const id = `m-${out.message.id}`;
-  const d = (await company()).decisions.find((x: Json) => x.id === id);
-  assert.ok(d, "the plan's message shows as the order's delivery");
-  assert.deepEqual([d.kind, d.actions], ["deliverable", ["aceptar", "cambios"]]);
-  const res = await act(id, { action: "aceptar" });
-  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal((await company()).decisions.find((x: Json) => x.id === id && x.state === null), undefined, "no card while its steps are open");
+  const sys = { actor: { agent: "plania", session_id: "system" }, system: true };
+  for (const key of out.proposal.created as string[]) await writes.setTask(db, { project: "workia", key, status: "Merged" } as never, sys as never);
   assert.equal((await raw.query(`select status from tasks where key = $1`, [order])).rows[0].status, "Done");
-  const again = await act(id, { action: "aceptar" });
-  assert.deepEqual([again.status, ((await again.json()) as Json).error], [409, "ALREADY_ACTED"]);
 });
 
 test("PLA-27: a plan that waits for approval still refuses aceptar and takes Sí, empiecen", async () => {

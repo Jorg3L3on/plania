@@ -69,6 +69,27 @@ export const PUBLICAR_WORDS = defineWords({
 
 export const publicarWords = (language: Language = getLanguage()) => words(PUBLICAR_WORDS, language);
 
+/** PLA-272: what the Publicar sheet lists and counts: the tickets, then every other change that ships with them. The
+ * reviewed rows (tickets first) show up to `cap`; changes nobody reviewed in Plania always show, each one marked, and
+ * Publicar asks the owner to say he saw them. n is the headline count, the same as the list. */
+export function publishRows(
+  r: { tickets: { key: string; title: string }[]; extra?: { title: string; reviewed: boolean }[] },
+  cap = 4,
+): { n: number; shown: { id: string; title: string; reviewed: boolean }[]; more: number; unreviewed: number } {
+  const reviewed = [...r.tickets.map((t) => ({ id: t.key, title: t.title, reviewed: true })), ...(r.extra ?? []).filter((x) => x.reviewed).map((x, i) => ({ id: `x${i}`, title: x.title, reviewed: true }))];
+  const unseen = (r.extra ?? []).filter((x) => !x.reviewed).map((x, i) => ({ id: `u${i}`, title: x.title, reviewed: false }));
+  return { n: reviewed.length + unseen.length, shown: [...reviewed.slice(0, cap), ...unseen], more: Math.max(0, reviewed.length - cap), unreviewed: unseen.length };
+}
+
+/** PLA-272: from the release plan itself (Bandeja's Lanzar reads it, not the decision): the changes no ticket above
+ * says, reviewed when some Plania task owns them. The same rule as the server's releaseExtra. */
+// Review fix (rule 9): the same cleaning as the server's ownerTitle (src/api/company-decisions.ts): no ticket keys in
+// front, no PR number at the end.
+export const ownerTitle = (title: string): string =>
+  title.replace(/^(?:\[?[A-Z][A-Z0-9]*-[A-Z0-9][A-Z0-9-]*\]?[,:\s]+)+/, "").replace(/\s*\(#\d+\)\s*$/, "").trim() || title;
+export const releaseExtraOf = (plan: { changes?: { title: string; ticket: string | null; listed: boolean }[] | null }): { title: string; reviewed: boolean }[] =>
+  (plan.changes ?? []).filter((c) => !c.listed).map((c) => ({ title: ownerTitle(c.title), reviewed: c.ticket !== null }));
+
 /** The release carries migrations and nobody is named to migrate production: Publicar waits. */
 export const prodWaits = (r: { migrations?: string[]; prod_migrations?: ProdMigrations | null } | null | undefined): boolean =>
   !!r?.migrations?.length && !r.prod_migrations;

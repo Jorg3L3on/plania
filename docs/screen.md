@@ -31,6 +31,12 @@ Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"
 - Deleting data asks for the change's name and a four-character code (`deleteCode`, the same on both sides) before
   Borrar; the server checks both.
 - With the new screen on, auto-accept never takes a fixed kind (`src/api/auto-accept.ts`, `alwaysAsks`).
+- A delivery card shows the delivery's proof from the same read Compañía's card uses (`ui/src/lib/pantalla-prueba.ts`):
+  the before and after photos with «Ver antes y después», «Pruébala en vivo» when the test copy is up, and the test
+  counts. A delivery counts as «releases» there only when it touches a deploy, workflow or release file
+  (`deliveryFixed`), and says it changes how the app is published: its Aceptar only takes it into the test copy (PLA-271).
+- An owner's request split into steps never has a card of its own: the step's card is the delivery, and accepting the
+  last step closes the request (`src/mcp/order-steps.ts`, PLA-270).
 
 The header shows two pills, the plan's usage and the watch line, plus «Parar todo». The watch line is the last turn
 sweep (`lastTurnPass` in `src/jobs/turns.ts`): when it last looked, and what nobody is working on.
