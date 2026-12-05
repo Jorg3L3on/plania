@@ -73,6 +73,8 @@ export const ChangeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("repo_merge"), label, squash: z.boolean(), promo_merge: z.boolean(), delete_on_merge: z.boolean(), suggest_update: z.boolean() }).strict(),
   // GitHub: delete a branch that nobody uses, or a ruleset (by id) that blocks merges for nothing.
   z.object({ kind: z.literal("delete_branch"), label, branch: z.string().regex(BRANCH) }).strict(),
+  // GitHub (PLA-I91-2): create a branch that is missing (the working branch Taller cuts tickets from) from another one.
+  z.object({ kind: z.literal("create_branch"), label, branch: z.string().regex(BRANCH), from: z.string().regex(BRANCH) }).strict(),
   z.object({ kind: z.literal("delete_ruleset"), label, id: z.number().int().positive(), name: z.string().min(1).max(200) }).strict(),
   // GitHub (PLA-I68-5): turn a workflow on or off; the screen shows what a rule loses first.
   z.object({ kind: z.literal("workflow_state"), label, id: z.number().int().positive(), name: z.string().min(1).max(200), enable: z.boolean() }).strict(),
@@ -329,6 +331,13 @@ async function applyOne(x: Ctx, c: Change): Promise<{ undo: string | null; note?
       const { api, repo } = needGithub(x);
       await ghCall(api, "DELETE", `/repos/${enc(repo)}/git/refs/heads/${enc(c.branch)}`, "delete_branch");
       return { undo: w.undoBranch(c.branch) };
+    }
+    case "create_branch": {
+      const { api, repo } = needGithub(x);
+      const R = `/repos/${enc(repo)}`;
+      const ref = await ghCall(api, "GET", `${R}/git/ref/heads/${enc(c.from)}`, "create_branch_from");
+      await ghCall(api, "POST", `${R}/git/refs`, "create_branch", { ref: `refs/heads/${c.branch}`, sha: ref?.object?.sha });
+      return { undo: w.undoCreateBranch(c.branch) };
     }
     case "file_pr": {
       const { api, repo } = needGithub(x);
