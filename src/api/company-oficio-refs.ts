@@ -7,7 +7,7 @@
 //          400 FETCH_URL_INVALID | FETCH_SCHEME_REFUSED (nothing kept)
 //   POST   …/references/file?name=<file name>   the raw bytes, or multipart with one file field
 //          PNG, JPEG, WebP or PDF by its first bytes; 5 MB; images re-encoded and reduced → 201 {reference}
-//          400 REFERENCE_FILE_EMPTY | REFERENCE_FILE_TYPE | REFERENCE_FILE_TOO_LARGE, 409 REFERENCE_LIMIT
+//          400 REFERENCE_FILE_EMPTY | REFERENCE_FILE_TYPE | REFERENCE_FILE_TOO_LARGE
 //   PATCH  …/references/:id   {title?, note?, stance?, applies?, scope?, state?} → {reference}
 //   POST   …/references/:id/retry   reads the link again → {reference, error}
 //   DELETE …/references/:id   → {deleted: true, file_removed}

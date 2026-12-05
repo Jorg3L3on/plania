@@ -9,7 +9,7 @@
 //           counts a walk as the verifier) and never changes a tile's colour (the colour is scenario results only).
 // Every read is bounded by the project and, for results, by the latest row per user (distinct on); no whole table is
 // read to be filtered here.
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
 import { agentRuns, goals, simulatedUserResults, simulatedUsers, tasks, type SimulatedUser } from "../db/schema.js";
@@ -22,7 +22,8 @@ export const SIM_GOAL_MAX = 300;
 export const SIM_STEPS_MAX = 12;
 export const SIM_STEP_MAX = 200;
 export const SIM_NOTE_MAX = 300;
-export const SIM_USERS_MAX = 50; // per project
+// PLA-I88-14: no count of simulated users per project (it was 50, with no reason written); each one's goal and steps
+// stay bounded above.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The part a user belongs to, as the map names parts: the task's id, or the goal's. */
@@ -46,7 +47,7 @@ async function latestResults(db: Q, projectId: string): Promise<LatestResult[]> 
 // ---- The owner's records
 
 export type NewSimulatedUser = { part_id?: unknown; goal?: unknown; steps?: unknown };
-type Refusal = { error: "INVALID_BODY"; field: string; hint: string } | { error: "NO_PART" } | { error: "TOO_MANY" };
+type Refusal = { error: "INVALID_BODY"; field: string; hint: string } | { error: "NO_PART" };
 
 /** Checks the owner's body; the part must be one of the project's map parts: an initiative or a ticket with none, or a goal. */
 export async function createSimulatedUser(db: Db, projectId: string, body: NewSimulatedUser): Promise<{ ok: true; user: SimulatedUser } | ({ ok: false } & Refusal)> {
@@ -62,10 +63,6 @@ export async function createSimulatedUser(db: Db, projectId: string, body: NewSi
     const isPart = !!task && (task.kind === "initiative" || (task.kind === "ticket" && !task.parentId));
     const [goalRow] = isPart ? [] : await tx.select({ id: goals.id }).from(goals).where(and(eq(goals.id, partId), eq(goals.projectId, projectId))).limit(1);
     if (!isPart && !goalRow) return { ok: false as const, error: "NO_PART" as const };
-    // One writer at a time per project, so two posts cannot both pass the count.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`simulated_users:${projectId}`}))`);
-    const [n] = await tx.select({ n: count() }).from(simulatedUsers).where(and(eq(simulatedUsers.projectId, projectId), eq(simulatedUsers.state, "active")));
-    if ((n?.n ?? 0) >= SIM_USERS_MAX) return { ok: false as const, error: "TOO_MANY" as const };
     const [user] = await tx
       .insert(simulatedUsers)
       .values({ projectId, taskId: isPart ? partId : null, goalId: goalRow ? partId : null, goal, steps })
