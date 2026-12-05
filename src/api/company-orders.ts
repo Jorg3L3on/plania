@@ -172,6 +172,8 @@ export async function ordersOf(db: Db, p: Project, threadId: string, now = new D
     const s = m.actionState!;
     const action = s.action as string;
     if (action !== "elegir" && action !== "responder") continue;
+    // ADR 0022: a level the owner accepted is applied, not ordered; it makes no ticket and no row here.
+    if (m.proposal?.kind === "priority") continue;
     const r = s.result ?? {};
     const key = typeof r.ticket === "string" ? r.ticket : null;
     let t = key ? byKey.get(key) : undefined;
