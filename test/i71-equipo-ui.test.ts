@@ -263,10 +263,9 @@ test("I71-3 #6: Sumar lists the free catalog roles and the owner's, the proposal
   assert.ok(!/data-puesto="product-owner"/.test(out), "a taken factory role is not offered");
   assert.match(out, /Llega en pausa/);
   assert.match(out, /data-control="sumar-rol"/);
-  // Eight seats: nothing more can be added.
+  // PLA-I88-12: eight seats is no limit: a ninth can be added.
   const full = withEquipo(h(sumar.SumarPage, { p: project(teamOf(8)), back: "/eq" }));
-  assert.match(full, /<button[^>]*disabled=""[^>]*data-control="sumar-rol"/);
-  assert.match(full, /ya tiene ocho puestos/);
+  assert.doesNotMatch(full, /ya tiene ocho puestos/);
 });
 
 test("I71-3 #2 #3 #4: Perfil offers Mover, Pausar or Reanudar, and Retirar (not for the PO)", () => {
@@ -329,7 +328,7 @@ test("I71-6 #3: the adopt preview draws who joins paused beside who stays, and c
   assert.match(out, /Nada cambia hasta que lo confirmes/);
   assert.match(out, /data-org="llega:qa"/);
   assert.match(out, /Un puesto nuevo\. Llega en pausa/);
-  assert.match(out, /No caben \(ocho puestos\): Data\./);
+  assert.match(out, /No caben: Data\./);
   assert.match(out, /data-control="adoptar-si"/);
 });
 

@@ -122,7 +122,7 @@ export const ERRORS = {
   AGENT_NOT_FOUND: [404, "unknown roster slug (owner_agent or reports_to)"],
   // 409: the state changed or is held by someone else; re-read, then decide.
   MANAGER_LOOP: [409, "the new manager reports, directly or not, to the seat being moved (detail: chain)"],
-  TEAM_FULL: [409, "a project's team holds at most eight seats"],
+  TEAM_FULL: [409, "no longer raised (PLA-I88-12): a team has no seat cap; kept so older clients still read the code"],
   PUESTO_IN_USE: [409, "a seat still has that role on some team; retire it first (detail: seats)"],
   SEAT_REQUIRED: [409, "the product owner cannot be retired: every project keeps one"],
   SEAT_TAKEN: [409, "that role already has a seat on this team, or a role of the owner's own with that name exists"],
