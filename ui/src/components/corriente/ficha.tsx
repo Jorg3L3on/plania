@@ -1270,7 +1270,7 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
         </Btn>
       </div>
       {becameLine(d) && (
-        <p className="cor-text" data-idea-promovida={d.key}>
+        <p className="cor-text cor-ficha-became" data-idea-promovida={d.key}>
           {becameLine(d)}{" "}
           <Btn kind="quiet" small onClick={() => set({ sel: "entendido", sub: "entrega" })} data-control="ficha-ver-idea">
             {w.readIdea}
