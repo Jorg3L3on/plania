@@ -39,6 +39,11 @@ export const LIMITS_WORDS = defineWords({
         title: "Nunca cambiar las reglas de Plania",
         lead: "Ningún agente cambia los ajustes de un proyecto, el equipo o cómo se publica, ni contesta por ti.",
       },
+      // PLA-I87-6
+      "personal-folders": {
+        title: "Nunca hurgar en tus carpetas personales",
+        lead: "Lo que un agente necesita está en Plania y en la copia del proyecto. Si le falta algo, te lo pregunta: no lo busca en tus Documentos, tu Escritorio, tus Descargas ni en iCloud.",
+      },
       qa: {
         title: "Quien revisa no cambia nada",
         lead: "El agente que revisa una entrega solo lee y prueba. Plania guarda su informe.",
@@ -106,6 +111,8 @@ export const LIMITS_WORDS = defineWords({
       "apply-migrations": "Aplicar migraciones a una base de datos.",
       "restart-live": "Reiniciar el Plania que estás usando.",
       "read-scenarios": "Leer los escenarios ocultos con que se revisa su trabajo.",
+      "read-personal": "Leer o listar tus Documentos, tu Escritorio, tus Descargas o tu Biblioteca (donde vive iCloud).",
+      "search-mac": "Buscar archivos en toda tu Mac.",
       "change-scenarios": "Cambiar los escenarios ocultos con que se revisa su trabajo.",
       "read-plania-secrets": "Leer las claves de Plania.",
     } as Record<string, string>,
@@ -206,6 +213,11 @@ export const LIMITS_WORDS = defineWords({
         title: "Never change Plania's rules",
         lead: "No agent changes a project's settings, the team or how it publishes, or answers for you.",
       },
+      // PLA-I87-6
+      "personal-folders": {
+        title: "Never go through your personal folders",
+        lead: "What an agent needs is in Plania and in its copy of the project. If something is missing it asks you: it does not look for it in your Documents, Desktop, Downloads or iCloud.",
+      },
       qa: {
         title: "Whoever reviews changes nothing",
         lead: "The agent that reviews a delivery only reads and tests. Plania keeps its report.",
@@ -271,6 +283,8 @@ export const LIMITS_WORDS = defineWords({
       "apply-migrations": "Apply migrations to a database.",
       "restart-live": "Restart the Plania you are using.",
       "read-scenarios": "Read the hidden scenarios its work is checked against.",
+      "read-personal": "Read or list your Documents, Desktop, Downloads or Library (where iCloud lives).",
+      "search-mac": "Search for files across your whole Mac.",
       "change-scenarios": "Change the hidden scenarios its work is checked against.",
       "read-plania-secrets": "Read Plania's keys.",
     },

@@ -11,7 +11,7 @@
 /** The branch names no run may move or aim at. The runner's base check (worktree.ts) uses the same list. */
 export const PROTECTED_BRANCHES = ["main", "master", "production", "prod"] as const;
 
-export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "qa" | "preguntar" | "probar" | "borrador" | "sealed" | "plania-self";
+export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "personal-folders" | "qa" | "preguntar" | "probar" | "borrador" | "sealed" | "plania-self";
 
 export type DenyRule = {
   /** The rule as Claude Code reads it: Bash(<glob>), Read(<path glob>), Edit(<path glob>) or a tool name. */
@@ -52,6 +52,40 @@ export function selfDenyRules(name: string): DenyRule[] {
     bash("*launchctl*com.plania.server*", "restart-live", "launchctl kickstart -k gui/501/com.plania.server"),
     bash("*systemctl*plania*", "restart-live", "systemctl --user restart plania.service"),
   ];
+}
+
+/** PLA-I87-6: the owner's own folders under home, outside any project. ~/Library holds iCloud Drive (Mobile Documents). */
+export const PERSONAL_FOLDERS = ["Documents", "Desktop", "Downloads", "Library"] as const;
+
+/** PLA-I87-6: no reading or searching the owner's personal folders. home "~" gives the display rules every run carries
+ * (also matched as $HOME/…); an absolute home gives the same rules for that path. Searching the whole home or the
+ * Mac's index (mdfind) is refused too; a search inside a project folder is not. */
+export function personalFolderDenyRules(home: string, folders: readonly string[] = PERSONAL_FOLDERS): DenyRule[] {
+  const tilde = home === "~";
+  const rules = folders.flatMap((f): DenyRule[] => {
+    const p = `${home}/${f}`;
+    return [
+      { rule: `Read(${rulePath(p)}/**)`, does: "read-personal", example: { tool: "Read", command: `${p}/propuesta.pdf` } },
+      bash(`*${p}*`, "read-personal", `find ${p} -name '*.pdf'`),
+      ...(tilde ? [bash(`*$HOME/${f}*`, "read-personal", `ls $HOME/${f}`)] : []),
+    ];
+  });
+  if (!tilde || folders.length < PERSONAL_FOLDERS.length) return rules;
+  return [...rules, bash("mdfind*", "search-mac", "mdfind propuesta"), bash("find ~ *", "search-mac", "find ~ -name '*.pdf'"), bash("find $HOME *", "search-mac", "find $HOME -iname propuesta*")];
+}
+
+/** PLA-I87-6: a run's personal-folder rules, for its real home. A folder that holds one of keep (the project's repo, the
+ * run's copy, the worktrees folder) is left open: a deny rule always wins, and the run must read its own work. Returns
+ * the static "~" rules to drop and the absolute-path rules to add. */
+export function personalRulesFor(home: string, keep: readonly string[]): { drop: string[]; add: string[] } {
+  const norm = (x: string) => x.replace(/\/+$/, "");
+  const holds = (f: string) => keep.some((k) => !!k && (norm(k) === `${norm(home)}/${f}` || norm(k).startsWith(`${norm(home)}/${f}/`)));
+  const open = PERSONAL_FOLDERS.filter(holds);
+  const shut = PERSONAL_FOLDERS.filter((f) => !holds(f));
+  return {
+    drop: open.length ? personalFolderDenyRules("~", open).map((r) => r.rule) : [],
+    add: home && home !== "~" ? personalFolderDenyRules(norm(home), shut).map((r) => r.rule) : [],
+  };
 }
 
 /** PLA-I83-7: a path as a permission rule takes it: `//` before an absolute path, a home path (`~/…`) or a display
@@ -150,6 +184,11 @@ export const DENY_GROUPS: readonly DenyGroup[] = [
       tool("mcp__plania__create_company_project", "create-project"),
     ],
   },
+  // PLA-I87-6 (fork PLA-34): the first pilot run looked for a missing PDF with find and mdfind over the owner's
+  // Documents, Desktop, Downloads and iCloud folders. A run's sources are Plania (docs, scopes) and its own copy; a
+  // missing source is a question for the owner, not a search of the Mac. The runner drops a folder's rules when the
+  // project's repo or the run's copy lives inside it (personalRulesFor), and adds the absolute-path forms.
+  { id: "personal-folders", rules: personalFolderDenyRules("~") },
   // PLA-I46-9: a QA run reviews a delivery and writes nothing to the app repo: no edits, no commits, no pushes, no
   // PR changes, no branch moves. Plania records its report.
   {
@@ -260,7 +299,7 @@ export const DENY_GROUPS: readonly DenyGroup[] = [
 const rulesOf = (...ids: DenyGroupId[]): string[] => DENY_GROUPS.filter((g) => ids.includes(g.id)).flatMap((g) => g.rules.map((r) => r.rule));
 
 /** The groups every unattended run carries. QA and Preguntar runs add their own group(s) on top. */
-export const RUN_GROUP_IDS: readonly DenyGroupId[] = ["protected-branches", "force-push", "pull-requests", "production", "plania-writes"];
+export const RUN_GROUP_IDS: readonly DenyGroupId[] = ["protected-branches", "force-push", "pull-requests", "production", "plania-writes", "personal-folders"];
 
 export const DENY_RULES: readonly string[] = rulesOf(...RUN_GROUP_IDS);
 
@@ -290,7 +329,9 @@ export const selfRules = (liveName: string | null): string[] => selfDenyRules(li
 /** PLA-I83-7: a sealed worker's rules for the real paths (absolute folders). */
 export const sealedRules = (root: string, checkout: string): string[] => sealedDenyRules(rulePath(root), rulePath(checkout)).map((r) => r.rule);
 
-export const denySettings = (extra: readonly string[] = []): DenySettings => ({ permissions: { deny: [...DENY_RULES, ...extra] } });
+export const denySettings = (extra: readonly string[] = [], personal?: { drop: readonly string[]; add: readonly string[] }): DenySettings => ({
+  permissions: { deny: [...DENY_RULES.filter((r) => !personal?.drop.includes(r)), ...(personal?.add ?? []), ...extra] },
+});
 
 const globToRegex = (glob: string): RegExp =>
   new RegExp(`^${glob.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`, "s");
