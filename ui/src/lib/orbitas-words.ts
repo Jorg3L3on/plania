@@ -27,6 +27,9 @@ export const ORBITAS = defineWords({
     }),
     sub: { moving: "Más cerca del centro, más cerca de salir.", still: "Más cerca del centro, más cerca de salir.", paused: "Nada arranca hasta que reanudes. Lo que te espera sigue aquí.", empty: "Pide algo abajo: aparece en el anillo de fuera y viaja hacia el centro." } as Record<Frase["main"], string>,
     core: (paused: boolean): string => (paused ? "en pausa" : "en marcha"),
+    // PLA-I82-1: work held by the machine, not by the project.
+    machine: (k: number, short: "memory" | "disk" | null) =>
+      `${k === 1 ? "Una cosa espera" : `${k} cosas esperan`} a la máquina, no al proyecto: ${short === "disk" ? "le queda poco disco libre" : short === "memory" ? "le queda poca memoria libre" : "le falta memoria o disco libre"}.`,
     stoppedFor: (days: number) => (days < 1 ? "parado hoy" : `parado ${days} d`),
     steps: (done: number, total: number) => `${done}/${total}`,
     more: (k: number) => `${k} más`,
@@ -66,6 +69,8 @@ export const ORBITAS = defineWords({
     }),
     sub: { moving: "Closer to the centre, closer to going out.", still: "Closer to the centre, closer to going out.", paused: "Nothing starts until you resume. What waits on you stays here.", empty: "Ask for something below: it appears on the outer ring and travels to the centre." } as Record<Frase["main"], string>,
     core: (paused: boolean) => (paused ? "paused" : "under way"),
+    machine: (k: number, short: "memory" | "disk" | null) =>
+      `${k === 1 ? "One thing waits" : `${k} things wait`} for the machine, not the project: ${short === "disk" ? "it is low on free disk" : short === "memory" ? "it is low on free memory" : "it is low on free memory or disk"}.`,
     stoppedFor: (days: number) => (days < 1 ? "stopped today" : `stopped ${days} d`),
     steps: (done: number, total: number) => `${done}/${total}`,
     more: (k: number) => `${k} more`,

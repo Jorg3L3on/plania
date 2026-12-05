@@ -140,3 +140,40 @@
 .ob-bars i.now { background: var(--cor-green); }
 .ob-last { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--cor-muted); }
 .ob-last li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- PLA-I90-4: the Panel's page: the sentence and the orbits on the left, the column on the right, Pedir at the foot */
+.cor-pbody:has(.ob-panel) { padding: 0; overflow: hidden; }
+.ob-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ob-panel .cor-pedir { padding: 10px 32px 12px; }
+.ob-main { flex: 1; min-height: 0; display: flex; gap: 24px; padding: 18px 32px 8px; }
+.ob-left { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.ob-head { display: flex; flex-direction: column; gap: 6px; }
+.ob-frase { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; text-wrap: balance; color: var(--cor-text); }
+.ob-frase em { font-style: normal; color: var(--cor-amber); }
+.ob-frase i { font-style: normal; color: var(--cor-red); }
+.ob-sub { margin: 0; font-size: 14px; color: var(--cor-muted); line-height: 1.45; }
+.ob-sub [data-machine] { color: var(--cor-body); }
+.ob-box { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ob-stage { position: relative; flex: none; }
+.ob-main > .ob-col { padding-bottom: 4px; }
+@media (max-width: 1380px) {
+  .ob-main { gap: 18px; padding-left: 24px; padding-right: 24px; }
+  .ob-main > .ob-col { width: 340px; }
+  .ob-frase { font-size: 23px; }
+}
+/* a phone: the sentence, the column, every thing under its ring */
+.ob-panel.phone .ob-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 18px; }
+.ob-panel.phone .ob-frase { font-size: 21px; }
+.ob-panel.phone .ob-col { width: auto; overflow: visible; }
+.ob-rings { display: flex; flex-direction: column; gap: 14px; }
+.ob-rings section { display: flex; flex-direction: column; gap: 2px; }
+.ob-rings h2 { margin: 0 0 4px; }
+.ob-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 44px; padding: 0 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--cor-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ob-row i { width: 9px; height: 9px; border-radius: 50%; }
+.ob-row b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-row span { font-size: 12.5px; color: var(--cor-muted); white-space: nowrap; }
+.ob-row[aria-pressed="true"] { border-color: rgba(167, 139, 250, 0.55); background: rgba(139, 92, 246, 0.1); }
+.ob-row:focus-visible { outline: 2px solid var(--cor-violet-2); outline-offset: 2px; }
+@media (max-width: 639px) {
+  .ob-panel.phone .cor-pedir { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom)); z-index: 3; padding: 10px 16px; }
+}
