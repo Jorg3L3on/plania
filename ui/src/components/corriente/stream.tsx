@@ -87,7 +87,7 @@ export const StreamLane = ({ lane, i, links, onResume, resuming }: { lane: Lane;
         <span className="cor-lane-text">
           <span className="cor-lane-title">{lane.title}</span>
           <span className="cor-cap cor-ellipsis" title={lane.idle?.text} data-idle={lane.idle ? lane.slug : undefined}>
-            {lane.paused ? w.paused : lane.idle ? lane.idle.text : lane.agents[0] ? w.seatWorks(lane.agents[0].seat, lane.agents[0].key ?? null) : lane.next ? w.next(lane.next) : w.noNext}
+            {lane.paused ? w.paused : lane.idle ? lane.idle.text : lane.agents[0] ? w.seatWorks(lane.agents[0].seat, lane.agents[0].key ?? null) + (lane.agents[0].activity ? ` · ${lane.agents[0].activity}` : "") : lane.next ? w.next(lane.next) : w.noNext}
           </span>
         </span>
       </Link>

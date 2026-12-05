@@ -130,10 +130,23 @@ test("I62-2: ideas by stage, pasos by their board stage, agents on what they wor
   assert.deepEqual(stream.COLUMNS.map((c: string) => l.cells[c].length), [1, 1, 1, 1, 2, 1, 2]);
   assert.equal(l.cells.lista.find((w: { key: string }) => w.key === "FIL-41").grey, true, "a paso waiting on a teammate is grey");
   assert.equal(l.cells.revision.find((w: { key: string }) => w.key === "FIL-30").grey, true, "waiting for publication is grey");
-  assert.deepEqual(l.agents, [{ agent: "taller-filmia", seat: "Taller", key: "FIL-42", doing: "Pruebas de subida", col: "construccion" }]);
+  assert.deepEqual(l.agents, [{ agent: "taller-filmia", seat: "Taller", key: "FIL-42", doing: "Pruebas de subida", col: "construccion", activity: null }]);
   assert.deepEqual(l.you.map((y: { col: string; verb: string }) => [y.col, y.verb]), [["revision", "Aceptar FIL-35"], ["investigacion", "Responder"]]);
   assert.equal(l.pace, "live");
   assert.equal(l.next, "FIL-42");
+});
+
+test("PLA-I88-8: Compañía's lane says what Taller is doing when the step's stage carries it", () => {
+  const building = { ...tk("FIL-42", "construyendo"), etapa: { ...etapa("construyendo"), doing: { doing: "tests", attempt: 2 } } };
+  const p = project("filmia", {
+    team: [member("taller-filmia", "taller", "running", { ticket: "FIL-42", title: "Pruebas de subida" })],
+    tablero: { initiatives: [{ key: "FIL-I1", title: "x", status: "Active", done: 0, total: 1, tickets: [building] }], loose: [], loose_done: 0 },
+  });
+  const l = stream.laneOf(p, summary("filmia", []), [], false, "es");
+  assert.equal(l.agents[0].activity, "Corriendo las pruebas (2.º intento)");
+  assert.equal(stream.laneOf(p, summary("filmia", []), [], false, "en").agents[0].activity, "Running the tests (attempt 2)");
+  const src = readFileSync(new URL("../ui/src/components/corriente/stream.tsx", import.meta.url), "utf8");
+  assert.match(src, /lane\.agents\[0\]\.activity \? ` · \$\{lane\.agents\[0\]\.activity\}`/);
 });
 
 test("I62-2: with no board the status places the pasos; a paused project is off with no agents; why nobody works", () => {

@@ -216,6 +216,8 @@ export const COSAS_WORDS = defineWords({
 type W = (typeof COSAS_WORDS)["es"];
 
 export const PARADA_NAME: Record<Parada, string> = COSAS_WORDS.es.paradas;
+/** PLA-I88-8: what Taller is doing in a live run, in words (Compañía's stream reuses it). */
+export const doingWords = (d: { doing: "writing" | "tests" | "pr"; attempt: number }, language: Language = getLanguage()): string => words(COSAS_WORDS, language).doing[d.doing](d.attempt);
 export const TIPO_NAME: Record<Tipo, string> = COSAS_WORDS.es.tipos;
 export const GRUPO_NAME: Record<Grupo, string> = COSAS_WORDS.es.grupos;
 export const paradaName = (p: Parada, language: Language = getLanguage()): string => words(COSAS_WORDS, language).paradas[p];
