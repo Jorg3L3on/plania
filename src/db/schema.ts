@@ -1663,6 +1663,7 @@ export type BriefRun = typeof briefRuns.$inferSelect;
 
 export const BRIEF_PLAN_STATUSES = ["open", "done", "partial", "failed"] as const;
 export type BriefPlanStatus = (typeof BRIEF_PLAN_STATUSES)[number];
+export type PlanShape = "ticket" | "extend" | "initiative" | "research_first" | "sketch_first" | "duplicate" | "not_now";
 export type BriefPlanTarget = {
   slug: string;
   po_agent: string;
@@ -1674,9 +1675,13 @@ export type BriefPlanTarget = {
   message_id?: string | null;
   note?: string | null;
   updated_at?: string;
+  // PLA-I88-15: shape is what the PO chose for the idea; why its reason (always for not_now). "created" covers
+  // every shape that made something (ticket, extend, initiative, research_first, sketch_first).
   results: {
     code: string;
-    status: "created" | "duplicate" | "proposed" | "failed";
+    status: "created" | "duplicate" | "proposed" | "not_now" | "failed";
+    shape?: PlanShape;
+    why?: string;
     idea_key?: string;
     initiative_key?: string;
     ticket_keys?: string[];

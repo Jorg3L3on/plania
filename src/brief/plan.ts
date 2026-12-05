@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { and, asc, eq, gte, inArray, like, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agentRuns, agents, briefPlanRequests, events, morningBriefs, projects, tasks, threadMessages, writeRequests, type Agent, type BriefPlanRequest, type BriefPlanStatus, type BriefPlanTarget, type Project } from "../db/schema.js";
+import { agentRuns, agents, briefPlanRequests, events, morningBriefs, projects, tasks, threadMessages, writeRequests, type Agent, type BriefPlanRequest, type PlanShape, type BriefPlanStatus, type BriefPlanTarget, type Project } from "../db/schema.js";
 import { writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { setTaskInTx } from "../mcp/writes.js";
 import { enqueueWake } from "../runner/events.js";
@@ -128,7 +128,7 @@ export function planMessage(v: { briefDate: string; requestId: string; projectSl
 
 /** The wake reason (spec §6.4): stored in agent_runs.summary, shown to the PO as "Why you woke: …". */
 export function wakeReason(requestId: string, codes: string[]): string {
-  return `brief plan ${requestId}: the owner chose ideas ${codes.join(", ")} in the Morning brief. Read your project thread (thread_read) for the message "Plan these ideas" and plan them fully. Planned only: tickets in Backlog, never Ready.`.slice(0, 480);
+  return `brief plan ${requestId}: the owner chose ideas ${codes.join(", ")} in the Morning brief. Read your project thread (thread_read) for the message "Plan these ideas", choose a shape for each and plan it. Planned only: tickets in Backlog, never Ready.`.slice(0, 480);
 }
 
 // ---- Request ids (PLA-I43-2)
@@ -137,8 +137,10 @@ export function wakeReason(requestId: string, codes: string[]): string {
  * The steps a PO names in its request ids (po-plan-ideas.md step 7). A retry of the same run, or a re-queued
  * failed target, writes with the same ids, so writeTx replays the first response and nothing is made twice.
  */
-export const PLAN_STEPS = ["idea", "idea-doc", "initiative", "plan-doc", "ticket-<n>", "constraints", "line"] as const;
-const STEP = /^(idea|idea-doc|initiative|plan-doc|ticket-[1-9]\d{0,2}|constraints|line)$/;
+// PLA-I88-15: shape (the idea's stage move) and promoted (its promoted_to); ticket-<n> also under an existing
+// initiative or standalone.
+export const PLAN_STEPS = ["idea", "idea-doc", "shape", "initiative", "plan-doc", "ticket-<n>", "promoted", "constraints", "line"] as const;
+const STEP = /^(idea|idea-doc|shape|initiative|plan-doc|ticket-[1-9]\d{0,2}|promoted|constraints|line)$/;
 
 /** brief-plan:<request>:<code>:<step> */
 export function planRequestId(requestId: string, code: string, step: string): string {
@@ -402,12 +404,16 @@ export async function planOfBrief(db: Q, briefId: string): Promise<string | null
 
 type Run = typeof agentRuns.$inferSelect;
 type Result = BriefPlanTarget["results"][number];
+type Found = { id: string; key: string; kind: string; status: string; version: number; parentId: string | null; promotedTo: string | null };
 const KEY = /\b[A-Z][A-Z0-9]*-(?:IDEA|I)?\d+(?:-\d+)?\b/g;
 // The server's own actor (not a poller move: ctx.system only allows the GitHub and deploy moves); Ready → Backlog is
 // an ordinary move, and a Ready ticket holds no lease.
 const GUARD_CTX = { actor: { agent: "plania", session_id: "brief-plan-guard" }, tool: "brief.plan_guard" } as const;
 
-/** One entry of the PO's closing line "Brief plan <request>: W1 -> WRK-I18 (4 tickets, Backlog); W2 -> duplicate of WRK-IDEA7." */
+/**
+ * One entry of the PO's closing line "Brief plan <request>: W1 -> ticket WRK-31; W2 -> extend WRK-I14 (WRK-I14-6);
+ * W3 -> initiative WRK-I19 (4 tickets); W4 -> duplicate of WRK-IDEA7; W5 -> not now: <reason>."
+ */
 export function parsePlanLine(body: string, requestId: string): Map<string, string> {
   const out = new Map<string, string>();
   const at = body.indexOf(`Brief plan ${requestId}:`);
@@ -420,10 +426,38 @@ export function parsePlanLine(body: string, requestId: string): Map<string, stri
   return out;
 }
 
+const ONE_KEY = /^[A-Z][A-Z0-9]*-(?:IDEA|I)?\d+(?:-\d+)?$/;
+const HEADS: [RegExp, PlanShape | "proposed"][] = [
+  [/^ticket$/, "ticket"],
+  [/^extends?$/, "extend"],
+  [/^initiative$/, "initiative"],
+  [/^research[ _]first$/, "research_first"],
+  [/^sketch[ _]first$/, "sketch_first"],
+  [/^duplicate( of)?$/, "duplicate"],
+  [/^not[ _]now$/, "not_now"],
+  [/^propos/, "proposed"],
+];
+
+/**
+ * PLA-I88-15: what one closing-line entry says: the shape, its key, the keys in parentheses and an optional ": why".
+ * The old entry "WRK-I18 (4 tickets, Backlog)" reads as an initiative. Unknown words give no shape.
+ */
+export function parseEntry(text: string): { shape: PlanShape | "proposed" | null; key: string | null; keys: string[]; why: string | null } {
+  const m = /^([A-Za-z_ ]*?)\s*([A-Z][A-Z0-9]*-(?:IDEA|I)?\d+(?:-\d+)?)?\s*(?:\(([^)]*)\))?\s*(?::\s*(.*))?$/.exec(text.trim());
+  if (!m) return { shape: /propos/i.test(text) ? "proposed" : null, key: null, keys: [], why: null };
+  const head = m[1]!.trim().toLowerCase();
+  const key = m[2] && ONE_KEY.test(m[2]) ? m[2] : null;
+  const keys = (m[3] ?? "").match(KEY) ?? [];
+  const why = m[4]?.trim() || null;
+  const shape = head ? (HEADS.find(([re]) => re.test(head))?.[1] ?? null) : key && /-I\d+$/.test(key) ? "initiative" : null;
+  return { shape, key, keys, why };
+}
+
 /**
  * Reads what a PO run did for its target, from Plania data (the PO runs have no JSON schema): the writes it made with
  * brief-plan:<request>:<code>:<step> request ids, the tickets under the initiative it made, its closing thread line
- * and any proposal it posted. Per idea: created / duplicate / proposed / failed. Any ticket the run left Ready
+ * and any proposal it posted. Per idea: created / duplicate / proposed / not_now / failed, with the shape the PO
+ * chose (PLA-I88-15). An idea the run made gets promoted_to what it became when the run did not set it. Any ticket the run left Ready
  * (made Ready, or moved there) goes back to Backlog, by the server as system, and is reported (D3: never Ready).
  */
 export async function checkResults(
@@ -462,30 +496,85 @@ export async function checkResults(
   const proposed = msgs.some((m) => m.proposal);
 
   const byKey = async (keys: string[]) =>
-    keys.length ? await tx.select({ id: tasks.id, key: tasks.key, kind: tasks.kind, status: tasks.status, version: tasks.version, parentId: tasks.parentId }).from(tasks).where(and(eq(tasks.projectId, project.id), inArray(tasks.key, keys))) : [];
+    keys.length
+      ? await tx
+          .select({ id: tasks.id, key: tasks.key, kind: tasks.kind, status: tasks.status, version: tasks.version, parentId: tasks.parentId, promotedTo: tasks.promotedTo })
+          .from(tasks)
+          .where(and(eq(tasks.projectId, project.id), inArray(tasks.key, keys)))
+      : [];
 
   const results: Result[] = [];
   const ticketsSeen = new Set<string>();
+  const promote: { idea: Found; to: string }[] = [];
   for (const code of t.codes) {
     const s = steps.get(code) ?? new Map<string, string>();
     const said = line.get(code) ?? "";
-    const named = [...new Set([...s.values(), ...(said.match(KEY) ?? [])])];
-    const found = await byKey(named);
-    const initiative = found.find((x) => x.key === s.get("initiative") && x.kind === "initiative") ?? found.find((x) => x.kind === "initiative");
-    const idea = found.find((x) => x.key === s.get("idea") && x.kind === "idea") ?? found.find((x) => x.kind === "idea");
-    const children = initiative ? await tx.select({ key: tasks.key }).from(tasks).where(and(eq(tasks.parentId, initiative.id), eq(tasks.kind, "ticket"))) : [];
-    const ticketKeys = [...new Set([...children.map((c) => c.key), ...found.filter((x) => x.kind === "ticket").map((x) => x.key)])].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-    for (const k of ticketKeys) ticketsSeen.add(k);
-    const dup = /duplicate of\s+([A-Z][A-Z0-9]*-[A-Z0-9-]+)/i.exec(said);
-    if (initiative && !dup) {
-      results.push({ code, status: "created", idea_key: idea?.key, initiative_key: initiative.key, ticket_keys: ticketKeys });
-    } else if (dup) {
-      results.push({ code, status: "duplicate", note: `duplicate of ${dup[1]}`, ...(dup[1]!.includes("IDEA") ? { idea_key: dup[1] } : { initiative_key: dup[1] }) });
-    } else if (/propos/i.test(said) || proposed) {
+    const entry = parseEntry(said);
+    const why = entry.why ? { why: entry.why.slice(0, 300) } : {};
+    const stepTicketKeys = [...s].filter(([st]) => st.startsWith("ticket-")).map(([, k]) => k);
+    const found = await byKey([...new Set([...s.values(), ...(said.match(KEY) ?? [])])]);
+    const get = (key: string | null | undefined, kind: string) => (key ? found.find((x) => x.key === key && x.kind === kind) : undefined);
+    const madeInitiative = get(s.get("initiative"), "initiative");
+    const stepTickets = stepTicketKeys.map((k) => get(k, "ticket")).filter((x): x is Found => !!x);
+    // The idea this run made (its idea step), or the one its line names for research or sketch first.
+    const idea = get(s.get("idea"), "idea") ?? (entry.shape === "research_first" || entry.shape === "sketch_first" ? get(entry.key, "idea") : undefined);
+    const sorted = (keys: string[]) => [...new Set(keys)].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+
+    if (entry.shape === "duplicate" && entry.key) {
+      results.push({ code, status: "duplicate", shape: "duplicate", note: `duplicate of ${entry.key}`, ...why, ...(entry.key.includes("IDEA") ? { idea_key: entry.key } : { initiative_key: entry.key }) });
+      continue;
+    }
+    if (entry.shape === "not_now") {
+      results.push({ code, status: "not_now", shape: "not_now", note: `not now${entry.why ? `: ${entry.why}` : ""}`.slice(0, 300), ...why, ...(idea ? { idea_key: idea.key } : {}) });
+      continue;
+    }
+    // The shape the line says, else what the writes show: a new initiative, tickets under an existing one, or one alone.
+    const inferred: PlanShape | null = madeInitiative ? "initiative" : stepTickets.length ? (stepTickets.some((x) => x.parentId) ? "extend" : "ticket") : null;
+    const shape = entry.shape && entry.shape !== "proposed" ? entry.shape : inferred;
+    let made: Result | null = null;
+    if (shape === "initiative") {
+      const ini = madeInitiative ?? get(entry.key, "initiative");
+      if (ini) {
+        const children = await tx.select({ key: tasks.key }).from(tasks).where(and(eq(tasks.parentId, ini.id), eq(tasks.kind, "ticket")));
+        made = { code, status: "created", shape, idea_key: idea?.key, initiative_key: ini.key, ticket_keys: sorted([...children.map((c) => c.key), ...stepTickets.map((x) => x.key)]) };
+      }
+    } else if (shape === "extend") {
+      // Only the tickets this run made: its ticket steps and the keys its line lists, never the initiative's others.
+      const listed = entry.keys.map((k) => get(k, "ticket")).filter((x): x is Found => !!x);
+      const parentId = get(entry.key, "initiative")?.id ?? [...stepTickets, ...listed].find((x) => x.parentId)?.parentId;
+      const mine = [...stepTickets, ...listed].filter((x) => x.parentId === parentId);
+      const [parent] = parentId ? await tx.select({ key: tasks.key }).from(tasks).where(and(eq(tasks.id, parentId), eq(tasks.kind, "initiative"))) : [];
+      if (parent && mine.length) made = { code, status: "created", shape, idea_key: idea?.key, initiative_key: parent.key, ticket_keys: sorted(mine.map((x) => x.key)) };
+    } else if (shape === "ticket") {
+      const one = [...stepTickets, ...(get(entry.key, "ticket") ? [get(entry.key, "ticket")!] : [])];
+      if (one.length) made = { code, status: "created", shape, idea_key: idea?.key, ticket_keys: sorted(one.map((x) => x.key)) };
+    } else if (shape === "research_first" || shape === "sketch_first") {
+      if (idea) made = { code, status: "created", shape, idea_key: idea.key, ticket_keys: [] };
+    }
+
+    if (made) {
+      if (entry.why) made.why = entry.why.slice(0, 300);
+      for (const k of made.ticket_keys ?? []) ticketsSeen.add(k);
+      results.push(made);
+      // What the idea became, when the run made the idea and left promoted_to empty: the initiative, or the ticket
+      // when it stands alone (a phase is not a valid promoted_to).
+      const standalone = shape === "ticket" ? found.find((x) => x.key === made!.ticket_keys?.[0] && !x.parentId)?.key : undefined;
+      const to = made.initiative_key ?? standalone;
+      if (idea && !idea.promotedTo && to && s.get("idea") === idea.key) promote.push({ idea, to });
+    } else if (entry.shape === "proposed" || proposed) {
       results.push({ code, status: "proposed", note: "proposed in Te toca instead of planned" });
     } else {
-      const why = run && run.status !== "ok" ? `run ${run.status}: ${run.summary}` : !run ? "the run is gone" : `the PO made no plan for ${code}`;
-      results.push({ code, status: "failed", note: why.slice(0, 300), ...(idea ? { idea_key: idea.key } : {}) });
+      const reason = run && run.status !== "ok" ? `run ${run.status}: ${run.summary}` : !run ? "the run is gone" : shape ? `the PO said ${shape.replace("_", " ")} for ${code} but made nothing for it` : `the PO made no plan for ${code}`;
+      results.push({ code, status: "failed", note: reason.slice(0, 300), ...(shape ? { shape } : {}), ...(idea ? { idea_key: idea.key } : {}) });
+    }
+  }
+
+  // PLA-I88-15: set promoted_to the run left empty, as the server (the same actor as the Ready guard).
+  for (const { idea, to } of promote) {
+    try {
+      await setTaskInTx(tx, (type, task, payload, actor) => emit(type, task, payload, actor ?? GUARD_CTX.actor), project, { project: project.slug, key: idea.key, promoted_to: to, version: idea.version } as never, GUARD_CTX);
+    } catch {
+      // Moved or closed meanwhile: the result still names what it became.
     }
   }
 
@@ -529,11 +618,16 @@ export async function checkResults(
 
 const outcome = (r: Result, project: string): string => {
   const guard = r.note && /Ready/.test(r.note) && r.status !== "failed" ? ` (${r.note.split("; ").filter((p) => /Ready/.test(p)).join("; ")})` : "";
-  if (r.status === "created") {
-    const n = r.ticket_keys?.length ?? 0;
-    return `${r.code} planned as ${r.initiative_key}, ${n} ${n === 1 ? "ticket" : "tickets"}, Backlog${guard}.`;
-  }
+  const n = r.ticket_keys?.length ?? 0;
+  const tickets = `${n} ${n === 1 ? "ticket" : "tickets"}`;
+  // PLA-I88-15: the shape in plain words.
+  if (r.status === "created" && r.shape === "ticket") return `${r.code} planned as one ticket, ${r.ticket_keys?.[0]}, Backlog${guard}.`;
+  if (r.status === "created" && r.shape === "extend") return `${r.code} added to ${r.initiative_key}: ${n} new ${n === 1 ? "ticket" : "tickets"} (${r.ticket_keys?.join(", ")}), Backlog${guard}.`;
+  if (r.status === "created" && r.shape === "research_first") return `${r.code} goes to research first, as ${r.idea_key}.`;
+  if (r.status === "created" && r.shape === "sketch_first") return `${r.code} gets a sketch first, as ${r.idea_key}.`;
+  if (r.status === "created") return `${r.code} planned as ${r.initiative_key}, ${tickets}, Backlog${guard}.`;
   if (r.status === "duplicate") return `${r.code}: ${r.note} in ${project}.`;
+  if (r.status === "not_now") return `${r.code}: not now${r.why ? `, ${r.why}` : ""}.`;
   if (r.status === "proposed") return `${r.code}: proposed in Te toca instead of planned.`;
   return `${r.code} failed: ${r.note}.`;
 };
