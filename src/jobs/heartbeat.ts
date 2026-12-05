@@ -9,6 +9,7 @@ import { sweepAutoAccept } from "../api/auto-accept.js";
 import { sweepLevels } from "../asking/land.js";
 import { nightTick } from "../runner/night/index.js"; // PLA-I86-4
 import { sweepModuleReviews, withdrawStaleModuleReviews } from "../api/module-review.js";
+import { sweepQuestionsOfClosedTasks } from "../mcp/questions.js";
 import { sweepQa } from "../runner/qa.js";
 import { cleanupWorktrees, drainQueue, prewarmQueued, enforceLive, pruneRunLogs, runLogDir, slotReservation, wakeClaude, type RunnerDeps } from "../runner/runner.js";
 import { writeLockStats } from "../mcp/tx.js";
@@ -321,6 +322,8 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   await sweepLevels(db, now).catch((e) => console.log(`[jobs] heartbeat: levels failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   console.log(`[jobs] heartbeat: levels took ${Date.now() - levelsAt}ms`);
   // PLA-I82-13: a por_modulo initiative whose steps all landed asks the owner for its one module review.
+  // PLA-I88-20: a question on a task already closed leaves Te toca.
+  await sweepQuestionsOfClosedTasks(db).catch((e) => console.log(`[jobs] heartbeat: closed-task questions failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-I88-19: a review of a module already published, or of a closed initiative, leaves Te toca.
   await withdrawStaleModuleReviews(db).catch((e) => console.log(`[jobs] heartbeat: module review withdraw failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   await sweepModuleReviews(db).catch((e) => console.log(`[jobs] heartbeat: module review failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));

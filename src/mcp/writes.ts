@@ -47,6 +47,7 @@ import { GATED_STATUSES, SEVERITIES, TERMINAL, WORK_TYPES, actionForMove, assert
 import { markHeadlineStale } from "./project.js";
 import { requireAgentId, agentRefOf } from "./team.js";
 import { SYSTEM_ACTOR, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { withdrawQuestionsOfClosedTask } from "./questions.js";
 import { orderSteps, ordersOfStep } from "./order-steps.js";
 import { CLOSED, LANDED, ST } from "../state/status.js";
 
@@ -792,6 +793,8 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
         ...(delegated ? { message_id: delegated.messageId, quote: delegated.quote } : {}),
       });
     }
+    // PLA-I88-20: a closed task asks nothing more; its open questions close with it.
+    if ((TERMINAL as readonly string[]).includes(u.status)) await withdrawQuestionsOfClosedTask(tx, emit, u);
     if (t.owner) {
       changedNames.push("claim");
       await emit("claim.released", u, { owner: t.owner, reason: "status" });
