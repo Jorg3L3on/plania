@@ -23,6 +23,7 @@ import { ToolError } from "../mcp/errors.js";
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import type { Ctx } from "../mcp/tx.js";
 import { defaultGit, isInside, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
+import { withInstallLock } from "./install-lock.js";
 import { checkoutEnv, runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec } from "./run.js";
 import type { CaptureSettings } from "./settings.js";
 import { ENV_FILES, parseEnv, scrub as scrubLine, secretValues as secretValuesOf, type MaquinasSettings } from "../maquinas/env.js";
@@ -507,17 +508,22 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     const hash = install.hash;
     const had = existsSync(mark) ? readFileSync(mark, "utf8").trim() : null;
     // PLA-I73-4: the project's own checkout with the same lockfile lends its modules as an instant clone.
-    if (had !== hash && (await cloneModules(repo, wt, (cmd, o) => (deps.exec ?? shellExec)(cmd, { ...o, env: checkoutEnv() })))) {
-      mkdirSync(path.dirname(mark), { recursive: true });
-      writeFileSync(mark, hash);
-    } else if (had !== hash) {
-      const r = await (deps.exec ?? shellExec)(install.command, { cwd: wt, timeoutMs: 600_000, env: checkoutEnv() });
-      if (r.code !== 0) {
-        c.tail = tailOf(r.stderr || r.stdout);
-        return fail(db, c, w.noInstall(install.command));
+    // PLA-I87-13: never at the same time as QA's install of the same project.
+    const failedInstall = await withInstallLock(c.slug, async () => {
+      if (had !== hash && (await cloneModules(repo, wt, (cmd, o) => (deps.exec ?? shellExec)(cmd, { ...o, env: checkoutEnv() })))) {
+        mkdirSync(path.dirname(mark), { recursive: true });
+        writeFileSync(mark, hash);
+      } else if (had !== hash) {
+        const r = await (deps.exec ?? shellExec)(install.command, { cwd: wt, timeoutMs: 600_000, env: checkoutEnv() });
+        if (r.code !== 0) return tailOf(r.stderr || r.stdout);
+        mkdirSync(path.dirname(mark), { recursive: true });
+        writeFileSync(mark, hash);
       }
-      mkdirSync(path.dirname(mark), { recursive: true });
-      writeFileSync(mark, hash);
+      return null;
+    });
+    if (failedInstall !== null) {
+      c.tail = failedInstall;
+      return fail(db, c, w.noInstall(install.command));
     }
   }
   lap("install");
