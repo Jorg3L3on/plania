@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import type { Cosa } from "@/lib/cosas";
 import { tipoName } from "@/lib/cosas";
-import type { Orbitas, Punto } from "@/lib/orbitas";
+import type { Orbitas, Paso, Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { words } from "@/lib/i18n";
 import { ago } from "@/lib/time";
@@ -13,8 +13,16 @@ import { COLOR } from "./glifo";
 
 /** Te toca shows this many rows; the rest open in the list. */
 export const TOCA_ROWS = 3;
-/** The card lists this many steps; the rest are counted. */
-export const STEP_ROWS = 6;
+/** The card lists this many steps around the current one; the done ones before it and the rest after are counted. */
+export const STEP_ROWS = 4;
+
+/** The steps the card lists: one done step before the current one, the current one and what follows, up to `rows`. */
+export function stepWindow(pasos: Paso[], rows = STEP_ROWS): { before: number; shown: Paso[]; after: number } {
+  const now = pasos.findIndex((s) => s.s !== "done");
+  const from = Math.max(0, Math.min((now < 0 ? pasos.length : now) - 1, pasos.length - rows));
+  const shown = pasos.slice(from, from + rows);
+  return { before: from, shown, after: pasos.length - from - shown.length };
+}
 
 export type ColumnaLinks = {
   /** Where a thing opens (its ficha), coming back to the Panel. */
@@ -126,7 +134,7 @@ function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; n
     );
   }
   if (!c) return null;
-  const steps = p.pasos.slice(0, STEP_ROWS);
+  const steps = stepWindow(p.pasos);
   // An owner thing already shows its lever in «Te toca»; the card repeats it only for one past those rows.
   const shownAbove = o.toca.slice(0, TOCA_ROWS).includes(c);
   const lever = c.palanca && (p.estado === "stopped" || (p.estado === "owner" && !shownAbove)) ? actOf?.(c, false) : null;
@@ -152,13 +160,14 @@ function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; n
       )}
       {p.total > 1 && (
         <ol className="ob-steps">
-          {steps.map((s, i) => (
+          {steps.before > 0 && <li className="more">{w.stepsDone(steps.before)}</li>}
+          {steps.shown.map((s, i) => (
             <li key={i} className={s.s} style={s.s === "now" ? chip : undefined}>
               <i aria-hidden="true" />
               <span>{s.title}</span>
             </li>
           ))}
-          {p.pasos.length > STEP_ROWS && <li className="more">{w.stepsMore(p.pasos.length - STEP_ROWS)}</li>}
+          {steps.after > 0 && <li className="more">{w.stepsMore(steps.after)}</li>}
         </ol>
       )}
       {lever && <div className="ob-lever">{lever}</div>}

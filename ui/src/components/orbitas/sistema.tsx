@@ -6,7 +6,7 @@ import { useLayoutEffect, useState, type CSSProperties, type KeyboardEvent } fro
 import { RADIUS, RINGS, arcPath, polar, type Orbitas, type Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { words } from "@/lib/i18n";
-import { Glifo } from "./glifo";
+import { Glifo, subOf } from "./glifo";
 
 /** The stage, in px: the rings' centre and «Tú» with its slots, relative to the centre. */
 export const STAGE = { w: 900, h: 700, cx: 440, cy: 352 } as const;
@@ -16,11 +16,17 @@ const SLOTS: readonly (readonly [number, number])[] = [
   [346, -116],
   [356, -22],
 ];
-/** Which glyphs keep their name under them: the most important first (picked, waiting on the owner, stopped, new,
- *  moving), each only where it would not cover a name already placed or another glyph. The rest say it to a screen
- *  reader, on focus and in the card. `k`: how much the names grow so they stay readable when the stage shrinks. */
+/** Where a glyph's name sits, and how wide it may be (stage px; past it the name ends in «…»). */
+export type LabelAt = { at: "below" | "left" | "right" | "above"; w: number };
+
+/** Which glyphs keep their name, and where: the most important first (picked, waiting on the owner, stopped, new,
+ *  moving, then the bigger things before the smaller), each under its glyph, else beside it (the outer side first),
+ *  else above, shortened if the full name fits nowhere; never over another name, a glyph, the core or a ring name,
+ *  and never off the stage. The rest say it to a screen reader, on focus and in the card. `k`: how much the names
+ *  grow so they stay readable when the stage shrinks. */
 const RANK: Record<Punto["estado"], number> = { owner: 1, stopped: 2, new: 3, moving: 4, queued: 5, idea: 6 };
-export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: readonly (readonly [number, number])[] = RINGS.map((r) => at(RADIUS[r], 180))): Set<string> {
+const SHORT = 11;
+export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: readonly (readonly [number, number])[] = RINGS.map((r) => at(RADIUS[r], 180))): Map<string, LabelAt> {
   type Box = [number, number, number, number];
   const hit = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   const glyphs: { id: string; box: Box }[] = walk.map((p) => {
@@ -28,24 +34,43 @@ export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: r
     const r = p.size / 2 + 2;
     return { id: p.id, box: [x - r, y - r, x + r, y + r] };
   });
-  // The core and the ring names are never covered; a name never leaves the stage (it would be cut).
+  // The core, «Tú» and the ring names are never covered.
   const core = 59 + 8;
+  const [tx, ty] = rel(TU);
   const placed: Box[] = [
     [STAGE.cx - core, STAGE.cy - core, STAGE.cx + core, STAGE.cy + core],
+    [tx - 40, ty - 40, tx + 40, ty + 40],
     ...names.map(([x, y]): Box => [x - 44 * Math.min(k, 1.6), y - 12, x + 44 * Math.min(k, 1.6), y + 12]),
   ];
-  const shown = new Set<string>();
-  const order = [...walk].sort((a, b) => (a.id === selected ? -1 : b.id === selected ? 1 : (a.slot !== null ? 0 : RANK[a.estado]) - (b.slot !== null ? 0 : RANK[b.estado])));
+  const shown = new Map<string, LabelAt>();
+  const rank = (p: Punto) => (p.id === selected ? -1 : p.slot !== null ? 0 : RANK[p.estado]);
+  const order = [...walk].sort((a, b) => rank(a) - rank(b) || b.size - a.size);
   for (const p of order) {
     const [x, y] = placeOf(p);
     const name = p.folded ? 6 : p.title.length;
-    const w = Math.min(170, Math.max(40, name * 7.2)) * k;
-    const top = y + p.size / 2 + 6;
-    const box: Box = [x - w / 2, top, x + w / 2, top + 30 * k];
-    const out = box[0] < 0 || box[2] > STAGE.w || box[3] > STAGE.h;
-    if (out || placed.some((b) => hit(box, b)) || glyphs.some((g) => g.id !== p.id && hit(box, g.box))) continue;
-    placed.push(box);
-    shown.add(p.id);
+    const sub = subOf(p).length;
+    const h = (sub ? 31 : 17) * k;
+    const r = p.size / 2;
+    const sides: LabelAt["at"][] = p.slot !== null ? ["left", "below", "above"] : x >= STAGE.cx ? ["below", "right", "left", "above"] : ["below", "left", "right", "above"];
+    const widths = [Math.max(sub * 7, Math.min(170, name * 6.9)) * k, Math.max(sub * 7, Math.min(name, SHORT) * 6.9) * k];
+    let got: { box: Box; at: LabelAt } | null = null;
+    for (const w of widths) {
+      for (const at of sides) {
+        const box: Box =
+          at === "below" ? [x - w / 2, y + r + 6, x + w / 2, y + r + 6 + h]
+          : at === "above" ? [x - w / 2, y - r - 6 - h, x + w / 2, y - r - 6]
+          : at === "left" ? [x - r - 8 - w, y - h / 2, x - r - 8, y + h / 2]
+          : [x + r + 8, y - h / 2, x + r + 8 + w, y + h / 2];
+        const out = box[0] < 0 || box[1] < 0 || box[2] > STAGE.w || box[3] > STAGE.h;
+        if (out || placed.some((b) => hit(box, b)) || glyphs.some((g) => g.id !== p.id && hit(box, g.box))) continue;
+        got = { box, at: { at, w } };
+        break;
+      }
+      if (got) break;
+    }
+    if (!got) continue;
+    placed.push(got.box);
+    shown.set(p.id, got.at);
   }
   return shown;
 }
@@ -176,7 +201,7 @@ export function Sistema({ o, selected, onSelect, paused, scale = 1 }: { o: Orbit
 
       {walk.map((p) => {
         const [x, y] = placeOf(p);
-        return <Glifo key={p.id} p={p} x={x} y={y} selected={p.id === selected} showLabel={named.has(p.id)} onPick={onSelect} onKey={onKey} />;
+        return <Glifo key={p.id} p={p} x={x} y={y} selected={p.id === selected} label={named.get(p.id) ?? null} onPick={onSelect} onKey={onKey} />;
       })}
 
     </div>

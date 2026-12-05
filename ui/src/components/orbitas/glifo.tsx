@@ -4,6 +4,7 @@
 import type { CSSProperties, KeyboardEvent } from "react";
 import { corePath, edgeOf, circlePath, type Estado, type Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
+import type { LabelAt } from "./sistema";
 import { words } from "@/lib/i18n";
 
 /** Each state's one colour (La corriente's tokens, corriente.css). */
@@ -14,9 +15,10 @@ const LIT: ReadonlySet<Estado> = new Set(["moving", "owner", "stopped", "new"]);
 export function subOf(p: Punto, w = words(ORBITAS)): string {
   if (p.folded) return "";
   if (p.estado === "stopped") return w.stoppedFor(p.stoppedDays ?? 0);
-  if (p.estado === "moving") return p.total > 1 ? `${w.steps(p.done, p.total)} · ${w.estados.moving}` : w.estados.moving;
   if (p.estado === "idea") return "";
-  return w.estados[p.estado];
+  if (p.estado === "new") return w.estados.new;
+  // A thing with steps says how far it is: «4/6 · te espera».
+  return p.total > 1 ? `${w.steps(p.done, p.total)} · ${w.estados[p.estado]}` : w.estados[p.estado];
 }
 
 export function Glifo({
@@ -24,7 +26,7 @@ export function Glifo({
   x,
   y,
   selected,
-  showLabel,
+  label,
   onPick,
   onKey,
 }: {
@@ -32,7 +34,8 @@ export function Glifo({
   x: number;
   y: number;
   selected: boolean;
-  showLabel: boolean;
+  /** Where its name sits, or null when there is no room for it. */
+  label: LabelAt | null;
   onPick: (id: string) => void;
   onKey?: (e: KeyboardEvent<HTMLButtonElement>, id: string) => void;
 }) {
@@ -66,9 +69,9 @@ export function Glifo({
         {core && <path d={core} className={hollow ? "core hollow" : "core"} />}
       </svg>
       {(p.folded || p.estado === "stopped") && <span className="ob-gi" aria-hidden="true">{p.folded ? `+${p.folded.length}` : "!"}</span>}
-      {showLabel && (
-        <span className="ob-gl" aria-hidden="true">
-          <span className="n">{p.folded ? w.more(p.folded.length) : p.title}</span>
+      {label && (
+        <span className={`ob-gl ${label.at}`} aria-hidden="true">
+          <span className="n" style={{ maxWidth: label.w }}>{p.folded ? w.more(p.folded.length) : p.title}</span>
           {sub && <span className="s">{sub}</span>}
         </span>
       )}

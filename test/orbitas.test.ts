@@ -213,3 +213,19 @@ test("I90-1 #6: the glyph's geometry: one arc per step, gaps between them, a sha
   const circ = 2 * Math.PI * 118;
   for (let i = 0; i < 2; i++) assert.ok(((items[i + 1]!.angle - items[i]!.angle + 360) % 360) * (circ / 360) >= orb.needOf(40, 40) - 0.5);
 });
+
+test("PLA-I90-5: the card lists a window of steps around the current one and counts the rest", async () => {
+  const { stepWindow, STEP_ROWS } = await load("components/orbitas/columna.tsx");
+  const steps = (done: number, total: number) => Array.from({ length: total }, (_, i) => ({ title: `Paso ${i + 1}`, s: i < done ? "done" : i === done ? "now" : "next" }));
+  // Twenty steps, nine done: one done step, the current one, two after; 8 done counted before, 10 after.
+  const w = stepWindow(steps(9, 20));
+  assert.equal(STEP_ROWS, 4);
+  assert.deepEqual(w.shown.map((s: { title: string }) => s.title), ["Paso 9", "Paso 10", "Paso 11", "Paso 12"]);
+  assert.deepEqual([w.before, w.after], [8, 8]);
+  // At the start nothing is hidden before; at the end the window holds the last steps.
+  assert.deepEqual([stepWindow(steps(0, 6)).before, stepWindow(steps(0, 6)).after], [0, 2]);
+  const end = stepWindow(steps(6, 6));
+  assert.deepEqual([end.before, end.shown.length, end.after], [2, 4, 0]);
+  // Three steps: all shown.
+  assert.deepEqual([stepWindow(steps(1, 3)).before, stepWindow(steps(1, 3)).shown.length], [0, 3]);
+});
