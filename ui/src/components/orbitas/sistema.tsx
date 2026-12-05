@@ -17,6 +17,9 @@ export type LabelAt = { at: "below" | "left" | "right" | "above"; w: number };
 
 /** At rest only this many names show (the picked thing, then what moves, is stopped or is new), unless the project
  *  has so few things that all fit; the rest show on hover, on focus, from «Te toca», or all with «Nombres». */
+/** The `hot` value that lights every glyph waiting on the owner at once. */
+export const OWNER_HOT = "@owner";
+
 export const REST_NAMES = 4;
 const FEW = 5;
 const RANK: Record<Punto["estado"], number> = { stopped: 1, moving: 2, new: 3, owner: 4, queued: 5, idea: 6 };
@@ -163,15 +166,18 @@ export function Sistema({
     const root = e.currentTarget.closest(".ob-sys");
     (root?.querySelector(`[data-id="${CSS.escape(next.id)}"]`) as HTMLElement | null)?.focus();
   };
-  // Names, ring names and the core's word grow as the stage shrinks, so they read at 12 px or more on the page.
-  const k = Math.min(2.2, Math.max(1, 1 / scale));
+  // Names, ring names and the core's word keep their size on the page as the stage shrinks or is zoomed in: they read
+  // at 12 px or more, and zooming makes the glyphs bigger and the room between them wider, not the words.
+  const k = Math.min(2.2, Math.max(0.45, 1 / scale));
   const names = RINGS.map((r) => at(RADIUS[r], ringNameAt(o, r, k)));
   const named = labelsOf(walk, selected, k, names, allNames);
   const hotP = hot ? (walk.find((p) => p.id === hot) ?? null) : null;
+  // PLA-I90-5: pointing at «Te toca» lights every glyph that waits on the owner.
+  const allOwner = hot === OWNER_HOT;
   const empty = walk.length === 0;
   const style = { width: STAGE.w, height: STAGE.h, transform: `scale(${scale})`, "--ob-k": k } as CSSProperties;
   return (
-    <div className={["ob-sys", paused && "paused", hotP && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
+    <div className={["ob-sys", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
       <div className="ob-glow" aria-hidden="true" style={{ left: STAGE.cx, top: STAGE.cy }} />
       {RINGS.map((r) => (
         <div key={r} className={`ob-ring ${r} ${hotP?.ring === r ? "hot" : ""}`} aria-hidden="true" style={{ left: STAGE.cx, top: STAGE.cy, width: RADIUS[r] * 2, height: RADIUS[r] * 2 }} />
@@ -208,7 +214,7 @@ export function Sistema({
       {walk.map((p, i) => {
         const [x, y] = placeOf(p);
         // The picked thing always says its name: floating above the rest when it found no free room.
-        const isHot = p.id === hot;
+        const isHot = p.id === hot || (allOwner && p.estado === "owner");
         const float = (isHot || p.id === selected) && !named.has(p.id);
         const label = float ? peekOf(p, k) : (named.get(p.id) ?? null);
         return (

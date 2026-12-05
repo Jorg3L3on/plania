@@ -6,7 +6,7 @@
 // acted on (PLA-I90: the docking lines to a «Tú» port were noise, the owner asked for them gone).
 // Pure, so the tests call it without a browser. The things come from lib/cosas.ts, the read the list (Todo) uses, so
 // the Panel and the list can never disagree on what is open.
-import type { Cosa, Cosas, Hecha, TramoTono } from "./cosas";
+import type { Cosa, Cosas, TramoTono } from "./cosas";
 import { paradaName } from "./cosas";
 import { getLanguage, type Language } from "./i18n.js";
 
@@ -66,7 +66,6 @@ export type Orbitas = {
   frase: Frase;
   /** The number at the core: what is moving now (0 while paused). */
   core: number;
-  salieron: { count: number; weeks: number[]; last: { title: string; at: string | null }[] };
   /** The glyph selected when nothing is: the first owner thing, else the first moving one, else the first. */
   first: string | null;
   /** Every open thing as a glyph, folded ones included, by id: what the card shows when one is picked. */
@@ -293,22 +292,7 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
   };
   const frase: Frase = { main: all.length === 0 ? "empty" : paused ? "paused" : moving > 0 ? "moving" : "still", moving, owner: owner.length, stopped };
   const first = owner[0]?.id ?? puntos.find((p) => p.estado === "moving")?.id ?? orbit[0]?.id ?? null;
-  return { puntos: orbit, toca, counts, frase, core: paused ? 0 : moving, salieron: salieronOf(cosas.hecho, now), first, byId: new Map([...puntos, ...orbit].map((p) => [p.id, p])) };
-}
-
-/** What went out: the count, how many a week over the last eight (oldest first), and the last two. Loose steps have
- *  only the newest's title, so they count in the total and in the last two, not in the weeks. */
-export function salieronOf(hecho: Cosas["hecho"], now: number): Orbitas["salieron"] {
-  const weeks = Array.from({ length: 8 }, () => 0);
-  for (const h of hecho.iniciativas) {
-    if (!h.done_at) continue;
-    const ago = Math.floor((now - new Date(h.done_at).getTime()) / (7 * DAY));
-    if (ago >= 0 && ago < 8) weeks[7 - ago]!++;
-  }
-  const sorted = [...hecho.iniciativas].sort((a: Hecha, b: Hecha) => (b.done_at ?? "").localeCompare(a.done_at ?? ""));
-  const last = sorted.slice(0, 2).map((h) => ({ title: h.title, at: h.done_at }));
-  if (last.length < 2 && hecho.ultimo_suelto) last.push({ title: hecho.ultimo_suelto, at: null });
-  return { count: hecho.iniciativas.length + hecho.sueltos, weeks, last };
+  return { puntos: orbit, toca, counts, frase, core: paused ? 0 : moving, first, byId: new Map([...puntos, ...orbit].map((p) => [p.id, p])) };
 }
 
 // ---- geometry for the drawing

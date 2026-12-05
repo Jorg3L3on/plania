@@ -182,15 +182,6 @@ test("I90-1 #4: the sentence and the totals are the list's, in both languages; p
   assert.equal(ORBITAS.es.frase(empty.frase, "Tienda").main, "Nada en marcha");
 });
 
-test("I90-1 #5: Salieron counts initiatives and loose steps; weeks by date; the last two", () => {
-  const { o } = read();
-  assert.equal(o.salieron.count, 2 + 3);
-  assert.equal(o.salieron.weeks.length, 8);
-  assert.equal(o.salieron.weeks[7], 1, "one this week");
-  assert.equal(o.salieron.weeks[5], 1, "one three weeks ago");
-  assert.deepEqual(o.salieron.last.map((x: any) => x.title), ["Catálogo", "Carrito"]);
-});
-
 test("I90-1 #6: the glyph's geometry: one arc per step, gaps between them, a shape per kind", () => {
   const pasos = [{ s: "done" }, { s: "done" }, { s: "now" }, { s: "next" }, { s: "next" }];
   const e = orb.edgeOf(pasos, 54, 3.6);

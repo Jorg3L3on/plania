@@ -1,8 +1,9 @@
-// PLA-I90 (PLA-IDEA42): a project's Panel, its entry, centred on the work and not on the agents. One sentence on
-// top, the open things in orbit (components/orbitas/sistema.tsx), the column beside them (what waits on the owner,
-// the thing picked, what went out), and the same Pedir bar at the foot as every other door. Every thing comes from
+// PLA-I90 (PLA-IDEA42): a project's Panel, its entry, centred on the work and not on the agents. The open things in
+// orbit (components/orbitas/sistema.tsx) over the whole width, zoomable; «Te toca» as one amber button; a drawer that
+// slides in with a thing's card or the list of what waits on the owner when one is clicked; and the same Pedir bar at
+// the foot as every other door. Every thing comes from
 // the list's own read (lib/cosas.ts), so the Panel and the list (Todo) never disagree; the rules are lib/orbitas.ts.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
@@ -10,15 +11,15 @@ import { machineWaits } from "@/lib/a-la-vez";
 import type { Tab } from "@/lib/corriente";
 import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
-import { RINGS, orbitasOf, type Orbitas } from "@/lib/orbitas";
+import { RINGS, orbitasOf } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
-import { Columna, Salieron } from "../orbitas/columna";
+import { Columna, Picked, TocaLista } from "../orbitas/columna";
 import { COLOR, subOf } from "../orbitas/glifo";
-import { Leyenda, REST_NAMES, STAGE, Sistema, useBox } from "../orbitas/sistema";
+import { Leyenda, OWNER_HOT, REST_NAMES, STAGE, Sistema, useBox } from "../orbitas/sistema";
 import { useFicha } from "./listas";
 
 /** A window too narrow or too short for the orbits (a phone, a small tablet, a phone on its side): the Panel is the
- *  sentence, «Te toca» and a list by ring there. */
+ *  «Te toca», the card and a list by ring there. */
 export const NARROW = "(max-width: 1023px), (max-height: 599px)";
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
@@ -51,33 +52,44 @@ const markOf = (p: OrgProject): string =>
     p.tablero?.done_initiatives?.length ?? 0,
   ].join("|");
 
-/** Room the sentence and the legend need beside the orbits, and the sentence's height above them, in px. */
-const SIDE_ROOM = 220;
 /** Where «Nombres» is remembered on this device. */
 const NAMES_KEY = "plania.orbitas.nombres";
-const HEAD_H = 84;
-/** Below this height of the orbits' area (a 720 px window) «Te toca» lists two rows, so the column fits. */
-const SHORT_H = 500;
+/** The drawer's width and the room it takes from the orbits when it is open, in px. */
+const DRAWER_W = 400;
+const DRAWER_ROOM = DRAWER_W + 24;
+/** How far the orbits zoom in, and from which zoom every name shows. */
+const Z_MAX = 3;
+const Z_NAMES = 1.5;
+/** The value of sel= that opens «Te toca» in the drawer. */
+const TOCA = "_toca";
 
-/** The sentence on top: what is under way, what waits on the owner (amber), what is stopped (red), and, PLA-I82-1,
- *  when the machine and not the project holds work. */
-function Head({ p, o, paused }: { p: OrgProject; o: Orbitas; paused: boolean }) {
-  const w = words(ORBITAS);
-  const f = w.frase(o.frase, p.title);
-  const waits = paused ? 0 : machineWaits(p.runner);
-  return (
-    <header className="ob-head">
-      <h1 className="ob-frase" data-frase>
-        {f.main}
-        {f.owner && <em>{f.owner}</em>}
-        {f.stopped && <i>{f.stopped}</i>}
-      </h1>
-      <p className="ob-sub">
-        {w.sub[o.frase.main]}
-        {waits > 0 && <span data-machine> {w.machine(waits, p.runner?.machine?.short ?? null)}</span>}
-      </p>
-    </header>
-  );
+/** The camera over the orbits: a zoom (1 = the whole system fits) and a pan, in px on the page. */
+type Cam = { z: number; x: number; y: number };
+type Geo = { fit: number; aw: number; ah: number };
+const FIT: Cam = { z: 1, x: 0, y: 0 };
+/** Keep the zoom in range and the system on screen: at 1 it is centred; zoomed in, it can move until its edge reaches
+ *  the middle of the view, no further. */
+function clampCam(c: Cam, g: Geo): Cam {
+  const z = Math.min(Z_MAX, Math.max(1, c.z));
+  if (z < 1.001) return FIT;
+  const s = g.fit * z;
+  const mx = Math.max(0, (STAGE.w * s - g.aw) / 2 + g.aw / 3);
+  const my = Math.max(0, (STAGE.h * s - g.ah) / 2 + g.ah / 3);
+  return { z, x: Math.max(-mx, Math.min(mx, c.x)), y: Math.max(-my, Math.min(my, c.y)) };
+}
+/** Where the stage's top-left corner goes for a camera. */
+const originOf = (c: Cam, g: Geo) => {
+  const s = g.fit * c.z;
+  return { s, tx: g.aw / 2 - STAGE.cx * s + c.x, ty: g.ah / 2 - STAGE.cy * s + c.y };
+};
+/** Zoom to `z` keeping the stage point under (mx, my) where it is. */
+function zoomAt(c: Cam, z: number, mx: number, my: number, g: Geo): Cam {
+  const { s, tx, ty } = originOf(c, g);
+  const sx = (mx - tx) / s;
+  const sy = (my - ty) / s;
+  const nz = Math.min(Z_MAX, Math.max(1, z));
+  const ns = g.fit * nz;
+  return clampCam({ z: nz, x: mx - sx * ns - (g.aw / 2 - STAGE.cx * ns), y: my - sy * ns - (g.ah / 2 - STAGE.cy * ns) }, g);
 }
 
 export const Panel = ({
@@ -117,11 +129,12 @@ export const Panel = ({
     void client.invalidateQueries({ queryKey: ["company-ficha", p.slug] });
   }, [mark, p.slug, client]);
 
-  // The thing picked lives in the address (sel=), so a reload or a way back keeps it. With none, the first thing that
-  // moves: what waits on the owner is already in «Te toca» above, so the card never repeats it.
+  // PLA-I90-5: the drawer opens on a click and lives in the address (sel=), so a reload or a way back keeps it: a
+  // thing's card (sel=<its glyph>) or «Te toca» (sel=_toca). With none, the orbits have the whole width.
   const [params, setParams] = useSearchParams();
   const asked = params.get("sel");
-  const selected = asked && o.byId.has(asked) ? asked : (o.puntos.find((x) => x.estado === "moving" && !x.folded)?.id ?? null);
+  const mode: "toca" | "cosa" | null = asked === TOCA && o.toca.length > 0 ? "toca" : asked && o.byId.has(asked) ? "cosa" : null;
+  const selected = mode === "cosa" ? asked : null;
   const onSelect = (id: string | null) =>
     setParams(
       (prev) => {
@@ -143,7 +156,7 @@ export const Panel = ({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [howTo]);
-  // Esc lets go of a thing picked by hand first; only then is it the page's (out of the project).
+  // Esc closes the drawer first; only then is it the page's (out of the project).
   useEffect(() => {
     if (!asked) return;
     const onKey = (e: KeyboardEvent) => {
@@ -161,7 +174,7 @@ export const Panel = ({
   }, [asked]);
 
   const narrow = useNarrow();
-  // The glyph lit by the pointer here or from a «Te toca» row; and «Nombres», remembered on this device.
+  // The glyph lit by the pointer here or from «Te toca»; and «Nombres», remembered on this device.
   const [hot, setHot] = useState<string | null>(null);
   const [allNames, setAllNames] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(NAMES_KEY) === "1");
   const toggleNames = () =>
@@ -173,35 +186,128 @@ export const Panel = ({
       }
       return !v;
     });
-  // The sentence and the legend sit in the stage's empty left corners when the orbits leave room for them there (a
-  // wide window); otherwise the sentence goes above the orbits and the legend is left out.
-  const [leftEl, leftRef] = useState<HTMLElement | null>(null);
-  const left = useBox(leftEl);
-  const beside = left.w - STAGE.w * Math.min(1, left.h / STAGE.h) >= SIDE_ROOM;
-  const scale = Math.max(0.4, Math.min((left.w - 18) / STAGE.w, (left.h - (beside ? 0 : HEAD_H)) / STAGE.h));
-  const col = (
-    <Columna
-      o={o}
-      selected={selected}
-      onSelect={onSelect}
-      now={now}
-      links={{ open: links.open, todo: links.door("todo") }}
-      actOf={actOf ? (c, primary) => actOf(c, primary && !paused, cosas) : undefined}
-      hot={hot}
-      onHot={setHot}
-      salieron={narrow || !beside}
-      tocaRows={!narrow && left.h < SHORT_H ? 2 : undefined}
-    />
+
+  // The map takes the whole width; an open drawer takes its room from the right and the system slides over.
+  const [boxEl, boxRef] = useState<HTMLElement | null>(null);
+  const box = useBox(boxEl);
+  const open = mode !== null;
+  const aw = Math.max(200, box.w - (open ? DRAWER_ROOM : 0));
+  const ah = Math.max(200, box.h);
+  const fit = Math.max(0.4, Math.min((aw - 40) / STAGE.w, (ah - 24) / STAGE.h));
+  const geo: Geo = { fit, aw, ah };
+  const geoRef = useRef(geo);
+  geoRef.current = geo;
+  const [cam, setCamRaw] = useState<Cam>(FIT);
+  const setCam = (f: (c: Cam) => Cam) => setCamRaw((x) => f(x));
+  const c = clampCam(cam, geo);
+  const camRef = useRef(c);
+  camRef.current = c;
+  const { s: scale, tx, ty } = originOf(c, geo);
+  // While a hand moves the map (a drag, a pinch, a wheel) it follows at once; buttons and keys glide.
+  // It starts live too, so the orbits do not glide in from the corner before the map's size is known.
+  const [live, setLive] = useState(true);
+  useEffect(() => {
+    if (box.w === 0) return;
+    const t = setTimeout(() => setLive(false), 60);
+    return () => clearTimeout(t);
+  }, [box.w === 0]);
+  const liveT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const goLive = () => {
+    setLive(true);
+    if (liveT.current) clearTimeout(liveT.current);
+    liveT.current = setTimeout(() => setLive(false), 160);
+  };
+  const zoomBy = (f: number) => setCam((x) => zoomAt(x, x.z * f, geoRef.current.aw / 2, geoRef.current.ah / 2, geoRef.current));
+  const fitAll = () => setCam(() => FIT);
+
+  // A pinch on a trackpad (or Ctrl + wheel) zooms where the pointer is; the plain wheel moves a zoomed map around.
+  useEffect(() => {
+    if (!boxEl) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.(".ob-float")) return;
+      const r = boxEl.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        goLive();
+        setCam((x) => zoomAt(x, x.z * Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * 0.01), e.clientX - r.left, e.clientY - r.top, geoRef.current));
+      } else if (camRef.current.z >= 1.001) {
+        e.preventDefault();
+        goLive();
+        setCam((x) => clampCam({ ...x, x: x.x - e.deltaX, y: x.y - e.deltaY }, geoRef.current));
+      }
+    };
+    boxEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => boxEl.removeEventListener("wheel", onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boxEl]);
+  // + and - zoom, 0 shows it all; never while the owner types.
+  useEffect(() => {
+    if (narrow) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "+" || e.key === "=") zoomBy(1.4);
+      else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.4);
+      else if (e.key === "0") fitAll();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [narrow]);
+  // A drag on the empty map moves it once zoomed; a click there (no drag) closes the drawer.
+  const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const onBg = (t: EventTarget | null) => !(t as HTMLElement | null)?.closest?.(".ob-g, .ob-float");
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0 || !onBg(e.target)) return;
+    drag.current = { x: e.clientX, y: e.clientY, cx: c.x, cy: c.y, moved: false };
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    if (c.z < 1.001) return;
+    if (!d.moved) (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    d.moved = true;
+    goLive();
+    setCam((x) => clampCam({ ...x, x: d.cx + dx, y: d.cy + dy }, geoRef.current));
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    if (d && !d.moved && onBg(e.target) && open) onSelect(null);
+  };
+  const onDoubleClick = (e: MouseEvent) => {
+    if (!onBg(e.target) || !boxEl) return;
+    const r = boxEl.getBoundingClientRect();
+    setCam((x) => zoomAt(x, x.z * 1.6, e.clientX - r.left, e.clientY - r.top, geoRef.current));
+  };
+
+  const act = actOf ? (x: Cosa, primary: boolean) => actOf(x, primary && !paused, cosas) : undefined;
+  const status = paused ? w.sub.paused : o.frase.main === "empty" ? w.sub.empty : null;
+  const waits = paused ? 0 : machineWaits(p.runner);
+  const f0 = w.frase(o.frase, p.title);
+  // The page's heading, for a screen reader: what the orbits say at a glance.
+  const heading = (
+    <h1 className="ob-sr" data-frase>
+      {f0.main + f0.owner + f0.stopped}
+    </h1>
   );
 
-  // PLA-I90-4: on a phone the orbits do not fit; the order of the rings does. The sentence, «Te toca» and the card
-  // first, then every thing listed under its ring, from the centre out.
+  // PLA-I90-4: on a phone the orbits do not fit; the order of the rings does. «Te toca» and the card first, then
+  // every thing listed under its ring, from the centre out.
   if (narrow)
     return (
       <div className="ob-panel phone" role="group" data-panel={p.slug} data-layout="lista" aria-label={w.aria(p.title)}>
         <div className="ob-scroll">
-          <Head p={p} o={o} paused={paused} />
-          {col}
+          {heading}
+          {status && <p className="ob-status">{status}</p>}
+          {waits > 0 && <p className="ob-status" data-machine>{w.machine(waits, p.runner?.machine?.short ?? null)}</p>}
+          <Columna o={o} selected={selected} onSelect={onSelect} now={now} links={{ open: links.open, todo: links.door("todo") }} actOf={act} hot={hot} onHot={setHot} />
           <nav className="ob-rings" aria-label={w.system}>
             {RINGS.map((r) => {
               const here = o.puntos.filter((x) => x.ring === r).sort((a, b) => a.angle - b.angle);
@@ -225,38 +331,111 @@ export const Panel = ({
       </div>
     );
 
+  const picked = selected ? (o.byId.get(selected) ?? null) : null;
+  const pct = Math.round(c.z * 100);
   return (
     <div className={paused ? "ob-panel paused" : "ob-panel"} role="group" data-panel={p.slug} aria-label={w.aria(p.title)}>
       <div className="ob-main">
-        <div className={beside ? "ob-left beside" : "ob-left"} ref={leftRef}>
-          {!beside && <Head p={p} o={o} paused={paused} />}
-          <div className="ob-box" data-abiertas={o.counts.total}>
-            <div className="ob-stage" style={{ width: STAGE.w * scale, height: STAGE.h * scale }}>
-              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} allNames={allNames} />
-            </div>
+        {heading}
+        <div
+          className={["ob-box", open && "open", c.z > 1.001 && "zoomed", live && "live"].filter(Boolean).join(" ")}
+          ref={boxRef}
+          data-abiertas={o.counts.total}
+          data-zoom={c.z.toFixed(2)}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={() => (drag.current = null)}
+          onDoubleClick={onDoubleClick}
+        >
+          <div className="ob-float ob-tools">
             {o.counts.total > 0 && (
-              <div className="ob-tools">
-                <button type="button" className="ob-tool" aria-expanded={howTo} aria-controls="ob-howto" onClick={() => setHowTo((v) => !v)} data-control="orbitas-leyenda">
-                  {w.howTo}
-                </button>
-                {o.puntos.length > REST_NAMES && (
-                  <button type="button" className="ob-tool ob-names" aria-pressed={allNames} title={w.namesHint} onClick={toggleNames} data-control="orbitas-nombres">
-                    <i aria-hidden="true" />
-                    {w.names}
-                  </button>
-                )}
-                {howTo && (
-                  <div id="ob-howto" className="ob-howto">
-                    <Leyenda />
-                  </div>
-                )}
+              <button type="button" className="ob-tool" aria-expanded={howTo} aria-controls="ob-howto" onClick={() => setHowTo((v) => !v)} data-control="orbitas-leyenda">
+                {w.howTo}
+              </button>
+            )}
+            {o.puntos.length > REST_NAMES && (
+              <button type="button" className="ob-tool ob-names" aria-pressed={allNames || c.z >= Z_NAMES} disabled={c.z >= Z_NAMES} title={w.namesHint} onClick={toggleNames} data-control="orbitas-nombres">
+                <i aria-hidden="true" />
+                {w.names}
+              </button>
+            )}
+            {howTo && (
+              <div id="ob-howto" className="ob-howto">
+                <Leyenda />
               </div>
             )}
+            {(status || waits > 0) && (
+              <p className="ob-status" data-machine={waits > 0 ? "" : undefined}>
+                {status}
+                {status && waits > 0 ? " " : ""}
+                {waits > 0 ? w.machine(waits, p.runner?.machine?.short ?? null) : ""}
+              </p>
+            )}
           </div>
-          {beside && <Head p={p} o={o} paused={paused} />}
-          {beside && <Salieron o={o} now={now} className="side" />}
+
+          {o.toca.length > 0 && (
+            <button
+              type="button"
+              className="ob-float ob-pill"
+              aria-expanded={mode === "toca"}
+              aria-controls="ob-drawer"
+              aria-label={w.tocaPillAria(o.toca.length)}
+              onClick={() => onSelect(mode === "toca" ? null : TOCA)}
+              onMouseEnter={() => setHot(OWNER_HOT)}
+              onMouseLeave={() => setHot(null)}
+              onFocus={() => setHot(OWNER_HOT)}
+              onBlur={() => setHot(null)}
+              data-control="orbitas-toca"
+            >
+              <i aria-hidden="true" />
+              {w.tocaPill}
+              <b>{o.toca.length}</b>
+            </button>
+          )}
+
+          <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty}px)` }}>
+            <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} allNames={allNames || c.z >= Z_NAMES} />
+          </div>
+
+          {o.counts.total > 0 && (
+            <div className="ob-float ob-zoom" role="group" aria-label={w.zoomHint}>
+              <button type="button" onClick={() => zoomBy(1 / 1.4)} disabled={c.z < 1.001} aria-label={w.zoomOut} title={w.zoomOut} data-control="orbitas-alejar">
+                −
+              </button>
+              <button type="button" className="pct" onClick={fitAll} disabled={c.z < 1.001} title={`${w.zoomFit} · ${w.zoomHint}`} data-control="orbitas-ver-todo">
+                {c.z < 1.001 ? "100 %" : `${pct} %`}
+              </button>
+              <button type="button" onClick={() => zoomBy(1.4)} disabled={c.z >= Z_MAX} aria-label={w.zoomIn} title={w.zoomIn} data-control="orbitas-acercar">
+                +
+              </button>
+            </div>
+          )}
+
+          <aside id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={{ width: DRAWER_W }}>
+            <header className="ob-dh">
+              {mode === "toca" ? (
+                <h2 className="ob-eye amber">{w.toca(o.toca.length)}</h2>
+              ) : o.toca.length > 0 && picked?.estado === "owner" ? (
+                <button type="button" className="ob-back" onClick={() => onSelect(TOCA)} data-control="orbitas-volver-toca">
+                  ← {w.backToca(o.toca.length)}
+                </button>
+              ) : (
+                <span />
+              )}
+              <button type="button" className="ob-x" aria-label={w.close} title={w.close} onClick={() => onSelect(null)} data-control="orbitas-cerrar">
+                ×
+              </button>
+            </header>
+            <div className="ob-dbody" key={mode === "toca" ? TOCA : (selected ?? "")}>
+              {mode === "toca" ? (
+                <TocaLista o={o} now={now} onSelect={onSelect} actOf={act} hot={hot} onHot={setHot} />
+              ) : picked ? (
+                <Picked p={picked} o={o} now={now} tocaRows={0} links={{ open: links.open, todo: links.door("todo") }} actOf={act} onSelect={onSelect} />
+              ) : null}
+            </div>
+          </aside>
         </div>
-        {col}
       </div>
       {bottom?.(cosas)}
     </div>

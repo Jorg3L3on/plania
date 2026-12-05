@@ -1,6 +1,6 @@
 // PLA-I90-3 (PLA-IDEA42): the column beside the Panel's orbits. «Te toca» only when something waits on the owner, one
 // row per thing with its own lever (the list's Palanca, so every button is a call that already exists); the thing
-// picked on the orbits with its steps and its lever; and what went out. Plain words: no keys, no agent names.
+// picked on the orbits with its steps and its lever (on a phone; the Panel's drawer reuses both parts). Plain words: no keys, no agent names.
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import type { Cosa } from "@/lib/cosas";
@@ -30,7 +30,6 @@ export function Columna({
   actOf,
   hot = null,
   onHot,
-  salieron = true,
   tocaRows = TOCA_ROWS,
 }: {
   o: Orbitas;
@@ -43,8 +42,6 @@ export function Columna({
   /** The glyph lit on the orbits; pointing at a row lights its glyph. */
   hot?: string | null;
   onHot?: (id: string | null) => void;
-  /** «Salieron» in the column (false when the Panel shows it beside the orbits). */
-  salieron?: boolean;
   /** How many «Te toca» rows fit (fewer on a short window); the rest open in the list. */
   tocaRows?: number;
 }) {
@@ -79,37 +76,48 @@ export function Columna({
       )}
 
       {p ? <Picked p={p} now={now} links={links} actOf={actOf} onSelect={onSelect} o={o} tocaRows={tocaRows} /> : o.counts.total > 0 && <p className="ob-card hint">{w.nothingSel}</p>}
-
-      {salieron && <Salieron o={o} now={now} />}
     </aside>
   );
 }
 
-/** The glyph id of a thing (a thing listed twice gets a suffix in the model; the first is the one shown). */
-/** What went out: the count, eight weekly bars and the last two. */
-export function Salieron({ o, now, className = "" }: { o: Orbitas; now: number; className?: string }) {
+/** PLA-I90-5: «Te toca» in the Panel's drawer: every thing that waits on the owner, one card each, its title and what
+ *  it waits for in full, its lever under them so no title is cut to make room for the buttons. */
+export function TocaLista({
+  o,
+  now,
+  onSelect,
+  actOf,
+  hot = null,
+  onHot,
+}: {
+  o: Orbitas;
+  now: number;
+  onSelect: (id: string) => void;
+  actOf?: (c: Cosa, primary: boolean) => ReactNode;
+  hot?: string | null;
+  onHot?: (id: string | null) => void;
+}) {
   const w = words(ORBITAS);
+  if (!o.toca.length) return <p className="ob-card hint">{w.tocaEmpty}</p>;
   return (
-  <section className={`ob-card out ${className}`} aria-labelledby="ob-out-h">
-    <div className="ob-outn">
-      <h2 id="ob-out-h" className="ob-eye green">{w.salieron}</h2>
-      <b>{o.salieron.count}</b>
-    </div>
-    <div className="ob-bars" role="img" aria-label={`${w.weeks}: ${o.salieron.weeks.join(", ")}`}>
-      {o.salieron.weeks.map((n, i) => {
-        const max = Math.max(1, ...o.salieron.weeks);
-        return <i key={i} className={i === 7 ? "now" : ""} style={{ height: `${Math.max(8, (n / max) * 100)}%` }} />;
+    <ol className="ob-tl">
+      {o.toca.map((c, i) => {
+        const d = drawnOf(o, c);
+        return (
+          <li key={`${c.key}-${i}`} className={hot && d === hot ? "hot" : undefined} style={{ "--i": i } as CSSProperties} onMouseEnter={() => onHot?.(d)} onMouseLeave={() => onHot?.(null)}>
+            <button type="button" className="ob-tt" onClick={() => onSelect(idOf(o, c))} onFocus={() => onHot?.(d)} onBlur={() => onHot?.(null)}>
+              <span className="ob-eye dim">
+                {tipoName(c.tipo)}
+                {c.since ? ` · ${ago(c.since, now)}` : ""}
+              </span>
+              <b>{c.title}</b>
+              <span>{c.espera}</span>
+            </button>
+            {actOf && <div className="ob-lever">{actOf(c, i === 0)}</div>}
+          </li>
+        );
       })}
-    </div>
-    <ul className="ob-last">
-      {o.salieron.last.map((x, i) => (
-        <li key={i}>
-          {x.title}
-          {x.at ? ` · ${ago(x.at, now)}` : ""}
-        </li>
-      ))}
-    </ul>
-  </section>
+    </ol>
   );
 }
 
@@ -117,7 +125,7 @@ export function Salieron({ o, now, className = "" }: { o: Orbitas; now: number; 
 const drawnOf = (o: Orbitas, c: Cosa): string | null => o.puntos.find((p) => p.cosa === c || p.folded?.includes(c))?.id ?? null;
 const idOf = (o: Orbitas, c: Cosa): string => [...o.byId.values()].find((p) => p.cosa === c)?.id ?? c.key;
 
-function Picked({ p, o, now, links, actOf, onSelect, tocaRows }: { p: Punto; o: Orbitas; now: number; tocaRows: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
+export function Picked({ p, o, now, links, actOf, onSelect, tocaRows }: { p: Punto; o: Orbitas; now: number; tocaRows: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
   const w = words(ORBITAS);
   const c = p.cosa;
   const color = COLOR[p.estado];
