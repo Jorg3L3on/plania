@@ -814,20 +814,15 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
               <i className={cls("cam-status-o", ready.dot, ready.dot === "bad" && "pulse")} aria-hidden />
               <b>{ready.text}</b>
             </div>
-            {(ready.more || F.some((f) => f.id === "start-missing")) && (
-              <span className="cam-status-m">
-                {F.some((f) => f.id === "start-missing") && <span className="bad-t">{w.ready.taller}</span>}
-                {F.some((f) => f.id === "start-missing") && ready.more && " · "}
-                {ready.more}
-              </span>
-            )}
+            {/* PLA-I91-1: one reason line: why Taller cannot start, else how many to resolve (the first stop repeats the count). */}
+            {F.some((f) => f.id === "start-missing") ? <span className="cam-status-m bad-t">{w.ready.taller}</span> : ready.more && <span className="cam-status-m">{ready.more}</span>}
             <div className="cam-checked" role="status">
               {checking && <i className="cam-spin" aria-hidden />}
               <span>{checking ? w.checking : ago ? w.checkedAgo(ago) : w.neverChecked}</span>
+              <Btn kind="link" small disabled={checking} onClick={onRecheck} data-control="camino-recheck">
+                {w.recheck}
+              </Btn>
             </div>
-            <Btn kind="link" small disabled={checking} onClick={onRecheck} data-control="camino-recheck">
-              {w.recheck}
-            </Btn>
           </div>
           <nav className="cam-path" aria-label={w.title(r.title)}>
             {navRow(S.main[0]!)}

@@ -28,8 +28,8 @@
 /* PLA-I91-1: the menu is the path. A status block leads it, then a stop per section on one vertical line: a ring
    coloured by the section's state, its name, one line of state and a count chip. */
 .cam-cfg { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 20px; align-items: start; }
-.cam-rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 12px; min-width: 0; }
-.cam-status { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 14px 4px; border: 1px solid var(--cor-line-strong); border-radius: 14px; background: var(--cor-surface); }
+.cam-rail { display: flex; flex-direction: column; gap: 10px; position: sticky; top: 12px; min-width: 0; }
+.cam-status { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 12px 2px; border: 1px solid var(--cor-line-strong); border-radius: 14px; background: var(--cor-surface); }
 .cam-status.bad { border-color: rgba(255, 122, 122, 0.4); background: linear-gradient(180deg, rgba(255, 122, 122, 0.07), transparent 70%), var(--cor-surface); }
 .cam-status.warn { border-color: rgba(255, 180, 84, 0.32); }
 .cam-status-h { display: flex; align-items: center; gap: 10px; font-size: 15.5px; }
@@ -43,16 +43,25 @@
 .cam-status-o.pulse { animation: cam-pulse 2s ease-out infinite; }
 @keyframes cam-pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 122, 122, 0.55); } 100% { box-shadow: 0 0 0 9px rgba(255, 122, 122, 0); } }
 .cam-status-m { font-size: 13px; color: var(--cor-body); padding-left: 20px; }
-.cam-status .cam-checked { padding-left: 20px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.cam-status .cam-checked { padding-left: 20px; font-size: 12px; display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.cam-status .cam-checked > span { flex: 0 1 auto; }
 .cam-status .cam-checked > span { white-space: normal; }
-.cam-status .cor-btn.link { min-height: 32px; margin-left: 20px; font-size: 12.5px; }
+.cam-status .cor-btn.link { min-height: 30px; font-size: 12.5px; }
 .cam-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--cor-line-strong); border-top-color: var(--cor-text); animation: cam-spin 0.9s linear infinite; }
 @keyframes cam-spin { to { transform: rotate(360deg); } }
 
-.cam-path { display: flex; flex-direction: column; position: relative; padding: 2px 0; }
+.cam-path { display: flex; flex-direction: column; gap: 0; position: relative; padding: 2px 0; }
 .cam-path::before { content: ""; position: absolute; left: 17px; top: 22px; bottom: 22px; width: 2px; background: #2a2a36; border-radius: 1px; }
-.cam-path-gap { height: 10px; }
-.cam-stop { position: relative; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 10px 6px 10px; border-radius: 10px; border: 1px solid transparent; color: var(--cor-text); text-decoration: none; }
+.cam-path-gap { height: 8px; }
+/* PLA-I91-1: shared pieces for every section. A callout wraps its words and never runs off the page. */
+.cam-callout { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--cor-line-strong); background: var(--cor-raised); font-size: 13.5px; line-height: 1.5; color: var(--cor-body); overflow-wrap: anywhere; min-width: 0; }
+.cam-callout.warn { border-color: rgba(255, 180, 84, 0.4); background: linear-gradient(180deg, rgba(255, 180, 84, 0.06), transparent 70%), var(--cor-raised); }
+.cam-callout.bad { border-color: rgba(255, 122, 122, 0.45); background: linear-gradient(180deg, rgba(255, 122, 122, 0.07), transparent 70%), var(--cor-raised); }
+.cam-callout.ok { border-color: rgba(110, 231, 160, 0.35); }
+.cam-callout > b:first-child { color: var(--cor-text); }
+.cam-callout-a { margin-left: auto; flex: none; display: flex; gap: 8px; }
+.cam-box { border: 1px solid var(--cor-line-strong); border-radius: 12px; background: #0b0b10; padding: 14px 16px; min-width: 0; }
+.cam-stop { position: relative; display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 2px 10px; border-radius: 10px; border: 1px solid transparent; color: var(--cor-text); text-decoration: none; }
 .cam-stop:hover { background: var(--cor-surface); }
 .cam-stop[aria-current="page"] { background: var(--cor-raised); border-color: var(--cor-line-strong); }
 .cam-stop-o { position: relative; z-index: 1; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; flex: none; border: 2px solid var(--cor-green); background: var(--cor-bg); }
@@ -65,10 +74,19 @@
 .cam-stop[aria-current="page"].bad .cam-stop-o { background: var(--cor-red); }
 .cam-stop[aria-current="page"].off .cam-stop-o, .cam-stop[aria-current="page"].info .cam-stop-o { background: #5d5d69; }
 .cam-stop-t { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
-.cam-stop-t b { font-weight: 500; font-size: 14px; line-height: 1.25; }
-.cam-stop-t small { color: var(--cor-muted); font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-stop-t b { font-weight: 500; font-size: 14px; line-height: 1.2; }
+.cam-stop-t small { color: var(--cor-muted); font-size: 12px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cam-stop-n { flex: none; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; display: grid; place-items: center; font: 600 12px var(--cor-sans); background: rgba(255, 180, 84, 0.14); color: var(--cor-amber); }
 .cam-stop-n.bad { background: rgba(255, 122, 122, 0.16); color: var(--cor-red); }
+/* PLA-I91-1: on a short screen (1280×720) the whole path still fits: one line per stop, the state behind the ring's colour. */
+@media (max-height: 780px) and (min-width: 901px) {
+  .cam-stop { min-height: 34px; }
+  .cam-stop-t small { display: none; }
+  .cam-path::before { top: 18px; bottom: 18px; }
+  .cam-status { padding: 10px 12px 2px; }
+  .cam-status .cam-checked > span:not(.sr-only) { display: none; }
+  .cam-status .cor-btn.link { min-height: 28px; }
+}
 .cam-sep { height: 1px; background: var(--cor-line); margin: 6px 4px; }
 /* PLA-I91-1: labels in sentence case, never uppercase mono. */
 .cam-cap { font-family: var(--cor-sans); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--cor-body); font-weight: 600; padding: 4px 12px 2px; }
