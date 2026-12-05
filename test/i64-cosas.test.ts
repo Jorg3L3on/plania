@@ -207,6 +207,8 @@ test("PLA-62 #4: a stuck pedido's clock is its «Constrúyelo», not the idea's 
   const ficha = { ideas: [fIdea("MIA-IDEA2", { origin: "owner", stop: "lista", state: "valvula", updated_at: "2026-11-17T17:00:00Z", ordered_at: "2026-11-17T08:53:00Z" })], promoted: [] };
   const c = cosasOf({ p, decisions: [], ficha });
   assert.equal(find(c, "MIA-IDEA2").since, "2026-11-17T08:53:00Z");
+  // PLA-I88-2 #4: with nobody on it, the stuck order is the owner's turn, with «Despertar».
+  assert.deepEqual([find(c, "MIA-IDEA2").grupo, find(c, "MIA-IDEA2").palanca], ["toca", { kind: "despertar", key: "MIA-IDEA2" }]);
   // Without the event (an older server) it falls back to the idea's time.
   const f2 = { ideas: [fIdea("MIA-IDEA2", { origin: "owner", stop: "lista", state: "valvula", updated_at: "2026-11-17T12:00:00Z" })], promoted: [] };
   assert.equal(find(cosasOf({ p, decisions: [], ficha: f2 }), "MIA-IDEA2").since, "2026-11-17T12:00:00Z");

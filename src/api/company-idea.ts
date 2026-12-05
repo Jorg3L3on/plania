@@ -37,7 +37,7 @@ import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js"
 import { listTaskImages } from "../pedidos/images.js";
 import { FRAMES_ASKED, FRAMES_SINCE, framesOnlyReason, listFrames, type FrameView } from "../pedidos/frames.js";
 import { projectPo } from "./company-actions.js";
-import { DESPERTAR, RESPUESTA, VISTO, askedText, fichaOf, sectionAll, trailOf, whoOf, type FichaIdea, type TrailItem } from "./company-pedido.js";
+import { DESPERTAR, RESPUESTA, VISTO, askedText, buildReason, fichaOf, sectionAll, trailOf, whoOf, type FichaIdea, type TrailItem } from "./company-pedido.js";
 import { CONSTRUIR as CONSTRUIR_EVENT, PEDIDO_STOPS, pedidoOf, type Pedido, type PedidoStop } from "./company-pedidos.js";
 import { ownerEs, ownerName } from "../owner.js";
 import { defineWords, say } from "../words.js";
@@ -722,13 +722,19 @@ export async function ideaDespertar(db: Db, slug: string, key: string): Promise<
   const no = writable(t);
   if (no) return no;
   const p = await findProject(db, slug);
-  const role = STAGE_ROLE[t.stage ?? "idea"]!;
+  // PLA-I88-2: an idea the owner ordered built and not promoted yet wakes its PO with the order, whatever the stage:
+  // waking the stage's owner would only finish the stage again.
+  const ordered =
+    !t.promotedTo &&
+    (await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, CONSTRUIR_EVENT))).limit(1)).length > 0;
+  const role = ordered ? "product-owner" : STAGE_ROLE[t.stage ?? "idea"]!;
   return writeTx(db, p, { ...webCtx, tool: "company.idea" }, async (tx, emit) => {
     const ref = { id: t.id, key: t.key };
     await emit(DESPERTAR, ref, { stage: t.stage });
     if (!eventWakesEnabled()) return { key, wake: "off" as const };
     const agent = role === "product-owner" ? ((await projectPo(db, p)) ?? (await serviceAgent(tx, role, p))) : await serviceAgent(tx, role, p);
-    const w = await queueWake(tx, p, ref, { agent, taskKey: key, reason: iw().wokeReason(t.stage ?? "idea") }, DESPERTAR);
+    const reason = ordered ? buildReason() : iw().wokeReason(t.stage ?? "idea");
+    const w = await queueWake(tx, p, ref, { agent, taskKey: key, reason }, DESPERTAR);
     return { key, wake: w.kind === "queued" ? ("queued" as const) : ("busy" as const) };
   });
 }

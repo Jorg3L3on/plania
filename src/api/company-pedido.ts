@@ -10,10 +10,10 @@
 // screen's answer route (POST /api/projects/:slug/questions/:id/answer, which wakes the PO that asked).
 // PLA-I54-5: the detail's pictures come from task_images (src/pedidos/images.ts); the tab hangs each under the
 // owner's trail item it was sent with.
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { isUnderstood } from "./understood.js";
 import type { Db } from "../db/client.js";
-import { agents, docs, events, projects, questions, tasks, type Actor, type Task } from "../db/schema.js";
+import { agentRuns, agents, docs, events, projects, questions, tasks, type Actor, type Task } from "../db/schema.js";
 import { listTaskImages } from "../pedidos/images.js";
 import { findProject } from "../mcp/queries.js";
 import { webCtx, writeTx } from "../mcp/tx.js";
@@ -382,19 +382,31 @@ export async function openPedido(db: Db, slug: string, key: string): Promise<{ p
 export const buildNoteText = () => say(PEDIDO_WORDS).buildNote();
 export const buildReason = () => say(PEDIDO_WORDS).buildReason();
 
+const poRunOn = async (db: Db, agentId: string, key: string): Promise<boolean> =>
+  (
+    await db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.agentId, agentId), eq(agentRuns.taskKey, key), inArray(agentRuns.status, ["queued", "starting", "running"])))
+      .limit(1)
+  ).length > 0;
+
 export async function construirPedido(db: Db, slug: string, key: string): Promise<{ key: string; state: "valvula"; wake: "queued" | "busy" | "off" } | Refusal> {
   const found = await openPedido(db, slug, key);
   if ("error" in found) return found;
   const now = await pedidoOf(db, found.project.id, found.t);
-  if (now.state === "valvula") return { error: "ALREADY_ORDERED", status: 409, hint: say(PEDIDO_WORDS).alreadyOrdered };
   if (now.guardada) return { error: "SAVED", status: 409, hint: say(PEDIDO_WORDS).savedRefusal };
   const [owner] = found.t.ownerAgent ? await db.select().from(agents).where(eq(agents.id, found.t.ownerAgent)).limit(1) : [];
   const po = owner ?? (await projectPo(db, found.project));
+  // PLA-I88-2: a second order is refused only while the PO has a run on the idea (queued or working). An order with
+  // no run of the PO on it is stuck: pressing again records it anew and queues the PO.
+  if (now.state === "valvula" && (!po || (await poRunOn(db, po.id, key)))) return { error: "ALREADY_ORDERED", status: 409, hint: say(PEDIDO_WORDS).alreadyOrdered };
+  const again = now.state === "valvula";
   const p = await findProject(db, slug);
   const t = { id: found.t.id, key: found.t.key };
   return writeTx(db, p, { ...webCtx, tool: "company.pedido" }, async (tx, emit) => {
-    await emit(CONSTRUIR, t, { stage: found.t.stage });
-    await emit("note", t, { text: buildNoteText(), kind: "build" });
+    await emit(CONSTRUIR, t, again ? { stage: found.t.stage, again: true } : { stage: found.t.stage });
+    if (!again) await emit("note", t, { text: buildNoteText(), kind: "build" });
     if (!eventWakesEnabled() || !po) return { key, state: "valvula" as const, wake: "off" as const };
     const w = await queueWake(tx, p, t, { agent: po, taskKey: key, reason: buildReason() }, CONSTRUIR);
     return { key, state: "valvula" as const, wake: w.kind === "queued" ? ("queued" as const) : ("busy" as const) };
