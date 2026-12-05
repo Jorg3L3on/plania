@@ -1,246 +1,231 @@
-/* PLA-I90 (PLA-IDEA42): a project's Panel as orbits. La corriente's tokens (corriente.css): near-black, violet for
+/* PLA-I90 (PLA-IDEA42): a project's Panel as orbits, on La corriente's tokens (corriente.css): near-black, violet for
    what moves, amber only for what waits on the owner, red for what is stopped, green for steps done. Glyphs in the
-   accepted style A: the edge is the steps, the centre the kind. No card has a coloured stripe on its edge. Motion is
-   slow, and none at all when the project is paused or the system asks for less motion. */
+   accepted style A: the edge is the steps, the centre the kind. No card has a coloured stripe on its edge.
+   PLA-I90-5 polish: one quiet system. Hairline rings, sans-serif words in sentence case, one soft light per state, and
+   motion only where something happens (a thing moves, a card opens); nothing loops for decoration. */
 
-/* ---- the system (components/orbitas/sistema.tsx), on a fixed stage scaled to its box */
+/* ---- the system (components/orbitas/sistema.tsx), on a stage scaled to its box */
 .ob-sys { position: absolute; left: 0; top: 0; transform-origin: 0 0; color: var(--cor-text); font-family: var(--cor-sans); }
 .ob-sys > * { position: absolute; }
-.ob-glow { width: 820px; height: 820px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, rgba(42, 29, 74, 0.55) 0%, transparent 58%); pointer-events: none; }
-.ob-ring { transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; transition: border-color 0.3s ease, box-shadow 0.3s ease; }
-.ob-ring.now { border: 1px solid rgba(167, 139, 250, 0.38); box-shadow: 0 0 40px rgba(139, 92, 246, 0.12), inset 0 0 40px rgba(139, 92, 246, 0.1); }
-.ob-ring.next { border: 1px solid rgba(255, 255, 255, 0.1); }
-.ob-ring.idea { border: 1px dashed rgba(255, 255, 255, 0.1); animation: ob-spin 240s linear infinite; }
-.ob-ticks { transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; background: repeating-conic-gradient(rgba(196, 181, 253, 0.32) 0 0.5deg, transparent 0.5deg 15deg); -webkit-mask: radial-gradient(circle, transparent calc(50% - 6px), #000 calc(50% - 5px), #000 calc(50% - 1px), transparent 50%); mask: radial-gradient(circle, transparent calc(50% - 6px), #000 calc(50% - 5px), #000 calc(50% - 1px), transparent 50%); }
-.ob-rn { transform: translate(-50%, -50%); font-family: var(--cor-mono); font-size: calc(10.5px * min(var(--ob-k, 1), 1.6)); letter-spacing: 0.1em; text-transform: uppercase; padding: 2px 9px; border-radius: 999px; background: var(--cor-bg); pointer-events: none; }
-.ob-rn.now { color: var(--cor-violet-3); border: 1px solid rgba(167, 139, 250, 0.35); }
-.ob-rn.next { color: var(--cor-muted); border: 1px solid var(--cor-line); }
-.ob-rn.idea { color: #8a8a96; border: 1px dashed var(--cor-line-strong); }
+.ob-glow { transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(92, 64, 180, 0.16), rgba(92, 64, 180, 0.05) 55%, transparent); pointer-events: none; }
+.ob-ring { transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; transition: border-color 0.3s ease; }
+.ob-ring.now { border: 1px solid rgba(167, 139, 250, 0.32); background: radial-gradient(closest-side, rgba(124, 92, 255, 0.07), transparent); }
+.ob-ring.next { border: 1px solid rgba(255, 255, 255, 0.085); }
+.ob-ring.idea { border: 1px dashed rgba(255, 255, 255, 0.075); }
+.ob-ring.hot { border-color: rgba(196, 181, 253, 0.5); }
+/* a ring's name sits on its line and cuts it, like a label on a map */
+.ob-rn { transform: translate(-50%, -50%); padding: 1px 8px; border-radius: 6px; background: var(--cor-bg); font-size: calc(11.5px * min(var(--ob-k, 1), 1.6)); font-weight: 500; letter-spacing: 0.01em; color: #8b8b97; pointer-events: none; white-space: nowrap; }
+.ob-rn.now { color: var(--cor-violet-2); }
 
-.ob-lines { left: 0; top: 0; overflow: visible; pointer-events: none; }
-.ob-lines path, .ob-lines circle { fill: none; }
-.ob-lines .tl { stroke: var(--cor-violet-2); stroke-width: 15; stroke-linecap: round; }
-.ob-lines .tl.a { stroke-opacity: 0.07; }
-.ob-lines .tl.b { stroke-opacity: 0.14; }
-.ob-lines .tl.c { stroke-opacity: 0.26; }
-.ob-lines .tl.dots { stroke: var(--cor-violet-4); stroke-opacity: 0.8; stroke-width: 2; stroke-dasharray: 2 10; animation: ob-flow 1.6s linear infinite; }
+/* what moved today: a short light along its ring, behind the glyph */
+.ob-lines { left: 0; top: 0; overflow: visible; pointer-events: none; transition: opacity 0.25s ease; }
+.ob-lines path { fill: none; stroke-linecap: round; }
+.ob-lines .tl.soft { stroke-opacity: 0.22; stroke-width: 8; }
+.ob-lines .tl.line { stroke-opacity: 0.9; stroke-width: 1.5; }
 
-.ob-core { transform: translate(-50%, -50%); width: 118px; height: 118px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; background: radial-gradient(circle at 38% 30%, #2a1f4d, #0e0a1c 70%); border: 1px solid rgba(167, 139, 250, 0.5); box-shadow: 0 0 90px rgba(124, 92, 255, 0.35), inset 0 0 30px rgba(167, 139, 250, 0.18); }
-.ob-core b { font-size: 36px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
-.ob-core span { font-family: var(--cor-mono); font-size: calc(10px * min(var(--ob-k, 1), 1.25)); white-space: nowrap; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cor-muted); }
-.ob-pulse { width: 118px; height: 118px; border-radius: 50%; border: 1px solid rgba(167, 139, 250, 0.5); transform: translate(-50%, -50%); animation: ob-wave 4s ease-out infinite; pointer-events: none; }
+.ob-core { transform: translate(-50%, -50%); width: 96px; height: 96px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; background: radial-gradient(circle at 50% 35%, #1a1430, #0b0914 75%); border: 1px solid rgba(167, 139, 250, 0.38); box-shadow: 0 0 0 6px rgba(124, 92, 255, 0.04), 0 0 48px rgba(124, 92, 255, 0.18); }
+.ob-core b { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.ob-core span { font-size: calc(11.5px * min(var(--ob-k, 1), 1.25)); white-space: nowrap; color: var(--cor-muted); }
 
-.ob-ret { transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px dashed rgba(255, 255, 255, 0.75); animation: ob-spin 14s linear infinite; pointer-events: none; }
+/* the picked thing: one still white ring around it */
+.ob-ret { transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.8); box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.06); pointer-events: none; animation: ob-pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
 /* a glyph (components/orbitas/glifo.tsx) */
-.ob-g { transform: translate(-50%, -50%); padding: 0; border: 0; border-radius: 50%; cursor: pointer; color: inherit; font: inherit; transition: left 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.4s ease, height 0.4s ease, opacity 0.25s ease; background: radial-gradient(circle, rgba(255, 255, 255, 0.03) 0%, #07060c 62%, transparent 64%); }
-.ob-g.lit { background: radial-gradient(circle, color-mix(in srgb, var(--c) 14%, transparent) 0%, #07060c 62%, transparent 64%); }
+.ob-g { transform: translate(-50%, -50%); padding: 0; border: 0; border-radius: 50%; cursor: pointer; color: inherit; font: inherit; background: #0a0910; transition: left 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.4s ease, height 0.4s ease, opacity 0.25s ease; }
+.ob-g.lit { background: radial-gradient(circle, color-mix(in srgb, var(--c) 12%, #0a0910) 0%, #0a0910 70%); box-shadow: 0 0 22px -4px color-mix(in srgb, var(--c) 45%, transparent); }
+/* a glyph's target is larger than its drawing (at least 24 px on the page, WCAG 2.5.8) */
+.ob-g::before { content: ""; position: absolute; inset: calc(-12px * var(--ob-k, 1)); border-radius: 50%; }
 .ob-g:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 6px; }
-.ob-gs { position: absolute; inset: 0; overflow: visible; transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); animation: ob-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
-.ob-g.lit .ob-gs { filter: drop-shadow(0 0 6px var(--c)); }
+.ob-gs { position: absolute; inset: 0; overflow: visible; transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); animation: ob-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 35ms); }
 .ob-gs path { fill: none; stroke-linecap: round; }
-.ob-gs .nx { stroke: rgba(255, 255, 255, 0.13); }
-.ob-gs .nx.dash { stroke: rgba(255, 255, 255, 0.28); stroke-dasharray: 2 4.5; }
+.ob-gs .nx { stroke: rgba(255, 255, 255, 0.12); }
+.ob-gs .nx.dash { stroke: rgba(255, 255, 255, 0.26); stroke-dasharray: 2 4.5; }
 .ob-gs .dn { stroke: var(--c); }
 .ob-gs .nw { stroke: #fff; }
 .ob-gs .core { fill: var(--c); stroke: none; }
-.ob-gs .core.hollow { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 1.3; }
-.ob-g.new .core { fill: #fff; animation: ob-twinkle 2s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
-.ob-g.moving, .ob-g.owner { animation: ob-breathe 3.2s ease-in-out infinite; }
-.ob-gi { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--cor-mono); font-size: 11px; font-weight: 600; color: var(--cor-body); pointer-events: none; }
+.ob-gs .core.hollow { fill: none; stroke: rgba(255, 255, 255, 0.42); stroke-width: 1.3; }
+.ob-g.new .core { fill: #fff; }
+.ob-gi { position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--cor-body); pointer-events: none; }
 .ob-g.stopped .ob-gi { color: #2a0a10; font-size: 12px; }
-.ob-gl { position: absolute; left: 50%; top: 100%; margin-top: 8px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap; pointer-events: none; }
-.ob-gl .n { font-size: calc(12.5px * var(--ob-k, 1)); font-weight: 500; color: #e6e6ec; overflow: hidden; text-overflow: ellipsis; }
+/* what waits on the owner: a still amber ring around it, a little brighter once in a while */
+.ob-g.owner::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--cor-amber) 55%, transparent); pointer-events: none; animation: ob-glint 4s ease-in-out infinite; }
+
+/* a glyph's name: the title, and under it how far it is, both in the screen's sans */
+.ob-gl { position: absolute; left: 50%; top: 100%; margin-top: 7px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 1px; white-space: nowrap; pointer-events: none; }
+.ob-gl .n { font-size: calc(13px * var(--ob-k, 1)); font-weight: 500; letter-spacing: -0.005em; color: #e9e9ef; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px var(--cor-bg), 0 0 2px var(--cor-bg); }
+.ob-gl .s { font-size: calc(11.5px * var(--ob-k, 1)); color: #7d7d89; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px var(--cor-bg); }
 .ob-gl.above { top: auto; bottom: 100%; margin: 0 0 6px; }
 .ob-gl.left, .ob-gl.right { top: 50%; margin: 0; transform: translateY(-50%); }
-.ob-gl.left { left: auto; right: 100%; margin-right: 8px; align-items: flex-end; }
-.ob-gl.right { left: 100%; margin-left: 8px; align-items: flex-start; }
-.ob-gl .s { font-family: var(--cor-mono); font-size: calc(10px * var(--ob-k, 1)); letter-spacing: 0.1em; text-transform: uppercase; color: #7a7a86; }
-.ob-g.idea .ob-gl .n { color: #8a8a96; }
+.ob-gl.left { left: auto; right: 100%; margin-right: 10px; align-items: flex-end; }
+.ob-gl.right { left: 100%; margin-left: 10px; align-items: flex-start; }
+.ob-g.idea .ob-gl .n, .ob-g.queued .ob-gl .n { color: #a3a3ae; }
 .ob-g.sel .ob-gl .n { color: #fff; font-weight: 600; }
 .ob-g.stopped .ob-gl .s { color: var(--cor-red); }
 .ob-g.owner .ob-gl .s { color: var(--cor-amber); }
+.ob-gl.peek { z-index: 5; padding: 6px 11px; border-radius: 10px; background: rgba(12, 11, 18, 0.96); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6); animation: ob-peek 0.16s ease-out; }
+.ob-gl.peek .n { text-shadow: none; }
+.ob-gl.peek.below { margin-top: 10px; }
 
-.ob-legend { position: absolute; left: 0; bottom: 4px; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: #8a8a96; }
-.ob-legend li { display: flex; align-items: center; gap: 8px; }
-.ob-legend i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.ob-legend .sz { background: var(--cor-violet); }
-.ob-legend .st { border: 2px solid var(--cor-violet-2); border-right-color: #fff; }
-.ob-legend .tr { height: 3px; border-radius: 2px; background: var(--cor-violet-2); }
-.ob-legend .yo { background: var(--cor-amber); }
+/* pointing at a glyph (or at its «Te toca» card) lights it and the rest step back */
+.ob-g:hover .ob-gs, .ob-g:focus-visible .ob-gs, .ob-g.hot .ob-gs { transform: scale(1.1); }
+.ob-g.hot, .ob-g:hover, .ob-g:focus-visible { z-index: 4; }
+.ob-g.hot::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--c) 75%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--c) 40%, transparent); animation: none; pointer-events: none; }
+.ob-sys.has-hot .ob-g:not(.hot):not(.sel) { opacity: 0.35; }
+.ob-sys.has-hot .ob-lines { opacity: 0.35; }
 
 /* paused: nothing moves, everything dims; what waits on the owner keeps its place */
 .ob-sys.paused *, .ob-sys.paused { animation-play-state: paused !important; }
-.ob-sys.paused .ob-g, .ob-sys.paused .ob-core { filter: saturate(0.15) brightness(0.65) !important; }
-.ob-sys.paused .ob-lines .dots { display: none; }
+.ob-sys.paused .ob-g, .ob-sys.paused .ob-core { filter: saturate(0.15) brightness(0.7); }
+.ob-sys.paused .ob-gs { animation: none; }
+.ob-sys.paused .ob-g.owner::after { animation: none; }
 
-@keyframes ob-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
-@keyframes ob-flow { to { stroke-dashoffset: -48; } }
-@keyframes ob-breathe { 50% { filter: brightness(1.25); } }
-@keyframes ob-wave { from { transform: translate(-50%, -50%) scale(1); opacity: 0.7; } to { transform: translate(-50%, -50%) scale(2.1); opacity: 0; } }
-@keyframes ob-twinkle { 50% { opacity: 0.4; transform: scale(0.8); } }
+@keyframes ob-in { from { transform: scale(0.6); opacity: 0; } }
+@keyframes ob-pop { from { transform: translate(-50%, -50%) scale(0.8); opacity: 0; } }
+@keyframes ob-glint { 50% { border-color: var(--cor-amber); } }
+@keyframes ob-peek { from { opacity: 0; translate: 0 3px; } }
 
-/* PLA-I90: pointing at a glyph (or at its «Te toca» row) lights it: it grows a little, its ring brightens, its name
-   floats above the rest and everything else steps back. What waits on the owner breathes an amber halo instead of
-   leaving its orbit. A thing that moves to another place glides there. */
-.ob-g:hover .ob-gs, .ob-g:focus-visible .ob-gs, .ob-g.hot .ob-gs { transform: scale(1.14); }
-.ob-g.hot, .ob-g:hover, .ob-g:focus-visible { z-index: 4; }
-.ob-g.owner::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--cor-amber); pointer-events: none; animation: ob-halo 3.2s ease-out infinite; animation-delay: calc(var(--i, 0) * -0.7s); }
-.ob-g.hot::after { animation: none; inset: -9px; opacity: 1; border-color: color-mix(in srgb, var(--c) 80%, transparent); box-shadow: 0 0 22px color-mix(in srgb, var(--c) 55%, transparent); }
-.ob-g.hot:not(.owner)::after { content: ""; position: absolute; border-radius: 50%; border-style: solid; border-width: 1.5px; pointer-events: none; }
-.ob-sys .ob-lines { transition: opacity 0.25s ease; }
-.ob-sys.has-hot .ob-g:not(.hot):not(.sel) { opacity: 0.32; }
-.ob-sys.has-hot .ob-lines { opacity: 0.35; }
-.ob-ring.hot { border-color: rgba(196, 181, 253, 0.6) !important; box-shadow: 0 0 46px rgba(139, 92, 246, 0.22); }
-.ob-gl.peek { z-index: 5; padding: 6px 11px; border-radius: 10px; background: rgba(10, 9, 16, 0.94); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65); animation: ob-peek 0.18s ease-out; }
-.ob-gl.peek.below { margin-top: 10px; }
-.ob-sys.paused .ob-gs { animation: none !important; }
-.ob-sys.paused .ob-g.owner::after { display: none; }
-@keyframes ob-in { from { transform: scale(0.45); opacity: 0.3; } }
-@keyframes ob-halo { from { transform: scale(0.92); opacity: 0.75; } to { transform: scale(1.55); opacity: 0; } }
-@keyframes ob-peek { from { opacity: 0.4; translate: 0 3px; } }
+/* «Cómo leerlo»: what the glyphs mean */
+.ob-legend { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--cor-body); }
+.ob-legend li { display: flex; align-items: center; gap: 10px; }
+.ob-legend i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.ob-legend .sz { background: var(--cor-violet); }
+.ob-legend .st { border: 2px solid var(--cor-violet-2); border-right-color: #fff; }
+.ob-legend .tr { height: 2px; border-radius: 2px; background: var(--cor-violet-2); box-shadow: 0 0 6px var(--cor-violet); }
+.ob-legend .yo { background: var(--cor-amber); }
 
- { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
-.ob-howto .ob-legend { position: static; color: var(--cor-body); font-size: 13px; gap: 9px; }
-.ob-names[aria-pressed="true"] { color: var(--cor-text); border-color: rgba(167, 139, 250, 0.55); background: rgba(139, 92, 246, 0.14); }
-.ob-names i { width: 22px; height: 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); position: relative; transition: background 0.2s ease; }
-.ob-names i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 8px; height: 8px; border-radius: 50%; background: #fff; transition: transform 0.2s ease; }
-.ob-names[aria-pressed="true"] i { background: var(--cor-violet); }
-.ob-names[aria-pressed="true"] i::after { transform: translateX(10px); }
-
-
-@media (prefers-reduced-motion: reduce) {
-  .ob-sys *, .ob-sys, .ob-sys *::after, .ob-sys *::before { animation: none !important; transition: none !important; }
-  .ob-howto, .ob-gl.peek { animation: none; }
-}
-
-/* ---- the column (components/orbitas/columna.tsx) */
-.ob-card { margin: 0; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; border-radius: 18px; border: 1px solid var(--cor-line); background: linear-gradient(180deg, rgba(22, 20, 32, 0.82), rgba(12, 12, 16, 0.82)); backdrop-filter: blur(14px); box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.8); }
-.ob-card header, .ob-card footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.ob-card footer { border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 8px; }
-.ob-card ul, .ob-card ol { margin: 0; padding: 0; list-style: none; }
-.ob-card h2 { margin: 0; }
-.ob-eye { font-family: var(--cor-mono); font-size: 10.5px; font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; }
-.ob-eye.amber { color: var(--cor-amber); }
-.ob-eye.green { color: var(--cor-green); }
-.ob-eye.dim { color: var(--cor-muted); }
-.ob-card.hint { font-size: 13.5px; color: var(--cor-muted); }
-.ob-chip { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
-.ob-title { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
-.ob-line { margin: 5px 0 0; font-size: 14px; color: var(--cor-body); line-height: 1.45; }
-.ob-prog { display: flex; align-items: center; gap: 10px; }
-.ob-prog .segs { flex: 1; display: flex; gap: 4px; }
-.ob-prog .segs i { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); }
-.ob-prog .segs i.done { background: var(--cor-green); }
-.ob-prog .segs i.now { background: var(--c); }
-.ob-lever { display: flex; flex-wrap: wrap; gap: 8px; }
-.ob-open { font-size: 13px; color: var(--cor-violet-3); text-decoration: none; }
-.ob-open:hover { text-decoration: underline; }
-.ob-fold { display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow-y: auto; scrollbar-width: thin; }
-.ob-fold button { width: 100%; display: flex; justify-content: space-between; gap: 10px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: var(--cor-body); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
-.ob-fold button:hover, .ob-fold button:focus-visible { background: rgba(255, 255, 255, 0.05); outline: none; }
-.ob-fold em { font-style: normal; font-size: 12px; color: var(--cor-muted); white-space: nowrap; }
-
-/* ---- PLA-I90-4: the Panel's page: the sentence and the orbits on the left, the column on the right, Pedir at the foot */
+/* ---- the page: the map over the whole width, Pedir at the foot */
 .cor-pbody:has(.ob-panel) { padding: 0; overflow: hidden; }
+.cor:has(.ob-panel) > .cor-aura { display: none; }
 .ob-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ob-panel .cor-pedir { padding: 10px 32px 12px; }
 .ob-main { position: relative; flex: 1; min-height: 0; display: flex; padding: 12px 24px 6px; }
-/* a glyph's target is larger than its drawing (at least 24 px on the page, WCAG 2.5.8) */
-.ob-g::before { content: ""; position: absolute; inset: calc(-12px * var(--ob-k, 1)); border-radius: 50%; }
-
-/* the picked thing's step under way and the next one (the whole list is in the ficha) */
-.ob-nx { margin: 0; display: flex; flex-direction: column; gap: 6px; }
-.ob-nx > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: baseline; gap: 10px; }
-.ob-nx dt { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cor-muted); }
-.ob-nx dd { margin: 0; font-size: 14px; color: var(--cor-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ob-nx .now dt { color: var(--c); }
-.ob-nx .now dd { color: #fff; font-weight: 600; }
-
-/* ---- PLA-I90-5: the map over the whole width. Tools in the top-left corner, «Te toca» as one amber button top right,
-   the zoom bottom right, and a drawer that slides in from the right with a thing's card or «Te toca». */
 .ob-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
-.ob-box { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; border-radius: 22px; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* the map: a faint dot grid that moves and zooms with the orbits, like a chart's paper */
+.ob-box { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; border-radius: 20px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .ob-box.zoomed { cursor: grab; }
 .ob-box.zoomed:active { cursor: grabbing; }
+.ob-view { position: absolute; inset: 0; overflow: hidden; overflow: clip; background-image: radial-gradient(circle, rgba(255, 255, 255, 0.055) 1px, transparent 1.4px); -webkit-mask-image: radial-gradient(ellipse 75% 80% at 50% 50%, #000 55%, transparent 100%); mask-image: radial-gradient(ellipse 75% 80% at 50% 50%, #000 55%, transparent 100%); }
 .ob-cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .ob-cam .ob-sys { transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ob-box:not(.live) .ob-view { transition: background-position 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), background-size 0.55s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .ob-box.live .ob-cam, .ob-box.live .ob-cam .ob-sys { transition: none; }
 .ob-float { position: absolute; z-index: 6; }
 
+/* ---- the controls over the map: one family, the same height and surface */
 .ob-tools { left: 4px; top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 360px; }
-.ob-tool { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--cor-line); background: rgba(10, 9, 16, 0.72); backdrop-filter: blur(10px); color: var(--cor-muted); font: inherit; font-size: 12.5px; cursor: pointer; transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease; }
-.ob-tool:hover:not(:disabled) { color: var(--cor-text); border-color: rgba(255, 255, 255, 0.22); }
-.ob-tool:disabled { cursor: default; opacity: 0.75; }
-.ob-tool[aria-expanded="true"] { color: var(--cor-text); border-color: rgba(255, 255, 255, 0.28); }
+.ob-tool { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--cor-line); background: rgba(12, 11, 18, 0.7); backdrop-filter: blur(12px); color: var(--cor-body); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease; }
+.ob-tool svg { width: 14px; height: 14px; color: var(--cor-muted); }
+.ob-tool:hover { color: var(--cor-text); border-color: var(--cor-line-strong); background: rgba(22, 21, 30, 0.85); }
+.ob-tool[aria-expanded="true"] { color: var(--cor-text); border-color: rgba(255, 255, 255, 0.24); background: rgba(22, 21, 30, 0.9); }
 .ob-tool:focus-visible, .ob-zoom button:focus-visible, .ob-pill:focus-visible, .ob-x:focus-visible, .ob-back:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
-.ob-howto { position: absolute; left: 0; top: 42px; width: 300px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--cor-line); background: rgba(14, 13, 20, 0.96); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); animation: ob-peek 0.18s ease-out; }
-.ob-status { flex-basis: 100%; margin: 2px 0 0; max-width: 340px; font-size: 13px; line-height: 1.45; color: var(--cor-body); }
+.ob-howto { position: absolute; left: 0; top: 42px; width: 300px; padding: 16px 18px; border-radius: 14px; border: 1px solid var(--cor-line-strong); background: rgba(14, 13, 20, 0.97); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); animation: ob-peek 0.16s ease-out; }
+.ob-howto h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--cor-text); }
+.ob-status { flex-basis: 100%; margin: 0; max-width: 320px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--cor-line); background: rgba(12, 11, 18, 0.78); backdrop-filter: blur(12px); font-size: 13px; line-height: 1.45; color: var(--cor-body); }
 
 /* «Te toca»: one amber button; pointing at it lights every glyph that waits on the owner */
-.ob-pill { right: 4px; top: 4px; display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px 0 16px; border-radius: 999px; border: 1px solid rgba(255, 180, 84, 0.45); background: linear-gradient(180deg, rgba(58, 38, 10, 0.92), rgba(28, 19, 8, 0.92)); backdrop-filter: blur(12px); color: #ffe2b8; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 18px -8px rgba(255, 170, 60, 0.4); transition: right 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; animation: ob-pill-in 0.6s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
-.ob-pill:hover { border-color: rgba(255, 190, 100, 0.8); box-shadow: 0 6px 20px -6px rgba(255, 170, 60, 0.55); }
+.ob-pill { right: 4px; top: 4px; display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 6px 0 14px; border-radius: 999px; border: 1px solid rgba(255, 180, 84, 0.38); background: rgba(40, 27, 9, 0.82); backdrop-filter: blur(12px); color: #ffdcab; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: right 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.15s ease, background 0.15s ease; }
+.ob-pill:hover { border-color: rgba(255, 190, 100, 0.7); background: rgba(52, 35, 11, 0.9); }
 .ob-pill[aria-expanded="true"] { border-color: var(--cor-amber); }
-.ob-pill i { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--cor-amber); }
-.ob-pill i::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--cor-amber); animation: ob-halo 2.4s ease-out infinite; }
-.ob-pill b { min-width: 26px; height: 26px; padding: 0 8px; display: grid; place-items: center; border-radius: 999px; background: var(--cor-amber); color: #2a1a04; font-size: 13px; font-weight: 700; }
+.ob-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--cor-amber); box-shadow: 0 0 0 3px rgba(255, 180, 84, 0.18); }
+.ob-pill b { min-width: 26px; height: 26px; padding: 0 8px; display: grid; place-items: center; border-radius: 999px; background: var(--cor-amber); color: #2a1a04; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ob-box.open .ob-pill { right: calc(400px + 20px); }
 
 /* the zoom: − 100 % + */
-.ob-zoom { right: 4px; bottom: 4px; display: flex; align-items: center; padding: 3px; border-radius: 999px; border: 1px solid var(--cor-line); background: rgba(10, 9, 16, 0.72); backdrop-filter: blur(10px); transition: right 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.ob-zoom button { min-width: 32px; height: 30px; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--cor-body); font: inherit; font-size: 17px; line-height: 1; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
-.ob-zoom button.pct { min-width: 58px; font-family: var(--cor-mono); font-size: 11.5px; letter-spacing: 0.04em; color: var(--cor-muted); }
+.ob-zoom { right: 4px; bottom: 4px; display: flex; align-items: center; height: 34px; padding: 2px; border-radius: 999px; border: 1px solid var(--cor-line); background: rgba(12, 11, 18, 0.7); backdrop-filter: blur(12px); transition: right 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease; }
+.ob-zoom button { min-width: 30px; height: 28px; padding: 0 8px; display: grid; place-items: center; border: 0; border-radius: 999px; background: none; color: var(--cor-body); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.ob-zoom button.pct { min-width: 54px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--cor-muted); }
 .ob-zoom button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: var(--cor-text); }
-.ob-zoom button:disabled { color: #4a4a56; cursor: default; }
+.ob-zoom button:disabled { color: #4c4c58; cursor: default; }
 .ob-box.open .ob-zoom { right: calc(400px + 20px); }
 
-/* the drawer */
-.ob-drawer { right: 4px; top: 4px; max-height: calc(100% - 8px); display: flex; flex-direction: column; border-radius: 20px; border: 1px solid var(--cor-line); background: linear-gradient(180deg, rgba(22, 20, 32, 0.9), rgba(10, 10, 14, 0.94)); backdrop-filter: blur(18px); box-shadow: -24px 0 60px -20px rgba(0, 0, 0, 0.85); transform: translateX(calc(100% + 24px)); opacity: 0; visibility: hidden; transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease, visibility 0s linear 0.5s; }
+/* ---- the drawer: a thing's card, or «Te toca» */
+.ob-drawer { right: 4px; top: 4px; max-height: calc(100% - 8px); display: flex; flex-direction: column; border-radius: 18px; border: 1px solid var(--cor-line-strong); background: rgba(14, 13, 20, 0.94); backdrop-filter: blur(20px); box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.8); transform: translateX(calc(100% + 24px)); opacity: 0; visibility: hidden; transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s ease, visibility 0s linear 0.45s; }
 .ob-drawer:not([data-open]) { backdrop-filter: none; }
-.ob-drawer[data-open] { transform: none; opacity: 1; visibility: visible; transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s ease, visibility 0s; }
-.ob-dh { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 12px 0 18px; min-height: 44px; }
-.ob-dh h2 { margin: 0; }
-.ob-x { width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.06); color: var(--cor-body); font-size: 20px; line-height: 1; cursor: pointer; transition: background 0.15s ease; }
-.ob-x:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
-.ob-back { padding: 4px 0; border: 0; background: none; color: var(--cor-amber); font: inherit; font-size: 13px; cursor: pointer; }
-.ob-back:hover { text-decoration: underline; }
-.ob-dbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 8px 10px 12px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; animation: ob-swap 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.ob-drawer .ob-card.pick { border: 0; background: none; box-shadow: none; backdrop-filter: none; padding: 6px 8px; }
+.ob-drawer[data-open] { transform: none; opacity: 1; visibility: visible; transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s ease, visibility 0s; }
+.ob-dh { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 12px 0 20px; min-height: 48px; }
+.ob-dh h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--cor-text); display: flex; align-items: center; gap: 8px; }
+.ob-dh h2 b { min-width: 22px; height: 22px; padding: 0 7px; display: grid; place-items: center; border-radius: 999px; background: rgba(255, 180, 84, 0.16); color: var(--cor-amber); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ob-x { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--cor-muted); cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
+.ob-x svg { width: 16px; height: 16px; }
+.ob-x:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.ob-back { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; color: var(--cor-muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.ob-back:hover { color: var(--cor-text); }
+.ob-back svg { width: 14px; height: 14px; }
+.ob-dbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 6px 12px 14px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; animation: ob-swap 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 12px), transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 12px), transparent 100%); }
 
-/* «Te toca» in the drawer: one card per thing, the lever under its words */
-.ob-tl { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
-.ob-tl li { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 16px; border: 1px solid rgba(255, 180, 84, 0.22); background: linear-gradient(180deg, rgba(48, 32, 10, 0.55), rgba(18, 13, 8, 0.55)); transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease; animation: ob-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 50ms); }
-.ob-tl li.hot, .ob-tl li:hover { border-color: rgba(255, 180, 84, 0.55); background: linear-gradient(180deg, rgba(64, 42, 12, 0.7), rgba(24, 17, 9, 0.7)); }
-.ob-tl .ob-tt { gap: 5px; }
-.ob-tl .ob-tt b { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 16px; line-height: 1.3; }
-.ob-tl .ob-tt > span:last-child { -webkit-line-clamp: 3; line-height: 1.45; }
-.ob-tl .ob-tt .ob-eye { color: #b59a6e; font-size: 10px; }
+/* the picked thing's card */
+.ob-card { margin: 0; display: flex; flex-direction: column; gap: 16px; }
+.ob-card.pick { padding: 4px 8px 2px; }
+.ob-card.hint { padding: 8px; font-size: 13.5px; color: var(--cor-muted); }
+.ob-card header, .ob-card footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ob-card footer { border-top: 1px solid var(--cor-line); padding-top: 12px; }
+.ob-card ul, .ob-card ol { margin: 0; padding: 0; list-style: none; }
+.ob-card h2 { margin: 0; }
+.ob-eye { font-size: 12.5px; font-weight: 500; color: var(--cor-muted); }
+.ob-eye.amber { color: var(--cor-amber); }
+.ob-eye.green { color: var(--cor-green); }
+.ob-head-end { display: inline-flex; align-items: center; gap: 6px; }
+.ob-chip { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--c) 12%, transparent); color: color-mix(in srgb, var(--c) 85%, #fff); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.ob-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.ob-title { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.ob-line { margin: 6px 0 0; font-size: 14px; color: var(--cor-body); line-height: 1.5; }
+.ob-prog { display: flex; flex-direction: column; gap: 8px; }
+.ob-prog .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ob-prog .segs { display: flex; gap: 3px; }
+.ob-prog .segs i { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); }
+.ob-prog .segs i.done { background: var(--cor-green); }
+.ob-prog .segs i.now { background: var(--c); }
+.ob-prog .count { font-size: 12.5px; color: var(--cor-muted); font-variant-numeric: tabular-nums; }
+/* the step under way and the next one (the whole list is in the ficha) */
+.ob-nx { margin: 0; display: flex; flex-direction: column; border-radius: 12px; border: 1px solid var(--cor-line); overflow: hidden; }
+.ob-nx > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 10px 14px; }
+.ob-nx > div + div { border-top: 1px solid var(--cor-line); }
+.ob-nx dt { font-size: 12.5px; color: var(--cor-muted); }
+.ob-nx dd { margin: 0; font-size: 14px; color: var(--cor-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-nx .now { background: rgba(255, 255, 255, 0.025); }
+.ob-nx .now dt { color: color-mix(in srgb, var(--c) 85%, #fff); }
+.ob-nx .now dd { color: #fff; font-weight: 500; }
+.ob-lever { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-open { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--cor-violet-3); text-decoration: none; }
+.ob-open:hover { color: var(--cor-violet-4); }
+.ob-open:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 3px; border-radius: 4px; }
+.ob-fold { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
+.ob-fold button { width: 100%; display: flex; justify-content: space-between; gap: 10px; padding: 9px 10px; border: 0; border-radius: 8px; background: none; color: var(--cor-body); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ob-fold button:hover, .ob-fold button:focus-visible { background: rgba(255, 255, 255, 0.05); outline: none; color: #fff; }
+.ob-fold em { font-style: normal; font-size: 12.5px; color: var(--cor-muted); white-space: nowrap; }
 
-@keyframes ob-swap { from { opacity: 0; transform: translateY(6px); } }
-@keyframes ob-rise { from { opacity: 0; transform: translateY(8px); } }
-@keyframes ob-pill-in { from { opacity: 0; transform: translateY(-6px) scale(0.96); } }
-@media (prefers-reduced-motion: reduce) {
-  .ob-cam, .ob-cam .ob-sys, .ob-drawer, .ob-drawer[data-open], .ob-pill, .ob-zoom { transition: none !important; }
-  .ob-dbody, .ob-tl li, .ob-pill, .ob-pill i::after { animation: none !important; }
-}
-
-/* PLA-I90-5 polish: the map's edges fade instead of cutting a zoomed system; the page's own aura steps aside for the
-   orbits' glow; an empty project points at Pedir. */
-.ob-view { position: absolute; inset: 0; overflow: hidden; overflow: clip; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent), linear-gradient(180deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent), linear-gradient(180deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-composite: intersect; }
-.cor:has(.ob-panel) > .cor-aura { display: none; }
-.ob-empty { left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 420px; text-align: center; font-size: 14px; line-height: 1.5; color: var(--cor-body); pointer-events: none; }
-.ob-empty i { font-style: normal; color: var(--cor-violet-3); animation: ob-nudge 2.2s ease-in-out infinite; }
-@keyframes ob-nudge { 50% { transform: translateY(4px); } }
-@media (prefers-reduced-motion: reduce) { .ob-empty i { animation: none; } }
-
-/* the words of a thing in «Te toca»: its title and what it waits for */
-.ob-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ob-tt b { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.ob-tt span { font-size: 13px; color: #d4c4a2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+/* «Te toca» in the drawer: one card per thing, the lever under its words, Todo's menu in its corner */
+.ob-tl { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.ob-tl li { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; border-radius: 14px; border: 1px solid var(--cor-line); background: rgba(255, 255, 255, 0.025); transition: border-color 0.15s ease, background 0.15s ease; animation: ob-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; animation-delay: calc(var(--i, 0) * 40ms); }
+.ob-tl li.hot, .ob-tl li:hover { border-color: rgba(255, 180, 84, 0.35); background: rgba(255, 180, 84, 0.04); }
+.ob-tl .ob-menu { position: absolute; right: 10px; top: 10px; }
+.ob-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 0 34px 0 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ob-tt .ob-eye { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
+.ob-tt .ob-eye::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cor-amber); }
+.ob-tt b { font-size: 15.5px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ob-tt > span:last-child { font-size: 13.5px; line-height: 1.45; color: var(--cor-body); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.ob-tt:hover b { color: #fff; }
 .ob-tt:focus-visible { outline: 2px solid var(--cor-amber); outline-offset: 4px; border-radius: 6px; }
 
-/* PLA-I90-5: a small window keeps the universe; the drawer rises from the bottom as a sheet over it */
-.ob-box.sheet .ob-drawer { left: 4px; right: 4px; top: auto; bottom: 4px; width: auto; max-height: 64%; border-radius: 20px 20px 16px 16px; transform: translateY(calc(100% + 24px)); box-shadow: 0 -20px 50px -16px rgba(0, 0, 0, 0.85); }
+/* the lever inside the drawer: buttons from the left like the words above them; «Pedir ajuste» opens full width */
+.ob-drawer .cor-palanca { width: 100%; max-width: none; align-items: stretch; }
+.ob-drawer .cor-palanca-btns { flex-wrap: wrap; }
+.ob-drawer .cor-palanca .cor-ajuste { width: auto; }
+.ob-drawer .cor-palanca .cor-state.bad { text-align: left; }
+.ob-drawer .cor-btn { min-height: 40px; border-radius: 10px; }
+/* Todo's menu («⋯») on the drawer's card and on each «Te toca» card: quiet until pointed at */
+.ob-drawer .cor-mando-dots { width: 30px; height: 30px; border-color: transparent; color: var(--cor-muted); }
+.ob-drawer .cor-mando-dots:hover, .ob-drawer .cor-mando-dots[data-state="open"] { border-color: var(--cor-line-strong); background: rgba(255, 255, 255, 0.05); color: var(--cor-text); }
+
+@keyframes ob-swap { from { opacity: 0; transform: translateY(4px); } }
+@keyframes ob-rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* an empty project points at Pedir */
+.ob-empty { left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 420px; text-align: center; font-size: 14px; line-height: 1.5; color: var(--cor-body); pointer-events: none; }
+.ob-empty i { font-style: normal; color: var(--cor-violet-3); }
+
+/* a small window keeps the universe; the drawer rises from the bottom as a sheet over it */
+.ob-box.sheet .ob-drawer { left: 4px; right: 4px; top: auto; bottom: 4px; width: auto; max-height: 66%; border-radius: 20px 20px 16px 16px; transform: translateY(calc(100% + 24px)); box-shadow: 0 -20px 50px -16px rgba(0, 0, 0, 0.85); }
 .ob-box.sheet .ob-drawer[data-open] { transform: none; }
 .ob-box.sheet .ob-drawer::before { content: ""; align-self: center; width: 36px; height: 4px; margin-top: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); }
 .ob-box.sheet.open .ob-pill, .ob-box.sheet.open .ob-zoom { right: 4px; }
@@ -251,24 +236,14 @@
 @media (max-width: 639px) {
   .ob-main { padding: 8px 10px 4px; }
   .ob-panel .cor-pedir { padding: 8px 10px 10px; }
-  .ob-tool { min-height: 30px; padding: 0 10px; font-size: 12px; }
-  .ob-pill { min-height: 36px; padding-left: 12px; font-size: 13px; }
-}
-/* A phone's page scrolls and keeps room for the app's tab bar; the Panel's universe fills exactly that room instead. */
-@media (max-width: 639px) {
+  .ob-tool { height: 32px; padding: 0 12px; font-size: 12.5px; }
+  .ob-pill { height: 34px; padding-left: 12px; font-size: 13px; }
+  /* A phone's page scrolls and keeps room for the app's tab bar; the Panel's universe fills exactly that room. */
   .cor:has(.ob-panel) { height: calc(100svh - var(--cor-shell) - 4.5rem); min-height: 0; overflow: hidden; }
 }
-/* the lever inside the drawer: buttons from the left like the words above them; «Pedir ajuste» opens full width */
-.ob-drawer .cor-palanca { width: 100%; max-width: none; align-items: stretch; }
-.ob-drawer .cor-palanca-btns { flex-wrap: wrap; }
-.ob-drawer .cor-palanca .cor-ajuste { width: auto; }
-.ob-drawer .cor-palanca .cor-state.bad { text-align: left; }
-/* the drawer's words fade under its header and at its foot as they scroll */
-.ob-dbody { -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%); }
-/* PLA-I90-5: Todo's menu («⋯») on the drawer's card and on each «Te toca» card: quiet until pointed at */
-.ob-head-end { display: inline-flex; align-items: center; gap: 8px; }
-.ob-drawer .cor-mando-dots { width: 30px; height: 30px; border-color: transparent; color: var(--cor-muted); }
-.ob-drawer .cor-mando-dots:hover, .ob-drawer .cor-mando-dots[data-state="open"] { border-color: rgba(139, 92, 246, 0.55); color: var(--cor-violet-4); }
-.ob-tl li { position: relative; }
-.ob-tl .ob-menu { position: absolute; right: 10px; top: 8px; }
-.ob-tl .ob-tt { padding-right: 34px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-sys *, .ob-sys, .ob-sys *::after, .ob-sys *::before { animation: none !important; transition: none !important; }
+  .ob-cam, .ob-cam .ob-sys, .ob-view, .ob-drawer, .ob-drawer[data-open], .ob-pill, .ob-zoom { transition: none !important; }
+  .ob-howto, .ob-gl.peek, .ob-dbody, .ob-tl li { animation: none !important; }
+}

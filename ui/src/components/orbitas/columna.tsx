@@ -98,7 +98,8 @@ export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punt
   const nowStep = p.pasos.find((x) => x.s === "now") ?? null;
   const nextStep = p.pasos.find((x) => x.s === "next") ?? null;
   // What waits on the owner or is stopped carries its lever in the card.
-  const lever = c.palanca && (p.estado === "stopped" || p.estado === "owner") ? actOf?.(c, false) : null;
+  // It is the card's one decision, so its first button is the screen's white one.
+  const lever = c.palanca && (p.estado === "stopped" || p.estado === "owner") ? actOf?.(c, true) : null;
   return (
     <section className="ob-card pick" aria-labelledby="ob-pick-h">
       <header>
@@ -114,12 +115,15 @@ export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punt
       </div>
       {p.total > 1 && (
         <div className="ob-prog">
+          <div className="top">
+            <span className="ob-eye">{w.stepsTitle}</span>
+            <span className="count">{w.ofSteps(p.done, p.total)}</span>
+          </div>
           <div className="segs" aria-hidden="true">
             {p.pasos.map((s, i) => (
               <i key={i} className={s.s} style={s.s === "now" ? chip : undefined} />
             ))}
           </div>
-          <span className="ob-eye dim">{w.ofSteps(p.done, p.total)}</span>
         </div>
       )}
       {p.total > 1 && (nowStep || nextStep) && (
@@ -140,7 +144,7 @@ export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punt
       )}
       {lever && <div className="ob-lever">{lever}</div>}
       <footer>
-        {p.movedAt ? <span className="ob-eye dim">{w.moved(ago(p.movedAt, now))}</span> : <span />}
+        {p.movedAt ? <span className="ob-eye">{w.moved(ago(p.movedAt, now))}</span> : <span />}
         <Link to={links.open(c)} className="ob-open">
           {w.open} →
         </Link>

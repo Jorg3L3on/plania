@@ -14,8 +14,9 @@ import { words } from "@/lib/i18n";
 import { orbitasOf } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { Picked, TocaLista } from "../orbitas/columna";
-import { Leyenda, OWNER_HOT, REST_NAMES, STAGE, Sistema, placeOf, useBox } from "../orbitas/sistema";
+import { Leyenda, OWNER_HOT, Sistema, placeOf, stageFor, useBox, type Stage } from "../orbitas/sistema";
 import { useFicha } from "./listas";
+import { ArrowLeft, CircleHelp, X } from "lucide-react";
 
 export type PanelLinks = {
   /** A door of the project (the list, Hecho, Equipo, Máquinas, Despliegue). */
@@ -35,22 +36,21 @@ const markOf = (p: OrgProject): string =>
     p.tablero?.done_initiatives?.length ?? 0,
   ].join("|");
 
-/** Where «Nombres» is remembered on this device. */
-const NAMES_KEY = "plania.orbitas.nombres";
 /** The drawer's width and the room it takes from the orbits when it is open, in px. */
 const DRAWER_W = 400;
 const DRAWER_ROOM = DRAWER_W + 24;
 /** Below this width of the map the drawer is a sheet from the bottom. */
 const SHEET_W = 760;
-/** How far the orbits zoom in, and from which zoom every name shows. */
+/** How far the orbits zoom in. */
 const Z_MAX = 3;
-const Z_NAMES = 1.5;
+/** The dot grid under the orbits, in stage px: it zooms and moves with them. */
+const GRID = 28;
 /** The value of sel= that opens «Te toca» in the drawer. */
 const TOCA = "_toca";
 
 /** The camera over the orbits: a zoom (1 = the whole system fits) and a pan, in px on the page. */
 type Cam = { z: number; x: number; y: number };
-type Geo = { fit: number; aw: number; ah: number };
+type Geo = { fit: number; aw: number; ah: number; st: Stage };
 const FIT: Cam = { z: 1, x: 0, y: 0 };
 /** Keep the zoom in range and the system on screen: at 1 it is centred; zoomed in, it can move until its edge reaches
  *  the middle of the view, no further. */
@@ -58,14 +58,14 @@ function clampCam(c: Cam, g: Geo): Cam {
   const z = Math.min(Z_MAX, Math.max(1, c.z));
   if (z < 1.001) return FIT;
   const s = g.fit * z;
-  const mx = Math.max(0, (STAGE.w * s - g.aw) / 2 + g.aw / 3);
-  const my = Math.max(0, (STAGE.h * s - g.ah) / 2 + g.ah / 3);
+  const mx = Math.max(0, (g.st.w * s - g.aw) / 2 + g.aw / 3);
+  const my = Math.max(0, (g.st.h * s - g.ah) / 2 + g.ah / 3);
   return { z, x: Math.max(-mx, Math.min(mx, c.x)), y: Math.max(-my, Math.min(my, c.y)) };
 }
 /** Where the stage's top-left corner goes for a camera. */
 const originOf = (c: Cam, g: Geo) => {
   const s = g.fit * c.z;
-  return { s, tx: g.aw / 2 - STAGE.cx * s + c.x, ty: g.ah / 2 - STAGE.cy * s + c.y };
+  return { s, tx: g.aw / 2 - g.st.cx * s + c.x, ty: g.ah / 2 - g.st.cy * s + c.y };
 };
 /** Zoom to `z` keeping the stage point under (mx, my) where it is. */
 function zoomAt(c: Cam, z: number, mx: number, my: number, g: Geo): Cam {
@@ -74,7 +74,7 @@ function zoomAt(c: Cam, z: number, mx: number, my: number, g: Geo): Cam {
   const sy = (my - ty) / s;
   const nz = Math.min(Z_MAX, Math.max(1, z));
   const ns = g.fit * nz;
-  return clampCam({ z: nz, x: mx - sx * ns - (g.aw / 2 - STAGE.cx * ns), y: my - sy * ns - (g.ah / 2 - STAGE.cy * ns) }, g);
+  return clampCam({ z: nz, x: mx - sx * ns - (g.aw / 2 - g.st.cx * ns), y: my - sy * ns - (g.ah / 2 - g.st.cy * ns) }, g);
 }
 
 export const Panel = ({
@@ -161,18 +161,8 @@ export const Panel = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked]);
 
-  // The glyph lit by the pointer here or from «Te toca»; and «Nombres», remembered on this device.
+  // The glyph lit by the pointer here or from «Te toca».
   const [hot, setHot] = useState<string | null>(null);
-  const [allNames, setAllNames] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(NAMES_KEY) === "1");
-  const toggleNames = () =>
-    setAllNames((v) => {
-      try {
-        localStorage.setItem(NAMES_KEY, v ? "0" : "1");
-      } catch {
-        // A browser that refuses storage keeps the choice for this visit only.
-      }
-      return !v;
-    });
 
   // The map takes the whole width; an open drawer takes its room from the right and the system slides over.
   const [boxEl, boxRef] = useState<HTMLElement | null>(null);
@@ -184,8 +174,10 @@ export const Panel = ({
   const aw = Math.max(160, box.w - (open && !sheet ? DRAWER_ROOM : 0));
   const ah = Math.max(160, box.h);
   const pad = sheet ? 8 : 40;
-  const fit = Math.max(0.3, Math.min((aw - pad) / STAGE.w, (ah - 24) / STAGE.h));
-  const geo: Geo = { fit, aw, ah };
+  // The rings' shape follows the whole map, not the room the drawer leaves, so opening it does not reshape them.
+  const st = useMemo(() => stageFor((box.w - pad) / Math.max(160, box.h - 24)), [box.w, box.h, pad]);
+  const fit = Math.max(0.3, Math.min((aw - pad) / st.w, (ah - 24) / st.h));
+  const geo: Geo = { fit, aw, ah, st };
   const geoRef = useRef(geo);
   geoRef.current = geo;
   const [cam, setCamRaw] = useState<Cam>(FIT);
@@ -219,7 +211,7 @@ export const Panel = ({
     if (!selected || c.z < 1.001) return;
     const pt = o.byId.get(selected);
     if (!pt) return;
-    const [px, py] = placeOf(pt);
+    const [px, py] = placeOf(pt, st);
     const m = 48 + pt.size * scale;
     const sx = tx + px * scale;
     const sy = ty + py * scale;
@@ -377,17 +369,13 @@ export const Panel = ({
           <div className="ob-float ob-tools">
             {o.counts.total > 0 && (
               <button type="button" className="ob-tool" aria-expanded={howTo} aria-controls="ob-howto" onClick={() => setHowTo((v) => !v)} data-control="orbitas-leyenda">
+                <CircleHelp aria-hidden="true" />
                 {w.howTo}
-              </button>
-            )}
-            {o.puntos.length > REST_NAMES && (
-              <button type="button" className="ob-tool ob-names" aria-pressed={allNames || c.z >= Z_NAMES} disabled={c.z >= Z_NAMES} title={w.namesHint} onClick={toggleNames} data-control="orbitas-nombres">
-                <i aria-hidden="true" />
-                {w.names}
               </button>
             )}
             {howTo && (
               <div id="ob-howto" className="ob-howto">
+                <h2>{w.legendName}</h2>
                 <Leyenda />
               </div>
             )}
@@ -420,9 +408,9 @@ export const Panel = ({
             </button>
           )}
 
-          <div className="ob-view">
+          <div className="ob-view" style={{ backgroundSize: `${GRID * scale}px ${GRID * scale}px`, backgroundPosition: `${tx}px ${ty}px` }}>
             <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty}px)` }}>
-              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} allNames={allNames || c.z >= Z_NAMES} />
+              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} g={st} />
             </div>
           </div>
 
@@ -449,16 +437,20 @@ export const Panel = ({
           <aside id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={sheet ? undefined : { width: DRAWER_W }}>
             <header className="ob-dh">
               {mode === "toca" ? (
-                <h2 className="ob-eye amber">{w.toca(o.toca.length)}</h2>
+                <h2>
+                  {w.tocaPill}
+                  <b>{o.toca.length}</b>
+                </h2>
               ) : o.toca.length > 0 && picked?.estado === "owner" ? (
                 <button type="button" className="ob-back" onClick={() => onSelect(TOCA)} data-control="orbitas-volver-toca">
-                  ← {w.backToca(o.toca.length)}
+                  <ArrowLeft aria-hidden="true" />
+                  {w.backToca(o.toca.length)}
                 </button>
               ) : (
                 <span />
               )}
               <button type="button" className="ob-x" aria-label={w.close} title={w.close} onClick={() => onSelect(null)} data-control="orbitas-cerrar">
-                ×
+                <X aria-hidden="true" />
               </button>
             </header>
             <div className="ob-dbody" ref={bodyRef} key={mode === "toca" ? TOCA : (selected ?? "")}>

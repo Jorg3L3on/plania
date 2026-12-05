@@ -78,8 +78,8 @@ export type OrbitasOpts = { now: number; paused: boolean; language?: Language };
 export const RING_CAP = 6;
 /** Room between two glyphs on a ring beyond their own radii, so their names fit under them. */
 export const GAP = 36;
-const SIZE_MIN = 28;
-const SIZE_MAX = 60;
+const SIZE_MIN = 26;
+const SIZE_MAX = 52;
 const DAY = 86_400_000;
 /** The idea stops in order, as `Hilo.idea` counts them. */
 const IDEA_STAGES = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"] as const;
@@ -334,7 +334,7 @@ export function edgeOf(pasos: Paso[], size: number, stroke: number): Record<Paso
 /** The shape at a glyph's centre. */
 export function corePath(forma: Forma, size: number): string {
   const c = size / 2;
-  const k = size * 0.19;
+  const k = size * 0.14;
   if (forma === "step") return `M${f(c)} ${f(c - k * 1.15)} L${f(c + k * 1.15)} ${f(c)} L${f(c)} ${f(c + k * 1.15)} L${f(c - k * 1.15)} ${f(c)} Z`;
   if (forma === "new") {
     const q = k * 1.5;
