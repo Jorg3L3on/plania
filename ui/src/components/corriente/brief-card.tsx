@@ -34,6 +34,7 @@ import { hhmm, type Light, type Local } from "@/lib/brief-delta";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { BRIEF_CARD_WORDS } from "@/lib/brief-card-words";
 import { Btn, Logo } from "./parts";
+import { PlannedIdea } from "./plan-card";
 
 /** The card's place when nothing is in hand: loading, no brief yet, off, could not read. */
 export function EmptyHand({ state, onRetry, line, language }: { state: "loading" | "empty" | "off" | "failed" | "brief"; onRetry?: () => void; line?: string; language?: Language }) {
@@ -367,12 +368,16 @@ function Card(p: CardProps & { light: Light; station: Station }) {
     const plan = cd.kind === "idea" ? p.plans.get(cd.idea.code) : undefined;
     return (
       <>
-        {(st.line || plan) && (
-          <p className="cor-text" data-brief="outcome">
-            {plan ? t.planLine(planLine(plan)) : st.line}
-          </p>
+        {plan ? (
+          <PlannedIdea plan={plan} language={language} readOnly={p.readOnly} fallback={t.planLine(planLine(plan))} links={p.links} />
+        ) : (
+          st.line && (
+            <p className="cor-text" data-brief="outcome">
+              {st.line}
+            </p>
+          )
         )}
-        {!p.readOnly && st.undo && st.actionId && (
+        {!p.readOnly && st.undo && st.actionId && !plan?.result && (
           <div className="cor-bf-row">
             <Btn kind="secondary" disabled={acting} onClick={() => void p.onUndo(st.actionId!, cd.id)} data-undo={cd.id}>
               {d.undo} <kbd>Z</kbd>
