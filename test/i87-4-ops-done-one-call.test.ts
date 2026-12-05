@@ -10,6 +10,7 @@ useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
 const writes = await import("../src/mcp/writes.js");
 const { runBatch } = await import("../src/mcp/batch.js");
+const { addResult } = await import("../src/mcp/evidence.js");
 const { ToolError } = await import("../src/mcp/errors.js");
 
 const A = { actor: { agent: "claude", session_id: "s-i87-4", machine: "test-mac" } };
@@ -84,6 +85,30 @@ test("#3b without fitting evidence it is EVIDENCE_REQUIRED (a grep is not ops ev
   assert.equal(e.code, "EVIDENCE_REQUIRED");
   const e2 = await refusal(runBatch(db, { project: "zigzag", ops: [{ op: "add_result", key, kind: "grep", verdict: "pass", cite: "found it" }, { op: "set_task", key, status: "Done" }] }, A));
   assert.equal(failed(e2).error, "EVIDENCE_REQUIRED");
+  assert.equal((await row(key)).status, "Ready");
+});
+
+test("#3d a pass from before a reopen does not count, a research doc alone does not close it, and a blocker holds it", async () => {
+  const key = await step("ops");
+  await addResult(db, { project: "zigzag", key, kind: "verify", verdict: "pass", cite: "old run" } as never, A);
+  await raw.query(`update results set created_at = now() - interval '1 day' where task_id = (select id from tasks where key = $1)`, [key]);
+  await raw.query(`update tasks set status_changed_at = now() - interval '1 hour' where key = $1`, [key]);
+  await raw.query(`update checks set done = true where task_id = (select id from tasks where key = $1)`, [key]);
+  const version = (await raw.query(`select version from tasks where key = $1`, [key])).rows[0].version as number;
+  assert.equal((await refusal(writes.setTask(db, { project: "zigzag", key, status: "Done", version }, A))).code, "EVIDENCE_REQUIRED");
+  const blocked = await step("ops");
+  const first = await step("code");
+  await raw.query(`insert into task_blockers (task_id, blocker_id) select b.id, f.id from tasks b, tasks f where b.key = $1 and f.key = $2`, [blocked, first]);
+  assert.equal(failed(await refusal(closeInOneCall(blocked, "verify"))).error, "STEP_BLOCKED");
+  assert.equal((await row(blocked)).status, "Ready");
+});
+
+test("#3e a code step relabelled ops in its own Done call is still a code step", async () => {
+  const key = await step("code");
+  await raw.query(`update checks set done = true where task_id = (select id from tasks where key = $1)`, [key]);
+  await addResult(db, { project: "zigzag", key, kind: "verify", verdict: "pass", cite: "x" } as never, A);
+  const e = await refusal(writes.setTask(db, { project: "zigzag", key, status: "Done", work_type: "ops", version: 1 } as never, A));
+  assert.equal(e.code, "INVALID_TRANSITION");
   assert.equal((await row(key)).status, "Ready");
 });
 

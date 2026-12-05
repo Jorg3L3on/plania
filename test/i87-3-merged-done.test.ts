@@ -108,6 +108,14 @@ test("#1b Merged by hand on the same kind of step needs no ci result either", as
   assert.equal(await state(key), "Merged");
 });
 
+test("#1c the same inside a batch (its result and Done in one call)", async () => {
+  const { key, n, version } = await inReview();
+  writes.setMergeReader(reader({ [`/repos/${REPO}/pulls/${n}`]: { status: 200, body: prBody(n, true) } }));
+  const { runBatch } = await import("../src/mcp/batch.js");
+  await runBatch(db, { project: "micasa", ops: [{ op: "note", key, text: "cerrando" }, { op: "set_task", key, status: "Done", version }] }, A);
+  assert.equal(await state(key), "Done");
+});
+
 test("#2 the PR is not merged: today's refusal, saying so, and nothing moves", async () => {
   const { key, n, version } = await inReview();
   writes.setMergeReader(reader({ [`/repos/${REPO}/pulls/${n}`]: { status: 200, body: prBody(n, false) } }));

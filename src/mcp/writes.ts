@@ -501,7 +501,8 @@ const NEEDS_PR = ["Done", "Merged", "Released"];
 
 function assertPrUrl(t: Task, to: string, prUrl: string | null, input: SetTaskInput): void {
   if (t.kind !== "ticket" || !NEEDS_PR.includes(to) || to === t.status) return;
-  if ((input.work_type ?? t.workType ?? "code") !== "code" || prUrl?.trim() || input.no_pr_reason?.trim()) return;
+  // PLA-I87-4: Done is held to the stored type (see assertTransition's call).
+  if (((to === ST.done ? t.workType : (input.work_type ?? t.workType)) ?? "code") !== "code" || prUrl?.trim() || input.no_pr_reason?.trim()) return;
   throw new ToolError("TASK_MISSING_PR_URL", { key: t.key, to, hint: "pass pr_url (the PR that shipped it), or no_pr_reason when the work had none" });
 }
 
@@ -614,15 +615,21 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     logged = assertTransition(t.kind, t.status, input.status, {
       human: ctx.human,
       via: ctx.system ? "system" : "set_task",
-      workType: input.work_type ?? t.workType,
+      // PLA-I87-4: Done reads the type the ticket has, not one sent in the same call (a code step relabelled ops in its
+      // own Done call would close with no PR and no merge).
+      workType: input.status === ST.done ? t.workType : (input.work_type ?? t.workType),
       reason: input.reason,
       delegated: !!delegated,
     });
     // PLA-I87-4: an ops or research step closed straight from Backlog, Ready or In progress carries the same proof In review
     // would have asked for (a fitting pass; for research any result or a doc).
-    const workType = input.work_type ?? t.workType ?? "code";
+    // The evidence must be newer than the step's last move into the status it is in (a pass from before a reopen does not
+    // count; for research a result, not a doc that may predate the work), and its blockers must hold, as claim asks.
+    const workType = t.workType ?? "code";
     if (input.status === ST.done && t.kind === "ticket" && (workType === "ops" || workType === "research") && ([ST.backlog, ST.ready, ST.inProgress] as string[]).includes(t.status) && !ctx.human && !ctx.system) {
-      await assertReviewEvidence(tx, { ...t, workType }, hasDoc);
+      const blockers = await unsatisfiedBlockers(tx, t);
+      if (blockers.length) throw new ToolError("STEP_BLOCKED", { blocked_by: blockers });
+      await assertReviewEvidence(tx, { ...t, claimedAt: t.claimedAt ?? t.statusChangedAt ?? t.createdAt }, async () => false);
     }
     if (input.status === "In review" && t.kind === "ticket" && t.status !== "In review" && !ctx.human && !ctx.system) {
       await assertReviewEvidence(tx, t, hasDoc);
@@ -904,10 +911,10 @@ export function setMergeReader(deps: GithubDeps | null): void {
   mergeReader = deps;
 }
 const CODE_LIKE = ["code", "bug", "debt"];
-async function followMergeFirst(db: Db, p: Project, input: SetTaskInput, ctx: Ctx): Promise<{ read: MergeRead; version: number; after: number } | null> {
+export async function followMergeFirst(db: Db, p: Project, input: SetTaskInput, ctx: Ctx): Promise<{ read: MergeRead; version: number; after: number } | null> {
   if (!mergeReader || ctx.human || ctx.system || (input.status !== ST.merged && input.status !== ST.done)) return null;
   const t = await findTask(db, p.id, input.key);
-  if (!t || t.kind !== "ticket" || t.status !== ST.inReview || !CODE_LIKE.includes(input.work_type ?? t.workType ?? "code")) return null;
+  if (!t || t.kind !== "ticket" || t.status !== ST.inReview || !CODE_LIKE.includes(t.workType ?? "code")) return null;
   const { followMerge } = await import("../jobs/github.js");
   const read = await followMerge(db, p, t.key, mergeReader).catch((e: unknown): MergeRead => ({ state: "unreadable", why: e instanceof Error ? e.message : String(e) }));
   const after = read.state === "merged" ? ((await findTask(db, p.id, t.key))?.version ?? t.version) : t.version;
@@ -967,6 +974,8 @@ export type ClaimInput = {
   ttl_minutes?: number;
   workspace?: Workspace;
   release_to?: "Ready" | "Backlog";
+  /** PLA-I87-5: take over a live lease the caller's own earlier session holds. */
+  take_over?: boolean;
 };
 
 // claim: take the ticket (In progress) for ttl minutes; claiming it again from the same session extends it.
@@ -994,9 +1003,15 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
   }
 
   // PLA-I87-5: the same agent on the same machine, back in a new session (a context reset, a new chat, a restart), takes
-  // its own lease over instead of waiting it out; the old session is named in claim.taken_over and fenced off.
-  const takenFrom = owner && !mine && action === "claim" && (await sameHolder(tx, t.id, owner, ctx)) ? owner : null;
-  if (owner && !mine && !takenFrom) throw held();
+  // its own lease over instead of waiting it out; the old session is named in claim.taken_over and fenced off. It asks
+  // with take_over: a parallel session of the same agent (another window, a subagent) may still be working, and is not
+  // fenced by accident. Without it, CLAIM_HELD says your_earlier_session.
+  const yours = !!owner && !mine && action === "claim" && (await sameHolder(tx, t.id, owner, ctx));
+  const takenFrom = yours && input.take_over ? owner : null;
+  if (owner && !mine && !takenFrom) {
+    if (yours) throw new ToolError("CLAIM_HELD", { owner, lease_until: iso(t.leaseUntil), workspace: t.workspace, your_earlier_session: true, hint: "claim again with take_over: true if that session is gone" });
+    throw held();
+  }
 
   if (mine) {
     // Heartbeat, or a repeated claim: extend the lease without bumping the version.

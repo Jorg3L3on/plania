@@ -713,7 +713,10 @@ export async function withdrawDeployCards(db: Db, p: Project): Promise<number> {
 // The poller may be up to a minute behind the owner's merge, and a wake in that minute started a run on shipped work.
 // A merged PR is stored and followed here (mergeLateReviews); true when the step is Merged after it.
 export async function followMergeNow(db: Db, p: Project, key: string, deps: GithubDeps): Promise<boolean> {
-  return (await followMerge(db, p, key, deps)).state === "merged";
+  const read = await followMerge(db, p, key, deps);
+  // The watchdog used to log a failed GitHub read from the throw; the read now says it instead of throwing.
+  if (read.state === "unreadable" && read.number !== undefined) console.error(`[jobs] merge read ${p.slug} ${key}: ${read.why}`);
+  return read.state === "merged";
 }
 
 // PLA-I87-3: the same read, saying why the step did not move: no PR to read, GitHub could not be read (no repo, no

@@ -657,7 +657,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       description: [
         "Open a ticket in one call: claim on key (In progress, your lease) plus get_context for the workspace. The reply is get_context's shape (initiative, tickets, my_claims, pinned_decisions, open_questions, approvals, footprint, audit findings on your tickets, requests) with key, status, version, claim, workspace and, when the ticket was handed to you, handoff (the previous session's note and head_sha).",
         "workspace {worktree_path, branch}: a phase defaults to its initiative's integration branch (one PR per initiative); a branch another live initiative owns is BRANCH_IN_USE; names follow the project's branch_pattern.",
-        "Errors are claim's: CLAIM_HELD (pick another), NOT_CLAIMABLE (status or an unsatisfied blocker), HANDOFF_HELD. A lease your own earlier session holds (same agent token, or same agent on the same machine) is taken over, logged as claim.taken_over. warnings name other live claims on overlapping areas.",
+        "Errors are claim's: CLAIM_HELD (pick another), NOT_CLAIMABLE (status or an unsatisfied blocker), HANDOFF_HELD. A lease your own earlier session holds (same agent token, or same agent on the same machine) says your_earlier_session: start again with take_over true to take it. warnings name other live claims on overlapping areas.",
         `The lease lasts ttl_minutes (default ${TTL.default}): send claim action heartbeat (key "*" for all yours) before it runs out. Calling start again on a ticket you hold extends it.`,
       ].join(" "),
       inputSchema: {
@@ -669,6 +669,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         workspace: workspace.optional(),
         ttl_minutes: z.number().int().optional(),
         since_cursor: z.number().int().min(0).optional().describe("Events after this cursor that touch these tickets"),
+        take_over: z.boolean().optional().describe("Take over a live lease your own earlier session holds (same agent token, or same agent on the same machine); logged as claim.taken_over, the old session is fenced. Never for a session still working"),
       },
       annotations: write,
     },
@@ -861,7 +862,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         `Lease a ticket so no other session works on it. action claim (default): status becomes In progress, owned by your session_id for ttl_minutes (default ${TTL.default}, ${TTL.min}-${TTL.max}).`,
         "Claiming a ticket you already hold extends it. heartbeat: extend your lease while you work; send it before it runs out. heartbeat with key \"*\" extends every lease your session holds in the project in one call (reply: extended keys), and logs nothing.",
         "release: give it back; In progress goes to release_to (default Ready). Moving the ticket to any other status also releases it.",
-        "Errors: CLAIM_HELD (someone else holds a live lease; owner and workspace say who and where). A live lease of your own earlier session (same agent token, or the same agent on the same machine without one) is taken over instead: claim.taken_over names the old session, which is fenced. Other errors: NOT_CLAIMABLE (status, or unsatisfied blocked_by), LEASE_EXPIRED (heartbeat after your lease ran out: claim again).",
+        "Errors: CLAIM_HELD (someone else holds a live lease; owner and workspace say who and where). When the holder is your own earlier session (same agent token, or the same agent on the same machine without one) the error says your_earlier_session: claim again with take_over true and the lease is yours (claim.taken_over names the old session, which is fenced). Other errors: NOT_CLAIMABLE (status, or unsatisfied blocked_by), LEASE_EXPIRED (heartbeat after your lease ran out: claim again).",
         "An expired lease is free: anyone may claim it. Pass workspace so others know where the code is checked out: a phase defaults to its initiative's integration branch (one PR per initiative), a branch another live initiative owns is BRANCH_IN_USE, names follow the project's branch_pattern.",
         "warnings name other live claims on overlapping areas, and the handoff note when the ticket was handed to you. start does claim and get_context in one call.",
       ].join(" "),
@@ -875,6 +876,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         ttl_minutes: z.number().int().optional(),
         workspace: workspace.optional(),
         release_to: z.enum(["Ready", "Backlog"]).optional(),
+        take_over: z.boolean().optional().describe("Take over a live lease your own earlier session holds (same agent token, or same agent on the same machine); logged as claim.taken_over, the old session is fenced. Never for a session still working"),
       },
       annotations: write,
     },

@@ -41,7 +41,8 @@ import { onWakesOn, wakesOn } from "../install-state.js";
 export function startJobs(opts: { every?: Partial<Record<string, number>>; log?: (line: string) => void } = {}): () => void {
   const log = opts.log ?? ((line: string) => console.log(line));
   // PLA-I87-3: set_task asks GitHub whether an In review step's PR merged, with the poller's own reader.
-  setMergeReader({ fetch: (url, init) => fetch(url, init) });
+  // An agent's set_task waits on it, so it gives up after 8 s (GitHub unreadable: the usual rule answers).
+  setMergeReader({ fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8_000) }) });
   const timers: NodeJS.Timeout[] = [];
   const schedule = (job: Job) => {
     const interval = opts.every?.[job.name] ?? job.intervalMs;

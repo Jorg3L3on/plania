@@ -67,11 +67,21 @@ export function personalFolderDenyRules(home: string, folders: readonly string[]
     return [
       { rule: `Read(${rulePath(p)}/**)`, does: "read-personal", example: { tool: "Read", command: `${p}/propuesta.pdf` } },
       bash(`*${p}*`, "read-personal", `find ${p} -name '*.pdf'`),
-      ...(tilde ? [bash(`*$HOME/${f}*`, "read-personal", `ls $HOME/${f}`)] : []),
+      ...(tilde ? [bash(`*$HOME/${f}*`, "read-personal", `ls $HOME/${f}`), bash(`*\${HOME}/${f}*`, "read-personal", `ls \${HOME}/${f}`)] : []),
     ];
   });
-  if (!tilde || folders.length < PERSONAL_FOLDERS.length) return rules;
-  return [...rules, bash("mdfind*", "search-mac", "mdfind propuesta"), bash("find ~ *", "search-mac", "find ~ -name '*.pdf'"), bash("find $HOME *", "search-mac", "find $HOME -iname propuesta*")];
+  if (!tilde) return [...rules, bash(`find ${home} *`, "search-mac", `find ${home} -name '*.pdf'`), bash(`find ${home}/ *`, "search-mac", `find ${home}/ -name '*.pdf'`)];
+  if (folders.length < PERSONAL_FOLDERS.length) return rules;
+  return [
+    ...rules,
+    bash("mdfind*", "search-mac", "mdfind propuesta"),
+    bash("find / *", "search-mac", "find / -name '*.pdf'"),
+    bash("find ~ *", "search-mac", "find ~ -name '*.pdf'"),
+    bash("find ~/ *", "search-mac", "find ~/ -name '*.pdf'"),
+    bash("find $HOME *", "search-mac", "find $HOME -iname propuesta*"),
+    bash("find $HOME/ *", "search-mac", "find $HOME/ -iname propuesta*"),
+    bash('find "$HOME"*', "search-mac", 'find "$HOME" -iname propuesta*'),
+  ];
 }
 
 /** PLA-I87-6: a run's personal-folder rules, for its real home. A folder that holds one of keep (the project's repo, the
