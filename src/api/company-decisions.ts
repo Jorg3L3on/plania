@@ -256,7 +256,14 @@ export type DecisionRelease = {
   alerts?: { critical: number; high: number; url: string };
   // PLA-I82-29: the project releases by branch: nothing deploys, Publicar updates `into`.
   by_branch?: boolean;
+  // PLA-272: changes that also ship but no ticket above says (a PR merged outside Plania, a commit pushed straight to
+  // the branch). reviewed false: no Plania task owns it, nobody reviewed it here. The count is tickets + these.
+  extra?: { title: string; reviewed: boolean }[];
 };
+
+/** PLA-272: what Publicar counts: the tickets plus every change ahead they do not already say. */
+export const releaseExtra = (plan: Pick<ReleasePlan, "changes">): { title: string; reviewed: boolean }[] =>
+  (plan.changes ?? []).filter((c) => !c.listed).map((c) => ({ title: c.title, reviewed: c.ticket !== null }));
 export type Decision = {
   id: string;
   project: string | null;
@@ -770,7 +777,8 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
         });
       } else if (it.kind === "release") {
         const plan = it.target as unknown as ReleasePlan;
-        const n = plan.tickets.length;
+        const extra = releaseExtra(plan);
+        const n = plan.tickets.length + extra.length;
         out.push({
           ...NO_EVIDENCE,
           id: `r-${p.slug}`,
@@ -795,6 +803,7 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
             open_checks: plan.open_checks,
             ...releaseMigrations(p, plan),
             ...(plan.by_branch ? { by_branch: true } : {}),
+            ...(extra.length ? { extra } : {}),
             before: plan.before.length,
             ...(plan.alerts ? { alerts: plan.alerts } : {}),
             ...(await releaseReel(db, p.id, p.slug, plan.tickets).then((reel) => (reel.length ? { reel } : {}))),

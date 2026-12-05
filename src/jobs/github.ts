@@ -10,7 +10,7 @@ import { DRIFT_STATUSES } from "../mcp/audit.js";
 import { touchBranch } from "../mcp/branches.js";
 import { addResult } from "../mcp/evidence.js";
 import { findProject, findTask, prRowOf } from "../mcp/queries.js";
-import { compareKey, migrationFiles, releaseCompareOf, releasePlan, type ReleaseCompare } from "../mcp/release-plan.js";
+import { compareChanges, compareKey, migrationFiles, releaseCompareOf, releasePlan, type ReleaseCompare } from "../mcp/release-plan.js";
 import { recordRelease } from "../mcp/releases.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { setEnv } from "../mcp/env.js";
@@ -66,7 +66,7 @@ type Review = { id: number; state: string; submitted_at?: string | null };
 // Reviews that ask Taller for something. An approval needs no wake.
 const REVIEW_WAKES = ["CHANGES_REQUESTED", "COMMENTED"];
 type Branch = { name: string; commit: { sha: string } };
-type Compare = { status: "ahead" | "behind" | "identical" | "diverged"; ahead_by?: number; behind_by?: number; commits?: { sha: string }[]; files?: { filename: string; status: string }[] };
+type Compare = { status: "ahead" | "behind" | "identical" | "diverged"; ahead_by?: number; behind_by?: number; commits?: { sha: string; commit?: { message?: string }; parents?: { sha: string }[] }[]; files?: { filename: string; status: string }[] };
 
 export type GithubDeps = {
   fetch: Fetch;
@@ -553,9 +553,10 @@ async function pollRelease(db: Db, p: Project, deps: GithubDeps, token: string, 
   if (!fromHead || !intoHead) return 0;
   const prev = await releaseCompareOf(db, p.id);
   const key = compareKey(fromHead, intoHead);
-  if (prev?.key === key) return 0;
+  // PLA-272: a compare cached before changes were kept is read once more, so Publicar can list every change ahead.
+  if (prev?.key === key && prev.changes) return 0;
   let next: ReleaseCompare;
-  if (fromHead === intoHead) next = { key, from_head: fromHead, into_head: intoHead, ahead: 0, behind_by: 0, status: "identical", contains: true, commits: [] };
+  if (fromHead === intoHead) next = { key, from_head: fromHead, into_head: intoHead, ahead: 0, behind_by: 0, status: "identical", contains: true, commits: [], changes: [] };
   else {
     const res = await gh(deps, token, `/repos/${repo}/compare/${intoHead}...${fromHead}`);
     if (res.status !== 200) return 0;
@@ -573,6 +574,8 @@ async function pollRelease(db: Db, p: Project, deps: GithubDeps, token: string, 
       commits: (c.commits ?? []).slice(-50).map((x) => x.sha.slice(0, 7)),
       // PLA-82 (F-32): the database migrations the release adds, from the same response (no extra request).
       migration_files: migrationFiles(c.files ?? []),
+      // PLA-272: the commits ahead as changes (one per merged PR), from the same response.
+      changes: compareChanges(c.commits ?? []),
     };
   }
   // Shipped: the last compare had from ahead, this one finds it inside into.

@@ -88,6 +88,11 @@ export const HOJAS_WORDS = defineWords({
     whatUsersSee: (title: string) => `Lo que verá quien usa ${title}`,
     changesGo: (n: number, from: string, into: string, ahead: number | null) =>
       `${n === 1 ? "1 cambio terminado pasa" : `${n} cambios terminados pasan`} de la copia de prueba a la versión principal (${from} → ${into}${ahead != null ? `, ${ahead} commits` : ""}).`,
+    // PLA-272: changes that ship although no ticket here says them: a merge made outside Plania, a commit pushed by hand.
+    unreviewedLead: (k: number, n: number) =>
+      n === 1 ? "Ese cambio llegó sin pasar por Plania: nadie lo revisó aquí." : k === 1 ? "Uno de ellos llegó sin pasar por Plania: nadie lo revisó aquí." : `${k} de ellos llegaron sin pasar por Plania: nadie los revisó aquí.`,
+    unreviewedMark: "Sin revisar en Plania",
+    unreviewedOk: (k: number) => (k === 1 ? "Lo vi: publicar también el cambio sin revisar" : `Lo vi: publicar también los ${k} cambios sin revisar`),
     andMore: (n: number) => `y ${n} más`,
     reelNew: "NUEVA",
     reelChanged: "CAMBIÓ",
@@ -202,6 +207,10 @@ export const HOJAS_WORDS = defineWords({
     whatUsersSee: (title: string) => `What people who use ${title} will see`,
     changesGo: (n: number, from: string, into: string, ahead: number | null) =>
       `${n === 1 ? "1 finished change moves" : `${n} finished changes move`} from the test copy to the main version (${from} → ${into}${ahead != null ? `, ${ahead} commits` : ""}).`,
+    unreviewedLead: (k: number, n: number) =>
+      n === 1 ? "That change arrived without going through Plania: nobody reviewed it here." : k === 1 ? "One of them arrived without going through Plania: nobody reviewed it here." : `${k} of them arrived without going through Plania: nobody reviewed them here.`,
+    unreviewedMark: "Not reviewed in Plania",
+    unreviewedOk: (k: number) => (k === 1 ? "I saw it: publish the unreviewed change too" : `I saw them: publish the ${k} unreviewed changes too`),
     andMore: (n: number) => `and ${n} more`,
     reelNew: "NEW",
     reelChanged: "CHANGED",
