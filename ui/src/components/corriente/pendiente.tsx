@@ -99,6 +99,22 @@ export const Shots = ({ p, d, to }: { p: OrgProject; d: Decision; to: string }) 
   );
 };
 
+type ShapeChoice = { shape: "ticket" | "extend" | "initiative"; parent?: string; label: string; suggested: boolean };
+
+/** PLA-I88-18: the shapes an order's plan can take: one ticket (one step only), a new initiative, or added to an open
+ *  initiative (the one the PO named first). The PO's choice is marked suggested. */
+export function shapeChoices(plan: NonNullable<Decision["plan"]>, w: (typeof PENDIENTE_WORDS)["es"]): ShapeChoice[] {
+  const s = plan.shape;
+  if (!s) return [];
+  const now = s.now;
+  const out: ShapeChoice[] = [];
+  if (plan.steps.length === 1) out.push({ shape: "ticket", label: w.shapeAs.ticket, suggested: now === "ticket" });
+  out.push({ shape: "initiative", label: w.shapeAs.initiative, suggested: now === "initiative" });
+  const inis = s.parent && !s.open.some((i) => i.key === s.parent!.key) ? [s.parent, ...s.open] : s.open;
+  for (const i of inis.slice(0, 4)) out.push({ shape: "extend", parent: i.key, label: w.shapeAs.extend(i.title), suggested: now === "extend" && s.parent?.key === i.key });
+  return out;
+}
+
 /** A leg's plan: steps, the PO's questions (suggestion marked) and the check list, editable before Empezar. */
 const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
   const plan = d.plan!;
@@ -109,9 +125,12 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
   const [bh, setBh] = useState<{ id?: string; text: string }[]>(plan.behaviours ? (plan.behaviours.length ? plan.behaviours.map((b) => ({ ...b })) : [{ text: "" }]) : []);
   const [changing, setChanging] = useState(false);
   const [text, setText] = useState("");
+  // PLA-I88-18: the shape the PO chose for an order's plan, changeable before Empezar.
+  const [shape, setShape] = useState<{ shape: "ticket" | "extend" | "initiative"; parent?: string } | null>(plan.shape?.now ? { shape: plan.shape.now, ...(plan.shape.parent ? { parent: plan.shape.parent.key } : {}) } : null);
   const busy = acts.decisions.busy?.id === d.id;
   const leg = !!plan.leg;
   const w = words(PENDIENTE_WORDS);
+  const shapes = shapeChoices(plan, w);
   return (
     <>
       {plan.understood && (
@@ -130,6 +149,27 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
             ))}
           </ol>
         </div>
+        {plan.shape && d.actions.includes("empezar") && shapes.length > 0 && (
+          <div className="cor-plan-q" role="radiogroup" aria-label={w.shape} data-plan-shape={shape ? (shape.parent ? `extend-${shape.parent}` : shape.shape) : "none"}>
+            <Label>{w.shape}</Label>
+            <span className="cor-opts">
+              {shapes.map((o) => {
+                const on = !!shape && shape.shape === o.shape && (shape.parent ?? null) === (o.parent ?? null);
+                return (
+                  <button key={`${o.shape}-${o.parent ?? ""}`} type="button" role="radio" aria-checked={on} className="cor-opt" onClick={() => setShape({ shape: o.shape, ...(o.parent ? { parent: o.parent } : {}) })} disabled={busy} data-shape={o.parent ? `extend-${o.parent}` : o.shape}>
+                    {o.label}
+                    {o.suggested && <small>{w.suggested}</small>}
+                  </button>
+                );
+              })}
+            </span>
+          </div>
+        )}
+        {plan.shape?.initiative && !d.actions.includes("empezar") && (
+          <p className="cor-cap" data-plan-made>
+            {w.shapeMade(plan.shape.initiative)}
+          </p>
+        )}
         {qs.length > 0 && (
           <div className="cor-plan-q">
             <Label>{w.poQuestions(qs.length)}</Label>
@@ -168,7 +208,7 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
       </div>
       <div className="cor-acts">
         {d.actions.includes("empezar") && (
-          <Btn kind="primary" onClick={() => acts.decisions.decide(d, { action: "empezar", ...(leg ? { answers, checklist: list.map((c) => c.trim()) } : {}), ...(plan.behaviours ? { behaviours: bh.map((b) => ({ ...(b.id ? { id: b.id } : {}), text: b.text.trim() })) } : {}) }, "plan-empezar")} disabled={busy} data-action="empezar">
+          <Btn kind="primary" onClick={() => acts.decisions.decide(d, { action: "empezar", ...(leg ? { answers, checklist: list.map((c) => c.trim()) } : {}), ...(!leg && shape ? shape : {}), ...(plan.behaviours ? { behaviours: bh.map((b) => ({ ...(b.id ? { id: b.id } : {}), text: b.text.trim() })) } : {}) }, "plan-empezar")} disabled={busy} data-action="empezar">
             {busy && acts.decisions.busy?.key === "plan-empezar" ? "…" : w.start}
           </Btn>
         )}

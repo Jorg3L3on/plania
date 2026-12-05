@@ -1376,7 +1376,14 @@ export type ProposalData = {
   checklist?: string[];
   later_at?: string | null;
   answers?: number[] | null;
+  // PLA-I88-18: the shape the PO chose for an order's plan (not a leg's): one ticket, new tickets under an open
+  // initiative (parent), or a new initiative with the steps under it (made on accept; its key lands in initiative).
+  shape?: OrderPlanShape | null;
+  parent?: string | null;
+  initiative?: string | null;
 };
+export const ORDER_PLAN_SHAPES = ["ticket", "extend", "initiative"] as const;
+export type OrderPlanShape = (typeof ORDER_PLAN_SHAPES)[number];
 export const THREAD_ACTIONS = ["aceptar", "cambios", "responder"] as const;
 export type ThreadAction = (typeof THREAD_ACTIONS)[number];
 export type ActionState = { action: ThreadAction; at: string; result: Record<string, unknown> };

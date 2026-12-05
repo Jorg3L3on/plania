@@ -874,6 +874,9 @@ export type DecisionPlan = {
   later_at?: string | null;
   // PLA-259: with El mundo on, how the owner will know it works (absent when the project does not use it).
   behaviours?: { id: string; text: string }[];
+  // PLA-I88-18: an order's plan (not a leg's): the shape the PO chose, the initiative it joins, and the open
+  // initiatives the owner can pick instead before Empezar. Absent on a leg's plan.
+  shape?: { now: "ticket" | "extend" | "initiative" | null; parent: { key: string; title: string } | null; open: { key: string; title: string }[]; initiative: string | null };
 };
 export type DecisionEvidence = { verdict: string; kind: string; cite: string; pass: number | null; fail: number | null; at: string };
 export type DecisionLink = { kind: "doc" | "pr" | "ticket" | "idea"; ref: string; title: string };
@@ -947,7 +950,7 @@ export type Decision = {
 };
 export type DecisionAsker = { agent: string; role: string };
 export type Marca = { vista: string; side: "antes" | "despues"; width: "desktop" | "phone"; x: number; y: number; note: string };
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; behaviours?: { id?: string; text: string }[] };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; behaviours?: { id?: string; text: string }[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
 export type OrgCompany = {
