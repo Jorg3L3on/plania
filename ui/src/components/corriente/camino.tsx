@@ -1,6 +1,6 @@
-// PLA-I68-2 (PLA-IDEA32, Camino v4): a project's door «Camino», configuration only. The page head says how ready the
-// path is and when it was last checked against GitHub, the services and this Mac (Volver a comprobar reads again).
-// Left: the sections with their dot. Right: the open section. Resumen draws the path strip and the findings by
+// PLA-I68-2 (PLA-IDEA32, Camino v4): a project's door «Camino», configuration only. PLA-I91-1: the left rail leads with
+// how ready the path is and when it was last checked (Volver a comprobar reads again), then the menu drawn as the path:
+// a stop per section with its state and count. Right: the open section. Resumen draws the path strip and the findings by
 // severity, each with its one fix; Conexiones y llaves shows every account with how it was connected, what it can do,
 // expiry and last use, Probar and Cambiar, and the service catalog; Propuestas lists the PRs by destination branch;
 // Historial lists every change with where it went and how to undo it. Every word and rule is in @/lib/camino.
@@ -670,38 +670,51 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
         return current.id.startsWith("env:") ? <Entorno key={current.id} r={read!} cambios={cambios} id={current.id.slice(4)} links={links} /> : <Pronto s={current} />;
     }
   })();
+  // PLA-I91-1: the menu is the path itself, a stop per section on one line, coloured by its state, with its count.
   const navRow = (s: Section) => (
-    <Link key={s.id} to={hrefOf(s.id)} className="cam-sec" aria-current={s.id === current.id ? "page" : undefined} data-sec={s.id}>
-      <Dot sev={s.dot === "ok" ? "ok" : s.dot} />
-      <b>{s.name}</b>
-      <small>{s.sub}</small>
+    <Link key={s.id} to={hrefOf(s.id)} className={cls("cam-stop", s.dot)} aria-current={s.id === current.id ? "page" : undefined} data-sec={s.id}>
+      <i className="cam-stop-o" aria-hidden />
+      <span className="cam-stop-t">
+        <b>{s.name}</b>
+        <small>{s.sub}</small>
+      </span>
+      {s.n > 0 && (
+        <span className={cls("cam-stop-n", s.dot)}>
+          <span aria-hidden>{s.n}</span>
+          <span className="sr-only">{w.ready.more(s.n)}</span>
+        </span>
+      )}
     </Link>
   );
   return (
     <div className="cor-camino" data-camino-de={r.slug}>
-      <header className="cam-head">
-        <div className="cam-ready" data-ready={ready.dot}>
-          <Dot sev={ready.dot} />
-          <b>{ready.text}</b>
-          {ready.more && <span className="warn-t">{ready.more}</span>}
-        </div>
-        <div className="cam-checked" role="status">
-          <span>{checking ? w.checking : ago ? w.checkedAgo(ago) : w.neverChecked}</span>
-          <Btn kind="link" disabled={checking} onClick={onRecheck} data-control="camino-recheck">
-            {w.recheck}
-          </Btn>
-        </div>
-      </header>
       <div className="cam-cfg">
-        <nav className="cam-secs" aria-label={w.title(r.title)}>
-          {S.main.map(navRow)}
-          <div className="cam-sep" />
-          <span className="cam-cap">{w.sections.envs}</span>
-          {S.envs.map(navRow)}
-          <AddEnv r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />
-          <div className="cam-sep" />
-          {navRow(S.hist)}
-        </nav>
+        <div className="cam-rail">
+          {/* PLA-I91-1: the status leads the menu; «Volver a comprobar» shows its progress. */}
+          <div className={cls("cam-status", ready.dot)} data-ready={ready.dot}>
+            <div className="cam-status-h">
+              <i className={cls("cam-status-o", ready.dot, ready.dot === "bad" && "pulse")} aria-hidden />
+              <b>{ready.text}</b>
+            </div>
+            {ready.more && <span className="cam-status-m">{ready.more}</span>}
+            <div className="cam-checked" role="status">
+              {checking && <i className="cam-spin" aria-hidden />}
+              <span>{checking ? w.checking : ago ? w.checkedAgo(ago) : w.neverChecked}</span>
+            </div>
+            <Btn kind="link" small disabled={checking} onClick={onRecheck} data-control="camino-recheck">
+              {w.recheck}
+            </Btn>
+          </div>
+          <nav className="cam-path" aria-label={w.title(r.title)}>
+            {navRow(S.main[0]!)}
+            <div className="cam-path-gap" aria-hidden />
+            {S.main.slice(1).map(navRow)}
+            {S.envs.map(navRow)}
+            <AddEnv r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />
+            <div className="cam-path-gap" aria-hidden />
+            {navRow(S.hist)}
+          </nav>
+        </div>
         <div className="cam-main">{body}</div>
       </div>
       <CambiosBar r={read!} cambios={cambios} />

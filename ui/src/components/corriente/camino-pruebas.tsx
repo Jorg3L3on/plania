@@ -857,7 +857,7 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   return (
     <div className="cam-deps">
       {g && (
-        <section className="cam-sec" aria-label={w.secTitle} data-seguridad-gh>
+        <section className="cam-door" aria-label={w.secTitle} data-seguridad-gh>
           <h4 className="cam-door-h">{w.secTitle}</h4>
           {secRow("alerts")}
           {stateOf("alerts") === "on" && sec?.alerts.state === "on" && (

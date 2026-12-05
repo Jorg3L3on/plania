@@ -165,7 +165,7 @@ const Ficha = ({ r, cambios, path, text, stage }: { r: CaminoRead; cambios: Camb
         {sentenceOf(wf)}
       </p>
       <HealthLine hl={hl} path={path} r={r} cambios={cambios} stage={stage} original={text} />
-      <div className="cam-strip" data-tira>
+      <div className="cam-facts" data-tira>
         <div>
           <small>{w.strip.file}</small>
           <span>{path.split("/").pop()}</span>

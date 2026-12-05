@@ -417,14 +417,14 @@ describe("findings", () => {
     const S = cam.sections(r, F, "es");
     const drawn = new Set([...S.main, ...S.envs, S.hist].map((s) => s.id));
     for (const f of F) if (f.fix) assert.ok((f.fix.go && drawn.has(f.fix.go)) || f.fix.ajustes || f.fix.act === "recheck", f.id);
-    assert.deepEqual(S.main.map((s) => s.id), ["resumen", "conn", "codigo", "commits", "ci", "propuestas"]);
+    assert.deepEqual(S.main.map((s) => s.id), ["resumen", "conn", "codigo", "commits", "propuestas", "ci"]);
     assert.deepEqual(S.envs.map((s) => s.id), ["env:prod"]);
   });
 
   test("the bar's word, the page's pill, the strip and the setup list", () => {
     const F = cam.findings(base(), NOW, "es");
     assert.deepEqual(cam.doorState(F, "es"), { dot: "warn", text: "2 POR RESOLVER", n: 2 });
-    assert.deepEqual(cam.readyLine(F, "es"), { dot: "warn", text: "Funciona, con avisos", more: "· 2 por mejorar" });
+    assert.deepEqual(cam.readyLine(F, "es"), { dot: "warn", text: "Funciona, con avisos", more: "2 por resolver" });
     assert.deepEqual(cam.doorState([], "en"), { dot: "ok", text: "READY", n: 0 });
     const nodes = cam.strip(base(), F, "es");
     assert.deepEqual(nodes.map((n) => [n.title, n.sub, n.meta]), [["Código", "zigzag · rama de integración", "público"], ["Pruebas", "CI", "no exigidas"]]);

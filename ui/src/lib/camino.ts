@@ -29,18 +29,18 @@ export const CAMINO_WORDS = defineWords({
     clear: "LISTO",
     title: (p: string) => `Camino de ${p}`,
     lead: "Cómo llega el código de este proyecto a la gente. Solo configuración: publicar, migrar y fusionar siguen en Publicar.",
-    checkedAgo: (ago: string) => `Comprobado ${ago} contra GitHub, los servicios y esta Mac`,
+    checkedAgo: (ago: string) => `Comprobado ${ago}`,
     neverChecked: "Todavía sin comprobar",
     checking: "Comprobando…",
     recheck: "Volver a comprobar",
-    ready: { bad: (n: number) => `${n} ${n === 1 ? "bloquea" : "bloquean"}`, warn: "Funciona, con avisos", ok: "Todo en orden", unread: "No se pudo comprobar", more: (n: number) => `· ${n} por mejorar` },
+    ready: { bad: (n: number) => (n === 1 ? "1 cosa bloquea" : `${n} cosas bloquean`), warn: "Funciona, con avisos", ok: "Todo en orden", unread: "No se pudo comprobar", more: (n: number) => `${n} por resolver` },
     sections: {
-      resumen: "Resumen",
+      resumen: "Todo el camino",
       conn: "Conexiones y llaves",
       propuestas: "Propuestas",
       codigo: "Repositorio y ramas",
       commits: "Commits",
-      ci: "Pruebas (CI)",
+      ci: "Pruebas",
       hist: "Historial",
       envs: "Entornos",
     },
@@ -57,7 +57,7 @@ export const CAMINO_WORDS = defineWords({
     resumen: {
       lead: "El camino de este proyecto y lo que Plania encontró, de lo que bloquea a lo que está bien.",
       leadSetup: "Este proyecto todavía no se publica. Lo que falta para un camino sano, en orden.",
-      attention: (n: number) => `Necesita atención · ${n}`,
+      attention: (n: number) => `Por resolver · ${n}`,
       know: (n: number) => `Para saber · ${n}`,
       bySeverity: "Ordenado por gravedad",
       good: "Bien",
@@ -268,18 +268,18 @@ export const CAMINO_WORDS = defineWords({
     clear: "READY",
     title: (p: string) => `${p}'s path`,
     lead: "How this project's code reaches people. Configuration only: releasing, migrating and merging stay in Release.",
-    checkedAgo: (ago: string) => `Checked ${ago} against GitHub, the services and this Mac`,
+    checkedAgo: (ago: string) => `Checked ${ago}`,
     neverChecked: "Not checked yet",
     checking: "Checking…",
     recheck: "Check again",
-    ready: { bad: (n: number) => `${n} ${n === 1 ? "blocks" : "block"}`, warn: "Works, with warnings", ok: "All in order", unread: "Could not check", more: (n: number) => `· ${n} to improve` },
+    ready: { bad: (n: number) => (n === 1 ? "1 thing blocks" : `${n} things block`), warn: "Works, with warnings", ok: "All in order", unread: "Could not check", more: (n: number) => `${n} to fix` },
     sections: {
-      resumen: "Summary",
+      resumen: "The whole path",
       conn: "Connections and keys",
       propuestas: "Pull requests",
       codigo: "Repository and branches",
       commits: "Commits",
-      ci: "Tests (CI)",
+      ci: "Tests",
       hist: "History",
       envs: "Environments",
     },
@@ -296,7 +296,7 @@ export const CAMINO_WORDS = defineWords({
     resumen: {
       lead: "This project's path and what Plania found, from what blocks to what is fine.",
       leadSetup: "This project is not released yet. What is missing for a healthy path, in order.",
-      attention: (n: number) => `Needs attention · ${n}`,
+      attention: (n: number) => `To fix · ${n}`,
       know: (n: number) => `Good to know · ${n}`,
       bySeverity: "By severity",
       good: "Fine",
@@ -811,26 +811,30 @@ export function readyLine(F: Finding[], language: Language = getLanguage()): { d
   const warn = F.filter((f) => f.sev === "warn").length;
   // PLA-I70-3: never green when GitHub could not be read.
   if (!bad && githubUnread(F)) return { dot: "warn", text: w.ready.unread, more: warn > 1 ? w.ready.more(warn - 1) : null };
-  return { dot: bad ? "bad" : warn ? "warn" : "ok", text: bad ? w.ready.bad(bad) : warn ? w.ready.warn : w.ready.ok, more: warn ? w.ready.more(warn) : null };
+  // PLA-I91-1: one term, «por resolver», counts what blocks and what warns, as the door's word and Resumen do.
+  return { dot: bad ? "bad" : warn ? "warn" : "ok", text: bad ? w.ready.bad(bad) : warn ? w.ready.warn : w.ready.ok, more: bad + warn ? w.ready.more(bad + warn) : null };
 }
 
 // ---- sections and the path strip
-export type Section = { id: SectionId; name: string; sub: string; dot: Sev | "off" };
+/** PLA-I91-1: `n` is the section's count chip in the path menu: what blocks plus what warns there. */
+export type Section = { id: SectionId; name: string; sub: string; dot: Sev | "off"; n: number };
 export function sections(r: CaminoRead, F: Finding[], language: Language = getLanguage()): { main: Section[]; envs: Section[]; hist: Section } {
   const w = caminoWords(language);
   const g = gh(r);
   const dot = (id: SectionId): Sev => worst(F, id);
+  const count = (id: SectionId) => F.filter((f) => f.sec === id && (f.sev === "bad" || f.sev === "warn")).length;
   const open = r.proposals.filter((p) => p.state === "open").length;
   const resumenDot: Sev = F.some((f) => f.sev === "bad") ? "bad" : F.some((f) => f.sev === "warn") ? "warn" : "ok";
   const nWorkflows = g?.workflows.length ?? 0;
   const conv = r.config.commits.convention;
+  // PLA-I91-1: the menu is the path in journey order: accounts, the repo, commits, proposals, tests, then each environment.
   const main: Section[] = [
-    { id: "resumen", name: w.sections.resumen, sub: isSetup(r) ? w.sub.resumenSetup : w.sub.resumen, dot: resumenDot },
-    { id: "conn", name: w.sections.conn, sub: w.sub.conn(connectedCount(r)), dot: dot("conn") },
-    { id: "codigo", name: w.sections.codigo, sub: w.models[r.config.model], dot: dot("codigo") },
-    { id: "commits", name: w.sections.commits, sub: conv ? words(COMMITS_PAGE_WORDS, language).conventions[conv].name : w.setup.noConvention, dot: dot("commits") },
-    { id: "ci", name: w.sections.ci, sub: nWorkflows ? `${nWorkflows} ${language === "en" ? (nWorkflows === 1 ? "workflow" : "workflows") : nWorkflows === 1 ? "flujo" : "flujos"}` : w.setup.noneYet, dot: dot("ci") },
-    { id: "propuestas", name: w.sections.propuestas, sub: w.sub.propuestas(open), dot: "ok" },
+    { id: "resumen", name: w.sections.resumen, sub: isSetup(r) ? w.sub.resumenSetup : w.sub.resumen, dot: resumenDot, n: F.filter((f) => f.sev === "bad" || f.sev === "warn").length },
+    { id: "conn", name: w.sections.conn, sub: w.sub.conn(connectedCount(r)), dot: dot("conn"), n: count("conn") },
+    { id: "codigo", name: w.sections.codigo, sub: w.models[r.config.model], dot: dot("codigo"), n: count("codigo") },
+    { id: "commits", name: w.sections.commits, sub: conv ? words(COMMITS_PAGE_WORDS, language).conventions[conv].name : w.setup.noConvention, dot: dot("commits"), n: count("commits") },
+    { id: "propuestas", name: w.sections.propuestas, sub: w.sub.propuestas(open), dot: "ok", n: 0 },
+    { id: "ci", name: w.sections.ci, sub: nWorkflows ? `${nWorkflows} ${language === "en" ? (nWorkflows === 1 ? "workflow" : "workflows") : nWorkflows === 1 ? "flujo" : "flujos"}` : w.setup.noneYet, dot: dot("ci"), n: count("ci") },
   ];
   const envs: Section[] = r.config.envs.map((e) => ({
     id: `env:${e.id}` as SectionId,
@@ -838,8 +842,9 @@ export function sections(r: CaminoRead, F: Finding[], language: Language = getLa
     // PLA-I79-10: a production with no server says so instead of a branch it does not run yet.
     sub: notLiveYet(e, r.plania.envs) ? entornosWords(language).notLive : `${runsText(e.runs, language)} · ${e.server.provider ? serviceName(e.server.provider, language) : w.sub.noServer}`,
     dot: notLiveYet(e, r.plania.envs) ? "off" : dot(`env:${e.id}`),
+    n: notLiveYet(e, r.plania.envs) ? 0 : count(`env:${e.id}`),
   }));
-  return { main, envs, hist: { id: "hist", name: w.sections.hist, sub: w.sub.hist(r.history.length), dot: "off" } };
+  return { main, envs, hist: { id: "hist", name: w.sections.hist, sub: w.sub.hist(r.history.length), dot: "off", n: 0 } };
 }
 
 export function runsText(runs: CaminoRead["config"]["envs"][number]["runs"], language: Language = getLanguage()): string {

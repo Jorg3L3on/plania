@@ -1089,9 +1089,11 @@ export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambio
   }, []);
   if (!open)
     return (
-      <button type="button" className="cam-sec cam-add-env" onClick={() => setOpen(true)} data-control="agregar-entorno">
-        <span />
-        <b>{w.add}</b>
+      <button type="button" className="cam-stop cam-add-env" onClick={() => setOpen(true)} data-control="agregar-entorno">
+        <i className="cam-stop-o add" aria-hidden>+</i>
+        <span className="cam-stop-t">
+          <b>{w.add}</b>
+        </span>
       </button>
     );
   return (
