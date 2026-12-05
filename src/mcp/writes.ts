@@ -7,9 +7,11 @@ import {
   TICKET_STATUSES,
   envCommits,
   envStates,
+  events,
   results,
   taskBlockers,
   tasks,
+  type Actor,
   type Task,
   type Workspace,
 } from "../db/schema.js";
@@ -34,7 +36,8 @@ import { LEGACY_APPROVAL_HINT, delegationEnabled, parseDelegationEvidence } from
 import { assertBranchName, assertTicketBranch, registerIntegrationBranch } from "./branches.js";
 import { assertChecksClosed, replaceChecks, tickDerived, type CheckInput } from "./checks.js";
 import { hasDoc } from "./docs.js";
-import { liveTaskFootprint } from "./footprint-read.js";
+import { liveTaskFootprint, sameMachine } from "./footprint-read.js";
+import { isRunSession } from "../runner/run-session.js";
 import { assertReviewEvidence } from "./evidence.js";
 import { assertScenarioProof, readWorldProof, type WorldProof } from "../world/records.js";
 import { changeVersions } from "../world/world.js";
@@ -990,7 +993,10 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     return reply(u, to !== t.status ? ["claim", "status"] : ["claim"]);
   }
 
-  if (owner && !mine) throw held();
+  // PLA-I87-5: the same agent on the same machine, back in a new session (a context reset, a new chat, a restart), takes
+  // its own lease over instead of waiting it out; the old session is named in claim.taken_over and fenced off.
+  const takenFrom = owner && !mine && action === "claim" && (await sameHolder(tx, t.id, owner, ctx)) ? owner : null;
+  if (owner && !mine && !takenFrom) throw held();
 
   if (mine) {
     // Heartbeat, or a repeated claim: extend the lease without bumping the version.
@@ -1011,7 +1017,7 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     throw new ToolError("HANDOFF_HELD", { to: hold.to, until: hold.until, note: hold.note });
   }
   if (t.handoff) warnings.push(`handoff from ${t.handoff.from.agent} (${t.handoff.from.session_id}): ${t.handoff.note}`);
-  const blockers = await unsatisfiedBlockers(tx, t);
+  const blockers = takenFrom ? [] : await unsatisfiedBlockers(tx, t);
   if (blockers.length) throw new ToolError("NOT_CLAIMABLE", { blocked_by: blockers });
   // A phase works on its initiative's integration branch unless told otherwise (R-09).
   const parent = t.parentId ? (await tx.select().from(tasks).where(eq(tasks.id, t.parentId)).limit(1))[0] : undefined;
@@ -1048,8 +1054,29 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     },
     true,
   );
-  await emit("claim.acquired", u, { from: t.status, ttl_minutes: minutes, lease_until: iso(u.leaseUntil), workspace: u.workspace, fence: u.fence, ...(t.handoff ? { handoff: t.handoff } : {}) });
+  if (takenFrom) {
+    await emit("claim.taken_over", u, { from_session: takenFrom.session_id, from: takenFrom, lease_until_was: iso(t.leaseUntil) });
+    warnings.push(`took over the lease of your earlier session ${takenFrom.session_id}`);
+  }
+  await emit("claim.acquired", u, { from: t.status, ttl_minutes: minutes, lease_until: iso(u.leaseUntil), workspace: u.workspace, fence: u.fence, ...(t.handoff ? { handoff: t.handoff } : {}), ...(takenFrom ? { taken_over_from: takenFrom.session_id } : {}) });
   return writeReply(tx, u, ctx, ["claim", "status"], { claim: claimShape(u), workspace: u.workspace, ...(t.handoff ? { handoff: t.handoff } : {}) }, warnings);
+}
+
+// PLA-I87-5: is the live holder this caller in an earlier session? With an agent token: the holder's claim was made with
+// the same token. Without one on either side: the same agent name on the same machine. A runner run's session never
+// takes over or is taken over (two runs of one role are different workers), and a token never matches a tokenless claim.
+async function sameHolder(tx: Q, taskId: string, owner: Actor, ctx: Ctx): Promise<boolean> {
+  if (ctx.human || ctx.system || isRunSession(owner.session_id) || isRunSession(ctx.actor.session_id)) return false;
+  const [claimed] = await tx
+    .select({ tokenId: events.tokenId })
+    .from(events)
+    .where(and(eq(events.taskId, taskId), eq(events.type, "claim.acquired"), sql`${events.actor}->>'session_id' = ${owner.session_id}`))
+    .orderBy(sql`${events.id} desc`)
+    .limit(1);
+  const theirs = claimed?.tokenId ?? null;
+  const mine = ctx.tokenId ?? null;
+  if (theirs || mine) return !!theirs && theirs === mine;
+  return !!owner.agent && owner.agent === ctx.actor.agent && !!owner.machine && !!ctx.actor.machine && sameMachine(owner.machine, ctx.actor.machine);
 }
 
 // 2.8: claim {action: heartbeat, key: "*"} extends every lease this session holds in the project in
