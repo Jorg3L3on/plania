@@ -46,7 +46,9 @@ import { addAlias, assignKey } from "./keys.js";
 import { GATED_STATUSES, SEVERITIES, TERMINAL, WORK_TYPES, actionForMove, assertTransition } from "./lifecycle.js";
 import { markHeadlineStale } from "./project.js";
 import { requireAgentId, agentRefOf } from "./team.js";
-import { iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { SYSTEM_ACTOR, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { orderSteps, ordersOfStep } from "./order-steps.js";
+import { CLOSED, LANDED, ST } from "../state/status.js";
 
 // Write side. Every write runs in writeTx and records what it changed as events.
 // Each write has an *InTx body (so batch can run several in one transaction) and a thin wrapper.
@@ -524,6 +526,39 @@ export const STACK_WORDS = defineWords({
   en: { sentBack: (key: string) => `The step under this one (${key}) went back to Taller. Once it is delivered again, rebase this branch onto its branch before delivering.` },
 });
 
+// PLA-270 (guided test): one change, one card. An owner's request split into steps went In review with the PO's
+// closing line and became a delivery card of its own, with no photos and no PR; accepting it closed the request and left
+// the step's card (the one with the photos) waiting for a second Aceptar. The request's Aceptar now stays hidden while a
+// step is open (src/runner/threads.ts actionsFor), and the request closes by itself here once every step landed: the
+// step's one Aceptar closes both.
+export const ORDER_LANDED_WORDS = defineWords({
+  es: { landed: (keys: string) => `Sus pasos ya entraron (${keys}): el pedido queda hecho.` },
+  en: { landed: (keys: string) => `Its steps are in (${keys}): the request is done.` },
+});
+
+/** Closes an owner's request In review when it has steps and every one landed (Won't do aside). Server's move. */
+export async function closeOrderIfLanded(tx: Q, emit: Emit, p: Project, order: Task): Promise<boolean> {
+  if (order.kind !== "ticket" || order.origin !== "owner" || order.status !== ST.inReview) return false;
+  const steps = (await orderSteps(tx, order)).filter((s) => s.status !== ST.wontDo);
+  if (!steps.length || !steps.every((s) => (LANDED as readonly string[]).includes(s.status))) return false;
+  const [u] = await tx
+    .update(tasks)
+    .set({ status: ST.done, resolvedAt: order.resolvedAt ?? new Date(), blockedNote: null, ...NO_LEASE, statusChangedAt: sql`now()`, version: sql`${tasks.version} + 1`, updatedAt: sql`now()` })
+    .where(and(eq(tasks.id, order.id), eq(tasks.status, ST.inReview)))
+    .returning();
+  if (!u) return false;
+  await emit("task.status", u, { from: ST.inReview, to: ST.done, closed_by: steps.map((s) => s.key) }, SYSTEM_ACTOR);
+  await emit("note", u, { text: say(ORDER_LANDED_WORDS).landed(steps.map((s) => s.key).join(", ")) }, SYSTEM_ACTOR);
+  await markHeadlineStale(tx, p.id);
+  return true;
+}
+
+/** A step that just closed: the requests it belongs to close too when it was their last open step. */
+async function closeLandedOrders(tx: Q, emit: Emit, p: Project, step: Task): Promise<void> {
+  if (step.kind !== "ticket" || step.origin === "owner" || !(CLOSED as readonly string[]).includes(step.status)) return;
+  for (const order of await ordersOfStep(tx, step)) await closeOrderIfLanded(tx, emit, p, order);
+}
+
 // world (PLA-I84-2): the change's versions and the checks' pass, read before the write; only In review with the world on reads it.
 export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInput, ctx: Ctx, world?: WorldProof) {
   // PLA-I2-14: the old field and status spellings still read, with an OLD_SPELLING warning.
@@ -775,6 +810,8 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     if (patch.status === "Done" && t.kind === "ticket") await tickDerived(tx, emit, u, ctx.actor);
     // A ticket reaching In review or later may be what a Blocked ticket waited for.
     await promoteUnblocked(tx, emit, p.id);
+    // PLA-270: a step that landed may be the last one its owner's request waited for.
+    await closeLandedOrders(tx, emit, p, u);
     // PLA-I73-2: a step sent back from review may have steps stacked on it: they are told, so their next run
     // rebases onto its new commits before delivering.
     if (t.status === "In review" && patch.status === "Ready") {

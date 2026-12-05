@@ -25,6 +25,8 @@ import {
   type Place,
 } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
+import { deliveryProof } from "@/lib/pantalla-prueba";
+import { useProbadorRead } from "@/components/corriente/reads";
 import { Btn, BtnLink } from "@/components/corriente/parts";
 import { VideoPrueba } from "@/components/corriente/video-prueba";
 import { ProjectMark } from "@/components/plania-mark";
@@ -250,6 +252,56 @@ const Acts = ({ id, acts, extra }: { id: string; acts: { action: "aceptar" | "fu
   );
 };
 
+/** PLA-271 (guided test): the delivery's photos (before and after), its test copy and its test counts, from the same
+ *  reads Compañía's card uses. The card showed only Aceptar and Pedir cambios. */
+const Prueba = ({ c, tests }: { c: Narrow<"listo"> | Narrow<"siempre">; tests: string | null }) => {
+  const probador = useProbadorRead(c.project, c.key);
+  const v = deliveryProof(probador.data);
+  if (!v.pair && !v.taking && !v.live && !tests) return null;
+  return (
+    <div className="pan-prueba" data-prueba>
+      {v.pair && (
+        <figure className="pan-pair" data-pair>
+          {[
+            { side: "antes", label: v.pair.antesLabel, photo: v.pair.antes },
+            { side: "despues", label: v.pair.despuesLabel, photo: v.pair.despues },
+          ].map((x) =>
+            x.photo ? (
+              <span key={x.side} className="pan-shot" data-side={x.side}>
+                <img src={x.photo.src} alt={x.photo.alt} loading="lazy" decoding="async" />
+                <span className="pan-shot-cap">{x.label}</span>
+              </span>
+            ) : null,
+          )}
+        </figure>
+      )}
+      {v.taking && (
+        <p className="pan-muted small" role="status">
+          {v.taking}
+        </p>
+      )}
+      <div className="pan-prueba-links">
+        {v.see && (
+          <BtnLink kind="secondary" className="small" to={linkTo({ slug: c.project, ver: { kind: "entrega", id: c.id } })} data-control="antes-despues">
+            {v.see}
+          </BtnLink>
+        )}
+        {v.live && (
+          <a className="cor-btn secondary small" href={v.live.url} target="_blank" rel="noreferrer" data-control="en-vivo">
+            <PlayIcon aria-hidden className="size-3.5" />
+            {v.live.label}
+          </a>
+        )}
+        {tests && (
+          <span className="pan-muted small" data-tests>
+            {tests}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const ListoCard = ({ c }: { c: Narrow<"listo"> }) => {
   const w = words(PANTALLA_WORDS);
   const v = listoCard(c);
@@ -257,6 +309,7 @@ const ListoCard = ({ c }: { c: Narrow<"listo"> }) => {
     <article className="cor-card pan-card" data-card="listo">
       <Head c={c} title={v.title} />
       <p className="pan-lead">{v.lead}</p>
+      <Prueba c={c} tests={v.tests} />
       {/* PLA-I84-4: El mundo's «Video de prueba», old beside new, when the project uses it; nothing otherwise. */}
       <VideoPrueba slug={c.project} taskKey={c.key} />
       {c.preview_url && v.previewLabel && (
@@ -330,6 +383,7 @@ const SiempreCard = ({ c }: { c: Narrow<"siempre"> }) => {
           <Why key={x} text={x} />
         ))}
       </div>
+      <Prueba c={c} tests={v.tests} />
       <VideoPrueba slug={c.project} taskKey={c.key} />
       {v.borrar && <BorrarForm id={c.id} {...v.borrar} />}
       {v.acts.length > 0 && <Acts id={c.id} acts={v.acts} />}

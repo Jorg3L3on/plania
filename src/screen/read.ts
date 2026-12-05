@@ -16,6 +16,7 @@ import { agents, behaviours, camino, events, projects, questions, sketchRounds, 
 import { decisionsRead, type Decision } from "../api/company-decisions.js";
 import { classifyTask } from "../asking/facts.js";
 import { isFixed } from "../asking/levels.js";
+import type { Classification } from "../asking/kinds.js";
 import { prodEnvOf } from "../camino/prod.js";
 import { effectiveConfig } from "../camino/config.js";
 import { lastTurnPass } from "../jobs/turns.js";
@@ -59,8 +60,10 @@ export async function screenRead(db: Db, now = new Date()) {
       const key = keyOf(d);
       const [t] = key ? await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1) : [];
       if (!t || !key) continue;
-      const fixed = (await classifyTask(db, p, t)).fixed as FixedKindWord[];
-      const card = { id: d.id, ...base, key, title: t.title, actions: d.actions, branch: t.branch };
+      const fixed = deliveryFixed(await classifyTask(db, p, t));
+      // PLA-270: the step's test counts travel with its card, as on Compañía's.
+      const tests = d.evidence && (d.evidence.pass != null || d.evidence.fail != null) ? { pass: d.evidence.pass, fail: d.evidence.fail } : null;
+      const card = { id: d.id, ...base, key, title: t.title, actions: d.actions, branch: t.branch, tests };
       cards.push(fixed.length ? { kind: "siempre", ...card, fixed } : { kind: "listo", ...card, preview_url: d.preview_url });
       continue;
     }
@@ -136,6 +139,16 @@ export async function screenRead(db: Db, now = new Date()) {
 }
 
 export type ScreenReadOut = Awaited<ReturnType<typeof screenRead>>;
+
+/**
+ * PLA-271 (guided test): the fixed kinds a delivery card names. Aceptar on a delivery takes it into the test copy, never
+ * to the people who use the app (Publicar does that, on its own card), so «releases» stays only when the change touches
+ * a deploy, workflow or release file. Counted from the work type (an owner's «Hacerlo ya» request is ops) or from words
+ * in the title, it called a delivery a publish. The landing rules (src/asking) still read the whole classification.
+ */
+export function deliveryFixed(c: Classification): FixedKindWord[] {
+  return (c.fixed as FixedKindWord[]).filter((k) => k !== "releases" || c.reasons.some((r) => r.startsWith("releases:file:")));
+}
 
 const keyOf = (d: Decision): string | null => d.links.find((l) => l.kind === "ticket")?.ref ?? d.ref ?? null;
 
