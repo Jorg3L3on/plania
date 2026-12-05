@@ -146,7 +146,7 @@ test("PLA-I88-8: Compañía's lane says what Taller is doing when the step's sta
   assert.equal(l.agents[0].activity, "Corriendo las pruebas (2.º intento)");
   assert.equal(stream.laneOf(p, summary("filmia", []), [], false, "en").agents[0].activity, "Running the tests (attempt 2)");
   const src = readFileSync(new URL("../ui/src/components/corriente/stream.tsx", import.meta.url), "utf8");
-  assert.match(src, /lane\.agents\[0\]\.activity \? ` · \$\{lane\.agents\[0\]\.activity\}`/);
+  assert.match(src, /data-actividad=\{lane\.slug\}>\s*\{lane\.agents\[0\]\.activity\}/);
 });
 
 test("I62-2: with no board the status places the pasos; a paused project is off with no agents; why nobody works", () => {
