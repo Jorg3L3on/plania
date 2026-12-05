@@ -1,4 +1,5 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { REVISION_EVENT } from "../captures/waits.js";
 import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
 import {
   blockers,
@@ -51,6 +52,7 @@ export const READY_WORDS = defineWords({
     headlineStale: "La nota del proyecto está vieja.",
     noteStale: (k: string) => `${k}: la nota de estado está vieja.`,
     noNext: "Hay movimiento reciente y ningún paso claro.",
+    photoFailed: (why: string | null) => `La última revisión del proyecto no pudo tomar la foto${why ? `: ${why}` : ""}. Las entregas fallarán en la foto hasta arreglarlo.`,
   },
   en: {
     ownerAbsent: (k: string) => `${k}: whoever holds it is no longer on the machine.`,
@@ -81,6 +83,7 @@ export const READY_WORDS = defineWords({
     headlineStale: "The project's note is old.",
     noteStale: (k: string) => `${k}: the state note is old.`,
     noNext: "There is recent movement and no clear next step.",
+    photoFailed: (why: string | null) => `The project's last check-up could not take the photo${why ? `: ${why}` : ""}. Deliveries will fail at the photo until it is fixed.`,
   },
 });
 
@@ -118,7 +121,8 @@ export type ReasonCode =
   | "PR_PENDING"
   | "PR_UNREADABLE"
   | "DECISION_ELSEWHERE"
-  | "NO_NEXT";
+  | "NO_NEXT"
+  | "PHOTO_FAILED";
 
 export type ReadinessReason = {
   code: ReasonCode;
@@ -176,6 +180,9 @@ export type ReadinessInput = {
   envUnknown: boolean;
   initiatives: { key: string; nextAction: string; stateNoteStale: boolean }[];
   tickets: ReadinessTicket[];
+  /** PLA-I87-15: the latest project check-up failed its photo step; the step's reason, "" when it gave none. Optional:
+   * older callers pass nothing. Every delivery's photos would fail the same way, after a whole build. */
+  photoFailed?: string | null;
   /** Open question or unsatisfied human_action, one entry per task. */
   decisions: { task_key: string | null }[];
 };
@@ -204,6 +211,7 @@ const CODE_ORDER: ReasonCode[] = [
   "PR_UNREADABLE",
   "DECISION_ELSEWHERE",
   "NO_NEXT",
+  "PHOTO_FAILED",
 ];
 const SEVERITY_RANK: Record<ReasonSeverity, number> = { blocked: 0, caution: 1, no_context: 2 };
 
@@ -369,6 +377,7 @@ export function readinessOf(input: ReadinessInput): Readiness {
   if (!hasTarget && recent) {
     caution.push(reason("NO_NEXT", "caution", null, w.noNext));
   }
+  if (typeof input.photoFailed === "string") caution.push(reason("PHOTO_FAILED", "caution", null, w.photoFailed(input.photoFailed.trim() || null)));
 
   const reasons = sortReasons([...blocked, ...caution]);
   if (blocked.length) return { state: "blocked", reasons, line: sortReasons(blocked)[0]!.text };
@@ -467,7 +476,7 @@ export async function loadReadiness(db: Q, p: Project, cache: ReadinessCache = {
   const owned = all.filter((t) => t.kind === "ticket" && t.leaseUntil && (liveOwner(t, now) !== null || t.owner !== null));
   const ownedIds = owned.map((t) => t.id);
 
-  const [prs, openQ, humanRows, polls, footRows, activity, heldRows, lastEvent, nextKey, behind] = await Promise.all([
+  const [prs, openQ, humanRows, polls, footRows, activity, heldRows, lastEvent, nextKey, behind, revision] = await Promise.all([
     db.select().from(pullRequests).where(eq(pullRequests.projectId, p.id)),
     db.select({ taskId: questions.taskId }).from(questions).where(and(eq(questions.projectId, p.id), isNull(questions.answeredAt))),
     db
@@ -498,7 +507,15 @@ export async function loadReadiness(db: Q, p: Project, cache: ReadinessCache = {
     cache.envBehind !== undefined && cache.envUnknown !== undefined
       ? Promise.resolve({ behind: cache.envBehind, unknown: cache.envUnknown })
       : projectEnvDrift(db, p, all),
+    // PLA-I87-15: the newest project check-up (src/captures/revision.ts).
+    db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(and(eq(events.projectId, p.id), eq(events.type, REVISION_EVENT)))
+      .orderBy(desc(events.createdAt))
+      .limit(1),
   ]);
+  const photo = ((revision[0]?.payload as { steps?: { id: string; estado: string; detalle?: string | null }[] } | undefined)?.steps ?? []).find((x) => x.id === "foto");
 
   const flags = new Map<string, { other: boolean }>();
   await Promise.all(
@@ -581,6 +598,7 @@ export async function loadReadiness(db: Q, p: Project, cache: ReadinessCache = {
     initiatives,
     tickets: ticketInputs,
     decisions,
+    photoFailed: photo?.estado === "fallo" ? (photo.detalle ?? "") : null,
   });
 }
 

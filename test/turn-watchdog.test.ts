@@ -309,3 +309,30 @@ test("Taller setting its own step back to Ready does not queue a wake for Taller
     else process.env.PLANIA_EVENT_WAKES = before;
   }
 });
+
+// PLA-I87-14: an owner's request split into a build step sat In review with no PR while Taller rebuilt the step; the
+// watchdog read it as overdue and asked the owner «Nadie mueve … espera algo de fuera». It waits on its step now.
+test("an owner's request in review waits on the step it was split into: no heal, no owner card (PLA-I87-14)", async () => {
+  const req = await ticket("Total de clientes junto al título");
+  await raw.query(`update tasks set origin = 'owner', work_type = 'ops', status = 'In review', status_changed_at = now() - interval '2 hours' where key = $1`, [req]);
+  const step = await ticket("Clientes: total junto al título");
+  await raw.query(`insert into threads (kind, project_id) values ('project', $1) on conflict do nothing`, [pid]);
+  const thread = (await raw.query(`select id from threads where kind = 'project' and project_id = $1`, [pid])).rows[0].id;
+  await raw.query(`insert into thread_messages (thread_id, author_agent, author_role, body, proposal) values ($1, 'po-micasa', 'product-owner', 'plan', $2::jsonb)`, [
+    thread,
+    JSON.stringify({ kind: "plan", order: req, steps: [{ title: "Clientes: total junto al título" }], created: [step], needs_approval: false }),
+  ]);
+  const row = await turnOfKey(req);
+  assert.equal(row.turn?.turn, "agent_queued");
+  assert.equal(row.turn?.turn === "agent_queued" && row.turn.reason, "waits_step");
+  assert.equal(row.turn?.turn === "agent_queued" && row.turn.detail, "Clientes: total junto al título");
+  const t0 = new Date();
+  for (const m of [0, 3, 7, 40]) await sweepTurns(db, new Date(t0.getTime() + m * MIN), ON);
+  assert.equal((await raw.query(`select count(*)::int as n from questions q join tasks t on t.id = q.task_id where t.key = $1`, [req])).rows[0].n, 0);
+  assert.equal((await raw.query(`select count(*)::int as n from events where type = 'turn.healed' and task_key = $1`, [req])).rows[0].n, 0);
+
+  // Once the step is closed the request no longer waits on it: its own rule applies again.
+  await raw.query(`update tasks set status = 'Merged' where key = $1`, [step]);
+  const after = (await turnOfKey(req)).turn;
+  assert.ok(!(after?.turn === "agent_queued" && after.reason === "waits_step"));
+});

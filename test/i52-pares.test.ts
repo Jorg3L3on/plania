@@ -483,10 +483,42 @@ describe("antes y después", () => {
   test("a delivery copy that never answers is a failure, not a blind card", async () => {
     const key = await delivery("Nunca arranca");
     upPorts = new Set();
-    const s = await probador.probar(db, "zigzag", key, { capture: fakeCapture as any, pollMs: 5, waitMs: 200, returnToTaller: false });
+    const s = await probador.probar(db, "zigzag", key, { capture: fakeCapture as any, pollMs: 5, waitMs: 200, installMs: 300, returnToTaller: false });
     assert.equal(s?.state, "fallo");
     assert.match(s!.error!, /no arrancó a tiempo|no respondió/);    const ends = (await passEvents(key)).filter((e) => e.type === "probador.pass");
     assert.equal(ends.at(-1)!.payload.ok, false, "a failed pass ends with an event too (PLA-I73-1)");
+  });
+
+  test("PLA-I87-11: a copy still starting past the measured wait is waited for and photographed, not called late", async () => {
+    const key = await delivery("Instala despacio");
+    upPorts = new Set();
+    // The copies answer only after 600 ms (a full install), three times the measured wait.
+    const t0 = Date.now();
+    const late = setTimeout(() => {
+      upPorts.add(3000);
+      upPorts.add(3001);
+    }, 600);
+    try {
+      const s = await probador.probar(db, "zigzag", key, { capture: fakeCapture as any, pollMs: 5, waitMs: 200, installMs: 5_000 });
+      assert.equal(s?.state, "lista", String(s?.error));
+      assert.equal(s?.error ?? null, null);
+      assert.equal((await taskRow(key)).status, "In review");
+      assert.ok(Date.now() - t0 >= 600, "it waited for the copy");
+    } finally {
+      clearTimeout(late);
+    }
+  });
+
+  test("PLA-I87-12: a copy that never answers keeps the delivery In review for a retake; it never goes back to Taller", async () => {
+    const key = await delivery("Nunca responde");
+    upPorts = new Set();
+    const s = await probador.probar(db, "zigzag", key, { capture: fakeCapture as any, pollMs: 5, waitMs: 100, installMs: 200 });
+    assert.equal(s?.state, "fallo");
+    assert.match(s!.error!, /no arrancó a tiempo/);
+    const t = await taskRow(key);
+    assert.equal(t.status, "In review", "not returned to Taller");
+    const ev = (await passEvents(key)).map((e) => e.type);
+    assert.ok(!ev.includes("probador.returned"), ev.join(","));
   });
 
   test("without a muestra nothing happens and nothing is held", async () => {

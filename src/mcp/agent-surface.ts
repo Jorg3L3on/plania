@@ -1,7 +1,7 @@
 import { ST } from "../state/status.js";
 import type { Db } from "../db/client.js";
-import { agents, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
 import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
@@ -136,7 +136,8 @@ async function verifyCheck(
         taskKey: t.key,
         type: "verify.failed",
         actor: ctx.actor,
-        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null },
+        // PLA-I87-16: duration_s is every check's time in this finish, for the run report.
+        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null, duration_s: ran.reduce((a, v) => a + v.duration_s, 0) },
       })
       .catch(() => undefined);
     throw new ToolError("VERIFY_FAILED", {
@@ -342,8 +343,23 @@ async function migrationCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>
   }
 }
 
+// PLA-I87-16: the checks this finish leaves open are named before anything slow runs. In a real run the first finish ran
+// the whole verify list (5 minutes) and only then said CHECKS_OPEN; the second ran it again. The same rule as the move
+// to In review (src/mcp/checks.ts assertChecksClosed), counting the checks this finish's own pass result ticks.
+async function checksLeftOpen(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, ctx: Ctx): Promise<void> {
+  if (ctx.system) return;
+  const t = await requireTask(db, p.id, input.key);
+  if (t.kind !== "ticket" || t.status === ST.inReview) return;
+  const ticks = new Set(input.result.verdict === "pass" ? (input.result.check_ns ?? []) : []);
+  const open = (await db.select({ n: checks.n, text: checks.text }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt))).orderBy(checks.n)).filter(
+    (c) => !ticks.has(c.n),
+  );
+  if (open.length) throw new ToolError("CHECKS_OPEN", { open: open.map((c) => c.n), checks: open, hint: "set_check done (or add_result check_ns), or waive_check with a reason" });
+}
+
 export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const p = await findProject(db, input.project);
+  await checksLeftOpen(db, p, input, ctx);
   const secrets = await secretCheck(db, p, input, deps);
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
@@ -373,6 +389,11 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       world,
     );
     const changed = [...new Set(["results", ...(added.changed.includes("checks") ? ["checks"] : []), ...moved.changed])];
+    // PLA-I87-16: how long the local checks took, for the run report (src/api/run-report.ts).
+    if (checked.verified?.length) {
+      const list = checked.verified;
+      await emit("verify.local", { id: t.id, key: t.key }, { duration_s: list.reduce((a, v) => a + v.duration_s, 0), checks: list.map((v) => ({ name: v.name, duration_s: v.duration_s, ...(v.attempts ? { attempts: v.attempts } : {}), ...(v.flaky ? { flaky: true } : {}) })) });
+    }
     // PLA-200: a flaky local check let the delivery through; the step says so, with the tests that failed.
     for (const v of checked.verified ?? []) {
       if (v.flaky) await emit("note", { id: t.id, key: t.key }, { text: say(SURFACE_WORDS).flaky(v.name, (v.failing ?? []).slice(0, 6).join(", ")), kind: "verify_flaky" });
