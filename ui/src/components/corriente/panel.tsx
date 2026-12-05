@@ -220,21 +220,22 @@ export const Panel = ({
   const zoomBy = (f: number) => setCam((x) => zoomAt(x, x.z * f, geoRef.current.aw / 2, geoRef.current.ah / 2, geoRef.current));
   const fitAll = () => setCam(() => FIT);
 
-  // A pinch on a trackpad (or Ctrl + wheel) zooms where the pointer is; the plain wheel moves a zoomed map around.
   useEffect(() => {
     if (!boxEl) return;
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement | null)?.closest?.(".ob-float")) return;
       const r = boxEl.getBoundingClientRect();
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        goLive();
-        setCam((x) => zoomAt(x, x.z * Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * 0.01), e.clientX - r.left, e.clientY - r.top, geoRef.current));
-      } else if (camRef.current.z >= 1.001) {
-        e.preventDefault();
-        goLive();
-        setCam((x) => clampCam({ ...x, x: x.x - e.deltaX, y: x.y - e.deltaY }, geoRef.current));
+      // The mouse wheel zooms where the pointer is, like a map; so does a pinch (Ctrl + wheel). A sideways swipe on
+      // a trackpad moves a zoomed map instead.
+      e.preventDefault();
+      goLive();
+      if (!e.ctrlKey && !e.metaKey && camRef.current.z >= 1.001 && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        setCam((x) => clampCam({ ...x, x: x.x - e.deltaX }, geoRef.current));
+        return;
       }
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      const k = e.ctrlKey || e.metaKey ? 0.01 : 0.0025;
+      setCam((x) => zoomAt(x, x.z * Math.exp(-Math.max(-60, Math.min(60, dy)) * k), e.clientX - r.left, e.clientY - r.top, geoRef.current));
     };
     boxEl.addEventListener("wheel", onWheel, { passive: false });
     return () => boxEl.removeEventListener("wheel", onWheel);

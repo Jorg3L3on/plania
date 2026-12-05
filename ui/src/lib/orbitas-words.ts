@@ -59,7 +59,7 @@ export const ORBITAS = defineWords({
     zoomIn: "Acercar",
     zoomOut: "Alejar",
     zoomFit: "Ver todo",
-    zoomHint: "También: pellizca o Ctrl + rueda; arrastra para moverte",
+    zoomHint: "También: la rueda del ratón o pellizca; arrastra para moverte",
     nothingSel: "Toca un punto para ver qué es y cómo va.",
   },
   en: {
@@ -110,7 +110,7 @@ export const ORBITAS = defineWords({
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     zoomFit: "See all",
-    zoomHint: "Also: pinch or Ctrl + wheel; drag to move around",
+    zoomHint: "Also: the mouse wheel or a pinch; drag to move around",
     nothingSel: "Pick a dot to see what it is and how it goes.",
   },
 });
