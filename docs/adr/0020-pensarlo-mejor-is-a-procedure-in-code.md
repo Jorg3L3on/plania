@@ -48,3 +48,10 @@ to converge on whoever spoke last, and gives the owner a transcript to read inst
 - The drafts run one after another (8 GB), and a memory check before each run is their admission.
 - The owner starts a use from the step ficha's «Pensarlo mejor» button, which knows before a click whether a use may
   start and why not.
+
+## Amendment 2026-12-04 (PLA-284): the weekly cap is removed
+
+The owner asked for no fixed limits that stop work he ordered. The three-uses-a-week cap is gone; five runs per use
+stays, because it is the shape of one use, not a quota. What protects the shared plan now is the company's plan-usage
+guard (`plan_guard_pct`), which holds every run, a use's included, when the plan is near its limit. The parts of this
+record above that rely on the weekly cap no longer hold.

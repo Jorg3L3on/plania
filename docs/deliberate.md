@@ -101,13 +101,13 @@ drafts, the critic's notes or a side.
 | Cap | Number | Where |
 |---|---|---|
 | Runs per use | 5 (two or three drafts, one critic, one judge) | `RUNS_PER_USE` |
-| Uses per week, the whole company | 3, from Monday 00:00 in the screen's time zone | `USES_PER_WEEK` |
 
-A use over either is refused with `DELIBERATE_CAP` (`cap: runs_per_use` with `asked`, or `uses_per_week` with `used`)
-before anything is written and before any run starts. Asking for four sides (six runs) is refused this way. A use that
-failed before any run does not count; one that failed after it started does. Why three a week, and why it is **not a
-setting**: see the comment on `USES_PER_WEEK` and ADR 0020. In short, a use spends up to five long runs of the one
-plan, a step that cannot be undone is rare, and a cap the owner would raise the first time it stops him guards nothing.
+A use over it is refused with `DELIBERATE_CAP` (`cap: runs_per_use` with `asked`) before anything is written and
+before any run starts. Asking for four sides (six runs) is refused this way.
+
+There is no weekly cap (PLA-284). There used to be one, three uses a week for the whole company and not a setting
+(ADR 0020); it refused work the owner asked for, and the company's plan-usage guard already holds every run when the
+plan is near its limit. `uses_this_week` is still returned, as a count only.
 
 One use at a time per ticket: while one is queued or running, or its question still waits for the owner,
 another is `DELIBERATE_OPEN`.

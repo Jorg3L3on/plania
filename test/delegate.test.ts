@@ -364,7 +364,8 @@ describe("answer_delegated", () => {
     assert.equal(back.question.answer, "later");
   });
 
-  test("ten an hour, and one row per question", async () => {
+  // PLA-283: no hourly cap. Ten answers already this hour do not stop the eleventh; a question still takes one.
+  test("no hourly cap on delegated answers, and one row per question", async () => {
     await raw.query("update delegated_answers set created_at = now() - interval '2 hours'");
     const project = (await raw.query("select id from projects where slug = 'workia'")).rows[0].id;
     const holder = await call("create_task", { kind: "idea", title: "Cupo" });
@@ -379,21 +380,26 @@ describe("answer_delegated", () => {
         [project, q.rows[0].id, `msg-hour-${i}00`, "cita de relleno ok", JSON.stringify(BOT)],
       );
     }
-    const g = await gate("Cupo lleno");
-    const full = await call("answer_delegated", { question_id: g.id, option: "pursue", actor: BOT, ...evidence("msg-owner-0500", "esta ya no cabe hoy") });
-    assert.equal(full.__error, "DELEGATION_LIMIT");
-    assert.equal(full.reason, "hour");
-    assert.equal((await raw.query("select answer from questions where id = $1", [g.id])).rows[0].answer, null);
-
-    await raw.query("update delegated_answers set created_at = now() - interval '2 hours' where message_id like 'msg-hour-%'");
-    const room = await call("answer_delegated", { question_id: g.id, option: "pursue", actor: BOT, ...evidence("msg-owner-0501", "ahora si cabe esta") });
-    assert.equal(room.__error, undefined, JSON.stringify(room));
+    const g = await gate("Sin cupo");
+    const eleventh = await call("answer_delegated", { question_id: g.id, option: "pursue", actor: BOT, ...evidence("msg-owner-0500", "esta tambien cabe hoy") });
+    assert.equal(eleventh.__error, undefined, JSON.stringify(eleventh));
+    assert.equal(eleventh.question.answer, "pursue");
 
     await raw.query("update questions set answer = null, answered_by = null, answered_at = null where id = $1", [g.id]);
     const twice = await call("answer_delegated", { question_id: g.id, option: "drop", actor: BOT, ...evidence("msg-owner-0502", "segunda vez no vale") });
     assert.equal(twice.__error, "DELEGATION_LIMIT");
     assert.equal(twice.reason, "question");
     assert.equal((await raw.query("select answer from questions where id = $1", [g.id])).rows[0].answer, null);
+  });
+
+  // PLA-283: an agent dropping a list the owner named is not stopped after ten moves.
+  test("twelve delegated Won't do moves in a row all go through", async () => {
+    for (let i = 0; i < 12; i++) {
+      const t = await call("create_task", { title: `Soltar ${i}`, scope: "s", checks: ["c"] });
+      const v = (await call("get_task", { key: t.key })).version;
+      const out = await call("set_task", { key: t.key, status: "Won't do", version: v, reason: "el dueno los solto", ...evidence(`msg-owner-drop-${i}`, "suelta todos esos tickets") });
+      assert.equal(out.status, "Won't do", `move ${i + 1}: ${JSON.stringify(out)}`);
+    }
   });
 
   test("the screen answer route does not accept a delegated body", async () => {

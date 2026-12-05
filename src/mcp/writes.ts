@@ -30,7 +30,7 @@ import { branchRoles } from "../camino/roles.js";
 import { linkPlanSteps, planDefaults } from "./plan-step.js";
 import { defineWords, say } from "../words.js";
 import { parseBlockers, promoteUnblocked, replaceBlockers, resolveTaskBlockers, unsatisfiedBlockers, type BlockerInput } from "./blockers.js";
-import { LEGACY_APPROVAL_HINT, assertDelegationHourlyCap, delegationEnabled, parseDelegationEvidence } from "./delegate.js";
+import { LEGACY_APPROVAL_HINT, delegationEnabled, parseDelegationEvidence } from "./delegate.js";
 import { assertBranchName, assertTicketBranch, registerIntegrationBranch } from "./branches.js";
 import { assertChecksClosed, replaceChecks, tickDerived, type CheckInput } from "./checks.js";
 import { hasDoc } from "./docs.js";
@@ -598,7 +598,6 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   if (needed && !ctx.human && !ctx.system && input.delegated_by_owner) {
     if (!(await delegationEnabled(tx))) throw new ToolError("DELEGATION_OFF");
     delegated = parseDelegationEvidence(input.delegated_by_owner);
-    await assertDelegationHourlyCap(tx);
   }
   if (!noteOnly && !ctx.system && !delegated) await checkOwner(tx, t, ctx);
   const patch: TaskPatch = {};

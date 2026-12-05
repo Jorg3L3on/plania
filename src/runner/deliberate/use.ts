@@ -27,7 +27,7 @@ import { SYSTEM_ACTOR, writeTx, type Ctx, type Q } from "../../mcp/tx.js";
 import { questionOf, type PensarloView } from "../../../ui/src/lib/pensarlo.js";
 import { lastReading, loadSettings, planView, weekBounds } from "../limits.js";
 import { memoryRoom, readMachine, type MachineFacts } from "../admission.js";
-import { DRAFTS_MAX, DRAFTS_MIN, RUNS_PER_USE, STALE_AFTER_MS, USES_PER_WEEK, runsFor } from "./caps.js";
+import { DRAFTS_MAX, DRAFTS_MIN, RUNS_PER_USE, STALE_AFTER_MS, runsFor } from "./caps.js";
 import { claudeThink, stopThinking, thinkRoot, type ThinkEngine } from "./engine.js";
 import { sidesOf, type Side } from "./kit.js";
 import { deliberate, type Facts } from "./procedure.js";
@@ -117,8 +117,6 @@ export async function requestUse(
       .where(and(inArray(deliberations.status, ["queued", "running"]), lt(deliberations.createdAt, new Date(now.getTime() - STALE_AFTER_MS))));
     const open = await openUse(tx, t.id);
     if (open) throw new ToolError("DELIBERATE_OPEN", { id: open.id, status: open.status });
-    const used = await usesThisWeek(tx, now);
-    if (used >= USES_PER_WEEK) throw new ToolError("DELIBERATE_CAP", { cap: "uses_per_week", limit: USES_PER_WEEK, used });
     const [d] = await tx
       .insert(deliberations)
       .values({
@@ -354,9 +352,9 @@ export function viewOf(d: Deliberation): PensarloView {
 
 // PLA-I86-5: whether the screen's button may start a use now, and why not, read before a click. The same rules
 // requestUse applies (the starter aside: the screen is the owner), in the order the owner can act on: the kind of
-// work, then a use still open on this ticket, then the week's cap.
-export type PensarloWhy = "below_always" | "open" | "cap";
-async function allowanceOf(db: Q, p: Project, t: Task, used: number): Promise<{ allowed: boolean; why: PensarloWhy | null }> {
+// work, then a use still open on this ticket. PLA-284: no weekly cap.
+export type PensarloWhy = "below_always" | "open";
+async function allowanceOf(db: Q, p: Project, t: Task): Promise<{ allowed: boolean; why: PensarloWhy | null }> {
   if (t.kind !== "ticket") return { allowed: false, why: "below_always" };
   try {
     await requireAlways(db, p, t);
@@ -365,14 +363,13 @@ async function allowanceOf(db: Q, p: Project, t: Task, used: number): Promise<{ 
     throw e;
   }
   if (await openUse(db, t.id)) return { allowed: false, why: "open" };
-  if (used >= USES_PER_WEEK) return { allowed: false, why: "cap" };
   return { allowed: true, why: null };
 }
 
-export async function usesOf(db: Q, slug: string, key: string): Promise<{ key: string; uses: PensarloView[]; uses_this_week: number; uses_per_week: number; allowed: boolean; why: PensarloWhy | null }> {
+export async function usesOf(db: Q, slug: string, key: string): Promise<{ key: string; uses: PensarloView[]; uses_this_week: number; allowed: boolean; why: PensarloWhy | null }> {
   const p = await findProject(db, slug);
   const t = await requireTask(db, p.id, key);
   const rows = await db.select().from(deliberations).where(eq(deliberations.taskId, t.id)).orderBy(desc(deliberations.createdAt));
   const used = await usesThisWeek(db, new Date());
-  return { key: t.key, uses: rows.map(viewOf), uses_this_week: used, uses_per_week: USES_PER_WEEK, ...(await allowanceOf(db, p, t, used)) };
+  return { key: t.key, uses: rows.map(viewOf), uses_this_week: used, ...(await allowanceOf(db, p, t)) };
 }

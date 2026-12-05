@@ -250,7 +250,7 @@ Won't do and reopening are not this tool. Any agent calls `set_task` with `reaso
 
 The answer or decision is stored as the owner's (the screen actor). `delegated_answers` keeps the message id, the quote, the delegating actor and the time. The audit lists each one as `DELEGATED_ANSWER` (warn) for review.
 
-Limits: 10 delegated answers and agent Won't do or reopen moves per hour, and one answer per question (`DELEGATION_LIMIT`). The kill switch defaults on. Off, the tool and those agent moves return `DELEGATION_OFF`. The switch is `POST /api/delegation` with the session cookie. No cookie is 401. A Bearer is 403, with or without the cookie. MCP, `/hooks` and `/bot/v1` cannot toggle it, and the bot cannot raise its own limit.
+Limits: one answer per question (`DELEGATION_LIMIT`); there is no hourly cap (PLA-283). The kill switch defaults on. Off, the tool and those agent moves return `DELEGATION_OFF`. The switch is `POST /api/delegation` with the session cookie. No cookie is 401. A Bearer is 403, with or without the cookie. MCP, `/hooks` and `/bot/v1` cannot toggle it, and the bot cannot raise its own limit.
 
 Honest limit: the actor `plania-bot` is an identity declared in the request, and all bots on the machine share the same write token, so the server cannot technically prove that the caller is the Plania bot or that the quoted message really exists. The controls are the required evidence (message id and quote), the audit plus the visible badge, the rate limit, the kill switch, and the rule that only the owner's own message counts. This is not a proof of identity. Do not treat it as one.
 
@@ -893,9 +893,9 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `CONNECTION_REQUEST_DECIDED` | 409 | the connection request was already accepted or declined |
 | `CONNECTION_REQUEST_DECLINED` | 409 | the owner declined this connection for this seat less than 30 days ago; the same request waits until then (detail: until) |
 | `DECISION_RETIRED` | 409 | the decision was retired: it cannot be superseded, pinned or retired again |
-| `DELEGATION_LIMIT` | 409 | delegated answers and Won't do or reopen moves are limited to 10 per hour, and one answer per question |
+| `DELEGATION_LIMIT` | 409 | a question takes one delegated answer |
 | `DELIBERATE_BELOW_ALWAYS` | 409 | deliberate: the ticket's work is not at «Siempre» (detail: kind, level); only work that always asks the owner may use it |
-| `DELIBERATE_CAP` | 409 | deliberate: a cap stops this use before any run starts (detail: cap runs_per_use or uses_per_week, limit, asked or used) |
+| `DELIBERATE_CAP` | 409 | deliberate: the use would start more runs than one use may (detail: cap runs_per_use, limit, asked), refused before any run starts |
 | `DELIBERATE_OPEN` | 409 | deliberate: a use is already queued or running on this ticket, or its question still waits for the owner (detail: id) |
 | `DOC_EXISTS` | 409 | attach_doc without version for a title that exists (detail: doc_id, version): pass version to replace |
 | `EVIDENCE_REQUIRED` | 409 | In review without evidence for the work_type from the current claim (detail: accepts, since) |

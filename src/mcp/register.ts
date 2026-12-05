@@ -1013,7 +1013,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "One human_only question that has named options: pass question_id and option, one of the stored options. The question closes as theirs.",
         "An approval_id is ignored and the reply says so. Won't do and reopening go through set_task, with reason and delegated_by_owner.",
         "delegated_by_owner is required: message_id (8 to 200 characters) and quote (8 to 280 characters) of their instruction. Empty or short evidence is DELEGATION_EVIDENCE.",
-        "The server cannot prove this caller is the Plania bot or that the message exists: every bot shares the write token and the actor is declared on the request. The controls are the quote, the DELEGATED_ANSWER audit finding, the Delegada badge, 10 answers an hour, one per question, and the screen kill switch (default on). DELEGATION_OFF when that switch is off. DELEGATION_LIMIT when the hour or the question is already used.",
+        "The server cannot prove this caller is the Plania bot or that the message exists: every bot shares the write token and the actor is declared on the request. The controls are the quote, the DELEGATED_ANSWER audit finding, the Delegada badge, one answer per question, and the screen kill switch (default on). DELEGATION_OFF when that switch is off. DELEGATION_LIMIT when the question already has its answer.",
         "This tool cannot raise the limit or flip the switch. The answer tool stays HUMAN_ONLY. The screen click is unchanged. Not available on /api, /hooks or /bot/v1.",
       ].join(" "),
       inputSchema: z
