@@ -1,6 +1,6 @@
 // PLA-I88-17: the brief card once its idea is planned. The line says what the PO made, its why sits under it, the keys
 // open in Plania, and three buttons act on it: Empezar a construir, Cambiar forma (a small menu) and Deshacer.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { usePlanCard, usePlanInitiatives, type PlanIdeaProgress } from "@/lib/brief";
 import { PLAN_CARD_WORDS, cardActions, cardKeys, cardLine, reshapeOptions, type ReshapeOption } from "@/lib/brief-plan-card";
@@ -24,14 +24,21 @@ export function PlannedIdea({ plan, language, readOnly, fallback, links }: Props
   const line = cardLine(plan);
   const can = cardActions(plan);
   const keys = cardKeys(plan);
-  const why = plan.result?.why;
+  // «Ahora no» already says why in its line.
+  const why = line?.kind === "notNow" ? null : plan.result?.why;
   const busy = act.isPending;
   const run = (action: "start" | "reshape" | "undo", o?: ReshapeOption) => {
     setMenu(false);
     setConfirm(false);
     act.mutate({ id: plan.request_id, code: plan.code, action, ...(o ? { shape: o.shape, initiative: o.initiative } : {}) });
   };
-  const options = menu ? reshapeOptions(plan, inis.data?.initiatives ?? [], language) : [];
+  // The menu waits for the open initiatives, so no option moves under the pointer when they arrive.
+  // The card scrolls on its own: what opens under the buttons comes into view (it was cut off at 1440x800).
+  const opened = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    opened.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [menu, confirm, inis.isPending]);
+  const options = menu && !inis.isPending ? reshapeOptions(plan, inis.data?.initiatives ?? [], language) : [];
   const started = plan.result?.started ?? [];
 
   return (
@@ -64,7 +71,7 @@ export function PlannedIdea({ plan, language, readOnly, fallback, links }: Props
         </p>
       )}
       {!readOnly && confirm && (
-        <div className="cor-bf-ask" data-brief="undo-confirm">
+        <div className="cor-bf-ask" data-brief="undo-confirm" ref={opened}>
           <p className="cor-text">{w.undoConfirm}</p>
           <div className="cor-bf-row">
             <Btn kind="primary" disabled={busy} onClick={() => run("undo")} data-act="undo-yes">
@@ -96,7 +103,8 @@ export function PlannedIdea({ plan, language, readOnly, fallback, links }: Props
         </div>
       )}
       {!readOnly && menu && (
-        <div className="cor-bf-reshape" role="group" aria-label={w.menu} data-brief="reshape-menu">
+        <div className="cor-bf-reshape" ref={opened} role="group" aria-label={w.menu} aria-busy={inis.isPending} data-brief="reshape-menu">
+          {inis.isPending && <p className="cor-bf-note">{w.loading}</p>}
           {options.map((o) => (
             <button key={`${o.shape}-${o.initiative ?? ""}`} type="button" className="cor-opt" disabled={busy} onClick={() => run("reshape", o)} data-reshape={o.initiative ? `extend-${o.initiative}` : o.shape}>
               {o.label}

@@ -50,6 +50,7 @@ export const PLAN_CARD_WORDS = defineWords({
     menu: "Cambiar la forma de esta idea",
     as: { ticket: "Que sea un solo ticket", initiative: "Que sea su propia iniciativa", sketch_first: "Primero un boceto", extend: (name: string) => `Ponerla en ${name}` },
     working: "Un momento…",
+    loading: "Buscando iniciativas abiertas…",
     failed: "No se pudo. Inténtalo de nuevo.",
     errors: {
       PLAN_BUSY: "El PO todavía la está planeando. Espera a que termine.",
@@ -92,6 +93,7 @@ export const PLAN_CARD_WORDS = defineWords({
     menu: "Change this idea's shape",
     as: { ticket: "Make it one ticket", initiative: "Make it its own initiative", sketch_first: "Sketch it first", extend: (name: string) => `Put it in ${name}` },
     working: "One moment…",
+    loading: "Looking for open initiatives…",
     failed: "Couldn't do it. Try again.",
     errors: {
       PLAN_BUSY: "The PO is still planning it. Wait until it ends.",
