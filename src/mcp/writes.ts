@@ -615,6 +615,12 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
       reason: input.reason,
       delegated: !!delegated,
     });
+    // PLA-I87-4: an ops or research step closed straight from Backlog, Ready or In progress carries the same proof In review
+    // would have asked for (a fitting pass; for research any result or a doc).
+    const workType = input.work_type ?? t.workType ?? "code";
+    if (input.status === ST.done && t.kind === "ticket" && (workType === "ops" || workType === "research") && ([ST.backlog, ST.ready, ST.inProgress] as string[]).includes(t.status) && !ctx.human && !ctx.system) {
+      await assertReviewEvidence(tx, { ...t, workType }, hasDoc);
+    }
     if (input.status === "In review" && t.kind === "ticket" && t.status !== "In review" && !ctx.human && !ctx.system) {
       await assertReviewEvidence(tx, t, hasDoc);
       // PLA-I84-1: with the world on, each approved behaviour needs a proven hidden scenario (src/world/records.ts).
