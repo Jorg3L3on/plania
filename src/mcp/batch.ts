@@ -6,7 +6,7 @@ import { setCheckInTx, type SetCheckInput } from "./checks.js";
 import { checkSizes } from "./limits.js";
 import { ToolError, findProject } from "./queries.js";
 import { writeTx, type Ctx, type Emit, type Q } from "./tx.js";
-import { createTaskInTx, setTaskInTx, type CreateInput, type SetTaskInput } from "./writes.js";
+import { createTaskInTx, followMergeFirst, setTaskInTx, type CreateInput, type SetTaskInput } from "./writes.js";
 import { readWorldProof, type WorldProof } from "../world/records.js";
 import { changeVersions } from "../world/world.js";
 
@@ -62,6 +62,13 @@ export async function runBatch(db: Db, input: BatchInput, ctx: Ctx) {
   const versions = new Map<string, number>();
   // PLA-I84-2: an agent's move to In review with the world on needs the change's versions, read outside the write.
   const worlds = new Map<string, WorldProof>();
+  // PLA-I87-3: an agent's Merged or Done on an In review step whose PR GitHub shows merged follows the merge first, as
+  // set_task does, outside the write lock; a version the op read before that move is moved along with it.
+  for (const op of input.ops) {
+    if (op.op !== "set_task" || typeof op.key !== "string") continue;
+    const merge = await followMergeFirst(db, p, { project: p.slug, key: op.key, status: typeof op.status === "string" ? op.status : undefined, work_type: typeof op.work_type === "string" ? op.work_type : undefined } as SetTaskInput, ctx);
+    if (merge?.read.state === "merged" && op.version === merge.version) op.version = merge.after;
+  }
   for (const op of input.ops) {
     if (op.op !== "set_task" || typeof op.key !== "string") continue;
     const w = await readWorldProof(db, p, op.key, typeof op.status === "string" ? op.status : undefined, ctx, changeVersions);
