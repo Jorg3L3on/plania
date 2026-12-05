@@ -357,9 +357,12 @@ async function mark(db: Db, slug: string, key: string, type: string, want: (guar
 export const guardarPedido = (db: Db, slug: string, key: string) => mark(db, slug, key, GUARDADA, (g) => (g ? { error: "ALREADY_SAVED", status: 409, hint: say(PEDIDO_WORDS).alreadySaved } : null));
 export const restaurarPedido = (db: Db, slug: string, key: string) => mark(db, slug, key, RESTAURADA, (g) => (!g ? { error: "NOT_SAVED", status: 409, hint: say(PEDIDO_WORDS).notSaved } : null));
 
-export async function descartarPedido(db: Db, slug: string, key: string, reason?: string): Promise<{ key: string; status: "Won't do" } | Refusal> {
+export async function descartarPedido(db: Db, slug: string, key: string, reason?: string): Promise<{ key: string; status: "Won't do"; already?: true } | Refusal> {
   const found = await ideaOf(db, slug, key, true);
   if ("error" in found) return found;
+  // PLA-I88-7: a second Descartar (a double press, a list that had not caught up) finds it already discarded: that is
+  // what was asked, so it answers so and writes nothing, instead of a refusal that read as «not discarded».
+  if (found.t.status === "Won't do") return { key, status: "Won't do", already: true };
   const closed = open(found.t);
   if (closed) return closed;
   const note = say(PEDIDO_WORDS).droppedNote(reason?.trim() ?? "");

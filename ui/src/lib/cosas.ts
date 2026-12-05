@@ -628,8 +628,10 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
   }
 
   // A request of his nobody took: Reenviar on its row (or a row of its own).
+  // PLA-I88-7: a step inside an initiative is that initiative's row, not a second row of its own (a project with five
+  // such requests counted five things twice, and the count jumped each time the server's list changed).
   for (const s of p.stale_requests ?? []) {
-    const c = out.find((x) => x.key === s.key);
+    const c = out.find((x) => x.key === s.key || x.hilo.tramos.some((t) => t.key === s.key));
     if (c) Object.assign(c, { grupo: "toca", espera: w.nobodyTook(quote(s.title)), cap: w.notTaken, palanca: { kind: "reenviar", key: s.key }, since: s.since });
     else
       out.push({

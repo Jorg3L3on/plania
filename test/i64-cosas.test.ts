@@ -154,6 +154,15 @@ test("I64-1 #1 the server's move, Cerrar, a request nobody took, a stray questio
   assert.equal(c.grupos[0].cosas.length, 5);
 });
 
+test("PLA-I88-7: a request nobody took that is a step of an initiative is that initiative's row, counted once", () => {
+  const board = { initiatives: [ini("MIC-I3", [tk("MIC-11", "lista"), tk("MIC-12", "lista")])], loose: [], loose_done: 0, done_initiatives: [] };
+  const quiet = cosasOf({ p: project("micasa", { tablero: board }), decisions: [], ficha: { ideas: [], promoted: [] } });
+  const stale = cosasOf({ p: project("micasa", { tablero: board, stale_requests: [{ key: "MIC-12", title: "Paso MIC-12", since: "2026-11-16T10:00:00Z" }] }), decisions: [], ficha: { ideas: [], promoted: [] } });
+  assert.equal(stale.abiertas, quiet.abiertas, "the count does not move when the server's list does");
+  assert.equal(find(stale, "MIC-12"), undefined);
+  assert.deepEqual(find(stale, "MIC-I3").palanca, { kind: "reenviar", key: "MIC-12" });
+});
+
 test("I64-1 #2 #3 a promoted idea is not a row of its own and never waits on «Constrúyelo»", () => {
   const { p, ficha } = mianovia();
   const c = cosasOf({ p, decisions: [], ficha });

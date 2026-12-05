@@ -148,7 +148,11 @@ test("I54-3 #4: Guardar takes it off the tube to Guardadas and Restaurar brings 
   assert.equal(note, "Descartada por el dueño desde Compañía: Ya no hace falta");
   assert.equal(((await card()).pedidos as Json[]).some((p) => p.key === other), false);
   assert.equal((await post(`/api/company/projects/micasa/pedidos/${other}/guardar`)).status, 409);
-  assert.equal((await post(`/api/company/projects/micasa/pedidos/${other}/descartar`)).status, 409);
+  // PLA-I88-7: discarding it again says it is discarded and writes nothing.
+  const notes = async () => Number((await raw.query(`select count(*) from events where task_key = $1 and type in ('note', 'task.status')`, [other])).rows[0].count);
+  const before = await notes();
+  const again = await post(`/api/company/projects/micasa/pedidos/${other}/descartar`, { reason: "otra vez" });
+  assert.deepEqual([again.status, ((await again.json()) as Json).status, await notes()], [200, "Won't do", before]);
   assert.deepEqual([(await detail(other)).trail.at(-1).kind, (await detail(other)).trail.at(-1).text], ["descartada", "La descartaste: Ya no hace falta"]);
   assert.equal((await post(`/api/company/projects/micasa/pedidos/MIC-IDEA999/guardar`)).status, 404);
 });

@@ -654,7 +654,8 @@ export async function latestOf(db: Db, p: Project): Promise<LatestLine[]> {
 }
 
 // A request the owner made on screen (origin owner) that has been Ready for over an hour with no run queued or
-// live on it: nobody is going to take it unless it is sent again.
+// live on it: nobody is going to take it unless it is sent again. PLA-I88-7: a run that is starting counts as live too;
+// leaving it out made the request flicker in and out of the list while its run came up.
 export const STALE_REQUEST_MIN = 60;
 export type StaleRequest = { key: string; title: string; since: string };
 export async function staleRequestsOf(db: Db, p: Project, now: Date): Promise<StaleRequest[]> {
@@ -664,7 +665,7 @@ export async function staleRequestsOf(db: Db, p: Project, now: Date): Promise<St
     from ${tasks} t
     where t.project_id = ${p.id} and t.kind = 'ticket' and t.origin = 'owner' and t.status = 'Ready'
       and coalesce(t.status_changed_at, t.created_at) < ${before.toISOString()}::timestamptz
-      and not exists (select 1 from ${agentRuns} r where r.project_id = t.project_id and r.task_key = t.key and r.status in ('queued', 'running'))
+      and not exists (select 1 from ${agentRuns} r where r.project_id = t.project_id and r.task_key = t.key and r.status in ('queued', 'starting', 'running'))
     order by since limit 5`);
   return rows.rows.map((r) => ({ key: r.key, title: r.title, since: new Date(r.since).toISOString() }));
 }
