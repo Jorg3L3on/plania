@@ -3341,6 +3341,9 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
 .cp-clip { grid-column: 1 / -1; padding: 6px 0 2px; min-width: 0; }
 .cp-clip .cor-inline { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
 
+/* PLA-I88-8: the live run's activity under the lane's seat line, two lines at most. */
+.cor-lane-doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--cor-violet-4); }
+
 /* ---- PLA-I3-7 «La página del proyecto en el teléfono». Everything that changes the layout lives in the 639 px rule
    below; above it these pieces are not drawn (the steps control, the Pedir chip, the send arrow, the pulse's line). */
 /* An initiative's steps as one control on its card: the segments, «3 de 8», a chevron (components/corriente/tramos.tsx). */
@@ -3466,6 +3469,3 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
   .cor-paso:hover i:not([class]), .cor-paso.on i:not([class]) { background: rgba(255, 255, 255, 0.2); }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
 }
-
-/* PLA-I88-8: the live run's activity under the lane's seat line, two lines at most. */
-.cor-lane-doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--cor-violet-4); }
