@@ -713,10 +713,17 @@ export async function withdrawDeployCards(db: Db, p: Project): Promise<number> {
 // The poller may be up to a minute behind the owner's merge, and a wake in that minute started a run on shipped work.
 // A merged PR is stored and followed here (mergeLateReviews); true when the step is Merged after it.
 export async function followMergeNow(db: Db, p: Project, key: string, deps: GithubDeps): Promise<boolean> {
+  return (await followMerge(db, p, key, deps)).state === "merged";
+}
+
+// PLA-I87-3: the same read, saying why the step did not move: no PR to read, GitHub could not be read (no repo, no
+// token, an error), or the PR is not merged. set_task uses it before an agent's Merged or Done on an In review step.
+export type MergeRead = { state: "merged" | "not_merged" | "no_pr" | "unreadable"; why?: string; number?: number; merge_sha?: string | null };
+export async function followMerge(db: Db, p: Project, key: string, deps: GithubDeps): Promise<MergeRead> {
   const repo = p.settings.github?.repo;
-  if (!repo) return false;
+  if (!repo) return { state: "unreadable", why: "the project has no GitHub repo" };
   const t = await findTask(db, p.id, key);
-  if (!t || t.kind !== "ticket") return false;
+  if (!t || t.kind !== "ticket") return { state: "no_pr" };
   const [row] = await db
     .select({ number: pullRequests.number })
     .from(pullRequests)
@@ -730,12 +737,18 @@ export async function followMergeNow(db: Db, p: Project, key: string, deps: Gith
     .orderBy(desc(pullRequests.updatedAt))
     .limit(1);
   const number = row?.number ?? Number(/\/pull\/(\d+)/.exec(t.prUrl ?? "")?.[1] ?? NaN);
-  if (!Number.isFinite(number)) return false;
+  if (!Number.isFinite(number)) return { state: "no_pr" };
   const { token } = await githubToken(deps, p.settings.github!);
-  if (!token) return false;
-  const one = await gh(deps, token, `/repos/${repo}/pulls/${number}`);
-  const pr = one.status === 200 ? (one.data as Pr) : null;
-  if (!pr?.merged_at) return false;
+  if (!token) return { state: "unreadable", why: "no GitHub token", number };
+  let one: Awaited<ReturnType<typeof gh>>;
+  try {
+    one = await gh(deps, token, `/repos/${repo}/pulls/${number}`);
+  } catch (e) {
+    return { state: "unreadable", why: e instanceof Error ? e.message : String(e), number };
+  }
+  if (one.status !== 200) return { state: "unreadable", why: `GitHub answered ${one.status} for PR #${number}`, number };
+  const pr = one.data as Pr;
+  if (!pr?.merged_at) return { state: "not_merged", number };
   await db
     .insert(pullRequests)
     .values({ projectId: p.id, repo, number, url: pr.html_url, title: pr.title, taskId: t.id, state: "merged", headSha: pr.head.sha, headBranch: pr.head.ref, baseBranch: pr.base.ref, mergedAt: new Date(pr.merged_at), mergeSha: pr.merge_commit_sha })
@@ -745,7 +758,7 @@ export async function followMergeNow(db: Db, p: Project, key: string, deps: Gith
     });
   await mergeLateReviews(db, p, repo);
   const after = await findTask(db, p.id, key);
-  return after?.status === ST.merged;
+  return after?.status === ST.merged ? { state: "merged", number, merge_sha: pr.merge_commit_sha } : { state: "not_merged", why: `PR #${number} is merged but the step is ${after?.status ?? "gone"}`, number };
 }
 
 // PLA-03: one pr.status_drift event per (PR, ticket) when a merged PR's ticket (linked, or the same

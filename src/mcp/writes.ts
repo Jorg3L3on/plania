@@ -50,6 +50,7 @@ import { SYSTEM_ACTOR, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js
 import { withdrawQuestionsOfClosedTask } from "./questions.js";
 import { orderSteps, ordersOfStep } from "./order-steps.js";
 import { CLOSED, LANDED, ST } from "../state/status.js";
+import type { GithubDeps, MergeRead } from "../jobs/github.js";
 
 // Write side. Every write runs in writeTx and records what it changed as events.
 // Each write has an *InTx body (so batch can run several in one transaction) and a thin wrapper.
@@ -868,9 +869,40 @@ export async function handoff(
 
 export async function setTask(db: Db, input: SetTaskInput, ctx: Ctx) {
   const p = await findProject(db, input.project);
+  const merge = await followMergeFirst(db, p, input, ctx);
+  if (merge?.read.state === "merged" && input.version === merge.version) input = { ...input, version: merge.after };
   // PLA-I84-2: set_task never runs the hidden checks (finish does); it reads the change's versions for the proof.
   const world = await readWorldProof(db, p, input.key, input.status, ctx, changeVersions);
-  return writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx, world));
+  try {
+    return await writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx, world));
+  } catch (e) {
+    // The refusal says what GitHub said, so the agent knows whether to wait for the merge or for GitHub.
+    if (merge && merge.read.state !== "merged" && e instanceof ToolError && (e.code === "INVALID_TRANSITION" || e.code === "EVIDENCE_REQUIRED")) {
+      throw new ToolError(e.code, { ...e.detail, github: merge.read.state === "unreadable" ? `GitHub could not be read: ${merge.read.why}` : merge.read.state === "no_pr" ? "no PR found for this step" : `PR #${merge.read.number} is not merged` });
+    }
+    throw e;
+  }
+}
+
+// PLA-I87-3: an agent's Merged or Done on an In review code step whose PR is already merged on GitHub (the poller not
+// there yet) used to need a hand-written ci result naming the merge commit, then Merged, then Done. Now the server asks
+// GitHub first, as the poller would, before taking the write lock: a merged PR is recorded and the step moves to Merged
+// as the poller's own write; then the agent's move goes on. Not merged, or GitHub unreadable: nothing moves and the
+// usual rule answers. Only from In review: a step still In progress may be the caller's own run, which the merge-wins
+// path would stop. The reader is the jobs' (startJobs sets it); tests set their own; without one nothing is asked.
+let mergeReader: GithubDeps | null = null;
+export function setMergeReader(deps: GithubDeps | null): void {
+  mergeReader = deps;
+}
+const CODE_LIKE = ["code", "bug", "debt"];
+async function followMergeFirst(db: Db, p: Project, input: SetTaskInput, ctx: Ctx): Promise<{ read: MergeRead; version: number; after: number } | null> {
+  if (!mergeReader || ctx.human || ctx.system || (input.status !== ST.merged && input.status !== ST.done)) return null;
+  const t = await findTask(db, p.id, input.key);
+  if (!t || t.kind !== "ticket" || t.status !== ST.inReview || !CODE_LIKE.includes(input.work_type ?? t.workType ?? "code")) return null;
+  const { followMerge } = await import("../jobs/github.js");
+  const read = await followMerge(db, p, t.key, mergeReader).catch((e: unknown): MergeRead => ({ state: "unreadable", why: e instanceof Error ? e.message : String(e) }));
+  const after = read.state === "merged" ? ((await findTask(db, p.id, t.key))?.version ?? t.version) : t.version;
+  return { read, version: t.version, after };
 }
 
 // CI reports where a ticket's code is: pr_url and branch. Trusted and commutative with agent edits,

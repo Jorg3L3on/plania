@@ -35,10 +35,13 @@ export const jobsToStart = (): Job[] => (wakesOn() ? [...JOBS, heartbeatJob, les
 
 import { startAdmissionLoop } from "../runner/runner.js";
 import { makeDb } from "../db/client.js";
+import { setMergeReader } from "../mcp/writes.js";
 import { onWakesOn, wakesOn } from "../install-state.js";
 
 export function startJobs(opts: { every?: Partial<Record<string, number>>; log?: (line: string) => void } = {}): () => void {
   const log = opts.log ?? ((line: string) => console.log(line));
+  // PLA-I87-3: set_task asks GitHub whether an In review step's PR merged, with the poller's own reader.
+  setMergeReader({ fetch: (url, init) => fetch(url, init) });
   const timers: NodeJS.Timeout[] = [];
   const schedule = (job: Job) => {
     const interval = opts.every?.[job.name] ?? job.intervalMs;
