@@ -333,6 +333,7 @@ export const inFreeze = (now: Date): boolean => now.getDay() === 5 && now.getHou
 export const ENTORNOS_WORDS = defineWords({
   es: {
     kinds: { temporal: "temporal", permanente: "permanente", produccion: "producción", versiones: "versiones" } as Record<EnvKind, string>,
+    kindName: { temporal: "Temporal", permanente: "Permanente", produccion: "Producción", versiones: "Versiones" } as Record<EnvKind, string>,
     notLive: "Aún no publicada",
     notLiveLead: "Nada se publica todavía. Elige dónde vivirá; la base, las revisiones y la copia aparecen cuando haya un servidor.",
     notLivePick: "Elige dónde vivirá",
@@ -543,6 +544,7 @@ export const ENTORNOS_WORDS = defineWords({
   },
   en: {
     kinds: { temporal: "temporary", permanente: "long-lived", produccion: "production", versiones: "versions" } as Record<EnvKind, string>,
+    kindName: { temporal: "Temporary", permanente: "Long-lived", produccion: "Production", versiones: "Versions" } as Record<EnvKind, string>,
     notLive: "Not published yet",
     notLiveLead: "Nothing is published yet. Pick where it will live; the database, the checks and the copy appear once there is a server.",
     notLivePick: "Pick where it will live",

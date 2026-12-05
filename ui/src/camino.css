@@ -50,9 +50,9 @@
 .cam-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--cor-line-strong); border-top-color: var(--cor-text); animation: cam-spin 0.9s linear infinite; }
 @keyframes cam-spin { to { transform: rotate(360deg); } }
 
-.cam-path { display: flex; flex-direction: column; gap: 0; position: relative; padding: 2px 0; }
-.cam-path::before { content: ""; position: absolute; left: 17px; top: 22px; bottom: 22px; width: 2px; background: #2a2a36; border-radius: 1px; }
-.cam-path-gap { height: 8px; }
+.cam-route { display: flex; flex-direction: column; gap: 0; position: relative; padding: 2px 0; }
+.cam-route::before { content: ""; position: absolute; left: 17px; top: 22px; bottom: 22px; width: 2px; background: #2a2a36; border-radius: 1px; }
+.cam-route-gap { height: 8px; }
 /* PLA-I91-1: shared pieces for every section. A callout wraps its words and never runs off the page. */
 .cam-callout { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--cor-line-strong); background: var(--cor-raised); font-size: 13.5px; line-height: 1.5; color: var(--cor-body); overflow-wrap: anywhere; min-width: 0; }
 .cam-callout.warn { border-color: rgba(255, 180, 84, 0.4); background: linear-gradient(180deg, rgba(255, 180, 84, 0.06), transparent 70%), var(--cor-raised); }
@@ -82,7 +82,7 @@
 @media (max-height: 780px) and (min-width: 901px) {
   .cam-stop { min-height: 34px; }
   .cam-stop-t small { display: none; }
-  .cam-path::before { top: 18px; bottom: 18px; }
+  .cam-route::before { top: 18px; bottom: 18px; }
   .cam-status { padding: 10px 12px 2px; }
   .cam-status .cam-checked > span:not(.sr-only) { display: none; }
   .cam-status .cor-btn.link { min-height: 28px; }
@@ -292,9 +292,9 @@
   .cam-step { grid-template-columns: 22px minmax(0, 1fr); padding: 6px 8px; }
   .cam-step-a { grid-column: 1 / -1; flex-wrap: wrap; }
   .cam-card, .cam-find, .cam-blk, .cam-ed { overflow-wrap: anywhere; min-width: 0; }
-  .cam-path { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
-  .cam-path::before, .cam-path-gap, .cam-path .cam-stop-t small { display: none; }
-  .cam-path .cam-stop, .cam-path .cam-add-env { flex: none; width: auto; }
+  .cam-route { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+  .cam-route::before, .cam-route-gap, .cam-route .cam-stop-t small { display: none; }
+  .cam-route .cam-stop, .cam-route .cam-add-env { flex: none; width: auto; }
   .cam-ed { padding: 14px; }
   .cam-find { grid-template-columns: 10px minmax(0, 1fr); }
   .cam-find-a { grid-row: auto; grid-column: 2; }
@@ -441,3 +441,26 @@
   .cam-seg, .cam-live-key { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .cam-seg > i { animation: none; opacity: 0; } }
+
+/* PLA-I91-5: an environment. «Qué es» is one segmented control; open items are callouts with their verb; facts carry
+   a mark only when they are not certain; «Agregar entorno» offers the four kinds as cards. */
+.cam-segs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; border: 1px solid var(--cor-line-strong); background: #09090d; max-width: 100%; overflow-x: auto; }
+.cam-segb { border: 0; background: transparent; color: var(--cor-body); font: 500 13px var(--cor-sans); padding: 0 14px; min-height: 38px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.cam-segb:hover { color: var(--cor-text); }
+.cam-segb[aria-pressed="true"] { background: var(--cor-text); color: var(--cor-bg); font-weight: 600; }
+.cam-path-open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cam-path-open > li.cam-callout { align-items: center; min-height: 0; }
+.cam-path-open-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.cam-path-open-t b { font-size: 13.5px; font-weight: 600; color: var(--cor-text); }
+.cam-path-open-t small { font-size: 12.5px; color: var(--cor-body); line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.cam-field-wide { grid-column: span 2; min-width: 0; }
+.cam-verdict { display: inline-block; }
+.cam-verdict::first-letter { text-transform: uppercase; }
+.cam-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.cam-kind { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--cor-line-strong); background: #0b0b10; color: var(--cor-text); cursor: pointer; font: inherit; min-height: 44px; }
+.cam-kind b { font-size: 13.5px; font-weight: 600; }
+.cam-kind small { font-size: 12px; color: var(--cor-muted); line-height: 1.35; }
+.cam-kind:hover { border-color: rgba(255, 255, 255, 0.3); }
+.cam-kind[aria-checked="true"] { border-color: var(--cor-violet-3); background: rgba(196, 181, 253, 0.08); }
+@media (max-width: 1100px) { .cam-path-open { grid-template-columns: minmax(0, 1fr); } }
+.cam-route .cam-add { position: relative; z-index: 1; background: var(--cor-bg); padding: 6px 0; }

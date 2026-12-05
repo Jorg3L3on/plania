@@ -299,21 +299,22 @@ export const Entorno = ({ r, cambios, id, links }: { r: CaminoRead; cambios: Cam
       </Ed>
     );
   return (
-    <Ed id={`env-${e.id}`} title={e.name} lead={`${w.leadKind[e.kind]}${e.record ? ` · ${w.record(e.record)}` : ""}`} right={<span className={cls("cam-chip", prod && "warn")}>{w.kinds[e.kind]}</span>}>
+    <Ed id={`env-${e.id}`} title={e.name} lead={`${w.leadKind[e.kind]}${e.record ? ` · ${w.record(e.record)}` : ""}`}>
       <div className="cam-grid3">
         <label className="cam-field">
           <span className="cam-lab">{w.name}</span>
           <input key={`n-${cambios.epoch}`} className="cor-input" defaultValue={e.name} onBlur={(ev) => ev.target.value.trim() && ev.target.value.trim() !== e.name && set({ name: ev.target.value.trim() })} data-campo="nombre-entorno" />
         </label>
-        <div className="cam-field">
+        <div className="cam-field cam-field-wide">
           <span className="cam-lab">{w.kind}</span>
-          <div className="cam-chips" role="group" aria-label={w.kind}>
+          {/* PLA-I91-5: one segmented control on one line; its meaning is the section's lead. */}
+          <div className="cam-segs" role="group" aria-label={w.kind}>
             {KINDS.map((k) => (
-              <button key={k} type="button" className="cam-pill" aria-pressed={e.kind === k} onClick={() =>
+              <button key={k} type="button" className="cam-segb" aria-pressed={e.kind === k} onClick={() =>
                 // PLA-I70-18: the migration moment follows the kind: production has no «al llegar a la rama», the others no «dentro del build».
                 set({ kind: k, ...(e.database ? { database: { ...e.database, migrate_when: momentsFor(e).includes(e.database.migrate_when) ? e.database.migrate_when : momentsFor(e)[0]! } } : {}) })
               }>
-                {w.kinds[k]}
+                {w.kindName[k]}
               </button>
             ))}
           </div>
@@ -715,7 +716,8 @@ const Ficha = ({ rows, e, onFix }: { rows: FichaRow[]; e: CaminoEnv; onFix: (nex
               <span>{x.value}</span>
               {x.evidence && <span className="cam-ficha-ev">{x.evidence}</span>}
             </span>
-            <span className={cls("cam-verdict", x.verdict)}>{w.verdict[x.verdict]}</span>
+            {/* PLA-I91-5: only what is not certain carries a mark; a fact that holds needs none. */}
+            {x.verdict === "cierto" || x.verdict === "activo" ? <span /> : <span className={cls("cam-verdict", x.verdict)}>{w.verdict[x.verdict]}</span>}
           </li>
         ))}
       </ul>
@@ -752,6 +754,13 @@ const Ficha = ({ rows, e, onFix }: { rows: FichaRow[]; e: CaminoEnv; onFix: (nex
   );
 };
 
+/** PLA-I91-5: the verb an open item's button says: what the fix does, not «Abrir el entorno». */
+const verbOf = (f: { id: string; fix: { label: string } | null }, w: ReturnType<typeof fichaWords>): string => {
+  const kind = f.id.split(":")[0]!;
+  if (kind in w.pathVerb) return w.pathVerb[kind as keyof typeof w.pathVerb];
+  return f.fix && f.fix.label !== caminoWords().fix.env ? f.fix.label : w.pathSee;
+};
+
 /** PLA-I79-11: the whole path on the Entornos group: branch → environment → branch → production, each with its server,
  * database and one status, and the environments' open items underneath, failing first. */
 const EnvPath = ({ r, links, current }: { r: CaminoRead; links: CaminoLinks; current: string }) => {
@@ -770,7 +779,7 @@ const EnvPath = ({ r, links, current }: { r: CaminoRead; links: CaminoLinks; cur
               <span className="cor-mono">{n.name}</span>
               <small>
                 {w.pathBranch}
-                {n.protected ? " · 🔒" : ""}
+                {n.protected ? " · " + w.pathProtected : ""}
               </small>
             </li>
           ) : (
@@ -788,11 +797,19 @@ const EnvPath = ({ r, links, current }: { r: CaminoRead; links: CaminoLinks; cur
         )}
       </ol>
       {open.length ? (
+        // PLA-I91-5: each open item is a callout in its own colour (blocks red, warns amber, to know grey) with its verb.
         <ul className="cam-path-open" aria-label={w.pathOpen}>
-          {open.slice(0, 5).map((f) => (
-            <li key={f.id} data-sev={f.sev}>
-              <span className={cls("cam-path-dot", f.sev === "info" ? "ok" : f.sev)} aria-hidden />
-              <Link to={links.hrefOf(f.sec)}>{f.title}</Link>
+          {open.slice(0, 6).map((f) => (
+            <li key={f.id} data-sev={f.sev} className={cls("cam-callout", f.sev === "bad" ? "bad" : f.sev === "warn" ? "warn" : "")}>
+              <span className="cam-path-open-t">
+                <b>{f.title}</b>
+                {f.detail && <small>{f.detail}</small>}
+              </span>
+              <span className="cam-callout-a">
+                <Link className="cor-btn secondary small" to={`${links.hrefOf(f.fix?.go ?? f.sec)}${f.fix?.focus ? `#${f.fix.focus}` : ""}`}>
+                  {verbOf(f, w)}
+                </Link>
+              </span>
             </li>
           ))}
         </ul>
@@ -1143,13 +1160,15 @@ export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambio
       }}
     >
       <input className="cor-input" value={name} onChange={(ev) => setName(ev.target.value)} placeholder={w.addName} aria-label={w.addName} autoFocus data-campo="nuevo-entorno" />
-      <select className="cor-input" value={kind} onChange={(ev) => setKind(ev.target.value as EnvKind)} aria-label={w.kind}>
+      {/* PLA-I91-5: the four kinds as cards with what each one is for. */}
+      <div className="cam-kinds" role="radiogroup" aria-label={w.kind}>
         {KINDS.map((k) => (
-          <option key={k} value={k}>
-            {w.kinds[k]}
-          </option>
+          <button key={k} type="button" role="radio" aria-checked={kind === k} className="cam-kind" onClick={() => setKind(k)} data-tipo={k}>
+            <b>{w.kindName[k]}</b>
+            <small>{w.leadKind[k]}</small>
+          </button>
         ))}
-      </select>
+      </div>
       <Btn kind="secondary" small type="submit" disabled={!name.trim()} data-control="crear-entorno">
         {w.addCreate}
       </Btn>
