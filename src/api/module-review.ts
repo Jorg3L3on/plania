@@ -7,14 +7,18 @@
 //   (the release reel's pictures, carried on Te toca's card), whether the steps went in on their photos or the owner
 //   already accepted some of them. One per initiative (event modulo.revision). It is asked in the PO's name, so the
 //   owner's answer («Quiero cambios», or his own words) wakes the PO on the initiative.
-import { and, eq, inArray, sql } from "drizzle-orm";
+// PLA-I88-19: the question says «antes de publicarlo», so it is only true while a step is still unpublished (Merged).
+//   It is not asked when every step is already Released or Done, and an open one is withdrawn (closed as answered by
+//   the system) once its initiative closes or every step is published: five such cards on closed, live initiatives
+//   kept Te toca's count at 7 when one thing waited.
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { events, projects, tasks, type Project } from "../db/schema.js";
-import { LANDED, OPEN_INITIATIVE, ST } from "../state/status.js";
+import { events, projects, questions, tasks, type Project } from "../db/schema.js";
+import { LANDED, OPEN_INITIATIVE, ST, TERMINAL } from "../state/status.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { serviceAgent } from "../runner/events.js";
 import { ask } from "../mcp/questions.js";
-import { SYSTEM_ACTOR } from "../mcp/tx.js";
+import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
 
@@ -51,6 +55,8 @@ async function due(db: Db, p: Project): Promise<{ id: string; key: string; title
       .where(and(eq(tasks.parentId, i.id), eq(tasks.kind, "ticket"), sql`${tasks.status} <> ${ST.wontDo}`))
       .orderBy(tasks.phase, tasks.key);
     if (!steps.length || !steps.every((s) => (LANDED as readonly string[]).includes(s.status))) continue;
+    // PLA-I88-19: nothing left to publish, so nothing to review before publishing.
+    if (!steps.some((s) => s.status === ST.merged)) continue;
     const [seen] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, i.id), eq(events.type, MODULE_REVIEW))).limit(1);
     if (!seen) out.push({ ...i, steps });
   }
@@ -65,6 +71,51 @@ async function onPhotos(db: Db, projectId: string, keys: string[]): Promise<numb
     .from(events)
     .where(and(eq(events.projectId, projectId), eq(events.type, "pr.merged"), inArray(events.taskKey, keys), sql`${events.payload}->>'by' = 'auto'`));
   return rows.length;
+}
+
+export const WITHDRAWN_MODULE_REVIEW = "Withdrawn: the module is already published or its initiative is closed";
+
+/** PLA-I88-19: closes open module reviews whose initiative is closed or whose steps are all published. Returns their initiative keys. */
+export async function withdrawStaleModuleReviews(db: Db): Promise<string[]> {
+  const asked = await db
+    .select({ projectId: events.projectId, taskId: events.taskId, payload: events.payload })
+    .from(events)
+    .where(eq(events.type, MODULE_REVIEW));
+  const out: string[] = [];
+  for (const a of asked) {
+    const qid = (a.payload as { question_id?: unknown }).question_id;
+    if (typeof qid !== "string" || !a.taskId || !a.projectId) continue;
+    const [q] = await db.select({ id: questions.id }).from(questions).where(and(eq(questions.id, qid), isNull(questions.answeredAt))).limit(1);
+    if (!q) continue;
+    const [i] = await db.select({ id: tasks.id, key: tasks.key, status: tasks.status }).from(tasks).where(eq(tasks.id, a.taskId)).limit(1);
+    if (!i) continue;
+    const closed = (TERMINAL as readonly string[]).includes(i.status);
+    if (!closed) {
+      const steps = await db
+        .select({ status: tasks.status })
+        .from(tasks)
+        .where(and(eq(tasks.parentId, i.id), eq(tasks.kind, "ticket"), sql`${tasks.status} <> ${ST.wontDo}`));
+      // Still a step to publish, or a step not landed yet: the review stays.
+      if (!steps.length || !steps.every((s) => s.status === ST.released || s.status === ST.done)) continue;
+    }
+    try {
+      const [p] = await db.select().from(projects).where(eq(projects.id, a.projectId)).limit(1);
+      if (!p) continue;
+      const n = await writeTx(db, p, { actor: SYSTEM_ACTOR, system: true, requestId: `modulo-retirado:${qid}`, tool: "jobs.heartbeat" } satisfies Ctx, async (tx, emit) => {
+        const open = await tx
+          .update(questions)
+          .set({ answer: WITHDRAWN_MODULE_REVIEW, answeredBy: SYSTEM_ACTOR, answeredAt: sql`now()` })
+          .where(and(eq(questions.id, qid), isNull(questions.answeredAt)))
+          .returning({ id: questions.id });
+        for (const r of open) await emit("question.answered", { id: i.id, key: i.key }, { question_id: r.id, answer: WITHDRAWN_MODULE_REVIEW, withdrawn: true });
+        return open.length;
+      });
+      if (n) out.push(i.key);
+    } catch (e) {
+      console.log(`[module-review] withdraw ${i.key}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  return out;
 }
 
 /** One pass: asks each due module's review. Returns the initiative keys asked. Never throws for one initiative. */

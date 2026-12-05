@@ -11,7 +11,7 @@ useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
 const { events, questions, tasks } = await import("../src/db/schema.js");
 const writes = await import("../src/mcp/writes.js");
-const { sweepModuleReviews, MODULE_REVIEW } = await import("../src/api/module-review.js");
+const { sweepModuleReviews, withdrawStaleModuleReviews, MODULE_REVIEW, WITHDRAWN_MODULE_REVIEW } = await import("../src/api/module-review.js");
 const { decisionsRead } = await import("../src/api/company-decisions.js");
 const { autoAcceptOf } = await import("../src/api/auto-accept.js");
 const { findProject } = await import("../src/mcp/queries.js");
@@ -86,4 +86,41 @@ test("a project that reviews every step gets no module review; the Panel's card 
   assert.deepEqual(await sweepModuleReviews(db), []);
   assert.equal((await autoAcceptOf(db, await findProject(db, "tienda"), [])).modulo, true);
   assert.equal((await autoAcceptOf(db, await findProject(db, "libre"), [])).modulo, undefined);
+});
+
+// PLA-I88-19: «Revisa el módulo antes de publicarlo» on closed, live initiatives kept Te toca at 7 when one thing waited.
+test("an initiative whose steps are all published gets no module review", async () => {
+  const d = await initiative("tienda", "Publicado", 2);
+  await raw.query("update tasks set status = 'Released' where key = $1", [d.steps[0]]);
+  await raw.query("update tasks set status = 'Done' where key = $1", [d.steps[1]]);
+  assert.deepEqual(await sweepModuleReviews(db), []);
+  assert.equal((await reviewsOf(d.i)).length, 0);
+});
+
+test("an open module review is withdrawn once its initiative closes or every step is published; one with a step to publish stays", async () => {
+  const closed = await initiative("tienda", "Cerrada", 1);
+  const published = await initiative("tienda", "Publicada", 2);
+  const pending = await initiative("tienda", "Pendiente", 2);
+  for (const x of [closed, published, pending]) for (const s of x.steps) await land("tienda", s, "screen");
+  assert.deepEqual((await sweepModuleReviews(db)).sort(), [closed.i, published.i, pending.i].sort());
+
+  await raw.query("update tasks set status = 'Done' where key = any($1)", [[closed.i, ...closed.steps]]);
+  await raw.query("update tasks set status = 'Released' where key = any($1)", [published.steps]);
+  await raw.query("update tasks set status = 'Released' where key = $1", [pending.steps[0]]);
+
+  assert.deepEqual((await withdrawStaleModuleReviews(db)).sort(), [closed.i, published.i].sort());
+  assert.deepEqual(await withdrawStaleModuleReviews(db), [], "once");
+  for (const k of [closed.i, published.i]) {
+    const [q] = await reviewsOf(k);
+    assert.ok(q!.answeredAt, `${k} closed`);
+    assert.equal(q!.answer, WITHDRAWN_MODULE_REVIEW);
+    const ev = await db.select().from(events).where(and(eq(events.taskKey, k), eq(events.type, "question.answered")));
+    assert.equal((ev[0]!.payload as { withdrawn?: boolean }).withdrawn, true);
+  }
+  const [q] = await reviewsOf(pending.i);
+  assert.equal(q!.answeredAt, null, "a step still to publish keeps the review");
+  // Te toca no longer counts the withdrawn ones as waiting (a recently answered card stays, marked as acted on).
+  const waiting = (await decisionsRead(db)).filter((r) => r.kind === "question" && !r.state).map((r) => r.ref);
+  assert.ok(!waiting.includes(closed.i) && !waiting.includes(published.i));
+  assert.ok(waiting.includes(pending.i));
 });
