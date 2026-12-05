@@ -811,7 +811,13 @@ const Propuestas = ({ r, links }: { r: CaminoRead; links: CaminoLinks }) => {
   const groups = proposalGroups(r);
   return (
     <Ed id="propuestas" title={w.sections.propuestas} lead={w.prop.lead}>
-      {groups.length === 0 && <p className="cam-hint">{w.prop.none}</p>}
+      {/* PLA-I91-5: an empty section says what will appear in it. */}
+      {groups.length === 0 && (
+        <div className="cam-empty" data-vacio="propuestas">
+          <b>{w.prop.none}</b>
+          <span>{w.prop.noneSay}</span>
+        </div>
+      )}
       {groups.map((g) => (
         <Blk key={g.base ?? "-"} cap={g.base ? w.prop.into(g.base) : w.prop.noBase} hint={`${g.items.length}`} data-propuestas-hacia={g.base ?? ""}>
           <ul className="cam-list">
@@ -840,7 +846,10 @@ const Historial = ({ r, cambios }: { r: CaminoRead; cambios?: Cambios }) => {
   return (
     <Ed id="hist" title={w.sections.hist} lead={w.hist.lead}>
       {r.history.length === 0 ? (
-        <p className="cam-hint">{w.hist.none}</p>
+        <div className="cam-empty" data-vacio="historial">
+          <b>{w.hist.none}</b>
+          <span>{w.hist.noneSay}</span>
+        </div>
       ) : (
         <div className="cam-tw" tabIndex={0} role="region" aria-label={w.hist.table}>
           <table className="cam-tbl" data-historial={r.history.length}>

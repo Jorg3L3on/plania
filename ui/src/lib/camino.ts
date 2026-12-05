@@ -272,6 +272,7 @@ export const CAMINO_WORDS = defineWords({
       merged: "fusionada",
       closed: "cerrada",
       none: "Ninguna propuesta en los últimos 30 días.",
+      noneSay: "Cuando tú o un agente abran una propuesta, aparece aquí con su rama, sus pruebas y si ya entró.",
       ci: { success: "pruebas ✓", failure: "pruebas ✗", pending: "pruebas corriendo", none: "sin pruebas" } as Record<string, string>,
       openOnGithub: "Abrir en GitHub",
     },
@@ -285,6 +286,7 @@ export const CAMINO_WORDS = defineWords({
       undoBtn: "Deshacer",
       undoStaged: "En el cambio: revisa y aplica",
       none: "Todavía no hay cambios.",
+      noneSay: "Cuando apliques un cambio desde Despliegue, o alguien cambie el camino fuera de Plania, aparece aquí con quién fue y cómo se deshace.",
       table: "Tabla de cambios",
       whoOwner: "Tú",
       whoOutside: "Fuera de Plania",
@@ -540,6 +542,7 @@ export const CAMINO_WORDS = defineWords({
       merged: "merged",
       closed: "closed",
       none: "No pull requests in the last 30 days.",
+      noneSay: "When you or an agent open a pull request, it shows here with its branch, its checks and whether it went in.",
       ci: { success: "tests ✓", failure: "tests ✗", pending: "tests running", none: "no tests" } as Record<string, string>,
       openOnGithub: "Open on GitHub",
     },
@@ -553,6 +556,7 @@ export const CAMINO_WORDS = defineWords({
       undoBtn: "Undo",
       undoStaged: "In the change: review and apply",
       none: "No changes yet.",
+      noneSay: "When you apply a change from Despliegue, or someone changes the path outside Plania, it shows here with who did it and how to undo it.",
       table: "Changes table",
       whoOwner: "You",
       whoOutside: "Outside Plania",
@@ -835,7 +839,7 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     // PLA-I79-8: the names the code needs (not test-only, platform or optional) against the ones ticked as set.
     if (e.kind === "produccion" && e.vars.length) {
       const miss = varsTable(e, r, e.vars).filter((x) => x.kind === "needed" && x.present === false).map((x) => x.name);
-      if (miss.length) add(`vars:${e.id}`, "info", sec, w.f.missingVars(e.name, miss.length, miss.join(", ")), fix);
+      if (miss.length) add(`vars:${e.id}`, "warn", sec, w.f.missingVars(e.name, miss.length, miss.join(", ")), fix);
     }
   }
   // PLA-132: who migrates production, read as Publicar reads it (src/mcp/release-plan.ts): the saved production

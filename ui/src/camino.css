@@ -481,3 +481,7 @@
   .cam-fcard { padding: 12px 14px; gap: 4px; }
   .cam-fcard-d { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }
+/* PLA-I91-5: an empty section, centred, saying what will appear. */
+.cam-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 36px 24px; border: 1px dashed var(--cor-line-strong); border-radius: 12px; }
+.cam-empty b { font-size: 15px; font-weight: 600; }
+.cam-empty span { font-size: 13.5px; color: var(--cor-body); max-width: 56ch; }
