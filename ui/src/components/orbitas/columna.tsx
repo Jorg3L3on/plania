@@ -53,7 +53,7 @@ export function TocaLista({
               <b>{c.title}</b>
               <span>{c.espera}</span>
             </button>
-            {actOf && <div className="ob-lever">{actOf(c, i === 0)}</div>}
+            {actOf && <div className="ob-lever">{actOf(c, true)}</div>}
             {mandoOf && <div className="ob-menu">{mandoOf(c)}</div>}
           </li>
         );
@@ -66,7 +66,7 @@ export function TocaLista({
 const drawnOf = (o: Orbitas, c: Cosa): string | null => o.puntos.find((p) => p.cosa === c || p.folded?.includes(c))?.id ?? null;
 const idOf = (o: Orbitas, c: Cosa): string => [...o.byId.values()].find((p) => p.cosa === c)?.id ?? c.key;
 
-export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punto; o: Orbitas; now: number; links: ColumnaLinks; mandoOf?: (c: Cosa) => ReactNode; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
+export function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; now: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
   const w = words(ORBITAS);
   const c = p.cosa;
   const color = COLOR[p.estado];
@@ -74,16 +74,12 @@ export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punt
   if (p.folded) {
     return (
       <section className="ob-card pick" aria-labelledby="ob-pick-h">
-        <header>
-          <span className="ob-eye dim">{w.rings[p.ring]}</span>
-          <span className="ob-chip" style={chip}>{w.waiting(p.folded.length)}</span>
-        </header>
-        <h2 id="ob-pick-h" className="ob-title">{w.more(p.folded.length)}</h2>
-        <p className="ob-line">{w.folded}</p>
+        <h2 id="ob-pick-h" className="ob-title">{w.clusterTitle(p.ring, p.folded.length)}</h2>
         <ul className="ob-fold">
           {p.folded.map((f) => (
             <li key={f.key}>
               <button type="button" onClick={() => onSelect(idOf(o, f))}>
+                <i aria-hidden="true" style={{ "--c": COLOR[o.byId.get(idOf(o, f))?.estado ?? "queued"] } as CSSProperties} />
                 <span>{f.title}</span>
                 <em>{tipoName(f.tipo)}</em>
               </button>
@@ -102,14 +98,11 @@ export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punt
   const lever = c.palanca && (p.estado === "stopped" || p.estado === "owner") ? actOf?.(c, true) : null;
   return (
     <section className="ob-card pick" aria-labelledby="ob-pick-h">
-      <header>
-        <span className="ob-eye dim">{tipoName(c.tipo)}</span>
-        <span className="ob-head-end">
-          <span className="ob-chip" style={chip}>{p.estado === "stopped" ? w.stoppedFor(p.stoppedDays ?? 0) : w.estados[p.estado]}</span>
-          {mandoOf?.(c)}
-        </span>
-      </header>
-      <div>
+      <div className="ob-head">
+        <p className="ob-state" style={chip}>
+          {p.estado === "stopped" ? w.stoppedFor(p.stoppedDays ?? 0) : w.estados[p.estado]}
+          <span> · {tipoName(c.tipo)}</span>
+        </p>
         <h2 id="ob-pick-h" className="ob-title" title={c.full ?? c.title}>{c.title}</h2>
         <p className="ob-line">{c.espera}</p>
       </div>
@@ -119,14 +112,14 @@ export function Picked({ p, o, now, links, actOf, mandoOf, onSelect }: { p: Punt
             <span className="ob-eye">{w.stepsTitle}</span>
             <span className="count">{w.ofSteps(p.done, p.total)}</span>
           </div>
-          <div className="segs" aria-hidden="true">
+          <div className="segs" aria-hidden="true" style={chip}>
             {p.pasos.map((s, i) => (
-              <i key={i} className={s.s} style={s.s === "now" ? chip : undefined} />
+              <i key={i} className={s.s} />
             ))}
           </div>
         </div>
       )}
-      {p.total > 1 && (nowStep || nextStep) && (
+      {p.total > 1 && c.hilo.tramos.length > 0 && (nowStep || nextStep) && (
         <dl className="ob-nx">
           {nowStep && (
             <div className="now" style={chip}>

@@ -84,7 +84,7 @@ test("I90-1 #1: ring, angle, size, state and steps for each kind of thing", () =
   assert.equal(building.forma, "initiative");
   assert.deepEqual(building.pasos.map((x: any) => x.s), ["done", "done", "now", "next", "next"]);
   assert.equal(building.done, 2);
-  assert.equal(building.size, orb.sizeOf(5));
+  assert.equal(building.size, orb.sizeOf("now"));
   assert.equal(building.trail, 60, "moved six minutes ago: the longest tail");
 
   const queued = at(o, "TND-I2");

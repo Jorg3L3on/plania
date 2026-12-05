@@ -9,7 +9,7 @@ import { useSearchParams } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { machineWaits } from "@/lib/a-la-vez";
 import type { Tab } from "@/lib/corriente";
-import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
+import { cosasOf, tipoName, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
 import { orbitasOf } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
@@ -43,8 +43,6 @@ const DRAWER_ROOM = DRAWER_W + 24;
 const SHEET_W = 760;
 /** How far the orbits zoom in. */
 const Z_MAX = 3;
-/** The dot grid under the orbits, in stage px: it zooms and moves with them. */
-const GRID = 28;
 /** The value of sel= that opens «Te toca» in the drawer. */
 const TOCA = "_toca";
 
@@ -266,7 +264,7 @@ export const Panel = ({
   const pinch = useRef<{ d: number; z: number } | null>(null);
   // The empty map only: a menu opened from the drawer lives in a portal outside the map, yet its React events bubble
   // here; a click there is not a click on the map.
-  const onBg = (t: EventTarget | null) => t instanceof Node && !!boxEl?.contains(t) && !(t as HTMLElement).closest?.(".ob-g, .ob-float");
+  const onBg = (t: EventTarget | null) => t instanceof Node && !!boxEl?.contains(t) && !(t as HTMLElement).closest?.(".ob-g, .ob-float, .ob-core-toca");
   const spread = () => {
     const [a, b] = [...touches.current.values()];
     return a && b ? { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 } : null;
@@ -322,8 +320,8 @@ export const Panel = ({
   };
 
   const act = actOf ? (x: Cosa, primary: boolean) => actOf(x, primary && !paused, cosas) : undefined;
-  const empty = o.frase.main === "empty";
-  const status = paused ? w.sub.paused : null;
+  // Paused, the core says so; the corner only carries what the machine holds.
+  const status: string | null = null;
   const waits = paused ? 0 : machineWaits(p.runner);
   const f0 = w.frase(o.frase, p.title);
   // The page's heading, for a screen reader: what the orbits say at a glance.
@@ -402,24 +400,17 @@ export const Panel = ({
               onBlur={() => setHot(null)}
               data-control="orbitas-toca"
             >
-              <i aria-hidden="true" />
               {w.tocaPill}
               <b>{o.toca.length}</b>
             </button>
           )}
 
-          <div className="ob-view" style={{ backgroundSize: `${GRID * scale}px ${GRID * scale}px`, backgroundPosition: `${tx}px ${ty}px` }}>
+          <div className="ob-view">
             <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty}px)` }}>
-              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} g={st} />
+              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} g={st} onToca={() => onSelect(mode === "toca" ? null : TOCA)} />
             </div>
           </div>
 
-          {empty && !paused && (
-            <p className="ob-float ob-empty" data-empty>
-              {w.sub.empty}
-              <i aria-hidden="true">↓</i>
-            </p>
-          )}
           {o.counts.total > 0 && (
             <div className="ob-float ob-zoom" role="group" aria-label={w.zoomHint}>
               <button type="button" onClick={() => zoomBy(1 / 1.4)} disabled={c.z < 1.001} aria-label={w.zoomOut} title={w.zoomOut} data-control="orbitas-alejar">
@@ -446,18 +437,25 @@ export const Panel = ({
                   <ArrowLeft aria-hidden="true" />
                   {w.backToca(o.toca.length)}
                 </button>
+              ) : picked?.folded ? (
+                <span className="ob-dh-kind">{w.rings[picked.ring]}</span>
+              ) : picked?.cosa ? (
+                <span className="ob-dh-kind">{tipoName(picked.cosa.tipo)}</span>
               ) : (
                 <span />
               )}
-              <button type="button" className="ob-x" aria-label={w.close} title={w.close} onClick={() => onSelect(null)} data-control="orbitas-cerrar">
-                <X aria-hidden="true" />
-              </button>
+              <span className="ob-head-end">
+                {mode === "cosa" && picked?.cosa ? mandoOf?.(picked.cosa) : null}
+                <button type="button" className="ob-x" aria-label={w.close} title={w.close} onClick={() => onSelect(null)} data-control="orbitas-cerrar">
+                  <X aria-hidden="true" />
+                </button>
+              </span>
             </header>
             <div className="ob-dbody" ref={bodyRef} key={mode === "toca" ? TOCA : (selected ?? "")}>
               {mode === "toca" ? (
                 <TocaLista o={o} now={now} onSelect={onSelect} actOf={act} mandoOf={mandoOf} hot={hot} onHot={setHot} />
               ) : picked ? (
-                <Picked p={picked} o={o} now={now} mandoOf={mandoOf} links={{ open: links.open, todo: links.door("todo") }} actOf={act} onSelect={onSelect} />
+                <Picked p={picked} o={o} now={now} links={{ open: links.open, todo: links.door("todo") }} actOf={act} onSelect={onSelect} />
               ) : null}
             </div>
           </aside>

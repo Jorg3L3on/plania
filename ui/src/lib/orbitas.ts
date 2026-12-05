@@ -78,8 +78,6 @@ export type OrbitasOpts = { now: number; paused: boolean; language?: Language };
 export const RING_CAP = 6;
 /** Room between two glyphs on a ring beyond their own radii, so their names fit under them. */
 export const GAP = 36;
-const SIZE_MIN = 26;
-const SIZE_MAX = 52;
 const DAY = 86_400_000;
 /** The idea stops in order, as `Hilo.idea` counts them. */
 const IDEA_STAGES = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"] as const;
@@ -163,7 +161,10 @@ export function progressOf(c: Cosa, ring: Ring, pasos: Paso[]): number {
   return Math.min(0.95, Math.max(ETAPA_NOW[t.etapa] ?? 0.3, byStep * 0.9));
 }
 
-export const sizeOf = (steps: number): number => Math.max(SIZE_MIN, Math.min(SIZE_MAX, 24 + steps * 5));
+/** PLA-I90-5 polish: a glyph's size is its ring's, closer is bigger, so size says the same thing as place (it used to
+ *  say how long the work is, and the longest thing shouted loudest whether or not it mattered). */
+const SIZE: Record<Ring, number> = { now: 42, next: 34, idea: 28 };
+export const sizeOf = (ring: Ring): number => SIZE[ring];
 
 const newest = (c: Cosa): string | null => [c.since, ...c.hilo.tramos.map((t) => t.since ?? null)].filter((x): x is string => !!x).sort().pop() ?? null;
 
@@ -234,7 +235,7 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
       cosa: c,
       ring,
       angle: progressOf(c, ring, pasos) * 360,
-      size: sizeOf(c.hilo.tramos.length || (ring === "idea" ? 1 : pasos.length)),
+      size: sizeOf(ring),
       forma: formaOf(c),
       estado,
       pasos,
@@ -264,9 +265,11 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
         cosa: null,
         ring,
         angle: 345,
-        size: SIZE_MIN + 2,
+        size: sizeOf(ring),
         forma: "idea",
-        estado: ring === "idea" ? "idea" : "queued",
+        // It takes the colour of the most pressing thing inside it, so what waits on the owner or moves is never hidden
+        // as grey.
+        estado: folded.map((p) => p.estado).sort((a, b) => KEEP[a] - KEEP[b])[0] ?? (ring === "idea" ? "idea" : "queued"),
         pasos: [],
         done: 0,
         total: folded.length,
@@ -321,6 +324,18 @@ export function edgeOf(pasos: Paso[], size: number, stroke: number): Record<Paso
   if (n === 0) return out;
   if (n === 1) {
     out[pasos[0]!.s] = circlePath(c, c, r);
+    return out;
+  }
+  // PLA-I90-5 polish: past eight steps the segments read as a dashed circle, not progress: one continuous arc instead,
+  // done in the state's colour, the current step a short white mark, the rest a dim track.
+  if (n > 8) {
+    const done = pasos.filter((p) => p.s === "done").length;
+    const cur = pasos.some((p) => p.s === "now") ? 1 : 0;
+    const a1 = (done / n) * 360;
+    const a2 = ((done + cur) / n) * 360;
+    if (a1 > 0.5) out.done = arcPath(c, c, r, 0, a1);
+    if (a2 > a1) out.now = arcPath(c, c, r, a1 + 4, a2);
+    if (a2 < 359.5) out.next = arcPath(c, c, r, a2 + 4, 360);
     return out;
   }
   const gap = n > 6 ? 7 : 12;

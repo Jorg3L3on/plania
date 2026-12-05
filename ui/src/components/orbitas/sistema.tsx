@@ -7,7 +7,7 @@ import { useLayoutEffect, useState, type CSSProperties, type KeyboardEvent } fro
 import { RADIUS, RINGS, type Orbitas, type Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { words } from "@/lib/i18n";
-import { Glifo, subOf } from "./glifo";
+import { COLOR, Glifo, subOf } from "./glifo";
 
 /** The stage, in px, the rings' centre, and how much the rings are stretched across (`sx`) and down (`sy`); 1 and 1
  *  are circles. */
@@ -19,11 +19,11 @@ const MARGIN_Y = 58;
 /** Steps of 0.05, so a resize does not move every name on each pixel. */
 const step = (v: number, max: number) => Math.round(Math.min(max, Math.max(1, v || 1)) * 20) / 20;
 /** PLA-I90-5 polish: the stage for a map of this shape (width / height). A wide window draws the rings as ellipses
- *  that fill it, up to 1.85 times wider than tall; a tall one (a phone) stretches them down, up to 1.6 times, so the
+ *  that fill it, up to 1.85 times wider than tall; a tall one (a phone) stretches them down, up to twice as tall, so the
  *  names have room above and below each other instead of crowding a small circle. */
 export function stageFor(aspect: number): Stage {
   const sx = step(((aspect * STAGE.h) / 2 - MARGIN_X) / RADIUS.idea, 1.85);
-  const sy = sx > 1 ? 1 : step((STAGE.w / (aspect || 1) / 2 - MARGIN_Y) / RADIUS.idea, 1.6);
+  const sy = sx > 1 ? 1 : step((STAGE.w / (aspect || 1) / 2 - MARGIN_Y) / RADIUS.idea, 2);
   const w = Math.round(2 * (RADIUS.idea * sx + MARGIN_X));
   const h = Math.round(2 * (RADIUS.idea * sy + MARGIN_Y)) + 4;
   return { w, h, cx: w / 2, cy: h / 2 + 2, sx, sy };
@@ -67,11 +67,23 @@ function boxOf(p: Punto, side: LabelAt["at"], w: number, k: number, g: Stage): B
     : side === "left" ? [x - r - 8 - w, y - h / 2, x - r - 8, y + h / 2]
     : [x + r + 8, y - h / 2, x + r + 8 + w, y + h / 2];
 }
-const sidesOf = (p: Punto, g: Stage): LabelAt["at"][] => (placeOf(p, g)[0] >= g.cx ? ["below", "right", "left", "above"] : ["below", "left", "right", "above"]);
+/** PLA-I90-5 polish: one rule for where a name goes: away from the centre. On the sides of a ring it sits beside the
+ *  glyph on the outer side (left-aligned on the right half, right-aligned on the left); at the top and bottom, above
+ *  or below. The other sides are only the fallback when that place is taken. */
+const sidesOf = (p: Punto, g: Stage): LabelAt["at"][] => {
+  const [x, y] = placeOf(p, g);
+  const r = RADIUS[p.ring];
+  const nx = (x - g.cx) / (r * g.sx);
+  const out: LabelAt["at"] = nx >= 0 ? "right" : "left";
+  const inn: LabelAt["at"] = nx >= 0 ? "left" : "right";
+  const vert: LabelAt["at"] = y >= g.cy ? "below" : "above";
+  const vInn: LabelAt["at"] = y >= g.cy ? "above" : "below";
+  return Math.abs(nx) > 0.5 ? [out, vert, vInn, inn] : [vert, out, inn, vInn];
+};
 const widthsOf = (p: Punto, k: number) => {
   // A cluster says «19 más»: its digits and a word.
   const name = p.folded ? String(p.folded.length).length + 5 : p.title.length;
-  const sub = subOf(p).length;
+  const sub = subOf(p).length + 2;
   return [Math.max(sub * 7, Math.min(210, name * 7.3)) * k, Math.max(sub * 7, Math.min(name, SHORT) * 7.3) * k];
 };
 const inside = (b: Box, g: Stage) => b[0] >= 0 && b[1] >= 0 && b[2] <= g.w && b[3] <= g.h;
@@ -86,10 +98,10 @@ export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: r
     const r = p.size / 2 + 2;
     return { id: p.id, box: [x - r, y - r, x + r, y + r] as Box };
   });
-  const core = 59 + 8;
+  const core = 64 + 8;
   const placed: Box[] = [[g.cx - core, g.cy - core, g.cx + core, g.cy + core], ...names.map(([x, y]): Box => {
     // The ring name's chip as drawn (its text grows with k up to 1.6), plus a gap so a name never sits against it.
-    const hw = 46 * Math.min(k, 1.6) + 8;
+    const hw = 56 * Math.min(k, 1.6) + 8;
     const hh = 9 * Math.min(k, 1.6) + 8;
     return [x - hw, y - hh, x + hw, y + hh];
   })];
@@ -143,44 +155,62 @@ export function useBox(el: HTMLElement | null): { w: number; h: number } {
   return box;
 }
 
-/** Where a ring's name sits: at the bottom of the ring, or the nearest place beside it that no glyph covers. */
-export function ringNameAt(o: Orbitas, ring: Punto["ring"], k = 1, names: Box[] = [], g: Stage = STAGE): number {
-  // PLA-I90-5: clear of every glyph, not only its own ring's (a crowded inner ring reached over the chip). Near the
-  // bottom first; when no place is free, the one with the most room.
-  const half = 46 * Math.min(k, 1.6) + 8;
+/** How much room a ring's name has at angle `a`: its distance to the nearest glyph or name (-Infinity on a tail). */
+function ringRoom(o: Orbitas, ring: Punto["ring"], a: number, k: number, names: Box[], g: Stage): number {
+  // PLA-I90-5: clear of every glyph, not only its own ring's, and of the names already placed (names come first).
+  const half = 56 * Math.min(k, 1.6) + 8;
   const tall = 12 * Math.min(k, 1.6) + 4;
   const r = RADIUS[ring];
-  // A tail runs along its ring behind the glyph: the chip never sits on it.
+  // A tail runs along its ring behind the glyph: the name never sits on it.
   const pad = (half / r) * (180 / Math.PI);
-  const onTail = (a: number) =>
-    o.puntos.some((p) => p.ring === ring && p.trail > 0 && (((p.angle - a) % 360) + 360) % 360 < p.trail + pad + (p.size / 2 / r) * (180 / Math.PI));
-  const room = (a: number) => {
-    if (onTail(a)) return -Infinity;
-    const [x, y] = at(g, r, a);
-    return Math.min(
-      Infinity,
-      ...o.puntos.map((p) => {
-        const [px, py] = placeOf(p, g);
-        const dx = Math.max(0, Math.abs(px - x) - half);
-        const dy = Math.max(0, Math.abs(py - y) - tall);
-        return Math.hypot(dx, dy) - p.size / 2;
-      }),
-      // The names already placed: the chip keeps clear of them too (names come first; a ring's name can move).
-      ...names.map((b) => Math.hypot(Math.max(0, b[0] - (x + half), x - half - b[2]), Math.max(0, b[1] - (y + tall), y - tall - b[3]))),
-    );
-  };
-  const tries = Array.from({ length: 19 }, (_, i) => 180 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 10);
-  let best = 180;
-  let bestRoom = -Infinity;
-  for (const a of tries) {
-    const m = room(a);
-    if (m > 6) return a;
-    if (m > bestRoom) [best, bestRoom] = [a, m];
-  }
-  return best;
+  const onTail = o.puntos.some((p) => p.ring === ring && p.trail > 0 && (((p.angle - a) % 360) + 360) % 360 < p.trail + pad + (p.size / 2 / r) * (180 / Math.PI));
+  if (onTail) return -Infinity;
+  const [x, y] = at(g, r, a);
+  return Math.min(
+    Infinity,
+    ...o.puntos.map((p) => {
+      const [px, py] = placeOf(p, g);
+      const dx = Math.max(0, Math.abs(px - x) - half);
+      const dy = Math.max(0, Math.abs(py - y) - tall);
+      return Math.hypot(dx, dy) - p.size / 2;
+    }),
+    ...names.map((b) => Math.hypot(Math.max(0, b[0] - (x + half), x - half - b[2]), Math.max(0, b[1] - (y + tall), y - tall - b[3]))),
+  );
 }
 
-/** The comet tail behind a glyph, in three fading parts, ending short of the glyph. */
+/** PLA-I90-5 polish: where the three rings' names sit. On one axis, like a ruler: at 12 o'clock when it is free on
+ *  every ring, else the nearest angle free on all three; only when none is, each ring's own nearest free place. */
+export function ringNamesAt(o: Orbitas, k = 1, names: Box[] = [], g: Stage = STAGE): Record<Punto["ring"], number> {
+  const tries = Array.from({ length: 37 }, (_, i) => (360 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 10) % 360);
+  // A name's chip as drawn; three on one axis must also clear each other (on a tall phone stage, at 3 o'clock the
+  // rings are close together across and the chips stacked into one row).
+  const chip = (r: Punto["ring"], a: number): Box => {
+    const [x, y] = at(g, RADIUS[r], a);
+    const hw = 56 * Math.min(k, 1.6) + 4;
+    const hh = 10 * Math.min(k, 1.6) + 3;
+    return [x - hw, y - hh, x + hw, y + hh];
+  };
+  const apart = (a: number) => !hit(chip("now", a), chip("next", a)) && !hit(chip("next", a), chip("idea", a)) && !hit(chip("now", a), chip("idea", a));
+  const shared = tries.find((a) => apart(a) && RINGS.every((r) => ringRoom(o, r, a, k, names, g) > 6));
+  if (shared !== undefined) return { now: shared, next: shared, idea: shared };
+  const taken: Box[] = [...names];
+  const own = (r: Punto["ring"]) => {
+    let best = 0;
+    let bestRoom = -Infinity;
+    for (const a of tries) {
+      const m = ringRoom(o, r, a, k, taken, g);
+      if (m > 6) {
+        best = a;
+        break;
+      }
+      if (m > bestRoom) [best, bestRoom] = [a, m];
+    }
+    taken.push(chip(r, best));
+    return best;
+  };
+  return { now: own("now"), next: own("next"), idea: own("idea") };
+}
+
 type Tail = { d: string; from: readonly [number, number]; to: readonly [number, number] };
 function tailOf(p: Punto, g: Stage, all: Punto[]): Tail | null {
   if (!p.trail) return null;
@@ -210,6 +240,7 @@ export function Sistema({
   hot = null,
   onHot,
   g = STAGE,
+  onToca,
 }: {
   o: Orbitas;
   selected: string | null;
@@ -221,6 +252,8 @@ export function Sistema({
   onHot?: (id: string | null) => void;
   /** The stage's shape for this map (stageFor). */
   g?: Stage;
+  /** PLA-I90-5 polish: the core's amber half opens «Te toca». */
+  onToca?: () => void;
 }) {
   const w = words(ORBITAS);
   const walk = walkOf(o);
@@ -243,7 +276,10 @@ export function Sistema({
   // room they leave. Every name that fits shows: a map you have to hover to read is not read.
   const named = labelsOf(walk, selected, k, [], true, g);
   const nameBoxes = [...named].map(([id, l]) => boxOf(walk.find((p) => p.id === id)!, l.at, l.w, k, g));
-  const names = RINGS.map((r) => at(g, RADIUS[r], ringNameAt(o, r, k, nameBoxes, g)));
+  const angles = ringNamesAt(o, k, nameBoxes, g);
+  const names = RINGS.map((r) => at(g, RADIUS[r], angles[r]));
+  // How many things each ring holds, clusters counted by what is inside them.
+  const per = (r: Punto["ring"]) => o.puntos.filter((p) => p.ring === r).reduce((n, p) => n + (p.folded ? p.folded.length : 1), 0);
   const hotP = hot ? (walk.find((p) => p.id === hot) ?? null) : null;
   // PLA-I90-5: pointing at «Te toca» lights every glyph that waits on the owner.
   const allOwner = hot === OWNER_HOT;
@@ -258,6 +294,7 @@ export function Sistema({
       {RINGS.map((r, i) => (
         <span key={r} className={`ob-rn ${r}`} aria-hidden="true" style={{ left: names[i]![0], top: names[i]![1] }}>
           {w.rings[r]}
+          {per(r) > 0 && <em>{per(r)}</em>}
         </span>
       ))}
 
@@ -279,9 +316,34 @@ export function Sistema({
         ))}
       </svg>
 
-      <div className="ob-core" style={{ left: g.cx, top: g.cy }}>
-        <b>{o.core}</b>
-        <span>{w.core(paused)}</span>
+      {/* PLA-I90-5 polish: the core answers the owner's question first: what waits on him (amber, opens «Te toca»),
+          then what is under way. Paused or empty, it says so in its place. */}
+      <div className={["ob-core", paused ? "paused" : walk.length === 0 ? "empty" : o.toca.length ? "toca" : "calm"].join(" ")} style={{ left: g.cx, top: g.cy }}>
+        {paused ? (
+          <>
+            <b className="w">{w.corePaused}</b>
+            <span>{w.corePausedSub}</span>
+          </>
+        ) : walk.length === 0 ? (
+          <>
+            <b className="w">{w.coreEmpty}</b>
+            <span>{w.coreEmptySub}</span>
+          </>
+        ) : o.toca.length ? (
+          <>
+            <button type="button" className="ob-core-toca" onClick={onToca} onMouseEnter={() => onHot?.(OWNER_HOT)} onMouseLeave={() => onHot?.(null)} onFocus={() => onHot?.(OWNER_HOT)} onBlur={() => onHot?.(null)} aria-label={w.tocaPillAria(o.toca.length)} data-control="orbitas-nucleo-toca">
+              <b>{o.toca.length}</b>
+              <span>{w.coreToca(o.toca.length)}</span>
+            </button>
+            <i aria-hidden="true" />
+            <span className="mv">{w.coreMoving(o.core)}</span>
+          </>
+        ) : (
+          <>
+            <b>{o.core}</b>
+            <span>{w.coreCalm}</span>
+          </>
+        )}
       </div>
 
       {sel && (() => {
@@ -309,6 +371,7 @@ export function Sistema({
             onPick={onSelect}
             onKey={onKey}
             onHot={onHot}
+            paused={paused}
           />
         );
       })}
@@ -316,15 +379,52 @@ export function Sistema({
   );
 }
 
-/** What the glyphs mean, beside the orbits (outside the scaled stage, so it reads at its own size). */
+/** A small glyph for the legend, drawn like the real ones: its edge in steps, its state's colour. */
+function Mini({ estado }: { estado: Punto["estado"] }) {
+  const c = COLOR[estado];
+  const dashed = estado === "idea";
+  return (
+    <svg className={`ob-mini ${estado}`} width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+      {estado === "owner" && <circle cx="9" cy="9" r="8.2" fill="none" stroke={c} strokeOpacity="0.55" strokeWidth="1.2" />}
+      <circle cx="9" cy="9" r="5.6" fill="none" stroke={dashed ? "rgba(255,255,255,.4)" : "rgba(255,255,255,.14)"} strokeWidth="2" strokeDasharray={dashed ? "1.5 2.6" : undefined} />
+      {!dashed && estado !== "new" && <path d="M9 3.4 A5.6 5.6 0 0 1 14.3 10.8" fill="none" stroke={estado === "queued" ? "rgba(255,255,255,.55)" : c} strokeWidth="2" strokeLinecap="round" />}
+      {estado === "stopped" && <circle cx="9" cy="9" r="2.4" fill={c} />}
+      {estado === "new" && <path d="M9 5.5 Q9 9 12.5 9 Q9 9 9 12.5 Q9 9 5.5 9 Q9 9 9 5.5 Z" fill="#fff" />}
+    </svg>
+  );
+}
+
+/** What the map means: where a thing is (its ring) and how it is (its colour), with the real shapes. */
 export function Leyenda() {
   const w = words(ORBITAS);
   return (
-    <ul className="ob-legend" aria-label={w.legendName}>
-      <li><i className="sz" aria-hidden="true" />{w.legend.size}</li>
-      <li><i className="st" aria-hidden="true" />{w.legend.steps}</li>
-      <li><i className="tr" aria-hidden="true" />{w.legend.trail}</li>
-      <li><i className="yo" aria-hidden="true" />{w.legend.you}</li>
-    </ul>
+    <div className="ob-legend">
+      <section>
+        <h3>{w.legendWhere}</h3>
+        <ul>
+          {RINGS.map((r) => (
+            <li key={r}>
+              <i className={`ob-legend-ring ${r}`} aria-hidden="true" />
+              <span>
+                <b>{w.rings[r]}</b>: {w.legendRings[r]}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p>{w.legendCloser}</p>
+      </section>
+      <section>
+        <h3>{w.legendHow}</h3>
+        <ul>
+          {(["owner", "moving", "stopped", "queued", "idea", "new"] as const).map((e) => (
+            <li key={e}>
+              <Mini estado={e} />
+              <span>{w.legendStates[e]}</span>
+            </li>
+          ))}
+        </ul>
+        <p>{w.legendEdge}</p>
+      </section>
+    </div>
   );
 }

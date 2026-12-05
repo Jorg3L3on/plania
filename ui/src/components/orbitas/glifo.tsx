@@ -12,13 +12,16 @@ export const COLOR: Record<Estado, string> = { moving: "#a78bfa", owner: "#ffb45
 const LIT: ReadonlySet<Estado> = new Set(["moving", "owner", "stopped", "new"]);
 
 /** The small line under a glyph's name. */
-export function subOf(p: Punto, w = words(ORBITAS)): string {
+export function subOf(p: Punto, w = words(ORBITAS), paused = false): string {
   if (p.folded) return "";
   if (p.estado === "stopped") return w.stoppedFor(p.stoppedDays ?? 0);
   if (p.estado === "idea") return "";
   if (p.estado === "new") return w.estados.new;
-  // A thing with steps says how far it is: «4/6 · te espera».
-  return p.total > 1 ? `${w.steps(p.done, p.total)} · ${w.estados[p.estado]}` : w.estados[p.estado];
+  // PLA-I90-5 polish: while the project is paused nothing moves, and the words say so.
+  const state = paused && p.estado === "moving" ? w.pausedState : w.estados[p.estado];
+  // A thing with steps says how far it is: «4 de 6 · te espera»; every step done, «listo · en fila».
+  if (p.total <= 1) return state;
+  return `${p.done >= p.total ? w.allDone : w.steps(p.done, p.total)} · ${state}`;
 }
 
 export function Glifo({
@@ -33,6 +36,7 @@ export function Glifo({
   onPick,
   onKey,
   onHot,
+  paused = false,
 }: {
   p: Punto;
   x: number;
@@ -49,6 +53,7 @@ export function Glifo({
   onHot?: (id: string | null) => void;
   onPick: (id: string) => void;
   onKey?: (e: KeyboardEvent<HTMLButtonElement>, id: string) => void;
+  paused?: boolean;
 }) {
   const w = words(ORBITAS);
   const color = COLOR[p.estado];
@@ -57,15 +62,16 @@ export function Glifo({
   const stroke = s >= 40 ? 3.6 : 2.8;
   const dashed = !!p.folded || (p.estado === "idea" && p.cosa?.grupo !== "mueve");
   const edge = dashed ? { done: "", now: "", next: circlePath(s / 2, s / 2, s / 2 - stroke / 2 - 1) } : edgeOf(p.pasos, s, stroke);
-  const core = p.folded ? "" : p.estado === "stopped" ? circlePath(s / 2, s / 2, s * 0.28) : corePath(p.forma, s);
+  // PLA-I90-5 polish: the centre only marks what needs a second look (stopped, new); the kind is in the card.
+  const core = p.folded ? "" : p.estado === "stopped" ? circlePath(s / 2, s / 2, s * 0.28) : p.forma === "new" ? corePath(p.forma, s) : "";
   const hollow = p.estado === "queued" || (p.forma === "idea" && p.estado !== "moving");
-  const sub = subOf(p, w);
+  const sub = subOf(p, w, paused);
   const name = p.folded ? w.more(p.folded.length) : p.title;
   const style = { left: x, top: y, width: s, height: s, "--c": color, "--i": i } as CSSProperties;
   return (
     <button
       type="button"
-      className={["ob-g", lit ? "lit" : "", p.estado, selected ? "sel" : "", hot ? "hot" : ""].filter(Boolean).join(" ")}
+      className={["ob-g", lit ? "lit" : "", p.estado, `r-${p.ring}`, selected ? "sel" : "", hot ? "hot" : ""].filter(Boolean).join(" ")}
       style={style}
       aria-label={w.glyph(name, p.folded ? w.estados.queued : (sub || w.estados[p.estado]))}
       aria-pressed={selected}
