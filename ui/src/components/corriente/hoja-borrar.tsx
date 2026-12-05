@@ -2,10 +2,10 @@
 // what stops, what goes and what stays (its code and repo), and needs the project's name typed and the owner's code
 // before the button turns on. The words are in lib/borrar.ts. After the delete the screen goes back to the company.
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError, api, type OrgProject } from "@/lib/api";
-import { BORRAR_WORDS, borrarButton, borrarDone, borrarError, borrarRows, borrarTitle, borrarUndo, canBorrar, nameHint } from "@/lib/borrar";
+import { BORRAR_WORDS, borrarButton, borrarDone, borrarError, borrarMetas, borrarRows, borrarTitle, borrarUndo, canBorrar, nameHint } from "@/lib/borrar";
 import { words } from "@/lib/i18n";
 import { Hoja } from "./hojas";
 import { Btn } from "./parts";
@@ -16,6 +16,7 @@ export const BorrarProyecto = ({ p, onClose, onDone }: { p: OrgProject; onClose:
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState("");
   const running = p.team.filter((m) => m.state === "running").length;
+  const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.goals() });
   const del = useMutation({
     mutationFn: () => api.deleteProject(p.slug, code),
     onSuccess: () => {
@@ -24,6 +25,7 @@ export const BorrarProyecto = ({ p, onClose, onDone }: { p: OrgProject; onClose:
       // With the last project gone the first-delivery guide starts over on Inicio (src/api/guia.ts).
       void client.invalidateQueries({ queryKey: ["guia"] });
       void client.invalidateQueries({ queryKey: ["projects"] });
+      void client.invalidateQueries({ queryKey: ["goals"] });
       onDone();
     },
     onError: () => setCode(""),
@@ -32,7 +34,7 @@ export const BorrarProyecto = ({ p, onClose, onDone }: { p: OrgProject; onClose:
   return (
     <Hoja label={w.sheet} title={borrarTitle(p.title)} onClose={onClose}>
       <dl className="cor-hoja-rows">
-        {borrarRows(p.title, running).map(([k, v]) => (
+        {[...borrarRows(p.title, running), ...borrarMetas(goals.data?.goals ?? [], p.slug)].map(([k, v]) => (
           <div key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>

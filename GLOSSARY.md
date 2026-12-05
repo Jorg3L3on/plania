@@ -28,7 +28,9 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Word | Meaning |
 |---|---|
 | Project | One product, with its own plan, team, rules and thread. |
-| Goal | What a project is trying to achieve, and why. |
+| Goal | What a project is trying to achieve, and why. A company goal has project goals under it; a project goal may serve several. |
+| Goal level | Urgente, Importante or Normal, set by the owner. A project goal takes the higher of its own and its company goals' (ADR 0022). |
+| Main goal | A project's first active goal in the order of ADR 0022: the one agents are told about and Compañía shows. |
 | Idea | A request still being shaped, not yet built. |
 | Stage | Where an idea is: idea, research, design, planning, ready. It moves one step at a time. |
 | Stage doc | The document a stage must produce before the idea can move on: Idea, Research, Design, Plan. |

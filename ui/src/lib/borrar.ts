@@ -17,6 +17,11 @@ export const BORRAR_WORDS = defineWords({
     also: "Las copias de trabajo de sus agentes en esta máquina. Lo que no se subió a GitHub se pierde.",
     staysLabel: "Se queda",
     stays: (title: string) => `El código de ${title} y su repositorio, tal cual. Nada se borra en GitHub.`,
+    // ADR 0022: the project's goals go with it, and the company goals they served change their progress.
+    goalsLabel: "Sus metas",
+    goals: (metas: string[]) => `Se borran ${metas.length === 1 ? "su meta" : `sus ${metas.length} metas`}: ${metas.map((m) => `«${m}»`).join(", ")}.`,
+    companyLabel: "Cambia el avance de",
+    company: (metas: string[]) => `${metas.map((m) => `«${m}»`).join(", ")}: dejan de contar el trabajo de este proyecto.`,
     undo: "No se puede deshacer.",
     nameHint: (title: string) => `Escribe «${title}» para confirmar.`,
     pending: "Borrando…",
@@ -44,6 +49,10 @@ export const BORRAR_WORDS = defineWords({
     also: "Its agents' working copies on this machine. Whatever was not pushed to GitHub is lost.",
     staysLabel: "Stays",
     stays: (title: string) => `${title}'s code and its repository, as they are. Nothing is deleted on GitHub.`,
+    goalsLabel: "Its goals",
+    goals: (metas: string[]) => `${metas.length === 1 ? "Its goal is" : `Its ${metas.length} goals are`} deleted: ${metas.map((m) => `«${m}»`).join(", ")}.`,
+    companyLabel: "Progress changes for",
+    company: (metas: string[]) => `${metas.map((m) => `«${m}»`).join(", ")}: they stop counting this project's work.`,
     undo: "This cannot be undone.",
     nameHint: (title: string) => `Type “${title}” to confirm.`,
     pending: "Deleting…",
@@ -114,3 +123,27 @@ export function borrarError(code: string, language: Language = getLanguage()): s
 }
 
 export const borrarDone = (title: string, language: Language = getLanguage()): string => words(BORRAR_WORDS, language).done(title);
+
+type MetaBorrada = { id: string; title: string; project: string | null; children?: readonly MetaBorrada[] };
+
+/**
+ * ADR 0022: the rows the delete sheet adds for goals: the project's goals (each once) and the company goals they sit
+ * under, whose progress changes. None when the project has no goal.
+ */
+export function borrarMetas(goals: readonly MetaBorrada[], slug: string, language: Language = getLanguage()): [string, string][] {
+  const w = words(BORRAR_WORDS, language);
+  const propias = new Map<string, string>();
+  const empresa = new Map<string, string>();
+  for (const g of goals) {
+    if (g.project === slug) propias.set(g.id, g.title);
+    for (const h of g.children ?? []) {
+      if (h.project !== slug) continue;
+      propias.set(h.id, h.title);
+      if (g.project === null) empresa.set(g.id, g.title);
+    }
+  }
+  if (propias.size === 0) return [];
+  const rows: [string, string][] = [[w.goalsLabel, w.goals([...propias.values()])]];
+  if (empresa.size > 0) rows.push([w.companyLabel, w.company([...empresa.values()])]);
+  return rows;
+}

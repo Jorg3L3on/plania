@@ -11,7 +11,8 @@ import { LOCALE } from "./locale.js";
 //   &paso=<K>                 PLA-I3-5: the step open in the side panel beside the list (the list stays); never with ver
 // The stream is the first screen; inside a project it shrinks to a strip on top.
 
-export const VIEWS = ["corriente", "tetoca", "asistente", "pedir", "brief", "piezas"] as const;
+// ADR 0022: metas is the one place for goals (/ceo?v=metas).
+export const VIEWS = ["corriente", "tetoca", "asistente", "pedir", "brief", "piezas", "metas"] as const;
 export type View = (typeof VIEWS)[number];
 
 // PLA-I64-7: inside a project there is one list (todo, the entry) and its doors: Archivo, Hecho, Equipo (with

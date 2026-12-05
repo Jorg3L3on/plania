@@ -959,6 +959,8 @@ export type Agent = typeof agents.$inferSelect;
 // An initiative points here with tasks.goal_id. Progress is Done/total tickets of linked initiatives,
 // rolled up from project goals to their company goal. No scoring and no deadline enforcement.
 export const GOAL_STATUSES = ["active", "done", "dropped"] as const;
+// ADR 0022: the owner's level for a goal. A project goal also takes the highest level of its active company goals.
+export const GOAL_PRIORITIES = ["urgent", "important", "normal"] as const;
 
 export const goals = pgTable(
   "goals",
@@ -969,6 +971,7 @@ export const goals = pgTable(
     title: text("title").notNull(),
     why: text("why").notNull().default(""),
     status: text("status").notNull().default("active"),
+    priority: text("priority").notNull().default("normal"),
     targetOn: date("target_on"),
     position: integer("position").notNull().default(0),
     ...timestamps,
@@ -979,10 +982,32 @@ export const goals = pgTable(
     check("goals_status_check", sql`${t.status} in ('active', 'done', 'dropped')`),
     check("goals_company_root", sql`${t.projectId} is not null or ${t.parentId} is null`),
     check("goals_not_self", sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
+    check("goals_priority_check", sql`${t.priority} in ('urgent', 'important', 'normal')`),
   ],
 );
 
 export type Goal = typeof goals.$inferSelect;
+
+// ADR 0022: the company goals a project goal sits under (one or more). goals.parent_id is kept equal to the first
+// of them until a later migration drops it; the code reads this table. position orders the goal among its siblings.
+export const goalParents = pgTable(
+  "goal_parents",
+  {
+    goalId: uuid("goal_id")
+      .notNull()
+      .references((): AnyPgColumn => goals.id, { onDelete: "cascade" }),
+    parentId: uuid("parent_id")
+      .notNull()
+      .references((): AnyPgColumn => goals.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "goal_parents_pk", columns: [t.goalId, t.parentId] }),
+    index("goal_parents_parent_idx").on(t.parentId),
+    check("goal_parents_not_self", sql`${t.goalId} <> ${t.parentId}`),
+  ],
+);
 
 export const INITIATIVE_STATUSES = ["Planning", "Active", "Shipping", "Done", "On hold", "Won't do"] as const;
 export const TICKET_STATUSES = ["Backlog", "Ready", "In progress", "In review", "Merged", "Released", "Blocked", "Needs owner", "Done", "Won't do"] as const;
@@ -1354,8 +1379,11 @@ export type ProposalStep = { title: string; done_when: string; work_type: string
 export type PlanQuestion = { text: string; options: string[]; suggested: number };
 // One line of the PO's check list on a ticket: what to verify, and whether QA ticked it.
 export type PoCheck = { n: number; text: string; done: boolean; done_at: string | null; done_by: string | null };
+// ADR 0022: priority, a PO's case for another level on one of its project's goals. Two options (Sí / No) and the
+// reason in recommended_reason; on Sí Plania sets the level, an agent never does.
+export type ProposalGoal = { id: string; title: string; from: (typeof GOAL_PRIORITIES)[number]; to: (typeof GOAL_PRIORITIES)[number] };
 export type ProposalData = {
-  kind: "choice" | "plan";
+  kind: "choice" | "plan" | "priority";
   title: string;
   options: ProposalOption[];
   recommended_reason: string | null;
@@ -1375,6 +1403,7 @@ export type ProposalData = {
   checklist?: string[];
   later_at?: string | null;
   answers?: number[] | null;
+  goal?: ProposalGoal | null;
 };
 export const THREAD_ACTIONS = ["aceptar", "cambios", "responder"] as const;
 export type ThreadAction = (typeof THREAD_ACTIONS)[number];

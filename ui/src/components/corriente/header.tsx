@@ -50,6 +50,10 @@ export const Head = ({ view, waiting, asistenteUnread = 0, now, timeZone, pedirT
             </span>
           )}
         </Tab>
+        {/* ADR 0022: the one place for goals, company and project. */}
+        <Tab to={hrefOf({ view: "metas" })} on={view === "metas"}>
+          {w.metas}
+        </Tab>
         <Tab to="/machine" on={view === "plomeria"}>
           {w.plomeria}
         </Tab>

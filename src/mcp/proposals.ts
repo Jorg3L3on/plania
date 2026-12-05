@@ -11,20 +11,24 @@
 //                3 things to verify). It always waits for the owner (Aprobar el plan / Cambiar algo / Después on the
 //                floor), whatever the project's switch says; accepting makes the steps under that initiative, each
 //                with the check list (tasks.po_checklist) for QA. A leg that is On hold (postponed) is refused.
+//   kind priority (ADR 0022, protocol 2.31) another level for one of this project's active goals: goal_id, level
+//                urgent|important|normal, reason (why, in plain words). It shows in Te toca as Sí / No; on Sí Plania
+//                sets the level (set_goal never takes one from an agent), on No nothing changes. One open per goal.
 // The message body is a prose copy (numbered options), so an older screen still reads it through parseProposal.
 // Only the project's PO (or Asistente) may propose; the author is the agent behind the actor.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
-import { projects, tasks, type PlanQuestion, type PoCheck, type ProposalCost, type ProposalData, type ThreadLink } from "../db/schema.js";
+import { goals, projects, tasks, threadMessages, type PlanQuestion, type PoCheck, type ProposalCost, type ProposalData, type ThreadLink } from "../db/schema.js";
 import { agentOfCtx } from "../runner/events.js";
 import { assertThreadAccess, checkLinks, messageView, postMessage, projectThread } from "../runner/threads.js";
 import { ToolError } from "./errors.js";
 import type { Ctx } from "./tx.js";
 import { createTask, setTask } from "./writes.js";
+import { isPriority, type GoalPriority } from "./goal-order.js";
 import { defineWords, ownersEn, say } from "../words.js";
 
 // PLA-I2-10: the plan's and the options' prose, the steps' scope and the order's note, in the install's language;
@@ -50,6 +54,11 @@ export const PROPOSAL_WORDS = defineWords({
     scopeChecklist: (lines: string) => `Check list del PO (QA la verifica):\n${lines}`,
     parked: "Plan propuesto: espera «Aprobar el plan» en el piso.",
     parkedOrder: "Plan propuesto: espera «Empezar» en Te toca.",
+    level: { urgent: "Urgente", important: "Importante", normal: "Normal" } as Record<GoalPriority, string>,
+    levelYes: (level: string) => `Sí, márcala ${level}`,
+    levelNo: (level: string) => `No, déjala ${level}`,
+    levelEffect: (from: string, to: string) => `Pasa de ${from} a ${to}.`,
+    levelWhy: (why: string) => `Por qué: ${why}`,
   },
   en: {
     days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
@@ -71,13 +80,18 @@ export const PROPOSAL_WORDS = defineWords({
     scopeChecklist: (lines: string) => `The PO's check list (QA checks it):\n${lines}`,
     parked: "Plan proposed: it waits for «Approve the plan» on the floor.",
     parkedOrder: "Plan proposed: it waits for «Start» in Your turn.",
+    level: { urgent: "Urgent", important: "Important", normal: "Normal" } as Record<GoalPriority, string>,
+    levelYes: (level: string) => `Yes, mark it ${level}`,
+    levelNo: (level: string) => `No, leave it ${level}`,
+    levelEffect: (from: string, to: string) => `It goes from ${from} to ${to}.`,
+    levelWhy: (why: string) => `Why: ${why}`,
   },
 });
 
 type ActorIn = { agent?: string; session_id: string; machine?: string; model?: string };
 export type ProposeInput = {
   project: string;
-  kind: "choice" | "plan";
+  kind: "choice" | "plan" | "priority";
   title: string;
   options?: { label: string; effect?: string; cost?: ProposalCost; recommended?: boolean }[];
   recommended_reason?: string;
@@ -90,6 +104,9 @@ export type ProposeInput = {
   leg?: string;
   questions?: { text: string; options: string[]; suggested?: number }[];
   checklist?: string[];
+  goal_id?: string;
+  level?: string;
+  reason?: string;
 };
 
 export const PLAN_MAX_STEPS = 4;
@@ -135,6 +152,9 @@ export function proposalBody(p: ProposalData): string {
     ];
     return lines.filter(Boolean).join("\n");
   }
+  if (p.kind === "priority" && p.goal) {
+    return [`${p.title}:`, ...p.options.map((o) => `${o.n}. ${o.label}`), w.levelEffect(w.level[p.goal.from], w.level[p.goal.to]), p.recommended_reason ? w.levelWhy(p.recommended_reason) : ""].filter(Boolean).join("\n");
+  }
   const lines = [
     `${p.title}:`,
     ...p.options.map((o) => `${o.n}. ${o.label}${o.recommended ? w.recommended : ""}${o.effect ? ` — ${o.effect}` : ""}${costText(o.cost) ? ` · ${costText(o.cost)}` : ""}`),
@@ -159,7 +179,7 @@ export function checkProposal(input: ProposeInput, approval: boolean, links: Thr
     for (const set of combinable) if (set.length < 2 || set.some((n) => n < 1 || n > options.length)) throw bad("combinable", "sets of two or more option numbers");
     return { kind: "choice", title, options, recommended_reason: input.recommended_reason?.trim() || null, combinable, order: null, understood: null, steps: [], cost: input.cost ?? {}, links, needs_approval: false, created: [] };
   }
-  if (input.kind !== "plan") throw bad("kind", "choice or plan");
+  if (input.kind !== "plan") throw bad("kind", "choice, plan or priority");
   if (!input.order?.trim()) throw bad("order", "the key of the owner's order this plan answers");
   if (!input.understood?.trim()) throw bad("understood", "what you understood, one line");
   const steps = (input.steps ?? []).map((s) => ({ title: s.title.trim(), done_when: s.done_when.trim(), work_type: s.work_type ?? "code" }));
@@ -257,6 +277,11 @@ export async function propose(db: Db, input: ProposeInput, ctx: Ctx) {
   const ref = { thread: await projectThread(db, p.id), project: p };
   const { agent, role } = await assertThreadAccess(db, await agentOfCtx(db, ctx), ref);
   if (role !== "product-owner" && role !== "asistente") throw new ToolError("THREAD_FORBIDDEN", { hint: "only the project's PO proposes" });
+  if (input.kind === "priority") {
+    const data = await checkPriority(db, p.id, ref.thread.id, input, checkLinks(input.links));
+    const msg = await postMessage(db, ref, { author: { agent: agent.slug, role }, body: proposalBody(data), links: data.links.slice(0, 10), proposal: data }, ctx);
+    return { thread: ref.thread.id, message: await messageView(db, msg, p.id), proposal: data };
+  }
   let leg: string | null = input.kind === "plan" ? input.leg?.trim() || null : null;
   if (input.kind === "plan" && input.order) {
     const [o] = await db.select({ scope: tasks.scope, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, input.order.trim()))).limit(1);
@@ -282,6 +307,36 @@ export async function propose(db: Db, input: ProposeInput, ctx: Ctx) {
   return { thread: ref.thread.id, message: await messageView(db, msg, p.id), proposal: data };
 }
 
+// ADR 0022: one of this project's active goals, a level other than the one it has, a reason, and no other open
+// level proposal for that goal. The goal's title is taken now, so the card reads the same if it is renamed later.
+async function checkPriority(db: Db, projectId: string, threadId: string, input: ProposeInput, links: ThreadLink[]): Promise<ProposalData> {
+  const bad = (field: string, hint: string) => new ToolError("INVALID_FILTER", { field, hint });
+  const title = input.title?.trim();
+  if (!title) throw bad("title", "one line");
+  const reason = input.reason?.trim();
+  if (!reason) throw bad("reason", "why this goal needs that level, in plain words");
+  const level = input.level?.trim() ?? "";
+  if (!isPriority(level)) throw new ToolError("INVALID_GOAL", { field: "priority", allowed: ["urgent", "important", "normal"] });
+  const id = input.goal_id?.trim() ?? "";
+  const [g] = /^[0-9a-f-]{36}$/i.test(id) ? await db.select().from(goals).where(eq(goals.id, id)).limit(1) : [];
+  if (!g || g.projectId !== projectId) throw new ToolError("GOAL_NOT_FOUND", { field: "goal_id", hint: "one of this project's goals (list_goals)" });
+  if (g.status !== "active") throw new ToolError("INVALID_GOAL", { field: "status", hint: "only an active goal changes level" });
+  const from = isPriority(g.priority) ? g.priority : "normal";
+  if (from === level) throw new ToolError("INVALID_GOAL", { field: "priority", hint: `the goal is already ${level}` });
+  const open = await db
+    .select({ id: threadMessages.id })
+    .from(threadMessages)
+    .where(and(eq(threadMessages.threadId, threadId), isNull(threadMessages.actionState), sql`${threadMessages.proposal}->>'kind' = 'priority'`, sql`${threadMessages.proposal}->'goal'->>'id' = ${g.id}`))
+    .limit(1);
+  if (open.length) throw bad("goal_id", "a level proposal for this goal already waits for the owner");
+  const w = say(PROPOSAL_WORDS);
+  const options = [
+    { n: 1, label: w.levelYes(w.level[level]), effect: w.levelEffect(w.level[from], w.level[level]), cost: {}, recommended: true },
+    { n: 2, label: w.levelNo(w.level[from]), effect: "", cost: {}, recommended: false },
+  ];
+  return { kind: "priority", title, options, recommended_reason: reason.slice(0, 300), combinable: [], order: null, understood: null, steps: [], cost: {}, links, needs_approval: true, created: [], goal: { id: g.id, title: g.title, from, to: level } };
+}
+
 type WriteCtx = (tool: string, input: { actor: ActorIn; request_id?: string; verbose?: boolean }, identity: Identity | undefined) => Ctx;
 
 export const registerProposalTools = (
@@ -296,6 +351,7 @@ export const registerProposalTools = (
       description: [
         "Post a proposal as data in your project's thread; the owner decides it in Te toca. Only the project's PO.",
         "kind choice: title, 2 to 6 options {label, effect (what changes), cost {tickets, days, tokens, delays}, recommended}, recommended_reason, combinable (sets of option numbers that may go together, e.g. [[1, 2]]; omit when they exclude each other). It stays in Te toca until answered, even if you write again.",
+        "kind priority: you think one of this project's active goals needs another level (urgent, important, normal), e.g. it blocks a more urgent one. goal_id (list_goals), level, reason (one or two plain sentences), title (one line). The owner answers Sí or No in Te toca; on Sí Plania sets the level. You never set it. One open per goal.",
         "kind plan: the answer to one of the owner's orders. order (the order ticket's key), understood (one line, plain words), steps [{title, done_when, work_type code|ops|research|bug|debt}], cost. When the project approves plans, do not create tickets: Plania makes one Ready ticket per step when someone presses \"Sí, empiecen\". Otherwise the tickets are made now.",
         "Plan for a leg of the route (the order says «Planea «<title>»»): also pass leg (that initiative's key; found from the title when omitted), at most 4 steps, questions (up to 3 closed ones: {text, options 2 to 4 short answers, suggested: index of the one you recommend}) and checklist (exactly 3 short things QA verifies on every step). It always waits for the owner's «Aprobar el plan»; then the steps are made under that initiative. A postponed (On hold) leg is refused: never plan it to start it.",
         "No keys, branch names or the word sandbox in title, labels or understood: anyone at the machine reads them.",
@@ -304,7 +360,7 @@ export const registerProposalTools = (
         actor,
         request_id,
         project: z.string().min(1),
-        kind: z.enum(["choice", "plan"]),
+        kind: z.enum(["choice", "plan", "priority"]),
         title: z.string().min(1).max(200),
         options: z.array(z.object({ label: z.string().min(1).max(200), effect: z.string().max(300).optional(), cost: cost.optional(), recommended: z.boolean().optional() })).max(6).optional(),
         recommended_reason: z.string().max(300).optional(),
@@ -317,6 +373,9 @@ export const registerProposalTools = (
         questions: z.array(z.object({ text: z.string().min(1).max(200), options: z.array(z.string().min(1).max(80)).min(2).max(4), suggested: z.number().int().min(0).max(3).optional() })).max(3).optional(),
         checklist: z.array(z.string().min(1).max(200)).max(3).optional(),
         links: z.array(z.object({ kind: z.enum(["ticket", "doc", "pr", "idea", "question"]), ref: z.string().min(1).max(300), title: z.string().max(200) })).max(9).optional(),
+        goal_id: z.string().max(40).optional(),
+        level: z.enum(["urgent", "important", "normal"]).optional(),
+        reason: z.string().max(300).optional(),
       },
       annotations: write,
     },

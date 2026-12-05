@@ -3,8 +3,9 @@
 //   agentHold      the switches, the agent's rest between runs, a product owner without a goal
 //   capacityHold  the plan guard, then the cap on runs at once
 // The order is preflight's. Nothing here writes, and the screen's facts never probe usage.
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { agentRuns, goals, type Agent, type Project, type RunnerSettings } from "../db/schema.js";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { agentRuns, type Agent, type Project, type RunnerSettings } from "../db/schema.js";
+import { topProjectGoal } from "../mcp/goal-top.js";
 import type { Q } from "../mcp/tx.js";
 import { lastReading, planView, type PlanView, type RunnerRole } from "./limits.js";
 
@@ -52,14 +53,10 @@ export const holdOf = (own: AgentFacts, capacity: CapacityFacts): Hold | null =>
 
 // ---- The facts, read from the database
 
+// ADR 0022: the project's #1 goal, the same one Compañía shows (src/mcp/goal-top.ts).
 export async function projectGoal(db: Q, projectId: string): Promise<{ title: string; why: string } | null> {
-  const [row] = await db
-    .select({ title: goals.title, why: goals.why })
-    .from(goals)
-    .where(and(eq(goals.projectId, projectId), eq(goals.status, "active")))
-    .orderBy(asc(goals.position), asc(goals.createdAt))
-    .limit(1);
-  return row ?? null;
+  const goal = await topProjectGoal(db, projectId);
+  return goal ? { title: goal.title, why: goal.why } : null;
 }
 
 // PLA-50: the owner's questions (consultas) have a lane of their own. A run is a question's when its id is some

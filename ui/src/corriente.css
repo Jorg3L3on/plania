@@ -3338,6 +3338,55 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
 .cp-clip { grid-column: 1 / -1; padding: 6px 0 2px; min-width: 0; }
 .cp-clip .cor-inline { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
 
+/* ---- ADR 0022: Metas (/ceo?v=metas), components/corriente/metas.tsx */
+.cor-metas { flex: 1; min-height: 0; overflow: auto; padding: 22px 32px 40px; display: flex; flex-direction: column; gap: 22px; max-width: 980px; }
+.cor-metas-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.cor-metas-head h1 { margin: 0 0 6px; font-size: 34px; line-height: 1.1; font-weight: 500; letter-spacing: -0.03em; color: var(--cor-text); }
+.cor-metas-vacio { max-width: 52ch; }
+.cor-metas-lista, .cor-metas-hijas, .cor-metas-grupo > ol { list-style: none; margin: 0; padding: 0; }
+.cor-metas-lista { display: flex; flex-direction: column; gap: 14px; }
+.cor-metas-grupo { border: 1px solid var(--cor-line); border-radius: 14px; background: var(--cor-surface); overflow: hidden; }
+.cor-metas-hijas { border-top: 1px solid var(--cor-line); }
+.cor-metas-sueltas { display: flex; flex-direction: column; gap: 10px; }
+.cor-metas-sueltas > h2 { margin: 6px 0 0; }
+.cor-metas-proyecto { margin: 0; padding: 12px 16px 0; font-size: 13px; font-weight: 500; color: var(--cor-body); }
+.cor-metas-proyecto + .cor-metas-hijas { border-top: 0; }
+.cor-meta { display: grid; grid-template-columns: minmax(0, 1fr) 170px auto; align-items: center; gap: 8px 18px; padding: 14px 16px; }
+.cor-meta.hija { padding-left: 32px; border-top: 1px solid var(--cor-line); }
+.cor-metas-hijas > .cor-meta.hija:first-child { border-top: 0; }
+.cor-meta.cerrada { opacity: 0.62; }
+.cor-meta-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cor-meta-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cor-meta-titulo { font-size: 15px; font-weight: 500; line-height: 1.35; color: var(--cor-text); overflow-wrap: anywhere; }
+.cor-meta:not(.hija) .cor-meta-titulo { font-size: 17px; }
+.cor-meta-porque { font-size: 13px; line-height: 1.45; color: var(--cor-body); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cor-meta-proyecto { font-family: var(--cor-mono); font-size: 10.5px; color: var(--cor-text); padding: 2px 7px; border-radius: 6px; background: var(--cor-raised); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cor-meta-nivel { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--cor-muted); }
+.cor-meta-nivel[data-nivel="urgent"] { color: var(--cor-amber); }
+.cor-meta-nivel[data-nivel="important"] { color: var(--cor-violet-3); }
+.cor-meta-por { letter-spacing: 0; text-transform: none; color: var(--cor-muted); }
+.cor-meta-avance { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 2px 8px; font-size: 12px; color: var(--cor-muted); }
+.cor-meta-avance b { font-size: 18px; font-weight: 600; color: var(--cor-text); font-variant-numeric: tabular-nums; }
+.cor-meta-barra { grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.08); }
+.cor-meta-barra > i { display: block; height: 100%; background: var(--cor-green); transform-origin: left; transition: transform 0.5s cubic-bezier(0.23, 1, 0.32, 1); }
+.cor-meta-acts { display: flex; align-items: center; gap: 4px; }
+.cor-meta-flecha { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--cor-line-strong); background: transparent; color: var(--cor-body); font-size: 15px; }
+.cor-meta-flecha:not(:disabled):hover { color: var(--cor-text); border-color: rgba(255, 255, 255, 0.3); }
+.cor-meta-flecha:disabled { opacity: 0.3; }
+.cor-meta-flecha:focus-visible { outline: 2px solid rgba(167, 139, 250, 0.7); outline-offset: 2px; }
+.cor-meta-niveles { display: flex; flex-wrap: wrap; gap: 8px; }
+.cor-field { display: flex; flex-direction: column; gap: 6px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.cor-field > legend { padding: 0; margin-bottom: 6px; }
+@media (max-width: 720px) {
+  .cor-metas { padding: 16px 16px 32px; }
+  .cor-meta { grid-template-columns: minmax(0, 1fr) auto; }
+  .cor-meta-avance { grid-column: 1 / -1; grid-row: 2; }
+  .cor-meta.hija { padding-left: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cor-meta-barra > i { transition: none; }
+}
+
 /* ---- PLA-I3-7 «La página del proyecto en el teléfono». Everything that changes the layout lives in the 639 px rule
    below; above it these pieces are not drawn (the steps control, the Pedir chip, the send arrow, the pulse's line). */
 /* An initiative's steps as one control on its card: the segments, «3 de 8», a chevron (components/corriente/tramos.tsx). */
@@ -3463,3 +3512,4 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
   .cor-paso:hover i:not([class]), .cor-paso.on i:not([class]) { background: rgba(255, 255, 255, 0.2); }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
 }
+
