@@ -3,9 +3,10 @@
 // and where that meaning came from (editable, kept in Plania, never in the repo). Workflows GitHub runs without a file
 // (Dependabot Updates) get a read-only card. Inside Modo experto the editable recipe stays; its warnings can be
 // accepted with a reason (owner only, 90 days, back sooner when the file changes).
+// PLA-I91-4: the cards became four numbers and one row per workflow (Cifras, Filas); one row opens at a time.
 import { useState } from "react";
 import { readWorkflow, warnings, type Step, type Warn, type Workflow } from "@/lib/camino-ci";
-import { healthOf, isDynamic, isSetup, meaningOf, requiredWhere, riskFp, riskId, riskOf, sentenceOf, stepId, type Health } from "@/lib/camino-flujos";
+import { barsOf, ciNumbers, healthOf, isDynamic, isSetup, meaningOf, requiredWhere, riskFp, riskId, riskOf, sentenceOf, stepId, whenOf, type Health } from "@/lib/camino-flujos";
 import { pruebasWords } from "@/lib/camino-pruebas-words";
 import { agoText, githubStale } from "@/lib/camino";
 import type { AcceptedRisk, CaminoRead, StepMeaning } from "@/lib/camino-types";
@@ -44,22 +45,258 @@ export function useKept(r: CaminoRead, cambios: Cambios) {
 
 const fmtDay = (iso: string) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(new Date(iso));
 
-export const Fichas = ({ r, cambios, stage, onDeps }: { r: CaminoRead; cambios: Cambios; stage: Stage; onDeps: () => void }) => {
+/** PLA-I91-4: the four numbers on top of Pruebas. */
+export const Cifras = ({ r }: { r: CaminoRead }) => {
+  const w = pruebasWords().ficha.nums;
+  const now = new Date();
+  const n = ciNumbers(r, now);
+  if (!n) return null;
+  const ago = n.last ? (agoText(n.last.at, now) ?? "") : "";
+  return (
+    <div className="cpr-nums" data-cifras>
+      <div className="cpr-num" data-cifra="flujos">
+        <span className="cpr-num-l">{w.flows}</span>
+        <b>{n.flows}</b>
+      </div>
+      <div className="cpr-num" data-cifra="exigidas">
+        <span className="cpr-num-l">{w.required(n.branch)}</span>
+        <b>{n.required}</b>
+      </div>
+      <div className="cpr-num" data-cifra="ultima" data-estado={!n.last ? "nunca" : n.last.ok === true ? "paso" : n.last.ok === false ? "fallo" : "en-curso"}>
+        <span className="cpr-num-l">{w.last}</span>
+        <b className={cls("cpr-num-s", n.last?.ok === true && "ok-t", n.last?.ok === false && "bad-t")}>{!n.last ? w.none : n.last.ok === true ? w.ok(ago) : n.last.ok === false ? w.bad(ago) : w.going(ago)}</b>
+      </div>
+      <div className="cpr-num" data-cifra="avisos">
+        <span className="cpr-num-l">{w.warns}</span>
+        <b className={n.warnings ? "warn-t" : ""}>{n.warnings}</b>
+      </div>
+    </div>
+  );
+};
+
+/** PLA-I91-4: one row per workflow (name, when it runs, required, its last 20 runs, warnings); one row open at a time
+ * with its facts, warnings and every step. Replaces the PLA-I78-8 cards; the plain words and the meanings stay. */
+export const Filas = ({ r, cambios, stage, onDeps }: { r: CaminoRead; cambios: Cambios; stage: Stage; onDeps: () => void }) => {
   const w = pruebasWords().ficha;
+  const [open, setOpen] = useState<string | null>(null);
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   if (!g || (!g.workflow_files.length && !g.workflows.length)) return null;
   const dyn = g.workflows.filter((x) => isDynamic(x.path));
+  const toggle = (path: string) => setOpen((o) => (o === path ? null : path));
   return (
-    <section className="cam-wfs" data-fichas={g.workflow_files.length + dyn.length} aria-label={w.title}>
+    <section className="cpr" data-fichas={g.workflow_files.length + dyn.length} aria-label={w.title}>
       <h3 className="cam-cap">{w.title}</h3>
       <p className="cam-hint">{w.lead}</p>
-      {g.workflow_files.map((f) => (
-        <Ficha key={f.path} r={r} cambios={cambios} path={f.path} text={f.text} stage={stage} />
-      ))}
-      {dyn.map((d) => (
-        <DynamicCard key={d.id} name={d.name} path={d.path} onDeps={onDeps} />
-      ))}
+      <div className="cpr-tbl">
+        <div className="cpr-grid cpr-head" aria-hidden>
+          <span>{w.cols.flow}</span>
+          <span>{w.cols.when}</span>
+          <span>{w.cols.req}</span>
+          <span>{w.cols.runs}</span>
+          <span>{w.cols.warns}</span>
+          <span />
+        </div>
+        {g.workflow_files.map((f) => (
+          <Fila key={f.path} r={r} cambios={cambios} path={f.path} text={f.text} stage={stage} open={open === f.path} onToggle={() => toggle(f.path)} />
+        ))}
+        {dyn.map((d) => (
+          <FilaDyn key={d.id} r={r} name={d.name} path={d.path} open={open === d.path} onToggle={() => toggle(d.path)} onDeps={onDeps} />
+        ))}
+      </div>
     </section>
+  );
+};
+
+const panelId = (path: string) => "cpr-" + path.replace(/[^a-z0-9]+/gi, "-");
+
+const Bars = ({ r, path, last }: { r: CaminoRead; path: string; last: { conclusion: string | null; at: string } | null | undefined }) => {
+  const w = pruebasWords().ficha;
+  const bars = barsOf(r, path);
+  if (!bars.length) return <span className="cam-hint">{w.noRuns}</span>;
+  return (
+    <>
+      <span className="cpr-spark" aria-hidden>
+        {bars.map((b, i) => (
+          <i key={i} className={b} />
+        ))}
+      </span>
+      {last && <span className="sr-only">{w.runsSr(last.conclusion === "success" ? true : last.conclusion === "failure" ? false : null, agoText(last.at, new Date()) ?? "")}</span>}
+    </>
+  );
+};
+
+const Fila = ({ r, cambios, path, text, stage, open, onToggle }: { r: CaminoRead; cambios: Cambios; path: string; text: string; stage: Stage; open: boolean; onToggle: () => void }) => {
+  const pw = pruebasWords();
+  const w = pw.ficha;
+  const g = r.discovery?.github.ok ? r.discovery.github : null;
+  const wf: Workflow = readWorkflow(path, text);
+  const hl = healthOf(r, path, wf);
+  const req = requiredWhere(r, wf.checkNames);
+  const pub = r.config.branches.published;
+  const reqAll = [...new Set([...Object.values(r.config.required_checks).flat(), ...(g?.rules.list.filter((x) => x.enforcement === "active").flatMap((x) => x.required_checks) ?? [])])];
+  const lastCommit = g?.commits[0]?.date;
+  const quietDays = lastCommit ? Math.floor((Date.now() - new Date(lastCommit).getTime()) / 86_400_000) : null;
+  const warns = wf.error ? [] : warnings(wf, { required: reqAll, publicRepo: !!g && !g.repo.private, quietDays });
+  const now = new Date();
+  const live = warns.filter((x) => !riskOf(r, path, wf, x, now)?.live);
+  const accepted = warns.length - live.length;
+  const quiet = hl.unused || hl.kept;
+  const meanings = useConfigEntry<StepMeaning>(r, cambios, "meanings");
+  const readOnly = wf.permissions === "read" || wf.permissions === "none";
+  const timed = wf.jobs.length > 0 && wf.jobs.every((j) => j.timeout);
+  const id = panelId(path);
+  return (
+    <div className={cls("cpr-row", open && "open")} data-ficha={path}>
+      <button type="button" className="cpr-grid cpr-btn" aria-expanded={open} aria-controls={id} onClick={onToggle} data-fila={path}>
+        <span className="cpr-name">
+          <b>
+            {wf.name}
+            {hl.unused && !hl.kept && <span className="cam-chip warn">{w.unusedChip}</span>}
+          </b>
+          <span className="cor-mono">{path}</span>
+        </span>
+        <span className="cpr-when">
+          <span className="sr-only">{w.cols.when}: </span>
+          {wf.error ? "—" : whenOf(wf)}
+        </span>
+        <span className={cls("cpr-req", req.includes(pub) ? "ok-t" : "cam-hint")} data-exigida={req.length ? req.join(",") : "ninguna"}>
+          <span className="sr-only">{w.cols.req}: </span>
+          {req.includes(pub) ? w.reqYes : req.length ? w.reqElse(req) : w.reqNo}
+        </span>
+        <span className="cpr-runs">
+          <Bars r={r} path={path} last={hl.h?.last} />
+        </span>
+        <span className={cls("cpr-warn", live.length && !quiet ? "warn-t" : "cam-hint")} data-avisos={live.length}>
+          <span className="sr-only">{w.cols.warns}: </span>
+          {live.length}
+        </span>
+        <span className="cpr-arrow" aria-hidden>
+          ›
+        </span>
+      </button>
+      {open && (
+        <div className="cpr-open" id={id}>
+          {wf.error ? (
+            <p className="cam-hint bad-t">{wf.error}</p>
+          ) : (
+            <>
+              <p className="cpr-sentence" data-frase>
+                {sentenceOf(wf)}
+              </p>
+              <div className="cpr-facts" data-tira>
+                <span className={readOnly ? "" : "warn-t"} title={readOnly ? w.lock : undefined}>
+                  {readOnly ? w.facts.read : w.facts.write}
+                </span>
+                <span className={wf.secrets.length && !quiet ? "bad-t" : ""}>{wf.secrets.length ? w.facts.secrets(wf.secrets.join(", ")) : w.facts.noSecrets}</span>
+                <span className={timed ? "" : "warn-t"}>{w.facts.timeout(timed ? Math.max(...wf.jobs.map((j) => j.timeout ?? 0)) : null)}</span>
+                {wf.cancels && <span>{w.facts.cancels}</span>}
+                {wf.actions.length > 0 && <span className={wf.actions.every((a) => a.pinned) ? "" : "warn-t"}>{wf.actions.every((a) => a.pinned) ? w.facts.pinned : w.facts.tags}</span>}
+              </div>
+              <UnusedBox hl={hl} path={path} r={r} cambios={cambios} stage={stage} original={text} />
+              {(live.length > 0 || accepted > 0) && (
+                <div className="cpr-warns">
+                  <span className="cpr-job-h">{w.warnsTitle}</span>
+                  <ul>
+                    {live.map((x) => (
+                      <li key={x.id} className={quiet ? "cam-hint" : "warn-t"} data-aviso={x.id}>
+                        {x.text}
+                      </li>
+                    ))}
+                  </ul>
+                  <span className="cam-hint">
+                    {accepted > 0 ? w.accepted(accepted) + " · " : ""}
+                    {w.warnsFix}
+                  </span>
+                </div>
+              )}
+              <div className="cpr-jobs">
+                {wf.jobs.map((j) => {
+                  const setup = j.steps.filter(isSetup);
+                  const rest = j.steps.filter((s) => !isSetup(s));
+                  return (
+                    <div key={j.id} className="cpr-job" data-trabajo={j.id}>
+                      <span className="cpr-job-h">
+                        {j.name} · {w.steps(j.steps.length)}
+                      </span>
+                      {setup.length > 0 && (
+                        <details className="cam-why">
+                          <summary>{w.prepare(setup.length + (j.services?.length ?? 0))}</summary>
+                          <ul className="cam-list">
+                            {(j.services ?? []).map((sv) => (
+                              <li key={sv} className="cor-mono cam-hint">
+                                services: {sv}
+                              </li>
+                            ))}
+                            {setup.map((s) => (
+                              <li key={s.i} className="cor-mono cam-hint">
+                                {s.uses ?? s.run}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                      <ol className="cpr-steps" aria-label={w.meaningsLabel}>
+                        {rest.map((s, k) => (
+                          <Meaning key={s.i} r={r} path={path} job={j.id} s={s} n={k + 1} meanings={meanings} />
+                        ))}
+                      </ol>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const FilaDyn = ({ r, name, path, open, onToggle, onDeps }: { r: CaminoRead; name: string; path: string; open: boolean; onToggle: () => void; onDeps: () => void }) => {
+  const w = pruebasWords().ficha;
+  const g = r.discovery?.github.ok ? r.discovery.github : null;
+  const id = panelId(path);
+  const wid = g?.workflows.find((x) => x.path === path)?.id;
+  const last = wid !== undefined ? g?.wf_health?.[String(wid)]?.last : null;
+  const dependabot = /dependabot/i.test(path) || /dependabot/i.test(name);
+  return (
+    <div className={cls("cpr-row", open && "open")} data-flujo={path} data-flujo-dinamico>
+      <button type="button" className="cpr-grid cpr-btn" aria-expanded={open} aria-controls={id} onClick={onToggle} data-fila={path}>
+        <span className="cpr-name">
+          <b>{name}</b>
+          <span className="cor-mono">{path}</span>
+        </span>
+        <span className="cpr-when">
+          <span className="sr-only">{w.cols.when}: </span>
+          {w.dyn.when}
+        </span>
+        <span className="cpr-req cam-hint">
+          <span className="sr-only">{w.cols.req}: </span>
+          {w.reqNo}
+        </span>
+        <span className="cpr-runs">
+          <Bars r={r} path={path} last={last} />
+        </span>
+        <span className="cpr-warn cam-hint">
+          <span className="sr-only">{w.cols.warns}: </span>0
+        </span>
+        <span className="cpr-arrow" aria-hidden>
+          ›
+        </span>
+      </button>
+      {open && (
+        <div className="cpr-open" id={id}>
+          <p className="cpr-sentence">{dependabot ? w.dyn.text : w.dyn.other}</p>
+          {dependabot && (
+            <div className="cam-acts">
+              <Btn kind="secondary" small onClick={onDeps} data-control="ver-actualizaciones">
+                {w.dyn.see}
+              </Btn>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -88,14 +325,12 @@ export const DynamicCard = ({ name, path, onDeps }: { name: string; path: string
 
 export const HealthLine = ({ hl, path, r, cambios, stage, original }: { hl: Health; path: string; r: CaminoRead; cambios: Cambios; stage: Stage; original: string }) => {
   const w = pruebasWords().ficha.health;
-  const kept = useKept(r, cambios);
   if (!hl.h) return null;
   const h = hl.h;
-  const isKept = kept.has(path);
+  // PLA-I91-4: no «N de M pasaron»: the bars say it.
   return (
-    <div className="cam-health" data-salud={hl.unused ? (isKept ? "respaldo" : "sin-uso") : "en-uso"}>
+    <div className="cam-health" data-salud={hl.unused ? (hl.kept ? "respaldo" : "sin-uso") : "en-uso"}>
       {h.last ? <span>{w.last(agoText(h.last.at, new Date()) ?? "", h.last.conclusion === "success" ? true : h.last.conclusion === "failure" ? false : null)}</span> : <span>{w.never}</span>}
-      {h.total > 0 && <span className="cam-hint">{w.counts(h.success, h.total)}</span>}
       {h.recent.length > 0 && (
         <span className="cam-spark" aria-hidden>
           {h.recent
@@ -106,152 +341,47 @@ export const HealthLine = ({ hl, path, r, cambios, stage, original }: { hl: Heal
             ))}
         </span>
       )}
-      {hl.unused && (
-        <div className={cls("cam-box", isKept ? "info" : "warn")} style={{ flexBasis: "100%" }}>
-          {isKept ? (
-            <>
-              {w.kept}{" "}
-              <Btn kind="quiet" small onClick={() => kept.toggle(path)} data-control={`respaldo-${path}`}>
-                {w.unkeep}
+      <UnusedBox hl={hl} path={path} r={r} cambios={cambios} stage={stage} original={original} />
+    </div>
+  );
+};
+
+/** PLA-I78-9: a workflow that never passed: delete it, or keep it as a fallback (its warnings then stop counting). */
+const UnusedBox = ({ hl, path, r, cambios, stage, original }: { hl: Health; path: string; r: CaminoRead; cambios: Cambios; stage: Stage; original: string }) => {
+  const w = pruebasWords().ficha.health;
+  const kept = useKept(r, cambios);
+  if (!hl.unused) return null;
+  const isKept = kept.has(path);
+  return (
+    <div className={cls("cam-box", isKept ? "info" : "warn")} style={{ flexBasis: "100%" }} data-sin-uso={isKept ? "respaldo" : "sin-uso"}>
+      {isKept ? (
+        <>
+          {w.kept}{" "}
+          <Btn kind="quiet" small onClick={() => kept.toggle(path)} data-control={`respaldo-${path}`}>
+            {w.unkeep}
+          </Btn>
+        </>
+      ) : (
+        <>
+          <b>{w.unused}.</b> {hl.missing.length ? w.missing(hl.missing) : ""} {w.quiet}
+          <div className="cam-acts">
+            {!githubStale(r) && (
+              <Btn kind="secondary" small onClick={() => stage(path, original, null, pruebasWords().label.del(path))} data-control={`borrar-flujo-${path}`}>
+                {w.del}
               </Btn>
-            </>
-          ) : (
-            <>
-              <b>{w.unused}.</b> {hl.missing.length ? w.missing(hl.missing) : ""} {w.quiet}
-              <div className="cam-acts">
-                {!githubStale(r) && (
-                  <Btn kind="secondary" small onClick={() => stage(path, original, null, pruebasWords().label.del(path))} data-control={`borrar-flujo-${path}`}>
-                    {w.del}
-                  </Btn>
-                )}
-                <Btn kind="quiet" small onClick={() => kept.toggle(path)} data-control={`respaldo-${path}`}>
-                  {w.keep}
-                </Btn>
-              </div>
-            </>
-          )}
-        </div>
+            )}
+            <Btn kind="quiet" small onClick={() => kept.toggle(path)} data-control={`respaldo-${path}`}>
+              {w.keep}
+            </Btn>
+          </div>
+        </>
       )}
     </div>
   );
 };
 
-const Ficha = ({ r, cambios, path, text, stage }: { r: CaminoRead; cambios: Cambios; path: string; text: string; stage: Stage }) => {
-  const pw = pruebasWords();
-  const w = pw.ficha;
-  const g = r.discovery?.github.ok ? r.discovery.github : null;
-  const wf: Workflow = readWorkflow(path, text);
-  const hl = healthOf(r, path, wf);
-  const names = wf.checkNames;
-  const req = requiredWhere(r, names);
-  const reqAll = [...new Set([...Object.values(r.config.required_checks).flat(), ...(g?.rules.list.filter((x) => x.enforcement === "active").flatMap((x) => x.required_checks) ?? [])])];
-  const lastCommit = g?.commits[0]?.date;
-  const quietDays = lastCommit ? Math.floor((Date.now() - new Date(lastCommit).getTime()) / 86_400_000) : null;
-  const warns = warnings(wf, { required: reqAll, publicRepo: !!g && !g.repo.private, quietDays });
-  const now = new Date();
-  const accepted = warns.filter((x) => riskOf(r, path, wf, x, now)?.live).length;
-  const meanings = useConfigEntry<StepMeaning>(r, cambios, "meanings");
-  if (wf.error) return null;
-  const readOnly = wf.permissions === "read" || wf.permissions === "none";
-  return (
-    <div className="cam-wf" data-ficha={path}>
-      <div className="cam-wf-h">
-        <span className="cam-acts">
-          <b>{wf.name}</b>
-          <span className="cor-mono cam-hint">{path}</span>
-        </span>
-      </div>
-      <p className="cam-line" data-frase>
-        {sentenceOf(wf)}
-      </p>
-      <HealthLine hl={hl} path={path} r={r} cambios={cambios} stage={stage} original={text} />
-      <div className="cam-strip" data-tira>
-        <div>
-          <small>{w.strip.file}</small>
-          <span>{path.split("/").pop()}</span>
-        </div>
-        <div>
-          <small>{w.strip.job}</small>
-          <span>{wf.jobs.map((j) => j.id).join(", ")}</span>
-        </div>
-        <div>
-          <small>{w.strip.seen}</small>
-          <span className={wf.on.pr ? "" : "cam-hint"}>{wf.on.pr ? names.join(", ") : w.health.notOnPr}</span>
-        </div>
-        <div data-exigida={req.length ? req.join(",") : "ninguna"}>
-          <small>{w.strip.req}</small>
-          <span className={req.length ? "ok-t" : "warn-t"}>{req.length ? w.reqIn(req) : w.reqNone}</span>
-        </div>
-      </div>
-      <div className="cam-chiprow">
-        <small>{w.rows.when}</small>
-        <div className="cam-chips">
-          {wf.on.pr && <span className="cam-chip">{pw.chips.pr(wf.on.pr === "*" ? pw.chips.all : wf.on.pr.join(", "))}</span>}
-          {wf.on.push && <span className="cam-chip">{pw.chips.push(wf.on.push === "*" ? pw.chips.all : wf.on.push.join(", "))}</span>}
-          {wf.on.dispatch && <span className="cam-chip">{pw.chips.dispatch}</span>}
-          {wf.on.schedule.length > 0 && <span className="cam-chip">{pw.chips.schedule}</span>}
-        </div>
-        <small>{w.rows.touch}</small>
-        <div className="cam-chips">
-          <span className={cls("cam-chip", readOnly ? "ok" : "warn")} title={readOnly ? w.lock : undefined}>
-            {readOnly ? "🔒 " : ""}
-            {readOnly ? pw.chips.read : pw.chips.write}
-          </span>
-          <span className={cls("cam-chip", wf.secrets.length ? (hl.unused ? "dim" : "bad") : "ok")}>{wf.secrets.length ? pw.chips.secrets(wf.secrets.join(", ")) : pw.chips.noSecrets}</span>
-        </div>
-        <small>{w.rows.behave}</small>
-        <div className="cam-chips">
-          <span className={cls("cam-chip", wf.jobs.every((j) => j.timeout) ? "ok" : "warn")}>{w.timeout(wf.jobs.every((j) => j.timeout) ? Math.max(...wf.jobs.map((j) => j.timeout ?? 0)) : null)}</span>
-          {wf.cancels && <span className="cam-chip ok">{pw.chips.cancels}</span>}
-          {wf.actions.length > 0 && <span className={cls("cam-chip", wf.actions.every((a) => a.pinned) ? "ok" : "warn")}>{wf.actions.every((a) => a.pinned) ? pw.chips.pinned : pw.chips.tags}</span>}
-        </div>
-        <small>{w.rows.noticed}</small>
-        <div className="cam-chips">
-          <span className={cls("cam-chip", warns.length - accepted === 0 ? "ok" : hl.unused || hl.kept ? "dim" : "warn")} data-avisos={warns.length - accepted}>
-            {w.noticed(warns.length - accepted)}
-          </span>
-          {accepted > 0 && <span className="cam-chip dim">{w.accepted(accepted)}</span>}
-        </div>
-      </div>
-      {wf.jobs.map((j) => {
-        const setup = j.steps.filter(isSetup);
-        const rest = j.steps.filter((s) => !isSetup(s));
-        return (
-          <div key={j.id} className="cam-field" data-trabajo={j.id}>
-            {wf.jobs.length > 1 && (
-              <span className="cam-lab">
-                {pw.job} <span className="cor-mono">{j.name}</span>
-              </span>
-            )}
-            {setup.length > 0 && (
-              <details className="cam-why">
-                <summary>{w.prepare(setup.length + (j.services?.length ?? 0))}</summary>
-                <ul className="cam-list">
-                  {(j.services ?? []).map((sv) => (
-                    <li key={sv} className="cor-mono cam-hint">
-                      services: {sv}
-                    </li>
-                  ))}
-                  {setup.map((s) => (
-                    <li key={s.i} className="cor-mono cam-hint">
-                      {s.uses ?? s.run}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <ol className="cam-list" aria-label={w.meaningsLabel}>
-              {rest.map((s, k) => (
-                <Meaning key={s.i} r={r} path={path} job={j.id} s={s} n={k + 1} meanings={meanings} />
-              ))}
-            </ol>
-          </div>
-        );
-      })}
-    </div>
-  );
-};
-
+// PLA-I91-4: one line per step: number, what it checks (or its command, muted, when nobody explained it yet), and
+// «Explicar» where nobody explained it; «Cambiar» shows only on hover or focus. The command and where the meaning came from sit in the line's title.
 const Meaning = ({ r, path, job, s, n, meanings }: { r: CaminoRead; path: string; job: string; s: Step; n: number; meanings: ReturnType<typeof useConfigEntry<StepMeaning>> }) => {
   const w = pruebasWords().ficha;
   const id = stepId(path, job, s);
@@ -260,36 +390,29 @@ const Meaning = ({ r, path, job, s, n, meanings }: { r: CaminoRead; path: string
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m.text ?? "");
   const title = s.name ?? s.run ?? s.uses ?? "";
+  const save = () => {
+    meanings.set(id, draft.trim() ? { text: draft.trim(), by: "owner" } : null);
+    setEditing(false);
+  };
   return (
-    <li className={cls("cam-meaning", s.off && "off")} data-significado={m.source}>
-      <span className="cam-step-n">{n}</span>
+    <li className={cls("cpr-step", s.off && "off")} data-significado={m.source} title={title + " · " + w.src[m.source]}>
+      <span className="cpr-step-n">{n}</span>
       {editing ? (
-        <input className="cor-input" value={draft} maxLength={240} autoFocus aria-label={w.meaningLabel(title)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (meanings.set(id, draft.trim() ? { text: draft.trim(), by: "owner" } : null), setEditing(false))} />
+        <input className="cor-input" value={draft} maxLength={240} autoFocus aria-label={w.meaningLabel(title)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
+      ) : m.text ? (
+        <span className="cpr-step-t">{m.text}</span>
       ) : (
-        <span className={m.text ? "" : "cam-hint"}>{m.text ?? title}</span>
+        <span className="cpr-step-t cor-mono cam-hint">{title}</span>
       )}
-      <span className="cam-acts">
-        {editing ? (
-          <Btn
-            kind="secondary"
-            small
-            onClick={() => {
-              meanings.set(id, draft.trim() ? { text: draft.trim(), by: "owner" } : null);
-              setEditing(false);
-            }}
-            data-control={`guardar-significado-${n}`}
-          >
-            {w.save}
-          </Btn>
-        ) : (
-          <Btn kind="quiet" small onClick={() => (setDraft(m.text ?? ""), setEditing(true))} aria-label={`${m.text ? w.edit : w.write}: ${title}`} data-control={`significado-${job}-${s.i}`}>
-            {m.text ? w.edit : w.write}
-          </Btn>
-        )}
-      </span>
-      <small>
-        <span className="cor-mono">{title}</span> · {w.src[m.source]}
-      </small>
+      {editing ? (
+        <Btn kind="secondary" small onClick={save} data-control={`guardar-significado-${n}`}>
+          {w.save}
+        </Btn>
+      ) : (
+        <Btn kind="link" small className={m.text ? "cpr-step-edit" : undefined} onClick={() => (setDraft(m.text ?? ""), setEditing(true))} aria-label={`${m.text ? w.edit : w.write}: ${title}`} data-control={`significado-${job}-${s.i}`}>
+          {m.text ? w.edit : w.write}
+        </Btn>
+      )}
     </li>
   );
 };

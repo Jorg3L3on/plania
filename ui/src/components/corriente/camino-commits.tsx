@@ -61,14 +61,47 @@ export const Commits = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
   const proposed = mix.propose ?? "conventional";
   const follow = conv ? followShare(mix, conv) : null;
   const [customText, setCustomText] = useState(st.custom_regex ?? "");
+  // PLA-I91-3: the three cards: Conventional, Área and Ticket, the last swapped for the chosen or proposed one when it is another.
+  const picks: ConventionId[] = ["conventional", "area", "ticket"];
+  const extra = conv && !picks.includes(conv) ? conv : mix.propose && !picks.includes(mix.propose) ? mix.propose : null;
+  if (extra) picks[2] = extra;
   const bars: [string, number][] = STYLE_KEYS.map((k) => [w.styles[k], mix.share[k]]);
   return (
     <Ed id="commits" title={caminoWords().sections.commits} lead={w.lead}>
       <Recom
-        lines={[ex.conv(w.conventions[proposed].name), ex.ai]}
+        lines={[{ text: ex.conv(w.conventions[proposed].name), done: conv === proposed }, { text: ex.ai, done: !st.ai }]}
         done={conv === proposed && !st.ai}
         onUse={() => set({ convention: proposed, ai: false })}
+        dest="plania"
       />
+      {/* PLA-I91-3: three formats side by side, each with a one-line description and a commit as it would be written;
+          the chosen one is marked. Every convention stays in «Modo experto». */}
+      <div className="cam-fmts-w">
+        <h3 className="cam-cap">{w.formats}</h3>
+        <div className="cam-fmts" role="group" aria-label={w.formats}>
+          {picks.map((k) => {
+            const tags = [k === "conventional" ? w.recommended : null, mix.propose === k && k !== "conventional" ? w.proposed : null, stored.convention === k ? w.today : null].filter(Boolean).join(" · ");
+            return (
+              <button key={k} type="button" className="cam-fmt" aria-pressed={conv === k} onClick={() => set({ convention: k })} data-formato={k}>
+                <span className="cam-fmt-h">
+                  <b>{w.conventions[k].name}</b>
+                  {tags && <span className="cam-fmt-tag">{tags}</span>}
+                  {conv === k && (
+                    <span className="cam-fmt-ok">
+                      <span aria-hidden>✓</span>
+                      <span className="sr-only">{w.chosen}</span>
+                    </span>
+                  )}
+                </span>
+                <span className="cam-fmt-d">{w.short[k]}</span>
+                {k !== "custom" && <code className="cam-fmt-ex">{subjectOf(preview(k, st, sample))}</code>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <Tg on={!st.ai} title={w.stripAi} sub={w.stripAiSub(mix.ai, mix.n)} onClick={() => set({ ai: !st.ai })} data-control="quitar-coautor" />
+      <p className="cam-hint">{w.nothingRepo}</p>
       <Experto id="commits">
       <Blk cap={w.history} hint={g ? w.historyHint(mix.n, g.repo.full_name) : undefined} data-mezcla={mix.dominant ?? ""}>
         {mix.n === 0 ? (

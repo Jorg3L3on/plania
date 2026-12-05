@@ -144,6 +144,58 @@ export function openWarnings(r: CaminoRead, now: Date): { path: string; warn: Wa
   return out;
 }
 
+// ---- the Pruebas rows (PLA-I91-4)
+export type Bar = "ok" | "bad" | "other";
+const barOf = (c: string | null): Bar => (c === "success" ? "ok" : c === "failure" ? "bad" : "other");
+
+/** PLA-I91-4: a workflow's last runs, oldest first, one bar each: its 90-day health when GitHub gave it, else the runs
+ * read for the page. */
+export function barsOf(r: CaminoRead, path: string, n = 20): Bar[] {
+  const g = gh(r);
+  const id = g?.workflows.find((x) => x.path === path)?.id;
+  if (id === undefined) return [];
+  const h = g?.wf_health?.[String(id)];
+  const recent = h?.recent.length ? h.recent.map((x) => x.conclusion) : (g?.runs ?? []).filter((x) => x.workflow_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((x) => x.conclusion);
+  return recent.slice(0, n).reverse().map(barOf);
+}
+
+/** The check names required to enter a branch: Camino's record, then the active rulesets that cover it. */
+export function requiredOn(r: CaminoRead, branch: string): string[] {
+  const g = gh(r);
+  const out = new Set(r.config.required_checks[branch] ?? []);
+  for (const x of g?.rules.list ?? []) {
+    const covers = x.branches.some((b) => b === branch || b === "~ALL" || (b === "~DEFAULT_BRANCH" && g!.repo.default_branch === branch));
+    if (x.enforcement === "active" && covers) for (const n of x.required_checks) out.add(n);
+  }
+  return [...out];
+}
+
+/** PLA-I91-4: the four numbers on top of Pruebas: workflows, checks required for the published branch, the last run of
+ * any workflow (passed, failed, or still going) and the warnings that still count. */
+export type CiNumbers = { flows: number; branch: string; required: number; last: { ok: boolean | null; at: string } | null; warnings: number };
+export function ciNumbers(r: CaminoRead, now: Date): CiNumbers | null {
+  const g = gh(r);
+  if (!g) return null;
+  const branch = r.config.branches.published;
+  const flows = new Set([...g.workflows.map((x) => x.path), ...g.workflow_files.map((x) => x.path)]).size;
+  const latest = [...g.runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const last = latest ? { ok: latest.conclusion === "success" ? true : latest.conclusion === "failure" ? false : null, at: latest.updated_at ?? latest.created_at } : null;
+  return { flows, branch, required: requiredOn(r, branch).length, last, warnings: openWarnings(r, now).length };
+}
+
+/** PLA-I91-4: when a workflow runs, in plain words, for its row («En cada propuesta a cualquier rama»). */
+export function whenOf(wf: Workflow, language: Language = getLanguage()): string {
+  const w = words(FLUJOS_WORDS, language).sentence;
+  const list = (v: string[] | "*") => (v === "*" ? w.any : w.join(v));
+  const when: string[] = [];
+  if (wf.on.pr) when.push(w.pr(list(wf.on.pr)));
+  if (wf.on.push) when.push(w.push(list(wf.on.push)));
+  if (wf.on.schedule.length) when.push(w.schedule);
+  if (wf.on.dispatch) when.push(w.dispatch);
+  const s = when.length ? w.join(when) : w.never;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export const FLUJOS_WORDS = defineWords({
   es: {
     known: {

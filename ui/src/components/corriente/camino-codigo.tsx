@@ -2,24 +2,58 @@
 // folder picked from this Mac's clones of that repo, the three ways to publish with their reason and source, branch
 // roles picked from the real branches, a work-branch pattern with its live matches, the branches with their role and
 // state, GitHub's rules per role branch in plain words, and how PRs merge. Every edit goes to the change set.
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { codigoWords, kindOf, matchesOf, MODEL_SOURCES, repoFromLink, roleOptions } from "@/lib/camino-codigo";
 import { cambiosWords } from "@/lib/camino-cambios";
-import { caminoWords, tidyPath } from "@/lib/camino";
+import { caminoWords, findings, protectedOn, ruleCovers, tidyPath } from "@/lib/camino";
+import { notLiveYet } from "@/lib/camino-entornos";
+import { acciones } from "@/lib/preparar-codigo";
 import type { BranchRule, CaminoRead, PublishModel } from "@/lib/camino-types";
 import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom } from "./camino";
 import { Tg } from "./camino-cambios";
+import { caminoKey } from "./camino-query";
 import type { Cambios } from "./camino-store";
 import { PrepararCodigo } from "./preparar-codigo";
 
-/** PLA-132: «Preparar el código» reads the project's settings (as Ajustes did) and shows only what is left to do. */
-const PrepararDeCamino = ({ slug }: { slug: string }) => {
+/** PLA-132: «Preparar el código» reads the project's settings (as Ajustes did) and shows only what is left to do.
+ * PLA-I91-3: only when it has a step the callout above does not already offer (folder or repository missing, or a
+ * missing working branch that Camino's own read could not see). */
+const PrepararDeCamino = ({ slug, branchCallout }: { slug: string; branchCallout: boolean }) => {
   const q = useQuery({ queryKey: ["ajustes", slug], queryFn: () => api.ajustes(slug) });
-  return q.data ? <PrepararCodigo a={q.data} /> : null;
+  const listo = useQuery({ queryKey: ["readiness", slug], queryFn: () => api.readiness(slug) });
+  if (!q.data || !listo.data) return null;
+  const que = acciones(listo.data.items.find((i) => i.id === "code"), q.data.code);
+  return que.preparar || (que.rama && !branchCallout) ? <PrepararCodigo a={q.data} /> : null;
 };
+
+type FlowBox = { key: string; name: string; sub: string; mono: boolean; tone: "plain" | "gap" | "live" };
+
+/** PLA-I91-3: «Cómo viaja un cambio»: the work branches → (proposal + required checks) → the published branch →
+ * (Publicar) → production. A box that is missing or not live yet has a dashed amber border. */
+const Flow = ({ boxes, arrows, label, title }: { boxes: FlowBox[]; arrows: string[]; label: string; title: string }) => (
+  <div className="cam-flow" role="group" aria-label={label} data-viaje>
+    <h3 className="cam-cap">{title}</h3>
+    <ol className="cam-flow-row">
+      {boxes.map((b, i) => (
+        <li key={b.key} className="cam-flow-step">
+          {i > 0 && (
+            <span className="cam-flow-arrow">
+              <span>{arrows[i - 1]}</span>
+              <i aria-hidden />
+            </span>
+          )}
+          <span className={cls("cam-flow-box", b.tone)} data-caja={b.key} data-estado={b.tone}>
+            <b className={b.mono ? "cam-mono" : undefined}>{b.name}</b>
+            <small>{b.sub}</small>
+          </span>
+        </li>
+      ))}
+    </ol>
+  </div>
+);
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 type Roles = { model: PublishModel; published: string; integration: string | null; work_pattern: string };
@@ -93,6 +127,16 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const startStaged = cambios.staged("start_branch") as { branch: string | null } | undefined;
   const start = startStaged ? startStaged.branch : (r.settings.start_branch ?? null);
   const [startBad, setStartBad] = useState(false);
+  // PLA-I91-2: Resumen's «La rama de trabajo no existe» lands here (#rama-de-trabajo).
+  useEffect(() => {
+    if (typeof window === "undefined" || window.location.hash !== "#rama-de-trabajo") return;
+    const id = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>("[data-rama-trabajo]");
+      el?.scrollIntoView({ block: "center" });
+      el?.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
   const setStart = (raw: string) => {
     const next = raw.trim() || null;
     if (next && (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(next) || /\.\.|\/\/|\/$|\.$|\.lock$/.test(next) || ["main", "master", "production", "prod"].includes(next.toLowerCase()))) return setStartBad(true);
@@ -104,19 +148,65 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const integBranch = g?.branches.find((b) => b.name === roles.integration);
   const roleBranches = [roles.published, ...(roles.model === "integ" && roles.integration ? [roles.integration] : [])];
 
+  // PLA-I91-3: each line of the recommendation carries its own state, so the count says how many changes are left.
+  const pubLocked = ruleOf(roles.published).on && ruleOf(roles.published).pr && ruleOf(roles.published).nodel;
+  const mergeOk = merge.squash && merge.delete_on_merge;
+
+  // PLA-I91-3: the missing working branch is Camino's own finding (start-missing), reused, never read a second time.
+  const startMissing = findings(r, new Date()).find((f) => f.id === "start-missing");
+  const fix = startMissing?.fix?.branch && startMissing.fix.from ? { branch: startMissing.fix.branch, from: startMissing.fix.from } : null;
+  const createKey = fix ? `create:${fix.branch}` : "";
+  const fixW = caminoWords().fix;
+  const client = useQueryClient();
+  const recheck = useMutation({ mutationFn: () => api.caminoRecheck(r.slug), onSuccess: (d) => client.setQueryData(caminoKey(r.slug), d) });
+  const checking = recheck.isPending || !!r.checking;
+  // «Crear la rama» stages the same change as the card in Resumen; «Aplicar» creates it on GitHub.
+  const createBranch = () => fix && cambios.stage({ key: createKey, change: { kind: "create_branch", label: fixW.createLabel(fix.branch, fix.from), branch: fix.branch, from: fix.from }, dest: "github", from: "—", to: fix.branch });
+
+  // PLA-I91-3: «Cómo viaja un cambio», from the roles as staged, the branches GitHub has and the production environment.
+  const fw = w.flow;
+  const startName = fix?.branch ?? start ?? startDefault;
+  const integBox = roles.model === "integ" && roles.integration && roles.integration !== roles.published ? roles.integration : null;
+  const target = integBox ?? roles.published;
+  const required = new Set([...(c.required_checks[target] ?? []), ...(g ? g.rules.list.filter((x) => x.enforcement === "active" && ruleCovers(x.branches, target, g.repo.default_branch)).flatMap((x) => x.required_checks) : [])]);
+  const prod = c.envs.find((e) => e.kind === "produccion") ?? null;
+  const prodOff = !prod || prod.runs.kind === "none" || notLiveYet(prod, r.plania.envs);
+  const lacks = (b: string) => !!g && !names.includes(b);
+  const boxes: FlowBox[] = [
+    { key: "trabajo", name: roles.work_pattern || "—", sub: fw.work + " · " + (startMissing ? fw.missing(startName) : fw.from(startName)), mono: true, tone: startMissing ? "gap" : "plain" },
+    ...(integBox ? [{ key: "integracion", name: integBox, sub: lacks(integBox) ? fw.integMissing : fw.integ, mono: true, tone: lacks(integBox) ? "gap" : "plain" } satisfies FlowBox] : []),
+    { key: "publicada", name: roles.published, sub: !g ? fw.published : lacks(roles.published) ? fw.pubMissing : protectedOn(r, roles.published) ? fw.locked : fw.open, mono: true, tone: lacks(roles.published) ? "gap" : "plain" },
+    { key: "produccion", name: prod?.name ?? fw.prod, sub: !prod ? fw.prodNone : prodOff ? fw.notLive : prod.url ? prod.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : fw.noUrl, mono: false, tone: prodOff ? "gap" : "live" },
+  ];
+  const arrows = [fw.proposal(required.size), ...(integBox ? [fw.publish, fw.deploy] : [fw.publish])];
+
   return (
     <Ed id="codigo" title={caminoWords().sections.codigo} lead={w.lead}>
-      <Recom
-        lines={[...(noAdmin ? [] : [ex.rule(roles.published)]), ex.merge]}
-        done={(noAdmin || (ruleOf(roles.published).on && ruleOf(roles.published).pr && ruleOf(roles.published).nodel)) && merge.squash && merge.delete_on_merge}
-        onUse={() => {
-          if (!noAdmin) setRule(roles.published, { on: true, pr: true, nodel: true, agents: ruleOf(roles.published).agents });
-          setMerge({ ...merge, squash: true, delete_on_merge: true });
-        }}
-      />
-      <Tg on={noCode} title={w.noCode} sub={w.noCodeSub} onClick={() => setNoCode(!noCode)} data-control="sin-codigo" />
-      {/* PLA-132: «Preparar el código» (folder, repository, working branch), moved here from Ajustes. */}
-      {!noCode && <PrepararDeCamino slug={r.slug} />}
+      {fix && (
+        <div className="cam-callout warn cam-branch" data-rama-falta={fix.branch}>
+          <svg className="cam-branch-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="M12 9v4M12 17h.01" />
+            <path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+          </svg>
+          <span className="cam-branch-t">
+            <b>{w.branch.title}</b>
+            <span>{w.branch.body(fix.branch, fix.from)}</span>
+          </span>
+          <span className="cam-callout-a">
+            <Btn kind="secondary" small disabled={checking} onClick={() => recheck.mutate()} data-control="revisar-rama">
+              {checking ? w.branch.rechecking : w.branch.recheck}
+            </Btn>
+            {cambios.staged(createKey) ? (
+              <span className="cam-chip warn" data-fix="create-branch-staged">{fixW.staged}</span>
+            ) : (
+              <Btn kind="primary" small onClick={createBranch} data-control="crear-rama-trabajo" data-fix="create-branch">
+                {w.branch.create}
+              </Btn>
+            )}
+          </span>
+        </div>
+      )}
+      {!noCode && r.settings.repo && <Flow boxes={boxes} arrows={arrows} label={fw.label} title={fw.title} />}
       {!noCode && (
       <div className="cam-grid2">
         <div className="cam-field">
@@ -190,6 +280,18 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
         </div>
       </div>
       )}
+      <Recom
+        dest="github"
+        lines={[...(noAdmin ? [] : [{ text: ex.rule(roles.published), done: pubLocked }]), { text: ex.merge, done: mergeOk }]}
+        done={(noAdmin || pubLocked) && mergeOk}
+        onUse={() => {
+          if (!noAdmin) setRule(roles.published, { on: true, pr: true, nodel: true, agents: ruleOf(roles.published).agents });
+          setMerge({ ...merge, squash: true, delete_on_merge: true });
+        }}
+      />
+      <Tg on={noCode} title={w.noCode} sub={w.noCodeSub} onClick={() => setNoCode(!noCode)} data-control="sin-codigo" />
+      {/* PLA-132: «Preparar el código» (folder, repository, working branch), moved here from Ajustes. */}
+      {!noCode && <PrepararDeCamino slug={r.slug} branchCallout={!!fix} />}
 
       <Experto id="codigo">
       <Blk cap={w.howPublish} hint={<Why text={w.models[roles.model].why} src={MODEL_SOURCES[roles.model]} label={w.why} srcLabel={w.source} />}>
