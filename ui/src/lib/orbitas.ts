@@ -74,6 +74,8 @@ export type Orbitas = {
   salieron: { count: number; weeks: number[]; last: { title: string; at: string | null }[] };
   /** The glyph selected when nothing is: the first owner thing, else the first moving one, else the first. */
   first: string | null;
+  /** Every open thing as a glyph, folded ones included, by id: what the card shows when one is picked. */
+  byId: Map<string, Punto>;
 };
 
 export type OrbitasOpts = { now: number; paused: boolean; language?: Language };
@@ -301,7 +303,7 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
   };
   const frase: Frase = { main: all.length === 0 ? "empty" : paused ? "paused" : moving > 0 ? "moving" : "still", moving, owner: owner.length, stopped };
   const first = owner[0]?.id ?? puntos.find((p) => p.estado === "moving")?.id ?? orbit[0]?.id ?? null;
-  return { puntos: orbit, dock, dockMore: owner.length - dock.length, toca, counts, frase, core: paused ? 0 : moving, salieron: salieronOf(cosas.hecho, now), first };
+  return { puntos: orbit, dock, dockMore: owner.length - dock.length, toca, counts, frase, core: paused ? 0 : moving, salieron: salieronOf(cosas.hecho, now), first, byId: new Map([...puntos, ...orbit].map((p) => [p.id, p])) };
 }
 
 /** What went out: the count, how many a week over the last eight (oldest first), and the last two. Loose steps have

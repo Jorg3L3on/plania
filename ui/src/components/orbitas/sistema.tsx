@@ -1,0 +1,155 @@
+// PLA-I90-2 (PLA-IDEA42): the Panel's orbits. Three rings around a core, each open thing a glyph on its ring, a comet
+// tail behind what moved today, and what waits on the owner docked at «Tú» with a line back to where it was. Drawn on a
+// fixed stage (STAGE) and scaled to the box, so the geometry is the accepted canvas's at any size. The rules and the
+// places are lib/orbitas.ts; this file only draws them.
+import { useLayoutEffect, useState, type KeyboardEvent } from "react";
+import { RADIUS, RINGS, arcPath, polar, type Orbitas, type Punto } from "@/lib/orbitas";
+import { ORBITAS } from "@/lib/orbitas-words";
+import { words } from "@/lib/i18n";
+import { Glifo } from "./glifo";
+
+/** The stage, in px: the rings' centre and «Tú» with its slots, relative to the centre. */
+export const STAGE = { w: 900, h: 700, cx: 440, cy: 352 } as const;
+const TU: readonly [number, number] = [392, -278];
+const SLOTS: readonly (readonly [number, number])[] = [
+  [310, -212],
+  [346, -116],
+  [356, -22],
+];
+/** On a crowded outer ring only these keep their name under them (the rest say it on focus and in the card). */
+const LABEL_RING_MAX = 4;
+
+export function useBox(el: HTMLElement | null): { w: number; h: number } {
+  const [box, setBox] = useState<{ w: number; h: number }>({ w: STAGE.w, h: STAGE.h });
+  useLayoutEffect(() => {
+    if (!el) return;
+    const read = () => {
+      const w = Math.round(el.clientWidth);
+      const h = Math.round(el.clientHeight);
+      if (w > 0 && h > 0) setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+    };
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return box;
+}
+
+const at = (r: number, a: number) => polar(STAGE.cx, STAGE.cy, r, a);
+const rel = ([dx, dy]: readonly [number, number]) => [STAGE.cx + dx, STAGE.cy + dy] as const;
+
+/** Where each glyph is drawn: on its ring, or at its slot by «Tú». */
+export function placeOf(p: Punto): readonly [number, number] {
+  if (p.slot !== null) return rel(SLOTS[p.slot] ?? SLOTS[0]!);
+  return at(RADIUS[p.ring], p.angle);
+}
+
+/** The comet tail behind a glyph, in three fading parts, ending short of the glyph. */
+function tailOf(p: Punto): [string, string, string, string] | null {
+  if (!p.trail || p.slot !== null) return null;
+  const r = RADIUS[p.ring];
+  const end = p.angle - ((p.size / 2 + 4) / r) * (180 / Math.PI);
+  const start = end - p.trail;
+  const third = (end - start) / 3;
+  const arc = (a: number, b: number) => arcPath(STAGE.cx, STAGE.cy, r, a, b);
+  return [arc(start, start + third), arc(start + third, start + 2 * third), arc(start + 2 * third, end), arc(start, end)];
+}
+
+/** The order the arrow keys walk: «Tú» first, then each ring from the centre out, clockwise. */
+export const walkOf = (o: Orbitas): Punto[] => [...o.dock, ...RINGS.flatMap((r) => o.puntos.filter((p) => p.ring === r).sort((a, b) => a.angle - b.angle))];
+
+export function Sistema({ o, selected, onSelect, paused, scale = 1 }: { o: Orbitas; selected: string | null; onSelect: (id: string) => void; paused: boolean; scale?: number }) {
+  const w = words(ORBITAS);
+  const walk = walkOf(o);
+  const sel = walk.find((p) => p.id === selected) ?? null;
+  const tails = o.puntos.map(tailOf).filter((t): t is NonNullable<typeof t> => !!t);
+  const tu = rel(TU);
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, id: string) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step || walk.length < 2) return;
+    e.preventDefault();
+    const i = walk.findIndex((p) => p.id === id);
+    const next = walk[(i + step + walk.length) % walk.length]!;
+    onSelect(next.id);
+    const root = e.currentTarget.closest(".ob-sys");
+    (root?.querySelector(`[data-id="${CSS.escape(next.id)}"]`) as HTMLElement | null)?.focus();
+  };
+  const crowded = (ring: Punto["ring"]) => o.puntos.filter((p) => p.ring === ring).length > LABEL_RING_MAX;
+  const empty = walk.length === 0;
+  return (
+    <div className={paused ? "ob-sys paused" : "ob-sys"} role="group" aria-label={w.system} style={{ width: STAGE.w, height: STAGE.h, transform: `scale(${scale})` }}>
+      <div className="ob-glow" aria-hidden="true" style={{ left: STAGE.cx, top: STAGE.cy }} />
+      {RINGS.map((r) => (
+        <div key={r} className={`ob-ring ${r}`} aria-hidden="true" style={{ left: STAGE.cx, top: STAGE.cy, width: RADIUS[r] * 2, height: RADIUS[r] * 2 }} />
+      ))}
+      <div className="ob-ticks" aria-hidden="true" style={{ left: STAGE.cx, top: STAGE.cy, width: RADIUS.now * 2 + 12, height: RADIUS.now * 2 + 12 }} />
+      {RINGS.map((r) => (
+        <span key={r} className={`ob-rn ${r}`} aria-hidden="true" style={{ left: STAGE.cx, top: STAGE.cy + RADIUS[r] }}>
+          {w.rings[r]}
+        </span>
+      ))}
+
+      <svg className="ob-lines" aria-hidden="true" width={STAGE.w} height={STAGE.h}>
+        {tails.map((t, i) => (
+          <g key={i}>
+            <path d={t[0]} className="tl a" />
+            <path d={t[1]} className="tl b" />
+            <path d={t[2]} className="tl c" />
+            <path d={t[3]} className="tl dots" />
+          </g>
+        ))}
+        {o.dock.map((p) => {
+          const g = at(RADIUS[p.ring], p.angle);
+          const s = placeOf(p);
+          return (
+            <g key={p.id}>
+              <circle cx={g[0]} cy={g[1]} r={5} className="ghost" />
+              <path d={`M${g[0]} ${g[1]} L${s[0]} ${s[1]}`} className="dock" />
+              <path d={`M${s[0]} ${s[1]} L${tu[0]} ${tu[1]}`} className="dock to" />
+            </g>
+          );
+        })}
+      </svg>
+
+      <div className="ob-core" style={{ left: STAGE.cx, top: STAGE.cy }}>
+        <b>{o.core}</b>
+        <span>{w.core(paused)}</span>
+      </div>
+      {!paused && !empty && <i className="ob-pulse" aria-hidden="true" style={{ left: STAGE.cx, top: STAGE.cy }} />}
+
+      {o.dock.length > 0 && (
+        <div className="ob-tu" style={{ left: tu[0], top: tu[1] }} aria-label={o.dockMore ? `${w.tu}: ${w.dockMore(o.dockMore)}` : w.tu} role="img">
+          <i aria-hidden="true" />
+          <span>{w.tu}</span>
+          {o.dockMore > 0 && <em>+{o.dockMore}</em>}
+        </div>
+      )}
+
+      {empty && (
+        <p className="ob-empty" style={{ left: STAGE.cx, top: STAGE.cy + 84 }}>
+          {w.sub.empty}
+        </p>
+      )}
+
+      {sel && (() => {
+        const [x, y] = placeOf(sel);
+        return <i className="ob-ret" aria-hidden="true" style={{ left: x, top: y, width: sel.size + 18, height: sel.size + 18 }} />;
+      })()}
+
+      {walk.map((p) => {
+        const [x, y] = placeOf(p);
+        const label = p.slot !== null || p.ring !== "idea" || !crowded("idea") || p.id === selected || p.estado === "moving" || p.estado === "new";
+        return <Glifo key={p.id} p={p} x={x} y={y} selected={p.id === selected} showLabel={label} onPick={onSelect} onKey={onKey} />;
+      })}
+
+      <ul className="ob-legend" aria-label={w.system}>
+        <li><i className="sz" aria-hidden="true" />{w.legend.size}</li>
+        <li><i className="st" aria-hidden="true" />{w.legend.steps}</li>
+        <li><i className="tr" aria-hidden="true" />{w.legend.trail}</li>
+        <li><i className="yo" aria-hidden="true" />{w.legend.you}</li>
+      </ul>
+    </div>
+  );
+}

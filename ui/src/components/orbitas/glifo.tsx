@@ -1,0 +1,77 @@
+// PLA-I90-2 (PLA-IDEA42): one thing on the Panel's orbits, drawn in the accepted style A («Anillo de pasos»): its edge
+// is split into its steps (done in its state's colour, the current one white, the rest dim), the shape at its centre
+// says what kind of thing it is, and only what is alive glows. A real button: Tab reaches it, Enter picks it.
+import type { CSSProperties, KeyboardEvent } from "react";
+import { corePath, edgeOf, circlePath, type Estado, type Punto } from "@/lib/orbitas";
+import { ORBITAS } from "@/lib/orbitas-words";
+import { words } from "@/lib/i18n";
+
+/** Each state's one colour (La corriente's tokens, corriente.css). */
+export const COLOR: Record<Estado, string> = { moving: "#a78bfa", owner: "#ffb454", stopped: "#ff7a7a", queued: "#9a9aa6", idea: "#6f6f7a", new: "#f4f4f6" };
+const LIT: ReadonlySet<Estado> = new Set(["moving", "owner", "stopped", "new"]);
+
+/** The small line under a glyph's name. */
+export function subOf(p: Punto, w = words(ORBITAS)): string {
+  if (p.folded) return "";
+  if (p.estado === "stopped") return w.stoppedFor(p.stoppedDays ?? 0);
+  if (p.estado === "moving") return p.total > 1 ? `${w.steps(p.done, p.total)} · ${w.estados.moving}` : w.estados.moving;
+  if (p.estado === "idea") return "";
+  return w.estados[p.estado];
+}
+
+export function Glifo({
+  p,
+  x,
+  y,
+  selected,
+  showLabel,
+  onPick,
+  onKey,
+}: {
+  p: Punto;
+  x: number;
+  y: number;
+  selected: boolean;
+  showLabel: boolean;
+  onPick: (id: string) => void;
+  onKey?: (e: KeyboardEvent<HTMLButtonElement>, id: string) => void;
+}) {
+  const w = words(ORBITAS);
+  const color = COLOR[p.estado];
+  const lit = LIT.has(p.estado);
+  const s = p.size;
+  const stroke = s >= 40 ? 3.6 : 2.8;
+  const dashed = !!p.folded || (p.estado === "idea" && p.cosa?.grupo !== "mueve");
+  const edge = dashed ? { done: "", now: "", next: circlePath(s / 2, s / 2, s / 2 - stroke / 2 - 1) } : edgeOf(p.pasos, s, stroke);
+  const core = p.folded ? "" : p.estado === "stopped" ? circlePath(s / 2, s / 2, s * 0.28) : corePath(p.forma, s);
+  const hollow = p.estado === "queued" || (p.forma === "idea" && p.estado !== "moving");
+  const sub = subOf(p, w);
+  const name = p.folded ? w.more(p.folded.length) : p.title;
+  const style = { left: x, top: y, width: s, height: s, "--c": color } as CSSProperties;
+  return (
+    <button
+      type="button"
+      className={["ob-g", lit ? "lit" : "", p.estado, selected ? "sel" : ""].filter(Boolean).join(" ")}
+      style={style}
+      aria-label={w.glyph(name, p.folded ? w.estados.queued : (sub || w.estados[p.estado]))}
+      aria-pressed={selected}
+      data-id={p.id}
+      onClick={() => onPick(p.id)}
+      onKeyDown={onKey ? (e) => onKey(e, p.id) : undefined}
+    >
+      <svg aria-hidden="true" width={s} height={s} className="ob-gs">
+        <path d={edge.next} className={dashed ? "nx dash" : "nx"} strokeWidth={stroke} />
+        <path d={edge.done} className="dn" strokeWidth={stroke} />
+        <path d={edge.now} className="nw" strokeWidth={stroke} />
+        {core && <path d={core} className={hollow ? "core hollow" : "core"} />}
+      </svg>
+      {(p.folded || p.estado === "stopped") && <span className="ob-gi" aria-hidden="true">{p.folded ? `+${p.folded.length}` : "!"}</span>}
+      {showLabel && (
+        <span className="ob-gl" aria-hidden="true">
+          <span className="n">{p.folded ? w.more(p.folded.length) : p.title}</span>
+          {sub && <span className="s">{sub}</span>}
+        </span>
+      )}
+    </button>
+  );
+}
