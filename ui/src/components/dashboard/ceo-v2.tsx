@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { STATUS_DOT, agentStatusWord } from "@/components/team/types";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { Dashboard, DashboardAgent, DashboardGoal, GoalHealth, QueueItem, QueueKind, ReadyTicket } from "@/components/dashboard/types";
+import type { Dashboard, DashboardAgent, QueueItem, QueueKind, ReadyTicket } from "@/components/dashboard/types";
 import { LOCALE } from "@/lib/locale";
 import { words } from "@/lib/i18n";
 import { CEO_V2 } from "@/lib/ceo-words";
@@ -278,72 +278,6 @@ export const Team = ({
           </li>
         ))}
       </ul>
-    </section>
-  );
-};
-
-// ---- Goals
-
-// PLA-I2-10: the health words are CEO_V2.health.
-const HEALTH: Record<GoalHealth, { chip: string; bar: string }> = {
-  on: { chip: "bg-status-done/20 text-ink-done", bar: "bg-status-done" },
-  risk: { chip: "bg-status-review/20 text-ink-review", bar: "bg-status-review" },
-  stop: { chip: "bg-status-blocked/20 text-ink-blocked", bar: "bg-status-blocked" },
-  none: { chip: "bg-muted text-muted-foreground", bar: "bg-status-idle" },
-};
-const HEALTH_RANK: Record<GoalHealth, number> = { stop: 0, risk: 1, on: 2, none: 3 };
-
-export const Goals = ({ goals }: { goals: DashboardGoal[] }) => {
-  const w = words(CEO_V2);
-  const company = goals.find((goal) => goal.project === null);
-  const products = goals
-    .filter((goal) => goal.project !== null)
-    .sort((a, b) => HEALTH_RANK[a.health] - HEALTH_RANK[b.health] || (a.project ?? "").localeCompare(b.project ?? ""));
-  return (
-    <section aria-labelledby="ceo-goals" className={cn(panel, "grid gap-3 p-4")}>
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="ceo-goals" className={heading}>
-          {w.goals}
-        </h2>
-        <Link to="/ceo#proyectos" className="text-[13px] text-muted-foreground hover:text-foreground">
-          {company ? w.companyOf(company.progress.done, company.progress.total) : w.openGoals}
-        </Link>
-      </div>
-      {products.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {w.noGoalsYet} <Link to="/ceo#proyectos" className="underline">{w.createFirst}</Link>.
-        </p>
-      ) : (
-        <ul className="grid gap-3">
-          {products.map((goal) => {
-            const style = HEALTH[goal.health];
-            const width = goal.progress.total === 0 ? 0 : Math.round((goal.progress.done / goal.progress.total) * 100);
-            return (
-              <li key={goal.id} className="grid gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-semibold" title={goal.title}>
-                    {projectLabel(goal.project)}
-                  </span>
-                  <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold", style.chip)}>{w.health[goal.health]}</span>
-                </div>
-                <div
-                  className="h-1.5 overflow-hidden rounded-full bg-muted"
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={Math.max(goal.progress.total, 1)}
-                  aria-valuenow={goal.progress.done}
-                  aria-label={`${projectLabel(goal.project)}: ${w.of(goal.progress.done, goal.progress.total)}`}
-                >
-                  <div className={cn("h-full rounded-full", style.bar)} style={{ width: `${width}%` }} />
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {w.of(goal.progress.done, goal.progress.total)} · {goal.why}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </section>
   );
 };
