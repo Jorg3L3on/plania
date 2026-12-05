@@ -27,7 +27,69 @@ export type ReleaseCompare = {
   shipped_at?: string;
   // PLA-82 (F-32): migration files the release adds (absent in compares cached before it).
   migration_files?: string[];
+  // PLA-272: the commits ahead grouped into changes (one per merged PR, or one per commit that came without a PR),
+  // from the same compare response. Absent in compares cached before it; the poller compares again once to fill it.
+  changes?: CompareChange[];
 };
+
+export type CompareChange = { pr: number | null; title: string; commits: string[] };
+type CompareCommit = { sha: string; commit?: { message?: string }; parents?: { sha: string }[] };
+
+const PR_MERGE = /^Merge pull request #(\d+) from \S+/;
+const PR_SQUASH = /\s*\(#(\d+)\)\s*$/;
+
+/** PLA-272: what a release really ships, as changes the owner can read. GitHub's compare lists the commits ahead
+ * (oldest first) with their messages and parents. A PR merge commit claims the commits only its second parent
+ * brings; a squash or a single commit titled «… (#N)» is PR N; any other commit is its own change. Merge commits that
+ * are not a PR («Merge branch …») bring no change of their own. */
+export function compareChanges(commits: CompareCommit[]): CompareChange[] {
+  const bySha = new Map(commits.map((c) => [c.sha, c]));
+  const order = new Map(commits.map((c, i) => [c.sha, i]));
+  const reach = (from: string[]): Set<string> => {
+    const seen = new Set<string>();
+    const todo = from.filter((x) => bySha.has(x));
+    while (todo.length) {
+      const sha = todo.pop()!;
+      if (seen.has(sha)) continue;
+      seen.add(sha);
+      for (const p of bySha.get(sha)?.parents ?? []) if (bySha.has(p.sha) && !seen.has(p.sha)) todo.push(p.sha);
+    }
+    return seen;
+  };
+  const lines = (c: CompareCommit) => (c.commit?.message ?? "").split("\n").map((l) => l.trim());
+  const owner = new Map<string, number>(); // sha -> index into out
+  const out: (CompareChange & { full: string[] })[] = [];
+  for (const c of commits) {
+    const parents = (c.parents ?? []).map((p) => p.sha);
+    const [subject = "", ...body] = lines(c);
+    const m = parents.length >= 2 ? PR_MERGE.exec(subject) : null;
+    if (!m) continue;
+    const mine = reach(parents.slice(1));
+    for (const x of reach(parents.slice(0, 1))) mine.delete(x);
+    const i = out.push({ pr: Number(m[1]), title: body.find((l) => l) ?? subject, commits: [], full: [] }) - 1;
+    for (const sha of [...mine, c.sha]) if (!owner.has(sha)) owner.set(sha, i);
+  }
+  for (const c of commits) {
+    if (owner.has(c.sha) || (c.parents ?? []).length >= 2) continue;
+    const subject = lines(c)[0] || c.sha.slice(0, 7);
+    const sq = PR_SQUASH.exec(subject);
+    const pr = sq ? Number(sq[1]) : null;
+    const same = pr === null ? -1 : out.findIndex((x) => x.pr === pr);
+    const i = same >= 0 ? same : out.push({ pr, title: sq ? subject.slice(0, sq.index) : subject, commits: [], full: [] }) - 1;
+    owner.set(c.sha, i);
+  }
+  for (const c of commits) {
+    const i = owner.get(c.sha);
+    if (i !== undefined) out[i]!.full.push(c.sha);
+  }
+  // In the order their first commit arrived.
+  const first = (x: { full: string[] }) => Math.min(...x.full.map((sha) => order.get(sha)!));
+  return out
+    .filter((x) => x.full.length)
+    .sort((a, b) => first(a) - first(b))
+    .slice(0, 100)
+    .map((x) => ({ pr: x.pr, title: x.title.slice(0, 200), commits: x.full.map((sha) => sha.slice(0, 7)) }));
+}
 
 /** PLA-82 (F-32): files a compare adds under a migrations folder (drizzle, prisma, knex…); meta and snapshots apart. */
 export function migrationFiles(files: { filename: string; status: string }[]): string[] {
@@ -69,6 +131,11 @@ export type ReleasePlan = {
   // PLA-I82-29 (guided test 4): the project releases by branch (nothing deploys, src/jobs/deploy-truth.ts): Publicar
   // updates the published branch and no production database is copied or migrated by a deploy.
   by_branch: boolean;
+  // PLA-272: every change ahead (merged PRs, and commits that came without one); null while the cached compare predates
+  // it. ticket: the Plania task whose PR it is (a shipping ticket, its initiative, or another task), null when none
+  // is: Plania never reviewed it. listed: the tickets above already say it. The screen counts the tickets plus the
+  // changes not listed, and marks those with no ticket as not reviewed here.
+  changes: { pr: number | null; title: string; commits: string[]; ticket: string | null; listed: boolean }[] | null;
 };
 
 /** PLA-I68-1: the release adds migrations (reserved numbers or files in the compare) and the project names nobody to
@@ -195,6 +262,8 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     : prodMigrationUnhandled({ prod_migrations: prodMig ?? undefined }, migrations, migration_files) ? "prod_migration_unhandled"
     : null;
 
+  const changes = shipped ? [] : fresh?.changes ? await changesOf(db, p, fresh.changes, shipping, prOf) : null;
+
   return {
     from: { branch: r.from, head_sha: fromHead },
     into: { branch: r.into, head_sha: intoHead },
@@ -217,7 +286,46 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
       : null,
     alerts,
     by_branch: await releasesByBranch(db as Db, p),
+    changes,
   };
+}
+
+// PLA-272: which Plania task each change ahead belongs to. A PR is a task's when the stored PR row links it, the task's
+// pr_url names it, or (a squash) its merge commit is the change's commit. A change is listed when its task ships in
+// this release or is the initiative a shipping phase belongs to (one PR per initiative).
+async function changesOf(
+  db: Q,
+  p: Project,
+  changes: CompareChange[],
+  shipping: (typeof tasks.$inferSelect)[],
+  prOf: (id: string) => { number: number } | undefined,
+): Promise<NonNullable<ReleasePlan["changes"]>> {
+  const repo = p.settings.github?.repo ?? "";
+  const prUrl = (n: number) => `https://github.com/${repo}/pull/${n}`;
+  const rows = repo
+    ? await db
+        .select({ number: pullRequests.number, mergeSha: pullRequests.mergeSha, taskId: pullRequests.taskId })
+        .from(pullRequests)
+        .where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.repo, repo), sql`${pullRequests.taskId} is not null`))
+    : [];
+  const urls = [...new Set(changes.map((c) => c.pr).filter((n): n is number => n !== null))].map(prUrl);
+  const byUrl = repo && urls.length ? await db.select({ id: tasks.id, prUrl: tasks.prUrl }).from(tasks).where(and(eq(tasks.projectId, p.id), inArray(tasks.prUrl, urls))) : [];
+  const ids = [...new Set([...rows.map((r) => r.taskId!), ...byUrl.map((t) => t.id)])];
+  const keyOf = new Map((ids.length ? await db.select({ id: tasks.id, key: tasks.key }).from(tasks).where(inArray(tasks.id, ids)) : []).map((t) => [t.id, t.key]));
+  const taskOf = (c: CompareChange): string | null => {
+    const row = rows.find((r) => (c.pr !== null && r.number === c.pr) || (!!r.mergeSha && c.commits.some((sha) => r.mergeSha!.startsWith(sha))));
+    if (row) return row.taskId;
+    const pr = c.pr;
+    return pr === null ? null : (byUrl.find((t) => t.prUrl === prUrl(pr))?.id ?? null);
+  };
+  const shipIds = new Set(shipping.map((t) => t.id));
+  const parents = new Set(shipping.map((t) => t.parentId).filter((x): x is string => !!x));
+  const shipPrs = new Set(shipping.map((t) => prOf(t.id)?.number ?? Number(/\/pull\/(\d+)$/.exec(t.prUrl ?? "")?.[1] ?? NaN)));
+  return changes.map((c) => {
+    const id = taskOf(c);
+    const listed = (!!id && (shipIds.has(id) || parents.has(id))) || (c.pr !== null && shipPrs.has(c.pr));
+    return { pr: c.pr, title: c.title, commits: c.commits, ticket: id ? (keyOf.get(id) ?? null) : null, listed };
+  });
 }
 
 // The release.merged event the owner's Lanzar wrote for this from head, if any: between the merge and the
