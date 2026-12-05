@@ -287,6 +287,9 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
   const w = caminoWords();
   const [all, setAll] = useState(false);
   const [good, setGood] = useState(false);
+  const [saber, setSaber] = useState(false);
+  // PLA-I91-2: one row of cards and the path fit at 1440×800; the rest of the cards and «Para saber» open behind a click.
+  const FIRST = 3;
   // PLA-I70-28: «Por resolver» counts what blocks and what to improve, the same number as the menu and the tab; the rest is «Para saber».
   const top = F.filter((f) => f.sev === "bad" || f.sev === "warn");
   const know = F.filter((f) => f.sev === "info");
@@ -303,6 +306,11 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
           {ok.length > 0 && (
             <Btn kind="link" small className="ok-t" onClick={() => setGood((x) => !x)} aria-expanded={good} data-control="camino-bien">
               ✓ {w.good(ok.length)}
+            </Btn>
+          )}
+          {know.length > 0 && (
+            <Btn kind="link" small onClick={() => setSaber((x) => !x)} aria-expanded={saber} data-control="camino-saber">
+              {w.resumen.know(know.length)}
             </Btn>
           )}
         </div>
@@ -322,13 +330,13 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
           <p className="cam-hint">{w.resumen.nothing}</p>
         ) : (
           <ul className="cam-fgrid">
-            {(all ? top : top.slice(0, 6)).map((f, i) => (
+            {(all ? top : top.slice(0, FIRST)).map((f, i) => (
               <FindingCard key={f.id} f={f} first={i === 0} where={whereOf(f.sec)} links={links} onRecheck={onRecheck} busy={busy} cambios={cambios} />
             ))}
           </ul>
         )}
-        {top.length > 6 && (
-          <Btn kind="link" onClick={() => setAll((x) => !x)} aria-expanded={all} data-control="camino-ver-todo">
+        {top.length > FIRST && (
+          <Btn kind="link" small className="cam-finds-more" onClick={() => setAll((x) => !x)} aria-expanded={all} data-control="camino-ver-todo">
             {all ? w.resumen.seeLess : w.resumen.seeAll(top.length)}
           </Btn>
         )}
@@ -357,7 +365,7 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
           </ul>
         </Blk>
       )}
-      {know.length > 0 && (
+      {know.length > 0 && saber && (
         <Blk cap={w.resumen.know(know.length)} data-camino-saber={know.length}>
           <ul className="cam-list">
             {know.map((f) => (
@@ -366,7 +374,7 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
           </ul>
         </Blk>
       )}
-      <p className="cam-hint">{w.resumen.foot}</p>
+      {(saber || all || know.length === 0) && <p className="cam-hint">{w.resumen.foot}</p>}
     </Ed>
   );
 };
