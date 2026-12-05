@@ -25,12 +25,14 @@ test("the line with no goals, none active, or no work yet", () => {
   assert.deepEqual(metasLineaTexto(metasLinea([meta()]), "es"), ["1 activa"], "no tasks yet: no «0 de 0»");
 });
 
-test("Inicio draws the line, not the board, and «Nueva» opens the dialog in place", () => {
+test("Inicio draws the line, not the board; «Nueva» and «Ver metas» open Metas on Compañía (ADR 0022)", () => {
   const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
   const home = src.slice(src.indexOf("export function GoalsHome"), src.indexOf("const SEG_CLASE"));
   assert.match(home, /metasLinea\(goals\)/);
-  assert.match(home, /<GoalDialog open=\{open\} goal=\{null\}/);
-  assert.match(home, /onClick=\{\(\) => setOpen\(true\)\}/);
+  assert.match(home, /\{l\.titulo\}/, "the card says it sums the company's goals");
+  assert.match(home, /<Link to="\/ceo\?v=metas&nueva" data-control="metas-nueva">/);
+  assert.match(home, /<EnlaceVer to="\/ceo\?v=metas">/);
+  assert.doesNotMatch(src, /GoalDialog/);
 });
 
 test("the wide panel lists the first three active company goals in the board's order, and how many more", async () => {

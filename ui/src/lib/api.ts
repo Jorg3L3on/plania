@@ -233,6 +233,8 @@ export const api = {
   goals: (project?: string) => request<{ goals: Goal[] }>("GET", project ? `/goals?project=${encodeURIComponent(project)}` : "/goals"),
   createGoal: (input: GoalWrite) => request<Goal>("POST", "/goals", input),
   patchGoal: (id: string, input: GoalWrite) => request<Goal>("PATCH", `/goals/${encodeURIComponent(id)}`, input),
+  // ADR 0022: Subir / Bajar among its siblings (under parent_id, or the company goals, or the project's loose goals).
+  moveGoal: (id: string, input: { parent_id: string | null; direction: "up" | "down" }) => request<Goal>("POST", `/goals/${encodeURIComponent(id)}/move`, input),
   // PLA-I19: Mi progreso. Cookie session only; the server answers 401 to a bearer token.
   progressSummary: (range: ProgressRange, date?: string) => {
     const q = new URLSearchParams({ range });

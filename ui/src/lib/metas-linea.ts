@@ -7,6 +7,8 @@ export const METAS_LINEA_WORDS = defineWords({
   es: {
     activas: (n: number) => `${n} ${n === 1 ? "activa" : "activas"}`,
     tareas: (done: number, total: number) => `${done} de ${total} ${total === 1 ? "tarea hecha" : "tareas hechas"}`,
+    // ADR 0022: the card names what it sums.
+    titulo: "Metas de la compañía",
     sinMetas: "Sin metas todavía",
     sinActivas: "Ninguna activa",
     nueva: "Nueva",
@@ -20,6 +22,7 @@ export const METAS_LINEA_WORDS = defineWords({
   en: {
     activas: (n: number) => `${n} active`,
     tareas: (done: number, total: number) => `${done} of ${total} ${total === 1 ? "task done" : "tasks done"}`,
+    titulo: "Company goals",
     sinMetas: "No goals yet",
     sinActivas: "None active",
     nueva: "New",
@@ -33,22 +36,31 @@ export const METAS_LINEA_WORDS = defineWords({
 
 export const metasLineaWords = (language: Language = getLanguage()) => words(METAS_LINEA_WORDS, language);
 
-type MetaLeida = { project: string | null; status: string; progress: { done: number; total: number } };
+type MetaLeida = { id?: string; project: string | null; status: string; progress: { done: number; total: number }; children?: readonly MetaLeida[] };
 
 /**
- * The company's goals (no project) that are active, and the tasks of their initiatives, done out of all. The board
- * already rolls each goal's children into its progress, so the top goals' sums count every task once. Done and
- * dropped goals are left out.
+ * The company's goals (no project) that are active, and the tasks of their initiatives, done out of all. Each goal's
+ * progress already holds its children's; a project goal under two company goals (ADR 0022) counts once here, so the
+ * sum is each company goal's own work plus every child once. Done and dropped company goals are left out.
  */
 export function metasLinea(goals: readonly MetaLeida[]): { hay: boolean; activas: number; done: number; total: number } {
   const empresa = goals.filter((g) => g.project === null);
   const activas = empresa.filter((g) => g.status === "active");
-  return {
-    hay: empresa.length > 0,
-    activas: activas.length,
-    done: activas.reduce((n, g) => n + g.progress.done, 0),
-    total: activas.reduce((n, g) => n + g.progress.total, 0),
-  };
+  const vistas = new Set<string>();
+  let done = 0;
+  let total = 0;
+  for (const g of activas) {
+    const hijas = g.children ?? [];
+    done += g.progress.done - hijas.reduce((n, h) => n + h.progress.done, 0);
+    total += g.progress.total - hijas.reduce((n, h) => n + h.progress.total, 0);
+    for (const h of hijas) {
+      if (h.id && vistas.has(h.id)) continue;
+      if (h.id) vistas.add(h.id);
+      done += h.progress.done;
+      total += h.progress.total;
+    }
+  }
+  return { hay: empresa.length > 0, activas: activas.length, done, total };
 }
 
 /** The line's words after «Metas»: none yet, none active, or the count and, once there is work, its progress. */
@@ -59,16 +71,17 @@ export function metasLineaTexto(m: ReturnType<typeof metasLinea>, language: Lang
   return m.total > 0 ? [w.activas(m.activas), w.tareas(m.done, m.total)] : [w.activas(m.activas)];
 }
 
-type MetaConTitulo = MetaLeida & { id: string; title: string; position: number };
+type MetaConTitulo = MetaLeida & { id: string; title: string; position: number; priority?: string };
+const RANGO: Record<string, number> = { urgent: 0, important: 1, normal: 2 };
 
 /**
- * The side panel's list (wide screens only): the company's active goals in the board's order, the first `n`, and how
- * many more the goals screen holds.
+ * The side panel's list (wide screens only): the company's active goals in the board's order (level, then position;
+ * ADR 0022), the first `n`, and how many more the goals screen holds.
  */
 export function metasPrincipales<T extends MetaConTitulo>(goals: readonly T[], n = 3): { lista: T[]; mas: number } {
   const activas = goals
     .filter((g) => g.project === null && g.status === "active")
-    .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title));
+    .sort((a, b) => (RANGO[a.priority ?? "normal"] ?? 2) - (RANGO[b.priority ?? "normal"] ?? 2) || a.position - b.position || a.title.localeCompare(b.title));
   return { lista: activas.slice(0, n), mas: Math.max(0, activas.length - n) };
 }
 

@@ -19,6 +19,7 @@ import { TeToca } from "@/components/corriente/tetoca";
 import { Pedir } from "@/components/corriente/pedir";
 import { Asistente } from "@/components/corriente/asistente";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
+import { Metas } from "@/components/corriente/metas";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
 import { Equipo, EquipoNav, type EquipoLinks } from "@/components/corriente/equipo";
@@ -614,6 +615,15 @@ export const CorrientePage = () => {
   const body = () => {
     if (at.view === "piezas") return <Piezas />;
     if (at.view === "brief") return <BriefPlace now={now} timeZone={timeZone} />;
+    // ADR 0022: ?nueva opens the new-goal sheet (Inicio's «Nueva»).
+    if (at.view === "metas")
+      return (
+        <Metas
+          projects={(company?.projects ?? []).map((p) => ({ slug: p.slug, title: p.title }))}
+          nueva={new URLSearchParams(location.search).has("nueva")}
+          onNuevaDone={() => navigate(hrefOf({ view: "metas" }), { replace: true })}
+        />
+      );
     if (comp.isError && !company) return <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
     if (!company) return <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />;
     if (at.slug) {
