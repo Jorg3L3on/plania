@@ -12,9 +12,9 @@ export type PensarloResult = { options: PensarloOption[]; pick: number; why: str
 /** One use as the screen's route returns it: never its runs. */
 export type PensarloView = { id: string; status: PensarloStatus; question: string; result: PensarloResult | null; question_id: string | null; failed: boolean; created_at: string; ended_at: string | null };
 /** PLA-I86-5: why the button is off, before a click. */
-export type PensarloWhy = "below_always" | "open" | "cap";
+export type PensarloWhy = "below_always" | "open";
 /** GET /api/projects/:slug/tasks/:key/pensarlo */
-export type PensarloRead = { key: string; uses: PensarloView[]; uses_this_week: number; uses_per_week: number; allowed: boolean; why: PensarloWhy | null };
+export type PensarloRead = { key: string; uses: PensarloView[]; uses_this_week: number; allowed: boolean; why: PensarloWhy | null };
 
 export const PENSARLO_WORDS = defineWords({
   es: {
@@ -28,7 +28,6 @@ export const PENSARLO_WORDS = defineWords({
     undo: (u: string) => `Cómo se deshace: ${u}`,
     noUndo: (u: string) => `No se puede deshacer: ${u}`,
     pick: (n: number, why: string) => `Yo tomaría la opción ${n}: ${why}`,
-    capWeek: (n: number) => `Ya se usó ${n} veces esta semana; vuelve a estar disponible el lunes.`,
     belowAlways: "Solo para trabajo que siempre te pregunta antes.",
     // PLA-I86-5: the panel in the step ficha.
     start: "Empezar",
@@ -55,7 +54,6 @@ export const PENSARLO_WORDS = defineWords({
     undo: (u: string) => `How to undo it: ${u}`,
     noUndo: (u: string) => `It cannot be undone: ${u}`,
     pick: (n: number, why: string) => `I would take option ${n}: ${why}`,
-    capWeek: (n: number) => `It was already used ${n} times this week; it is available again on Monday.`,
     belowAlways: "Only for work that always asks you first.",
     start: "Start",
     question: "What needs deciding",
@@ -83,10 +81,10 @@ export function questionOf(question: string, r: PensarloResult, language?: Langu
 }
 
 /** PLA-I86-5: the line that says why the button is off, or null when it is on. */
-export function offLine(r: Pick<PensarloRead, "allowed" | "why" | "uses_this_week">, language?: Language): string | null {
+export function offLine(r: Pick<PensarloRead, "allowed" | "why">, language?: Language): string | null {
   if (r.allowed || !r.why) return null;
   const w = words(PENSARLO_WORDS, language);
-  return r.why === "below_always" ? w.belowAlways : r.why === "cap" ? w.capWeek(r.uses_this_week) : w.open;
+  return r.why === "below_always" ? w.belowAlways : w.open;
 }
 
 /** The kit's sides (kit/deliberate/sides.json), in its order; the first three are its default. */

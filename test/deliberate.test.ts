@@ -38,7 +38,7 @@ const { claudeThink, thinkArgs } = await import("../src/runner/deliberate/engine
 const { checkJudge, ownerWordProblems } = await import("../src/runner/deliberate/shape.js");
 const { sidesOf, rubricOf } = await import("../src/runner/deliberate/kit.js");
 const { requestUse, runUse, setDeliberateDeps } = await import("../src/runner/deliberate/use.js");
-const { RUNS_PER_USE, USES_PER_WEEK } = await import("../src/runner/deliberate/caps.js");
+const { RUNS_PER_USE } = await import("../src/runner/deliberate/caps.js");
 const { questionOf } = await import("../ui/src/lib/pensarlo.js");
 const schema = await import("../src/db/schema.js");
 
@@ -393,31 +393,29 @@ test("I3-16 #3: more runs than the cap per use, or a use past the week's cap, is
   );
   assert.equal((await uses()).length, 0, "nothing queued");
   assert.equal(f.calls.length, before, "no run started");
-  // The week: USES_PER_WEEK uses, then the next is refused, from the route and from a planner's tool alike.
-  for (let i = 0; i < USES_PER_WEEK; i++) {
+  // PLA-284: no weekly cap. Five uses in one week all start, from the route and from a planner's tool alike.
+  for (let i = 0; i < 4; i++) {
     const k = await ticket("Paso sin vuelta");
     const a = await requestUse(db, { project: "micasa", key: k, question: "¿Cómo?" }, ownerWho, ownerCtx);
     assert.equal(await runUse(db, a.id, { engine: f.engine as never }), "done");
   }
-  const runsBefore = f.calls.length;
   const k = await ticket("Uno más");
-  const refused = await http("POST", `/api/projects/micasa/tasks/${k}/pensarlo`, { question: "¿Cómo?" });
-  assert.equal(refused.status, 409);
-  assert.equal(refused.json.error, "DELIBERATE_CAP");
-  assert.equal(refused.json.cap, "uses_per_week");
-  assert.equal(refused.json.used, USES_PER_WEEK);
-  const runId = await runRow("po-micasa", "product-owner", k);
+  const fifth = await http("POST", `/api/projects/micasa/tasks/${k}/pensarlo`, { question: "¿Cómo?" });
+  assert.notEqual(fifth.json.error, "DELIBERATE_CAP", fifth.text);
+  assert.equal((await store.find("deliberations", { taskKey: k })).length, 1);
+  const k2 = await ticket("Y otro más");
+  const runId = await runRow("po-micasa", "product-owner", k2);
   const c = await mcpAs(runId);
-  const viaTool = await callTool(c, "deliberate", { project: "micasa", key: k, question: "¿Cómo?" });
+  const viaTool = await callTool(c, "deliberate", { project: "micasa", key: k2, question: "¿Cómo?" });
   await c.close();
-  assert.equal(viaTool.error, "DELIBERATE_CAP");
-  assert.equal(f.calls.length, runsBefore, "no run started");
-  assert.equal((await store.find("deliberations", { taskKey: k })).length, 0);
+  assert.notEqual(viaTool.error, "DELIBERATE_CAP", JSON.stringify(viaTool));
+  assert.equal((await store.find("deliberations", { taskKey: k2 })).length, 1);
   // A use that failed before any run (the company paused) does not count.
   await store.fix(async (uow: any) => {
     for (const r of await uow.find("deliberations", {})) await uow.delete("deliberations", { id: r.id });
     await uow.update("runnerSettings", { id: 1 }, { companyPaused: true });
   });
+  const runsBefore = f.calls.length;
   const held = await requestUse(db, { project: "micasa", key: k, question: "¿Cómo?" }, ownerWho, ownerCtx);
   assert.equal(await runUse(db, held.id, { engine: f.engine as never }), "failed");
   assert.equal((await store.get("deliberations", { id: held.id }))!.reason, "held");
@@ -621,17 +619,16 @@ test("I86-5: the GET says whether a use may start and why not; a Bearer alone ge
   await requestUse(db, { project: "micasa", key, question: "¿Cómo?" }, ownerWho, ownerCtx);
   const open = (await http("GET", `/api/projects/micasa/tasks/${key}/pensarlo`)).json;
   assert.deepEqual([open.allowed, open.why], [false, "open"]);
-  // The week's cap: fill it with uses on other tickets.
-  await store.fix(async (uow: any) => {
-    for (const r of await uow.find("deliberations", {})) await uow.update("deliberations", { id: r.id }, { status: "failed", reason: "test", runs: 1 });
-  });
-  for (let i = (await http("GET", `/api/projects/micasa/tasks/${key}/pensarlo`)).json.uses_this_week; i < USES_PER_WEEK; i++) {
+  // PLA-284: no weekly cap. Four more uses on other tickets this week and a fresh ticket still may start one.
+  for (let i = 0; i < 4; i++) {
     const k = await ticket("Pagar", { files: ["src/payments/pay.ts"] });
     const a = await requestUse(db, { project: "micasa", key: k, question: "¿Cómo?" }, ownerWho, ownerCtx);
     await store.fix((uow: any) => uow.update("deliberations", { id: a.id }, { status: "failed", reason: "test", runs: 1 }));
   }
-  const capped = (await http("GET", `/api/projects/micasa/tasks/${key}/pensarlo`)).json;
-  assert.deepEqual([capped.allowed, capped.why], [false, "cap"]);
+  const fresh = await ticket("Cobrar otra vez", { files: ["src/payments/charge.ts"] });
+  const still = (await http("GET", `/api/projects/micasa/tasks/${fresh}/pensarlo`)).json;
+  assert.deepEqual([still.allowed, still.why], [true, null]);
+  assert.equal("uses_per_week" in still, false);
   // Bearer alone: the session check stops it. Bearer with a cookie: refused on the POST.
   const bearerOnly = await http("POST", `/api/projects/micasa/tasks/${key}/pensarlo`, { question: "¿Cómo?" }, { Authorization: "Bearer test-token", "Content-Type": "application/json" });
   assert.equal(bearerOnly.status, 401);
