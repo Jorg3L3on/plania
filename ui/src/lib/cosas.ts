@@ -83,6 +83,9 @@ export const COSAS_WORDS = defineWords({
     couldNotStart: "No pudo arrancar",
     someone: "Alguien",
     works: (who: string, t: string) => `${who} trabaja ${t}.`,
+    // PLA-I88-8: what the run is doing now, before who works it.
+    doing: { writing: () => "Escribiendo el cambio", tests: (n: number) => (n > 1 ? `Corriendo las pruebas (${n}.º intento)` : "Corriendo las pruebas"), pr: () => "Abriendo el PR" },
+    worksDoing: (doing: string, who: string, t: string) => `${doing} · ${who} trabaja ${t}.`,
     // PLA-201
     entregaRota: (t: string, check: string, line: string | null) => `${t}: el PR está listo, pero la entrega no pasó: la revisión local «${check}» falló${line ? ` (${line})` : ""}.`,
     prListo: "PR listo",
@@ -169,6 +172,8 @@ export const COSAS_WORDS = defineWords({
     couldNotStart: "Could not start",
     someone: "Someone",
     works: (who: string, t: string) => `${who} is working on ${t}.`,
+    doing: { writing: () => "Writing the change", tests: (n: number) => (n > 1 ? `Running the tests (attempt ${n})` : "Running the tests"), pr: () => "Opening the PR" },
+    worksDoing: (doing: string, who: string, t: string) => `${doing} · ${who} is working on ${t}.`,
     entregaRota: (t: string, check: string, line: string | null) => `${t}: the PR is ready, but the delivery did not go through: the local check “${check}” failed${line ? ` (${line})` : ""}.`,
     prListo: "PR ready",
     missingStep: (t: string, why: string) => `Still to do: ${t}. ${why}`,
@@ -211,6 +216,8 @@ export const COSAS_WORDS = defineWords({
 type W = (typeof COSAS_WORDS)["es"];
 
 export const PARADA_NAME: Record<Parada, string> = COSAS_WORDS.es.paradas;
+/** PLA-I88-8: what Taller is doing in a live run, in words (Compañía's stream reuses it). */
+export const doingWords = (d: { doing: "writing" | "tests" | "pr"; attempt: number }, language: Language = getLanguage()): string => words(COSAS_WORDS, language).doing[d.doing](d.attempt);
 export const TIPO_NAME: Record<Tipo, string> = COSAS_WORDS.es.tipos;
 export const GRUPO_NAME: Record<Grupo, string> = COSAS_WORDS.es.grupos;
 export const paradaName = (p: Parada, language: Language = getLanguage()): string => words(COSAS_WORDS, language).paradas[p];
@@ -426,7 +433,8 @@ function ticketThing(
     ? (() => {
         const m = workerOn(vivo.key, p);
         const who = m ? seatName(m.role) : vivo.etapa.holder ? seatName(vivo.etapa.holder.role) : w.someone;
-        return w.works(who, quote(vivo.title));
+        const d = vivo.etapa.doing;
+        return d ? w.worksDoing(w.doing[d.doing](d.attempt), who, quote(vivo.title)) : w.works(who, quote(vivo.title));
       })()
     : null;
   const out = (grupo: Cosa["grupo"], espera: string, word: string, palanca: Palanca | null, s: string | null): Cosa => ({
@@ -628,8 +636,10 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
   }
 
   // A request of his nobody took: Reenviar on its row (or a row of its own).
+  // PLA-I88-7: a step inside an initiative is that initiative's row, not a second row of its own (a project with five
+  // such requests counted five things twice, and the count jumped each time the server's list changed).
   for (const s of p.stale_requests ?? []) {
-    const c = out.find((x) => x.key === s.key);
+    const c = out.find((x) => x.key === s.key || x.hilo.tramos.some((t) => t.key === s.key));
     if (c) Object.assign(c, { grupo: "toca", espera: w.nobodyTook(quote(s.title)), cap: w.notTaken, palanca: { kind: "reenviar", key: s.key }, since: s.since });
     else
       out.push({

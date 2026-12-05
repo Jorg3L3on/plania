@@ -319,7 +319,8 @@ test("PLA-I43-2 check 1: the message leaves no {{…}} and lists every chosen id
   assert.match(body, /- Flags: none/);
   assert.match(body, /- Source: workia/);
   assert.match(body, new RegExp(`brief-plan:${req}:W1:idea`));
-  assert.match(body, /Steps: idea, idea-doc, initiative, plan-doc, ticket-1/);
+  assert.match(body, /Steps: idea, idea-doc, shape \(the stage move\), initiative, plan-doc, ticket-1/);
+  assert.match(body, /W1 -> ticket ABC-31; W2 -> extend ABC-I14/);
   assert.match(body, /NEVER "Ready"/);
   // A cross-app idea is planned in the home project.
   const x = plan.planMessage({ briefDate: "2026-11-14", requestId: req, projectSlug: "plania", ideas: [IDEAS[6]!] as never });
@@ -517,4 +518,122 @@ test("parsePlanLine reads each entry of the closing line", () => {
   const m = plan.parsePlanLine(`Done.\nBrief plan ${req}: W1 -> WRK-I18 (4 tickets, Backlog); W2 -> duplicate of WRK-IDEA7.`, req);
   assert.deepEqual([...m], [["W1", "WRK-I18 (4 tickets, Backlog)"], ["W2", "duplicate of WRK-IDEA7"]]);
   assert.equal(plan.parsePlanLine("Brief plan other: W1 -> X", req).size, 0);
+});
+
+// ---- PLA-I88-15: the PO chooses a shape per idea; the result check reads each one
+
+test("PLA-I88-15: parseEntry reads every shape, the old initiative form and an optional why", () => {
+  const e = plan.parseEntry;
+  assert.deepEqual(e("ticket WRK-31"), { shape: "ticket", key: "WRK-31", keys: [], why: null });
+  assert.deepEqual(e("extend WRK-I14 (WRK-I14-6, WRK-I14-7): it fits the billing work"), { shape: "extend", key: "WRK-I14", keys: ["WRK-I14-6", "WRK-I14-7"], why: "it fits the billing work" });
+  assert.deepEqual(e("initiative WRK-I19 (4 tickets)"), { shape: "initiative", key: "WRK-I19", keys: [], why: null });
+  assert.deepEqual(e("WRK-I18 (4 tickets, Backlog)"), { shape: "initiative", key: "WRK-I18", keys: [], why: null });
+  assert.equal(e("sketch first WRK-IDEA9").shape, "sketch_first");
+  assert.equal(e("research_first WRK-IDEA9").shape, "research_first");
+  assert.deepEqual(e("duplicate of WRK-IDEA7"), { shape: "duplicate", key: "WRK-IDEA7", keys: [], why: null });
+  assert.deepEqual(e("not now: the goal this quarter is retention (WRK-I2)"), { shape: "not_now", key: null, keys: [], why: "the goal this quarter is retention (WRK-I2)" });
+  assert.equal(e("proposed instead").shape, "proposed");
+  assert.equal(e("something else").shape, null);
+});
+
+test("PLA-I88-15 checks 1-6: ticket, extend and initiative; promoted_to set, Ready put back, a retry makes nothing twice", async () => {
+  // An open initiative with one ticket already, made earlier by someone else: extend must not count that ticket.
+  const other = { actor: { agent: "po-workia", session_id: "earlier-session" }, tool: "create_task" };
+  const billing = (await writes.createTask(db, { project: "workia", kind: "initiative", title: "Billing", base_branch: "sandbox" } as never, other)) as { key: string };
+  const old = (await writes.createTask(db, { project: "workia", parent_key: billing.key, title: "Billing: old phase", scope: "s", checks: ["c"], status: "Backlog" } as never, other)) as { key: string };
+
+  const out = await plan.sendToPlania(db, { briefId, codes: ["W1", "W2", "W3"] }, { env: ENV });
+  const [run] = await runsOf("po-workia");
+  const c = (code: string, step: string, tool = "create_task") => ({ actor: { agent: "po-workia", session_id: `run-${run!.id.slice(0, 8)}` }, requestId: plan.planRequestId(out.request_id, code, step), tool });
+  let keys: Record<string, string> = {};
+  const poWrites = async () => {
+    // W1: one standalone ticket, left Ready by mistake; the PO does not set promoted_to.
+    const i1 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Renewal board" } as never, c("W1", "idea"))) as { key: string };
+    const t1 = (await writes.createTask(db, { project: "workia", title: "Renewal board", scope: "s", checks: ["c"], status: "Ready" } as never, c("W1", "ticket-1"))) as { key: string };
+    // W2: two new tickets under the open initiative, one Ready by mistake.
+    const i2 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Contract reminders" } as never, c("W2", "idea"))) as { key: string };
+    const t2a = (await writes.createTask(db, { project: "workia", parent_key: billing.key, title: "Reminders: email", scope: "s", checks: ["c"], status: "Backlog" } as never, c("W2", "ticket-1"))) as { key: string };
+    const t2b = (await writes.createTask(db, { project: "workia", parent_key: billing.key, title: "Reminders: screen", scope: "s", checks: ["c"], status: "Ready" } as never, c("W2", "ticket-2"))) as { key: string };
+    // W3: a new initiative with one ticket.
+    const i3 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Invoice export" } as never, c("W3", "idea"))) as { key: string };
+    const ini = (await writes.createTask(db, { project: "workia", kind: "initiative", title: "Invoice export", base_branch: "sandbox" } as never, c("W3", "initiative"))) as { key: string };
+    const t3 = (await writes.createTask(db, { project: "workia", parent_key: ini.key, title: "Export: phase 1", scope: "s", checks: ["c"], status: "Backlog" } as never, c("W3", "ticket-1"))) as { key: string };
+    keys = { i1: i1.key, t1: t1.key, i2: i2.key, t2a: t2a.key, t2b: t2b.key, i3: i3.key, ini: ini.key, t3: t3.key };
+    await threads.postMessage(
+      db,
+      await threads.resolveThread(db, "workia"),
+      { author: { agent: "po-workia", role: "product-owner" }, body: `Brief plan ${out.request_id}: W1 -> ticket ${t1.key}; W2 -> extend ${billing.key} (${t2a.key}, ${t2b.key}): it is billing work; W3 -> initiative ${ini.key} (1 tickets).` },
+      c("W1", "line", "thread_post"),
+    );
+  };
+  await poWrites();
+  await endRun(run!.id);
+  const tick = await plan.resumeWaiting(db);
+  assert.equal(tick.guarded, 2);
+  const p = await progress(out.request_id);
+  const by = Object.fromEntries(p.ideas.map((i) => [i.code, i.result!]));
+
+  // Check 2: a standalone ticket is planned, not failed.
+  assert.deepEqual([by.W1!.status, by.W1!.shape, by.W1!.ticket_keys], ["created", "ticket", [keys.t1]]);
+  // Check 3: extend reports only its new tickets, not the old one.
+  assert.deepEqual([by.W2!.status, by.W2!.shape, by.W2!.initiative_key, by.W2!.ticket_keys, by.W2!.why], ["created", "extend", billing.key, [keys.t2a, keys.t2b], "it is billing work"]);
+  assert.ok(!by.W2!.ticket_keys!.includes(old.key));
+  assert.deepEqual([by.W3!.shape, by.W3!.initiative_key, by.W3!.ticket_keys], ["initiative", keys.ini, [keys.t3]]);
+  assert.equal(p.targets[0]!.state, "done");
+
+  // Check 4: each idea the run made is promoted to what it became.
+  const promoted = async (key: string) => (await raw.query(`select promoted_to from tasks where key = $1`, [key])).rows[0].promoted_to as string | null;
+  assert.equal(await promoted(keys.i1!), keys.t1);
+  assert.equal(await promoted(keys.i2!), billing.key);
+  assert.equal(await promoted(keys.i3!), keys.ini);
+
+  // Check 5: a Ready ticket of any shape goes back to Backlog and is reported on its own idea.
+  assert.equal(await status(keys.t1!), "Backlog");
+  assert.equal(await status(keys.t2b!), "Backlog");
+  assert.match(by.W1!.note!, new RegExp(`${keys.t1} was Ready: put back to Backlog`));
+  assert.match(by.W2!.note!, new RegExp(`${keys.t2b} was Ready: put back to Backlog`));
+
+  // The summary says each shape in plain words.
+  const [summary] = await companyMsgs();
+  assert.match(summary!.body, new RegExp(`- W1 planned as one ticket, ${keys.t1}, Backlog \\(${keys.t1} was Ready: put back to Backlog\\)\\.`));
+  assert.match(summary!.body, new RegExp(`- W2 added to ${billing.key}: 2 new tickets \\(${keys.t2a}, ${keys.t2b}\\), Backlog`));
+  assert.match(summary!.body, new RegExp(`- W3 planned as ${keys.ini}, 1 ticket, Backlog\\.`));
+
+  // Check 6: the same run's writes again (a retry) make nothing new, and the results stay the same.
+  const before = (await raw.query(`select count(*)::int n from tasks`)).rows[0].n;
+  const first = keys;
+  await poWrites();
+  assert.deepEqual(keys, first);
+  assert.equal((await raw.query(`select count(*)::int n from tasks`)).rows[0].n, before);
+});
+
+test("PLA-I88-15: sketch first keeps the idea unpromoted, not now creates nothing, a shape with nothing made fails with the reason", async () => {
+  const out = await plan.sendToPlania(db, { briefId, codes: ["W1", "W2", "W3"] }, { env: ENV });
+  const [run] = await runsOf("po-workia");
+  const c = (code: string, step: string, tool = "create_task") => ({ actor: { agent: "po-workia", session_id: `run-${run!.id.slice(0, 8)}` }, requestId: plan.planRequestId(out.request_id, code, step), tool });
+  const idea2 = (await writes.createTask(db, { project: "workia", kind: "idea", title: "Contract reminders" } as never, c("W2", "idea"))) as { key: string };
+  await threads.postMessage(
+    db,
+    await threads.resolveThread(db, "workia"),
+    { author: { agent: "po-workia", role: "product-owner" }, body: `Brief plan ${out.request_id}: W1 -> not now: the goal is retention; W2 -> sketch first ${idea2.key}; W3 -> ticket.` },
+    c("W1", "line", "thread_post"),
+  );
+  await endRun(run!.id);
+  await plan.resumeWaiting(db);
+  const p = await progress(out.request_id);
+  const sketched = p.ideas[1]!.result!;
+  assert.deepEqual([sketched.status, sketched.ticket_keys], ["created", []]);
+  assert.equal((await raw.query(`select promoted_to from tasks where key = $1`, [sketched.idea_key])).rows[0].promoted_to, null);
+  assert.deepEqual(
+    p.ideas.map((i) => [i.code, i.result?.status, i.result?.shape, i.result?.why ?? null]),
+    [
+      ["W1", "not_now", "not_now", "the goal is retention"],
+      ["W2", "created", "sketch_first", null],
+      ["W3", "failed", "ticket", null],
+    ],
+  );
+  assert.equal(p.ideas[2]!.result!.note, "the PO said ticket for W3 but made nothing for it");
+  const [summary] = await companyMsgs();
+  assert.match(summary!.body, /- W1: not now, the goal is retention\./);
+  assert.match(summary!.body, new RegExp(`- W2 gets a sketch first, as ${idea2.key}\\.`));
 });

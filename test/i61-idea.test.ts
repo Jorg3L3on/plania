@@ -255,3 +255,40 @@ test("I61-6: each request counts the deliveries he has not opened and names the 
   assert.equal(d.unseen, 3, "the idea view agrees, and Lista is not counted");
   assert.equal(d.stops.find((s: Json) => s.stop === "lista").seen, true);
 });
+
+test("PLA-I88-5: a design made before Plania kept frames is not Artist's miss; «Traer los marcos» wakes Artist for the frames only", async () => {
+  const key = await idea("Agenda de citas");
+  await docsMod.attachDoc(db, { project: "micasa", key, title: "Design", markdown: "## Approach\nx\n## Scope\ny\n## Out of scope\nz" }, RUN("artist"));
+  // A Design doc written after frames existed, with none: the notice stays as it was (frames_old false).
+  let d = await detail(key);
+  assert.deepEqual([d.frames.length, d.frames_old, d.frames_asked], [0, false, false]);
+  // Written before 2026-11-17 07:20Z: the old design.
+  await raw.query(`update docs set updated_at = '2026-11-16T05:45:00Z' where task_id = (select id from tasks where key = $1) and title = 'Design'`, [key]);
+  d = await detail(key);
+  assert.equal(d.frames_old, true);
+  const stage = await stageOf(key);
+  await raw.query(`delete from agent_runs`);
+  const r = await post(`/api/company/projects/micasa/ideas/${key}/marcos`);
+  assert.equal(r.status, 200, await r.clone().text());
+  const runs = (await raw.query(`select a.slug, r.reason from agent_runs r join agents a on a.id = r.agent_id where r.task_key = $1 and r.status = 'queued'`, [key])).rows;
+  assert.equal(runs.length, 1);
+  assert.match(runs[0].slug, /artist/);
+  assert.match(runs[0].reason, /^frames only:/);
+  assert.match(runs[0].reason, /do not call deliver_stage/);
+  assert.equal(await stageOf(key), stage, "the stage does not move");
+  d = await detail(key);
+  assert.equal(d.frames_asked, true);
+  // Refusals: an idea with frames, and one with no design.
+  const plain = await idea("Sin diseño aún");
+  assert.equal((await post(`/api/company/projects/micasa/ideas/${plain}/marcos`)).status, 409);
+  const done = await toPlan("Con marcos ya");
+  assert.equal((await post(`/api/company/projects/micasa/ideas/${done}/marcos`)).status, 409);
+  // The Artist brief for a frames-only wake: no new canvas and no stage delivery.
+  const { userPrompt } = await import("../src/runner/runner.js");
+  const { framesOnlyReason } = await import("../src/pedidos/frames.js");
+  const base = { agent: "artist-micasa", project: { slug: "micasa", title: "MiCasa" }, goal: null, task: { key, title: "x" }, workspace: null, sessionId: "run-1", role: "artist" };
+  const brief = userPrompt({ ...base, reason: framesOnlyReason(key) });
+  assert.match(brief, /Only the frames this time/);
+  assert.doesNotMatch(brief, /deliver the Design stage with deliver_stage as usual/);
+  assert.doesNotMatch(brief, /then move its stage with set_task/);
+});

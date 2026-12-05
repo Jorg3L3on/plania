@@ -18,6 +18,7 @@
 // their stage and PR, and when it was published). The key may be an initiative's: the idea promoted to it answers;
 // an initiative no idea points at answers with empty stops and its `built`.
 // Nothing waits on an answer: without one the idea keeps going.
+import { ST } from "../state/status.js";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { UNDERSTOOD_MARK, isUnderstood } from "./understood.js";
 import { Hono } from "hono";
@@ -35,9 +36,9 @@ import { DECISION, DELIVERY_EVENTS, decisionStates, deliveredFor, deliveredOf, r
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js";
 import { listTaskImages } from "../pedidos/images.js";
-import { listFrames, type FrameView } from "../pedidos/frames.js";
+import { FRAMES_ASKED, FRAMES_SINCE, framesOnlyReason, listFrames, type FrameView } from "../pedidos/frames.js";
 import { projectPo } from "./company-actions.js";
-import { DESPERTAR, RESPUESTA, VISTO, askedText, fichaOf, sectionAll, trailOf, whoOf, type FichaIdea, type TrailItem } from "./company-pedido.js";
+import { DESPERTAR, RESPUESTA, VISTO, askedText, buildReason, fichaOf, sectionAll, trailOf, whoOf, type FichaIdea, type TrailItem } from "./company-pedido.js";
 import { CONSTRUIR as CONSTRUIR_EVENT, PEDIDO_STOPS, pedidoOf, type Pedido, type PedidoStop } from "./company-pedidos.js";
 import { ownerEs, ownerName } from "../owner.js";
 import { defineWords, say } from "../words.js";
@@ -57,6 +58,8 @@ export const COMPANY_IDEA_WORDS = defineWords({
     onBoard: (k: string) => `Es ${k} en el tablero`,
     readyToBuild: "Lista para construir",
     closed: "Esa idea ya está cerrada.",
+    noDesign: "Esa idea todavía no tiene diseño.",
+    framesExist: "Esa idea ya tiene sus marcos.",
     promoted: (k: string) => `Ya es ${k} en el tablero.`,
     noStop: "Esa parada no existe.",
     headChanges: (stop: string) => `${Owner()} pide cambios en ${stop} (desde Compañía).`,
@@ -98,6 +101,8 @@ export const COMPANY_IDEA_WORDS = defineWords({
     onBoard: (k: string) => `It is ${k} on the board`,
     readyToBuild: "Ready to build",
     closed: "That idea is already closed.",
+    noDesign: "That idea has no design yet.",
+    framesExist: "That idea already has its frames.",
     promoted: (k: string) => `It is already ${k} on the board.`,
     noStop: "That stop does not exist.",
     headChanges: (stop: string) => `${OwnerEn()} asks for changes in ${stop} (from Compañía).`,
@@ -199,6 +204,10 @@ export type IdeaDetail = Pedido & {
   plan: { steps: PlanStep[]; risks: string[]; size: string | null } | null;
   decisions: IdeaDecisionView[];
   frames: FrameView[];
+  // PLA-I88-5: no frames and a Design doc last written before Plania kept frames (FRAMES_SINCE): not Artist's miss.
+  // frames_asked: the owner pressed «Traer los marcos» and none arrived since.
+  frames_old?: boolean;
+  frames_asked?: boolean;
   // Delivered stops he has not opened.
   unseen: number;
   // Nobody runs on it, nobody is queued for it and nothing waits on him: since when (its last event).
@@ -380,12 +389,15 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
   const evs = await db
     .select({ type: events.type, payload: events.payload, actor: events.actor, at: events.createdAt })
     .from(events)
-    .where(and(eq(events.taskId, t.id), inArray(events.type, [VISTO, RESPUESTA, "frames.attached", "task.created", "note", ...DELIVERY_EVENTS])))
+    .where(and(eq(events.taskId, t.id), inArray(events.type, [VISTO, RESPUESTA, "frames.attached", FRAMES_ASKED, "task.created", "note", ...DELIVERY_EVENTS])))
     .orderBy(events.id);
   // AUDIT-8: the stages delivered as data, and what he decided on the PO's questions.
   const stageData = deliveredOf(evs);
   const frames = await listFrames(db, slug, t.id, t.key);
   const framesAt = evs.findLast((e) => e.type === "frames.attached")?.at ?? null;
+  const designDoc = docOf("Design");
+  const framesOld = !frames.length && !!designDoc && designDoc.updatedAt < FRAMES_SINCE;
+  const framesAsked = !frames.length && evs.some((e) => e.type === FRAMES_ASKED);
   const understood = evs.find((e) => e.type === "note" && isUnderstood(String((e.payload as { text?: string }).text ?? "")));
   const cache = new Map<string, string>();
   const here = PEDIDO_STOPS.indexOf(base.stop);
@@ -471,6 +483,8 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
     plan: pData ? { steps: pData.steps, risks: pData.risks, size: pData.size } : null,
     decisions: decisionStates(stageData.stages.idea?.decisions ?? [], stageData.picks).map(decisionView),
     frames,
+    frames_old: framesOld,
+    frames_asked: framesAsked,
     unseen: stops.filter((s) => s.delivered && !s.seen && s.stop !== "buzon").length,
     quiet_since: base.state === "quieta" && !inLine && t.status === "Open" && !t.promotedTo ? (lastEv?.at.toISOString() ?? null) : null,
     queued: inLine?.role ?? null,
@@ -709,13 +723,41 @@ export async function ideaDespertar(db: Db, slug: string, key: string): Promise<
   const no = writable(t);
   if (no) return no;
   const p = await findProject(db, slug);
-  const role = STAGE_ROLE[t.stage ?? "idea"]!;
+  // PLA-I88-2: an idea the owner ordered built and not promoted yet wakes its PO with the order, whatever the stage:
+  // waking the stage's owner would only finish the stage again.
+  const ordered =
+    !t.promotedTo &&
+    (await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, CONSTRUIR_EVENT))).limit(1)).length > 0;
+  const role = ordered ? "product-owner" : STAGE_ROLE[t.stage ?? "idea"]!;
   return writeTx(db, p, { ...webCtx, tool: "company.idea" }, async (tx, emit) => {
     const ref = { id: t.id, key: t.key };
     await emit(DESPERTAR, ref, { stage: t.stage });
     if (!eventWakesEnabled()) return { key, wake: "off" as const };
     const agent = role === "product-owner" ? ((await projectPo(db, p)) ?? (await serviceAgent(tx, role, p))) : await serviceAgent(tx, role, p);
-    const w = await queueWake(tx, p, ref, { agent, taskKey: key, reason: iw().wokeReason(t.stage ?? "idea") }, DESPERTAR);
+    const reason = ordered ? buildReason() : iw().wokeReason(t.stage ?? "idea");
+    const w = await queueWake(tx, p, ref, { agent, taskKey: key, reason }, DESPERTAR);
+    return { key, wake: w.kind === "queued" ? ("queued" as const) : ("busy" as const) };
+  });
+}
+
+// PLA-I88-5: «Traer los marcos». An idea designed before Plania kept frames has its canvas on the machine and no frames
+// here; Artist wakes only to export them from that canvas and call attach_frames. The stage and the Design doc stay.
+export async function ideaMarcos(db: Db, slug: string, key: string): Promise<{ key: string; wake: "queued" | "busy" | "off" } | Refusal> {
+  const found = await anyIdea(db, slug, key);
+  if ("error" in found) return found;
+  const { t } = found;
+  if (t.status === ST.wontDo) return { error: "IDEA_CLOSED", status: 409, hint: iw().closed };
+  const [design] = await db.select({ id: docs.id }).from(docs).where(and(eq(docs.taskId, t.id), sql`lower(${docs.title}) = 'design'`)).limit(1);
+  if (!design) return { error: "NO_DESIGN", status: 409, hint: iw().noDesign };
+  const [frame] = await db.select({ id: ideaFrames.id }).from(ideaFrames).where(eq(ideaFrames.taskId, t.id)).limit(1);
+  if (frame) return { error: "FRAMES_EXIST", status: 409, hint: iw().framesExist };
+  const p = await findProject(db, slug);
+  return writeTx(db, p, { ...webCtx, tool: "company.idea" }, async (tx, emit) => {
+    const ref = { id: t.id, key: t.key };
+    await emit(FRAMES_ASKED, ref, { stage: t.stage });
+    if (!eventWakesEnabled()) return { key, wake: "off" as const };
+    const agent = await serviceAgent(tx, "artist", p);
+    const w = await queueWake(tx, p, ref, { agent, taskKey: key, reason: framesOnlyReason(t.key) }, FRAMES_ASKED);
     return { key, wake: w.kind === "queued" ? ("queued" as const) : ("busy" as const) };
   });
 }

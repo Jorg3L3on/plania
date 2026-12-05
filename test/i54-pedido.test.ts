@@ -148,7 +148,33 @@ test("I54-3 #4: Guardar takes it off the tube to Guardadas and Restaurar brings 
   assert.equal(note, "Descartada por el dueño desde Compañía: Ya no hace falta");
   assert.equal(((await card()).pedidos as Json[]).some((p) => p.key === other), false);
   assert.equal((await post(`/api/company/projects/micasa/pedidos/${other}/guardar`)).status, 409);
-  assert.equal((await post(`/api/company/projects/micasa/pedidos/${other}/descartar`)).status, 409);
+  // PLA-I88-7: discarding it again says it is discarded and writes nothing.
+  const notes = async () => Number((await raw.query(`select count(*) from events where task_key = $1 and type in ('note', 'task.status')`, [other])).rows[0].count);
+  const before = await notes();
+  const again = await post(`/api/company/projects/micasa/pedidos/${other}/descartar`, { reason: "otra vez" });
+  assert.deepEqual([again.status, ((await again.json()) as Json).status, await notes()], [200, "Won't do", before]);
   assert.deepEqual([(await detail(other)).trail.at(-1).kind, (await detail(other)).trail.at(-1).text], ["descartada", "La descartaste: Ya no hace falta"]);
   assert.equal((await post(`/api/company/projects/micasa/pedidos/MIC-IDEA999/guardar`)).status, 404);
+});
+
+test("PLA-I88-1: Descartar closes an idea an agent made; a promoted idea is refused in plain words; Guardar stays the owner's", async () => {
+  const mk = async (title: string) => ((await writes.createTask(db, { project: "micasa", kind: "idea", title } as never, PO)) as Json).key as string;
+  const agentIdea = await mk("Idea del PO sin origen");
+  assert.equal((await raw.query(`select origin from tasks where key = $1`, [agentIdea])).rows[0].origin, null);
+  const x = await post(`/api/company/projects/micasa/pedidos/${agentIdea}/descartar`, { reason: "No va" });
+  assert.equal(x.status, 200, await x.clone().text());
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [agentIdea])).rows[0].status, "Won't do");
+  const note = (await raw.query(`select payload->>'text' as text from events where task_key = $1 and type = 'note' order by id desc limit 1`, [agentIdea])).rows[0].text;
+  assert.equal(note, "Descartada por el dueño desde Compañía: No va");
+  // Guardar and Constrúyelo keep the owner's rule (the shelf and the order are his requests).
+  const other = await mk("Otra idea del PO");
+  assert.equal((await post(`/api/company/projects/micasa/pedidos/${other}/guardar`)).status, 404);
+  // A promoted idea: refused with a plain reason that names what it became.
+  const ini = ((await writes.createTask(db, { project: "micasa", kind: "initiative", title: "Iniciativa de prueba" } as never, PO)) as Json).key as string;
+  await writes.setTask(db, { project: "micasa", key: other, promoted_to: ini, version: await versionOf(other) } as never, PO);
+  const p = await post(`/api/company/projects/micasa/pedidos/${other}/descartar`);
+  assert.equal(p.status, 409);
+  const body = (await p.json()) as Json;
+  assert.equal(body.error, "PEDIDO_PROMOTED");
+  assert.match(JSON.stringify(body), new RegExp(`Esta idea ya pasó a ser ${ini}: ciérrala desde ahí\\.`));
 });

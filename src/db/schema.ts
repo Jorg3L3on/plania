@@ -1478,7 +1478,7 @@ export type CaptureStill = typeof captureStills.$inferSelect;
 
 // PLA-I54-2: pictures the owner attaches to a request (pasted, dropped or picked on Pedir). Migration 0056. The file lives
 // in the local store under <captures dir>/pedidos/<project>/, named by its sha256 (src/pedidos/images.ts); Plania keeps
-// the row. The same picture twice on one request is one row; at most 6 per request (checked on upload).
+// the row. The same picture twice on one request is one row; no count per request since PLA-I88-13 (5 MB each, checked on upload).
 export const IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ImageMime = (typeof IMAGE_MIMES)[number];
 export const taskImages = pgTable(
@@ -1664,6 +1664,7 @@ export type BriefRun = typeof briefRuns.$inferSelect;
 
 export const BRIEF_PLAN_STATUSES = ["open", "done", "partial", "failed"] as const;
 export type BriefPlanStatus = (typeof BRIEF_PLAN_STATUSES)[number];
+export type PlanShape = "ticket" | "extend" | "initiative" | "research_first" | "sketch_first" | "duplicate" | "not_now";
 export type BriefPlanTarget = {
   slug: string;
   po_agent: string;
@@ -1675,9 +1676,13 @@ export type BriefPlanTarget = {
   message_id?: string | null;
   note?: string | null;
   updated_at?: string;
+  // PLA-I88-15: shape is what the PO chose for the idea; why its reason (always for not_now). "created" covers
+  // every shape that made something (ticket, extend, initiative, research_first, sketch_first).
   results: {
     code: string;
-    status: "created" | "duplicate" | "proposed" | "failed";
+    status: "created" | "duplicate" | "proposed" | "not_now" | "failed";
+    shape?: PlanShape;
+    why?: string;
     idea_key?: string;
     initiative_key?: string;
     ticket_keys?: string[];

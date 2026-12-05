@@ -23,6 +23,8 @@ export type MandoItem = {
   parent_key?: string | null;
   /** The tasks it waits for (task blockers only). */
   waits?: string[];
+  /** PLA-I88-1: an idea that became an initiative or a ticket: it is closed from what it became. */
+  promoted_to?: string | null;
   /** An initiative's steps (key and status), read when the menu opens. */
   children?: MandoChild[];
 };
@@ -107,7 +109,7 @@ const ACTIONS: { id: ActionId; key: string; kinds: readonly MandoKind[]; open: b
   { id: "date", key: "T", kinds: ["ticket"], open: true, why: () => null },
   { id: "move", key: "M", kinds: ["ticket"], open: true, why: () => null },
   { id: "copy", key: "C", kinds: ["ticket", "initiative", "idea"], open: null, why: () => null },
-  { id: "discard", key: "D", kinds: ["ticket", "initiative", "idea"], open: true, danger: true, why: (i, w) => (i.kind === "initiative" && stuckLanded(i).length ? w.why.landedChecks(stuckLanded(i).join(", ")) : null) },
+  { id: "discard", key: "D", kinds: ["ticket", "initiative", "idea"], open: true, danger: true, why: (i, w) => (i.kind === "initiative" && stuckLanded(i).length ? w.why.landedChecks(stuckLanded(i).join(", ")) : i.kind === "idea" && i.promoted_to ? w.why.promoted(i.promoted_to) : null) },
   { id: "reopen", key: "R", kinds: ["ticket", "initiative", "idea"], open: false, why: () => null },
 ];
 

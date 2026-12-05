@@ -239,8 +239,10 @@ export type ClipView = {
   current: boolean; // the cited results are still the behaviour's latest proof
   others: { ok: number; total: number } | null; // «Nada más cambió: N de N»; null when there is nothing to count
 };
-/** A proven behaviour with no clip, and why: no_views, the delivery has no view to photograph. */
-export type ClipMissing = { behaviour_id: string; caption: string; reason: "no_views" };
+/** A proven behaviour with no clip, and why: no_views, the delivery has no view to photograph; real_data, the project
+ * works on real data, so Plania takes no pictures of it; not_taken, Plania could not take the pictures (PLA-I88-9: the
+ * card said nothing at all then). */
+export type ClipMissing = { behaviour_id: string; caption: string; reason: "no_views" | "real_data" | "not_taken" };
 export type ClipsRead = { key: string; on: boolean; clips: ClipView[]; missing: ClipMissing[] };
 
 export const clipFrameUrl = (slug: string, key: string, id: string, n: number, side: "old" | "new") =>
@@ -292,10 +294,11 @@ export async function clipsRead(db: Db, input: { project: string; key: string })
       out.push(view(p.slug, t.key, latest, b.text, isLatestProof(rows, walkOfScenario(walksSaved, latest.scenarioId), latest.oldResultId, latest.newResultId), othersHolding(b.id, approved, list, results, walksSaved)));
       continue;
     }
-    // No clip: say so only when it is for want of a view (a command check is photographed through the delivery's views).
-    if (hasViews) continue;
+    // No clip on a proven behaviour: the card says why (a command check is photographed through the delivery's views).
     const proven = list.filter((s) => s.behaviourId === b.id && proofOf(counting(results.filter((r) => r.scenarioId === s.id), walkOfScenario(walksSaved, s.id))) === "proven");
-    if (proven.length && proven.every((s) => !isWalkCheck(s.check))) missing.push({ behaviour_id: b.id, caption: b.text, reason: "no_views" });
+    if (!proven.length) continue;
+    const reason: ClipMissing["reason"] = realDataOn(p.settings) ? "real_data" : !hasViews && proven.every((s) => !isWalkCheck(s.check)) ? "no_views" : "not_taken";
+    missing.push({ behaviour_id: b.id, caption: b.text, reason });
   }
   return { key: t.key, on: true, clips: out, missing };
 }

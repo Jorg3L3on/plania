@@ -1,6 +1,6 @@
 // PLA-I71-3: Sumar (PLA-IDEA34 board Sumar). The PO's proposal on top (Sí / No por ahora), the role catalog as cards
 // (free, already in, proposed, the owner's own) and «Un puesto nuevo» (two lines on a base role); on the right, who
-// joins: who it reports to, its motor, the skills it brings, and that it arrives paused. At most eight seats.
+// joins: who it reports to, its motor, the skills it brings, and that it arrives paused. No seat cap (PLA-I88-12).
 import { useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -78,7 +78,6 @@ export const SumarPage = ({ p, back }: { p: OrgProject; back: string }) => {
       refresh();
     },
   });
-  const full = p.team.length >= 8;
   const card = (x: PuestoView) => {
     const prop = proposals.find((pr) => pr.role === x.slug);
     const tag = prop ? w.proposed : x.taken ? w.taken : x.origin === "owner" ? w.yours : w.free;
@@ -115,7 +114,7 @@ export const SumarPage = ({ p, back }: { p: OrgProject; back: string }) => {
               {w.quoted(pr.reason)} {w.proposalNote}
             </span>
           </span>
-          <Btn kind="secondary" className="sum-prop-yes" disabled={decide.isPending || full} onClick={() => onceDecide(() => decide.mutateAsync({ id: pr.id, accept: true }))} data-control="propuesta-si">
+          <Btn kind="secondary" className="sum-prop-yes" disabled={decide.isPending} onClick={() => onceDecide(() => decide.mutateAsync({ id: pr.id, accept: true }))} data-control="propuesta-si">
             {w.yes(title)}
           </Btn>
           <Btn kind="quiet" disabled={decide.isPending} onClick={() => onceDecide(() => decide.mutateAsync({ id: pr.id, accept: false }))} data-control="propuesta-no">
@@ -220,9 +219,9 @@ export const SumarPage = ({ p, back }: { p: OrgProject; back: string }) => {
                 </span>
                 <p className="cor-cap">{w.arrivesPaused}</p>
                 <p className="cor-cap" role="status">
-                  {add.isError ? <span className="cor-state bad">{errText(add.error)}</span> : done ? w.added(done) : full ? w.full : ""}
+                  {add.isError ? <span className="cor-state bad">{errText(add.error)}</span> : done ? w.added(done) : ""}
                 </p>
-                <Btn kind="primary" disabled={full || chosen.taken || add.isPending} onClick={() => onceAdd(() => add.mutateAsync())} data-control="sumar-rol">
+                <Btn kind="primary" disabled={chosen.taken || add.isPending} onClick={() => onceAdd(() => add.mutateAsync())} data-control="sumar-rol">
                   {add.isPending ? w.adding : w.add(roleTitle(chosen))}
                 </Btn>
                 {chosen.origin === "owner" &&

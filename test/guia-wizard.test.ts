@@ -309,3 +309,20 @@ test("wizard polish: a passed step with something missing stays orange; options 
   assert.match(src, /a\.codigo === o\.key \? "border-foreground\/70[^"]*" : a\.codigo \? "text-muted-foreground/);
   assert.match(src, /\[&>\[data-slot=dialog-close\]\]:top-\[1\.125rem\]/);
 });
+
+test("PLA-I88-3: step 3 asks for the goal when the project has none; «Enviar tarea» waits for it and saves it first", async () => {
+  const { puedeEnviar } = await import("../ui/src/lib/primera-entrega.js");
+  assert.equal(puedeEnviar({ sin_meta: true }, "Un documento", ""), false, "no goal typed: the send waits");
+  assert.equal(puedeEnviar({ sin_meta: true }, "Un documento", "Lanzar la beta"), true);
+  assert.equal(puedeEnviar({ sin_meta: false }, "Un documento", ""), true, "a project with a goal is not asked");
+  assert.equal(puedeEnviar({}, "Un documento", ""), true, "an older server: as before");
+  assert.equal(puedeEnviar({ sin_meta: true }, " ", "Meta"), false);
+  const w = primeraEntregaWords("es").asistente;
+  assert.equal(w.metaTitulo, "La meta del proyecto");
+  const src = readFileSync(new URL("../ui/src/components/home/guia-wizard.tsx", import.meta.url), "utf8");
+  const paso = src.slice(src.indexOf("function PasoIniciar"), src.indexOf("export function GuiaWizard"));
+  assert.match(paso, /\{r\.sin_meta && \(\s*<div className="grid gap-1\.5" data-pide-meta>/);
+  assert.match(src, /disabled: busy \|\| !puedeEnviar\(r, pedido, meta\), control: "guia-pedir"/);
+  // Saved through the Panel's route, before the task goes out.
+  assert.match(src, /if \(r\.sin_meta\) await api\.createGoal\(\{ project: slug, title: meta\.trim\(\)[^\n]*\n[\s\S]*?return api\.askProject\(slug/);
+});

@@ -12,6 +12,7 @@ import type { Decision, OrgMember, OrgProject, ProjectTicket } from "./api";
 import type { StreamSummary, StreamTask } from "./types";
 import { pending } from "./v2";
 import { seatName } from "./corriente";
+import { doingWords } from "./cosas";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 export const COLUMNS = ["idea", "investigacion", "diseno", "plan", "lista", "construccion", "revision"] as const;
@@ -101,7 +102,8 @@ const GREY_ETAPAS = new Set(["en_espera", "bloqueado", "integrado", "en_qa"]);
 export const CLOSED = new Set(["Done", "Released", "Merged", "Won't do", "Cancelled"]);
 
 export type Work = { key: string; title: string; grey: boolean };
-export type LaneAgent = { agent: string; seat: string; key: string | null; doing: string; col: Column };
+// activity (PLA-I88-8): what the run is doing now (tests, the PR…), when the step's stage says it; else null.
+export type LaneAgent = { agent: string; seat: string; key: string | null; doing: string; col: Column; activity: string | null };
 export type LaneYou = { decision: Decision; col: Column; verb: string };
 export type Lane = {
   slug: string;
@@ -160,6 +162,7 @@ export function laneOf(p: OrgProject, summary: StreamSummary | undefined, decisi
   }
   // Pasos: the board's stage when the company read has it, else the status.
   const board = ticketsOf(p);
+  const activity = new Map(board.flatMap((t) => (t.etapa.doing ? [[t.key, doingWords(t.etapa.doing, language)] as const] : [])));
   if (board.length) {
     for (const t of board) {
       const col = ETAPA_COL[t.etapa.etapa];
@@ -184,7 +187,7 @@ export function laneOf(p: OrgProject, summary: StreamSummary | undefined, decisi
         .map((m) => {
           const key = m.now?.ticket ?? null;
           const col: Column = (key ? where.get(key) : undefined) ?? ROLE_COL[m.role] ?? "construccion";
-          return { agent: m.agent, seat: seatName(m.role), key, doing: m.now?.title ?? "", col };
+          return { agent: m.agent, seat: seatName(m.role), key, doing: m.now?.title ?? "", col, activity: (key && activity.get(key)) || null };
         })
     : [];
   const you: LaneYou[] = decisions

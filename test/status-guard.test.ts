@@ -27,7 +27,7 @@ const ALLOW: Record<string, number> = {
   "src/api/company-oficio.ts": 7,
   "src/api/company-orders.ts": 16,
   "src/api/company-org.ts": 7,
-  "src/api/company-pedido.ts": 6,
+  "src/api/company-pedido.ts": 5,
   "src/api/company-pedidos.ts": 1,
   "src/api/cronometro.ts": 13,
   "src/api/etapa.ts": 28,

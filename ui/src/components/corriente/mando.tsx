@@ -43,6 +43,7 @@ const toItem = (t: TaskDetail, kids: TaskDetail[]): MandoItem => ({
   due_on: (t as TaskDetail & { due_on?: string | null }).due_on ?? null,
   parent_key: t.parent_key,
   waits: t.blocked_by.flatMap((b) => (b.type === "task" ? [b.task] : [])),
+  promoted_to: t.promoted_to ?? null,
   ...(t.kind === "initiative" ? { children: kids.map((x) => ({ key: x.key, status: x.status, open_checks: x.checks.filter((c) => !c.done && !c.waived).length })) } : {}),
 });
 
