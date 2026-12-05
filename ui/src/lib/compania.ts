@@ -347,10 +347,10 @@ export function ceoRedirect(search: string): string | null {
   if (sheet?.kind === "equipo") return "/machine";
   return null;
 }
-// Old routes (PLA-I30-2). /goals scrolls to the team cards; /equipo goes to Máquina, where the plumbing lives (PLA-I33).
+// Old routes (PLA-I30-2). /goals opens Metas (ADR 0022); /equipo goes to Máquina, where the plumbing lives (PLA-I33).
 export const LEGACY_REDIRECTS: Record<string, string> = {
   "/ahora": "/ceo",
-  "/goals": "/ceo#proyectos",
+  "/goals": "/ceo?v=metas",
   "/equipo": "/machine",
 };
 
