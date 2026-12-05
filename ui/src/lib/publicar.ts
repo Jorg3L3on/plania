@@ -81,6 +81,11 @@ export function publishRows(
   return { n: reviewed.length + unseen.length, shown: [...reviewed.slice(0, cap), ...unseen], more: Math.max(0, reviewed.length - cap), unreviewed: unseen.length };
 }
 
+/** PLA-272: from the release plan itself (Bandeja's Lanzar reads it, not the decision): the changes no ticket above
+ * says, reviewed when some Plania task owns them. The same rule as the server's releaseExtra. */
+export const releaseExtraOf = (plan: { changes?: { title: string; ticket: string | null; listed: boolean }[] | null }): { title: string; reviewed: boolean }[] =>
+  (plan.changes ?? []).filter((c) => !c.listed).map((c) => ({ title: c.title, reviewed: c.ticket !== null }));
+
 /** The release carries migrations and nobody is named to migrate production: Publicar waits. */
 export const prodWaits = (r: { migrations?: string[]; prod_migrations?: ProdMigrations | null } | null | undefined): boolean =>
   !!r?.migrations?.length && !r.prod_migrations;

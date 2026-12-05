@@ -186,6 +186,8 @@ export type ReleasePlan = {
   ship: { ready: boolean; reason: ShipBlock | null };
   // PLA-I78-6: open critical/high security alerts (null: none, off or unread). Publicar warns and asks.
   alerts?: { critical: number; high: number; url: string } | null;
+  // PLA-272: every change ahead; ticket null: no Plania task owns it. listed: the tickets above say it.
+  changes?: { pr: number | null; title: string; commits: string[]; ticket: string | null; listed: boolean }[] | null;
 };
 
 export type ShipBlock = "mode_command" | "no_repo" | "no_github_data" | "nothing_to_ship" | "before_steps" | "open_checks" | "merged";

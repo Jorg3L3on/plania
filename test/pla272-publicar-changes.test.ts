@@ -16,7 +16,8 @@ const { findProject, findTask } = await import("../src/mcp/queries.js");
 const { pollGithubProject } = await import("../src/jobs/github.js");
 const { compareChanges, releasePlan } = await import("../src/mcp/release-plan.js");
 const { decisionsRead, releaseExtra } = await import("../src/api/company-decisions.js");
-const { publishRows } = (await import(new URL("../ui/src/lib/publicar.ts", import.meta.url).href)) as {
+const { publishRows, releaseExtraOf } = (await import(new URL("../ui/src/lib/publicar.ts", import.meta.url).href)) as {
+  releaseExtraOf: (plan: { changes?: { title: string; ticket: string | null; listed: boolean }[] | null }) => { title: string; reviewed: boolean }[];
   publishRows: (r: { tickets: { key: string; title: string }[]; extra?: { title: string; reviewed: boolean }[] }, cap?: number) => { n: number; shown: { id: string; title: string; reviewed: boolean }[]; more: number; unreviewed: number };
 };
 const { HOJAS_WORDS } = (await import(new URL("../ui/src/lib/hojas-words.ts", import.meta.url).href)) as {
@@ -106,6 +107,16 @@ describe("PLA-272: the sheet's list and count", () => {
     assert.match(sheet, /\(rows\.unreviewed > 0 && !unreviewedSeen\)/);
     assert.match(sheet, /const n = rows\.n;/);
   });
+
+  test("Bandeja's Lanzar ships the same release: it lists the unreviewed changes and asks the same «Lo vi»", () => {
+    const step = readFileSync(new URL("../ui/src/components/release-step.tsx", import.meta.url), "utf8");
+    assert.match(step, /const extra = releaseExtraOf\(plan\);/);
+    assert.match(step, /\(rows\.unreviewed > 0 && !unreviewedSeen\)/);
+    assert.match(step, /hw\.unreviewedMark/);
+    assert.match(step, /hw\.unreviewedOk\(rows\.unreviewed\)/);
+    assert.doesNotMatch(step, /sin pasar por Plania|Sin revisar en Plania/, "the words live once, in hojas-words");
+    assert.deepEqual(releaseExtraOf({ changes: null }), []);
+  });
 });
 
 describe("PLA-272: the release read", () => {
@@ -170,6 +181,8 @@ describe("PLA-272: the release read", () => {
       { title: "A change from elsewhere", reviewed: false },
       { title: "Another change from elsewhere", reviewed: false },
     ]);
+    assert.deepEqual(releaseExtraOf(plan), releaseExtra(plan), "Lanzar reads the plan with the server's rule");
+    assert.equal(publishRows({ tickets: plan.tickets, extra: releaseExtraOf(plan) }, Infinity).unreviewed, 2);
   });
 
   test("the Publicar decision counts 3 changes and carries the 2 unreviewed ones", async () => {
