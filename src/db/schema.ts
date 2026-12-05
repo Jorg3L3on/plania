@@ -729,7 +729,8 @@ export const writeRequests = pgTable(
     response: jsonb("response").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.projectId, t.requestId] })],
+  // PLA-I87-1: the leases job trims rows older than 30 days by created_at.
+  (t) => [primaryKey({ columns: [t.projectId, t.requestId] }), index("write_requests_created_at_idx").on(t.createdAt)],
 );
 
 // v2: append-only audit trail. Every mutation writes one or more rows in the same transaction.

@@ -49,7 +49,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
@@ -1639,7 +1639,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     sealedKind && scenarios
       ? macWall({ kind: sealedKind, slug: project.slug, root: scenarios, checkout, siblings: scenarioSiblings(scenarios, project.slug), worktreesRoot: root, shim: HEAVY_SHIM, self, others: (deps.planiaPlaces ?? planiaPlaces)({ checkout, worktreesRoot: root, env }) })
       : null;
-  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny]), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
+  // PLA-I87-6: no reading the owner's personal folders, unless the project's repo or the run's copy lives in one.
+  const personal = personalRulesFor(home(env), [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
+  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny], personal), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
   if (sealedKind) {
     await db
       .insert(events)
