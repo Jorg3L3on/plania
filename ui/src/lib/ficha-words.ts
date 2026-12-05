@@ -241,6 +241,9 @@ export const FICHA_WORDS = defineWords({
     theFicha: "la ficha",
     reading: "Leyendo la ficha",
     bornFrom: "nació de",
+    // PLA-I88-4: the ficha opened through a promoted idea's own address.
+    became: (idea: string, initiative: string) => `Abriste la idea ${idea}: pasó a ser esta iniciativa, ${initiative}.`,
+    readIdea: "Ver lo que se escribió de la idea",
     unseen: (n: number) => `· ${n} ${n === 1 ? "entrega sin ver" : "entregas sin ver"}`,
     save: "Guardar",
     discard: "Descartar",
@@ -472,6 +475,8 @@ export const FICHA_WORDS = defineWords({
     theFicha: "the card",
     reading: "Reading the card",
     bornFrom: "born from",
+    became: (idea: string, initiative: string) => `You opened the idea ${idea}: it became this initiative, ${initiative}.`,
+    readIdea: "See what was written for the idea",
     unseen: (n: number) => `· ${n} ${n === 1 ? "unseen delivery" : "unseen deliveries"}`,
     save: "Save",
     discard: "Discard",

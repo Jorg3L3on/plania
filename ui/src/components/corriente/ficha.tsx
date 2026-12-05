@@ -56,6 +56,10 @@ const Md = ({ children }: { children: string }) => (
   </div>
 );
 
+/** PLA-I88-4: opened through a promoted idea's own address (an old link, a note), the ficha shows the initiative it
+ *  became; this line says so. Opened through the initiative's key, or an idea not promoted: nothing. */
+export const becameLine = (d: Pick<IdeaDetail, "key" | "kind" | "built">): string | null => (d.built && d.kind !== "initiative" && d.key !== d.built.key ? say().became(d.key, d.built.key) : null);
+
 /** What it is, in the head: an initiative once built, his own request, or an idea. */
 export const kindWord = (d: Pick<IdeaDetail, "pedido" | "kind" | "built">) => (d.built || d.kind === "initiative" ? say().kindInitiative : d.pedido ? say().kindPedido : say().kindIdea);
 /** The stop the ficha opens on: the building once it is built, else the newest delivery not seen, else where it is. */
@@ -1247,6 +1251,14 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
           {w.close}
         </Btn>
       </div>
+      {becameLine(d) && (
+        <p className="cor-text" data-idea-promovida={d.key}>
+          {becameLine(d)}{" "}
+          <Btn kind="quiet" small onClick={() => set({ sel: "entendido", sub: "entrega" })} data-control="ficha-ver-idea">
+            {w.readIdea}
+          </Btn>
+        </p>
+      )}
       <Rio d={d} m={m} ui={ui} set={set} stuck={stuckOf(p, d)} />
       <div className="cor-ficha-entrega" id={`ficha-panel-${d.key}`} role="tabpanel" aria-labelledby={`ficha-tab-${d.key}-${ui.sel}`} tabIndex={0} data-panel={ui.sub === "entrega" ? ui.sel : ui.sub}>
         {/* PLA-63: the bar below asks it (two lines); the panel repeats it only when it is too long for the bar. */}
