@@ -399,7 +399,7 @@
 .cam-seg > i:nth-child(2) { animation-delay: -1.6s; }
 .cam-seg > i:nth-child(3) { animation-delay: -3.2s; }
 @keyframes cam-live-flow { from { left: 0; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } to { left: calc(100% - 8px); opacity: 0; } }
-.cam-seg > b { position: absolute; left: 50%; top: -10px; margin-left: -9px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #1d0d12; border: 1px solid rgba(255, 122, 122, 0.6); color: var(--cor-red); font: 700 10px/1 var(--cor-sans); }
+.cam-seg > b { position: absolute; left: 50%; top: -10px; margin-left: -9px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: #1d0d12; border: 1px solid rgba(255, 122, 122, 0.6); color: var(--cor-red); font: 700 11.5px/1 var(--cor-sans); }
 .cam-live-stop { position: relative; z-index: 1; min-width: 0; }
 .cam-live-stop > a, .cam-live-stop > span { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 0 4px 4px; border-radius: 12px; color: var(--cor-text); text-decoration: none; min-width: 0; }
 .cam-live-stop > a:hover .cam-live-o { transform: scale(1.06); }
