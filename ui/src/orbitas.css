@@ -108,19 +108,13 @@
 .ob-names[aria-pressed="true"] i { background: var(--cor-violet); }
 .ob-names[aria-pressed="true"] i::after { transform: translateX(10px); }
 
-/* a «Te toca» row lit from its glyph, or pointed at */
-.ob-card.toca li { border-radius: 8px; transition: background 0.2s ease, box-shadow 0.2s ease; }
-.ob-card.toca li.hot { background: rgba(255, 180, 84, 0.1); box-shadow: 0 0 0 6px rgba(255, 180, 84, 0.1); }
-.ob-card.toca li.hot .ob-tt b { color: var(--cor-amber); }
 
 @media (prefers-reduced-motion: reduce) {
   .ob-sys *, .ob-sys, .ob-sys *::after, .ob-sys *::before { animation: none !important; transition: none !important; }
   .ob-howto, .ob-gl.peek { animation: none; }
-  .ob-card.toca li { transition: none; }
 }
 
 /* ---- the column (components/orbitas/columna.tsx) */
-.ob-col { display: flex; flex-direction: column; gap: 12px; width: 400px; flex: none; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
 .ob-card { margin: 0; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; border-radius: 18px; border: 1px solid var(--cor-line); background: linear-gradient(180deg, rgba(22, 20, 32, 0.82), rgba(12, 12, 16, 0.82)); backdrop-filter: blur(14px); box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.8); }
 .ob-card header, .ob-card footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ob-card footer { border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 8px; }
@@ -130,15 +124,6 @@
 .ob-eye.amber { color: var(--cor-amber); }
 .ob-eye.green { color: var(--cor-green); }
 .ob-eye.dim { color: var(--cor-muted); }
-.ob-card.toca { border-color: rgba(255, 180, 84, 0.35); background: linear-gradient(180deg, rgba(48, 32, 10, 0.85), rgba(18, 13, 8, 0.85)); }
-.ob-card.toca ul { display: flex; flex-direction: column; gap: 10px; }
-.ob-card.toca li { display: flex; align-items: center; gap: 12px; }
-.ob-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ob-tt b { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ob-tt span { font-size: 13px; color: #d4c4a2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
-.ob-tt:focus-visible { outline: 2px solid var(--cor-amber); outline-offset: 4px; border-radius: 6px; }
-.ob-more { align-self: flex-start; font-size: 13px; color: var(--cor-amber); text-decoration: none; }
-.ob-more:hover { text-decoration: underline; }
 .ob-card.hint { font-size: 13.5px; color: var(--cor-muted); }
 .ob-chip { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
 .ob-title { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
@@ -161,25 +146,8 @@
 .ob-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ob-panel .cor-pedir { padding: 10px 32px 12px; }
 .ob-main { position: relative; flex: 1; min-height: 0; display: flex; padding: 12px 24px 6px; }
-/* a phone: the sentence, the column, every thing under its ring */
-.ob-panel.phone .ob-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 18px; }
-.ob-panel.phone .ob-col { width: auto; overflow: visible; }
-.ob-panel.phone .ob-card.toca li { flex-direction: column; align-items: stretch; gap: 8px; }
-.ob-panel.phone .ob-card.toca li > :not(.ob-tt) { align-self: flex-start; }
-.ob-rings { display: flex; flex-direction: column; gap: 14px; }
-.ob-rings section { display: flex; flex-direction: column; gap: 2px; }
-.ob-rings h2 { margin: 0 0 4px; }
-.ob-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 44px; padding: 0 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--cor-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-.ob-row i { width: 9px; height: 9px; border-radius: 50%; }
-.ob-row b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ob-row span { font-size: 12.5px; color: var(--cor-muted); white-space: nowrap; }
-.ob-row[aria-pressed="true"] { border-color: rgba(167, 139, 250, 0.55); background: rgba(139, 92, 246, 0.1); }
-.ob-row:focus-visible { outline: 2px solid var(--cor-violet-2); outline-offset: 2px; }
-@media (max-width: 639px) {
-  .ob-panel.phone .cor-pedir { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom)); z-index: 3; padding: 10px 16px; }
-}
 /* a glyph's target is larger than its drawing (at least 24 px on the page, WCAG 2.5.8) */
-.ob-g::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.ob-g::before { content: ""; position: absolute; inset: calc(-12px * var(--ob-k, 1)); border-radius: 50%; }
 
 /* the picked thing's step under way and the next one (the whole list is in the ficha) */
 .ob-nx { margin: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -208,7 +176,6 @@
 .ob-tool:focus-visible, .ob-zoom button:focus-visible, .ob-pill:focus-visible, .ob-x:focus-visible, .ob-back:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
 .ob-howto { position: absolute; left: 0; top: 42px; width: 300px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--cor-line); background: rgba(14, 13, 20, 0.96); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); animation: ob-peek 0.18s ease-out; }
 .ob-status { flex-basis: 100%; margin: 2px 0 0; max-width: 340px; font-size: 13px; line-height: 1.45; color: var(--cor-body); }
-.ob-panel.phone .ob-status { max-width: none; }
 
 /* «Te toca»: one amber button; pointing at it lights every glyph that waits on the owner */
 .ob-pill { right: 4px; top: 4px; display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px 0 16px; border-radius: 999px; border: 1px solid rgba(255, 180, 84, 0.45); background: linear-gradient(180deg, rgba(58, 38, 10, 0.92), rgba(28, 19, 8, 0.92)); backdrop-filter: blur(12px); color: #ffe2b8; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 10px 30px -10px rgba(255, 170, 60, 0.35); transition: right 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease; animation: ob-pill-in 0.6s 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
@@ -254,4 +221,39 @@
 @media (prefers-reduced-motion: reduce) {
   .ob-cam, .ob-cam .ob-sys, .ob-drawer, .ob-drawer[data-open], .ob-pill, .ob-zoom { transition: none !important; }
   .ob-dbody, .ob-tl li, .ob-pill, .ob-pill i::after { animation: none !important; }
+}
+
+/* PLA-I90-5 polish: the map's edges fade instead of cutting a zoomed system; the page's own aura steps aside for the
+   orbits' glow; an empty project points at Pedir. */
+.ob-view { position: absolute; inset: 0; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent), linear-gradient(180deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent), linear-gradient(180deg, transparent, #000 22px, #000 calc(100% - 22px), transparent); mask-composite: intersect; }
+.cor:has(.ob-panel) > .cor-aura { display: none; }
+.ob-empty { left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 420px; text-align: center; font-size: 14px; line-height: 1.5; color: var(--cor-body); pointer-events: none; }
+.ob-empty i { font-style: normal; color: var(--cor-violet-3); animation: ob-nudge 2.2s ease-in-out infinite; }
+@keyframes ob-nudge { 50% { transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .ob-empty i { animation: none; } }
+
+/* the words of a thing in «Te toca»: its title and what it waits for */
+.ob-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ob-tt b { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.ob-tt span { font-size: 13px; color: #d4c4a2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.ob-tt:focus-visible { outline: 2px solid var(--cor-amber); outline-offset: 4px; border-radius: 6px; }
+
+/* PLA-I90-5: a small window keeps the universe; the drawer rises from the bottom as a sheet over it */
+.ob-box.sheet .ob-drawer { left: 4px; right: 4px; top: auto; bottom: 4px; width: auto; max-height: 64%; border-radius: 20px 20px 16px 16px; transform: translateY(calc(100% + 24px)); box-shadow: 0 -20px 50px -16px rgba(0, 0, 0, 0.85); }
+.ob-box.sheet .ob-drawer[data-open] { transform: none; }
+.ob-box.sheet .ob-drawer::before { content: ""; align-self: center; width: 36px; height: 4px; margin-top: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); }
+.ob-box.sheet.open .ob-pill, .ob-box.sheet.open .ob-zoom { right: 4px; }
+.ob-box.sheet.open .ob-zoom { opacity: 0; pointer-events: none; }
+.ob-box.sheet .ob-tools { max-width: calc(100% - 150px); }
+.ob-box.sheet .ob-howto { width: min(300px, calc(100vw - 40px)); }
+.ob-box.sheet .ob-status { max-width: calc(100vw - 180px); font-size: 12.5px; }
+@media (max-width: 639px) {
+  .ob-main { padding: 8px 10px 4px; }
+  .ob-panel .cor-pedir { padding: 8px 10px 10px; }
+  .ob-tool { min-height: 30px; padding: 0 10px; font-size: 12px; }
+  .ob-pill { min-height: 36px; padding-left: 12px; font-size: 13px; }
+}
+/* A phone's page scrolls and keeps room for the app's tab bar; the Panel's universe fills exactly that room instead. */
+@media (max-width: 639px) {
+  .cor:has(.ob-panel) { height: calc(100svh - var(--cor-shell) - 4.5rem); min-height: 0; overflow: hidden; }
 }

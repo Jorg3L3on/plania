@@ -11,28 +11,11 @@ import { machineWaits } from "@/lib/a-la-vez";
 import type { Tab } from "@/lib/corriente";
 import { cosasOf, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
-import { RINGS, orbitasOf } from "@/lib/orbitas";
+import { orbitasOf } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
-import { Columna, Picked, TocaLista } from "../orbitas/columna";
-import { COLOR, subOf } from "../orbitas/glifo";
+import { Picked, TocaLista } from "../orbitas/columna";
 import { Leyenda, OWNER_HOT, REST_NAMES, STAGE, Sistema, useBox } from "../orbitas/sistema";
 import { useFicha } from "./listas";
-
-/** A window too narrow or too short for the orbits (a phone, a small tablet, a phone on its side): the Panel is the
- *  «Te toca», the card and a list by ring there. */
-export const NARROW = "(max-width: 1023px), (max-height: 599px)";
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const m = window.matchMedia(NARROW);
-    const on = () => setNarrow(m.matches);
-    on();
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return narrow;
-}
 
 export type PanelLinks = {
   /** A door of the project (the list, Hecho, Equipo, Máquinas, Despliegue). */
@@ -57,6 +40,8 @@ const NAMES_KEY = "plania.orbitas.nombres";
 /** The drawer's width and the room it takes from the orbits when it is open, in px. */
 const DRAWER_W = 400;
 const DRAWER_ROOM = DRAWER_W + 24;
+/** Below this width of the map the drawer is a sheet from the bottom. */
+const SHEET_W = 760;
 /** How far the orbits zoom in, and from which zoom every name shows. */
 const Z_MAX = 3;
 const Z_NAMES = 1.5;
@@ -173,7 +158,6 @@ export const Panel = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked]);
 
-  const narrow = useNarrow();
   // The glyph lit by the pointer here or from «Te toca»; and «Nombres», remembered on this device.
   const [hot, setHot] = useState<string | null>(null);
   const [allNames, setAllNames] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(NAMES_KEY) === "1");
@@ -191,9 +175,13 @@ export const Panel = ({
   const [boxEl, boxRef] = useState<HTMLElement | null>(null);
   const box = useBox(boxEl);
   const open = mode !== null;
-  const aw = Math.max(200, box.w - (open ? DRAWER_ROOM : 0));
-  const ah = Math.max(200, box.h);
-  const fit = Math.max(0.4, Math.min((aw - 40) / STAGE.w, (ah - 24) / STAGE.h));
+  // PLA-I90-5: the universe on every window, a phone too (never a list: that is Todo). Where the drawer would leave
+  // the orbits too little room it rises from the bottom as a sheet over them instead.
+  const sheet = box.w > 0 && box.w < SHEET_W;
+  const aw = Math.max(160, box.w - (open && !sheet ? DRAWER_ROOM : 0));
+  const ah = Math.max(160, box.h);
+  const pad = sheet ? 8 : 40;
+  const fit = Math.max(0.3, Math.min((aw - pad) / STAGE.w, (ah - 24) / STAGE.h));
   const geo: Geo = { fit, aw, ah };
   const geoRef = useRef(geo);
   geoRef.current = geo;
@@ -243,7 +231,6 @@ export const Panel = ({
   }, [boxEl]);
   // + and - zoom, 0 shows it all; never while the owner types.
   useEffect(() => {
-    if (narrow) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target instanceof HTMLElement ? e.target : null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
@@ -257,15 +244,39 @@ export const Panel = ({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [narrow]);
-  // A drag on the empty map moves it once zoomed; a click there (no drag) closes the drawer.
+  }, []);
+  // A drag on the empty map moves it once zoomed; two fingers pinch to zoom; a click there (no drag) closes the drawer.
   const drag = useRef<{ x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; z: number } | null>(null);
   const onBg = (t: EventTarget | null) => !(t as HTMLElement | null)?.closest?.(".ob-g, .ob-float");
+  const spread = () => {
+    const [a, b] = [...touches.current.values()];
+    return a && b ? { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 } : null;
+  };
   const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === "touch") {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const sp = spread();
+      if (sp) {
+        pinch.current = { d: sp.d, z: c.z };
+        drag.current = null;
+        return;
+      }
+    }
     if (e.button !== 0 || !onBg(e.target)) return;
     drag.current = { x: e.clientX, y: e.clientY, cx: c.x, cy: c.y, moved: false };
   };
   const onPointerMove = (e: PointerEvent) => {
+    if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pz = pinch.current;
+    const sp = pz && spread();
+    if (pz && sp && boxEl) {
+      const r = boxEl.getBoundingClientRect();
+      goLive();
+      setCam((x) => zoomAt(x, (pz.z * sp.d) / pz.d, sp.mx - r.left, sp.my - r.top, geoRef.current));
+      return;
+    }
     const d = drag.current;
     if (!d) return;
     const dx = e.clientX - d.x;
@@ -278,6 +289,11 @@ export const Panel = ({
     setCam((x) => clampCam({ ...x, x: d.cx + dx, y: d.cy + dy }, geoRef.current));
   };
   const onPointerUp = (e: PointerEvent) => {
+    touches.current.delete(e.pointerId);
+    if (pinch.current) {
+      if (touches.current.size < 2) pinch.current = null;
+      return;
+    }
     const d = drag.current;
     drag.current = null;
     if (d && !d.moved && onBg(e.target) && open) onSelect(null);
@@ -289,7 +305,8 @@ export const Panel = ({
   };
 
   const act = actOf ? (x: Cosa, primary: boolean) => actOf(x, primary && !paused, cosas) : undefined;
-  const status = paused ? w.sub.paused : o.frase.main === "empty" ? w.sub.empty : null;
+  const empty = o.frase.main === "empty";
+  const status = paused ? w.sub.paused : null;
   const waits = paused ? 0 : machineWaits(p.runner);
   const f0 = w.frase(o.frase, p.title);
   // The page's heading, for a screen reader: what the orbits say at a glance.
@@ -299,39 +316,6 @@ export const Panel = ({
     </h1>
   );
 
-  // PLA-I90-4: on a phone the orbits do not fit; the order of the rings does. «Te toca» and the card first, then
-  // every thing listed under its ring, from the centre out.
-  if (narrow)
-    return (
-      <div className="ob-panel phone" role="group" data-panel={p.slug} data-layout="lista" aria-label={w.aria(p.title)}>
-        <div className="ob-scroll">
-          {heading}
-          {status && <p className="ob-status">{status}</p>}
-          {waits > 0 && <p className="ob-status" data-machine>{w.machine(waits, p.runner?.machine?.short ?? null)}</p>}
-          <Columna o={o} selected={selected} onSelect={onSelect} now={now} links={{ open: links.open, todo: links.door("todo") }} actOf={act} hot={hot} onHot={setHot} />
-          <nav className="ob-rings" aria-label={w.system}>
-            {RINGS.map((r) => {
-              const here = o.puntos.filter((x) => x.ring === r).sort((a, b) => a.angle - b.angle);
-              if (!here.length) return null;
-              return (
-                <section key={r} aria-label={w.rings[r]}>
-                  <h2 className="ob-eye dim">{w.rings[r]}</h2>
-                  {here.map((x) => (
-                    <button key={x.id} type="button" className="ob-row" aria-pressed={x.id === selected} onClick={() => onSelect(x.id)} data-id={x.id}>
-                      <i aria-hidden="true" style={{ background: COLOR[x.estado] }} />
-                      <b>{x.folded ? w.more(x.folded.length) : x.title}</b>
-                      <span>{subOf(x, w) || w.estados[x.estado]}</span>
-                    </button>
-                  ))}
-                </section>
-              );
-            })}
-          </nav>
-        </div>
-        {bottom?.(cosas)}
-      </div>
-    );
-
   const picked = selected ? (o.byId.get(selected) ?? null) : null;
   const pct = Math.round(c.z * 100);
   return (
@@ -339,14 +323,18 @@ export const Panel = ({
       <div className="ob-main">
         {heading}
         <div
-          className={["ob-box", open && "open", c.z > 1.001 && "zoomed", live && "live"].filter(Boolean).join(" ")}
+          className={["ob-box", open && "open", sheet && "sheet", c.z > 1.001 && "zoomed", live && "live"].filter(Boolean).join(" ")}
           ref={boxRef}
           data-abiertas={o.counts.total}
           data-zoom={c.z.toFixed(2)}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={() => (drag.current = null)}
+          onPointerCancel={(e) => {
+            drag.current = null;
+            touches.current.delete(e.pointerId);
+            pinch.current = null;
+          }}
           onDoubleClick={onDoubleClick}
         >
           <div className="ob-float ob-tools">
@@ -395,10 +383,18 @@ export const Panel = ({
             </button>
           )}
 
-          <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty}px)` }}>
-            <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} allNames={allNames || c.z >= Z_NAMES} />
+          <div className="ob-view">
+            <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty}px)` }}>
+              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} allNames={allNames || c.z >= Z_NAMES} />
+            </div>
           </div>
 
+          {empty && !paused && (
+            <p className="ob-float ob-empty" data-empty>
+              {w.sub.empty}
+              <i aria-hidden="true">↓</i>
+            </p>
+          )}
           {o.counts.total > 0 && (
             <div className="ob-float ob-zoom" role="group" aria-label={w.zoomHint}>
               <button type="button" onClick={() => zoomBy(1 / 1.4)} disabled={c.z < 1.001} aria-label={w.zoomOut} title={w.zoomOut} data-control="orbitas-alejar">
@@ -413,7 +409,7 @@ export const Panel = ({
             </div>
           )}
 
-          <aside id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={{ width: DRAWER_W }}>
+          <aside id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={sheet ? undefined : { width: DRAWER_W }}>
             <header className="ob-dh">
               {mode === "toca" ? (
                 <h2 className="ob-eye amber">{w.toca(o.toca.length)}</h2>
@@ -432,7 +428,7 @@ export const Panel = ({
               {mode === "toca" ? (
                 <TocaLista o={o} now={now} onSelect={onSelect} actOf={act} hot={hot} onHot={setHot} />
               ) : picked ? (
-                <Picked p={picked} o={o} now={now} tocaRows={0} links={{ open: links.open, todo: links.door("todo") }} actOf={act} onSelect={onSelect} />
+                <Picked p={picked} o={o} now={now} links={{ open: links.open, todo: links.door("todo") }} actOf={act} onSelect={onSelect} />
               ) : null}
             </div>
           </aside>

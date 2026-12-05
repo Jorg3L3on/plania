@@ -1,6 +1,6 @@
-// PLA-I90-3 (PLA-IDEA42): the column beside the Panel's orbits. «Te toca» only when something waits on the owner, one
-// row per thing with its own lever (the list's Palanca, so every button is a call that already exists); the thing
-// picked on the orbits with its steps and its lever (on a phone; the Panel's drawer reuses both parts). Plain words: no keys, no agent names.
+// PLA-I90-3/5 (PLA-IDEA42): what the Panel's drawer shows. «Te toca»: every thing that waits on the owner, one card
+// each with its own lever (the list's Palanca, so every button is a call that already exists); and the thing picked on
+// the orbits with its steps and its lever. Plain words: no keys, no agent names.
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import type { Cosa } from "@/lib/cosas";
@@ -11,74 +11,12 @@ import { words } from "@/lib/i18n";
 import { ago } from "@/lib/time";
 import { COLOR } from "./glifo";
 
-/** Te toca shows this many rows; the rest open in the list. */
-export const TOCA_ROWS = 3;
-
 export type ColumnaLinks = {
   /** Where a thing opens (its ficha), coming back to the Panel. */
   open: (c: Cosa) => string;
-  /** The list (Todo), for «Te toca» past its rows. */
+  /** The list (Todo). */
   todo: string;
 };
-
-export function Columna({
-  o,
-  selected,
-  onSelect,
-  now,
-  links,
-  actOf,
-  hot = null,
-  onHot,
-  tocaRows = TOCA_ROWS,
-}: {
-  o: Orbitas;
-  selected: string | null;
-  onSelect: (id: string) => void;
-  now: number;
-  links: ColumnaLinks;
-  /** A thing's lever (components/corriente/palanca.tsx). `primary`: the screen's one filled button. */
-  actOf?: (c: Cosa, primary: boolean) => ReactNode;
-  /** The glyph lit on the orbits; pointing at a row lights its glyph. */
-  hot?: string | null;
-  onHot?: (id: string | null) => void;
-  /** How many «Te toca» rows fit (fewer on a short window); the rest open in the list. */
-  tocaRows?: number;
-}) {
-  const w = words(ORBITAS);
-  const p = selected ? (o.byId.get(selected) ?? null) : null;
-  const rows = o.toca.slice(0, tocaRows);
-  return (
-    <aside className="ob-col">
-      {o.toca.length > 0 && (
-        <section className="ob-card toca" aria-labelledby="ob-toca-h">
-          <header>
-            <h2 id="ob-toca-h" className="ob-eye amber">{w.toca(o.toca.length)}</h2>
-            {o.toca[0]?.since && <span className="ob-eye dim">{w.since(ago(o.toca[0].since, now))}</span>}
-          </header>
-          <ul>
-            {rows.map((c, i) => (
-              <li key={`${c.key}-${i}`} className={hot && drawnOf(o, c) === hot ? "hot" : undefined} onMouseEnter={() => onHot?.(drawnOf(o, c))} onMouseLeave={() => onHot?.(null)}>
-                <button type="button" className="ob-tt" onClick={() => onSelect(idOf(o, c))} onFocus={() => onHot?.(drawnOf(o, c))} onBlur={() => onHot?.(null)}>
-                  <b>{c.title}</b>
-                  <span>{c.espera}</span>
-                </button>
-                {actOf?.(c, i === 0)}
-              </li>
-            ))}
-          </ul>
-          {o.toca.length > tocaRows && (
-            <Link className="ob-more" to={links.todo}>
-              {w.tocaMore(o.toca.length - tocaRows)}
-            </Link>
-          )}
-        </section>
-      )}
-
-      {p ? <Picked p={p} now={now} links={links} actOf={actOf} onSelect={onSelect} o={o} tocaRows={tocaRows} /> : o.counts.total > 0 && <p className="ob-card hint">{w.nothingSel}</p>}
-    </aside>
-  );
-}
 
 /** PLA-I90-5: «Te toca» in the Panel's drawer: every thing that waits on the owner, one card each, its title and what
  *  it waits for in full, its lever under them so no title is cut to make room for the buttons. */
@@ -125,7 +63,7 @@ export function TocaLista({
 const drawnOf = (o: Orbitas, c: Cosa): string | null => o.puntos.find((p) => p.cosa === c || p.folded?.includes(c))?.id ?? null;
 const idOf = (o: Orbitas, c: Cosa): string => [...o.byId.values()].find((p) => p.cosa === c)?.id ?? c.key;
 
-export function Picked({ p, o, now, links, actOf, onSelect, tocaRows }: { p: Punto; o: Orbitas; now: number; tocaRows: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
+export function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orbitas; now: number; links: ColumnaLinks; actOf?: (c: Cosa, primary: boolean) => ReactNode; onSelect: (id: string) => void }) {
   const w = words(ORBITAS);
   const c = p.cosa;
   const color = COLOR[p.estado];
@@ -156,9 +94,8 @@ export function Picked({ p, o, now, links, actOf, onSelect, tocaRows }: { p: Pun
   // The step under way and the one after it; the whole list is in the ficha.
   const nowStep = p.pasos.find((x) => x.s === "now") ?? null;
   const nextStep = p.pasos.find((x) => x.s === "next") ?? null;
-  // An owner thing already shows its lever in «Te toca»; the card repeats it only for one past those rows.
-  const shownAbove = o.toca.slice(0, tocaRows).includes(c);
-  const lever = c.palanca && (p.estado === "stopped" || (p.estado === "owner" && !shownAbove)) ? actOf?.(c, false) : null;
+  // What waits on the owner or is stopped carries its lever in the card.
+  const lever = c.palanca && (p.estado === "stopped" || p.estado === "owner") ? actOf?.(c, false) : null;
   return (
     <section className="ob-card pick" aria-labelledby="ob-pick-h">
       <header>

@@ -111,10 +111,32 @@ export function useBox(el: HTMLElement | null): { w: number; h: number } {
 
 /** Where a ring's name sits: at the bottom of the ring, or the nearest place beside it that no glyph covers. */
 export function ringNameAt(o: Orbitas, ring: Punto["ring"], k = 1): number {
-  const here = o.puntos.filter((p) => p.ring === ring);
+  // PLA-I90-5: clear of every glyph, not only its own ring's (a crowded inner ring reached over the chip). Near the
+  // bottom first; when no place is free, the one with the most room.
   const half = 46 * Math.min(k, 1.6) + 8;
-  const free = (a: number) => here.every((p) => Math.abs((((p.angle - a) % 360) + 540) % 360 - 180) * (Math.PI / 180) * RADIUS[ring] > p.size / 2 + half);
-  return [180, 200, 160, 220, 140, 240, 120].find(free) ?? 180;
+  const tall = 12 * Math.min(k, 1.6) + 4;
+  const r = RADIUS[ring];
+  const room = (a: number) => {
+    const [x, y] = at(r, a);
+    return Math.min(
+      Infinity,
+      ...o.puntos.map((p) => {
+        const [px, py] = placeOf(p);
+        const dx = Math.max(0, Math.abs(px - x) - half);
+        const dy = Math.max(0, Math.abs(py - y) - tall);
+        return Math.hypot(dx, dy) - p.size / 2;
+      }),
+    );
+  };
+  const tries = Array.from({ length: 19 }, (_, i) => 180 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 10);
+  let best = 180;
+  let bestRoom = -Infinity;
+  for (const a of tries) {
+    const m = room(a);
+    if (m > 6) return a;
+    if (m > bestRoom) [best, bestRoom] = [a, m];
+  }
+  return best;
 }
 
 /** The comet tail behind a glyph, in three fading parts, ending short of the glyph. */
@@ -215,7 +237,8 @@ export function Sistema({
         const [x, y] = placeOf(p);
         // The picked thing always says its name: floating above the rest when it found no free room.
         const isHot = p.id === hot || (allOwner && p.estado === "owner");
-        const float = (isHot || p.id === selected) && !named.has(p.id);
+        // Lit from «Te toca» (all of them at once) they only glow; a name floats for the one pointed at or picked.
+        const float = (p.id === hot || p.id === selected) && !named.has(p.id);
         const label = float ? peekOf(p, k) : (named.get(p.id) ?? null);
         return (
           <Glifo
