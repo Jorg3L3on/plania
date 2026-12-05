@@ -1228,10 +1228,12 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
             {w.note}
           </Btn>
         )}
-        {isOpen(d) && d.pedido && (
+        {/* PLA-I88-1: Descartar closes any open idea, an agent's too; Guardar stays on his own requests (the shelf
+            lists only those). A promoted idea is not open here: its initiative carries the buttons. */}
+        {isOpen(d) && (
           <>
             {/* Restaurar a saved one is «Ahora»'s button. */}
-            {!d.guardada && (
+            {d.pedido && !d.guardada && (
               <Btn kind="quiet" small disabled={busy("guardar") || d.state === "valvula"} onClick={() => acts.pedido(p.slug, d.key, "guardar")} data-control="ficha-guardar">
                 {w.save}
               </Btn>

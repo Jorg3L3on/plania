@@ -87,7 +87,7 @@ export const PEDIDO_WORDS = defineWords({
     woke: "La despertaste.",
     notFound: "Ese pedido no está en este proyecto.",
     closed: "Ese pedido ya está cerrado.",
-    promotedRefusal: (k: string) => `Ya pasó la válvula: es ${k}.`,
+    promotedRefusal: (k: string) => `Esta idea ya pasó a ser ${k}: ciérrala desde ahí.`,
     alreadySaved: "Ya está en Guardadas.",
     notSaved: "No está en Guardadas.",
     droppedNote: (reason: string) => `Descartada ${ownerEs("por")} desde Compañía${reason ? `: ${reason}` : "."}`,
@@ -128,7 +128,7 @@ export const PEDIDO_WORDS = defineWords({
     woke: "You woke it.",
     notFound: "That request is not in this project.",
     closed: "That request is already closed.",
-    promotedRefusal: (k: string) => `It already passed the valve: it is ${k}.`,
+    promotedRefusal: (k: string) => `This idea already became ${k}: close it from there.`,
     alreadySaved: "It is already in Guardadas.",
     notSaved: "It is not in Guardadas.",
     droppedNote: (reason: string) => `Dropped by ${ownerName("en")} from Compañía${reason ? `: ${reason}` : "."}`,
@@ -304,12 +304,15 @@ export async function trailOf(db: Db, t: Task): Promise<TrailItem[]> {
   return out;
 }
 
-// A request of the owner's in this project: an idea with origin owner.
-async function ideaOf(db: Db, slug: string, key: string): Promise<{ project: { id: string; slug: string }; t: Task } | Refusal> {
+// A request of the owner's in this project: an idea with origin owner. PLA-I88-1: Descartar takes any idea of the
+// project (anyOrigin): ideas an agent made (PO, Asistente, create_task) have no origin and could not be closed from
+// anywhere. Guardar / Restaurar stay the owner's (the shelf lists only his requests), and so does Constrúyelo
+// (an agent's idea is promoted by the PO without an order: writes.ts PEDIDO_SIN_ORDEN reads origin owner).
+async function ideaOf(db: Db, slug: string, key: string, anyOrigin = false): Promise<{ project: { id: string; slug: string }; t: Task } | Refusal> {
   const [p] = await db.select({ id: projects.id, slug: projects.slug }).from(projects).where(eq(projects.slug, slug)).limit(1);
   if (!p) return { error: "PROJECT_NOT_FOUND", status: 404, hint: "no such project" };
   const [t] = await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
-  if (!t || t.kind !== "idea" || t.origin !== "owner") return { error: "PEDIDO_NOT_FOUND", status: 404, hint: say(PEDIDO_WORDS).notFound };
+  if (!t || t.kind !== "idea" || (!anyOrigin && t.origin !== "owner")) return { error: "PEDIDO_NOT_FOUND", status: 404, hint: say(PEDIDO_WORDS).notFound };
   return { project: p, t };
 }
 const open = (t: Task): Refusal | null => (t.status !== "Open" ? { error: "PEDIDO_CLOSED", status: 409, hint: say(PEDIDO_WORDS).closed } : t.promotedTo ? { error: "PEDIDO_PROMOTED", status: 409, hint: say(PEDIDO_WORDS).promotedRefusal(t.promotedTo) } : null);
@@ -352,7 +355,7 @@ export const guardarPedido = (db: Db, slug: string, key: string) => mark(db, slu
 export const restaurarPedido = (db: Db, slug: string, key: string) => mark(db, slug, key, RESTAURADA, (g) => (!g ? { error: "NOT_SAVED", status: 409, hint: say(PEDIDO_WORDS).notSaved } : null));
 
 export async function descartarPedido(db: Db, slug: string, key: string, reason?: string): Promise<{ key: string; status: "Won't do" } | Refusal> {
-  const found = await ideaOf(db, slug, key);
+  const found = await ideaOf(db, slug, key, true);
   if ("error" in found) return found;
   const closed = open(found.t);
   if (closed) return closed;

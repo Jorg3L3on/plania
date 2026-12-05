@@ -164,3 +164,9 @@ test("a step waits on any other open step or initiative, never itself or its own
   assert.equal(m.keyOf(item({}), "m", "es")?.id, "move");
   assert.equal(m.keyOf(item({ kind: "initiative", status: "Active" }), "m", "es"), null, "an initiative does not move");
 });
+
+test("PLA-I88-1: a promoted idea's Descartar says what it became; an open idea of any origin can be discarded", () => {
+  assert.equal(why(item({ kind: "idea", status: "Open" }), "discard"), null);
+  assert.equal(why(item({ kind: "idea", status: "Open", promoted_to: "X-I9" }), "discard"), "Esta idea ya pasó a ser X-I9: ciérrala desde ahí.");
+  assert.equal(m.bulkWhy(item({ kind: "idea", status: "Open", promoted_to: "X-I9" }), "discard", "es"), w.why.promoted("X-I9"));
+});
