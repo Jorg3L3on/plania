@@ -82,11 +82,11 @@ comparison.
 The «before» is `pnpm baseline --database plania` on the owner's real database; the «after» is the same command now
 that Plania 2 is live. Both are the owner's runs: an agent never reads the `plania` database.
 
-Not taken yet. `pnpm baseline --database plania` (docs/developers.md, «The baseline») was not run on the real database
-before Cimientos merged, so there is no «before» on PLA-I83-3. The script reads the whole plan, with no time window, so
-a run today mixes both. The owner's two ways to a real «before»: run it on a backup from before Cimientos restored into
-a throwaway database (`pnpm baseline --database <that copy>`), or run it today and again after a few weeks on Plania 2.
-Both numbers go here and in the PR when he has them.
+Taken 2026-12-04 on the real database, right before the restart that put Plania 2 live, into
+`~/baselines/plania1.json`: 1638 accepted tickets, 4% of deliveries sent back, 1.4 h median from an idea to its first
+delivery. It ran after `pnpm db:migrate`, which changes no number (additive migrations, no Plania 2 run had happened
+yet). On that day the script still failed before the migrations (it asked for `tasks.fence`); since PLA-268 it reads
+only Plania 1's columns and runs either side of them. The «after» is the same command a few weeks into Plania 2.
 
 ## Dead code removed
 
