@@ -116,6 +116,11 @@ async function oneCardOneAccept(order: string, step: string): Promise<void> {
   assert.equal(cards[0]!.ref, step, "the step's card, not the request's");
   assert.deepEqual([cards[0]!.evidence?.pass, cards[0]!.evidence?.fail], [617, 0], "it carries the step's test counts");
   // The new screen reads the same decisions: one card, the step's, with its counts.
+  // The project Panel does not list the request as delivered either: only the step waits on the owner.
+  const company = (await get("/api/company")) as Json;
+  const tablero = (company.projects as Json[]).find((x) => x.slug === "micasa")!.tablero as Json;
+  const row = [...(tablero.loose as Json[]), ...(tablero.initiatives as Json[]).flatMap((i) => i.tickets ?? [])].find((x) => x.key === order);
+  assert.notEqual(row?.etapa?.etapa, "te_toca", "the Panel does not call the request delivered");
   const screen = await screenCards([order, step]);
   assert.equal(screen.length, 1, JSON.stringify(screen.map((c) => [c.kind, c.key])));
   assert.equal(screen[0]!.key, step);

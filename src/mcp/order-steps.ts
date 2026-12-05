@@ -14,6 +14,7 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { events, taskAliases, tasks, threadMessages, threads, type Task } from "../db/schema.js";
 import type { Q } from "./tx.js";
+import { CLOSED } from "../state/status.js";
 
 // Sessions that are not an agent's run: the screen and the server's own moves.
 const NOT_A_RUN = ["web", "system"];
@@ -90,4 +91,11 @@ export async function ordersOfStep(q: Q, step: Task): Promise<Task[]> {
   const ids = bySession.rows.map((r) => r.id).filter((id) => !planned.some((t) => t.id === id));
   const linked = ids.length ? await q.select().from(tasks).where(and(inArray(tasks.id, ids), ne(tasks.id, step.id))) : [];
   return [...planned, ...linked].filter(isRequest);
+}
+
+/** PLA-270: an owner's request with no PR of its own waits on its steps while one is open: it has nothing to accept
+ * (src/runner/threads.ts gives its message no actions; src/api/etapa.ts does not call it delivered). */
+export async function waitsOnSteps(q: Q, t: Task): Promise<boolean> {
+  if (!isRequest(t) || t.prUrl) return false;
+  return (await orderSteps(q, t)).some((s) => !(CLOSED as readonly string[]).includes(s.status));
 }

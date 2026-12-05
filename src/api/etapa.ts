@@ -46,6 +46,7 @@ import { isRunSession, sessionsOf } from "../runner/run-session.js";
 import { projectTurns } from "../state/turn-facts.js";
 import type { TurnOrNobody } from "../state/turn.js";
 import { entregasRotas, type EntregaRota } from "./entrega-rota.js";
+import { waitsOnSteps } from "../mcp/order-steps.js";
 
 export const ETAPAS = ["despues", "lista", "en_espera", "pospuesto", "bloqueado", "construyendo", "devuelto", "sin_dueno", "en_qa", "en_revision", "te_toca", "integrado", "publicado", "hecho"] as const;
 export type EtapaId = (typeof ETAPAS)[number];
@@ -469,6 +470,9 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
   const heldBy = new Map<string, string>();
   for (const b of typed) if (!heldBy.has(String(b.task_id))) heldBy.set(String(b.task_id), heldText(String(b.type), (b.spec ?? {}) as Record<string, unknown>));
   const deliveryBy = new Map(deliveries.map((d) => [String(d.ref), d]));
+  // PLA-270 (review of the guided-test fixes): a request waiting on its own open steps is not «delivered»: the step's
+  // card is the one to accept, so the Panel does not list the request as a second delivery.
+  for (const t of tickets) if (t.status === ST.inReview && t.origin === "owner" && deliveryBy.has(t.key) && (await waitsOnSteps(db, t))) deliveryBy.delete(t.key);
   const rotas = await entregasRotas(db, p.id, tickets);
 
   const byTicket = new Map<string, ProjectTicket>();
