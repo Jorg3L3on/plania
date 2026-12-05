@@ -1,15 +1,15 @@
 /* PLA-I91-4: Despliegue › Pruebas: four numbers, then one row per workflow (one open at a time). */
 
 .cpr-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.cpr-num { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border: 1px solid var(--cor-line-strong); border-radius: 12px; background: var(--cor-surface); }
+.cpr-num { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 16px; border: 1px solid var(--cor-line-strong); border-radius: 12px; background: var(--cor-surface); }
 .cpr-num-l { font-size: 12.5px; color: var(--cor-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cpr-num b { font: 700 24px/1.2 var(--font-display, var(--cor-sans)); color: var(--cor-text); }
-.cpr-num b.cpr-num-s { font-size: 18px; line-height: 1.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpr-num b { font: 700 22px/1.15 var(--font-display, var(--cor-sans)); color: var(--cor-text); }
+.cpr-num b.cpr-num-s { font-size: 18px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpr-num b.ok-t { color: var(--cor-green); }
 .cpr-num b.bad-t { color: var(--cor-red); }
 .cpr-num b.warn-t { color: var(--cor-amber); }
 
-.cpr { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+.cpr { display: flex; flex-direction: column; gap: 6px; padding-top: 0; }
 .cpr > .cam-cap { padding: 0; }
 .cpr-tbl { border: 1px solid var(--cor-line-strong); border-radius: 12px; background: var(--cor-surface); overflow: hidden; }
 .cpr-grid {
@@ -17,9 +17,9 @@
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 0.7fr) 148px 56px 16px;
   gap: 14px;
   align-items: center;
-  padding: 12px 16px;
+  padding: 8px 16px;
 }
-.cpr-head { padding-block: 10px; font-size: 12.5px; font-weight: 600; color: var(--cor-muted); border-bottom: 1px solid var(--cor-line); }
+.cpr-head { padding-block: 7px; font-size: 12.5px; font-weight: 600; color: var(--cor-muted); border-bottom: 1px solid var(--cor-line); }
 .cpr-row + .cpr-row { border-top: 1px solid var(--cor-line); }
 .cpr-btn { appearance: none; margin: 0; border: 0; border-radius: 0; background: transparent; text-align: left; box-sizing: border-box; width: 100%; cursor: pointer; font: inherit; font-family: var(--cor-sans); color: var(--cor-text); }
 .cpr-btn:hover { background: rgba(255, 255, 255, 0.025); }
@@ -62,7 +62,6 @@
 .cpr-step-t.cor-mono { font-size: 12px; }
 .cpr-step .cor-btn.link { min-height: 28px; font-size: 12.5px; }
 .cpr-step .cor-input { min-width: 0; }
-.cpr-foot { margin: 2px 0 0; }
 
 @media (max-width: 900px) {
   .cpr-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -75,3 +74,8 @@
   .cpr-runs { grid-column: 2; grid-row: 3; }
   .cpr-warn { grid-column: 3; grid-row: 3; }
 }
+
+/* PLA-I91-4: an explained step shows no button until the line is hovered or focused. */
+.cpr-step .cpr-step-edit { opacity: 0; }
+.cpr-step:hover .cpr-step-edit, .cpr-step:focus-within .cpr-step-edit { opacity: 1; }
+@media (hover: none) { .cpr-step .cpr-step-edit { opacity: 1; } }

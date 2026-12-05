@@ -81,8 +81,28 @@ export const Recom = ({ lines, done, onUse, disabled, dest }: { lines: (string |
   const w = codigoWords().recom;
   const all = lines.map((x) => (typeof x === "string" ? { text: x, done } : x));
   const n = done ? 0 : Math.max(1, all.filter((l) => !l.done).length);
+  // PLA-I91-3: when everything recommended is already so, the card folds to one line; the list opens on a click.
+  if (done)
+    return (
+      <details className="cam-rec-done" data-recomendado="hecho">
+        <summary>
+          <span className="ok-t" aria-hidden>
+            ✓
+          </span>{" "}
+          <b>{w.title}</b> <span className="cam-hint">{w.allDone}</span>
+        </summary>
+        <ul className="cam-verbs cam-rec3-l">
+          {all.map((l) => (
+            <li key={l.text} data-linea="hecha">
+              <span className="ok-t cam-rec3-m" aria-hidden>✓</span>
+              <span>{l.text}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    );
   return (
-    <div className="cam-rec cam-rec3" data-recomendado={done ? "hecho" : "falta"}>
+    <div className="cam-rec cam-rec3" data-recomendado="falta">
       <div className="cam-rec3-b">
         <div className="cam-rec3-h">
           <b>{w.title}</b>
@@ -99,14 +119,14 @@ export const Recom = ({ lines, done, onUse, disabled, dest }: { lines: (string |
               <span className="sr-only">{l.done ? w.already : w.pending}: </span>
               <span>
                 {l.text}
-                {l.done && !done && <span className="cam-hint"> · {w.already}</span>}
+                {l.done && <span className="cam-hint"> · {w.already}</span>}
               </span>
             </li>
           ))}
         </ul>
       </div>
-      <Btn kind={done ? "quiet" : "primary"} small disabled={done || disabled} onClick={onUse} data-control="usar-recomendado">
-        {done ? w.done : w.apply(n)}
+      <Btn kind="primary" small disabled={disabled} onClick={onUse} data-control="usar-recomendado">
+        {w.apply(n)}
       </Btn>
     </div>
   );

@@ -157,7 +157,6 @@ export const PRUEBAS_WORDS = defineWords({
       },
       warnsTitle: "Lo que Plania notó",
       warnsFix: "Se arreglan en Modo experto.",
-      foot: "Una fila por flujo; los pasos se abren con un clic. El archivo en GitHub sigue siendo la fuente.",
     },
     exigir: {
       lead: "Elige de las pruebas que GitHub vio en los últimos 7 días. Un nombre que nunca corrió en una rama no se puede exigir ahí.",
@@ -467,7 +466,6 @@ export const PRUEBAS_WORDS = defineWords({
       },
       warnsTitle: "What Plania noticed",
       warnsFix: "They are fixed in Expert mode.",
-      foot: "One row per workflow; its steps open with a click. The file on GitHub stays the source.",
     },
     exigir: {
       lead: "Pick from the checks GitHub saw in the last 7 days. A name that never ran on a branch cannot be required there.",

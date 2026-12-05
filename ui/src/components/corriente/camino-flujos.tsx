@@ -103,7 +103,6 @@ export const Filas = ({ r, cambios, stage, onDeps }: { r: CaminoRead; cambios: C
           <FilaDyn key={d.id} r={r} name={d.name} path={d.path} open={open === d.path} onToggle={() => toggle(d.path)} onDeps={onDeps} />
         ))}
       </div>
-      <p className="cam-hint cpr-foot">{w.foot}</p>
     </section>
   );
 };
@@ -382,7 +381,7 @@ const UnusedBox = ({ hl, path, r, cambios, stage, original }: { hl: Health; path
 };
 
 // PLA-I91-4: one line per step: number, what it checks (or its command, muted, when nobody explained it yet), and
-// «Explicar» / «Cambiar». The command and where the meaning came from sit in the line's title.
+// «Explicar» where nobody explained it; «Cambiar» shows only on hover or focus. The command and where the meaning came from sit in the line's title.
 const Meaning = ({ r, path, job, s, n, meanings }: { r: CaminoRead; path: string; job: string; s: Step; n: number; meanings: ReturnType<typeof useConfigEntry<StepMeaning>> }) => {
   const w = pruebasWords().ficha;
   const id = stepId(path, job, s);
@@ -410,7 +409,7 @@ const Meaning = ({ r, path, job, s, n, meanings }: { r: CaminoRead; path: string
           {w.save}
         </Btn>
       ) : (
-        <Btn kind="link" small onClick={() => (setDraft(m.text ?? ""), setEditing(true))} aria-label={`${m.text ? w.edit : w.write}: ${title}`} data-control={`significado-${job}-${s.i}`}>
+        <Btn kind="link" small className={m.text ? "cpr-step-edit" : undefined} onClick={() => (setDraft(m.text ?? ""), setEditing(true))} aria-label={`${m.text ? w.edit : w.write}: ${title}`} data-control={`significado-${job}-${s.i}`}>
           {m.text ? w.edit : w.write}
         </Btn>
       )}
