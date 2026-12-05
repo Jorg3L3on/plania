@@ -311,13 +311,14 @@ const images = await load("components/corriente/images.tsx");
 
 // PLA-I64-7: the Pedidos tab is retired; a pedido is a row of the list (test/i64-cosas.test.ts).
 
-test("I62-5: pictures: type, size and the limit of six, said once", () => {
+test("I62-5: pictures: type and size, said once; no count per request (PLA-I88-13)", () => {
   const f = (type: string, size = 10) => ({ type, size, name: "x" }) as unknown as File;
   const png = f("image/png");
-  assert.deepEqual(images.pickImages([png, f("image/gif")], [], 6), { files: [png], error: "Solo se aceptan imágenes PNG, JPEG o WebP." });
-  assert.equal(images.pickImages([f("image/png", 6 * 1024 * 1024)], [], 6).error, "Esa imagen pesa más de 5 MB.");
-  const six = Array.from({ length: 6 }, () => f("image/png"));
-  assert.match(images.pickImages([f("image/webp")], six, 6).error, /hasta 6 imágenes/);
+  assert.deepEqual(images.pickImages([png, f("image/gif")], []), { files: [png], error: "Solo se aceptan imágenes PNG, JPEG o WebP." });
+  assert.equal(images.pickImages([f("image/png", 6 * 1024 * 1024)], []).error, "Esa imagen pesa más de 5 MB.");
+  const nineteen = Array.from({ length: 19 }, () => f("image/png"));
+  const twenty = images.pickImages([f("image/webp")], nineteen);
+  assert.deepEqual([twenty.files.length, twenty.error], [20, null]);
   assert.equal(stream.projectOfKey("MIA-IDEA9", [summary("mianovia", [ticket("MIA-1", "Done")]), summary("filmia", [ticket("FIL-1", "Done")])]), "mianovia");
   assert.equal(stream.projectOfKey("ZZZ-1", []), null);
 });

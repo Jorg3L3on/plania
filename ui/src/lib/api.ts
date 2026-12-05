@@ -1063,7 +1063,6 @@ export type PedidoImage = {
   created_at: string;
 };
 export const PEDIDO_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-export const PEDIDO_IMAGE_MAX = 6;
 const pedidoImagesPath = (slug: string, key: string) => `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/images`;
 
 export const listPedidoImages = (slug: string, key: string) =>
