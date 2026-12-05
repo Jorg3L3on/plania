@@ -133,6 +133,11 @@ export function useCorrienteActs() {
         await api.answer(slug, questionId, text);
         void client.invalidateQueries({ queryKey: ["idea", slug, key] });
       }),
+    marcos: (slug: string, key: string) =>
+      run(`pedido-${key}:marcos`, async () => {
+        await api.ideaMarcos(slug, key);
+        void client.invalidateQueries({ queryKey: ["idea", slug, key] });
+      }),
     despertar: (slug: string, key: string) =>
       run(`pedido-${key}:despertar`, async () => {
         await api.ideaDespertar(slug, key);

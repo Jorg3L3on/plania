@@ -85,6 +85,7 @@ export const PEDIDO_WORDS = defineWords({
     build: "Dijiste «Constrúyelo».",
     frames: (n: number) => `Subió ${n} ${n === 1 ? "marco" : "marcos"} del diseño.`,
     woke: "La despertaste.",
+    framesAsked: "Pediste a Artist los marcos del lienzo.",
     notFound: "Ese pedido no está en este proyecto.",
     closed: "Ese pedido ya está cerrado.",
     promotedRefusal: (k: string) => `Esta idea ya pasó a ser ${k}: ciérrala desde ahí.`,
@@ -126,6 +127,7 @@ export const PEDIDO_WORDS = defineWords({
     build: "You said «Build it».",
     frames: (n: number) => `Uploaded ${n} design ${n === 1 ? "frame" : "frames"}.`,
     woke: "You woke it.",
+    framesAsked: "You asked Artist for the canvas frames.",
     notFound: "That request is not in this project.",
     closed: "That request is already closed.",
     promotedRefusal: (k: string) => `This idea already became ${k}: close it from there.`,
@@ -300,6 +302,7 @@ export async function trailOf(db: Db, t: Task): Promise<TrailItem[]> {
     } else if (e.type === DECISION) push("veredicto", decisionLine(p), { stop: "entendido" });
     else if (e.type === "frames.attached") push("marcos", w.frames(Number(p.count ?? 0)), { stop: "diseno" });
     else if (e.type === DESPERTAR) push("despertar", w.woke);
+    else if (e.type === "idea.marcos") push("despertar", w.framesAsked); // PLA-I88-5
   }
   return out;
 }

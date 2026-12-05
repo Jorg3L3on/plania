@@ -558,7 +558,25 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
         <Eyebrow links={links} doc={s.doc}>
           {eb(s, now, timeZone)}
         </Eyebrow>
-        <p className="cor-text">{w.noFrames}</p>
+        {/* PLA-I88-5: a design made before Plania kept frames is not Artist's miss; it offers to bring them. */}
+        {d.frames_asked ? (
+          <p className="cor-text" data-marcos="pedidos">
+            {w.framesAsked}
+          </p>
+        ) : d.frames_old ? (
+          <>
+            <p className="cor-text" data-marcos="antiguos">
+              {w.framesOld}
+            </p>
+            <div>
+              <Btn kind="secondary" small disabled={acts.busy === `pedido-${d.key}:marcos`} onClick={() => acts.marcos(slug, d.key)} data-control="ficha-traer-marcos">
+                {w.framesBring}
+              </Btn>
+            </div>
+          </>
+        ) : (
+          <p className="cor-text">{w.noFrames}</p>
+        )}
       </>
     );
   const i = Math.min(ui.frame, d.frames.length - 1);

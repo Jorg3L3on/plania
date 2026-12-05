@@ -5,7 +5,7 @@
 // Summaries never carry paths, env values, tokens or money.
 import { commitHooks, commitInstructions } from "../camino/commits.js";
 import { workPatternOf } from "../camino/store.js";
-import { canvasesRoot } from "../pedidos/frames.js";
+import { FRAMES_ONLY, canvasesRoot } from "../pedidos/frames.js";
 import { isLargeStep, resolveMotor, turnsFor } from "./motor.js";
 import { execFile } from "node:child_process";
 import { projectEnvNames, testEnvOf } from "./run-env.js";
@@ -1173,8 +1173,11 @@ export function userPrompt(input: {
   // PLA-I49-6: an idea (PREFIX-IDEA<n>) is not a ticket and start refuses it. Research and Artist woken on an idea's
   // stage work on the idea itself: read it, write the stage doc on it, move its stage.
   const idea = !!input.task && /-IDEA\d+$/.test(input.task.key);
+  const framesOnly = idea && input.role === "artist" && !!input.reason?.startsWith(FRAMES_ONLY);
   lines.push(
-    idea
+    framesOnly
+      ? `This is an idea, not a ticket: do not call start or claim on it. Read it with get_task; its stage stays where it is.`
+      : idea
       ? `This is an idea, not a ticket: do not call start or claim on it. Read it with get_task, deliver your stage with deliver_stage (key ${input.task!.key}; it checks the content and writes the stage doc), then move its stage with set_task.`
       : fn === "verifier" || fn === "tender"
         ? "Read the ticket with get_task; never call start or claim on it."
@@ -1182,7 +1185,10 @@ export function userPrompt(input: {
     `Never main: commit on your branch, open PRs into ${startBranch} only, never merge. Stop when the ticket is In review or when only the owner can decide (ask).`,
   );
   // PLA-I61-2 (La idea abierta): the owner sees the design on the screen only through its frames in Plania.
-  if (idea && input.role === "artist") {
+  if (framesOnly) {
+    // PLA-I88-5: «Traer los marcos»: the reason above says what to do; no new canvas, no stage delivery.
+    lines.push(`Only the frames this time: export them from the existing canvas under ${canvasesRoot()}/${input.task!.key}/ and attach them with attach_frames. Nothing else.`);
+  } else if (idea && input.role === "artist") {
     lines.push(
       `Draw the canvas under ${canvasesRoot()}/${input.task!.key}/, export one PNG per frame, and put them on the idea with attach_frames (key ${input.task!.key}): each frame's id (T, A1, B3), name, group, what it does (hace) and why (porque), in order. The owner sees the design only through those frames, then deliver the Design stage with deliver_stage as usual.`,
     );

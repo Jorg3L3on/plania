@@ -316,3 +316,16 @@ test("PLA-I88-4: a promoted idea's address says it became the initiative, with a
   assert.equal(fichaMod.becameLine({ key: "MIA-I1", kind: "initiative", built }), null);
   assert.doesNotMatch(ficha(detail("plan")), /data-idea-promovida/);
 });
+
+test("PLA-I88-5: Diseño with no frames: an old design offers «Traer los marcos», a pressed one says Artist is on it, a new one keeps the notice", () => {
+  const old = ficha({ ...detail("diseno"), frames: [], frames_old: true });
+  assert.match(old, /data-marcos="antiguos"/);
+  assert.match(old, /se diseñó antes de que Plania guardara los marcos/);
+  assert.match(old, /data-control="ficha-traer-marcos"[^>]*>Traer los marcos</);
+  assert.doesNotMatch(old, /no subió los marcos/, "it does not blame Artist");
+  const asked = ficha({ ...detail("diseno"), frames: [], frames_old: true, frames_asked: true });
+  assert.match(asked, /data-marcos="pedidos"/);
+  assert.doesNotMatch(asked, /ficha-traer-marcos/);
+  const fresh = ficha({ ...detail("diseno"), frames: [] });
+  assert.match(fresh, /Artist escribió el doc pero no subió los marcos/);
+});

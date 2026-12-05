@@ -495,6 +495,8 @@ export const api = {
   ideaDecision: (slug: string, key: string, input: IdeaDecisionInput) =>
     request<{ key: string; stage: string | null; changed: boolean; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/decision`, input),
   pedirArreglo: (slug: string, key: string) => request<{ key: string; existing: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/initiatives/${encodeURIComponent(key)}/arreglo`),
+  // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
+  ideaMarcos: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/marcos`),
   ideaDespertar: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/despertar`),
   noteTask: (slug: string, key: string, text: string) => request<{ noted: true }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/note`, { text }),
   resendRequest: (slug: string, key: string) => request<{ key: string; wake: "queued" | "busy" | "off" }>("POST", `/company/projects/${encodeURIComponent(slug)}/requests/${encodeURIComponent(key)}/resend`),
@@ -591,6 +593,9 @@ export type IdeaDetail = OrgPedido & {
   plan?: { steps: IdeaPlanStep[]; risks: string[]; size: string | null } | null;
   decisions?: IdeaDecision[];
   frames: IdeaFrame[];
+  // PLA-I88-5: designed before Plania kept frames, and whether «Traer los marcos» was pressed (older servers: absent).
+  frames_old?: boolean;
+  frames_asked?: boolean;
   unseen: number;
   quiet_since: string | null;
   queued?: string | null;
