@@ -63,3 +63,4 @@ The files, rules and tests that hold the decision in place.
 | [0019](0019-the-new-screen-is-a-switch-over-the-same-data.md) | The new screen is a switch over the same data, and «Parar todo» is one route |
 | [0020](0020-pensarlo-mejor-is-a-procedure-in-code.md) | «Pensarlo mejor» is a procedure in code, with caps the owner does not raise |
 | [0021](0021-upkeep-proposes-and-counts-it-never-lands-or-judges.md) | Upkeep proposes and counts: the tender's fixes are ordinary tickets, simulated users never prove, a kit change is proven by a trial a person starts |
+| [0022](0022-goal-priority.md) | Goals have a level the owner sets, and one order names each project's main goal |

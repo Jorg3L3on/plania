@@ -122,7 +122,7 @@ test("La máquina and Metas read the same way: a green kicker that is only a tit
   assert.match(metas, /<TituloTarjeta id="metas-titulo" icon=\{TargetIcon\}>/);
   assert.match(bloque, /<EnlaceVer to="\/machine" cuenta=\{warn\} etiqueta=\{warn > 0 \? w\.seeMachineWarnings\(warn\) : undefined\}>\{w\.seeMachine\}<\/EnlaceVer>/);
   assert.match(bloque, /<span className="flex justify-end px-1">\s*<EnlaceVer to="\/machine"/, "the machine's way in sits at the foot's right");
-  assert.match(metas, /<EnlaceVer to="\/goals">\{w\.seeGoals\}<\/EnlaceVer>/);
+  assert.match(metas, /<EnlaceVer to="\/ceo\?v=metas">\{w\.seeGoals\}<\/EnlaceVer>/);
   // The title is a heading in the green kicker, never a link; the link is the same green.
   const titulo = tarjeta.slice(tarjeta.indexOf("export function TituloTarjeta"), tarjeta.indexOf("export function EnlaceVer"));
   assert.match(titulo, /<Kicker className="text-ink-done">/);

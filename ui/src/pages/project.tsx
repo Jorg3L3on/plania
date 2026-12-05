@@ -6,7 +6,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StageBoard } from "@/components/plan/stage-board";
 import { AhoraLine } from "@/components/plan/ahora-line";
 import { ahoraView } from "@/lib/ahora-piso";
-import { listedProjects } from "@/lib/proyectos-visibles";
 import {
   BranchGraph,
   FichaSheet,
@@ -16,7 +15,6 @@ import {
   ProjectHeader,
   SectionTitle,
 } from "@/components/plan/project-parts";
-import { GoalsProject } from "@/components/goals/goals-board";
 import { OrdenSection } from "@/components/plan/orden";
 import { QuestionsPanel } from "@/components/resume";
 import { TaskList } from "@/components/plan/task-list";
@@ -24,7 +22,6 @@ import { Kicker } from "@/components/plan/visuals";
 import { ProjectOrgBar, ProjectTeam, ThreadPanel, type AddState } from "@/components/compania/org";
 import { BlockError, StopBody } from "@/components/compania/parts";
 import { useThread } from "@/components/compania/use-thread";
-import { GoalDialog } from "@/components/goals/goal-dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { TaskSheet } from "@/components/task-sheet";
@@ -92,12 +89,10 @@ function ProjectOrg({ slug }: { slug: string }) {
   }, []);
   const [add, setAdd] = useState<AddState>({ kind: "idle" });
   const [stop, setStop] = useState(false);
-  const [goalOpen, setGoalOpen] = useState(false);
   // NEWPROJ-4: one quiet line while something stops a run here; it opens the readiness list.
   const listo = useQuery({ queryKey: ["readiness", slug], queryFn: () => api.readiness(slug), refetchInterval: 60_000 });
   const [listoOpen, setListoOpen] = useState(false);
   const aviso = listo.data ? listoAviso(listo.data) : null;
-  const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.goals(), enabled: goalOpen });
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["company"] });
     void client.invalidateQueries({ queryKey: ["company-project", slug] });
@@ -131,7 +126,6 @@ function ProjectOrg({ slug }: { slug: string }) {
         project={project}
         companyPaused={comp.data?.company.paused ?? false}
         canEdit
-        onEditGoal={() => setGoalOpen(true)}
         onPause={() => setStop(true)}
         onResume={() => pause.mutate(false)}
       />
@@ -206,20 +200,6 @@ function ProjectOrg({ slug }: { slug: string }) {
           </div>
         </SheetContent>
       </Sheet>
-      {goalOpen && (
-        <GoalDialog
-          open
-          fixedProject={slug}
-          goal={(goals.data?.goals ?? []).find((g) => g.project === slug && g.status === "active") ?? null}
-          projects={listedProjects(comp.data?.projects ?? [], slug).map((p) => ({ slug: p.slug, title: p.title }))}
-          parents={(goals.data?.goals ?? []).filter((g) => g.project === null)}
-          onOpenChange={(open) => {
-            if (open) return;
-            setGoalOpen(false);
-            refresh();
-          }}
-        />
-      )}
     </>
   );
 }
@@ -353,7 +333,6 @@ export function ProjectPage() {
             onOpen={openTask}
           />
           <ProjectOrg slug={slug} />
-          <GoalsProject slug={slug} />
           {/* Questions agents asked the owner (Needs owner): answer in place, with an optional line for the decision log. */}
           <QuestionsPanel slug={slug} questions={project.data.resume.open_questions} onOpen={openTask} />
           <ProjectAhora slug={slug} />

@@ -20,7 +20,8 @@ import remarkGfm from "remark-gfm";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { ApiError, api, type Decision, type OrgProject } from "@/lib/api";
-import { linkTo, seatName } from "@/lib/corriente";
+import { hrefOf, linkTo, seatName } from "@/lib/corriente";
+import { metasDeProyecto, metasWords } from "@/lib/metas";
 import { META_MAX, NOMBRE_MAX, agregarError, agregarWords, codigoOpciones, fondoMouseDown, nuevoProyectoSinTexto } from "@/lib/nuevo-proyecto";
 import { creadoTitulo, listoAviso, reanudarAlReanudar, reanudarFalla } from "@/lib/listo";
 import { ListoLista, ListoSecciones } from "@/components/listo";
@@ -662,12 +663,24 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   );
 };
 
+// ADR 0022: the quick way to fix a project's main goal (its #1). Title, why, date and the company goals it serves;
+// its level shows here and changes only in Metas, where the project's other goals are too («y n más»).
 export const Meta = ({ p, onClose }: { p: OrgProject; onClose: () => void }) => {
   const w = words(HOJAS_WORDS);
+  const mw = metasWords();
   const client = useQueryClient();
   const goalId = p.rumbo?.goal_id ?? null;
+  const list = useQuery({ queryKey: ["goals"], queryFn: () => api.goals() });
+  const all = list.data?.goals ?? [];
+  const deProyecto = metasDeProyecto(all, p.slug).filter((g) => g.status === "active");
+  const actual = deProyecto.find((g) => g.id === goalId) ?? null;
+  const otras = deProyecto.length - (actual ? 1 : 0);
+  const empresa = all.filter((g) => g.project === null && (g.status === "active" || (actual?.parent_ids ?? []).includes(g.id)));
   const [title, setTitle] = useState(p.rumbo?.goal ?? "");
+  const [why, setWhy] = useState(p.rumbo?.why ?? "");
   const [date, setDate] = useState(p.rumbo?.target_on ?? "");
+  const [parents, setParents] = useState<string[] | null>(null);
+  const chosen = parents ?? actual?.parent_ids ?? [];
   const save = useMutation({
     mutationFn: (body: GoalWrite) => (goalId ? api.patchGoal(goalId, body) : api.createGoal({ ...body, project: p.slug })),
     onSuccess: () => {
@@ -678,15 +691,29 @@ export const Meta = ({ p, onClose }: { p: OrgProject; onClose: () => void }) => 
     },
     onError: (e) => toast.error(e instanceof ApiError ? w.goalFailedCode(e.code) : w.goalFailed),
   });
+  const metasHref = hrefOf({ view: "metas" });
   return (
     <Hoja label={w.goalLabel} title={w.whereGoes(p.title)} onClose={onClose} wide>
       <form
         className="cor-hoja-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (title.trim()) save.mutate({ title: title.trim(), why: p.rumbo?.why ?? "", status: "active", target_on: date.trim() ? date.trim() : null });
+          if (!title.trim()) return;
+          const body: GoalWrite = { title: title.trim(), why: why.trim(), status: "active", target_on: date.trim() ? date.trim() : null };
+          // Only what was touched: an untouched list keeps the company goals as they are.
+          if (parents !== null) body.parent_ids = parents;
+          save.mutate(body);
         }}
       >
+        {actual ? (
+          <p className="cor-cap" data-meta-principal-nota>
+            {w.mainGoal}
+            {otras > 0 ? ` · ${w.andMore(otras)}` : ""} ·{" "}
+            <Link to={metasHref} onClick={onClose} data-control="meta-ver-metas">
+              {w.seeInMetas}
+            </Link>
+          </p>
+        ) : null}
         <span className="cor-hoja-two">
           <label style={{ flex: 3 }}>
             <span className="cor-text">{w.goal}</span>
@@ -697,6 +724,30 @@ export const Meta = ({ p, onClose }: { p: OrgProject; onClose: () => void }) => 
             <input type="date" className="cor-input" value={date} onChange={(e) => setDate(e.target.value)} data-control="meta-fecha" />
           </label>
         </span>
+        <label className="cor-field">
+          <span className="cor-text">{mw.campoPorque}</span>
+          <textarea className="cor-textarea" rows={2} value={why} maxLength={1000} onChange={(e) => setWhy(e.target.value)} data-control="meta-porque" />
+        </label>
+        {empresa.length > 0 ? (
+          <fieldset className="cor-field">
+            <legend className="cor-text">{mw.campoEmpresa}</legend>
+            {empresa.map((g) => (
+              <label key={g.id} className="cor-check">
+                <input type="checkbox" checked={chosen.includes(g.id)} onChange={(ev) => setParents(ev.target.checked ? [...chosen, g.id] : chosen.filter((x) => x !== g.id))} data-control="meta-empresa" />
+                {g.title}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        {actual ? (
+          <p className="cor-cap" data-meta-nivel>
+            {mw.campoNivel}: {mw.nivel[actual.effective_priority]}
+            {actual.priority_from ? ` ${mw.porNivel(actual.priority_from.title)}` : ""} ·{" "}
+            <Link to={metasHref} onClick={onClose}>
+              {w.changeInMetas}
+            </Link>
+          </p>
+        ) : null}
         <p className="cor-cap">{w.goalHint}</p>
         <div className="cor-acts">
           <Btn kind="primary" type="submit" disabled={save.isPending || !title.trim()} data-control="guardar-meta">

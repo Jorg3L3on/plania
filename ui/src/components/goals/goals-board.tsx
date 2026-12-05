@@ -1,12 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Link } from "react-router";
 import { PlusIcon, TargetIcon } from "lucide-react";
-import { GoalCard } from "@/components/goals/goal-card";
-import { GoalDialog } from "@/components/goals/goal-dialog";
 import { EnlaceVer, TituloTarjeta } from "@/components/home/tarjeta";
 import type { Goal } from "@/components/goals/model";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { GOALS_WORDS } from "@/lib/goals-words";
@@ -14,107 +11,11 @@ import { metasLinea, metasLineaTexto, metasLineaWords, metasPrincipales, porcent
 import { dayText } from "@/lib/due";
 import { Cifra } from "@/components/home/cifra";
 import { cn } from "@/lib/utils";
+import { desglosePorProyecto, metasWords } from "@/lib/metas";
 
 function useGoalNames() {
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
-  const names = new Map((projects.data ?? []).map((project) => [project.slug, project.title]));
-  return { projects: (projects.data ?? []).map((project) => ({ slug: project.slug, title: project.title })), names };
-}
-
-function GoalList({
-  goals,
-  names,
-  compact,
-  onEdit,
-}: {
-  goals: Goal[];
-  names: Map<string, string>;
-  compact?: boolean;
-  onEdit: (goal: Goal) => void;
-}) {
-  const w = words(GOALS_WORDS);
-  if (goals.length === 0) return <p className="text-sm text-muted-foreground">{w.none}</p>;
-  return (
-    <div className="grid grid-cols-1 gap-2.5">
-      {goals.map((goal, index) => (
-        <GoalCard
-          key={goal.id}
-          goal={goal}
-          index={index}
-          compact={compact}
-          names={names}
-          onEdit={onEdit}
-        />
-      ))}
-    </div>
-  );
-}
-
-function GoalsBlock({
-  project,
-  heading,
-}: {
-  project?: string;
-  heading: "section" | "none";
-}) {
-  const w = words(GOALS_WORDS);
-  const list = useQuery({
-    queryKey: project ? ["goals", project] : ["goals"],
-    queryFn: () => api.goals(project),
-  });
-  const tree = useQuery({ queryKey: ["goals"], queryFn: () => api.goals(), enabled: !!project });
-  const { projects, names } = useGoalNames();
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Goal | null>(null);
-  const parents = (tree.data ?? list.data)?.goals.filter((goal) => goal.project === null) ?? [];
-
-  const handleCreate = () => {
-    setEditing(null);
-    setOpen(true);
-  };
-  const handleEdit = (goal: Goal) => {
-    setEditing(goal);
-    setOpen(true);
-  };
-  const handleOpenChange = (next: boolean) => {
-    setOpen(next);
-    if (!next) setEditing(null);
-  };
-
-  return (
-    <section className="grid gap-3" aria-label={w.goals}>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        {heading === "section" ? (
-          <div className="grid gap-1">
-            <h2 className="font-display text-2xl font-extrabold tracking-tight">{w.goals}</h2>
-            <p className="text-xs text-muted-foreground">{w.ladder}</p>
-          </div>
-        ) : null}
-        <div className="ml-auto flex items-center gap-2">
-          <Button type="button" onClick={handleCreate}>{w.newGoal}</Button>
-        </div>
-      </div>
-      {list.isError ? (
-        <p className="text-sm text-destructive">{w.loadFailed}</p>
-      ) : !list.data ? (
-        <Skeleton className="h-28 rounded-[20px]" />
-      ) : (
-        <GoalList
-          goals={list.data.goals}
-          names={names}
-          onEdit={handleEdit}
-        />
-      )}
-      <GoalDialog
-        open={open}
-        goal={editing}
-        fixedProject={project}
-        projects={projects}
-        parents={parents}
-        onOpenChange={handleOpenChange}
-      />
-    </section>
-  );
+  return { projects: (projects.data ?? []).map((project) => ({ slug: project.slug, title: project.title })) };
 }
 
 /**
@@ -128,12 +29,13 @@ function GoalsBlock({
 // in the display face, its why in the headline's serif, its share done large, and one segment per initiative so it
 // shows where the work stands), and the others follow as one quiet line each. Below xl it folds to one strip: the
 // main goal and its share. «Ver metas» and «Nueva» close it either way.
+// ADR 0022: it summarizes the company's goals only and says so; Urgente and Importante carry a chip (Normal none);
+// under the main goal, which projects make up its share. «Nueva» and «Ver metas» open Metas on Compañía.
 export function GoalsHome() {
   const w = words(GOALS_WORDS);
   const l = metasLineaWords();
   const list = useQuery({ queryKey: ["goals"], queryFn: () => api.goals() });
   const { projects } = useGoalNames();
-  const [open, setOpen] = useState(false);
   if (!list.data) return null;
   const goals = list.data.goals;
   const m = metasLinea(goals);
@@ -141,6 +43,8 @@ export function GoalsHome() {
   const { lista, mas } = metasPrincipales(goals);
   const [principal, ...resto] = lista;
   const otras = resto.length + mas;
+  const nombres = new Map(projects.map((p) => [p.slug, p.title]));
+  const desglose = principal ? desglosePorProyecto(principal, (slug) => nombres.get(slug) ?? slug) : [];
   return (
     <section
       aria-labelledby="metas-titulo"
@@ -149,13 +53,14 @@ export function GoalsHome() {
     >
       {/* The same title as La máquina beside it: the green kicker, a heading only; «Ver metas» at the foot is the way in. */}
       <TituloTarjeta id="metas-titulo" icon={TargetIcon}>
-        {w.goals}
+        {l.titulo}
       </TituloTarjeta>
 
       {principal ? (
         <>
           {/* Below xl: the main goal and its share, on the title's line. */}
           <span className="flex min-w-0 flex-1 basis-56 items-baseline gap-x-3 xl:hidden">
+            <NivelChip nivel={principal.priority} />
             <span className="min-w-0 truncate text-sm font-semibold" title={principal.title}>{principal.title}</span>
             {principal.progress.total > 0 ? (
               <Cifra value={`${porcentaje(principal.progress.done, principal.progress.total)}%`} className="font-display text-lg leading-none font-extrabold" />
@@ -163,11 +68,19 @@ export function GoalsHome() {
             {otras > 0 ? <span className="shrink-0 text-sm text-muted-foreground">{l.yMas(otras)}</span> : null}
           </span>
           <MetaPrincipal goal={principal} />
+          {desglose.length > 0 ? (
+            <p className="hidden text-xs text-muted-foreground tabular-nums xl:block" data-metas-desglose>
+              {desglose.map((d) => `${d.label} ${d.pct}%`).join(" · ")}
+            </p>
+          ) : null}
           {otras > 0 ? (
             <ul className="hidden gap-1.5 border-t pt-3 text-sm xl:grid" data-metas-resto>
               {resto.map((g) => (
                 <li key={g.id} className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 truncate" title={g.title}>{g.title}</span>
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <NivelChip nivel={g.priority} />
+                    <span className="min-w-0 truncate" title={g.title}>{g.title}</span>
+                  </span>
                   {g.progress.total > 0 ? (
                     <span className="shrink-0 text-muted-foreground tabular-nums" title={w.progress(g.progress.done, g.progress.total)}>
                       {porcentaje(g.progress.done, g.progress.total)}%
@@ -185,14 +98,26 @@ export function GoalsHome() {
       )}
 
       <span className="flex justify-between gap-3">
-        <Button type="button" variant="ghost" size="sm" className="min-h-11 transition-[background-color,color,scale] active:scale-[0.97] motion-reduce:transition-none sm:min-h-8" onClick={() => setOpen(true)} data-control="metas-nueva">
-          <PlusIcon aria-hidden /> {l.nueva}
+        <Button asChild variant="ghost" size="sm" className="min-h-11 transition-[background-color,color,scale] active:scale-[0.97] motion-reduce:transition-none sm:min-h-8">
+          <Link to="/ceo?v=metas&nueva" data-control="metas-nueva">
+            <PlusIcon aria-hidden /> {l.nueva}
+          </Link>
         </Button>
-        {m.hay ? <EnlaceVer to="/goals">{w.seeGoals}</EnlaceVer> : null}
+        {m.hay ? <EnlaceVer to="/ceo?v=metas">{w.seeGoals}</EnlaceVer> : null}
       </span>
-      <GoalDialog open={open} goal={null} projects={projects} parents={goals.filter((g) => g.project === null)} onOpenChange={setOpen} />
     </section>
   );
+}
+
+// Urgente and Importante only: Normal is the quiet default and carries nothing.
+const NIVEL_CLASE: Record<string, string> = {
+  urgent: "bg-status-blocked/15 text-ink-blocked",
+  important: "bg-status-review/20 text-ink-review",
+};
+function NivelChip({ nivel }: { nivel: string }) {
+  const mw = metasWords();
+  if (nivel !== "urgent" && nivel !== "important") return null;
+  return <span className={cn("w-fit shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", NIVEL_CLASE[nivel])} data-nivel={nivel}>{mw.nivel[nivel]}</span>;
 }
 
 const SEG_CLASE: Record<Segmento, string> = {
@@ -210,6 +135,7 @@ function MetaPrincipal({ goal }: { goal: Goal }) {
   const detalle = [total > 0 && l.tareasDe(done, total), goal.target_on && l.para(dayText(goal.target_on))].filter(Boolean).join(" · ");
   return (
     <div className="hidden gap-2.5 xl:grid" data-meta-principal>
+      <NivelChip nivel={goal.priority} />
       <h3 className="m-0 font-display text-[21px] leading-[1.12] font-bold tracking-[-0.02em] text-balance">{goal.title}</h3>
       {goal.why.trim() ? <p className="m-0 line-clamp-3 font-voice text-lg leading-[1.2] text-foreground/70 italic">{goal.why}</p> : null}
       {total > 0 ? (
@@ -254,12 +180,4 @@ function Barra({ done, total, className }: { done: number; total: number; classN
       <span className="block h-full origin-left bg-status-done transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none" style={{ transform: `scaleX(${total > 0 ? done / total : 0})` }} />
     </span>
   );
-}
-
-export function GoalsProject({ slug }: { slug: string }) {
-  return <GoalsBlock project={slug} heading="section" />;
-}
-
-export function GoalsBoard() {
-  return <GoalsBlock heading="none" />;
 }
