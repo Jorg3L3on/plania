@@ -19,6 +19,9 @@ export function liveKeys(e: LiveChange): QueryKey[] {
   if (e.type === "footprint") keys.push(["machine"]);
   // PLA-I66-1: a project logo may have changed (a new version found in its repo).
   if (e.type === "project") keys.push(["logos"], ["marca", e.project]);
+  // PLA-273: a release merged, shipped or recorded is a project-wide event: the Panel's production stop and
+  // Despliegue read Camino, and the project page its own read; neither changed until a reload.
+  if (e.type === "project" && e.project) keys.push(["camino", e.project], ["company-project", e.project]);
   // The open step or idea reads again when it is the one that changed.
   if (e.key) keys.push(["task", e.project, e.key], ["idea", e.project, e.key]);
   return keys;
