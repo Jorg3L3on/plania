@@ -267,24 +267,33 @@ export function baseline(input: BaselineInput, now: Date): Baseline {
   return { generated_at: now.toISOString(), overall: strip(all), projects: per.map((p) => ({ slug: p.slug, ...strip(p.m) })) };
 }
 
+// PLA-268: every read names its columns, and only columns a Plania 1 database already has (migrations up to 0079), so the
+// baseline runs on the live database before `pnpm db:migrate` as well as after. A whole-row select would follow the
+// current schema and ask for columns a later migration adds (tasks.fence, agent_runs.function), failing on the old one.
+const taskCols = { id: tasks.id, projectId: tasks.projectId, parentId: tasks.parentId, kind: tasks.kind, key: tasks.key, status: tasks.status, promotedTo: tasks.promotedTo, createdAt: tasks.createdAt };
+const eventCols = { projectId: events.projectId, taskKey: events.taskKey, type: events.type, createdAt: events.createdAt, payload: events.payload, actor: events.actor };
+const runCols = { projectId: agentRuns.projectId, taskKey: agentRuns.taskKey, role: agentRuns.role, startedAt: agentRuns.startedAt, endedAt: agentRuns.endedAt, status: agentRuns.status };
+const tokenCols = { projectId: tokenUsage.projectId, taskKey: tokenUsage.taskKey, input: tokenUsage.input, output: tokenUsage.output, cacheRead: tokenUsage.cacheRead, cacheCreate: tokenUsage.cacheCreate };
+
 /** Reads what the baseline needs. Reads only: call it inside a read-only transaction (main does). */
 export async function readBaseline(q: Q, now: Date, opts: { project?: string } = {}): Promise<Baseline> {
-  const chosen = await (opts.project ? q.select().from(projects).where(eq(projects.slug, opts.project)) : q.select().from(projects));
+  const projectCols = { id: projects.id, slug: projects.slug };
+  const chosen = await (opts.project ? q.select(projectCols).from(projects).where(eq(projects.slug, opts.project)) : q.select(projectCols).from(projects));
   if (opts.project && !chosen.length) throw new Error(`no project ${opts.project}`);
   const ids = chosen.map((p) => p.id);
   if (!ids.length) return baseline({ projects: [], tasks: [], events: [], runs: [], tokens: [] }, now);
   // One after another: a transaction is one connection, so the reads cannot run side by side.
-  const taskRows = await q.select().from(tasks).where(inArray(tasks.projectId, ids));
+  const taskRows = await q.select(taskCols).from(tasks).where(inArray(tasks.projectId, ids));
   const eventRows = await q
-    .select()
+    .select(eventCols)
     .from(events)
     .where(and(inArray(events.projectId, ids), inArray(events.type, EVENT_TYPES)))
     .orderBy(asc(events.id));
-  const runRows = await q.select().from(agentRuns).where(inArray(agentRuns.projectId, ids));
-  const tokenRows = await q.select().from(tokenUsage).where(inArray(tokenUsage.projectId, ids));
+  const runRows = await q.select(runCols).from(agentRuns).where(inArray(agentRuns.projectId, ids));
+  const tokenRows = await q.select(tokenCols).from(tokenUsage).where(inArray(tokenUsage.projectId, ids));
   return baseline(
     {
-      projects: chosen.map((p) => ({ id: p.id, slug: p.slug })),
+      projects: chosen,
       tasks: taskRows,
       events: eventRows.map((e) => ({ projectId: e.projectId, taskKey: e.taskKey, type: e.type, at: e.createdAt, payload: (e.payload ?? {}) as Record<string, unknown>, screen: isScreenActor(e.actor) })),
       runs: runRows,

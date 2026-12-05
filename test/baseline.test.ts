@@ -3,7 +3,7 @@
 // it; its connection refuses a write; and a database that is missing or bare is refused, never created.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -188,8 +188,8 @@ describe("PLA-I83-3 baseline", () => {
   });
 
   it("counts a delivery once however it is sent back, and back-to-back runs as not live together", () => {
-    const e = (type: string, to?: string) => ({ projectId: "p", taskKey: "K", type, at: new Date(), payload: to ? { to } : {}, screen: false });
-    assert.deepEqual(deliveriesOf([e("task.status", "In review"), e("qa.returned"), e("task.status", "Ready")]), { total: 1, sentBack: 1, accepted: 0, open: 0, first: deliveriesOf([e("task.status", "In review")]).first });
+    const e = (type: string, to?: string) => ({ projectId: "p", taskKey: "K", type, at: new Date(T0), payload: to ? { to } : {}, screen: false });
+    assert.deepEqual(deliveriesOf([e("task.status", "In review"), e("qa.returned"), e("task.status", "Ready")]), { total: 1, sentBack: 1, accepted: 0, open: 0, first: new Date(T0) });
     assert.equal(deliveriesOf([e("task.status", "In review"), e("task.status", "Won't do")]).sentBack, 0);
     assert.deepEqual(maxLive([{ from: 0, to: 10 }, { from: 10, to: 20 }]), { max: 1, at: 0 });
   });
@@ -275,5 +275,27 @@ describe("PLA-I83-3 baseline", () => {
       await admin.query(`drop database if exists ${bare} with (force)`);
       await admin.end();
     }
+  });
+  // PLA-268: the owner measures Plania 1 before `pnpm db:migrate`, so the script must read a database without the
+  // columns later migrations add to the tables it reads. Last in the file: it drops those columns from this file's copy.
+  it("reads a Plania 1 database, before the Plania 2 migrations, with the same numbers", async () => {
+    const { stdout: full } = await script(["--json"]);
+    const READ = new Set(["projects", "tasks", "events", "agent_runs", "token_usage"]);
+    const dir = path.join(ROOT, "drizzle", "migrations");
+    const added: [string, string][] = [];
+    for (const f of readdirSync(dir).filter((n) => /^\d{4}_.*\.sql$/.test(n) && Number(n.slice(0, 4)) >= 80)) {
+      for (const m of readFileSync(path.join(dir, f), "utf8").matchAll(/alter table "?(\w+)"? add column if not exists "?(\w+)"?/gi)) {
+        if (READ.has(m[1]!.toLowerCase())) added.push([m[1]!.toLowerCase(), m[2]!]);
+      }
+    }
+    assert.ok(added.some(([t, c]) => t === "tasks" && c === "fence"), "the migrations still add tasks.fence");
+    for (const [t, c] of added) await raw.query(`alter table ${t} drop column "${c}" cascade`);
+
+    // A whole-row read through the current schema fails there: that was the bug.
+    const { tasks } = await import("../src/db/schema.js");
+    await assert.rejects(makeDb().db.select().from(tasks).limit(1), (e: { message?: string; cause?: { message?: string } }) => /fence/.test(e.cause?.message ?? e.message ?? ""));
+
+    const { stdout: old } = await script(["--json"]);
+    assert.deepEqual({ ...JSON.parse(old), generated_at: null }, { ...JSON.parse(full), generated_at: null });
   });
 });

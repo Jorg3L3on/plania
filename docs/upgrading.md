@@ -109,7 +109,9 @@ migration. Every step is the owner's; an agent never runs them on the live datab
 
 1. **Take the baseline first**, on the build from before Cimientos, so the numbers are Plania 1's:
    `pnpm baseline --database plania --out ~/baselines/plania1.json` (details in
-   [developers.md](developers.md#the-baseline-measuring-plania-1-pla-i83-3)).
+   [developers.md](developers.md#the-baseline-measuring-plania-1-pla-i83-3)). It reads only columns a Plania 1
+   database already has, so it works with the new code before step 4 as well as after (PLA-268). What matters is that
+   it runs before the restart in step 6: the migrations are additive and change no number, Plania 2's own runs do.
 2. **Back up**: `pg_dump -Fc plania > ~/plania-backups/plania-pre-cimientos-$(date +%Y%m%d-%H%M).dump`.
 3. **Update the code**: pull `main`, then `pnpm install --frozen-lockfile` and `pnpm build`.
 4. **Migrate**: `pnpm db:migrate`. It applies `0080`, `0081` and `0085` and nothing else; the server refuses to start
