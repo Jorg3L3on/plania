@@ -7,7 +7,7 @@ build them. Request: {{REQUEST_ID}}.
 
 For each idea, in this project ({{PROJECT_SLUG}}):
 1. Read first: the project goal, the open initiatives and ideas (list_tasks with search) and the pinned decisions.
-2. Choose ONE shape and create only what it needs:
+2. Choose ONE shape (your role prompt, «Choose the shape», says when each fits) and create only what it needs:
    - ticket: one small change. One standalone ticket (no parent_key).
    - extend: it belongs to an open initiative. New tickets under that initiative (parent_key).
    - initiative: several phases. create_task kind "initiative" (base_branch "sandbox", plan in scope), attach_doc
