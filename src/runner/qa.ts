@@ -72,6 +72,7 @@ import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktr
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
 import { laneBusy, probadorGate } from "../captures/probador.js";
+import { ST } from "../state/status.js";
 
 // PLA-I2-10: what QA writes for the owner and for Taller (holds, lane errors, the notes sent back, the results' lines),
 // in the install's language; the Spanish is unchanged.
@@ -584,7 +585,7 @@ export async function redeliveredSince(db: Db, taskId: string, since: Date): Pro
   const [row] = await db
     .select({ id: events.id })
     .from(events)
-    .where(and(eq(events.taskId, taskId), eq(events.type, "task.status"), sql`${events.payload}->>'to' = 'In review'`, sql`${events.payload}->>'from' = 'In progress'`, sql`${events.createdAt} > ${since.toISOString()}::timestamptz`))
+    .where(and(eq(events.taskId, taskId), eq(events.type, "task.status"), sql`${events.payload}->>'to' = ${ST.inReview}`, sql`${events.payload}->>'from' = ${ST.inProgress}`, sql`${events.createdAt} > ${since.toISOString()}::timestamptz`))
     .limit(1);
   return !!row;
 }
