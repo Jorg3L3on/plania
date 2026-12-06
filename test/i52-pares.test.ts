@@ -189,6 +189,8 @@ function png(w: number, h: number, box?: { x: number; y: number; w: number; h: n
 // A fake capture that writes real rows: antes of «sucursales» is a new screen (404), antes and después of «apagada»
 // differ in one box. failDespues makes every después still fail.
 let failDespues = false;
+// PLA-I87-19: the antes copy fails the same way (every view that exists there).
+let failAntes = false;
 let despuesError = "pidió entrar otra vez";
 // PLA-I82-2: a slow copy. Every picture times out unless the run gives pages a longer wait (the retake).
 let slowCopy: false | "despues" | "both" | "always" = false;
@@ -204,12 +206,13 @@ const fakeCapture = async (d: typeof db, input: Json) => {
       let row;
       if (input.side === "antes" && v.key === "sucursales") row = await store.recordStill(d, input.project, { ...base, ok: false, error: "no existe todavía", url: null, missing: true });
       else if (slowCopy && (slowCopy === "always" || !input.nav_ms) && (input.side === "despues" || slowCopy === "both")) row = await store.recordStill(d, input.project, { ...base, ok: false, error: `opening http://localhost:3001${v.path}: no answer after 30 s`, url: null });
+      else if (input.side === "antes" && failAntes) row = await store.recordStill(d, input.project, { ...base, ok: false, error: despuesError, url: null });
       else if (input.side === "despues" && failDespues) row = await store.recordStill(d, input.project, { ...base, ok: false, error: despuesError, url: null });
       // PLA-I82-4: a fixture page 90 px tall whose first screen is 30 px; the delivery's change sits at y 60, below it.
       // A first-screen photo shows the same 30 px on both sides; only a whole-page photo shows the change.
       else if (belowFold) row = await store.recordStill(d, input.project, { ...base, ok: true, png: v.full_page ? png(40, 90, input.side === "despues" ? { x: 10, y: 60, w: 8, h: 6 } : undefined) : png(40, 30), url: null });
       else row = await store.recordStill(d, input.project, { ...base, ok: true, png: png(40, 30, input.side === "despues" && v.key === "apagada" ? { x: 10, y: 5, w: 8, h: 6 } : undefined), url: null });
-      stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, error: row.error ?? undefined });
+      stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, error: row.error ?? undefined, ...(row.missing ? { missing: true } : {}) });
     }
   }
   const ok = stills.filter((s) => s.status === "ok").length;
@@ -519,6 +522,35 @@ describe("antes y después", () => {
     assert.equal(t.status, "In review", "not returned to Taller");
     const ev = (await passEvents(key)).map((e) => e.type);
     assert.ok(!ev.includes("probador.returned"), ev.join(","));
+  });
+
+  test("PLA-I87-19: no picture on the delivery nor on antes is Plania's: retaken, never sent back; a failure only the delivery has still goes back", async () => {
+    failDespues = true;
+    failAntes = true;
+    despuesError = "La página /login no tiene los campos email y password";
+    try {
+      const key = await delivery("Ninguna copia entra");
+      const s = await pass(key);
+      assert.equal(s?.state, "fallo");
+      assert.match(s!.error!, /no tiene los campos email y password/);
+      assert.equal((await taskRow(key)).status, "In review", "not returned to its builder");
+      const ev = (await passEvents(key)).map((e) => e.type);
+      assert.ok(!ev.includes("probador.returned"), ev.join(","));
+      failAntes = false;
+      const only = await delivery("Solo la entrega no entra");
+      await pass(only);
+      assert.equal((await taskRow(only)).status, "Ready", "a failure the antes copy does not share goes back");
+    } finally {
+      failDespues = false;
+      failAntes = false;
+      despuesError = "pidió entrar otra vez";
+    }
+    const err = (page: string, missing = false) => ({ page, viewport: "desktop" as const, status: "error" as const, id: page, error: "x", ...(missing ? { missing: true } : {}) });
+    const sum = (stills: Json[]) => ({ run_id: "r", project: "p", task_key: null, commit: null, branch: null, base_url: "", ok: stills.filter((x) => x.status === "ok").length, failed: 0, stills }) as never;
+    assert.equal(probador.antesBlind(sum([err("a"), err("b", true)]), null, true), true);
+    assert.equal(probador.antesBlind(sum([err("b", true)]), null, true), false, "only new screens: no evidence");
+    assert.equal(probador.antesBlind(null, "No se pudo fotografiar el antes", true), true, "antes capture threw");
+    assert.equal(probador.antesBlind(null, "Sin antes: la copia de prueba no arrancó", false), false, "antes never ran");
   });
 
   test("without a muestra nothing happens and nothing is held", async () => {

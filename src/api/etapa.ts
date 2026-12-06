@@ -33,7 +33,7 @@ import type { Db } from "../db/client.js";
 import { agentRuns, agents, blockers, envStates, pullRequests, qaLanes, taskAliases, taskBlockers, tasks, threadMessages, threads, type Actor, type Project } from "../db/schema.js";
 import { SETTLED_STATUSES, typedBlockerOpen } from "../mcp/blockers.js";
 import { roleOf } from "../runner/limits.js";
-import { qaAgentOf, qaTicket, sameCommit } from "../runner/qa.js";
+import { qaAgentOf, qaTicket, redeliveredSince, sameCommit } from "../runner/qa.js";
 import { probadorGate } from "../captures/probador.js";
 import { OWNER_AUTHOR } from "../runner/threads.js";
 import { byKey } from "./company-plan.js";
@@ -86,7 +86,8 @@ export type EtapaFacts = {
   run: { holder: Holder; since: Date | null; doing?: RunActivity | null } | null;
   qa: {
     applies: boolean;
-    lane: { status: string; returned: boolean; attempt: number; commit: string | null; createdAt: Date; startedAt: Date | null; endedAt: Date | null } | null;
+    // redelivered (PLA-I87-20): the builder delivered again after this lane opened; its verdict is not this delivery's.
+    lane: { status: string; returned: boolean; attempt: number; commit: string | null; createdAt: Date; startedAt: Date | null; endedAt: Date | null; redelivered?: boolean } | null;
   };
   // PLA-187: mergedAt, when the PR merged (optional: older callers and tests leave it out).
   pr: { state: string; ci: string | null; head: string | null; mergedAt?: Date | null } | null;
@@ -206,7 +207,7 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
       if ((f.run && f.run.holder.role === "qa") || (lane && QA_RUNNING.includes(lane.status))) {
         return make("en_qa", { qa: "running", holder: f.run?.holder ?? { agent: "qa", role: "qa" }, live: true, since: iso(f.run?.since ?? lane?.startedAt ?? lane?.createdAt) ?? at });
       }
-      const stale = !!lane && !!f.pr?.head && !!lane.commit && !sameCommit(f.pr.head, lane.commit);
+      const stale = (!!lane && !!f.pr?.head && !!lane.commit && !sameCommit(f.pr.head, lane.commit)) || !!lane?.redelivered;
       if (f.qa.applies && (!lane || lane.status === "queued" || stale)) {
         return make("en_qa", { qa: "queued", holder: { agent: "qa", role: "qa" }, since: iso(lane && !stale ? lane.createdAt : null) ?? at, reason: ew().qaQueued });
       }
@@ -502,7 +503,16 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
       qa: {
         applies: qaOn && qaTicket(t),
         lane: lane
-          ? { status: String(lane.status), returned: !!lane.returned, attempt: Number(lane.attempt), commit: (lane.commit as string | null) ?? null, createdAt: date(lane.created_at)!, startedAt: date(lane.started_at), endedAt: date(lane.ended_at) }
+          ? {
+              status: String(lane.status),
+              returned: !!lane.returned,
+              attempt: Number(lane.attempt),
+              commit: (lane.commit as string | null) ?? null,
+              createdAt: date(lane.created_at)!,
+              startedAt: date(lane.started_at),
+              endedAt: date(lane.ended_at),
+              redelivered: t.status === ST.inReview && !!lane.ended_at && date(lane.created_at)!.getTime() < (t.statusChangedAt ?? t.createdAt).getTime() && (await redeliveredSince(db, t.id, date(lane.created_at)!)),
+            }
           : null,
       },
       pr: pr ? { state: String(pr.state), ci: (pr.ci_state as string | null) ?? null, head: (pr.head_sha as string | null) ?? null, mergedAt: date(pr.merged_at) } : null,

@@ -329,7 +329,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   try {
     despues = await capture(db, despuesInput(views));
   } catch (err) {
-    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps, false, lap);
+    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps, false, lap, antesBlind(antes, antesError, sb?.phase === "live"));
   }
   mark("despues");
   // PLA-I82-2 (guided test 4): a copy that was only slow («no answer after 30 s») is not Taller's to fix. The views whose
@@ -365,7 +365,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   if (despues.ok === 0) {
     const why = despues.stills.find((x) => x.error)?.error ?? say(PROBADOR_WORDS).noView;
     const wrongAll = despues.stills.find((x) => x.wrong);
-    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap);
+    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap, !wrongAll && antesBlind(antes, antesError, sb?.phase === "live"));
   }
   const missing = despues.stills.filter((x) => x.status === "error");
   // PLA-I74-10: a wrong page says so first, and the card cannot be accepted until the delivery is photographed right.
@@ -414,6 +414,17 @@ async function markDiffs(db: Db, p: Project, t: Task, runId: string): Promise<vo
     }
     if (diff) await db.update(captureStills).set({ diff }).where(eq(captureStills.id, a.id));
   }
+}
+
+// PLA-I87-19: the «antes» copy (the app without the change) gave no picture either: its capture threw, or every view
+// that exists there failed. Then the delivery's empty pass says nothing about the delivery: in a real run both copies
+// timed out on the login form while the machine was loaded, and the delivery went back to its builder for a rebuild that
+// changed no code. A copy that never started (no antes at all) is not evidence either way.
+export function antesBlind(antes: CaptureSummary | null, antesError: string | null, antesRan: boolean): boolean {
+  if (!antesRan) return false;
+  if (!antes) return !!antesError;
+  const there = antes.stills.filter((x) => !x.missing);
+  return antes.ok === 0 && there.length > 0 && there.every((x) => x.status === "error");
 }
 
 // ours (PLA-I87-12): the failure is Plania's or the machine's (its copy did not start, or never answered): the pass is

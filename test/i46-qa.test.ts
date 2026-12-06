@@ -655,3 +655,59 @@ test("PLA-I87-13: installs of one project run one at a time; another project's d
   assert.equal(isInstallStep({ name: "deps", command: "npm ci --prefer-offline" }), true);
   assert.equal(isInstallStep({ name: "test", command: "pnpm test" }), false);
 });
+
+test("PLA-I87-18: QA waits while El Probador photographs a delivery of the same project, then starts", async () => {
+  const key = await newTicket("Espera las fotos");
+  await deliver(key, SHA1, 41);
+  let busy = true;
+  const out = await tickWith({ probadorBusy: (slug: string) => busy && slug === "zigzag" });
+  assert.equal(out.started, 0);
+  assert.equal(out.held, 1);
+  const held = await lane(key);
+  assert.equal(held.status, "queued");
+  assert.equal(held.hold, "Espera a que Plania termine las fotos de la entrega");
+  assert.equal(execCalls.length, 0, "no check ran while the photos were being taken");
+  busy = false;
+  const next = await tickWith({ probadorBusy: () => busy });
+  assert.equal(next.started, 1);
+  assert.notEqual((await lane(key)).status, "queued");
+  // Another project's pass never holds this one.
+  const other = await newTicket("Otro proyecto");
+  await deliver(other, SHA2, 42);
+  const third = await tickWith({ probadorBusy: (slug: string) => slug === "otra-app" });
+  assert.equal(third.started, 1);
+});
+
+test("PLA-I87-20: the builder's re-delivery of the same commit gets its own lane and reads «en cola de QA»; an owner move opens none", async () => {
+  const { projectEtapas } = await import("../src/api/etapa.js");
+  const statusEvent = (key: string, from: string) =>
+    raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'task.status', '{"agent":"taller-zz","session_id":"run-x"}'::jsonb, $2::jsonb from tasks where key = $1`, [key, JSON.stringify({ from, to: "In review" })]);
+  const etapa = async (key: string) => (await projectEtapas(db, await findProject(db, "zigzag"))).byTicket.get(key)?.etapa;
+  const key = await newTicket("Reentrega igual");
+  verifyOut["pnpm test"] = { code: 1, out: "ℹ tests 14\nℹ pass 12\nℹ fail 2\n" };
+  await deliver(key, SHA1, 51);
+  await tick();
+  assert.equal((await lane(key)).status, "fail");
+  assert.equal((await ticket(key)).status, "Ready");
+  await new Promise((r) => setTimeout(r, 5));
+  // The builder delivers the same commit again (In progress → In review).
+  await deliver(key, SHA1, 51);
+  await statusEvent(key, "In progress");
+  const e = await etapa(key);
+  assert.deepEqual([e?.etapa, e?.qa], ["en_qa", "queued"], "not «devuelto»: the old verdict is not this delivery's");
+  const out = await tickWith({ probadorBusy: () => true });
+  assert.equal(out.opened, 1);
+  const l2 = await lane(key);
+  assert.equal(l2.status, "queued");
+  assert.equal(l2.attempt, 2, "a second fail comes to the owner, as before");
+
+  // An owner move back to In review is not a new delivery.
+  const other = await newTicket("Movida del dueño");
+  await deliver(other, SHA2, 52);
+  verifyOut["pnpm test"] = { code: 0, out: "ℹ pass 14\nℹ fail 0\n" };
+  await tickWith({ probadorBusy: (slug: string) => slug !== "zigzag" });
+  await new Promise((r) => setTimeout(r, 5));
+  await raw.query(`update tasks set status_changed_at = now() where key = $1`, [other]);
+  await statusEvent(other, "Needs owner");
+  assert.equal((await tickWith({ probadorBusy: () => true })).opened, 0);
+});
