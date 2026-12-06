@@ -429,44 +429,81 @@ const GUARD_CTX = { actor: { agent: "plania", session_id: "brief-plan-guard" }, 
 /**
  * One entry of the PO's closing line "Brief plan <request>: W1 -> ticket WRK-31; W2 -> extend WRK-I14 (WRK-I14-6);
  * W3 -> initiative WRK-I19 (4 tickets); W4 -> duplicate of WRK-IDEA7; W5 -> not now: <reason>."
+ * PLA-I88-16: real PO runs wrote "Plan del brief 1a2b3c4d: W1 -> ticket …" and "Plan W4, W5 (brief 1a2b3c4d):
+ * W4 -> sketch first, idea …", so the line is found by the request's first 8 characters too, and when no such
+ * heading is there, from the first "<code> ->". A body that does not name the request reads as nothing.
  */
 export function parsePlanLine(body: string, requestId: string): Map<string, string> {
   const out = new Map<string, string>();
-  const at = body.indexOf(`Brief plan ${requestId}:`);
-  if (at < 0) return out;
-  const rest = body.slice(at + `Brief plan ${requestId}:`.length).split("\n")[0]!;
+  const short = requestId.slice(0, 8);
+  if (!short || !body.includes(short)) return out;
+  const exact = body.indexOf(`Brief plan ${requestId}:`);
+  let from = exact >= 0 ? exact + `Brief plan ${requestId}:`.length : -1;
+  if (from < 0) {
+    const head = new RegExp(`${short}[0-9a-f-]*\\)?\\s*:`, "i").exec(body);
+    if (head) from = head.index + head[0].length;
+  }
+  if (from < 0) {
+    const code = /(?:^|[\s;:])([A-Z]\d{1,3})\s*(?:->|→)/.exec(body);
+    if (!code) return out;
+    from = code.index + code[0].indexOf(code[1]!);
+  }
+  const rest = body.slice(from).split("\n")[0]!;
   for (const part of rest.split(";")) {
-    const m = /^\s*([A-Z]\d{1,3})\s*(?:->|→)\s*(.+?)\s*\.?\s*$/.exec(part);
-    if (m) out.set(m[1]!, m[2]!);
+    const m = /^\s*([A-Z]\d{1,3})\s*(?:->|→)\s*(.+)$/.exec(part);
+    if (!m) continue;
+    // The entry ends at its sentence: "… («…, $0»). Necesito: …" keeps only the entry.
+    const text = m[2]!.split(/\.\s+(?=[A-ZÁÉÍÓÚÑ¿¡])/)[0]!.replace(/\s*\.\s*$/, "").trim();
+    if (text) out.set(m[1]!, text);
   }
   return out;
 }
 
 const ONE_KEY = /^[A-Z][A-Z0-9]*-(?:IDEA|I)?\d+(?:-\d+)?$/;
+// PLA-I88-16: the PO writes in the owner's language, so each shape has its Spanish words too (accents removed).
 const HEADS: [RegExp, PlanShape | "proposed"][] = [
-  [/^ticket$/, "ticket"],
-  [/^extends?$/, "extend"],
-  [/^initiative$/, "initiative"],
-  [/^research[ _]first$/, "research_first"],
-  [/^sketch[ _]first$/, "sketch_first"],
-  [/^duplicate( of)?$/, "duplicate"],
-  [/^not[ _]now$/, "not_now"],
-  [/^propos/, "proposed"],
+  [/^(?:ticket|un (?:solo )?ticket|one ticket)\b/, "ticket"],
+  [/^(?:extends?|extended|extiende|sumad[ao]s? a|agregad[ao]s? a|anadid[ao]s? a|added to)\b/, "extend"],
+  [/^(?:initiative|new initiative|iniciativa(?: nueva)?|nueva iniciativa)\b/, "initiative"],
+  [/^(?:research[ _]first|investigar primero|primero investigar|investigacion primero)\b/, "research_first"],
+  [/^(?:sketch[ _]first|boceto primero|primero (?:un )?boceto)\b/, "sketch_first"],
+  [/^(?:duplicate|duplicad[ao]|ya existe|already exists)\b/, "duplicate"],
+  [/^(?:not[ _]now|no ahora|ahora no)\b/, "not_now"],
+  [/^(?:propos|propues)/, "proposed"],
 ];
+const plain = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /**
- * PLA-I88-15: what one closing-line entry says: the shape, its key, the keys in parentheses and an optional ": why".
+ * PLA-I88-15: what one closing-line entry says: the shape, its key, the keys it lists and an optional ": why".
  * The old entry "WRK-I18 (4 tickets, Backlog)" reads as an initiative. Unknown words give no shape.
+ * PLA-I88-16: keys are read before the first ":" only (a key in the reason is not the plan); the listed keys are
+ * the ones outside parentheses after the key ("extiende WRK-I14 con WRK-I14-6") or in the parentheses right after
+ * it ("extend WRK-I14 (WRK-I14-6)"); a key in a later aside ("(…, espera WRK-I14-2)") is not one of them.
  */
 export function parseEntry(text: string): { shape: PlanShape | "proposed" | null; key: string | null; keys: string[]; why: string | null } {
-  const m = /^([A-Za-z_ ]*?)\s*([A-Z][A-Z0-9]*-(?:IDEA|I)?\d+(?:-\d+)?)?\s*(?:\(([^)]*)\))?\s*(?::\s*(.*))?$/.exec(text.trim());
-  if (!m) return { shape: /propos/i.test(text) ? "proposed" : null, key: null, keys: [], why: null };
-  const head = m[1]!.trim().toLowerCase();
-  const key = m[2] && ONE_KEY.test(m[2]) ? m[2] : null;
-  const keys = (m[3] ?? "").match(KEY) ?? [];
-  const why = m[4]?.trim() || null;
-  const shape = head ? (HEADS.find(([re]) => re.test(head))?.[1] ?? null) : key && /-I\d+$/.test(key) ? "initiative" : null;
-  return { shape, key, keys, why };
+  const t = text.trim();
+  // The why starts at the first ":" outside parentheses ("initiative WRK-I16 (4 phases: …)" has none).
+  let depth = 0;
+  let colon = -1;
+  for (let i = 0; i < t.length && colon < 0; i += 1) {
+    if (t[i] === "(") depth += 1;
+    else if (t[i] === ")") depth = Math.max(0, depth - 1);
+    else if (t[i] === ":" && depth === 0) colon = i;
+  }
+  const before = colon >= 0 ? t.slice(0, colon) : t;
+  const why = colon >= 0 ? t.slice(colon + 1).trim() || null : null;
+  const first = new RegExp(KEY.source).exec(before);
+  const key = first && ONE_KEY.test(first[0]) ? first[0] : null;
+  const keys: string[] = [];
+  if (first) {
+    const after = before.slice(first.index + first[0].length);
+    const right = /^\s*\(([^)]*)\)/.exec(after);
+    if (right) keys.push(...(right[1]!.match(KEY) ?? []));
+    keys.push(...(after.replace(/\([^)]*\)/g, " ").match(KEY) ?? []));
+  }
+  const head = plain(first ? before.slice(0, first.index) : before).trim();
+  const shape = HEADS.find(([re]) => re.test(head))?.[1] ?? (!head.replace(/[^a-z]/g, "") && key && /-I\d+$/.test(key) ? "initiative" : null);
+  return { shape, key, keys: [...new Set(keys)].filter((k) => k !== key), why };
 }
 
 /**

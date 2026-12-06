@@ -536,6 +536,25 @@ test("PLA-I88-15: parseEntry reads every shape, the old initiative form and an o
   assert.equal(e("something else").shape, null);
 });
 
+test("PLA-I88-16: closing lines as PO runs really write them (short id, Spanish words, asides) read as meant", () => {
+  const req = "11111111-2222-4333-8444-555555555555";
+  const read = (body: string) => [...plan.parsePlanLine(body, req)].map(([c, t]) => [c, plan.parseEntry(t)]);
+  const one =
+    "Plan del brief 11111111: W1 -> ticket WRK-67 (un cambio chico); W2 -> extiende WRK-I15 con WRK-I15-4 (una escena, espera WRK-I15-2); W3 -> iniciativa WRK-I16 (4 fases: enlace, registro, reporte, descuento). Todo queda en Backlog. Necesito de ti: el monto.";
+  assert.deepEqual(read(one), [
+    ["W1", { shape: "ticket", key: "WRK-67", keys: [], why: null }],
+    ["W2", { shape: "extend", key: "WRK-I15", keys: ["WRK-I15-4"], why: null }],
+    ["W3", { shape: "initiative", key: "WRK-I16", keys: [], why: null }],
+  ]);
+  const two =
+    "Plan W4, W5, W6 (brief 11111111): W4 -> sketch first, idea WRK-IDEA12, ya en research; W5 -> duplicado de WRK-I13 (ya está hecho, WRK-I13-2); W6 -> no ahora: choca con una decisión fijada («sin envíos automáticos, $0»). Necesito: dime si sigo.";
+  const got = read(two) as [string, ReturnType<typeof plan.parseEntry>][];
+  assert.deepEqual(got.map(([c, x]) => [c, x.shape, x.key]), [["W4", "sketch_first", "WRK-IDEA12"], ["W5", "duplicate", "WRK-I13"], ["W6", "not_now", null]]);
+  assert.equal(got[2]![1].why, "choca con una decisión fijada («sin envíos automáticos, $0»)", "the sentence after the entry is not its why");
+  assert.equal(read("W1 -> ticket WRK-67").length, 0, "a body that does not name the request reads as nothing");
+  assert.deepEqual(read("Listo (11111111). W1 -> ticket WRK-67; W2 -> ahora no: cuesta dinero")[1], ["W2", { shape: "not_now", key: null, keys: [], why: "cuesta dinero" }], "no heading: from the first code");
+});
+
 test("PLA-I88-15 checks 1-6: ticket, extend and initiative; promoted_to set, Ready put back, a retry makes nothing twice", async () => {
   // An open initiative with one ticket already, made earlier by someone else: extend must not count that ticket.
   const other = { actor: { agent: "po-workia", session_id: "earlier-session" }, tool: "create_task" };

@@ -12,5 +12,6 @@ set its promoted_to to what you make now (the initiative, or the standalone tick
 3. Pass request_id "brief-plan:{{REQUEST_ID}}:{{CODE}}.{{ROUND}}:<step>" on every write. Steps: shape, initiative,
    plan-doc, ticket-1, ticket-2, ..., promoted, constraints, line.
 4. Do not use propose and do not ask the owner to choose: they already did.
-5. End with ONE thread line, with your one plain why:
+5. End with ONE thread line, with your one plain why. Copy this form exactly, in these English words and with the
+   full request id, even when the why is in Spanish (Plania reads it):
    "Brief plan {{REQUEST_ID}}: {{CODE}} -> {{EXAMPLE}}: <why>."
