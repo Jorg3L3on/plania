@@ -31,6 +31,7 @@ export const CAMINO_SERVER_WORDS = defineWords({
     undoRuleOff: (b: string) => `Volver a proteger ${b} en Repositorio y ramas`,
     undoMerge: "Cambiar cómo se fusionan las propuestas en Repositorio y ramas",
     undoBranch: (b: string) => `Restaurar ${b} desde su propuesta fusionada en GitHub (botón Restore branch)`,
+    undoCreateBranch: (b: string) => `Borrar la rama ${b} en Repositorio y ramas`,
     undoRuleset: (n: string) => `Crear de nuevo la regla «${n}» en GitHub`,
     // PLA-I78-5: GitHub's own security settings, switched by the owner.
     securityBack: (src: number[], from: string, into: string, pr: number) => `${src.length === 1 ? "El arreglo de seguridad" : "Los arreglos de seguridad"} ${src.map((n) => `#${n}`).join(", ")} de ${from} ${src.length === 1 ? "vuelve" : "vuelven"} a ${into}: propuesta #${pr}`,
@@ -74,6 +75,7 @@ export const CAMINO_SERVER_WORDS = defineWords({
     undoRuleOff: (b: string) => `Protect ${b} again in Repository and branches`,
     undoMerge: "Change how PRs merge in Repository and branches",
     undoBranch: (b: string) => `Restore ${b} from its merged PR on GitHub (Restore branch button)`,
+    undoCreateBranch: (b: string) => `Delete the branch ${b} in Repository and branches`,
     undoRuleset: (n: string) => `Create the rule «${n}» again on GitHub`,
     securityBack: (src: number[], from: string, into: string, pr: number) => `Security ${src.length === 1 ? "fix" : "fixes"} ${src.map((n) => `#${n}`).join(", ")} from ${from} ${src.length === 1 ? "goes" : "go"} back to ${into}: PR #${pr}`,
     securityBackHad: (src: number[], into: string) => `${into} already had security ${src.length === 1 ? "fix" : "fixes"} ${src.map((n) => `#${n}`).join(", ")}`,

@@ -660,6 +660,7 @@ export const CorrientePage = () => {
           links={{ ...pendLinks, consulta: (slug) => pedirTo(slug) }}
           onFocus={(id) => navigate(hrefOf({ view: "tetoca", extra: { decision: id } }), { replace: true })}
           askTo={pedirTo(null)}
+          onFijar={(slug) => openHoja("meta", slug)}
         />
       );
     if (at.view === "pedir")

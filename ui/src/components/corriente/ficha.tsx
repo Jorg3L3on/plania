@@ -56,6 +56,10 @@ const Md = ({ children }: { children: string }) => (
   </div>
 );
 
+/** PLA-I88-4: opened through a promoted idea's own address (an old link, a note), the ficha shows the initiative it
+ *  became; this line says so. Opened through the initiative's key, or an idea not promoted: nothing. */
+export const becameLine = (d: Pick<IdeaDetail, "key" | "kind" | "built">): string | null => (d.built && d.kind !== "initiative" && d.key !== d.built.key ? say().became(d.key, d.built.key) : null);
+
 /** What it is, in the head: an initiative once built, his own request, or an idea. */
 export const kindWord = (d: Pick<IdeaDetail, "pedido" | "kind" | "built">) => (d.built || d.kind === "initiative" ? say().kindInitiative : d.pedido ? say().kindPedido : say().kindIdea);
 /** The stop the ficha opens on: the building once it is built, else the newest delivery not seen, else where it is. */
@@ -310,6 +314,11 @@ export const Informe = ({ r }: { r: RunReport | undefined }) => {
         <li>
           <b>{v.gap}</b>
         </li>
+        {v.verify ? (
+          <li>
+            <b>{v.verify}</b>
+          </li>
+        ) : null}
       </ul>
       <div className="cor-informe-cols">
         <div>
@@ -554,7 +563,25 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
         <Eyebrow links={links} doc={s.doc}>
           {eb(s, now, timeZone)}
         </Eyebrow>
-        <p className="cor-text">{w.noFrames}</p>
+        {/* PLA-I88-5: a design made before Plania kept frames is not Artist's miss; it offers to bring them. */}
+        {d.frames_asked ? (
+          <p className="cor-text" data-marcos="pedidos">
+            {w.framesAsked}
+          </p>
+        ) : d.frames_old ? (
+          <>
+            <p className="cor-text" data-marcos="antiguos">
+              {w.framesOld}
+            </p>
+            <div>
+              <Btn kind="secondary" small disabled={acts.busy === `pedido-${d.key}:marcos`} onClick={() => acts.marcos(slug, d.key)} data-control="ficha-traer-marcos">
+                {w.framesBring}
+              </Btn>
+            </div>
+          </>
+        ) : (
+          <p className="cor-text">{w.noFrames}</p>
+        )}
       </>
     );
   const i = Math.min(ui.frame, d.frames.length - 1);
@@ -1228,10 +1255,12 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
             {w.note}
           </Btn>
         )}
-        {isOpen(d) && d.pedido && (
+        {/* PLA-I88-1: Descartar closes any open idea, an agent's too; Guardar stays on his own requests (the shelf
+            lists only those). A promoted idea is not open here: its initiative carries the buttons. */}
+        {isOpen(d) && (
           <>
             {/* Restaurar a saved one is «Ahora»'s button. */}
-            {!d.guardada && (
+            {d.pedido && !d.guardada && (
               <Btn kind="quiet" small disabled={busy("guardar") || d.state === "valvula"} onClick={() => acts.pedido(p.slug, d.key, "guardar")} data-control="ficha-guardar">
                 {w.save}
               </Btn>
@@ -1245,6 +1274,14 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
           {w.close}
         </Btn>
       </div>
+      {becameLine(d) && (
+        <p className="cor-text cor-ficha-became" data-idea-promovida={d.key}>
+          {becameLine(d)}{" "}
+          <Btn kind="quiet" small onClick={() => set({ sel: "entendido", sub: "entrega" })} data-control="ficha-ver-idea">
+            {w.readIdea}
+          </Btn>
+        </p>
+      )}
       <Rio d={d} m={m} ui={ui} set={set} stuck={stuckOf(p, d)} />
       <div className="cor-ficha-entrega" id={`ficha-panel-${d.key}`} role="tabpanel" aria-labelledby={`ficha-tab-${d.key}-${ui.sel}`} tabIndex={0} data-panel={ui.sub === "entrega" ? ui.sel : ui.sub}>
         {/* PLA-63: the bar below asks it (two lines); the panel repeats it only when it is too long for the bar. */}

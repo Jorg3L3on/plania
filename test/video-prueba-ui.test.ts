@@ -70,6 +70,12 @@ test("I84-4 #3: no block without the world, for a clip that no longer proves the
   assert.equal(vp.clipMissingLine(read([])), null);
   assert.equal(vp.clipMissingLine(read([], false, [{ behaviour_id: "b1", caption: CAPTION, reason: "no_views" }])), null);
   assert.equal(vp.clipMissingLine(read([], true, [{ behaviour_id: "b1", caption: CAPTION, reason: "no_views" }]), "es"), "Sin video: la entrega no tiene vistas para fotografiar");
+  // PLA-I88-9: every reason the server gives has its line; before, a proven behaviour with views and no clip said nothing.
+  assert.equal(vp.clipMissingLine(read([], true, [{ behaviour_id: "b1", caption: CAPTION, reason: "not_taken" }]), "es"), "Sin video: Plania no pudo fotografiar la prueba");
+  assert.equal(vp.clipMissingLine(read([], true, [{ behaviour_id: "b1", caption: CAPTION, reason: "real_data" }]), "es"), "Sin video: el proyecto trabaja con datos reales y Plania no lo graba");
+  // finish hands the views it brings to its own pass, which runs before they are written.
+  const surface = readFileSync(new URL("../src/mcp/agent-surface.ts", import.meta.url), "utf8");
+  assert.ok(surface.indexOf("worldCheck(db, p, input.key, ctx, sample.muestra)") > surface.indexOf("const sample = await muestraCheck("));
 });
 
 test("I84-4 #2: playback walks the frames by their timings and stops on the last; a step goes to the next frame and back to the first", () => {

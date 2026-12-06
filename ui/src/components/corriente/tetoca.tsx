@@ -12,16 +12,18 @@ import { getLanguage, words, type Language } from "@/lib/i18n";
 import { TETOCA_WORDS } from "@/lib/tetoca-words";
 import { redactSecrets } from "@/lib/redact";
 import type { CorrienteActs } from "./acts";
-import { Label } from "./parts";
+import { sinMeta } from "@/lib/sin-meta";
+import { Btn, Label } from "./parts";
 import { Pendiente, PendienteRow, type PendLinks } from "./pendiente";
 
-export function tocaHeadline(list: Decision[], language: Language = getLanguage()): string {
+export function tocaHeadline(list: Decision[], language: Language = getLanguage(), goals = 0): string {
   const w = words(TETOCA_WORDS, language);
   const n = (k: number) => (k <= 10 ? w.numbers[k]! : String(k));
-  const k = list.length;
+  // PLA-I88-3: a project waiting for its goal counts as one more thing.
+  const k = list.length + goals;
   if (!k) return w.nothing;
   const deliveries = list.filter((d) => d.kind === "deliverable" || d.kind === "pr").length;
-  if (deliveries === k) return k === 1 ? w.oneDelivery : w.deliveries(n(k));
+  if (deliveries === k && deliveries > 0) return k === 1 ? w.oneDelivery : w.deliveries(n(k));
   return k === 1 ? w.oneThing : w.things(n(k));
 }
 
@@ -45,6 +47,7 @@ export const TeToca = ({
   links,
   onFocus,
   askTo,
+  onFijar,
 }: {
   company: OrgCompany;
   decisions: Decision[];
@@ -55,6 +58,8 @@ export const TeToca = ({
   links: PendLinks & { consulta: (slug: string, id: string) => string };
   onFocus: (id: string) => void;
   askTo: string;
+  /** PLA-I88-3: opens the project's «Fijar meta» sheet. */
+  onFijar?: (slug: string) => void;
 }) => {
   const open = decisions.filter(pending);
   // The one he just answered stays open in place; then the next one.
@@ -69,18 +74,35 @@ export const TeToca = ({
     .sort((a, b) => (b.c.answered_at ?? "").localeCompare(a.c.answered_at ?? ""))
     .slice(0, 3);
   const absent = absentLine(open);
+  const goals = onFijar ? sinMeta(company.projects) : [];
+  const total = open.length + goals.length;
   const w = words(TETOCA_WORDS);
   return (
-    <div className="cor-tetoca" data-tetoca={open.length}>
+    <div className="cor-tetoca" data-tetoca={total}>
       <section className="cor-tetoca-main" aria-label={w.mainAria}>
         <div>
-          <Label tone={open.length ? "amber" : undefined}>{`${grupoName("toca")} · ${open.length}`}</Label>
-          <h1 data-toca-headline>{tocaHeadline(open)}</h1>
+          <Label tone={total ? "amber" : undefined}>{`${grupoName("toca")} · ${total}`}</Label>
+          <h1 data-toca-headline>{tocaHeadline(open, getLanguage(), goals.length)}</h1>
           <p className="cor-text">{w.intro}</p>
         </div>
+        {goals.length > 0 && (
+          <section aria-label={w.goalsAria} className="cor-sec" data-sin-meta={goals.length}>
+            {goals.map((p) => (
+              <div key={p.slug} className="cor-card" data-meta-falta={p.slug}>
+                <p className="cor-h3">{w.goalTitle(p.title)}</p>
+                <p className="cor-text">{w.goalWhy}</p>
+                <div>
+                  <Btn kind="primary" small onClick={() => onFijar?.(p.slug)} data-action="fijar-meta">
+                    {w.goalLabel}
+                  </Btn>
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
         {focused ? (
           <Pendiente key={focused.id} d={focused} p={proj(focused)} acts={acts} links={links} big />
-        ) : (
+        ) : goals.length ? null : (
           <div className="cor-card cor-empty" data-toca-empty>
             <p className="cor-h3">{w.nothing}</p>
             <p className="cor-text">{w.emptyHint}</p>

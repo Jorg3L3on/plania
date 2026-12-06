@@ -493,6 +493,8 @@ export const api = {
   ideaDecision: (slug: string, key: string, input: IdeaDecisionInput) =>
     request<{ key: string; stage: string | null; changed: boolean; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/decision`, input),
   pedirArreglo: (slug: string, key: string) => request<{ key: string; existing: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/initiatives/${encodeURIComponent(key)}/arreglo`),
+  // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
+  ideaMarcos: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/marcos`),
   ideaDespertar: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/despertar`),
   noteTask: (slug: string, key: string, text: string) => request<{ noted: true }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/note`, { text }),
   resendRequest: (slug: string, key: string) => request<{ key: string; wake: "queued" | "busy" | "off" }>("POST", `/company/projects/${encodeURIComponent(slug)}/requests/${encodeURIComponent(key)}/resend`),
@@ -589,6 +591,9 @@ export type IdeaDetail = OrgPedido & {
   plan?: { steps: IdeaPlanStep[]; risks: string[]; size: string | null } | null;
   decisions?: IdeaDecision[];
   frames: IdeaFrame[];
+  // PLA-I88-5: designed before Plania kept frames, and whether «Traer los marcos» was pressed (older servers: absent).
+  frames_old?: boolean;
+  frames_asked?: boolean;
   unseen: number;
   quiet_since: string | null;
   queued?: string | null;
@@ -784,7 +789,9 @@ export type OrgProject = {
 export type EtapaId = "despues" | "lista" | "en_espera" | "pospuesto" | "bloqueado" | "construyendo" | "devuelto" | "sin_dueno" | "en_qa" | "en_revision" | "te_toca" | "integrado" | "publicado" | "hecho";
 export type EtapaCi = "pending" | "success" | "failure" | "none";
 export type EtapaHolder = { agent: string; role: string };
-export type Etapa = { etapa: EtapaId; qa: "queued" | "running" | null; holder: EtapaHolder | null; live: boolean; since: string | null; ci: EtapaCi | null; reason: string | null };
+// PLA-I88-8: doing, what a builder's live run is doing now (absent when unknown or on an older server).
+export type EtapaDoing = { doing: "writing" | "tests" | "pr"; attempt: number };
+export type Etapa = { etapa: EtapaId; qa: "queued" | "running" | null; holder: EtapaHolder | null; live: boolean; since: string | null; ci: EtapaCi | null; reason: string | null; doing?: EtapaDoing };
 export type AhoraItem = { key: string; title: string; initiative: string | null } & Pick<Etapa, "etapa" | "qa" | "holder" | "live" | "since" | "reason">;
 // PLA-I53-6: zonas, what part of the app a ticket touches (from its areas); none when it has no areas.
 export type Zona = "pantalla" | "servidor" | "datos" | "docs";
@@ -1054,7 +1061,6 @@ export type PedidoImage = {
   created_at: string;
 };
 export const PEDIDO_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-export const PEDIDO_IMAGE_MAX = 6;
 const pedidoImagesPath = (slug: string, key: string) => `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/images`;
 
 export const listPedidoImages = (slug: string, key: string) =>

@@ -69,7 +69,7 @@ import { askMode, askPo, pickNext, resendRequest, setProjectOptions, startTeamma
 import { noteForAgent, resumeRun, stopOneRun } from "./company-runs.js";
 import { cancelOrder } from "./company-orders.js";
 import { construirPedido, descartarPedido, guardarPedido, pedidoDetail, restaurarPedido } from "./company-pedido.js";
-import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaRespuesta, ideaVisto } from "./company-idea.js";
+import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuesta, ideaVisto } from "./company-idea.js";
 import { frameBytes } from "../pedidos/frames.js";
 import { promptDoc } from "./company-extra.js";
 import { fichaRead, hechoRead, projectDocRead, pulsoRead } from "./company-ficha.js";
@@ -731,6 +731,8 @@ companyRoutes.post("/projects/:slug/ideas/:key/respuesta", async (c) => {
 // PLA-I74-8: «Pedir arreglo» on a failed production deploy.
 companyRoutes.post("/projects/:slug/initiatives/:key/arreglo", async (c) => send(c, await withDb((db) => pedirArreglo(db, c.req.param("slug"), c.req.param("key")))));
 companyRoutes.post("/projects/:slug/ideas/:key/despertar", async (c) => send(c, await withDb((db) => ideaDespertar(db, c.req.param("slug"), c.req.param("key")))));
+// PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
+companyRoutes.post("/projects/:slug/ideas/:key/marcos", async (c) => send(c, await withDb((db) => ideaMarcos(db, c.req.param("slug"), c.req.param("key")))));
 companyRoutes.get("/projects/:slug/ideas/:key/frames/:id", async (c) => {
   const r = await withDb((db) => frameBytes(db, c.req.param("slug"), c.req.param("key"), c.req.param("id")));
   if (!r) return c.json({ error: "FRAME_NOT_FOUND", hint: say(COMPANY_ROUTE_WORDS).noFrame }, 404);

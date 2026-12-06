@@ -9,6 +9,8 @@
 //   gap        the longest stretch with nobody's turn: no run working on it, no photo pass or check, and no card
 //              open for the owner (a step In review, an open question, the idea ready and waiting for «Constrúyelo»)
 //   tokens     tokens per agent role, from the runs on it
+//   verify     PLA-I87-16: time the builders' local checks took inside finish (verify.local, and verify.failed when
+//              they refused the delivery), and how many finishes ran them
 // The derivation is pure (runReport) and tested from a seeded log; runReportFor reads the records.
 import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -51,6 +53,7 @@ export type RunReport = {
   stops: { stop: ReportStop; ms: number | null; open: boolean }[];
   gap: { ms: number; from: string; to: string } | null;
   tokens: { agent: string; tokens: number; runs: number }[];
+  verify: { ms: number; runs: number; refused: number };
 };
 
 type Span = { from: number; to: number };
@@ -179,6 +182,13 @@ export function runReport(input: ReportInput): RunReport {
     tokens.set(r.role, t);
   }
 
+  const verifyRuns = evs.filter((e) => e.type === "verify.local" || e.type === "verify.failed");
+  const verify = {
+    ms: verifyRuns.reduce((a, e) => a + (typeof e.payload.duration_s === "number" ? e.payload.duration_s : 0) * 1000, 0),
+    runs: verifyRuns.length,
+    refused: verifyRuns.filter((e) => e.type === "verify.failed").length,
+  };
+
   return {
     start: input.start.toISOString(),
     end: input.end ? input.end.toISOString() : null,
@@ -189,10 +199,11 @@ export function runReport(input: ReportInput): RunReport {
     stops: stopsOf(input),
     gap: gap ? { ms: gap.to - gap.from, from: new Date(gap.from).toISOString(), to: new Date(gap.to).toISOString() } : null,
     tokens: [...tokens].map(([agent, t]) => ({ agent, ...t })).sort((a, b) => b.tokens - a.tokens || a.agent.localeCompare(b.agent)),
+    verify,
   };
 }
 
-const REPORT_TYPES = [OWNER_CLICK, HEALED, "task.status", "task.created", "probador.started", "probador.pass", "probador.returned", "verify.started", "verify.done", "idea.respuesta", "pedido.construir", "question.answered", "release.shipped"];
+const REPORT_TYPES = [OWNER_CLICK, HEALED, "task.status", "task.created", "probador.started", "probador.pass", "probador.returned", "verify.started", "verify.done", "verify.local", "verify.failed", "idea.respuesta", "pedido.construir", "question.answered", "release.shipped"];
 const homeSlug = () => process.env.PLANIA_HOME_PROJECT?.trim() || "plania";
 
 export type ReportMarks = ReportInput["marks"];

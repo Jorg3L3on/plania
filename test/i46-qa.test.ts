@@ -618,3 +618,40 @@ test("PLA-191 #2 #3: a copy that cannot be made is the photo step's error; witho
   assert.deepEqual(caps[0]!.env, {});
   assert.equal((await lane(key)).capture.still_ids.length, 2);
 });
+
+test("PLA-I87-13: a failed install ends the lane as Plania's problem; the later steps are not counted against the delivery", async () => {
+  const p = await findProject(db, "zigzag");
+  const before = p.settings.qa;
+  await setProject(db, { project: "zigzag", version: p.version, settings: { qa: { verify: [{ name: "install", command: "npm ci --prefer-offline" }, { name: "test", command: "pnpm test" }] } } } as never, A);
+  try {
+    const key = await newTicket("Instalación rota");
+    verifyOut["npm ci --prefer-offline"] = { code: 1, out: "npm error code MODULE_NOT_FOUND\n" };
+    await deliver(key, SHA1, 12);
+    await tick();
+    const l = await lane(key);
+    assert.equal(l.status, "error");
+    assert.match(l.hold, /^No se pudieron instalar las dependencias \(npm ci --prefer-offline\): npm error code MODULE_NOT_FOUND/);
+    assert.equal(l.returned, false);
+    assert.equal((await ticket(key)).status, "In review", "not sent back to Taller");
+    assert.ok(!execCalls.some((c) => c.command === "pnpm test"), "the steps after a failed install do not run");
+  } finally {
+    const q = await findProject(db, "zigzag");
+    await setProject(db, { project: "zigzag", version: q.version, settings: { qa: before } } as never, A);
+  }
+});
+
+test("PLA-I87-13: installs of one project run one at a time; another project's do not wait", async () => {
+  const { withInstallLock, isInstallStep } = await import("../src/captures/install-lock.js");
+  const order: string[] = [];
+  const job = (tag: string, ms: number) => async () => {
+    order.push(`${tag}+`);
+    await new Promise((r) => setTimeout(r, ms));
+    order.push(`${tag}-`);
+  };
+  await Promise.all([withInstallLock("zigzag", job("qa", 40)), withInstallLock("zigzag", job("copia", 10)), withInstallLock("filmia", job("otro", 5))]);
+  assert.ok(order.indexOf("qa-") < order.indexOf("copia+"), order.join(" "));
+  assert.ok(order.indexOf("otro+") < order.indexOf("qa-"), "another project does not wait");
+  assert.equal(isInstallStep({ name: "install", command: "make deps" }), true);
+  assert.equal(isInstallStep({ name: "deps", command: "npm ci --prefer-offline" }), true);
+  assert.equal(isInstallStep({ name: "test", command: "pnpm test" }), false);
+});

@@ -149,21 +149,21 @@ test("I54-2 #1: upload takes PNG, JPEG and WebP (raw or multipart) and refuses o
 
   assert.equal((await upload("IMG-2", png(5, 5, "six"))).status, 201);
   assert.equal((await raw.query(`select count(*)::int as n from task_images t join tasks k on k.id = t.task_id where k.key = 'IMG-2'`)).rows[0].n, 6);
-  const seventh = await upload("IMG-2", png(5, 5, "seven"));
-  assert.equal(seventh.status, 409);
-  assert.deepEqual(await seventh.json(), { error: "DEMASIADAS_IMAGENES", message: "Un pedido admite hasta 6 imágenes." });
-  assert.equal((await upload("IMG-2", png(8, 8, "1"))).status, 200, "a picture already there is still answered at six");
+  // PLA-I88-13: no count per request: a seventh and up to twenty arrive.
+  for (let i = 7; i <= 20; i++) assert.equal((await upload("IMG-2", png(5, 5, `pic-${i}`))).status, 201, `picture ${i}`);
+  assert.equal((await raw.query(`select count(*)::int as n from task_images t join tasks k on k.id = t.task_id where k.key = 'IMG-2'`)).rows[0].n, 20);
+  assert.equal((await upload("IMG-2", png(8, 8, "1"))).status, 200, "a picture already there is answered, not stored twice");
 
   const missing = await upload("NOPE-1", png(1, 1));
   assert.equal(missing.status, 404);
   assert.equal(((await missing.json()) as Json).message, "No encontré ese pedido.");
 });
 
-test("I54-2 #1: two uploads at once never make a seventh picture", async () => {
+test("I54-2 #1: uploads at once each store once; the same picture twice at once is one row (no count cap, PLA-I88-13)", async () => {
   await ready("IMG-RACE");
-  const all = await Promise.all(Array.from({ length: 9 }, (_, i) => upload("IMG-RACE", png(2, 2, `r${i}`))));
-  const codes = all.map((r) => r.status).sort();
-  assert.deepEqual(codes, [201, 201, 201, 201, 201, 201, 409, 409, 409]);
+  const all = await Promise.all([...Array.from({ length: 9 }, (_, i) => upload("IMG-RACE", png(2, 2, `r${i}`))), upload("IMG-RACE", png(2, 2, "r0"))]);
+  assert.ok(all.every((r) => r.status === 201 || r.status === 200), JSON.stringify(all.map((r) => r.status)));
+  assert.equal((await raw.query(`select count(*)::int as n from task_images t join tasks k on k.id = t.task_id where k.key = 'IMG-RACE'`)).rows[0].n, 9);
 });
 
 test("I54-2 #2: list, serve and delete work, and every route needs the session cookie", async () => {

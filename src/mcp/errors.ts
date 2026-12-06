@@ -122,7 +122,7 @@ export const ERRORS = {
   AGENT_NOT_FOUND: [404, "unknown roster slug (owner_agent or reports_to)"],
   // 409: the state changed or is held by someone else; re-read, then decide.
   MANAGER_LOOP: [409, "the new manager reports, directly or not, to the seat being moved (detail: chain)"],
-  TEAM_FULL: [409, "a project's team holds at most eight seats"],
+  TEAM_FULL: [409, "no longer raised (PLA-I88-12): a team has no seat cap; kept so older clients still read the code"],
   PUESTO_IN_USE: [409, "a seat still has that role on some team; retire it first (detail: seats)"],
   SEAT_REQUIRED: [409, "the product owner cannot be retired: every project keeps one"],
   SEAT_TAKEN: [409, "that role already has a seat on this team, or a role of the owner's own with that name exists"],
@@ -170,6 +170,7 @@ export const ERRORS = {
   BATCH_FAILED: [409, "an atomic batch rolled back because one op failed (detail: index, op, failed: {error, status, ...})"],
   LEASE_EXPIRED: [409, "heartbeat after your lease ran out: claim again"],
   NOT_CLAIMABLE: [409, "the ticket cannot be claimed (detail: status, or unsatisfied blocked_by)"],
+  STEP_BLOCKED: [409, "an ops or research step closed straight to Done still waits on an unsatisfied blocked_by (detail: blocked_by)"],
   LEG_POSTPONED: [409, "propose: a plan for a leg that is On hold, postponed on purpose; planning is not permission to start it (detail: key, status)"],
   REQUEST_ID_REUSED: [409, "request_id was already used by a different tool in this project"],
   RELEASE_NOT_READY: [409, "release/ship: the step cannot ship now (detail: reason mode_command | no_repo | no_release | no_github_data | nothing_to_ship | before_steps | open_checks | merged | freeze: Camino's production environment is in its freeze window | prod_migration_unhandled: the release adds migrations and neither settings.release.prod_migrations nor Camino's production environment names who migrates)"],
@@ -206,7 +207,7 @@ export const ERRORS = {
   REFERENCE_FILE_EMPTY: [400, "a reference upload with no bytes"],
   REFERENCE_FILE_TYPE: [400, "a reference file that is not PNG, JPEG, WebP or PDF by its first bytes (the name and declared type do not count)"],
   REFERENCE_FILE_TOO_LARGE: [400, "a reference file over 5 MB (detail: max_bytes)"],
-  REFERENCE_LIMIT: [409, "the seat already has the most references it may keep (detail: max)"],
+  REFERENCE_LIMIT: [409, "no longer raised (PLA-I88-14): a seat keeps any number of references; kept so older clients still read the code"],
   REFERENCE_NOT_FOUND: [404, "no reference with that id on this seat"],
   // PLA-I84-1 (El mundo, docs/world.md): behaviours, hidden scenarios and the change's copies.
   WORLD_OFF: [409, "the project does not run with the world on (settings.world.on, the owner's setting); behaviours, scenarios and world copies are not used there"],

@@ -67,6 +67,7 @@ import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
 import { verifyListOf } from "./build-step.js";
+import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
@@ -89,6 +90,7 @@ export const QA_WORDS = defineWords({
     projectPaused: "El proyecto está en pausa",
     crashed: (why: string) => `Falló al correr: ${why}`,
     noWorktree: (why: string) => `Sin copia de trabajo (${why})`,
+    noInstall: (command: string, last: string) => `No se pudieron instalar las dependencias (${command})${last ? `: ${last}` : ""}`,
     noCommit: "No se pudo leer el commit de la entrega",
     behindPr: (commit: string) => `La copia de trabajo no llega al commit del PR (${commit})`,
     noReport: "QA terminó sin su informe",
@@ -140,6 +142,7 @@ export const QA_WORDS = defineWords({
     projectPaused: "The project is paused",
     crashed: (why: string) => `Failed while running: ${why}`,
     noWorktree: (why: string) => `No working copy (${why})`,
+    noInstall: (command: string, last: string) => `Could not install the dependencies (${command})${last ? `: ${last}` : ""}`,
     noCommit: "Could not read the delivery's commit",
     behindPr: (commit: string) => `The working copy does not reach the PR's commit (${commit})`,
     noReport: "QA ended without its report",
@@ -635,7 +638,13 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
   for (const v of verifyListOf(p, cwd)) {
     const started = Date.now();
-    const r = await exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv() });
+    // PLA-I87-13: the install step waits for the delivery copy's install of the same project, and a failed install is
+    // Plania's problem (the machine, the network, the cache): the lane ends saying so, and the steps after it are not
+    // counted as the delivery's failures.
+    const install = isInstallStep(v);
+    const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv() });
+    const r = install ? await withInstallLock(p.slug, run) : await run();
+    if (install && r.code !== 0) return endLane(db, lane, "error", say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`).split("\n").slice(-1)[0] ?? ""));
     const output = `${r.stdout}\n${r.stderr}`;
     const counts = parseCounts(output);
     verify.push({

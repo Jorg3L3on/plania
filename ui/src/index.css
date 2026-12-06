@@ -9,6 +9,9 @@
 /* PLA-I62: La corriente, scoped under .cor. */
 @import "./corriente.css";
 @import "./camino.css";
+/* PLA-I91: Despliegue sections, after camino.css so they win. */
+@import "./camino-pruebas.css";
+@import "./camino-secciones.css";
 /* PLA-I86-11: the owner's new screen (Te toca, Pedir, Producto). */
 @import "./pantalla.css";
 @import "./orbitas.css";

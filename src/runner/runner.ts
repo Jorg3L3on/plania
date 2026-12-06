@@ -5,7 +5,7 @@
 // Summaries never carry paths, env values, tokens or money.
 import { commitHooks, commitInstructions } from "../camino/commits.js";
 import { workPatternOf } from "../camino/store.js";
-import { canvasesRoot } from "../pedidos/frames.js";
+import { FRAMES_ONLY, canvasesRoot } from "../pedidos/frames.js";
 import { isLargeStep, resolveMotor, turnsFor } from "./motor.js";
 import { execFile } from "node:child_process";
 import { projectEnvNames, testEnvOf } from "./run-env.js";
@@ -20,6 +20,7 @@ import { defaultRunLogDir, defaultRunTmpDir } from "../lib/run-dirs.js";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
+import { ActivityTracker, setRunActivity } from "./activity.js";
 import { isMissionRun } from "./night/mark.js"; // PLA-I86-4
 import { SIMULATED_TOOLS } from "./night/mark.js"; // PLA-I86-8
 import {
@@ -48,7 +49,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
@@ -1173,8 +1174,11 @@ export function userPrompt(input: {
   // PLA-I49-6: an idea (PREFIX-IDEA<n>) is not a ticket and start refuses it. Research and Artist woken on an idea's
   // stage work on the idea itself: read it, write the stage doc on it, move its stage.
   const idea = !!input.task && /-IDEA\d+$/.test(input.task.key);
+  const framesOnly = idea && input.role === "artist" && !!input.reason?.startsWith(FRAMES_ONLY);
   lines.push(
-    idea
+    framesOnly
+      ? `This is an idea, not a ticket: do not call start or claim on it. Read it with get_task; its stage stays where it is.`
+      : idea
       ? `This is an idea, not a ticket: do not call start or claim on it. Read it with get_task, deliver your stage with deliver_stage (key ${input.task!.key}; it checks the content and writes the stage doc), then move its stage with set_task.`
       : fn === "verifier" || fn === "tender"
         ? "Read the ticket with get_task; never call start or claim on it."
@@ -1182,7 +1186,10 @@ export function userPrompt(input: {
     `Never main: commit on your branch, open PRs into ${startBranch} only, never merge. Stop when the ticket is In review or when only the owner can decide (ask).`,
   );
   // PLA-I61-2 (La idea abierta): the owner sees the design on the screen only through its frames in Plania.
-  if (idea && input.role === "artist") {
+  if (framesOnly) {
+    // PLA-I88-5: «Traer los marcos»: the reason above says what to do; no new canvas, no stage delivery.
+    lines.push(`Only the frames this time: export them from the existing canvas under ${canvasesRoot()}/${input.task!.key}/ and attach them with attach_frames. Nothing else.`);
+  } else if (idea && input.role === "artist") {
     lines.push(
       `Draw the canvas under ${canvasesRoot()}/${input.task!.key}/, export one PNG per frame, and put them on the idea with attach_frames (key ${input.task!.key}): each frame's id (T, A1, B3), name, group, what it does (hace) and why (porque), in order. The owner sees the design only through those frames, then deliver the Design stage with deliver_stage as usual.`,
     );
@@ -1357,6 +1364,18 @@ export const QA_BROWSER_VERSION = catalogEntry("playwright")!.version;
 export function browserServer(env: NodeJS.ProcessEnv): McpStdio {
   const words = (env.PLANIA_BROWSER_MCP?.trim() || `npx -y @playwright/mcp@${QA_BROWSER_VERSION} --headless --isolated`).split(/\s+/);
   return { command: words[0]!, args: words.slice(1) };
+}
+
+// PLA-I88-8: a builder's run on a step says what it is doing now (writing, testing, opening the PR); each change is
+// kept by run id (src/runner/activity.ts) and the open screens read the step again.
+function trackActivity(reader: StreamReader, run: Pick<AgentRun, "id" | "role" | "taskKey">, project: Pick<Project, "slug" | "settings">): void {
+  if (run.role !== "taller" || !run.taskKey) return;
+  const key = run.taskKey;
+  reader.activity = new ActivityTracker((project.settings?.qa?.verify ?? []).map((v) => v.command));
+  reader.onActivity = () => {
+    setRunActivity(run.id, reader.activity?.current ?? null);
+    bus.publish({ type: "task", project: project.slug, key });
+  };
 }
 
 // The stream's running totals reach agent_runs every few seconds while the run is live.
@@ -1620,7 +1639,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     sealedKind && scenarios
       ? macWall({ kind: sealedKind, slug: project.slug, root: scenarios, checkout, siblings: scenarioSiblings(scenarios, project.slug), worktreesRoot: root, shim: HEAVY_SHIM, self, others: (deps.planiaPlaces ?? planiaPlaces)({ checkout, worktreesRoot: root, env }) })
       : null;
-  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny]), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
+  // PLA-I87-6: no reading the owner's personal folders, unless the project's repo or the run's copy lives in one.
+  const personal = personalRulesFor(home(env), [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
+  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny], personal), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
   if (sealedKind) {
     await db
       .insert(events)
@@ -1757,6 +1778,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const reader = new StreamReader((reading) => {
     readings.push(recordReading(db, { ...reading, source: "stream", runId: run.id }).catch(() => undefined));
   });
+  trackActivity(reader, run, project);
   const onStdout = liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000);
   // PLA-I60-3: the real runner starts the run through wrapper.mjs, detached, so it outlives a server restart. Tests
   // that inject spawn keep the piped child.
@@ -1910,6 +1932,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   const { run, agent, project, reader, exit } = input;
   // PLA-I76-1: the run is over; its token stops working before anything else is recorded.
   runModes.delete(run.id);
+  setRunActivity(run.id, null);
   await revokeRunToken(db, run.id).catch(() => undefined);
   const heads = await askHeadCheck(run.id, input.cwd, deps.git ?? defaultGit);
   if (heads?.moved) {
@@ -2291,6 +2314,7 @@ async function reattach(db: Db, run: AgentRun, deps: RunnerDeps, timeoutMs: numb
   const reader = new StreamReader((reading) => {
     void recordReading(db, { ...reading, source: "stream", runId: run.id }).catch(() => undefined);
   });
+  trackActivity(reader, run, project);
   const left = Math.max(60_000, timeoutMs - (Date.now() - (run.startedAt ?? run.queuedAt).getTime()));
   const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
   const cwd = run.cwd ?? "";

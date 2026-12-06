@@ -208,4 +208,26 @@ describe("the Vercel reader takes what the screen saved", () => {
     assert.ok(!r.reasons.some((x) => x.code === "DEPLOY_BLOCKED"), JSON.stringify(r.reasons));
     assert.notEqual(r.state, "blocked");
   });
+
+  test("PLA-I87-15: a project whose latest check-up failed the photo step reads caution with that reason; a later good one clears it", async () => {
+    await project("tienda-foto", {});
+    const p = await findProject(db, "tienda-foto");
+    await createTask(db, { project: p.slug, title: "Siguiente", scope: "s", checks: ["c"], status: "Ready" } as never, ctx);
+    const pass = (foto: string, detalle: string, at: string) =>
+      raw.query(`insert into events (project_id, type, actor, payload, created_at) values ($1, 'revision.pass', '{"agent":"plania"}'::jsonb, $2::jsonb, $3)`, [
+        p.id,
+        JSON.stringify({ trigger: "test", ok: foto !== "fallo", steps: [{ id: "arranque", estado: "ok", detalle: "arrancó", ms: 1 }, { id: "foto", estado: foto, detalle, ms: 1 }] }),
+        at,
+      ]);
+    assert.ok(!(await loadReadiness(db, p)).reasons.some((r) => r.code === "PHOTO_FAILED"), "no check-up yet: nothing said");
+    await pass("fallo", "la página pidió iniciar sesión", "2026-12-05T10:00:00Z");
+    const r = await loadReadiness(db, p);
+    assert.notEqual(r.state, "ready");
+    const why = r.reasons.find((x) => x.code === "PHOTO_FAILED");
+    assert.ok(why, JSON.stringify(r.reasons));
+    assert.equal(why.severity, "caution");
+    assert.match(why.text, /no pudo tomar la foto: la página pidió iniciar sesión|could not take the photo/);
+    await pass("ok", "/clientes", "2026-12-05T11:00:00Z");
+    assert.ok(!(await loadReadiness(db, p)).reasons.some((x) => x.code === "PHOTO_FAILED"), "the newest check-up counts");
+  });
 });

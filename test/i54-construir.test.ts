@@ -123,6 +123,48 @@ test("I54-4 #1: from any stop, and a coalesced order is taken when the PO's run 
 
 
 
+test("PLA-I88-2: an order given before Lista is taken when the idea reaches Lista; a stuck order can be pressed again", async () => {
+  const key = await forma("Recordatorios por correo");
+  await raw.query(`update tasks set status = 'Won''t do' where kind = 'idea' and key <> $1`, [key]);
+  // The PO walks it to planning, then the owner says «Constrúyelo» there.
+  for (const [title, markdown, to] of [
+    ["Idea", "## Problem\nx\n## Who it is for\ny\n## Why now\nz", "research"],
+    ["Research", "## What we learned\nx\n## Options\ny\n## Recommendation\nz", "design"],
+    ["Design", "## Approach\nx\n## Scope\ny\n## Out of scope\nz", "planning"],
+  ] as const) {
+    await docsMod.attachDoc(db, { project: "micasa", key, title, markdown }, PO);
+    await writes.setTask(db, { project: "micasa", key, stage: to, version: await versionOf(key) } as never, PO);
+  }
+  assert.equal((await post(`/api/company/projects/micasa/pedidos/${key}/construir`)).status, 200);
+  assert.equal((await queuedFor(key)).length, 1);
+  // The PO's run (queued after the order) writes the plan, moves the idea to Lista and stops without promoting it (the
+  // real case).
+  await raw.query(`update agent_runs set status = 'ok', queued_at = clock_timestamp(), started_at = clock_timestamp(), ended_at = clock_timestamp() where task_key = $1`, [key]);
+  await docsMod.attachDoc(db, { project: "micasa", key, title: "Plan", markdown: "## Steps\nx\n## Done when\ny\n## Risks\nz" }, PO);
+  await writes.setTask(db, { project: "micasa", key, stage: "ready", version: await versionOf(key) } as never, PO);
+  // The order still stands, so the loop wants the PO again with it, without another click (the write's own pass may
+  // be the one that queues it; this pass runs after it).
+  const { loopPass } = await import("../src/runner/loop/act.js");
+  await loopPass(db as never, new Date(), { source: "test" });
+  assert.equal((await queuedFor(key)).length, 1, "queued again at Lista");
+  const woke = (await raw.query(`select payload from events where task_key = $1 and type = 'wake.queued' order by id desc limit 1`, [key])).rows[0].payload as Json;
+  assert.deepEqual([woke.agent, woke.rule], ["po-micasa", "build-asked"]);
+  assert.match(woke.reason, /Constrúyelo/);
+  // While that run waits, a second press is refused; once the PO stopped again with nothing on it, it queues the PO.
+  assert.equal((await post(`/api/company/projects/micasa/pedidos/${key}/construir`)).status, 409);
+  await raw.query(`update agent_runs set status = 'ok', started_at = now(), ended_at = now() where task_key = $1`, [key]);
+  const again = await post(`/api/company/projects/micasa/pedidos/${key}/construir`);
+  assert.equal(again.status, 200);
+  assert.equal(((await again.json()) as Json).wake, "queued");
+  assert.equal((await queuedFor(key)).length, 1);
+  // «Despertar» on a stuck order wakes the PO with the order, not with «continue the stage».
+  await raw.query(`update agent_runs set status = 'ok', started_at = now(), ended_at = now() where task_key = $1`, [key]);
+  assert.equal((await post(`/api/company/projects/micasa/ideas/${key}/despertar`)).status, 200);
+  const last = (await raw.query(`select payload from events where task_key = $1 and type = 'wake.queued' order by id desc limit 1`, [key])).rows[0].payload as Json;
+  assert.equal(last.agent, "po-micasa");
+  assert.match(last.reason, /Constrúyelo/);
+});
+
 test("I54-4 #3: an owner's idea at Lista is never promoted without the order; the PO's own ideas are not held", async () => {
   const key = await forma("Usar el panel sin conexión");
   await toLista(key);

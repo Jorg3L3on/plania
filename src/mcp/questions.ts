@@ -1,12 +1,12 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { LEGACY_ASK_FIELD } from "../db/legacy-names.js";
-import { decisions, delegatedAnswers, questions, tasks, type Actor, type Task } from "../db/schema.js";
+import { decisions, delegatedAnswers, projects, questions, tasks, type Actor, type Task } from "../db/schema.js";
 import { decisionShape } from "./decisions.js";
 import { ToolError } from "./errors.js";
 import { TERMINAL, assertTransition } from "./lifecycle.js";
 import { deadRunOwner, findProject, liveOwner, requireTask, writeReply } from "./queries.js";
-import { WEB_ACTOR, isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { SYSTEM_ACTOR, WEB_ACTOR, isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { ST } from "../state/status.js";
 import { TECHNICAL_HINT, answeredRepeat, operatorCard, technicalTerms } from "./ask-guard.js";
 
@@ -296,4 +296,42 @@ export async function answerInTx(
     question: questionShape(answered!, t.key, stamp),
     decision: d ? decisionShape(d, t.key) : null,
   });
+}
+
+// PLA-I88-20: ask refuses a closed task, so an open question on a Done or Won't do task can only be stale. Closing a
+// task closes its open questions, answered by the system, and Te toca stops asking about closed work.
+export const WITHDRAWN_CLOSED_TASK = "Withdrawn: the task was closed";
+
+/** Closes this task's open questions inside the caller's transaction. Returns how many closed. */
+export async function withdrawQuestionsOfClosedTask(tx: Q, emit: Emit, task: { id: string; key: string }): Promise<number> {
+  const open = await tx
+    .update(questions)
+    .set({ answer: WITHDRAWN_CLOSED_TASK, answeredBy: SYSTEM_ACTOR, answeredAt: sql`now()` })
+    .where(and(eq(questions.taskId, task.id), isNull(questions.answeredAt)))
+    .returning({ id: questions.id });
+  for (const q of open) await emit("question.answered", task, { question_id: q.id, answer: WITHDRAWN_CLOSED_TASK, withdrawn: true }, SYSTEM_ACTOR);
+  return open.length;
+}
+
+/** Heartbeat pass: closes open questions on tasks already Done or Won't do (older rows, and closes by other paths). */
+export async function sweepQuestionsOfClosedTasks(db: Db): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ t: tasks })
+    .from(questions)
+    .innerJoin(tasks, eq(tasks.id, questions.taskId))
+    .where(and(isNull(questions.answeredAt), inArray(tasks.status, [...TERMINAL])));
+  const out: string[] = [];
+  for (const { t } of rows) {
+    try {
+      const [p] = await db.select().from(projects).where(eq(projects.id, t.projectId)).limit(1);
+      if (!p) continue;
+      const n = await writeTx(db, p, { actor: SYSTEM_ACTOR, system: true, requestId: `closed-task-questions:${t.id}`, tool: "jobs.heartbeat" }, (tx, emit) =>
+        withdrawQuestionsOfClosedTask(tx, emit, { id: t.id, key: t.key }),
+      );
+      if (n) out.push(t.key);
+    } catch (e) {
+      console.log(`[questions] closed-task sweep ${t.key}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  return out;
 }

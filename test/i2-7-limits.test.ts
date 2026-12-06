@@ -25,7 +25,7 @@ const allText = (p: LimitsPage) => JSON.stringify(p);
 
 test("I2-7 #1: every deny group and every rule has plain words on the page", () => {
   const ids = DENY_GROUPS.map((g) => g.id);
-  assert.deepEqual(ids, ["protected-branches", "force-push", "pull-requests", "production", "plania-writes", "qa", "preguntar", "probar", "borrador", "sealed", "plania-self"]); // PLA-I2-9 added plania-self, PLA-I67-6 probar, PLA-I86-3 borrador, PLA-I83-7 sealed
+  assert.deepEqual(ids, ["protected-branches", "force-push", "pull-requests", "production", "plania-writes", "personal-folders", "qa", "preguntar", "probar", "borrador", "sealed", "plania-self"]); // PLA-I2-9 added plania-self, PLA-I67-6 probar, PLA-I86-3 borrador, PLA-I83-7 sealed, PLA-I87-6 personal-folders
   // PLA-I2-10: in every language.
   for (const lang of LANGUAGES) {
     const { groups: GROUP_WORDS, does: DOES_WORDS } = LIMITS_WORDS[lang];

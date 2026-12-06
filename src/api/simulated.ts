@@ -33,7 +33,7 @@ simulatedRoutes.post("/:slug/simulated-users", async (c) => {
   if (!out) return c.json({ error: "PROJECT_NOT_FOUND" }, 404);
   if (!out.ok) {
     const { ok: _ok, ...refusal } = out;
-    return c.json(refusal, out.error === "NO_PART" ? 404 : out.error === "TOO_MANY" ? 409 : 400);
+    return c.json(refusal, out.error === "NO_PART" ? 404 : 400);
   }
   const u = out.user;
   return c.json({ id: u.id, part_id: u.taskId ?? u.goalId, goal: u.goal, steps: u.steps, state: u.state });

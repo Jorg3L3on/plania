@@ -119,6 +119,17 @@ test("held by a run that is gone, a red CI, an answer, a PO's question, a stage,
   assert.deepEqual(rules(s), ["idea-stage:research:I-1"]);
   s.tasks = [ticket({ kind: "idea", key: "I-1", status: "Open", stage: "idea", origin: "owner", owner: "po", buildAskedAt: 120 })];
   assert.deepEqual(rules(s), ["build-asked:po:I-1"]);
+  // PLA-I88-2: ordered in planning, the PO ran (finished the plan, moved it to Lista) and stopped: once the idea is at
+  // Lista after that run, the order wants the PO again; a PO run after Lista answers it.
+  s.tasks = [ticket({ kind: "idea", key: "I-1", status: "Open", stage: "ready", stageAt: 200, origin: "owner", owner: "po", buildAskedAt: 120 })];
+  s.runs = [run({ agentId: "po", taskKey: "I-1", workKey: "task:I-1", status: "ok", queuedAt: 130 })];
+  assert.deepEqual(rules(s), ["build-asked:po:I-1"]);
+  s.runs = [run({ agentId: "po", taskKey: "I-1", workKey: "task:I-1", status: "ok", queuedAt: 210 })];
+  assert.deepEqual(rules(s), []);
+  s.tasks[0]!.stage = "planning";
+  s.runs = [run({ agentId: "po", taskKey: "I-1", workKey: "task:I-1", status: "ok", queuedAt: 130 })];
+  assert.deepEqual(rules(s), ["idea-stage:po:I-1"]);
+  s.runs = [];
   s.tasks = [ticket({ kind: "idea", key: "I-1", status: "Open", stage: "idea", origin: "chartered", owner: "po" })];
   assert.deepEqual(rules(s), []);
   s.tasks = [];

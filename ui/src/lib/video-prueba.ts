@@ -14,6 +14,9 @@ export const VIDEO_WORDS = defineWords({
     reviewed: "Lo comprobó Plania, no el que lo construyó",
     others: (ok: number, total: number) => (ok === total ? `Nada más cambió: ${ok} de ${total} siguen bien` : `Ojo: solo ${ok} de ${total} siguen bien`),
     noViews: "Sin video: la entrega no tiene vistas para fotografiar",
+    // PLA-I88-9: the other reasons a proven behaviour has no clip.
+    realData: "Sin video: el proyecto trabaja con datos reales y Plania no lo graba",
+    notTaken: "Sin video: Plania no pudo fotografiar la prueba",
     seconds: (s: number) => `${s} s`,
     play: "Ver",
     pause: "Pausa",
@@ -31,6 +34,8 @@ export const VIDEO_WORDS = defineWords({
     reviewed: "Checked by Plania, not by whoever built it",
     others: (ok: number, total: number) => (ok === total ? `Nothing else changed: ${ok} of ${total} still fine` : `Careful: only ${ok} of ${total} still fine`),
     noViews: "No clip: the delivery has no views to photograph",
+    realData: "No clip: the project works on real data and Plania does not record it",
+    notTaken: "No clip: Plania could not photograph the check",
     seconds: (s: number) => `${s} s`,
     play: "Play",
     pause: "Pause",
@@ -56,7 +61,7 @@ export type ClipRead = {
   current: boolean;
   others: { ok: number; total: number } | null;
 };
-export type ClipsRead = { key: string; on: boolean; clips: ClipRead[]; missing?: { behaviour_id: string; caption: string; reason: "no_views" }[] };
+export type ClipsRead = { key: string; on: boolean; clips: ClipRead[]; missing?: { behaviour_id: string; caption: string; reason: "no_views" | "real_data" | "not_taken" }[] };
 
 export type ClipBlock = {
   id: string;
@@ -105,10 +110,13 @@ export function clipBlocks(read: ClipsRead | null | undefined, language?: Langua
     });
 }
 
-/** «Sin video…» once, when a proven behaviour has no clip because the delivery has no view to photograph. */
+/** «Sin video…» once, when a proven behaviour has no clip, with the first reason the server gives (PLA-I88-9: every
+ *  reason, not only a delivery with no view). */
 export function clipMissingLine(read: ClipsRead | null | undefined, language?: Language): string | null {
-  if (!read?.on || !read.missing?.some((m) => m.reason === "no_views")) return null;
-  return words(VIDEO_WORDS, language).noViews;
+  const m = read?.on ? read.missing?.[0] : undefined;
+  if (!m) return null;
+  const w = words(VIDEO_WORDS, language);
+  return m.reason === "real_data" ? w.realData : m.reason === "not_taken" ? w.notTaken : w.noViews;
 }
 
 /** The frame on screen at elapsed ms; the last one once the clip has ended. */

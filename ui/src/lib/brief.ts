@@ -85,7 +85,10 @@ export type BriefCheckReply = { item_id: string; checked: boolean };
 export type PlanState = "waiting_paused" | "queued" | "running" | "done" | "failed";
 export type PlanResult = {
   code: string;
-  status: "created" | "duplicate" | "proposed" | "failed";
+  status: "created" | "duplicate" | "proposed" | "not_now" | "failed";
+  // PLA-I88-15: the shape the product bot chose, and its reason.
+  shape?: "ticket" | "extend" | "initiative" | "research_first" | "sketch_first" | "duplicate" | "not_now";
+  why?: string;
   idea_key?: string;
   initiative_key?: string;
   ticket_keys?: string[];
@@ -478,6 +481,11 @@ export type PlanLine =
   | { kind: "queued" }
   | { kind: "planning"; project: string }
   | { kind: "planned"; key: string; tickets: number }
+  | { kind: "ticket"; key: string }
+  | { kind: "extended"; key: string; tickets: number }
+  | { kind: "researchFirst"; key: string }
+  | { kind: "sketchFirst"; key: string }
+  | { kind: "notNow"; why: string }
   | { kind: "duplicate"; key: string }
   | { kind: "proposed" }
   | { kind: "failed"; note: string }
@@ -486,7 +494,12 @@ export type PlanLine =
 
 export function planLine(p: PlanIdeaProgress): PlanLine {
   const r = p.result;
+  if (r?.status === "created" && r.shape === "ticket" && r.ticket_keys?.[0]) return { kind: "ticket", key: r.ticket_keys[0] };
+  if (r?.status === "created" && r.shape === "extend" && r.initiative_key) return { kind: "extended", key: r.initiative_key, tickets: r.ticket_keys?.length ?? 0 };
+  if (r?.status === "created" && r.shape === "research_first" && r.idea_key) return { kind: "researchFirst", key: r.idea_key };
+  if (r?.status === "created" && r.shape === "sketch_first" && r.idea_key) return { kind: "sketchFirst", key: r.idea_key };
   if (r?.status === "created" && r.initiative_key) return { kind: "planned", key: r.initiative_key, tickets: r.ticket_keys?.length ?? 0 };
+  if (r?.status === "not_now") return { kind: "notNow", why: r.why ?? "" };
   if (r?.status === "duplicate") return { kind: "duplicate", key: r.initiative_key ?? r.idea_key ?? "" };
   if (r?.status === "proposed") return { kind: "proposed" };
   if (r?.status === "failed" || p.state === "failed") return { kind: "failed", note: r?.note ?? p.note ?? "" };
@@ -498,8 +511,7 @@ export function planLine(p: PlanIdeaProgress): PlanLine {
 /** The key an idea's progress links to, and where (Plania opens a ticket or initiative in its project). */
 export function planLink(p: PlanIdeaProgress): { key: string; href: string } | null {
   const l = planLine(p);
-  if (l.kind !== "planned" && l.kind !== "duplicate") return null;
-  if (!l.key) return null;
+  if (!("key" in l) || !l.key) return null;
   return { key: l.key, href: `/p/${encodeURIComponent(p.slug)}?task=${encodeURIComponent(l.key)}` };
 }
 

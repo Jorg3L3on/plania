@@ -16,7 +16,7 @@ import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom } from "./camino";
 import { Diff, Tg } from "./camino-cambios";
 import type { Cambios } from "./camino-store";
-import { DynamicCard, Fichas, HealthLine, RiskControl } from "./camino-flujos";
+import { Cifras, DynamicCard, Filas, HealthLine, RiskControl } from "./camino-flujos";
 import { failedStepText, healthOf, isDynamic, pmOf, riskOf, routeOf, settledBy } from "@/lib/camino-flujos";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
@@ -34,7 +34,8 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
   const w = pruebasWords();
   // PLA-I78-4: a Resumen item lands on a tab with #ci-<tab> (e.g. #ci-deps), Modo experto open.
   const fromHash = (): Tab | null => {
-    const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#ci-/, "");
+    // PLA-I91-2: #ci-deps.alerts also lands on that switch.
+    const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#ci-/, "").split(".")[0]!;
     return (TABS as readonly string[]).includes(h) ? (h as Tab) : null;
   };
   const [tab, setTab] = useState<Tab>(() => fromHash() ?? "flujos");
@@ -50,6 +51,16 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  useEffect(() => {
+    const k = typeof window === "undefined" ? "" : window.location.hash.split(".")[1];
+    if (!open || tab !== "deps" || !k) return;
+    const id = requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-seguridad="${CSS.escape(k)}"]`);
+      row?.scrollIntoView({ block: "center" });
+      row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [open, tab]);
   const g = r.discovery?.github.ok ? r.discovery.github : null;
   const nw = useNewWorkflow(r, cambios);
   const req = useRequire(r, cambios);
@@ -66,6 +77,8 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
   const lines = !nWf ? [caminoWords().expert.ci.none] : [caminoWords().expert.ci.have(nWf), ...(required.length ? [] : groups.length ? groups.map((x) => w.recRequire(w.quoted(x.names), x.bases)) : [w.recNothing])];
   return (
     <Ed id="ci" title={caminoWords().sections.ci} lead={w.lead}>
+      {/* PLA-I91-4: four numbers on top: workflows, required for the published branch, the last run, warnings. */}
+      <Cifras r={r} />
       {/* PLA-I70-47: the recommendation first; the tabs wait behind «Modo experto». */}
       <Recom
         lines={lines}
@@ -80,8 +93,9 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
           }
         }}
       />
-      {/* PLA-I78-8: outside Modo experto each workflow is a plain-language card; Modo experto keeps the editable recipe. */}
-      {!open && <Fichas
+      {/* PLA-I78-8: outside Modo experto each workflow is in plain language; Modo experto keeps the editable recipe.
+          PLA-I91-4: one row per workflow, one open at a time. */}
+      {!open && <Filas
         r={r}
         cambios={cambios}
         stage={stageFile}
@@ -857,7 +871,7 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   return (
     <div className="cam-deps">
       {g && (
-        <section className="cam-sec" aria-label={w.secTitle} data-seguridad-gh>
+        <section className="cam-door" aria-label={w.secTitle} data-seguridad-gh>
           <h4 className="cam-door-h">{w.secTitle}</h4>
           {secRow("alerts")}
           {stateOf("alerts") === "on" && sec?.alerts.state === "on" && (
