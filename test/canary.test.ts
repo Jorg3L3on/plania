@@ -190,7 +190,8 @@ async function inOrder(w: World, types: string[]) {
   }
 }
 
-const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "verify.started", "probador.pass", "pr.merged", "release.merged", "release.recorded"];
+// PLA-I87-18: QA starts after El Probador's pass of the same delivery.
+const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "probador.pass", "verify.started", "pr.merged", "release.merged", "release.recorded"];
 
 describe("PLA-I74-2: the happy path", () => {
   for (const locker of ["npm", "pnpm"] as const) {
