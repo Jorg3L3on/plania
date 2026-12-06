@@ -453,7 +453,7 @@ export function parsePlanLine(body: string, requestId: string): Map<string, stri
     const m = /^\s*([A-Z]\d{1,3})\s*(?:->|→)\s*(.+)$/.exec(part);
     if (!m) continue;
     // The entry ends at its sentence: "… («…, $0»). Necesito: …" keeps only the entry.
-    const text = m[2]!.split(/\.\s+(?=[A-ZÁÉÍÓÚÑ¿¡])/)[0]!.replace(/\s*\.\s*$/, "").trim();
+    const text = m[2]!.split(/\.\s+(?=[\p{Lu}\u00bf\u00a1])/u)[0]!.replace(/\s*\.\s*$/, "").trim();
     if (text) out.set(m[1]!, text);
   }
   return out;
