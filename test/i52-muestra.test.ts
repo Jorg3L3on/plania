@@ -168,6 +168,73 @@ describe("finish and the muestra", () => {
     );
   });
 
+  // PLA-I92-3 (guided test 7): two deliveries were photographed on the app's «Página no encontrada».
+  test("PLA-I92-3: a muestra path with a placeholder is MUESTRA_PATH, naming the field, with a hint toward datos and path_command", async () => {
+    const key = (await call("list_tasks", { ...P, search: "Pantalla de sucursales" })).tasks[0].key;
+    const { db } = makeDb();
+    for (const bad of ["/compartir/titulo/<enlace>", "/titulos/[id]", "/titulos/tmdb/:id", "/x/{token}"]) {
+      const m = { ...MUESTRA, vistas: [MUESTRA.vistas[0]!, { ...MUESTRA.vistas[1]!, path: bad }] };
+      await assert.rejects(
+        surface.finish(db, { ...P, key, result: pass(), pr_url: PR, muestra: m }, { actor: A } as never, { deliveryCopy: () => null }),
+        (e: any) => e.code === "MUESTRA_PATH" && e.detail.field === "muestra.vistas.1.path" && e.detail.value === bad && /path_command/.test(e.detail.hint) && /datos/.test(e.detail.hint),
+        bad,
+      );
+    }
+    // Even with a path_command the path itself is never a pattern.
+    const withCmd = { ...MUESTRA, vistas: [{ ...MUESTRA.vistas[0]!, path: "/compartir/<enlace>", path_command: "node scripts/link.js" }] };
+    await assert.rejects(surface.finish(db, { ...P, key, result: pass(), pr_url: PR, muestra: withCmd }, { actor: A } as never, { deliveryCopy: () => null }), (e: any) => e.code === "MUESTRA_PATH");
+  });
+
+  test("PLA-I92-3: a path answering 404, or the app's not-found page, on this delivery's running copy is MUESTRA_PATH; another delivery's copy is not asked", async () => {
+    const key = (await call("list_tasks", { ...P, search: "Pantalla de sucursales" })).tasks[0].key;
+    const { db } = makeDb();
+    const asked: string[] = [];
+    const page = (url: string): Response => {
+      asked.push(url);
+      const p = new URL(url).pathname;
+      if (p === "/titulos/tmdb/movie/603") return new Response("<h1>404</h1>", { status: 404 });
+      if (p === "/titulos/tmdb/serie/1") return new Response(`<html><head><title>404: This page could not be found.</title></head><body><h1 class="next-error-h1" style="x">404</h1></body></html>`, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+      return new Response("<title>Filmia</title><h1>Matrix</h1>", { status: 200, headers: { "content-type": "text/html" } });
+    };
+    const copy = (k: string) => () => ({ key: k, phase: "live", port: 3999, commit: "abc1234" });
+    const fetchFake = (async (url: string) => page(url)) as unknown as typeof fetch;
+    const m404 = { ...MUESTRA, vistas: [{ ...MUESTRA.vistas[0]!, path: "/titulos/tmdb/pelicula/603" }, { key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603" }] };
+    await assert.rejects(
+      surface.finish(db, { ...P, key, result: pass(), pr_url: PR, muestra: m404 }, { actor: A } as never, { deliveryCopy: copy(key), fetch: fetchFake }),
+      (e: any) => e.code === "MUESTRA_PATH" && e.detail.field === "muestra.vistas.1.path" && e.detail.status === 404 && /pelicula\/603/.test(e.detail.hint),
+    );
+    assert.deepEqual(asked.map((u) => new URL(u).pathname), ["/titulos/tmdb/pelicula/603", "/titulos/tmdb/movie/603"]);
+    const m200 = { ...MUESTRA, vistas: [{ key: "serie", label: "Serie", path: "/titulos/tmdb/serie/1" }] };
+    await assert.rejects(
+      surface.finish(db, { ...P, key, result: pass(), pr_url: PR, muestra: m200 }, { actor: A } as never, { deliveryCopy: copy(key), fetch: fetchFake }),
+      (e: any) => e.code === "MUESTRA_PATH" && e.detail.status === 200 && /not found/.test(e.detail.hint),
+    );
+    // A view whose path a command makes is not asked as written.
+    asked.length = 0;
+    const other = await ticket("Ficha con enlace", "jl/ui");
+    const cmd = { ...MUESTRA, vistas: [{ key: "compartir", label: "Compartir", path: "/titulos/tmdb/movie/603", path_command: "node scripts/link.js" }] };
+    const ok = await surface.finish(db, { ...P, key: other, result: pass(), pr_url: PR, branch: "jl/ui", muestra: cmd }, { actor: A, session_id: A.session_id } as never, { deliveryCopy: copy(other), fetch: fetchFake });
+    assert.equal((ok as any).status, "In review");
+    assert.deepEqual(asked, []);
+  });
+
+  test("PLA-I92-3: another delivery's copy, a copy that is off, or one of an older commit says nothing", async () => {
+    const { db } = makeDb();
+    let asked = 0;
+    const fetchFake = (async () => (asked++, new Response("", { status: 404 }))) as unknown as typeof fetch;
+    const m = { ...MUESTRA, vistas: [{ key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603" }] };
+    for (const [title, copy] of [
+      ["Copia de otra entrega", (k: string) => ({ key: `${k}-otra`, phase: "live", port: 3999, commit: null })],
+      ["Copia apagada", (k: string) => ({ key: k, phase: "starting", port: 3999, commit: null })],
+      ["Copia vieja", (k: string) => ({ key: k, phase: "live", port: 3999, commit: "0ld0000" })],
+    ] as const) {
+      const key = await ticket(title, "jl/ui");
+      const r = await surface.finish(db, { ...P, key, result: { ...pass(), commit: "abc1234" }, pr_url: PR, branch: "jl/ui", muestra: m }, { actor: A } as never, { deliveryCopy: () => copy(key), fetch: fetchFake });
+      assert.equal((r as any).status, "In review", title);
+    }
+    assert.equal(asked, 0);
+  });
+
   test("a change that does not touch the screen finishes without one", async () => {
     const key = await ticket("Sucursales en la base", "jl/db");
     const r = await call("finish", { ...P, key, result: pass(), pr_url: PR, branch: "jl/db" });

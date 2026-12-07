@@ -61,6 +61,7 @@ do not repair unrelated breakage inside this ticket: `create_task` for it.
 | `EVIDENCE_STALE` | Your pass names a commit that is no longer the branch head | Run the checks again at the head |
 | `VERIFY_FAILED` | Plania ran the verify list in your worktree and one failed | Read the failing lines, fix, commit, run all again |
 | `MUESTRA_REQUIRED` | The diff touches the screen and no `muestra` came with it | Pass `muestra {frase, vistas, pasos}`, in plain words in the owner's language |
+| `MUESTRA_PATH` | A view's `path` is a placeholder (`<id>`, `[id]`, `:id`), or answers 404 / the «not found» page on the delivery copy | Use the route's real segments and a real value (seeded in `datos`), or `path_command` for a value only the copy can make (see `pr`) |
 | `TASK_MISSING_PR_URL` | A code ticket with no pull request | Open it (see `pr`), or `no_pr_reason` |
 
 Never answer a refusal by weakening the check, waiving an item that was simply not done, or reporting

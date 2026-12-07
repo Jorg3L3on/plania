@@ -75,6 +75,8 @@ export const ERRORS = {
   MUESTRA_INVALID: [400, "finish: muestra does not fit its shape (detail: field, hint)"],
   // PLA-158 (F-28)
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
+  // PLA-I92-3
+  MUESTRA_PATH: [400, "finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?)"],
   TASK_MISSING_PR_URL: [400, "Done, Merged or Released on a code ticket without pr_url: pass pr_url, or no_pr_reason when the work had no PR"],
   TEMPLATE_INVALID: [400, "create_task: a ticket without scope, or a code/ops ticket without checks (detail: missing)"],
   TEXT_HAS_DATE: [400, "decision text starts with a date: the server stamps dates"],

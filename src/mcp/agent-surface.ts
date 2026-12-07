@@ -3,7 +3,8 @@ import type { Db } from "../db/client.js";
 import { agents, checks, events, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
-import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
+import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, MUESTRA_NOT_FOUND_HINT, muestraPlaceholderIssue, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
+import { notFoundInHtml } from "../captures/not-found.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
 import type { Exec } from "../captures/run.js";
@@ -79,6 +80,10 @@ export type FinishDeps = {
   exists?: (path: string) => boolean;
   appEnv?: () => Map<string, string>;
   load?: LoadFn;
+  // PLA-I92-3: the running delivery copy (default: El Probador's, src/captures/prueba.ts entregaRead) and how its
+  // pages are asked.
+  deliveryCopy?: (slug: string) => { key: string | null; phase: string; port: number | null; commit?: string | null } | null;
+  fetch?: typeof fetch;
 };
 
 type Verified = { name: string; ok: boolean; duration_s: number; attempts?: number; load?: number; flaky?: boolean; failing?: string[] };
@@ -188,6 +193,39 @@ async function muestraCheck(
   const cambio = cambioOf(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
   if (ui.length && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
   return { muestra, cambio };
+}
+
+// PLA-I92-3 (guided test 7): both deliveries of a run were photographed on the app's «Página no encontrada»: one
+// view's path held a placeholder (/compartir/titulo/<enlace>), the other named a route that does not exist
+// (/movie/603 for /pelicula/603). A placeholder is refused always. When this delivery's copy is running, each view
+// without a path_command is asked once there: a 404, or a page whose title or heading is the not-found one, is
+// refused. A copy that is off, slow or unreachable says nothing here: El Probador fails the photo later.
+async function muestraPathCheck(p: Awaited<ReturnType<typeof findProject>>, key: string, head: string | null, muestra: Muestra | null, deps: FinishDeps): Promise<void> {
+  if (!muestra) return;
+  const bad = muestraPlaceholderIssue(muestra);
+  if (bad) throw new ToolError("MUESTRA_PATH", bad);
+  const copyOf = deps.deliveryCopy ?? (await import("../captures/prueba.js")).entregaRead;
+  const copy = copyOf(p.slug);
+  if (!copy || copy.key !== key || copy.phase !== "live" || !copy.port) return;
+  // A copy of an earlier commit of this delivery may lack a route this commit adds: only the commit the pass names.
+  const sameCommit = (a: string, b: string) => a.startsWith(b.slice(0, 7)) || b.startsWith(a.slice(0, 7));
+  if (head && copy.commit && !sameCommit(head, copy.commit)) return;
+  const ask = deps.fetch ?? fetch;
+  for (const [i, v] of muestra.vistas.entries()) {
+    if (v.path_command) continue;
+    const bare = v.path.split("#")[0] || "/";
+    let status: number;
+    let html = "";
+    try {
+      const r = await ask(`http://localhost:${copy.port}${bare}`, { redirect: "manual", signal: AbortSignal.timeout(15_000) });
+      status = r.status;
+      if (status === 200 && (r.headers.get("content-type") ?? "text/html").includes("html")) html = (await r.text()).slice(0, 300_000);
+    } catch {
+      continue;
+    }
+    const nf = status === 404 ? "404" : html ? notFoundInHtml(html) : null;
+    if (nf) throw new ToolError("MUESTRA_PATH", { field: `muestra.vistas.${i}.path`, value: v.path, status, hint: `${MUESTRA_NOT_FOUND_HINT} (it answered ${nf === "404" ? "404" : `${status} with «${nf}»`})` });
+  }
 }
 
 // PLA-I76-2: git with room for a big diff (the default 1 MB buffer would read a large delivery as unreadable).
@@ -352,6 +390,7 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
   const secrets = await secretCheck(db, p, input, deps);
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
+  await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);
   const checked = await verifyCheck(db, p, input, ctx, deps);
   // PLA-I84-2: with the world on, Plania runs the hidden checks (old, then new) before the move to In review.
   // PLA-I88-9: with the views this finish brings, so the proof clip is taken through them (they are written below).
