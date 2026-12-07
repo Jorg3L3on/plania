@@ -43,6 +43,10 @@ export function pedirPicker<T extends Pickable>(projects: readonly T[]): { proje
   return [...all.filter((x) => !x.paused), ...all.filter((x) => x.paused)];
 }
 
+/** PLA-I92-9 (review): whether sending resumes the project first. Only a request to a paused project does; a question
+ * («pregunta») is read-only and leaves the project paused. */
+export const resumesOnSend = (paused: boolean, mode: string): boolean => paused && mode !== "pregunta";
+
 /** The project chosen first: the one asked for when it is listed, else the first running one, else the first. */
 export function firstPick<T extends Pickable>(entries: { project: T; paused: boolean }[], initial: string | null | undefined): string {
   if (initial && entries.some((x) => x.project.slug === initial)) return initial;

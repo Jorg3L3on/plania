@@ -262,6 +262,8 @@ export type DecisionRelease = {
   by_branch?: boolean;
   // PLA-I92-8: the host that deploys production (null or absent: none, or a plan read before it was sent).
   deploy_host?: { provider: string; project: string | null; url: string | null } | null;
+  // PLA-I92-8 (review): a host on Despliegue that Plania cannot read; the project releases by branch meanwhile.
+  deploy_host_unread?: { provider: string; project: string | null; url: string | null } | null;
   // PLA-272: changes that also ship but no ticket above says (a PR merged outside Plania, a commit pushed straight to
   // the branch). reviewed false: no Plania task owns it, nobody reviewed it here. The count is tickets + these.
   extra?: { title: string; reviewed: boolean }[];
@@ -815,6 +817,7 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
             ...releaseMigrations(p, plan),
             ...(plan.by_branch ? { by_branch: true } : {}),
             ...(!plan.by_branch && plan.deploy_host ? { deploy_host: plan.deploy_host } : {}),
+            ...(plan.by_branch && plan.deploy_host_unread ? { deploy_host_unread: plan.deploy_host_unread } : {}),
             ...(extra.length ? { extra } : {}),
             before: plan.before.length,
             ...(plan.alerts ? { alerts: plan.alerts } : {}),

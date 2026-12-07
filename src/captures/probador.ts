@@ -57,6 +57,8 @@ export const PROBADOR_WORDS = defineWords({
     noPathCommand: (label: string, why: string) => `No se pudo sacar la ruta de la vista «${label}» con su comando: ${why}`,
     pathCommandCode: (code: number | null) => `terminó con código ${code}`,
     pathCommandOutput: (got: string) => `no imprimió una ruta que empiece con / (imprimió «${got}»)`,
+    // PLA-I92-3 (review): the copy has no checkout folder, so the command would run in the wrong place.
+    pathCommandNoFolder: "la copia de la entrega no tiene carpeta de trabajo donde correrlo",
   },
   en: {
     planiaFailed: (why: string) => `Plania failed while taking the pictures: ${why}`,
@@ -82,6 +84,7 @@ export const PROBADOR_WORDS = defineWords({
     noPathCommand: (label: string, why: string) => `Could not get the path of the view «${label}» from its command: ${why}`,
     pathCommandCode: (code: number | null) => `it ended with code ${code}`,
     pathCommandOutput: (got: string) => `it did not print a path that starts with / (it printed «${got}»)`,
+    pathCommandNoFolder: "the delivery copy has no working folder to run it in",
   },
 });
 
@@ -177,7 +180,7 @@ async function setState(db: Db, t: Task, s: Omit<ProbadorState, "at">): Promise<
 // PLA-I82-4 (guided test 4): every view is photographed whole (full_page), so a change below the first screen shows in
 // the pair and reads «cambió»; scroll brings the part it names into view first.
 export const viewsOf = (m: Muestra): ViewPage[] =>
-  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}) }));
+  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}), ...(v.estado ? { empty_ok: true } : {}) }));
 
 // Takes the delivery's pairs. Returns the new state, or null when there is nothing to show (no capture settings,
 // no muestra, no branch). Never throws for a picture problem: that is the state's error.
@@ -425,6 +428,8 @@ export async function resolvePaths(
   const views = viewsOf(m);
   for (const [i, v] of m.vistas.entries()) {
     if (!v.path_command) continue;
+    // PLA-I92-3 (review): no checkout folder: cwd "" would run the command in the server's own folder.
+    if (!wt.trim()) return { ok: false, error: w.noPathCommand(v.label, w.pathCommandNoFolder) };
     const r = await (deps.exec ?? shellExec)(v.path_command, { cwd: wt, timeoutMs: 60_000, env: copyCommandEnv(wt, envFile, dbEnv) }).catch((e) => ({ code: null, stdout: "", stderr: short(e) }));
     if (r.code !== 0) return { ok: false, error: w.noPathCommand(v.label, w.pathCommandCode(r.code)) };
     const got = r.stdout.trim().split("\n").pop()?.trim() ?? "";

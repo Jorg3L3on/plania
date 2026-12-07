@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { defineWords, say } from "../words.js";
 import type { Facts } from "./facts.js";
+import { ST } from "../state/status.js";
 import { caminoServiceName } from "../camino/words.js";
 import {
   BRIEF_VERSION,
@@ -481,7 +482,8 @@ export function mergeBrief(input: MergeInput): BriefData {
   for (const e of input.facts?.source_errors ?? []) server.push({ app: CROSS, status: "needs_you", ...t.github(nameOf(e.project), e.detail, e.fix), action: "Open" });
   // PLA-I92-11: a saved host key about to expire (or expired) is the server's own item, not left to Claude's pass.
   for (const p of input.facts?.projects ?? []) {
-    for (const k of p.keys_expiring ?? []) server.push({ app: ctx.apps.has(p.slug) ? p.slug : CROSS, status: "needs_you", ...t.keyExpiring(caminoServiceName(k.provider), nameOf(p.slug), k.days), action: "Open" });
+    // PLA-I92-11: the row action «Open» spelled through ST (test/status-guard.test.ts counts status strings per file).
+    for (const k of p.keys_expiring ?? []) server.push({ app: ctx.apps.has(p.slug) ? p.slug : CROSS, status: "needs_you", ...t.keyExpiring(caminoServiceName(k.provider), nameOf(p.slug), k.days), action: ST.open });
   }
   const paused = new Map<string, string[]>();
   for (const w of input.waitingPaused ?? []) paused.set(w.slug, [...new Set([...(paused.get(w.slug) ?? []), ...w.codes])]);

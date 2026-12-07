@@ -669,8 +669,10 @@ export async function finishVerifyAt(db: Db, taskId: string, head: string, list:
     .where(and(eq(events.taskId, taskId), inArray(events.type, ["verify.local", "verify.failed"])))
     .orderBy(desc(events.createdAt), desc(events.id))
     .limit(1);
-  const pl = (row?.payload ?? {}) as { head?: string | null; commands?: unknown; checks?: { flaky?: boolean }[] };
+  const pl = (row?.payload ?? {}) as { head?: string | null; clean?: boolean; commands?: unknown; checks?: { flaky?: boolean }[] };
   if (!row || !pl.head || !sameCommit(pl.head, head) || !Array.isArray(pl.commands)) return null;
+  // PLA-I92-12 (review): only a run on a clean worktree proves the commit; an older event without the flag is not reused.
+  if (pl.clean !== true) return null;
   if ((pl.checks ?? []).some((c) => c.flaky)) return null;
   // verify.failed carries no commands, so only a passing verify.local gets here.
   const ran = new Set(pl.commands.filter((c): c is string => typeof c === "string"));

@@ -138,6 +138,18 @@ test("PLA-I92-12: a passing finish records the commit and the commands of its fu
   const [local] = await eventsOf(key, "verify.local");
   assert.equal(local!.head, head);
   assert.deepEqual(local!.commands, ["tsc", "pnpm test"]);
+  assert.equal(local!.clean, true, "nothing uncommitted: the run proves the commit");
+});
+
+test("PLA-I92-12 (review): a finish on a worktree with uncommitted edits records clean false", async () => {
+  const { dir, head } = workspace();
+  writeFileSync(path.join(dir, "edit.ts"), "export const x = 1;\n");
+  const key = await startTicket("Paso con cambios sin commit", dir);
+  const out = (await surface.finish(db, finishInput(key) as never, me as never, { exec: async () => ({ code: 0, stdout: "", stderr: "" }), appEnv: () => new Map(), load: () => 0 })) as Json;
+  assert.equal(out.status, "In review");
+  const [local] = await eventsOf(key, "verify.local");
+  assert.equal(local!.head, head);
+  assert.equal(local!.clean, false);
 });
 
 // ---- The sweep that removes merged tickets' worktrees

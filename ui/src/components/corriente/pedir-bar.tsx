@@ -16,7 +16,7 @@ import { askedLine } from "@/lib/edificio";
 import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
-import { firstPick, pedirPicker, pedirPickerWords } from "@/lib/pedir-picker";
+import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
 import { Btn, Opt } from "./parts";
 
 // PLA-I2-10: the ask modes in the screen's language (fixed for the page load).
@@ -223,7 +223,7 @@ export const PedirBar = ({
     const sentText = text.trim().slice(0, ASK_MAX);
     const sentMode = mode;
     // PLA-I92-9: a paused project is resumed first (the screen's resume call); if that fails nothing is sent.
-    if (pickedPaused) {
+    if (resumesOnSend(pickedPaused, sentMode)) {
       try {
         await api.setProjectPaused(project.slug, false);
       } catch {
@@ -329,8 +329,8 @@ export const PedirBar = ({
           {pedirKeyHint(focused)}
         </kbd>
         {/* PLA-I3-7: a phone shows the arrow alone; the label names it. */}
-        <Btn kind={primary ? "primary" : "secondary"} type="submit" disabled={off || !text.trim() || sending} aria-label={pickedPaused && !sending ? pw.resumeAndAsk : pedirSendLabel(mode, sending)} data-pedir-send>
-          <span className="cor-pedir-send-t">{pickedPaused && !sending ? pw.resumeAndAsk : pedirSendLabel(mode, sending)}</span>
+        <Btn kind={primary ? "primary" : "secondary"} type="submit" disabled={off || !text.trim() || sending} aria-label={resumesOnSend(pickedPaused, mode) && !sending ? pw.resumeAndAsk : pedirSendLabel(mode, sending)} data-pedir-send>
+          <span className="cor-pedir-send-t">{resumesOnSend(pickedPaused, mode) && !sending ? pw.resumeAndAsk : pedirSendLabel(mode, sending)}</span>
           <Send />
         </Btn>
       </div>

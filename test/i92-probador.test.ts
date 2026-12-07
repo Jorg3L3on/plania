@@ -126,17 +126,28 @@ const passEvents = async (key: string) => (await raw.query(`select payload from 
 // ---------------------------------------------------------------- PLA-I92-3: the not-found page
 
 describe("PLA-I92-3: reading the not-found page", () => {
-  test("a title or heading that says not found, or Next's 404 heading, is the not-found page; the body never counts", () => {
+  test("a title that says not found, or Next's 404 heading, is the not-found page; the body never counts", () => {
     assert.equal(notFoundOf({ title: "404: This page could not be found.", heads: "" }), "404: This page could not be found.");
-    assert.equal(notFoundOf({ title: "Filmia", heads: "Página no encontrada" }), "Página no encontrada");
-    assert.equal(notFoundOf({ title: "Filmia", heads: "No se encontró la película" }), "No se encontró la película");
+    assert.equal(notFoundOf({ title: "Página no encontrada · Filmia", heads: "Página no encontrada" }), "Página no encontrada");
     assert.equal(notFoundOf({ title: "", heads: "", next404: true }), "404");
     assert.equal(notFoundOf({ title: "Matrix (1999) · Filmia", heads: "Matrix\nReparto" }), null);
     assert.equal(notFoundOf({ title: "Citas", heads: "¿No encuentras tu cita?" }), null);
     assert.equal(notFoundOf(null), null);
     assert.equal(notFoundInHtml(`<html><head><title>404: This page could not be found.</title></head><body><h1 class="next-error-h1">404</h1></body></html>`), "404");
-    assert.equal(notFoundInHtml(`<title>Filmia</title><h1 class="x">Página <b>no encontrada</b></h1>`), "Página no encontrada");
+    assert.equal(notFoundInHtml(`<title>No encontrada</title><h1 class="x">Página <b>no encontrada</b></h1>`), "Página no encontrada");
     assert.equal(notFoundInHtml(`<title>Matrix</title><h1>Matrix</h1><p>No se encontraron reseñas</p>`), null, "a sentence in the body is the page's own data");
+  });
+
+  test("PLA-I92-3 (review): a heading alone is a real empty state, not the not-found page; estado and empty-state views are never read so", async () => {
+    assert.equal(notFoundOf({ title: "Filmia", heads: "No se encontraron películas" }), null, "an empty search");
+    assert.equal(notFoundOf({ title: "Filmia", heads: "Página no encontrada" }), null, "a heading counts only with the title");
+    assert.equal(notFoundInHtml(`<title>Buscar · Filmia</title><h2>No se encontró la película</h2>`), null);
+    const { viewsOf } = await import("../src/captures/probador.js");
+    const { caseViews } = await import("../src/captures/vacios.js");
+    const vs = viewsOf({ frase: "f", vistas: [{ key: "a", label: "A", path: "/a" }, { key: "b", label: "B", path: "/b", estado: "sin resultados" }], pasos: ["1", "2", "3"] } as never);
+    assert.equal(vs[0]!.empty_ok, undefined);
+    assert.equal(vs[1]!.empty_ok, true);
+    assert.equal(caseViews([{ key: "v", label: "V", path: "/v" }] as never)[0]!.empty_ok, true);
   });
 });
 
@@ -158,7 +169,7 @@ const fakeBrowser = (): (() => Promise<Browser>) => async () => {
         if (js === "location.pathname") return new URL(at).pathname as T;
         if (js.includes("__planiaHeads")) {
           const p = new URL(at).pathname;
-          return (p.startsWith("/compartir/titulo/<") || p === "/compartir/titulo/%3Cenlace%3E" ? { title: "Filmia", heads: "Página no encontrada", next404: false } : { title: "Filmia", heads: "Matrix", next404: false }) as T;
+          return (p.startsWith("/compartir/titulo/<") || p === "/compartir/titulo/%3Cenlace%3E" ? { title: "Página no encontrada · Filmia", heads: "Página no encontrada", next404: false } : p === "/buscar" ? { title: "Filmia", heads: "No se encontraron películas", next404: false } : { title: "Filmia", heads: "Matrix", next404: false }) as T;
         }
         if (js.includes("overlay")) return { overlay: "", body: "ok" } as T;
         throw new Error(`unexpected script ${js.slice(0, 40)}`);
@@ -178,6 +189,9 @@ describe("PLA-I92-3: a view on the not-found page is a failed photo", () => {
       { key: "ficha", label: "Ficha", path: "/titulos/tmdb/pelicula/603" },
       { key: "mal", label: "Ficha mal escrita", path: "/titulos/tmdb/movie/603" },
       { key: "compartir", label: "Compartir", path: "/compartir/titulo/<enlace>" },
+      // PLA-I92-3 (review): an empty search is a real page; a view with estado is never read as the not-found page.
+      { key: "buscar", label: "Buscar", path: "/buscar" },
+      { key: "estado", label: "Estado", path: "/compartir/titulo/<enlace>", empty_ok: true },
     ];
     const despues = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, commit: HEAD, branch: "jl/x", task_key: t.key, views, side: "despues", viewports: ["desktop"], actor: ctx.actor }, { launch: fakeBrowser(), fetch: (async () => new Response("ok")) as never, exec: fakeExec as never });
     const by = Object.fromEntries(despues.stills.map((s) => [s.page, s]));
@@ -188,6 +202,8 @@ describe("PLA-I92-3: a view on the not-found page is a failed photo", () => {
     assert.equal(by.compartir!.status, "error");
     assert.equal(by.compartir!.not_found, true);
     assert.match(by.compartir!.error!, /«no encontrada» \(Página no encontrada\)/);
+    assert.equal(by.buscar!.status, "ok", "«No se encontraron películas» as a heading is the page's own empty state");
+    assert.equal(by.estado!.status, "ok", "empty_ok: the 200 page is never read as not-found");
     const antes = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, commit: HEAD, branch: "sandbox", task_key: t.key, views, side: "antes", allow_missing: true, viewports: ["desktop"], actor: ctx.actor }, { launch: fakeBrowser(), fetch: (async () => new Response("ok")) as never, exec: fakeExec as never });
     const a = Object.fromEntries(antes.stills.map((s) => [s.page, s]));
     assert.equal(a.mal!.missing, true);
@@ -279,6 +295,14 @@ describe("PLA-I92-3: a view's path_command", () => {
     assert.match(s!.error!, /No se pudo sacar la ruta de la vista «Enlace para compartir» con su comando: no imprimió una ruta que empiece con \//);
     assert.equal(shot, false, "no photo of a guessed path");
     assert.deepEqual((await passEvents(key)).map((e) => e.ok), [false]);
+  });
+
+  test("PLA-I92-3 (review): a copy with no working folder fails the pass with a plain reason; the command never runs in the server's folder", async () => {
+    let ran = 0;
+    const r = await probador.resolvePaths(MUESTRA as never, "", null, {}, { exec: (async () => (ran++, { code: 0, stdout: "/compartir/titulo/abc\n", stderr: "" })) as never });
+    assert.equal(r.ok, false);
+    assert.match((r as { error: string }).error, /No se pudo sacar la ruta de la vista «Enlace para compartir» con su comando: la copia de la entrega no tiene carpeta de trabajo/);
+    assert.equal(ran, 0);
   });
 });
 

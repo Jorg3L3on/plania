@@ -553,7 +553,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         )}
         {/* PLA-I92-8: the deploy sentence from the server's one rule (Despliegue's): a host deploys it, or nothing does. */}
         {deploy && (
-          <p className="cor-text" data-publish-by-branch={deploy.kind === "branch" ? "" : undefined} data-publish-host={deploy.kind === "host" ? host!.provider : undefined}>
+          <p className="cor-text" data-publish-by-branch={deploy.kind === "branch" ? "" : undefined} data-publish-host={deploy.kind === "host" ? host!.provider : undefined} data-publish-unwatched={deploy.kind === "unwatched" ? r.deploy_host_unread!.provider : undefined}>
             {deploy.text}
           </p>
         )}

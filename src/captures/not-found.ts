@@ -2,7 +2,9 @@
 // «Página no encontrada»: one view's path held a placeholder, the other named a route that does not exist. A Next.js
 // app answers 200 with its not-found page when notFound() runs after streaming began, so the HTTP status alone does
 // not tell. These read the page's own words: its title, its first headings and Next's default 404 markup. The body is
-// never read: a page may well say «no encontramos citas» about its own data.
+// never read: a page may well say «no encontramos citas» about its own data. PLA-I92-3 (review): only the 404 status,
+// Next's marker and the title decide; a view that shows a state on purpose (estado, an empty-state still) is never
+// read this way (ViewPage.empty_ok).
 
 /** What the browser reads off a page for this (title, the first h1/h2 texts, Next's 404 heading). */
 export type PageHeads = { title?: string | null; heads?: string | null; next404?: boolean | null };
@@ -21,9 +23,13 @@ export function notFoundOf(t: PageHeads | null | undefined): string | null {
   if (!t) return null;
   const line = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
   if (t.next404) return "404";
-  const candidates = [t.title ?? "", ...(t.heads ?? "").split("\n")].map((x) => x.trim()).filter(Boolean);
-  for (const c of candidates) if (NOT_FOUND.some((re) => re.test(c))) return line(c);
-  return null;
+  // PLA-I92-3 (review): the title decides. A heading alone is often a real empty state («No se encontraron
+  // películas»), so it only counts (as the clearer line) when the title says not-found too.
+  const notFound = (s: string) => NOT_FOUND.some((re) => re.test(s));
+  const title = (t.title ?? "").trim();
+  if (!title || !notFound(title)) return null;
+  const head = (t.heads ?? "").split("\n").map((x) => x.trim()).find((x) => x && notFound(x));
+  return line(head ?? title);
 }
 
 const strip = (html: string) =>

@@ -1,7 +1,7 @@
 // PLA-I92-5 (guided test 7): resuming a project puts the owner's new request first and does not walk old ideas forward.
 //   1. after a resume queues stale wakes, a new owner request's wake is admitted first;
-//   2. a resume collapses duplicate stale wakes per seat and initiative;
-//   3. no early skeleton starts for an idea the owner has not touched since the pause.
+//   2. a resume collapses duplicates, delays the rest, drops none (one stale wake per seat and initiative goes first);
+//   3. no early skeleton starts for an idea the owner has not touched since the pause, and its wake waits behind.
 // The pure rules (settleResume in src/runner/loop/model.ts) first, then the same against a throwaway Postgres database.
 // Every outside call is injected: no claude, no usage probe, no git.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
-import { desired, RESUME_GRACE_MS, type LoopState, type LQuestion, type LRun, type LTask } from "../src/runner/loop/model.js";
+import { desired, RESUME_GRACE_MS, UNTOUCHED_IDEA_DELAY_MS, type LoopState, type LQuestion, type LRun, type LTask } from "../src/runner/loop/model.js";
 import { resetTestDb, useTestEnv } from "./helpers.js";
 
 // ---- the pure rules
@@ -61,26 +61,30 @@ const run = (over: Partial<LRun>): LRun => ({ id: "r", agentId: "po", projectId:
 const work = (s: LoopState) => desired(s).filter((w) => w.rule !== "project-resumed");
 const rules = (s: LoopState) => work(s).map((w) => `${w.rule}:${w.agentId}:${w.taskKey ?? "-"}`).sort();
 
-test("PLA-I92-5 #2: a resume collapses stale wakes to one per seat and initiative, newest first, and they wait a little", () => {
+test("PLA-I92-5 #2: a resume collapses duplicates, delays the rest, drops none: per seat and initiative the newest goes first", () => {
   const s = base();
   // Three answers before the pause on two steps of I1 and one of I2, and one after the resume on a third step of I1.
   s.tasks = [ticket("A-1", { parentKey: "I1" }), ticket("A-2", { parentKey: "I1" }), ticket("B-1", { parentKey: "I2" }), ticket("A-3", { parentKey: "I1" })];
   s.questions = [answered("A-1", 300), answered("A-2", 400), answered("B-1", 350), answered("A-3", RESUMED + 10)];
   const wants = work(s);
-  assert.deepEqual(wants.map((w) => `${w.taskKey}:${w.stale ? "stale" : "new"}`).sort(), ["A-2:stale", "A-3:new", "B-1:stale"]);
-  for (const w of wants.filter((x) => x.stale)) assert.equal(w.notBefore, RESUMED + RESUME_GRACE_MS);
-  assert.equal(wants.find((w) => w.taskKey === "A-3")!.notBefore, undefined, "what happened after the resume does not wait");
+  const at = (k: string) => wants.find((w) => w.taskKey === k)!.notBefore;
+  assert.deepEqual(wants.map((w) => `${w.taskKey}:${w.stale ? "stale" : "new"}`).sort(), ["A-1:stale", "A-2:stale", "A-3:new", "B-1:stale"], "no answer is dropped");
+  assert.equal(at("A-2"), RESUMED + RESUME_GRACE_MS, "the newest of I1 goes first");
+  assert.equal(at("A-1"), RESUMED + 2 * RESUME_GRACE_MS, "the older one of I1 waits behind it");
+  assert.equal(at("B-1"), RESUMED + RESUME_GRACE_MS, "I2 has its own turn");
+  assert.equal(at("A-3"), undefined, "what happened after the resume does not wait");
 
-  // Once one run of the PO on I1 was queued since the resume, the others of I1 are answered; I2 still has its own.
+  // A run of the PO on A-2 since the resume answers A-2 only; A-1's answer is still wanted, behind it.
   s.questions = s.questions.filter((q) => q.taskKey !== "A-3");
   s.runs = [run({ id: "r1", taskKey: "A-2", workKey: "task:A-2", status: "ok", queuedAt: RESUMED + 1 })];
-  assert.deepEqual(rules(s), ["answer-waiting:po:B-1"]);
+  assert.deepEqual(rules(s), ["answer-waiting:po:A-1", "answer-waiting:po:B-1"]);
+  assert.equal(work(s).find((w) => w.taskKey === "A-1")!.notBefore, RESUMED + 2 * RESUME_GRACE_MS);
   // A run from before the resume answers only its own question (A-2); the group keeps the next one.
   s.runs = [run({ id: "r1", taskKey: "A-2", workKey: "task:A-2", status: "ok", queuedAt: RESUMED - 1 })];
   assert.deepEqual(rules(s), ["answer-waiting:po:A-1", "answer-waiting:po:B-1"]);
-  // The kept one, still queued, stays met (no second run of I1 is wanted beside it).
+  // One still queued on A-1 stays met; nothing on another ticket is dropped beside it.
   s.runs = [run({ id: "r1", taskKey: "A-1", workKey: "task:A-1", status: "queued", queuedAt: RESUMED + 1 })];
-  assert.deepEqual(rules(s), ["answer-waiting:po:A-1", "answer-waiting:po:B-1"]);
+  assert.deepEqual(rules(s), ["answer-waiting:po:A-1", "answer-waiting:po:A-2", "answer-waiting:po:B-1"]);
 });
 
 test("PLA-I92-5 #2: without a pause (or still paused) nothing is collapsed; Ready work is delayed, never dropped", () => {
@@ -117,12 +121,17 @@ test("PLA-I92-5 #1 (rule): the owner's own request is wanted as his; a stale one
   assert.equal(by.get("OLD")!.stale, true);
 });
 
-test("PLA-I92-5 #3 (rule): an old idea the owner has not touched since the pause does not move to its next stage", () => {
+test("PLA-I92-5 #3 (rule): an old idea the owner has not touched since the pause waits behind the owner's work, never dropped", () => {
   const s = base();
   s.tasks = [idea("OLD", { statusAt: 50, stageAt: 300 })];
-  assert.deepEqual(rules(s), [], "untouched since the pause: Research is not woken on it");
+  assert.deepEqual(rules(s), ["idea-stage:research:OLD"], "untouched since the pause: still wanted");
+  assert.equal(work(s)[0]!.notBefore, RESUMED + UNTOUCHED_IDEA_DELAY_MS, "it waits behind the owner's work");
+  // PLA-I92-5 (review): its creation time decides, as in stage-docs, not when its status last moved.
+  s.tasks = [idea("OLD", { createdAt: 50, statusAt: PAUSED + 10, stageAt: 300 })];
+  assert.equal(work(s)[0]!.notBefore, RESUMED + UNTOUCHED_IDEA_DELAY_MS);
   s.tasks = [idea("OLD", { statusAt: 50, stageAt: 300, ownerTouchedAt: RESUMED + 5 })];
   assert.deepEqual(rules(s), ["idea-stage:research:OLD"], "the owner looked at it after the pause: it goes on");
+  assert.equal(work(s)[0]!.notBefore, RESUMED + RESUME_GRACE_MS);
   s.tasks = [idea("NEW", { statusAt: PAUSED + 10, stageAt: PAUSED + 10 })];
   assert.deepEqual(rules(s), ["idea-stage:research:NEW"], "an idea made after the pause is not old");
 });
@@ -213,22 +222,26 @@ const queued = async () => {
   return (await db().select().from(agentRuns).where(eq(agentRuns.status, "queued"))).map((r) => ({ who: `${slug.get(r.agentId)}:${r.taskKey ?? "-"}`, trigger: r.trigger, notBefore: r.notBefore }));
 };
 
-test("PLA-I92-5 #2: the loop queues one stale wake per seat and initiative on resume, after a short wait", async () => {
+test("PLA-I92-5 #2: the loop queues every stale wake on resume, one per seat and initiative first, the rest behind", async () => {
   const i1 = await task({ kind: "initiative", key: "ZIG-I71", title: "Vieja 1", status: "Active" });
   const i2 = await task({ kind: "initiative", key: "ZIG-I72", title: "Vieja 2", status: "Active" });
   for (const parent of [i1, i1, i1, i2, i2]) await answeredBeforePause(await task({ parentId: parent.id }));
   // An old idea at Research the owner has not looked at since the pause.
   await task({ kind: "idea", key: "ZIG-IDEA70", title: "Idea vieja", status: "Open", stage: "research" });
   const out = await loopPass(db(), new Date(), { env: ON, source: "test" });
-  // Five answers on two initiatives: two runs (the PO already has work there, so no general «project resumed» run).
-  assert.deepEqual(out.queued.map((q) => q.rule), ["answer-waiting", "answer-waiting"], JSON.stringify(out.queued));
+  // Five answers on two initiatives, none dropped, and the old idea's stage (the PO already has work there, so no
+  // general «project resumed» run).
+  assert.deepEqual(out.queued.map((q) => q.rule).sort(), ["answer-waiting", "answer-waiting", "answer-waiting", "answer-waiting", "answer-waiting", "idea-stage"], JSON.stringify(out.queued));
   const runs = await queued();
-  assert.equal(runs.length, 2, JSON.stringify(runs));
+  assert.equal(runs.length, 6, JSON.stringify(runs));
   for (const r of runs) {
     assert.equal(r.trigger, "event");
     assert.ok(r.notBefore && r.notBefore.getTime() > Date.now(), "a resume's leftover waits a little");
   }
-  assert.ok(!runs.some((r) => r.who.startsWith("i925-research")), "the old idea is not walked forward");
+  const waits = runs.filter((r) => r.who.startsWith("i925-po")).map((r) => r.notBefore!.getTime()).sort((a, b) => a - b);
+  assert.ok(waits[2]! > waits[1]!, "two go first (one per initiative), the rest wait behind them");
+  const old = runs.find((r) => r.who.startsWith("i925-research"))!;
+  assert.ok(old.notBefore!.getTime() > waits[waits.length - 1]!, "the old idea waits behind everything else");
   // A second pass queues nothing more.
   assert.deepEqual((await loopPass(db(), new Date(), { env: ON, source: "test" })).queued, []);
 });

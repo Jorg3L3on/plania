@@ -194,7 +194,7 @@ export const memoryRoom = (f: MachineFacts, minFreeMb: number, startedNow = 0): 
 export function machineRoom(f: MachineFacts, live: number, capacity: number, minFreeMb: number, minFreeDiskGb: number, maxSwapPct = DEFAULT_MAX_SWAP_PCT): MachineRoom {
   const share = runShareMb(f);
   const fits = Number.isFinite(f.freeMb) ? Math.max(0, Math.floor((f.freeMb - minFreeMb) / share)) : capacity;
-  const over = overloadOf(f, maxSwapPct);
+  const over = overloadOf(f, maxSwapPct, minFreeMb);
   const short = f.freeDiskGb < minFreeDiskGb ? "disk" : over ? over.reason : fits === 0 ? "memory" : null;
   // Short: what is live stays, and one may start when nothing is live (admission never holds the first run).
   // Room: as many more as fit with their measured share while the floor stays free.
@@ -217,8 +217,9 @@ export function machineRoom(f: MachineFacts, live: number, capacity: number, min
 // ---- PLA-I92-6: overload. On an 8 GB Mac a run saw 5.5 of 6 GB swap in use at load 40-70; every write held the event
 // loop 5-9 s and the owner could not press «Constrúyelo» for 28 minutes, while admission still let runs in: free memory
 // (kern.memorystatus_level) read fine because the kernel was paging everything out. Heavy swap use, or macOS memory
-// pressure «critical», is a full machine: no new run starts while a run is live on it, and with pressure critical not
-// even the first. The hold is the machine one, its detail says which (overload, swap, pressure) for the screen.
+// pressure «critical», is a full machine: no new run starts while a run is live on it. PLA-I92-6 (review): the first run
+// is never held, not even under critical pressure (admission never holds the first run); swap counts only with low
+// free memory or pressure warn. The hold is the machine one, its detail says which (overload, swap, pressure).
 export const DEFAULT_MAX_SWAP_PCT = 80;
 // Below this much swap in all, its share says nothing (a Mac that has barely started swapping).
 export const MIN_SWAP_MB = 1024;
@@ -228,12 +229,17 @@ export const maxSwapPctOf = (env: NodeJS.ProcessEnv = process.env): number => {
   const n = Number(env.PLANIA_MAX_SWAP_PCT);
   return Number.isFinite(n) && n > 0 && n <= 100 ? n : DEFAULT_MAX_SWAP_PCT;
 };
-/** Whether the machine is overloaded now, and why; null when it is not or nothing was read. */
-export function overloadOf(f: Pick<MachineFacts, "swapUsedMb" | "swapTotalMb" | "pressure">, maxSwapPct = DEFAULT_MAX_SWAP_PCT): Overload | null {
+/** Whether the machine is overloaded now, and why; null when it is not or nothing was read.
+ * PLA-I92-6 (review): macOS keeps swap files allocated long after a spike, so heavy swap alone held admission to one
+ * run for hours with plenty of free memory. Swap counts only with pressure warn or worse, or with low free memory (one
+ * more run would not fit above min_free_mb; not judged when free memory or the floor was not read). */
+export function overloadOf(f: Pick<MachineFacts, "swapUsedMb" | "swapTotalMb" | "pressure" | "runMb"> & { freeMb?: number }, maxSwapPct = DEFAULT_MAX_SWAP_PCT, minFreeMb?: number): Overload | null {
   const swap = f.swapTotalMb != null && f.swapUsedMb != null ? { swap_used_mb: Math.round(f.swapUsedMb), swap_total_mb: Math.round(f.swapTotalMb) } : { swap_used_mb: null, swap_total_mb: null };
   const pressure = f.pressure ?? null;
   if (pressure === "critical") return { reason: "pressure", ...swap, pressure };
-  if (f.swapTotalMb != null && f.swapUsedMb != null && f.swapTotalMb >= MIN_SWAP_MB && (f.swapUsedMb / f.swapTotalMb) * 100 >= maxSwapPct) return { reason: "swap", ...swap, pressure };
+  const heavy = f.swapTotalMb != null && f.swapUsedMb != null && f.swapTotalMb >= MIN_SWAP_MB && (f.swapUsedMb / f.swapTotalMb) * 100 >= maxSwapPct;
+  const lowFree = minFreeMb != null && f.freeMb != null && Number.isFinite(f.freeMb) && !memoryRoom(f as MachineFacts, minFreeMb);
+  if (heavy && (pressure === "warn" || lowFree)) return { reason: "swap", ...swap, pressure };
   return null;
 }
 /** `sysctl -n vm.swapusage`: «total = 6144.00M  used = 5530.25M  free = 613.75M  (encrypted)», in MB. */
@@ -436,7 +442,12 @@ export async function reapLostWorkers(tx: Q, me: string, now: Date): Promise<num
 // (src/mcp/tx.ts recentStall), and whether admission holds new runs for an overload. Null parts were not read or are
 // fine; the threshold for the line is the screen's (ui/src/lib/maquina-lenta.ts).
 export type MachineLoad = { stall: WriteStall | null; overload: Overload | null };
-export async function machineLoadNow(env: NodeJS.ProcessEnv = process.env, read?: () => Promise<Pick<MachineFacts, "swapUsedMb" | "swapTotalMb" | "pressure">>): Promise<MachineLoad> {
-  const facts = env.PLANIA_MACHINE_CHECK === "0" && !read ? {} : await (read ?? (() => memoryLoad()))().catch(() => ({}));
-  return { stall: recentStall(), overload: overloadOf(facts, maxSwapPctOf(env)) };
+// PLA-I92-6 (review): free memory is read too (swap counts only with low free memory or pressure warn), against
+// PLANIA_MIN_FREE_MB or the settings' default floor: this read stays off the database (it answers under a stall).
+const DEFAULT_MIN_FREE_MB = 1500;
+export async function machineLoadNow(env: NodeJS.ProcessEnv = process.env, read?: () => Promise<Pick<MachineFacts, "swapUsedMb" | "swapTotalMb" | "pressure"> & { freeMb?: number }>): Promise<MachineLoad> {
+  const readAll = async () => ({ ...(await memoryLoad()), freeMb: await availableMemoryMb() });
+  const facts = env.PLANIA_MACHINE_CHECK === "0" && !read ? {} : await (read ?? readAll)().catch(() => ({}));
+  const floor = env.PLANIA_MIN_FREE_MB !== undefined && Number.isFinite(Number(env.PLANIA_MIN_FREE_MB)) ? Number(env.PLANIA_MIN_FREE_MB) : DEFAULT_MIN_FREE_MB;
+  return { stall: recentStall(), overload: overloadOf(facts, maxSwapPctOf(env), floor) };
 }
