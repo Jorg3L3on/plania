@@ -294,10 +294,12 @@ server's one transaction (src/runner/runner.ts `admit` with `opts.remote`), so r
 index hold exactly as they do on one machine. Code: `src/runner/remote.ts` (server), `src/runner/remote-worker.ts`
 (worker), `src/runner/remote-hosting.ts` (which runs may go there), `src/api/runner-remote.ts` (the routes).
 
-1. Apply migration 0096 (runner_workers gets `remote`, `projects`, `token_hash`, `root`, `serving`).
+1. Apply migration 0096 (runner_workers gets `remote`, `projects`, `token_hash`, `root`, `serving`) **before** the code
+   that reads it: every admission reads those columns, also with no remote worker, and fails without them.
 2. On the server, set `PLANIA_REMOTE_MCP_URL` to the LAN MCP address the other machine reaches (e.g. the LAN HTTPS
-   endpoint, `https://<host>:8443/mcp`). Without it the admit route answers 503 `REMOTE_MCP_URL_MISSING` and the runs
-   stay queued here.
+   endpoint, `https://<host>:8443/mcp`). Without it the admit route answers 503 `REMOTE_MCP_URL_MISSING`; plain http
+   (except to localhost) answers 503 `REMOTE_MCP_URL_NOT_HTTPS`, because each launch carries the run's own token. The
+   worker refuses a `PLANIA_SERVER_URL` that is not https for the same reason.
 3. Issue the worker's token (shown once; the server keeps its sha256):
    `pnpm worker:token mini:main --machine mini.local --project tienda [--project …] [--capacity 2]`.
    `pnpm worker:token mini:main --revoke` takes it back.
@@ -332,11 +334,21 @@ What the worker serves, and its limits:
   `{{PLANIA_ROOT}}`, its own Plania checkout, where the hook scripts live), anything else as base64. Files over 2 MB
   are left out. Images attached to a ticket are not sent: a remote run reads them only if the same path exists there.
 - Hook scripts run with that machine's `node` and `gitleaks`: install them there as on the server.
+- Only an admit marks the worker as seen. A worker whose admits fail, or that was stopped and is only finishing its
+  last runs, goes stale after 2 minutes and its projects' runs come back to this server.
+- The company and project switches and deleting a project reach remote runs through `stop_requested`; the worker's
+  next heartbeat stops them, and a stop asked while a run's copy is made means it never starts. Deleting a project
+  waits for their end.
 - A worker restart does not reattach runs it had started: their processes keep going but nobody heartbeats them, and
-  they end as worker lost on the server.
-- Session resume reads the session's folder on the machine the run is on. When the worker's root is the same path as
-  the server's, a ticket whose runs moved between machines may ask to resume a session the other machine does not
-  have. Give the worker its own root to keep the two apart.
+  they end as worker lost on the server, which also revokes their MCP token. A revoked worker token (401 on the
+  heartbeat) stops every run the worker has.
+- The worker's log path is never stored here: at finish the server keeps its own copy of the stream in its run log
+  folder, which the screen reads (the Preguntar trail).
+- A session is resumed only on the machine that has it: a remote run's session is recorded as `<worker>:<folder>`.
+- What a remote run does not get, by design: a Taller build uses that machine's own env files and database (no
+  `_taller` copy database, no test variables, no heavy-work queue), so point that machine's env files at a
+  development database. The finish checks that read the run's git copy (a kit pack left in the diff, a product
+  owner's uncommitted code handed to Taller) do not run, because the copy is not on this machine.
 
 Tests: `test/i60-remote.test.ts`; the load test (`PLANIA_LOAD=1 … test/runner-load.test.ts`) runs one remote-mode
 worker next to four local admitters.

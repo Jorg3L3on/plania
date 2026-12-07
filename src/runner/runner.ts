@@ -69,7 +69,7 @@ import { fixedWords, lessonRoomOf } from "./lesson-watch.js";
 import { consultaById, consultaPrompt } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
-import { ACTIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, simulatedUserOfRun, sketchIdOfRun, workKeyOf } from "./queue.js";
+import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, simulatedUserOfRun, sketchIdOfRun, workKeyOf } from "./queue.js";
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
@@ -863,7 +863,9 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const limits = projectLimits(ctx.project?.settings?.runner);
       const team = !!agent.projectId;
       const project = ctx.project!;
-      const branch = task ? ctx.taskRow?.branch?.trim() || branchFor(task.key, await workPatternOf(db, project.id)) : null;
+      // PLA-I60-8: read on the admission's own transaction; a second pool connection while holding ADMIT_LOCK deadlocked
+      // the load test once every connection was an admitter waiting for that lock.
+      const branch = task ? ctx.taskRow?.branch?.trim() || branchFor(task.key, await workPatternOf(tx, project.id)) : null;
       const trialId = trialIdOfRun(run);
       // PLA-I86-3: a sketch's own folder and branch are its lock keys, so the sketches of one idea never share them.
       const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
@@ -1609,7 +1611,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     .limit(1);
   // PLA-I46-9: a QA run is always a fresh session, so its review has not seen anyone's earlier reasoning.
   const qa = role === "qa" ? await qaBriefFor(db, run.id, cwd) : null;
-  const resumable = !qa && !consulta && !trial && !sketch && session && session.cwd === cwd ? session.claudeSessionId : null;
+  // PLA-I60-8: a session lives on the machine it ran on; a remote run's is recorded as "<worker>:<cwd>" (sessionPlace).
+  const resumable = !qa && !consulta && !trial && !sketch && session && session.cwd === sessionPlace(place ? run.workerId : null, cwd) ? session.claudeSessionId : null;
   // PLA-I83-7 (Trabajo encerrado): whether this run is walled in on the Mac, and as what (src/runner/sealed.ts).
   // PLA-I3-12 (PLA-I86-1): a function seat (planner, worker, verifier, tender) runs with its function's prompt, skills and
   // tool allow-list from the kit (kit/functions/), and with the mechanics of the role it runs as (role, above).
@@ -1909,7 +1912,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       args,
       cwd,
       checkout: copyPlan,
-      env: { PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? { MCP_TOOL_TIMEOUT: env.MCP_TOOL_TIMEOUT } : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) },
+      // The one token issued above (runEnvValue), never a second one.
+      env: { PLANIA_RUNNER_TOKEN: runEnvValue.PLANIA_RUNNER_TOKEN!, ...(env.MCP_TOOL_TIMEOUT ? { MCP_TOOL_TIMEOUT: env.MCP_TOOL_TIMEOUT } : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) },
       // The project's extra variable names (settings.runner.env); their values come from the worker's environment.
       names: projectEnvNames(project.settings),
       tmp,
@@ -2012,7 +2016,13 @@ export function buildTestEnv(project: Project, cwd: string, app: Map<string, str
 
 // ---- Finish
 
+// PLA-I60-8: where a session can be resumed. A local run's is its folder; a remote run's is its worker and folder, so a
+// session is never resumed on a machine that does not have it, even where two machines use the same folder names.
+export const sessionPlace = (remoteWorker: string | null | undefined, cwd: string): string => (remoteWorker ? `${remoteWorker}:${cwd}` : cwd);
+
 export type FinishInput = {
+  /** PLA-I60-8: the worker on another machine the run ran on (finishRemote); null for this machine's own runs. */
+  remoteWorker?: string | null;
   run: AgentRun;
   agent: Agent;
   project: Project;
@@ -2201,10 +2211,10 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   if (sessionId && !consultaRun) {
     await db
       .insert(agentSessions)
-      .values({ agentId: agent.id, projectId: project.id, workKey: run.workKey, claudeSessionId: sessionId, cwd: input.cwd, runs: 1 })
+      .values({ agentId: agent.id, projectId: project.id, workKey: run.workKey, claudeSessionId: sessionId, cwd: sessionPlace(input.remoteWorker, input.cwd), runs: 1 })
       .onConflictDoUpdate({
         target: [agentSessions.agentId, agentSessions.projectId, agentSessions.workKey],
-        set: { claudeSessionId: sessionId, cwd: input.cwd, runs: sql`${agentSessions.runs} + 1`, updatedAt: sql`now()` },
+        set: { claudeSessionId: sessionId, cwd: sessionPlace(input.remoteWorker, input.cwd), runs: sql`${agentSessions.runs} + 1`, updatedAt: sql`now()` },
       });
   }
 
@@ -2309,22 +2319,45 @@ export function stopRun(runId: string, reason = say(RUNNER_WORDS).stoppedFromCom
 // NEWPROJ-7: deleting a project stops every run of it this process supervises (the asistente's too) and waits
 // until each has exited and written its end, so the rows go only after the processes are gone. A run that ignores
 // SIGINT gets SIGTERM and SIGKILL from its supervisor; waitMs caps the wait. Returns how many were signalled.
-export async function stopProjectRuns(projectId: string, reason: string, waitMs = 30_000): Promise<number> {
+export async function stopProjectRuns(projectId: string, reason: string, waitMs = 30_000, db: Db = makeDb().db): Promise<number> {
   const runs = [...live.values()].filter((run) => run.projectId === projectId);
   const n = stopLive((run) => run.projectId === projectId, reason);
-  if (runs.length === 0) return n;
+  // PLA-I60-8: runs on a worker on another machine are asked through their row (the worker's heartbeat stops them).
+  const remote = await askRemoteStop(db, reason, sql`${agentRuns.projectId} = ${projectId}`).catch(() => 0);
+  if (runs.length === 0 && remote === 0) return n;
+  const deadline = Date.now() + waitMs;
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([Promise.all(runs.map((run) => run.finished)), new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))]);
   clearTimeout(timer);
-  return n;
+  // The rows go only after the remote runs have written their end (or the wait runs out; they then end as worker lost).
+  while (remote > 0 && Date.now() < deadline) {
+    const [left] = await db.select({ n: sql<number>`count(*)::int` }).from(agentRuns).where(and(eq(agentRuns.projectId, projectId), inArray(agentRuns.status, [...LIVE_STATUSES]), remoteRun()));
+    if (!left?.n) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return n + remote;
+}
+
+// PLA-I60-8: a run on a remote worker (runner_workers.remote).
+const remoteRun = () => sql`${agentRuns.workerId} in (select id from runner_workers where remote)`;
+
+/** Asks every live run on a remote worker that matches `where` to stop (once: a stop already asked is kept). */
+async function askRemoteStop(db: Db, reason: string, where: ReturnType<typeof sql>): Promise<number> {
+  const rows = await db
+    .update(agentRuns)
+    .set({ stopRequested: reason.slice(0, 200) })
+    .where(and(inArray(agentRuns.status, [...LIVE_STATUSES]), isNull(agentRuns.stopRequested), remoteRun(), where))
+    .returning({ id: agentRuns.id });
+  return rows.length;
 }
 
 // Each tick: switches off stop the live runs in their scope. No token budgets (PLA-21).
 export async function enforceLive(db: Db, _now: Date): Promise<number> {
-  if (live.size === 0) return 0;
   const settings = await loadSettings(db);
-  if (settings.companyPaused) return stopLive(() => true, "company paused");
-  let n = 0;
+  // PLA-I60-8: the switches reach runs on workers on other machines too, through their rows.
+  if (settings.companyPaused) return stopLive(() => true, "company paused") + (await askRemoteStop(db, "company paused", sql`true`));
+  let n = await askRemoteStop(db, "project paused", sql`${agentRuns.role} <> 'asistente' and ${agentRuns.projectId} in (select id from projects where runs_paused)`);
+  if (live.size === 0) return n;
   const projectIds = [...new Set([...live.values()].map((run) => run.projectId))];
   const rows = await db.select({ id: projects.id, slug: projects.slug, paused: projects.runsPaused }).from(projects).where(inArray(projects.id, projectIds));
   for (const p of rows) if (p.paused) n += stopLive((run) => run.projectId === p.id && run.role !== "asistente", `project ${p.slug} paused`);

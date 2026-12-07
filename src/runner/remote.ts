@@ -15,7 +15,7 @@
 // still the server's, I1-I9 do not change: run_locks, the caps and the unique active-work index hold the same way. A
 // worker that stops calling is reaped by any admitter after its leases run out (worker lost), as a local one is.
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
@@ -23,6 +23,7 @@ import type { Db } from "../db/client.js";
 import { agentRuns, agents, projects, runnerWorkers, type AgentRun } from "../db/schema.js";
 import { keepRunClaims, admit, endRunWithoutProcess, finishRun, startRemote, type CheckoutPlan, type RemotePlace, type RunnerDeps, type WakeContext } from "./runner.js";
 import { parseStream } from "./stream.js";
+import { defaultRunLogDir } from "../lib/run-dirs.js";
 import type { GitFn } from "./worktree.js";
 
 export const WORKER_TOKEN_PREFIX = "plw_";
@@ -41,6 +42,9 @@ export async function issueWorkerToken(db: Db, input: { id: string; machine: str
   const rows = input.projects.length ? await db.select({ id: projects.id, slug: projects.slug }).from(projects).where(inArray(projects.slug, input.projects)) : [];
   const missing = input.projects.filter((s) => !rows.some((r) => r.slug === s));
   if (missing.length) throw new Error(`no such project: ${missing.join(", ")}`);
+  // A token never turns this server's own worker (or another local one) into a remote one.
+  const [existing] = await db.select({ remote: runnerWorkers.remote }).from(runnerWorkers).where(eq(runnerWorkers.id, id)).limit(1);
+  if (existing && !existing.remote) throw new Error(`${id} is a worker on this machine; pick another id`);
   const token = `${WORKER_TOKEN_PREFIX}${randomBytes(24).toString("base64url")}`;
   const values = { machine: input.machine, capacity: Math.max(1, Math.min(64, input.capacity ?? 1)), remote: true, projects: rows.map((r) => r.id), serving: rows.map((r) => r.id), draining: false, tokenHash: hashWorkerToken(token) };
   await db.insert(runnerWorkers).values({ id, ...values }).onConflictDoUpdate({ target: runnerWorkers.id, set: values });
@@ -107,11 +111,23 @@ const swap = (text: string, tmp: string): string => text.split(tmp).join(TMP_MAR
 
 export type RemoteAdmitInput = { capacity: number; projects: string[]; freeMb: number | null; freeDiskGb: number | null; root: string; home: string };
 
+/** https, or plain http to this machine only. */
+export function secureUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
 export async function admitRemote(db: Db, worker: RemoteWorkerRow, input: RemoteAdmitInput, deps: RunnerDeps = {}, now = new Date()): Promise<{ launches: RemoteLaunch[]; ended: { run_id: string; summary: string }[]; error?: string }> {
   const env = deps.env ?? process.env;
   const mcpUrl = env.PLANIA_REMOTE_MCP_URL?.trim();
   // Without the LAN address a remote run could not reach Plania: nothing is admitted (the runs stay queued here).
   if (!mcpUrl) return { launches: [], ended: [], error: "REMOTE_MCP_URL_MISSING" };
+  // Each launch carries the run's own token: it crosses the network only encrypted (plain http only to this machine).
+  if (!secureUrl(mcpUrl)) return { launches: [], ended: [], error: "REMOTE_MCP_URL_NOT_HTTPS" };
   const capacity = Math.max(0, Math.min(worker.capacity, Math.floor(input.capacity)));
   // The projects the worker says it has now, within those its token was issued for. They are what it serves: a project
   // the token allows but this machine has no copy of stays the server's (hostedProjects reads serving). The capacity
@@ -169,8 +185,10 @@ function packageOf(run: AgentRun, ctx: WakeContext, out: NonNullable<RemotePlace
 
 export type HeartbeatLive = { run_id: string; pid?: number | null; log_path?: string | null };
 
+// The heartbeat keeps runs' leases, not the worker's projects: only an admit marks the worker as seen (seen_at). A
+// worker whose admits fail (no LAN address here, a bad body) or that was stopped and only finishes its last runs goes
+// stale after REMOTE_FRESH_MS, and its projects' runs come back to this server instead of waiting for it.
 export async function heartbeatRemote(db: Db, worker: RemoteWorkerRow, live: HeartbeatLive[], now = new Date()): Promise<{ stop: { run_id: string; reason: string }[]; gone: string[] }> {
-  await db.update(runnerWorkers).set({ seenAt: now }).where(eq(runnerWorkers.id, worker.id));
   const ids = live.map((l) => l.run_id);
   if (!ids.length) return { stop: [], gone: [] };
   const rows = await db.select().from(agentRuns).where(and(inArray(agentRuns.id, ids), eq(agentRuns.workerId, worker.id)));
@@ -184,7 +202,8 @@ export async function heartbeatRemote(db: Db, worker: RemoteWorkerRow, live: Hea
     if (r?.status !== "starting" || !l.pid) continue;
     await db
       .update(agentRuns)
-      .set({ status: "running", summary: "running", pid: l.pid, logPath: l.log_path?.slice(0, 500) ?? null, startedAt: r.startedAt ?? now })
+      // The worker's log path is on its machine: nothing here reads it (finishRemote keeps a copy of the log here).
+      .set({ status: "running", summary: "running", pid: l.pid, startedAt: r.startedAt ?? now })
       .where(and(eq(agentRuns.id, r.id), eq(agentRuns.status, "starting")));
   }
   await keepRunClaims(db, alive, now).catch(() => []);
@@ -217,10 +236,24 @@ export async function finishRemote(
   const [project] = await db.select().from(projects).where(eq(projects.id, run.projectId)).limit(1);
   if (!agent || !project) return { finished: false };
   const log = (input.log ?? "").slice(-MAX_LOG_BYTES);
+  // A copy of the stream on this machine, where the screen reads a run's trail (Preguntar) like a local run's.
+  const logPath = keepLog(run, agent.slug, log, deps.logDir ?? defaultRunLogDir(deps.env ?? process.env));
+  if (logPath) await db.update(agentRuns).set({ logPath }).where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["starting", "running"])));
   const reader = parseStream(log);
   const exit = { code: input.exit?.code ?? null, signal: input.exit?.signal ?? null, timedOut: !!input.exit?.timed_out, stoppedBy: input.exit?.stopped_by ?? null };
   const stopReason = run.stopRequested ?? exit.stoppedBy ?? null;
-  await finishRun(db, { run, agent, project, reader, exit, stopReason, cwd: run.cwd ?? "" }, { ...deps, git: noGit });
+  await finishRun(db, { run: logPath ? { ...run, logPath } : run, agent, project, reader, exit, stopReason, cwd: run.cwd ?? "", remoteWorker: worker.id }, { ...deps, git: noGit });
   const [after] = await db.select({ status: agentRuns.status }).from(agentRuns).where(eq(agentRuns.id, run.id)).limit(1);
   return { finished: after?.status !== "starting" && after?.status !== "running" };
+}
+
+function keepLog(run: AgentRun, agent: string, log: string, dir: string): string | null {
+  try {
+    mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${agent}-${run.id.slice(0, 8)}-remote.jsonl`);
+    writeFileSync(file, log, { mode: 0o600 });
+    return file;
+  } catch {
+    return null;
+  }
 }

@@ -45,6 +45,8 @@ const { RemoteWorker } = await import("../src/runner/remote-worker.js");
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-load-"));
+// The remote worker's finishes keep a copy of each stream in the run log folder: here, under the scratch folder.
+process.env.HOME = scratch;
 
 class FakeChild extends EventEmitter {
   stdout = new PassThrough();
@@ -169,7 +171,8 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
     kill: () => undefined,
     command: () => "/fake/claude",
     machine: async () => ({ freeMb: 99_999, freeDiskGb: 999 }),
-    log: () => undefined,
+    // PLANIA_LOAD_DEBUG=1 prints what the remote worker logs (refused admits, finish retries).
+    log: (line: string) => (process.env.PLANIA_LOAD_DEBUG ? console.error(`[r1] ${line}`) : undefined),
   });
   const remoteLoop = (async () => {
     let beat = 0;
@@ -219,7 +222,14 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
     void raw.query(`update agent_runs set lease_until = now() - interval '5 minutes' where worker_id = $1 and status = 'running'`, [lost]);
   }, 3000);
   const deadline = Date.now() + 540_000;
-  while ((await remaining()) > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
+  let shown = Date.now();
+  while ((await remaining()) > 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (process.env.PLANIA_LOAD_DEBUG && Date.now() - shown > 15_000) {
+      shown = Date.now();
+      console.error(`[load] ${JSON.stringify((await raw.query(`select status, coalesce(worker_id, '-') as w, coalesce(held_code, '-') as h, count(*)::int as n from agent_runs where status in ('queued','starting','running') group by 1, 2, 3`)).rows)} remote live ${remoteWorker.live.size} pending ${remoteWorker.pending.size} admissions ${admitMs.length} violations ${violations.length} ${violations.slice(0, 2).join(" | ").slice(0, 600)}`);
+    }
+  }
   await runner.waitForAllRuns();
   await new Promise((r) => setTimeout(r, 500));
   stop = true;

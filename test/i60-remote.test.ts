@@ -32,6 +32,8 @@ let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-remote-"));
 const remoteRoot = path.join(scratch, "remote-root");
+// The server keeps a copy of each remote run's stream in its run log folder: here, under the scratch folder.
+process.env.HOME = scratch;
 
 // A fake claude: prints a success result after `ms`, or waits for a signal when ms is null.
 class FakeChild extends EventEmitter {
@@ -334,4 +336,126 @@ test("I60-8 #9: the lease holds while the copy is made, and a finish the server 
   assert.equal(finishes, 3, "a network error and a 502, then the server took it");
   assert.equal((await statusOf(r)).status, "ok");
   assert.deepEqual(await checkRunnerInvariants(db), []);
+});
+
+// ---- Second review (PR #418): the findings, each pinned.
+
+test("I60-8 #10: heartbeats keep leases, not projects: a worker whose admits fail goes stale and the server takes its runs", async () => {
+  await raw.query(`update runner_workers set seen_at = now() - interval '10 minutes' where id = 'mini:main'`);
+  assert.equal((await post("heartbeat", { worker: "mini:main", live: [] })).status, 200);
+  const saved = process.env.PLANIA_REMOTE_MCP_URL;
+  delete process.env.PLANIA_REMOTE_MCP_URL;
+  try {
+    assert.equal((await post("admit", admitBody)).status, 503);
+  } finally {
+    process.env.PLANIA_REMOTE_MCP_URL = saved;
+  }
+  const seen = (await raw.query(`select seen_at < now() - interval '5 minutes' as stale from runner_workers where id = 'mini:main'`)).rows[0];
+  assert.equal(seen.stale, true, "neither the heartbeat nor a failed admit marked the worker seen");
+  const r = await queueRun(remId, "REM-10");
+  assert.equal((await runner.admit(db, new Date(), localDeps as never)).started, 1);
+  assert.equal((await statusOf(r)).worker_id, "here:main");
+  await runner.waitForAllRuns();
+  // A full worker still calls admit (capacity 0): it stays fresh and keeps its projects, and nothing is admitted.
+  const r2 = await queueRun(remId, "REM-10b");
+  const full = await post("admit", { ...admitBody, capacity: 0 });
+  assert.deepEqual(((await full.json()) as { launches: unknown[] }).launches, []);
+  assert.equal((await raw.query(`select seen_at > now() - interval '1 minute' as fresh from runner_workers where id = 'mini:main'`)).rows[0].fresh, true);
+  assert.equal((await runner.admit(db, new Date(), localDeps as never)).started, 0);
+  assert.equal((await statusOf(r2)).status, "queued", "the fresh worker's project waits for it");
+});
+
+test("I60-8 #11: the company and project switches stop remote runs through their rows", async () => {
+  const r = await queueRun(remId, "REM-11");
+  const w = workerWith(token, null);
+  assert.equal(await w.admitOnce(), 1);
+  await raw.query(`update projects set runs_paused = true where id = $1`, [remId]);
+  try {
+    await runner.enforceLive(db, new Date());
+    assert.equal((await raw.query(`select stop_requested from agent_runs where id = $1`, [r])).rows[0].stop_requested, "project paused");
+  } finally {
+    await raw.query(`update projects set runs_paused = false where id = $1`, [remId]);
+  }
+  await w.heartbeat();
+  await w.waitForAll();
+  assert.equal((await statusOf(r)).status, "stopped");
+
+  const r2 = await queueRun(remId, "REM-11b");
+  assert.equal(await w.admitOnce().then(() => 1), 1);
+  const stopping = runner.stopProjectRuns(remId, "project rem deleted", 5_000, db);
+  await new Promise((res) => setTimeout(res, 100));
+  await w.heartbeat();
+  const n = await stopping;
+  assert.ok(n >= 1);
+  await w.waitForAll();
+  assert.equal((await statusOf(r2)).status, "stopped", "deleting waits for the remote run's end");
+});
+
+test("I60-8 #12: a remote run reaped as worker lost loses its MCP token", async () => {
+  const r = await queueRun(remId, "REM-12");
+  const w = workerWith(token, null);
+  assert.equal(await w.admitOnce(), 1);
+  const live = async () => Number((await raw.query(`select count(*) from agent_tokens where name = $1 and revoked_at is null`, [`run:${r}`])).rows[0].count);
+  assert.equal(await live(), 1);
+  await raw.query(`update agent_runs set lease_until = now() - interval '5 minutes' where id = $1`, [r]);
+  await raw.query(`update runner_workers set seen_at = now() - interval '10 minutes' where id = 'mini:main'`);
+  await runner.admit(db, new Date(), localDeps as never);
+  assert.equal((await statusOf(r)).stop_reason, "worker_lost");
+  assert.equal(await live(), 0, "the token went with the row");
+  await w.heartbeat();
+  await w.waitForAll();
+});
+
+test("I60-8 #13: the worker's log path is never stored; the server keeps the stream; the session is the worker's own", async () => {
+  const r = await queueRun(remId, "REM-13");
+  const w = workerWith(token, 300);
+  assert.equal(await w.admitOnce(), 1);
+  const workerLog = w.live.get(r)!.logPath;
+  assert.equal((await raw.query(`select log_path from agent_runs where id = $1`, [r])).rows[0].log_path, null);
+  // A heartbeat naming any path stores nothing.
+  await post("heartbeat", { worker: "mini:main", live: [{ run_id: r, pid: 1, log_path: "/dev/zero" }] });
+  assert.equal((await raw.query(`select log_path from agent_runs where id = $1`, [r])).rows[0].log_path, null);
+  await w.waitForAll();
+  const row = (await raw.query(`select status, log_path, cwd from agent_runs where id = $1`, [r])).rows[0];
+  assert.equal(row.status, "ok");
+  assert.ok(row.log_path && row.log_path !== workerLog && readFileSync(row.log_path, "utf8").includes('"type":"result"'), "a copy of the stream on the server");
+  const session = (await raw.query(`select cwd from agent_sessions where cwd like '%/REM-13'`)).rows[0];
+  assert.equal(session.cwd, `mini:main:${row.cwd}`, "resumed only on the worker that has it");
+  assert.equal(runner.sessionPlace(null, "/x"), "/x");
+});
+
+test("I60-8 #14: a stop asked while the copy is made means the run never starts; tokens only over https; local ids stay local", async () => {
+  const r = await queueRun(remId, "REM-14");
+  const base = workerWith(token, 20);
+  const before = spawned.size;
+  const w = new RemoteWorker({
+    ...(base as unknown as { cfg: ConstructorParameters<typeof RemoteWorker>[0] }).cfg,
+    git: async (args: string[], cwd: string) => {
+      if (args[0] === "worktree" && args[1] === "add") {
+        mkdirSync(args.find((a) => a.startsWith(remoteRoot)) ?? cwd, { recursive: true });
+        runner.stopRun(r, "detenido desde Compañía");
+        await new Promise((res) => setTimeout(res, 50));
+        await w.heartbeat();
+      }
+      if (args[0] === "rev-parse" && args.includes("--abbrev-ref")) return { code: 0, stdout: `${args.at(-1) === "HEAD" ? "plania/rem-1" : ""}\n`, stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  assert.equal(await w.admitOnce(), 0);
+  assert.equal(spawned.size, before, "no process");
+  assert.equal((await statusOf(r)).status, "stopped");
+
+  assert.equal(remote.secureUrl("https://plania.lan:8443/mcp"), true);
+  assert.equal(remote.secureUrl("http://localhost:3738/mcp"), true);
+  assert.equal(remote.secureUrl("http://192.168.1.5:3738/mcp"), false);
+  const saved = process.env.PLANIA_REMOTE_MCP_URL;
+  process.env.PLANIA_REMOTE_MCP_URL = "http://192.168.1.5:3738/mcp";
+  try {
+    const res = await post("admit", admitBody);
+    assert.equal(((await res.json()) as { error: string }).error, "REMOTE_MCP_URL_NOT_HTTPS");
+  } finally {
+    process.env.PLANIA_REMOTE_MCP_URL = saved;
+  }
+  await raw.query(`insert into runner_workers (id, machine, capacity) values ('here:main', 'here', 4) on conflict (id) do nothing`);
+  await assert.rejects(remote.issueWorkerToken(db, { id: "here:main", machine: "x", projects: ["rem"] }), /worker on this machine/);
 });

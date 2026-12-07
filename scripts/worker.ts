@@ -6,6 +6,7 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import { RemoteWorker, parseRepos } from "../src/runner/remote-worker.js";
+import { secureUrl } from "../src/runner/remote.js";
 
 const need = (name: string): string => {
   const v = process.env[name]?.trim();
@@ -15,8 +16,14 @@ const need = (name: string): string => {
   }
   return v;
 };
+const server = need("PLANIA_SERVER_URL");
+// The worker token and each run's own token travel with every call: only over https (plain http to this machine only).
+if (!secureUrl(server)) {
+  console.error("PLANIA_SERVER_URL must be https (plain http only to localhost)");
+  process.exit(2);
+}
 const worker = new RemoteWorker({
-  server: need("PLANIA_SERVER_URL"),
+  server,
   token: need("PLANIA_WORKER_TOKEN"),
   id: need("PLANIA_WORKER_ID"),
   repos: parseRepos(need("PLANIA_WORKER_REPOS")),

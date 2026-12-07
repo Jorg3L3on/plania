@@ -23,8 +23,11 @@ import { carefulGit, defaultGit, ensureReadCopy, ensureWorktree, type GitFn } fr
 export const ADMIT_EVERY_MS = 3_000;
 export const HEARTBEAT_MS = 30_000;
 const GRACE_MS = 30_000;
+const GONE = "gone on the server";
 // A finish the server did not take is sent again: 1 s, 2 s, 4 s … up to FINISH_TRIES times.
 const FINISH_TRIES = 8;
+// The server keeps the last 32 MB of a run's stream (its result is at the end); a longer log is sent as its tail.
+const LOG_TAIL = 32 * 1024 * 1024;
 
 export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown> }>;
 
@@ -72,6 +75,8 @@ export class RemoteWorker {
   // Admitted and not yet started (its copy is being made): heartbeated with no pid, so its lease holds meanwhile.
   readonly pending = new Map<string, RemoteLaunch>();
   private beat: ReturnType<typeof setInterval> | null = null;
+  // Stops the server asked for a run still being copied: it is not started.
+  private readonly cancelled = new Map<string, string>();
   private stopped = false;
   private readonly fetchFn: FetchFn;
   private readonly git: GitFn;
@@ -110,10 +115,12 @@ export class RemoteWorker {
   /** One admission round: asks for as many runs as there is room for and starts each. Returns how many started. */
   async admitOnce(): Promise<number> {
     const room = this.cfg.capacity - this.live.size - this.pending.size;
-    if (room <= 0 || this.stopped) return 0;
+    if (this.stopped) return 0;
+    // A full worker still calls, with capacity 0: the admit is what marks it seen (and keeps its projects); the server
+    // answers before its admission lock and admits nothing.
     const m = await this.machine();
     const { status, data } = await this.post("admit", {
-      capacity: this.cfg.capacity,
+      capacity: room > 0 ? this.cfg.capacity : 0,
       projects: Object.keys(this.cfg.repos),
       free_mb: m.freeMb,
       free_disk_gb: m.freeDiskGb,
@@ -132,6 +139,7 @@ export class RemoteWorker {
         if (await this.launch(launch)) n += 1;
       } finally {
         this.pending.delete(launch.run_id);
+        this.cancelled.delete(launch.run_id);
       }
     }
     return n;
@@ -163,6 +171,14 @@ export class RemoteWorker {
       await this.finish({ run_id: launch.run_id, failed });
       return false;
     }
+    const cancel = this.cancelled.get(launch.run_id);
+    if (cancel !== undefined) {
+      this.cancelled.delete(launch.run_id);
+      this.log(`${launch.run_id}: not started (${cancel})`);
+      // A run reaped while it was copied needs nothing; a stop asked meanwhile ends it as stopped.
+      if (cancel !== GONE) await this.finish({ run_id: launch.run_id, exit: { code: null, signal: null, stopped_by: cancel }, log: "" });
+      return false;
+    }
     const tmp = path.join(this.cfg.tmpDir ?? path.join(this.cfg.root, ".runs"), launch.run_id);
     mkdirSync(tmp, { recursive: true, mode: 0o700 });
     const root = this.cfg.planiaRoot ?? PLANIA_ROOT;
@@ -184,7 +200,7 @@ export class RemoteWorker {
     const proc = this.cfg.spawn ? supervise({ ...opts, spawn: this.cfg.spawn }) : superviseDetached({ ...opts, runId: launch.run_id, spawnDetached: this.cfg.spawnDetached });
     const entry: Running = { launch, proc, logPath, tmp, done: Promise.resolve() };
     entry.done = proc.done.then(async (exit) => {
-      const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+      const log = existsSync(logPath) ? readFileSync(logPath, "utf8").slice(-LOG_TAIL) : "";
       // Still live (and heartbeated) until the server has its end, so its lease does not run out while finish retries.
       await this.finish({ run_id: launch.run_id, exit: { code: exit.code, signal: exit.signal, timed_out: exit.timedOut, stopped_by: exit.stoppedBy }, log });
       this.live.delete(launch.run_id);
@@ -218,12 +234,25 @@ export class RemoteWorker {
       ...[...this.pending.keys()].filter((id) => !this.live.has(id)).map((run_id) => ({ run_id, pid: null })),
     ];
     const { status, data } = await this.post("heartbeat", { live });
+    if (status === 401) {
+      // The token was revoked: this worker may run nothing more. Its runs stop and it asks for no new ones.
+      this.log("heartbeat: 401, token revoked: stopping every run");
+      this.stopped = true;
+      for (const r of this.live.values()) r.proc.stop("worker token revoked");
+      for (const id of this.pending.keys()) this.cancelled.set(id, GONE);
+      return;
+    }
     if (status !== 200) {
       this.log(`heartbeat: ${status} ${String(data.error ?? "")}`);
       return;
     }
-    for (const s of (data.stop ?? []) as { run_id: string; reason: string }[]) this.live.get(s.run_id)?.proc.stop(s.reason);
-    for (const id of (data.gone ?? []) as string[]) this.live.get(id)?.proc.stop("gone on the server");
+    const ask = (id: string, reason: string) => {
+      const r = this.live.get(id);
+      if (r) r.proc.stop(reason);
+      else if (this.pending.has(id)) this.cancelled.set(id, reason);
+    };
+    for (const s of (data.stop ?? []) as { run_id: string; reason: string }[]) ask(s.run_id, s.reason);
+    for (const id of (data.gone ?? []) as string[]) ask(id, GONE);
   }
 
   /** Heartbeats on their own timer, so a long copy or a slow admission never starves them; off once nothing is left. */

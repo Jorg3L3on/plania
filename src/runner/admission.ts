@@ -15,6 +15,7 @@ import { agentRuns, heartbeatRuns, runLocks, runnerReservations, type ProjectRun
 import type { Q } from "../mcp/tx.js";
 import { defineWords, say } from "../words.js";
 import { velocidadOf } from "./velocidad.js";
+import { revokeRunToken } from "../auth/run-tokens.js";
 
 export const ADMIT_LOCK = 7_600_017;
 export const LIVE = ["starting", "running"] as const;
@@ -336,6 +337,9 @@ export async function reapLostStarts(tx: Q, now: Date): Promise<number> {
     .returning({ id: agentRuns.id, agentId: agentRuns.agentId, startedAt: agentRuns.startedAt, queuedAt: agentRuns.queuedAt, taskKey: agentRuns.taskKey, summary: agentRuns.summary });
   if (rows.length) {
     await tx.delete(runLocks).where(inArray(runLocks.runId, rows.map((r) => r.id)));
+    // PLA-I60-8: a run reaped while its process may still be alive (a worker on another machine that lost the network,
+    // or restarted) loses its MCP access with its row: it can no longer write to the plan.
+    for (const r of rows) await revokeRunToken(tx, r.id);
     await tx.insert(heartbeatRuns).values(rows.map((r) => ({ agentId: r.agentId, startedAt: r.startedAt ?? r.queuedAt, endedAt: now, status: "fail", adapter: "claude_code", summary: r.summary, taskKey: r.taskKey })));
   }
   return rows.length;
@@ -357,6 +361,9 @@ export async function reapLostWorkers(tx: Q, me: string, now: Date): Promise<num
     .returning({ id: agentRuns.id, agentId: agentRuns.agentId, startedAt: agentRuns.startedAt, queuedAt: agentRuns.queuedAt, taskKey: agentRuns.taskKey, summary: agentRuns.summary });
   if (rows.length) {
     await tx.delete(runLocks).where(inArray(runLocks.runId, rows.map((r) => r.id)));
+    // PLA-I60-8: a run reaped while its process may still be alive (a worker on another machine that lost the network,
+    // or restarted) loses its MCP access with its row: it can no longer write to the plan.
+    for (const r of rows) await revokeRunToken(tx, r.id);
     await tx.insert(heartbeatRuns).values(rows.map((r) => ({ agentId: r.agentId, startedAt: r.startedAt ?? r.queuedAt, endedAt: now, status: "fail", adapter: "claude_code", summary: r.summary, taskKey: r.taskKey })));
   }
   return rows.length;
