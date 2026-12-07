@@ -180,6 +180,9 @@ export type ReleasePlan = {
   before: { blocker_id: string; key: string; text: string }[];
   open_checks: number;
   command: string;
+  // PLA-I89-3: pr once `into` takes pull requests only and the owner cannot skip that rule (the command is then a PR).
+  command_route?: "push" | "pr";
+  into_rule?: { requires_pr: true; owner_bypass: "always" | "pull_requests_only" | "never" | "exempt" | "unknown"; rulesets: string[] } | null;
   // 2.13: command mode shows the command; merge mode ships from the screen (Lanzar).
   mode: "command" | "merge";
   merged: { sha: string; pr_url: string; at: string } | null;
