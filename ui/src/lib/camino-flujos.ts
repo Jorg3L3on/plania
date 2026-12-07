@@ -3,7 +3,7 @@
 // each workflow's health and whether it is used at all, and warnings the owner accepted (90 days, back sooner when the
 // facts it was accepted on change). Tested in test/i78-pruebas.test.ts.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
-import { readWorkflow, warnings, type Step, type Warn, type Workflow } from "./camino-ci.js";
+import { depsFormOf, readDependabot, readWorkflow, warnings, type Step, type Warn, type Workflow } from "./camino-ci.js";
 import type { AcceptedRisk, CaminoRead, DiscoveryGithub, GhWfHealth } from "./camino-types.js";
 
 type Gh = Extract<DiscoveryGithub, { ok: true }>;
@@ -59,6 +59,34 @@ export function meaningOf(r: CaminoRead, path: string, job: string, s: Step, lan
   const cmd = (script && mac?.script_cmds?.[script]) || "";
   const known = knownMeaning([s.name ?? "", s.run ?? "", script ?? "", cmd].join(" "), language);
   return known ? { text: known, source: "known" } : { text: null, source: "none" };
+}
+
+// ---- an agent fills the gaps once (PLA-I89-5; the server side is src/camino/meanings.ts)
+/** The ids of the steps on a workflow's row (setup steps sit behind «Preparar la máquina») nobody explained yet. */
+export function gapsOf(r: CaminoRead, path: string, wf: Workflow): string[] {
+  return wf.jobs.flatMap((j) => j.steps.filter((s) => !isSetup(s) && meaningOf(r, path, j.id, s).source === "none").map((s) => stepId(path, j.id, s)));
+}
+/** As the server's ASK_STALE_MS: an ask unanswered for longer no longer holds the button. */
+export const ASK_STALE_MS = 30 * 60_000;
+/** «asking» while the agent the owner's ask woke has not answered (the row says so instead of the button). */
+export function askOf(r: CaminoRead, path: string, now: Date): "asking" | "none" {
+  const a = r.config.meanings_asked?.[path];
+  return a && !a.done_at && now.getTime() - Date.parse(a.at) <= ASK_STALE_MS ? "asking" : "none";
+}
+/** Some workflow waits for its agent: the read is fetched again until it answers. */
+export const meaningsAsking = (r: CaminoRead | undefined, now: Date): boolean => !!r && Object.keys(r.config.meanings_asked ?? {}).some((p) => askOf(r, p, now) === "asking");
+
+// ---- PLA-I89-5 (PLA-I78-13): the unpinned-actions warning links to Actualizaciones' github-actions switch
+/** Where Pruebas › Actualizaciones lands on that switch (#ci-deps.<anchor>, as the Resumen links do). */
+export const ACTIONS_ANCHOR = "#ci-deps.actions";
+/** The link under a warning: only the unpinned one, and only while the dependency bot does not watch the actions
+ * (pinning them without it freezes them). Null otherwise, or when GitHub was not read. */
+export function pinLinkOf(r: CaminoRead, warn: Pick<Warn, "id">): string | null {
+  const g = gh(r);
+  if (warn.id !== "unpinned" || !g) return null;
+  const text = g.dependabot?.text ?? "";
+  const watched = depsFormOf(text ? readDependabot(text) : null, g.repo.default_branch).actions;
+  return watched ? null : ACTIONS_ANCHOR;
 }
 
 const KNOWN: [RegExp, keyof (typeof FLUJOS_WORDS)["es"]["known"]][] = [

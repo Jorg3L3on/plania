@@ -49,7 +49,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, personalRulesFor, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
@@ -73,7 +73,7 @@ import { ACTIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
-  agentCapOf,
+  effectiveLimits,
   availableMemoryMb,
   bump,
   memoryRoom,
@@ -84,6 +84,7 @@ import {
   lockKeysOf,
   planWeight,
   projectLimits,
+  seatCapIn,
   readCounters,
   reapLostStarts,
   reapLostWorkers,
@@ -140,14 +141,13 @@ import { isSignedOut } from "./signed-out.js";
 import { StreamReader, parseStream, parseUsageText, totalOf, type PlanWindowReading } from "./stream.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
-import { velocidadOf } from "./velocidad.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
 import { worldHolds } from "../world/admission.js";
 import { worldBlock } from "../world/records.js";
 import { ensureScenariosDir, macWall, planiaPlaces, scenarioSiblings, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
-import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
+import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
 import { personalize } from "../owner.js";
@@ -337,8 +337,8 @@ async function taskBranchInfo(db: Q, projectId: string, key: string): Promise<{ 
   // PLA-213 (guided test 4): an initiative made without a base got «main» by default, and every step under it failed
   // «base not allowed» before it started, with nothing to tell the owner. A protected base a step only inherits is
   // that old default: the step starts from the project's start branch. A base set on the step itself still counts.
-  const inherited = r.inherited && (PROTECTED_BRANCHES as readonly string[]).includes(r.inherited.replace(/^origin\//, "")) ? null : r.inherited;
-  return { id: r.id, branch: r.branch, base: r.own ?? inherited };
+  // PLA-I89-2: the same rule create_task/set_task check an initiative's base against (worktree.ts).
+  return { id: r.id, branch: r.branch, base: r.own ?? inheritedBase(r.inherited) };
 }
 
 // PLA-89: Research and Artist are woken for an idea's stage (research, design). A wake queued for a stage the idea
@@ -729,11 +729,11 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
       {
         const ps = projectById.get(run.projectId)?.settings;
-        const lim = projectLimits(ps?.runner);
+        const lim = effectiveLimits(ps);
         // PLA-I73-5: lanes. Unless the owner set the project's caps by hand, a project runs settings.velocidad.carriles
         // work runs at once (2 by default) and its Taller seat that many steps; areas still never overlap (below).
-        const carriles = velocidadOf(ps).carriles;
-        const workCap = ps?.runner?.max_concurrent ?? Math.max(lim.maxConcurrent, carriles);
+        // PLA-I89-4: computed in admission.ts, the same numbers Motores and get_project show.
+        const workCap = lim.maxConcurrent;
         // PLA-I86-3: a sketch run counts against SKETCH_SLOTS of its project, never against the work cap.
         if (run.lane !== "work" || agent.projectId) {
           const used = c.byProjectLane.get(`${run.projectId}:${run.lane}`) ?? 0;
@@ -745,7 +745,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         }
         if (run.lane === "work") {
           const used = c.byAgent.get(agent.id) ?? 0;
-          const cap = run.role === "taller" && agent.maxParallel == null && ps?.runner?.max_per_agent == null ? Math.max(agentCapOf(agent, lim), carriles) : agentCapOf(agent, lim);
+          const cap = seatCapIn({ maxParallel: agent.maxParallel, projectId: agent.projectId, role: run.role }, ps);
           if (used >= cap) {
             await hold(run, "agent_cap", { running: used, cap });
             continue;

@@ -14,6 +14,8 @@ export const ERRORS = {
   INVALID_RESOURCE: [400, "lease_resource / consume: bad name, ttl, amount, or an unknown quota (detail: field)"],
   INVALID_SEVERITY: [400, "a bug needs severity S1, S2, S3 or S4; found_in, introduced_by, regression and cost_note belong to bugs and debt"],
   BRANCH_NAME_INVALID: [400, "the branch name does not match the project's branch_pattern (detail: pattern)"],
+  // PLA-I89-2: an initiative's steps inherit its base; one the runner would refuse made every step fail before it started.
+  BASE_NOT_ALLOWED: [400, "an initiative's base_branch is a branch its steps cannot start from or its PR cannot target: use the project's start branch (detail: base, allowed)"],
   DEPLOY_SOURCE_REQUIRED: [400, "set_env deployed needs a source {provider, deployment_id, url}: the server stores where the time came from"],
   // PLA-I76-5: an agent's write whose text holds a secret (detail: field, rule; never the value).
   SECRET_IN_TEXT: [400, "a write's text holds a secret (a token, a private key, a real password in a URL, or one of Plania's own secret values; detail: field, rule): write it again naming the variable, never its value"],
@@ -229,6 +231,9 @@ export const ERRORS = {
   CAMINO_PROVIDER_UNKNOWN: [400, "camino: no key can be saved for that service; it is Detected or Manual, or not a service Camino knows (detail: provider)"],
   CAMINO_KEY_INVALID: [400, "camino: the pasted key has spaces, quotes or a label in it, or is shorter than 8 characters; nothing was saved"],
   CAMINO_KEY_REJECTED: [400, "camino: the service refused the key on its read-only test; nothing was saved (detail: status, message: the service's own words)"],
+  // PLA-I89-1: a Neon key that is fine but needs an organization, not a refused key.
+  CAMINO_NEON_ORG_MISSING: [400, "camino: Neon accepted the key but asks for an organization (org_id) and Plania could not find one the key opens; nothing was saved (detail: status, message: Neon's own words)"],
+  CAMINO_NEON_ORG_CHOICE: [409, "camino: the Neon key opens more than one organization; nothing was saved until the owner picks one (detail: orgs [{id, name}]); send the key again with org"],
   CAMINO_KEY_MISSING: [404, "camino: no key is saved for that service on this project"],
   CAMINO_CHANGE_INVALID: [400, "camino: a change in the set does not fit (detail: field, reason): an unknown config key, an integration branch equal to the published one, a folder that is not a clone of the repo, deleting a role branch, a protected or malformed start branch"],
   CAMINO_NO_GITHUB: [409, "camino: the change needs GitHub and the project has no repository or no token (detail: repo, token)"],
@@ -238,6 +243,10 @@ export const ERRORS = {
   CAMINO_NEEDS_APPROVAL: [409, "Publicar: a migration the release carries destroys or reshapes data and the owner has not approved that exact file (detail: files [{path, sha256, statements}])"],
   CAMINO_RULE_BLOCKS: [409, "Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks)"],
   CAMINO_KEY_STORE: [409, "camino: the keychain (or the 0600 file) did not take the key; nothing else changed"],
+  // PLA-I89-5: an agent fills the workflow steps nobody explained, once per owner's ask (explain_steps).
+  CAMINO_NO_AGENT: [409, "camino: «Pedir a un agente» queued no run: the project has no PO, or the project or the company is paused (detail: reason)"],
+  CAMINO_MEANINGS_FORBIDDEN: [403, "explain_steps: the owner did not ask for this workflow's steps, the ask was already answered, or the caller is not the agent or run the ask woke (detail: path, reason not_asked, answered or other_agent)"],
+  CAMINO_MEANING_OWNER: [409, "explain_steps: a step already has a meaning the owner wrote; an agent never overwrites it and nothing was saved (detail: ids)"],
   // PLA-I86-8 (fork PLA-I3-19): usuarios simulados.
   SIMULATED_USER_ONLY: [403, "only the live run Plania started for a simulated user, by its own run token, records that walk's result; every other caller is refused"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;

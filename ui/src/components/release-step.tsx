@@ -212,7 +212,7 @@ export function ReleaseRow({ item }: { item: InboxItem }) {
       ) : plan.mode === "merge" ? (
         <ShipButton item={item} plan={plan} />
       ) : (
-        <CopyCommand command={plan.command} caption={w.youRunIt} />
+        <CopyCommand command={plan.command} caption={plan.command_route === "pr" ? w.youRunItPr(plan.into.branch) : w.youRunIt} />
       )}
     </li>
   );

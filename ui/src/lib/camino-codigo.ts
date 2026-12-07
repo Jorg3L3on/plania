@@ -3,7 +3,7 @@
 // shows its live matches. The three ways to publish carry their reason and a source; the current one is marked.
 // Pure, tested without a browser (test/i68-3-codigo.test.ts).
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
-import type { BranchRule, GhBranch, PublishModel } from "./camino-types.js";
+import type { BranchRule, GhBranch, GhMerge, GhRuleset, PublishModel } from "./camino-types.js";
 
 export const MODEL_SOURCES: Record<PublishModel, string> = {
   trunk: "https://dora.dev/capabilities/trunk-based-development/",
@@ -313,3 +313,59 @@ export function repoFromLink(text: string): string | null {
 
 /** The branches the owner can pick for a role: real branches, without dependabot's. */
 export const roleOptions = (branches: GhBranch[]): string[] => branches.map((b) => b.name).filter((n) => !/^(dependabot|renovate)\//.test(n));
+
+// ---- PLA-I89-3: one commit per ticket PR, as GitHub holds it.
+
+/** The server's promotionFrom (src/camino/changes.ts): the branch Publicar merges into the published one. */
+export function promotionFrom(roles: { model: PublishModel; integration: string | null; published?: string }, releaseFrom: string | null | undefined): string | null {
+  const from = roles.model === "integ" && roles.integration ? roles.integration : (releaseFrom ?? null);
+  return from && from !== roles.published ? from : null;
+}
+
+/** The server's mergeMethodsFor: how a PR into a branch may merge once ticket PRs squash (null: no limit). */
+export function mergeMethodsFor(branch: string, roles: { model: PublishModel; published: string; integration: string | null }, squash: boolean, releaseFrom: string | null | undefined): string[] | null {
+  if (!squash) return null;
+  const from = promotionFrom(roles, releaseFrom);
+  if (from && branch === from) return ["squash"];
+  if (branch === roles.published) return from ? ["merge", "squash"] : ["squash"];
+  return null;
+}
+
+const sameSet = (a: string[] | null | undefined, b: string[]) => !!a && a.length === b.length && b.every((x) => a.includes(x));
+
+/** Whether GitHub already holds «one commit per ticket PR» as «Usar lo recomendado» sets it: the repo's merge options
+ * (squash on, rebase off, squash titled as the PR, merge only when a promotion needs it, branch deleted on merge) and,
+ * where GitHub has rules, Plania's ruleset on each role branch allowing the methods its role takes. A read that lacks
+ * a fact (older reads, no GitHub) is not proof: only what was read counts. */
+export function oneCommitOnGithub(x: {
+  roles: { model: PublishModel; published: string; integration: string | null };
+  releaseFrom: string | null | undefined;
+  merge: GhMerge | null | undefined;
+  rules: GhRuleset[] | null;
+}): { repo: boolean; rules: boolean; missing: string[] } {
+  const promo = !!promotionFrom(x.roles, x.releaseFrom);
+  const m = x.merge;
+  const repo = !m || (m.squash && !m.rebase && m.delete_on_merge && m.merge === promo && (m.squash_title === undefined || m.squash_title === "PR_TITLE"));
+  if (!x.rules) return { repo, rules: true, missing: [] };
+  const branches = [...new Set([x.roles.published, promotionFrom(x.roles, x.releaseFrom)].filter((b): b is string => !!b))];
+  const missing = branches.filter((b) => {
+    const want = mergeMethodsFor(b, x.roles, true, x.releaseFrom)!;
+    const mine = x.rules!.find((r) => r.name === `plania-${b}`.slice(0, 100) && r.enforcement === "active");
+    return !mine || !sameSet(mine.merge_methods, want);
+  });
+  return { repo, rules: !missing.length, missing };
+}
+
+export type OwnerBypass = "always" | "pull_requests_only" | "never" | "exempt" | "unknown";
+/** The server's intoRuleOf (src/mcp/release-plan.ts): whether the owner may skip the PR-only rule on a branch; null
+ * when no active ruleset with a pull_request rule covers it. */
+export function ownerBypass(rules: GhRuleset[] | null, branch: string, defaultBranch: string): OwnerBypass | null {
+  const hits = (rules ?? []).filter((x) => x.enforcement === "active" && x.target === "branch" && x.branches.some((b) => b === branch || b === "~ALL" || (b === "~DEFAULT_BRANCH" && defaultBranch === branch)) && (x.rule_types ?? []).includes("pull_request"));
+  if (!hits.length) return null;
+  const each = hits.map((x): OwnerBypass => {
+    const v = x.can_bypass;
+    if (v === "always" || v === "pull_requests_only" || v === "never" || v === "exempt") return v;
+    return x.bypass === 0 ? "never" : "unknown";
+  });
+  return (["never", "pull_requests_only", "unknown", "always", "exempt"] as OwnerBypass[]).find((o) => each.includes(o))!;
+}

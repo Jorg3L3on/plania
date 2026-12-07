@@ -644,6 +644,61 @@ test("PLA-213: a step under an initiative based on main starts from the start br
   assert.equal(g.spawned.length, 0);
 });
 
+// PLA-I89-2: an initiative's base follows the rule the runner applies to its steps. On a project whose work collects
+// on another branch, no base gives the start branch, a refused one is BASE_NOT_ALLOWED naming it, and a step starts.
+test("PLA-I89-2: an initiative without a base gets the start branch, a refused base is BASE_NOT_ALLOWED, and its step starts", async () => {
+  const { initiativeBaseAllowed, initiativeBases, defaultInitiativeBase } = await import("../src/runner/worktree.js");
+  const integ = { model: "integ", published: "main", integration: "staging" };
+  const trunk = { model: "trunk", published: "main", integration: null };
+  assert.equal(defaultInitiativeBase("sandbox", integ), "sandbox");
+  assert.equal(defaultInitiativeBase("sandbox", trunk), "main");
+  assert.deepEqual(initiativeBases("sandbox", integ), ["sandbox"]);
+  assert.deepEqual(initiativeBases("sandbox", trunk), ["sandbox", "main"]);
+  for (const b of ["main", "staging", "origin/main", "production"]) assert.equal(initiativeBaseAllowed(b, "sandbox", integ), false, b);
+  assert.equal(initiativeBaseAllowed("sandbox", "sandbox", integ), true);
+  assert.equal(initiativeBaseAllowed("main", "sandbox", trunk), true);
+  assert.equal(initiativeBaseAllowed("production", "sandbox", trunk), false);
+  assert.equal(initiativeBaseAllowed("develop", "sandbox", trunk), false);
+
+  const id = await projectId("workia");
+  const saved = (await raw.query(`select settings from projects where id = $1`, [id])).rows[0].settings;
+  // The old default here was the integration branch (staging), which the runner refuses: its start branch is sandbox.
+  await raw.query(`update projects set settings = settings || jsonb_build_object('release', jsonb_build_object('from', 'staging', 'into', 'main', 'env', 'production')) where id = $1`, [id]);
+  try {
+    const ini = (await writes.createTask(db, { project: "workia", kind: "initiative", title: "No base", scope: "s" } as never, ctx)) as { key: string };
+    assert.equal((await raw.query(`select base_branch from tasks where project_id = $1 and key = $2`, [id, ini.key])).rows[0].base_branch, "sandbox");
+
+    const refused = (e: { code?: string; detail?: { base?: string; allowed?: string[] } }, base: string) =>
+      e.code === "BASE_NOT_ALLOWED" && e.detail?.base === base && JSON.stringify(e.detail?.allowed) === JSON.stringify(["sandbox"]);
+    for (const base of ["main", "staging"]) {
+      await assert.rejects(() => writes.createTask(db, { project: "workia", kind: "initiative", title: "Bad base", scope: "s", base_branch: base } as never, ctx), (e) => refused(e as never, base));
+    }
+    const version = async () => (await raw.query(`select version from tasks where project_id = $1 and key = $2`, [id, ini.key])).rows[0].version as number;
+    const v = await version();
+    await assert.rejects(() => writes.setTask(db, { project: "workia", key: ini.key, base_branch: "main", version: v } as never, ctx), (e) => refused(e as never, "main"));
+    await writes.setTask(db, { project: "workia", key: ini.key, base_branch: "sandbox", version: await version() } as never, ctx);
+
+    const step = (await writes.createTask(db, { project: "workia", parent_key: ini.key, phase: 1, title: "Paso", scope: "s", checks: ["c"], status: "Ready" } as never, ctx)) as { key: string };
+    const f = fakes();
+    const res = await wake("taller", f.deps, step.key);
+    assert.notEqual(res.run?.summary, "fail: base not allowed", JSON.stringify(res));
+    assert.equal(f.spawned.length, 1);
+    f.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+    f.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+  } finally {
+    await raw.query(`update projects set settings = $2::jsonb where id = $1`, [id, JSON.stringify(saved)]);
+  }
+
+  // A trunk project (no integration branch) keeps its published branch as the default, and may name it.
+  const trunkIni = (await writes.createTask(db, { project: "micasa", kind: "initiative", title: "Trunk", scope: "s" } as never, ctx)) as { key: string };
+  assert.equal((await raw.query(`select base_branch from tasks where key = $1`, [trunkIni.key])).rows[0].base_branch, "main");
+  await assert.rejects(
+    () => writes.createTask(db, { project: "micasa", kind: "initiative", title: "Other", scope: "s", base_branch: "develop" } as never, ctx),
+    (e: { code?: string; detail?: { allowed?: string[] } }) => e.code === "BASE_NOT_ALLOWED" && JSON.stringify(e.detail?.allowed) === JSON.stringify(["sandbox", "main"]),
+  );
+});
+
 // ---- PLA-21: no token budgets (Jorge, 2026-11-12). The week's tokens are shown, never checked.
 
 test("PLA-21 #1: however many tokens a project used this week, a new run starts and no warning is written", async () => {

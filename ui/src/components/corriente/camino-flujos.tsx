@@ -5,8 +5,11 @@
 // accepted with a reason (owner only, 90 days, back sooner when the file changes).
 // PLA-I91-4: the cards became four numbers and one row per workflow (Cifras, Filas); one row opens at a time.
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
 import { readWorkflow, warnings, type Step, type Warn, type Workflow } from "@/lib/camino-ci";
-import { barsOf, ciNumbers, healthOf, isDynamic, isSetup, meaningOf, requiredWhere, riskFp, riskId, riskOf, sentenceOf, stepId, whenOf, type Health } from "@/lib/camino-flujos";
+import { askOf, barsOf, ciNumbers, gapsOf, healthOf, isDynamic, isSetup, meaningOf, pinLinkOf, requiredWhere, riskFp, riskId, riskOf, sentenceOf, stepId, whenOf, type Health } from "@/lib/camino-flujos";
+import { caminoKey } from "./camino-query";
 import { pruebasWords } from "@/lib/camino-pruebas-words";
 import { agoText, githubStale } from "@/lib/camino";
 import type { AcceptedRisk, CaminoRead, StepMeaning } from "@/lib/camino-types";
@@ -200,6 +203,7 @@ const Fila = ({ r, cambios, path, text, stage, open, onToggle }: { r: CaminoRead
                     {live.map((x) => (
                       <li key={x.id} className={quiet ? "cam-hint" : "warn-t"} data-aviso={x.id}>
                         {x.text}
+                        <PinLink r={r} warn={x} />
                       </li>
                     ))}
                   </ul>
@@ -209,6 +213,7 @@ const Fila = ({ r, cambios, path, text, stage, open, onToggle }: { r: CaminoRead
                   </span>
                 </div>
               )}
+              <AskMeanings r={r} path={path} wf={wf} />
               <div className="cpr-jobs">
                 {wf.jobs.map((j) => {
                   const setup = j.steps.filter(isSetup);
@@ -248,6 +253,55 @@ const Fila = ({ r, cambios, path, text, stage, open, onToggle }: { r: CaminoRead
           )}
         </div>
       )}
+    </div>
+  );
+};
+
+/** PLA-I89-5 (PLA-I78-13): under the unpinned-actions warning, while the dependency bot does not watch the actions, a
+ * link straight to that switch in Actualizaciones (#ci-deps.actions opens Modo experto on it). */
+export const PinLink = ({ r, warn }: { r: CaminoRead; warn: Warn }) => {
+  const href = pinLinkOf(r, warn);
+  if (!href) return null;
+  const w = pruebasWords().ficha.pinLink;
+  return (
+    <span className="cam-hint" data-fijar-enlace>
+      {" "}
+      {w.text}{" "}
+      <a
+        className="cor-inline"
+        href={href}
+        // The same hash twice fires no hashchange: say it again so a second click still lands.
+        onClick={() => window.location.hash === href && window.dispatchEvent(new HashChangeEvent("hashchange"))}
+        data-control="vigilar-acciones"
+      >
+        {w.link}
+      </a>
+    </span>
+  );
+};
+
+/** PLA-I89-5: steps nobody explained get one line and a button: an agent writes them once, kept in Plania. */
+const AskMeanings = ({ r, path, wf }: { r: CaminoRead; path: string; wf: Workflow }) => {
+  const w = pruebasWords().ficha.ask;
+  const client = useQueryClient();
+  const gaps = gapsOf(r, path, wf);
+  const ask = useMutation({ mutationFn: () => api.caminoAskMeanings(r.slug, path, gaps), onSuccess: (read) => client.setQueryData(caminoKey(r.slug), read) });
+  if (askOf(r, path, new Date()) === "asking")
+    return (
+      <p className="cam-hint" role="status" data-pedido-agente="escribiendo">
+        {w.asking}
+      </p>
+    );
+  if (!gaps.length) return null;
+  const err = ask.error instanceof ApiError && ask.error.code === "CAMINO_NO_AGENT" ? w.noAgent : ask.error ? w.failed : null;
+  return (
+    <div className="cam-acts" data-pedido-agente={gaps.length}>
+      <Btn kind="secondary" small disabled={ask.isPending} onClick={() => ask.mutate()} data-control="pedir-significados">
+        {w.btn(gaps.length)}
+      </Btn>
+      <span className={err ? "cam-hint bad-t" : "cam-hint"} role={err ? "alert" : undefined}>
+        {err ?? w.hint}
+      </span>
     </div>
   );
 };

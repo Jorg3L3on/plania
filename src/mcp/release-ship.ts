@@ -160,7 +160,7 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx, opts: { skip_b
     const env = prodEnvOf({ envs: effectiveConfig(p.settings, row?.config ?? {}, null).envs }, p.settings.release ?? null);
     // PLA-I82-29 (guided test 4): not for a project that releases by branch, unless its environment asked for it.
     if (env && dumpBeforeShip(env, plan.by_branch) && !opts.skip_backup) {
-      const out = await (shipDeps.backup ?? ((pp, e) => dumpBeforeRelease(pp, e, { servers: serversFor(pp), fetch: caminoDeps.fetch, now: new Date() })))(p, env);
+      const out = await (shipDeps.backup ?? ((pp, e) => dumpBeforeRelease(pp, e, { servers: serversFor(pp), fetch: caminoDeps.fetch, now: new Date(), neonOrg: row?.config?.connections?.neon?.org?.id ?? null })))(p, env);
       if (!out.ok) throw new ToolError("RELEASE_BACKUP_FAILED", { reason: out.reason, ...(out.detail ? { output: out.detail } : {}), folder: dumpFolder(p.slug) });
       backup = { path: out.path, bytes: out.bytes };
     }

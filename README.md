@@ -86,6 +86,7 @@ same report as a button. More in [Getting help](#getting-help).
 
 ## For developers
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): what a pull request needs before it can be merged (start here if you are not the owner).
 - [docs/developers.md](docs/developers.md): the stack, dev commands, test databases, scanning a diff.
 - [docs/releasing.md](docs/releasing.md): packing a release, the installers, the manifest.
 - [docs/upgrading.md](docs/upgrading.md): upgrade notes for 2.1 to 2.18, the agents' kit and the migration record.
@@ -558,7 +559,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | Read | |
 |---|---|
 | `get_resume` | Where the project stands, generated from data: live claims (who, until when, where), requests (the owner's open asks from the screen, newest first: read them first), the next claimable ticket, and per open initiative its derived state {phase_now, done, total, in_progress, in_review, waiting_on, line}, the notes (state_note, in_progress, next_action with next_claimable), must_keep (pinned decisions) and status counts, plus readiness. |
-| `get_project` | Project title, long body (stack, repo, prod, constraints), rules (project-specific additions to the protocol in the server instructions) with rules_version, protocol_version, headline (the note set_project writes; get_resume has the generated line), settings (release_target, branch_pattern, claim_from, resources, quotas, github, vercel, release), ticket counts, env (per environment: commit, branch, migrations, flags, deployed_at and its source), branches (each with its owner, head and merge state), resources (live leases, today's quotas), metrics, reserved sequence numbers with the ticket holding each, and release: the step settings.release names (from → into), with how far from is ahead, the merged tickets it ships, their migrations, the before-steps, open checks, the command the owner runs, its mode (command, or merge: the owner ships it from the screen) and merged once they did (null without settings.release). |
+| `get_project` | Project title, long body (stack, repo, prod, constraints), rules (project-specific additions to the protocol in the server instructions) with rules_version, protocol_version, headline (the note set_project writes; get_resume has the generated line), settings (release_target, branch_pattern, claim_from, resources, quotas, github, vercel, release), ticket counts, env (per environment: commit, branch, migrations, flags, deployed_at and its source), branches (each with its owner, head and merge state), resources (live leases, today's quotas), metrics, reserved sequence numbers with the ticket holding each, and release: the step settings.release names (from → into), with how far from is ahead, the merged tickets it ships, their migrations, the before-steps, open checks, the command the owner runs (a pull request, command_route pr, once into takes pull requests only and the owner cannot skip that rule: into_rule), its mode (command, or merge: the owner ships it from the screen) and merged once they did (null without settings.release). |
 | `list_tasks` | Initiatives, tickets and ideas without scope, with version, claimed_by (live lease owner or null) and updated_at. |
 | `get_task` | One initiative or ticket, by its key or any former key (aliases). |
 | `get_memory` | Fixed memory: rules, design_docs (project docs, with markdown; view summary lists them without it), and the decision log, newest first (limit default 100, max 500). |
@@ -623,6 +624,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `request_connection` | Ask the owner for one more tool for your own seat, with the reason, from Plania's reviewed catalog; the owner accepts or declines it on your sheet. |
 | `deliberate` | A planner's run on its own ticket only (by its own run token; DELIBERATE_FORBIDDEN for a worker, a verifier, another run or an agent token): before a step that cannot be undone, ask Plania to think it through. |
 | `deliver_marks` | Artist: answer a logo-marks request (a run whose reason says [marcas <id>]). |
+| `explain_steps` | Answer the owner's ask to explain a workflow's steps (a run whose reason says [pasos <path>]). |
 | `propose` | Post a proposal as data in your project's thread; the owner decides it in Te toca. |
 | `deliver_stage` | Deliver an idea's stage as data. |
 | `propose_behaviour` | Record one behaviour the owner described for a ticket, in his own words («Cuando yo… veo…»), on a project with the world on (settings.world.on; WORLD_OFF otherwise). |
@@ -739,6 +741,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | Code | Status | When |
 |---|---|---|
 | `ACTOR_REQUIRED` | 400 | actor.agent is missing and no agent token identifies the caller |
+| `BASE_NOT_ALLOWED` | 400 | an initiative's base_branch is a branch its steps cannot start from or its PR cannot target: use the project's start branch (detail: base, allowed) |
 | `BLOCKED_REQUIRES_NOTE` | 400 | status Blocked without a note (create_task cannot block: it takes no note) |
 | `BLOCKER_NOT_FOUND` | 400 | a blocked_by key does not exist in this project, or names the task itself |
 | `BODY_REMOVED` | 400 | body is gone in v2: use scope, checks, and note (the log) |
@@ -747,6 +750,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `CAMINO_CHANGE_INVALID` | 400 | camino: a change in the set does not fit (detail: field, reason): an unknown config key, an integration branch equal to the published one, a folder that is not a clone of the repo, deleting a role branch, a protected or malformed start branch |
 | `CAMINO_KEY_INVALID` | 400 | camino: the pasted key has spaces, quotes or a label in it, or is shorter than 8 characters; nothing was saved |
 | `CAMINO_KEY_REJECTED` | 400 | camino: the service refused the key on its read-only test; nothing was saved (detail: status, message: the service's own words) |
+| `CAMINO_NEON_ORG_MISSING` | 400 | camino: Neon accepted the key but asks for an organization (org_id) and Plania could not find one the key opens; nothing was saved (detail: status, message: Neon's own words) |
 | `CAMINO_PROVIDER_UNKNOWN` | 400 | camino: no key can be saved for that service; it is Detected or Manual, or not a service Camino knows (detail: provider) |
 | `CLIP_INVALID` | 400 | record_clip: the clip is not one the owner could watch (detail: reason, frame, hint): no frames, more than 60, a frame missing its old or new side or not a PNG in the change's video folder, a side over 3 MB, a timing outside 100-10000 ms, 30 seconds or more in all, the same picture on both sides in every frame, or the project's world on real data |
 | `CONNECTION_INVALID` | 400 | a connection field is wrong: a key name (A-Z, digits, _, not one of Plania's own variables), a write tool the entry does not have, a reason of 3-600 characters, or a custom server that is not an npm package at an exact version (detail: field) |
@@ -830,6 +834,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `VERSION_REQUIRED` | 400 | set_task changes fields without the version you read |
 | `WALK_STEP_INVALID` | 400 | a walk step does not fit (detail: step, steps, field): step is an index from 0 within the walk; after is one step {action, role, name, text?} and never a secret field's value |
 | `ACTOR_MISMATCH` | 403 | actor.agent or actor.machine disagrees with the agent token's (detail: expected) |
+| `CAMINO_MEANINGS_FORBIDDEN` | 403 | explain_steps: the owner did not ask for this workflow's steps, the ask was already answered, or the caller is not the agent or run the ask woke (detail: path, reason not_asked, answered or other_agent) |
 | `CONNECTION_REQUEST_NO_SEAT` | 403 | request_connection: only a run of a seat on that project asks for a connection, for itself; runs never connect, accept or turn on a tool |
 | `CONNECTION_TOOL_NEVER` | 403 | that tool is never allowed on a connection (merging, shipping, deleting what the agent did not make) |
 | `CONSULTA_FORBIDDEN` | 403 | answer_consulta by an agent that is not the PO the question woke (detail: consulta, agent) |
@@ -880,7 +885,10 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `BRANCH_IN_USE` | 409 | the branch belongs to another live initiative (detail: owner_key); pass share_branch: true with a reason to share it |
 | `CAMINO_GITHUB_REFUSED` | 409 | camino: GitHub refused a change; the ones before it stay applied and the rest did not run (detail: step, status, message) |
 | `CAMINO_KEY_STORE` | 409 | camino: the keychain (or the 0600 file) did not take the key; nothing else changed |
+| `CAMINO_MEANING_OWNER` | 409 | explain_steps: a step already has a meaning the owner wrote; an agent never overwrites it and nothing was saved (detail: ids) |
 | `CAMINO_NEEDS_APPROVAL` | 409 | Publicar: a migration the release carries destroys or reshapes data and the owner has not approved that exact file (detail: files [{path, sha256, statements}]) |
+| `CAMINO_NEON_ORG_CHOICE` | 409 | camino: the Neon key opens more than one organization; nothing was saved until the owner picks one (detail: orgs [{id, name}]); send the key again with org |
+| `CAMINO_NO_AGENT` | 409 | camino: «Pedir a un agente» queued no run: the project has no PO, or the project or the company is paused (detail: reason) |
 | `CAMINO_NO_GITHUB` | 409 | camino: the change needs GitHub and the project has no repository or no token (detail: repo, token) |
 | `CAMINO_RULE_BLOCKS` | 409 | Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks) |
 | `CAMINO_SQL_REVIEW` | 409 | Publicar: squawk found errors in a migration the release carries, and the production environment asks for the SQL review (detail: files [{path, issues}]) |

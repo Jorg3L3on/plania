@@ -174,11 +174,12 @@ describe("applying in order", () => {
     const out = (await res.json()) as Json;
     assert.deepEqual(out.results.map((r: Json) => [r.kind, r.ok, r.dest]), [["roles", true, "plania"], ["ruleset", true, "github"], ["repo_merge", true, "github"]]);
     const create = calls.find((c) => c.method === "POST" && c.path === `/repos/${REPO}/rulesets`)!;
-    assert.deepEqual(create.body, rulesetBody("main", { on: true, pr: true, nodel: true, agents: false }, []));
+    // PLA-I89-3: the published branch of an integration project keeps the promotion's merge commit.
+    assert.deepEqual(create.body, rulesetBody("main", { on: true, pr: true, nodel: true, agents: false }, [], ["merge", "squash"]));
     assert.equal(create.body.name, "plania-main");
     assert.deepEqual(create.body.bypass_actors, [], "nobody bypasses it");
     assert.deepEqual((create.body.rules as Json[]).map((r) => r.type), ["pull_request", "deletion", "non_fast_forward"]);
-    assert.deepEqual(calls.find((c) => c.method === "PATCH")!.body, { allow_squash_merge: true, allow_merge_commit: true, delete_branch_on_merge: true, allow_update_branch: true });
+    assert.deepEqual(calls.find((c) => c.method === "PATCH")!.body, { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, squash_merge_commit_title: "PR_TITLE", squash_merge_commit_message: "PR_BODY", delete_branch_on_merge: true, allow_update_branch: true });
     const h = (await history()).slice(before);
     assert.deepEqual(h.map((x) => [x.label, x.dest]), [["Cómo se publica", "plania"], ["Regla de GitHub para main", "github"], ["Cómo se fusionan las propuestas", "github"]]);
     assert.ok(h.every((x) => x.undo), "each says how to undo it");

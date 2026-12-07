@@ -74,7 +74,46 @@ export function checkBase(branch: string | null, base: string | null, allowed: s
   return { ok: true };
 }
 
-export type WorktreeOutcome = { ok: true; path: string; branch: string; created: boolean } | { ok: false; summary: string };
+const isProtectedBranch = (b: string): boolean => PROTECTED.has(b.replace(/^origin\//, ""));
+
+/**
+ * PLA-213: the base a step inherits from its initiative. A protected one is the old create_task default («main»),
+ * so the step starts from the project's start branch instead (null). The runner (taskBranchInfo) and the
+ * initiative-base rule below both read it here.
+ */
+export function inheritedBase(base: string | null | undefined): string | null {
+  return base && !isProtectedBranch(base) ? base : null;
+}
+
+type Roles = { model: string; published: string; integration: string | null };
+const trunkOnly = (roles: Roles) => roles.model === "trunk" && roles.integration === null;
+
+/**
+ * PLA-I89-2: the bases an initiative may record. Its steps inherit it, so the runner must accept it (checkBase on
+ * inheritedBase, exactly as preflight does), and open_pr must accept it as a PR base (never a protected branch, except
+ * a trunk project's published branch). That leaves the project's start branch, and on a trunk project with no
+ * integration branch its published branch when that is protected (the runner ignores it, the closing PR goes there).
+ */
+export function initiativeBases(start: string, roles: Roles): string[] {
+  const out = [start];
+  if (trunkOnly(roles) && isProtectedBranch(roles.published) && roles.published !== start) out.push(roles.published);
+  return out;
+}
+
+/** PLA-I89-2: the base create_task gives an initiative without one: a trunk project's protected published branch
+ * (what open_pr targets, as before), else the start branch every step is cut from. Always one of initiativeBases. */
+export function defaultInitiativeBase(start: string, roles: Roles): string {
+  return trunkOnly(roles) && isProtectedBranch(roles.published) ? roles.published : start;
+}
+
+/** PLA-I89-2: whether an initiative may record `base`: its steps would start (runner) and its PR could open (open_pr). */
+export function initiativeBaseAllowed(base: string, start: string, roles: Roles): boolean {
+  const runnerOk = checkBase(null, inheritedBase(base), start).ok;
+  const prOk = !isProtectedBranch(base) || (trunkOnly(roles) && base.replace(/^origin\//, "") === roles.published);
+  return runnerOk && prOk;
+}
+
+export type WorktreeOutcome ={ ok: true; path: string; branch: string; created: boolean } | { ok: false; summary: string };
 
 // Creates (or reuses) <root>/<project>/<KEY> on its branch from origin/sandbox.
 export async function ensureWorktree(

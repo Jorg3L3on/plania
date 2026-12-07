@@ -68,6 +68,7 @@ import { registerSeatTools } from "./seats.js";
 import { registerDeliberateTools } from "./deliberate.js";
 import { registerConnectionTools } from "./connections.js";
 import { registerMarksTools } from "./marks.js";
+import { registerCaminoMeaningTools } from "./camino-meanings.js";
 import { registerProposalTools } from "./proposals.js";
 import { registerStageTools } from "./stage-docs.js";
 import { finish, start } from "./agent-surface.js";
@@ -198,7 +199,7 @@ const createFields = {
   blocked_by: blockedBy.optional(),
   status: z.string().optional().describe("Tickets: Backlog | Ready. Initiatives always start in Planning. Ideas always start in Open"),
   work_type: z.string().optional().describe(`Tickets: ${WORK_TYPES.join(" | ")}; default code`),
-  base_branch: z.string().min(1).optional().describe("Initiatives only; defaults to main"),
+  base_branch: z.string().min(1).optional().describe("Initiatives only: the branch its steps start from; defaults to the project's start branch (a trunk project: its published branch). Any other is BASE_NOT_ALLOWED"),
   next_action: z.string().optional().describe("Initiatives only: what comes next, shown in get_resume"),
   state_note: z.string().optional().describe("Initiatives only: where it stands, apart from the scope"),
   integration_branch: z.string().min(1).optional().describe("Initiatives only: the branch its phases build on (one PR per initiative). Registered to it: BRANCH_IN_USE for another live initiative unless share_branch"),
@@ -231,7 +232,7 @@ const setTaskFields = {
     .describe("Replaces the Done when list. Keep n to keep an item (and its done state); omit n for a new one. derived_from: a child ticket's key; the check ticks itself when that ticket is Done"),
   phase: z.number().int().nullable().optional().describe("Tickets only"),
   body: z.string().optional().describe("Removed in v2 (BODY_REMOVED): use scope, checks and note"),
-  base_branch: z.string().min(1).optional().describe("Initiatives only"),
+  base_branch: z.string().min(1).optional().describe("Initiatives only: the project's start branch (a trunk project: also its published branch); any other is BASE_NOT_ALLOWED"),
   next_action: z.string().optional().describe("Initiatives only"),
   in_progress_note: z.string().optional().describe("Initiatives only"),
   state_note: z.string().optional().describe("Initiatives only: where it stands, apart from the scope (the spec). The server flags it stale once a ticket moves after it"),
@@ -414,7 +415,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       description: [
         "Project title, long body (stack, repo, prod, constraints), rules (project-specific additions to the protocol in the server instructions) with rules_version, protocol_version, headline (the note set_project writes; get_resume has the generated line), settings (release_target, branch_pattern, claim_from, resources, quotas, github, vercel, release),",
         "ticket counts, env (per environment: commit, branch, migrations, flags, deployed_at and its source), branches (each with its owner, head and merge state), resources (live leases, today's quotas), metrics, reserved sequence numbers with the ticket holding each,",
-        "and release: the step settings.release names (from → into), with how far from is ahead, the merged tickets it ships, their migrations, the before-steps, open checks, the command the owner runs, its mode (command, or merge: the owner ships it from the screen) and merged once they did (null without settings.release). Agents never merge it.",
+        "and release: the step settings.release names (from → into), with how far from is ahead, the merged tickets it ships, their migrations, the before-steps, open checks, the command the owner runs (a pull request, command_route pr, once into takes pull requests only and the owner cannot skip that rule: into_rule), its mode (command, or merge: the owner ships it from the screen) and merged once they did (null without settings.release). Agents never merge it.",
         "branch_roles: how the project publishes (trunk, integ, tags), its published and integration branches and the work-branch pattern, as the owner set them in Camino; read them instead of assuming branch names.",
         "runner: the project's run limits set in Motores (max_concurrent, consulta_slots, max_per_agent, serialize_areas) and what is live now (work, consulta). Read-only: no tool changes them.",
       ].join(" "),
@@ -725,7 +726,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       description: [
         "Create a ticket (default), an initiative, or an idea.",
         "Idea: kind idea, key PREFIX-IDEA<n> (TND-IDEA3), status Open, stage idea. It is not claimed, not offered by get_next, and not counted in the release plan.",
-        "Initiative: starts in Planning; scope holds the PRD and the phased plan; base_branch defaults to main; next_action optional. Then create one ticket per phase.",
+        "Initiative: starts in Planning; scope holds the PRD and the phased plan; base_branch defaults to the project's start branch, the branch its steps start from (a trunk project: its published branch), and any other is BASE_NOT_ALLOWED; next_action optional. Then create one ticket per phase.",
         "Ticket with parent_key: a phase of that initiative, with phase N, its scope (without copying the PRD) and checks (the Done when list, one string each). Without parent_key: a standalone spec.",
         "Tickets: priority defaults to P2, status to Backlog (or Ready), work_type to code. origin defaults to discovered when the parent is Active or Shipping, otherwise chartered.",
         "Every ticket needs a scope; code and ops tickets need at least one check (TEMPLATE_INVALID lists what is missing). Convention slips come back as warnings.",
@@ -1308,6 +1309,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   // PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor» (src/mcp/deliberate.ts).
   registerDeliberateTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   registerMarksTools(server, { db, identity, actor, request_id, run, write });
+  // PLA-I89-5: explain_steps, an agent fills the workflow steps nobody explained (src/mcp/camino-meanings.ts).
+  registerCaminoMeaningTools(server, { db, identity, actor, request_id, run, write });
   registerProposalTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // AUDIT-8: deliver_stage, an idea stage as data with content checks (src/mcp/stage-docs.ts).
   registerStageTools(server, { db, identity, writeCtx, actor, request_id, run, write });

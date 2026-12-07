@@ -99,6 +99,15 @@ export const PRUEBAS_WORDS = defineWords({
       write: "Explicar",
       edit: "Cambiar",
       save: "Guardar",
+      // PLA-I89-5: an agent explains the steps nobody explained, once, on the owner's word.
+      ask: {
+        btn: (n: number) => (n === 1 ? "Pedir a un agente que explique el paso sin explicar" : "Pedir a un agente que explique los " + n + " pasos sin explicar"),
+        hint: "Lo guarda en Plania, nunca en el repo. Aparece como «escrito por un agente» y puedes cambiarlo.",
+        asking: "Un agente está escribiendo qué revisa cada paso. Aparecerán aquí como «escrito por un agente».",
+        noAgent: "Ahora no hay un agente que pueda hacerlo: el proyecto no tiene encargado de producto, o está en pausa.",
+        failed: "No se pudo pedir. Prueba otra vez.",
+      },
+      pinLink: { text: "Fijarlas sin vigilarlas las congela.", link: "Vigilar las acciones en Actualizaciones" },
       meaningLabel: (step: string) => "Qué revisa " + step,
       meaningsLabel: "Qué revisa cada paso (guardado en Plania)",
       health: {
@@ -408,6 +417,14 @@ export const PRUEBAS_WORDS = defineWords({
       write: "Explain",
       edit: "Change",
       save: "Save",
+      ask: {
+        btn: (n: number) => (n === 1 ? "Ask an agent to explain the unexplained step" : "Ask an agent to explain the " + n + " unexplained steps"),
+        hint: "Kept in Plania, never in the repo. It shows as «written by an agent» and you can change it.",
+        asking: "An agent is writing what each step checks. They will show here as «written by an agent».",
+        noAgent: "No agent can do it now: the project has no product owner, or it is paused.",
+        failed: "The ask did not go through. Try again.",
+      },
+      pinLink: { text: "Pinning them without watching them freezes them.", link: "Watch the actions in Updates" },
       meaningLabel: (step: string) => "What " + step + " checks",
       meaningsLabel: "What each step checks (kept in Plania)",
       health: {

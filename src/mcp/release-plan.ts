@@ -3,6 +3,7 @@ import type { Db } from "../db/client.js";
 import { releasesByBranch } from "../jobs/deploy-truth.js";
 import { frozen, prodEnvOf, prodMigrationsFromEnv } from "../camino/prod.js";
 import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events, pollState, pullRequests, sequenceReservations, tasks, type ProdMigrations, type Project, type ReleaseSettings } from "../db/schema.js";
+import type { Discovery } from "../camino/types.js";
 import { ToolError } from "./errors.js";
 import { type Q } from "./tx.js";
 
@@ -114,6 +115,13 @@ export type ReleasePlan = {
   before: { blocker_id: string; key: string; text: string }[];
   open_checks: number;
   command: string;
+  // PLA-I89-3: how the command ships it: push (fast-forward `into` and push it) or pr (a pull request merged with a
+  // merge commit, because `into` takes changes only by pull request and the owner cannot skip that rule).
+  command_route: "push" | "pr";
+  // PLA-I89-3: GitHub's rule on `into`, from Camino's last read (null: no active ruleset there requires a pull
+  // request, or GitHub was not read). owner_bypass is current_user_can_bypass for the owner's token (unknown in reads
+  // made before it was kept).
+  into_rule: IntoRule | null;
   // 2.13: how the owner ships it (settings.release.mode), the merge he already made from the screen for
   // this from head (the poller has not seen it land yet), and whether Lanzar may run now.
   mode: "command" | "merge";
@@ -167,6 +175,40 @@ export function checkReleaseSettings(v: unknown): ReleaseSettings {
 }
 
 export const releaseCommand = (r: ReleaseSettings) => `git fetch origin && git checkout ${r.into} && git merge --ff-only origin/${r.from} && git push origin ${r.into}`;
+
+/** PLA-I89-3: the release as a pull request (from → into, merged with a merge commit), for a branch that takes no
+ * direct push. The same route Lanzar takes (release-ship.ts), run by the owner. */
+export const releasePrCommand = (r: ReleaseSettings, repo: string | null) => {
+  const R = repo ? ` --repo ${repo}` : "";
+  return `gh pr create${R} --base ${r.into} --head ${r.from} --title "Publicar ${r.from} → ${r.into}" --body "" && gh pr merge ${r.from}${R} --merge`;
+};
+
+export type OwnerBypass = "always" | "pull_requests_only" | "never" | "exempt" | "unknown";
+export type IntoRule = { requires_pr: true; owner_bypass: OwnerBypass; rulesets: string[] };
+
+/** PLA-I89-3: whether a branch takes changes only by pull request (an active ruleset with a pull_request rule covers
+ * it), and whether the owner may skip that. Several rulesets: the strictest answer wins (never, then
+ * pull_requests_only). A read made before current_user_can_bypass was kept: no bypass actors is never (nobody may skip
+ * a ruleset with none), any is unknown. */
+export function intoRuleOf(d: Discovery | null | undefined, branch: string): IntoRule | null {
+  const g = d?.github.ok ? d.github : null;
+  if (!g || !g.rules.available) return null;
+  const covers = (bs: string[]) => bs.some((b) => b === branch || b === "~ALL" || (b === "~DEFAULT_BRANCH" && g.repo.default_branch === branch));
+  const hits = g.rules.list.filter((x) => x.enforcement === "active" && x.target === "branch" && covers(x.branches) && (x.rule_types ?? []).includes("pull_request"));
+  if (!hits.length) return null;
+  const each = hits.map((x): OwnerBypass => {
+    const v = x.can_bypass;
+    if (v === "always" || v === "pull_requests_only" || v === "never" || v === "exempt") return v;
+    return x.bypass === 0 ? "never" : "unknown";
+  });
+  const order: OwnerBypass[] = ["never", "pull_requests_only", "unknown", "always", "exempt"];
+  const owner_bypass = order.find((o) => each.includes(o))!;
+  return { requires_pr: true, owner_bypass, rulesets: hits.map((x) => x.name) };
+}
+
+/** PLA-I89-3: a direct push to `into` is refused for the owner: it takes pull requests only and they cannot skip it
+ * (or Plania cannot tell they can). */
+export const pushBlocked = (rule: IntoRule | null): boolean => !!rule && rule.owner_bypass !== "always" && rule.owner_bypass !== "exempt";
 export const compareKey = (fromHead: string, intoHead: string) => `${fromHead}...${intoHead}`;
 
 // A human action elsewhere in the project that says it comes before the release: tagged
@@ -263,6 +305,8 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     : null;
 
   const changes = shipped ? [] : fresh?.changes ? await changesOf(db, p, fresh.changes, shipping, prOf) : null;
+  const into_rule = intoRuleOf(cam?.discovery, r.into);
+  const command_route = pushBlocked(into_rule) ? "pr" : "push";
 
   return {
     from: { branch: r.from, head_sha: fromHead },
@@ -276,7 +320,9 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     migration_files,
     before,
     open_checks,
-    command: releaseCommand(r),
+    command: command_route === "pr" ? releasePrCommand(r, p.settings.github?.repo ?? null) : releaseCommand(r),
+    command_route,
+    into_rule,
     mode,
     merged,
     ship: { ready: reason === null, reason },

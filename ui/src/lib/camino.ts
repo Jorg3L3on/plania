@@ -77,7 +77,21 @@ export const CAMINO_WORDS = defineWords({
       already: "ya está así",
       use: "Usar lo recomendado",
       done: "Ya está así",
-      codigo: { rule: (b: string) => `Proteger ${b}: solo entra por propuesta y no se puede borrar`, merge: "Cada propuesta entra como un solo commit y su rama se borra al fusionar" },
+      // PLA-I89-3: each sentence says exactly what «Usar lo recomendado» sets on GitHub for this project's shape.
+      codigo: {
+        rule: (b: string) => `Proteger ${b}: solo entra por propuesta y no se puede borrar`,
+        mergeTrunk: (pub: string) => `Cada propuesta entra a ${pub} como un solo commit con el título de la propuesta, y su rama se borra al fusionar`,
+        mergeInteg: (integ: string, pub: string) => `Cada propuesta de ticket entra a ${integ} como un solo commit con el título de la propuesta y su rama se borra al fusionar; ${pub} sigue aceptando el commit de fusión al publicar`,
+        mergeNoRules: (integ: string) => `Plania fusiona cada propuesta de ticket en ${integ} como un solo commit con el título de la propuesta (GitHub no lo exige en este repo), y su rama se borra al fusionar`,
+        githubDiffers: "en GitHub todavía no",
+        bypass: {
+          never: (b: string) => `Nadie puede saltarse la regla de ${b}, tampoco tú: todo entra por propuesta, y publicar también.`,
+          pull_requests_only: (b: string) => `Tú puedes saltarte la regla de ${b} solo al fusionar una propuesta; empujar directo no se puede.`,
+          always: (b: string) => `Tú puedes saltarte la regla de ${b}: GitHub te deja empujar directo.`,
+          exempt: (b: string) => `La regla de ${b} no te aplica: GitHub te deja empujar directo.`,
+          unknown: (b: string) => `${b} solo acepta propuestas. No se pudo leer si tú puedes saltarte la regla: vuelve a comprobar.`,
+        },
+      },
       commits: { conv: (n: string) => `Escribir los commits con el formato ${n}`, ai: "Quitar la línea de coautor de IA antes de subir" },
       ci: { none: "Crear un flujo de pruebas con los scripts del proyecto", have: (n: number) => `Ya corren ${n} ${n === 1 ? "flujo" : "flujos"} de pruebas: revisa en Modo experto cuáles se exigen`, require: (names: string, b: string) => `Exigir ${names} para entrar a ${b}` },
       env: { sql: "Revisar el SQL antes de migrar", approve: "Pedir tu aprobación si una migración borra datos", backup: "Copia de la base antes de migrar", health: "Comprobar que abre después de publicar", when: "Migrar en su propio paso, antes de recibir visitas", pickDb: (e: string) => `Elige la base de datos de ${e}` },
@@ -233,6 +247,12 @@ export const CAMINO_WORDS = defineWords({
       works: "Responde",
       // PLA-I70-22: one Spanish sentence; the service's own words (often English) are behind «Detalle».
       rejected: (status: number | null) => `El servicio rechazó la llave${status ? ` (${status})` : ""}. No se guardó.`,
+      // PLA-I89-1: Neon asks for an organization: the key is fine.
+      orgMissing: "La llave está bien, pero Neon pide una organización y Plania no encontró ninguna que esta llave abra. No se guardó. En Neon, entra a tu organización y crea ahí la llave (Configuración de la organización › Llaves de API), y pégala aquí.",
+      orgPick: "Esta llave abre varias organizaciones de Neon. ¿Con cuál trabaja Plania?",
+      orgSave: "Guardar con esta",
+      orgChoose: "Esta llave abre varias organizaciones de Neon. Pulsa «Cambiar» y vuelve a pegarla para elegir una.",
+      org: "Organización",
       detail: "Detalle",
       invalid: "Esa llave tiene espacios, comillas o una etiqueta. Pega solo la llave.",
       storeFailed: "El llavero no la guardó. Nada cambió.",
@@ -351,7 +371,20 @@ export const CAMINO_WORDS = defineWords({
       already: "already so",
       use: "Use the recommended",
       done: "Already like this",
-      codigo: { rule: (b: string) => `Protect ${b}: only through a PR and it cannot be deleted`, merge: "Each PR enters as a single commit and its branch is deleted on merge" },
+      codigo: {
+        rule: (b: string) => `Protect ${b}: only through a PR and it cannot be deleted`,
+        mergeTrunk: (pub: string) => `Each PR enters ${pub} as a single commit titled as the PR, and its branch is deleted on merge`,
+        mergeInteg: (integ: string, pub: string) => `Each ticket PR enters ${integ} as a single commit titled as the PR and its branch is deleted on merge; ${pub} still takes the merge commit on release`,
+        mergeNoRules: (integ: string) => `Plania merges each ticket PR into ${integ} as a single commit titled as the PR (GitHub does not enforce it in this repo), and its branch is deleted on merge`,
+        githubDiffers: "not yet on GitHub",
+        bypass: {
+          never: (b: string) => `Nobody can skip the rule on ${b}, you included: everything goes through a PR, releasing too.`,
+          pull_requests_only: (b: string) => `You can skip the rule on ${b} only when merging a PR; pushing directly is refused.`,
+          always: (b: string) => `You can skip the rule on ${b}: GitHub lets you push directly.`,
+          exempt: (b: string) => `The rule on ${b} does not apply to you: GitHub lets you push directly.`,
+          unknown: (b: string) => `${b} takes PRs only. Whether you can skip the rule could not be read: check again.`,
+        },
+      },
       commits: { conv: (n: string) => `Write commits in the ${n} format`, ai: "Strip the AI co-author line before pushing" },
       ci: { none: "Create a test workflow from the project's scripts", have: (n: number) => `${n} test ${n === 1 ? "workflow" : "workflows"} already run: see Expert mode for which ones are required`, require: (names: string, b: string) => `Require ${names} to enter ${b}` },
       env: { sql: "Review the SQL before migrating", approve: "Ask for your approval when a migration deletes data", backup: "Back up the database before migrating", health: "Check that it opens after releasing", when: "Migrate in its own step, before it takes traffic", pickDb: (e: string) => `Pick ${e}'s database` },
@@ -503,6 +536,11 @@ export const CAMINO_WORDS = defineWords({
       keyEnvBad: "The variable's NAME goes here (capitals, digits and _), never the key.",
       works: "Answers",
       rejected: (status: number | null) => `The service refused the key${status ? ` (${status})` : ""}. Not saved.`,
+      orgMissing: "The key is fine, but Neon asks for an organization and Plania found none this key opens. Not saved. In Neon, open your organization and create the key there (Organization settings › API keys), then paste it here.",
+      orgPick: "This key opens several Neon organizations. Which one does Plania work in?",
+      orgSave: "Save with this one",
+      orgChoose: "This key opens several Neon organizations. Press «Change» and paste it again to pick one.",
+      org: "Organization",
       detail: "Detail",
       invalid: "That key has spaces, quotes or a label. Paste just the key.",
       storeFailed: "The keychain did not save it. Nothing changed.",
@@ -1040,4 +1078,17 @@ export function proposalGroups(r: CaminoRead): { base: string | null; items: Cam
   return [...by.entries()]
     .sort(([a], [b]) => rank(a) - rank(b) || String(a).localeCompare(String(b)))
     .map(([base, items]) => ({ base, items: [...items].sort((x, y) => Number(y.state === "open") - Number(x.state === "open") || y.updated_at.localeCompare(x.updated_at)) }));
+}
+
+// PLA-I89-1: the Neon organizations a key opens, as the server sent them with CAMINO_NEON_ORG_CHOICE, read defensively
+// (only entries with an id; the name falls back to the id) and sorted by name for the card's pick-one list.
+export type NeonOrgOption = { id: string; name: string };
+export function neonOrgOptions(raw: unknown): NeonOrgOption[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NeonOrgOption[] = [];
+  for (const o of raw as { id?: unknown; name?: unknown }[]) {
+    if (!o || typeof o.id !== "string" || !o.id) continue;
+    out.push({ id: o.id, name: typeof o.name === "string" && o.name.trim() ? o.name.trim() : o.id });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
