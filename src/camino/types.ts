@@ -157,7 +157,9 @@ export type AcceptedWarning = { reason: string; at: string; until: string; by: "
 
 export type GhBranch = { name: string; sha: string; ahead: number | null; behind: number | null; protected: boolean };
 /** PLA-I78-11: rule_types are GitHub's rule types (pull_request, deletion…), bypass the number of actors who may skip it. */
-export type GhRuleset = { id: number; name: string; enforcement: string; target: string; branches: string[]; required_checks: string[]; plania: boolean; rule_types?: string[]; bypass?: number; approvals?: number | null };
+// PLA-I89-3: can_bypass is GitHub's current_user_can_bypass for the token's user (always, pull_requests_only, never,
+// exempt), merge_methods the pull_request rule's allowed_merge_methods (absent in reads made before).
+export type GhRuleset = { id: number; name: string; enforcement: string; target: string; branches: string[]; required_checks: string[]; plania: boolean; rule_types?: string[]; bypass?: number; approvals?: number | null; can_bypass?: string | null; merge_methods?: string[] | null };
 export type GhWorkflow = { id: number; name: string; path: string; state: string };
 export type GhCheckSeen = { name: string; app: string | null; branches: string[]; last_at: string };
 /** PLA-I78-12: pr is the proposal the run belongs to (same-repo PRs only), failed_step the first step that failed. */
@@ -179,7 +181,8 @@ export type GhSecurity = {
 export type GhWfHealth = { total: number; success: number; last: { conclusion: string | null; at: string; event: string; url: string } | null; recent: { conclusion: string | null; at: string }[] };
 export type GhCommit = { sha: string; message: string; date: string };
 export type GhFile = { path: string; text: string; sha: string };
-export type GhMerge = { squash: boolean; merge: boolean; rebase: boolean; delete_on_merge: boolean; suggest_update: boolean };
+// PLA-I89-3: squash_title is GitHub's squash_merge_commit_title (PR_TITLE or COMMIT_OR_PR_TITLE; absent in older reads).
+export type GhMerge = { squash: boolean; merge: boolean; rebase: boolean; delete_on_merge: boolean; suggest_update: boolean; squash_title?: string | null };
 
 export type DiscoveryGithub =
   | {

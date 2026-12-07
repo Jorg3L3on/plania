@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { codigoWords, kindOf, matchesOf, MODEL_SOURCES, repoFromLink, roleOptions } from "@/lib/camino-codigo";
+import { codigoWords, kindOf, matchesOf, MODEL_SOURCES, oneCommitOnGithub, ownerBypass, promotionFrom, repoFromLink, roleOptions } from "@/lib/camino-codigo";
 import { cambiosWords } from "@/lib/camino-cambios";
 import { caminoWords, findings, protectedOn, ruleCovers, tidyPath } from "@/lib/camino";
 import { notLiveYet } from "@/lib/camino-entornos";
@@ -108,14 +108,17 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
 
   const ruleOf = (b: string): BranchRule => (cambios.staged(`rule:${b}`) as { rule: BranchRule } | undefined)?.rule ?? c.rules[b] ?? { ...DEFAULT_RULE, on: !!g?.branches.find((x) => x.name === b)?.protected || !!g?.rules.list.some((x) => x.plania && x.branches.includes(b) && x.enforcement === "active") };
   const origRule = (b: string): BranchRule => c.rules[b] ?? { ...DEFAULT_RULE, on: !!g?.branches.find((x) => x.name === b)?.protected || !!g?.rules.list.some((x) => x.plania && x.branches.includes(b) && x.enforcement === "active") };
-  const setRule = (b: string, next: BranchRule) =>
-    cambios.stage({ key: `rule:${b}`, change: { kind: "ruleset", label: w.label.rule(b), branch: b, rule: next }, dest: priv ? "plania" : "github", from: w.ruleText(origRule(b)), to: w.ruleText(next) });
+  // PLA-I89-3: force stages the change even when Plania's record already says so, because GitHub does not yet (the
+  // «before» then says «en GitHub todavía no»): applying it rewrites the ruleset or the merge options there.
+  const forced = (from: string, to: string, force?: boolean) => (force && from === to ? `${from} (${ex.githubDiffers})` : from);
+  const setRule = (b: string, next: BranchRule, force?: boolean) =>
+    cambios.stage({ key: `rule:${b}`, change: { kind: "ruleset", label: w.label.rule(b), branch: b, rule: next }, dest: priv ? "plania" : "github", from: forced(w.ruleText(origRule(b)), w.ruleText(next), force), to: w.ruleText(next) });
 
   const merge = (cambios.staged("merge") as typeof c.merge | undefined) ?? c.merge;
   const yn = (v: boolean) => (v ? w.yes : w.no);
   const mergeSay = (m: typeof c.merge) => `squash ${yn(m.squash)} · merge ${yn(m.promo_merge)} · ${w.delOnMerge.toLowerCase()} ${yn(m.delete_on_merge)}`;
   const mergeLines = (next: typeof c.merge) => (Object.keys(w.mergeLabels) as (keyof typeof c.merge)[]).filter((k) => next[k] !== c.merge[k]).map((k) => `${w.mergeLabels[k]}: ${yn(c.merge[k])} → ${yn(next[k])}`);
-  const setMerge = (next: typeof c.merge) => cambios.stage({ key: "merge", change: { kind: "repo_merge", label: w.label.merge, ...next }, dest: "github", from: mergeSay(c.merge), to: mergeSay(next), lines: mergeLines(next) });
+  const setMerge = (next: typeof c.merge, force?: boolean) => cambios.stage({ key: "merge", change: { kind: "repo_merge", label: w.label.merge, ...next }, dest: "github", from: forced(mergeSay(c.merge), mergeSay(next), force), to: mergeSay(next), lines: mergeLines(next) });
 
   // PLA-132: «Todavía no hay código», moved here from Ajustes.
   const noCode = (cambios.staged("no_code") as { none: boolean } | undefined)?.none ?? r.settings.no_code;
@@ -149,8 +152,21 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const roleBranches = [roles.published, ...(roles.model === "integ" && roles.integration ? [roles.integration] : [])];
 
   // PLA-I91-3: each line of the recommendation carries its own state, so the count says how many changes are left.
-  const pubLocked = ruleOf(roles.published).on && ruleOf(roles.published).pr && ruleOf(roles.published).nodel;
-  const mergeOk = merge.squash && merge.delete_on_merge;
+  const locked = (b: string) => ruleOf(b).on && ruleOf(b).pr && ruleOf(b).nodel;
+  const pubLocked = locked(roles.published);
+  // PLA-I89-3: one commit per ticket PR is what GitHub holds, not only what Plania's record says. Ticket PRs go into
+  // the promotion branch (integration) when there is one, squash only there; the published branch keeps merge for
+  // Publicar. Without GitHub rules (private repo on the free plan, or no admin) only the repo options and Plania's own
+  // Aceptar hold it, and the sentence says so.
+  const releaseFrom = r.settings.release?.from ?? null;
+  const promo = promotionFrom(roles, releaseFrom);
+  const rulesOnGh = !!g && g.rules.available && !noAdmin;
+  const ghOne = oneCommitOnGithub({ roles, releaseFrom, merge: g?.repo.merge, rules: rulesOnGh ? g!.rules.list : null });
+  const integOk = !promo || !rulesOnGh || locked(promo);
+  const mergeOk = merge.squash && merge.delete_on_merge && ghOne.repo && ghOne.rules;
+  const mergeText = !promo ? ex.mergeTrunk(roles.published) : rulesOnGh ? ex.mergeInteg(promo, roles.published) : ex.mergeNoRules(promo);
+  // PLA-I89-3: whether the owner can skip the published branch's PR-only rule, read from GitHub.
+  const bypass = g ? ownerBypass(g.rules.available ? g.rules.list : null, roles.published, g.repo.default_branch) : null;
 
   // PLA-I91-3: the missing working branch is Camino's own finding (start-missing), reused, never read a second time.
   const startMissing = findings(r, new Date()).find((f) => f.id === "start-missing");
@@ -282,13 +298,23 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
       )}
       <Recom
         dest="github"
-        lines={[...(noAdmin ? [] : [{ text: ex.rule(roles.published), done: pubLocked }]), { text: ex.merge, done: mergeOk }]}
-        done={(noAdmin || pubLocked) && mergeOk}
+        lines={[
+          ...(noAdmin ? [] : [{ text: ex.rule(roles.published), done: pubLocked && !ghOne.missing.includes(roles.published) }]),
+          ...(promo && rulesOnGh ? [{ text: ex.rule(promo), done: locked(promo) && !ghOne.missing.includes(promo) }] : []),
+          { text: mergeText, done: mergeOk },
+        ]}
+        done={(noAdmin || pubLocked) && integOk && mergeOk}
         onUse={() => {
-          if (!noAdmin) setRule(roles.published, { on: true, pr: true, nodel: true, agents: ruleOf(roles.published).agents });
-          setMerge({ ...merge, squash: true, delete_on_merge: true });
+          if (!noAdmin) setRule(roles.published, { on: true, pr: true, nodel: true, agents: ruleOf(roles.published).agents }, ghOne.missing.includes(roles.published));
+          if (promo && rulesOnGh) setRule(promo, { on: true, pr: true, nodel: true, agents: ruleOf(promo).agents }, ghOne.missing.includes(promo));
+          setMerge({ ...merge, squash: true, delete_on_merge: true }, !ghOne.repo);
         }}
       />
+      {bypass && (
+        <p className={cls("cam-hint", bypass === "unknown" ? "warn-t" : undefined)} data-bypass={bypass}>
+          {ex.bypass[bypass](roles.published)}
+        </p>
+      )}
       <Tg on={noCode} title={w.noCode} sub={w.noCodeSub} onClick={() => setNoCode(!noCode)} data-control="sin-codigo" />
       {/* PLA-132: «Preparar el código» (folder, repository, working branch), moved here from Ajustes. */}
       {!noCode && <PrepararDeCamino slug={r.slug} branchCallout={!!fix} />}
