@@ -82,7 +82,8 @@ export type FinishDeps = {
   load?: LoadFn;
   // PLA-I92-3: the running delivery copy (default: El Probador's, src/captures/prueba.ts entregaRead) and how its
   // pages are asked.
-  deliveryCopy?: (slug: string) => { key: string | null; phase: string; port: number | null; commit?: string | null } | null;
+  // datos: the hash of the muestra rows the copy loaded (prueba.ts datosDe), null when none.
+  deliveryCopy?: (slug: string) => { key: string | null; phase: string; port: number | null; commit?: string | null; datos?: string | null } | null;
   fetch?: typeof fetch;
 };
 
@@ -223,15 +224,26 @@ async function muestraPathCheck(p: Awaited<ReturnType<typeof findProject>>, key:
   if (!muestra) return;
   const bad = muestraPlaceholderIssue(muestra);
   if (bad) throw new ToolError("MUESTRA_PATH", bad);
-  const copyOf = deps.deliveryCopy ?? (await import("../captures/prueba.js")).entregaRead;
+  // PLA-I92-3 (review): no commit named in the result: the copy's commit cannot be matched, so no live probe.
+  if (!head) return;
+  const prueba = await import("../captures/prueba.js");
+  const copyOf = deps.deliveryCopy ?? ((slug: string) => {
+    const c = prueba.entregaRead(slug);
+    return c ? { ...c, datos: prueba.datosDe(slug, "entrega") } : null;
+  });
   const copy = copyOf(p.slug);
   if (!copy || copy.key !== key || copy.phase !== "live" || !copy.port) return;
   // A copy of an earlier commit of this delivery may lack a route this commit adds: only the commit the pass names.
   const sameCommit = (a: string, b: string) => a.startsWith(b.slice(0, 7)) || b.startsWith(a.slice(0, 7));
-  if (head && copy.commit && !sameCommit(head, copy.commit)) return;
+  if (!copy.commit || !sameCommit(head, copy.commit)) return;
+  // PLA-I92-3 (review): the copy loads a muestra's datos only in El Probador's pass. A re-finish with new datos would be
+  // checked against the old rows, so a path to a newly seeded record would 404 for good: no probe unless they match.
+  if ((copy.datos ?? null) !== prueba.hashDatos(muestra.datos)) return;
   const ask = deps.fetch ?? fetch;
   for (const [i, v] of muestra.vistas.entries()) {
     if (v.path_command) continue;
+    // PLA-I92-3 (review): the probe has no session: a view behind the test user's login is not asked.
+    if (v.session) continue;
     const bare = v.path.split("#")[0] || "/";
     let status: number;
     let html = "";
