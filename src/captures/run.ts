@@ -211,8 +211,13 @@ export const formReadyScript = (passwordField: string) => `(() => { /* __planiaF
 
 export async function logIn(page: BrowserPage, base: string, s: NonNullable<CaptureSettings["session"]>, password: string, waitMs: number, formWaitMs = FORM_WAIT_MS): Promise<string | null> {
   const first = await logInOnce(page, base, s, password, waitMs, formWaitMs);
-  if (first === null || first !== say(RUN_WORDS).noLogin(s.user, s.login_path)) return first;
+  const w = say(RUN_WORDS);
   // PLA-168: still on the login after the wait: once more, now that the app has compiled what it needed.
+  // PLA-I87-26: the same for a login page that had no fields (or no form) yet. A dev server under load compiled the
+  // login page past the form wait, and QA's whole photo pass failed on it while El Probador's pass of the same commit,
+  // a minute earlier, logged in.
+  const again = [w.noLogin(s.user, s.login_path), w.noFields(s.login_path, s.user_field, s.password_field), w.noForm(s.login_path)];
+  if (first === null || !again.includes(first)) return first;
   return logInOnce(page, base, s, password, waitMs, formWaitMs);
 }
 
