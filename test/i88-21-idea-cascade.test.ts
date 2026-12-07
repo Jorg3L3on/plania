@@ -97,3 +97,41 @@ test("Done does not drop the idea, and an idea already closed is left alone", as
   assert.equal((await taskOf(i2)).status, "Done");
   assert.equal((await taskOf(i2)).version, v);
 });
+
+// ---- PLA-I88-22: the heartbeat sweep for results dropped before the cascade (or by another path)
+
+test("PLA-I88-22: the sweep drops ideas whose result was already dropped, leaves the others, and finds nothing twice", async () => {
+  const { sweepIdeasOfDropped } = await import("../src/mcp/idea-cascade.js");
+  const dropped = await ticket("Cerrado antes");
+  const ideaA = await idea("Cerrado antes", dropped);
+  const ini = await make({ kind: "initiative", title: "Cerrada antes", scope: "s" });
+  const ideaB = await idea("Cerrada antes", ini);
+  const openT = await ticket("Sigue abierto");
+  const ideaC = await idea("Sigue abierto", openT);
+  const doneT = await ticket("Hecho");
+  const ideaD = await idea("Hecho", doneT);
+  // An extend idea promoted to an initiative that stays open, its two tickets dropped by a path that skipped set_task.
+  const host = await make({ kind: "initiative", title: "Anfitriona", scope: "s" });
+  const x = await ticket("Paso x", host);
+  const y = await ticket("Paso y", host);
+  const ideaE = await idea("Sumada", host);
+  const [brief] = await db.insert(morningBriefs).values({ localDate: "2026-01-02", trigger: "cli", mode: "facts_only", data: {} }).returning();
+  await db.insert(briefPlanRequests).values({
+    briefId: brief!.id,
+    codes: ["W5"],
+    ideas: [],
+    targets: [{ slug: "tienda", po_agent: "po-tienda", codes: ["W5"], state: "done", results: [{ code: "W5", status: "created", shape: "extend", idea_key: ideaE, initiative_key: host, ticket_keys: [x, y] }] }],
+  });
+  // Closed before PLA-I88-21: straight in the table, no cascade.
+  await raw.query("update tasks set status = 'Won''t do' where key = any($1)", [[dropped, ini, x, y]]);
+  await raw.query("update tasks set status = 'Done' where key = $1", [doneT]);
+
+  const got = await sweepIdeasOfDropped(db);
+  assert.deepEqual([...got].sort(), [ideaA, ideaB, ideaE].sort());
+  for (const k of [ideaA, ideaB, ideaE]) assert.equal((await taskOf(k)).status, "Won't do", k);
+  for (const k of [ideaC, ideaD]) assert.equal((await taskOf(k)).status, "Open", k);
+  assert.equal((await taskOf(host)).status, "Planning", "the host initiative is untouched");
+  const ev = await db.select().from(events).where(and(eq(events.taskKey, ideaB), eq(events.type, "task.status")));
+  assert.equal((ev.at(-1)!.payload as { dropped_with: string }).dropped_with, ini);
+  assert.deepEqual(await sweepIdeasOfDropped(db), [], "a second pass drops nothing");
+});
