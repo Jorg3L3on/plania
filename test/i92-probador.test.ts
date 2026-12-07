@@ -19,8 +19,12 @@ const WT_ROOT = path.join(TMP, "worktrees");
 const { makeDb } = await import("../src/db/client.js");
 const writes = await import("../src/mcp/writes.js");
 const probador = await import("../src/captures/probador.js");
+const store = await import("../src/captures/store.js");
 const prueba = await import("../src/captures/prueba.js");
+const { runCapture } = await import("../src/captures/run.js");
+const { notFoundOf, notFoundInHtml } = await import("../src/captures/not-found.js");
 type Deps = import("../src/captures/prueba.js").PruebaDeps;
+type Browser = Awaited<ReturnType<import("../src/captures/chrome.js").LaunchBrowser>>;
 type Json = Record<string, any>;
 
 const until = async (f: () => boolean | Promise<boolean>, ms = 5000) => {
@@ -118,6 +122,165 @@ async function delivery(title: string, muestra: Json): Promise<string> {
 }
 const taskRow = async (key: string) => (await raw.query(`select * from tasks where key = $1`, [key])).rows[0];
 const passEvents = async (key: string) => (await raw.query(`select payload from events where task_key = $1 and type = 'probador.pass' order by id`, [key])).rows.map((r) => r.payload as Json);
+
+// ---------------------------------------------------------------- PLA-I92-3: the not-found page
+
+describe("PLA-I92-3: reading the not-found page", () => {
+  test("a title or heading that says not found, or Next's 404 heading, is the not-found page; the body never counts", () => {
+    assert.equal(notFoundOf({ title: "404: This page could not be found.", heads: "" }), "404: This page could not be found.");
+    assert.equal(notFoundOf({ title: "Filmia", heads: "Página no encontrada" }), "Página no encontrada");
+    assert.equal(notFoundOf({ title: "Filmia", heads: "No se encontró la película" }), "No se encontró la película");
+    assert.equal(notFoundOf({ title: "", heads: "", next404: true }), "404");
+    assert.equal(notFoundOf({ title: "Matrix (1999) · Filmia", heads: "Matrix\nReparto" }), null);
+    assert.equal(notFoundOf({ title: "Citas", heads: "¿No encuentras tu cita?" }), null);
+    assert.equal(notFoundOf(null), null);
+    assert.equal(notFoundInHtml(`<html><head><title>404: This page could not be found.</title></head><body><h1 class="next-error-h1">404</h1></body></html>`), "404");
+    assert.equal(notFoundInHtml(`<title>Filmia</title><h1 class="x">Página <b>no encontrada</b></h1>`), "Página no encontrada");
+    assert.equal(notFoundInHtml(`<title>Matrix</title><h1>Matrix</h1><p>No se encontraron reseñas</p>`), null, "a sentence in the body is the page's own data");
+  });
+});
+
+// A browser over a pretend app: /titulos/tmdb/pelicula/603 exists; /titulos/tmdb/movie/603 answers 404;
+// /compartir/titulo/x answers 200 with the app's own «Página no encontrada».
+const BASE = "http://localhost:3999";
+const fakeBrowser = (): (() => Promise<Browser>) => async () => {
+  let at = `${BASE}/`;
+  return {
+    page: {
+      async setViewport() {},
+      async goto(url: string) {
+        at = url;
+        const p = new URL(url).pathname;
+        return { status: p.startsWith("/titulos/tmdb/movie/") ? 404 : 200, url };
+      },
+      async evaluate<T>(js: string): Promise<T> {
+        if (js === "location.href") return at as T;
+        if (js === "location.pathname") return new URL(at).pathname as T;
+        if (js.includes("__planiaHeads")) {
+          const p = new URL(at).pathname;
+          return (p.startsWith("/compartir/titulo/<") || p === "/compartir/titulo/%3Cenlace%3E" ? { title: "Filmia", heads: "Página no encontrada", next404: false } : { title: "Filmia", heads: "Matrix", next404: false }) as T;
+        }
+        if (js.includes("overlay")) return { overlay: "", body: "ok" } as T;
+        throw new Error(`unexpected script ${js.slice(0, 40)}`);
+      },
+      async screenshot() {
+        return Buffer.from("png");
+      },
+    },
+    async close() {},
+  } as unknown as Browser;
+};
+
+describe("PLA-I92-3: a view on the not-found page is a failed photo", () => {
+  test("404 and a 200 that shows «Página no encontrada» are errors with their reason, marked not_found; the antes side calls them new screens", async () => {
+    const t = await writes.createTask(db, { project: "zigzag", title: "Compartir un título", scope: "s", checks: ["ok"] } as never, ctx as never);
+    const views = [
+      { key: "ficha", label: "Ficha", path: "/titulos/tmdb/pelicula/603" },
+      { key: "mal", label: "Ficha mal escrita", path: "/titulos/tmdb/movie/603" },
+      { key: "compartir", label: "Compartir", path: "/compartir/titulo/<enlace>" },
+    ];
+    const despues = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, commit: HEAD, branch: "jl/x", task_key: t.key, views, side: "despues", viewports: ["desktop"], actor: ctx.actor }, { launch: fakeBrowser(), fetch: (async () => new Response("ok")) as never, exec: fakeExec as never });
+    const by = Object.fromEntries(despues.stills.map((s) => [s.page, s]));
+    assert.equal(by.ficha!.status, "ok");
+    assert.equal(by.mal!.status, "error");
+    assert.equal(by.mal!.not_found, true);
+    assert.match(by.mal!.error!, /\/titulos\/tmdb\/movie\/603 muestra la página de «no encontrada» \(404\)/);
+    assert.equal(by.compartir!.status, "error");
+    assert.equal(by.compartir!.not_found, true);
+    assert.match(by.compartir!.error!, /«no encontrada» \(Página no encontrada\)/);
+    const antes = await runCapture(db, { project: "zigzag", checkout: TMP, base_url: BASE, commit: HEAD, branch: "sandbox", task_key: t.key, views, side: "antes", allow_missing: true, viewports: ["desktop"], actor: ctx.actor }, { launch: fakeBrowser(), fetch: (async () => new Response("ok")) as never, exec: fakeExec as never });
+    const a = Object.fromEntries(antes.stills.map((s) => [s.page, s]));
+    assert.equal(a.mal!.missing, true);
+    assert.equal(a.compartir!.missing, true, "on the antes side the not-found page is a screen not there yet");
+    assert.ok(!a.compartir!.not_found);
+  });
+
+  test("El Probador: one view on the not-found page fails the pass with its reason, even when the other view came out; never probador.pass ok", async () => {
+    const muestra = { frase: "Se puede compartir un título.", vistas: [{ key: "ficha", label: "Ficha", path: "/titulos/tmdb/pelicula/603" }, { key: "mal", label: "Ficha mal escrita", path: "/titulos/tmdb/pelicula/604" }], pasos: ["a", "b", "c"] };
+    const key = await delivery("Ficha con botón de compartir", muestra);
+    upPorts.add(3000);
+    upPorts.add(3001);
+    const capture = async (d: typeof db, input: Json) => {
+      const [p] = (await raw.query(`select id from projects where slug = 'zigzag'`)).rows;
+      const [t] = (await raw.query(`select id from tasks where key = $1`, [input.task_key])).rows;
+      const runId = crypto.randomUUID();
+      const stills: Json[] = [];
+      for (const vp of ["desktop", "phone"] as const)
+        for (const v of input.views) {
+          const base = { projectId: p.id, taskId: t.id, runId, pageKey: v.key, pageLabel: v.label, path: v.path, viewport: vp, width: 1280, height: 10, commit: null, branch: input.branch, actor: input.actor, side: input.side };
+          const lost = input.side === "despues" && v.key === "mal";
+          const row = lost
+            ? await store.recordStill(d, "zigzag", { ...base, ok: false, error: `${v.path} muestra la página de «no encontrada» (404): esa ruta no existe en la copia`, url: null })
+            : await store.recordStill(d, "zigzag", { ...base, ok: true, png: Buffer.from("png"), url: null });
+          stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, ...(row.error ? { error: row.error } : {}), ...(lost ? { not_found: true } : {}) });
+        }
+      const ok = stills.filter((s) => s.status === "ok").length;
+      return { run_id: runId, project: "zigzag", task_key: input.task_key, commit: null, branch: input.branch, base_url: input.base_url, ok, failed: stills.length - ok, stills } as never;
+    };
+    const s = await probador.probar(db, "zigzag", key, { capture: capture as never, pollMs: 5, waitMs: 3000, returnToTaller: false });
+    assert.equal(s?.state, "fallo");
+    assert.match(s!.error!, /Una vista salió como página no encontrada: \/titulos\/tmdb\/pelicula\/604 muestra la página de «no encontrada» \(404\)/);
+    const events = await passEvents(key);
+    assert.deepEqual(events.map((e) => e.ok), [false], "no probador.pass ok:true for a delivery photographed on the not-found page");
+    assert.match(events[0]!.error, /no encontrada/);
+  });
+});
+
+describe("PLA-I92-3: a view's path_command", () => {
+  const MUESTRA = {
+    frase: "Se puede compartir un título por enlace.",
+    vistas: [{ key: "compartir", label: "Enlace para compartir", path: "/compartir/titulo/", path_command: "npx tsx scripts/share-link.ts --title i92" }],
+    pasos: ["a", "b", "c"],
+  };
+
+  test("runs in the delivery copy with the app's env file and the copy's database, and the photo opens the path it printed", async () => {
+    await setCapture(SETTINGS({ database: DB_CFG }));
+    const key = await delivery("Enlace firmado", MUESTRA);
+    upPorts.add(3000);
+    upPorts.add(3001);
+    const ran: Json[] = [];
+    const seen: Json[] = [];
+    const s = await probador.probar(db, "zigzag", key, {
+      pollMs: 5,
+      waitMs: 3000,
+      returnToTaller: false,
+      exec: async (command, opts) => {
+        ran.push({ command, cwd: opts.cwd, env: opts.env });
+        return { code: 0, stdout: "building…\n/compartir/titulo/i92.firma-abc\n", stderr: "" };
+      },
+      capture: (async (_d: unknown, input: Json) => {
+        seen.push(input);
+        return { run_id: crypto.randomUUID(), project: "zigzag", task_key: key, commit: null, branch: null, base_url: input.base_url, ok: 2, failed: 0, stills: [] };
+      }) as never,
+    });
+    assert.equal(s?.state, "lista", JSON.stringify(s));
+    const after = seen.find((x) => x.side === "despues")!;
+    assert.equal(after.views[0].path, "/compartir/titulo/i92.firma-abc");
+    const inDelivery = ran.find((r) => String(r.cwd).endsWith("entrega"))!;
+    assert.ok(inDelivery, JSON.stringify(ran.map((r) => r.cwd)));
+    assert.equal(inDelivery.command, MUESTRA.vistas[0]!.path_command);
+    assert.equal(inDelivery.env.AUTH_SECRET, "from-the-app-file", "the app's env file");
+    assert.equal(inDelivery.env.DATABASE_URL, "postgres://zz@localhost:5432/zz_dev_entrega", "the copy's database wins over the file's");
+  });
+
+  test("a command that fails or prints no path fails the pass with its reason", async () => {
+    const key = await delivery("Enlace que no sale", MUESTRA);
+    upPorts.add(3000);
+    upPorts.add(3001);
+    let shot = false;
+    const s = await probador.probar(db, "zigzag", key, {
+      pollMs: 5,
+      waitMs: 3000,
+      returnToTaller: false,
+      exec: async () => ({ code: 0, stdout: "https://filmia.example.com/x\n", stderr: "" }),
+      capture: (async () => ((shot = true), null)) as never,
+    });
+    assert.equal(s?.state, "fallo");
+    assert.match(s!.error!, /No se pudo sacar la ruta de la vista «Enlace para compartir» con su comando: no imprimió una ruta que empiece con \//);
+    assert.equal(shot, false, "no photo of a guessed path");
+    assert.deepEqual((await passEvents(key)).map((e) => e.ok), [false]);
+  });
+});
 
 // ---------------------------------------------------------------- PLA-I92-4: the seed on every copy
 

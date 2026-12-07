@@ -87,6 +87,31 @@ in one part of the page, name it in `scroll` (a plain CSS selector, such as `#pa
 blind). A view that opens a record from a list uses `follow`; its photo may land anywhere under its
 path, so leave `url` out unless it must be one exact page (PLA-I82-3).
 
+Every `path` is opened exactly as written, on a copy of the app at your branch. A placeholder such as
+`/compartir/titulo/<enlace>`, `/titulos/[id]` or `/x/:id` is refused by `finish` (`MUESTRA_PATH`), and so
+is a path that answers 404 or shows the app's «not found» page on the running delivery copy. Read the
+route's real segments in the code before you write the path (PLA-I92-3: `/titulos/tmdb/movie/603` for a
+route at `/titulos/tmdb/pelicula/<id>` was photographed as «Página no encontrada»). A view that opens the
+not-found page is a failed photo and the delivery comes back.
+
+When the path needs a value:
+
+- **A record or token you can seed:** put the row in `datos` with an id or token derived from the ticket
+  key, and write that literal value in `path` (`/invitacion/mic-12-token`).
+- **A value only the app can make** (a signed share link, a token computed from a secret in the app's env
+  file): give the view `path_command`, a shell command Plania runs in the delivery copy's checkout, with the
+  app's env file and the copy's own database, before the photos. It prints the path on its last line of
+  output. Keep `path` as the fixed part the owner reads. For example:
+
+  ```json
+  { "key": "compartir", "label": "Enlace para compartir", "path": "/compartir/titulo/",
+    "path_command": "npx tsx scripts/share-link.ts --title mic-12-titulo" }
+  ```
+
+  The command must work on a fresh copy with only `datos` loaded, print nothing after the path, and finish
+  within a minute. A command that fails, or prints something that is not a path starting with `/`, fails
+  the photo pass with its reason.
+
 In a step of an initiative, the rows of its earlier accepted steps are loaded after yours, statement
 by statement, skipping what yours already made (PLA-97). Seed only what this step needs.
 
