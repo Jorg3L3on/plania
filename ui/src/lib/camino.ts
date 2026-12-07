@@ -233,6 +233,12 @@ export const CAMINO_WORDS = defineWords({
       works: "Responde",
       // PLA-I70-22: one Spanish sentence; the service's own words (often English) are behind «Detalle».
       rejected: (status: number | null) => `El servicio rechazó la llave${status ? ` (${status})` : ""}. No se guardó.`,
+      // PLA-I89-1: Neon asks for an organization: the key is fine.
+      orgMissing: "La llave está bien, pero Neon pide una organización y Plania no encontró ninguna que esta llave abra. No se guardó. En Neon, entra a tu organización y crea ahí la llave (Configuración de la organización › Llaves de API), y pégala aquí.",
+      orgPick: "Esta llave abre varias organizaciones de Neon. ¿Con cuál trabaja Plania?",
+      orgSave: "Guardar con esta",
+      orgChoose: "Esta llave abre varias organizaciones de Neon. Pulsa «Cambiar» y vuelve a pegarla para elegir una.",
+      org: "Organización",
       detail: "Detalle",
       invalid: "Esa llave tiene espacios, comillas o una etiqueta. Pega solo la llave.",
       storeFailed: "El llavero no la guardó. Nada cambió.",
@@ -503,6 +509,11 @@ export const CAMINO_WORDS = defineWords({
       keyEnvBad: "The variable's NAME goes here (capitals, digits and _), never the key.",
       works: "Answers",
       rejected: (status: number | null) => `The service refused the key${status ? ` (${status})` : ""}. Not saved.`,
+      orgMissing: "The key is fine, but Neon asks for an organization and Plania found none this key opens. Not saved. In Neon, open your organization and create the key there (Organization settings › API keys), then paste it here.",
+      orgPick: "This key opens several Neon organizations. Which one does Plania work in?",
+      orgSave: "Save with this one",
+      orgChoose: "This key opens several Neon organizations. Press «Change» and paste it again to pick one.",
+      org: "Organization",
       detail: "Detail",
       invalid: "That key has spaces, quotes or a label. Paste just the key.",
       storeFailed: "The keychain did not save it. Nothing changed.",
@@ -1040,4 +1051,17 @@ export function proposalGroups(r: CaminoRead): { base: string | null; items: Cam
   return [...by.entries()]
     .sort(([a], [b]) => rank(a) - rank(b) || String(a).localeCompare(String(b)))
     .map(([base, items]) => ({ base, items: [...items].sort((x, y) => Number(y.state === "open") - Number(x.state === "open") || y.updated_at.localeCompare(x.updated_at)) }));
+}
+
+// PLA-I89-1: the Neon organizations a key opens, as the server sent them with CAMINO_NEON_ORG_CHOICE, read defensively
+// (only entries with an id; the name falls back to the id) and sorted by name for the card's pick-one list.
+export type NeonOrgOption = { id: string; name: string };
+export function neonOrgOptions(raw: unknown): NeonOrgOption[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NeonOrgOption[] = [];
+  for (const o of raw as { id?: unknown; name?: unknown }[]) {
+    if (!o || typeof o.id !== "string" || !o.id) continue;
+    out.push({ id: o.id, name: typeof o.name === "string" && o.name.trim() ? o.name.trim() : o.id });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -9,14 +9,14 @@
 //   frozen          the freeze window: no release on Friday from 18:00
 import type { Project } from "../db/schema.js";
 import { caminoKeys } from "./keys.js";
-import type { HttpFetch } from "./providers.js";
+import { NEON, neonOrgQuery, type HttpFetch } from "./providers.js";
 import type { ProviderId } from "./types.js";
 import type { GhApi } from "./github.js";
 
 export type ListItem = { id: string; name: string; url?: string | null; note?: string | null };
 type Adapter = {
-  /** Projects (or apps, or releases) the key opens. */
-  list?: (key: string, fetch: HttpFetch, opts: { project?: string; gh?: GhApi | null; repo?: string | null }) => Promise<ListItem[]>;
+  /** Projects (or apps, or releases) the key opens. org: the Neon organization saved with the connection (PLA-I89-1). */
+  list?: (key: string, fetch: HttpFetch, opts: { project?: string; gh?: GhApi | null; repo?: string | null; org?: string | null }) => Promise<ListItem[]>;
   /** Variable NAMES an environment has on the service; never their values. */
   vars?: (key: string, fetch: HttpFetch, project: string, target: string | null) => Promise<string[]>;
 };
@@ -40,12 +40,12 @@ export const ADAPTERS: Partial<Record<ProviderId, Adapter>> = {
     },
   },
   neon: {
-    list: async (key, fetch, { project }) => {
+    list: async (key, fetch, { project, org }) => {
       if (project) {
-        const b = await json(fetch, `https://console.neon.tech/api/v2/projects/${encodeURIComponent(project)}/branches`, key);
+        const b = await json(fetch, `${NEON}/projects/${encodeURIComponent(project)}/branches`, key);
         return ((b?.branches ?? []) as any[]).map((x) => ({ id: String(x.id), name: String(x.name), note: x.default ? "default" : null }));
       }
-      const b = await json(fetch, "https://console.neon.tech/api/v2/projects?limit=50", key);
+      const b = await json(fetch, `${NEON}/projects?limit=50${neonOrgQuery(org)}`, key);
       return ((b?.projects ?? []) as any[]).map((p) => ({ id: String(p.id), name: String(p.name), note: p.region_id ?? null }));
     },
   },
@@ -65,14 +65,14 @@ export const LISTABLE = Object.keys(ADAPTERS) as ProviderId[];
 /** PLA-I70-23: the service said no to the key (401/403): that is not «the key opens nothing». */
 const refusedBy = (e: unknown): boolean => [401, 403].includes((e as { status?: number } | null)?.status ?? 0);
 
-export async function listFor(p: Project, provider: ProviderId, fetch: HttpFetch, opts: { project?: string; gh?: GhApi | null }): Promise<{ items: ListItem[]; connected: boolean; refused?: boolean }> {
+export async function listFor(p: Project, provider: ProviderId, fetch: HttpFetch, opts: { project?: string; gh?: GhApi | null; org?: string | null }): Promise<{ items: ListItem[]; connected: boolean; refused?: boolean }> {
   const a = ADAPTERS[provider];
   if (!a?.list) return { items: [], connected: false };
   if (provider === "github_releases") return { items: await a.list("", fetch, { gh: opts.gh ?? null, repo: p.settings.github?.repo ?? null }).catch(() => []), connected: !!opts.gh };
   const key = await caminoKeys().get(p.slug, provider);
   if (!key) return { items: [], connected: false };
   try {
-    return { items: await a.list(key, fetch, { project: opts.project }), connected: true };
+    return { items: await a.list(key, fetch, { project: opts.project, org: opts.org ?? null }), connected: true };
   } catch (e) {
     return refusedBy(e) ? { items: [], connected: true, refused: true } : { items: [], connected: true };
   }

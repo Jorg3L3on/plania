@@ -18,6 +18,7 @@ import {
   githubRefused,
   isSetup,
   livePath,
+  neonOrgOptions,
   proposalGroups,
   readyLine,
   sections,
@@ -27,6 +28,7 @@ import {
   type Finding,
   type Fix,
   type LiveStop,
+  type NeonOrgOption,
   type Section,
   type SectionId,
   type Sev,
@@ -406,12 +408,17 @@ function keyError(e: unknown): string {
   if (e.code === "CAMINO_KEY_REJECTED") return w.conn.rejected((e.detail.status as number | null) ?? null);
   if (e.code === "CAMINO_KEY_INVALID") return w.conn.invalid;
   if (e.code === "CAMINO_KEY_STORE") return w.conn.storeFailed;
+  if (e.code === "CAMINO_NEON_ORG_MISSING") return w.conn.orgMissing;
+  if (e.code === "CAMINO_NEON_ORG_CHOICE") return w.conn.orgPick;
   return w.conn.unreachable;
 }
 
 function keyDetail(e: unknown): string | undefined {
-  return e instanceof ApiError && e.code === "CAMINO_KEY_REJECTED" && e.detail.message ? String(e.detail.message) : undefined;
+  return e instanceof ApiError && (e.code === "CAMINO_KEY_REJECTED" || e.code === "CAMINO_NEON_ORG_MISSING") && e.detail.message ? String(e.detail.message) : undefined;
 }
+
+/** PLA-I89-1: the Neon organizations to pick from, when saving answered CAMINO_NEON_ORG_CHOICE. */
+const orgChoice = (e: unknown): NeonOrgOption[] => (e instanceof ApiError && e.code === "CAMINO_NEON_ORG_CHOICE" ? neonOrgOptions(e.detail.orgs) : []);
 
 // PLA-I91-3: each service's tile: GitHub's mark, a database drawing for the local Postgres, else its initial on its tint.
 const SVC_TINT: Record<string, [string, string]> = {
@@ -501,6 +508,30 @@ const KeyEnv = ({ r, cambios, onHide }: { r: CaminoRead; cambios: Cambios; onHid
   );
 };
 
+// PLA-I89-1: a Neon key that opens several organizations: the owner picks one by name; the key stays in the field and
+// is sent again with the pick. Nothing is saved until then.
+const OrgPick = ({ orgs, picked, onPick, busy, onSave }: { orgs: NeonOrgOption[]; picked: string | null; onPick: (id: string) => void; busy: boolean; onSave: () => void }) => {
+  const w = caminoWords();
+  return (
+    <div className="cam-box info cam-orgs" data-elegir-organizacion>
+      <p id="cam-orgs-q">{w.conn.orgPick}</p>
+      <div role="radiogroup" aria-labelledby="cam-orgs-q" className="cam-orgs-list">
+        {orgs.map((o) => (
+          <label key={o.id} className="cam-orgs-opt">
+            <input type="radio" name="cam-neon-org" checked={picked === o.id} onChange={() => onPick(o.id)} data-control={`organizacion-${o.id}`} />
+            <span>{o.name}</span>
+          </label>
+        ))}
+      </div>
+      <div className="cam-acts">
+        <Btn kind="primary" small type="button" disabled={!picked || busy} onClick={onSave} data-control="guardar-con-organizacion">
+          {busy ? w.conn.saving : w.conn.orgSave}
+        </Btn>
+      </div>
+    </div>
+  );
+};
+
 const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; cambios?: Cambios }) => {
   const w = caminoWords();
   const client = useQueryClient();
@@ -508,19 +539,24 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
   const [value, setValue] = useState("");
   const [tested, setTested] = useState<{ ok: boolean; text: string; detail?: string } | null>(null);
   const refresh = () => void client.invalidateQueries({ queryKey: caminoKey(r.slug) });
+  // PLA-I89-1: the Neon organization picked by name when the key opens several.
+  const [org, setOrg] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: () => api.caminoSaveKey(r.slug, c.id, value),
+    mutationFn: (pick?: string) => api.caminoSaveKey(r.slug, c.id, value, pick ?? null),
     onSuccess: () => {
       setOpen(false);
       setValue("");
+      setOrg(null);
       setTested(null);
       refresh();
     },
   });
+  const orgs = save.isError ? orgChoice(save.error) : [];
   const test = useMutation({
     mutationFn: () => api.caminoTestKey(r.slug, c.id),
     onSuccess: (t) => {
-      setTested({ ok: t.ok, text: t.ok ? `✓ ${w.conn.works}${t.account ? ` · ${t.account}` : ""}` : w.conn.rejected(t.status).replace(/ No se guardó\.| Not saved\./, ""), detail: t.ok ? undefined : t.message });
+      const notOk = t.reason === "org_missing" ? w.conn.orgMissing.replace(/ No se guardó\.| Not saved\./, "") : t.reason === "org_choice" ? w.conn.orgChoose : w.conn.rejected(t.status).replace(/ No se guardó\.| Not saved\./, "");
+      setTested({ ok: t.ok, text: t.ok ? `✓ ${w.conn.works}${t.account ? ` · ${t.account}` : ""}` : notOk, detail: t.ok ? undefined : t.message });
       refresh();
     },
     onError: (e) => setTested({ ok: false, text: keyError(e), detail: keyDetail(e) }),
@@ -624,6 +660,12 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
               <dd>{account}</dd>
             </>
           )}
+          {meta?.org && (
+            <>
+              <dt>{w.conn.org}</dt>
+              <dd data-organizacion={meta.org.id}>{meta.org.name}</dd>
+            </>
+          )}
           {keyable && (
             <>
               <dt>{w.conn.expires}</dt>
@@ -661,7 +703,7 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
           className="cam-keyform"
           onSubmit={(e) => {
             e.preventDefault();
-            if (value.trim()) save.mutate();
+            if (value.trim()) save.mutate(undefined);
           }}
         >
           <label className="cam-field">
@@ -673,7 +715,9 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
               </Btn>
             </span>
           </label>
-          {save.isError ? (
+          {orgs.length > 0 ? (
+            <OrgPick orgs={orgs} picked={org} onPick={setOrg} busy={save.isPending} onSave={() => org && save.mutate(org)} />
+          ) : save.isError ? (
             <p className="cam-hint bad-t" role="alert" data-llave-error>
               {keyError(save.error)}
               {keyDetail(save.error) && (

@@ -231,6 +231,9 @@ export const ERRORS = {
   CAMINO_PROVIDER_UNKNOWN: [400, "camino: no key can be saved for that service; it is Detected or Manual, or not a service Camino knows (detail: provider)"],
   CAMINO_KEY_INVALID: [400, "camino: the pasted key has spaces, quotes or a label in it, or is shorter than 8 characters; nothing was saved"],
   CAMINO_KEY_REJECTED: [400, "camino: the service refused the key on its read-only test; nothing was saved (detail: status, message: the service's own words)"],
+  // PLA-I89-1: a Neon key that is fine but needs an organization, not a refused key.
+  CAMINO_NEON_ORG_MISSING: [400, "camino: Neon accepted the key but asks for an organization (org_id) and Plania could not find one the key opens; nothing was saved (detail: status, message: Neon's own words)"],
+  CAMINO_NEON_ORG_CHOICE: [409, "camino: the Neon key opens more than one organization; nothing was saved until the owner picks one (detail: orgs [{id, name}]); send the key again with org"],
   CAMINO_KEY_MISSING: [404, "camino: no key is saved for that service on this project"],
   CAMINO_CHANGE_INVALID: [400, "camino: a change in the set does not fit (detail: field, reason): an unknown config key, an integration branch equal to the published one, a folder that is not a clone of the repo, deleting a role branch, a protected or malformed start branch"],
   CAMINO_NO_GITHUB: [409, "camino: the change needs GitHub and the project has no repository or no token (detail: repo, token)"],

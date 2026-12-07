@@ -317,10 +317,11 @@ export const api = {
   // PLA-I68: Camino (src/api/company-camino.ts).
   camino: (slug: string) => request<CaminoRead>("GET", `/company/projects/${encodeURIComponent(slug)}/camino`),
   caminoRecheck: (slug: string) => request<CaminoRead>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/recheck`, {}),
-  caminoSaveKey: (slug: string, provider: string, value: string) =>
-    request<{ provider: string; meta: unknown }>("PUT", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}`, { value }),
+  // PLA-I89-1: org is the Neon organization picked on the card when the key opens several.
+  caminoSaveKey: (slug: string, provider: string, value: string, org?: string | null) =>
+    request<{ provider: string; meta: unknown }>("PUT", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}`, org ? { value, org } : { value }),
   caminoTestKey: (slug: string, provider: string) =>
-    request<{ provider: string; ok: boolean; status: number | null; message: string; account: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}/test`, {}),
+    request<{ provider: string; ok: boolean; status: number | null; message: string; account: string | null; reason?: "org_missing" | "org_choice" }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}/test`, {}),
   caminoApply: (slug: string, input: { version: number; changes: { kind: string; label: string; [k: string]: unknown }[] }) =>
     request<{ results: { index: number; kind: string; dest: string; ok: boolean; error?: string; detail?: Record<string, unknown>; note?: string; pr?: { number: number; url: string } }[]; stopped: { index: number; error?: string; detail?: Record<string, unknown> } | null; applied: number; skipped: number; read: CaminoRead }>(
       "POST",
