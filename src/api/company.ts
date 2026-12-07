@@ -73,7 +73,6 @@ import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuest
 import { frameBytes } from "../pedidos/frames.js";
 import { promptDoc } from "./company-extra.js";
 import { fichaRead, hechoRead, projectDocRead, pulsoRead } from "./company-ficha.js";
-import { panelRead } from "./company-panel.js";
 import { addTeamMember, companyRead, projectRead, serverTiming, type ReadProfile } from "./company-org.js";
 import { setMotores } from "./company-motores.js";
 import { checkMotor } from "../mcp/team.js";
@@ -197,15 +196,6 @@ companyRoutes.get("/projects/:slug/pulso", async (c) => {
   try {
     const days = Number(c.req.query("days") ?? 14);
     return c.json(await withDb((db) => pulsoRead(db, c.req.param("slug"), { days: Number.isFinite(days) ? days : 14 })));
-  } catch (e) {
-    return fail(c, e);
-  }
-});
-
-// PLA-I81-4: what the Panel adds to the company read: how long a run of each seat usually takes.
-companyRoutes.get("/projects/:slug/panel", async (c) => {
-  try {
-    return c.json(await withDb((db) => panelRead(db, c.req.param("slug"))));
   } catch (e) {
     return fail(c, e);
   }

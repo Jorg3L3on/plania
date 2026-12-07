@@ -67,9 +67,14 @@ import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
 import { verifyListOf } from "./build-step.js";
+import { keepErrorLines, workspaceEnvExtra } from "./verify.js";
+import { appEnvOf, projectOf } from "../maquinas/machines.js";
+import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
+import { laneBusy, probadorGate } from "../captures/probador.js";
+import { ST } from "../state/status.js";
 
 // PLA-I2-10: what QA writes for the owner and for Taller (holds, lane errors, the notes sent back, the results' lines),
 // in the install's language; the Spanish is unchanged.
@@ -87,8 +92,10 @@ export const QA_WORDS = defineWords({
     notInReview: (status: string) => `La entrega ya no está en revisión (${status})`,
     companyPaused: "La compañía está en pausa",
     projectPaused: "El proyecto está en pausa",
+    waitsPhotos: "Espera a que Plania termine las fotos de la entrega",
     crashed: (why: string) => `Falló al correr: ${why}`,
     noWorktree: (why: string) => `Sin copia de trabajo (${why})`,
+    noInstall: (command: string, last: string) => `No se pudieron instalar las dependencias (${command})${last ? `: ${last}` : ""}`,
     noCommit: "No se pudo leer el commit de la entrega",
     behindPr: (commit: string) => `La copia de trabajo no llega al commit del PR (${commit})`,
     noReport: "QA terminó sin su informe",
@@ -138,8 +145,10 @@ export const QA_WORDS = defineWords({
     notInReview: (status: string) => `The delivery is no longer in review (${status})`,
     companyPaused: "The company is paused",
     projectPaused: "The project is paused",
+    waitsPhotos: "Waits for Plania to finish the delivery's pictures",
     crashed: (why: string) => `Failed while running: ${why}`,
     noWorktree: (why: string) => `No working copy (${why})`,
+    noInstall: (command: string, last: string) => `Could not install the dependencies (${command})${last ? `: ${last}` : ""}`,
     noCommit: "Could not read the delivery's commit",
     behindPr: (commit: string) => `The working copy does not reach the PR's commit (${commit})`,
     noReport: "QA ended without its report",
@@ -199,7 +208,11 @@ export type QaDeps = {
   // PLA-191: the photo pass's throwaway database (El Probador's own copy maker by default).
   copyDatabase?: typeof makeCopyDatabase;
   freePort?: () => Promise<number>;
+  // PLA-I87-18: whether El Probador has a pass in flight for the project (its lane by default).
+  probadorBusy?: (slug: string) => boolean;
   readLog?: (path: string) => string | null;
+  // PLA-I87-23: the app's env values (its own env files on this machine), as the builder's finish verify reads them.
+  appEnv?: () => Map<string, string>;
   runner?: RunnerDeps;
   // Where the PNGs are served, for result attachments (results take absolute links only).
   publicUrl?: string;
@@ -312,14 +325,17 @@ export function parseCounts(out: string): { pass: number | null; fail: number | 
 }
 
 // PLA-I76-4: QA notes reach the ticket, the screen and every agent that reads it: scrubbed before they are kept.
-const tailOf = (out: string, lines = 15) =>
+// PLA-I87-23: values passed into the step's env are scrubbed too. PLA-I87-24: the first real error lines are kept when
+// the last lines are only a wrapper script's stack.
+const tailOf = (out: string, lines = 15, known: string[] = []) =>
   cut(
-    scrubText(out.replace(ANSI, ""), knownSecrets(process.env))
-      .split("\n")
-      .map((l) => l.trimEnd())
-      .filter(Boolean)
-      .slice(-lines)
-      .join("\n"),
+    keepErrorLines(
+      scrubText(out.replace(ANSI, ""), [...known, ...knownSecrets(process.env)])
+        .split("\n")
+        .map((l) => l.trimEnd())
+        .filter(Boolean),
+      lines,
+    ).join("\n"),
     1500,
   );
 
@@ -533,9 +549,14 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
     }
     const paused = settings.companyPaused ? say(QA_WORDS).companyPaused : p.runsPaused ? say(QA_WORDS).projectPaused : null;
     if (lane.status === "queued") {
-      if (paused || checking.size > 0) {
-        if (paused && lane.hold !== paused) await db.update(qaLanes).set({ hold: paused }).where(eq(qaLanes.id, lane.id));
-        out.held += Number(!!paused);
+      // PLA-I87-18: QA's tests and photos never run while El Probador photographs a delivery of the same project (its
+      // pass in flight, or this delivery's pictures not taken yet). In a real run they overlapped: the loaded machine
+      // timed out the login form on both of the Probador's copies and QA reported a false fail.
+      const photos = !paused && ((deps.probadorBusy ?? laneBusy)(p.slug) || probadorGate(p, t, null).pending) ? say(QA_WORDS).waitsPhotos : null;
+      const hold = paused ?? photos;
+      if (hold || checking.size > 0) {
+        if (hold && lane.hold !== hold) await db.update(qaLanes).set({ hold }).where(eq(qaLanes.id, lane.id));
+        out.held += Number(!!hold);
         continue;
       }
       await db.update(qaLanes).set({ status: "checking", hold: null, startedAt: now }).where(eq(qaLanes.id, lane.id));
@@ -563,6 +584,19 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
   return out;
 }
 
+// PLA-I87-20: whether the builder delivered the ticket again (In progress → In review) after a lane was opened. In a
+// real run QA failed while the builder was re-delivering the same commit; no lane opened for the new delivery (same
+// head = seen), the old fail read «devuelto» on an In review ticket nobody held, and the watchdog asked the owner. A
+// move by the owner (Needs owner → In review) is not a new delivery.
+export async function redeliveredSince(db: Db, taskId: string, since: Date): Promise<boolean> {
+  const [row] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.taskId, taskId), eq(events.type, "task.status"), sql`${events.payload}->>'to' = ${ST.inReview}`, sql`${events.payload}->>'from' = ${ST.inProgress}`, sql`${events.createdAt} > ${since.toISOString()}::timestamptz`))
+    .limit(1);
+  return !!row;
+}
+
 // A lane for every QA delivery whose head QA has not seen.
 async function openLanes(db: Db): Promise<number> {
   const rows = await db
@@ -579,7 +613,7 @@ async function openLanes(db: Db): Promise<number> {
     if (last && (ACTIVE as readonly string[]).includes(last.status)) continue;
     if (last) {
       const seen = pr.head ? sameCommit(pr.head, last.commit) : last.createdAt.getTime() >= (t.statusChangedAt ?? t.updatedAt).getTime();
-      if (seen) continue;
+      if (seen && !(await redeliveredSince(db, t.id, last.createdAt))) continue;
     }
     const [{ returned } = { returned: 0 }] = await db
       .select({ returned: sql<number>`count(*)::int` })
@@ -632,10 +666,26 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const diffLines = stat.code === 0 ? [...stat.stdout.matchAll(/(\d+) (?:insertion|deletion)/g)].reduce((a, m) => a + Number(m[1]), 0) : null;
 
   const verify: QaVerifyItem[] = [];
+  // PLA-I87-23: the app's env values for names the worktree's own env files do not set, exactly as the builder's finish
+  // verify gets them (PLA-200: a build needs DATABASE_URL). Without them QA failed a build the builder had just passed.
+  let app: Map<string, string> = new Map();
+  try {
+    app = deps.appEnv ? deps.appEnv() : appEnvOf(await projectOf(db, p.slug)).env.values;
+  } catch {
+    // no app folder on this machine
+  }
+  const extra = workspaceEnvExtra(cwd, app);
+  const known = Object.values(extra);
   // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
   for (const v of verifyListOf(p, cwd)) {
     const started = Date.now();
-    const r = await exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv() });
+    // PLA-I87-13: the install step waits for the delivery copy's install of the same project, and a failed install is
+    // Plania's problem (the machine, the network, the cache): the lane ends saying so, and the steps after it are not
+    // counted as the delivery's failures.
+    const install = isInstallStep(v);
+    const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
+    const r = install ? await withInstallLock(p.slug, run) : await run();
+    if (install && r.code !== 0) return endLane(db, lane, "error", say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`, 15, known).split("\n").slice(-1)[0] ?? ""));
     const output = `${r.stdout}\n${r.stderr}`;
     const counts = parseCounts(output);
     verify.push({
@@ -646,7 +696,7 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
       pass: counts.pass,
       fail: counts.fail,
       duration_s: Math.round((Date.now() - started) / 1000),
-      tail: tailOf(output),
+      tail: tailOf(output, 15, known),
     });
   }
 

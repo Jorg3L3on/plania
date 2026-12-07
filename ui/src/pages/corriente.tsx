@@ -64,7 +64,7 @@ import { useMinute } from "@/lib/use-minute";
 import { words } from "@/lib/i18n";
 import { CORRIENTE_PAGE } from "@/lib/corriente-page-words";
 import { Mando, MandoBarra } from "@/components/corriente/mando";
-import type { Tipo } from "@/lib/cosas";
+import type { Cosa, Tipo } from "@/lib/cosas";
 
 // PLA-I80-1: the rows that are one item (an idea, an initiative, a loose step) carry El mando.
 const MANDO_TIPOS: ReadonlySet<Tipo> = new Set<Tipo>(["pedido", "idea", "iniciativa", "suelto"]);
@@ -340,6 +340,17 @@ export const CorrientePage = () => {
     // from it comes back to it (t=panel in the address).
     if (at.tab === ENTRY && !at.ver) {
       const from = { slug: p.slug, tab: ENTRY };
+      // Where a thing opens from the Panel (its ficha, coming back here); the Panel's menu («⋯») points there too.
+      const panelOpen = (c: Cosa) =>
+        c.tipo === "pedido" || c.tipo === "idea"
+          ? linkTo({ ...from, ver: { kind: "idea", key: c.key } })
+          : c.tipo === "iniciativa"
+            ? linkTo({ ...from, ver: { kind: "iniciativa", key: c.key } })
+            : c.tipo === "suelto"
+              ? linkTo({ ...from, ver: { kind: "paso", key: c.key } })
+              : c.tipo === "publicar"
+                ? hojaHref("publicar", p.slug)
+                : hrefOf({ view: "tetoca", extra: { decision: c.decisions[0] ?? "" } });
       const panelLinks: PalancaLinks = {
         entrega: (id) => linkTo({ ...from, ver: { kind: "entrega", id } }),
         tetoca: (id) => hrefOf({ view: "tetoca", extra: { decision: id } }),
@@ -356,18 +367,10 @@ export const CorrientePage = () => {
           timeZone={timeZone}
           links={{
             door: (t) => linkTo({ slug: p.slug, tab: t }),
-            open: (c) =>
-              c.tipo === "pedido" || c.tipo === "idea"
-                ? linkTo({ ...from, ver: { kind: "idea", key: c.key } })
-                : c.tipo === "iniciativa"
-                  ? linkTo({ ...from, ver: { kind: "iniciativa", key: c.key } })
-                  : c.tipo === "suelto"
-                    ? linkTo({ ...from, ver: { kind: "paso", key: c.key } })
-                    : c.tipo === "publicar"
-                      ? hojaHref("publicar", p.slug)
-                      : hrefOf({ view: "tetoca", extra: { decision: c.decisions[0] ?? "" } }),
+            open: panelOpen,
           }}
           actOf={(c, primary) => <Palanca p={p} c={c} primary={primary} acts={acts} decisions={decisions} links={panelLinks} onFijar={(x) => openHoja("meta", x.slug)} />}
+          mandoOf={(c) => (MANDO_TIPOS.has(c.tipo) ? <Mando slug={p.slug} k={c.key} title={c.title} href={panelOpen(c)} acts={acts} /> : null)}
           bottom={(cosas) => (
             <PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused && !cosas.grupos[0]?.cosas.length} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />
           )}

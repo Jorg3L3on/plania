@@ -420,7 +420,7 @@ export async function makeWorld(m: Mods, raw: pg.Client, db: Db, scratch: string
   const turns: { tick: number; who: string; why: string; plania?: { key: string; turn: string; why: string | null }[] }[] = [];
   let ticks = 0;
   const born = Date.now();
-  const qaDeps = () => ({ runner: deps, env: deps.env, worktreeRoot: worktrees, git: realGit, exec: realExec, startApp: async () => ({ ok: true, error: null, stop: async () => undefined }), capture, freePort: async () => 4900 + n, publicUrl: "http://localhost:3738" });
+  const qaDeps = () => ({ runner: deps, env: deps.env, appEnv: () => new Map<string, string>(), worktreeRoot: worktrees, git: realGit, exec: realExec, startApp: async () => ({ ok: true, error: null, stop: async () => undefined }), capture, freePort: async () => 4900 + n, publicUrl: "http://localhost:3738" });
   const probadorDeps = () => ({ force: true, settleMs: 0, orphanMs: 60_000, capture, pollMs: 5 });
   async function tick(): Promise<void> {
     ticks += 1;

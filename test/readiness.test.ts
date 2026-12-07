@@ -239,6 +239,15 @@ describe("readinessOf", () => {
     assert.equal(r.line, "Hay movimiento reciente y ningún paso claro.");
   });
 
+  test("caution: the latest project check-up could not take the photo (PLA-I87-15)", () => {
+    const r = readinessOf(input({ nextClaimableKey: "MC-12", tickets: [idle()], photoFailed: "la página pidió iniciar sesión" }));
+    assert.equal(r.state, "caution");
+    assert.deepEqual(codes(r), ["PHOTO_FAILED"]);
+    assert.match(r.line, /^La última revisión del proyecto no pudo tomar la foto: la página pidió iniciar sesión\./);
+    assert.equal(readinessOf(input({ nextClaimableKey: "MC-12", tickets: [idle()], photoFailed: null })).state, "ready");
+    assert.equal(readinessOf(input({ nextClaimableKey: "MC-12", tickets: [idle()] })).state, "ready", "older callers pass nothing");
+  });
+
   test("blocked: unsatisfied blocker, or the ticket is Blocked", () => {
     const held = readinessOf(input({ tickets: [ticket({ unsatisfiedBlocker: true })] }));
     assert.equal(held.state, "blocked");

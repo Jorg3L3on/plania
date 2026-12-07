@@ -248,6 +248,46 @@ test("I36-8: Cambiar algo closes the order and hands its words back to the box",
   assert.equal((await raw.query(`select status from tasks where key = $1`, [order])).rows[0].status, "Won't do");
 });
 
+test("PLA-I87-21: with plan approval on, an order sent with «Hacerlo ya» skips it: no approval line, and its plan's steps start at once", async () => {
+  const { createPoTicket } = await import("../src/api/company-actions.js");
+  const [poRow] = (await raw.query(`select * from agents where slug = $1`, [po])).rows;
+  const agent = { ...poRow, slug: poRow.slug, id: poRow.id };
+  const made = await createPoTicket(db, { slug: "workia" }, agent as never, "Pon el total arriba", "Compañía", null, true);
+  const [o] = (await raw.query(`select scope from tasks where key = $1`, [made.key])).rows;
+  assert.ok(!o.scope.includes("aprueba planes"), o.scope);
+  assert.match(o.scope, /crea tickets Listos para Taller/);
+  const before = (await steps()).length;
+  const out = (await propose(db, plan(made.key, { title: "Total arriba" }), PO() as never)) as Json;
+  assert.equal(out.proposal.needs_approval, false);
+  assert.equal((await steps()).length, before + 2, "the steps were made at once");
+  assert.notEqual((await raw.query(`select status from tasks where key = $1`, [made.key])).rows[0].status, "Backlog", "the order is not parked");
+  // The same project, an order without «Hacerlo ya»: the plan still waits.
+  const plain = await createPoTicket(db, { slug: "workia" }, agent as never, "Pon el total abajo", "Compañía", null, false);
+  const [o2] = (await raw.query(`select scope from tasks where key = $1`, [plain.key])).rows;
+  assert.ok(o2.scope.includes("aprueba planes"));
+  const out2 = (await propose(db, plan(plain.key, { title: "Total abajo" }), PO() as never)) as Json;
+  assert.equal(out2.proposal.needs_approval, true);
+  // PLA-I87-22: the plan waiting for «Empezar» is a card in Te toca's «Antes de empezar», not a hidden count.
+  const { screenRead } = await import("../src/screen/read.js");
+  const pantalla = await load("lib/pantalla.ts");
+  const cardOf = async () => (await screenRead(db)).cards.find((c: Json) => c.kind === "plan" && c.key === plain.key) as Json;
+  const pc = await cardOf();
+  assert.ok(pc, "the plan has its card");
+  assert.equal(pantalla.placeOf(pc), "antes");
+  const v = pantalla.planCard(pc);
+  assert.deepEqual([v.start, v.no], ["Empezar", "Así no"]);
+  assert.equal(v.understood, "Lo entendí: un botón fijo abajo que abre WhatsApp con el número de la tienda");
+  assert.deepEqual(v.steps.map((x: Json) => x.doneWhen), ["Hecho cuando: el botón abre WhatsApp en el teléfono", "Hecho cuando: la tienda cambia el número sin código"]);
+  assert.equal(pantalla.peekOf(pc).tag, "plan de 2 pasos");
+  assert.equal(v.cost, "2 tickets · 2 días · ~600k tokens", "the cost keeps its separators");
+  const before2 = (await steps()).length;
+  assert.equal((await act(pc.id, { action: "empezar" })).status, 200);
+  assert.equal((await steps()).length, before2 + 2, "Empezar made the steps");
+  assert.equal(await cardOf(), undefined, "acted on: no card");
+  // Out of the way of the tests below, which read the first Ready step and the working request.
+  await raw.query(`update tasks set status = $3 where key = any($1) or key = any($2)`, [[...out.proposal.created, ...(await steps()).slice(before2).map((x) => x.key)], [made.key, plain.key], "Won't do"]);
+});
+
 test("I36-8 #3: with the switch off, the plan's tickets start at once and the plan is information", async () => {
   await post("/api/company/projects/workia/options", { plan_approval: false }, "PUT");
   const order = ((await (await post("/api/company/projects/workia/ask", { text: "Agrega horarios", now: false })).json()) as Json).key as string;

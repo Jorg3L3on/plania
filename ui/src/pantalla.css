@@ -91,6 +91,9 @@
 .pan-behaviour { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--cor-line); }
 .pan-behaviour-text { margin: 0; font-size: 13px; line-height: 1.4; color: var(--cor-text); }
 .pan-behaviour .pan-form, .pan-behaviour .pan-bad { grid-column: 1 / -1; }
+/* PLA-I87-22: a plan step stacks its title and what done means. */
+.pan-plan-step { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.pan-plan-note { margin: 0; font-size: 12px; color: var(--cor-muted); }
 .cor-btn.pan-yes { border-color: rgba(110, 231, 160, 0.45); color: #c9f5da; }
 .cor-btn.pan-no { border: 1px solid var(--cor-line); }
 .pan-folds { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }

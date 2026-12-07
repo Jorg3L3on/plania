@@ -29,6 +29,7 @@ import { ACTIVE_STATUSES, workKeyOf } from "../runner/queue.js";
 import { teamOf } from "../runner/team.js";
 import { ownerEs } from "../owner.js";
 import { ST } from "../state/status.js";
+import { markOrderNow } from "../mcp/proposals.js";
 
 export type ActionRefusal = { error: "PROJECT_NOT_FOUND" | "PROJECT_PAUSED" | "COMPANY_PAUSED" | "NO_PO"; status: 404 | 409; hint: string };
 
@@ -137,10 +138,13 @@ export async function createPoTicket(
   text: string,
   from = "Compañía",
   kind: OrderKind | null = null,
+  now = false,
 ): Promise<{ key: string; title: string; wake: "queued" | "busy" | "off" }> {
   const sentence = text.trim();
   const [proj] = await db.select({ settings: projects.settings }).from(projects).where(eq(projects.slug, project.slug)).limit(1);
-  const approval = !!proj?.settings.plan_approval;
+  // PLA-I87-21 (owner decision): «Hacerlo ya» is the go-ahead. Its order never waits for plan approval, so the PO is told
+  // to create the steps, and the order is marked (ORDER_NOW_EVENT) for propose, which makes a plan's steps at once.
+  const approval = !!proj?.settings.plan_approval && !now;
   const out = (await createTask(
     db,
     {
@@ -157,6 +161,7 @@ export async function createPoTicket(
     },
     { actor: WEB_ACTOR, human: true, tool: "company.ask" },
   )) as { key: string };
+  if (now) await markOrderNow(db, project.slug, out.key);
   // PLA-I60-1: the event hook queued a run on this ticket's work key unless the PO already had one there.
   const [run] = await db
     .select({ id: agentRuns.id, taskKey: agentRuns.taskKey })
@@ -191,7 +196,7 @@ export async function askPo(db: Db, slug: string, text: string, opts: { kind?: O
     const made = await createPoIdea(db, g.project.slug, g.po, text);
     return { key: made.key, title: made.title, po: g.po.slug, mode: "forma", wake: made.wake, woke: null, ...(noGoal ? { hold: "no_goal" as const } : {}) };
   }
-  const made = await createPoTicket(db, g.project, g.po, text, "Compañía", opts.kind ?? null);
+  const made = await createPoTicket(db, g.project, g.po, text, "Compañía", opts.kind ?? null, opts.mode === "ya" || !!opts.now);
   if (noGoal) return { key: made.key, title: made.title, po: g.po.slug, mode: "ya", wake: made.wake, woke: opts.now || opts.mode === "ya" ? { woke: false, reason: "no_goal", ticket: made.key, summary: "" } : null, hold: "no_goal" };
   // NEWPROJ-5: the answer leaves as soon as the ticket exists. Starting the PO's run (a worktree, the prompt, the
   // process) took eleven seconds in the new-project trial, and a run that cannot start ends on its own run row, which

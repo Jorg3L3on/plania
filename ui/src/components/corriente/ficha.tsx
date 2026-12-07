@@ -314,6 +314,11 @@ export const Informe = ({ r }: { r: RunReport | undefined }) => {
         <li>
           <b>{v.gap}</b>
         </li>
+        {v.verify ? (
+          <li>
+            <b>{v.verify}</b>
+          </li>
+        ) : null}
       </ul>
       <div className="cor-informe-cols">
         <div>
