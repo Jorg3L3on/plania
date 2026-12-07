@@ -12,6 +12,8 @@ export const CONSTRUIR_WORDS = defineWords({
     noMigration: "No toca la base de datos.",
     assumedHead: (n: number) => (n === 1 ? "El PO decidió esto por ti; puedes cambiarlo:" : `El PO decidió estas ${n} cosas por ti; puedes cambiarlas:`),
     assumed: (question: string, option: string) => `${question} → ${option}`,
+    confirmedHead: (n: number) => (n === 1 ? "Ya confirmaste esto:" : `Ya confirmaste estas ${n} cosas:`),
+    confirmed: (question: string, option: string) => `${question} → ${option} · confirmado`,
     change: "Cambiar",
     changeAria: (question: string) => `Cambiar lo que el PO decidió: ${question}`,
   },
@@ -22,13 +24,22 @@ export const CONSTRUIR_WORDS = defineWords({
     noMigration: "It does not touch the database.",
     assumedHead: (n: number) => (n === 1 ? "The PO decided this for you; you can change it:" : `The PO decided these ${n} things for you; you can change them:`),
     assumed: (question: string, option: string) => `${question} → ${option}`,
+    confirmedHead: (n: number) => (n === 1 ? "You already confirmed this:" : `You already confirmed these ${n} things:`),
+    confirmed: (question: string, option: string) => `${question} → ${option} · confirmed`,
     change: "Change",
     changeAria: (question: string) => `Change what the PO decided: ${question}`,
   },
 });
 
 export type PlanStepLike = { title: string; done_when?: string; files?: string[]; esqueleto?: boolean };
+// PLA-I92-7: chosen is the option NUMBER as the API sends it (1-based, src/api/company-idea.ts decisionView), so the
+// option in force is options[chosen - 1]. Indexing options[chosen] showed the next option, not the applied one.
 export type DecisionLike = { n: number; question: string; options: string[]; state: "assumed" | "decided"; chosen: number };
+
+/** PLA-I92-7: the option in force on a decision (chosen is 1-based), or null when the number is out of range. */
+export function chosenOption(x: Pick<DecisionLike, "options" | "chosen">): string | null {
+  return Number.isInteger(x.chosen) && x.chosen >= 1 ? (x.options[x.chosen - 1] ?? null) : null;
+}
 
 // A file a migration lives in (any stack: drizzle, prisma, supabase, rails, django, knex, plain .sql).
 const MIGRATION_FILE = /(^|\/)(migrations?|migrate)(\/|$)|drizzle|prisma\/schema|schema\.(prisma|sql|rb)$|\.sql$/i;
@@ -54,6 +65,8 @@ export type BuildFacts = {
   migration: boolean | null;
   /** The decisions the PO took by default (the owner never marked another option). */
   assumed: { n: number; line: string; question: string }[];
+  /** PLA-I92-7: the decisions the owner already confirmed (or changed): they stay in the summary, marked confirmed. */
+  confirmed: { n: number; line: string; question: string }[];
 };
 
 export function buildFacts(
@@ -67,7 +80,10 @@ export function buildFacts(
     size: n ? sizeLine(n, d.plan?.size, language) : null,
     migration: steps ? touchesDatabase(steps) : null,
     assumed: (d.decisions ?? [])
-      .filter((x) => x.state === "assumed" && x.options[x.chosen])
-      .map((x) => ({ n: x.n, question: x.question, line: w.assumed(x.question, x.options[x.chosen]!) })),
+      .filter((x) => x.state === "assumed" && chosenOption(x) !== null)
+      .map((x) => ({ n: x.n, question: x.question, line: w.assumed(x.question, chosenOption(x)!) })),
+    confirmed: (d.decisions ?? [])
+      .filter((x) => x.state === "decided" && chosenOption(x) !== null)
+      .map((x) => ({ n: x.n, question: x.question, line: w.confirmed(x.question, chosenOption(x)!) })),
   };
 }

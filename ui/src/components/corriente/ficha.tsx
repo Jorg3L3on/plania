@@ -1004,6 +1004,22 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
             ))}
           </span>
         )}
+        {/* PLA-I92-7: what he already confirmed stays in the summary, read as confirmed. */}
+        {facts.confirmed.length > 0 && (
+          <span className="cor-build-assumed" data-construir-confirmadas={facts.confirmed.length}>
+            <span>{cw.confirmedHead(facts.confirmed.length)}</span>
+            {facts.confirmed.map((a) => (
+              <span key={a.n} className="cor-build-assumed-row" data-construir-confirmada={a.n}>
+                <span className="cor-ellipsis" title={a.line}>
+                  {a.line}
+                </span>
+                <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
+                  {cw.change}
+                </button>
+              </span>
+            ))}
+          </span>
+        )}
         {buildWarning(revision, Date.now()) && (
           <span className="cor-build-warn" role="note" data-aviso-revision>
             {buildWarning(revision, Date.now())}
