@@ -792,6 +792,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MANAGER_NOT_ON_TEAM` | 400 | a seat can report only to the owner or to a seat of the same project's team |
 | `MARKS_INVALID` | 400 | deliver_marks: no mark was usable after cleaning and checking (detail: reasons) |
 | `MUESTRA_INVALID` | 400 | finish: muestra does not fit its shape (detail: field, hint) |
+| `MUESTRA_PATH` | 400 | finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?) |
 | `MUESTRA_REQUIRED` | 400 | finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos} (detail: ui_files, hint) |
 | `MUESTRA_SELECTOR` | 400 | finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint) |
 | `OWNER_QUESTION_TECHNICAL` | 400 | ask: the question names a command, an env variable, a branch or a check number; the owner is not a programmer. A technical blocker goes to whoever runs Plania (detail: terms, operator_card, hint) |
@@ -957,6 +958,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `VERIFY_FAILED` | 409 | finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again |
 | `WALK_CLOSED` | 409 | the walk is no longer recording (detail: state saved or discarded): events and «Así está bien» apply to a walk being recorded |
 | `WALK_EMPTY` | 409 | «Así está bien» on a walk with no steps: nothing was done in the preview yet |
+| `WORKSPACE_MISSING` | 409 | finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again |
 | `WORLD_OFF` | 409 | the project does not run with the world on (settings.world.on, the owner's setting); behaviours, scenarios and world copies are not used there |
 | `WORLD_UNAVAILABLE` | 409 | the change's copy could not be served, or its versions could not be read (detail: reason: no_branch, no_repo, no_capture, versions_unknown, world_busy (another change holds the machine's one world copy, held_by), machine_short (free_mb, min_free_mb), copy_failed (error), template_invalid; hint) |
 <!-- errors:end -->
