@@ -30,7 +30,8 @@ import type { RunBriefDeps } from "../brief/pipeline.js";
 import { ownerEs, ownerName } from "../owner.js";
 import { screenLocale } from "../locale.js";
 import { defineWords, say } from "../words.js";
-import { ST } from "../state/status.js";
+import { CLOSED, ST } from "../state/status.js";
+import { orderSteps } from "../mcp/order-steps.js";
 
 // PLA-I2-10: Asistente's brief, findings, question and acceptance lines, in the install's language; the Spanish is
 // unchanged.
@@ -346,6 +347,11 @@ export async function routineAccept(db: Db, now: Date): Promise<number> {
   for (const r of rows.rows) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, r.owner)).limit(1);
     if (!owner || roleOf(owner) !== "product-owner") continue;
+    // PLA-I87-25: a request the PO split into steps waits on them, as the board (PLA-270) and the watchdog (PLA-I87-14)
+    // read it. In a real run Asistente closed one while its code step had failed QA and sat on the owner's card: the
+    // request read done before its change was accepted. closeOrderIfLanded closes it once every step landed.
+    const [full] = await db.select().from(tasks).where(eq(tasks.id, r.id)).limit(1);
+    if (full && (await orderSteps(db, full)).some((s) => !(CLOSED as readonly string[]).includes(s.status))) continue;
     try {
       await setTask(db, { project: r.project, key: r.key, status: ST.done, version: r.version, note: say(ASISTENTE_WORDS).acceptedNote() } as never, actorCtx("jobs.asistente.accept"));
     } catch {

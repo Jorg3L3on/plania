@@ -216,6 +216,25 @@ test("I32-5 #2: a PO's ticket In review that Jorge asked for, with its checks do
   assert.ok((await asistente.buildBrief(db, new Date())).some((l) => l.includes(`Acepté 1 entregable de rutina: ${key}`)));
 });
 
+test("PLA-I87-25: Asistente leaves a request alone while a step it was split into is open, and accepts it once the step is closed", async () => {
+  const thread = await app.request("/api/threads/micasa/messages", { method: "POST", headers: jorge(), body: JSON.stringify({ body: "Cuenta las personas activas" }) });
+  const key = ((await thread.json()) as { created: { key: string } }).created.key;
+  await raw.query(`delete from agent_runs`);
+  await raw.query(`update tasks set status = 'In review', pr_url = null where key = $1`, [key]);
+  await raw.query(`update checks set done = true, done_at = now() where task_id = (select id from tasks where key = $1)`, [key]);
+  // The PO split it into a code step through a plan (proposal.order names the request, created the step).
+  const step = (await writes.createTask(db, { project: "micasa", title: "Contar activas", scope: "s", checks: ["c"], work_type: "code", status: "Ready", owner_agent: "taller-micasa" } as never, A)) as { key: string };
+  await raw.query(
+    `insert into thread_messages (thread_id, author_agent, author_role, body, proposal) select t.id, 'po-micasa', 'product-owner', 'Plan', $1::jsonb from threads t join projects p on p.id = t.project_id where p.slug = 'micasa' limit 1`,
+    [JSON.stringify({ kind: "plan", order: key, created: [step.key] })],
+  );
+  assert.equal(await asistente.routineAccept(db, new Date()), 0, "not while its step is open");
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "In review");
+  await raw.query(`update tasks set status = 'Done' where key = $1`, [step.key]);
+  assert.equal(await asistente.routineAccept(db, new Date()), 1, "accepted once its step is closed");
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "Done");
+});
+
 test("I32-5: an idle PO with a goal is woken to propose ideas, at most once a week", async () => {
   await raw.query(`update tasks set status = 'Done' where owner_agent in (select id from agents where slug in ('po-micasa', 'po-mianovia')) and status not in ('Done')`);
   await raw.query(`update projects set runs_paused = true where slug = 'micasa'`);
