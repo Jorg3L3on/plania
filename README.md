@@ -747,6 +747,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `CAMINO_CHANGE_INVALID` | 400 | camino: a change in the set does not fit (detail: field, reason): an unknown config key, an integration branch equal to the published one, a folder that is not a clone of the repo, deleting a role branch, a protected or malformed start branch |
 | `CAMINO_KEY_INVALID` | 400 | camino: the pasted key has spaces, quotes or a label in it, or is shorter than 8 characters; nothing was saved |
 | `CAMINO_KEY_REJECTED` | 400 | camino: the service refused the key on its read-only test; nothing was saved (detail: status, message: the service's own words) |
+| `CAMINO_NEON_ORG_MISSING` | 400 | camino: Neon accepted the key but asks for an organization (org_id) and Plania could not find one the key opens; nothing was saved (detail: status, message: Neon's own words) |
 | `CAMINO_PROVIDER_UNKNOWN` | 400 | camino: no key can be saved for that service; it is Detected or Manual, or not a service Camino knows (detail: provider) |
 | `CLIP_INVALID` | 400 | record_clip: the clip is not one the owner could watch (detail: reason, frame, hint): no frames, more than 60, a frame missing its old or new side or not a PNG in the change's video folder, a side over 3 MB, a timing outside 100-10000 ms, 30 seconds or more in all, the same picture on both sides in every frame, or the project's world on real data |
 | `CONNECTION_INVALID` | 400 | a connection field is wrong: a key name (A-Z, digits, _, not one of Plania's own variables), a write tool the entry does not have, a reason of 3-600 characters, or a custom server that is not an npm package at an exact version (detail: field) |
@@ -881,6 +882,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `CAMINO_GITHUB_REFUSED` | 409 | camino: GitHub refused a change; the ones before it stay applied and the rest did not run (detail: step, status, message) |
 | `CAMINO_KEY_STORE` | 409 | camino: the keychain (or the 0600 file) did not take the key; nothing else changed |
 | `CAMINO_NEEDS_APPROVAL` | 409 | Publicar: a migration the release carries destroys or reshapes data and the owner has not approved that exact file (detail: files [{path, sha256, statements}]) |
+| `CAMINO_NEON_ORG_CHOICE` | 409 | camino: the Neon key opens more than one organization; nothing was saved until the owner picks one (detail: orgs [{id, name}]); send the key again with org |
 | `CAMINO_NO_GITHUB` | 409 | camino: the change needs GitHub and the project has no repository or no token (detail: repo, token) |
 | `CAMINO_RULE_BLOCKS` | 409 | Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks) |
 | `CAMINO_SQL_REVIEW` | 409 | Publicar: squawk found errors in a migration the release carries, and the production environment asks for the SQL review (detail: files [{path, issues}]) |

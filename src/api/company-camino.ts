@@ -80,10 +80,11 @@ caminoRoutes.post("/projects/:slug/camino/recheck", async (c) => {
 });
 
 caminoRoutes.put("/projects/:slug/camino/keys/:provider", async (c) => {
-  const input = await json(c, z.object({ value: z.string().min(1).max(700) }).strict());
+  // PLA-I89-1: org is the Neon organization the owner picked on the card, when the key opens several.
+  const input = await json(c, z.object({ value: z.string().min(1).max(700), org: z.string().min(1).max(200).optional() }).strict());
   if (input instanceof Response) return input;
   try {
-    return c.json(await withDb((db) => saveKey(db, c.req.param("slug"), c.req.param("provider"), input.value)));
+    return c.json(await withDb((db) => saveKey(db, c.req.param("slug"), c.req.param("provider"), input.value, caminoDeps, input.org ?? null)));
   } catch (e) {
     return fail(c, e);
   }
@@ -185,7 +186,9 @@ caminoRoutes.post("/projects/:slug/camino/providers/:provider/list", async (c) =
         const p = await findProject(db, c.req.param("slug"));
         const provider = c.req.param("provider") as ProviderId;
         if (!(PROVIDERS as readonly string[]).includes(provider)) throw new ToolError("CAMINO_PROVIDER_UNKNOWN", { provider });
-        return listFor(p, provider, caminoDeps.fetch, { project: input.project, gh: provider === "github_releases" ? await githubFor(p) : null });
+        // PLA-I89-1: Neon's project list runs in the organization saved with the connection.
+        const org = provider === "neon" ? ((await caminoRow(db, p.id)).config.connections?.neon?.org?.id ?? null) : null;
+        return listFor(p, provider, caminoDeps.fetch, { project: input.project, gh: provider === "github_releases" ? await githubFor(p) : null, org });
       }),
     );
   } catch (e) {

@@ -35,6 +35,8 @@ export type ConnMeta = {
   expires_at?: string | null;
   last_used_at?: string | null;
   test?: { ok: boolean; at: string; message: string; account?: string | null; scopes?: string[] | null };
+  /** PLA-I89-1: the Neon organization the key works in (its id is passed as org_id on every project list); never the key. */
+  org?: { id: string; name: string } | null;
 };
 
 export type PublishModel = "trunk" | "integ" | "tags";
