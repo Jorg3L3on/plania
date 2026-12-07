@@ -103,7 +103,7 @@ function runnerFakes() {
   return { deps, spawned };
 }
 let rf = runnerFakes();
-const qaDeps = () => ({ exec, git, env: rf.deps.env, appEnv: () => new Map<string, string>(), worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
+const qaDeps = () => ({ exec, git, env: rf.deps.env, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
 
 const pid = async (slug: string) => (await raw.query(`select id from projects where slug = $1`, [slug])).rows[0].id as string;
 const lane = async (key: string) => (await raw.query(`select * from qa_lanes where task_key = $1 order by created_at desc limit 1`, [key])).rows[0];

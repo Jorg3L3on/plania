@@ -67,7 +67,7 @@ import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
 import { verifyListOf } from "./build-step.js";
-import { keepErrorLines, workspaceEnvExtra } from "./verify.js";
+import { ciGreenAtHead, inHeavyLane, keepErrorLines, retryStep, workspaceEnvExtra } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
@@ -210,6 +210,8 @@ export type QaDeps = {
   freePort?: () => Promise<number>;
   // PLA-I87-18: whether El Probador has a pass in flight for the project (its lane by default).
   probadorBusy?: (slug: string) => boolean;
+  // PLA-I87-27: the machine's load per core, for the one more try (os.loadavg by default).
+  load?: () => number;
   readLog?: (path: string) => string | null;
   // PLA-I87-23: the app's env values (its own env files on this machine), as the builder's finish verify reads them.
   appEnv?: () => Map<string, string>;
@@ -676,29 +678,50 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   }
   const extra = workspaceEnvExtra(cwd, app);
   const known = Object.values(extra);
+  // PLA-I87-27: QA's list runs in the heavy lane like the builder's finish verify (never two verify lists at once in this
+  // server), and a failed step gets the same one more try when the machine was overloaded or the commit's CI is green.
+  // In a real run QA failed a delivery on one unrelated test that timed out under load, with CI green on that commit.
+  const ciGreen = await ciGreenAtHead(db, t, head).catch(() => false);
   // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
-  for (const v of verifyListOf(p, cwd)) {
-    const started = Date.now();
-    // PLA-I87-13: the install step waits for the delivery copy's install of the same project, and a failed install is
-    // Plania's problem (the machine, the network, the cache): the lane ends saying so, and the steps after it are not
-    // counted as the delivery's failures.
-    const install = isInstallStep(v);
-    const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
-    const r = install ? await withInstallLock(p.slug, run) : await run();
-    if (install && r.code !== 0) return endLane(db, lane, "error", say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`, 15, known).split("\n").slice(-1)[0] ?? ""));
-    const output = `${r.stdout}\n${r.stderr}`;
-    const counts = parseCounts(output);
-    verify.push({
-      name: v.name,
-      command: v.command,
-      exit_code: r.code,
-      ok: r.code === 0 && (counts.fail ?? 0) === 0,
-      pass: counts.pass,
-      fail: counts.fail,
-      duration_s: Math.round((Date.now() - started) / 1000),
-      tail: tailOf(output, 15, known),
-    });
-  }
+  const ended = await inHeavyLane(async (): Promise<string | null> => {
+    for (const v of verifyListOf(p, cwd)) {
+      // PLA-I87-13: the install step waits for the delivery copy's install of the same project, and a failed install is
+      // Plania's problem (the machine, the network, the cache): the lane ends saying so, and the steps after it are not
+      // counted as the delivery's failures.
+      const install = isInstallStep(v);
+      const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
+      if (install) {
+        const started = Date.now();
+        const r = await withInstallLock(p.slug, run);
+        if (r.code !== 0) return say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`, 15, known).split("\n").slice(-1)[0] ?? "");
+        const output = `${r.stdout}\n${r.stderr}`;
+        const counts = parseCounts(output);
+        verify.push({ name: v.name, command: v.command, exit_code: r.code, ok: true, pass: counts.pass, fail: counts.fail, duration_s: Math.round((Date.now() - started) / 1000), tail: tailOf(output, 15, known) });
+        continue;
+      }
+      const step = await retryStep(run, {
+        load: deps.load,
+        ciGreen,
+        tail: (o) => tailOf(o, 15, known),
+        okOf: (code, o) => code === 0 && (parseCounts(o).fail ?? 0) === 0,
+      });
+      const counts = parseCounts(step.output);
+      verify.push({
+        name: v.name,
+        command: v.command,
+        exit_code: step.exit_code,
+        ok: step.ok,
+        pass: counts.pass,
+        fail: counts.fail,
+        duration_s: step.duration_s,
+        tail: step.tail,
+        ...(step.attempts ? { attempts: step.attempts } : {}),
+        ...(step.flaky ? { flaky: true } : {}),
+      });
+    }
+    return null;
+  });
+  if (ended) return endLane(db, lane, "error", ended);
 
   let capture: QaCapture | null = null;
   const cs = p.settings.capture;

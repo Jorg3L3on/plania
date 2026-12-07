@@ -50,7 +50,7 @@ function png(width: number, height: number, tag = ""): Buffer {
 
 const BASE = "http://localhost:3999";
 // PLA-166: hydrateAfter: how many readiness checks the login form fails before React attaches; a submit before that is lost.
-type Fake = { logins: string[]; shots: string[]; broken: Set<string>; closed: number; hydrateAfter?: number; checks?: number; dropFirstSubmit?: boolean };
+type Fake = { logins: string[]; shots: string[]; broken: Set<string>; closed: number; hydrateAfter?: number; checks?: number; dropFirstSubmit?: boolean; noFieldsFor?: number };
 // A browser over a pretend app: /panel/** wants the login; /panel lists one ficha at /panel/novias/n1.
 function fakeBrowser(state: Fake, password: () => string | null): () => Promise<Browser> {
   return async () => {
@@ -73,6 +73,12 @@ function fakeBrowser(state: Fake, password: () => string | null): () => Promise<
           if (js.includes("__planiaFormReady")) {
             state.checks = (state.checks ?? 0) + 1;
             return (state.checks > (state.hydrateAfter ?? 0)) as T;
+          }
+          if (js.includes("requestSubmit") && (state.noFieldsFor ?? 0) > 0) {
+            // PLA-I87-26: a dev server still compiling the login page: no fields yet.
+            state.noFieldsFor! -= 1;
+            state.logins.push("nofields");
+            return "missing" as T;
           }
           if (js.includes("requestSubmit") && (state.checks ?? 0) <= (state.hydrateAfter ?? 0)) {
             state.logins.push("lost");
@@ -306,6 +312,21 @@ describe("capture run (fake browser)", () => {
     const r = await runCapture(db, { project: "zigzag", checkout, pages: ["panel"], actor }, { ...deps(), launch: fakeBrowser(fake, () => lastPassword), loginWaitMs: 600 });
     assert.equal(r.failed, 0, JSON.stringify(r.stills));
     assert.deepEqual(fake.logins, ["slow", "asesora@example.com"]);
+  });
+
+  test("PLA-I87-26: a login page with no fields yet is loaded once more and the pass goes on signed in; twice is the error", async () => {
+    fake.logins.length = 0;
+    fake.noFieldsFor = 1;
+    const r = await runCapture(db, { project: "zigzag", checkout, pages: ["panel"], actor }, { ...deps(), launch: fakeBrowser(fake, () => lastPassword), loginWaitMs: 600 });
+    assert.equal(r.failed, 0, JSON.stringify(r.stills));
+    assert.deepEqual(fake.logins, ["nofields", "asesora@example.com"]);
+    fake.logins.length = 0;
+    fake.noFieldsFor = 2;
+    const twice = await runCapture(db, { project: "zigzag", checkout, pages: ["panel"], actor }, { ...deps(), launch: fakeBrowser(fake, () => lastPassword), loginWaitMs: 600 });
+    fake.noFieldsFor = 0;
+    assert.equal(twice.ok, 0);
+    assert.ok(twice.stills.every((s: Json) => /no tiene los campos/.test(s.error)), JSON.stringify(twice.stills));
+    assert.deepEqual(fake.logins, ["nofields", "nofields"], "tried twice, no more");
   });
 
   test("a wrong password is not a session: the page that asks to log in again is an error, never a still of the login", async () => {

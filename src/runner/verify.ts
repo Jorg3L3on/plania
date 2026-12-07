@@ -7,7 +7,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { cpus, hostname, loadavg } from "node:os";
 import path from "node:path";
 import { checkoutEnv, shellExec, type Exec } from "../captures/run.js";
-import type { Project, Task } from "../db/schema.js";
+import { desc, sql } from "drizzle-orm";
+import type { Db } from "../db/client.js";
+import { pullRequests, type Project, type Task } from "../db/schema.js";
 import { verifyListOf, type ReadFile } from "./build-step.js";
 import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { ENV_FILES, parseEnv } from "../maquinas/env.js";
@@ -148,30 +150,12 @@ export async function runVerifyList(cwd: string, items: VerifyItem[], exec: Exec
   return inHeavyLane(async () => {
     const out: VerifyOutcome[] = [];
     for (const v of items) {
-      const once = async () => {
-        const started = Date.now();
-        const l0 = load();
-        const r = await exec(v.command, { cwd, timeoutMs: Math.min(v.timeout_minutes ?? 10, MAX_MINUTES) * 60_000, env: checkoutEnv(opts.env ?? {}) });
-        const ok = r.code === 0;
-        return { ok, code: r.code, s: Math.round((Date.now() - started) / 1000), load: Math.max(l0, load()), tail: ok ? "" : tailOf(`${r.stdout}\n${r.stderr}`, known) };
-      };
-      const first = await once();
-      let row: VerifyOutcome = { name: v.name, command: v.command, ok: first.ok, exit_code: first.code, duration_s: first.s, tail: first.tail, load: round2(first.load) };
-      if (!first.ok && (first.load >= HEAVY_LOAD || opts.ciGreen)) {
-        const second = await once();
-        const flaky = !second.ok && !!opts.ciGreen && !sameFailures(first.tail, second.tail);
-        row = {
-          ...row,
-          ok: second.ok || flaky,
-          exit_code: second.code,
-          duration_s: first.s + second.s,
-          tail: second.tail,
-          attempts: 2,
-          load: round2(Math.max(first.load, second.load)),
-          ...(second.ok || first.tail === second.tail ? {} : { first_tail: first.tail }),
-          ...(flaky ? { flaky: true } : {}),
-        };
-      }
+      const step = await retryStep(
+        () => exec(v.command, { cwd, timeoutMs: Math.min(v.timeout_minutes ?? 10, MAX_MINUTES) * 60_000, env: checkoutEnv(opts.env ?? {}) }),
+        { load, ciGreen: opts.ciGreen, tail: (o, ok) => (ok ? "" : tailOf(o, known)) },
+      );
+      const { output: _output, ...rest } = step;
+      const row: VerifyOutcome = { name: v.name, command: v.command, ...rest };
       out.push(row);
       if (!row.ok) break;
     }
@@ -179,6 +163,57 @@ export async function runVerifyList(cwd: string, items: VerifyItem[], exec: Exec
   });
 }
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// PLA-200's one more try, shared by the builder's finish verify and QA's lane (PLA-I87-27): a failed step runs once
+// more when the machine was overloaded around it or the same commit's CI is green; a pass the second time counts
+// (attempts 2), and two different failures with green CI are flaky (ok, flaky set). output is the last attempt's.
+export type StepRun = { code: number | null; stdout: string; stderr: string };
+export type StepOutcome = { ok: boolean; exit_code: number | null; duration_s: number; tail: string; load: number; attempts?: number; first_tail?: string; flaky?: boolean; output: string };
+export async function retryStep(
+  run: () => Promise<StepRun>,
+  opts: { load?: LoadFn; ciGreen?: boolean; tail: (output: string, ok: boolean) => string; okOf?: (code: number | null, output: string) => boolean },
+): Promise<StepOutcome> {
+  const load = opts.load ?? loadPerCore;
+  const okOf = opts.okOf ?? ((code: number | null) => code === 0);
+  const once = async () => {
+    const started = Date.now();
+    const l0 = load();
+    const r = await run();
+    const output = `${r.stdout}\n${r.stderr}`;
+    const ok = okOf(r.code, output);
+    return { ok, code: r.code, s: Math.round((Date.now() - started) / 1000), load: Math.max(l0, load()), tail: opts.tail(output, ok), output };
+  };
+  const first = await once();
+  const row: StepOutcome = { ok: first.ok, exit_code: first.code, duration_s: first.s, tail: first.tail, load: round2(first.load), output: first.output };
+  if (first.ok || !(first.load >= HEAVY_LOAD || opts.ciGreen)) return row;
+  const second = await once();
+  const flaky = !second.ok && !!opts.ciGreen && !sameFailures(first.tail, second.tail);
+  return {
+    ...row,
+    ok: second.ok || flaky,
+    exit_code: second.code,
+    duration_s: first.s + second.s,
+    tail: second.tail,
+    attempts: 2,
+    load: round2(Math.max(first.load, second.load)),
+    output: second.output,
+    ...(second.ok || first.tail === second.tail ? {} : { first_tail: first.tail }),
+    ...(flaky ? { flaky: true } : {}),
+  };
+}
+
+// PLA-200: whether GitHub's CI passed on this exact commit of the ticket's open PR. PLA-I87-27: QA reads it too.
+export async function ciGreenAtHead(db: Db, t: { id: string; prUrl: string | null }, sha: string, prUrl?: string): Promise<boolean> {
+  if (!sha) return false;
+  const url = prUrl?.trim() || t.prUrl || "";
+  const [row] = await db
+    .select({ ci: pullRequests.ciState, head: pullRequests.headSha })
+    .from(pullRequests)
+    .where(sql`(${pullRequests.taskId} = ${t.id} or ${pullRequests.url} = ${url}) and ${pullRequests.state} = 'open'`)
+    .orderBy(desc(pullRequests.updatedAt))
+    .limit(1);
+  return !!row && row.ci === "success" && row.head === sha;
+}
 
 export type VerifyPlan = { run: true; cwd: string; items: VerifyItem[] } | { run: false; warning?: string };
 

@@ -124,7 +124,7 @@ function runnerFakes() {
   return { deps, spawned };
 }
 let rf = runnerFakes();
-const qaDeps = () => ({ exec, git, env: rf.deps.env, appEnv: () => new Map<string, string>(), worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
+const qaDeps = () => ({ exec, git, env: rf.deps.env, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
 
 const pid = async (slug: string) => (await raw.query(`select id from projects where slug = $1`, [slug])).rows[0].id as string;
 const lane = async (key: string) => (await raw.query(`select * from qa_lanes where task_key = $1 order by created_at desc limit 1`, [key])).rows[0];
@@ -740,4 +740,69 @@ test("PLA-I87-23: QA's checks get the app's env for names the checkout lacks, an
   } finally {
     verifyOut = {};
   }
+});
+
+test("PLA-I87-27: a failed QA step is tried once more when the commit's CI is green or the machine is loaded; never otherwise", async () => {
+  // Which commands the lane runs, from a plain pass.
+  const probe = await newTicket("Lista de QA");
+  await deliver(probe, SHA1, 45);
+  const before = execCalls.length;
+  await tickWith({});
+  const cmds = execCalls.slice(before).map((c) => c.command);
+  const target = cmds[cmds.length - 1]!;
+  // A step that fails once, then passes.
+  const flakyExec = () => {
+    let failed = false;
+    return async (command: string, opts: { cwd: string; env?: NodeJS.ProcessEnv }) => {
+      execCalls.push({ command, cwd: opts.cwd, env: opts.env });
+      if (command === target && !failed) {
+        failed = true;
+        return { code: 1, stdout: "Error: Exceeded timeout of 5000 ms for a test.\n", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    };
+  };
+  const rowOf = async (key: string) => ((await lane(key)).verify as Json[]).find((v) => v.command === target)!;
+
+  // CI green on this exact commit: tried again, the pass counts.
+  const green = await newTicket("CI en verde");
+  await deliver(green, SHA2, 46);
+  await raw.query(`update pull_requests set ci_state = 'success' where task_id = (select id from tasks where key = $1)`, [green]);
+  await tickWith({ exec: flakyExec() });
+  const g = await rowOf(green);
+  assert.equal(g.ok, true, JSON.stringify(g));
+  assert.equal(g.attempts, 2);
+
+  // The machine loaded around the step: tried again too.
+  const loaded = await newTicket("Máquina cargada");
+  await deliver(loaded, SHA1, 47);
+  await tickWith({ exec: flakyExec(), load: () => 3 });
+  const l = await rowOf(loaded);
+  assert.equal(l.ok, true);
+  assert.equal(l.attempts, 2);
+
+  // Neither: the failure stands, tried once.
+  const plain = await newTicket("Sin motivo para repetir");
+  await deliver(plain, SHA2, 48);
+  await tickWith({ exec: flakyExec() });
+  const p = await rowOf(plain);
+  assert.equal(p.ok, false);
+  assert.equal(p.attempts, undefined);
+  assert.match(p.tail, /Exceeded timeout/);
+});
+
+test("PLA-I87-27: QA's verify list waits while another verify list holds the heavy lane", async () => {
+  const { inHeavyLane } = await import("../src/runner/verify.js");
+  let release!: () => void;
+  const held = inHeavyLane(() => new Promise<void>((r) => (release = r)));
+  const key = await newTicket("Espera el carril pesado");
+  await deliver(key, SHA1, 49);
+  const before = execCalls.length;
+  await qa.sweepQa(db, new Date(), qaDeps());
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(execCalls.length, before, "no verify step ran while the lane was held");
+  release();
+  await held;
+  await qa.waitForQa();
+  assert.ok(execCalls.length > before, "it ran once the lane was free");
 });

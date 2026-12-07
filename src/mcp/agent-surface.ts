@@ -1,11 +1,11 @@
 import { ST } from "../state/status.js";
 import type { Db } from "../db/client.js";
-import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { agents, checks, events, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
 import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
-import { failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
+import { ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
 import type { Exec } from "../captures/run.js";
 import { getContext } from "./context.js";
 import { addResultInTx, type AddResultInput } from "./evidence.js";
@@ -88,17 +88,6 @@ type Verified = { name: string; ok: boolean; duration_s: number; attempts?: numb
 async function headOf(cwd: string, git: GitFn): Promise<string> {
   const head = await git(["rev-parse", "HEAD"], cwd).catch(() => null);
   return head && head.code === 0 ? head.stdout.trim() : "";
-}
-async function ciGreenAtHead(db: Db, t: { id: string; prUrl: string | null }, sha: string, prUrl: string | undefined): Promise<boolean> {
-  if (!sha) return false;
-  const url = prUrl?.trim() || t.prUrl || "";
-  const [row] = await db
-    .select({ ci: pullRequests.ciState, head: pullRequests.headSha })
-    .from(pullRequests)
-    .where(sql`(${pullRequests.taskId} = ${t.id} or ${pullRequests.url} = ${url}) and ${pullRequests.state} = 'open'`)
-    .orderBy(desc(pullRequests.updatedAt))
-    .limit(1);
-  return !!row && row.ci === "success" && row.head === sha;
 }
 
 // AUDIT-1: the project's checks, run in the ticket's workspace before the delivery is accepted. A failing one refuses
