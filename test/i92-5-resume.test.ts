@@ -13,6 +13,15 @@ import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
 import { desired, RESUME_GRACE_MS, UNTOUCHED_IDEA_DELAY_MS, type LoopState, type LQuestion, type LRun, type LTask } from "../src/runner/loop/model.js";
 import { resetTestDb, useTestEnv } from "./helpers.js";
+// PLA-I92-5: set up before the first test() so the database tests register under --test-force-exit.
+useTestEnv();
+process.env.PLANIA_EVENT_WAKES = "1";
+const { makeDb } = await import("../src/db/client.js");
+const { agentRuns, agents, docs, events, planReadings, projects, questions, runnerSettings, tasks } = await import("../src/db/schema.js");
+const { loopPass, loopSettled } = await import("../src/runner/loop/act.js");
+const { createPoIdea } = await import("../src/api/company-pedidos.js");
+const { deliverStage } = await import("../src/mcp/stage-docs.js");
+const runner = await import("../src/runner/runner.js");
 
 // ---- the pure rules
 
@@ -138,14 +147,6 @@ test("PLA-I92-5 #3 (rule): an old idea the owner has not touched since the pause
 
 // ---- against Postgres
 
-useTestEnv();
-process.env.PLANIA_EVENT_WAKES = "1";
-const { makeDb } = await import("../src/db/client.js");
-const { agentRuns, agents, docs, events, planReadings, projects, questions, runnerSettings, tasks } = await import("../src/db/schema.js");
-const { loopPass, loopSettled } = await import("../src/runner/loop/act.js");
-const { createPoIdea } = await import("../src/api/company-pedidos.js");
-const { deliverStage } = await import("../src/mcp/stage-docs.js");
-const runner = await import("../src/runner/runner.js");
 
 type Json = Record<string, any>;
 let raw: pg.Client;
