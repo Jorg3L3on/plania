@@ -31,12 +31,16 @@ test("PLA-I92-6 #1: sysctl's swap and pressure are read; heavy swap or critical 
   assert.equal(parsePressure("1"), "normal");
   assert.equal(parsePressure("x"), null);
 
-  assert.equal(overloadOf({ swapUsedMb: 5530, swapTotalMb: 6144 })?.reason, "swap", "90 % of 6 GB");
-  assert.equal(overloadOf({ swapUsedMb: 3000, swapTotalMb: 6144 }), null, "half is not heavy");
-  assert.equal(overloadOf({ swapUsedMb: 900, swapTotalMb: 1000 }), null, "under a GB of swap in all says nothing");
+  assert.equal(overloadOf({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "warn" })?.reason, "swap", "90 % of 6 GB under pressure warn");
+  assert.equal(overloadOf({ swapUsedMb: 3000, swapTotalMb: 6144, pressure: "warn" }), null, "half is not heavy");
+  assert.equal(overloadOf({ swapUsedMb: 900, swapTotalMb: 1000, pressure: "warn" }), null, "under a GB of swap in all says nothing");
   assert.equal(overloadOf({ pressure: "critical" })?.reason, "pressure");
   assert.equal(overloadOf({ pressure: "warn", swapUsedMb: 100, swapTotalMb: 2048 }), null);
-  assert.equal(overloadOf({ swapUsedMb: 3500, swapTotalMb: 6144 }, 50)?.reason, "swap", "the limit is a setting");
+  assert.equal(overloadOf({ swapUsedMb: 3500, swapTotalMb: 6144, pressure: "warn" }, 50)?.reason, "swap", "the limit is a setting");
+  // PLA-I92-6 (review): macOS keeps swap allocated after a spike: heavy swap alone, with free memory, is no overload.
+  assert.equal(overloadOf({ swapUsedMb: 5530, swapTotalMb: 6144 }), null, "swap alone, nothing else read");
+  assert.equal(overloadOf({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "normal", freeMb: 4000 }, 80, 1500), null, "swap alone with plenty free");
+  assert.equal(overloadOf({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "normal", freeMb: 1700 }, 80, 1500)?.reason, "swap", "swap with low free memory");
   assert.equal(maxSwapPctOf({ PLANIA_MAX_SWAP_PCT: "60" }), 60);
   assert.equal(maxSwapPctOf({ PLANIA_MAX_SWAP_PCT: "nope" }), DEFAULT_MAX_SWAP_PCT);
 
@@ -53,8 +57,10 @@ test("PLA-I92-6 #1: memoryLoad reads vm.swapusage and the pressure level on macO
   assert.deepEqual(await memoryLoad(read, "darwin"), { swapUsedMb: 5530.25, swapTotalMb: 6144, pressure: "critical" });
   assert.deepEqual(asked.sort(), ["kern.memorystatus_vm_pressure_level", "vm.swapusage"]);
   assert.deepEqual(await memoryLoad(read, "linux"), {});
-  const load = await machineLoadNow({}, async () => ({ swapUsedMb: 5530, swapTotalMb: 6144 }));
+  const load = await machineLoadNow({}, async () => ({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "warn" }));
   assert.equal(load.overload?.reason, "swap");
+  assert.equal((await machineLoadNow({}, async () => ({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "normal", freeMb: 4000 }))).overload, null, "PLA-I92-6 (review): leftover swap with free memory is not slow");
+  assert.equal((await machineLoadNow({}, async () => ({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "normal", freeMb: 800 }))).overload?.reason, "swap");
 });
 
 test("PLA-I92-6 #1: the queue's words say the machine is slow, not short of memory or disk", () => {
@@ -237,7 +243,7 @@ const heldOf = async (id: string) => (await db().select().from(agentRuns).where(
 test("PLA-I92-6 #1: with a run live, heavy swap holds a new run (machine, overload swap); with room it starts", async () => {
   await liveRun();
   const r = await queueStep();
-  const out = await runner.admit(db(), new Date(), depsWith({ swapUsedMb: 5530, swapTotalMb: 6144 }) as never);
+  const out = await runner.admit(db(), new Date(), depsWith({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "warn" }) as never);
   assert.equal(out.started, 0);
   const held = await heldOf(r.id);
   assert.equal(held.status, "queued");
@@ -253,15 +259,23 @@ test("PLA-I92-6 #1: with a run live, heavy swap holds a new run (machine, overlo
   assert.equal(ok.started, 1, JSON.stringify([...ok.outcomes]));
 });
 
-test("PLA-I92-6 #1: memory pressure critical holds even the first run; swap alone with nothing live does not", async () => {
+test("PLA-I92-6 (review): memory pressure critical holds a new run while one is live, never the first; leftover swap with free memory holds nothing", async () => {
+  await liveRun();
   const r = await queueStep();
   const out = await runner.admit(db(), new Date(), depsWith({ pressure: "critical" }) as never);
   assert.equal(out.started, 0);
   assert.equal((await heldOf(r.id)).heldCode, "machine");
   assert.equal(((await heldOf(r.id)).heldDetail as Record<string, unknown>).overload, "pressure");
-  const first = await runner.admit(db(), new Date(), depsWith({ swapUsedMb: 5530, swapTotalMb: 6144 }) as never);
+  // Swap allocated from an old spike, pressure normal, plenty free: the second run starts.
+  const leftover = await runner.admit(db(), new Date(), depsWith({ swapUsedMb: 5530, swapTotalMb: 6144, pressure: "normal" }) as never);
   await runner.waitForAllRuns();
-  assert.equal(first.started, 1, "admission never holds the first run for swap alone (swap stays high long after the pressure)");
+  assert.equal(leftover.started, 1, JSON.stringify([...leftover.outcomes]));
+  // Nothing live: critical pressure does not hold the first run.
+  await raw.query(`delete from agent_runs`);
+  await queueStep();
+  const first = await runner.admit(db(), new Date(), depsWith({ pressure: "critical" }) as never);
+  await runner.waitForAllRuns();
+  assert.equal(first.started, 1, "admission never holds the first run");
 });
 
 test("PLA-I92-6 #1: Plomería's plumbing carries the machine's load", async () => {

@@ -844,10 +844,11 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         result.outcomes.set(run.id, { kind: "held", code: "machine", summary: "queued: a walk waits for memory" });
         continue;
       }
-      // PLA-I92-6: heavy swap use or memory pressure «critical» is a full machine: no new run while one is live here, and
-      // with pressure critical not even the first. The rest of the queue waits with it (the detail says why).
-      const over = overloadOf(machine, maxSwapPct);
-      if (over && (onWorker > 0 || over.reason === "pressure")) {
+      // PLA-I92-6: heavy swap use or memory pressure «critical» is a full machine: no new run while one is live here. The
+      // rest of the queue waits with it (the detail says why). PLA-I92-6 (review): never the first run, not even under
+      // critical pressure (admission never holds the first run); swap counts only with low free memory or pressure warn.
+      const over = overloadOf(machine, maxSwapPct, minFreeMb);
+      if (over && onWorker > 0) {
         await holdRest(n, "machine", { overload: over.reason, swap_used_mb: over.swap_used_mb, swap_total_mb: over.swap_total_mb, pressure: over.pressure, running: onWorker, capacity });
         break;
       }
