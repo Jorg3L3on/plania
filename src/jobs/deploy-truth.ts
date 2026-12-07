@@ -10,11 +10,13 @@
 //
 // One row per project in poll_state (source "deploy"); no migration.
 import { and, eq, sql } from "drizzle-orm";
+import type { CaminoKeyStore } from "../camino/keys.js";
 import { caminoRow } from "../camino/store.js";
 import { prodEnvOf } from "../camino/prod.js";
 import type { CaminoConfig } from "../camino/types.js";
 import type { Db } from "../db/client.js";
 import { pollState, type Project } from "../db/schema.js";
+import { vercelTokenOf } from "./deploy-host.js";
 import type { Fetch } from "./github.js";
 
 export type DeployState = "building" | "error" | "checking" | "live";
@@ -71,15 +73,33 @@ export async function deployHostOf(db: Db, p: Pick<Project, "id" | "settings">):
   return deployHostFrom(p, (await caminoRow(db, p.id)).config ?? {});
 }
 
+// PLA-I92-8 (review): a host Plania can read. Without a Vercel key only the GitHub poller's commit statuses
+// (pollHostStatuses) write the production commit, so a Fly or Railway host that posts none would hold every merged step
+// in Merged for good. A host counts as deploying only once it can be read: Vercel with its settings or a key, or any
+// host whose deploy answer was seen at least once. Otherwise the project keeps releasing by branch.
+export type DeployHostSight = { host: DeployHost | null; readable: boolean };
+export type DeploySightDeps = { env?: Record<string, string | undefined>; keys?: CaminoKeyStore };
+export async function deployHostSight(db: Db, p: Pick<Project, "id" | "settings"> & { slug?: string }, deps: DeploySightDeps = {}): Promise<DeployHostSight> {
+  const host = await deployHostOf(db, p);
+  if (!host) return { host: null, readable: false };
+  if (host.provider === "vercel") {
+    if (p.settings.vercel?.project_id) return { host, readable: true };
+    const key = p.slug ? await vercelTokenOf({ slug: p.slug }, p.settings.vercel ?? {}, deps).catch(() => null) : null;
+    if (key) return { host, readable: true };
+  }
+  return { host, readable: !!(await readDeployTruth(db, p.id)) };
+}
+
 /** PLA-207: the project releases by branch now: release_on says so, or it may and neither a deploy for its release env
  * nor any host answer was ever seen (PLA-170: once a host spoke, the branch alone no longer counts). The release rule
  * (jobs/github.ts releaseMerged) and a merged step's turn (state/turn-facts.ts) read this one answer. */
-export async function releasesByBranch(db: Db, p: Pick<Project, "id" | "settings">): Promise<boolean> {
+export async function releasesByBranch(db: Db, p: Pick<Project, "id" | "settings"> & { slug?: string }, deps: DeploySightDeps = {}): Promise<boolean> {
   if (p.settings.release_on === "branch") return true;
   if (!mayReleaseByBranch(p)) return false;
   // PLA-I92-8: a host set on Despliegue's production environment deploys it, even before its first deploy was read:
-  // Publicar said «no se despliega» on a project whose Vercel server deployed the merge 1.5 min later.
-  if (await deployHostOf(db, p)) return false;
+  // Publicar said «no se despliega» on a project whose Vercel server deployed the merge 1.5 min later. Only a host
+  // Plania can read counts (deployHostSight): one it can never see would hold the release in Merged for good.
+  if ((await deployHostSight(db, p, deps)).readable) return false;
   const env = p.settings.release_target ?? "prod";
   const [state] = await db.execute<{ commit: string | null }>(sql`select commit from env_states where project_id = ${p.id} and env = ${env}`).then((r) => r.rows);
   return !state?.commit && !(await readDeployTruth(db, p.id));
