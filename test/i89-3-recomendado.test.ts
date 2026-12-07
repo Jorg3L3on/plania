@@ -139,7 +139,10 @@ describe("«Usar lo recomendado» on GitHub (check 1)", () => {
   test("the screen's mirror says the same methods as the server, and reads GitHub to know what is still missing", () => {
     const integ = { model: "integ" as const, published: "main", integration: "sandbox" };
     const trunk = { model: "trunk" as const, published: "main", integration: null };
-    for (const [roles, from] of [[integ, "sandbox"], [trunk, null]] as const) {
+    // A release from the published branch into itself promotes nothing: squash only, no second branch (seen in the browser pass).
+    assert.equal(codigo.promotionFrom(trunk, "main"), null);
+    assert.deepEqual(codigo.mergeMethodsFor("main", trunk, true, "main"), ["squash"]);
+    for (const [roles, from] of [[integ, "sandbox"], [trunk, null], [trunk, "main"]] as const) {
       for (const b of ["main", "sandbox", "other"]) {
         assert.deepEqual(codigo.mergeMethodsFor(b, roles, true, from), serverMethods(b, { ...roles, branches: roles, merge: { squash: true } } as any, from ? { from } : null), `${roles.model} ${b}`);
       }

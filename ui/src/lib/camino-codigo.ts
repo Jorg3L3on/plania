@@ -317,9 +317,9 @@ export const roleOptions = (branches: GhBranch[]): string[] => branches.map((b) 
 // ---- PLA-I89-3: one commit per ticket PR, as GitHub holds it.
 
 /** The server's promotionFrom (src/camino/changes.ts): the branch Publicar merges into the published one. */
-export function promotionFrom(roles: { model: PublishModel; integration: string | null }, releaseFrom: string | null | undefined): string | null {
-  if (roles.model === "integ" && roles.integration) return roles.integration;
-  return releaseFrom ?? null;
+export function promotionFrom(roles: { model: PublishModel; integration: string | null; published?: string }, releaseFrom: string | null | undefined): string | null {
+  const from = roles.model === "integ" && roles.integration ? roles.integration : (releaseFrom ?? null);
+  return from && from !== roles.published ? from : null;
 }
 
 /** The server's mergeMethodsFor: how a PR into a branch may merge once ticket PRs squash (null: no limit). */

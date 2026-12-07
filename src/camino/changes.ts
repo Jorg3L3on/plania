@@ -125,9 +125,10 @@ const enc = (s: string) => s.split("/").map(encodeURIComponent).join("/");
 
 /** PLA-I89-3: the branch a promotion comes from (Publicar merges it into the published branch with a merge commit):
  * the integration branch in the integration model, else the release step's from when the project still has one. */
-export function promotionFrom(cfg: { model: string; branches: { integration: string | null } }, release: { from?: string } | null | undefined): string | null {
-  if (cfg.model === "integ" && cfg.branches.integration) return cfg.branches.integration;
-  return release?.from ?? null;
+export function promotionFrom(cfg: { model: string; branches: { integration: string | null; published?: string } }, release: { from?: string } | null | undefined): string | null {
+  const from = cfg.model === "integ" && cfg.branches.integration ? cfg.branches.integration : (release?.from ?? null);
+  // PLA-I89-3: a release from the published branch into itself (trunk, release main → main) promotes nothing.
+  return from && from !== cfg.branches.published ? from : null;
 }
 
 /** PLA-I89-3: how a pull request into a branch may merge (GitHub's allowed_merge_methods), once ticket PRs squash.
