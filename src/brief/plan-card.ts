@@ -88,6 +88,11 @@ async function closeMade(db: Db, l: Loaded, requestId: string, code: string, rea
     if (ini) for (const c of await db.select({ key: tasks.key }).from(tasks).where(and(eq(tasks.parentId, ini.id), eq(tasks.kind, "ticket")))) keys.add(c.key);
   }
   const order = [...keys, ...(made.initiative ? [made.initiative] : []), ...(withIdea && made.idea ? [made.idea] : [])];
+  // PLA-I88-21: dropping what an idea became drops the idea too, so an idea that stays (Cambiar forma) is unlinked first.
+  if (!withIdea && made.idea) {
+    const [idea] = await db.select({ key: tasks.key, status: tasks.status, version: tasks.version, promotedTo: tasks.promotedTo }).from(tasks).where(and(eq(tasks.projectId, l.project.id), eq(tasks.key, made.idea))).limit(1);
+    if (idea && !CLOSED.has(idea.status) && idea.promotedTo) await setTask(db, { project: l.project.slug, key: idea.key, promoted_to: null, version: idea.version } as never, ctxOf("reshape")).catch(() => undefined);
+  }
   const closed: string[] = [];
   const kept: string[] = [];
   for (const key of order) {
