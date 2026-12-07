@@ -11,7 +11,7 @@
 //                   first) and the ship call's progress, result and refusal words (POST …/release/ship).
 //   Meta            the goal and its date (the goal routes /ceo's dialog uses).
 // Esc and Cancelar close; focus starts inside and returns where it was.
-import { migrationLine, prodFixLink, prodWaits, publicarWords, publishRows } from "@/lib/publicar";
+import { deployAfterLine, deploySentence, elapsedClock, migrationLine, prodFixLink, prodWaits, productionHas, publicarWords, publishRows } from "@/lib/publicar";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshAfter } from "@/lib/refresco";
@@ -473,12 +473,34 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   }, [since]);
   const ship = useMutation({
     mutationFn: (opts: { skip_backup?: boolean } = {}) => api.shipRelease(p.slug, opts),
-    onMutate: () => setSince(Date.now()),
+    // PLA-I92-8: the clock starts from now; t was the sheet's last tick, before the click (it read «-1:-24»).
+    onMutate: () => {
+      const now = Date.now();
+      setSince(now);
+      setT(now);
+    },
     onSuccess: () => toast.success(w.publishedToast(p.title)),
     // PLA-I82-20 (guided test 4): right after publishing the screen still said «17 cambios listos para publicar».
     onSettled: () => void refreshAfter(client, "publicar", p.slug),
   });
   const r = (release ?? kept)?.release ?? null;
+  // PLA-I92-8: after publishing on a project a host deploys, the sheet watches production reach the merge commit
+  // (Despliegue's environment record, written by the deploy pollers) and says when it has.
+  const host = r?.deploy_host && !r.by_branch ? r.deploy_host : null;
+  const mergeSha = ship.isSuccess ? ship.data.merge_sha : null;
+  const prodRead = useQuery({
+    queryKey: ["publicar-deploy", p.slug, mergeSha],
+    queryFn: () => api.camino(p.slug),
+    enabled: !!host && !!mergeSha,
+    refetchInterval: (q) => (productionHas(mergeSha, q.state.data?.plania?.envs, r?.env ?? "prod") ? false : 5000),
+    retry: false,
+  });
+  const live = !!mergeSha && productionHas(mergeSha, prodRead.data?.plania?.envs, r?.env ?? "prod");
+  useEffect(() => {
+    if (!host || !mergeSha || live) return;
+    const id = window.setInterval(() => setT(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, [host, mergeSha, live]);
   // PLA-160 (F-35): an empty sheet asks GitHub once more (the server throttles it), then reads the plan again.
   const recheck = useQuery({
     queryKey: ["release-recheck", p.slug],
@@ -514,6 +536,8 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   const pw = publicarWords();
   const prodFix = prodFixLink(r);
   const done = ship.isSuccess ? ship.data : null;
+  const deploy = deploySentence(r);
+  const after = host && done && since !== null ? deployAfterLine(host, live, t - since) : null;
   // PLA-195: a held migration keeps Publicar waiting until every file is accepted; a broken one until it is fixed.
   const holdErr = ship.isError && ship.error instanceof ApiError ? ship.error : null;
   const held = !!holdErr && (holdErr.code === "CAMINO_SQL_REVIEW" || (holdErr.code === "CAMINO_NEEDS_APPROVAL" && holdFiles(holdErr.detail).some((f) => !accepted.has(f.path))));
@@ -527,9 +551,10 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
             {w.unreviewedLead(rows.unreviewed, n)}
           </p>
         )}
-        {r.by_branch && (
-          <p className="cor-text" data-publish-by-branch>
-            {pw.branch(r.into)}
+        {/* PLA-I92-8: the deploy sentence from the server's one rule (Despliegue's): a host deploys it, or nothing does. */}
+        {deploy && (
+          <p className="cor-text" data-publish-by-branch={deploy.kind === "branch" ? "" : undefined} data-publish-host={deploy.kind === "host" ? host!.provider : undefined}>
+            {deploy.text}
           </p>
         )}
       </div>
@@ -607,7 +632,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       )}
       {ship.isPending && since !== null && (
         <p className="cor-text" role="status" data-publish-working>
-          {w.publishingGithub} <span className="cor-mono">{`${Math.floor((t - since) / 60000)}:${String(Math.floor(((t - since) / 1000) % 60)).padStart(2, "0")}`}</span> {w.proposalOpens(r.from, r.into)}
+          {w.publishingGithub} <span className="cor-mono">{elapsedClock(t - since)}</span> {w.proposalOpens(r.from, r.into)}
         </p>
       )}
       {done && (
@@ -619,6 +644,11 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
           <a className="cor-inline" href={done.pr.url} target="_blank" rel="noreferrer">
             {w.seeGithub}
           </a>
+        </p>
+      )}
+      {after && (
+        <p className={`cor-state ${after.state === "live" ? "ok" : ""}`} role="status" data-publish-deploy={after.state}>
+          {after.text}
         </p>
       )}
       {ship.isError && ship.error instanceof ApiError && (ship.error.code === "CAMINO_NEEDS_APPROVAL" || ship.error.code === "CAMINO_SQL_REVIEW") ? (

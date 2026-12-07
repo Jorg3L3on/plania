@@ -44,6 +44,7 @@ test("PLA-I82-29: the plan, the decision, the ship result and Camino's read carr
   assert.match(read("src/api/company-decisions.ts"), /plan\.by_branch \? \{ by_branch: true \}/);
   assert.match(read("src/camino/store.ts"), /released_at: released\?\.at\.toISOString\(\) \?\? null/);
   const sheet = read("ui/src/components/corriente/hojas.tsx");
-  assert.match(sheet, /\{pw\.branch\(r\.into\)\}/);
+  // PLA-I92-8: the by-branch sentence now comes from deploySentence (which uses the same words).
+  assert.match(sheet, /deploySentence\(r\)/);
   assert.match(sheet, /done\.prod_migrations && !done\.by_branch/);
 });
