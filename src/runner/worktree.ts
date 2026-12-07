@@ -2,7 +2,7 @@
 // Never `claude -w`: it writes into <repo>/.claude/worktrees, which breaks the no-repo rule.
 // PLA-I29-5: the runner refuses main as the branch and any base other than sandbox.
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { PROTECTED_BRANCHES } from "./deny.js";
@@ -152,6 +152,9 @@ export async function ensureWorktree(
     const got = await git(["fetch", "origin", input.from], input.repo);
     if (got.code === 0) from = `origin/${input.from}`;
   }
+  // PLA-I92-2: a folder that vanished while git still lists it (prunable) made `worktree add` fail at the same path,
+  // and the QA lane ended with no word. That stale registration is pruned first.
+  await pruneStaleAt(input.repo, target, git);
   const args = exists
     ? ["worktree", "add", target, input.branch]
     : ["worktree", "add", "--no-track", target, "-b", input.branch, from];
@@ -161,6 +164,27 @@ export async function ensureWorktree(
   const check = checkBase(head.stdout.trim(), start, start);
   if (!check.ok) return check;
   return { ok: true, path: target, branch: input.branch, created: true };
+}
+
+/** PLA-I92-2: whether git lists `target` as a prunable worktree (its folder is gone), from `git worktree list --porcelain`.
+ *  git prints resolved paths (/private/var for /var on macOS), so both spellings are compared. */
+export function prunableAt(porcelain: string, target: string): boolean {
+  const want = new Set([path.resolve(target)]);
+  try {
+    want.add(path.join(realpathSync(path.dirname(target)), path.basename(target)));
+  } catch {
+    // the parent folder is gone too
+  }
+  for (const block of porcelain.split(/\n\s*\n/)) {
+    const lines = block.split("\n").map((l) => l.trim());
+    const at = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
+    if (at && want.has(path.resolve(at)) && lines.some((l) => l === "prunable" || l.startsWith("prunable "))) return true;
+  }
+  return false;
+}
+async function pruneStaleAt(repo: string, target: string, git: GitFn): Promise<void> {
+  const list = await git(["worktree", "list", "--porcelain"], repo).catch(() => null);
+  if (list?.code === 0 && prunableAt(list.stdout, target)) await git(["worktree", "prune"], repo).catch(() => null);
 }
 
 // PLA-66: a question (Preguntar) reads its own copy of the project, never the owner's checkout as it sits (that

@@ -87,7 +87,8 @@ export type EtapaFacts = {
   qa: {
     applies: boolean;
     // redelivered (PLA-I87-20): the builder delivered again after this lane opened; its verdict is not this delivery's.
-    lane: { status: string; returned: boolean; attempt: number; commit: string | null; createdAt: Date; startedAt: Date | null; endedAt: Date | null; redelivered?: boolean } | null;
+    // hold (PLA-I92-2): why a lane in error stopped, shown on the card in place of a bare «no pudo terminar».
+    lane: { status: string; returned: boolean; attempt: number; commit: string | null; createdAt: Date; startedAt: Date | null; endedAt: Date | null; redelivered?: boolean; hold?: string | null } | null;
   };
   // PLA-187: mergedAt, when the PR merged (optional: older callers and tests leave it out).
   pr: { state: string; ci: string | null; head: string | null; mergedAt?: Date | null } | null;
@@ -116,7 +117,7 @@ export const ETAPA_WORDS = defineWords({
     qaQueued: "En la cola de QA.",
     qaReturned: "QA encontró fallas y la devolvió.",
     qaAgain: "QA encontró fallas otra vez: revísala tú.",
-    qaError: "QA no pudo terminar: revísala tú.",
+    qaError: (why: string | null) => (why ? `QA no pudo terminar (${why}): revísala tú.` : "QA no pudo terminar: revísala tú."),
     ciFail: "Las pruebas del PR fallan.",
     ciRun: "Las pruebas del PR corren.",
     photos: "Plania toma las fotos de la entrega.",
@@ -143,7 +144,7 @@ export const ETAPA_WORDS = defineWords({
     qaQueued: "In the QA queue.",
     qaReturned: "QA found failures and sent it back.",
     qaAgain: "QA found failures again: review it yourself.",
-    qaError: "QA could not finish: review it yourself.",
+    qaError: (why: string | null) => (why ? `QA could not finish (${why}): review it yourself.` : "QA could not finish: review it yourself."),
     ciFail: "The PR's tests fail.",
     ciRun: "The PR's tests are running.",
     photos: "Plania is taking the delivery's pictures.",
@@ -215,7 +216,7 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
         if (lane.returned || lane.attempt === 1) return make("devuelto", { holder: worker?.holder ?? f.owner, live: !!worker, since: iso(lane.endedAt) ?? at, reason: ew().qaReturned });
         return make("te_toca", { holder: { ...OWNER_AUTHOR }, since: iso(lane.endedAt) ?? at, reason: ew().qaAgain });
       }
-      if (lane?.status === "error") return make("te_toca", { holder: { ...OWNER_AUTHOR }, since: iso(lane.endedAt) ?? at, reason: ew().qaError });
+      if (lane?.status === "error") return make("te_toca", { holder: { ...OWNER_AUTHOR }, since: iso(lane.endedAt) ?? at, reason: ew().qaError(lane.hold ? (lane.hold.length > 120 ? `${lane.hold.slice(0, 119).trimEnd()}…` : lane.hold) : null) });
       if (f.pr?.state === "merged") return make("integrado");
       if (f.pr?.state === "open" && (ci === "pending" || ci === "failure")) {
         return make("en_revision", { reason: ci === "failure" ? ew().ciFail : ew().ciRun });
@@ -404,7 +405,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
   ).rows as Row[];
   const lanes = (
     await db.execute(sql`
-      select distinct on (l.task_id) l.task_id, l.status, l.returned, l.attempt, l.commit, l.created_at, l.started_at, l.ended_at
+      select distinct on (l.task_id) l.task_id, l.status, l.returned, l.attempt, l.commit, l.created_at, l.started_at, l.ended_at, l.hold
       from ${qaLanes} l where l.project_id = ${p.id} order by l.task_id, l.created_at desc`)
   ).rows as Row[];
   const prs = (
@@ -511,6 +512,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
               createdAt: date(lane.created_at)!,
               startedAt: date(lane.started_at),
               endedAt: date(lane.ended_at),
+              hold: (lane.hold as string | null) ?? null,
               redelivered: t.status === ST.inReview && !!lane.ended_at && date(lane.created_at)!.getTime() < (t.statusChangedAt ?? t.createdAt).getTime() && (await redeliveredSince(db, t.id, date(lane.created_at)!)),
             }
           : null,

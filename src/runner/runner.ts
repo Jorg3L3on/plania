@@ -2543,16 +2543,18 @@ export async function cleanupWorktrees(db: Db, deps: RunnerDeps = {}): Promise<n
     join tasks t on t.project_id = r.project_id and t.key = r.task_key
     where r.worktree_path is not null
       and t.status in (${sql.join(DONE_STATUSES.map((s) => sql`${s}`), sql`, `)})
-      and not exists (select 1 from agent_runs x where x.worktree_path = r.worktree_path and x.status in ('queued', 'running'))`);
+      and not exists (select 1 from agent_runs x where x.worktree_path = r.worktree_path and x.status in ('queued', 'starting', 'running'))`);
   let n = 0;
   for (const row of rows.rows) {
     if (!existsSync(row.path)) continue;
     const repo = repoPathOf(row.slug, row.settings, env);
-    clearPacks(row.path);
     // PLA-I60-2: under the repo's git lock, and never while a run holds this folder.
+    // PLA-I92-1: nor while anything else still works in it (folderInUse): a live ticket's worktree vanished mid-run and
+    // its checks failed with `spawn /bin/sh ENOENT`. The packs are cleared only once the folder is known to be free.
     const removed = await withRepoLock(db, repo, async () => {
-      const [busy] = await db.select({ k: runLocks.lockKey }).from(runLocks).where(eq(runLocks.lockKey, `cwd:${row.path}`)).limit(1);
-      return busy ? false : removeBuildFolder({ repo, path: row.path, root: rootOf(deps, env) }, carefulGit(deps.git ?? defaultGit));
+      if (await folderInUse(db, row.path)) return false;
+      clearPacks(row.path);
+      return removeBuildFolder({ repo, path: row.path, root: rootOf(deps, env) }, carefulGit(deps.git ?? defaultGit));
     });
     if (!removed) continue;
     if (deps.footprints !== false) {
@@ -2571,6 +2573,27 @@ export async function cleanupWorktrees(db: Db, deps: RunnerDeps = {}): Promise<n
     n += 1;
   }
   return n;
+}
+
+// PLA-I92-1: whether something still works in a build folder, so no sweep may remove it: a run holds its lock
+// (`cwd:<path>`, taken at admission and kept until the run ends), a run that is queued, starting or running names it,
+// or a ticket that is not closed has it as its workspace or is the ticket the folder is named after. The sweep found
+// the folder through some closed ticket's old run; any of these says the folder is someone's live checkout.
+export async function folderInUse(db: Db, folder: string): Promise<boolean> {
+  const [lock] = await db.select({ k: runLocks.lockKey }).from(runLocks).where(eq(runLocks.lockKey, `cwd:${folder}`)).limit(1);
+  if (lock) return true;
+  const done = sql.join(DONE_STATUSES.map((s) => sql`${s}`), sql`, `);
+  const rows = await db.execute<{ n: number }>(sql`
+    select 1 as n from agent_runs x
+      where (x.worktree_path = ${folder} or x.cwd = ${folder}) and x.status in ('queued', 'starting', 'running')
+    union all
+    select 1 from tasks t
+      where t.workspace->>'worktree_path' = ${folder} and t.status not in (${done})
+    union all
+    select 1 from agent_runs r join tasks t on t.project_id = r.project_id and t.key = ${path.basename(folder)}
+      where r.worktree_path = ${folder} and t.status not in (${done})
+    limit 1`);
+  return rows.rows.length > 0;
 }
 
 // PLA-I82-31 (guided test 4): free disk fell from 35 GB to 12 GB in two hours of builds: merged tickets' worktrees stayed,

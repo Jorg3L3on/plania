@@ -1573,6 +1573,7 @@ export type QaVerifyItem = {
   tail: string; // the last lines of output, for Taller's notes
   attempts?: number; // PLA-I87-27: 2 when the step was tried once more (load, or CI green on the commit)
   flaky?: boolean; // PLA-I87-27: two different failures with CI green: counted as passed
+  reused?: boolean; // PLA-I92-12: not run by the lane: finish passed it on this same commit (verify.local)
 };
 export type QaCapture = { run_id: string | null; ok: number; failed: number; still_ids: string[]; error: string | null };
 // AUDIT-6: verdict is the overall one (fail when either axis fails). spec is "does it meet the scope, the Done when
