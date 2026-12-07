@@ -7,4 +7,6 @@ alter table runner_workers add column if not exists remote boolean not null defa
 alter table runner_workers add column if not exists projects text[];
 alter table runner_workers add column if not exists token_hash text;
 alter table runner_workers add column if not exists root text;
+-- The projects the worker last said it has a copy of (within projects): only these are kept for it.
+alter table runner_workers add column if not exists serving text[];
 create unique index if not exists runner_workers_token_hash_idx on runner_workers (token_hash) where token_hash is not null;

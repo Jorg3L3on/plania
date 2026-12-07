@@ -42,14 +42,14 @@ export async function issueWorkerToken(db: Db, input: { id: string; machine: str
   const missing = input.projects.filter((s) => !rows.some((r) => r.slug === s));
   if (missing.length) throw new Error(`no such project: ${missing.join(", ")}`);
   const token = `${WORKER_TOKEN_PREFIX}${randomBytes(24).toString("base64url")}`;
-  const values = { machine: input.machine, capacity: Math.max(1, Math.min(64, input.capacity ?? 1)), remote: true, projects: rows.map((r) => r.id), tokenHash: hashWorkerToken(token) };
+  const values = { machine: input.machine, capacity: Math.max(1, Math.min(64, input.capacity ?? 1)), remote: true, projects: rows.map((r) => r.id), serving: rows.map((r) => r.id), draining: false, tokenHash: hashWorkerToken(token) };
   await db.insert(runnerWorkers).values({ id, ...values }).onConflictDoUpdate({ target: runnerWorkers.id, set: values });
   return { token, projects: rows.map((r) => r.slug) };
 }
 
 /** Revoking a worker: its token stops working and it hosts nothing; runs it holds are reaped as worker lost. */
 export async function revokeWorkerToken(db: Db, id: string): Promise<boolean> {
-  const rows = await db.update(runnerWorkers).set({ tokenHash: null, projects: null, draining: true }).where(and(eq(runnerWorkers.id, id), eq(runnerWorkers.remote, true))).returning({ id: runnerWorkers.id });
+  const rows = await db.update(runnerWorkers).set({ tokenHash: null, projects: null, serving: null, draining: true }).where(and(eq(runnerWorkers.id, id), eq(runnerWorkers.remote, true))).returning({ id: runnerWorkers.id });
   return rows.length > 0;
 }
 
@@ -60,7 +60,8 @@ export async function workerOfToken(db: Db, bearer: string | null | undefined): 
   return row ?? null;
 }
 
-export type LaunchFile = { path: string; content: string; mode: number };
+// A text file carries content (with the marks below); any other file carries base64 and is written as is.
+export type LaunchFile = { path: string; content?: string; base64?: string; mode: number };
 export type RemoteLaunch = {
   run_id: string;
   project: string;
@@ -81,6 +82,10 @@ export type RemoteLaunch = {
   read_only: boolean;
 };
 export const TMP_MARK = "{{PLANIA_RUN_TMP}}";
+// Hook scripts (the delivery scan, the commit rules, the connection allow-list) live in this Plania checkout; on the
+// worker they run from its own Plania checkout, which it puts where ROOT_MARK is.
+export const ROOT_MARK = "{{PLANIA_ROOT}}";
+export const PLANIA_ROOT = path.resolve(import.meta.dirname, "../..");
 
 function readTree(dir: string, base = dir): LaunchFile[] {
   const out: LaunchFile[] = [];
@@ -88,12 +93,17 @@ function readTree(dir: string, base = dir): LaunchFile[] {
     const full = path.join(dir, name);
     const st = statSync(full);
     if (st.isDirectory()) out.push(...readTree(full, base));
-    else if (st.isFile() && st.size <= MAX_FILE_BYTES) out.push({ path: path.relative(base, full), content: readFileSync(full, "utf8"), mode: st.mode & 0o777 });
+    else if (st.isFile() && st.size <= MAX_FILE_BYTES) {
+      const bytes = readFileSync(full);
+      const text = bytes.includes(0) ? null : bytes.toString("utf8");
+      const asText = text !== null && Buffer.from(text, "utf8").equals(bytes);
+      out.push({ path: path.relative(base, full), ...(asText ? { content: text! } : { base64: bytes.toString("base64") }), mode: st.mode & 0o777 });
+    }
   }
   return out;
 }
 
-const swap = (text: string, from: string): string => text.split(from).join(TMP_MARK);
+const swap = (text: string, tmp: string): string => text.split(tmp).join(TMP_MARK).split(PLANIA_ROOT + path.sep).join(ROOT_MARK + "/");
 
 export type RemoteAdmitInput = { capacity: number; projects: string[]; freeMb: number | null; freeDiskGb: number | null; root: string; home: string };
 
@@ -103,12 +113,14 @@ export async function admitRemote(db: Db, worker: RemoteWorkerRow, input: Remote
   // Without the LAN address a remote run could not reach Plania: nothing is admitted (the runs stay queued here).
   if (!mcpUrl) return { launches: [], ended: [], error: "REMOTE_MCP_URL_MISSING" };
   const capacity = Math.max(0, Math.min(worker.capacity, Math.floor(input.capacity)));
-  await db.update(runnerWorkers).set({ seenAt: now, root: input.root, capacity: Math.max(1, Math.floor(input.capacity) || 1) }).where(eq(runnerWorkers.id, worker.id));
-  if (worker.draining || capacity <= 0) return { launches: [], ended: [] };
-  // The projects the worker says it has now, within those its token was issued for.
+  // The projects the worker says it has now, within those its token was issued for. They are what it serves: a project
+  // the token allows but this machine has no copy of stays the server's (hostedProjects reads serving). The capacity
+  // stays the owner's (set with the token); the worker can ask for less, never more.
   const allowed = new Set(worker.projects ?? []);
   const asked = input.projects.length ? await db.select({ id: projects.id }).from(projects).where(inArray(projects.slug, input.projects)) : [];
   const projectIds = asked.map((p) => p.id).filter((id) => allowed.has(id));
+  await db.update(runnerWorkers).set({ seenAt: now, root: input.root, serving: projectIds }).where(eq(runnerWorkers.id, worker.id));
+  if (worker.draining || capacity <= 0) return { launches: [], ended: [] };
   const machine = { freeMb: input.freeMb ?? Number.POSITIVE_INFINITY, freeDiskGb: input.freeDiskGb ?? Number.POSITIVE_INFINITY };
   const result = await admit(db, now, deps, { remote: { id: worker.id, capacity, projectIds, machine } });
   const launches: RemoteLaunch[] = [];
@@ -135,7 +147,7 @@ export async function admitRemote(db: Db, worker: RemoteWorkerRow, input: Remote
 }
 
 function packageOf(run: AgentRun, ctx: WakeContext, out: NonNullable<RemotePlace["out"]>): RemoteLaunch {
-  const files = readTree(out.tmp).map((f) => ({ ...f, content: swap(f.content, out.tmp) }));
+  const files = readTree(out.tmp).map((f) => (f.content === undefined ? f : { ...f, content: swap(f.content, out.tmp) }));
   return {
     run_id: run.id,
     project: ctx.project!.slug,

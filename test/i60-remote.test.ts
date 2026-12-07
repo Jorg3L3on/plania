@@ -199,6 +199,8 @@ test("I60-8 #2: the remote worker admits and finishes runs of its project only; 
   const args = spawned.get(entry.proc.pid!)!;
   assert.ok(args.some((a) => a.includes(entry.tmp)), "the spawned args point at the worker's temp folder");
   assert.ok(!args.some((a) => a.includes(remote.TMP_MARK)));
+  // No path of the server's own Plania checkout travels: hook scripts read ROOT_MARK, filled with the worker's checkout.
+  for (const f of entry.launch.files) if (f.content) assert.ok(!f.content.includes(remote.PLANIA_ROOT + path.sep), f.path);
   assert.ok(entry.launch.cwd.startsWith(remoteRoot), "the copy is under the worker's root");
   assert.equal((entry.launch.env.PLANIA_RUNNER_TOKEN ?? "").length > 10, true, "the run's own token, not the runner's");
   assert.notEqual(entry.launch.env.PLANIA_RUNNER_TOKEN, "t");
@@ -284,3 +286,52 @@ test("I60-8 #7: runs that need this machine (QA, a sketch, a trial) are never se
   assert.equal(remote_portable({ ...base, lane: "consulta", workKey: "consulta:x", trigger: "consulta" }, p), true);
 });
 const { remotePortable: remote_portable } = await import("../src/runner/remote-hosting.js");
+
+test("I60-8 #8: a worker serves only the projects it says it has a copy of, and cannot raise its own capacity", async () => {
+  const r = await queueRun(remId, "REM-8");
+  const res = await post("admit", { ...admitBody, capacity: 40, projects: [] });
+  assert.equal(res.status, 200);
+  const row = (await raw.query(`select capacity, serving from runner_workers where id = 'mini:main'`)).rows[0];
+  assert.equal(row.capacity, 3, "the capacity set with the token stays");
+  assert.deepEqual(row.serving, [], "no copy of rem on the worker: it serves nothing");
+  // The token allows rem but the worker has no copy: the server's worker takes the run instead of starving it.
+  const local = await runner.admit(db, new Date(), localDeps as never);
+  assert.equal(local.started, 1);
+  assert.equal((await statusOf(r)).worker_id, "here:main");
+  await runner.waitForAllRuns();
+  await post("admit", { ...admitBody, projects: ["rem", "nope"] });
+  assert.deepEqual((await raw.query(`select serving from runner_workers where id = 'mini:main'`)).rows[0].serving, [remId]);
+});
+
+test("I60-8 #9: the lease holds while the copy is made, and a finish the server missed is sent again", async () => {
+  const r = await queueRun(remId, "REM-9");
+  let finishes = 0;
+  let leaseDuringCopy: Date | null = null;
+  const base = workerWith(token, 20);
+  const w = new RemoteWorker({
+    ...(base as unknown as { cfg: ConstructorParameters<typeof RemoteWorker>[0] }).cfg,
+    retryMs: 1,
+    fetch: (async (url: string, init: { method: string; headers: Record<string, string>; body: string }) => {
+      if (url.endsWith("/finish") && ++finishes === 1) throw new Error("network down");
+      if (url.endsWith("/finish") && finishes === 2) return { status: 502, json: async () => ({}) };
+      return (viaApp as unknown as (u: string, i: typeof init) => Promise<unknown>)(url, init);
+    }) as never,
+    git: async (args: string[], cwd: string) => {
+      if (args[0] === "worktree" && args[1] === "add") {
+        mkdirSync(args.find((a) => a.startsWith(remoteRoot)) ?? cwd, { recursive: true });
+        // A slow copy: the lease is nearly out, and the heartbeat names the admitted run with no process yet.
+        await raw.query(`update agent_runs set lease_until = now() + interval '1 second' where id = $1`, [r]);
+        await w.heartbeat();
+        leaseDuringCopy = (await raw.query(`select lease_until from agent_runs where id = $1`, [r])).rows[0].lease_until;
+      }
+      if (args[0] === "rev-parse" && args.includes("--abbrev-ref")) return { code: 0, stdout: `${args.at(-1) === "HEAD" ? "plania/rem-1" : ""}\n`, stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  assert.equal(await w.admitOnce(), 1);
+  assert.ok(leaseDuringCopy && (leaseDuringCopy as Date).getTime() > Date.now() + 60_000, "the heartbeat renewed the lease of the run being copied");
+  await w.waitForAll();
+  assert.equal(finishes, 3, "a network error and a 502, then the server took it");
+  assert.equal((await statusOf(r)).status, "ok");
+  assert.deepEqual(await checkRunnerInvariants(db), []);
+});

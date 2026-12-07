@@ -294,7 +294,7 @@ server's one transaction (src/runner/runner.ts `admit` with `opts.remote`), so r
 index hold exactly as they do on one machine. Code: `src/runner/remote.ts` (server), `src/runner/remote-worker.ts`
 (worker), `src/runner/remote-hosting.ts` (which runs may go there), `src/api/runner-remote.ts` (the routes).
 
-1. Apply migration 0096 (runner_workers gets `remote`, `projects`, `token_hash`, `root`).
+1. Apply migration 0096 (runner_workers gets `remote`, `projects`, `token_hash`, `root`, `serving`).
 2. On the server, set `PLANIA_REMOTE_MCP_URL` to the LAN MCP address the other machine reaches (e.g. the LAN HTTPS
    endpoint, `https://<host>:8443/mcp`). Without it the admit route answers 503 `REMOTE_MCP_URL_MISSING` and the runs
    stay queued here.
@@ -318,8 +318,25 @@ server's admission leaves them queued. Runs that need this machine stay here: QA
 users, sealed runs, delivery questions and logo marks. A remote run carries Plania's MCP only (no seat connections,
 whose keys stay here), and a build there uses that machine's own env files and database (no Taller copy database, no
 test variables, no heavy-work queue). A worker that stops calling loses its runs as `worker lost` after its leases run
-out, and its projects come back to this server. A worker restart does not reattach runs it had started: they end as
-worker lost on the server.
+out, and its projects come back to this server.
+
+What the worker serves, and its limits:
+
+- It serves the projects it names in each admit (`PLANIA_WORKER_REPOS`) that its token allows (`serving`). A project the
+  token allows but the worker has no copy of stays this server's. The capacity is the one set with the token; the worker
+  can ask for fewer runs, never more.
+- Memory is read the way the server reads its own (`availableMemoryMb`). Leases are renewed on a 30-second timer, also
+  for an admitted run whose copy is still being made, and after `stop()` until every live run has finished. A finish the
+  server did not take (network error, 5xx) is sent again with backoff.
+- Run files travel inside the launch: text with two marks the worker fills (`{{PLANIA_RUN_TMP}}`, its temp folder, and
+  `{{PLANIA_ROOT}}`, its own Plania checkout, where the hook scripts live), anything else as base64. Files over 2 MB
+  are left out. Images attached to a ticket are not sent: a remote run reads them only if the same path exists there.
+- Hook scripts run with that machine's `node` and `gitleaks`: install them there as on the server.
+- A worker restart does not reattach runs it had started: their processes keep going but nobody heartbeats them, and
+  they end as worker lost on the server.
+- Session resume reads the session's folder on the machine the run is on. When the worker's root is the same path as
+  the server's, a ticket whose runs moved between machines may ask to resume a session the other machine does not
+  have. Give the worker its own root to keep the two apart.
 
 Tests: `test/i60-remote.test.ts`; the load test (`PLANIA_LOAD=1 … test/runner-load.test.ts`) runs one remote-mode
 worker next to four local admitters.

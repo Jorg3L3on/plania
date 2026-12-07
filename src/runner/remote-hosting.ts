@@ -1,7 +1,8 @@
 // PLA-I60-8 (T8): which runs a worker on another machine may take. Kept apart from runner.ts so admission and the
 // remote routes read the same rule without importing each other.
 //
-// A remote worker hosts some projects (runner_workers.projects, set when the owner issued its token). While it is
+// A remote worker hosts some projects (runner_workers.serving: those it last said it has a copy of, within the
+// projects its token was issued for). While it is
 // fresh (seen in the last two minutes) and not draining, the runs of those projects that can run there are its own:
 // this server's admission leaves them queued. Runs that need something only this machine has stay here:
 //   sketch lane          its own copy and branch, sealed as a worker (src/runner/sketch-run.ts)
@@ -38,7 +39,7 @@ export function remotePortable(run: RunShape, project: Pick<Project, "slug" | "s
 export async function hostedProjects(tx: Q, me: string, now: Date): Promise<Set<string>> {
   const since = new Date(now.getTime() - REMOTE_FRESH_MS).toISOString();
   const rows = await tx.execute<{ id: string }>(sql`
-    select distinct unnest(projects) as id from runner_workers
-    where remote and not draining and projects is not null and id <> ${me} and seen_at >= ${since}::timestamptz`);
+    select distinct unnest(serving) as id from runner_workers
+    where remote and not draining and serving is not null and id <> ${me} and seen_at >= ${since}::timestamptz`);
   return new Set(rows.rows.map((r) => r.id));
 }

@@ -1287,6 +1287,9 @@ export const runnerWorkers = pgTable("runner_workers", {
   projects: text("projects").array(),
   tokenHash: text("token_hash"),
   root: text("root"),
+  // The projects it last said it has a copy of, within projects: hostedProjects reads these, so a project the token
+  // allows but the worker has no copy of stays this server's.
+  serving: text("serving").array(),
 });
 
 // PLA-I60-2: slots held for something that is not an agent run (the Morning brief).

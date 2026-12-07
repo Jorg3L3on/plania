@@ -1057,8 +1057,14 @@ async function readyWorkOf(db: Q, projectId: string, key: string): Promise<Ready
 }
 
 async function endWithoutProcess(db: Q, run: AgentRun, status: "skipped" | "fail", summary: string, now: Date): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx.update(agentRuns).set({ status, summary: summary.slice(0, 500), endedAt: now, heldCode: null }).where(eq(agentRuns.id, run.id));
+  // PLA-I60-8: guarded, so a run another path already ended (a reaper, a remote finish) is not rewritten or counted twice.
+  const ended = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(agentRuns)
+      .set({ status, summary: summary.slice(0, 500), endedAt: now, heldCode: null })
+      .where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, [...ACTIVE_STATUSES])))
+      .returning({ id: agentRuns.id });
+    if (!rows.length) return false;
     await releaseLocks(tx, run.id);
     // PLA-I76-1: a run that ends before its process (or never had one) gives its token back too.
     await revokeRunToken(tx, run.id);
@@ -1068,7 +1074,9 @@ async function endWithoutProcess(db: Q, run: AgentRun, status: "skipped" | "fail
     // PLA-I86-3: so does a sketch.
     const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
     if (sketchId) await tx.update(sketches).set({ status: "failed", summary: summary.slice(0, 500), endedAt: now }).where(and(eq(sketches.id, sketchId), inArray(sketches.status, ["queued", "running"])));
+    return true;
   });
+  if (!ended) return;
   await db.insert(heartbeatRuns).values({
     agentId: run.agentId,
     startedAt: run.queuedAt,
