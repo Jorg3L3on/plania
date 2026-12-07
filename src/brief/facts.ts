@@ -13,6 +13,7 @@ import {
   auditRuns,
   branches,
   briefChecks,
+  camino,
   envStates,
   events,
   morningBriefs,
@@ -32,6 +33,8 @@ import { prOf, type PrShape } from "../mcp/queries.js";
 import { releaseCompareOf, releasePlan } from "../mcp/release-plan.js";
 import type { Q } from "../mcp/tx.js";
 import { repoPathOf } from "../runner/worktree.js";
+import { KEY_WARN_DAYS, keyWarnings } from "../camino/key-health.js";
+import type { CaminoConfig } from "../camino/types.js";
 import { powerSkip } from "../runner/night/index.js";
 import { nightOf, nightOn } from "../runner/night/settings.js";
 import { loadBriefProjects, loadBriefSettings, resolveBriefSettings } from "./settings.js";
@@ -169,6 +172,9 @@ export type FactsProject = {
     stale: boolean;
   }[];
   merged_branches_not_deleted: string[];
+  // PLA-I92-11: saved host keys (Despliegue › Conexiones y llaves) that expire within KEY_WARN_DAYS days of the
+  // window's end, or already did (days <= 0). From the stored expiry only: the brief makes no call to the service.
+  keys_expiring?: { provider: string; days: number; expires_at: string }[];
   // PLA-I86-4: the night shift (src/runner/night/). null when the project gave night work no share.
   night: FactsNight | null;
   thread: FactsThread;
@@ -477,6 +483,8 @@ async function projectFacts(db: Q, p: Project, s: BriefSettings, w: FactsWindow,
   }
 
   const [pt] = await db.select().from(threads).where(and(eq(threads.kind, "project"), eq(threads.projectId, p.id))).limit(1);
+  const [cam] = await db.select({ config: camino.config }).from(camino).where(eq(camino.projectId, p.id)).limit(1);
+  const keys_expiring = keyWarnings((cam?.config as CaminoConfig | undefined)?.connections, now, KEY_WARN_DAYS);
 
   return {
     slug: p.slug,
@@ -499,6 +507,7 @@ async function projectFacts(db: Q, p: Project, s: BriefSettings, w: FactsWindow,
     release,
     envs,
     merged_branches_not_deleted,
+    keys_expiring,
     night: await nightFacts(db, p, w),
     thread: await threadFacts(db, pt?.id ?? null, pt?.readAt ?? null, w),
   };

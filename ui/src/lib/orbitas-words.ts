@@ -36,8 +36,9 @@ export const ORBITAS = defineWords({
     coreEmpty: "Nada en curso",
     coreEmptySub: "Pide algo abajo",
     // PLA-I82-1: work held by the machine, not by the project.
-    machine: (k: number, short: "memory" | "disk" | null) =>
-      `${k === 1 ? "Una cosa espera" : `${k} cosas esperan`} a la máquina, no al proyecto: ${short === "disk" ? "le queda poco disco libre" : short === "memory" ? "le queda poca memoria libre" : "le falta memoria o disco libre"}.`,
+    // PLA-I92-6: swap or pressure, the machine is overloaded and starts nothing new.
+    machine: (k: number, short: "memory" | "disk" | "swap" | "pressure" | null) =>
+      `${k === 1 ? "Una cosa espera" : `${k} cosas esperan`} a la máquina, no al proyecto: ${short === "disk" ? "le queda poco disco libre" : short === "memory" ? "le queda poca memoria libre" : short === "swap" || short === "pressure" ? "va lenta, con la memoria al límite" : "le falta memoria o disco libre"}.`,
     stoppedFor: (days: number) => (days < 1 ? "parado hoy" : `parado ${days} d`),
     steps: (done: number, total: number) => `${done} de ${total}`,
     allDone: "listo",
@@ -101,8 +102,8 @@ export const ORBITAS = defineWords({
     corePausedSub: "Your items stay here",
     coreEmpty: "Nothing under way",
     coreEmptySub: "Ask for something below",
-    machine: (k: number, short: "memory" | "disk" | null) =>
-      `${k === 1 ? "One thing waits" : `${k} things wait`} for the machine, not the project: ${short === "disk" ? "it is low on free disk" : short === "memory" ? "it is low on free memory" : "it is low on free memory or disk"}.`,
+    machine: (k: number, short: "memory" | "disk" | "swap" | "pressure" | null) =>
+      `${k === 1 ? "One thing waits" : `${k} things wait`} for the machine, not the project: ${short === "disk" ? "it is low on free disk" : short === "memory" ? "it is low on free memory" : short === "swap" || short === "pressure" ? "it is slow, with memory at its limit" : "it is low on free memory or disk"}.`,
     stoppedFor: (days: number) => (days < 1 ? "stopped today" : `stopped ${days} d`),
     steps: (done: number, total: number) => `${done} of ${total}`,
     allDone: "done",

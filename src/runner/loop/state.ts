@@ -10,6 +10,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "driz
 import type { Db } from "../../db/client.js";
 import { agentRuns, agents as agentsTable, behaviours, events, goals as goalsTable, nightMissions, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
 import { DISMISSED_ANSWER } from "../../mcp/questions.js";
+import { LEGACY, OWNER } from "../../owner.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
 import { worldOn } from "../../world/settings.js";
@@ -39,12 +40,15 @@ async function read(q: Db, now: Date): Promise<LoopState> {
 
   // 2, 3. Projects (a small table) and when each was last resumed (project.runs_resumed).
   const projectRows = await q.select({ id: projectsTable.id, slug: projectsTable.slug, runsPaused: projectsTable.runsPaused, settings: projectsTable.settings }).from(projectsTable);
-  const resumedRows = await q
-    .select({ projectId: events.projectId, at: sql<Date>`max(${events.createdAt})` })
+  // PLA-I92-5: and when each was last paused (project.runs_paused), so a resume's leftovers are told from new work. One
+  // read for both.
+  const switchRows = await q
+    .select({ projectId: events.projectId, type: events.type, at: sql<Date>`max(${events.createdAt})` })
     .from(events)
-    .where(eq(events.type, "project.runs_resumed"))
-    .groupBy(events.projectId);
-  const resumed = new Map(resumedRows.map((r) => [r.projectId, ms(r.at)!]));
+    .where(inArray(events.type, ["project.runs_resumed", "project.runs_paused"]))
+    .groupBy(events.projectId, events.type);
+  const resumed = new Map(switchRows.filter((r) => r.type === "project.runs_resumed").map((r) => [r.projectId, ms(r.at)!]));
+  const pausedAtOf = new Map(switchRows.filter((r) => r.type === "project.runs_paused").map((r) => [r.projectId, ms(r.at)!]));
   // PLA-258: when each project's newest active goal was set.
   const goalRows = await q
     .select({ projectId: goalsTable.projectId, at: sql<Date>`max(${goalsTable.updatedAt})` })
@@ -61,6 +65,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     nextFirst: p.settings.next_first ?? null,
     crew: crewOf(p.settings),
     goalAt: goalAt.get(p.id) ?? null,
+    pausedAt: pausedAtOf.get(p.id) ?? null,
   }));
 
   // 4. The runner seats (role by roleOf, as admission reads it).
@@ -112,6 +117,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       title: string;
       work_type: string | null;
       priority: string | null;
+      origin: string | null;
       owner_agent: string | null;
       owner: Actor | null;
       status_changed_at: Date | null;
@@ -122,7 +128,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       no_live_lease: boolean;
     }>(sql`
       select ${tasks.id} as id, ${tasks.key} as key, ${tasks.projectId} as project_id, ${tasks.parentId} as parent_id,
-        ${tasks.status} as status, ${tasks.title} as title, ${tasks.workType} as work_type, ${tasks.priority} as priority,
+        ${tasks.status} as status, ${tasks.title} as title, ${tasks.workType} as work_type, ${tasks.priority} as priority, ${tasks.origin} as origin,
         ${tasks.ownerAgent} as owner_agent, ${tasks.owner} as owner, ${tasks.statusChangedAt} as status_changed_at,
         ${tasks.createdAt} as created_at, ${unblocked} as unblocked, ${parentNotOnHold} as parent_not_on_hold,
         ${notPersonOwned} as not_person_owned, ${noLiveLease} as no_live_lease
@@ -136,8 +142,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   // 7. Parents, and whether each was built from an idea the owner said «Constrúyelo» to (PLA-164).
   const parentRows = parentIds.length
     ? (
-        await q.execute<{ id: string; status: string; built_by_owner: boolean }>(sql`
-          select par.id, par.status, exists (
+        await q.execute<{ id: string; key: string; status: string; built_by_owner: boolean }>(sql`
+          select par.id, par.key, par.status, exists (
             select 1 from tasks i join events e on e.task_id = i.id and e.type = 'pedido.construir'
             where i.project_id = par.project_id and i.kind = 'idea' and i.promoted_to = par.key
           ) as built_by_owner
@@ -248,6 +254,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       owner,
       workType: t.work_type,
       priority: t.priority,
+      origin: t.origin,
+      parentKey: parent?.key ?? null,
       prueba: t.title.includes("[PRUEBA]"),
       blocked: !t.unblocked,
       leaseLive,
@@ -272,12 +280,18 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     .from(tasks)
     .where(and(eq(tasks.kind, "idea"), eq(tasks.status, ST.open)));
   const ideaIds = ideaRows.map((t) => t.id);
+  // PLA-I92-5: in the same read, the owner's newest write on each (an old idea he has not touched since a pause stays put).
   const ideaEvents = ideaIds.length
     ? (
         await q.execute<{ task_id: string; type: string; created_at: Date }>(sql`
-          select distinct on (task_id, type) task_id, type, created_at from events
-          where task_id in (${ids(ideaIds)})
-            and (type = 'pedido.construir' or (type = 'task.updated' and jsonb_typeof(payload->'changes'->'stage') = 'array'))
+          select distinct on (task_id, type) task_id, type, created_at from (
+            select task_id, type, created_at, id from events
+            where task_id in (${ids(ideaIds)})
+              and (type = 'pedido.construir' or (type = 'task.updated' and jsonb_typeof(payload->'changes'->'stage') = 'array'))
+            union all
+            select task_id, 'owner' as type, created_at, id from events
+            where task_id in (${ids(ideaIds)}) and lower(actor->>'agent') in (${OWNER}, ${LEGACY.agent})
+          ) e
           order by task_id, type, id desc`)
       ).rows
     : [];
@@ -299,6 +313,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       parentHeld: false,
       parentStarted: null,
       statusAt: createdAt,
+      createdAt,
       handedBackBy: null,
       heldByEndedRun: null,
       ciRedAt: null,
@@ -308,6 +323,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       origin: t.origin,
       promotedTo: t.promotedTo,
       buildAskedAt: ideaAt.get(`${t.id}:pedido.construir`) ?? null,
+      ownerTouchedAt: ideaAt.get(`${t.id}:owner`) ?? null,
     });
   }
 

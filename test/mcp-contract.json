@@ -350,6 +350,7 @@
       "muestra.vistas[].key": "required",
       "muestra.vistas[].label": "required",
       "muestra.vistas[].path": "required",
+      "muestra.vistas[].path_command": "optional",
       "muestra.vistas[].scroll": "optional",
       "muestra.vistas[].session": "optional",
       "muestra.vistas[].url": "optional",
@@ -1131,6 +1132,7 @@
     "MIGRATION_NOT_RESERVED",
     "MIGRATION_NUMBER_TAKEN",
     "MUESTRA_INVALID",
+    "MUESTRA_PATH",
     "MUESTRA_REQUIRED",
     "MUESTRA_SELECTOR",
     "NOT_CLAIMABLE",
@@ -1222,6 +1224,7 @@
     "WALK_EMPTY",
     "WALK_NOT_FOUND",
     "WALK_STEP_INVALID",
+    "WORKSPACE_MISSING",
     "WORLD_OFF",
     "WORLD_UNAVAILABLE"
   ]

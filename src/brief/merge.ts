@@ -6,6 +6,8 @@
 import { createHash } from "node:crypto";
 import { defineWords, say } from "../words.js";
 import type { Facts } from "./facts.js";
+import { ST } from "../state/status.js";
+import { caminoServiceName } from "../camino/words.js";
 import {
   BRIEF_VERSION,
   BriefData,
@@ -213,6 +215,14 @@ const T = defineWords({
     ideaSketch: (title: string) => `Mira el boceto de ${title}`,
     ideaResearch: (title: string) => `Lee la investigación de ${title}`,
     ideaDecide: "Decide qué pasa con la idea: dásela al PO o descártala.",
+    // PLA-I92-11
+    keyExpiring: (service: string, project: string, days: number) =>
+      days <= 0
+        ? { title: clip(`La llave de ${service} de ${project} venció`, TITLE_MAX), detail: `Plania ya no puede usarla. Crea una nueva en ${service} y guárdala en Despliegue › Conexiones y llaves.` }
+        : {
+            title: clip(`La llave de ${service} de ${project} vence ${days === 1 ? "mañana" : `en ${days} días`}`, TITLE_MAX),
+            detail: `Cuando venza, Plania deja de ver los despliegues. Crea una nueva en ${service} y guárdala en Despliegue › Conexiones y llaves antes.`,
+          },
   },
   en: {
     briefFailed: (why: string) => ({
@@ -239,6 +249,14 @@ const T = defineWords({
     ideaSketch: (title: string) => `Look at the sketch for ${title}`,
     ideaResearch: (title: string) => `Read the research on ${title}`,
     ideaDecide: "Decide what happens to the idea: give it to the PO or discard it.",
+    // PLA-I92-11
+    keyExpiring: (service: string, project: string, days: number) =>
+      days <= 0
+        ? { title: clip(`The ${service} key of ${project} expired`, TITLE_MAX), detail: `Plania can no longer use it. Create a new one in ${service} and save it in Despliegue › Connections and keys.` }
+        : {
+            title: clip(`The ${service} key of ${project} expires ${days === 1 ? "tomorrow" : `in ${days} days`}`, TITLE_MAX),
+            detail: `Once it expires, Plania stops seeing deploys. Create a new one in ${service} and save it in Despliegue › Connections and keys before then.`,
+          },
   },
 });
 export const textsFor = (lang: string) => say(T, (lang === "es" ? "es" : "en") as Lang);
@@ -462,6 +480,11 @@ export function mergeBrief(input: MergeInput): BriefData {
     if (input.ideas && !input.ideas.ok) server.push({ app: CROSS, status: "needs_you", ...t.ideasFailed(input.ideas.summary), action: "Open" });
   }
   for (const e of input.facts?.source_errors ?? []) server.push({ app: CROSS, status: "needs_you", ...t.github(nameOf(e.project), e.detail, e.fix), action: "Open" });
+  // PLA-I92-11: a saved host key about to expire (or expired) is the server's own item, not left to Claude's pass.
+  for (const p of input.facts?.projects ?? []) {
+    // PLA-I92-11: the row action «Open» spelled through ST (test/status-guard.test.ts counts status strings per file).
+    for (const k of p.keys_expiring ?? []) server.push({ app: ctx.apps.has(p.slug) ? p.slug : CROSS, status: "needs_you", ...t.keyExpiring(caminoServiceName(k.provider), nameOf(p.slug), k.days), action: ST.open });
+  }
   const paused = new Map<string, string[]>();
   for (const w of input.waitingPaused ?? []) paused.set(w.slug, [...new Set([...(paused.get(w.slug) ?? []), ...w.codes])]);
   for (const r of input.ideasReady ?? []) {

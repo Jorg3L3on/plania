@@ -37,6 +37,7 @@ import type { CaminoRead } from "@/lib/camino-types";
 import { codigoWords } from "@/lib/camino-codigo";
 import { conexionesWords } from "@/lib/camino-conexiones-words";
 import { LOCALE } from "@/lib/locale";
+import { isCause, refusalLine } from "@/lib/key-refusal";
 import { Btn, ReadError } from "./parts";
 import { caminoKey, useCamino } from "./camino-query";
 import { useCambios, type Cambios } from "./camino-store";
@@ -402,9 +403,11 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
 };
 
 // ---- Conexiones y llaves
-function keyError(e: unknown): string {
+function keyError(e: unknown, service?: string): string {
   const w = caminoWords();
   if (!(e instanceof ApiError)) return w.conn.unreachable;
+  // PLA-I92-11: a refusal whose cause the service told (expired, no access to the team) says it in plain words.
+  if (e.code === "CAMINO_KEY_REJECTED" && service && isCause(e.detail.cause)) return refusalLine(service, e.detail.cause);
   if (e.code === "CAMINO_KEY_REJECTED") return w.conn.rejected((e.detail.status as number | null) ?? null);
   if (e.code === "CAMINO_KEY_INVALID") return w.conn.invalid;
   if (e.code === "CAMINO_KEY_STORE") return w.conn.storeFailed;
@@ -555,11 +558,11 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
   const test = useMutation({
     mutationFn: () => api.caminoTestKey(r.slug, c.id),
     onSuccess: (t) => {
-      const notOk = t.reason === "org_missing" ? w.conn.orgMissing.replace(/ No se guardó\.| Not saved\./, "") : t.reason === "org_choice" ? w.conn.orgChoose : w.conn.rejected(t.status).replace(/ No se guardó\.| Not saved\./, "");
+      const notOk = t.reason === "org_missing" ? w.conn.orgMissing.replace(/ No se guardó\.| Not saved\./, "") : t.reason === "org_choice" ? w.conn.orgChoose : t.cause ? refusalLine(serviceName(c.id), t.cause) : w.conn.rejected(t.status).replace(/ No se guardó\.| Not saved\./, "");
       setTested({ ok: t.ok, text: t.ok ? `✓ ${w.conn.works}${t.account ? ` · ${t.account}` : ""}` : notOk, detail: t.ok ? undefined : t.message });
       refresh();
     },
-    onError: (e) => setTested({ ok: false, text: keyError(e), detail: keyDetail(e) }),
+    onError: (e) => setTested({ ok: false, text: keyError(e, serviceName(c.id)), detail: keyDetail(e) }),
   });
   const remove = useMutation({
     mutationFn: () => api.caminoRemoveKey(r.slug, c.id),
@@ -719,7 +722,7 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
             <OrgPick orgs={orgs} picked={org} onPick={setOrg} busy={save.isPending} onSave={() => org && save.mutate(org)} />
           ) : save.isError ? (
             <p className="cam-hint bad-t" role="alert" data-llave-error>
-              {keyError(save.error)}
+              {keyError(save.error, serviceName(c.id))}
               {keyDetail(save.error) && (
                 <details className="cam-why">
                   <summary>{w.conn.detail}</summary>

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { releasesByBranch } from "../jobs/deploy-truth.js";
+import { deployHostSight, releasesByBranch, type DeployHost } from "../jobs/deploy-truth.js";
 import { frozen, prodEnvOf, prodMigrationsFromEnv } from "../camino/prod.js";
 import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events, pollState, pullRequests, sequenceReservations, tasks, type ProdMigrations, type Project, type ReleaseSettings } from "../db/schema.js";
 import type { Discovery } from "../camino/types.js";
@@ -139,6 +139,12 @@ export type ReleasePlan = {
   // PLA-I82-29 (guided test 4): the project releases by branch (nothing deploys, src/jobs/deploy-truth.ts): Publicar
   // updates the published branch and no production database is copied or migrated by a deploy.
   by_branch: boolean;
+  // PLA-I92-8: the host that deploys production (Despliegue's rule, src/jobs/deploy-truth.ts deployHostFrom); null when
+  // nothing does. Publicar says the host will deploy it and watches production reach the merge commit.
+  // PLA-I92-8 (review): only a host Plania can read (deployHostSight); one it cannot read is deploy_host_unread, and the
+  // project releases by branch, so the sheet never promises to watch a deploy it cannot see.
+  deploy_host: DeployHost | null;
+  deploy_host_unread: DeployHost | null;
   // PLA-272: every change ahead (merged PRs, and commits that came without one); null while the cached compare predates
   // it. ticket: the Plania task whose PR it is (a shipping ticket, its initiative, or another task), null when none
   // is: Plania never reviewed it. listed: the tickets above already say it. The screen counts the tickets plus the
@@ -307,6 +313,8 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
   const changes = shipped ? [] : fresh?.changes ? await changesOf(db, p, fresh.changes, shipping, prOf) : null;
   const into_rule = intoRuleOf(cam?.discovery, r.into);
   const command_route = pushBlocked(into_rule) ? "pr" : "push";
+  // PLA-I92-8 (review): the host that deploys production, and whether Plania can read it (the same rule as releasesByBranch).
+  const sight = await deployHostSight(db as Db, p);
 
   return {
     from: { branch: r.from, head_sha: fromHead },
@@ -332,6 +340,8 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
       : null,
     alerts,
     by_branch: await releasesByBranch(db as Db, p),
+    deploy_host: sight.readable ? sight.host : null,
+    deploy_host_unread: sight.readable ? null : sight.host,
     changes,
   };
 }

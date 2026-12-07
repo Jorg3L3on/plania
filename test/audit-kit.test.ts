@@ -420,7 +420,8 @@ test("AUDIT-1: finish skips the checks, and says so, when the project turned the
   const owner = { session_id: "s" };
   const ticket = { kind: "ticket", workType: "bug", workspace: { worktree_path: "/gone" }, owner } as never;
   const verify = [{ name: "test", command: "pnpm test" }];
-  assert.deepEqual(verifyPlan({ settings: { qa: { verify } } } as never, ticket, "s", () => false), { run: false, warning: "checks not run at finish: the workspace folder is not on this machine" });
+  // PLA-I92-1: gone on this machine is a refusal (WORKSPACE_MISSING), no longer a warning.
+  assert.deepEqual(verifyPlan({ settings: { qa: { verify } } } as never, ticket, "s", () => false), { run: false, missing: "/gone" });
   assert.deepEqual(verifyPlan({ settings: { qa: { verify } } } as never, ticket, "s", () => true), { run: true, cwd: "/gone", items: verify });
   assert.deepEqual(verifyPlan({ settings: { qa: { verify, verify_on_finish: false } } } as never, ticket, "s", () => true), { run: false });
   assert.deepEqual(verifyPlan({ settings: { qa: { verify: [] } } } as never, ticket, "s", () => true), { run: false });

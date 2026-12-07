@@ -36,6 +36,13 @@ export const PUBLICAR_WORDS = defineWords({
       auto: "Las migraciones corren en la base de esta computadora: Plania la respalda y la migra al publicar.",
       manual: "Las migraciones corren donde corras la app: córrelas ahí después de publicar.",
     } as Record<"auto" | "manual", string>,
+    // PLA-I92-8: a project whose production environment has a host that deploys it.
+    host: (host: string, into: string) => `Se despliega en ${host}: al publicar, ${host} pone lo de ${into} en producción y Plania mira hasta que esté en línea.`,
+    // PLA-I92-8 (review): a host Plania cannot read: it never promises to watch it.
+    unwatched: (host: string, into: string) => `Se despliega en ${host}, pero Plania no puede ver ese despliegue: publicar pone los cambios en ${into} y ahí lo da por publicado. Mira en ${host} que esté en línea.`,
+    deployWaiting: (host: string) => `${host} está desplegando. Plania avisa aquí cuando producción tenga estos cambios.`,
+    deployLive: (host: string) => `En producción: ${host} ya sirve estos cambios.`,
+    deploySlow: (host: string) => `${host} todavía no muestra estos cambios en producción. Plania lo sigue mirando; lo verás en Despliegue.`,
   },
   en: {
     andMore: (shown: string, more: number) => `${shown} and ${more} more`,
@@ -64,6 +71,11 @@ export const PUBLICAR_WORDS = defineWords({
       auto: "The migrations run on this computer's database: Plania backs it up and migrates it on release.",
       manual: "The migrations run wherever you run the app: run them there after releasing.",
     },
+    host: (host: string, into: string) => `It deploys on ${host}: on release, ${host} puts ${into} in production and Plania watches until it is live.`,
+    unwatched: (host: string, into: string) => `It deploys on ${host}, but Plania cannot see that deploy: releasing puts the changes on ${into}, and Plania counts that as released. Check on ${host} that it is live.`,
+    deployWaiting: (host: string) => `${host} is deploying. Plania says so here when production has these changes.`,
+    deployLive: (host: string) => `In production: ${host} now serves these changes.`,
+    deploySlow: (host: string) => `${host} does not show these changes in production yet. Plania keeps watching; you will see it in Deploy.`,
   },
 });
 
@@ -115,4 +127,54 @@ export function migrationLine(files: string[], how: "auto" | "manual" | null, ti
   if (how === "auto") parts.push(w.copy(title));
   parts.push(prod ? w.prod[prod] : w.prodUnset(title));
   return parts.join(" ");
+}
+
+// ---- PLA-I92-8: what the sheet says about the deploy, and the clock while it publishes
+
+const HOST_NAMES: Record<string, string> = { vercel: "Vercel", netlify: "Netlify", render: "Render", railway: "Railway", fly: "Fly.io", cloudflare: "Cloudflare" };
+export const hostName = (provider: string): string => HOST_NAMES[provider] ?? provider;
+
+export type DeployHostLike = { provider: string; project?: string | null; url?: string | null };
+
+/** PLA-I92-8: the sheet's deploy sentence, from the server's one rule (src/jobs/deploy-truth.ts: releasesByBranch and
+ * deployHostFrom, the same Despliegue reads). A host: it deploys there and Plania watches. By branch: nothing deploys.
+ * Neither (an older server, or a release env with no host named): nothing said, never «no se despliega». */
+export function deploySentence(
+  r: { into: string; by_branch?: boolean; deploy_host?: DeployHostLike | null; deploy_host_unread?: DeployHostLike | null },
+  language: Language = getLanguage(),
+): { kind: "host" | "branch" | "unwatched"; text: string } | null {
+  const w = words(PUBLICAR_WORDS, language);
+  if (r.deploy_host && !r.by_branch) return { kind: "host", text: w.host(hostName(r.deploy_host.provider), r.into) };
+  // PLA-I92-8 (review): a host Plania cannot read releases by branch; the sheet says so instead of «no se despliega».
+  if (r.by_branch && r.deploy_host_unread) return { kind: "unwatched", text: w.unwatched(hostName(r.deploy_host_unread.provider), r.into) };
+  if (r.by_branch) return { kind: "branch", text: w.branch(r.into) };
+  return null;
+}
+
+/** PLA-I92-8: production has the release once the release env runs the merge commit (a short sha on either side). */
+export function productionHas(mergeSha: string | null | undefined, envs: { env: string; commit: string | null }[] | null | undefined, env: string): boolean {
+  const want = (mergeSha ?? "").toLowerCase();
+  const got = (envs ?? []).find((e) => e.env === env)?.commit?.toLowerCase() ?? "";
+  return want.length >= 7 && got.length >= 7 && (want.startsWith(got) || got.startsWith(want));
+}
+
+/** PLA-I92-8: after publishing: waiting on the host, live, or slow (past `slowMs`, it keeps watching). */
+export function deployAfterLine(
+  host: DeployHostLike,
+  live: boolean,
+  waitedMs: number,
+  language: Language = getLanguage(),
+  slowMs = 15 * 60_000,
+): { state: "live" | "waiting" | "slow"; text: string } {
+  const w = words(PUBLICAR_WORDS, language);
+  const name = hostName(host.provider);
+  if (live) return { state: "live", text: w.deployLive(name) };
+  return waitedMs > slowMs ? { state: "slow", text: w.deploySlow(name) } : { state: "waiting", text: w.deployWaiting(name) };
+}
+
+/** PLA-I92-8: the publish clock, m:ss. A start later than now (the sheet's last tick came before the click) reads 0:00,
+ * never «-1:-24». */
+export function elapsedClock(ms: number): string {
+  const s = Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 1000)) : 0;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }

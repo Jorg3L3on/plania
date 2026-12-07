@@ -412,7 +412,7 @@ export async function construirPedido(db: Db, slug: string, key: string): Promis
     await emit(CONSTRUIR, t, again ? { stage: found.t.stage, again: true } : { stage: found.t.stage });
     if (!again) await emit("note", t, { text: buildNoteText(), kind: "build" });
     if (!eventWakesEnabled() || !po) return { key, state: "valvula" as const, wake: "off" as const };
-    const w = await queueWake(tx, p, t, { agent: po, taskKey: key, reason: buildReason() }, CONSTRUIR);
+    const w = await queueWake(tx, p, t, { agent: po, taskKey: key, reason: buildReason() }, CONSTRUIR, "owner"); // PLA-I92-5: the owner's order goes first
     return { key, state: "valvula" as const, wake: w.kind === "queued" ? ("queued" as const) : ("busy" as const) };
   });
 }

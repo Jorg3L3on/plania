@@ -30,6 +30,11 @@ const vista = z
     // PLA-I74-10: the path the photo must be on (default: path; with a follow, anything under it: PLA-I82-3). A photo taken
     // on another URL is marked wrong and holds «Aceptar» back.
     url: z.string().regex(LANDING, LANDING_HINT).max(300).optional(),
+    // PLA-I92-3 (guided test 7): a view whose path needs a value the copy cannot be told in advance (a signed share
+    // link, a token the app computes from a secret). A shell command run in the copy's checkout, with the app's env
+    // file and the copy's own database, that prints the path to open on its last line of output. path stays the plain
+    // prefix the owner reads; the photo opens what the command printed.
+    path_command: z.string().trim().min(1).max(300).optional(),
   })
   .strict();
 
@@ -171,3 +176,29 @@ export function muestraSelectorIssue(m: Muestra): { field: string; value: string
 
 export const MUESTRA_HINT =
   "this delivery changes the screen: pass muestra {frase (one sentence for the owner), vistas [{key, label, path, estado?, session?, acciones?}] (the views it touched), pasos [three ways to try it], datos? (SQL with the fake rows the views need)} so Plania can photograph it before asking the owner";
+
+// PLA-I92-3 (guided test 7): a path written as a pattern (/compartir/titulo/<enlace>, /titulos/[id], /x/:id, /x/{id})
+// is opened as written and lands on the app's «not found» page. Refused at finish, whatever else the muestra says.
+const PLACEHOLDER: [RegExp, string][] = [
+  [/<[^>]*>|%3C[^/]*%3E/i, "<…>"],
+  [/\{[^}]*\}|%7B[^/]*%7D/i, "{…}"],
+  [/\/\[[^\]/]*\](?=\/|$|\?|#)/, "[…]"],
+  [/\/:[A-Za-z_][A-Za-z0-9_]*(?=\/|$|\?|#)/, ":name"],
+];
+
+/** The first view whose path is a pattern rather than a real path, with a hint; null when every path is real. */
+export function muestraPlaceholderIssue(m: Muestra): { field: string; value: string; hint: string } | null {
+  for (const [i, v] of m.vistas.entries()) {
+    const hit = PLACEHOLDER.find(([re]) => re.test(v.path));
+    if (hit)
+      return {
+        field: `muestra.vistas.${i}.path`,
+        value: v.path,
+        hint: `the path holds a placeholder (${hit[1]}) and is opened exactly as written, so the photo is the app's "not found" page. Put a real value there: seed the record in datos with an id or token derived from the ticket key and use it in path, or, for a value the copy has to compute (a signed link, a token), give path_command, a command run in the delivery copy that prints the path, and keep path as the fixed part (e.g. /share/title/)`,
+      };
+  }
+  return null;
+}
+
+export const MUESTRA_NOT_FOUND_HINT =
+  "this view answers 404 (or shows the app's 'not found' page) on the running delivery copy: the path does not exist in this branch. Check the route's real segments in the code (e.g. /titulos/tmdb/pelicula/603, not /movie/603), or give path_command when the path needs a value only the copy can make";

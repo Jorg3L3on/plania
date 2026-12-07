@@ -67,7 +67,7 @@ import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
 import { verifyListOf } from "./build-step.js";
-import { ciGreenAtHead, inHeavyLane, keepErrorLines, retryStep, workspaceEnvExtra } from "./verify.js";
+import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
@@ -97,6 +97,10 @@ export const QA_WORDS = defineWords({
     noWorktree: (why: string) => `Sin copia de trabajo (${why})`,
     noInstall: (command: string, last: string) => `No se pudieron instalar las dependencias (${command})${last ? `: ${last}` : ""}`,
     noCommit: "No se pudo leer el commit de la entrega",
+    // PLA-I92-1: a step that failed because the checkout vanished under it (`spawn /bin/sh ENOENT`).
+    noFolder: "La carpeta de trabajo ya no existe",
+    // PLA-I92-12: finish already ran the full list on this commit and it passed.
+    reused: (commit: string) => `comprobaciones de la entrega reutilizadas (commit ${commit})`,
     behindPr: (commit: string) => `La copia de trabajo no llega al commit del PR (${commit})`,
     noReport: "QA terminó sin su informe",
     notJudge: "La revisión la hizo quien construyó la entrega o alguien que no comprueba, y no cuenta",
@@ -150,6 +154,8 @@ export const QA_WORDS = defineWords({
     noWorktree: (why: string) => `No working copy (${why})`,
     noInstall: (command: string, last: string) => `Could not install the dependencies (${command})${last ? `: ${last}` : ""}`,
     noCommit: "Could not read the delivery's commit",
+    noFolder: "The working folder no longer exists",
+    reused: (commit: string) => `the delivery's checks reused (commit ${commit})`,
     behindPr: (commit: string) => `The working copy does not reach the PR's commit (${commit})`,
     noReport: "QA ended without its report",
     notJudge: "The review was made by whoever built the delivery or by someone who does not check, and it does not count",
@@ -542,11 +548,11 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
     const [t] = await db.select().from(tasks).where(eq(tasks.id, lane.taskId)).limit(1);
     const qa = p ? await qaAgentOf(db, p) : null;
     if (!p || !t || (!qa && !checksOnlyLane(p))) {
-      await endLane(db, lane, "error", say(QA_WORDS).noQa);
+      await endLane(db, lane, "error", say(QA_WORDS).noQa, "open");
       continue;
     }
     if (t.status !== "In review") {
-      await endLane(db, lane, "error", say(QA_WORDS).notInReview(t.status));
+      await endLane(db, lane, "error", say(QA_WORDS).notInReview(t.status), "open");
       continue;
     }
     const paused = settings.companyPaused ? say(QA_WORDS).companyPaused : p.runsPaused ? say(QA_WORDS).projectPaused : null;
@@ -563,8 +569,9 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
       }
       await db.update(qaLanes).set({ status: "checking", hold: null, startedAt: now }).where(eq(qaLanes.id, lane.id));
       await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "verify.started", actor: qaActor("qa"), payload: { lane_id: lane.id } });
+      qaLog(`lane start ${t.key} attempt ${lane.attempt}${lane.commit ? ` at ${short(lane.commit)}` : ""}${qa ? "" : " (checks only)"}`);
       const job = runChecks(db, lane, p, t, deps)
-        .catch(async (e) => endLane(db, lane, "error", say(QA_WORDS).crashed(e instanceof Error ? e.message.split("\n")[0]! : String(e))))
+        .catch(async (e) => endLane(db, lane, "error", say(QA_WORDS).crashed(e instanceof Error ? e.message.split("\n")[0]! : String(e)), "crash"))
         .finally(() => checking.delete(lane.id));
       checking.set(lane.id, job);
       out.started += 1;
@@ -635,8 +642,42 @@ async function openLanes(db: Db): Promise<number> {
   return n;
 }
 
-async function endLane(db: Db, lane: QaLane, status: "error", hold: string): Promise<void> {
-  await db.update(qaLanes).set({ status, hold: cut(hold, 300), endedAt: new Date() }).where(eq(qaLanes.id, lane.id));
+// PLA-I92-2: a lane that ends in error says why, where it can be read: the lane row (hold), an event on the ticket
+// (qa.error, with the step it stopped at) and the server log. In a real run a checks-only lane wrote verify.started and
+// then nothing; the screen only said «QA no pudo terminar».
+export type LaneStep = "open" | "worktree" | "commit" | "verify" | "review" | "crash";
+async function endLane(db: Db, lane: QaLane, status: "error", hold: string, step: LaneStep): Promise<void> {
+  const reason = cut(hold, 300);
+  await db.update(qaLanes).set({ status, hold: reason, endedAt: new Date() }).where(eq(qaLanes.id, lane.id));
+  await db
+    .insert(events)
+    .values({ projectId: lane.projectId, taskId: lane.taskId, taskKey: lane.taskKey, type: "qa.error", actor: qaActor("qa"), payload: { lane_id: lane.id, step, reason, commit: lane.commit ?? null } })
+    .catch(() => undefined);
+  qaLog(`lane end ${lane.taskKey} error at ${step}: ${reason}`);
+}
+// PLA-I92-2: one [qa] line per lane start and end in the server log.
+const qaLog = (line: string): void => console.log(`[qa] ${line}`);
+
+// PLA-I92-12: finish's own run of the list (verify.local) on exactly this commit, when it covered every command of the
+// lane's list and every check passed outright (a flaky pass is not reused). A moved head, a skipped or partial finish
+// verify, or a list that changed since: null, and the lane runs the list as before.
+export async function finishVerifyAt(db: Db, taskId: string, head: string, list: VerifyItem[]): Promise<{ id: string } | null> {
+  if (!head || list.length === 0) return null;
+  const [row] = await db
+    .select({ id: events.id, payload: events.payload })
+    .from(events)
+    .where(and(eq(events.taskId, taskId), inArray(events.type, ["verify.local", "verify.failed"])))
+    .orderBy(desc(events.createdAt), desc(events.id))
+    .limit(1);
+  const pl = (row?.payload ?? {}) as { head?: string | null; clean?: boolean; commands?: unknown; checks?: { flaky?: boolean }[] };
+  if (!row || !pl.head || !sameCommit(pl.head, head) || !Array.isArray(pl.commands)) return null;
+  // PLA-I92-12 (review): only a run on a clean worktree proves the commit; an older event without the flag is not reused.
+  if (pl.clean !== true) return null;
+  if ((pl.checks ?? []).some((c) => c.flaky)) return null;
+  // verify.failed carries no commands, so only a passing verify.local gets here.
+  const ran = new Set(pl.commands.filter((c): c is string => typeof c === "string"));
+  if (!list.every((v) => isInstallStep(v) || ran.has(v.command))) return null;
+  return { id: String(row.id) };
 }
 
 // Steps 1 and 2: the verify list and the captures, in the delivery's checkout. Then the review is due.
@@ -649,7 +690,7 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const branch = lane.branch ?? t.branch ?? branchFor(t.key, await workPatternOf(db, p.id));
   const start = startBranchOf(p.settings);
   const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: t.key, branch, base: start }, git);
-  if (!made.ok) return endLane(db, lane, "error", say(QA_WORDS).noWorktree(made.summary.replace(/^fail:\s*/, "")));
+  if (!made.ok) return endLane(db, lane, "error", say(QA_WORDS).noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree");
   const cwd = made.path;
   const rev = async () => {
     const r = await git(["rev-parse", "HEAD"], cwd);
@@ -662,8 +703,8 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     await git(["merge", "--ff-only", "FETCH_HEAD"], cwd);
     head = await rev();
   }
-  if (!head) return endLane(db, lane, "error", say(QA_WORDS).noCommit);
-  if (lane.commit && !sameCommit(head, lane.commit)) return endLane(db, lane, "error", say(QA_WORDS).behindPr(short(lane.commit)));
+  if (!head) return endLane(db, lane, "error", say(QA_WORDS).noCommit, "commit");
+  if (lane.commit && !sameCommit(head, lane.commit)) return endLane(db, lane, "error", say(QA_WORDS).behindPr(short(lane.commit)), "commit");
   const stat = await git(["diff", "--shortstat", `origin/${start}...HEAD`], cwd);
   const diffLines = stat.code === 0 ? [...stat.stdout.matchAll(/(\d+) (?:insertion|deletion)/g)].reduce((a, m) => a + Number(m[1]), 0) : null;
 
@@ -683,8 +724,15 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   // In a real run QA failed a delivery on one unrelated test that timed out under load, with CI green on that commit.
   const ciGreen = await ciGreenAtHead(db, t, head).catch(() => false);
   // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
-  const ended = await inHeavyLane(async (): Promise<string | null> => {
-    for (const v of verifyListOf(p, cwd)) {
+  const list = verifyListOf(p, cwd);
+  // PLA-I92-12: finish already ran this whole list on this commit and it passed: the checks are not run a third time.
+  const reuse = await finishVerifyAt(db, t.id, head, list);
+  if (reuse) {
+    await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "verify.reused", actor: qaActor("qa"), payload: { lane_id: lane.id, commit: head, from_event: reuse.id, text: say(QA_WORDS).reused(short(head)) } });
+    qaLog(`lane ${t.key} reuses finish's checks at ${short(head)}`);
+  }
+  const body = async (): Promise<string | null> => {
+    for (const v of list) {
       // PLA-I87-13: the install step waits for the delivery copy's install of the same project, and a failed install is
       // Plania's problem (the machine, the network, the cache): the lane ends saying so, and the steps after it are not
       // counted as the delivery's failures.
@@ -693,10 +741,17 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
       if (install) {
         const started = Date.now();
         const r = await withInstallLock(p.slug, run);
+        if (r.code !== 0 && cwdGone(cwd)) return say(QA_WORDS).noFolder;
         if (r.code !== 0) return say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`, 15, known).split("\n").slice(-1)[0] ?? "");
         const output = `${r.stdout}\n${r.stderr}`;
         const counts = parseCounts(output);
         verify.push({ name: v.name, command: v.command, exit_code: r.code, ok: true, pass: counts.pass, fail: counts.fail, duration_s: Math.round((Date.now() - started) / 1000), tail: tailOf(output, 15, known) });
+        continue;
+      }
+      // PLA-I92-12: a check finish passed on this commit is recorded as reused (installs above still run: the photos need
+      // the modules).
+      if (reuse) {
+        verify.push({ name: v.name, command: v.command, exit_code: 0, ok: true, pass: null, fail: null, duration_s: 0, tail: "", reused: true });
         continue;
       }
       const step = await retryStep(run, {
@@ -705,6 +760,8 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
         tail: (o) => tailOf(o, 15, known),
         okOf: (code, o) => code === 0 && (parseCounts(o).fail ?? 0) === 0,
       });
+      // PLA-I92-1: `spawn /bin/sh ENOENT` from a folder that vanished is no failing check: the lane ends saying so.
+      if (!step.ok && cwdGone(cwd)) return say(QA_WORDS).noFolder;
       const counts = parseCounts(step.output);
       verify.push({
         name: v.name,
@@ -720,8 +777,10 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
       });
     }
     return null;
-  });
-  if (ended) return endLane(db, lane, "error", ended);
+  };
+  // PLA-I92-12: a reused list takes no turn in the heavy lane (only installs may run).
+  const ended = reuse ? await body() : await inHeavyLane(body);
+  if (ended) return endLane(db, lane, "error", ended, "verify");
 
   let capture: QaCapture | null = null;
   const cs = p.settings.capture;
@@ -794,7 +853,7 @@ async function driveReview(db: Db, lane: QaLane, p: Project, t: Task, qa: Agent,
   // PLA-I3-12 (PLA-I86-1): a verdict counts only from a run that may judge this change: a verifier (never a worker,
   // whatever queued it), and never the run that holds the ticket. Anything else ends the lane without a verdict.
   if (run.status === "ok" && judgeRefusal(run, (await db.select().from(tasks).where(eq(tasks.id, t.id)).limit(1))[0] ?? t)) {
-    await endLane(db, lane, "error", say(QA_WORDS).notJudge);
+    await endLane(db, lane, "error", say(QA_WORDS).notJudge, "review");
     return "concluded";
   }
   const items = (await poChecksOf(db, t.id)).map((c) => c.n);
@@ -808,7 +867,7 @@ async function driveReview(db: Db, lane: QaLane, p: Project, t: Task, qa: Agent,
       return "waiting";
     }
     await db.update(qaLanes).set({ reviewTries: tries }).where(eq(qaLanes.id, lane.id));
-    await endLane(db, lane, "error", why);
+    await endLane(db, lane, "error", why, "review");
     return "concluded";
   }
   await finalize(db, { ...lane, reviewTries: lane.reviewTries + 1 }, p, t, { ...report, model: lane.model }, deps);
@@ -919,7 +978,7 @@ async function finalize(db: Db, lane: QaLane, p: Project, t: Task, report: (QaRe
     await add({
       kind: "test",
       verdict: verifyOk ? "pass" : "fail",
-      cite: cut(`QA · ${lane.verify.map((v) => `${v.name} ${v.pass !== null || v.fail !== null ? w.of(v.pass ?? 0, (v.pass ?? 0) + (v.fail ?? 0)) : v.ok ? "ok" : w.verdict(false)}`).join(" · ")}`, 500),
+      cite: cut(`QA · ${lane.verify.some((v) => v.reused) ? `${w.reused(short(lane.commit))} · ` : ""}${lane.verify.map((v) => `${v.name} ${v.pass !== null || v.fail !== null ? w.of(v.pass ?? 0, (v.pass ?? 0) + (v.fail ?? 0)) : v.ok ? "ok" : w.verdict(false)}`).join(" · ")}`, 500),
       command: cut(lane.verify.map((v) => v.command).join(" && "), 500),
       exit_code: lane.verify.find((v) => !v.ok)?.exit_code ?? 0,
       counts: { pass: tests.pass, fail: tests.total - tests.pass },
@@ -942,7 +1001,8 @@ async function finalize(db: Db, lane: QaLane, p: Project, t: Task, report: (QaRe
     cite: cut(qaSummary({ pass, attempt: lane.attempt, verify: lane.verify, review, checksOnly, checklist: { ok: checkedOk, total: items.length }, captures: lane.capture ? lane.capture.ok : null }), 500),
     counts: { pass: tests.pass, fail: tests.total - tests.pass },
   });
-  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "verify.done", actor: qaActor("qa"), payload: { lane_id: lane.id, pass, checks_only: checksOnly } });
+  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "verify.done", actor: qaActor("qa"), payload: { lane_id: lane.id, pass, checks_only: checksOnly, ...(lane.verify.some((v) => v.reused) ? { reused: true } : {}) } });
+  qaLog(`lane end ${t.key} ${status}${checksOnly ? " (checks only)" : ""}`);
   await db.insert(events).values({
     projectId: p.id,
     taskId: t.id,

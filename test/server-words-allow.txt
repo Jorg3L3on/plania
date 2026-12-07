@@ -35,3 +35,4 @@ src/world/recorder.ts | PLA-I84-3: RECORDER_JS is JavaScript run inside the brow
 src/world/replay.ts | PLA-I84-3: stepScript is JavaScript run inside the browser (finding a step's target by its accessible name); no sentence
 src/runner/sketch-run.ts | PLA-I86-3: sketchPrompt is agent-only English naming the screen's «Borrador»
 src/sketches/round.ts | PLA-I86-3: keptReason is agent-only English for the planner naming the screen's «Borrador» and quoting the owner's pins
+src/captures/not-found.ts | detector data: NOT_FOUND matches an app's not-found title in both languages («Página no encontrada», «404: This page could not be found.»); no sentence the owner or an agent reads

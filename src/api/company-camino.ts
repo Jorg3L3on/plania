@@ -206,8 +206,10 @@ caminoRoutes.post("/projects/:slug/camino/providers/:provider/list", async (c) =
         const provider = c.req.param("provider") as ProviderId;
         if (!(PROVIDERS as readonly string[]).includes(provider)) throw new ToolError("CAMINO_PROVIDER_UNKNOWN", { provider });
         // PLA-I89-1: Neon's project list runs in the organization saved with the connection.
-        const org = provider === "neon" ? ((await caminoRow(db, p.id)).config.connections?.neon?.org?.id ?? null) : null;
-        return listFor(p, provider, caminoDeps.fetch, { project: input.project, gh: provider === "github_releases" ? await githubFor(p) : null, org });
+        const conn = (await caminoRow(db, p.id)).config.connections?.[provider] ?? null;
+        const org = provider === "neon" ? (conn?.org?.id ?? null) : null;
+        // PLA-I92-11: the stored expiry lets a refusal say «venció» even when the service's body says nothing clear.
+        return listFor(p, provider, caminoDeps.fetch, { project: input.project, gh: provider === "github_releases" ? await githubFor(p) : null, org, expires_at: conn?.expires_at ?? null, now: caminoDeps.now() });
       }),
     );
   } catch (e) {
@@ -224,7 +226,8 @@ caminoRoutes.post("/projects/:slug/camino/providers/:provider/vars", async (c) =
         const p = await findProject(db, c.req.param("slug"));
         const provider = c.req.param("provider") as ProviderId;
         if (!(PROVIDERS as readonly string[]).includes(provider)) throw new ToolError("CAMINO_PROVIDER_UNKNOWN", { provider });
-        return varsFor(p, provider, caminoDeps.fetch, input.project, input.target ?? null);
+        const conn = (await caminoRow(db, p.id)).config.connections?.[provider] ?? null;
+        return varsFor(p, provider, caminoDeps.fetch, input.project, input.target ?? null, { expires_at: conn?.expires_at ?? null, now: caminoDeps.now() });
       }),
     );
   } catch (e) {

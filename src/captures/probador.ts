@@ -3,7 +3,9 @@
 // not exist before as new, and boxes what changed. Only then is the delivery the owner's turn (probadorGate).
 // If no picture of the delivery can be taken, the ticket goes back to Taller with the reason; after the second
 // failure the card is raised anyway, with what Plania has and why the rest is missing. Nobody is shown a blind card.
+import { existsSync } from "node:fs";
 import { hostname } from "node:os";
+import path from "node:path";
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, captureStills, events, projects, pullRequests, tasks, threadMessages, threads, type Project, type Task } from "../db/schema.js";
@@ -17,8 +19,9 @@ import { pngDiff, type DiffBox } from "./diff.js";
 import type { Muestra } from "./muestra.js";
 import { caseViews, emptyCases } from "./vacios.js";
 import { measuredWaits } from "./waits.js";
-import { apagar, apagarEntrega, cargarDatos, datosDe, encender, encenderEntrega, entregaEnv, entregaRead, hashDatos, pruebaEnv, pruebaInfo, pruebaOf, pruebaRead, BRANCH } from "./prueba.js";
-import { runCapture, type CaptureInput, type CaptureSummary, type ViewPage } from "./run.js";
+import { apagar, apagarEntrega, cargarDatos, copyCommandEnv, datosDe, encender, encenderEntrega, entregaEnv, entregaRead, hashDatos, pruebaEnv, pruebaInfo, pruebaOf, pruebaRead, BRANCH } from "./prueba.js";
+import { runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec, type ViewPage } from "./run.js";
+import { ENV_FILES, type MaquinasSettings } from "../maquinas/env.js";
 import { imageUrl, readFile } from "./store.js";
 import { preguntasOf, type QA } from "./preguntas.js";
 import { VIEWPORT_NAMES, type ViewportName } from "./settings.js";
@@ -49,6 +52,13 @@ export const PROBADOR_WORDS = defineWords({
     waitLane: "Espera a que terminen las fotos de otra entrega.",
     closingLive: "Cierra la copia en vivo de otra entrega que quedó abierta.",
     wrongPage: (why: string) => `No se puede aprobar todavía. ${why}. Hay que corregir la muestra o la pantalla y volver a tomar las fotos.`,
+    // PLA-I92-3
+    notFound: (why: string) => `Una vista salió como página no encontrada: ${why}. Hay que corregir la ruta de la vista en la muestra`,
+    noPathCommand: (label: string, why: string) => `No se pudo sacar la ruta de la vista «${label}» con su comando: ${why}`,
+    pathCommandCode: (code: number | null) => `terminó con código ${code}`,
+    pathCommandOutput: (got: string) => `no imprimió una ruta que empiece con / (imprimió «${got}»)`,
+    // PLA-I92-3 (review): the copy has no checkout folder, so the command would run in the wrong place.
+    pathCommandNoFolder: "la copia de la entrega no tiene carpeta de trabajo donde correrlo",
   },
   en: {
     planiaFailed: (why: string) => `Plania failed while taking the pictures: ${why}`,
@@ -70,6 +80,11 @@ export const PROBADOR_WORDS = defineWords({
     waitLane: "Waits for another delivery's pictures to finish.",
     closingLive: "Closing another delivery's live copy that was left open.",
     wrongPage: (why: string) => `It cannot be approved yet. ${why}. The preview or the screen needs fixing and the pictures taking again.`,
+    notFound: (why: string) => `A view came out as the not-found page: ${why}. The view's path in the preview needs fixing`,
+    noPathCommand: (label: string, why: string) => `Could not get the path of the view «${label}» from its command: ${why}`,
+    pathCommandCode: (code: number | null) => `it ended with code ${code}`,
+    pathCommandOutput: (got: string) => `it did not print a path that starts with / (it printed «${got}»)`,
+    pathCommandNoFolder: "the delivery copy has no working folder to run it in",
   },
 });
 
@@ -101,6 +116,7 @@ export type ProbadorDeps = {
   returnToTaller?: boolean; // false: tests that only look at the state
   forHead?: string | null; // PLA-52: the PR head this retake is for (the sweep's)
   retryNavMs?: number; // PLA-I82-2: a retake's wait per page
+  exec?: Exec; // PLA-I92-3: a view's path_command
 };
 
 // PLA-I82-2: how long a page may take on the retake after a timeout (Chrome's usual wait is 30 s).
@@ -164,7 +180,7 @@ async function setState(db: Db, t: Task, s: Omit<ProbadorState, "at">): Promise<
 // PLA-I82-4 (guided test 4): every view is photographed whole (full_page), so a change below the first screen shows in
 // the pair and reads «cambió»; scroll brings the part it names into view first.
 export const viewsOf = (m: Muestra): ViewPage[] =>
-  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}) }));
+  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}), ...(v.estado ? { empty_ok: true } : {}) }));
 
 // Takes the delivery's pairs. Returns the new state, or null when there is nothing to show (no capture settings,
 // no muestra, no branch). Never throws for a picture problem: that is the state's error.
@@ -310,7 +326,12 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
     if (!outside && pruebaOf(slug)?.phase === "live") await load(slug, "sandbox", sql, { earlier: true }).catch(() => null);
   }
   mark("datos");
-  const views = viewsOf(t.muestra);
+  // PLA-I92-3: a view whose path the copy has to make (a signed link) gets it from its path_command, run in the
+  // delivery copy; a command that fails is a failed pass with its reason, never a photo of a guessed path.
+  const envFile = (wt: string) => envFileIn(wt, p.settings.maquinas);
+  const made = await resolvePaths(t.muestra, e.worktree ?? "", envFile(e.worktree ?? ""), entregaEnv(slug), deps);
+  if (!made.ok) return failed(db, p, t, attempts, made.error, deps, false, lap);
+  const views = made.views;
   const capture = deps.capture ?? runCapture;
   const actor = ctx().actor;
   // Antes: sandbox. A view that is not there yet is a new screen, not an error.
@@ -320,7 +341,11 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   const sbInfo = pruebaInfo(slug);
   const antesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: sbInfo?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sb!.port}`, branch: sbInfo?.branch ?? BRANCH, commit: sbInfo?.commit ?? undefined, task_key: t.key, views: list, side: "antes", allow_missing: true, actor, env: pruebaEnv(slug) });
   if (sb?.phase === "live" && sb.port) {
-    antes = await capture(db, antesInput(views)).catch((err) => ((antesError = say(PROBADOR_WORDS).before(short(err))), null));
+    // PLA-I92-3: the antes copy makes its own path where it can (its database, its code); else the delivery's.
+    const sbWt = sbInfo?.worktree ?? null;
+    const own = sbWt && !outside ? await resolvePaths(t.muestra, sbWt, envFile(sbWt), pruebaEnv(slug), deps) : null;
+    const antesViews = own?.ok ? own.views : views;
+    antes = await capture(db, antesInput(antesViews)).catch((err) => ((antesError = say(PROBADOR_WORDS).before(short(err))), null));
   } else antesError = say(PROBADOR_WORDS).noBefore;
   mark("antes");
   // Después: the delivery.
@@ -362,6 +387,10 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
     await markDiffs(db, p, t, vacios.run_id);
     despues = { ...despues, ok: despues.ok + vacios.ok, failed: despues.failed + vacios.failed, stills: [...despues.stills, ...vacios.stills] };
   }
+  // PLA-I92-3 (guided test 7): a view that opened the not-found page is a failed pass with its reason, even when other
+  // views came out: the owner was shown a «después» of «Página no encontrada» and it became Publicar's thumbnail.
+  const lost = despues.stills.find((x) => x.not_found);
+  if (lost) return failed(db, p, t, attempts, say(PROBADOR_WORDS).notFound(lost.error ?? ""), deps, false, lap);
   if (despues.ok === 0) {
     const why = despues.stills.find((x) => x.error)?.error ?? say(PROBADOR_WORDS).noView;
     const wrongAll = despues.stills.find((x) => x.wrong);
@@ -378,6 +407,36 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   const error = [missing.length ? say(PROBADOR_WORDS).someMissing(missing.length, despues.stills.length, missing[0]!.error) : null, antesError].filter(Boolean).join(" · ") || null;
   await passEvent(db, t, "probador.pass", { ok: true, phases: lap, ...(error ? { partial: error.slice(0, 300) } : {}) });
   return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null });
+}
+
+/** PLA-I92-3: the env file a copy's commands see (settings.maquinas.env_file, else the first of ENV_FILES there). */
+function envFileIn(wt: string, s?: MaquinasSettings): string | null {
+  if (!wt) return null;
+  return s?.env_file ?? ENV_FILES.find((f) => existsSync(path.join(wt, f))) ?? null;
+}
+
+/** PLA-I92-3: the muestra's views, each path_command run in the copy's checkout (with the app's env file and the copy's
+ * database) and its last printed line taken as the path. */
+export async function resolvePaths(
+  m: Muestra,
+  wt: string,
+  envFile: string | null,
+  dbEnv: Record<string, string>,
+  deps: Pick<ProbadorDeps, "exec">,
+): Promise<{ ok: true; views: ViewPage[] } | { ok: false; error: string }> {
+  const w = say(PROBADOR_WORDS);
+  const views = viewsOf(m);
+  for (const [i, v] of m.vistas.entries()) {
+    if (!v.path_command) continue;
+    // PLA-I92-3 (review): no checkout folder: cwd "" would run the command in the server's own folder.
+    if (!wt.trim()) return { ok: false, error: w.noPathCommand(v.label, w.pathCommandNoFolder) };
+    const r = await (deps.exec ?? shellExec)(v.path_command, { cwd: wt, timeoutMs: 60_000, env: copyCommandEnv(wt, envFile, dbEnv) }).catch((e) => ({ code: null, stdout: "", stderr: short(e) }));
+    if (r.code !== 0) return { ok: false, error: w.noPathCommand(v.label, w.pathCommandCode(r.code)) };
+    const got = r.stdout.trim().split("\n").pop()?.trim() ?? "";
+    if (!/^\/[^\s]*$/.test(got) || got.length > 300) return { ok: false, error: w.noPathCommand(v.label, w.pathCommandOutput(got.slice(0, 80))) };
+    views[i] = { ...views[i]!, path: got };
+  }
+  return { ok: true, views };
 }
 
 /** PLA-97: the datos of the initiative's earlier accepted steps (Merged, Released or Done), in step order; none for a

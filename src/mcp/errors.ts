@@ -75,6 +75,8 @@ export const ERRORS = {
   MUESTRA_INVALID: [400, "finish: muestra does not fit its shape (detail: field, hint)"],
   // PLA-158 (F-28)
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
+  // PLA-I92-3
+  MUESTRA_PATH: [400, "finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?)"],
   TASK_MISSING_PR_URL: [400, "Done, Merged or Released on a code ticket without pr_url: pass pr_url, or no_pr_reason when the work had no PR"],
   TEMPLATE_INVALID: [400, "create_task: a ticket without scope, or a code/ops ticket without checks (detail: missing)"],
   TEXT_HAS_DATE: [400, "decision text starts with a date: the server stamps dates"],
@@ -140,6 +142,8 @@ export const ERRORS = {
   // PLA-I76-2: a delivery that carries a secret never leaves.
   SECRET_IN_DIFF: [409, "finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}], never the value): take it out of the code and the history, then call finish again"],
   VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
+  // PLA-I92-1: a delivery whose checks could not run because its folder vanished was accepted with only a warning.
+  WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],
   EVIDENCE_STALE: [409, "In review needs a pass recorded against the branch's current head; the passes found are for older commits (detail: head, results)"],
   QUOTA_EXCEEDED: [409, "consume would pass the daily quota (detail: limit, used, remaining)"],
   FOOTPRINT_HELD: [409, "another live session declared this footprint, or releasing one you did not declare (detail: holder, purpose)"],

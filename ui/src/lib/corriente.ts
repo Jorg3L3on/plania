@@ -335,7 +335,20 @@ export function countWords(n: number, one: string, many: string, fem = false, la
 
 export const thousands = (n: number) => n.toLocaleString("en-US");
 
-/** «MAR 17 NOV · 15:06» in the screen's time zone. */
+/** PLA-I92-10 (F-4): the browser's own time zone (where the owner sits), never the server's. */
+export const browserTimeZone = (): string | undefined => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** PLA-I92-10 (F-4): the header clock, always in the browser's local time. It took the company's week time zone (the
+ * server's, UTC under a service) once that read arrived and local time before it, so it changed between loads. */
+export const headerClock = (now: number): string => clockLine(now, browserTimeZone());
+
+/** «MAR 17 NOV · 15:06» in the given time zone (the browser's when none). */
 export function clockLine(now: number, timeZone?: string): string {
   const d = new Date(now);
   const day = new Intl.DateTimeFormat(LOCALE, { weekday: "short", day: "numeric", month: "short", timeZone })

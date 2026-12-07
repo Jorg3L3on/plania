@@ -1,7 +1,7 @@
 // PLA-I62-1: the global header under the app bar (header B of the kit): Compañía, the four global places, the live
 // clock, what waits on the owner in amber, and Pedir (always secondary: the white button is each page's own action).
 import { Link } from "react-router";
-import { clockLine, hrefOf, type View } from "@/lib/corriente";
+import { headerClock, hrefOf, type View } from "@/lib/corriente";
 import { HEADER_WORDS } from "@/lib/header-words";
 import { words } from "@/lib/i18n";
 import { Live, You } from "./parts";
@@ -12,7 +12,6 @@ export type HeadProps = {
   waiting: number;
   asistenteUnread?: number;
   now: number;
-  timeZone?: string;
   /** Where Pedir goes (the Pedir page, or the building's ask box until it exists). */
   pedirTo: string;
   /** Where «N te esperan» goes. */
@@ -29,7 +28,7 @@ const Tab = ({ to, on, children }: { to: string; on: boolean; children: React.Re
   </Link>
 );
 
-export const Head = ({ view, waiting, asistenteUnread = 0, now, timeZone, pedirTo, tocaTo, closeTo, briefToca = 0 }: HeadProps) => {
+export const Head = ({ view, waiting, asistenteUnread = 0, now, pedirTo, tocaTo, closeTo, briefToca = 0 }: HeadProps) => {
   const w = words(HEADER_WORDS);
   return (
     <header className="cor-head" data-cor-head>
@@ -63,7 +62,7 @@ export const Head = ({ view, waiting, asistenteUnread = 0, now, timeZone, pedirT
         <span className="cor-clock" data-clock>
           <Live />
           <b>{w.live}</b>
-          <span>· {clockLine(now, timeZone)}</span>
+          <span>· {headerClock(now)}</span>
         </span>
         {waiting > 0 && (
           <Link to={tocaTo} className="cor-btn amber" data-te-esperan={waiting}>

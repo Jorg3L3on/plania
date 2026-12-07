@@ -3,9 +3,10 @@ import type { Db } from "../db/client.js";
 import { agents, checks, events, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
-import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
+import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, MUESTRA_NOT_FOUND_HINT, muestraPlaceholderIssue, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
+import { notFoundInHtml } from "../captures/not-found.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
-import { ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
+import { MISSING_CWD_TEXT, ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
 import type { Exec } from "../captures/run.js";
 import { getContext } from "./context.js";
 import { addResultInTx, type AddResultInput } from "./evidence.js";
@@ -79,6 +80,11 @@ export type FinishDeps = {
   exists?: (path: string) => boolean;
   appEnv?: () => Map<string, string>;
   load?: LoadFn;
+  // PLA-I92-3: the running delivery copy (default: El Probador's, src/captures/prueba.ts entregaRead) and how its
+  // pages are asked.
+  // datos: the hash of the muestra rows the copy loaded (prueba.ts datosDe), null when none.
+  deliveryCopy?: (slug: string) => { key: string | null; phase: string; port: number | null; commit?: string | null; datos?: string | null } | null;
+  fetch?: typeof fetch;
 };
 
 type Verified = { name: string; ok: boolean; duration_s: number; attempts?: number; load?: number; flaky?: boolean; failing?: string[] };
@@ -90,6 +96,18 @@ async function headOf(cwd: string, git: GitFn): Promise<string> {
   return head && head.code === 0 ? head.stdout.trim() : "";
 }
 
+// PLA-I92-1: the ticket's workspace is registered on this machine and gone. Its checks cannot run, so the delivery is
+// refused (it used to pass with a warning); the hint says how to get the folder back from the pushed branch.
+function workspaceMissing(t: { key: string; branch: string | null; workspace: { branch?: string | null } | null }, folder: string, branch?: string): ToolError {
+  const b = branch?.trim() || t.branch || t.workspace?.branch || "<branch>";
+  return new ToolError("WORKSPACE_MISSING", {
+    key: t.key,
+    path: folder,
+    branch: b,
+    hint: `The workspace folder ${folder} is gone (${MISSING_CWD_TEXT}), so the project's checks cannot run. Push your commits, re-create the folder from the pushed branch (git worktree prune; git worktree add ${folder} ${b}), then call finish again`,
+  });
+}
+
 // AUDIT-1: the project's checks, run in the ticket's workspace before the delivery is accepted. A failing one refuses
 // the finish with its last lines, so the builder fixes it in the same run. Nothing is written when it refuses.
 async function verifyCheck(
@@ -98,9 +116,10 @@ async function verifyCheck(
   input: FinishInput,
   ctx: Ctx,
   deps: FinishDeps,
-): Promise<{ verified?: Verified[]; warning?: string }> {
+): Promise<{ verified?: Verified[]; warning?: string; head?: string; clean?: boolean; commands?: string[] }> {
   const t = await requireTask(db, p.id, input.key);
   const plan = verifyPlan(p, t, ctx.actor.session_id, deps.exists);
+  if (!plan.run && plan.missing) throw workspaceMissing(t, plan.missing, input.branch);
   if (!plan.run) return plan.warning ? { warning: plan.warning } : {};
   // PLA-200: the app's env values for what the worktree's own env files do not set (a build needs DATABASE_URL).
   let app: Map<string, string> = new Map();
@@ -111,10 +130,15 @@ async function verifyCheck(
   }
   const env = workspaceEnvExtra(plan.cwd, app);
   const head = await headOf(plan.cwd, deps.git ?? defaultGit);
+  // PLA-I92-12 (review): the checks run on the worktree, not on HEAD: uncommitted edits could pass what the commit does
+  // not. Clean only when git status says nothing changed (an unreadable status is not clean).
+  const status = await (deps.git ?? defaultGit)(["status", "--porcelain"], plan.cwd).catch(() => null);
+  const clean = !!status && status.code === 0 && status.stdout.trim() === "";
   const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
-  const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load });
+  const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
   const failed = ran.find((v) => !v.ok);
   if (failed) {
+    const gone = !!failed.missing_cwd;
     // PLA-201: the refusal is kept on the step (verify.failed, with the commit it ran on), so the screen can say why a
     // step whose PR is ready never became a delivery, and offer to deliver it anyway.
     await db
@@ -126,9 +150,11 @@ async function verifyCheck(
         type: "verify.failed",
         actor: ctx.actor,
         // PLA-I87-16: duration_s is every check's time in this finish, for the run report.
-        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null, duration_s: ran.reduce((a, v) => a + v.duration_s, 0) },
+        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null, duration_s: ran.reduce((a, v) => a + v.duration_s, 0), ...(gone ? { missing_cwd: true } : {}) },
       })
       .catch(() => undefined);
+    // PLA-I92-1: the folder vanished while the list ran (`spawn /bin/sh ENOENT`): no failing check, a missing folder.
+    if (gone) throw workspaceMissing(t, plan.cwd, input.branch);
     throw new ToolError("VERIFY_FAILED", {
       key: t.key,
       failed: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail, attempts: failed.attempts ?? 1, load: failed.load ?? null },
@@ -137,6 +163,10 @@ async function verifyCheck(
     });
   }
   return {
+    // PLA-I92-12: the commit and the commands that passed, so the QA lane of the same commit can reuse this result.
+    head,
+    clean,
+    commands: plan.items.map((v) => v.command),
     verified: ran.map((v) => ({
       name: v.name,
       ok: v.ok,
@@ -188,6 +218,51 @@ async function muestraCheck(
   const cambio = cambioOf(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
   if (ui.length && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
   return { muestra, cambio };
+}
+
+// PLA-I92-3 (guided test 7): both deliveries of a run were photographed on the app's «Página no encontrada»: one
+// view's path held a placeholder (/compartir/titulo/<enlace>), the other named a route that does not exist
+// (/movie/603 for /pelicula/603). A placeholder is refused always. When this delivery's copy is running, each view
+// without a path_command is asked once there: a 404, or a page whose title or heading is the not-found one, is
+// refused. A copy that is off, slow or unreachable says nothing here: El Probador fails the photo later.
+async function muestraPathCheck(p: Awaited<ReturnType<typeof findProject>>, key: string, head: string | null, muestra: Muestra | null, deps: FinishDeps): Promise<void> {
+  if (!muestra) return;
+  const bad = muestraPlaceholderIssue(muestra);
+  if (bad) throw new ToolError("MUESTRA_PATH", bad);
+  // PLA-I92-3 (review): no commit named in the result: the copy's commit cannot be matched, so no live probe.
+  if (!head) return;
+  const prueba = await import("../captures/prueba.js");
+  const copyOf = deps.deliveryCopy ?? ((slug: string) => {
+    const c = prueba.entregaRead(slug);
+    return c ? { ...c, datos: prueba.datosDe(slug, "entrega") } : null;
+  });
+  const copy = copyOf(p.slug);
+  if (!copy || copy.key !== key || copy.phase !== "live" || !copy.port) return;
+  // A copy of an earlier commit of this delivery may lack a route this commit adds: only the commit the pass names.
+  const sameCommit = (a: string, b: string) => a.startsWith(b.slice(0, 7)) || b.startsWith(a.slice(0, 7));
+  if (!copy.commit || !sameCommit(head, copy.commit)) return;
+  // PLA-I92-3 (review): the copy loads a muestra's datos only in El Probador's pass. A re-finish with new datos would be
+  // checked against the old rows, so a path to a newly seeded record would 404 for good: no probe unless they match.
+  if ((copy.datos ?? null) !== prueba.hashDatos(muestra.datos)) return;
+  const ask = deps.fetch ?? fetch;
+  for (const [i, v] of muestra.vistas.entries()) {
+    if (v.path_command) continue;
+    // PLA-I92-3 (review): the probe has no session: a view behind the test user's login is not asked.
+    if (v.session) continue;
+    const bare = v.path.split("#")[0] || "/";
+    let status: number;
+    let html = "";
+    try {
+      const r = await ask(`http://localhost:${copy.port}${bare}`, { redirect: "manual", signal: AbortSignal.timeout(15_000) });
+      status = r.status;
+      if (status === 200 && (r.headers.get("content-type") ?? "text/html").includes("html")) html = (await r.text()).slice(0, 300_000);
+    } catch {
+      continue;
+    }
+    // PLA-I92-3 (review): a view with an estado shows a state on purpose: only a 404 says the path is wrong.
+    const nf = status === 404 ? "404" : html && !v.estado ? notFoundInHtml(html) : null;
+    if (nf) throw new ToolError("MUESTRA_PATH", { field: `muestra.vistas.${i}.path`, value: v.path, status, hint: `${MUESTRA_NOT_FOUND_HINT} (it answered ${nf === "404" ? "404" : `${status} with "${nf}"`})` });
+  }
 }
 
 // PLA-I76-2: git with room for a big diff (the default 1 MB buffer would read a large delivery as unreadable).
@@ -352,6 +427,7 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
   const secrets = await secretCheck(db, p, input, deps);
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
+  await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);
   const checked = await verifyCheck(db, p, input, ctx, deps);
   // PLA-I84-2: with the world on, Plania runs the hidden checks (old, then new) before the move to In review.
   // PLA-I88-9: with the views this finish brings, so the proof clip is taken through them (they are written below).
@@ -381,7 +457,14 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     // PLA-I87-16: how long the local checks took, for the run report (src/api/run-report.ts).
     if (checked.verified?.length) {
       const list = checked.verified;
-      await emit("verify.local", { id: t.id, key: t.key }, { duration_s: list.reduce((a, v) => a + v.duration_s, 0), checks: list.map((v) => ({ name: v.name, duration_s: v.duration_s, ...(v.attempts ? { attempts: v.attempts } : {}), ...(v.flaky ? { flaky: true } : {}) })) });
+      // PLA-I92-12: head and commands say which commit passed which list, for the QA lane's reuse (src/runner/qa.ts).
+      await emit("verify.local", { id: t.id, key: t.key }, {
+        duration_s: list.reduce((a, v) => a + v.duration_s, 0),
+        checks: list.map((v) => ({ name: v.name, duration_s: v.duration_s, ...(v.attempts ? { attempts: v.attempts } : {}), ...(v.flaky ? { flaky: true } : {}) })),
+        head: checked.head || null,
+        clean: checked.clean === true,
+        commands: checked.commands ?? [],
+      });
     }
     // PLA-200: a flaky local check let the delivery through; the step says so, with the tests that failed.
     for (const v of checked.verified ?? []) {

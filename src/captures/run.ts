@@ -13,6 +13,7 @@ import { ToolError } from "../mcp/errors.js";
 import { launchChrome, type BrowserPage, type LaunchBrowser } from "./chrome.js";
 import { baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, type CapturePage, type CaptureSettings, type ViewportName } from "./settings.js";
 import { prune, recordStill } from "./store.js";
+import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";
 import { runEnv } from "../runner/run-env.js";
 import { defineWords, say } from "../words.js";
@@ -25,6 +26,8 @@ export const RUN_WORDS = defineWords({
     noForm: (page: string) => `Los campos de ${page} no están en un formulario`,
     noLogin: (user: string, page: string) => `No se pudo entrar con ${user} (seguía en ${page})`,
     notYet: (path: string) => `${path} no existe todavía`,
+    // PLA-I92-3: probador.ts notFound() reads this back.
+    notFound: (path: string, what: string) => `${path} muestra la página de «no encontrada» (${what}): esa ruta no existe en la copia`,
     answered: (path: string, status: number) => `${path} respondió ${status}`,
     loginAgain: (path: string) => `${path} pidió entrar otra vez`,
     noMatch: (path: string, follow: string) => `En ${path} no hay nada que coincida con ${follow}`,
@@ -50,6 +53,7 @@ export const RUN_WORDS = defineWords({
     noForm: (page: string) => `The fields on ${page} are not in a form`,
     noLogin: (user: string, page: string) => `Could not sign in as ${user} (still on ${page})`,
     notYet: (path: string) => `${path} does not exist yet`,
+    notFound: (path: string, what: string) => `${path} shows the «not found» page (${what}): that path does not exist in the copy`,
     answered: (path: string, status: number) => `${path} answered ${status}`,
     loginAgain: (path: string) => `${path} asked to sign in again`,
     noMatch: (path: string, follow: string) => `On ${path} nothing matches ${follow}`,
@@ -130,8 +134,12 @@ export type CaptureInput = {
 
 // A muestra's view as a page to shoot: the page fields plus what to do on it before the still.
 // PLA-I82-4: scroll, a CSS selector of the part to bring into view before the photo.
-export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string };
+// PLA-I92-3 (review): empty_ok: the view shows a state on purpose (a muestra view with estado, an empty-state still),
+// so a 200 page is never read as the not-found page; a 404 status still is.
+export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean };
 class Missing extends Error {}
+// PLA-I92-3: the view opened the app's not-found page (a 404, or a 200 that shows it): a failed photo, never a pass.
+class NotFound extends Error {}
 // PLA-I74-10: the photo was of another page than the one the view declares.
 class WrongPage extends Error {
   constructor(
@@ -142,7 +150,7 @@ class WrongPage extends Error {
   }
 }
 
-export type CaptureOutcome = { page: string; viewport: ViewportName; status: "ok" | "error"; id: string; error?: string; missing?: boolean; wrong?: boolean };
+export type CaptureOutcome = { page: string; viewport: ViewportName; status: "ok" | "error"; id: string; error?: string; missing?: boolean; wrong?: boolean; not_found?: boolean };
 export type CaptureSummary = {
   run_id: string;
   project: string;
@@ -275,11 +283,23 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   let nav = await page.goto(base + bare);
   const check = () => {
     if (allowMissing && nav.status === 404) throw new Missing(say(RUN_WORDS).notYet(pg.path));
+    // PLA-I92-3: a 404 is the not-found page, a failed photo with its own reason.
+    if (nav.status === 404) throw new NotFound(say(RUN_WORDS).notFound(pg.path, "404"));
     if (nav.status !== null && nav.status >= 400) throw new Error(say(RUN_WORDS).answered(pg.path, nav.status));
     const login = settings.session?.login_path;
     if (pg.session && login && new URL(nav.url).pathname === login) throw new Error(say(RUN_WORDS).loginAgain(pg.path));
   };
+  // PLA-I92-3 (guided test 7): an app answers 200 with its not-found page too (Next's notFound() once streaming began);
+  // its title or heading says so. On the «antes» side that is a screen not there yet, as a 404 is.
+  const lost = async () => {
+    if (pg.empty_ok) return;
+    const nf = notFoundOf(await page.evaluate<PageHeads>(PAGE_HEADS_SCRIPT).catch(() => null));
+    if (!nf) return;
+    if (allowMissing) throw new Missing(say(RUN_WORDS).notYet(pg.path));
+    throw new NotFound(say(RUN_WORDS).notFound(pg.path, nf));
+  };
   check();
+  await lost();
   if (pg.follow) {
     // PLA-73: a follow that is a path («/panel/novias/») means the first link whose href starts with it; anything else
     // is a CSS selector, as before. Taller was told to give the prefix and the photo pass threw on it.
@@ -289,6 +309,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     if (new URL(href).origin !== new URL(base).origin) throw new Error(say(RUN_WORDS).leaves(pg.follow));
     nav = await page.goto(href);
     check();
+    await lost();
   }
   for (const a of pg.acciones ?? []) {
     // PLA-105: a target that is not there yet (shown after an async load, e.g. the free times of a day) is looked for
@@ -340,6 +361,8 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   }
   const crash = pageError(await page.evaluate<PageText>(PAGE_TEXT_SCRIPT).catch(() => null));
   if (crash) throw new Error(say(RUN_WORDS).crash(pg.path, crash));
+  // PLA-I92-3: an action may have led to the not-found page.
+  if (pg.acciones?.length) await lost();
   // PLA-I74-10: the page the browser is on now (after the follow and the actions) must be the declared one; a photo of
   // another page is wrong, never shown as the delivery.
   const at = await page.evaluate<string>("location.href").catch(() => nav.url);
@@ -436,7 +459,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   const runId = randomUUID();
   const stills: CaptureOutcome[] = [];
 
-  const save = async (pg: CapturePage, vp: ViewportName, r: { png: Buffer; url: string } | { error: string; missing?: boolean; url?: string }) => {
+  const save = async (pg: CapturePage, vp: ViewportName, r: { png: Buffer; url: string } | { error: string; missing?: boolean; url?: string; notFound?: boolean }) => {
     const v = VIEWPORTS[vp];
     const common = {
       projectId: p.id,
@@ -456,7 +479,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
       "png" in r
         ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url })
         : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null, missing: Boolean(r.missing) });
-    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...(row.missing ? { missing: true } : {}), ...("error" in r && r.url ? { wrong: true } : {}) });
+    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...(row.missing ? { missing: true } : {}), ...("error" in r && r.url ? { wrong: true } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}) });
   };
   const failAll = async (list: CapturePage[], error: string) => {
     for (const vp of viewports) for (const pg of list) await save(pg, vp, { error });
@@ -547,7 +570,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
         try {
           await save(pg, vp, await shoot(browser.page, base, pg, settings, Boolean(input.allow_missing)));
         } catch (e) {
-          await save(pg, vp, { error: short(e), missing: e instanceof Missing, ...(e instanceof WrongPage ? { url: e.at } : {}) });
+          await save(pg, vp, { error: short(e), missing: e instanceof Missing, ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}) });
         }
       }
     }

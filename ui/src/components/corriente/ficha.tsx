@@ -36,6 +36,7 @@ import { CONSTRUIR_WORDS, buildFacts } from "@/lib/construir";
 import { CRONO_WORDS, cronoView, type CronoBar, type Cronometro as CronoData } from "@/lib/cronometro";
 import { informeView, type RunReport } from "@/lib/informe";
 import { words } from "@/lib/i18n";
+import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
 
 export type Sel = PedidoStop | "construccion" | "publicado";
 const SEL_IDS: Sel[] = [...STOP_IDS, "construccion", "publicado"];
@@ -1004,6 +1005,22 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
             ))}
           </span>
         )}
+        {/* PLA-I92-7: what he already confirmed stays in the summary, read as confirmed. */}
+        {facts.confirmed.length > 0 && (
+          <span className="cor-build-assumed" data-construir-confirmadas={facts.confirmed.length}>
+            <span>{cw.confirmedHead(facts.confirmed.length)}</span>
+            {facts.confirmed.map((a) => (
+              <span key={a.n} className="cor-build-assumed-row" data-construir-confirmada={a.n}>
+                <span className="cor-ellipsis" title={a.line}>
+                  {a.line}
+                </span>
+                <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
+                  {cw.change}
+                </button>
+              </span>
+            ))}
+          </span>
+        )}
         {buildWarning(revision, Date.now()) && (
           <span className="cor-build-warn" role="note" data-aviso-revision>
             {buildWarning(revision, Date.now())}
@@ -1179,6 +1196,20 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   const w = say();
   const q = useQuery({ queryKey: ["idea", p.slug, k], queryFn: () => api.idea(p.slug, k), refetchInterval: 15_000 });
   const d = q.data;
+  // PLA-I92-6: a first read still not back after SLOW_WAIT_MS says the machine is slow instead of loading forever; a
+  // read that came back says so too while the server reports slow writes, an overload or an old (cached) ficha.
+  const [waited, setWaited] = useState(0);
+  useEffect(() => {
+    if (d) return;
+    const t = setTimeout(() => setWaited(SLOW_WAIT_MS), SLOW_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [d, k]);
+  const slow = slowLine(d?.load, { waitedMs: d ? 0 : waited, now });
+  const slowRow = slow && (
+    <p className="cor-cap" role="status" data-maquina-lenta>
+      <b>{slow.label}</b>: {slow.text}
+    </p>
+  );
   const here = useLocation();
   const [state, setUi] = useState<Ui | null>(null);
   // The first read decides where it opens; from then on the owner's clicks do.
@@ -1220,13 +1251,21 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
         </Btn>
       </section>
     );
-  if (!d || !ui) return <div className="cor-ficha cor-skel" data-ficha={k} role="status" aria-busy="true" aria-label={w.reading} />;
+  if (!d || !ui)
+    return slowRow ? (
+      <div className="cor-ficha" data-ficha={k} aria-busy="true" aria-label={w.reading}>
+        {slowRow}
+      </div>
+    ) : (
+      <div className="cor-ficha cor-skel" data-ficha={k} role="status" aria-busy="true" aria-label={w.reading} />
+    );
   const m = rioOf(d);
   const you = m.front === "you";
   const busy = (a: string) => acts.busy === `pedido-${d.key}:${a}`;
   const born = d.built && d.kind !== "initiative" ? d.key : d.built && d.key !== d.built.key ? d.key : null;
   return (
     <section className={`cor-ficha ${you ? "you" : ""}`} data-ficha={d.built?.key ?? d.key} data-sel={ui.sel} aria-label={`${kindWord(d)} ${d.built?.key ?? d.key}: ${d.short ?? d.title}`}>
+      {slowRow}
       <div className="cor-ficha-head">
         <div className="cor-ficha-ids">
           <span className="cor-ficha-line">
