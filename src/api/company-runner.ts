@@ -10,7 +10,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, projects, runnerReservations, tasks, type Project } from "../db/schema.js";
-import { agentCapOf, livePidsOn, machineRoom, planWeight, projectLimits, readMachine, workerCapacity, workerId, type MachineFacts, type MachineRoom } from "../runner/admission.js";
+import { effectiveLimits, livePidsOn, machineRoom, planWeight, readMachine, seatCapIn, workerCapacity, workerId, type MachineFacts, type MachineRoom } from "../runner/admission.js";
 import { worktreeRoot } from "../runner/worktree.js";
 import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import { resolveMotor } from "../runner/motor.js";
@@ -53,7 +53,7 @@ export async function runnerView(
 ): Promise<RunnerView> {
   const env = opts.env ?? process.env;
   const settings = await loadSettings(db);
-  const limits = projectLimits(p.settings?.runner);
+  const limits = effectiveLimits(p.settings); // PLA-I89-4: what admission applies, lanes included
   const rows = await db
     .select({ run: agentRuns, slug: agents.slug, agentProject: agents.projectId, maxParallel: agents.maxParallel, title: tasks.title, taskKind: tasks.kind })
     .from(agentRuns)
@@ -88,7 +88,7 @@ export async function runnerView(
   const seats: RunnerSeat[] = team.map((a) => ({
     agent: a.slug,
     max_parallel: a.maxParallel,
-    cap: agentCapOf(a, limits),
+    cap: seatCapIn(a, p.settings),
     live: liveRows
       .filter((r) => r.run.agentId === a.id && r.run.lane === "work")
       .map((r) => ({

@@ -11,7 +11,7 @@ import { claudeSignInLine } from "../runner/run-env.js";
 import type { Db } from "../db/client.js";
 import { agentConnections, agentRuns, agents, docs, events, lessons, projects, questions, taskBlockers, tasks, threadMessages, type Actor, type Agent, type Project, type RunnerSettings } from "../db/schema.js";
 import { hasUnsatisfiedBlocker } from "../mcp/blockers.js";
-import { resolveMotor } from "../runner/motor.js";
+import { effectiveMotor } from "../mcp/team.js";
 import { NO_SKILLS } from "../runner/packs.js";
 import { defaultSkills } from "../runner/kit.js";
 import { runnerView, type RunnerView } from "./company-runner.js";
@@ -377,14 +377,9 @@ async function memberView(db: Db, a: Agent, ctx: { paused: boolean; threadId: st
 
 // PLA-I59-2: the motor a seat's next run would ask for. own_* says the seat (or, for Preguntar, its consulta value)
 // set that part itself; otherwise it comes from further down the rule (the company, or the CLI when null).
+// PLA-I89-4: one function with list_agents' motor_effective (src/mcp/team.ts).
 function motorView(a: Agent, settings: RunnerSettings, consulta: boolean): MotorView {
-  const m = resolveMotor({
-    consulta,
-    seat: { model: a.motorModel, effort: a.motorEffort, consultaModel: a.consultaModel, consultaEffort: a.consultaEffort },
-    company: { model: settings.defaultModel, effort: settings.defaultEffort },
-  });
-  const own = (src: string) => (consulta ? src === "consulta" : src === "seat");
-  return { model: m.model, effort: m.effort, own_model: own(m.source.model), own_effort: own(m.source.effort) };
+  return effectiveMotor(a, { model: settings.defaultModel, effort: settings.defaultEffort }, consulta);
 }
 
 // PLA-I59-2: each seat's input + output tokens this week in this project, and its share of the project's total.

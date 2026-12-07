@@ -11,9 +11,10 @@ import { execFile } from "node:child_process";
 import { statfs } from "node:fs/promises";
 import { freemem, hostname, platform, totalmem } from "node:os";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { agentRuns, heartbeatRuns, runLocks, runnerReservations, type ProjectRunnerSettings } from "../db/schema.js";
+import { agentRuns, heartbeatRuns, runLocks, runnerReservations, type ProjectRunnerSettings, type ProjectSettings } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
 import { defineWords, say } from "../words.js";
+import { velocidadOf } from "./velocidad.js";
 
 export const ADMIT_LOCK = 7_600_017;
 export const LIVE = ["starting", "running"] as const;
@@ -34,6 +35,20 @@ export const projectLimits = (s: ProjectRunnerSettings | null | undefined): Limi
 // A seat's own value, else its project's «por agente». Company agents (no team project) default to 1.
 export const agentCapOf = (agent: { maxParallel: number | null; projectId: string | null }, limits: Limits): number =>
   agent.maxParallel ?? (agent.projectId ? limits.maxPerAgent : 1);
+
+// PLA-I89-4: the limits admission really applies, one source for the runner, the Motores screen and get_project.
+// PLA-I73-5 lanes: unless the owner set the project's cap by hand, a project runs settings.velocidad.carriles work runs
+// at once, and its Taller seat (no own value, no project «por agente») that many steps. Reading only settings.runner
+// reported 1 and 1 while admission let more through.
+type CapSettings = Pick<ProjectSettings, "runner" | "velocidad"> | null | undefined;
+export const effectiveLimits = (s: CapSettings): Limits => {
+  const lim = projectLimits(s?.runner);
+  return { ...lim, maxConcurrent: s?.runner?.max_concurrent ?? Math.max(lim.maxConcurrent, velocidadOf(s).carriles) };
+};
+export const seatCapIn = (agent: { maxParallel: number | null; projectId: string | null; role: string }, s: CapSettings): number => {
+  const own = agentCapOf(agent, projectLimits(s?.runner));
+  return agent.role === "taller" && agent.maxParallel == null && s?.runner?.max_per_agent == null ? Math.max(own, velocidadOf(s).carriles) : own;
+};
 
 // ---- plan weights (spec 6.7): est_pct_per_run is an Opus run at «Medio»; other motors scale from it.
 const MODEL_FACTOR: Record<string, number> = { haiku: 0.33, sonnet: 0.66, opus: 1, fable: 1.33 };
