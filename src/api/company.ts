@@ -286,6 +286,9 @@ const CaptureBody = z
         install_command: z.string().max(300).nullable(),
         ready_path: z.string().max(300).nullable(),
         pages: z.array(z.object({ path: z.string().max(300), label: z.string().max(60) }).strict()).max(12),
+        // PLA-290: settings.capture.database's commands; left out, the database stays as it is.
+        migrate_command: z.string().max(300).nullable().optional(),
+        seed_command: z.string().max(300).nullable().optional(),
       })
       .strict()
       .nullable(),
