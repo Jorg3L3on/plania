@@ -80,10 +80,30 @@ export const avanzadoRead = (s: ProjectSettings): AvanzadoRead[] =>
   });
 
 // A page's key and flags (session, follow, full_page) are kept for the same path; a new page gets a key from its label.
-export type CaptureForm = { start_command: string; port: number; install_command: string | null; ready_path: string | null; pages: { path: string; label: string }[] };
+// PLA-290: migrate_command and seed_command are settings.capture.database's; a form without them keeps the database
+// as it is, an empty migrate command removes it.
+export type CaptureForm = {
+  start_command: string;
+  port: number;
+  install_command: string | null;
+  ready_path: string | null;
+  pages: { path: string; label: string }[];
+  migrate_command?: string | null;
+  seed_command?: string | null;
+};
 
 export const captureForm = (c: CaptureSettings | undefined): CaptureForm | null =>
-  c ? { start_command: c.start_command, port: c.port, install_command: c.install_command ?? null, ready_path: c.ready_path ?? null, pages: c.pages.map((p) => ({ path: p.path, label: p.label })) } : null;
+  c
+    ? {
+        start_command: c.start_command,
+        port: c.port,
+        install_command: c.install_command ?? null,
+        ready_path: c.ready_path ?? null,
+        pages: c.pages.map((p) => ({ path: p.path, label: p.label })),
+        migrate_command: c.database?.migrate_command ?? null,
+        seed_command: c.database?.seed_command ?? null,
+      }
+    : null;
 
 const pageKey = (label: string, path: string): string => {
   const base = (label || path)
@@ -107,9 +127,17 @@ export function captureFrom(form: CaptureForm, current: CaptureSettings | undefi
     used.add(key);
     return { ...(had ?? {}), key, path, label };
   });
-  const { install_command: _install, ready_path: _ready, ...kept } = current ?? ({} as Partial<CaptureSettings>);
+  const { install_command: _install, ready_path: _ready, database: had, ...kept } = current ?? ({} as Partial<CaptureSettings>);
+  let database = had;
+  if (form.migrate_command !== undefined) {
+    const migrate = form.migrate_command?.trim() ?? "";
+    const seed = form.seed_command?.trim() ?? "";
+    const { seed_command: _seed, ...rest } = had ?? { env_var: "DATABASE_URL", migrate_command: "" };
+    database = migrate ? { ...rest, migrate_command: migrate, ...(seed ? { seed_command: seed } : {}) } : undefined;
+  }
   return {
     ...kept,
+    ...(database ? { database } : {}),
     start_command: form.start_command.trim(),
     port: form.port,
     ...(form.install_command?.trim() ? { install_command: form.install_command.trim() } : {}),

@@ -8,7 +8,16 @@ import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 export type AvanzadoEditor = "text" | "select" | "switch" | "number" | "env" | "json";
 export type AvanzadoRead = { field: string; key: string; editor: AvanzadoEditor; options?: string[]; value: unknown; defecto: string; frase: string };
-export type ArranqueRead = { start_command: string; port: number; install_command: string | null; ready_path: string | null; pages: { path: string; label: string }[] };
+export type ArranqueRead = {
+  start_command: string;
+  port: number;
+  install_command: string | null;
+  ready_path: string | null;
+  pages: { path: string; label: string }[];
+  // PLA-290: the app's database commands (settings.capture.database).
+  migrate_command?: string | null;
+  seed_command?: string | null;
+};
 
 export const AVANZADO_WORDS = defineWords({
   es: {
@@ -21,6 +30,8 @@ export const AVANZADO_WORDS = defineWords({
       instalar: { label: "Comando para instalar (opcional)", hint: "Vacío: el que pida su archivo de dependencias." },
       lista: { label: "Dirección que responde cuando ya arrancó (opcional)", hint: "Vacía: /" },
       paginas: { label: "Páginas para las fotos", hint: "Una por línea: la dirección, un espacio y su nombre. Por ejemplo: /carrito Carrito" },
+      migrar: { label: "Comando para preparar la base (opcional)", hint: "Corre las migraciones en una copia de la base. Vacío: la copia no tiene base propia." },
+      sembrar: { label: "Comando para llenar la base de prueba (opcional)", hint: "Lo corre la revisión en una base vacía. Vacío: el script db:seed, seed o prisma:seed si existe." },
     },
     seccion: {
       titulo: "Avanzado",
@@ -62,6 +73,8 @@ export const AVANZADO_WORDS = defineWords({
     puertoMalo: "El puerto va de 1024 a 65535.",
     direccionMala: "La dirección empieza con /.",
     paginasMalas: "Entre 1 y 12 páginas, una por línea: la dirección (empieza con /), un espacio y su nombre.",
+    sembrarSinMigrar: "Para llenar la base de prueba, primero escribe el comando para prepararla.",
+    comandoLargo: "Cada comando cabe en 300 caracteres.",
     secreto: "No se guardó: eso parece una llave o una contraseña. Aquí nunca va su valor; guárdala en una variable y escribe su nombre.",
     noVariable: "No se guardó: va el nombre de la variable (mayúsculas, números y _), nunca la llave.",
     capturaMala: "No se guardó: revisa el comando, el puerto y las páginas (cada dirección empieza con /).",
@@ -79,6 +92,8 @@ export const AVANZADO_WORDS = defineWords({
       instalar: { label: "Command to install (optional)", hint: "Empty: the one its dependency file asks for." },
       lista: { label: "Address that answers once it has started (optional)", hint: "Empty: /" },
       paginas: { label: "Pages for the pictures", hint: "One per line: the address, a space and its name. For example: /cart Cart" },
+      migrar: { label: "Command to prepare the database (optional)", hint: "Runs the migrations on a copy of the database. Empty: the copy has no database of its own." },
+      sembrar: { label: "Command to fill the test database (optional)", hint: "The check-up runs it on an empty database. Empty: the db:seed, seed or prisma:seed script if there is one." },
     },
     seccion: {
       titulo: "Advanced",
@@ -119,6 +134,8 @@ export const AVANZADO_WORDS = defineWords({
     puertoMalo: "The port goes from 1024 to 65535.",
     direccionMala: "The address starts with /.",
     paginasMalas: "Between 1 and 12 pages, one per line: the address (starts with /), a space and its name.",
+    sembrarSinMigrar: "To fill the test database, first write the command that prepares it.",
+    comandoLargo: "Each command fits in 300 characters.",
     secreto: "Not saved: that looks like a key or a password. Its value never goes here; keep it in a variable and write its name.",
     noVariable: "Not saved: it takes the variable's name (capitals, numbers and _), never the key.",
     capturaMala: "Not saved: check the command, the port and the pages (each address starts with /).",
@@ -189,13 +206,15 @@ export function paginas(text: string): { path: string; label: string }[] | null 
   return out.length >= 1 && out.length <= 12 ? out : null;
 }
 
-export type ArranqueForm = { start_command: string; port: string; install_command: string; ready_path: string; pages: string };
+export type ArranqueForm = { start_command: string; port: string; install_command: string; ready_path: string; pages: string; migrate_command: string; seed_command: string };
 export const arranqueForm = (c: ArranqueRead | null, language: Language = getLanguage()): ArranqueForm => ({
   start_command: c?.start_command ?? "",
   port: c ? String(c.port) : "3000",
   install_command: c?.install_command ?? "",
   ready_path: c?.ready_path ?? "",
   pages: c ? paginasTexto(c.pages) : words(AVANZADO_WORDS, language).paginaInicial,
+  migrate_command: c?.migrate_command ?? "",
+  seed_command: c?.seed_command ?? "",
 });
 
 /** The body to send, or the line that says what is not right yet. */
@@ -209,7 +228,11 @@ export function arranqueBody(f: ArranqueForm, language: Language = getLanguage()
   if (ready && !/^\/\S*$/.test(ready)) return { ok: false, aviso: w.direccionMala };
   const pages = paginas(f.pages);
   if (!pages) return { ok: false, aviso: w.paginasMalas };
-  return { ok: true, capture: { start_command: start, port, install_command: f.install_command.trim() || null, ready_path: ready || null, pages } };
+  const migrate = f.migrate_command.trim();
+  const seed = f.seed_command.trim();
+  if (seed && !migrate) return { ok: false, aviso: w.sembrarSinMigrar };
+  if (migrate.length > 300 || seed.length > 300 || f.install_command.trim().length > 300) return { ok: false, aviso: w.comandoLargo };
+  return { ok: true, capture: { start_command: start, port, install_command: f.install_command.trim() || null, ready_path: ready || null, pages, migrate_command: migrate || null, seed_command: seed || null } };
 }
 
 /** The refusal lines these sections add to ajustesError; null for a code they do not own. */

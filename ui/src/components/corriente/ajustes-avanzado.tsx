@@ -51,6 +51,8 @@ export const Arranque = ({ a }: { a: AjustesRead }) => {
           {field("ready_path", ARRANQUE.lista)}
         </span>
         {field("install_command", ARRANQUE.instalar)}
+        {field("migrate_command", ARRANQUE.migrar)}
+        {field("seed_command", ARRANQUE.sembrar)}
         <label>
           <span className="cor-text">{ARRANQUE.paginas.label}</span>
           <textarea className="cor-textarea cor-mono cor-ajustes-area" rows={4} value={form.pages} onChange={(e) => setForm({ ...form, pages: e.target.value })} spellCheck={false} data-campo="arranque-paginas" />

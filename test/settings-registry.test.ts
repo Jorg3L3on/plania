@@ -279,7 +279,7 @@ test("PLA-I2-6: how the app starts is edited from Ajustes; page keys and flags s
     ctx,
   );
   s = await read();
-  assert.deepEqual(s.capture, { start_command: "pnpm dev", port: 3000, install_command: null, ready_path: null, pages: [{ path: "/", label: "Inicio" }, { path: "/cuenta", label: "Cuenta" }] });
+  assert.deepEqual(s.capture, { start_command: "pnpm dev", port: 3000, install_command: null, ready_path: null, pages: [{ path: "/", label: "Inicio" }, { path: "/cuenta", label: "Cuenta" }], migrate_command: null, seed_command: null });
   const form = av.arranqueForm(s.capture);
   const out = av.arranqueBody({ ...form, start_command: "pnpm exec vite --port {port}", port: "5180", pages: "/cuenta Mi cuenta\n/recetas Recetas" });
   assert.ok(out.ok);
@@ -295,6 +295,47 @@ test("PLA-I2-6: how the app starts is edited from Ajustes; page keys and flags s
   assert.deepEqual(c.ui_globs, ["src/**"], "what the form does not show is kept");
   assert.deepEqual(av.arranqueBody({ ...form, port: "80" }), { ok: false, aviso: "El puerto va de 1024 a 65535." });
   assert.equal(av.paginas("cuenta Cuenta"), null);
+});
+
+// PLA-290: the check-up's seed is the owner's to pick, next to the migrate command; both live in settings.capture.database.
+test("PLA-290: «Cómo arranca la app» edits the database's migrate and seed commands; settings validation takes seed_command", async () => {
+  let s = await read();
+  const form = av.arranqueForm(s.capture);
+  assert.equal(av.ARRANQUE.migrar.label, "Comando para preparar la base (opcional)");
+  assert.equal(av.ARRANQUE.sembrar.label, "Comando para llenar la base de prueba (opcional)");
+  assert.deepEqual(av.arranqueBody({ ...form, migrate_command: "", seed_command: "npm run db:seed:audit" }), { ok: false, aviso: "Para llenar la base de prueba, primero escribe el comando para prepararla." });
+  const out = av.arranqueBody({ ...form, migrate_command: " npx prisma migrate deploy ", seed_command: "npm run db:seed:audit" });
+  assert.ok(out.ok);
+  let res = await put("/capture", { version: s.version, capture: out.capture });
+  assert.equal(res.status, 200, await res.clone().text());
+  let c = (await stored()).settings.capture;
+  assert.deepEqual(c.database, { env_var: "DATABASE_URL", migrate_command: "npx prisma migrate deploy", seed_command: "npm run db:seed:audit" });
+  s = await read();
+  assert.equal(s.capture!.migrate_command, "npx prisma migrate deploy");
+  assert.equal(s.capture!.seed_command, "npm run db:seed:audit");
+
+  // An empty seed falls back to the guess; the env var the owner had is kept.
+  await raw.query(`update projects set settings = jsonb_set(settings, '{capture,database,env_var}', '"APP_DB_URL"') where slug = $1`, [SLUG]);
+  s = await read();
+  const cleared = av.arranqueBody({ ...av.arranqueForm(s.capture), seed_command: "" });
+  assert.ok(cleared.ok);
+  res = await put("/capture", { version: s.version, capture: cleared.capture });
+  assert.equal(res.status, 200, await res.clone().text());
+  c = (await stored()).settings.capture;
+  assert.deepEqual(c.database, { env_var: "APP_DB_URL", migrate_command: "npx prisma migrate deploy" });
+
+  // A client that sends no database fields keeps the database as it is.
+  s = await read();
+  const { migrate_command: _m, seed_command: _s, ...old } = s.capture!;
+  res = await put("/capture", { version: s.version, capture: old });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.deepEqual((await stored()).settings.capture.database, { env_var: "APP_DB_URL", migrate_command: "npx prisma migrate deploy" });
+
+  // settings validation itself
+  const { captureSettingsSchema } = await import("../src/captures/settings.js");
+  const base = { start_command: "x", port: 3000, pages: [{ key: "a", path: "/", label: "A" }] };
+  assert.ok(captureSettingsSchema.safeParse({ ...base, database: { migrate_command: "m", seed_command: "npm run db:seed:audit" } }).success);
+  assert.ok(!captureSettingsSchema.safeParse({ ...base, database: { migrate_command: "m", seed_command: "" } }).success);
 });
 
 // ---- the options route goes through set_project too
