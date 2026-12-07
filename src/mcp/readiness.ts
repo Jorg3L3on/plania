@@ -53,6 +53,7 @@ export const READY_WORDS = defineWords({
     noteStale: (k: string) => `${k}: la nota de estado está vieja.`,
     noNext: "Hay movimiento reciente y ningún paso claro.",
     photoFailed: (why: string | null) => `La última revisión del proyecto no pudo tomar la foto${why ? `: ${why}` : ""}. Las entregas fallarán en la foto hasta arreglarlo.`,
+    paused: "Proyecto pausado: no arranca trabajo hasta que lo reanudes.",
   },
   en: {
     ownerAbsent: (k: string) => `${k}: whoever holds it is no longer on the machine.`,
@@ -84,6 +85,7 @@ export const READY_WORDS = defineWords({
     noteStale: (k: string) => `${k}: the state note is old.`,
     noNext: "There is recent movement and no clear next step.",
     photoFailed: (why: string | null) => `The project's last check-up could not take the photo${why ? `: ${why}` : ""}. Deliveries will fail at the photo until it is fixed.`,
+    paused: "Project paused: no work starts until you resume it.",
   },
 });
 
@@ -122,7 +124,8 @@ export type ReasonCode =
   | "PR_UNREADABLE"
   | "DECISION_ELSEWHERE"
   | "NO_NEXT"
-  | "PHOTO_FAILED";
+  | "PHOTO_FAILED"
+  | "PAUSED";
 
 export type ReadinessReason = {
   code: ReasonCode;
@@ -188,6 +191,9 @@ export type ReadinessInput = {
   photoFailed?: string | null;
   /** Open question or unsatisfied human_action, one entry per task. */
   decisions: { task_key: string | null }[];
+  /** PLA-I92-9: the owner paused the project (projects.runs_paused): nothing starts. Caution, never ready, and never
+   * hidden behind no_context. Optional: older callers pass nothing. */
+  paused?: boolean;
 };
 
 const CLOSED = ["Done", "Won't do"];
@@ -217,6 +223,7 @@ const CODE_ORDER: ReasonCode[] = [
   "DECISION_ELSEWHERE",
   "NO_NEXT",
   "PHOTO_FAILED",
+  "PAUSED",
 ];
 const SEVERITY_RANK: Record<ReasonSeverity, number> = { blocked: 0, caution: 1, no_context: 2 };
 
@@ -296,7 +303,11 @@ export function readinessOf(input: ReadinessInput): Readiness {
   const recent = !!input.lastEventAt && now.getTime() - input.lastEventAt.getTime() < CONTEXT_WINDOW_MS;
   const hasTarget = live.length > 0 || expired.length > 0 || review.length > 0 || nextAction || !!input.nextClaimableKey;
 
+  // PLA-I92-9: a paused project is caution with the reason «pausado», even with nothing to resume (readiness said
+  // nothing about it and Pedir hid it).
+  const pausedReason = input.paused ? reason("PAUSED", "caution", null, w.paused) : null;
   if (!hasTarget && !recent) {
+    if (pausedReason) return { state: "caution", reasons: [pausedReason], line: pausedReason.text };
     const only = reason("NO_CONTEXT", "no_context", null, w.noContext);
     return { state: "no_context", reasons: [only], line: only.text };
   }
@@ -385,6 +396,7 @@ export function readinessOf(input: ReadinessInput): Readiness {
     caution.push(reason("NO_NEXT", "caution", null, w.noNext));
   }
   if (typeof input.photoFailed === "string") caution.push(reason("PHOTO_FAILED", "caution", null, w.photoFailed(input.photoFailed.trim() || null)));
+  if (pausedReason) caution.push(pausedReason);
 
   const reasons = sortReasons([...blocked, ...caution]);
   if (blocked.length) return { state: "blocked", reasons, line: sortReasons(blocked)[0]!.text };
@@ -611,6 +623,7 @@ export async function loadReadiness(db: Q, p: Project, cache: ReadinessCache = {
     tickets: ticketInputs,
     decisions,
     photoFailed: photo?.estado === "fallo" ? (photo.detalle ?? "") : null,
+    paused: p.runsPaused === true,
   });
 }
 

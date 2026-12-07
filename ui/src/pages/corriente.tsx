@@ -664,7 +664,7 @@ export const CorrientePage = () => {
         />
       );
     if (at.view === "pedir")
-      return <Pedir projects={listedProjects(company.projects, new URLSearchParams(location.search).get("p"))} initial={new URLSearchParams(location.search).get("p")} initialText={new URLSearchParams(location.search).get("texto")} initialQuestion={new URLSearchParams(location.search).get("pregunta")} disabled={paused} onAsk={ask} onPictures={refresh} asistenteTo={hrefOf({ view: "asistente" })} pedidosTo={(slug) => linkTo({ slug, tab: "todo" })} />;
+      return <Pedir projects={listedProjects(company.projects, new URLSearchParams(location.search).get("p"))} initial={new URLSearchParams(location.search).get("p")} initialText={new URLSearchParams(location.search).get("texto")} initialQuestion={new URLSearchParams(location.search).get("pregunta")} disabled={paused} onAsk={ask} onPictures={refresh} asistenteTo={hrefOf({ view: "asistente" })} pedidosTo={(slug) => linkTo({ slug, tab: "todo" })} onResume={async (slug) => (await api.setProjectPaused(slug, false), refresh())} />;
     if (at.view === "asistente")
       return (
         <Asistente

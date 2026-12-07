@@ -13,6 +13,7 @@ import { askedLine } from "@/lib/edificio";
 import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
+import { firstPick, pedirPicker, pedirPickerWords } from "@/lib/pedir-picker";
 import { Images } from "./images";
 import { Btn, Label, Logo } from "./parts";
 
@@ -114,6 +115,7 @@ export const Pedir = ({
   onPictures,
   asistenteTo,
   pedidosTo,
+  onResume,
 }: {
   projects: OrgProject[];
   initial: string | null;
@@ -126,11 +128,17 @@ export const Pedir = ({
   onPictures: () => void;
   asistenteTo: string;
   pedidosTo: (slug: string) => string;
+  /** PLA-I92-9: resume a paused project (the screen's own resume call) before its request goes. */
+  onResume: (slug: string) => Promise<void>;
 }) => {
   const w = words(PEDIR);
-  const live = projects.filter((p) => !p.paused && p.light !== "paused");
-  const [slug, setSlug] = useState(initial && live.some((p) => p.slug === initial) ? initial : (live[0]?.slug ?? ""));
-  const p = live.find((x) => x.slug === slug) ?? null;
+  const pw = pedirPickerWords();
+  // PLA-I92-9: paused projects stay in the picker, marked; one chosen makes Pedir «Reanudar y pedir».
+  const entries = pedirPicker(projects);
+  const [slug, setSlug] = useState(() => firstPick(entries, initial));
+  const pick = entries.find((x) => x.project.slug === slug) ?? null;
+  const p = pick?.project ?? null;
+  const held = !!pick?.paused;
   const [text, setText] = useState(initialText ?? "");
   const [mode, setMode] = useState<AskMode>("forma");
   const [files, setFiles] = useState<File[]>([]);
@@ -161,6 +169,16 @@ export const Pedir = ({
     if (!p || !input.text.trim() || sending) return;
     setSending(true);
     setError(null);
+    // PLA-I92-9: a paused project is resumed first; if that fails, nothing is sent and the words stay.
+    if (held) {
+      try {
+        await onResume(p.slug);
+      } catch {
+        setError(pw.resumeFailed(p.title));
+        setSending(false);
+        return;
+      }
+    }
     // PLA-I82-15 (guided test 4): the box clears and the status line confirms at once; the answer replaces it when
     // the server has it. A failed send puts the words (and pictures) back.
     const withAnswer = fromAnswer && input.mode !== "pregunta" ? { ...input, consulta: fromAnswer } : input;
@@ -216,13 +234,19 @@ export const Pedir = ({
             {w.para}
           </Label>
           <div className="cor-seg" role="radiogroup" aria-labelledby="pedir-para" data-projects>
-            {live.map((x) => (
-              <button key={x.slug} type="button" role="radio" aria-checked={x.slug === slug} className="cor-opt" onClick={() => setSlug(x.slug)} data-project={x.slug}>
+            {entries.map(({ project: x, paused: off }) => (
+              <button key={x.slug} type="button" role="radio" aria-checked={x.slug === slug} className="cor-opt" onClick={() => setSlug(x.slug)} data-project={x.slug} data-paused={off ? "" : undefined}>
                 <Logo slug={x.slug} title={x.title} size="sm" />
                 {x.title}
+                {off && <span className="cor-cap">{pw.pausedMark}</span>}
               </button>
             ))}
           </div>
+          {held && p && (
+            <p className="cor-cap" data-pedir-paused={p.slug}>
+              {pw.pausedNote(p.title)}
+            </p>
+          )}
         </div>
         <div className="cor-pedir-box">
           <label className="cor-label" htmlFor="pedir-texto">
@@ -274,7 +298,7 @@ export const Pedir = ({
         </div>
         <div className="cor-acts">
           <Btn kind="primary" type="submit" disabled={!can} data-pedir-send>
-            {sending ? w.sending : mode === "pregunta" ? w.ask : w.pedir}
+            {sending ? w.sending : held ? pw.resumeAndAsk : mode === "pregunta" ? w.ask : w.pedir}
           </Btn>
           <span className="cor-cap">⌘ ↵</span>
           <span className="cor-text" role="status" aria-live="polite" data-pedir-said={error ? "error" : sent ? (sent.pending ? "pending" : "ok") : undefined}>

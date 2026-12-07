@@ -10,12 +10,13 @@
 // Words and keys: @/lib/corriente.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link } from "react-router";
-import type { AskResult, OrgProject } from "@/lib/api";
+import { api, type AskResult, type OrgProject } from "@/lib/api";
 import { ASK_MAX, modesOf, nextMode, pedirChipAria, pedirError, pedirHeld, pedirKeyHint, pedirMenu, pedirPast, pedirPicture, pedirPlaceholder, pedirSendLabel, slashFocuses, type AskInput, type AskMode } from "@/lib/corriente";
 import { askedLine } from "@/lib/edificio";
 import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
+import { firstPick, pedirPicker, pedirPickerWords } from "@/lib/pedir-picker";
 import { Btn, Opt } from "./parts";
 
 // PLA-I2-10: the ask modes in the screen's language (fixed for the page load).
@@ -168,9 +169,13 @@ export const PedirBar = ({
   onText?: (text: string) => void;
 }) => {
   const w = words(PEDIR);
-  const live = fixed ? [fixed] : projects.filter((p) => !p.paused && p.light !== "paused");
+  const pw = pedirPickerWords();
+  // PLA-I92-9: paused projects stay in the picker, marked «pausado»; one chosen sends as «Reanudar y pedir».
+  const entries = pedirPicker(fixed ? [fixed] : projects);
+  const live = entries.map((x) => x.project);
   const held = !!fixed && fixed.paused;
-  const [slug, setSlug] = useState<string>(initial && live.some((p) => p.slug === initial) ? initial : (live[0]?.slug ?? ""));
+  const [slug, setSlug] = useState<string>(() => firstPick(entries, initial));
+  const pickedPaused = !fixed && !!entries.find((x) => x.project.slug === slug)?.paused;
   const [text, setText] = useState("");
   useEffect(() => onText?.(text), [text, onText]);
   const [mode, setMode] = useState<AskMode>("forma");
@@ -215,6 +220,16 @@ export const PedirBar = ({
     // PLA-I82-15 (guided test 4): clear and confirm at once; the answer replaces the line when it arrives.
     const sentText = text.trim().slice(0, ASK_MAX);
     const sentMode = mode;
+    // PLA-I92-9: a paused project is resumed first (the screen's resume call); if that fails nothing is sent.
+    if (pickedPaused) {
+      try {
+        await api.setProjectPaused(project.slug, false);
+      } catch {
+        setError(pw.resumeFailed(project.title));
+        setSending(false);
+        return;
+      }
+    }
     setSaid({ text: onItsWayLine(sentText, sentMode === "pregunta"), to: null });
     setText("");
     setMode("forma");
@@ -249,9 +264,9 @@ export const PedirBar = ({
               {w.project}
             </label>
             <select id="cor-pedir-p" className="cor-select cor-pedir-pick" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={disabled || !live.length}>
-              {live.map((p) => (
-                <option key={p.slug} value={p.slug}>
-                  {p.title}
+              {entries.map(({ project: p, paused: off }) => (
+                <option key={p.slug} value={p.slug} data-paused={off ? "" : undefined}>
+                  {pw.option(p.title, off)}
                 </option>
               ))}
             </select>
@@ -312,8 +327,8 @@ export const PedirBar = ({
           {pedirKeyHint(focused)}
         </kbd>
         {/* PLA-I3-7: a phone shows the arrow alone; the label names it. */}
-        <Btn kind={primary ? "primary" : "secondary"} type="submit" disabled={off || !text.trim() || sending} aria-label={pedirSendLabel(mode, sending)} data-pedir-send>
-          <span className="cor-pedir-send-t">{pedirSendLabel(mode, sending)}</span>
+        <Btn kind={primary ? "primary" : "secondary"} type="submit" disabled={off || !text.trim() || sending} aria-label={pickedPaused && !sending ? pw.resumeAndAsk : pedirSendLabel(mode, sending)} data-pedir-send>
+          <span className="cor-pedir-send-t">{pickedPaused && !sending ? pw.resumeAndAsk : pedirSendLabel(mode, sending)}</span>
           <Send />
         </Btn>
       </div>
