@@ -254,7 +254,8 @@ async function muestraPathCheck(p: Awaited<ReturnType<typeof findProject>>, key:
     } catch {
       continue;
     }
-    const nf = status === 404 ? "404" : html ? notFoundInHtml(html) : null;
+    // PLA-I92-3 (review): a view with an estado shows a state on purpose: only a 404 says the path is wrong.
+    const nf = status === 404 ? "404" : html && !v.estado ? notFoundInHtml(html) : null;
     if (nf) throw new ToolError("MUESTRA_PATH", { field: `muestra.vistas.${i}.path`, value: v.path, status, hint: `${MUESTRA_NOT_FOUND_HINT} (it answered ${nf === "404" ? "404" : `${status} with «${nf}»`})` });
   }
 }

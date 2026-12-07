@@ -81,7 +81,8 @@ export function casesOf(m: Muestra, frames: FrameLike[], language?: "es" | "en")
 }
 
 export const caseViews = (cases: EmptyCase[]): ViewPage[] =>
-  cases.map((c) => ({ key: c.key, label: c.label, path: c.path, ...(c.session ? { session: true } : {}), ...(c.acciones ? { acciones: c.acciones } : {}), ...(c.url ? { url: c.url } : {}) }));
+  // PLA-I92-3 (review): an empty state is shown on purpose: never read as the not-found page (run.ts empty_ok).
+  cases.map((c) => ({ key: c.key, label: c.label, path: c.path, ...(c.session ? { session: true } : {}), ...(c.acciones ? { acciones: c.acciones } : {}), ...(c.url ? { url: c.url } : {}), empty_ok: true }));
 
 /** The frames of the idea that became this ticket's initiative (or the ticket itself, when it is the initiative). */
 export async function framesFor(db: Db, t: Pick<Task, "projectId" | "parentId" | "key" | "kind">): Promise<FrameLike[]> {

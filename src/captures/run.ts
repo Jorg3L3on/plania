@@ -134,7 +134,9 @@ export type CaptureInput = {
 
 // A muestra's view as a page to shoot: the page fields plus what to do on it before the still.
 // PLA-I82-4: scroll, a CSS selector of the part to bring into view before the photo.
-export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string };
+// PLA-I92-3 (review): empty_ok: the view shows a state on purpose (a muestra view with estado, an empty-state still),
+// so a 200 page is never read as the not-found page; a 404 status still is.
+export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean };
 class Missing extends Error {}
 // PLA-I92-3: the view opened the app's not-found page (a 404, or a 200 that shows it): a failed photo, never a pass.
 class NotFound extends Error {}
@@ -290,6 +292,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   // PLA-I92-3 (guided test 7): an app answers 200 with its not-found page too (Next's notFound() once streaming began);
   // its title or heading says so. On the «antes» side that is a screen not there yet, as a 404 is.
   const lost = async () => {
+    if (pg.empty_ok) return;
     const nf = notFoundOf(await page.evaluate<PageHeads>(PAGE_HEADS_SCRIPT).catch(() => null));
     if (!nf) return;
     if (allowMissing) throw new Missing(say(RUN_WORDS).notYet(pg.path));
