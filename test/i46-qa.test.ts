@@ -124,7 +124,7 @@ function runnerFakes() {
   return { deps, spawned };
 }
 let rf = runnerFakes();
-const qaDeps = () => ({ exec, git, env: rf.deps.env, worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
+const qaDeps = () => ({ exec, git, env: rf.deps.env, appEnv: () => new Map<string, string>(), worktreeRoot: ROOT, startApp, capture, freePort: async () => 4455, runner: rf.deps as never, publicUrl: "http://127.0.0.1:3737" }) as never;
 
 const pid = async (slug: string) => (await raw.query(`select id from projects where slug = $1`, [slug])).rows[0].id as string;
 const lane = async (key: string) => (await raw.query(`select * from qa_lanes where task_key = $1 order by created_at desc limit 1`, [key])).rows[0];
@@ -710,4 +710,34 @@ test("PLA-I87-20: the builder's re-delivery of the same commit gets its own lane
   await raw.query(`update tasks set status_changed_at = now() where key = $1`, [other]);
   await statusEvent(other, "Needs owner");
   assert.equal((await tickWith({ probadorBusy: () => true })).opened, 0);
+});
+
+test("PLA-I87-23: QA's checks get the app's env for names the checkout lacks, and its values never reach a tail", async () => {
+  const APP_DB = "postgres://app:pw-i87-23@localhost:5433/app_own_i87_23";
+  const appEnv = () => new Map([["DATABASE_URL", APP_DB], ["AUTH_SECRET", "secret-i87-23-value"]]);
+  const key = await newTicket("Build con el env de la app");
+  await deliver(key, SHA1, 43);
+  const before = execCalls.length;
+  await tickWith({ appEnv });
+  const ran = execCalls.slice(before);
+  assert.ok(ran.length > 0, "the verify list ran");
+  for (const c of ran) {
+    assert.equal(c.env?.DATABASE_URL, APP_DB, `${c.command} got the app's database address`);
+    assert.equal(c.env?.AUTH_SECRET, "secret-i87-23-value");
+  }
+  // A failing step that prints a value: the kept tail and the note never carry it.
+  const other = await newTicket("Build que imprime el env");
+  await deliver(other, SHA2, 44);
+  const cmd = ran[ran.length - 1]!.command;
+  verifyOut = { [cmd]: { code: 1, out: `connecting to ${APP_DB}\nError: build failed with secret-i87-23-value\n` } };
+  try {
+    await tickWith({ appEnv });
+    const l = await lane(other);
+    const failed = (l.verify as Json[]).find((v) => v.command === cmd)!;
+    assert.equal(failed.ok, false);
+    assert.doesNotMatch(failed.tail, /pw-i87-23|secret-i87-23-value/);
+    assert.match(failed.tail, /Error: build failed/);
+  } finally {
+    verifyOut = {};
+  }
 });

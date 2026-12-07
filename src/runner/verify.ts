@@ -41,8 +41,29 @@ export type VerifyOutcome = {
 // shapes, passwords in URLs) before it is kept.
 export function tailOf(out: string, known: string[] = []): string {
   const lines = scrubText(out.replace(ANSI, ""), [...known, ...knownSecrets(process.env)]).replace(/\r/g, "").split("\n").map((l) => l.trimEnd()).filter((l) => l.trim());
-  const tail = lines.slice(-TAIL_LINES).join("\n");
+  const tail = keepErrorLines(lines, TAIL_LINES).join("\n");
   return tail.length > TAIL_CHARS ? tail.slice(-TAIL_CHARS) : tail;
+}
+
+// PLA-I87-24: a build run through a wrapper script (execSync) ends with the wrapper's own stack ("at execSync …",
+// "status: 1", "stdout: null"), and the real error printed above it fell out of the tail: QA's note held only the
+// stack. The first real error lines, when they sit above the last lines, are kept in front of them (same line count),
+// and the wrapper's stack frames are dropped from the end.
+const ERROR_LINE = /(?:^|\s)(?:Error:|error TS\d+|Type error:|Failed to compile|Build error|SyntaxError|TypeError|ReferenceError|Module not found|ERR_[A-Z_]+|ELIFECYCLE|✗|⨯)/;
+const STACK_NOISE = /^\s*(?:at\s|status:|signal:|output:|pid:|stdout:|stderr:|[{}]\s*$|Node\.js v\d)/;
+const ERROR_KEEP = 8;
+export function keepErrorLines(lines: string[], max: number): string[] {
+  let end = lines.length;
+  while (end > 0 && STACK_NOISE.test(lines[end - 1]!)) end -= 1;
+  // Only a stack at the end: drop it, unless nothing else is left.
+  const body = end > 0 && end < lines.length ? lines.slice(0, end) : lines;
+  if (body.length <= max) return body;
+  const last = body.slice(-max);
+  if (last.some((l) => ERROR_LINE.test(l) && !/^Error: Command failed/.test(l.trim()))) return last;
+  const first = body.slice(0, body.length - max).findIndex((l) => ERROR_LINE.test(l) && !/^Error: Command failed/.test(l.trim()));
+  if (first < 0) return last;
+  const head = body.slice(first, Math.min(first + ERROR_KEEP, body.length - max));
+  return [...head, "…", ...body.slice(-(max - head.length - 1))];
 }
 
 // PLA-200: how loaded the machine is, as the one-minute load average per core (tests inject it).
