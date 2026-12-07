@@ -28,6 +28,8 @@ const GONE = "gone on the server";
 const FINISH_TRIES = 8;
 // The server keeps the last 32 MB of a run's stream (its result is at the end); a longer log is sent as its tail.
 const LOG_TAIL = 32 * 1024 * 1024;
+// How often a full worker still calls admit, only to stay seen (a worker unseen for 2 minutes loses its projects).
+const FULL_ADMIT_MS = 15_000;
 
 export type FetchFn = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown> }>;
 
@@ -77,6 +79,7 @@ export class RemoteWorker {
   private beat: ReturnType<typeof setInterval> | null = null;
   // Stops the server asked for a run still being copied: it is not started.
   private readonly cancelled = new Map<string, string>();
+  private lastAdmit = 0;
   private stopped = false;
   private readonly fetchFn: FetchFn;
   private readonly git: GitFn;
@@ -117,7 +120,9 @@ export class RemoteWorker {
     const room = this.cfg.capacity - this.live.size - this.pending.size;
     if (this.stopped) return 0;
     // A full worker still calls, with capacity 0: the admit is what marks it seen (and keeps its projects); the server
-    // answers before its admission lock and admits nothing.
+    // answers before its admission lock and admits nothing. Every FULL_ADMIT_MS is enough to stay fresh (2 minutes).
+    if (room <= 0 && Date.now() - this.lastAdmit < FULL_ADMIT_MS) return 0;
+    this.lastAdmit = Date.now();
     const m = await this.machine();
     const { status, data } = await this.post("admit", {
       capacity: room > 0 ? this.cfg.capacity : 0,
