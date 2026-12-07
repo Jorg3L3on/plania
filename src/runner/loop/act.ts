@@ -167,16 +167,18 @@ async function queueWant(db: Db, state: LoopState, want: Want, source: LoopSourc
           await tx.insert(events).values({ projectId: ref.id, taskId: t.id, taskKey: t.key, type: "task.assigned", actor: { agent: "plania", session_id: "system" }, payload: { from_agent: from?.slug ?? null, to_agent: agent.slug, reason: "scoped by the PO as code" } });
         }
       }
-      const out = await enqueueWake(tx, { agent, project: ref, taskKey: want.taskKey, reason, now: at, trigger: "event" });
+      // PLA-I92-5: the owner's own request is queued as his (admission takes it first); a resume's leftover waits a little.
+      const notBefore = want.notBefore != null && want.notBefore > at.getTime() ? new Date(want.notBefore) : null;
+      const out = await enqueueWake(tx, { agent, project: ref, taskKey: want.taskKey, reason, now: at, trigger: want.owner ? "owner" : "event", notBefore });
       if (out.kind !== "queued") throw new Skip();
-      await emitDomainEvent(tx, { type: "run.wanted", projectId: ref.id, taskKey: want.taskKey, runId: out.runId, payload: { rule: want.rule, agent_id: agent.id, role: out.role, since: new Date(want.since).toISOString(), source } });
+      await emitDomainEvent(tx, { type: "run.wanted", projectId: ref.id, taskKey: want.taskKey, runId: out.runId, payload: { rule: want.rule, agent_id: agent.id, role: out.role, since: new Date(want.since).toISOString(), source, ...(want.stale ? { stale: true } : {}) } });
       await tx.insert(events).values({
         projectId: ref.id,
         taskId,
         taskKey: want.taskKey,
         type: "wake.queued",
         actor: LOOP_ACTOR,
-        payload: { agent: out.agent, role: out.role, reason, run_id: out.runId, from_event: "loop", rule: want.rule, source },
+        payload: { agent: out.agent, role: out.role, reason, run_id: out.runId, from_event: "loop", rule: want.rule, source, ...(want.stale ? { stale: true } : {}), ...(want.owner ? { owner: true } : {}) },
       });
       return { runId: out.runId, agent: out.agent, role: out.role, taskKey: want.taskKey, rule: want.rule, reason };
     });

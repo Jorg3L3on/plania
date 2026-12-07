@@ -38,6 +38,7 @@ import { defineWords, say } from "../words.js";
 import { functionOf, onFunctions } from "../runner/functions.js";
 import { ToolError } from "../mcp/errors.js";
 import { addSeat, catalog } from "../runner/puestos.js";
+import { machineLoadNow, type MachineLoad } from "../runner/admission.js";
 import { quietHomeSlug } from "./onboarding.js";
 
 // PLA-I2-10: the light's reasons, the holds and the team errors in the install's language; the Spanish is unchanged.
@@ -887,6 +888,8 @@ export type Plumbing = {
   runs: { live: RunView[]; queued: RunView[] };
   log: RunBrief[];
   viewer: { can_edit_limits: boolean };
+  // PLA-I92-6: slow writes lately, and whether admission holds new runs for swap or memory pressure.
+  load: MachineLoad;
 };
 
 export async function plumbing(db: Db, now = new Date()): Promise<Plumbing> {
@@ -918,5 +921,6 @@ export async function plumbing(db: Db, now = new Date()): Promise<Plumbing> {
       tokens: Number(r.tokens ?? 0),
     })),
     viewer: { can_edit_limits: true },
+    load: await machineLoadNow(),
   };
 }

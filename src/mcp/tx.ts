@@ -131,6 +131,7 @@ export async function writeTx<T>(
     const doneAt = performance.now();
     const holdMs = doneAt - lockedAt;
     noteWriteLock(waitMs, holdMs, ctx.tool ?? "write");
+    noteWriteStall(Math.max(waitMs, holdMs));
     // PLA-I73-1: in guided test 3 two release_footprint calls took 90 s each, yet the tool does a few rows of work:
     // they waited on the one write lock behind something else. A slow wait or hold now names its tool in the log,
     // so the next one points at the writer that held everyone up.
@@ -237,6 +238,31 @@ function watchLoopLag(): void {
 function loopLagSince(t0: number): number {
   return lags.reduce((n, l) => (l.at >= t0 ? n + l.ms : n), 0);
 }
+
+// PLA-I92-6 (guided test 7): on an 8 GB Mac deep in swap every write held 5-9 s and the idea page sat on «Leyendo la
+// ficha» for 25 minutes with no word of why. The slowest write (wait or hold) of the last STALL_WINDOW_MS and the worst
+// event-loop stall of the last minute go out with the reads the screen polls (the idea's ficha, Plomería), so the screen
+// can say «La máquina va lenta». Raw numbers here; the threshold is the screen's (ui/src/lib/maquina-lenta.ts).
+export const STALL_WINDOW_MS = 120_000;
+const STALL_NOTED_MS = 1_000;
+const stalls: { at: number; ms: number }[] = [];
+export function noteWriteStall(ms: number, at = Date.now()): void {
+  if (ms < STALL_NOTED_MS) return;
+  stalls.push({ at, ms });
+  while (stalls.length && (stalls[0]!.at < at - STALL_WINDOW_MS || stalls.length > 200)) stalls.shift();
+}
+export type WriteStall = { write_ms: number; lag_ms: number; at: string | null };
+/** The slowest write and the worst loop stall lately, null when both were under a second. */
+export function recentStall(now = Date.now()): WriteStall | null {
+  const recent = stalls.filter((x) => x.at >= now - STALL_WINDOW_MS);
+  const worst = recent.reduce<{ at: number; ms: number } | null>((m, x) => (!m || x.ms >= m.ms ? x : m), null);
+  const lag = lags.reduce((m, l) => Math.max(m, l.ms), 0);
+  if (!worst && lag < STALL_NOTED_MS) return null;
+  return { write_ms: Math.round(worst?.ms ?? 0), lag_ms: Math.round(lag), at: worst ? new Date(worst.at).toISOString() : null };
+}
+export const resetStalls = (): void => {
+  stalls.length = 0;
+};
 
 // PLA-I87-1: request ids are kept REQUEST_TTL so a retry replays its first answer. Trimming them ran inside every
 // writeTx that carried one; the leases job now trims once a minute, outside the write lock (index: migration 0095).

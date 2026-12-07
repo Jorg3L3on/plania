@@ -10,7 +10,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, projects, runnerReservations, tasks, type Project } from "../db/schema.js";
-import { effectiveLimits, livePidsOn, machineRoom, planWeight, readMachine, seatCapIn, workerCapacity, workerId, type MachineFacts, type MachineRoom } from "../runner/admission.js";
+import { effectiveLimits, livePidsOn, machineRoom, maxSwapPctOf, planWeight, readMachine, seatCapIn, workerCapacity, workerId, type MachineFacts, type MachineRoom } from "../runner/admission.js";
 import { worktreeRoot } from "../runner/worktree.js";
 import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import { resolveMotor } from "../runner/motor.js";
@@ -129,7 +129,7 @@ export async function runnerView(
     sketches: liveRows
       .filter((r) => r.run.lane === "sketch")
       .map((r) => ({ run_id: r.run.id, ticket: null, title: null, kind: "borrador" as const, since: r.run.startedAt?.toISOString() ?? null, model: r.run.requestedModel, effort: r.run.requestedEffort })),
-    machine: facts ? machineRoom(facts, all?.n ?? 0, capacity, minFreeMb, settings.minFreeDiskGb) : null,
+    machine: facts ? machineRoom(facts, all?.n ?? 0, capacity, minFreeMb, settings.minFreeDiskGb, maxSwapPctOf(env)) : null,
   };
 }
 

@@ -52,6 +52,9 @@ const idea = async (text: string) => {
 const detail = async (key: string) => {
   const r = await get(`/api/company/projects/micasa/ideas/${key}`);
   assert.equal(r.status, 200, JSON.stringify(r.body));
+  // PLA-I92-6: every answer says how the machine is doing, and whether this is a fresh read (cached_at null).
+  assert.deepEqual(Object.keys(r.body.load ?? {}).sort(), ["cached_at", "overload", "stall"]);
+  assert.equal(r.body.load.cached_at, null);
   return r.body;
 };
 const RESEARCH = [
