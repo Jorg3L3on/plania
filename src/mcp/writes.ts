@@ -51,6 +51,7 @@ import { markHeadlineStale } from "./project.js";
 import { requireAgentId, agentRefOf } from "./team.js";
 import { SYSTEM_ACTOR, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { withdrawQuestionsOfClosedTask } from "./questions.js";
+import { dropIdeasOfDropped } from "./idea-cascade.js";
 import { orderSteps, ordersOfStep } from "./order-steps.js";
 import { CLOSED, LANDED, ST } from "../state/status.js";
 import type { GithubDeps, MergeRead } from "../jobs/github.js";
@@ -812,6 +813,11 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     }
     // PLA-I88-20: a closed task asks nothing more; its open questions close with it.
     if ((TERMINAL as readonly string[]).includes(u.status)) await withdrawQuestionsOfClosedTask(tx, emit, u);
+    // PLA-I88-21: an idea that became this task is dropped with it.
+    if (patch.status === ST.wontDo && t.kind !== "idea") {
+      const ideas = await dropIdeasOfDropped(tx, emit, p, u);
+      if (ideas.length) changedNames.push("ideas_dropped");
+    }
     if (t.owner) {
       changedNames.push("claim");
       await emit("claim.released", u, { owner: t.owner, reason: "status" });

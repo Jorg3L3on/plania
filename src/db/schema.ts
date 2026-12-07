@@ -1376,7 +1376,14 @@ export type ProposalData = {
   checklist?: string[];
   later_at?: string | null;
   answers?: number[] | null;
+  // PLA-I88-18: the shape the PO chose for an order's plan (not a leg's): one ticket, new tickets under an open
+  // initiative (parent), or a new initiative with the steps under it (made on accept; its key lands in initiative).
+  shape?: OrderPlanShape | null;
+  parent?: string | null;
+  initiative?: string | null;
 };
+export const ORDER_PLAN_SHAPES = ["ticket", "extend", "initiative"] as const;
+export type OrderPlanShape = (typeof ORDER_PLAN_SHAPES)[number];
 export const THREAD_ACTIONS = ["aceptar", "cambios", "responder"] as const;
 export type ThreadAction = (typeof THREAD_ACTIONS)[number];
 export type ActionState = { action: ThreadAction; at: string; result: Record<string, unknown> };
@@ -1678,11 +1685,18 @@ export type BriefPlanTarget = {
   message_id?: string | null;
   note?: string | null;
   updated_at?: string;
+  // PLA-I88-17: a target made by «Cambiar forma» plans one idea again: round 2, 3… (its request ids carry
+  // <code>.<round>), with the shape the owner chose and what Plania closed from the round before.
+  round?: number;
+  hint?: { shape: PlanShape; initiative?: string; idea_key?: string; closed?: string[] };
   // PLA-I88-15: shape is what the PO chose for the idea; why its reason (always for not_now). "created" covers
   // every shape that made something (ticket, extend, initiative, research_first, sketch_first).
+  // PLA-I88-17: undone (the owner pressed Deshacer: what it made is Won't do), replaced (a later round has the idea),
+  // started (the tickets «Empezar a construir» made Ready).
   results: {
     code: string;
-    status: "created" | "duplicate" | "proposed" | "not_now" | "failed";
+    status: "created" | "duplicate" | "proposed" | "not_now" | "failed" | "undone" | "replaced";
+    started?: string[];
     shape?: PlanShape;
     why?: string;
     idea_key?: string;

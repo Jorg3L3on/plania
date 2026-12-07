@@ -7,7 +7,7 @@ build them. Request: {{REQUEST_ID}}.
 
 For each idea, in this project ({{PROJECT_SLUG}}):
 1. Read first: the project goal, the open initiatives and ideas (list_tasks with search) and the pinned decisions.
-2. Choose ONE shape and create only what it needs:
+2. Choose ONE shape (your role prompt, «Choose the shape», says when each fits) and create only what it needs:
    - ticket: one small change. One standalone ticket (no parent_key).
    - extend: it belongs to an open initiative. New tickets under that initiative (parent_key).
    - initiative: several phases. create_task kind "initiative" (base_branch "sandbox", plan in scope), attach_doc
@@ -27,6 +27,7 @@ For each idea, in this project ({{PROJECT_SLUG}}):
    Steps: idea, idea-doc, shape (the stage move), initiative, plan-doc, ticket-1, ticket-2, ... (under a new or an
    existing initiative, or standalone), promoted, constraints, and line (your closing line, with the first code).
    For example "brief-plan:{{REQUEST_ID}}:{{FIRST_CODE}}:idea".
-7. End with ONE thread line, one entry per idea, an optional ": why" after each:
+7. End with ONE thread line, one entry per idea, an optional ": why" after each. Copy this form exactly, in these
+   English words and with the full request id, even when the rest of your message is in Spanish (Plania reads it):
    "Brief plan {{REQUEST_ID}}: W1 -> ticket ABC-31; W2 -> extend ABC-I14 (ABC-I14-6, ABC-I14-7); W3 -> initiative ABC-I19 (4 tickets); W4 -> sketch first ABC-IDEA9; W5 -> duplicate of ABC-IDEA7; W6 -> not now: <reason>."
 A cross-app idea (code X…) is planned here: name each affected project in the Plan doc; tickets here only.

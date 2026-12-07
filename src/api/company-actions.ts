@@ -105,8 +105,8 @@ export const ORDER_WORDS = defineWords({
         "",
         "Para el PO: escribe el alcance real y los checks de este ticket antes de empezar, y una nota `Entendí: …` con lo que entendiste en una línea.",
         approval
-          ? `Este proyecto aprueba planes: no crees tickets para Taller. Propón el plan con \`propose\` (kind plan, order: la clave de este ticket): lo que entendiste, los pasos con lo que significa hecho y el costo. Plania crea los tickets cuando alguien diga "Sí, empiecen".`
-          : "Si es trabajo de PO (docs, plan, ideas), hazlo aquí. Si hace falta código, propón el plan con `propose` (kind plan) o crea tickets Listos para Taller, y cierra este con lo que dejaste.",
+          ? `Este proyecto aprueba planes: no crees tickets para Taller. Propón el plan con \`propose\` (kind plan, order: la clave de este ticket): lo que entendiste, la forma (\`shape\`: ticket, extend con \`parent\` o initiative; tu rol, «Choose the shape», dice cuál), los pasos con lo que significa hecho y el costo. Plania crea los tickets cuando alguien diga "Sí, empiecen".`
+          : "Si es trabajo de PO (docs, plan, ideas), hazlo aquí. Si hace falta código, elige la forma (tu rol, «Choose the shape»: un ticket, sumarlo a una iniciativa abierta o una iniciativa nueva) y propón el plan con `propose` (kind plan, con `shape`) o crea tickets Listos para Taller, y cierra este con lo que dejaste.",
       ].join("\n"),
     check: "El PO reescribió alcance y checks, y lo hizo o lo partió en tickets para Taller",
   },
@@ -117,8 +117,8 @@ export const ORDER_WORDS = defineWords({
         "",
         "For the PO: write this ticket's real scope and checks before you start, and a note `Understood: …` with what you understood, in one line.",
         approval
-          ? `This project approves plans: do not create tickets for Taller. Propose the plan with \`propose\` (kind plan, order: this ticket's key): what you understood, the steps with what done means, and the cost. Plania creates the tickets when someone says "Yes, go ahead".`
-          : "If it is PO work (docs, plan, ideas), do it here. If it needs code, propose the plan with `propose` (kind plan) or create Ready tickets for Taller, and close this one with what you left.",
+          ? `This project approves plans: do not create tickets for Taller. Propose the plan with \`propose\` (kind plan, order: this ticket's key): what you understood, the shape (\`shape\`: ticket, extend with \`parent\`, or initiative; your role's «Choose the shape» says which), the steps with what done means, and the cost. Plania creates the tickets when someone says "Yes, go ahead".`
+          : "If it is PO work (docs, plan, ideas), do it here. If it needs code, choose the shape (your role's «Choose the shape»: one ticket, added to an open initiative, or a new initiative) and propose the plan with `propose` (kind plan, with `shape`) or create Ready tickets for Taller, and close this one with what you left.",
       ].join("\n"),
     check: "The PO rewrote scope and checks, and did it or split it into tickets for Taller",
   },
@@ -191,7 +191,8 @@ export async function askPo(db: Db, slug: string, text: string, opts: { kind?: O
   // PLA-258: the PO does not run while its project has no goal (src/runner/hold.ts); the answer says so instead of
   // promising a start. The request is kept, and setting the goal wakes the PO on it (the loop, rule discharged).
   const noGoal = !(await projectGoal(db, g.project.id));
-  if (opts.mode === "forma") {
+  // PLA-I88-18: an order of kind idea is an idea record (the same as «Darle forma»), not a ticket labelled idea.
+  if (opts.mode === "forma" || (!opts.mode && opts.kind === "idea")) {
     const made = await createPoIdea(db, g.project.slug, g.po, text);
     return { key: made.key, title: made.title, po: g.po.slug, mode: "forma", wake: made.wake, woke: null, ...(noGoal ? { hold: "no_goal" as const } : {}) };
   }

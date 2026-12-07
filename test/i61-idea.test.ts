@@ -278,6 +278,12 @@ test("PLA-I88-5: a design made before Plania kept frames is not Artist's miss; �
   assert.equal(await stageOf(key), stage, "the stage does not move");
   d = await detail(key);
   assert.equal(d.frames_asked, true);
+  // A frames run that ended without frames (skipped, failed) gives the button back instead of «trayendo» for good.
+  await raw.query(`update agent_runs set status = 'skipped', ended_at = now() where task_key = $1 and status = 'queued'`, [key]);
+  d = await detail(key);
+  assert.deepEqual([d.frames_asked, d.frames_old], [false, true], "pressed again from the screen");
+  assert.equal((await post(`/api/company/projects/micasa/ideas/${key}/marcos`)).status, 200);
+  assert.equal((await detail(key)).frames_asked, true);
   // Refusals: an idea with frames, and one with no design.
   const plain = await idea("Sin diseño aún");
   assert.equal((await post(`/api/company/projects/micasa/ideas/${plain}/marcos`)).status, 409);

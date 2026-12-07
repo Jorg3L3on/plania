@@ -20,6 +20,7 @@ import { asistenteAgent, eventWakesEnabled } from "../runner/events.js";
 import { loadSettings } from "../runner/limits.js";
 import { OWNER_AUTHOR, listThreads, markRead, messageView, postMessage, readThread, resolveThread, type ThreadRef } from "../runner/threads.js";
 import { createPoTicket, projectPo } from "./company-actions.js";
+import { createPoIdea } from "./company-pedidos.js";
 import { threadAction } from "./thread-actions.js";
 
 export const threadRoutes = new Hono();
@@ -72,7 +73,9 @@ async function asistenteWake(db: Db): Promise<WakeWord> {
   return run ? "queued" : "off";
 }
 
-export type PostResult = { message: Awaited<ReturnType<typeof messageView>>; created: { kind: "ticket"; key: string } | null; wake: WakeWord };
+export type PostResult = { message: Awaited<ReturnType<typeof messageView>>; created: { kind: "ticket" | "idea"; key: string } | null; wake: WakeWord };
+
+const IDEA_PREFIX = /^\s*idea\s*:\s*([\s\S]*)$/i;
 
 export async function ownerPosts(db: Db, ref: ThreadRef, text: string): Promise<PostResult> {
   if (ref.thread.kind === "company" || !ref.project) {
@@ -85,16 +88,19 @@ export async function ownerPosts(db: Db, ref: ThreadRef, text: string): Promise<
     const msg = await postMessage(db, ref, { author: OWNER_AUTHOR, body: text }, { ...webCtx, tool: "screen.thread_post" });
     return { message: await messageView(db, msg, project.id), created: null, wake: "no_agent" };
   }
-  const made = await createPoTicket(db, project, po, text, "el hilo del proyecto");
+  // PLA-I88-18: a message that starts with «idea:» is an idea record for the PO to shape, not an order ticket.
+  const idea = IDEA_PREFIX.exec(text);
+  const kind = idea && idea[1]!.trim() ? ("idea" as const) : ("ticket" as const);
+  const made = kind === "idea" ? await createPoIdea(db, project.slug, po, idea![1]!.trim(), "el hilo del proyecto") : await createPoTicket(db, project, po, text, "el hilo del proyecto");
   const msg = await postMessage(
     db,
     ref,
-    { author: OWNER_AUTHOR, body: text, links: [{ kind: "ticket", ref: made.key, title: made.title }] },
+    { author: OWNER_AUTHOR, body: text, links: [{ kind, ref: made.key, title: made.title }] },
     { ...webCtx, tool: "screen.thread_post" },
   );
   const settings = await loadSettings(db);
   const wake: WakeWord = made.wake === "off" && (settings.companyPaused || project.runsPaused) && eventWakesEnabled() ? "paused" : made.wake;
-  return { message: await messageView(db, msg, project.id), created: { kind: "ticket", key: made.key }, wake };
+  return { message: await messageView(db, msg, project.id), created: { kind, key: made.key }, wake };
 }
 
 const MessageBody = z.object({ body: z.string().trim().min(1).max(4000) }).strict();

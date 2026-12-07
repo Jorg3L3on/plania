@@ -373,6 +373,9 @@ const DecisionBody = z
     checklist: z.array(z.string().max(200)).max(3).optional(),
     // PLA-259, Empezar on a project with El mundo on: how the owner will know it works, as he left the lines.
     behaviours: z.array(z.object({ id: z.string().uuid().optional(), text: z.string().max(500) }).strict()).max(5).optional(),
+    // PLA-I88-18: the shape the owner picked for an order's plan before «Empezar».
+    shape: z.enum(["ticket", "extend", "initiative"]).optional(),
+    parent: z.string().trim().min(1).max(40).optional(),
   })
   .strict();
 
