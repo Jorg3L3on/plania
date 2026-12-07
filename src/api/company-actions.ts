@@ -106,7 +106,7 @@ export const ORDER_WORDS = defineWords({
         "Para el PO: escribe el alcance real y los checks de este ticket antes de empezar, y una nota `Entendí: …` con lo que entendiste en una línea.",
         approval
           ? `Este proyecto aprueba planes: no crees tickets para Taller. Propón el plan con \`propose\` (kind plan, order: la clave de este ticket): lo que entendiste, la forma (\`shape\`: ticket, extend con \`parent\` o initiative; tu rol, «Choose the shape», dice cuál), los pasos con lo que significa hecho y el costo. Plania crea los tickets cuando alguien diga "Sí, empiecen".`
-          : "Si es trabajo de PO (docs, plan, ideas), hazlo aquí. Si hace falta código, elige la forma (tu rol, «Choose the shape»: un ticket, sumarlo a una iniciativa abierta o una iniciativa nueva) y propón el plan con `propose` (kind plan, con `shape`), y cierra este con lo que dejaste.",
+          : "Si es trabajo de PO (docs, plan, ideas), hazlo aquí. Si hace falta código, elige la forma (tu rol, «Choose the shape»: un ticket, sumarlo a una iniciativa abierta o una iniciativa nueva) y propón el plan con `propose` (kind plan, con `shape`) o crea tickets Listos para Taller, y cierra este con lo que dejaste.",
       ].join("\n"),
     check: "El PO reescribió alcance y checks, y lo hizo o lo partió en tickets para Taller",
   },
@@ -118,7 +118,7 @@ export const ORDER_WORDS = defineWords({
         "For the PO: write this ticket's real scope and checks before you start, and a note `Understood: …` with what you understood, in one line.",
         approval
           ? `This project approves plans: do not create tickets for Taller. Propose the plan with \`propose\` (kind plan, order: this ticket's key): what you understood, the shape (\`shape\`: ticket, extend with \`parent\`, or initiative; your role's «Choose the shape» says which), the steps with what done means, and the cost. Plania creates the tickets when someone says "Yes, go ahead".`
-          : "If it is PO work (docs, plan, ideas), do it here. If it needs code, choose the shape (your role's «Choose the shape»: one ticket, added to an open initiative, or a new initiative) and propose the plan with `propose` (kind plan, with `shape`), and close this one with what you left.",
+          : "If it is PO work (docs, plan, ideas), do it here. If it needs code, choose the shape (your role's «Choose the shape»: one ticket, added to an open initiative, or a new initiative) and propose the plan with `propose` (kind plan, with `shape`) or create Ready tickets for Taller, and close this one with what you left.",
       ].join("\n"),
     check: "The PO rewrote scope and checks, and did it or split it into tickets for Taller",
   },
