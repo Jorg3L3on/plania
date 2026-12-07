@@ -104,6 +104,7 @@ import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames 
 import { SKETCH_SLOTS, capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
 // PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
 import { LOOP_CHANNEL, loopNotified, loopPass, startLoopTimer } from "./loop/act.js";
+import { hostedProjects, remotePortable } from "./remote-hosting.js";
 
 export { projectGoal };
 import { asistenteHome } from "./threads.js";
@@ -147,7 +148,7 @@ import { worldHolds } from "../world/admission.js";
 import { worldBlock } from "../world/records.js";
 import { ensureScenariosDir, macWall, planiaPlaces, scenarioSiblings, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
-import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
+import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, readCopyPathFor, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
 import { personalize } from "../owner.js";
@@ -308,7 +309,7 @@ const sysCtx = (tool: string): Ctx => ({ actor: { ...SYSTEM_ACTOR, machine: host
 
 // ---- Context the checks read
 
-type WakeContext = {
+export type WakeContext = {
   agent: Agent;
   role: RunnerRole | null;
   project: Project | null;
@@ -581,7 +582,11 @@ export async function canStart(db: Db, agent: Agent, projectId: string, taskKey:
 // stopped plan ends the run as before; a projection that would cross the guard holds it), the project's lane cap,
 // the agent's cap, the lock keys, and overlapping areas for code runs. A run that waits keeps a held_code the screen
 // reads. `only` admits one run (a wake or the owner's «Que empiece ya»); skipRest and pastGuard apply to it alone.
-export type AdmitOptions = { only?: string; skipRest?: boolean; pastGuard?: boolean };
+// PLA-I60-8: remote, admission on behalf of a worker on another machine (POST /api/runner/admit). It takes only runs of
+// the projects that worker hosts and can run there (remotePortable), counts that worker's capacity and the memory it
+// reported, and starts nothing here: the admitted rows come back in `admitted` for the worker to launch.
+export type RemoteAdmit = { id: string; capacity: number; projectIds: string[]; machine: MachineFacts };
+export type AdmitOptions = { only?: string; skipRest?: boolean; pastGuard?: boolean; remote?: RemoteAdmit };
 export type AdmitResult = {
   // How long the admission transaction held ADMIT_LOCK (the load test's number).
   txMs?: number;
@@ -590,6 +595,8 @@ export type AdmitResult = {
   started: number;
   dropped: number;
   outcomes: Map<string, { kind: "started"; outcome: WakeOutcome } | { kind: "held"; code: HeldCode; summary: string } | { kind: "ended"; status: "skipped" | "fail"; summary: string }>;
+  // PLA-I60-8: with opts.remote, the runs admitted for that worker (status starting, its worker id, locks taken).
+  admitted?: { run: AgentRun; ctx: WakeContext }[];
 };
 
 const HOLD_SUMMARY: Record<HeldCode, string> = {
@@ -624,15 +631,17 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
   // PLA-I85-1: one loop pass before admission's own write, outside it (it takes the global write lock for each run it
   // queues), so what the plan wants is queued before admission takes runs. Never for «Que empiece ya» (only), which
   // must not pay for a pass. Errors never reach admission.
-  if (!opts.only) await loopPass(db, now, { env, source: "admission" }).catch(() => undefined);
+  // PLA-I60-8: nor for a remote worker's call; the server's own admission loop runs it.
+  const remote = opts.remote ?? null;
+  if (!opts.only && !remote) await loopPass(db, now, { env, source: "admission" }).catch(() => undefined);
   const settings = await loadSettings(db);
   // The free /usage probe runs outside the transaction.
   // PLA-144: probe whenever the last reading is stale, also with the override on (state "ok" there), so the screen's
   // meter gets a fresh figure without waiting for a run to start.
   if (readingStale(await lastReading(db), now)) await probeIfUnknown(db, deps, now);
-  const machine = await machineFacts(db, deps, env);
-  const worker = workerId(env);
-  const capacity = workerCapacity(env);
+  const machine = remote ? remote.machine : await machineFacts(db, deps, env);
+  const worker = remote ? remote.id : workerId(env);
+  const capacity = remote ? remote.capacity : workerCapacity(env);
   const minFreeMb = env.PLANIA_MIN_FREE_MB !== undefined ? Number(env.PLANIA_MIN_FREE_MB) : settings.minFreeMb;
   const root = rootOf(deps, env);
 
@@ -654,14 +663,35 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       .from(agentRuns)
       .innerJoin(projects, eq(projects.id, agentRuns.projectId))
       .leftJoin(tasks, and(eq(tasks.projectId, agentRuns.projectId), eq(tasks.key, agentRuns.taskKey)))
-      .where(and(eq(agentRuns.status, "queued"), opts.only ? eq(agentRuns.id, opts.only) : sql`true`, sql`(${agentRuns.notBefore} is null or ${agentRuns.notBefore} <= ${now.toISOString()}::timestamptz)`))
+      .where(
+        and(
+          eq(agentRuns.status, "queued"),
+          opts.only ? eq(agentRuns.id, opts.only) : sql`true`,
+          remote ? (remote.projectIds.length ? inArray(agentRuns.projectId, remote.projectIds) : sql`false`) : sql`true`,
+          sql`(${agentRuns.notBefore} is null or ${agentRuns.notBefore} <= ${now.toISOString()}::timestamptz)`,
+        ),
+      )
       .orderBy(
         sql`(${agentRuns.lane} = 'consulta') desc`,
         sql`(${agentRuns.trigger} = 'owner') desc`,
         sql`coalesce(array_position(array['P0','P1','P2','P3'], ${tasks.priority}), 9)`,
         asc(agentRuns.queuedAt),
       )
-      .limit(1000);
+      .limit(1000)
+      .then(async (rows) => {
+        // PLA-I60-8: a run a remote worker can take on a project it hosts is that worker's; this process leaves it
+        // queued. A remote worker takes only those. Anything else of a hosted project (a sketch, a trial, QA, a
+        // sealed run) stays here.
+        const hosted = await hostedProjects(tx, worker, now);
+        if (!remote && hosted.size === 0) return rows;
+        const ids = [...new Set(rows.map((r) => r.run.projectId))];
+        const settingsOf = new Map((ids.length ? await tx.select({ id: projects.id, slug: projects.slug, settings: projects.settings }).from(projects).where(inArray(projects.id, ids)) : []).map((p) => [p.id, p]));
+        return rows.filter((r) => {
+          const p = settingsOf.get(r.run.projectId);
+          const portable = !!p && remotePortable(r.run, p);
+          return remote ? portable : !(hosted.has(r.run.projectId) && portable);
+        });
+      });
     // Round-robin over projects, starting after the one admitted last, so a busy project never starves the others.
     const [rr] = await tx.select().from(machineState).where(eq(machineState.key, "runner.rr")).limit(1);
     const lastProject = (rr?.value as { project?: string } | undefined)?.project ?? "";
@@ -876,6 +906,10 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
 
   result.txMs = performance.now() - lockedAt;
   result.waitMs = lockedAt - txStart;
+  if (remote) {
+    result.admitted = admitted;
+    return result;
+  }
   // Spawn outside the transaction, concurrently; git on one repo is serialized by its own lock (start).
   await Promise.all(
     admitted.map(async ({ run, ctx }) => {
@@ -1403,7 +1437,22 @@ function liveFlusher(db: Db, runId: string, reader: StreamReader, every: number)
   };
 }
 
-async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps): Promise<WakeOutcome> {
+// PLA-I60-8 (T8): where a run starts. local is this machine (the default). remote is a worker on another machine:
+// start() then makes no copy, spawns nothing and writes its files to a staging folder; it returns what the worker needs
+// in place.out (src/runner/remote.ts builds the package from it). The worker makes the copy with its own git.
+export type CheckoutPlan =
+  | { op: "worktree"; key: string; branch: string; base: string; from: string | null }
+  | { op: "read_copy"; base: string }
+  | { op: "scratch" };
+export type RemotePlace = {
+  kind: "remote";
+  root: string;
+  home: string;
+  mcpUrl: string;
+  out?: { command: string; args: string[]; cwd: string; checkout: CheckoutPlan; env: Record<string, string>; names: string[]; tmp: string; timeoutMs: number; readOnly: boolean };
+};
+
+async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, place: RemotePlace | null = null): Promise<WakeOutcome> {
   const env = deps.env ?? process.env;
   const project = ctx.project!;
   const role = ctx.role!;
@@ -1420,7 +1469,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const token = storedRunnerToken(env);
   if (!token) return fail("fail: missing env PLANIA_RUNNER_TOKEN");
   const settings = await loadSettings(db);
-  const root = rootOf(deps, env);
+  const root = place ? place.root : rootOf(deps, env);
+  let copyPlan: CheckoutPlan = { op: "scratch" };
   // PLA-I57-1: a question from Preguntar. Read-only, in the project's own checkout, fresh session, no packs.
   const consultaId = consultaIdOfRun(run);
   const consulta = consultaId ? await consultaById(db, consultaId) : null;
@@ -1439,7 +1489,27 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   let stacked: StackBase | null = null;
   let branch: string | null = null;
   let readCopy: { branch: string | null; commit: string | null; fallback?: string } | null = null;
-  if (sketch) {
+  if (place) {
+    // PLA-I60-8: the worker makes the copy; here only its path and what to check out. Admission sends no sketch or
+    // trial to a remote worker (remote-hosting.ts).
+    if (ctx.task) {
+      const wanted = ctx.taskRow?.branch?.trim() || branchFor(ctx.task.key, await workPatternOf(db, project.id));
+      stacked = ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
+      const early = !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
+      const path_ = safePath(() => worktreePathFor(root, project.slug, ctx.task!.key));
+      if (!path_) return fail("fail: bad worktree name");
+      cwd = path_;
+      worktree = path_;
+      branch = wanted;
+      copyPlan = { op: "worktree", key: ctx.task.key, branch: wanted, base: startBranchOf(project.settings), from: stacked?.branch ?? early?.branch ?? null };
+    } else if (consulta) {
+      cwd = readCopyPathFor(root, project.slug);
+      readCopy = { branch: startBranchOf(project.settings), commit: null };
+      copyPlan = { op: "read_copy", base: startBranchOf(project.settings) };
+    } else {
+      cwd = scratchPathFor(root, project.slug, ctx.agent.slug);
+    }
+  } else if (sketch) {
     const repo = repoPathOf(project.slug, project.settings, env);
     const target = sketchPathFor(root, project.slug, sketch.id);
     const made = await withRepoLock(db, repo, () => addSketchCopy({ repo, target, branch: sketch.branch, base: startBranchOf(project.settings) }, carefulGit(deps.git ?? defaultGit)));
@@ -1613,7 +1683,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // carries none. A read that fails leaves the run with Plania alone, and the run's events say so.
   // PLA-I83-7: MCP servers run outside the Mac's sandbox, so a sealed run carries none of the seat's connections.
   // PLA-I86-3: nor does a sketch: it reaches no key.
-  const conn = trial || sealedKind || sketch
+  // PLA-I60-8: nor does a run on a remote worker (its keys would have to leave this machine).
+  const conn = trial || sealedKind || sketch || place
     ? null
     : await runConnections(db, ctx.agent, { project, env, readOnly, planiaDb: liveDatabaseName(env.DATABASE_URL), qaBrowser: !!qa?.browser }).catch((e: unknown) => {
         console.warn(`[runner] run ${run.id}: connections not read, Plania only (${e instanceof Error ? e.message : String(e)})`);
@@ -1649,7 +1720,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
       ? macWall({ kind: sealedKind, slug: project.slug, root: scenarios, checkout, siblings: scenarioSiblings(scenarios, project.slug), worktreesRoot: root, shim: HEAVY_SHIM, self, others: (deps.planiaPlaces ?? planiaPlaces)({ checkout, worktreesRoot: root, env }) })
       : null;
   // PLA-I87-6: no reading the owner's personal folders, unless the project's repo or the run's copy lives in one.
-  const personal = personalRulesFor(home(env), [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
+  const personal = personalRulesFor(place ? place.home : home(env), place ? [cwd, root] : [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
   writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny], personal), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
   if (sealedKind) {
     await db
@@ -1660,7 +1731,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   const mcpConfigPath = path.join(tmp, "mcp.json");
   // PLA-I67-6: a trial reaches no Plania server at all, so it cannot write to the delivery's ticket.
   // PLA-I76-1: keyed servers start through the key launcher (local) or Plania's proxy (remote); no value in the config.
-  const planiaMcpUrl = env.PLANIA_MCP_URL || "http://127.0.0.1:3737/mcp";
+  // PLA-I60-8: a remote worker's runs reach Plania over the LAN address (PLANIA_REMOTE_MCP_URL).
+  const planiaMcpUrl = place ? place.mcpUrl : env.PLANIA_MCP_URL || "http://127.0.0.1:3737/mcp";
   const sealed = conn ? sealConnections(conn.servers, conn.env, { tmp, planiaMcpUrl }) : {};
   runModes.set(run.id, readOnly);
   // PLA-I86-3: a sketch reaches no Plania server either, so it cannot open a PR, finish or write to the plan.
@@ -1671,9 +1743,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // left alone (whatever an older run left there is cleared). PLANIA_KIT_MODE=worktree keeps the older delivery.
   // PLA-I67-2: the factory kit merged with the owner's skills in scope (src/runner/skills.ts).
   const carried = consulta ? [] : trial ? await trialKit(db, ctx.agent, trial, env, role) : await resolvedKit(db, ctx.agent, env, fn ?? role);
-  const inWorktree = env.PLANIA_KIT_MODE === "worktree";
+  const inWorktree = !place && env.PLANIA_KIT_MODE === "worktree";
   const packs = inWorktree ? writePacks(cwd, carried) : [];
-  if (!inWorktree && !consulta) clearPacks(cwd);
+  if (!inWorktree && !consulta && !place) clearPacks(cwd);
   const kitDir = path.join(tmp, "kit");
   const kit = inWorktree ? [] : writeKitPlugin(kitDir, carried);
   // AUDIT-1: the builder is told the checks its delivery will meet.
@@ -1796,16 +1868,17 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
   // PLA-158 (F-31): a builder's run on a project whose copies have their own bases works on <db>_taller, never the
   // app's database: the variable goes in the process environment, which wins over the app's env files.
   let tallerEnv: Record<string, string> = {};
-  if (role === "taller" && run.lane === "work" && !trial && !readOnly) {
+  // PLA-I60-8: a remote worker's build uses that machine's own env files and database; none of the three below.
+  if (role === "taller" && run.lane === "work" && !trial && !readOnly && !place) {
     const made = await tallerDatabase(db, project);
     if (made && !made.ok) return fail(`fail: no taller database (${made.error})`);
     if (made) tallerEnv = made.env;
   }
   // PLA-I82-25: a build gets the project's test variables from the app's env as Plania keeps it, never by reading the
   // main checkout itself; the worktree's own env files win, and the taller database above wins over both.
-  const testEnv = role === "taller" && run.lane === "work" && !trial && !readOnly && !self ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
+  const testEnv = role === "taller" && run.lane === "work" && !trial && !readOnly && !self && !place ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
   // PLA-I73-5: Taller's heavy commands take turns through the heavy-work queue.
-  const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly ? heavyEnv(root, env) : {};
+  const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
   // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
@@ -1818,6 +1891,29 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps):
     rmSync(tmp, { recursive: true, force: true });
     await setSketch(db, sketch, { status: "failed", summary: `fail: ${sketchProblem}`, endedAt: new Date() }).catch(() => undefined);
     return fail(`fail: ${sketchProblem}`);
+  }
+  if (place) {
+    // PLA-I60-8: what the remote worker starts. Its own environment is the base there; only what Plania adds travels
+    // (the run's token, revoked when the run ends, and the tool timeout). Status stays starting until the worker's
+    // heartbeat names the process; the knowledge rows are written now, as a local start writes them.
+    place.out = {
+      command: path.basename(command),
+      args,
+      cwd,
+      checkout: copyPlan,
+      env: { PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? { MCP_TOOL_TIMEOUT: env.MCP_TOOL_TIMEOUT } : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) },
+      // The project's extra variable names (settings.runner.env); their values come from the worker's environment.
+      names: projectEnvNames(project.settings),
+      tmp,
+      timeoutMs: settings.timeoutMinutes * MINUTE,
+      readOnly,
+    };
+    await db
+      .update(agentRuns)
+      .set({ resumed: !!resume, claudeSessionId: resume, cwd, worktreePath: worktree, branch, requestedModel: motor.model, requestedEffort: motor.effort, promptVersion, skills: carried.map(skillVersion), mannerVersion: mannerStamp })
+      .where(eq(agentRuns.id, run.id));
+    await recordKnowledge(db, run.id, { skills: carried, manner: mannerStamp, lessons: carriedLessons }).catch(() => undefined);
+    return { kind: "started", runId: run.id, summary: `started on ${run.workerId ?? "a remote worker"}${resume ? " (resumed)" : ""}`, taskKey };
   }
   // PLA-I2-9: the check behind the deny rules: a run of Plania itself never starts pointed at the live database.
   const selfProblem = self || sealedKind ? selfRunProblem(runEnvValue, cwd, env.DATABASE_URL) : null;
@@ -1908,7 +2004,7 @@ export function buildTestEnv(project: Project, cwd: string, app: Map<string, str
 
 // ---- Finish
 
-type FinishInput = {
+export type FinishInput = {
   run: AgentRun;
   agent: Agent;
   project: Project;
@@ -1936,6 +2032,10 @@ const mcpCallsOf = (reader: StreamReader) => {
   delete t.plania;
   return Object.keys(t).length ? t : null;
 };
+
+// PLA-I60-8: the remote side's entry points (src/runner/remote.ts).
+export const startRemote = (db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, place: RemotePlace) => start(db, run, ctx, deps, place);
+export const endRunWithoutProcess = endWithoutProcess;
 
 export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {}): Promise<void> {
   const { run, agent, project, reader, exit } = input;

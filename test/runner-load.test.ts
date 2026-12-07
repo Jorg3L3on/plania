@@ -19,11 +19,17 @@ import { resetTestDb, useTestEnv } from "./helpers.js";
 const ON = process.env.PLANIA_LOAD === "1";
 useTestEnv();
 process.env.PLANIA_EVENT_WAKES = "1";
+// PLA-I60-8: one remote-mode worker (over the HTTP routes) hosts REMOTE_PROJECTS of the projects.
+process.env.PLANIA_REMOTE_MCP_URL = "https://plania.lan.example:8443/mcp";
+process.env.PLANIA_RUNNER_TOKEN = "t";
+process.env.PLANIA_PROMPTS_PROJECT = "load00";
+process.env.CLAUDE_CODE_BIN = "/fake/claude";
 const SCALE = Number(process.env.PLANIA_LOAD_SCALE ?? 1);
 const PROJECTS = Math.max(2, Math.round(40 * SCALE));
 const AGENTS = 6;
 const RUNS = Math.round(1200 * SCALE);
 const DUPES = Math.round(300 * SCALE);
+const REMOTE_PROJECTS = Math.max(1, Math.round(8 * SCALE));
 
 const { makeDb } = await import("../src/db/client.js");
 const runner = await import("../src/runner/runner.js");
@@ -32,6 +38,9 @@ const { checkRunnerInvariants } = await import("../src/runner/invariants.js");
 const { writeLockStats, resetWriteLockStats } = await import("../src/mcp/tx.js");
 const { agents } = await import("../src/db/schema.js");
 const { inArray } = await import("drizzle-orm");
+const { app } = await import("../src/app.js");
+const remote = await import("../src/runner/remote.js");
+const { RemoteWorker } = await import("../src/runner/remote-worker.js");
 
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
@@ -132,6 +141,48 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
       await new Promise((r) => setTimeout(r, 100));
     }
   })();
+  // PLA-I60-8 (T8): a worker on "another machine": no database, only the routes, with its own token.
+  const hosted = projectRows.filter((p) => Number(p.slug.slice(4)) < REMOTE_PROJECTS).map((p) => p.slug);
+  const { token } = await remote.issueWorkerToken(db, { id: "r1:remote", machine: "r1.example", projects: hosted, capacity: 40 });
+  const remoteRoot = path.join(scratch, "remote");
+  const remoteWorker = new RemoteWorker({
+    server: "http://plania.test",
+    token,
+    id: "r1:remote",
+    capacity: 40,
+    repos: Object.fromEntries(hosted.map((s) => [s, path.join(scratch, "repos", s)])),
+    root: remoteRoot,
+    home: scratch,
+    logDir: path.join(scratch, "remote-logs"),
+    tmpDir: path.join(scratch, "remote-tmp"),
+    env: { PATH: "/usr/bin:/bin", HOME: scratch },
+    fetch: (async (url: string, init: { method: string; headers: Record<string, string>; body: string }) => {
+      const res = await app.request(new URL(url).pathname, init);
+      return { status: res.status, json: () => res.json() };
+    }) as never,
+    git: async (args: string[], cwd: string) => {
+      if (args[0] === "worktree" && args[1] === "add") mkdirSync(args.find((a) => a.startsWith(remoteRoot)) ?? cwd, { recursive: true });
+      if (args[0] === "rev-parse" && args.includes("--abbrev-ref")) return { code: 0, stdout: "plania/x\n", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    spawn: () => new FakeChild(++pid),
+    kill: () => undefined,
+    command: () => "/fake/claude",
+    machine: async () => ({ freeMb: 99_999, freeDiskGb: 999 }),
+    log: () => undefined,
+  });
+  const remoteLoop = (async () => {
+    let beat = 0;
+    while (!stop) {
+      await remoteWorker.admitOnce().catch((e: unknown) => violations.push(`remote admit: ${String(e)}`));
+      if (Date.now() - beat > 500) {
+        beat = Date.now();
+        await remoteWorker.heartbeat().catch((e: unknown) => violations.push(`remote heartbeat: ${String(e)}`));
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    await remoteWorker.waitForAll();
+  })();
   const workers = ["w1:main", "w2:main", "w3:main", "w4:main"];
   const lost = "w4:main";
   let w4Alive = true;
@@ -172,7 +223,7 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
   await runner.waitForAllRuns();
   await new Promise((r) => setTimeout(r, 500));
   stop = true;
-  await Promise.all([...loops, checker, ...notes]);
+  await Promise.all([...loops, checker, ...notes, remoteLoop]);
 
   assert.deepEqual(violations, []);
   assert.equal(await remaining(), 0, "every run ended");
@@ -189,6 +240,10 @@ test("I60-6: hundreds of runs, four admitters, a restart and a lost worker: ever
   const waits = [...waitMs].sort((a, b) => a - b);
   const wait95 = Math.round(waits[Math.floor(waits.length * 0.95)] ?? 0);
   const lock = writeLockStats();
+  // The remote worker ran only runs of the projects it hosts, and ran some.
+  const byRemote = (await raw.query(`select p.slug from agent_runs r join projects p on p.id = r.project_id where r.worker_id = 'r1:remote'`)).rows.map((r) => r.slug as string);
+  assert.ok(byRemote.length > 0, "the remote worker ran runs");
+  assert.ok(byRemote.every((s) => hosted.includes(s)), "only its own projects");
   const lostRuns = ended.filter((r) => r.status === "fail").length;
-  console.log(JSON.stringify({ runs_total: ended.length, coalesced, admission_p50_ms: p50, admission_p95_ms: p95, admit_lock_wait_p95_ms: wait95, admissions: admitMs.length, writelock: lock, failed_or_lost: lostRuns, violations: violations.length }));
+  console.log(JSON.stringify({ remote_runs: byRemote.length, runs_total: ended.length, coalesced, admission_p50_ms: p50, admission_p95_ms: p95, admit_lock_wait_p95_ms: wait95, admissions: admitMs.length, writelock: lock, failed_or_lost: lostRuns, violations: violations.length }));
 });
