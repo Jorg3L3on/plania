@@ -28,14 +28,14 @@ test("PLA-I82-12: the size line is the steps and the PO's size, short and lower 
   assert.equal(sizeLine(2, "Small", "en"), "2 steps · small");
 });
 
-test("PLA-I82-12: the decisions the PO took by default are listed; the ones the owner picked are not", () => {
+test("PLA-I82-12: the decisions the PO took by default are listed apart from the ones the owner picked", () => {
   const f = buildFacts(
     {
       plan: { steps: [step("Esqueleto", ["drizzle/migrations/0040_abonos.sql"]), step("Pantalla")], size: "Mediano." },
       decisions: [
-        { n: 1, question: "¿En qué moneda?", options: ["Pesos", "Dólares"], state: "assumed", chosen: 0 },
-        { n: 2, question: "¿Quién registra el pago?", options: ["La dueña", "Cualquier empleado"], state: "decided", chosen: 1 },
-        { n: 3, question: "¿Qué pasa si paga de más?", options: ["Saldo a favor", "Se devuelve"], state: "assumed", chosen: 0 },
+        { n: 1, question: "¿En qué moneda?", options: ["Pesos", "Dólares"], state: "assumed", chosen: 1 },
+        { n: 2, question: "¿Quién registra el pago?", options: ["La dueña", "Cualquier empleado"], state: "decided", chosen: 2 },
+        { n: 3, question: "¿Qué pasa si paga de más?", options: ["Saldo a favor", "Se devuelve"], state: "assumed", chosen: 1 },
       ],
     },
     "es",
@@ -49,6 +49,37 @@ test("PLA-I82-12: the decisions the PO took by default are listed; the ones the 
       [3, "¿Qué pasa si paga de más? → Saldo a favor"],
     ],
   );
+  assert.deepEqual(f.confirmed.map((a) => [a.n, a.line]), [[2, "¿Quién registra el pago? → Cualquier empleado · confirmado"]]);
+});
+
+test("PLA-I92-7: the assumed line shows options[chosen - 1] for the 1-based number the API sends", () => {
+  // The API's decisionView sends chosen = index + 1; a PO that applied the 2nd of 3 options sends chosen 2.
+  const f = buildFacts({ plan: null, plan_steps: ["Uno"], decisions: [{ n: 1, question: "¿Cómo se paga?", options: ["Efectivo", "Tarjeta", "Transferencia"], state: "assumed", chosen: 2 }] }, "es");
+  assert.deepEqual(f.assumed.map((a) => a.line), ["¿Cómo se paga? → Tarjeta"]);
+  const last = buildFacts({ plan: null, decisions: [{ n: 1, question: "¿Dónde?", options: ["Arriba", "Abajo"], state: "assumed", chosen: 2 }] }, "es");
+  assert.deepEqual(last.assumed.map((a) => a.line), ["¿Dónde? → Abajo"], "the last option is shown, never dropped");
+  const none = buildFacts({ plan: null, decisions: [{ n: 1, question: "¿Dónde?", options: ["Arriba"], state: "assumed", chosen: 0 }] }, "es");
+  assert.deepEqual(none.assumed, [], "0 is not an option number");
+});
+
+test("PLA-I92-7: a decision the owner just confirmed stays in the summary, marked confirmed", () => {
+  const before = buildFacts({ plan: null, decisions: [{ n: 1, question: "¿En qué moneda?", options: ["Pesos", "Dólares"], state: "assumed", chosen: 1 }] }, "es");
+  assert.equal(before.assumed.length, 1);
+  const after = buildFacts({ plan: null, decisions: [{ n: 1, question: "¿En qué moneda?", options: ["Pesos", "Dólares"], state: "decided", chosen: 1 }] }, "es");
+  assert.deepEqual(after.assumed, []);
+  assert.deepEqual(after.confirmed.map((a) => a.line), ["¿En qué moneda? → Pesos · confirmado"]);
+  const src = readFileSync(new URL("../ui/src/components/corriente/ficha.tsx", import.meta.url), "utf8");
+  assert.match(src, /facts\.confirmed\.map/, "the Constrúyelo bar draws the confirmed ones");
+});
+
+test("PLA-I92-7: API and screen agree on one numbering, documented at both types", () => {
+  const api = readFileSync(new URL("../src/api/company-idea.ts", import.meta.url), "utf8");
+  assert.match(api, /chosen: s\.chosen \+ 1/, "the API sends 1-based option numbers");
+  assert.match(api, /option numbers \(1-based\)/);
+  const ui = readFileSync(new URL("../ui/src/lib/api.ts", import.meta.url), "utf8");
+  assert.match(ui, /option numbers \(from 1\)/);
+  const lib = readFileSync(new URL("../ui/src/lib/construir.ts", import.meta.url), "utf8");
+  assert.match(lib, /1-based/);
 });
 
 test("PLA-I82-12: a plan written by hand (no data) says nothing about migrations, never «no»", () => {

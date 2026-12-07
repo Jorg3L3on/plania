@@ -2,6 +2,7 @@
 // keeps the data, the owner's pick on a decision (with and without a change) and the idea read in both paths.
 // Throwaway DB; fake values only.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, beforeEach, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -284,6 +285,47 @@ test("deliver_stage writes the doc, records stage.delivered and lets the idea mo
   assert.equal((await call("deliver_stage", { key: ticket.key, stage: "idea", data: IDEA })).__error, "FIELD_NOT_ALLOWED");
   assert.equal((await call("deliver_stage", { key: "MIC-IDEA404", stage: "idea", data: IDEA })).__error, "TASK_NOT_FOUND");
   await assert.rejects(deliverStage(db, { project: "micasa", key, stage: "ready", data: {} }, RUN("po")), (e: Json) => e.code === "INVALID_FILTER" && e.detail.field === "stage");
+});
+
+test("PLA-I92-10: the idea stage sets a short plain-Spanish title on the idea; the owner's words are kept", async () => {
+  const raw1 = "Please add a share button to every film page so people can send it to friends";
+  const key = await idea(raw1);
+  const before = (await raw.query(`select title, owner_words from tasks where key = $1`, [key])).rows[0] as Json;
+  assert.match(before.title, /^Please add a share button/, "the idea starts with the owner's raw sentence");
+
+  // Too long, or a key in it: refused, nothing stored.
+  const long = await call("deliver_stage", { key, stage: "idea", data: { ...IDEA, title: "Un botón para compartir cada película con amigos y familia por mensaje" } });
+  assert.equal(long.__error, "INVALID_FILTER");
+  assert.equal(long.field, "title");
+  assert.equal((await call("deliver_stage", { key, stage: "idea", data: { ...IDEA, title: "Botón de MIC-12" } })).field, "title");
+  assert.equal((await raw.query(`select title from tasks where key = $1`, [key])).rows[0].title, before.title);
+
+  const v0 = await versionOf(key);
+  const out = await call("deliver_stage", { key, stage: "idea", data: { ...IDEA, title: "  Compartir una película. " } });
+  assert.equal(out.__error, undefined, JSON.stringify(out));
+  assert.equal(out.title, "Compartir una película");
+  const after1 = (await raw.query(`select title, owner_words from tasks where key = $1`, [key])).rows[0] as Json;
+  assert.equal(after1.title, "Compartir una película");
+  assert.equal(after1.owner_words, before.owner_words, "his own words stay");
+  assert.equal(await versionOf(key), v0 + 1);
+  assert.match(out.next, new RegExp(`version: ${v0 + 1}\\}`), "the next hint carries the version after the rename");
+  assert.equal((await call("set_task", { key, stage: "research", version: v0 + 1 })).__error, undefined);
+
+  // No title keeps the name it has; the same title does not bump the version.
+  const v1 = await versionOf(key);
+  const same = await call("deliver_stage", { key, stage: "idea", data: { ...IDEA, title: "Compartir una película" } });
+  assert.equal(same.title, undefined);
+  const none = await call("deliver_stage", { key, stage: "idea", data: IDEA });
+  assert.equal(none.title, undefined);
+  assert.equal(await versionOf(key), v1);
+  assert.equal((await raw.query(`select title from tasks where key = $1`, [key])).rows[0].title, "Compartir una película");
+});
+
+test("PLA-I92-10: the PO is told to name the idea, and deliver_stage says so", () => {
+  const po = readFileSync(new URL("../kit/roles/product-owner.md", import.meta.url), "utf8");
+  assert.match(po, /\*\*Name the idea\.\*\*.*`title`/);
+  assert.equal(checkStageData("idea", { ...IDEA, title: "Recordatorios por WhatsApp" }).title, "Recordatorios por WhatsApp");
+  assert.equal(checkStageData("idea", IDEA).title, undefined);
 });
 
 test("attach_doc with the headings still moves an idea, and its read is the Markdown one", async () => {

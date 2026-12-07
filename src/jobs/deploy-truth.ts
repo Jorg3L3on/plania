@@ -12,6 +12,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { caminoRow } from "../camino/store.js";
 import { prodEnvOf } from "../camino/prod.js";
+import type { CaminoConfig } from "../camino/types.js";
 import type { Db } from "../db/client.js";
 import { pollState, type Project } from "../db/schema.js";
 import type { Fetch } from "./github.js";
@@ -52,12 +53,33 @@ export async function readDeployTruth(db: Db, projectId: string): Promise<Deploy
 export const releaseBranchOf = (p: Pick<Project, "settings">): string => p.settings.release?.into ?? "main";
 export const mayReleaseByBranch = (p: Pick<Project, "settings">): boolean => p.settings.release_on === "branch" || (p.settings.release_on === undefined && !p.settings.vercel);
 
+// PLA-I92-8: the hosts that put the release branch in production by themselves (a push deploys). A Mac service, an own
+// server or GitHub Releases are released by hand or by a command, not watched as a deploy.
+const DEPLOY_HOSTS: ReadonlySet<string> = new Set(["vercel", "netlify", "render", "railway", "fly", "cloudflare"]);
+export type DeployHost = { provider: string; project: string | null; url: string | null };
+
+/** PLA-I92-8: the host that deploys production, from the same facts Despliegue shows: the project's Vercel settings,
+ * else the server of Camino's production environment (prodEnvOf). Null: nothing deploys it. Pure. */
+export function deployHostFrom(p: Pick<Project, "settings">, config: CaminoConfig): DeployHost | null {
+  if (p.settings.vercel?.project_id) return { provider: "vercel", project: p.settings.vercel.project_id, url: null };
+  const env = prodEnvOf(config, p.settings.release ?? null);
+  const provider = env?.server?.provider ?? null;
+  return env && provider && DEPLOY_HOSTS.has(provider) ? { provider, project: env.server.project?.trim() || null, url: env.url ?? null } : null;
+}
+
+export async function deployHostOf(db: Db, p: Pick<Project, "id" | "settings">): Promise<DeployHost | null> {
+  return deployHostFrom(p, (await caminoRow(db, p.id)).config ?? {});
+}
+
 /** PLA-207: the project releases by branch now: release_on says so, or it may and neither a deploy for its release env
  * nor any host answer was ever seen (PLA-170: once a host spoke, the branch alone no longer counts). The release rule
  * (jobs/github.ts releaseMerged) and a merged step's turn (state/turn-facts.ts) read this one answer. */
 export async function releasesByBranch(db: Db, p: Pick<Project, "id" | "settings">): Promise<boolean> {
   if (p.settings.release_on === "branch") return true;
   if (!mayReleaseByBranch(p)) return false;
+  // PLA-I92-8: a host set on Despliegue's production environment deploys it, even before its first deploy was read:
+  // Publicar said «no se despliega» on a project whose Vercel server deployed the merge 1.5 min later.
+  if (await deployHostOf(db, p)) return false;
   const env = p.settings.release_target ?? "prod";
   const [state] = await db.execute<{ commit: string | null }>(sql`select commit from env_states where project_id = ${p.id} and env = ${env}`).then((r) => r.rows);
   return !state?.commit && !(await readDeployTruth(db, p.id));

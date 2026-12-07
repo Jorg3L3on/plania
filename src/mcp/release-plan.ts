@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { releasesByBranch } from "../jobs/deploy-truth.js";
+import { deployHostFrom, releasesByBranch, type DeployHost } from "../jobs/deploy-truth.js";
 import { frozen, prodEnvOf, prodMigrationsFromEnv } from "../camino/prod.js";
 import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events, pollState, pullRequests, sequenceReservations, tasks, type ProdMigrations, type Project, type ReleaseSettings } from "../db/schema.js";
 import type { Discovery } from "../camino/types.js";
@@ -139,6 +139,9 @@ export type ReleasePlan = {
   // PLA-I82-29 (guided test 4): the project releases by branch (nothing deploys, src/jobs/deploy-truth.ts): Publicar
   // updates the published branch and no production database is copied or migrated by a deploy.
   by_branch: boolean;
+  // PLA-I92-8: the host that deploys production (Despliegue's rule, src/jobs/deploy-truth.ts deployHostFrom); null when
+  // nothing does. Publicar says the host will deploy it and watches production reach the merge commit.
+  deploy_host: DeployHost | null;
   // PLA-272: every change ahead (merged PRs, and commits that came without one); null while the cached compare predates
   // it. ticket: the Plania task whose PR it is (a shipping ticket, its initiative, or another task), null when none
   // is: Plania never reviewed it. listed: the tickets above already say it. The screen counts the tickets plus the
@@ -332,6 +335,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
       : null,
     alerts,
     by_branch: await releasesByBranch(db as Db, p),
+    deploy_host: deployHostFrom(p, cam?.config ?? {}),
     changes,
   };
 }

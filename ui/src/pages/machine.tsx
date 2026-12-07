@@ -337,7 +337,6 @@ export function MachinePage() {
           waiting={(company.data?.decisions ?? []).filter(pending).length}
           asistenteUnread={company.data?.asistente.unread ?? 0}
           now={nowMs}
-          timeZone={company.data?.week.timezone}
           pedirTo={hrefOf({ view: "pedir" })}
           tocaTo={linkTo({ view: "tetoca" })}
         />

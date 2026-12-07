@@ -239,6 +239,19 @@ describe("readinessOf", () => {
     assert.equal(r.line, "Hay movimiento reciente y ningún paso claro.");
   });
 
+  test("PLA-I92-9: a paused project is caution with the reason «pausado», even with nothing to resume", () => {
+    const r = readinessOf(input({ nextClaimableKey: "MC-12", tickets: [idle()], paused: true }));
+    assert.equal(r.state, "caution");
+    assert.deepEqual(codes(r), ["PAUSED"]);
+    assert.match(r.line, /pausado/i);
+    assert.equal(r.reasons[0]!.severity, "caution");
+    const quiet = readinessOf(input({ paused: true }));
+    assert.equal(quiet.state, "caution", "never no_context: the owner should know it is paused");
+    assert.deepEqual(codes(quiet), ["PAUSED"]);
+    assert.equal(readinessOf(input({ nextClaimableKey: "MC-12", tickets: [idle()], paused: false })).state, "ready");
+    assert.equal(readinessOf(input({ nextClaimableKey: "MC-12", tickets: [idle({ status: "Blocked" })], paused: true })).state, "blocked", "blocked still wins");
+  });
+
   test("caution: the latest project check-up could not take the photo (PLA-I87-15)", () => {
     const r = readinessOf(input({ nextClaimableKey: "MC-12", tickets: [idle()], photoFailed: "la página pidió iniciar sesión" }));
     assert.equal(r.state, "caution");
@@ -353,6 +366,8 @@ describe("get_resume and GET /api/projects", () => {
 
   before(async () => {
     raw = await resetTestDb();
+    // PLA-I92-9: a new project starts paused, and a paused project reads caution; these tests read running projects.
+    await raw.query(`update projects set runs_paused = false`);
     const { makeDb } = await import("../src/db/client.js");
     const { createMcpServer } = await import("../src/mcp/register.js");
     const { createTask, claim } = await import("../src/mcp/writes.js");
@@ -373,7 +388,7 @@ describe("get_resume and GET /api/projects", () => {
        select id, 'note', '{"agent":"test","session_id":"s1"}'::jsonb, '{}'::jsonb, now() - interval '30 days'
        from projects where slug = 'workia'`,
     );
-    await raw.query("insert into projects (slug, title, key_prefix) values ('alfa', 'Alfa', 'ALF')");
+    await raw.query("insert into projects (slug, title, key_prefix, runs_paused) values ('alfa', 'Alfa', 'ALF', false)");
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await createMcpServer(made.db).connect(serverSide);
     client = new Client({ name: "test", version: "0" });
@@ -526,6 +541,21 @@ describe("get_resume and GET /api/projects", () => {
     const knownHead = await call("get_resume", { project: "alfa" });
     assert.equal(knownHead.readiness.state, "ready");
     assert.deepEqual(knownHead.readiness.reasons, []);
+  });
+
+  test("PLA-I92-9: get_resume and list_projects report a paused project as caution, «pausado»", async () => {
+    await raw.query(`update projects set runs_paused = true where slug = 'zigzag'`);
+    try {
+      const resume = await call("get_resume", { project: "zigzag" });
+      assert.equal(resume.readiness.state, "caution");
+      assert.ok(resume.readiness.reasons.some((r: { code: string; text: string }) => r.code === "PAUSED" && /pausado/i.test(r.text)));
+      const rows = (await call("list_projects")).projects as { slug: string; readiness: { state: string; reasons: { code: string }[] } }[];
+      const zig = rows.find((p) => p.slug === "zigzag")!;
+      assert.equal(zig.readiness.state, "caution");
+      assert.ok(zig.readiness.reasons.some((r) => r.code === "PAUSED"));
+    } finally {
+      await raw.query(`update projects set runs_paused = false where slug = 'zigzag'`);
+    }
   });
 
   test("five projects stay inside the list_projects budget", async () => {
