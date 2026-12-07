@@ -296,6 +296,14 @@ describe("PLA-I92-3: a view's path_command", () => {
     assert.equal(shot, false, "no photo of a guessed path");
     assert.deepEqual((await passEvents(key)).map((e) => e.ok), [false]);
   });
+
+  test("PLA-I92-3 (review): a copy with no working folder fails the pass with a plain reason; the command never runs in the server's folder", async () => {
+    let ran = 0;
+    const r = await probador.resolvePaths(MUESTRA as never, "", null, {}, { exec: (async () => (ran++, { code: 0, stdout: "/compartir/titulo/abc\n", stderr: "" })) as never });
+    assert.equal(r.ok, false);
+    assert.match((r as { error: string }).error, /No se pudo sacar la ruta de la vista «Enlace para compartir» con su comando: la copia de la entrega no tiene carpeta de trabajo/);
+    assert.equal(ran, 0);
+  });
 });
 
 // ---------------------------------------------------------------- PLA-I92-4: the seed on every copy

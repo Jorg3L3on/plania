@@ -57,6 +57,8 @@ export const PROBADOR_WORDS = defineWords({
     noPathCommand: (label: string, why: string) => `No se pudo sacar la ruta de la vista «${label}» con su comando: ${why}`,
     pathCommandCode: (code: number | null) => `terminó con código ${code}`,
     pathCommandOutput: (got: string) => `no imprimió una ruta que empiece con / (imprimió «${got}»)`,
+    // PLA-I92-3 (review): the copy has no checkout folder, so the command would run in the wrong place.
+    pathCommandNoFolder: "la copia de la entrega no tiene carpeta de trabajo donde correrlo",
   },
   en: {
     planiaFailed: (why: string) => `Plania failed while taking the pictures: ${why}`,
@@ -82,6 +84,7 @@ export const PROBADOR_WORDS = defineWords({
     noPathCommand: (label: string, why: string) => `Could not get the path of the view «${label}» from its command: ${why}`,
     pathCommandCode: (code: number | null) => `it ended with code ${code}`,
     pathCommandOutput: (got: string) => `it did not print a path that starts with / (it printed «${got}»)`,
+    pathCommandNoFolder: "the delivery copy has no working folder to run it in",
   },
 });
 
@@ -425,6 +428,8 @@ export async function resolvePaths(
   const views = viewsOf(m);
   for (const [i, v] of m.vistas.entries()) {
     if (!v.path_command) continue;
+    // PLA-I92-3 (review): no checkout folder: cwd "" would run the command in the server's own folder.
+    if (!wt.trim()) return { ok: false, error: w.noPathCommand(v.label, w.pathCommandNoFolder) };
     const r = await (deps.exec ?? shellExec)(v.path_command, { cwd: wt, timeoutMs: 60_000, env: copyCommandEnv(wt, envFile, dbEnv) }).catch((e) => ({ code: null, stdout: "", stderr: short(e) }));
     if (r.code !== 0) return { ok: false, error: w.noPathCommand(v.label, w.pathCommandCode(r.code)) };
     const got = r.stdout.trim().split("\n").pop()?.trim() ?? "";
