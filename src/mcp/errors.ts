@@ -243,6 +243,10 @@ export const ERRORS = {
   CAMINO_NEEDS_APPROVAL: [409, "Publicar: a migration the release carries destroys or reshapes data and the owner has not approved that exact file (detail: files [{path, sha256, statements}])"],
   CAMINO_RULE_BLOCKS: [409, "Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks)"],
   CAMINO_KEY_STORE: [409, "camino: the keychain (or the 0600 file) did not take the key; nothing else changed"],
+  // PLA-I89-5: an agent fills the workflow steps nobody explained, once per owner's ask (explain_steps).
+  CAMINO_NO_AGENT: [409, "camino: «Pedir a un agente» queued no run: the project has no PO, or the project or the company is paused (detail: reason)"],
+  CAMINO_MEANINGS_FORBIDDEN: [403, "explain_steps: the owner did not ask for this workflow's steps, the ask was already answered, or the caller is not the agent or run the ask woke (detail: path, reason not_asked, answered or other_agent)"],
+  CAMINO_MEANING_OWNER: [409, "explain_steps: a step already has a meaning the owner wrote; an agent never overwrites it and nothing was saved (detail: ids)"],
   // PLA-I86-8 (fork PLA-I3-19): usuarios simulados.
   SIMULATED_USER_ONLY: [403, "only the live run Plania started for a simulated user, by its own run token, records that walk's result; every other caller is refused"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;

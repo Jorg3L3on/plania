@@ -68,6 +68,7 @@ import { registerSeatTools } from "./seats.js";
 import { registerDeliberateTools } from "./deliberate.js";
 import { registerConnectionTools } from "./connections.js";
 import { registerMarksTools } from "./marks.js";
+import { registerCaminoMeaningTools } from "./camino-meanings.js";
 import { registerProposalTools } from "./proposals.js";
 import { registerStageTools } from "./stage-docs.js";
 import { finish, start } from "./agent-surface.js";
@@ -1308,6 +1309,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   // PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor» (src/mcp/deliberate.ts).
   registerDeliberateTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   registerMarksTools(server, { db, identity, actor, request_id, run, write });
+  // PLA-I89-5: explain_steps, an agent fills the workflow steps nobody explained (src/mcp/camino-meanings.ts).
+  registerCaminoMeaningTools(server, { db, identity, actor, request_id, run, write });
   registerProposalTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // AUDIT-8: deliver_stage, an idea stage as data with content checks (src/mcp/stage-docs.ts).
   registerStageTools(server, { db, identity, writeCtx, actor, request_id, run, write });

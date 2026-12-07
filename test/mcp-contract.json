@@ -318,6 +318,19 @@
       "request_id": "optional",
       "stage": "required"
     },
+    "explain_steps": {
+      "actor": "required",
+      "actor.agent": "optional",
+      "actor.machine": "optional",
+      "actor.model": "optional",
+      "actor.session_id": "required",
+      "path": "required",
+      "project": "required",
+      "request_id": "optional",
+      "steps": "optional",
+      "steps[].id": "required",
+      "steps[].text": "required"
+    },
     "finish": {
       "actor": "required",
       "actor.agent": "optional",
@@ -1014,9 +1027,12 @@
     "CAMINO_KEY_MISSING",
     "CAMINO_KEY_REJECTED",
     "CAMINO_KEY_STORE",
+    "CAMINO_MEANINGS_FORBIDDEN",
+    "CAMINO_MEANING_OWNER",
     "CAMINO_NEEDS_APPROVAL",
     "CAMINO_NEON_ORG_CHOICE",
     "CAMINO_NEON_ORG_MISSING",
+    "CAMINO_NO_AGENT",
     "CAMINO_NO_GITHUB",
     "CAMINO_PROVIDER_UNKNOWN",
     "CAMINO_RULE_BLOCKS",

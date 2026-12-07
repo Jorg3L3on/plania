@@ -624,6 +624,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `request_connection` | Ask the owner for one more tool for your own seat, with the reason, from Plania's reviewed catalog; the owner accepts or declines it on your sheet. |
 | `deliberate` | A planner's run on its own ticket only (by its own run token; DELIBERATE_FORBIDDEN for a worker, a verifier, another run or an agent token): before a step that cannot be undone, ask Plania to think it through. |
 | `deliver_marks` | Artist: answer a logo-marks request (a run whose reason says [marcas <id>]). |
+| `explain_steps` | Answer the owner's ask to explain a workflow's steps (a run whose reason says [pasos <path>]). |
 | `propose` | Post a proposal as data in your project's thread; the owner decides it in Te toca. |
 | `deliver_stage` | Deliver an idea's stage as data. |
 | `propose_behaviour` | Record one behaviour the owner described for a ticket, in his own words («Cuando yo… veo…»), on a project with the world on (settings.world.on; WORLD_OFF otherwise). |
@@ -833,6 +834,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `VERSION_REQUIRED` | 400 | set_task changes fields without the version you read |
 | `WALK_STEP_INVALID` | 400 | a walk step does not fit (detail: step, steps, field): step is an index from 0 within the walk; after is one step {action, role, name, text?} and never a secret field's value |
 | `ACTOR_MISMATCH` | 403 | actor.agent or actor.machine disagrees with the agent token's (detail: expected) |
+| `CAMINO_MEANINGS_FORBIDDEN` | 403 | explain_steps: the owner did not ask for this workflow's steps, the ask was already answered, or the caller is not the agent or run the ask woke (detail: path, reason not_asked, answered or other_agent) |
 | `CONNECTION_REQUEST_NO_SEAT` | 403 | request_connection: only a run of a seat on that project asks for a connection, for itself; runs never connect, accept or turn on a tool |
 | `CONNECTION_TOOL_NEVER` | 403 | that tool is never allowed on a connection (merging, shipping, deleting what the agent did not make) |
 | `CONSULTA_FORBIDDEN` | 403 | answer_consulta by an agent that is not the PO the question woke (detail: consulta, agent) |
@@ -883,8 +885,10 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `BRANCH_IN_USE` | 409 | the branch belongs to another live initiative (detail: owner_key); pass share_branch: true with a reason to share it |
 | `CAMINO_GITHUB_REFUSED` | 409 | camino: GitHub refused a change; the ones before it stay applied and the rest did not run (detail: step, status, message) |
 | `CAMINO_KEY_STORE` | 409 | camino: the keychain (or the 0600 file) did not take the key; nothing else changed |
+| `CAMINO_MEANING_OWNER` | 409 | explain_steps: a step already has a meaning the owner wrote; an agent never overwrites it and nothing was saved (detail: ids) |
 | `CAMINO_NEEDS_APPROVAL` | 409 | Publicar: a migration the release carries destroys or reshapes data and the owner has not approved that exact file (detail: files [{path, sha256, statements}]) |
 | `CAMINO_NEON_ORG_CHOICE` | 409 | camino: the Neon key opens more than one organization; nothing was saved until the owner picks one (detail: orgs [{id, name}]); send the key again with org |
+| `CAMINO_NO_AGENT` | 409 | camino: «Pedir a un agente» queued no run: the project has no PO, or the project or the company is paused (detail: reason) |
 | `CAMINO_NO_GITHUB` | 409 | camino: the change needs GitHub and the project has no repository or no token (detail: repo, token) |
 | `CAMINO_RULE_BLOCKS` | 409 | Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks) |
 | `CAMINO_SQL_REVIEW` | 409 | Publicar: squawk found errors in a migration the release carries, and the production environment asks for the SQL review (detail: files [{path, issues}]) |

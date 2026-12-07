@@ -332,6 +332,8 @@ export const api = {
     request<{ ok: boolean; reason?: "no_token" | "not_found" | "refused" | "network"; repo?: string; private?: boolean; default_branch?: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/repo-check`, { repo }),
   caminoLint: (slug: string, path: string, content: string) =>
     request<{ available: boolean; errors: { line: number; column: number; message: string; kind: string }[] }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/lint`, { path, content }),
+  // PLA-I89-5: «Pedir a un agente» for a workflow's unexplained steps; answers the read.
+  caminoAskMeanings: (slug: string, path: string, ids: string[]) => request<CaminoRead>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/meanings/ask`, { path, ids }),
   caminoPins: (slug: string, uses: string[]) => request<Record<string, string>>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/pins`, { uses }),
   caminoRerun: (slug: string, id: number) => request<{ rerun: true }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/runs/${id}/rerun`, {}),
   caminoProviderList: (slug: string, provider: string, project?: string) =>

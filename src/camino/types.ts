@@ -139,7 +139,11 @@ export type CaminoConfig = {
   risks?: Record<string, AcceptedRisk>;
   /** PLA-I78-9: unused workflows the owner keeps on purpose as a fallback (their warnings stay quiet). */
   kept_flows?: string[];
+  /** PLA-I89-5: the owner's «Pedir a un agente» per workflow file: the steps asked for, the run and agent it woke, and
+   * when the agent answered (explain_steps). Written only by the server. */
+  meanings_asked?: Record<string, MeaningsAsk>;
 };
+export type MeaningsAsk = { at: string; run_id: string | null; agent: string; ids: string[]; done_at: string | null };
 export type StepMeaning = { text: string; by: "owner" | "agent" };
 export const RISK_REASONS = ["github_actions", "no_secrets", "pinning_freezes", "read_only", "other"] as const;
 export type AcceptedRisk = { reason: (typeof RISK_REASONS)[number]; note: string; fp: string; at: string; by: "owner" };

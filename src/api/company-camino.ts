@@ -21,6 +21,8 @@
 //                                                    from its migration table (local, or Neon with the saved key)
 //   POST   /projects/:slug/camino/check             {env}: PLA-I79-7, «Comprobar ahora»: one GET per address, health
 //                                                    route and page, read-only (no redirect followed, nothing stored)
+//   POST   /projects/:slug/camino/meanings/ask    {path, ids}: PLA-I89-5, «Pedir a un agente»: queues the PO to explain
+//                                                    those steps (explain_steps), then the read
 //   POST   /projects/:slug/camino/apply              {version, changes}: the change set, in order (src/camino/changes.ts);
 //                                                    answers the results, where it stopped, and the read
 import { Hono, type Context } from "hono";
@@ -34,6 +36,7 @@ import { addHistory, appliedForEnv, checkForEnv, caminoDeps, caminoRead, caminoR
 import { listFor, varsFor } from "../camino/envs.js";
 import { approveMigration, localMigrationCount } from "../camino/approve.js";
 import { PROVIDERS, type ProviderId } from "../camino/types.js";
+import { askMeanings, MAX_ASK_STEPS } from "../camino/meanings.js";
 
 export const caminoRoutes = new Hono();
 
@@ -126,6 +129,22 @@ caminoRoutes.post("/projects/:slug/camino/apply", async (c) => {
 });
 
 // PLA-I70-11: a pasted repository is looked up on GitHub before it is staged.
+caminoRoutes.post("/projects/:slug/camino/meanings/ask", async (c) => {
+  const body = await json(c, z.object({ path: z.string().min(1).max(200), ids: z.array(z.string().min(1).max(400)).min(1).max(MAX_ASK_STEPS * 2) }));
+  if (body instanceof Response) return body;
+  try {
+    return c.json(
+      await withDb(async (db) => {
+        const p = await findProject(db, c.req.param("slug"));
+        await askMeanings(db, p, body);
+        return caminoRead(db, p.slug);
+      }),
+    );
+  } catch (e) {
+    return fail(c, e);
+  }
+});
+
 caminoRoutes.post("/projects/:slug/camino/repo-check", async (c) => {
   const input = await json(c, z.object({ repo: z.string().regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/) }).strict());
   if (input instanceof Response) return input;

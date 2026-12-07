@@ -16,7 +16,7 @@ import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom } from "./camino";
 import { Diff, Tg } from "./camino-cambios";
 import type { Cambios } from "./camino-store";
-import { Cifras, DynamicCard, Filas, HealthLine, RiskControl } from "./camino-flujos";
+import { Cifras, DynamicCard, Filas, HealthLine, PinLink, RiskControl } from "./camino-flujos";
 import { failedStepText, healthOf, isDynamic, pmOf, riskOf, routeOf, settledBy } from "@/lib/camino-flujos";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
@@ -55,9 +55,10 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
     const k = typeof window === "undefined" ? "" : window.location.hash.split(".")[1];
     if (!open || tab !== "deps" || !k) return;
     const id = requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-seguridad="${CSS.escape(k)}"]`);
+      // PLA-I89-5: #ci-deps.actions lands on the github-actions switch (data-ir), as the security rows do.
+      const row = document.querySelector<HTMLElement>(`[data-seguridad="${CSS.escape(k)}"], [data-ir="${CSS.escape(k)}"]`);
       row?.scrollIntoView({ block: "center" });
-      row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      (row?.matches("button") ? row : row?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(id);
   }, [open, tab]);
@@ -337,7 +338,10 @@ const WorkflowCard = ({ r, cambios, path, original, stage }: { r: CaminoRead; ca
               {warns.map((x) => (
                 <li key={x.id} className={cls("cam-find", riskOf(r, path, wf, x, nowD)?.live ? "accepted" : hl.unused || hl.kept ? "dim" : "warn")} data-aviso={x.id}>
                   <i className={cls("cam-dot", riskOf(r, path, wf, x, nowD)?.live ? "" : "warn")} aria-hidden />
-                  <span className="cam-find-t">{x.text}</span>
+                  <span className="cam-find-t">
+                    {x.text}
+                    <PinLink r={r} warn={x} />
+                  </span>
                   <span className="cam-find-s">
                     {x.detail}
                     {x.fix && x.fix.kind !== "env" ? ` ${w.ficha.fixTarget(baseBranch(r))}.` : ""}
@@ -929,7 +933,8 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
         </section>
       )}
       <Blk cap={w.formTitle}>
-        <Tg on={f.on} title={w.on} sub={w.onSub} onClick={() => set({ on: !f.on })} data-control="dependabot" />
+        {/* PLA-I89-5: with the bot off, the actions switch is not shown yet: the link from Flujos lands on this one. */}
+        <Tg on={f.on} title={w.on} sub={w.onSub} onClick={() => set({ on: !f.on })} data-control="dependabot" data-ir={f.on ? undefined : "actions"} />
         {existing && <p className="cam-hint">{w.current}</p>}
         {f.on && (
           <>
@@ -954,7 +959,7 @@ const Deps = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
               </label>
             </div>
             <Tg on={f.group} title={w.group} sub={w.groupSub} onClick={() => set({ group: !f.group })} />
-            <Tg on={!!f.actions} title={w.actions} sub={w.actionsSub} onClick={() => set({ actions: !f.actions })} data-control="dependabot-acciones" />
+            <Tg on={!!f.actions} title={w.actions} sub={w.actionsSub} onClick={() => set({ actions: !f.actions })} data-control="dependabot-acciones" data-ir="actions" />
             <Tg on={f.auto_patch} title={w.auto} sub={required ? w.autoSub : w.autoNeeds} disabled={!required} onClick={() => set({ auto_patch: !f.auto_patch })} data-control="auto-parches" />
           </>
         )}

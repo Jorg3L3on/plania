@@ -15,6 +15,9 @@ export const CAMINO_SERVER_WORDS = defineWords({
     keySaved: (provider: string, l4: string) => `Llave de ${nameOf(provider)} guardada y probada (…${l4})`,
     keyRemoved: (provider: string) => `Llave de ${nameOf(provider)} quitada`,
     undoKey: "Quitar la llave en Conexiones y llaves",
+    // PLA-I89-5
+    agentMeanings: (n: number, path: string) => `Un agente explicó ${n} ${n === 1 ? "paso" : "pasos"} de ${path}`,
+    undoMeanings: "Cambiarlos en Pruebas, en la fila del flujo",
     undoConfig: "Volver a cambiarlo en Camino",
     undoRoles: "Elegir los papeles anteriores en Repositorio y ramas",
     undoRepo: (prev: string | null) => (prev ? `Volver a elegir ${prev} en Repositorio y ramas` : "Marcar «Todavía no hay código» en Repositorio y ramas"),
@@ -60,6 +63,8 @@ export const CAMINO_SERVER_WORDS = defineWords({
     keySaved: (provider: string, l4: string) => `${nameOf(provider)} key saved and tested (…${l4})`,
     keyRemoved: (provider: string) => `${nameOf(provider)} key removed`,
     undoKey: "Remove the key in Connections and keys",
+    agentMeanings: (n: number, path: string) => `An agent explained ${n} ${n === 1 ? "step" : "steps"} of ${path}`,
+    undoMeanings: "Change them in Tests, on the workflow's row",
     undoConfig: "Change it again in Camino",
     undoRoles: "Pick the previous roles in Repository and branches",
     undoRepo: (prev: string | null) => (prev ? `Pick ${prev} again in Repository and branches` : "Turn on «There is no code yet» in Repository and branches"),
