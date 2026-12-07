@@ -5,7 +5,7 @@ import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
 import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
-import { ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
+import { MISSING_CWD_TEXT, ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
 import type { Exec } from "../captures/run.js";
 import { getContext } from "./context.js";
 import { addResultInTx, type AddResultInput } from "./evidence.js";
@@ -90,6 +90,18 @@ async function headOf(cwd: string, git: GitFn): Promise<string> {
   return head && head.code === 0 ? head.stdout.trim() : "";
 }
 
+// PLA-I92-1: the ticket's workspace is registered on this machine and gone. Its checks cannot run, so the delivery is
+// refused (it used to pass with a warning); the hint says how to get the folder back from the pushed branch.
+function workspaceMissing(t: { key: string; branch: string | null; workspace: { branch?: string | null } | null }, folder: string, branch?: string): ToolError {
+  const b = branch?.trim() || t.branch || t.workspace?.branch || "<branch>";
+  return new ToolError("WORKSPACE_MISSING", {
+    key: t.key,
+    path: folder,
+    branch: b,
+    hint: `The workspace folder ${folder} is gone (${MISSING_CWD_TEXT}), so the project's checks cannot run. Push your commits, re-create the folder from the pushed branch (git worktree prune; git worktree add ${folder} ${b}), then call finish again`,
+  });
+}
+
 // AUDIT-1: the project's checks, run in the ticket's workspace before the delivery is accepted. A failing one refuses
 // the finish with its last lines, so the builder fixes it in the same run. Nothing is written when it refuses.
 async function verifyCheck(
@@ -98,9 +110,10 @@ async function verifyCheck(
   input: FinishInput,
   ctx: Ctx,
   deps: FinishDeps,
-): Promise<{ verified?: Verified[]; warning?: string }> {
+): Promise<{ verified?: Verified[]; warning?: string; head?: string; commands?: string[] }> {
   const t = await requireTask(db, p.id, input.key);
   const plan = verifyPlan(p, t, ctx.actor.session_id, deps.exists);
+  if (!plan.run && plan.missing) throw workspaceMissing(t, plan.missing, input.branch);
   if (!plan.run) return plan.warning ? { warning: plan.warning } : {};
   // PLA-200: the app's env values for what the worktree's own env files do not set (a build needs DATABASE_URL).
   let app: Map<string, string> = new Map();
@@ -112,9 +125,10 @@ async function verifyCheck(
   const env = workspaceEnvExtra(plan.cwd, app);
   const head = await headOf(plan.cwd, deps.git ?? defaultGit);
   const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
-  const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load });
+  const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
   const failed = ran.find((v) => !v.ok);
   if (failed) {
+    const gone = !!failed.missing_cwd;
     // PLA-201: the refusal is kept on the step (verify.failed, with the commit it ran on), so the screen can say why a
     // step whose PR is ready never became a delivery, and offer to deliver it anyway.
     await db
@@ -126,9 +140,11 @@ async function verifyCheck(
         type: "verify.failed",
         actor: ctx.actor,
         // PLA-I87-16: duration_s is every check's time in this finish, for the run report.
-        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null, duration_s: ran.reduce((a, v) => a + v.duration_s, 0) },
+        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null, duration_s: ran.reduce((a, v) => a + v.duration_s, 0), ...(gone ? { missing_cwd: true } : {}) },
       })
       .catch(() => undefined);
+    // PLA-I92-1: the folder vanished while the list ran (`spawn /bin/sh ENOENT`): no failing check, a missing folder.
+    if (gone) throw workspaceMissing(t, plan.cwd, input.branch);
     throw new ToolError("VERIFY_FAILED", {
       key: t.key,
       failed: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail, attempts: failed.attempts ?? 1, load: failed.load ?? null },
@@ -137,6 +153,9 @@ async function verifyCheck(
     });
   }
   return {
+    // PLA-I92-12: the commit and the commands that passed, so the QA lane of the same commit can reuse this result.
+    head,
+    commands: plan.items.map((v) => v.command),
     verified: ran.map((v) => ({
       name: v.name,
       ok: v.ok,
@@ -381,7 +400,13 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     // PLA-I87-16: how long the local checks took, for the run report (src/api/run-report.ts).
     if (checked.verified?.length) {
       const list = checked.verified;
-      await emit("verify.local", { id: t.id, key: t.key }, { duration_s: list.reduce((a, v) => a + v.duration_s, 0), checks: list.map((v) => ({ name: v.name, duration_s: v.duration_s, ...(v.attempts ? { attempts: v.attempts } : {}), ...(v.flaky ? { flaky: true } : {}) })) });
+      // PLA-I92-12: head and commands say which commit passed which list, for the QA lane's reuse (src/runner/qa.ts).
+      await emit("verify.local", { id: t.id, key: t.key }, {
+        duration_s: list.reduce((a, v) => a + v.duration_s, 0),
+        checks: list.map((v) => ({ name: v.name, duration_s: v.duration_s, ...(v.attempts ? { attempts: v.attempts } : {}), ...(v.flaky ? { flaky: true } : {}) })),
+        head: checked.head || null,
+        commands: checked.commands ?? [],
+      });
     }
     // PLA-200: a flaky local check let the delivery through; the step says so, with the tests that failed.
     for (const v of checked.verified ?? []) {

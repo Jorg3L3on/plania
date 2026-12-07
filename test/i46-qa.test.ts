@@ -626,7 +626,9 @@ test("PLA-I87-13: a failed install ends the lane as Plania's problem; the later 
   try {
     const key = await newTicket("Instalación rota");
     verifyOut["npm ci --prefer-offline"] = { code: 1, out: "npm error code MODULE_NOT_FOUND\n" };
-    await deliver(key, SHA1, 12);
+    // PLA-I92-2: its own PR number. Reusing #12 moved an earlier ticket's PR head, reopened that ticket's lane, and the
+    // two lanes raced for the one checking slot.
+    await deliver(key, SHA1, 35);
     await tick();
     const l = await lane(key);
     assert.equal(l.status, "error");

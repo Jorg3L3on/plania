@@ -36,7 +36,16 @@ export type VerifyOutcome = {
   load?: number;
   first_tail?: string;
   flaky?: boolean;
+  /** PLA-I92-1: the workspace folder was gone when the step ran (or vanished under it): not a failing check. */
+  missing_cwd?: boolean;
 };
+
+// PLA-I92-1: what a step reads as when its folder is gone. In a real run «test» failed twice with `spawn /bin/sh ENOENT`
+// because the worktree had been deleted mid-run; that is no failing check, and the owner reads it in plain words.
+export const MISSING_CWD_TEXT = "la carpeta de trabajo ya no existe";
+/** PLA-I92-1: whether a failed step failed because its folder is gone (`spawn /bin/sh ENOENT` from a missing cwd, or any
+ *  other failure once the folder is not there): then it is no verdict on the delivery. */
+export const cwdGone = (cwd: string, exists: (p: string) => boolean = existsSync): boolean => !exists(cwd);
 
 // PLA-I76-4: a check's output is stored on the ticket and shown on the screen, and its command ran with database
 // URLs and keys in its environment: every tail is scrubbed (Plania's own secret values, the ones passed in, token
@@ -138,6 +147,8 @@ export type VerifyOpts = {
   /** PLA-200: the same commit's CI is green on GitHub: a failure is tried again, and two different ones are flaky. */
   ciGreen?: boolean;
   load?: LoadFn;
+  /** PLA-I92-1: whether the workspace folder is still there (tests inject it). */
+  exists?: (path: string) => boolean;
 };
 
 // Runs the list in order and stops at the first failure: the builder fixes one thing at a time.
@@ -149,13 +160,15 @@ export async function runVerifyList(cwd: string, items: VerifyItem[], exec: Exec
   const known = Object.values(opts.env ?? {});
   return inHeavyLane(async () => {
     const out: VerifyOutcome[] = [];
+    const exists = opts.exists ?? existsSync;
+    const gone = (v: VerifyItem, duration_s = 0): VerifyOutcome => ({ name: v.name, command: v.command, ok: false, exit_code: null, duration_s, tail: MISSING_CWD_TEXT, missing_cwd: true });
     for (const v of items) {
       const step = await retryStep(
         () => exec(v.command, { cwd, timeoutMs: Math.min(v.timeout_minutes ?? 10, MAX_MINUTES) * 60_000, env: checkoutEnv(opts.env ?? {}) }),
         { load, ciGreen: opts.ciGreen, tail: (o, ok) => (ok ? "" : tailOf(o, known)) },
       );
       const { output: _output, ...rest } = step;
-      const row: VerifyOutcome = { name: v.name, command: v.command, ...rest };
+      const row: VerifyOutcome = !rest.ok && cwdGone(cwd, exists) ? gone(v, rest.duration_s) : { name: v.name, command: v.command, ...rest };
       out.push(row);
       if (!row.ok) break;
     }
@@ -215,7 +228,8 @@ export async function ciGreenAtHead(db: Db, t: { id: string; prUrl: string | nul
   return !!row && row.ci === "success" && row.head === sha;
 }
 
-export type VerifyPlan = { run: true; cwd: string; items: VerifyItem[] } | { run: false; warning?: string };
+// PLA-I92-1: missing is the ticket's own workspace folder, registered on this machine and gone: finish refuses then.
+export type VerifyPlan = { run: true; cwd: string; items: VerifyItem[] } | { run: false; warning?: string; missing?: string };
 
 // Whether finish runs the checks for this ticket, and where. It does when the ticket is code-like, the project has a
 // verify list and has not turned this off, the caller holds the ticket, and its workspace is a folder on this machine.
@@ -229,6 +243,8 @@ export function verifyPlan(p: Pick<Project, "settings">, t: Pick<Task, "kind" | 
   const ws = t.workspace;
   if (!ws?.worktree_path) return { run: false, warning: "checks not run at finish: the ticket has no workspace folder" };
   if (ws.machine && ws.machine !== hostname()) return { run: false, warning: `checks not run at finish: the workspace is on ${ws.machine}` };
-  if (!exists(ws.worktree_path)) return { run: false, warning: "checks not run at finish: the workspace folder is not on this machine" };
+  // PLA-I92-1: the folder is registered on this machine but gone. Accepting the delivery with a warning let a commit
+  // whose checks never ran through (the worktree vanished mid-run); finish refuses it now (WORKSPACE_MISSING).
+  if (!exists(ws.worktree_path)) return { run: false, missing: ws.worktree_path };
   return { run: true, cwd: ws.worktree_path, items };
 }
