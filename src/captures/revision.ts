@@ -21,12 +21,15 @@ import { hostname } from "node:os";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { and, desc, eq } from "drizzle-orm";
+import type { CaminoKeyStore } from "../camino/keys.js";
 import type { Db } from "../db/client.js";
 import { events, projects, type Project } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import type { Ctx } from "../mcp/tx.js";
+import { vercelTargetOf, vercelTokenOf } from "../jobs/deploy-host.js";
 import { cloneModules, installedBy, lockTool } from "../lib/clone-modules.js";
+import { parseEnv } from "../maquinas/env.js";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
 import { supported } from "../lib/system-support.js";
 import { lastReading, loadSettings, planView, type PlanView } from "../runner/limits.js";
@@ -75,8 +78,8 @@ export const REVISION_WORDS = defineWords({
     started: (s: number) => `Arrancó en frío en ${s} s`,
     afterStart: "No se hizo: la copia no arrancó",
     photoOk: (url: string) => `Entró y tomó la foto en ${url}`,
-    noHost: "Plania no lee el host de este proyecto",
-    noToken: (name: string) => `Falta la llave del host (${name})`,
+    noHost: "Plania no lee el host de este proyecto: elige su servidor de producción en Despliegue",
+    noToken: (name: string) => `Falta la llave del host: guárdala en Despliegue › Conexiones (o en ${name})`,
     tokenRefused: (status: number) => `El host rechazó la llave (respondió ${status}): venció o no sirve`,
     hostError: (status: number) => `El host respondió ${status}`,
     hostDown: (why: string) => `No se pudo leer el host: ${why}`,
@@ -135,8 +138,8 @@ export const REVISION_WORDS = defineWords({
     started: (s: number) => `Cold start in ${s} s`,
     afterStart: "Not done: the copy did not start",
     photoOk: (url: string) => `Signed in and took the picture at ${url}`,
-    noHost: "Plania does not read this project's host",
-    noToken: (name: string) => `The host key is missing (${name})`,
+    noHost: "Plania does not read this project's host: pick its production server in Despliegue",
+    noToken: (name: string) => `The host key is missing: save it in Despliegue › Conexiones (or in ${name})`,
     tokenRefused: (status: number) => `The host refused the key (answered ${status}): expired or not valid`,
     hostError: (status: number) => `The host answered ${status}`,
     hostDown: (why: string) => `Could not read the host: ${why}`,
@@ -209,6 +212,8 @@ export type RevisionDeps = {
   pgPathFor?: (url: string) => Promise<string>;
   /** PLA-I87-17: the copy of the app's database the photo runs on (src/captures/prueba.ts makeCopyDatabase). */
   copyDb?: typeof makeCopyDatabase;
+  /** PLA-290: the host keys saved in Despliegue › Conexiones (src/camino/keys.ts). */
+  keys?: CaminoKeyStore;
 };
 
 let deps: RevisionDeps = {};
@@ -292,8 +297,10 @@ export function buildCommandOf(dir: string, pkg: PkgJson | null, tool: string): 
   return pkg?.scripts?.build ? runScript(tool, "build") : null;
 }
 
-/** The seed: db:seed, seed or prisma:seed scripts, else Prisma's own seed. */
-export function seedCommandOf(pkg: PkgJson | null, tool: string): string | null {
+/** The seed: capture.database.seed_command when the owner set one (PLA-290), else the db:seed, seed or prisma:seed
+ * scripts, else Prisma's own seed. */
+export function seedCommandOf(pkg: PkgJson | null, tool: string, own?: string | null): string | null {
+  if (own?.trim()) return own.trim();
   const s = ["db:seed", "seed", "prisma:seed"].find((x) => pkg?.scripts?.[x]);
   if (s) return runScript(tool, s);
   return pkg?.prisma?.seed ? "npx prisma db seed" : null;
@@ -416,31 +423,38 @@ async function pass(db: Db, p: Project, trigger: RevisionTrigger, started: numbe
       const cfg = s?.database;
       if (!cfg) return { estado: "aviso", detalle: w.noDb, tail: null };
       const file = p.settings.maquinas?.env_file ?? [".env.local", ".env"].find((f) => existsSync(path.join(wt, f)));
-      const base = file && existsSync(path.join(wt, file)) ? envValue(readFileSync(path.join(wt, file), "utf8"), cfg.env_var) : null;
+      const fileText = file && existsSync(path.join(wt, file)) ? readFileSync(path.join(wt, file), "utf8") : null;
+      const base = fileText ? envValue(fileText, cfg.env_var) : null;
       if (!base) return { estado: "fallo", detalle: w.noVar(cfg.env_var), tail: null };
       const target = entregaUrl(base, "_revision");
       if (!target) return { estado: "fallo", detalle: w.notLocal(cfg.env_var), tail: null };
       const pgPath = await (deps.pgPathFor ?? pgPathFor)(base);
       const pgEnv = checkoutEnv({ PATH: pgPath, PLANIA_BASE_URL: base });
-      const drop = () => exec()(`psql "$PLANIA_BASE_URL" -X -q -c 'drop database if exists ${target.name} with (force)'`, { cwd: wt, timeoutMs: 60_000, env: pgEnv });
+      // PLA-290: the drop runs at teardown; its cwd is the worktree only while that still exists.
+      const drop = () =>
+        exec()(`psql "$PLANIA_BASE_URL" -X -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)'`, { cwd: existsSync(wt) ? wt : path.dirname(wt), timeoutMs: 60_000, env: pgEnv });
       const made = await exec()(`psql "$PLANIA_BASE_URL" -X -v ON_ERROR_STOP=1 -q -c 'drop database if exists ${target.name} with (force)' -c 'create database ${target.name}'`, { cwd: wt, timeoutMs: 60_000, env: pgEnv });
       if (made.code !== 0) return { estado: "fallo", detalle: w.noCreate(target.name), tail: tailText(made) };
       const u = new URL(target.url);
       const locator = `${target.name}@${u.hostname || "127.0.0.1"}:${u.port || "5432"}`;
       if (fp) await registerFootprint(db, { project: p.slug, kind: "database", locator, purpose: w.dbPurpose(p.title), teardown: `dropdb --if-exists -h ${u.hostname || "localhost"} -p ${u.port || "5432"} ${target.name}` }, ctx()).catch(() => undefined);
       teardown.push(async () => {
-        await drop().catch(() => null);
-        if (fp) await releaseFootprint(db, { project: p.slug, kind: "database", locator }, ctx()).catch(() => undefined);
+        // PLA-290: a drop that failed leaves the footprint registered, so Plania never records a live database as gone.
+        const r = await drop().catch(() => null);
+        if (fp && r?.code === 0) await releaseFootprint(db, { project: p.slug, kind: "database", locator }, ctx()).catch(() => undefined);
       });
       const appEnv = checkoutEnv({ [cfg.env_var]: target.url });
+      // PLA-290: the seed sees the app's env file, as the owner's migrate and start commands do when they source it
+      // (a local-database flag lived only there); the file's database URL never wins over the throwaway one.
+      const seedEnv = checkoutEnv({ ...Object.fromEntries(parseEnv(fileText ?? "")), [cfg.env_var]: target.url });
       const first = await exec()(cfg.migrate_command, { cwd: wt, timeoutMs: 300_000, env: appEnv });
       if (first.code !== 0) return { estado: "fallo", detalle: w.migrateFailed(cfg.migrate_command), tail: tailText(first) };
       const second = await exec()(cfg.migrate_command, { cwd: wt, timeoutMs: 300_000, env: appEnv });
       if (second.code !== 0) return { estado: "fallo", detalle: w.migrateTwice(cfg.migrate_command), tail: tailText(second) };
       dbEnv = { [cfg.env_var]: target.url };
-      const seed = seedCommandOf(pkg, tool);
+      const seed = seedCommandOf(pkg, tool, cfg.seed_command);
       if (!seed) return { estado: "aviso", detalle: w.noSeed, tail: null };
-      const seeded = await exec()(seed, { cwd: wt, timeoutMs: 300_000, env: appEnv });
+      const seeded = await exec()(seed, { cwd: wt, timeoutMs: 300_000, env: seedEnv });
       if (seeded.code !== 0) return { estado: "fallo", detalle: w.seedFailed(seed), tail: tailText(seeded) };
       return { estado: "ok", detalle: w.dbOk(seed), tail: null };
     });
@@ -485,7 +499,7 @@ async function pass(db: Db, p: Project, trigger: RevisionTrigger, started: numbe
       child.once("exit", (code, signal) => (exited = signal ? w.signal(signal) : w.code(code)));
       const locator = `port:${port}`;
       if (fp) await registerFootprint(db, { project: p.slug, kind: "server", locator, purpose: w.serverPurpose(p.title), teardown: `kill -TERM -${pid}`, details: { pid, pgid: pid, server_pid: process.pid, worktree: wt, command } }, ctx()).catch(() => undefined);
-      teardown.unshift(async () => {
+      teardown.push(async () => {
         if (!exited) {
           try {
             (deps.kill ?? killTree)(pid, "SIGTERM");
@@ -524,12 +538,13 @@ async function pass(db: Db, p: Project, trigger: RevisionTrigger, started: numbe
       return { estado: "ok", detalle: w.photoOk(at), tail: null };
     });
   } finally {
-    // Nothing the check-up made outlives it.
-    for (const t of teardown) await t().catch(() => undefined);
+    // Nothing the check-up made outlives it. PLA-290: last in, first out: the server stops, then the databases are
+    // dropped, then the worktree goes (a drop that ran after it lost its cwd and failed unseen).
+    for (const t of teardown.reverse()) await t().catch(() => undefined);
   }
 
   // 7. The last production deploy.
-  await step("deploy", () => deployStep(p));
+  await step("deploy", () => deployStep(db, p));
   // 8. The machine: gh, disk, the plan brake.
   await step("maquina", async () => {
     const parts: { estado: StepState; text: string }[] = [];
@@ -565,13 +580,16 @@ async function pass(db: Db, p: Project, trigger: RevisionTrigger, started: numbe
 
 type VercelDeployment = { uid: string; state?: string; readyState?: string; created: number; meta?: { githubCommitSha?: string } };
 
-async function deployStep(p: Project): Promise<Omit<RevisionStep, "id" | "ms">> {
+// PLA-290: the host and its key follow the PLA-170 rule (src/jobs/deploy-host.ts): settings.vercel, else the Vercel
+// production server picked in Despliegue; the key saved in Despliegue › Conexiones, else the env var.
+async function deployStep(db: Db, p: Project): Promise<Omit<RevisionStep, "id" | "ms">> {
   const w = say(REVISION_WORDS);
-  const cfg = p.settings.vercel;
+  const cfg = await vercelTargetOf(db, p);
   if (!cfg?.project_id) return { estado: "aviso", detalle: w.noHost, tail: null };
   const name = cfg.token_env ?? "VERCEL_TOKEN";
-  const token = env()[name];
-  if (!token) return { estado: "fallo", detalle: w.noToken(name), tail: null };
+  const key = await vercelTokenOf(p, cfg, { env: env(), ...(deps.keys ? { keys: deps.keys } : {}) });
+  if (!key) return { estado: "fallo", detalle: w.noToken(name), tail: null };
+  const token = key.token;
   // The poller (src/jobs/vercel.ts) only keeps READY deployments; one small call reads the newest production one.
   const q = new URLSearchParams({ projectId: cfg.project_id, target: "production", limit: "1" });
   if (cfg.team_id) q.set("teamId", cfg.team_id);

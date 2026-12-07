@@ -117,6 +117,9 @@ export const captureSettingsSchema = z
       .object({
         env_var: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).max(60).default("DATABASE_URL"),
         migrate_command: z.string().min(1).max(300),
+        // PLA-290: the seed «Revisar proyecto» runs on its empty <db>_revision database, any shell like migrate_command.
+        // Unset: the db:seed, seed or prisma:seed script (src/captures/revision.ts seedCommandOf).
+        seed_command: z.string().min(1).max(300).optional(),
       })
       .strict()
       .optional(),
