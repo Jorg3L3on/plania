@@ -285,6 +285,6 @@ export async function resendRequest(db: Db, slug: string, key: string): Promise<
   if (!t || t.origin !== "owner") return { error: "ORDER_NOT_FOUND", status: 404, hint: say(ACTION_WORDS).noOrder };
   if (t.status !== ST.ready) return { error: "NOT_READY", status: 409, hint: say(ACTION_WORDS).orderTaken };
   if (!eventWakesEnabled()) return { key, wake: "off" };
-  const out = await queueWake(db, g.project, { id: t.id, key: t.key }, { agent: g.po, taskKey: t.key, reason: "request resent" }, "screen.resend");
+  const out = await queueWake(db, g.project, { id: t.id, key: t.key }, { agent: g.po, taskKey: t.key, reason: "request resent" }, "screen.resend", "owner"); // PLA-I92-5
   return { key, wake: out.kind === "queued" ? "queued" : "busy" };
 }

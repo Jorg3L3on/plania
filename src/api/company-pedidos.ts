@@ -113,7 +113,7 @@ export async function createPoIdea(db: Db, slug: string, po: Agent, text: string
     // origin is a ticket field on create_task; on screen an idea the owner asked for carries it too (the tube's filter).
     const [t] = await tx.update(tasks).set({ origin: "owner" }).where(and(eq(tasks.projectId, p.id), eq(tasks.key, out.key))).returning({ id: tasks.id, key: tasks.key });
     if (!eventWakesEnabled()) return { key: out.key, title, wake: "off" as const };
-    const w = await queueWake(tx, p, t!, { agent: po, taskKey: out.key, reason: say(IDEA_SCOPE_WORDS).wakeReason() }, "company.ask");
+    const w = await queueWake(tx, p, t!, { agent: po, taskKey: out.key, reason: say(IDEA_SCOPE_WORDS).wakeReason() }, "company.ask", "owner"); // PLA-I92-5: the owner's request goes first
     return { key: out.key, title, wake: w.kind === "queued" ? ("queued" as const) : ("busy" as const) };
   });
 }

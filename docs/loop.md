@@ -96,6 +96,26 @@ the queue sees what the loop queued. `loopSettled()` waits for a pending pass; c
 before deleting rows. A test that deletes a run gives that turn back (the loop wants it again); end a run instead (status
 `ok`) when the test means "it had its turn".
 
+## After a resume (PLA-I92-5)
+
+Guided test 7: «Reanudar» queued nine wakes at once (eight PO «question answered» on old initiatives, Research on an old
+idea), the owner's request a minute later waited 26 minutes behind them, and the old idea went on to a 26-minute early
+skeleton. `settleResume` (in `model.ts`) now reads the project's last `project.runs_paused` (`pausedAt`) beside its last
+resume:
+
+- A want whose `since` is older than the pause is **stale**. It is queued with `not_before` = resume +
+  `RESUME_GRACE_MS` (2 min) and trigger `event`.
+- The owner's own request (his «Constrúyelo», or the PO's first turn on a request or idea he made on screen, origin
+  `owner`) is queued with trigger `owner`; admission orders owner runs before event runs, so it goes first. The screen's
+  Pedir, «Constrúyelo» and Reenviar queue their wake with trigger `owner` too.
+- Stale notices (`answer-waiting`, `po-question`, `idea-stage`, `build-asked`) are collapsed to one per seat per
+  initiative (a ticket's parent, else the key): the newest is kept, and once a run of that seat on that initiative was
+  queued since the resume the rest are answered.
+- An idea made before the pause that the owner has not written on since (`ideaUntouchedSince`) is not walked to its next
+  stage, and `deliver_stage` starts no early skeleton for it.
+- Ticket work (a Ready step, a red CI, a hold an ended run left) is delayed, never dropped: a Ready step must stay
+  someone's turn.
+
 ## What PLA-I85-1 removed, and what replaced it
 
 | Removed | Replaced by |

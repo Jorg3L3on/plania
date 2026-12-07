@@ -37,6 +37,9 @@ export type LProject = {
   crew?: "roles" | "functions";
   // PLA-258: when its newest active goal was set (created or changed), null without one.
   goalAt?: number | null;
+  // PLA-I92-5: when its runs were last paused (project.runs_paused), null if never. With resumedAt after it, the plan's
+  // wants older than this are a resume's leftovers (settleResume).
+  pausedAt?: number | null;
 };
 
 // capabilities: the project slugs a shared agent serves (a company-wide PO named in its capabilities, PLA-I3-5).
@@ -87,6 +90,10 @@ export type LTask = {
   scenariosPending?: boolean;
   // PLA-I86-4: a night mission is working or verifying it: the mission queues its runs (src/runner/night/missions.ts).
   inMission?: boolean;
+  // PLA-I92-5: a ticket's initiative key (its parent), for collapsing a resume's leftovers per initiative.
+  parentKey?: string | null;
+  // PLA-I92-5: ideas, the newest write the owner made on it (any event whose actor is the owner), null if none.
+  ownerTouchedAt?: number | null;
 };
 
 export const ACTIVE_RUN = ["queued", "starting", "running"] as const;
@@ -150,7 +157,10 @@ export type RuleId =
   // PLA-I84-1: a workable ticket with approved behaviours and no hidden scenario wants the verifier, not its worker.
   | "scenarios-first";
 
-export type Want = { agentId: string; projectId: string; taskKey: string | null; rule: RuleId; since: number };
+// PLA-I92-5: stale, the want began before the pause its project was resumed from (a resume's leftover); notBefore, when
+// such a run may start (a little after the resume, so what the owner asks for right after it goes first); owner, the
+// want is the owner's own request (his Pedir or «Constrúyelo»), queued with trigger owner so admission takes it first.
+export type Want = { agentId: string; projectId: string; taskKey: string | null; rule: RuleId; since: number; stale?: boolean; notBefore?: number; owner?: boolean };
 
 export const workKeyOfWant = (taskKey: string | null): string => (taskKey ? `task:${taskKey}` : "general");
 const slotOf = (agentId: string, projectId: string, workKey: string): string => `${agentId}|${projectId}|${workKey}`;
@@ -336,6 +346,9 @@ export function desired(state: LoopState): Want[] {
     }
   }
 
+  // PLA-I92-5: what a resume left over is collapsed and waits; the owner's own requests go first.
+  settleResume(state, ix, out);
+
   for (const p of state.projects) {
     if (p.resumedAt == null) continue;
     const po = poOf(state, p);
@@ -346,6 +359,83 @@ export function desired(state: LoopState): Want[] {
   }
   if (state.ownerMessage) want(asistenteOf(state), state.ownerMessage.projectId, null, "owner-message", state.ownerMessage.at);
   return [...out.values()];
+}
+
+// ---- PLA-I92-5: a resume does not bury the owner's new request, nor walk old ideas forward.
+// Guided test 7: «Reanudar» queued nine wakes at once (eight PO «question answered» on old initiatives and Research on an
+// old idea); the owner's request a minute later waited 26 minutes behind them, and the old idea went on to a 26-minute
+// early skeleton. Now, on a project resumed after a pause:
+//   - a want older than the pause is stale: it waits RESUME_GRACE_MS after the resume and is queued as plain work
+//     (trigger event), so the owner's request (trigger owner) is admitted before it;
+//   - stale notices (an answer waiting, a PO's question, an idea's stage, an old «Constrúyelo») are collapsed to one per
+//     seat per initiative: once a run of that seat on that initiative was queued since the resume, the rest are answered;
+//   - an old idea the owner has not touched since the pause does not move to its next stage on its own.
+// Ticket work (a Ready step, a red CI, a hold an ended run left) is only delayed, never dropped: a Ready step must stay
+// someone's turn (src/state/turn.ts would call it nobody's).
+export const RESUME_GRACE_MS = 2 * 60_000;
+const NOTICE_RULES = new Set<RuleId>(["answer-waiting", "po-question", "idea-stage", "build-asked"]);
+
+/** The pause a project was resumed from, or null when it was never paused or is paused now. */
+export function resumedPause(p: Pick<LProject, "pausedAt" | "resumedAt" | "paused">): number | null {
+  return !p.paused && p.pausedAt != null && p.resumedAt != null && p.pausedAt <= p.resumedAt ? p.pausedAt : null;
+}
+
+/** An idea from before the pause that the owner has not written on since (a Visto, a pick, a note, «Constrúyelo»). */
+export function ideaUntouchedSince(idea: { createdAt: number; ownerTouchedAt?: number | null }, pausedAt: number): boolean {
+  return idea.createdAt < pausedAt && (idea.ownerTouchedAt ?? -1) < pausedAt;
+}
+
+/** The initiative a work key belongs to: a ticket's parent, else the key itself (an idea, an initiative), else general. */
+function groupOf(state: LoopState, projectId: string, taskKey: string | null): string {
+  if (!taskKey) return "general";
+  const t = state.tasks.find((x) => x.projectId === projectId && x.key === taskKey);
+  return t?.parentKey ?? taskKey;
+}
+
+/** The owner's own request: his «Constrúyelo», or the PO's first turn on a request or idea he made on screen. */
+function ownerRequest(want: Want, t: LTask | undefined): boolean {
+  if (want.rule === "build-asked") return true;
+  if (t?.origin !== "owner") return false;
+  return want.rule === "ready-owner" || (want.rule === "idea-stage" && t.stage === "idea");
+}
+
+function settleResume(state: LoopState, ix: Index, out: Map<string, Want>): void {
+  const taskOf = (w: Want) => (w.taskKey ? state.tasks.find((x) => x.projectId === w.projectId && x.key === w.taskKey) : undefined);
+  // Seats and initiatives that already had a run since their project's resume (active, or ended having had its turn).
+  const ran = new Set<string>();
+  for (const r of state.runs) {
+    const p = ix.projects.get(r.projectId);
+    if (!p || resumedPause(p) == null || r.queuedAt < p.resumedAt!) continue;
+    if (!(ACTIVE_RUN as readonly string[]).includes(r.status) && !hadItsTurn(r)) continue;
+    ran.add(`${r.agentId}|${r.projectId}|${groupOf(state, r.projectId, r.taskKey)}`);
+  }
+  const active = new Set(state.runs.filter((r) => (ACTIVE_RUN as readonly string[]).includes(r.status)).map((r) => slotOf(r.agentId, r.projectId, r.workKey)));
+  const kept = new Set<string>();
+  // Newest first: of a seat's stale notices on one initiative, the one that changed last is the one kept.
+  for (const [k, w] of [...out.entries()].sort((a, b) => b[1].since - a[1].since)) {
+    const p = ix.projects.get(w.projectId)!;
+    const pausedAt = resumedPause(p);
+    const t = taskOf(w);
+    if (pausedAt == null || w.since >= pausedAt) {
+      if (ownerRequest(w, t)) w.owner = true;
+      continue;
+    }
+    w.stale = true;
+    w.notBefore = p.resumedAt! + RESUME_GRACE_MS;
+    if (!NOTICE_RULES.has(w.rule)) continue;
+    if (w.rule === "idea-stage" && t?.kind === "idea" && ideaUntouchedSince({ createdAt: t.statusAt, ownerTouchedAt: t.ownerTouchedAt }, pausedAt)) {
+      out.delete(k);
+      continue;
+    }
+    // A run already on this very slot meets it: keep it (it is met, nothing new is queued).
+    if (active.has(k)) continue;
+    const g = `${w.agentId}|${w.projectId}|${groupOf(state, w.projectId, w.taskKey)}`;
+    if (ran.has(g) || kept.has(g)) {
+      out.delete(k);
+      continue;
+    }
+    kept.add(g);
+  }
 }
 
 export type LoopDiff =

@@ -124,8 +124,10 @@ export async function queueWake(
   task: TaskRef,
   target: { agent: Agent | null; taskKey: string | null; reason: string },
   fromEvent: string,
+  // PLA-I92-5: owner, a wake for the owner's own request (Pedir, «Constrúyelo», Reenviar): admission takes it first.
+  trigger: RunTrigger = "event",
 ): Promise<EventWake> {
-  const out = await enqueueWake(tx, { ...target, project });
+  const out = await enqueueWake(tx, { ...target, project, trigger });
   if (out.kind === "queued") {
     await tx.insert(events).values({
       projectId: project.id,

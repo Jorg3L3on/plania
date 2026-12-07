@@ -543,10 +543,13 @@ export const registerStageTools = (
 export const EARLY_REASON = (idea: string, branch: string) =>
   `early skeleton for ${idea}: its plan is delivered and step 1 is the skeleton. Before the owner says «Constrúyelo», build only that step in this workspace (branch ${branch}): read the idea (get_task ${idea}) and its Plan doc, then make the tables and migrations, the names, the sample data and the empty screens it lists. There is no ticket yet: do not call start, claim or finish, and open no PR. Commit and push the branch, run the related tests, and end with your thread line. Step 1's ticket will start from this branch. If the plan changes, a new wake says so: rework the branch for the new plan.`;
 
-async function startEarlySkeleton(tx: Q, emit: Emit, p: { id: string; slug: string; settings: ProjectSettings }, t: { id: string; key: string; promotedTo: string | null }, data: PlanningData, docVersion: number): Promise<string | null> {
+async function startEarlySkeleton(tx: Q, emit: Emit, p: { id: string; slug: string; settings: ProjectSettings }, t: { id: string; key: string; promotedTo: string | null; createdAt: Date }, data: PlanningData, docVersion: number): Promise<string | null> {
   if (!data.steps[0]?.esqueleto || t.promotedTo) return null;
   const { velocidadOf } = await import("../runner/velocidad.js");
   if (!velocidadOf(p.settings).esqueleto_temprano) return null;
+  // PLA-I92-5: an idea from before the project's last pause that the owner has not written on since gets no early
+  // skeleton (guided test 7: an old idea a resume walked forward got 26 minutes of Taller nobody asked for).
+  if (await untouchedSincePause(tx, p.id, t)) return null;
   // Loaded here: the runner's modules import this one.
   const { queueWake, serviceAgent } = await import("../runner/events.js");
   const { branchFor } = await import("../runner/worktree.js");
@@ -558,4 +561,21 @@ async function startEarlySkeleton(tx: Q, emit: Emit, p: { id: string; slug: stri
   if (w.kind !== "queued" && !w.existingRunId) return null;
   await emit("esqueleto.temprano", { id: t.id, key: t.key }, { doc_version: docVersion, branch });
   return branch;
+}
+
+// PLA-I92-5: the idea was made before the project's last pause and the owner has written nothing on it since (a Visto, a
+// pick, a note, «Constrúyelo»): the same rule the loop uses to leave an old idea where it is (ideaUntouchedSince).
+async function untouchedSincePause(tx: Q, projectId: string, t: { id: string; createdAt: Date }): Promise<boolean> {
+  const [pause] = await tx
+    .select({ at: sql<Date | null>`max(${events.createdAt})` })
+    .from(events)
+    .where(and(eq(events.projectId, projectId), eq(events.type, "project.runs_paused")));
+  if (!pause?.at) return false;
+  const pausedAt = new Date(pause.at).getTime();
+  const touches = await tx
+    .select({ agent: sql<string | null>`${events.actor}->>'agent'` })
+    .from(events)
+    .where(and(eq(events.taskId, t.id), sql`${events.createdAt} >= ${new Date(pausedAt).toISOString()}::timestamptz`));
+  const { ideaUntouchedSince } = await import("../runner/loop/model.js");
+  return ideaUntouchedSince({ createdAt: t.createdAt.getTime(), ownerTouchedAt: touches.some((e) => isOwnerAgent(e.agent)) ? pausedAt : null }, pausedAt);
 }
