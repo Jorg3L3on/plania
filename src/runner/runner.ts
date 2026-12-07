@@ -76,7 +76,10 @@ import {
   effectiveLimits,
   availableMemoryMb,
   bump,
+  memoryLoad,
   memoryRoom,
+  maxSwapPctOf,
+  overloadOf,
   runFootprintMb,
   runShareMb,
   livePidsOn,
@@ -620,7 +623,8 @@ async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): P
   // PLA-I82-1 follow-up: a run's share is what this worker's live runs take now.
   const pids = await livePidsOn(db, workerId(env));
   const runMb = await runFootprintMb(pids);
-  return { freeMb: await availableMemoryMb(), freeDiskGb: await freeDiskGb(rootOf(deps, env)), ...(runMb ? { runMb } : {}) };
+  // PLA-I92-6: swap in use and memory pressure too.
+  return { freeMb: await availableMemoryMb(), freeDiskGb: await freeDiskGb(rootOf(deps, env)), ...(runMb ? { runMb } : {}), ...(await memoryLoad()) };
 }
 
 export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: AdmitOptions = {}): Promise<AdmitResult> {
@@ -643,6 +647,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
   const worker = remote ? remote.id : workerId(env);
   const capacity = remote ? remote.capacity : workerCapacity(env);
   const minFreeMb = env.PLANIA_MIN_FREE_MB !== undefined ? Number(env.PLANIA_MIN_FREE_MB) : settings.minFreeMb;
+  const maxSwapPct = maxSwapPctOf(env);
   const root = rootOf(deps, env);
 
   type Admitted = { run: AgentRun; ctx: WakeContext };
@@ -715,7 +720,8 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
     const holdRest = async (from: number, code: HeldCode, detail: Record<string, unknown>, lane?: string) => {
       const rest = ordered.slice(from).filter((q) => (!lane || q.run.lane === lane) && !result.outcomes.has(q.run.id));
       for (const q of rest) result.outcomes.set(q.run.id, { kind: "held", code, summary: HOLD_SUMMARY[code] });
-      const ids = rest.filter((q) => q.run.heldCode !== code).map((q) => q.run.id);
+      // PLA-I92-6: a machine hold that turns into an overload one (or back) is written too: the screen says which.
+      const ids = rest.filter((q) => q.run.heldCode !== code || (code === "machine" && (q.run.heldDetail as { overload?: string } | null)?.overload !== detail.overload)).map((q) => q.run.id);
       if (ids.length) await tx.update(agentRuns).set({ heldCode: code, heldDetail: detail }).where(inArray(agentRuns.id, ids));
     };
     const stopped = new Set<string>(); // lanes a plan projection stopped
@@ -837,6 +843,13 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         await hold(run, "machine", { free_mb: Number.isFinite(machine.freeMb) ? Math.round(machine.freeMb) : null, run_mb: Math.round(runShareMb(machine)), free_disk_gb: Number.isFinite(machine.freeDiskGb) ? Math.round(machine.freeDiskGb) : null, running: onWorker, lane: "simulated" });
         result.outcomes.set(run.id, { kind: "held", code: "machine", summary: "queued: a walk waits for memory" });
         continue;
+      }
+      // PLA-I92-6: heavy swap use or memory pressure «critical» is a full machine: no new run while one is live here, and
+      // with pressure critical not even the first. The rest of the queue waits with it (the detail says why).
+      const over = overloadOf(machine, maxSwapPct);
+      if (over && (onWorker > 0 || over.reason === "pressure")) {
+        await holdRest(n, "machine", { overload: over.reason, swap_used_mb: over.swap_used_mb, swap_total_mb: over.swap_total_mb, pressure: over.pressure, running: onWorker, capacity });
+        break;
       }
       // PLA-I82-1 follow-up (owner's call, 2026-12-01): with a run live, one more starts only if, after it and the
       // ones this pass already started take their measured share, the floor is still free.

@@ -1,6 +1,7 @@
 import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
+import type { MachineLoadView } from "./maquina-lenta";
 import type { CodigoBody } from "./nuevo-proyecto";
 import type { CaminoRead } from "./camino-types";
 import type { Puesto, SkillCard, SkillDraft, SkillScope } from "./oficio-skills";
@@ -577,6 +578,8 @@ export type IdeaDecisionInput = { decision: number; option: number; question?: s
 export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean };
 export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
 export type IdeaDetail = OrgPedido & {
+  // PLA-I92-6: whether the machine is slow (and cached_at: this is the last good ficha, the new read is late).
+  load?: MachineLoadView;
   summary: string;
   text: string;
   status: string;
@@ -1046,6 +1049,8 @@ export type MachinePlumbing = {
   runs: { live: CompanyRun[]; queued: CompanyRun[] };
   log: RunBrief[];
   viewer?: { can_edit_limits: boolean };
+  // PLA-I92-6: slow writes lately, and whether admission holds new runs for swap or memory pressure.
+  load?: MachineLoadView;
 };
 export type MachineWithPlumbing = Machine & { plumbing?: MachinePlumbing };
 

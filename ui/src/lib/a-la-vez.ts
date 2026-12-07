@@ -3,9 +3,10 @@
 // previewAdmission mirrors the server's admission (src/runner/runner.ts admit) on the screen's data, so the footer
 // can say what Guardar would start and the queue can say why each thing waits, with a one-click fix when a number
 // would unblock it. It is a preview: the server decides.
-// What Motores reads about «a la vez» (src/api/company-runner.ts). Tests load this file directly: its only import is
-// the pure lib/i18n.ts (PLA-I2-10: the words in both languages).
+// What Motores reads about «a la vez» (src/api/company-runner.ts). Tests load this file directly: its only imports are
+// the pure lib/i18n.ts (PLA-I2-10: the words in both languages) and lib/maquina-lenta.ts (PLA-I92-6).
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
+import { overloadHeld, slowLine } from "./maquina-lenta.js";
 
 /** PLA-I86-3: sketch runs live at once per project (SKETCH_SLOTS in src/runner/hold.ts). */
 export const SKETCH_SLOTS = 3;
@@ -102,7 +103,8 @@ export type RunnerQueued = {
 };
 export type RunnerSeat = { agent: string; max_parallel: number | null; cap: number; live: RunnerLive[]; queued: number };
 // PLA-I82-1: what this machine holds now (src/runner/admission.ts machineRoom).
-export type MachineRoom = { holds: number; live: number; capacity: number; free_mb: number; min_free_mb: number; run_mb?: number; free_disk_gb: number; min_free_disk_gb: number; short: "memory" | "disk" | null };
+// PLA-I92-6: short swap or pressure, the machine is overloaded (admission holds new runs); swap and pressure as read.
+export type MachineRoom = { holds: number; live: number; capacity: number; free_mb: number; min_free_mb: number; run_mb?: number; free_disk_gb: number; min_free_disk_gb: number; short: "memory" | "disk" | "swap" | "pressure" | null; swap_used_mb?: number; swap_total_mb?: number; pressure?: string };
 export type RunnerView = {
   limits: { max_concurrent: number; consulta_slots: number; max_per_agent: number; serialize_areas: boolean };
   // PLA-I82-19: total, every live run of the project (absent on older servers).
@@ -282,7 +284,8 @@ export function heldText(code: RunnerHeld | null, d: Record<string, unknown> | n
     case "ceiling":
       return w.heldCeiling(n("running") ?? "?", n("cap") ?? "?");
     case "machine":
-      return w.heldMachine;
+      // PLA-I92-6: held for swap or memory pressure, not for free memory or disk.
+      return overloadHeld(d, language) ?? w.heldMachine;
     case "start_rate":
       return w.heldStartRate(n("per_minute") ?? "?");
     case "plan":
@@ -326,6 +329,11 @@ export function machineLine(r: Pick<RunnerView, "machine"> | undefined, language
   if (!m) return null;
   const w = words(A_LA_VEZ, language);
   if (m.short === "disk") return w.machineShortDisk(m.holds, m.free_disk_gb, m.min_free_disk_gb);
+  // PLA-I92-6: overloaded (swap or memory pressure): the same line the rest of the screen shows.
+  if (m.short === "swap" || m.short === "pressure") {
+    const line = slowLine({ stall: null, overload: { reason: m.short, swap_used_mb: m.swap_used_mb ?? null, swap_total_mb: m.swap_total_mb ?? null, pressure: m.pressure ?? null } }, { language });
+    if (line) return `${line.label}: ${line.text}`;
+  }
   if (m.live > 0 && m.run_mb) return w.machineHoldsRun(m.holds, gb(m.free_mb, language), gb(m.run_mb, language), gb(m.min_free_mb, language));
   return w.machineHolds(m.holds, gb(m.free_mb, language), gb(m.min_free_mb, language));
 }

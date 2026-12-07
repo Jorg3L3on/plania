@@ -50,6 +50,8 @@ import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import { SESSION_COOKIE, verifySession } from "../auth/session.js";
 import { withDb } from "../db/client.js";
+import { boundedReader } from "../lib/bounded-read.js";
+import { machineLoadNow } from "../runner/admission.js";
 import { logoBytes, logosRead, refreshLogos } from "../brand/logos.js";
 import { marcaFile, marcaRead } from "../brand/marca.js";
 import { ToolError } from "../mcp/errors.js";
@@ -714,7 +716,17 @@ companyRoutes.route("/", teamRoutes);
 // PLA-I68: Camino, a project's path from code to people (src/api/company-camino.ts).
 companyRoutes.route("/", caminoRoutes);
 // PLA-I61 (La idea abierta, src/api/company-idea.ts): any idea, its stops and deliveries; seen, answers, wake, frames.
-companyRoutes.get("/projects/:slug/ideas/:key", async (c) => send(c, await withDb((db) => ideaDetail(db, c.req.param("slug"), c.req.param("key")))));
+// PLA-I92-6: within IDEA_READ_BOUND_MS, or the last good ficha (cached_at says when it was read); load is what the screen
+// reads to say «La máquina va lenta» (src/runner/admission.ts machineLoadNow).
+const IDEA_READ_BOUND_MS = 4_000;
+const ideaRead = boundedReader<Awaited<ReturnType<typeof ideaDetail>>>({ boundMs: IDEA_READ_BOUND_MS, keep: (v) => !("error" in v) });
+companyRoutes.get("/projects/:slug/ideas/:key", async (c) => {
+  const slug = c.req.param("slug");
+  const key = c.req.param("key");
+  const out = await withDb((db) => ideaRead(`${slug}\u0000${key}`, () => ideaDetail(db, slug, key)));
+  if ("error" in out.value) return send(c, out.value);
+  return c.json({ ...out.value, load: { ...(await machineLoadNow()), cached_at: out.cachedAt ? new Date(out.cachedAt).toISOString() : null } });
+});
 companyRoutes.post("/projects/:slug/ideas/:key/visto", async (c) => {
   const input = await body(c, z.object({ stop: z.string().min(1).max(20) }).strict());
   if (input instanceof Response) return input;

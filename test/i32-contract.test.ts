@@ -156,7 +156,7 @@ test("I32-6 #2: POST team creates the agent with project_id and role_template an
 test("I32-6 #1: GET /api/machine keeps the inventory and adds the plumbing: week tokens per project and Asistente, guard, switches, runs, log", async () => {
   const m = await get("/api/machine");
   for (const k of ["machine", "totals", "backup", "findings", "items", "plumbing"]) assert.ok(k in m, k);
-  assert.deepEqual(keys(m.plumbing), ["company", "log", "plan", "runs", "settings", "usage", "viewer", "week"]);
+  assert.deepEqual(keys(m.plumbing), ["company", "load", "log", "plan", "runs", "settings", "usage", "viewer", "week"], "PLA-I92-6 added load");
   assert.deepEqual(keys(m.plumbing.usage), ["asistente", "projects", "week"]);
   assert.deepEqual(keys(m.plumbing.usage.week), USAGE);
   assert.deepEqual(keys(m.plumbing.usage.asistente), USAGE);

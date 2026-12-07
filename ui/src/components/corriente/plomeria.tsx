@@ -16,6 +16,7 @@ import { tableroView } from "@/lib/maquinas";
 import { logWords } from "@/lib/calidad";
 import { AYUDA, EXPORT_ALL_URL, HELP_REPORT_URL } from "@/lib/ayuda";
 import { PLOMERIA } from "@/lib/plomeria-words";
+import { slowLine } from "@/lib/maquina-lenta";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { NOVEDADES, versionLine } from "@/lib/version";
 import { ACTUALIZAR, pendingKit } from "@/lib/actualizar";
@@ -187,6 +188,8 @@ export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbi
     onSettled: () => (setBusy(null), refresh(), void client.invalidateQueries({ queryKey: ["maquinas"] })),
   });
   const head = plumbingHead(plumbing);
+  // PLA-I92-6: why runs wait when the machine is overloaded, and that clicks may take a while when writes stall.
+  const slow = slowLine(plumbing.load);
   const week = weekParts(plumbing);
   const spent = [...plumbing.usage.projects.filter((p) => p.usage.used > 0)].sort((a, b) => b.usage.used - a.usage.used);
   const quiet = plumbing.usage.projects.filter((p) => p.usage.used === 0).map((p) => p.title);
@@ -206,6 +209,11 @@ export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbi
             {head.title}
           </h1>
           <p className="cor-text">{head.sub}</p>
+          {slow && (
+            <p className="cor-cap" role="status" data-maquina-lenta>
+              <b>{slow.label}</b>: {slow.text}
+            </p>
+          )}
         </div>
         {canEdit &&
           (plumbing.company.paused ? (
