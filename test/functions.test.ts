@@ -378,7 +378,7 @@ test("I86-1 check 3: the QA lane ends with no verdict for a run the judge rule r
   const byWorker = await lane("OBR-31", { agentId: workerSeat.id, role: "qa", fn: "worker" }, () => null);
   // A verifier's run that holds the card it reviews.
   const byHolder = await lane("OBR-32", { agentId: verifierSeat.id, role: "qa", fn: "verifier" }, (id) => runSession(id));
-  await sweepQa(db, new Date(), { env: { HOME: scratch, PATH: "/usr/bin:/bin" } as never, readLog: () => "" } as never);
+  await sweepQa(db, new Date(), { env: { HOME: scratch, PATH: "/usr/bin:/bin" } as never, appEnv: () => new Map<string, string>(), readLog: () => "" } as never);
   for (const id of [byWorker, byHolder]) {
     const l = (await raw.query(`select status, hold from qa_lanes where id = $1`, [id])).rows[0];
     assert.equal(l.status, "error");

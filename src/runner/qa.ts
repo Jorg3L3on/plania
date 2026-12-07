@@ -67,6 +67,8 @@ import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
 import { verifyListOf } from "./build-step.js";
+import { keepErrorLines, workspaceEnvExtra } from "./verify.js";
+import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
@@ -209,6 +211,8 @@ export type QaDeps = {
   // PLA-I87-18: whether El Probador has a pass in flight for the project (its lane by default).
   probadorBusy?: (slug: string) => boolean;
   readLog?: (path: string) => string | null;
+  // PLA-I87-23: the app's env values (its own env files on this machine), as the builder's finish verify reads them.
+  appEnv?: () => Map<string, string>;
   runner?: RunnerDeps;
   // Where the PNGs are served, for result attachments (results take absolute links only).
   publicUrl?: string;
@@ -321,14 +325,17 @@ export function parseCounts(out: string): { pass: number | null; fail: number | 
 }
 
 // PLA-I76-4: QA notes reach the ticket, the screen and every agent that reads it: scrubbed before they are kept.
-const tailOf = (out: string, lines = 15) =>
+// PLA-I87-23: values passed into the step's env are scrubbed too. PLA-I87-24: the first real error lines are kept when
+// the last lines are only a wrapper script's stack.
+const tailOf = (out: string, lines = 15, known: string[] = []) =>
   cut(
-    scrubText(out.replace(ANSI, ""), knownSecrets(process.env))
-      .split("\n")
-      .map((l) => l.trimEnd())
-      .filter(Boolean)
-      .slice(-lines)
-      .join("\n"),
+    keepErrorLines(
+      scrubText(out.replace(ANSI, ""), [...known, ...knownSecrets(process.env)])
+        .split("\n")
+        .map((l) => l.trimEnd())
+        .filter(Boolean),
+      lines,
+    ).join("\n"),
     1500,
   );
 
@@ -659,6 +666,16 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const diffLines = stat.code === 0 ? [...stat.stdout.matchAll(/(\d+) (?:insertion|deletion)/g)].reduce((a, m) => a + Number(m[1]), 0) : null;
 
   const verify: QaVerifyItem[] = [];
+  // PLA-I87-23: the app's env values for names the worktree's own env files do not set, exactly as the builder's finish
+  // verify gets them (PLA-200: a build needs DATABASE_URL). Without them QA failed a build the builder had just passed.
+  let app: Map<string, string> = new Map();
+  try {
+    app = deps.appEnv ? deps.appEnv() : appEnvOf(await projectOf(db, p.slug)).env.values;
+  } catch {
+    // no app folder on this machine
+  }
+  const extra = workspaceEnvExtra(cwd, app);
+  const known = Object.values(extra);
   // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
   for (const v of verifyListOf(p, cwd)) {
     const started = Date.now();
@@ -666,9 +683,9 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     // Plania's problem (the machine, the network, the cache): the lane ends saying so, and the steps after it are not
     // counted as the delivery's failures.
     const install = isInstallStep(v);
-    const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv() });
+    const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
     const r = install ? await withInstallLock(p.slug, run) : await run();
-    if (install && r.code !== 0) return endLane(db, lane, "error", say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`).split("\n").slice(-1)[0] ?? ""));
+    if (install && r.code !== 0) return endLane(db, lane, "error", say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`, 15, known).split("\n").slice(-1)[0] ?? ""));
     const output = `${r.stdout}\n${r.stderr}`;
     const counts = parseCounts(output);
     verify.push({
@@ -679,7 +696,7 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
       pass: counts.pass,
       fail: counts.fail,
       duration_s: Math.round((Date.now() - started) / 1000),
-      tail: tailOf(output),
+      tail: tailOf(output, 15, known),
     });
   }
 
