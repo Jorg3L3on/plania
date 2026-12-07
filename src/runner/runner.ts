@@ -49,7 +49,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, PROTECTED_BRANCHES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, personalRulesFor, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
@@ -147,7 +147,7 @@ import { worldHolds } from "../world/admission.js";
 import { worldBlock } from "../world/records.js";
 import { ensureScenariosDir, macWall, planiaPlaces, scenarioSiblings, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
-import { branchFor, checkBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
+import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
 import { personalize } from "../owner.js";
@@ -337,8 +337,8 @@ async function taskBranchInfo(db: Q, projectId: string, key: string): Promise<{ 
   // PLA-213 (guided test 4): an initiative made without a base got «main» by default, and every step under it failed
   // «base not allowed» before it started, with nothing to tell the owner. A protected base a step only inherits is
   // that old default: the step starts from the project's start branch. A base set on the step itself still counts.
-  const inherited = r.inherited && (PROTECTED_BRANCHES as readonly string[]).includes(r.inherited.replace(/^origin\//, "")) ? null : r.inherited;
-  return { id: r.id, branch: r.branch, base: r.own ?? inherited };
+  // PLA-I89-2: the same rule create_task/set_task check an initiative's base against (worktree.ts).
+  return { id: r.id, branch: r.branch, base: r.own ?? inheritedBase(r.inherited) };
 }
 
 // PLA-89: Research and Artist are woken for an idea's stage (research, design). A wake queued for a stage the idea

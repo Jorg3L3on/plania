@@ -29,6 +29,8 @@ import {
 } from "./queries.js";
 import { stackedOn } from "../runner/stack.js";
 import { branchRoles } from "../camino/roles.js";
+import { startBranchOf } from "../runner/start-branch.js";
+import { defaultInitiativeBase, initiativeBaseAllowed, initiativeBases } from "../runner/worktree.js";
 import { linkPlanSteps, planDefaults } from "./plan-step.js";
 import { defineWords, say } from "../words.js";
 import { parseBlockers, promoteUnblocked, replaceBlockers, resolveTaskBlockers, unsatisfiedBlockers, type BlockerInput } from "./blockers.js";
@@ -256,6 +258,17 @@ function templateWarnings(input: CreateInput, kind: string): string[] {
   return warnings;
 }
 
+// PLA-I89-2: an initiative's base, checked against the rule the runner and open_pr apply (worktree.ts), so a base
+// its steps could never start from is refused at the write, naming the branch that works. None given: the default.
+async function initiativeBaseFor(tx: Q, p: Project, base: string | undefined): Promise<string> {
+  const start = startBranchOf(p.settings);
+  const roles = await branchRoles(tx as never, p);
+  if (base === undefined) return defaultInitiativeBase(start, roles);
+  const b = base.trim();
+  if (!b || !initiativeBaseAllowed(b, start, roles)) throw new ToolError("BASE_NOT_ALLOWED", { base, allowed: initiativeBases(start, roles) });
+  return b;
+}
+
 // One create for both kinds. Initiatives start in Planning; tickets in Backlog unless told Ready.
 // The key is assigned here unless the caller passed one (keys.ts).
 export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: CreateInput, ctx: Ctx) {
@@ -318,9 +331,9 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
     kind === "initiative"
       ? {
           ...common,
-          // PLA-213: without a base, an initiative starts where the project's work collects (its integration branch,
-          // e.g. sandbox), not on main: a step under main never starts.
-          baseBranch: input.base_branch ?? (await branchRoles(tx as never, p)).integration ?? "main",
+          // PLA-213, PLA-I89-2: without a base, an initiative starts on the project's start branch (a trunk project's
+          // published branch), never a branch its steps would be refused («base not allowed»).
+          baseBranch: await initiativeBaseFor(tx, p, input.base_branch),
           nextAction: input.next_action ?? "",
           branch: integrationBranch ?? null,
           stateNote: input.state_note ?? "",
@@ -755,7 +768,7 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   if (input.title !== undefined && input.title.trim()) patch.title = input.title.trim();
   if (input.scope !== undefined) patch.scope = input.scope;
   if (input.phase !== undefined) patch.phase = input.phase;
-  if (input.base_branch !== undefined) patch.baseBranch = input.base_branch;
+  if (input.base_branch !== undefined) patch.baseBranch = await initiativeBaseFor(tx, p, input.base_branch);
   if (input.next_action !== undefined) patch.nextAction = input.next_action;
   if (input.in_progress_note !== undefined) patch.inProgressNote = input.in_progress_note;
   if (input.state_note !== undefined) {

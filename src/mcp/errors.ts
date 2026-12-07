@@ -14,6 +14,8 @@ export const ERRORS = {
   INVALID_RESOURCE: [400, "lease_resource / consume: bad name, ttl, amount, or an unknown quota (detail: field)"],
   INVALID_SEVERITY: [400, "a bug needs severity S1, S2, S3 or S4; found_in, introduced_by, regression and cost_note belong to bugs and debt"],
   BRANCH_NAME_INVALID: [400, "the branch name does not match the project's branch_pattern (detail: pattern)"],
+  // PLA-I89-2: an initiative's steps inherit its base; one the runner would refuse made every step fail before it started.
+  BASE_NOT_ALLOWED: [400, "an initiative's base_branch is a branch its steps cannot start from or its PR cannot target: use the project's start branch (detail: base, allowed)"],
   DEPLOY_SOURCE_REQUIRED: [400, "set_env deployed needs a source {provider, deployment_id, url}: the server stores where the time came from"],
   // PLA-I76-5: an agent's write whose text holds a secret (detail: field, rule; never the value).
   SECRET_IN_TEXT: [400, "a write's text holds a secret (a token, a private key, a real password in a URL, or one of Plania's own secret values; detail: field, rule): write it again naming the variable, never its value"],
