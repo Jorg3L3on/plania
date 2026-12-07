@@ -42,7 +42,8 @@ pnpm test
 
 The tests make their own `plania_test_*` database and never touch one named `plania`. Never run `pnpm seed`.
 
-CI runs the same checks on Linux and macOS. On your first pull request, CI waits until the owner approves it to run.
+CI on a pull request runs the build and a short set of critical tests on Linux, so run the full `pnpm test` yourself
+and say the counts in the pull request. On your first pull request, CI waits until the owner approves it to run.
 
 ## Rules that catch most first pull requests
 
