@@ -13,7 +13,7 @@ import { askedLine } from "@/lib/edificio";
 import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
-import { firstPick, pedirPicker, pedirPickerWords } from "@/lib/pedir-picker";
+import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
 import { Images } from "./images";
 import { Btn, Label, Logo } from "./parts";
 
@@ -169,8 +169,9 @@ export const Pedir = ({
     if (!p || !input.text.trim() || sending) return;
     setSending(true);
     setError(null);
-    // PLA-I92-9: a paused project is resumed first; if that fails, nothing is sent and the words stay.
-    if (held) {
+    // PLA-I92-9: a paused project is resumed first; if that fails, nothing is sent and the words stay. PLA-I92-9
+    // (review): not for a question, which is read-only (resumesOnSend).
+    if (resumesOnSend(held, input.mode)) {
       try {
         await onResume(p.slug);
       } catch {
@@ -298,7 +299,7 @@ export const Pedir = ({
         </div>
         <div className="cor-acts">
           <Btn kind="primary" type="submit" disabled={!can} data-pedir-send>
-            {sending ? w.sending : held ? pw.resumeAndAsk : mode === "pregunta" ? w.ask : w.pedir}
+            {sending ? w.sending : resumesOnSend(held, mode) ? pw.resumeAndAsk : mode === "pregunta" ? w.ask : w.pedir}
           </Btn>
           <span className="cor-cap">⌘ ↵</span>
           <span className="cor-text" role="status" aria-live="polite" data-pedir-said={error ? "error" : sent ? (sent.pending ? "pending" : "ok") : undefined}>

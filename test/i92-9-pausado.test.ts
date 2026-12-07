@@ -52,3 +52,13 @@ test("PLA-I92-9: the Pedir page and bar use the picker and resume before they se
   const page = readFileSync(new URL("../ui/src/pages/corriente.tsx", import.meta.url), "utf8");
   assert.match(page, /onResume=\{async \(slug\) => \(await api\.setProjectPaused\(slug, false\), refresh\(\)\)\}/);
 });
+
+test("PLA-I92-9 (review): a question to a paused project does not resume it; a request does", () => {
+  assert.equal(lib.resumesOnSend(true, "forma"), true);
+  assert.equal(lib.resumesOnSend(true, "pregunta"), false, "a read-only question leaves the project paused");
+  assert.equal(lib.resumesOnSend(false, "forma"), false);
+  assert.equal(lib.resumesOnSend(false, "pregunta"), false);
+  const read = (f: string) => readFileSync(new URL(`../ui/src/components/corriente/${f}`, import.meta.url), "utf8");
+  assert.match(read("pedir.tsx"), /if \(resumesOnSend\(held, input\.mode\)\) \{/);
+  assert.match(read("pedir-bar.tsx"), /if \(resumesOnSend\(pickedPaused, sentMode\)\) \{/);
+});
