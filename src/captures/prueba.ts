@@ -74,6 +74,8 @@ export const PRUEBA_WORDS = defineWords({
     notLocal: (name: string) => `${name} no es una base local de Postgres; la entrega no se prueba sobre ella`,
     noCopyDb: (name: string) => `No se pudo copiar la base de la app para la entrega (${name})`,
     migrateFailed: (cmd: string) => `Las migraciones de la entrega fallaron (${cmd})`,
+    // PLA-I92-4: the project's seed (capture.database.seed_command) failed on a copy's database.
+    seedFailed: (cmd: string) => `No se pudieron cargar los datos de prueba en la base de la copia (${cmd}); sin ellos el usuario de prueba no puede entrar`,
     dbTest: (slug: string) => `Base de la copia de prueba de ${slug} (copia de la de la app, con las migraciones de sandbox)`,
     dbDelivery: (slug: string) => `Base de la copia de la entrega de ${slug} (copia de la de la app, con las migraciones de la rama), para El Probador`,
     dbQa: (slug: string) => `Base de las fotos de QA de ${slug} (copia de la de la app, con las migraciones de la rama); se borra al terminar`,
@@ -131,6 +133,7 @@ export const PRUEBA_WORDS = defineWords({
     notLocal: (name: string) => `${name} is not a local Postgres database; the delivery is not tested on it`,
     noCopyDb: (name: string) => `Could not copy the app's database for the delivery (${name})`,
     migrateFailed: (cmd: string) => `The delivery's migrations failed (${cmd})`,
+    seedFailed: (cmd: string) => `Could not load the test data into the copy's database (${cmd}); without it the test user cannot sign in`,
     dbTest: (slug: string) => `Database of ${slug}'s test copy (a copy of the app's, with the test branch's migrations)`,
     dbDelivery: (slug: string) => `Database of ${slug}'s delivery copy (a copy of the app's, with the branch's migrations), for El Probador`,
     dbQa: (slug: string) => `Database of ${slug}'s QA photos (a copy of the app's, with the branch's migrations); dropped when they end`,
@@ -1088,7 +1091,7 @@ export const resetPlantillasForTests = (): void => plantillas.clear();
 export type CopyDb = { ok: true; env: Record<string, string>; name: string; drop: () => Promise<void> } | { ok: false; error: string; tail: string[] };
 export async function makeCopyDatabase(
   db: Db,
-  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string }; suffix: "_entrega" | "_prueba" | "_qa" | "_chequeo"; purpose: string; footprints?: boolean; source?: "app" | "blank" },
+  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_qa" | "_chequeo"; purpose: string; footprints?: boolean; source?: "app" | "blank" },
 ): Promise<CopyDb> {
   const { slug, wt, envFile, cfg, suffix } = input;
   const w = say(PRUEBA_WORDS);
@@ -1132,7 +1135,48 @@ export async function makeCopyDatabase(
     await drop();
     return { ok: false, error: w.migrateFailed(cfg.migrate_command), tail: tailOf(migrated.stderr || migrated.stdout) };
   }
+  // PLA-I92-4: a blank copy's rows are El mundo's invented people only; every other copy gets the project's seed.
+  if (!blank) {
+    const seeded = await seedCopy(exec, wt, envFile, cfg, target.url);
+    if (!seeded.ok) {
+      await drop();
+      return { ok: false, error: seeded.error, tail: seeded.tail };
+    }
+  }
   return { ok: true, env: { [cfg.env_var]: target.url }, name: target.name, drop };
+}
+
+/** PLA-I92-4: what a command run in a copy's checkout sees: the app's own env file (as the owner's commands do when
+ * they source it), then the copy's own variables (its database URL), which always win over the file's. */
+export function copyCommandEnv(wt: string, envFile: string | null, own: Record<string, string>): NodeJS.ProcessEnv {
+  const file = envFile ? path.join(wt, envFile) : null;
+  let fromFile: Record<string, string> = {};
+  try {
+    fromFile = file && existsSync(file) ? Object.fromEntries(parseEnv(readFileSync(file, "utf8"))) : {};
+  } catch {
+    // unreadable: the copy's own variables only
+  }
+  return checkoutEnv({ ...fromFile, ...own });
+}
+
+/** PLA-I92-4 (guided test 7): the copy's database is a copy of the app's local one, where the capture user's row did
+ * not match what the photos expect, and every photo behind the login landed on /login. The project's seed
+ * (capture.database.seed_command, PLA-290, which until now ran only in the check-up) runs after the migrations, as the
+ * check-up runs it: in the checkout, with the app's env file and the copy's database URL. Unset: nothing runs (a
+ * guessed seed script on a copy of real data could do harm). The capture password is still set per photo pass
+ * (session.password_command, src/captures/run.ts). A failing seed is the copy's failure, with its reason. */
+async function seedCopy(
+  exec: Exec,
+  wt: string,
+  envFile: string | null,
+  cfg: { env_var: string; seed_command?: string },
+  url: string,
+): Promise<{ ok: true } | { ok: false; error: string; tail: string[] }> {
+  const seed = cfg.seed_command?.trim();
+  if (!seed) return { ok: true };
+  const r = await exec(seed, { cwd: wt, timeoutMs: 300_000, env: copyCommandEnv(wt, envFile, { [cfg.env_var]: url }) });
+  if (r.code === 0) return { ok: true };
+  return { ok: false, error: say(PRUEBA_WORDS).seedFailed(seed), tail: tailOf(r.stderr || r.stdout) };
 }
 
 async function entregaDatabase(
@@ -1141,7 +1185,7 @@ async function entregaDatabase(
   slug: string,
   wt: string,
   envFile: string | null,
-  cfg: { env_var: string; migrate_command: string },
+  cfg: { env_var: string; migrate_command: string; seed_command?: string },
   suffix: "_entrega" | "_prueba" = "_entrega",
   blank = false,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -1450,7 +1494,7 @@ function copyDatabaseUrlLoose(base: string, suffix: CopySuffix): { url: string; 
 
 // An initiative copy's base: made once (copied from the start copy's base when it exists, else from the app's own),
 // then migrated to the branch on every start. Kept between starts: what the owner tried stays until Borrar la copia.
-async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, envFile: string | null, cfg: { env_var: string; migrate_command: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, envFile: string | null, cfg: { env_var: string; migrate_command: string; seed_command?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
   const w = say(PRUEBA_WORDS);
   const file = envFile ? path.join(wt, envFile) : null;
   const base = file && existsSync(file) ? envValue(readFileSync(file, "utf8"), cfg.env_var) : null;
@@ -1501,6 +1545,14 @@ async function iniciativaDatabase(db: Db, c: Copy, slug: string, wt: string, env
   if (migrated.code !== 0) {
     c.tail = tailOf(migrated.stderr || migrated.stdout);
     return { ok: false, error: w.migrateFailed(cfg.migrate_command) };
+  }
+  // PLA-I92-4: the project's seed, as on every other copy (not on El mundo's blank one).
+  if (!c.blank) {
+    const seeded = await seedCopy(exec, wt, envFile, cfg, target.url);
+    if (!seeded.ok) {
+      c.tail = seeded.tail;
+      return { ok: false, error: seeded.error };
+    }
   }
   c.dbEnv = { [cfg.env_var]: target.url };
   c.database = target.name;
