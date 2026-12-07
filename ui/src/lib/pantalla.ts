@@ -144,10 +144,31 @@ export type CardFacts =
   | { kind: "siempre"; id: string; project: string; project_title: string; key: string; title: string; fixed: FixedKindWord[]; actions: string[]; branch?: string | null; tests?: TestCounts | null }
   | { kind: "publicar"; id: string; project: string; project_title: string; steps: number; undo: UndoFacts; from?: string; into?: string; env_name?: string }
   | { kind: "deshacer"; id: string; project: string; project_title: string; at: string; undo: UndoFacts }
-  | { kind: "pregunta"; id: string; project: string; project_title: string; key: string; question: string; options: { n: number; label: string }[] };
+  | { kind: "pregunta"; id: string; project: string; project_title: string; key: string; question: string; options: { n: number; label: string }[] }
+  // PLA-I87-22: a plan the PO proposed for a request that waits for «Empezar» (it was only counted, so never seen).
+  | { kind: "plan"; id: string; project: string; project_title: string; key: string; title: string; understood: string; steps: { title: string; done_when: string }[]; cost: string };
 
 export type Place = "antes" | "listo" | "siempre";
-export const placeOf = (c: CardFacts): Place => (c.kind === "antes" ? "antes" : c.kind === "listo" ? "listo" : "siempre");
+export const placeOf = (c: CardFacts): Place => (c.kind === "antes" || c.kind === "plan" ? "antes" : c.kind === "listo" ? "listo" : "siempre");
+
+export type PlanView = { title: string; project: string; lead: string; understood: string | null; steps: { title: string; doneWhen: string }[]; cost: string | null; start: string; no: string };
+
+/** PLA-I87-22: the plan card: what the PO understood, its steps with what done means, the cost, Empezar and Así no. */
+export function planCard(c: Extract<CardFacts, { kind: "plan" }>, language?: Language): PlanView {
+  const w = W(language);
+  // ownerLine pulls a «·» onto the word before it (its clean-up after a key is cut out); a plan's own «a · b» keeps its space.
+  const line = (x: string) => ownerLine(x).replace(/(\S)·/g, "$1 ·");
+  return {
+    title: ownerLine(c.title),
+    project: ownerLine(c.project_title),
+    lead: w.planLead,
+    understood: c.understood.trim() ? w.planUnderstood(line(c.understood)) : null,
+    steps: c.steps.map((x) => ({ title: line(x.title), doneWhen: w.planDoneWhen(line(x.done_when)) })),
+    cost: c.cost.trim() ? line(c.cost) : null,
+    start: w.planStart,
+    no: w.planNo,
+  };
+}
 
 /** The three kinds of card in their order, each with its title; empty kinds left out. */
 export function teTocaGroups(cards: CardFacts[], language?: Language): { place: Place; title: string; cards: CardFacts[] }[] {
@@ -329,6 +350,8 @@ export function peekOf(c: CardFacts, language?: Language): { title: string; proj
       return { title: w.deshacerTitle(project), project, tag: w.tagDeshacer };
     case "pregunta":
       return { title: ownerLine(c.question), project, tag: w.tagPregunta };
+    case "plan":
+      return { title: ownerLine(c.title), project, tag: w.tagPlan(c.steps.length) };
   }
 }
 
