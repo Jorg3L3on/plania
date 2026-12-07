@@ -174,7 +174,9 @@ export const PedirBar = ({
   const entries = pedirPicker(fixed ? [fixed] : projects);
   const live = entries.map((x) => x.project);
   const held = !!fixed && fixed.paused;
-  const [slug, setSlug] = useState<string>(() => firstPick(entries, initial));
+  // PLA-I92-10 (F-5): the bar can mount before the projects arrive; an empty or vanished pick falls back to the first.
+  const [picked, setSlug] = useState<string>(() => firstPick(entries, initial));
+  const slug = entries.some((x) => x.project.slug === picked) ? picked : firstPick(entries, initial);
   const pickedPaused = !fixed && !!entries.find((x) => x.project.slug === slug)?.paused;
   const [text, setText] = useState("");
   useEffect(() => onText?.(text), [text, onText]);

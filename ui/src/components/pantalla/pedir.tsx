@@ -12,6 +12,7 @@ import { words } from "@/lib/i18n";
 import { pinAt, PIN_NOTE_MAX, PINS_MAX, requestWithPins, type Pin } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { listedProjects } from "@/lib/proyectos-visibles";
+import { pedirFormLine } from "@/lib/pedir-picker";
 import { PedirBar } from "@/components/corriente/pedir-bar";
 import { Btn } from "@/components/corriente/parts";
 
@@ -20,6 +21,9 @@ export const PedirPlace = ({ paused }: { paused: boolean }) => {
   const client = useQueryClient();
   const company = useQuery({ queryKey: ["company"], queryFn: api.company, staleTime: 15_000 });
   const projects = listedProjects(company.data?.projects ?? []);
+  // PLA-I92-10 (F-5): the form is always drawn. It waited for the company read (up to seconds, or failed with no
+  // retry), so /pedir sometimes showed no form at all; now the bar is there, held, with a line saying why.
+  const formLine = pedirFormLine({ loading: company.isPending, failed: company.isError, count: projects.length });
   const [shot, setShot] = useState<{ file: File; url: string } | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
   const [text, setText] = useState("");
@@ -54,11 +58,19 @@ export const PedirPlace = ({ paused }: { paused: boolean }) => {
 
   return (
     <div className="pan-pedir" data-pedir-place>
-      {projects.length > 0 && (
-        <div className="pan-pedir-bar">
-          <PedirBar projects={projects} disabled={paused} onAsk={ask} onText={setText} pedirTo={(slug) => hrefOf({ view: "pedir", extra: { p: slug } })} />
-        </div>
-      )}
+      <div className="pan-pedir-bar" data-pedir-form={formLine ? formLine.state : "ready"}>
+        <PedirBar projects={projects} disabled={paused || !projects.length} onAsk={ask} onText={setText} pedirTo={(slug) => hrefOf({ view: "pedir", extra: { p: slug } })} />
+        {formLine && (
+          <p className="cor-cap" role="status" data-pedir-form-line>
+            {formLine.text}{" "}
+            {formLine.state === "failed" && (
+              <Btn kind="link" onClick={() => void company.refetch()} data-control="pedir-reintentar">
+                {formLine.retry}
+              </Btn>
+            )}
+          </p>
+        )}
+      </div>
       <input
         ref={file}
         className="pan-file"
