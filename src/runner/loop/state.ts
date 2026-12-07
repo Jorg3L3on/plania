@@ -313,6 +313,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       parentHeld: false,
       parentStarted: null,
       statusAt: createdAt,
+      createdAt,
       handedBackBy: null,
       heldByEndedRun: null,
       ciRedAt: null,

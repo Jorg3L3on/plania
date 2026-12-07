@@ -94,6 +94,8 @@ export type LTask = {
   parentKey?: string | null;
   // PLA-I92-5: ideas, the newest write the owner made on it (any event whose actor is the owner), null if none.
   ownerTouchedAt?: number | null;
+  // PLA-I92-5 (review): when it was made (the same createdAt stage-docs reads); statusAt stands in when absent.
+  createdAt?: number;
 };
 
 export const ACTIVE_RUN = ["queued", "starting", "running"] as const;
@@ -367,12 +369,17 @@ export function desired(state: LoopState): Want[] {
 // early skeleton. Now, on a project resumed after a pause:
 //   - a want older than the pause is stale: it waits RESUME_GRACE_MS after the resume and is queued as plain work
 //     (trigger event), so the owner's request (trigger owner) is admitted before it;
-//   - stale notices (an answer waiting, a PO's question, an idea's stage, an old «Constrúyelo») are collapsed to one per
-//     seat per initiative: once a run of that seat on that initiative was queued since the resume, the rest are answered;
-//   - an old idea the owner has not touched since the pause does not move to its next stage on its own.
+//   - stale notices (an answer waiting, a PO's question, an idea's stage, an old «Constrúyelo») go one per seat per
+//     initiative at a time: the newest first, the others a RESUME_GRACE_MS step each behind it. PLA-I92-5 (review): none
+//     is dropped unless a run on that very ticket had its turn since the resume (an answer on another ticket was lost);
+//   - an old idea the owner has not touched since the pause waits UNTOUCHED_IDEA_DELAY_MS, behind the owner's work, and
+//     gets no early skeleton (src/mcp/stage-docs.ts).
 // Ticket work (a Ready step, a red CI, a hold an ended run left) is only delayed, never dropped: a Ready step must stay
 // someone's turn (src/state/turn.ts would call it nobody's).
 export const RESUME_GRACE_MS = 2 * 60_000;
+// PLA-I92-5 (review): an old idea the owner has not touched since the pause waits this long after the resume, behind the
+// owner's own requests and the other leftovers, instead of being dropped.
+export const UNTOUCHED_IDEA_DELAY_MS = 30 * 60_000;
 const NOTICE_RULES = new Set<RuleId>(["answer-waiting", "po-question", "idea-stage", "build-asked"]);
 
 /** The pause a project was resumed from, or null when it was never paused or is paused now. */
@@ -401,17 +408,21 @@ function ownerRequest(want: Want, t: LTask | undefined): boolean {
 
 function settleResume(state: LoopState, ix: Index, out: Map<string, Want>): void {
   const taskOf = (w: Want) => (w.taskKey ? state.tasks.find((x) => x.projectId === w.projectId && x.key === w.taskKey) : undefined);
-  // Seats and initiatives that already had a run since their project's resume (active, or ended having had its turn).
+  // PLA-I92-5 (review): only a run on the very same slot (seat and task) since the resume answers a stale notice; a run
+  // on another ticket of the initiative did not read this one's answer, so dropping it lost the answer for good.
   const ran = new Set<string>();
+  // Seats and initiatives that already had a run since their project's resume: the rest of the group waits longer.
+  const ranGroup = new Set<string>();
   for (const r of state.runs) {
     const p = ix.projects.get(r.projectId);
     if (!p || resumedPause(p) == null || r.queuedAt < p.resumedAt!) continue;
     if (!(ACTIVE_RUN as readonly string[]).includes(r.status) && !hadItsTurn(r)) continue;
-    ran.add(`${r.agentId}|${r.projectId}|${groupOf(state, r.projectId, r.taskKey)}`);
+    if (!(ACTIVE_RUN as readonly string[]).includes(r.status)) ran.add(slotOf(r.agentId, r.projectId, r.workKey));
+    ranGroup.add(`${r.agentId}|${r.projectId}|${groupOf(state, r.projectId, r.taskKey)}`);
   }
   const active = new Set(state.runs.filter((r) => (ACTIVE_RUN as readonly string[]).includes(r.status)).map((r) => slotOf(r.agentId, r.projectId, r.workKey)));
-  const kept = new Set<string>();
-  // Newest first: of a seat's stale notices on one initiative, the one that changed last is the one kept.
+  // How many stale notices of a seat on one initiative are ahead of the next one (newest first).
+  const rank = new Map<string, number>();
   for (const [k, w] of [...out.entries()].sort((a, b) => b[1].since - a[1].since)) {
     const p = ix.projects.get(w.projectId)!;
     const pausedAt = resumedPause(p);
@@ -423,18 +434,25 @@ function settleResume(state: LoopState, ix: Index, out: Map<string, Want>): void
     w.stale = true;
     w.notBefore = p.resumedAt! + RESUME_GRACE_MS;
     if (!NOTICE_RULES.has(w.rule)) continue;
-    if (w.rule === "idea-stage" && t?.kind === "idea" && ideaUntouchedSince({ createdAt: t.statusAt, ownerTouchedAt: t.ownerTouchedAt }, pausedAt)) {
-      out.delete(k);
+    // PLA-I92-5 (review): an old idea the owner has not touched since the pause waits behind the owner's work instead of
+    // being dropped (the no-early-skeleton rule in src/mcp/stage-docs.ts still holds when it runs). Its creation time,
+    // as stage-docs reads it.
+    if (w.rule === "idea-stage" && t?.kind === "idea" && ideaUntouchedSince({ createdAt: t.createdAt ?? t.statusAt, ownerTouchedAt: t.ownerTouchedAt }, pausedAt)) {
+      w.notBefore = p.resumedAt! + UNTOUCHED_IDEA_DELAY_MS;
       continue;
     }
     // A run already on this very slot meets it: keep it (it is met, nothing new is queued).
     if (active.has(k)) continue;
-    const g = `${w.agentId}|${w.projectId}|${groupOf(state, w.projectId, w.taskKey)}`;
-    if (ran.has(g) || kept.has(g)) {
+    // A run on this very slot since the resume had its turn: that notice is answered.
+    if (ran.has(k)) {
       out.delete(k);
       continue;
     }
-    kept.add(g);
+    // The newest of a seat's stale notices on one initiative goes first; the others wait their turn behind it.
+    const g = `${w.agentId}|${w.projectId}|${groupOf(state, w.projectId, w.taskKey)}`;
+    const ahead = (rank.get(g) ?? 0) + (ranGroup.has(g) && !rank.has(g) ? 1 : 0);
+    rank.set(g, ahead + 1);
+    w.notBefore = p.resumedAt! + RESUME_GRACE_MS * (1 + ahead);
   }
 }
 
