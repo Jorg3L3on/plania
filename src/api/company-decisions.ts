@@ -23,11 +23,12 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, checks, projects, pullRequests, questions, results, tasks, threadMessages, threads, type ActionState, type Actor, type Agent, type Project, type PlanQuestion, type ProposalData, type Task, type ThreadLink } from "../db/schema.js";
-import { POSTPONED, checkChecklist, costText, isLegPlan, makeSteps } from "../mcp/proposals.js";
+import { POSTPONED, checkChecklist, checkShape, costText, isLegPlan, makeSteps } from "../mcp/proposals.js";
 import { inboxFor, type InboxItem } from "../mcp/inbox.js";
 import { resolveHumanAction } from "../mcp/blockers.js";
 import { writeTx } from "../mcp/tx.js";
 import { ToolError } from "../mcp/errors.js";
+import { ST, isIn } from "../state/status.js";
 import type { ReleasePlan } from "../mcp/release-plan.js";
 import { migrateMode } from "../mcp/release-ship.js";
 import { setCheck } from "../mcp/checks.js";
@@ -205,6 +206,9 @@ export type DecisionPlan = {
   // PLA-259: with El mundo on, how the owner will know it works: the behaviours recorded on the order (not retired).
   // Absent when the project does not use El mundo.
   behaviours?: { id: string; text: string }[];
+  // PLA-I88-18: an order's plan (not a leg's): the shape the PO chose, the initiative it joins, and the open
+  // initiatives the owner can pick instead before Empezar. Absent on a leg's plan.
+  shape?: { now: "ticket" | "extend" | "initiative" | null; parent: { key: string; title: string } | null; open: { key: string; title: string }[]; initiative: string | null };
 };
 // PLA-I36-10: the latest result of the work, how many files changed, and whether accepting is held.
 export type DecisionEvidence = { verdict: string; kind: string; cite: string; pass: number | null; fail: number | null; at: string };
@@ -558,6 +562,7 @@ async function proposalRows(db: Db, since: Date, slugById: Map<string, Project>)
               created: data.created,
               ...(isLegPlan(data) ? { leg: await legRef(db, p.id, data.leg!), questions: data.questions ?? [], checklist: data.checklist ?? [], later_at: data.later_at ?? null } : {}),
               ...(worldOn(p.settings) ? { behaviours: await orderBehaviours(db, p.id, data.order!) } : {}),
+              ...(isLegPlan(data) ? {} : { shape: await planShape(db, p.id, data, !m.actionState && data.needs_approval) }),
             }
           : null,
         asker: await authorOf(db, m),
@@ -848,7 +853,7 @@ export async function decisionsRead(db: Db, now = new Date(), inboxed?: Map<stri
 
 // ---- acting
 
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown; behaviours?: { id?: string; text: string }[] };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown; behaviours?: { id?: string; text: string }[]; shape?: string; parent?: string };
 export type DecisionRefusal = { error: string; status: 400 | 404 | 409; hint: string; [k: string]: unknown };
 export type DecisionDone = { ok: true; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 
@@ -964,6 +969,20 @@ async function wakeFirstStep(db: Db, p: { id: string; slug: string }, data: { st
   await enqueueWake(db, { agent, project: p, taskKey: key, reason: "plan approved" }).catch(() => undefined);
 }
 
+// PLA-I88-18: an order's plan's shape for the screen; the open initiatives only while it can still be changed.
+async function planShape(db: Db, projectId: string, data: ProposalData, open: boolean): Promise<NonNullable<DecisionPlan["shape"]>> {
+  const inis = open || data.parent
+    ? await db.select({ key: tasks.key, title: tasks.title, status: tasks.status }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.kind, "initiative"))).orderBy(desc(tasks.updatedAt)).limit(50)
+    : [];
+  const parent = data.parent ? inis.find((i) => i.key === data.parent) : undefined;
+  return {
+    now: data.shape ?? null,
+    parent: data.parent ? { key: data.parent, title: parent?.title ?? data.parent } : null,
+    open: open ? inis.filter((i) => isIn([ST.planning, ST.active, ST.shipping], i.status)).slice(0, 6).map((i) => ({ key: i.key, title: i.title })) : [],
+    initiative: data.initiative ?? null,
+  };
+}
+
 // PLA-I36-8: Sí, empiecen makes one Ready ticket per step; Cambiar algo closes the order and hands its text back to
 // the box; Cancelar closes the order. Each claims the message's action_state first, like Elegir.
 async function actOnPlan(db: Db, id: string, m: typeof threadMessages.$inferSelect, input: DecisionInput): Promise<DecisionDone | DecisionRefusal> {
@@ -983,15 +1002,19 @@ async function actOnPlan(db: Db, id: string, m: typeof threadMessages.$inferSele
   let result: Record<string, unknown>;
   try {
     if (input.action === "empezar") {
-      const created = await makeSteps(db, p.slug, data, ctx);
-      await db.update(threadMessages).set({ proposal: { ...data, created } }).where(eq(threadMessages.id, m.id));
+      // PLA-I88-18: the owner may change the plan's shape before accepting it (one ticket, steps in an open
+      // initiative, or a new initiative); what they chose is kept on the plan.
+      const shaped = input.shape ? checkShape({ shape: input.shape, parent: input.parent ?? data.parent ?? null }, data.steps.length, (field: string, hint: string) => new ToolError("INVALID_FILTER", { field, hint })) : null;
+      const kept: ProposalData = shaped ? { ...data, shape: shaped.shape, parent: shaped.parent } : { ...data };
+      const created = await makeSteps(db, p.slug, kept, ctx);
+      await db.update(threadMessages).set({ proposal: { ...kept, created } }).where(eq(threadMessages.id, m.id));
       // PLA-259: with El mundo on, the behaviours the owner kept are approved on the plan's last step before anything
       // wakes, so the verifier writes the hidden scenarios first (rule scenarios-first) and the build waits for them.
       if (worldOn(p.settings) && data.order && created.length) await adoptBehaviours(db, { project: p.slug, from: data.order, to: created[created.length - 1]!, items: input.behaviours }, ctx);
       await wakeFirstStep(db, p, data, created);
       if (order) await setTask(db, { project: p.slug, key: order.key, note: say(DECISION_WORDS).approvedPlan(created.join(", ")) } as never, ctx);
       await postMessage(db, ref, { author: OWNER_AUTHOR, body: say(DECISION_WORDS).goAhead }, ctx);
-      result = { created, order: data.order };
+      result = { created, order: data.order, ...(kept.initiative ? { initiative: kept.initiative } : {}) };
     } else {
       const text = order ? orderText(order) : data.title;
       if (order && !["Done", "Won't do"].includes(order.status)) {
