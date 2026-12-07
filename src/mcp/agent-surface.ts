@@ -116,7 +116,7 @@ async function verifyCheck(
   input: FinishInput,
   ctx: Ctx,
   deps: FinishDeps,
-): Promise<{ verified?: Verified[]; warning?: string; head?: string; commands?: string[] }> {
+): Promise<{ verified?: Verified[]; warning?: string; head?: string; clean?: boolean; commands?: string[] }> {
   const t = await requireTask(db, p.id, input.key);
   const plan = verifyPlan(p, t, ctx.actor.session_id, deps.exists);
   if (!plan.run && plan.missing) throw workspaceMissing(t, plan.missing, input.branch);
@@ -130,6 +130,10 @@ async function verifyCheck(
   }
   const env = workspaceEnvExtra(plan.cwd, app);
   const head = await headOf(plan.cwd, deps.git ?? defaultGit);
+  // PLA-I92-12 (review): the checks run on the worktree, not on HEAD: uncommitted edits could pass what the commit does
+  // not. Clean only when git status says nothing changed (an unreadable status is not clean).
+  const status = await (deps.git ?? defaultGit)(["status", "--porcelain"], plan.cwd).catch(() => null);
+  const clean = !!status && status.code === 0 && status.stdout.trim() === "";
   const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
   const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
   const failed = ran.find((v) => !v.ok);
@@ -161,6 +165,7 @@ async function verifyCheck(
   return {
     // PLA-I92-12: the commit and the commands that passed, so the QA lane of the same commit can reuse this result.
     head,
+    clean,
     commands: plan.items.map((v) => v.command),
     verified: ran.map((v) => ({
       name: v.name,
@@ -457,6 +462,7 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
         duration_s: list.reduce((a, v) => a + v.duration_s, 0),
         checks: list.map((v) => ({ name: v.name, duration_s: v.duration_s, ...(v.attempts ? { attempts: v.attempts } : {}), ...(v.flaky ? { flaky: true } : {}) })),
         head: checked.head || null,
+        clean: checked.clean === true,
         commands: checked.commands ?? [],
       });
     }

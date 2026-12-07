@@ -77,7 +77,7 @@ async function finishVerified(key: string, type: "verify.local" | "verify.failed
     JSON.stringify(payload),
   ]);
 }
-const passed = (head: string, extra: Json = {}) => ({ duration_s: 300, checks: [{ name: "types", duration_s: 40 }, { name: "test", duration_s: 260 }], head, commands: ["tsc", "pnpm test"], ...extra });
+const passed = (head: string, extra: Json = {}) => ({ duration_s: 300, checks: [{ name: "types", duration_s: 40 }, { name: "test", duration_s: 260 }], head, clean: true, commands: ["tsc", "pnpm test"], ...extra });
 
 before(async () => {
   raw = await resetTestDb();
@@ -194,7 +194,7 @@ test("PLA-I92-12 #1: a lane on a commit whose finish ran the full list and passe
   assert.equal((await eventsOf(key, "verify.done"))[0]!.reused, true);
 });
 
-test("PLA-I92-12 #2: a moved head, a skipped, failed or flaky finish verify, or a list that grew makes the lane run the list", async () => {
+test("PLA-I92-12 #2: a moved head, a skipped, failed or flaky finish verify, a list that grew, or a run on a dirty worktree makes the lane run the list", async () => {
   const cases: { title: string; setup: (key: string) => Promise<void> }[] = [
     { title: "Cabeza movida", setup: (k) => finishVerified(k, "verify.local", passed(SHA0)) },
     { title: "Sin verify en finish", setup: async () => undefined },
@@ -202,6 +202,9 @@ test("PLA-I92-12 #2: a moved head, a skipped, failed or flaky finish verify, or 
     { title: "Pasó inestable", setup: (k) => finishVerified(k, "verify.local", passed(SHA1, { checks: [{ name: "types", duration_s: 1 }, { name: "test", duration_s: 9, flaky: true }] })) },
     { title: "Lista parcial", setup: (k) => finishVerified(k, "verify.local", passed(SHA1, { commands: ["tsc"] })) },
     { title: "Verify de antes de I92", setup: (k) => finishVerified(k, "verify.local", { duration_s: 3, checks: [{ name: "types", duration_s: 1 }] }) },
+    // PLA-I92-12 (review): checks that ran on uncommitted edits, or an event from before the clean flag, are not reused.
+    { title: "Árbol con cambios", setup: (k) => finishVerified(k, "verify.local", passed(SHA1, { clean: false })) },
+    { title: "Sin bandera de limpio", setup: (k) => finishVerified(k, "verify.local", { duration_s: 300, checks: [{ name: "types", duration_s: 40 }, { name: "test", duration_s: 260 }], head: SHA1, commands: ["tsc", "pnpm test"] }) },
   ];
   for (const c of cases) {
     execCalls.length = 0;
