@@ -345,6 +345,15 @@ async function taskBranchInfo(db: Q, projectId: string, key: string): Promise<{ 
 // has left (it moved on, or went back) ends without a run: on MIA-IDEA4 (guided test PLA-86) two such wakes would
 // have redone Research and Design after the idea had reached Plan. Returns the stage it is on now, or null to run.
 const STAGE_OF_ROLE: Partial<Record<RunnerRole, string>> = { research: "research", artist: "design" };
+/**
+ * PLA-I88-5: the stage a queued stage wake is stale at, or null when it runs. «Traer los marcos» wakes Artist on an
+ * idea long past design on purpose (it only uploads the old canvas's frames), so a frames-only wake always runs.
+ */
+export function staleStageWake(role: RunnerRole | null, kind: string | undefined, stage: string | null | undefined, reason: string | null | undefined): string | null {
+  if (role === "artist" && reason?.startsWith(FRAMES_ONLY)) return null;
+  return stageMovedOn(role, kind, stage);
+}
+
 export function stageMovedOn(role: RunnerRole | null, kind: string | null | undefined, stage: string | null | undefined): string | null {
   const want = role ? STAGE_OF_ROLE[role] : undefined;
   if (!want || kind !== "idea" || !stage) return null;
@@ -762,7 +771,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
       if (run.lane === "work" && run.taskKey && ctx.role && STAGE_OF_ROLE[ctx.role]) {
         const t = await ideaStageOf(tx, run.projectId, run.taskKey);
-        const now_ = stageMovedOn(ctx.role, t?.kind, t?.stage);
+        const now_ = staleStageWake(ctx.role, t?.kind, t?.stage, run.reason);
         if (now_) {
           const summary = `skipped: the idea moved on (stage ${now_})`;
           await endWithoutProcess(tx, run, "skipped", summary, now);

@@ -36,7 +36,7 @@ import { DECISION, DELIVERY_EVENTS, decisionStates, deliveredFor, deliveredOf, r
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js";
 import { listTaskImages } from "../pedidos/images.js";
-import { FRAMES_ASKED, FRAMES_SINCE, framesOnlyReason, listFrames, type FrameView } from "../pedidos/frames.js";
+import { FRAMES_ASKED, FRAMES_ONLY, FRAMES_SINCE, framesOnlyReason, listFrames, type FrameView } from "../pedidos/frames.js";
 import { projectPo } from "./company-actions.js";
 import { DESPERTAR, RESPUESTA, VISTO, askedText, buildReason, fichaOf, sectionAll, trailOf, whoOf, type FichaIdea, type TrailItem } from "./company-pedido.js";
 import { CONSTRUIR as CONSTRUIR_EVENT, PEDIDO_STOPS, pedidoOf, type Pedido, type PedidoStop } from "./company-pedidos.js";
@@ -397,7 +397,16 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
   const framesAt = evs.findLast((e) => e.type === "frames.attached")?.at ?? null;
   const designDoc = docOf("Design");
   const framesOld = !frames.length && !!designDoc && designDoc.updatedAt < FRAMES_SINCE;
-  const framesAsked = !frames.length && evs.some((e) => e.type === FRAMES_ASKED);
+  // PLA-I88-5: «trayendo» only while that frames-only Artist run is queued or running; a skipped or failed run gives
+  // the button back (a run skipped on a stage guard left the screen saying «trayendo» for good).
+  const framesAsked =
+    !frames.length &&
+    evs.some((e) => e.type === FRAMES_ASKED) &&
+    (await db
+      .select({ id: agentRuns.id })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.projectId, project.id), eq(agentRuns.taskKey, t.key), inArray(agentRuns.status, ["queued", "starting", "running"]), sql`${agentRuns.reason} like ${`${FRAMES_ONLY}%`}`))
+      .limit(1)).length > 0;
   const understood = evs.find((e) => e.type === "note" && isUnderstood(String((e.payload as { text?: string }).text ?? "")));
   const cache = new Map<string, string>();
   const here = PEDIDO_STOPS.indexOf(base.stop);
