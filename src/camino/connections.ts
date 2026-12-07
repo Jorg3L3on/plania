@@ -25,7 +25,7 @@ async function setConnection(db: Db, projectId: string, provider: ProviderId, me
     .onConflictDoUpdate({ target: camino.projectId, set: { config, ...(bump ? { version: sql`${camino.version} + 1` } : {}), updatedAt: new Date() } });
 }
 
-const testMeta = (t: KeyTest, at: string): NonNullable<ConnMeta["test"]> => ({ ok: t.ok, at, message: t.message, account: t.account, scopes: t.scopes });
+const testMeta = (t: KeyTest, at: string): NonNullable<ConnMeta["test"]> => ({ ok: t.ok, at, message: t.message, account: t.account, scopes: t.scopes, ...(t.cause ? { cause: t.cause } : {}) });
 
 /** PLA-I89-1: org is the Neon organization the owner picked (by name on the card) when the key opens several. */
 export async function saveKey(db: Db, slug: string, provider: string, value: string, deps: CaminoDeps = caminoDeps, org: string | null = null) {
@@ -37,7 +37,7 @@ export async function saveKey(db: Db, slug: string, provider: string, value: str
   // PLA-I89-1: a key that needs an organization is not a refused key; the card says which, in its own words.
   if (t.orgs?.length) throw new ToolError("CAMINO_NEON_ORG_CHOICE", { orgs: t.orgs });
   if (t.org_missing) throw new ToolError("CAMINO_NEON_ORG_MISSING", { status: t.status, message: t.message });
-  if (!t.ok) throw new ToolError("CAMINO_KEY_REJECTED", { status: t.status, message: t.message });
+  if (!t.ok) throw new ToolError("CAMINO_KEY_REJECTED", { status: t.status, message: t.message, ...(t.cause ? { cause: t.cause } : {}) });
   const store = caminoKeys();
   try {
     await store.set(p.slug, provider, key);
@@ -65,7 +65,7 @@ export async function tryKey(db: Db, slug: string, provider: string, deps: Camin
   const at = deps.now().toISOString();
   if (old) await setConnection(db, p.id, provider, { ...old, expires_at: t.expires_at ?? old.expires_at ?? null, last_used_at: at, test: testMeta(t, at), ...(t.org ? { org: t.org } : {}) }, false);
   const reason = t.orgs?.length ? "org_choice" : t.org_missing ? "org_missing" : null;
-  return { provider, ok: t.ok, status: t.status, message: t.message, account: t.account, ...(reason ? { reason } : {}) };
+  return { provider, ok: t.ok, status: t.status, message: t.message, account: t.account, ...(reason ? { reason } : {}), ...(t.cause ? { cause: t.cause } : {}) };
 }
 
 export async function removeKey(db: Db, slug: string, provider: string) {

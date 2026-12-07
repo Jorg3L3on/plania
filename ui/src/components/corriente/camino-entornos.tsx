@@ -12,6 +12,7 @@ import { caminoWords, catalog, findings, serviceName } from "@/lib/camino";
 import { envOpen, envPath, fichaFix, fichaRows, fichaWords, isProblem, proposals, proposeWords, type FichaRow } from "@/lib/camino-ficha";
 import { DATA_OPTS, notLiveYet, varsTable, dbOptions, detectedOf, healthSuggestion, isPath, pageChoices, detectedWhen, momentsFor, entornosWords, envChanges, envFocus, envSources, evidenceLine, KINDS, LISTABLE, newEnv, acceptableId, acceptedNow, acceptFp, prodRecommended, rollbackOf, touch, whoMigrates, type ValueSource } from "@/lib/camino-entornos";
 import { dayOf as fmtDay } from "@/lib/cuarto";
+import { refusalLine } from "@/lib/key-refusal";
 import type { CaminoEnv, CaminoRead, EnvKind, MigrateWhen, ProviderId } from "@/lib/camino-types";
 import { Btn } from "./parts";
 import { Blk, Ed, Experto, Recom, type CaminoLinks } from "./camino";
@@ -60,7 +61,8 @@ const Picker = ({ r, provider, value, onPick, project, label, links }: { r: Cami
   if (q.data.refused)
     return (
       <span className="cam-hint bad-t" role="alert" data-llave-rechazada>
-        {w.keyRefused(serviceName(provider))}{" "}
+        {/* PLA-I92-11: the most likely cause (expired, no access to the team), from the service's own answer. */}
+        {refusalLine(serviceName(provider), q.data.cause)}{" "}
         <Link className="cor-inline" to={links.hrefOf("conn")}>
           {w.connect}
         </Link>

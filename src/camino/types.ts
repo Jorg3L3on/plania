@@ -34,7 +34,8 @@ export type ConnMeta = {
   store: "keychain" | "file";
   expires_at?: string | null;
   last_used_at?: string | null;
-  test?: { ok: boolean; at: string; message: string; account?: string | null; scopes?: string[] | null };
+  /** PLA-I92-11: cause is the most likely reason of a refusal (expired, invalid, no access to the team), when the body said. */
+  test?: { ok: boolean; at: string; message: string; account?: string | null; scopes?: string[] | null; cause?: "expired" | "invalid" | "no_access" | null };
   /** PLA-I89-1: the Neon organization the key works in (its id is passed as org_id on every project list); never the key. */
   org?: { id: string; name: string } | null;
 };
