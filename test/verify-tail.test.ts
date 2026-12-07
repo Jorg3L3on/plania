@@ -46,8 +46,8 @@ test("PLA-I87-24: a short output is kept whole, and a stack-only output is not e
 });
 
 test("PLA-I87-24: tailOf keeps the error, scrubs known values and stays within its size", () => {
-  const text = WRAPPED.join("\n").replace("DATABASE_URL is not set", "cannot reach postgres://u:topsecret-i87-24@h/db");
-  const t = tailOf(text, ["postgres://u:topsecret-i87-24@h/db"]);
+  const text = WRAPPED.join("\n").replace("DATABASE_URL is not set", "cannot reach postgres://u:topsecret-i87-24@h/db"); // gitleaks:allow
+  const t = tailOf(text, ["postgres://u:topsecret-i87-24@h/db"]); // gitleaks:allow
   assert.match(t, /cannot reach/);
   assert.doesNotMatch(t, /topsecret-i87-24/);
   assert.ok(t.length <= 4000);

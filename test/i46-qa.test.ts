@@ -713,7 +713,7 @@ test("PLA-I87-20: the builder's re-delivery of the same commit gets its own lane
 });
 
 test("PLA-I87-23: QA's checks get the app's env for names the checkout lacks, and its values never reach a tail", async () => {
-  const APP_DB = "postgres://app:pw-i87-23@localhost:5433/app_own_i87_23";
+  const APP_DB = "postgres://app:pw-i87-23@localhost:5433/app_own_i87_23"; // gitleaks:allow
   const appEnv = () => new Map([["DATABASE_URL", APP_DB], ["AUTH_SECRET", "secret-i87-23-value"]]);
   const key = await newTicket("Build con el env de la app");
   await deliver(key, SHA1, 43);
