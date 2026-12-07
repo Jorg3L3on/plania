@@ -73,7 +73,7 @@ import { ACTIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
-  agentCapOf,
+  effectiveLimits,
   availableMemoryMb,
   bump,
   memoryRoom,
@@ -84,6 +84,7 @@ import {
   lockKeysOf,
   planWeight,
   projectLimits,
+  seatCapIn,
   readCounters,
   reapLostStarts,
   reapLostWorkers,
@@ -140,7 +141,6 @@ import { isSignedOut } from "./signed-out.js";
 import { StreamReader, parseStream, parseUsageText, totalOf, type PlanWindowReading } from "./stream.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
-import { velocidadOf } from "./velocidad.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
 import { worldHolds } from "../world/admission.js";
@@ -729,11 +729,11 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
       {
         const ps = projectById.get(run.projectId)?.settings;
-        const lim = projectLimits(ps?.runner);
+        const lim = effectiveLimits(ps);
         // PLA-I73-5: lanes. Unless the owner set the project's caps by hand, a project runs settings.velocidad.carriles
         // work runs at once (2 by default) and its Taller seat that many steps; areas still never overlap (below).
-        const carriles = velocidadOf(ps).carriles;
-        const workCap = ps?.runner?.max_concurrent ?? Math.max(lim.maxConcurrent, carriles);
+        // PLA-I89-4: computed in admission.ts, the same numbers Motores and get_project show.
+        const workCap = lim.maxConcurrent;
         // PLA-I86-3: a sketch run counts against SKETCH_SLOTS of its project, never against the work cap.
         if (run.lane !== "work" || agent.projectId) {
           const used = c.byProjectLane.get(`${run.projectId}:${run.lane}`) ?? 0;
@@ -745,7 +745,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         }
         if (run.lane === "work") {
           const used = c.byAgent.get(agent.id) ?? 0;
-          const cap = run.role === "taller" && agent.maxParallel == null && ps?.runner?.max_per_agent == null ? Math.max(agentCapOf(agent, lim), carriles) : agentCapOf(agent, lim);
+          const cap = seatCapIn({ maxParallel: agent.maxParallel, projectId: agent.projectId, role: run.role }, ps);
           if (used >= cap) {
             await hold(run, "agent_cap", { running: used, cap });
             continue;

@@ -128,6 +128,8 @@ export type Counts = {
   seats: Record<string, number | null>;
   floor: { max_concurrent: number; max_per_agent: number; consulta_slots: number };
   ceiling: number;
+  // PLA-I89-4: a seat with no own value whose server cap is above the project's «por agente» (Taller's lanes).
+  lanes?: Record<string, number>;
 };
 
 export const MAX = { seat: 6, floor: 12, perAgent: 6, consulta: 6, ceiling: 12 };
@@ -135,11 +137,17 @@ export const MAX = { seat: 6, floor: 12, perAgent: 6, consulta: 6, ceiling: 12 }
 export function countsOf(r: RunnerView | undefined, team: OrgMember[]): Counts | null {
   if (!r) return null;
   const seats: Record<string, number | null> = {};
-  for (const m of team) seats[m.agent] = r.seats.find((s) => s.agent === m.agent)?.max_parallel ?? null;
-  return { seats, floor: { max_concurrent: r.limits.max_concurrent, max_per_agent: r.limits.max_per_agent, consulta_slots: r.limits.consulta_slots }, ceiling: r.ceiling.max };
+  const lanes: Record<string, number> = {};
+  for (const m of team) {
+    const seat = r.seats.find((s) => s.agent === m.agent);
+    seats[m.agent] = seat?.max_parallel ?? null;
+    if (seat && seat.max_parallel == null && seat.cap > r.limits.max_per_agent) lanes[m.agent] = seat.cap;
+  }
+  return { seats, floor: { max_concurrent: r.limits.max_concurrent, max_per_agent: r.limits.max_per_agent, consulta_slots: r.limits.consulta_slots }, ceiling: r.ceiling.max, lanes };
 }
 
-export const seatCap = (c: Counts, agent: string): number => c.seats[agent] ?? c.floor.max_per_agent;
+// PLA-I89-4: the seat's own value, else the larger of the project's «por agente» and its lanes (what admission applies).
+export const seatCap = (c: Counts, agent: string): number => c.seats[agent] ?? Math.max(c.floor.max_per_agent, c.lanes?.[agent] ?? 0);
 
 export function pendingCounts(saved: Counts | null, draft: Counts | null): { seats: string[]; floor: boolean; ceiling: boolean; n: number } {
   if (!saved || !draft) return { seats: [], floor: false, ceiling: false, n: 0 };

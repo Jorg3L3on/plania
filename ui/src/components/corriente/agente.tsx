@@ -149,7 +149,8 @@ const MotorTab = ({ p, m }: { p: OrgProject; m: OrgMember }) => {
     // PLA-I82-20: every read that shows this seat's motor, not only the company's.
     onSuccess: () => refreshAfter(client, "motores", p.slug),
   });
-  const floor = p.runner?.limits.max_per_agent ?? 1;
+  // PLA-I89-4: the cap admission applies to this seat (Taller's lanes included), else the project's «por agente».
+  const floor = p.runner?.seats.find((s) => s.agent === m.agent)?.cap ?? p.runner?.limits.max_per_agent ?? 1;
   const at = d.at ?? floor;
   const share = m.used_week?.share;
   return (

@@ -155,6 +155,9 @@ export type ReadinessTicket = {
   areas: string[];
   /** null when the ticket has no pull request. `unknown` when the PR cannot be read. */
   pr: { ci: "success" | "failure" | "pending" | "none" | "unknown" } | null;
+  /** PLA-I89-4: the work has no PR by design: an ops, research or decision ticket, or one finished with no_pr_reason
+   * (event task.no_pr). Without a PR there is no PR state to read and nothing of it to deploy. Optional: older callers. */
+  noPr?: boolean;
   /** A non-human blocker does not hold yet (another ticket, env, flag, time, metric). */
   unsatisfiedBlocker: boolean;
   /** null when the ticket is not claimed. An empty list is a claim with no footprint row. */
@@ -188,6 +191,8 @@ export type ReadinessInput = {
 };
 
 const CLOSED = ["Done", "Won't do"];
+/** PLA-I89-4: work types that never open a PR (finish asks a PR only of code; bug and debt usually have one). */
+const NO_PR_WORK = ["ops", "research", "decision-needed"];
 
 function asDate(at: Date | string | null | undefined): Date | null {
   if (!at) return null;
@@ -285,6 +290,8 @@ export function readinessOf(input: ReadinessInput): Readiness {
   const live = tickets.filter((t) => t.leaseUntil !== null && t.leaseUntil > now);
   const expired = tickets.filter((t) => t.leaseUntil !== null && t.leaseUntil <= now);
   const review = tickets.filter((t) => t.status === "In review");
+  // PLA-I89-4: a review ticket with no PR by design ships nothing to an environment; deploy reasons skip it.
+  const shipping = review.filter((t) => t.pr || !t.noPr);
   const nextAction = input.initiatives.some((i) => i.nextAction.trim());
   const recent = !!input.lastEventAt && now.getTime() - input.lastEventAt.getTime() < CONTEXT_WINDOW_MS;
   const hasTarget = live.length > 0 || expired.length > 0 || review.length > 0 || nextAction || !!input.nextClaimableKey;
@@ -310,27 +317,27 @@ export function readinessOf(input: ReadinessInput): Readiness {
   for (const t of prTargets) {
     if (t.pr?.ci === "failure") blocked.push(reason("CI_FAILURE", "blocked", t.key, w.ciFailed(t.key)));
     else if (t.pr?.ci === "pending") caution.push(reason("PR_PENDING", "caution", t.key, w.prPending(t.key)));
-    else if (t.pr?.ci === "unknown" || (t.status === "In review" && !t.pr)) {
+    else if (t.pr?.ci === "unknown" || (t.status === "In review" && !t.pr && !t.noPr)) {
       caution.push(reason("PR_UNREADABLE", "caution", t.key, w.prUnreadable(t.key)));
     }
   }
 
-  if (review.length && (input.deployFailed || input.envBehind)) {
+  if (shipping.length && (input.deployFailed || input.envBehind)) {
     const text = (key: string) =>
       input.deployFailed && input.envBehind
         ? w.deployAndBehind(key)
         : input.deployFailed
           ? w.deployFailed(key)
           : w.envBehind(key);
-    for (const t of [...review].sort(byKey)) blocked.push(reason("DEPLOY_BLOCKED", "blocked", t.key, text(t.key)));
+    for (const t of [...shipping].sort(byKey)) blocked.push(reason("DEPLOY_BLOCKED", "blocked", t.key, text(t.key)));
   }
 
-  if (review.length && input.envUnknown) {
-    for (const t of [...review].sort(byKey)) {
+  if (shipping.length && input.envUnknown) {
+    for (const t of [...shipping].sort(byKey)) {
       caution.push(reason("ENV_UNKNOWN", "caution", t.key, w.envUnknown(t.key)));
     }
-  } else if (review.length && input.deployUnread && !input.deployFailed) {
-    for (const t of [...review].sort(byKey)) caution.push(reason("ENV_UNKNOWN", "caution", t.key, w.deployUnread(t.key)));
+  } else if (shipping.length && input.deployUnread && !input.deployFailed) {
+    for (const t of [...shipping].sort(byKey)) caution.push(reason("ENV_UNKNOWN", "caution", t.key, w.deployUnread(t.key)));
   }
 
   const claimed = [...live].sort(byKey);
@@ -515,6 +522,10 @@ export async function loadReadiness(db: Q, p: Project, cache: ReadinessCache = {
       .orderBy(desc(events.createdAt))
       .limit(1),
   ]);
+  // PLA-I89-4: tickets whose work has no PR by design (see ReadinessTicket.noPr).
+  const noPrIds = new Set(
+    (await db.selectDistinct({ taskId: events.taskId }).from(events).where(and(eq(events.projectId, p.id), eq(events.type, "task.no_pr")))).map((r) => r.taskId),
+  );
   const photo = ((revision[0]?.payload as { steps?: { id: string; estado: string; detalle?: string | null }[] } | undefined)?.steps ?? []).find((x) => x.id === "foto");
 
   const flags = new Map<string, { other: boolean }>();
@@ -569,6 +580,7 @@ export async function loadReadiness(db: Q, p: Project, cache: ReadinessCache = {
         lastActivityAt: candidates.length ? new Date(Math.max(...candidates.map((d) => d.getTime()))) : null,
         areas: t.areas,
         pr: prFor(t),
+        noPr: NO_PR_WORK.includes(t.workType ?? "code") || noPrIds.has(t.id),
         unsatisfiedBlocker: flags.get(t.id)?.other ?? false,
         footprint: holding
           ? footRows
