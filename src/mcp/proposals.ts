@@ -19,11 +19,11 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Identity } from "../auth/tokens.js";
 import type { Db } from "../db/client.js";
-import { projects, tasks, type PlanQuestion, type PoCheck, type ProposalCost, type ProposalData, type ThreadLink } from "../db/schema.js";
+import { events, projects, tasks, type PlanQuestion, type PoCheck, type ProposalCost, type ProposalData, type ThreadLink } from "../db/schema.js";
 import { agentOfCtx } from "../runner/events.js";
 import { assertThreadAccess, checkLinks, messageView, postMessage, projectThread } from "../runner/threads.js";
 import { ToolError } from "./errors.js";
-import type { Ctx } from "./tx.js";
+import { WEB_ACTOR, type Ctx } from "./tx.js";
 import { createTask, setTask } from "./writes.js";
 import { defineWords, ownersEn, say } from "../words.js";
 
@@ -265,7 +265,9 @@ export async function propose(db: Db, input: ProposeInput, ctx: Ctx) {
     if (found && POSTPONED.includes(found.status)) throw new ToolError("LEG_POSTPONED", { key: found.key, status: found.status, hint: "that leg is postponed on purpose: planning it is not permission to start it" });
     leg = found?.key ?? null;
   }
-  const data = checkProposal({ ...input, leg: leg ?? undefined }, !!p.settings.plan_approval, checkLinks(input.links));
+  // PLA-I87-21: an order sent with «Hacerlo ya» never waits for plan approval (a leg plan always does, checkProposal).
+  const sentNow = input.kind === "plan" && !!input.order && (await orderSentNow(db, p.id, input.order.trim()));
+  const data = checkProposal({ ...input, leg: leg ?? undefined }, !!p.settings.plan_approval && !sentNow, checkLinks(input.links));
   if (data.kind === "plan") {
     const [order] = await db.select({ id: tasks.id, origin: tasks.origin }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, data.order!))).limit(1);
     if (!order) throw new ToolError("TASK_NOT_FOUND", { key: data.order, hint: "order is the key of the owner's order in this project" });
@@ -280,6 +282,23 @@ export async function propose(db: Db, input: ProposeInput, ctx: Ctx) {
   if (isLegPlan(data)) await parkOrder(db, p.slug, data.order!, ctx);
   else if (data.kind === "plan" && data.needs_approval) await parkOrder(db, p.slug, data.order!, ctx, say(PROPOSAL_WORDS).parkedOrder);
   return { thread: ref.thread.id, message: await messageView(db, msg, p.id), proposal: data };
+}
+
+// PLA-I87-21: the mark an order sent with «Hacerlo ya» carries, so a plan proposed for it later skips approval.
+export const ORDER_NOW_EVENT = "order.now";
+
+export async function markOrderNow(db: Db, slug: string, key: string): Promise<void> {
+  const [t] = await db.select({ id: tasks.id, projectId: tasks.projectId }).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId)).where(and(eq(projects.slug, slug), eq(tasks.key, key))).limit(1);
+  if (t) await db.insert(events).values({ projectId: t.projectId, taskId: t.id, taskKey: key, type: ORDER_NOW_EVENT, actor: WEB_ACTOR, payload: { mode: "ya" } });
+}
+
+export async function orderSentNow(db: Db, projectId: string, key: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.projectId, projectId), eq(events.taskKey, key), eq(events.type, ORDER_NOW_EVENT)))
+    .limit(1);
+  return !!row;
 }
 
 type WriteCtx = (tool: string, input: { actor: ActorIn; request_id?: string; verbose?: boolean }, identity: Identity | undefined) => Ctx;

@@ -67,6 +67,12 @@ export async function screenRead(db: Db, now = new Date()) {
       cards.push(fixed.length ? { kind: "siempre", ...card, fixed } : { kind: "listo", ...card, preview_url: d.preview_url });
       continue;
     }
+    // PLA-I87-22: a plan for a request that waits for «Empezar» is a card in «Antes de empezar»; a leg plan (Después)
+    // stays on Compañía.
+    if (d.kind === "plan" && d.plan && d.actions.includes("empezar") && d.actions.includes("cancelar")) {
+      cards.push({ kind: "plan", id: d.id, ...base, key: d.plan.order, title: d.title, understood: d.plan.understood ?? "", steps: d.plan.steps.map((x) => ({ title: x.title, done_when: x.done_when })), cost: d.plan.cost ?? "" });
+      continue;
+    }
     if (d.kind === "question" && d.actions.length) {
       const qid = d.id.replace(/^q-/, "");
       const [q] = /^[0-9a-f-]{36}$/.test(qid) ? await db.select({ question: questions.question }).from(questions).where(eq(questions.id, qid)).limit(1) : [];

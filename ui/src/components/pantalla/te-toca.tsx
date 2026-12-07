@@ -17,6 +17,7 @@ import {
   listoCard,
   peekOf,
   placeOf,
+  planCard,
   preguntaCard,
   publicarCard,
   siempreCard,
@@ -489,6 +490,43 @@ const PreguntaCard = ({ c }: { c: ScreenQuestionCard }) => {
   );
 };
 
+// PLA-I87-22: a plan for a request. «Empezar» is the plan's own empezar (its steps are made and Taller starts); «Así no»
+// cancels the request, as Compañía's Cancelar does.
+const PlanCard = ({ c }: { c: Narrow<"plan"> }) => {
+  const v = planCard(c);
+  const act = useAct();
+  const decide = useMutation(act((action: "empezar" | "cancelar") => api.actDecision(c.id, { action })));
+  return (
+    <article className="cor-card pan-card" data-card="plan">
+      <Head c={c} title={v.title} />
+      <p className="pan-lead">{v.lead}</p>
+      {v.understood && <p className="pan-behaviour-text">{v.understood}</p>}
+      <ol className="pan-behaviours" data-plan-steps>
+        {v.steps.map((x, i) => (
+          <li key={i} className="pan-behaviour pan-plan-step">
+            <p className="pan-behaviour-text">{x.title}</p>
+            <p className="pan-plan-note">{x.doneWhen}</p>
+          </li>
+        ))}
+      </ol>
+      {v.cost && <p className="pan-plan-note">{v.cost}</p>}
+      {decide.isSuccess ? (
+        <Done />
+      ) : (
+        <div className="pan-acts">
+          <Btn kind="secondary" small className="pan-yes" disabled={decide.isPending} onClick={() => decide.mutate("empezar")} data-control="plan-empezar">
+            {v.start}
+          </Btn>
+          <Btn kind="quiet" small className="pan-no" disabled={decide.isPending} onClick={() => decide.mutate("cancelar")} data-control="plan-asi-no">
+            {v.no}
+          </Btn>
+        </div>
+      )}
+      <Failed show={decide.isError} />
+    </article>
+  );
+};
+
 const CardView = ({ c, now }: { c: CardFacts; now: number }) => {
   switch (c.kind) {
     case "antes":
@@ -503,6 +541,8 @@ const CardView = ({ c, now }: { c: CardFacts; now: number }) => {
       return <DeshacerCard c={c} now={now} />;
     case "pregunta":
       return <PreguntaCard c={c} />;
+    case "plan":
+      return <PlanCard c={c} />;
   }
 };
 
