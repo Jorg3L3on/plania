@@ -194,11 +194,11 @@ export function muestraPlaceholderIssue(m: Muestra): { field: string; value: str
       return {
         field: `muestra.vistas.${i}.path`,
         value: v.path,
-        hint: `the path holds a placeholder (${hit[1]}) and is opened exactly as written, so the photo is the app's «not found» page. Put a real value there: seed the record in datos with an id or token derived from the ticket key and use it in path, or, for a value the copy has to compute (a signed link, a token), give path_command, a command run in the delivery copy that prints the path, and keep path as the fixed part (e.g. /compartir/titulo/)`,
+        hint: `the path holds a placeholder (${hit[1]}) and is opened exactly as written, so the photo is the app's "not found" page. Put a real value there: seed the record in datos with an id or token derived from the ticket key and use it in path, or, for a value the copy has to compute (a signed link, a token), give path_command, a command run in the delivery copy that prints the path, and keep path as the fixed part (e.g. /share/title/)`,
       };
   }
   return null;
 }
 
 export const MUESTRA_NOT_FOUND_HINT =
-  "this view answers 404 (or shows the app's «not found» page) on the running delivery copy: the path does not exist in this branch. Check the route's real segments in the code (e.g. /titulos/tmdb/pelicula/603, not /movie/603), or give path_command when the path needs a value only the copy can make";
+  "this view answers 404 (or shows the app's 'not found' page) on the running delivery copy: the path does not exist in this branch. Check the route's real segments in the code (e.g. /titulos/tmdb/pelicula/603, not /movie/603), or give path_command when the path needs a value only the copy can make";
