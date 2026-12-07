@@ -2,6 +2,7 @@
 // probar»). One read-only call per service that needs nothing but the key. A refusal comes back with the service's own
 // status and message so the screen can say why; the key itself is never in a reply, a log or an error.
 import type { ProviderId } from "./types.js";
+import { refusalCause, vercelTokenExpiry, type RefusalCause } from "./key-health.js";
 
 export type HttpFetch = (
   url: string,
@@ -16,6 +17,8 @@ export type KeyTest = {
   account: string | null;
   scopes: string[] | null;
   expires_at: string | null;
+  /** PLA-I92-11: on a 401/403, the most likely cause read from the service's error body. */
+  cause?: RefusalCause | null;
   /** PLA-I89-1 (Neon): the organization the key passed in. */
   org?: NeonOrg | null;
   /** PLA-I89-1 (Neon): the key opens several organizations and needs the owner's pick; nothing passed yet. */
@@ -83,9 +86,19 @@ export async function testKey(provider: ProviderId, key: string, fetch: HttpFetc
   if (provider === "neon") return testNeon(probe, key, fetch, timeoutMs, org);
   const first = await probeOnce(provider, probe, key, fetch, timeoutMs);
   // A refusal (not a network failure) may be the scope of the key, not the key: ask the call Plania really makes.
-  if (first.ok || first.status === null || !probe.fallback) return first;
+  if (first.ok || first.status === null || !probe.fallback) return withExpiry(provider, first, key, fetch, timeoutMs);
   const second = await probeOnce(provider, probe.fallback, key, fetch, timeoutMs);
-  return second.ok ? second : first;
+  // PLA-I92-11: the projects call is the one Plania really makes, so its refusal says best why (expired, other team).
+  if (second.ok) return withExpiry(provider, second, key, fetch, timeoutMs);
+  const cause = second.cause ?? first.cause ?? null;
+  return cause ? { ...first, cause } : first;
+}
+
+// PLA-I92-11: Vercel says when a token expires only on its own endpoint: one extra call when the key passes, kept in
+// the connection's metadata (Despliegue's card and the brief warn from there, with no call of their own).
+async function withExpiry(provider: ProviderId, t: KeyTest, key: string, fetch: HttpFetch, timeoutMs: number): Promise<KeyTest> {
+  if (provider !== "vercel" || !t.ok || t.expires_at) return t;
+  return { ...t, expires_at: await vercelTokenExpiry(key, fetch, timeoutMs) };
 }
 
 async function probeOnce(provider: ProviderId, probe: Omit<Probe, "fallback">, key: string, fetch: HttpFetch, timeoutMs: number): Promise<KeyTest> {
@@ -101,7 +114,9 @@ async function probeOnce(provider: ProviderId, probe: Omit<Probe, "fallback">, k
     const ok = res.status >= 200 && res.status < 300 && !gqlError && !cfInactive;
     const scopes = provider === "github" ? (res.headers.get("x-oauth-scopes")?.split(",").map((s) => s.trim()).filter(Boolean) ?? null) : null;
     const exp = provider === "github" ? res.headers.get("github-authentication-token-expiration") : provider === "cloudflare" ? ((body as any)?.result?.expires_on ?? null) : null;
-    return { ok, status: res.status, message: ok ? "ok" : reason(body) || (cfInactive ? `status ${(body as any).result.status}` : ""), account: ok ? probe.account(body) : null, scopes, expires_at: exp ? new Date(exp).toISOString() : null };
+    const expires_at = exp ? new Date(exp).toISOString() : null;
+    const cause = ok ? null : refusalCause(res.status, body, expires_at);
+    return { ok, status: res.status, message: ok ? "ok" : reason(body) || (cfInactive ? `status ${(body as any).result.status}` : ""), account: ok ? probe.account(body) : null, scopes, expires_at, ...(cause ? { cause } : {}) };
   } catch (e) {
     return { ok: false, status: null, message: ctl.signal.aborted ? "timeout" : "network", account: null, scopes: null, expires_at: null };
   } finally {

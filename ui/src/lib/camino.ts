@@ -7,6 +7,7 @@ import type { Badge, CaminoRead, ProviderId } from "./camino-types.js";
 import { COMMITS_PAGE_WORDS } from "./camino-commits-words.js";
 import { acceptableId, acceptedNow, acceptFp, detectedWhen, entornosWords, envFocus, missingFromRecord, notLiveYet, recordDisagrees, varsTable } from "./camino-entornos.js";
 import { pruebasWords } from "./camino-pruebas-words.js";
+import { refusalLine } from "./key-refusal.js";
 import { openWarnings } from "./camino-flujos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
@@ -898,7 +899,8 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
   // keys
   for (const [id, m] of Object.entries(c.connections) as [ProviderId, NonNullable<CaminoRead["config"]["connections"][ProviderId]>][]) {
     const name = serviceName(id, language);
-    if (m.test && !m.test.ok) add(`key-failed:${id}`, "bad", "conn", w.f.keyFailed(name), { label: w.fix.connChange, go: "conn" });
+    // PLA-I92-11: the detail says the most likely cause (expired, no access to the team) when the service told it.
+    if (m.test && !m.test.ok) add(`key-failed:${id}`, "bad", "conn", m.test.cause ? [w.f.keyFailed(name)[0], refusalLine(name, m.test.cause, language)] : w.f.keyFailed(name), { label: w.fix.connChange, go: "conn" });
     else if (m.expires_at) {
       const days = Math.ceil((new Date(m.expires_at).getTime() - now.getTime()) / 86_400_000);
       if (days <= 0) add(`key-expired:${id}`, "bad", "conn", w.f.keyExpired(name), { label: w.fix.connChange, go: "conn" });

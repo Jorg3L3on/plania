@@ -3,6 +3,7 @@ import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
 import type { CodigoBody } from "./nuevo-proyecto";
 import type { CaminoRead } from "./camino-types";
+import type { RefusalCause } from "./key-refusal";
 import type { Puesto, SkillCard, SkillDraft, SkillScope } from "./oficio-skills";
 import type { ImportPreview, TrialStarted, TrialView, TrialsRead, UpdateCheck } from "./oficio-trials";
 import type { LessonAction, LessonView, LessonsRead } from "./oficio-lessons";
@@ -321,7 +322,7 @@ export const api = {
   caminoSaveKey: (slug: string, provider: string, value: string, org?: string | null) =>
     request<{ provider: string; meta: unknown }>("PUT", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}`, org ? { value, org } : { value }),
   caminoTestKey: (slug: string, provider: string) =>
-    request<{ provider: string; ok: boolean; status: number | null; message: string; account: string | null; reason?: "org_missing" | "org_choice" }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}/test`, {}),
+    request<{ provider: string; ok: boolean; status: number | null; message: string; account: string | null; reason?: "org_missing" | "org_choice"; cause?: RefusalCause }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/keys/${encodeURIComponent(provider)}/test`, {}),
   caminoApply: (slug: string, input: { version: number; changes: { kind: string; label: string; [k: string]: unknown }[] }) =>
     request<{ results: { index: number; kind: string; dest: string; ok: boolean; error?: string; detail?: Record<string, unknown>; note?: string; pr?: { number: number; url: string } }[]; stopped: { index: number; error?: string; detail?: Record<string, unknown> } | null; applied: number; skipped: number; read: CaminoRead }>(
       "POST",
@@ -337,9 +338,9 @@ export const api = {
   caminoPins: (slug: string, uses: string[]) => request<Record<string, string>>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/pins`, { uses }),
   caminoRerun: (slug: string, id: number) => request<{ rerun: true }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/runs/${id}/rerun`, {}),
   caminoProviderList: (slug: string, provider: string, project?: string) =>
-    request<{ items: { id: string; name: string; url?: string | null; note?: string | null }[]; connected: boolean; refused?: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/providers/${encodeURIComponent(provider)}/list`, project ? { project } : {}),
+    request<{ items: { id: string; name: string; url?: string | null; note?: string | null }[]; connected: boolean; refused?: boolean; cause?: RefusalCause }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/providers/${encodeURIComponent(provider)}/list`, project ? { project } : {}),
   caminoProviderVars: (slug: string, provider: string, project: string, target: string | null) =>
-    request<{ names: string[]; connected: boolean; refused?: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/providers/${encodeURIComponent(provider)}/vars`, { project, target }),
+    request<{ names: string[]; connected: boolean; refused?: boolean; cause?: RefusalCause }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/providers/${encodeURIComponent(provider)}/vars`, { project, target }),
   caminoApprove: (slug: string, path: string, sha256: string) => request<{ approved: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/approve`, { path, sha256 }),
   caminoMigrations: (slug: string, database: string, tool: string) => request<{ ok: boolean; count: number | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/camino/migrations`, { database, tool }),
   caminoDataEvidence: (slug: string, database: string, port: number | null) =>

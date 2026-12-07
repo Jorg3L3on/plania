@@ -6,6 +6,8 @@ import { defineWords, say } from "../words.js";
 const NAMES: Record<string, string> = { github: "GitHub", vercel: "Vercel", netlify: "Netlify", render: "Render", railway: "Railway", fly: "Fly.io", cloudflare: "Cloudflare", neon: "Neon", supabase: "Supabase", planetscale: "PlanetScale" };
 /** PLA-I70-34: a service by its name, never its lowercase id. */
 const nameOf = (id: string): string => NAMES[id] ?? id;
+/** PLA-I92-11: the same name for the brief's key warnings. */
+export const caminoServiceName = nameOf;
 const tidy = (p: string): string => p.replace(/^(\/Users\/[^/]+|\/home\/[^/]+)(?=\/|$)/, "~");
 
 export const CAMINO_SERVER_WORDS = defineWords({
