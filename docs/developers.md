@@ -286,3 +286,69 @@ users are `src/world/simulated.ts` and `src/runner/night/people.ts`, and the pro
   reading is injected: `peopleTick(db, now, {copyUrl, machine})`, `runnerDeps.machine` for admission) and the number on
   the tile; `test/kit-trial.test.ts` covers the replay set's prompt cases and the trial's verdict with fake engines only,
   with `PLANIA_MACHINE_CHECK=0`. A test never starts a real `claude`.
+
+## Runner workers on other machines (PLA-I60-8)
+
+The runner can start runs on a second machine. The worker there has no database connection: admission stays the
+server's one transaction (src/runner/runner.ts `admit` with `opts.remote`), so run locks, caps and the one-active-run
+index hold exactly as they do on one machine. Code: `src/runner/remote.ts` (server), `src/runner/remote-worker.ts`
+(worker), `src/runner/remote-hosting.ts` (which runs may go there), `src/api/runner-remote.ts` (the routes).
+
+1. Apply migration 0096 (runner_workers gets `remote`, `projects`, `token_hash`, `root`, `serving`) **before** the code
+   that reads it: every admission reads those columns, also with no remote worker, and fails without them.
+2. On the server, set `PLANIA_REMOTE_MCP_URL` to the LAN MCP address the other machine reaches (e.g. the LAN HTTPS
+   endpoint, `https://<host>:8443/mcp`). Without it the admit route answers 503 `REMOTE_MCP_URL_MISSING`; plain http
+   (except to localhost) answers 503 `REMOTE_MCP_URL_NOT_HTTPS`, because each launch carries the run's own token. The
+   worker refuses a `PLANIA_SERVER_URL` that is not https for the same reason.
+3. Issue the worker's token (shown once; the server keeps its sha256):
+   `pnpm worker:token mini:main --machine mini.local --project tienda [--project …] [--capacity 2]`.
+   `pnpm worker:token mini:main --revoke` takes it back.
+4. On the other machine, with this repo checked out and the hosted projects cloned:
+   `PLANIA_SERVER_URL=https://<host>:8443 PLANIA_WORKER_ID=mini:main PLANIA_WORKER_TOKEN=plw_… PLANIA_WORKER_REPOS=tienda=/path/to/tienda pnpm worker`.
+   Optional: `PLANIA_WORKER_MAX_RUNS` (default 2), `PLANIA_WORKTREES_ROOT` (default `~/plania-worktrees`), `CLAUDE_CODE_BIN`.
+
+The routes, each behind the worker's own token (`Authorization: Bearer plw_…`; no other token opens them):
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /api/runner/admit` | `worker, capacity, projects, free_mb, free_disk_gb, root, home` | `launches` (copy to make, run files, command, args, the run's own token) and `ended` |
+| `POST /api/runner/heartbeat` | `worker, live: [{run_id, pid, log_path}]` | `stop` (asked from the screen), `gone` (reaped here) |
+| `POST /api/runner/finish` | `worker, run_id, exit, log` or `worker, run_id, failed` | `finished`; a second call writes nothing |
+
+While the worker is fresh (seen in the last 2 minutes) the runs of its projects that can run there are its own, and this
+server's admission leaves them queued. Runs that need this machine stay here: QA, sketches, skill trials, simulated
+users, sealed runs, delivery questions and logo marks. A remote run carries Plania's MCP only (no seat connections,
+whose keys stay here), and a build there uses that machine's own env files and database (no Taller copy database, no
+test variables, no heavy-work queue). A worker that stops calling loses its runs as `worker lost` after its leases run
+out, and its projects come back to this server.
+
+What the worker serves, and its limits:
+
+- It serves the projects it names in each admit (`PLANIA_WORKER_REPOS`) that its token allows (`serving`). A project the
+  token allows but the worker has no copy of stays this server's. The capacity is the one set with the token; the worker
+  can ask for fewer runs, never more.
+- Memory is read the way the server reads its own (`availableMemoryMb`). Leases are renewed on a 30-second timer, also
+  for an admitted run whose copy is still being made, and after `stop()` until every live run has finished. A finish the
+  server did not take (network error, 5xx) is sent again with backoff.
+- Run files travel inside the launch: text with two marks the worker fills (`{{PLANIA_RUN_TMP}}`, its temp folder, and
+  `{{PLANIA_ROOT}}`, its own Plania checkout, where the hook scripts live), anything else as base64. Files over 2 MB
+  are left out. Images attached to a ticket are not sent: a remote run reads them only if the same path exists there.
+- Hook scripts run with that machine's `node` and `gitleaks`: install them there as on the server.
+- Only an admit marks the worker as seen. A worker whose admits fail, or that was stopped and is only finishing its
+  last runs, goes stale after 2 minutes and its projects' runs come back to this server.
+- The company and project switches and deleting a project reach remote runs through `stop_requested`; the worker's
+  next heartbeat stops them, and a stop asked while a run's copy is made means it never starts. Deleting a project
+  waits for their end.
+- A worker restart does not reattach runs it had started: their processes keep going but nobody heartbeats them, and
+  they end as worker lost on the server, which also revokes their MCP token. A revoked worker token (401 on the
+  heartbeat) stops every run the worker has.
+- The worker's log path is never stored here: at finish the server keeps its own copy of the stream in its run log
+  folder, which the screen reads (the Preguntar trail).
+- A session is resumed only on the machine that has it: a remote run's session is recorded as `<worker>:<folder>`.
+- What a remote run does not get, by design: a Taller build uses that machine's own env files and database (no
+  `_taller` copy database, no test variables, no heavy-work queue), so point that machine's env files at a
+  development database. The finish checks that read the run's git copy (a kit pack left in the diff, a product
+  owner's uncommitted code handed to Taller) do not run, because the copy is not on this machine.
+
+Tests: `test/i60-remote.test.ts`; the load test (`PLANIA_LOAD=1 … test/runner-load.test.ts`) runs one remote-mode
+worker next to four local admitters.

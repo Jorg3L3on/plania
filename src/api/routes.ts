@@ -58,6 +58,7 @@ import { guiaRoutes } from "./guia.js";
 import { markQuietHome, onboardingRoutes, quietHomeSlug } from "./onboarding.js";
 import { offeredFolders } from "../folders.js";
 import { helpReportRoutes } from "./help-report.js";
+import { runnerRemoteRoutes } from "./runner-remote.js";
 import { releaseRoutes } from "./release.js";
 import { limitsRoutes } from "./limits.js";
 import { selfMigrationRoutes } from "./self-migrations.js";
@@ -236,6 +237,9 @@ api.route("/company", companyRoutes);
 api.route("/screen", screenRoutes);
 // PLA-I32-3: the threads, the same way (src/api/threads.ts).
 api.route("/threads", threadRoutes);
+
+// PLA-I60-8: runner workers on other machines, their own token only (src/api/runner-remote.ts), before the session check.
+api.route("/runner", runnerRemoteRoutes);
 
 // PLA-I2-10: the install's language (src/language.ts). Read without a session: the login and first-start screens
 // speak it too, and it says nothing private.

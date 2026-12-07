@@ -41,8 +41,8 @@ const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "008
 // PLA-I86-5 deliberations): each new El resto migration is added here, so the fixture's main still has exactly these
 // pending.
 const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_night_missions.sql", "0090_sketches.sql", "0091_owner_screen.sql", "0092_deliberations.sql", "0093_simulated_users.sql"];
-// Migrations added after Plania 2 (PLA-264's warning window, PLA-I87-1's request-id index): pending on main's data too.
-const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql"];
+// Migrations added after Plania 2 (PLA-264's warning window, PLA-I87-1's request-id index, PLA-I60-8's remote workers): pending on main's data too.
+const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql"];
 const PENDING = [...MUNDO, ...RESTO, ...LATER].sort();
 // PLA-I86-9: El resto's tables (Plania 2 D), empty on main's data until its parts write.
 const RESTO_TABLES = ["level_landings", "night_missions", "sketch_rounds", "sketches", "what_happens", "deliberations", "deliberation_runs", "simulated_users", "simulated_user_results"];

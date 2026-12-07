@@ -5,6 +5,7 @@ import { releasesByBranch } from "../jobs/deploy-truth.js";
 import { and, desc, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import type { Db } from "../db/client.js";
+import type { Q } from "../mcp/tx.js";
 import { camino, caminoHistory, envStates, events, projects, pullRequests, tasks, type CaminoDest, type Project } from "../db/schema.js";
 import { githubToken } from "../jobs/github.js";
 import { startBranchOf } from "../runner/start-branch.js";
@@ -80,13 +81,14 @@ export async function githubFor(p: Project, deps: CaminoDeps = caminoDeps): Prom
 }
 
 /** The project's stored config ({} until the owner saves something), its version and its last discovery. */
-export async function caminoRow(db: Db, projectId: string) {
+export async function caminoRow(db: Db | Q, projectId: string) {
   const [row] = await db.select().from(camino).where(eq(camino.projectId, projectId)).limit(1);
   return row ?? { projectId, config: {} as CaminoConfig, version: 0, discovery: null, checkedAt: null, updatedAt: null };
 }
 
 /** PLA-I70-6: the work-branch pattern the runner names branches by: the owner's, else the neutral default. */
-export async function workPatternOf(db: Db, projectId: string): Promise<string> {
+// A transaction may pass itself (the runner's admission reads it while it holds the admission lock).
+export async function workPatternOf(db: Db | Q, projectId: string): Promise<string> {
   const row = await caminoRow(db, projectId);
   return row.config.branches?.work_pattern?.trim() || RUNNER_WORK_PATTERN;
 }
