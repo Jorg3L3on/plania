@@ -104,6 +104,9 @@ export class StreamReader {
   // event lists as permission denials. The run log is the record of what an agent did with a connection, never its own
   // account of it.
   private mcpCalls = new Map<string, { server: string; tool: string; outcome: "pending" | "ok" | "failed" | "blocked" }>();
+  // PLA-301: what the CLI's init event said of the plan server's connection ("connected", "failed", "pending"…), null
+  // when the stream never showed it.
+  planServer: string | null = null;
   private denied = new Set<string>();
   private buffer = "";
   private messages = new Map<string, { input: number; output: number; cacheRead: number; cacheCreate: number }>();
@@ -136,6 +139,14 @@ export class StreamReader {
     return out;
   }
 
+  /** PLA-301: the run never reached the plan server: its init said the connection was not up and no plania call was
+   *  answered. Such a run did nothing on the plan; it is a lost wake, not the worker's turn. */
+  planUnreachable(): boolean {
+    if (this.planServer == null || this.planServer === "connected") return false;
+    for (const c of this.mcpCalls.values()) if (c.server === "plania" && c.outcome === "ok") return false;
+    return true;
+  }
+
   // Live counts while the run goes: one turn per assistant message, its latest usage.
   get liveTurns(): number {
     return this.messages.size;
@@ -163,6 +174,11 @@ export class StreamReader {
     }
     const sid = str(event.session_id);
     if (sid) this.sessionId = sid;
+    if (event.type === "system" && event.subtype === "init" && Array.isArray(event.mcp_servers)) {
+      const plan = (event.mcp_servers as { name?: unknown; status?: unknown }[]).find((m) => m?.name === "plania");
+      if (plan) this.planServer = typeof plan.status === "string" ? plan.status : "unknown";
+      return;
+    }
     if (event.type === "rate_limit_event") {
       const reading = parseRateLimit(event);
       if (reading) {

@@ -30,6 +30,8 @@ export const PASO_FICHA_WORDS = defineWords({
     worksSince: (who: string, ago: string) => `${who} lo trabaja; empezó ${ago}.`,
     youDelivery: "Su entrega te espera: mírala y apruébala o devuélvela.",
     youDecide: "Espera tu decisión.",
+    // PLA-301: a step of an initiative nobody started yet; no agent takes it until the owner does.
+    planWaits: "La iniciativa espera tu arranque: nadie toma este paso hasta que la empieces.",
     // PLA-297: the server's own reason for that stage (src/api/etapa.ts ETAPA_WORDS.needsDecision): never said twice.
     serverDecide: "Necesita tu decisión.",
     blocked: "Está bloqueado.",
@@ -66,6 +68,7 @@ export const PASO_FICHA_WORDS = defineWords({
     worksSince: (who: string, ago: string) => `${who} works on it; it started ${ago}.`,
     youDelivery: "Its delivery waits for you: look at it and approve it or send it back.",
     youDecide: "It waits for your decision.",
+    planWaits: "The initiative waits for your go: nobody takes this step until you start it.",
     serverDecide: "Needs your decision.",
     blocked: "It is blocked.",
     noOwner: "Nobody holds it and it does not move.",

@@ -155,6 +155,7 @@ import { languageLine } from "./owner-language.js";
 import { storedRunnerToken } from "../install-state.js";
 import { defineWords, say } from "../words.js";
 import { ST } from "../state/status.js";
+import { PLAN_UNREACHABLE } from "./loop/model.js";
 
 // PLA-I2-10: the stop reason the owner reads when they stop a run, in the install's language; the Spanish is unchanged.
 export const RUNNER_WORDS = defineWords({
@@ -2149,6 +2150,15 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     summary = stopped ? `stopped: ${stopped} (no result)` : "fail: no result";
   }
   if (exit.timedOut && status !== "ok") summary = `${summary} after timeout`.slice(0, 500);
+  // PLA-301: a run whose plan server never came up (the server restarted under it) did nothing on the plan. It ends as a
+  // lost wake (stop reason plan_unreachable, one of the loop's CRASH_STOPS): the loop queues the step again after a
+  // pause instead of counting this run as the worker's turn and handing the step to the owner.
+  let stopReason = input.stopReason;
+  if (status !== "stopped" && run.lane !== "consulta" && reader.planUnreachable()) {
+    status = "fail";
+    summary = `fail: plan server unreachable (${reader.planServer ?? "unknown"}, ${turns} turns)`;
+    stopReason = PLAN_UNREACHABLE;
+  }
 
   // PLA-I46-12: a skill pack never reaches the app repo. One in the branch diff (or staged) fails the run.
   const consultaRun = run.lane === "consulta";
@@ -2176,7 +2186,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
       tokensTotal: totalOf(tokens),
       usageKnown,
       exitCode: exit.code,
-      stopReason: input.stopReason,
+      stopReason,
       // AUDIT-2 / AUDIT-7: the skills the stream showed it using, and how much context its last turn carried.
       skillsUsed: [...reader.skillsUsed].sort().slice(0, 40),
       contextTokens: reader.contextTokens,

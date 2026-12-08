@@ -21,7 +21,9 @@ export const OUTSIDE_LIMIT_MIN = { ci: 30, photos: 20, review: 30, merge: 15, de
 
 export type QueueReason = "run_queued" | "agent_busy" | "waits_step" | "qa_queued";
 // publish (PLA-207): a merged step of a project that releases by branch waits for the owner's Publicar.
-export type OwnerCard = "question" | "delivery" | "own_step" | "action" | "postponed" | "backlog" | "blocked" | "paused" | "publish";
+// plan_not_started (PLA-301): a Ready step of an initiative that has not started (src/state/started.ts): the loop wants
+// no run on it until the owner's go («Empezar» on the initiative, or «Constrúyelo» on its idea).
+export type OwnerCard = "question" | "delivery" | "own_step" | "action" | "postponed" | "backlog" | "blocked" | "paused" | "publish" | "plan_not_started";
 export type OutsideOn = keyof typeof OUTSIDE_LIMIT_MIN | "time";
 export type NobodyWhy = "not_woken" | "held_by_ended_run" | "lease_lapsed" | "sent_back" | "ci_red" | "overdue" | "deploy_failed" | "handed_back";
 // What one heal does: wake the agent that works the step (after releasing a hold an ended run left), or nothing
@@ -61,6 +63,8 @@ export type TurnInput = {
   personOwned: boolean;
   // Ready, unblocked, not On hold, not a person's, no live lease (src/state/workable.ts).
   workable: boolean;
+  // PLA-301: a step of an initiative that has not started (src/state/started.ts).
+  planNotStarted?: boolean;
   // The first unfinished ticket it waits on.
   waitsOnStep: string | null;
   // PLA-I87-14: for an owner's request in review with no PR, the first open step it was split into.
@@ -71,8 +75,8 @@ export type TurnInput = {
   etapa: string | null;
   qa: string | null;
   ci: string | null;
-  // The agent that works it (its owner agent, else Taller or the PO by work type), and whether that agent runs
-  // something else now.
+  // The agent that works it (its owner agent, else Taller or the PO by work type), and whether that agent is full: as
+  // many live runs as its seat may run at once (PLA-301: one live run of a seat that runs six is not busy).
   worker: string | null;
   workerBusy: boolean;
   // PLA-170: the production build that carries this step's merge failed; fix: the Taller step asked for it, if any.
@@ -121,6 +125,8 @@ export function turnOf(f: TurnInput, now: Date): TurnOrNobody | null {
       if (f.personOwned) return { turn: "owner", card: "own_step", detail: null };
       const t = typed() ?? waitsStep();
       if (t) return t;
+      // PLA-301: the loop wants no run here until the owner starts the initiative; nothing else can move it.
+      if (f.planNotStarted) return { turn: "owner", card: "plan_not_started", detail: null };
       if (f.handedBack) return { turn: "nobody", why: "handed_back", heal: { kind: "none" }, agent: f.handedBack.agent, detail: f.handedBack.text };
       if (f.etapa === "devuelto") return f.workerBusy ? { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null } : nobody("sent_back", wake("sent back, nobody took it"));
       if (f.workerBusy) return { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null };

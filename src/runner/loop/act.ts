@@ -107,10 +107,28 @@ export function reasonOf(want: Want, state: LoopState): string {
   }
 }
 
-// The slot's runs crashed CRASH_RETRIES times since the want began.
-function crashedOut(state: LoopState, want: Want): boolean {
+// The slot's runs that crashed (or never reached the plan server) since the want began.
+const crashesOf = (state: LoopState, want: Want): number => {
   const wk = workKeyOfWant(want.taskKey);
-  return state.runs.filter((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since && r.status === "fail" && CRASH_STOPS.has(r.stopReason ?? "")).length >= CRASH_RETRIES;
+  return state.runs.filter((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since && r.status === "fail" && CRASH_STOPS.has(r.stopReason ?? "")).length;
+};
+// The slot's runs crashed CRASH_RETRIES times since the want began.
+const crashedOut = (state: LoopState, want: Want): boolean => crashesOf(state, want) >= CRASH_RETRIES;
+
+// PLA-301: a retry after a crash waits CRASH_BACKOFF_MS, doubled for each crash before it, so a run lost to a server
+// restart starts again once the server is back instead of failing the same way at once.
+export const CRASH_BACKOFF_MS = 60_000;
+export function retryNotBefore(state: LoopState, want: Want, now: number): number | undefined {
+  const n = crashesOf(state, want);
+  if (n === 0) return want.notBefore;
+  return Math.max(want.notBefore ?? 0, now + CRASH_BACKOFF_MS * 2 ** (n - 1));
+}
+
+// PLA-301: whether the loop takes care of this step: some run is wanted on it (by any rule) and the slot did not crash
+// out. The turn watchdog (src/jobs/turns.ts) says «the loop queues it» only when this is true; otherwise the step is
+// nobody's and the owner gets the card at once.
+export function loopTakesCare(state: LoopState, projectId: string, taskKey: string): boolean {
+  return desired(state).some((w) => w.projectId === projectId && w.taskKey === taskKey && !crashedOut(state, w));
 }
 
 const READY_RULES = new Set<RuleId>(["ready-taller", "ready-owner", "po-scoped-code"]);
@@ -210,7 +228,7 @@ export async function loopPass(db: Db, now: Date, opts: { env?: NodeJS.ProcessEn
     const changes = new Map<string, PlaniaEvent>();
     for (const want of missing.slice(0, MAX_PER_PASS)) {
       if (crashedOut(state, want)) continue;
-      const q = await queueWant(db, state, want, opts.source ?? "admission");
+      const q = await queueWant(db, state, { ...want, notBefore: retryNotBefore(state, want, now.getTime()) }, opts.source ?? "admission");
       if (!q) continue;
       queued.push(q);
       const slug = state.projects.find((p) => p.id === want.projectId)?.slug ?? "";

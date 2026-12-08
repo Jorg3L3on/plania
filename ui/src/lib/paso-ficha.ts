@@ -62,8 +62,10 @@ const SAYS_DECIDE = new Set([PASO_FICHA_WORDS.es.serverDecide, PASO_FICHA_WORDS.
 
 /** «Ahora»: one label and one sentence on where the step stands and whose turn it is. waiting: the sentence of what
  *  waits on the owner on this step (lib/aqui.ts waitLine), the same one the initiative's bar points to. */
-export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: boolean; now: number; waiting?: string | null }, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
+export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: boolean; now: number; waiting?: string | null; planWaits?: boolean }, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
   const w = words(PASO_FICHA_WORDS, language);
+  // PLA-301: its initiative waits for the owner's go: the owner's turn, whatever the board's «Lista» says.
+  if (opts.planWaits && opts.status !== "Won't do") return { tone: "you", label: w.label.you, text: w.planWaits, detail: "" };
   const tone = toneOf(e, opts.status);
   const label = w.label[tone];
   if (opts.status === "Won't do") return { tone, label, text: w.dropped, detail: "" };

@@ -41,7 +41,7 @@ export const ETAPAS_WORDS = defineWords({
     of: (done: number, total: number) => `${done} de ${total}`,
     noInitiative: "sin iniciativa",
     onHold: "en pausa",
-    acts: { primero: "Hacer primero", detener: "Detener", aceptar: "Aprobar", quitar: "Quitar" } as Record<CardAct["kind"], string>,
+    acts: { primero: "Hacer primero", detener: "Detener", aceptar: "Aprobar", quitar: "Quitar", empezar: "Empezar la iniciativa" } as Record<CardAct["kind"], string>,
   },
   en: {
     stations: {
@@ -66,7 +66,7 @@ export const ETAPAS_WORDS = defineWords({
     of: (done: number, total: number) => `${done} of ${total}`,
     noInitiative: "no initiative",
     onHold: "on hold",
-    acts: { primero: "Do first", detener: "Stop", aceptar: "Approve", quitar: "Remove" },
+    acts: { primero: "Do first", detener: "Stop", aceptar: "Approve", quitar: "Remove", empezar: "Start the initiative" },
   },
 });
 
@@ -321,13 +321,14 @@ export function deliveryFor(key: string, decisions: Decision[]): Decision | null
 // The run working on this ticket now, from the seats (the only read that carries a run id).
 export const runOn = (key: string, team: OrgMember[]): string | null => team.find((m) => m.state === "running" && m.now?.ticket === key)?.now?.run_id ?? null;
 
-export type CardAct = { kind: "primero"; key: string } | { kind: "detener"; runId: string } | { kind: "aceptar"; decision: Decision; action: "fusionar" | "aceptar" } | { kind: "quitar"; key: string };
+// empezar (PLA-301): key is the initiative's, which waits for the owner's go before any of its steps runs.
+export type CardAct = { kind: "primero"; key: string } | { kind: "detener"; runId: string } | { kind: "aceptar"; decision: Decision; action: "fusionar" | "aceptar" } | { kind: "quitar"; key: string } | { kind: "empezar"; key: string };
 export const ACT_LABEL: Record<CardAct["kind"], string> = ETAPAS_WORDS.es.acts;
 // PLA-42: a delivery's Aprobar names its effect and the delivery (lib/evidencia.ts acceptWords).
 export const actLabel = (a: CardAct, language: Language = getLanguage()) => (a.kind === "aceptar" ? acceptWords(a.decision, {}, language).label : words(ETAPAS_WORDS, language).acts[a.kind]);
 export const actAria = (a: CardAct, title: string, language: Language = getLanguage()) =>
   a.kind === "aceptar" ? acceptWords({ ...a.decision, title: a.decision.title || title }, {}, language).aria : `${words(ETAPAS_WORDS, language).acts[a.kind]}: ${title}`;
-export const actBusyKey = (a: CardAct) => (a.kind === "primero" ? `next-${a.key}` : a.kind === "quitar" ? `cancel-${a.key}` : a.kind === "detener" ? a.runId : `accept-${a.decision.id}`);
+export const actBusyKey = (a: CardAct) => (a.kind === "primero" ? `next-${a.key}` : a.kind === "quitar" ? `cancel-${a.key}` : a.kind === "empezar" ? `empezar-${a.key}` : a.kind === "detener" ? a.runId : `accept-${a.decision.id}`);
 
 // Detener on a ticket a run works on; Aceptar on a delivery that waits; Hacer primero on a ticket ready to start
 // (it moves to the front of the runner's order); Quitar on the owner's own open order.
@@ -340,9 +341,16 @@ export function cardActs(t: ProjectTicket, ctx: { team: OrgMember[]; decisions: 
     const action = d?.actions.find((a): a is "fusionar" | "aceptar" => a === "fusionar" || a === "aceptar");
     if (d && action) acts.push({ kind: "aceptar", decision: d, action });
   }
-  if (t.etapa.etapa === "lista" && ctx.nextFirst !== t.key) acts.push({ kind: "primero", key: t.key });
+  // PLA-301: a step of an initiative that waits for the owner's go: «Hacer primero» moves nothing; «Empezar» does.
+  const waitsGo = planWaits(t);
+  if (waitsGo) acts.push({ kind: "empezar", key: waitsGo });
+  else if (t.etapa.etapa === "lista" && ctx.nextFirst !== t.key) acts.push({ kind: "primero", key: t.key });
   const order = ctx.orders?.find((o) => o.key === t.key);
   if (order && OPEN_ORDER.has(order.state) && order.stage !== "cancelada") acts.push({ kind: "quitar", key: t.key });
   return acts;
 }
 export const OPEN_ORDER = new Set(["enviada", "entendida", "sin_tomar"]);
+
+/** PLA-301: the initiative a step waits on for the owner's go (its turn is plan_not_started), else null. */
+export const planWaits = (t: Pick<ProjectTicket, "turn" | "parent_key">): string | null =>
+  t.turn?.turn === "owner" && t.turn.card === "plan_not_started" && t.parent_key ? t.parent_key : null;

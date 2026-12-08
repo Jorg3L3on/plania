@@ -13,6 +13,7 @@ import { DISMISSED_ANSWER } from "../../mcp/questions.js";
 import { LEGACY, OWNER } from "../../owner.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
+import { parentsOf } from "../../state/started.js";
 import { crewOf, functionDefs, functionOf } from "../functions.js";
 import { roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
@@ -138,18 +139,8 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const inReviewIds = ticketRows.filter((t) => t.status === ST.inReview).map((t) => t.id);
   const parentIds = [...new Set(ticketRows.map((t) => t.parent_id).filter((x): x is string => !!x))];
 
-  // 7. Parents, and whether each was built from an idea the owner said «Constrúyelo» to (PLA-164).
-  const parentRows = parentIds.length
-    ? (
-        await q.execute<{ id: string; key: string; status: string; built_by_owner: boolean }>(sql`
-          select par.id, par.key, par.status, exists (
-            select 1 from tasks i join events e on e.task_id = i.id and e.type = 'pedido.construir'
-            where i.project_id = par.project_id and i.kind = 'idea' and i.promoted_to = par.key
-          ) as built_by_owner
-          from tasks par where par.id in (${ids(parentIds)})`)
-      ).rows
-    : [];
-  const parents = new Map(parentRows.map((p) => [p.id, p]));
+  // 7. Parents, and whether each started (PLA-164's «Constrúyelo», PLA-301's one rule: src/state/started.ts).
+  const parents = await parentsOf(q, parentIds);
 
   // 8. Ready tickets' blockers, and each blocker's status moves, newest first (PR #20: when it began to hold).
   const blockerRows = readyIds.length
@@ -246,7 +237,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       leaseLive,
       personOwned: !t.not_person_owned,
       parentHeld: !t.parent_not_on_hold,
-      parentStarted: parent ? parent.status === ST.active || (parent.status !== ST.onHold && !!parent.built_by_owner) : null,
+      parentStarted: parent ? parent.started : null,
       statusAt: ms(t.status_changed_at ?? t.created_at)!,
       unblockedAt: t.status === ST.ready ? (unblockedAtOf.get(t.id) ?? null) : null,
       handedBackBy: t.status === ST.ready ? (handedBackOf.get(t.id) ?? null) : null,

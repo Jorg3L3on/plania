@@ -467,6 +467,8 @@ export const api = {
   setProjectOptions: (slug: string, input: { plan_approval?: boolean; preview_url?: string | null; auto_accept?: boolean; auto_accept_invisible?: boolean }) =>
     request<{ plan_approval: boolean; preview_url: string | null }>("PUT", `/company/projects/${encodeURIComponent(slug)}/options`, input),
   stopRun: (id: string) => request<{ stopped: true; ticket: string | null }>("POST", `/company/runs/${encodeURIComponent(id)}/stop`),
+  // PLA-301: «Empezar», the owner's go on an initiative that has not started (src/api/company-empezar.ts).
+  empezar: (slug: string, key: string) => request<{ key: string; status: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/iniciativas/${encodeURIComponent(key)}/empezar`),
   // PLA-201: «Entregar así» (src/api/entrega-rota.ts).
   entregar: (slug: string, key: string) => request<{ delivered: true; key: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/entregar`),
   resumeRun: (id: string) => request<{ woke: boolean; reason: string; ticket: string | null }>("POST", `/company/runs/${encodeURIComponent(id)}/resume`),

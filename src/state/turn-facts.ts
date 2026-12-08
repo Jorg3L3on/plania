@@ -14,6 +14,8 @@ import { CLOSED, ST, SETTLED, sqlNotIn } from "./status.js";
 import { orderSteps } from "../mcp/order-steps.js";
 import { turnOf, type TurnInput, type TurnOrNobody } from "./turn.js";
 import { notPersonOwned, parentNotOnHold, workable } from "./workable.js";
+import { parentsOf } from "./started.js";
+import { seatCapIn } from "../runner/admission.js";
 
 const TALLER_WORK = new Set(["code", "bug", "debt", "ops"]);
 export const LIVE_RUN = ["starting", "running"] as const;
@@ -39,6 +41,7 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       workType: tasks.workType,
       origin: tasks.origin,
       prUrl: tasks.prUrl,
+      parentId: tasks.parentId,
       workable: sql<boolean>`${workable}`,
       onHold: sql<boolean>`not ${parentNotOnHold}`,
       personOwned: sql<boolean>`not ${notPersonOwned}`,
@@ -55,7 +58,12 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
     .where(and(eq(agentRuns.projectId, p.id), inArray(agentRuns.status, ["queued", ...LIVE_RUN])));
   // Agents busy anywhere (a teammate shared across projects runs one thing at a time), and the sessions live runs write as.
   const busyRows = await db.select({ id: agentRuns.id, agentId: agentRuns.agentId }).from(agentRuns).where(inArray(agentRuns.status, [...LIVE_RUN]));
-  const busy = new Set(busyRows.map((r) => r.agentId));
+  // PLA-301: live runs per agent; the agent is busy only once they fill its seat (seatCapIn, the cap admission applies).
+  const liveOf = new Map<string, number>();
+  for (const r of busyRows) liveOf.set(r.agentId, (liveOf.get(r.agentId) ?? 0) + 1);
+  const full = (a: Agent) => (liveOf.get(a.id) ?? 0) >= seatCapIn({ maxParallel: a.maxParallel, projectId: a.projectId, role: roleOf(a) ?? "" }, p.settings);
+  // PLA-301: whether each Ready step's initiative started (the loop's own rule).
+  const parentFacts = await parentsOf(db, [...new Set(rows.filter((r) => r.status === ST.ready && r.parentId).map((r) => r.parentId!))]);
   const liveSessions = new Set(busyRows.flatMap((r) => sessionsOf(r.id)));
   const asked = new Set(
     (await db.select({ taskId: questions.taskId }).from(questions).where(and(eq(questions.projectId, p.id), isNull(questions.answeredAt), inArray(questions.taskId, ids)))).map((q) => q.taskId),
@@ -189,7 +197,8 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       qa: b?.etapa.qa ?? null,
       ci: b?.etapa.ci ?? null,
       worker: worker?.slug ?? null,
-      workerBusy: !!worker && busy.has(worker.id),
+      workerBusy: !!worker && full(worker),
+      planNotStarted: t.status === ST.ready && !!t.parentId && parentFacts.get(t.parentId)?.started === false,
       deployFailed: failedOf.get(t.id) ?? null,
       handedBack: worker && handedBack.get(t.key)?.agent === worker.slug ? handedBack.get(t.key)! : null,
       release,

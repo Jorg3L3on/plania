@@ -61,7 +61,7 @@ export function createRefresher(invalidate: (key: QueryKey) => void, ms = REFRES
 
 // ---- PLA-I82-20: what an owner's action reads again
 
-export type OwnerAction = "motores" | "a-lista" | "aceptar" | "publicar";
+export type OwnerAction = "motores" | "a-lista" | "aceptar" | "publicar" | "empezar";
 
 /** The queries the open view reads after one of the owner's actions; each is refreshed right away (not throttled). */
 export function afterAction(action: OwnerAction, slug: string, key?: string): QueryKey[] {
@@ -73,6 +73,9 @@ export function afterAction(action: OwnerAction, slug: string, key?: string): Qu
     // The step's card, the list and the Panel all said «Está en Backlog» until a reload.
     case "a-lista":
       return [...base, ...(key ? [["task", slug, key] as QueryKey, ["idea", slug] as QueryKey] : [["task", slug] as QueryKey])];
+    // PLA-301: the initiative started: its steps' turns change everywhere they show.
+    case "empezar":
+      return [...base, ["task", slug], ["idea", slug], ["panel-pulso", slug]];
     // An accepted delivery leaves Te toca, the step moves on, the Panel's counts change.
     case "aceptar":
       return [...base, ["inbox"], ["digest"], ["task", slug], ["idea", slug], ["thread"], ["panel-pulso", slug]];
