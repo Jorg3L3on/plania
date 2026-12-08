@@ -1,15 +1,28 @@
-// PLA-I94-4: the pages of the initiative's stops (Buzón … Lista, Construcción, Publicado). Stub until the ticket is built.
-import { words } from "@/lib/i18n";
-import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
+// PLA-I94-4 (PLA-IDEA44, canvas pass 2): the pages of the initiative's stops. The idea's six (Buzón, Entendido,
+// Investigación, Diseño, Plan, Lista: ficha-paradas-idea.tsx) and the initiative's two (Construcción, Publicado:
+// ficha-paradas-obra.tsx). Each starts with the page head (who, when, how long, a link to the stop's doc) and fits
+// 1440×800 and 1280×720 without a scroll: the data and the density are lib/ficha-paradas.ts.
 import type { FichaPageProps } from "./ficha-page";
+import { BuzonPage, DisenoPage, EntendidoPage, InvestigacionPage, ListaPage, PlanPage } from "./ficha-paradas-idea";
+import { ObraPage, PublicadoPage } from "./ficha-paradas-obra";
 
-export const ParadaPage = ({ page, riel, head, legacy }: FichaPageProps) => {
-  const r = words(FICHA_RIEL_WORDS);
-  const it = page === "construccion" ? null : page === "publicado" ? riel.publicado : riel.camino.find((c) => c.id === page);
-  return (
-    <>
-      {head(r.titles[page as keyof typeof r.titles], { chip: it && it.icon !== "done" ? { tone: it.icon, text: it.meta ?? "" } : null })}
-      <div className="fi-scroll">{legacy.delivery}</div>
-    </>
-  );
+export const ParadaPage = (props: FichaPageProps) => {
+  switch (props.page) {
+    case "buzon":
+      return <BuzonPage {...props} />;
+    case "entendido":
+      return <EntendidoPage {...props} />;
+    case "investigacion":
+      return <InvestigacionPage {...props} />;
+    case "diseno":
+      return <DisenoPage {...props} />;
+    case "plan":
+      return <PlanPage {...props} />;
+    case "lista":
+      return <ListaPage {...props} />;
+    case "construccion":
+      return <ObraPage {...props} />;
+    default:
+      return <PublicadoPage {...props} />;
+  }
 };
