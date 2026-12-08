@@ -41,6 +41,7 @@ import { crewOf, firstPage, neighbours, pasoKey, rielOf, type PageId } from "@/l
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
 import type { FichaPageProps, PageHint } from "./ficha-page";
+import { pageFromSearch } from "@/lib/ficha-paso";
 import { ResumenPage } from "./ficha-resumen";
 import { Tiempo } from "./ficha-tiempo";
 import { ParadaPage } from "./ficha-paradas";
@@ -117,7 +118,7 @@ export const previewOf = (w: number | null, h: number | null, boxW: number, boxH
   if (fh / fw > (boxH / boxW) * 2) return { size: { width: boxW, height: Math.round((boxW * fh) / fw) }, tall: true };
   return { size: fitIn(w, h, boxW, boxH), tall: false };
 };
-const initialUi = (d: IdeaDetail): Ui => ({ page: firstPage(), sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false, decided: false });
+const initialUi = (d: IdeaDetail, page: PageId | null = null): Ui => ({ page: page ?? firstPage(), sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false, decided: false });
 export type FichaLinks = { doc: (id: string) => string; paso: (key: string) => string; entrega: (d: Decision) => string; pedir: string };
 
 // ---- the stops as tabs over the current
@@ -1238,24 +1239,29 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   }, [d, k]);
   const slow = slowLine(d?.load, { waitedMs: d ? 0 : waited, now });
   const slowRow = slow && (
-    <p className="cor-cap" role="status" data-maquina-lenta>
+    <p className="cor-cap fi-slow" role="status" data-maquina-lenta>
       <b>{slow.label}</b>: {slow.text}
     </p>
   );
   const here = useLocation();
   const [state, setUi] = useState<Ui | null>(null);
   // The first read decides where it opens; from then on the owner's clicks do.
-  const ui = state ?? (d ? initialUi(d) : null);
-  const set = (x: Partial<Ui>) => setUi((u) => (u ? { ...u, ...x } : d ? { ...initialUi(d), ...x } : u));
+  // PLA-I94-5: an old step link lands on that step's page (…&parte=paso:<key>).
+  const ui = state ?? (d ? initialUi(d, pageFromSearch(here.search)) : null);
+  const set = (x: Partial<Ui>) => setUi((u) => (u ? { ...u, ...x } : d ? { ...initialUi(d, pageFromSearch(here.search)), ...x } : u));
   const told = useRef(new Set<string>());
   // When the PO creates the initiative while it is open, the ficha moves to Construcción.
   const builtKey = d?.built?.key ?? null;
-  const prevBuilt = useRef<string | null>(builtKey);
+  // PLA-I94-5: undefined until the first read, so that read arriving is not taken for the initiative being created
+  // (it would throw away the page an old step link asked for).
+  const prevBuilt = useRef<string | null | undefined>(d ? builtKey : undefined);
+  const loaded = !!d;
   useEffect(() => {
-    if (builtKey && !prevBuilt.current) set({ page: "resumen", sel: "construccion", sub: "entrega" });
+    if (!loaded) return;
+    if (builtKey && prevBuilt.current === null) set({ page: "resumen", sel: "construccion", sub: "entrega" });
     prevBuilt.current = builtKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [builtKey]);
+  }, [builtKey, loaded]);
   // A sent answer or note shows on the next read: clear what was typed then.
   const [trailN, setTrailN] = useState(0);
   useEffect(() => {
@@ -1399,7 +1405,11 @@ const IniciativaFicha = ({ p, d, m, ui, set, acts, decisions, links, now, timeZo
   const b = d.built!;
   const compact = useCompact();
   useEscCloses(onClose);
-  const riel = rielOf(d, (iso) => dayHm(iso, now, timeZone));
+  // The rail writes today's times bare (02:24), as the design does; other days keep their day.
+  const riel = rielOf(d, (iso) => {
+    const at = dayHm(iso, now, timeZone);
+    return at === say().today(hm(iso, timeZone)) ? hm(iso, timeZone) : at;
+  });
   const page: PageId = riel.order.includes(ui.page) ? ui.page : "resumen";
   // A stop's page shows that stop's delivery; Resumen (until PLA-I94-2) shows where the work is.
   const go = (id: PageId, hint: PageHint = {}) => set({ page: id, hint, sub: "entrega", asking: false, text: "", ...(STOP_SET.has(id) || id === "construccion" || id === "publicado" ? { sel: id as Sel } : id === "resumen" ? { sel: selOf(d) } : {}) });
@@ -1468,9 +1478,9 @@ const IniciativaFicha = ({ p, d, m, ui, set, acts, decisions, links, now, timeZo
       )}
       <div className="fi-body">
         <Rail riel={riel} page={page} go={go} compact={compact} />
-        <main className="fi-main" id={`ficha-panel-${b.key}`} data-panel={page}>
+        <section className="fi-main" id={`ficha-panel-${b.key}`} data-panel={page} aria-label={title}>
           {body()}
-        </main>
+        </section>
       </div>
     </section>
   );

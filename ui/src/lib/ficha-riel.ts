@@ -7,6 +7,7 @@ import { duracion } from "./cronometro.js";
 import { seatName } from "./corriente.js";
 import { words } from "./i18n.js";
 import { FICHA_RIEL_WORDS } from "./ficha-riel-words.js";
+import { historyOf } from "./ficha-historial.js";
 
 const w = () => words(FICHA_RIEL_WORDS);
 
@@ -156,7 +157,8 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
     done,
     total: b?.total ?? steps.length,
     publicado,
-    historial: (d.trail ?? []).length,
+    // PLA-I94-5: the same rows Historial lists (the idea's trail and the initiative's activity, machines included).
+    historial: historyOf(d).length,
     docs: d.stops.filter((s) => s.doc).length,
     order,
   };

@@ -9,7 +9,7 @@
 @media (max-width: 1399px), (max-height: 759px) {
   .fi { --fi-rail: 236px; --fi-pad: 12px; --fi-gap: 8px; }
 }
-.fi :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+:where(.fi) :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
 .fi :focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
 .fi-mono { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-muted); }
 .fi-num { font-variant-numeric: tabular-nums; letter-spacing: 0; }
@@ -128,3 +128,5 @@
 .fi-doc:hover { background: #121218; }
 .fi-doc-t { width: 120px; font-weight: 500; }
 .fi-doc-m { flex: 1; color: var(--cor-muted); }
+/* PLA-I94: the slow-machine notice above an initiative's head, as a quiet line in the ficha's own padding. */
+.fi .fi-slow { margin: 0; padding: 6px var(--fi-pad) 0; color: var(--cor-muted, #9a9aa6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
