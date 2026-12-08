@@ -8,6 +8,11 @@
 @import "@fontsource/instrument-serif/400-italic.css";
 /* PLA-I62: La corriente, scoped under .cor. */
 @import "./corriente.css";
+@import "./ficha-iniciativa.css";
+@import "./ficha-resumen.css";
+@import "./ficha-tiempo.css";
+@import "./ficha-paradas.css";
+@import "./ficha-paso.css";
 @import "./camino.css";
 /* PLA-I91: Despliegue sections, after camino.css so they win. */
 @import "./camino-pruebas.css";
