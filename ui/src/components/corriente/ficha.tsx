@@ -40,6 +40,12 @@ import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
 import { crewOf, firstPage, neighbours, pasoKey, rielOf, type PageId } from "@/lib/ficha-riel";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
+import type { FichaPageProps, PageHint } from "./ficha-page";
+import { ResumenPage } from "./ficha-resumen";
+import { Tiempo } from "./ficha-tiempo";
+import { ParadaPage } from "./ficha-paradas";
+import { DocsPage, PasoPage } from "./ficha-paso";
+import { HistorialPage } from "./ficha-historial";
 
 export type Sel = PedidoStop | "construccion" | "publicado";
 const SEL_IDS: Sel[] = [...STOP_IDS, "construccion", "publicado"];
@@ -80,7 +86,7 @@ export function recommended(d: Pick<IdeaDetail, "research">): number | null {
 }
 
 // dec: the option he has marked on each of the PO's decisions (by its number) before sending; why: his words for a change.
-type Ui = { page: PageId; sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; drop: boolean; dec: Record<number, number>; why: Record<number, string>; grande: boolean; decided: boolean };
+export type Ui = { page: PageId; hint?: PageHint; sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; drop: boolean; dec: Record<number, number>; why: Record<number, string>; grande: boolean; decided: boolean };
 /** PLA-62: «Constrúyelo» said and nobody is turning it into an initiative (no live run on it): stuck, as the list says. */
 export const stuckOf = (p: Pick<OrgProject, "paused" | "team">, d: Pick<IdeaDetail, "key" | "state">) =>
   d.state === "valvula" && (p.paused || !p.team.some((m) => m.state === "running" && m.now?.ticket === d.key));
@@ -1396,80 +1402,41 @@ const IniciativaFicha = ({ p, d, m, ui, set, acts, decisions, links, now, timeZo
   const riel = rielOf(d, (iso) => dayHm(iso, now, timeZone));
   const page: PageId = riel.order.includes(ui.page) ? ui.page : "resumen";
   // A stop's page shows that stop's delivery; Resumen (until PLA-I94-2) shows where the work is.
-  const go = (id: PageId) => set({ page: id, sub: "entrega", asking: false, text: "", ...(STOP_SET.has(id) || id === "construccion" || id === "publicado" ? { sel: id as Sel } : id === "resumen" ? { sel: selOf(d) } : {}) });
+  const go = (id: PageId, hint: PageHint = {}) => set({ page: id, hint, sub: "entrega", asking: false, text: "", ...(STOP_SET.has(id) || id === "construccion" || id === "publicado" ? { sel: id as Sel } : id === "resumen" ? { sel: selOf(d) } : {}) });
   // The old pages move the ficha with set({ sel }); in this frame that opens the stop's page.
   const setHere = (x: Partial<Ui>) => (x.sel && !x.page ? set({ ...x, page: x.sel }) : set(x));
   const { prev, next } = neighbours(riel.order, page);
   const title = ideaName(d.summary || d.title) || d.title;
   const crew = crewOf(d);
-  const step = pasoKey(page) ? riel.steps.find((s) => s.id === page) : null;
-  const delivery = <Delivery d={d} m={m} ui={ui} set={setHere} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />;
-  const head = (title: string, extra: Partial<Parameters<typeof PageHead>[0]> = {}) => <PageHead title={title} prev={prev} next={next} go={go} {...extra} />;
+  const sel = page === "resumen" ? selOf(d) : ui.sel;
+  // PLA-I94-2..5: each page draws itself from these; the old delivery, Ahora and trail stay at hand as a fallback.
+  const props: FichaPageProps = {
+    p,
+    d,
+    riel,
+    page,
+    go,
+    hint: ui.hint ?? {},
+    acts,
+    decisions,
+    links,
+    now,
+    timeZone,
+    compact,
+    fmt: (iso) => dayHm(iso, now, timeZone),
+    head: (t, extra = {}) => <PageHead title={t} prev={prev} next={next} go={go} {...extra} />,
+    legacy: {
+      delivery: <Delivery d={d} m={m} ui={{ ...ui, sel }} set={setHere} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />,
+      ahora: <Ahora p={p} d={d} m={m} ui={{ ...ui, sel: selOf(d) }} set={setHere} acts={acts} decisions={decisions} links={links} />,
+      trail: <Trail d={d} now={now} timeZone={timeZone} set={setHere} />,
+    },
+  };
   const body = (): ReactNode => {
-    if (page === "resumen")
-      return (
-        <>
-          <Ahora p={p} d={d} m={m} ui={{ ...ui, sel: selOf(d) }} set={setHere} acts={acts} decisions={decisions} links={links} />
-          <div className="fi-scroll">
-            <Delivery d={d} m={m} ui={{ ...ui, sel: selOf(d) }} set={setHere} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />
-          </div>
-        </>
-      );
-    if (STOP_SET.has(page) || page === "construccion" || page === "publicado") {
-      const it = page === "construccion" ? null : page === "publicado" ? riel.publicado : riel.camino.find((c) => c.id === page);
-      return (
-        <>
-          {head(r.titles[page as keyof typeof r.titles], { chip: it && it.icon !== "done" ? { tone: it.icon, text: it.meta ?? "" } : null })}
-          <div className="fi-scroll">{delivery}</div>
-        </>
-      );
-    }
-    if (step) {
-      const bs = b.steps.find((s) => s.key === step.key);
-      return (
-        <>
-          {head(step.full, { eye: [r.eyebrow.paso(step.n, riel.total), bs?.pr ? r.pr(bs.pr.number) : null].filter(Boolean).join(" · "), chip: { tone: step.icon, text: stepMetaText(step.meta) } })}
-          <div className="fi-scroll">
-            <Empty title={step.full} line={r.stepSoon}>
-              <Link className="cor-btn secondary" to={links.paso(step.key)} data-control="ficha-abrir-paso">
-                {r.openStep}
-              </Link>
-            </Empty>
-          </div>
-        </>
-      );
-    }
-    if (page === "historial")
-      return (
-        <>
-          {head(r.titles.historial, { eye: r.eyebrow.historial(riel.historial) })}
-          <div className="fi-scroll">
-            <Trail d={d} now={now} timeZone={timeZone} set={setHere} />
-          </div>
-        </>
-      );
-    const docs = d.stops.filter((s) => s.doc);
-    return (
-      <>
-        {head(r.titles.docs, { eye: r.eyebrow.docs(docs.length) })}
-        <div className="fi-scroll">
-          {docs.length ? (
-            <ul className="fi-docs">
-              {docs.map((s) => (
-                <li key={s.stop}>
-                  <Link className="fi-doc" to={links.doc(s.doc!.id)} data-control={`ficha-doc-${s.stop}`}>
-                    <b className="fi-doc-t">{s.doc!.title}</b>
-                    <span className="fi-doc-m">{[whoName(s.by), s.at ? dayHm(s.at, now, timeZone) : null].filter(Boolean).join(" · ")}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="cor-text">{r.noDocs}</p>
-          )}
-        </div>
-      </>
-    );
+    if (page === "resumen") return <ResumenPage {...props} recorrido={<Tiempo {...props} />} />;
+    if (STOP_SET.has(page) || page === "construccion" || page === "publicado") return <ParadaPage {...props} />;
+    if (pasoKey(page)) return <PasoPage {...props} />;
+    if (page === "historial") return <HistorialPage {...props} />;
+    return <DocsPage {...props} />;
   };
   return (
     <section className="fi" data-ficha={b.key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${b.key}: ${title}`}>
@@ -1508,4 +1475,3 @@ const IniciativaFicha = ({ p, d, m, ui, set, acts, decisions, links, now, timeZo
     </section>
   );
 };
-const stepMetaText = (meta: string | null) => (meta ?? "").split(" · ")[0] ?? "";

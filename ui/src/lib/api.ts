@@ -634,7 +634,11 @@ export type IdeaBuilt = {
   deploy?: IdeaDeploy | null;
   // PLA-I74-1: the run report; an older server sends none.
   informe?: RunReport;
+  // PLA-I94-5: what happened on the initiative and its steps, oldest first (src/api/company-idea.ts); an older server
+  // sends none. machine: a notice from Plania's own machinery (polls, restarts, sweeps), folded unless asked for.
+  activity?: IdeaActivity[];
 };
+export type IdeaActivity = { at: string; who: string; kind: string; text: string; step: string | null; pr: number | null; machine: boolean };
 export type IdeaDeploy = { state: "error" | "building" | "checking"; sha: string | null; url: string | null; probe_url: string | null; log: string | null; at: string; fix_key: string | null };
 export type PedidoFicha = { problema: string | null; tamano: string | null; solucion: string | null; riesgos: string | null; fuera: string | null };
 export type PedidoDetail = OrgPedido & {
