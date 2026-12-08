@@ -37,6 +37,9 @@ import { CRONO_WORDS, cronoView, type CronoBar, type Cronometro as CronoData } f
 import { informeView, type RunReport } from "@/lib/informe";
 import { words } from "@/lib/i18n";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
+import { crewOf, firstPage, neighbours, pasoKey, rielOf, type PageId } from "@/lib/ficha-riel";
+import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
+import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
 
 export type Sel = PedidoStop | "construccion" | "publicado";
 const SEL_IDS: Sel[] = [...STOP_IDS, "construccion", "publicado"];
@@ -77,7 +80,7 @@ export function recommended(d: Pick<IdeaDetail, "research">): number | null {
 }
 
 // dec: the option he has marked on each of the PO's decisions (by its number) before sending; why: his words for a change.
-type Ui = { sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; drop: boolean; dec: Record<number, number>; why: Record<number, string>; grande: boolean; decided: boolean };
+type Ui = { page: PageId; sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; drop: boolean; dec: Record<number, number>; why: Record<number, string>; grande: boolean; decided: boolean };
 /** PLA-62: «Constrúyelo» said and nobody is turning it into an initiative (no live run on it): stuck, as the list says. */
 export const stuckOf = (p: Pick<OrgProject, "paused" | "team">, d: Pick<IdeaDetail, "key" | "state">) =>
   d.state === "valvula" && (p.paused || !p.team.some((m) => m.state === "running" && m.now?.ticket === d.key));
@@ -108,7 +111,7 @@ export const previewOf = (w: number | null, h: number | null, boxW: number, boxH
   if (fh / fw > (boxH / boxW) * 2) return { size: { width: boxW, height: Math.round((boxW * fh) / fw) }, tall: true };
   return { size: fitIn(w, h, boxW, boxH), tall: false };
 };
-const initialUi = (d: IdeaDetail): Ui => ({ sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false, decided: false });
+const initialUi = (d: IdeaDetail): Ui => ({ page: firstPage(), sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false, decided: false });
 export type FichaLinks = { doc: (id: string) => string; paso: (key: string) => string; entrega: (d: Decision) => string; pedir: string };
 
 // ---- the stops as tabs over the current
@@ -1243,7 +1246,7 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   const builtKey = d?.built?.key ?? null;
   const prevBuilt = useRef<string | null>(builtKey);
   useEffect(() => {
-    if (builtKey && !prevBuilt.current) set({ sel: "construccion", sub: "entrega" });
+    if (builtKey && !prevBuilt.current) set({ page: "resumen", sel: "construccion", sub: "entrega" });
     prevBuilt.current = builtKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [builtKey]);
@@ -1286,14 +1289,21 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   const you = m.front === "you";
   const busy = (a: string) => acts.busy === `pedido-${d.key}:${a}`;
   const born = d.built && d.kind !== "initiative" ? d.key : d.built && d.key !== d.built.key ? d.key : null;
+  // PLA-I94-1: an initiative opens in its own frame, with the rail on the left; a request and an idea keep this one.
+  if (d.built)
+    return (
+      <FichaExtra.Provider value={extra}>
+        <IniciativaFicha p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} now={now} timeZone={timeZone} onClose={onClose} slowRow={slowRow} born={born} href={`${here.pathname}${here.search}`} />
+      </FichaExtra.Provider>
+    );
   return (
-    <section className={`cor-ficha ${you ? "you" : ""}`} data-ficha={d.built?.key ?? d.key} data-sel={ui.sel} aria-label={`${kindWord(d)} ${d.built?.key ?? d.key}: ${d.short ?? d.title}`}>
+    <section className={`cor-ficha ${you ? "you" : ""}`} data-ficha={d.key} data-sel={ui.sel} aria-label={`${kindWord(d)} ${d.key}: ${d.short ?? d.title}`}>
       {slowRow}
       <div className="cor-ficha-head">
         <div className="cor-ficha-ids">
           <span className="cor-ficha-line">
             <Label tone={you ? "amber" : "violet"}>{kindWord(d)}</Label>
-            <Key>{d.built?.key ?? d.key}</Key>
+            <Key>{d.key}</Key>
             {born && (
               <>
                 <span className="cor-cap">{w.bornFrom}</span>
@@ -1308,7 +1318,7 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
             {ideaName(d.summary || d.title) || d.title}
           </h2>
         </div>
-        <Mando slug={p.slug} k={d.built?.key ?? d.key} title={ideaName(d.summary || d.title) || d.title} href={`${here.pathname}${here.search}`} acts={acts} trigger="label" />
+        <Mando slug={p.slug} k={d.key} title={ideaName(d.summary || d.title) || d.title} href={`${here.pathname}${here.search}`} acts={acts} trigger="label" />
         <Btn kind="quiet" small aria-pressed={ui.sub === "recorrido"} onClick={() => set({ sub: ui.sub === "recorrido" ? "entrega" : "recorrido" })} data-control="ficha-recorrido">
           {w.trail}
         </Btn>
@@ -1360,3 +1370,142 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
     </section>
   );
 };
+
+// ---- PLA-I94-1: the initiative in its own frame (PLA-IDEA44, canvas pass 2)
+
+const rielSay = () => words(FICHA_RIEL_WORDS);
+const STOP_SET = new Set<string>(STOP_IDS);
+/** Below 1400×760 the rail keeps one line per stop, except for the steps that wait or are being built. */
+function useCompact() {
+  const get = () => typeof window !== "undefined" && (window.innerWidth < 1400 || window.innerHeight < 760);
+  const [c, setC] = useState(get);
+  useEffect(() => {
+    const on = () => setC(get());
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return c;
+}
+
+const IniciativaFicha = ({ p, d, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, born, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; born: string | null; href: string }) => {
+  const w = say();
+  const r = rielSay();
+  const b = d.built!;
+  const compact = useCompact();
+  useEscCloses(onClose);
+  const riel = rielOf(d, (iso) => dayHm(iso, now, timeZone));
+  const page: PageId = riel.order.includes(ui.page) ? ui.page : "resumen";
+  // A stop's page shows that stop's delivery; Resumen (until PLA-I94-2) shows where the work is.
+  const go = (id: PageId) => set({ page: id, sub: "entrega", asking: false, text: "", ...(STOP_SET.has(id) || id === "construccion" || id === "publicado" ? { sel: id as Sel } : id === "resumen" ? { sel: selOf(d) } : {}) });
+  // The old pages move the ficha with set({ sel }); in this frame that opens the stop's page.
+  const setHere = (x: Partial<Ui>) => (x.sel && !x.page ? set({ ...x, page: x.sel }) : set(x));
+  const { prev, next } = neighbours(riel.order, page);
+  const title = ideaName(d.summary || d.title) || d.title;
+  const crew = crewOf(d);
+  const step = pasoKey(page) ? riel.steps.find((s) => s.id === page) : null;
+  const delivery = <Delivery d={d} m={m} ui={ui} set={setHere} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />;
+  const head = (title: string, extra: Partial<Parameters<typeof PageHead>[0]> = {}) => <PageHead title={title} prev={prev} next={next} go={go} {...extra} />;
+  const body = (): ReactNode => {
+    if (page === "resumen")
+      return (
+        <>
+          <Ahora p={p} d={d} m={m} ui={{ ...ui, sel: selOf(d) }} set={setHere} acts={acts} decisions={decisions} links={links} />
+          <div className="fi-scroll">
+            <Delivery d={d} m={m} ui={{ ...ui, sel: selOf(d) }} set={setHere} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />
+          </div>
+        </>
+      );
+    if (STOP_SET.has(page) || page === "construccion" || page === "publicado") {
+      const it = page === "construccion" ? null : page === "publicado" ? riel.publicado : riel.camino.find((c) => c.id === page);
+      return (
+        <>
+          {head(r.titles[page as keyof typeof r.titles], { chip: it && it.icon !== "done" ? { tone: it.icon, text: it.meta ?? "" } : null })}
+          <div className="fi-scroll">{delivery}</div>
+        </>
+      );
+    }
+    if (step) {
+      const bs = b.steps.find((s) => s.key === step.key);
+      return (
+        <>
+          {head(step.full, { eye: [r.eyebrow.paso(step.n, riel.total), bs?.pr ? r.pr(bs.pr.number) : null].filter(Boolean).join(" · "), chip: { tone: step.icon, text: stepMetaText(step.meta) } })}
+          <div className="fi-scroll">
+            <Empty title={step.full} line={r.stepSoon}>
+              <Link className="cor-btn secondary" to={links.paso(step.key)} data-control="ficha-abrir-paso">
+                {r.openStep}
+              </Link>
+            </Empty>
+          </div>
+        </>
+      );
+    }
+    if (page === "historial")
+      return (
+        <>
+          {head(r.titles.historial, { eye: r.eyebrow.historial(riel.historial) })}
+          <div className="fi-scroll">
+            <Trail d={d} now={now} timeZone={timeZone} set={setHere} />
+          </div>
+        </>
+      );
+    const docs = d.stops.filter((s) => s.doc);
+    return (
+      <>
+        {head(r.titles.docs, { eye: r.eyebrow.docs(docs.length) })}
+        <div className="fi-scroll">
+          {docs.length ? (
+            <ul className="fi-docs">
+              {docs.map((s) => (
+                <li key={s.stop}>
+                  <Link className="fi-doc" to={links.doc(s.doc!.id)} data-control={`ficha-doc-${s.stop}`}>
+                    <b className="fi-doc-t">{s.doc!.title}</b>
+                    <span className="fi-doc-m">{[whoName(s.by), s.at ? dayHm(s.at, now, timeZone) : null].filter(Boolean).join(" · ")}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="cor-text">{r.noDocs}</p>
+          )}
+        </div>
+      </>
+    );
+  };
+  return (
+    <section className="fi" data-ficha={b.key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${b.key}: ${title}`}>
+      {slowRow}
+      <FrameHead
+        title={title}
+        full={d.title}
+        keyLabel={b.key}
+        born={
+          born && (
+            <>
+              {" "}
+              <span className="fi-key-sep">·</span> {r.from} <span className="fi-key-born">{born}</span>
+            </>
+          )
+        }
+        riel={riel}
+        crew={crew}
+        mando={<Mando slug={p.slug} k={b.key} title={title} href={href} acts={acts} trigger="label" />}
+        onClose={onClose}
+      />
+      {becameLine(d) && (
+        <p className="cor-text fi-became" data-idea-promovida={d.key}>
+          {becameLine(d)}{" "}
+          <Btn kind="quiet" small onClick={() => go("entendido")} data-control="ficha-ver-idea">
+            {w.readIdea}
+          </Btn>
+        </p>
+      )}
+      <div className="fi-body">
+        <Rail riel={riel} page={page} go={go} compact={compact} />
+        <main className="fi-main" id={`ficha-panel-${b.key}`} data-panel={page}>
+          {body()}
+        </main>
+      </div>
+    </section>
+  );
+};
+const stepMetaText = (meta: string | null) => (meta ?? "").split(" · ")[0] ?? "";

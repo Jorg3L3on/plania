@@ -235,8 +235,9 @@ test("I65-4: an initiative opens on Construcción with a channel per step; one w
   assert.match(out, /data-ficha="MIA-I1"/);
   assert.match(out, /data-sel="construccion"/);
   assert.match(out, />Iniciativa</);
-  assert.match(out, /nació de[\s\S]*MIA-IDEA5/);
-  assert.match(out, /data-rio-dam="open"/);
+  // PLA-I94-1: the initiative opens in its own frame, on Resumen, with the idea it came from in its head.
+  assert.match(out, /fi-key-born">MIA-IDEA5/);
+  assert.match(out, /data-page="resumen"/);
   assert.match(out, /Te toca<\/span>[\s\S]*Recibo/);
   assert.match(out, /El paso 2, «Recibo», espera que lo aceptes/);
   assert.match(out, /href="\/paso\/MIA-I1-2"/);
@@ -247,7 +248,7 @@ test("I65-4: an initiative opens on Construcción with a channel per step; one w
   assert.match(alone, /data-ficha="MIA-I3"/);
   // PLA-63: its idea stops are empty and quiet, as its row in the list draws them.
   assert.ok(!/Sin entrega/.test(alone));
-  assert.equal((alone.match(/class="cor-ficha-tab none"/g) ?? []).length, 6);
+  assert.ok(!/data-control="ficha-parada-buzon"/.test(alone), "no idea stops in the rail");
   const pub = ficha({ ...detail("lista"), promoted_to: "MIA-I2", built: { ...built, key: "MIA-I2", steps: steps.map((s) => ({ ...s, status: "Released", etapa: "publicado" })), published_at: "2026-11-17T21:00:00Z", evidence: [{ key: "MIA-I2-3", kind: "test", cite: "38 de 38", commit: "4c1e9a2abc", env: "prod", at: "x" }] } });
   assert.match(pub, /data-sel="publicado"/);
   assert.match(pub, /38 de 38 · 4c1e9a2/);
