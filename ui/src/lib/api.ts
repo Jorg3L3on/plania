@@ -637,6 +637,8 @@ export type IdeaBuilt = {
   // PLA-I94-5: what happened on the initiative and its steps, oldest first (src/api/company-idea.ts); an older server
   // sends none. machine: a notice from Plania's own machinery (polls, restarts, sweeps), folded unless asked for.
   activity?: IdeaActivity[];
+  // PLA-I94-4: when the initiative should be done (YYYY-MM-DD, the task's due_on); an older server sends none.
+  due_on?: string | null;
 };
 export type IdeaActivity = { at: string; who: string; kind: string; text: string; step: string | null; pr: number | null; machine: boolean };
 export type IdeaDeploy = { state: "error" | "building" | "checking"; sha: string | null; url: string | null; probe_url: string | null; log: string | null; at: string; fix_key: string | null };

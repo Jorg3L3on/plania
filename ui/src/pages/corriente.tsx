@@ -21,6 +21,8 @@ import { Asistente } from "@/components/corriente/asistente";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
+import { PasoEnSuIniciativa } from "@/components/corriente/ficha-paso";
+import { PARTE } from "@/lib/ficha-paso";
 import { Equipo, EquipoNav, type EquipoLinks } from "@/components/corriente/equipo";
 import { fichaTabOf } from "@/components/corriente/agente";
 import { TiendaPage } from "@/components/corriente/tienda";
@@ -334,7 +336,14 @@ export const CorrientePage = () => {
     if (at.ver?.kind === "paso") {
       const k = at.ver.key;
       const close = () => go({ slug: p.slug, tab: home });
-      return <PasoFicha p={p} k={k} now={now} acts={acts} decisions={decisions} links={boardLinks} onClose={close} other={() => <Idea p={p} k={k} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={close} extra={carried(k)} />} />;
+      // PLA-I94-5: a step of an initiative opens inside the initiative's ficha, at its page (parte=paso:<key>); a loose
+      // ticket keeps this step ficha.
+      const inIni = (parent: string) => hrefOf({ slug: p.slug, tab: at.tab, ver: { kind: "iniciativa", key: parent }, extra: { [PARTE]: `paso:${k}` } });
+      return (
+        <PasoEnSuIniciativa p={p} k={k} to={inIni}>
+          <PasoFicha p={p} k={k} now={now} acts={acts} decisions={decisions} links={boardLinks} onClose={close} other={() => <Idea p={p} k={k} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={close} extra={carried(k)} />} />
+        </PasoEnSuIniciativa>
+      );
     }
     // PLA-I81-1: the Panel, the project's entry. PLA-I81-3: its card carries the list's own levers, and what opens
     // from it comes back to it (t=panel in the address).
