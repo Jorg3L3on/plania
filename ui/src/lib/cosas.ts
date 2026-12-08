@@ -9,7 +9,7 @@
 // Pure: it reads what GET /api/company (the project, its board, its pedidos, the decisions, the server's move) and
 // GET /api/company/projects/:slug/ficha (open ideas with their state, which idea became which initiative) give.
 import type { Decision, DecisionAction, EtapaHolder, EtapaId, FichaIdea, OrgFicha, OrgMoveAction, OrgProject, PedidoState, PedidoStop, ProjectTicket, Tokens } from "./api";
-import { etapaWord, wordOf } from "./etapas";
+import { etapaWord, planWaits, wordOf } from "./etapas";
 import { ideaName } from "./nombre";
 import { seatName } from "./corriente";
 import { LOCALE } from "./locale";
@@ -61,6 +61,8 @@ export const COSAS_WORDS = defineWords({
     // PLA-I74-5: the step's turn (src/state/turn.ts) says who has it next.
     queuedRun: (t: string, who: string) => `${t}: en cola, ${who} la toma en cuanto pueda.`,
     busyWorker: (t: string, who: string) => `${t}: ${who} la toma al terminar lo que hace.`,
+    // PLA-301: its initiative was never started; the loop runs nothing of it until the owner does.
+    planWaits: (t: string) => `${t}: la iniciativa espera tu arranque. Nadie la toma hasta que la empieces.`,
     outsideUntil: (t: string, what: string, at: string) => `${t}: espera ${what}, a más tardar a las ${at}.`,
     outsideOn: { ci: "las pruebas de GitHub", photos: "las fotos de la entrega", review: "la revisión", merge: "la integración", deploy: "el despliegue", close: "que Plania la cierre", env: "el entorno", time: "la hora indicada" } as Record<string, string>,
     enRevisionWhy: (t: string, why: string) => `${t}: ${why}. No te necesita.`,
@@ -150,6 +152,7 @@ export const COSAS_WORDS = defineWords({
     enQa: (t: string) => `${t} is in QA: it does not need you.`,
     queuedRun: (t: string, who: string) => `${t}: queued, ${who} takes it as soon as it can.`,
     busyWorker: (t: string, who: string) => `${t}: ${who} takes it after what it is doing.`,
+    planWaits: (t: string) => `${t}: the initiative waits for your go. Nobody takes it until you start it.`,
     outsideUntil: (t: string, what: string, at: string) => `${t}: waits for ${what}, at the latest by ${at}.`,
     outsideOn: { ci: "GitHub's checks", photos: "the delivery's pictures", review: "the review", merge: "the merge", deploy: "the deploy", close: "Plania to close it", env: "the environment", time: "the set time" } as Record<string, string>,
     enRevisionWhy: (t: string, why: string) => `${t}: ${why}. It does not need you.`,
@@ -260,6 +263,8 @@ export type Palanca =
   | { kind: "entregas"; ids: string[] }
   | { kind: "responder"; key: string; question: string }
   | { kind: "construir"; key: string }
+  // PLA-301: the owner's go on an initiative nobody started (POST …/iniciativas/:key/empezar).
+  | { kind: "empezar"; key: string }
   | { kind: "despertar"; key: string }
   | { kind: "cerrar"; key: string; version: number | null }
   | { kind: "reenviar"; key: string }
@@ -370,6 +375,7 @@ function filaWords(t: ProjectTicket, paused: boolean, w: W, language: Language, 
   };
   if (!paused && turn?.turn === "agent_queued" && turn.reason === "run_queued") return w.queuedRun(q, seat(turn.agent));
   if (!paused && turn?.turn === "agent_queued" && turn.reason === "agent_busy") return w.busyWorker(q, seat(turn.agent));
+  if (turn?.turn === "owner" && turn.card === "plan_not_started") return w.planWaits(q);
   if (turn?.turn === "outside" && turn.until) {
     const at = new Date(turn.until).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
     return w.outsideUntil(q, w.outsideOn[turn.on] ?? w.outsideOn.env!, at);
@@ -491,6 +497,10 @@ function ticketThing(
     const palanca: Palanca | null = agent && !paused ? { kind: "jugada", action: { kind: "start", agent, label: w.retry }, decision: null } : null;
     return out("toca", base.tipo === "iniciativa" ? `${quote(roto.title)}: ${line}` : line, w.couldNotStart, palanca, roto.arranque!.at ?? since(roto));
   }
+
+  // PLA-301: an initiative whose steps wait for the owner's go: nothing of it moves until he starts it.
+  const sinArranque = !vivo && base.tipo === "iniciativa" ? ts.find((t) => planWaits(t)) : undefined;
+  if (sinArranque) return out("toca", w.planWaits(quote(sinArranque.title)), w.waitsForYou, { kind: "empezar", key: base.key }, since(sinArranque));
 
   // Se mueve: someone works one of its steps now.
   if (vivo) {

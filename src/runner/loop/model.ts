@@ -164,7 +164,10 @@ const TALLER_WORK = new Set(["code", "bug", "debt", "ops"]);
 const TALLER_CODE = new Set(["code", "bug", "debt"]);
 const STAGE_OWNER: Record<string, string | null> = { idea: "product-owner", research: "research", design: "artist", planning: "product-owner", ready: null };
 // A run that ended this way did not do its work: the process died or never came up (admission.ts, sweepOrphans).
-export const CRASH_STOPS = new Set(["start_lost", "worker_lost", "orphaned", "crash"]);
+// PLA-301: plan_unreachable, the process ran but its connection to the plan server never came up (runner.ts finishRun):
+// it never read or claimed the step, so it had no turn either.
+export const PLAN_UNREACHABLE = "plan_unreachable";
+export const CRASH_STOPS = new Set(["start_lost", "worker_lost", "orphaned", "crash", PLAN_UNREACHABLE]);
 // A queued run the loop itself ended because nothing wanted it (PLA-I3-5's loop in on; the simulation's today) had no turn.
 export const NOT_WANTED_STOP = "not_wanted";
 

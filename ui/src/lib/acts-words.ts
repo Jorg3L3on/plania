@@ -47,6 +47,8 @@ export const ACTS_WORDS = defineWords({
     decisionKept: "Quedó decidido. Nada se detiene.",
     imageFailed: "Una imagen no subió.",
     toReady: "Pasó a Lista: arranca cuando le toque.",
+    // PLA-301
+    started: "Arrancó: Taller toma el primer paso en cuanto pueda.",
     notInBacklog: "Ya no está en Backlog.",
     postponed: "Aplazada: no arranca hasta que la pases a Lista.",
     held: "En espera: sus pasos no arrancan hasta que la reanudes.",
@@ -102,6 +104,7 @@ export const ACTS_WORDS = defineWords({
     decisionKept: "It's decided. Nothing stops.",
     imageFailed: "An image didn't upload.",
     toReady: "Moved to Ready: it starts when its turn comes.",
+    started: "Started: Taller takes the first step as soon as it can.",
     notInBacklog: "It is no longer in Backlog.",
     postponed: "Postponed: it does not start until you move it to Ready.",
     held: "On hold: its steps do not start until you resume it.",
