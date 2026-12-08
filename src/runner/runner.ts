@@ -1746,7 +1746,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       : null;
   // PLA-I87-6: no reading the owner's personal folders, unless the project's repo or the run's copy lives in one.
   const personal = personalRulesFor(place ? place.home : home(env), place ? [cwd, root] : [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
-  // PLA-298: a build Llaves handed app keys may not print them (src/runner/deny.ts buildKeyRules). Same gate as the
+  // PLA-298: a build Llaves handed app keys may not print them (src/runner/deny.ts buildKeyRules). Same condition as the
   // build's test variables below.
   const handed = role === "taller" && run.lane === "work" && !trial && !readOnly && !self && !place ? testEnvNames(project.settings) : [];
   const keyRules = handed.length ? buildKeyRules(handed, buildKeyDirs(project)).map((r) => r.rule) : [];
