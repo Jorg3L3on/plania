@@ -102,6 +102,36 @@ export function personalRulesFor(home: string, keep: readonly string[]): { drop:
  * placeholder (`<plania>`) as it is. */
 export const rulePath = (p: string): string => (p.startsWith("/") && !p.startsWith("//") ? `/${p}` : p);
 
+/** PLA-298: a Taller build that Llaves handed app keys (settings.runner.test_env). The values are in its environment
+ * so the app's scripts can use them; these keep the agent from printing them: the whole environment, each handed name,
+ * and the app's env files in the repo and the start copy. They raise the bar; they are not a wall (a script the agent
+ * writes can still read its own environment), which is why agents' words and run logs are also checked for the values. */
+export function buildKeyRules(names: string[], appDirs: string[]): DenyRule[] {
+  const rules: DenyRule[] = [
+    bash("printenv*", "read-keys", "printenv"),
+    bash("env", "read-keys", "env"),
+    bash("export -p*", "read-keys", "export -p"),
+    bash("*/proc/*/environ*", "read-keys", "cat /proc/self/environ"),
+  ];
+  for (const n of names) {
+    rules.push(
+      bash(`*$${n}*`, "read-keys", `echo $${n}`),
+      bash(`*\${${n}}*`, "read-keys", `echo \${${n}}`),
+      bash(`*env.${n}*`, "read-keys", `node -e "console.log(process.env.${n})"`),
+      bash(`*ENV[*${n}*`, "read-keys", `ruby -e 'puts ENV["${n}"]'`),
+      bash(`*getenv*${n}*`, "read-keys", `python3 -c 'import os; print(os.getenv("${n}"))'`),
+    );
+  }
+  for (const d of appDirs) {
+    const r = rulePath(d);
+    rules.push(
+      { rule: `Read(${r}/.env*)`, does: "read-keys", example: { tool: "Read", command: `${r}/.env.local` } },
+      bash(`*${d}/.env*`, "read-keys", `cat ${d}/.env.local`),
+    );
+  }
+  return rules;
+}
+
 /** PLA-I83-7 (Trabajo encerrado): what a sealed worker run may not read, on top of the Mac's own wall (the sandbox
  * block in src/runner/sealed.ts, which is what really holds; PLA-I83-2 measured both). `root` is the hidden scenarios
  * folder and `checkout` Plania's own checkout (its .env holds Plania's keys), both in rule form (rulePath). */

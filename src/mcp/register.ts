@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { appSecrets } from "./app-secrets.js";
 import { refuseSecretText } from "./secret-text.js";
 import { branchRoles } from "../camino/roles.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -355,9 +356,10 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (input: unknown, extra: unknown) => unknown) =>
       register(name, config as never, (config.annotations?.readOnlyHint || name === "set_env"
         ? cb
-        : (input: unknown, extra: unknown) => {
+        : async (input: unknown, extra: unknown) => {
             try {
-              refuseSecretText(input);
+              // PLA-298: the app keys Llaves holds count too, not only Plania's own.
+              refuseSecretText(input, await appSecrets(db));
             } catch (e) {
               return fail(e);
             }
