@@ -21,6 +21,7 @@ import type { TaskDetail } from "@/lib/types";
 import { Ajuste } from "./ajuste";
 import { useProbadorRead } from "./reads";
 import type { FichaPageProps } from "./ficha-page";
+import { hideBroken } from "./ficha-page";
 
 const say = () => words(FICHA_PASO_WORDS);
 
@@ -273,7 +274,7 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
                 {f?.path}
               </span>
             </div>
-            <div className="fs-img">{shown.src ? <img className="fs-pic" src={shown.src} alt={f ? w.photoAlt(f.label, lado === "antes" ? w.antes : w.despues) : ""} /> : <p className="fs-empty">{shown.empty}</p>}</div>
+            <div className="fs-img">{shown.src ? <img className="fs-pic" onError={hideBroken} key={shown.src} src={shown.src} alt={f ? w.photoAlt(f.label, lado === "antes" ? w.antes : w.despues) : ""} /> : <p className="fs-empty">{shown.empty}</p>}</div>
           </figure>
         </div>
       )}

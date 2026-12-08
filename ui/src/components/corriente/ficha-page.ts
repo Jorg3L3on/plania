@@ -37,3 +37,9 @@ export type FichaPageProps = {
   /** The pre-I94 content, for what a page does not draw itself yet (the old delivery, Ahora and the trail). */
   legacy: { delivery: ReactNode; ahora: ReactNode; trail: ReactNode };
 };
+
+/** PLA-I94-6: an image whose file is gone (a frame drawn on another machine, a photo pass cleaned up) leaves its dark
+ *  tile instead of the browser's broken-image icon. */
+export const hideBroken = (e: { currentTarget: HTMLImageElement }) => {
+  e.currentTarget.dataset.broken = "1";
+};

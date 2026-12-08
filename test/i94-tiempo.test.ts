@@ -252,6 +252,20 @@ test("I94-3: bars that overlap on a lane share it in rows; a bar that overlaps n
   assert.deepEqual([rows.get("a"), rows.get("b"), rows.get("c"), rows.get("d"), rows.get("e")], [{ row: 0, rows: 2 }, { row: 1, rows: 2 }, { row: 0, rows: 2 }, { row: 0, rows: 1 }, { row: 0, rows: 1 }]);
 });
 
+test("I94-6: bars drawn at their minimum width split into rows even when their times do not overlap", () => {
+  // At 1000 px, 0.2% is 2 px: «Entendido» at 10% and «Plan» at 10.6% are both drawn 12 px wide and would cover each other.
+  const at = (l: number) => ({ l, w: 0.2 });
+  const rows = tl.screenRows(
+    [
+      { it: { id: "ent", lane: "po", kind: "work" }, at: at(10) },
+      { it: { id: "plan", lane: "po", kind: "work" }, at: at(10.6) },
+      { it: { id: "far", lane: "po", kind: "work" }, at: at(40) },
+    ],
+    1000,
+  );
+  assert.deepEqual([rows.get("ent"), rows.get("plan"), rows.get("far")], [{ row: 0, rows: 2 }, { row: 1, rows: 2 }, { row: 0, rows: 1 }]);
+});
+
 test("I94-3: old data shows gaps: no stopwatch, no segments, no times — never a broken bar", () => {
   const d = building();
   delete d.built.tiempo;

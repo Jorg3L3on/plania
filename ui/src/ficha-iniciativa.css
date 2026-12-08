@@ -63,6 +63,8 @@
 .fi-ri-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fi-ri-name { font-size: 13px; font-weight: 500; color: #e8e8ee; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fi-ri.on .fi-ri-name { color: #fff; }
+/* PLA-I94-6: the time on the open stop keeps 4.5:1 against its lighter background (axe color-contrast). */
+.fi-ri.on .fi-ri-time { color: #9a9aa6; }
 .fi-ri-meta { font-size: 11.5px; line-height: 15px; color: var(--cor-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fi-ri-meta.you { color: var(--cor-amber); }
 .fi-ri-meta.live { color: var(--cor-violet-3); }
@@ -130,3 +132,6 @@
 .fi-doc-m { flex: 1; color: var(--cor-muted); }
 /* PLA-I94: the slow-machine notice above an initiative's head, as a quiet line in the ficha's own padding. */
 .fi .fi-slow { margin: 0; padding: 6px var(--fi-pad) 0; color: var(--cor-muted, #9a9aa6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* PLA-I94-6: a missing image keeps its tile, never the broken-image icon. */
+.fi .fp-frame-pic[data-broken], .fi .fp-lb-img[data-broken], .fi .fr-thumb-img[data-broken], .fi .fs-pic[data-broken] { visibility: hidden; }

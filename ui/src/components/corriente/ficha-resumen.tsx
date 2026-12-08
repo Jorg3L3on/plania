@@ -27,6 +27,7 @@ import { Icon } from "./ficha-riel";
 import { Ajuste } from "./ajuste";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useCerrar } from "./tablero";
+import { hideBroken } from "./ficha-page";
 
 const say = () => words(FICHA_RESUMEN_WORDS);
 type Just = { id: string; key: string; n: number; pr: boolean };
@@ -244,7 +245,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               <div className="fr-thumbs">
                 {photos.strip.map((ph) => (
                   <button key={ph.i} type="button" className="fr-thumb" title={w.photoTitle(ph.label)} aria-label={w.photoTitle(ph.label)} onClick={() => go(`paso:${stripKey}`, { foto: ph.i })} data-control={`resumen-foto-${ph.i}`}>
-                    <img className="fr-thumb-img" src={ph.url} alt="" loading="lazy" />
+                    <img className="fr-thumb-img" src={ph.url} alt="" loading="lazy" onError={hideBroken} />
                     <span className="fr-thumb-cap">{ph.label}</span>
                   </button>
                 ))}

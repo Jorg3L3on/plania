@@ -5,7 +5,7 @@
 // lib/ficha-tiempo.ts. (recorrido.tsx is El mundo's «Grabar mi recorrido», a different thing.)
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PageId } from "@/lib/ficha-riel";
-import { LANES, factorText, fitLabels, hmOf, labelW, placeOf, rowsOf, scaleOf, subOf, ticksOf, timelineOf, totalsLine, type Lbl, type TItem, type Zoom } from "@/lib/ficha-tiempo";
+import { LANES, factorText, fitLabels, hmOf, labelW, placeOf, scaleOf, screenRows, subOf, ticksOf, timelineOf, totalsLine, type Lbl, type TItem, type Zoom } from "@/lib/ficha-tiempo";
 import { FICHA_TIEMPO_WORDS } from "@/lib/ficha-tiempo-words";
 import { words } from "@/lib/i18n";
 import type { FichaPageProps } from "./ficha-page";
@@ -38,7 +38,8 @@ export function Tiempo(props: FichaPageProps) {
   // A page the rail does not have (an initiative that never was an idea has no stops) falls back to the nearest one.
   const open = (id: PageId) => go(riel.order.includes(id) ? id : id.startsWith("paso:") || id === "publicado" ? "construccion" : "resumen");
   const placed = tl.items.map((it) => ({ it, at: placeOf(sc, it) })).filter((x): x is { it: TItem; at: { l: number; w: number } } => x.at !== null);
-  const rows = useMemo(() => rowsOf(tl.items), [tl]);
+  // PLA-I94-6: rows by drawn extent, so bars at their minimum width never cover each other.
+  const rows = useMemo(() => screenRows(placed, width), [placed, width]);
   const hovered = placed.find((x) => x.it.id === hover) ?? null;
 
   // The axis: ticks, the idea part's label, «ahora» and «publicado», placed so none touch.

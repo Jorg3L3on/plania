@@ -30,6 +30,7 @@ import type { FichaPageProps } from "./ficha-page";
 import { decisionWords, forwardOf } from "./decisiones";
 import { Btn } from "./parts";
 import { Clamp, Empty, docLink, say } from "./ficha-paradas-parts";
+import { hideBroken } from "./ficha-page";
 
 /** The head of an idea stop's page, and the one line when the stop has not delivered yet. */
 function stopHead(props: FichaPageProps, stop: PedidoStop, title: string, extra?: string | null) {
@@ -324,7 +325,7 @@ const Lightbox = ({ frames, at, onAt, onClose }: { frames: IdeaFrame[]; at: numb
             </button>
           </div>
           <div className="fp-lb-stage">
-            <img className="fp-lb-img" src={f.url} alt={t.frameNamed(f.frame, f.name)} draggable={false} style={{ aspectRatio: `${f.width || 16} / ${f.height || 10}`, width: `min(100%, calc((100svh - 230px) * ${f.width || 16} / ${f.height || 10}))` }} />
+            <img className="fp-lb-img" onError={hideBroken} src={f.url} alt={t.frameNamed(f.frame, f.name)} draggable={false} style={{ aspectRatio: `${f.width || 16} / ${f.height || 10}`, width: `min(100%, calc((100svh - 230px) * ${f.width || 16} / ${f.height || 10}))` }} />
           </div>
           {(f.hace || f.porque) && (
             <dl className="fp-lb-notes">
@@ -374,7 +375,7 @@ export const DisenoPage = (props: FichaPageProps) => {
             {d.frames.slice(0, lay.shown).map((f, i) => (
               <button key={f.id} type="button" className="fp-frame" onClick={() => setOpen(i)} title={f.hace ? `${f.name} · ${plain(f.hace)}` : f.name} data-control="ficha-marco" data-frame={f.frame}>
                 <span className="fp-frame-img">
-                  <img className="fp-frame-pic" src={f.url} alt="" loading="lazy" draggable={false} />
+                  <img className="fp-frame-pic" src={f.url} alt="" loading="lazy" draggable={false} onError={hideBroken} />
                 </span>
                 <span className="fp-frame-name">{f.name}</span>
               </button>

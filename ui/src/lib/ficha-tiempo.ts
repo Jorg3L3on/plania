@@ -250,6 +250,17 @@ export function rowsOf(items: Pick<TItem, "id" | "lane" | "kind" | "from" | "to"
   return out;
 }
 
+/** Smallest width a bar is drawn at, in px (its CSS min-width plus padding), and the gap kept between two bars. */
+export const BAR_MIN_PX = 12;
+const BAR_GAP_PX = 2;
+/** PLA-I94-6: rows by what is drawn, not by time. Two short bars minutes apart (the PO's «Entendido» then «Plan») are
+ *  drawn at their minimum width and would cover each other, leaving one impossible to point at or click: they share
+ *  the lane in rows like bars that overlap in time. placed is each item's left and width in percent of widthPx. */
+export function screenRows(placed: { it: Pick<TItem, "id" | "lane" | "kind">; at: { l: number; w: number } }[], widthPx: number): Map<string, { row: number; rows: number }> {
+  const px = (pct: number) => (pct / 100) * widthPx;
+  return rowsOf(placed.map(({ it, at }) => ({ id: it.id, lane: it.lane, kind: it.kind, from: px(at.l), to: px(at.l) + Math.max(px(at.w), BAR_MIN_PX) + BAR_GAP_PX })));
+}
+
 const RANK: Record<Turn, number> = { ag: 0, pl: 1, you: 2, no: 3 };
 /** Whose turn it was between from and to: agents at work beat Plania checking, which beats the owner's turn; a time
  *  nobody covers is nobody's. Diamonds take no time. */
