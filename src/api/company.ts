@@ -71,6 +71,7 @@ import { askMode, askPo, pickNext, resendRequest, setProjectOptions, startTeamma
 import { noteForAgent, resumeRun, stopOneRun } from "./company-runs.js";
 import { cancelOrder } from "./company-orders.js";
 import { construirPedido, descartarPedido, guardarPedido, pedidoDetail, restaurarPedido } from "./company-pedido.js";
+import { empezarIniciativa } from "./company-empezar.js";
 import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuesta, ideaVisto } from "./company-idea.js";
 import { frameBytes } from "../pedidos/frames.js";
 import { promptDoc } from "./company-extra.js";
@@ -688,6 +689,8 @@ companyRoutes.post("/projects/:slug/pedidos/:key/guardar", async (c) => send(c, 
 companyRoutes.post("/projects/:slug/pedidos/:key/restaurar", async (c) => send(c, await withDb((db) => restaurarPedido(db, c.req.param("slug"), c.req.param("key")))));
 // PLA-I54-4: «Constrúyelo».
 companyRoutes.post("/projects/:slug/pedidos/:key/construir", async (c) => send(c, await withDb((db) => construirPedido(db, c.req.param("slug"), c.req.param("key")))));
+// PLA-301: «Empezar» on an initiative that has not started (src/api/company-empezar.ts).
+companyRoutes.post("/projects/:slug/iniciativas/:key/empezar", async (c) => send(c, await withDb((db) => empezarIniciativa(db, c.req.param("slug"), c.req.param("key")))));
 companyRoutes.post("/projects/:slug/pedidos/:key/descartar", async (c) => {
   const raw = await c.req.text();
   let json: unknown = {};

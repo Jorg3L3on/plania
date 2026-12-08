@@ -21,6 +21,9 @@ import type { TaskDetail } from "@/lib/types";
 import { Ajuste } from "./ajuste";
 import { Aqui } from "./aqui";
 import { isDelivery, waitingOn } from "@/lib/aqui";
+import { planWaits } from "@/lib/etapas";
+import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
+import { PALANCA } from "@/lib/corriente-parts-words";
 import { useProbadorRead } from "./reads";
 import type { FichaPageProps } from "./ficha-page";
 import { hideBroken } from "./ficha-page";
@@ -316,9 +319,23 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   const t = tq.data as TaskDetail | undefined;
   const v = pasoOf(d, riel, k, t ? t.checks : null, props.fmt);
   if (!v) return null;
+  // PLA-301: the initiative was never started: no agent takes this step until the owner does, and he starts it here.
+  const onBoard = (p.tablero?.initiatives ?? []).flatMap((i) => i.tickets).find((x) => x.key === v.key);
+  const sinArranque = onBoard ? planWaits(onBoard) : null;
   return (
     <>
       {head(v.title, { eye: v.eye, chip: v.chip.text ? v.chip : null })}
+      {sinArranque && (
+        <div className="fs-acts" data-paso-turno="sin-arranque">
+          <p className="fs-muted" role="status">
+            {words(PASO_FICHA_WORDS).planWaits}
+          </p>
+          <span className="fs-gap" />
+          <button type="button" className="fs-b amber" disabled={acts.busy === `empezar-${sinArranque}`} onClick={() => acts.empezar(p.slug, sinArranque)} data-control="paso-empezar-iniciativa">
+            {words(PALANCA).start}
+          </button>
+        </div>
+      )}
       {/* PLA-296: a question on this step is answered here; its delivery keeps the Turno row below. */}
       <Aqui p={p} k={v.key} decisions={decisions} acts={acts} asksOnly />
       <div className={`fs${compact ? " compact" : ""}`} data-paso={v.key} data-turno={v.waits ? "you" : undefined}>

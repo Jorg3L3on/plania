@@ -120,6 +120,16 @@ export function useCorrienteActs() {
     closeRequest: (slug: string, key: string) => run(`${slug}:request`, () => api.cancelOrder(slug, key), () => w.requestClosed),
     cancelOrder: (slug: string, key: string) => run(`cancel-${key}`, () => api.cancelOrder(slug, key)),
     pickNext: (slug: string, key: string) => run(`next-${key}`, () => api.pickNext(slug, key)),
+    // PLA-301: «Empezar» on an initiative that waits for the owner's go (one of its steps shows it).
+    empezar: (slug: string, key: string) =>
+      run(
+        `empezar-${key}`,
+        async () => {
+          await api.empezar(slug, key);
+          await refreshAfter(client, "empezar", slug, key);
+        },
+        () => w.started,
+      ),
     note: (slug: string, key: string, text: string) => run(`note-${key}`, () => api.noteTask(slug, key, text), () => w.noteSent),
     resume: (slug: string) => run(`${slug}:resume`, () => api.setProjectPaused(slug, false)),
     // PLA-I54-3/4, PLA-I61: a request or idea (Guardar, Restaurar, Descartar, Constrúyelo), its question, a wake.

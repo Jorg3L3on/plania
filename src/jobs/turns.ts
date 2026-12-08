@@ -31,6 +31,9 @@ import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import type { Nobody } from "../state/turn.js";
 import { defineWords, say } from "../words.js";
 import type { Job } from "./index.js";
+import { loopTakesCare } from "../runner/loop/act.js";
+import { loadLoopState } from "../runner/loop/state.js";
+import type { LoopState } from "../runner/loop/model.js";
 
 export const NOBODY_GRACE_MS = 2 * 60_000;
 export const HEAL_WINDOW_MS = 30 * 60_000;
@@ -124,6 +127,9 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
   const all = await db.select().from(projects).where(eq(projects.runsPaused, false));
   const seen = new Set<string>();
   const nobody: TurnPass["nobody"] = [];
+  // PLA-301: the loop's view, read once per sweep and only when a step waits on a wake.
+  let loopState: Promise<LoopState> | null = null;
+  const loopCares = async (projectId: string, key: string) => loopTakesCare(await (loopState ??= loadLoopState(db, now)), projectId, key);
   for (const p of all) {
     out.projects += 1;
     const etapas = await projectEtapas(db, p, now);
@@ -138,7 +144,7 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
       const first = firstSeen.get(mark) ?? now.getTime();
       firstSeen.set(mark, first);
       if (now.getTime() - first < NOBODY_GRACE_MS) continue;
-      const done = await healOrCard(db, p, row.key, row.title, row.turn, now, row.status, gh, planHolds);
+      const done = await healOrCard(db, p, row.key, row.title, row.turn, now, row.status, gh, planHolds, loopCares);
       if (done === "healed") out.healed += 1;
       if (done === "card") out.cards += 1;
       if (done === "merged") out.merged = (out.merged ?? 0) + 1;
@@ -149,7 +155,18 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
   return out;
 }
 
-async function healOrCard(db: Db, p: Project, key: string, title: string, turn: Nobody, now: Date, status?: string, gh?: GithubDeps, planHolds?: { until: string | null } | null): Promise<"healed" | "card" | "waiting" | "merged" | null> {
+async function healOrCard(
+  db: Db,
+  p: Project,
+  key: string,
+  title: string,
+  turn: Nobody,
+  now: Date,
+  status?: string,
+  gh?: GithubDeps,
+  planHolds?: { until: string | null } | null,
+  loopCares?: (projectId: string, key: string) => Promise<boolean>,
+): Promise<"healed" | "card" | "waiting" | "merged" | null> {
   const [t] = await db.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
   if (!t) return null;
   const since = new Date(now.getTime() - HEAL_WINDOW_MS);
@@ -175,6 +192,10 @@ async function healOrCard(db: Db, p: Project, key: string, title: string, turn: 
     });
     return "healed";
   }
+  // PLA-301: «the loop queues it» is said only when the loop really wants a run on this step. A step it does not want
+  // (its runs crashed out, its plan has not started, no rule asks for it) is nobody's: the owner's card comes at once,
+  // instead of a silent log and a card that answers nothing.
+  const loopWants = turn.heal.kind === "wake" ? ((await loopCares?.(p.id, key)) ?? true) : true;
   if (!healed) {
     const fix = turn.heal.kind === "deploy_fix" ? await arregloDePaso(db, p.slug, key, { system: true }) : null;
     await db.insert(events).values({
@@ -192,14 +213,14 @@ async function healOrCard(db: Db, p: Project, key: string, title: string, turn: 
         woke: false,
         run_id: null,
         ...(turn.detail ? { said: clip(turn.detail) } : {}),
-        skipped: turn.heal.kind === "wake" ? "the loop queues it" : fix && "error" in fix ? fix.error : null,
+        skipped: turn.heal.kind === "wake" ? (loopWants ? "the loop queues it" : "the loop does not want it") : fix && "error" in fix ? fix.error : null,
         ...(fix && "key" in fix ? { fix_key: fix.key } : {}),
       },
     });
-    return "healed";
+    if (loopWants) return "healed";
   }
-  // One card per window, raised two minutes after the heal if it did not take.
-  if (now.getTime() - healed.at.getTime() < NOBODY_GRACE_MS) return "waiting";
+  // One card per window, raised two minutes after the heal if it did not take (at once when no heal can take).
+  if (loopWants && healed && now.getTime() - healed.at.getTime() < NOBODY_GRACE_MS) return "waiting";
   if (await lastOf(db, t.id, "turn.unhealed", since)) return null;
   const w = say(TURN_WORDS);
   const [last] = await db

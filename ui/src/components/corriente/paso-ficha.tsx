@@ -13,7 +13,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Link, useLocation } from "react-router";
 import { api, type Decision, type OrgProject } from "@/lib/api";
-import { deliveryFor } from "@/lib/etapas";
+import { deliveryFor, planWaits } from "@/lib/etapas";
 import { words } from "@/lib/i18n";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { ahoraOf, etapaOf, firstTab, PASO_TABS, placeOf, stationsView, type PasoTab } from "@/lib/paso-ficha";
@@ -246,7 +246,7 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
   const delivery = deliveryFor(k, decisions);
   // PLA-297: what waits on the owner here is shown and answered here (Aqui), and the bar says what it is.
   const waits = waitingOn(k, decisions);
-  const ahora = ahoraOf(e, { status: t.status, delivery: !!delivery, now, waiting: waits[0] ? waitLine(waits[0]) : null });
+  const ahora = ahoraOf(e, { status: t.status, delivery: !!delivery, now, waiting: waits[0] ? waitLine(waits[0]) : null, planWaits: !!onBoard && !!planWaits(onBoard) });
   // PLA-303: a delivery that goes into the test copy by itself is not his call; one that went in says so, with the time.
   const turno = turnoOf(k, decisions);
   const soloAt = soloAtOf(t.log);

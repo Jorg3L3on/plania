@@ -47,10 +47,11 @@ export const run = (slug: string, a: CardAct, acts: CorrienteActs) => {
   if (a.kind === "primero") return acts.pickNext(slug, a.key);
   if (a.kind === "quitar") return acts.cancelOrder(slug, a.key);
   if (a.kind === "detener") return acts.stopRun(a.runId);
+  if (a.kind === "empezar") return acts.empezar(slug, a.key);
   return acts.decisions.decide(a.decision, { action: a.action }, "aceptar");
 };
 export const busyOf = (a: CardAct, acts: CorrienteActs) =>
-  a.kind === "primero" ? acts.busy === `next-${a.key}` : a.kind === "quitar" ? acts.busy === `cancel-${a.key}` : a.kind === "detener" ? acts.busy === `stop-${a.runId}` : acts.decisions.busy?.id === a.decision.id;
+  a.kind === "primero" ? acts.busy === `next-${a.key}` : a.kind === "quitar" ? acts.busy === `cancel-${a.key}` : a.kind === "empezar" ? acts.busy === `empezar-${a.key}` : a.kind === "detener" ? acts.busy === `stop-${a.runId}` : acts.decisions.busy?.id === a.decision.id;
 
 export const RESULT_WORD = (v: string) => {
   const w = words(TABLERO_WORDS);
@@ -71,12 +72,20 @@ export const PasoActs = ({ p, t, acts, decisions, noAccept = false }: { p: OrgPr
   if (!list.length && !lista) return null;
   const w = words(TABLERO_WORDS);
   const go = (a: CardAct) =>
-    a.kind === "primero" ? acts.pickNext(p.slug, a.key) : a.kind === "detener" ? acts.stopRun(a.runId) : a.kind === "quitar" ? acts.cancelOrder(p.slug, a.key) : acts.decisions.decide(a.decision, { action: a.action }, "paso-aceptar");
+    a.kind === "primero"
+      ? acts.pickNext(p.slug, a.key)
+      : a.kind === "detener"
+        ? acts.stopRun(a.runId)
+        : a.kind === "quitar"
+          ? acts.cancelOrder(p.slug, a.key)
+          : a.kind === "empezar"
+            ? acts.empezar(p.slug, a.key)
+            : acts.decisions.decide(a.decision, { action: a.action }, "paso-aceptar");
   const busy = (a: CardAct) => (a.kind === "aceptar" ? acts.decisions.busy?.id === a.decision.id : acts.busy === actBusyKey(a) || acts.busy === `stop-${a.kind === "detener" ? a.runId : ""}`);
   return (
     <div className="cor-acts" data-paso-acts={t.key}>
       {list.map((a) => (
-        <Btn key={a.kind} kind={a.kind === "aceptar" ? "primary" : "secondary"} onClick={() => go(a)} disabled={busy(a)} aria-label={actAria(a, t.title)} data-control={`paso-${a.kind}`}>
+        <Btn key={a.kind} kind={a.kind === "aceptar" || a.kind === "empezar" ? "primary" : "secondary"} onClick={() => go(a)} disabled={busy(a)} aria-label={actAria(a, t.title)} data-control={`paso-${a.kind}`}>
           {actLabel(a)}
         </Btn>
       ))}
