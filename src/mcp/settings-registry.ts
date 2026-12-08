@@ -57,7 +57,6 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       velocidad: "Cómo se construye rápido: el siguiente paso empieza encima del entregado, revisas una vez por módulo, cuántos pasos a la vez y si el esqueleto empieza antes de «Constrúyelo».",
       sealed: "Las revisiones de QA, o todo el trabajo, corren encerradas en la Mac: quien construye no lee los escenarios ocultos ni las claves de Plania; solo QA ve los escenarios ocultos de su proyecto.",
       crew: "Quién trabaja en este proyecto: los diez puestos de siempre, o cuatro funciones (una planea, otra construye, otra comprueba sin haber visto la obra y otra mantiene el orden), cada una con pocas herramientas. Con cuatro funciones, encierra al menos las revisiones en «Trabajo encerrado».",
-      night: "De noche, los cambios que aprobaste se trabajan solos contra sus pruebas ocultas, dentro de la parte del plan semanal que tú le das. De noche no se publica nada ni entra nada que siempre te pregunta. Deja la MacBook abierta y conectada.",
       asking: "Cuándo te pregunta, por tipo de trabajo: siempre, al final o solo si falla. Pagos, borrar datos, iniciar sesión y publicar siempre te preguntan.",
       world: "Cada cambio se prueba en las copias de siempre con personas inventadas, y lo que apruebas con tus palabras se vuelve una prueba oculta que quien construye no puede leer. Tus datos reales solo si tú lo enciendes. Necesita «Trabajo encerrado» para todo el trabajo.",
       branch_pattern: "La forma que debe tener el nombre de cada rama (una expresión regular).",
@@ -77,7 +76,6 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       velocidad: "pasos encima del entregado, una revisión por módulo, 2 a la vez, esqueleto temprano.",
       sealed: "apagado: todo corre como siempre.",
       crew: "los diez puestos: todo corre como siempre.",
-      night: "0 %: no hay trabajo de noche.",
       world: "apagado: todo corre como siempre.",
       branch_pattern: "cualquier nombre de rama.",
       claim_from: "de lo pendiente.",
@@ -110,7 +108,6 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       velocidad: "How building goes fast: the next step starts on top of the delivered one, you review once per module, how many steps at once, and whether the skeleton starts before «Build it».",
       sealed: "QA's reviews, or all the work, run shut in on the Mac: the builder does not read the hidden scenarios or Plania's keys; only QA sees its own project's hidden scenarios.",
       crew: "Who works on this project: the usual ten seats, or four functions (one plans, one builds, one checks without having seen the build, one keeps things tidy), each with few tools. With four functions, shut in at least the reviews in «Shut-in work».",
-      night: "At night, the changes you approved are worked on by themselves against their hidden tests, inside the share of the weekly plan you give it. At night nothing is published and nothing that always asks you goes in. Keep the MacBook open and plugged in.",
       asking: "When you are asked, per kind of work: always, at the end or only if it fails. Payments, deleting data, signing in and publishing always ask you.",
       world: "Each change is tried on the usual copies with invented people, and what you approve in your own words becomes a hidden test the builder cannot read. Your real data only if you turn it on. It needs shut-in work for all the work.",
       branch_pattern: "The shape every branch name must have (a regular expression).",
@@ -130,7 +127,6 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       velocidad: "steps on top of the delivered one, one review per module, 2 at once, early skeleton.",
       sealed: "off: everything runs as always.",
       crew: "the ten seats: everything runs as always.",
-      night: "0%: no night work.",
       world: "off: everything runs as always.",
       branch_pattern: "any branch name.",
       claim_from: "from what is pending.",
@@ -229,16 +225,6 @@ export const SETTINGS = {
     get frase() { return say(SETTING_WORDS).frase.crew; },
     reason: "Projects work as before on the ten roles; switch one product at a time once its behaviours are written.",
     owner_only: "it decides who works on the project and which tools each run is offered",
-  },
-  // PLA-I86-4 (fork PLA-I3-14): El turno de noche (src/runner/night/, docs/night-shift.md).
-  night: {
-    tier: "advanced",
-    get defecto() { return say(SETTING_WORDS).defecto.night!; },
-    control: "ajustes.avanzado",
-    default: "share_pct 0: no night work; from_hour 23, to_hour 7, attempts 3, plan_tokens 2000000",
-    get frase() { return say(SETTING_WORDS).frase.night; },
-    reason: "Nothing runs at night until the owner gives night work a share of the weekly plan.",
-    owner_only: "it spends the plan while the owner sleeps and starts runs nobody watches",
   },
   // PLA-I86-10 (fork PLA-I3-15): «Cuándo me pregunta», per kind of work (src/asking/levels.ts, docs/asking.md).
   asking: {

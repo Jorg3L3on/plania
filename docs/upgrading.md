@@ -23,11 +23,9 @@ El bucle manda must be in first (the sections below). Every step is the owner's.
    1. «Cuándo me pregunta» (Ajustes): every kind starts at «Siempre», which is how Plania asked before.
    2. «Quién trabaja en el proyecto» (Ajustes › Avanzado): «Cuatro funciones» makes the planner, worker, verifier and
       tender seats; back to «Los diez puestos» gives the work to the role seats again.
-   3. «Turno de noche» (Ajustes): a share above 0, on a project with El mundo on (it needs approved behaviours and
-      their hidden scenarios). On the MacBook nothing starts on battery.
-   4. The tender's cadence (Equipo, on the four functions) and simulated users (from the owner's routes): upkeep that
+   3. The tender's cadence (Equipo, on the four functions) and simulated users (from the owner's routes): upkeep that
       proposes, never lands.
-   5. «Pantalla nueva» (the header's «…» menu), at any time: the same data, a second screen; Compañía stays one click
+   4. «Pantalla nueva» (the header's «…» menu), at any time: the same data, a second screen; Compañía stays one click
       away.
 
    «Tres borradores» and «Pensarlo mejor» have no switch: the owner starts each one for one idea or one step.

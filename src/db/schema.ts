@@ -856,9 +856,6 @@ export type ProjectSettings = {
   // PLA-I3-12 (PLA-I86-1): who works on the project: "roles" (the ten roles, as before) or "functions" (planner, worker,
   // verifier, tender; src/runner/functions.ts, docs/functions.md). Owner-only. Unset: the ten roles; no stored row needs it.
   crew?: import("../runner/functions.js").Crew;
-  // PLA-I86-4 (fork PLA-I3-14, El turno de noche): {share_pct, from_hour, to_hour, attempts, plan_tokens}
-  // (src/runner/night/settings.ts). Owner-only. Unset or share_pct 0: no night work, every run as before.
-  night?: import("../runner/night/settings.js").NightSettings;
   // PLA-I84-1 (El mundo): behaviours and hidden scenarios per change, checked on Plania's own copies: {on, real_data,
   // people, seed, template} (src/world/settings.ts). Unset: off, every ticket flows as before. on needs sealed.runs all.
   world?: import("../world/settings.js").WorldSettings;

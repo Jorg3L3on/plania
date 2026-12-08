@@ -1,5 +1,5 @@
 // PLA-I86-8 (fork PLA-I3-19, Mantenimiento y usuarios simulados, docs/maintenance.md), on the throwaway
-// plania_test_<hash> database, with fake git, a fake Claude process, the clock, the plan reading, the power reading and
+// plania_test_<hash> database, with fake git, a fake Claude process, the clock, the plan reading and
 // the machine's memory injected, and no network:
 //   - the tender's own schedule: off unless the project is on the four functions and its seat has a cadence; its three
 //     jobs decide what the run is asked (twins refreshed through the seam, today none; documents that no longer match
@@ -49,8 +49,6 @@ const runner = await import("../src/runner/runner.js");
 const fns = await import("../src/runner/functions.js");
 const tender = await import("../src/runner/tender/index.js");
 const jobs = await import("../src/runner/tender/jobs.js");
-const power = await import("../src/runner/night/power.js");
-const { hourAt } = await import("../src/runner/night/settings.js");
 const { setTwinDirectory, NO_TWINS } = await import("../src/sketches/twins.js");
 const { listRoutineRuns } = await import("../src/mcp/delegation.js");
 
@@ -59,13 +57,8 @@ const ACTOR = { agent: "test", session_id: "maintenance-test" };
 const OLD = "a".repeat(40);
 const NEW = "b".repeat(40);
 const T0 = new Date();
-const H = hourAt(T0);
-const NIGHT_HOURS = { from_hour: H, to_hour: (H + 2) % 24 };
-const DAY_HOURS = { from_hour: (H + 3) % 24, to_hour: (H + 5) % 24 };
 const COPY = "http://127.0.0.1:4173";
 const ok = { code: 0, stdout: "", stderr: "" };
-const AC = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1234)\t100%; charged; 0:00 remaining present: true\n";
-const BATTERY = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234)\t87%; discharging; 5:10 remaining present: true\n";
 // The Mac with room, and short of memory (admission's floor is 1500 MB free over one run's share).
 const ROOMY = async () => ({ freeMb: 99_999, freeDiskGb: 999 });
 const SHORT = async () => ({ freeMb: 1_200, freeDiskGb: 999 });
@@ -75,7 +68,6 @@ let db: ReturnType<typeof makeDb>["db"];
 let closeDb: () => Promise<void>;
 let pid = "";
 let repo = "";
-let pmsetOut = AC;
 const clients: Client[] = [];
 
 const q = async (text: string, values: unknown[] = []) => (await raw.query(text, values)).rows as Json[];
@@ -111,10 +103,6 @@ const runRow = async (id: string): Promise<Json> => (await q(`select * from agen
 const taskRow = async (key: string): Promise<Json> => (await q(`select * from tasks where project_id = $1 and key = $2`, [pid, key]))[0]!;
 const setRun = (id: string, sets: string, values: unknown[] = []) => q(`update agent_runs set ${sets} where id = $1`, [id, ...values]);
 const endAllRuns = () => q(`update agent_runs set status = 'ok', started_at = coalesce(started_at, now()), ended_at = now() where status in ('queued', 'starting', 'running')`);
-const setNight = (value: Json | null) =>
-  value === null
-    ? q(`update projects set settings = settings - 'night' where id = $1`, [pid])
-    : q(`update projects set settings = settings || jsonb_build_object('night', $2::jsonb) where id = $1`, [pid, JSON.stringify(value)]);
 async function reading(fields: Json | null) {
   await q(`delete from plan_readings`);
   if (fields)
@@ -177,7 +165,6 @@ function runnerDeps(machine: () => { freeMb: number; freeDiskGb: number }) {
 before(async () => {
   raw = await resetTestDb();
   ({ db, close: closeDb } = makeDb());
-  power.setPowerDeps({ exec: async (cmd: string) => (cmd === "pmset" ? pmsetOut : ""), spawn: (() => ({ pid: 1, kill: () => true, exited: () => false })) as never, pid: 1 });
   await q(`insert into agents (slug, name, role, kind) values ('ceo', 'CEO', 'ceo', 'human') on conflict (slug) do nothing`);
   await q(`update projects set runs_paused = true`);
   await q(`update agents set status = 'retired' where adapter = 'claude_code'`);
@@ -199,7 +186,6 @@ before(async () => {
 after(async () => {
   world.setWorldDeps(null);
   setTwinDirectory(null);
-  power.setPowerDeps(null);
   await runner.waitForAllRuns();
   for (const c of clients) await c.close().catch(() => undefined);
   await closeDb();

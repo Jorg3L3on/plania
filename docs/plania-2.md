@@ -11,7 +11,7 @@ beside Plania 1, and how to go back. PLA-I86-9 closes it.
 | Cimientos (PLA-I83) | Domain events and their triggers, the fence, the loop in shadow, sealed runs («Trabajo encerrado»), the baseline script, the MCP contract | merged |
 | El mundo (PLA-I84) | Behaviours and hidden scenarios, old and new on the copies, Plania runs the checks, the owner's walks, Video de prueba | #385, merged |
 | El bucle manda (PLA-I85) | The loop is the only source of state-driven wakes; the wake table, the stalled-idea sweep and the watchdog's wake are gone | #383, merged |
-| El resto (PLA-I86) | Cuatro funciones, Cuándo me pregunta, Tres borradores and «Qué va a pasar», Turno de noche, Pensarlo mejor, Pantalla nueva, Producto: el mapa, Mantenimiento y usuarios simulados | this PR |
+| El resto (PLA-I86) | Cuatro funciones, Cuándo me pregunta, Tres borradores and «Qué va a pasar», Turno de noche (removed by PLA-I93), Pensarlo mejor, Pantalla nueva, Producto: el mapa, Mantenimiento y usuarios simulados | this PR |
 
 Each part is off, or changes nothing, until the owner turns it on for a project (README, «Plania 2: …» sections).
 

@@ -321,7 +321,6 @@ encerrado» (sealed runs, above) is the Mac's wall. Upgrading and going back:
 | Cuatro funciones (migration `0083`) | Planner, worker, verifier and tender instead of the ten roles; the worker never judges its own work; the loop and the runner want the function seats, and Equipo shows only them. ADR 0012, [docs/functions.md](docs/functions.md) | `settings.crew` per project, owner only, from Ajustes › Avanzado: `roles` (default) or `functions` |
 | Cuándo me pregunta (migration `0088`) | Per kind of work, when a delivery reaches the owner; «Solo si falla» lands a proven delivery from the heartbeat tick, and one in five still reaches him. ADR 0014, [docs/asking.md](docs/asking.md) | `settings.asking.levels` per project, owner only, from Ajustes: every kind `always` by default |
 | Tres borradores and «Qué va a pasar» (migration `0090`) | Up to three throwaway versions of an idea built at once on a lane of their own, kept or discarded by the owner with pins; risky or screenless work gets a «Qué va a pasar» record instead. ADR 0017, [docs/sketches.md](docs/sketches.md) | The owner starts a round for one idea; nothing starts on its own |
-| Turno de noche (migration `0089`) | Approved changes run overnight as missions inside a weekly share; Plania's check pass judges each attempt; the MacBook is kept awake (`caffeinate`) only while one works, nothing starts on battery, and a sleep is told in the morning. ADR 0016, [docs/night-shift.md](docs/night-shift.md) | `settings.night` per project, owner only, from Ajustes: `share_pct` 0 (off) by default |
 | Pensarlo mejor (migration `0092`) | For a step at «Siempre»: two or three drafts from clean runs, a critic and a judge, through the run wrapper with a turns budget; the owner gets at most two options with their worst case as one question. ADR 0020, [docs/deliberate.md](docs/deliberate.md) | The step ficha's «Pensarlo mejor» button, or a planner's run on its own ticket (`deliberate`); three uses a week |
 | Pantalla nueva (migration `0091`) | A second screen over the same data. ADR 0019, [docs/screen.md](docs/screen.md) | `owner_profile.screen`, from the header's «…» menu: Compañía (default) or the new one |
 | Producto: el mapa | One tile per part of the product from Plania's own scenario results. ADR 0018, [docs/product-map.md](docs/product-map.md) | Read only; shows once a project has El mundo's results |
@@ -1115,7 +1114,6 @@ Only the owner's screen sets these; `set_project` from an agent refuses them (IN
 | `velocidad` | It decides when work is accepted without the owner and how much runs at once. |
 | `sealed` | Off, a builder's run could read the hidden scenarios and Plania's own secrets. |
 | `crew` | it decides who works on the project and which tools each run is offered |
-| `night` | it spends the plan while the owner sleeps and starts runs nobody watches |
 | `asking` | a lighter level lets changes land without the owner looking at each one |
 | `world` | with real_data on, an agent would put real personal data in a copy; off, it would drop the hidden scenarios a change must pass |
 
@@ -1130,7 +1128,6 @@ Advanced settings, which can be left alone:
 | `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
 | `sealed` | off | PLA-I83-7: the Mac wall; the world needs it on all. |
 | `crew` | roles: the ten roles, every run as before | Projects work as before on the ten roles; switch one product at a time once its behaviours are written. |
-| `night` | share_pct 0: no night work; from_hour 23, to_hour 7, attempts 3, plan_tokens 2000000 | Nothing runs at night until the owner gives night work a share of the weekly plan. |
 | `world` | off: no behaviour holds a ticket and no world copy is made | Tickets work as before without it; turn it on per product once behaviours are written in your own words, after sealed.runs all. |
 | `branch_pattern` | none: any branch name | The runner already names its branches; a pattern only binds outside clients. |
 | `claim_from` | backlog | The PO decides what is Ready; the default suits a team the PO leads. |

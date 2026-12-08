@@ -47,7 +47,7 @@ Node 22 or newer, pnpm through corepack, a local Postgres on `localhost:5432`.
 | Requests, Preguntar, idea frames | `src/pedidos/` |
 | El mundo: behaviours, hidden checks, walks, proof clips | `src/world/` (start at `docs/world.md`) |
 | The loop: what runs should exist, and queuing them | `src/runner/loop/` (start at `docs/loop.md`) |
-| Four functions, the tender, the night shift, Pensarlo mejor | `src/runner/functions.ts`, `src/runner/tender/`, `src/runner/night/`, `src/runner/deliberate/` |
+| Four functions, the tender, Pensarlo mejor | `src/runner/functions.ts`, `src/runner/tender/`, `src/runner/deliberate/` |
 | Asking levels, sketches, the new screen and the product map | `src/asking/`, `src/sketches/`, `src/screen/` (`docs/asking.md`, `docs/sketches.md`, `docs/screen.md`) |
 | Plania 2 as a whole: what was built, the numbers, going back | `docs/plania-2.md`, `docs/upgrading.md` |
 | Morning brief | `src/brief/`, `prompts/morning-brief/` |

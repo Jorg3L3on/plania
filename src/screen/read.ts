@@ -7,7 +7,7 @@
 //   siempre   a delivery of a fixed kind (payments, deleting data, sign-in, releases; src/asking/kinds.ts)
 //   publicar  a release waiting (Publicar opens Compañía's own Publicar sheet), with its data changes and undo facts
 //   deshacer  a release published in the last day that can be undone (the way back lives in Despliegue)
-//   pregunta  any other question that waits for the owner (a failed night mission raises one, once PLA-I86-4 lands)
+//   pregunta  any other question that waits for the owner
 // «Pensarlo mejor»'s own card (PLA-I86-5) is not here yet: until it lands its question is a plain «pregunta».
 // Decisions of other kinds (a PO's plan or proposal, a step of his, a lesson) stay in Compañía: `elsewhere` counts them.
 import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";

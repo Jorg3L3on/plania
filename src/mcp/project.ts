@@ -9,7 +9,6 @@ import { parseCaptureSettings } from "../captures/settings.js";
 import { parseQaSettings } from "../runner/qa-settings.js";
 import { parseSealedSettings, sealedModeOf } from "../runner/sealed.js";
 import { parseWorldSettings } from "../world/settings.js";
-import { parseNightSettings } from "../runner/night/settings.js"; // PLA-I86-4
 import { parseAskingSettings } from "../asking/levels.js";
 import { CREWS, onFunctions } from "../runner/functions.js";
 import { ensureFunctionSeats } from "../runner/function-seats.js";
@@ -90,12 +89,6 @@ function mergeSettings(current: ProjectSettings, patch: Record<string, unknown>,
     const ak = parseAskingSettings(next.asking);
     if (!ak.ok) throw new ToolError("INVALID_FILTER", { field: ak.field, hint: ak.hint });
     next.asking = ak.settings;
-  }
-  // PLA-I86-4 (fork PLA-I3-14): El turno de noche (src/runner/night/settings.ts).
-  if (next.night !== undefined) {
-    const nt = parseNightSettings(next.night);
-    if (!nt.ok) throw new ToolError("INVALID_FILTER", { field: nt.field, hint: nt.hint });
-    next.night = nt.settings as never;
   }
   // PLA-I3-12 (PLA-I86-1): the ten roles or the four functions (src/runner/functions.ts).
   if (next.crew !== undefined && next.crew !== null && !(CREWS as readonly string[]).includes(String(next.crew))) throw new ToolError("INVALID_FILTER", { field: "settings.crew", allowed: [...CREWS] });

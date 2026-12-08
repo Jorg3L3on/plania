@@ -99,7 +99,8 @@ test("PLA-I2-6 check 2: every settings key the server writes outside set_project
     // settings.<key> = …, { ...p.settings, <key>: … }, jsonb_build_object('<key>', …) on projects.settings
     for (const m of text.matchAll(/\bsettings\.([a-z_]+)\s*=(?!=)/g)) found.set(m[1]!, file);
     for (const m of text.matchAll(/\.\.\.p\.settings,\s*([a-z_]+):/g)) found.set(m[1]!, file);
-    for (const m of text.matchAll(/projects\.settings[^;]*jsonb_build_object\('([a-z_]+)'/g)) found.set(m[1]!, file);
+    // A jsonb_set into a path ('{runner}') writes inside that key: the path is the settings key, not the inner one.
+    for (const m of text.matchAll(/projects\.settings[^;]*jsonb_build_object\('([a-z_]+)'/g)) found.set(/'\{([a-z_]+)\}'/.exec(m[0])?.[1] ?? m[1]!, file);
   }
   assert.ok(found.size >= 2, "the scan finds the screen's own writes (next_first, runner)");
   for (const [k, file] of found) assert.ok(keys.has(k), `${path.relative(ROOT, file)} writes settings.${k}, which is not in SETTING_KEYS`);
@@ -128,7 +129,6 @@ test("PLA-I2-6 check 2: set_project from the screen accepts the keys the screen 
 
 // A valid value for each owner-only key; the test fails when a key is marked owner-only without one here.
 const OWNER_ONLY_SAMPLE: Record<string, unknown> = {
-  night: { share_pct: 10 }, // PLA-I86-4
   preview_url: "https://huerto.example.com",
   plan_approval: false,
   auto_accept: true,
@@ -143,7 +143,7 @@ const OWNER_ONLY_SAMPLE: Record<string, unknown> = {
 };
 
 test("PLA-I2-6: every owner-only key is refused from an agent (INVALID_FILTER, nothing written) and taken from the screen", async () => {
-  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["asking", "auto_accept", "auto_accept_invisible", "crew", "next_first", "night", "plan_approval", "preview_url", "runner", "sealed", "velocidad", "world"]);
+  assert.deepEqual([...reg.OWNER_ONLY_KEYS].sort(), ["asking", "auto_accept", "auto_accept_invisible", "crew", "next_first", "plan_approval", "preview_url", "runner", "sealed", "velocidad", "world"]);
   for (const k of reg.OWNER_ONLY_KEYS) {
     assert.ok(k in OWNER_ONLY_SAMPLE, `a sample value for ${k}`);
     const value = OWNER_ONLY_SAMPLE[k];

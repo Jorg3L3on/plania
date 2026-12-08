@@ -106,8 +106,7 @@ export function stoppedLine(s: StoppedFacts | null | undefined, language: Langua
 
 export type StoppedItem =
   | { kind: "run" | "queued"; who: string | null; what: string | null; project: string }
-  // A night mission at work (PLA-I86-4) and a «Pensarlo mejor» use (PLA-I86-5, its question as «what»): both stopped.
-  | { kind: "mission"; what: string; project: string }
+  // A «Pensarlo mejor» use (PLA-I86-5, its question as «what»), stopped.
   | { kind: "thinking"; what: string; project: string };
 export type StopResult = { paused: true; stopped: StoppedItem[]; already: boolean };
 
@@ -116,8 +115,7 @@ export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): 
   const w = W(language);
   const people = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "run" | "queued" }> => x.kind === "run" || x.kind === "queued");
   const thinking = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "thinking" }> => x.kind === "thinking");
-  const missions = r.stopped.filter((x): x is Extract<StoppedItem, { kind: "mission" }> => x.kind === "mission");
-  const counted = people.length + missions.length + thinking.length;
+  const counted = people.length + thinking.length;
   if (counted === 0) return [w.stopNothing];
   const lines = [w.stopDone(counted)];
   for (const x of people) {
@@ -127,7 +125,6 @@ export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): 
     if (x.kind === "run") lines.push(what ? w.stopRun(who, what, project) : w.stopRunNoTask(who, project));
     else lines.push(what ? w.stopQueued(who, what, project) : w.stopQueuedNoTask(who, project));
   }
-  for (const m of missions) lines.push(w.stopMission(ownerLine(m.what), ownerLine(m.project)));
   for (const f of thinking) lines.push(w.stopThinking(ownerLine(f.what), ownerLine(f.project)));
   return lines;
 }
@@ -322,7 +319,7 @@ export function siempreCard(c: Extract<CardFacts, { kind: "siempre" }>, language
   };
 }
 
-/** Any other question that waits for him (a night mission that failed raises one): its options, or his own words. */
+/** Any other question that waits for him: its options, or his own words. */
 export function preguntaCard(c: Extract<CardFacts, { kind: "pregunta" }>, language?: Language): { title: string; project: string; options: { n: number; label: string }[]; placeholder: string; send: string } {
   const w = W(language);
   return { title: ownerLine(c.question), project: ownerLine(c.project_title), options: c.options.map((o) => ({ n: o.n, label: ownerLine(o.label) })), placeholder: w.sendBackPlaceholder, send: w.sendBackSave };

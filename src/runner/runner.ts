@@ -21,7 +21,6 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm
 import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
 import { ActivityTracker, setRunActivity } from "./activity.js";
-import { isMissionRun } from "./night/mark.js"; // PLA-I86-4
 import {
   agentRuns,
   agentSessions,
@@ -1644,8 +1643,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
   const handoff = resumable ? await freshReason(db, run, env).catch(() => null) : null;
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
-  // PLA-I86-4: a night mission's run never resumes: each attempt starts clean, told only what its reason says.
-  const resume = handoff || sealedKind || isMissionRun(run) ? null : resumable;
+  const resume = handoff || sealedKind ? null : resumable;
 
   const tmp = path.join(tmpDirOf(deps), run.id);
   mkdirSync(tmp, { recursive: true, mode: 0o700 });

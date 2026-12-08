@@ -62,7 +62,7 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Antes de empezar | Te toca's first pile: what he decides before work starts (behaviours, «Qué va a pasar», sketches). |
 | Listo para ver | Te toca's second pile: finished work to look at and accept or send back. |
 | Siempre me pregunta | Te toca's third pile: what never goes in on its own (payments, deleting data, sign-in, releases), publishing, undo and other questions. |
-| Parar todo | The header's stop button: pauses the company, stops every run, the night missions at work and «Pensarlo mejor», and says who was doing what. «Reanudar» restarts none of them. |
+| Parar todo | The header's stop button: pauses the company, stops every run and «Pensarlo mejor», and says who was doing what. «Reanudar» restarts none of them. |
 | Bandeja | The inbox: the list of what waits on the owner. |
 | Thread | The conversation where a project's agents report and the owner answers. The company thread is the Asistente's. |
 
@@ -79,7 +79,6 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Trabajo encerrado (sealed run) | A run the Mac itself walls in (Claude Code's sandbox plus deny rules): it cannot read the hidden scenarios or Plania's keys. A per-project setting; QA's review may read its own project's scenarios. See docs/sealed-runs.md. |
 | El mundo (world) | A per-project setting: each change is served at its old version (where it branched) and its new one on Plania's own copies, with invented people in its database, and must prove the owner's behaviours with hidden scenarios before In review. See docs/world.md. |
 | Cuándo me pregunta (asking levels) | Per kind of work, when a delivery reaches the owner: «Siempre», «Al final» or «Solo si falla» (it goes in by itself when everything he approved is proven). Payments, deleting data, sign-in and publishing always ask; only he switches a level. See docs/asking.md. |
-| Turno de noche (night shift) | Approved changes worked overnight as missions against their hidden scenarios, inside a weekly share of the plan the owner sets; Plania's own check pass judges each attempt, nothing is published at night, and the MacBook is kept awake only while a mission works. See docs/night-shift.md. |
 | Mantenimiento (upkeep) | The tender's scheduled pass, off until its seat has a cadence and only on the four functions: refresh twins, find documents that went untrue, find areas that break often. It proposes each fix as an ordinary ticket and never builds, judges or lands it. See docs/maintenance.md. |
 | Arreglo de orden (tidy-up) | A change that leaves behaviour as it is, proposed by the tender as an ordinary debt ticket. It goes through the same scenarios, verifier and landing rules as any change. |
 | Usuarios simulados (simulated users) | A goal in the owner's words, the part it belongs to and the steps it may take. On nights with plan left over after missions, and only while the Mac has memory to spare, one walks the local test copy with a single tool to report. Their number shows on the part's tile («7 de 10 personas lo logran»); it is never proof and never changes a colour. |

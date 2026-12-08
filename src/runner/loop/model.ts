@@ -88,8 +88,6 @@ export type LTask = {
   // PLA-I84-1 (El mundo, the fork's PLA-I3-8): the world is on and an approved behaviour has no hidden scenario yet:
   // the verifier's turn before any worker.
   scenariosPending?: boolean;
-  // PLA-I86-4: a night mission is working or verifying it: the mission queues its runs (src/runner/night/missions.ts).
-  inMission?: boolean;
   // PLA-I92-5: a ticket's initiative key (its parent), for collapsing a resume's leftovers per initiative.
   parentKey?: string | null;
   // PLA-I92-5: ideas, the newest write the owner made on it (any event whose actor is the owner), null if none.
@@ -310,8 +308,6 @@ export function desired(state: LoopState): Want[] {
   }
 
   for (const t of state.tasks) {
-    // PLA-I86-4: a ticket a night mission is working is the mission's: its cycle queues every run it needs.
-    if (t.kind === "ticket" && t.inMission) continue;
     if (t.kind === "ticket") {
       // A Ready ticket that nothing holds wants its worker, unless its plan has not started or its worker handed it back.
       if (isWorkable(t) && !t.prueba && t.parentStarted !== false) {

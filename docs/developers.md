@@ -265,27 +265,15 @@ before each. The result reaches the owner as one human-only question of at most 
   Plania's own (`scenario_clips`, PLA-I84-4); `setClipsSource` can stand in for them (null puts the real read back).
 - No MCP tool or agent route lands a change: `test/asking-no-agent-lands.test.ts` walks every one, and is slow.
 
-## El turno de noche (PLA-I86-4)
+## Mantenimiento (PLA-I86-8)
 
-`settings.night` gives a project a weekly share of the plan for night missions; `nightTick` runs from the heartbeat
-right after the switches. Everything is in [night-shift.md](night-shift.md).
+The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), and the
+prompt trial is `scripts/kit-trial.ts` (`pnpm kit-trial`, started by a person, with an injectable engine and git).
+Everything is in [maintenance.md](maintenance.md).
 
-- Tests inject Plania's check pass and the change's versions with `setMissionDeps`, and `pmset`, `sysctl` and
-  `caffeinate` with `setPowerDeps({exec, spawn, pid})`; no test runs them for real. `passesSettled()` waits for a
-  background check pass.
-- `nightTick` is serialized in one process; the scheduler starts one mission at a time company-wide.
-
-## Mantenimiento y usuarios simulados (PLA-I86-8)
-
-The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), simulated
-users are `src/world/simulated.ts` and `src/runner/night/people.ts`, and the prompt trial is `scripts/kit-trial.ts`
-(`pnpm kit-trial`, started by a person, with an injectable engine and git). Everything is in
-[maintenance.md](maintenance.md).
-
-- `test/maintenance.test.ts` covers the tender, a tidy-up held like any change, when a walk may start (the machine's
-  reading is injected: `peopleTick(db, now, {copyUrl, machine})`, `runnerDeps.machine` for admission) and the number on
-  the tile; `test/kit-trial.test.ts` covers the replay set's prompt cases and the trial's verdict with fake engines only,
-  with `PLANIA_MACHINE_CHECK=0`. A test never starts a real `claude`.
+- `test/maintenance.test.ts` covers the tender and a tidy-up held like any change; `test/kit-trial.test.ts` covers the
+  replay set's prompt cases and the trial's verdict with fake engines only, with `PLANIA_MACHINE_CHECK=0`. A test never
+  starts a real `claude`.
 
 ## Runner workers on other machines (PLA-I60-8)
 
