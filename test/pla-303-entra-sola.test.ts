@@ -22,6 +22,7 @@ const { releaseGh } = await import("../src/mcp/release-ship.js");
 const { sweepAutoAccept, clearAloneCacheForTests } = await import("../src/api/auto-accept.js");
 const { builtOf } = await import("../src/api/company-idea.js");
 const { tasks } = await import("../src/db/schema.js");
+const { setScreen } = await import("../src/screen/setting.js");
 // The screen's pure parts, loaded at run time (the server's type-check does not compile the screen).
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const { pending } = await load("lib/v2.ts");
@@ -155,6 +156,23 @@ test("PLA-303 #2: a held delivery stays a decision with Aceptar, and says why: r
     assert.match(c.projects.find((p: Json) => p.slug === "micasa").auto_accept.hold, why, `${title}: the project row says why`);
     assert.ok(["listo", "siempre"].includes(screenCard(await screen(), d.key)?.kind), `${title}: a card on the new screen`);
     assert.deepEqual((await sweepAutoAccept(db)).accepted, [], title);
+  }
+});
+
+test("PLA-303 #2: on the new screen, a delivery that always asks (payments) stays a decision and says so", async () => {
+  await raw.query(`update tasks set status = 'Done' where kind = 'ticket' and status = 'In review'`);
+  await raw.query(`update thread_messages set action_state = '{"action":"aceptar","at":"2026-01-01T00:00:00Z","result":{}}'::jsonb where action_state is null`);
+  await setScreen(db, "nueva");
+  try {
+    const d = await delivery("Cobrar con tarjeta");
+    const row = decisionOf(await company(), d.key);
+    assert.ok(row?.actions.includes("fusionar"), "Aceptar stays");
+    assert.equal(pending(row), true);
+    assert.equal(row.sola.entra, false);
+    assert.match(row.sola.motivo, /siempre te pregunta/);
+    assert.deepEqual((await sweepAutoAccept(db)).accepted, []);
+  } finally {
+    await setScreen(db, "compania");
   }
 });
 

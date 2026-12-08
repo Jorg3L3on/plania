@@ -293,7 +293,8 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
           </figure>
         </div>
       )}
-      {v.waits && <Turno p={p} v={v} acts={acts} decisions={decisions} copia={copia} />}
+      {/* PLA-303: a step going in by itself is no longer «te toca» on the rail; its line still shows here. */}
+      {(v.waits || turnoOf(v.key, decisions)?.state === "sola") && <Turno p={p} v={v} acts={acts} decisions={decisions} copia={copia} />}
       {/* PLA-303: it went into the test copy by itself; nobody clicked Aceptar. */}
       {!v.waits && v.sola && (
         <div className="fs-acts" data-paso-sola>

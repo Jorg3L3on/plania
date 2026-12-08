@@ -553,6 +553,12 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d:
                       {d.hold}
                     </span>
                   )}
+                  {/* PLA-303: under one review per module, why this delivery waits for the owner instead of going in by itself. */}
+                  {!d.hold && d.sola && !d.sola.entra && d.sola.motivo && (
+                    <span className="cor-hold wait" data-sola-motivo>
+                      {d.sola.motivo}
+                    </span>
+                  )}
                   {ajuste && <Ajuste d={d} acts={acts} onDone={() => setAjuste(false)} />}
                 </>
               )}

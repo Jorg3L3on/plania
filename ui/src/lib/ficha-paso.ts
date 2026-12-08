@@ -136,6 +136,16 @@ const plain = (s: string) =>
 
 // ---- the owner's turn
 
+/** PLA-303: the initiative's steps whose delivery goes in by itself (Decision.sola.entra) are not «te toca» on the rail
+ *  or in the head: the board's stage still says so in the minutes before the sweep merges them. */
+export function aloneSteps<T extends { built?: { steps: { key: string; etapa: string | null }[] } | null }>(d: T, decisions: Decision[]): T {
+  const steps = d.built?.steps;
+  if (!steps?.length) return d;
+  const alone = (key: string) => decisions.some((x) => x.state === null && x.sola?.entra && (x.ref === key || (x.links ?? []).some((l) => l.kind === "ticket" && l.ref === key)));
+  if (!steps.some((s) => s.etapa === "te_toca" && alone(s.key))) return d;
+  return { ...d, built: { ...d.built!, steps: steps.map((s) => (s.etapa === "te_toca" && alone(s.key) ? { ...s, etapa: "en_revision" } : s)) } };
+}
+
 // PLA-303: sola, the delivery goes into the test copy by itself (Decision.sola.entra): no Aceptar, a line instead.
 export type Turno = { d: Decision; state: "open" | "accepted" | "changes" | "sola" };
 const about = (d: Decision, key: string) => d.ref === key || (d.links ?? []).some((l) => l.kind === "ticket" && l.ref === key);
