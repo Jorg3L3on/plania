@@ -310,8 +310,9 @@ export async function trailOf(db: Db, t: Task): Promise<TrailItem[]> {
 
 // A request of the owner's in this project: an idea with origin owner. PLA-I88-1: Descartar takes any idea of the
 // project (anyOrigin): ideas an agent made (PO, Asistente, create_task) have no origin and could not be closed from
-// anywhere. Guardar / Restaurar stay the owner's (the shelf lists only his requests), and so does Constrúyelo
-// (an agent's idea is promoted by the PO without an order: writes.ts PEDIDO_SIN_ORDEN reads origin owner).
+// anywhere. Guardar / Restaurar stay the owner's (the shelf lists only his requests). PLA-I82-37: Constrúyelo takes any
+// idea too: an agent's idea at Lista showed «Falta tu Constrúyelo» and the button was refused as PEDIDO_NOT_FOUND, so
+// nothing promoted it. The order wakes the PO either way; writes.ts PEDIDO_SIN_ORDEN still guards only origin owner.
 async function ideaOf(db: Db, slug: string, key: string, anyOrigin = false): Promise<{ project: { id: string; slug: string }; t: Task } | Refusal> {
   const [p] = await db.select({ id: projects.id, slug: projects.slug }).from(projects).where(eq(projects.slug, slug)).limit(1);
   if (!p) return { error: "PROJECT_NOT_FOUND", status: 404, hint: "no such project" };
@@ -372,8 +373,8 @@ export async function descartarPedido(db: Db, slug: string, key: string, reason?
 }
 
 // Still an open request (for routes that act on one).
-export async function openPedido(db: Db, slug: string, key: string): Promise<{ project: { id: string; slug: string }; t: Task } | Refusal> {
-  const found = await ideaOf(db, slug, key);
+export async function openPedido(db: Db, slug: string, key: string, anyOrigin = false): Promise<{ project: { id: string; slug: string }; t: Task } | Refusal> {
+  const found = await ideaOf(db, slug, key, anyOrigin);
   if ("error" in found) return found;
   return open(found.t) ?? found;
 }
@@ -396,7 +397,7 @@ const poRunOn = async (db: Db, agentId: string, key: string): Promise<boolean> =
   ).length > 0;
 
 export async function construirPedido(db: Db, slug: string, key: string): Promise<{ key: string; state: "valvula"; wake: "queued" | "busy" | "off" } | Refusal> {
-  const found = await openPedido(db, slug, key);
+  const found = await openPedido(db, slug, key, true);
   if ("error" in found) return found;
   const now = await pedidoOf(db, found.project.id, found.t);
   if (now.guardada) return { error: "SAVED", status: 409, hint: say(PEDIDO_WORDS).savedRefusal };
