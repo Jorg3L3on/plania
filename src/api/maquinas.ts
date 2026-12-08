@@ -12,6 +12,7 @@
 //   POST /:slug/maquinas/vaciar-y-sembrar       {rows}: truncate and seed again, the only writing path (F2)
 //   GET  /:slug/maquinas/llaves                 variable names, set or missing, never a value (F3)
 //   POST /:slug/maquinas/llaves                 {name, value}: one value into the app's env file; answers names only (PLA-116)
+//   POST /:slug/maquinas/llaves/compilaciones   {name, on}: builds get that key or not (settings.runner.test_env, PLA-298)
 //   GET  /:slug/maquinas/pruebas, POST …        the last test run; start one (F3)
 //   GET  /:slug/maquinas/recorrido              Cómo probarla's steps and the test user (F3)
 //   POST /:slug/maquinas/recorrido/contrasena   a fresh password for the test user, once (F3)
@@ -36,7 +37,7 @@ import { idOf, pruebaOf, pruebaRead, reiniciar, pruebaLog } from "../captures/pr
 import { MaquinaError } from "../maquinas/errors.js";
 import { appEnvOf, baseLever, configurar, maquinasRead, projectOf } from "../maquinas/machines.js";
 import { filas, migrar, sembrar, tablas, vaciarYSembrar } from "../maquinas/reader.js";
-import { llaves, ponerLlave } from "../maquinas/llaves.js";
+import { llaveParaCompilaciones, llaves, ponerLlave } from "../maquinas/llaves.js";
 import { correrPruebas, pruebasRead } from "../maquinas/pruebas.js";
 import { cambiarContrasena, entrarRead, nuevaContrasena, recorrido } from "../maquinas/recorrido.js";
 import { secretValues } from "../maquinas/env.js";
@@ -87,6 +88,10 @@ maquinasRoutes.get("/:slug/maquinas/llaves", (c) => answer(c, (db) => llaves(db,
 maquinasRoutes.post("/:slug/maquinas/llaves", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; value?: unknown };
   return answer(c, (db) => ponerLlave(db, c.req.param("slug"), body.name, body.value));
+});
+maquinasRoutes.post("/:slug/maquinas/llaves/compilaciones", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; on?: unknown };
+  return answer(c, (db) => llaveParaCompilaciones(db, c.req.param("slug"), body.name, body.on));
 });
 maquinasRoutes.get("/:slug/maquinas/pruebas", (c) => answer(c, (db) => pruebasRead(db, c.req.param("slug"))));
 maquinasRoutes.post("/:slug/maquinas/pruebas", (c) => answer(c, (db) => correrPruebas(db, c.req.param("slug"))));
