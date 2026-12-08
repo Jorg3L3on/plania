@@ -3013,6 +3013,11 @@ button.cq-bar:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-build-assumed { display: grid; gap: 2px; margin-top: 6px; font-size: 12.5px; color: var(--cor-body); }
 .cor-build-assumed-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .cor-build-assumed-row > .cor-ellipsis { min-width: 0; }
+/* PLA-I82-36: the decisions fold to one line; opened, the list scrolls inside the bar (the bar never grows past the ficha). */
+.cor-build-fold { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; font-size: 12.5px; color: var(--cor-body); min-width: 0; }
+.cor-build-fold > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cor-build-list { display: block; max-height: min(150px, 22vh); overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+.cor-build-list .cor-build-assumed:first-child { margin-top: 4px; }
 
 
 /* PLA-195: a migration held at Publicar, in words: a «te toca» card that wraps inside the sheet (no horizontal scroll). */

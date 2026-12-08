@@ -16,6 +16,14 @@ export const CONSTRUIR_WORDS = defineWords({
     confirmed: (question: string, option: string) => `${question} → ${option} · confirmado`,
     change: "Cambiar",
     changeAria: (question: string) => `Cambiar lo que el PO decidió: ${question}`,
+    // PLA-I82-36: folded to one line so the bar fits the ficha; it opens the list.
+    fold: (assumed: number, confirmed: number) =>
+      [assumed ? (assumed === 1 ? "El PO decidió 1 cosa por ti" : `El PO decidió ${assumed} cosas por ti`) : null, confirmed ? (confirmed === 1 ? "ya confirmaste 1" : `ya confirmaste ${confirmed}`) : null]
+        .filter(Boolean)
+        .join(" · ")
+        .replace(/^y/, "Y"),
+    open: "Ver y cambiar",
+    close: "Ocultar",
   },
   en: {
     lead: "It goes to the board and Taller starts on the first step.",
@@ -28,6 +36,13 @@ export const CONSTRUIR_WORDS = defineWords({
     confirmed: (question: string, option: string) => `${question} → ${option} · confirmed`,
     change: "Change",
     changeAria: (question: string) => `Change what the PO decided: ${question}`,
+    fold: (assumed: number, confirmed: number) =>
+      [assumed ? (assumed === 1 ? "The PO decided 1 thing for you" : `The PO decided ${assumed} things for you`) : null, confirmed ? `you already confirmed ${confirmed}` : null]
+        .filter(Boolean)
+        .join(" · ")
+        .replace(/^y/, "Y"),
+    open: "See and change",
+    close: "Hide",
   },
 });
 

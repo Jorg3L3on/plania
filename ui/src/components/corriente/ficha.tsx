@@ -77,7 +77,7 @@ export function recommended(d: Pick<IdeaDetail, "research">): number | null {
 }
 
 // dec: the option he has marked on each of the PO's decisions (by its number) before sending; why: his words for a change.
-type Ui = { sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; drop: boolean; dec: Record<number, number>; why: Record<number, string>; grande: boolean };
+type Ui = { sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; drop: boolean; dec: Record<number, number>; why: Record<number, string>; grande: boolean; decided: boolean };
 /** PLA-62: «Constrúyelo» said and nobody is turning it into an initiative (no live run on it): stuck, as the list says. */
 export const stuckOf = (p: Pick<OrgProject, "paused" | "team">, d: Pick<IdeaDetail, "key" | "state">) =>
   d.state === "valvula" && (p.paused || !p.team.some((m) => m.state === "running" && m.now?.ticket === d.key));
@@ -108,7 +108,7 @@ export const previewOf = (w: number | null, h: number | null, boxW: number, boxH
   if (fh / fw > (boxH / boxW) * 2) return { size: { width: boxW, height: Math.round((boxW * fh) / fw) }, tall: true };
   return { size: fitIn(w, h, boxW, boxH), tall: false };
 };
-const initialUi = (d: IdeaDetail): Ui => ({ sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false });
+const initialUi = (d: IdeaDetail): Ui => ({ sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false, decided: false });
 export type FichaLinks = { doc: (id: string) => string; paso: (key: string) => string; entrega: (d: Decision) => string; pedir: string };
 
 // ---- the stops as tabs over the current
@@ -990,35 +990,48 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
             {[facts.size, facts.migration === null ? null : facts.migration ? cw.migration : cw.noMigration].filter(Boolean).join(" · ")}
           </span>
         )}
-        {facts.assumed.length > 0 && (
-          <span className="cor-build-assumed" data-construir-asumidas={facts.assumed.length}>
-            <span>{cw.assumedHead(facts.assumed.length)}</span>
-            {facts.assumed.map((a) => (
-              <span key={a.n} className="cor-build-assumed-row">
-                <span className="cor-ellipsis" title={a.line}>
-                  {a.line}
-                </span>
-                <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
-                  {cw.change}
-                </button>
-              </span>
-            ))}
+        {/* PLA-I82-36: the decisions fold to one line; open, they scroll inside the bar, so it never runs past the ficha. */}
+        {facts.assumed.length + facts.confirmed.length > 0 && (
+          <span className="cor-build-fold" data-construir-decisiones={ui.decided ? "abiertas" : "cerradas"}>
+            <span>{cw.fold(facts.assumed.length, facts.confirmed.length)}</span>
+            <button type="button" className="cor-inline" aria-expanded={ui.decided} aria-controls={`ficha-decisiones-${k}`} onClick={() => set({ decided: !ui.decided })} data-control="ficha-ver-decisiones">
+              {ui.decided ? cw.close : cw.open}
+            </button>
           </span>
         )}
-        {/* PLA-I92-7: what he already confirmed stays in the summary, read as confirmed. */}
-        {facts.confirmed.length > 0 && (
-          <span className="cor-build-assumed" data-construir-confirmadas={facts.confirmed.length}>
-            <span>{cw.confirmedHead(facts.confirmed.length)}</span>
-            {facts.confirmed.map((a) => (
-              <span key={a.n} className="cor-build-assumed-row" data-construir-confirmada={a.n}>
-                <span className="cor-ellipsis" title={a.line}>
-                  {a.line}
-                </span>
-                <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
-                  {cw.change}
-                </button>
+        {ui.decided && facts.assumed.length + facts.confirmed.length > 0 && (
+          <span className="cor-build-list" id={`ficha-decisiones-${k}`}>
+            {facts.assumed.length > 0 && (
+              <span className="cor-build-assumed" data-construir-asumidas={facts.assumed.length}>
+                <span>{cw.assumedHead(facts.assumed.length)}</span>
+                {facts.assumed.map((a) => (
+                  <span key={a.n} className="cor-build-assumed-row">
+                    <span className="cor-ellipsis" title={a.line}>
+                      {a.line}
+                    </span>
+                    <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
+                      {cw.change}
+                    </button>
+                  </span>
+                ))}
               </span>
-            ))}
+            )}
+            {/* PLA-I92-7: what he already confirmed stays in the summary, read as confirmed. */}
+            {facts.confirmed.length > 0 && (
+              <span className="cor-build-assumed" data-construir-confirmadas={facts.confirmed.length}>
+                <span>{cw.confirmedHead(facts.confirmed.length)}</span>
+                {facts.confirmed.map((a) => (
+                  <span key={a.n} className="cor-build-assumed-row" data-construir-confirmada={a.n}>
+                    <span className="cor-ellipsis" title={a.line}>
+                      {a.line}
+                    </span>
+                    <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
+                      {cw.change}
+                    </button>
+                  </span>
+                ))}
+              </span>
+            )}
           </span>
         )}
         {buildWarning(revision, Date.now()) && (
