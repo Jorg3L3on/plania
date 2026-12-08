@@ -122,6 +122,8 @@ export const ETAPA_WORDS = defineWords({
     ciRun: "Las pruebas del PR corren.",
     photos: "Plania toma las fotos de la entrega.",
     delivered: "Entregada: espera que la aceptes.",
+    // PLA-303: a delivery the next sweep accepts by itself (src/api/auto-accept.ts markAlone).
+    entraSola: "Entra sola a la copia de prueba: no te necesita.",
     prClosed: "El PR se cerró sin fusionar.",
     returnedLapsed: "La devolvieron y nadie la está arreglando: la reserva venció.",
     nobody: "Nadie la tiene: la reserva venció y no corre ningún paso.",
@@ -149,6 +151,7 @@ export const ETAPA_WORDS = defineWords({
     ciRun: "The PR's tests are running.",
     photos: "Plania is taking the delivery's pictures.",
     delivered: "Delivered: waits for you to accept it.",
+    entraSola: "It goes into the test copy by itself: it does not need you.",
     prClosed: "The PR was closed without merging.",
     returnedLapsed: "It was sent back and nobody is fixing it: the hold expired.",
     nobody: "Nobody has it: the hold expired and no step is running.",

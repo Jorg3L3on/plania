@@ -13,6 +13,7 @@ import { checks, events, projects, pullRequests, tasks, threadMessages, type Pro
 import { loadSettings } from "../runner/limits.js";
 import { resolveThread } from "../runner/threads.js";
 import { decisionsRead, holdOnlyWaits, passOnHead, type Decision } from "./company-decisions.js";
+import { ETAPA_WORDS, type Tablero } from "./etapa.js";
 import { stackHold } from "../runner/stack.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
@@ -137,19 +138,44 @@ const swept = (p: Project) => (p.settings.auto_accept || p.settings.auto_accept_
  *  sweep's own), each open delivery of a swept project gets `sola`: one that goes in by itself (now, or once CI or the
  *  checks on its latest commit are done) loses its actions, so no Aceptar is offered and Te toca does not count it;
  *  one held for the owner keeps them and says why (risk, always asks, no photos, a waived check…). Mutates in place. */
-export async function markAlone(db: Db, decisions: Decision[], opts: { projects?: Project[]; companyPaused?: boolean; git?: GitFn } = {}): Promise<void> {
+// The screen reads every few seconds; the verdict reads the repo (the risk check). One verdict per delivery and its
+// facts is kept for ALONE_TTL_MS, so a refetch does not read git again. The sweep never reads this cache.
+const ALONE_TTL_MS = 20_000;
+const aloneCache = new Map<string, { at: number; v: { hold: string | null; waits: string | null } }>();
+export const clearAloneCacheForTests = () => aloneCache.clear();
+
+export async function markAlone(db: Db, decisions: Decision[], opts: { projects?: Project[]; companyPaused?: boolean; git?: GitFn; now?: number } = {}): Promise<void> {
   const open = decisions.filter((d) => d.kind === "pr" && pending(d) && d.project);
   if (!open.length) return;
   if (opts.companyPaused ?? (await loadSettings(db)).companyPaused) return;
   const all = opts.projects ?? (await db.select().from(projects));
+  const now = opts.now ?? Date.now();
+  for (const [k, c] of aloneCache) if (now - c.at > ALONE_TTL_MS) aloneCache.delete(k);
   for (const p of all.filter(swept)) {
     for (const d of open.filter((x) => x.project === p.slug)) {
-      const v = await verdictOf(db, p, d, { git: opts.git });
+      const k = JSON.stringify([d.id, p.settings.auto_accept ?? null, p.settings.velocidad ?? null, d.hold ?? null, d.checks?.ci ?? null, d.evidence?.verdict ?? null, d.at, d.verify?.state ?? null]);
+      const hit = opts.git ? undefined : aloneCache.get(k);
+      const v = hit ? hit.v : await verdictOf(db, p, d, { git: opts.git });
+      if (!hit && !opts.git) aloneCache.set(k, { at: now, v });
       if (v.hold === null) {
         d.sola = { entra: true, motivo: v.waits };
         d.actions = [];
       } else d.sola = { entra: false, motivo: v.hold };
     }
+  }
+}
+
+/** PLA-303: the board's steps whose delivery goes in by itself are not «te toca» either: the step reads «en revisión»
+ *  with that reason, and its turn waits on the merge, so the orbit and the list stop saying it waits for the owner. */
+export function aloneOnBoard(slug: string, tablero: Tablero, decisions: readonly Decision[]): void {
+  const alone = new Set(
+    decisions.filter((d) => d.project === slug && d.state === null && d.sola?.entra).flatMap((d) => [d.ref, ...(d.links ?? []).filter((l) => l.kind === "ticket").map((l) => l.ref)]),
+  );
+  if (!alone.size) return;
+  for (const t of [...tablero.initiatives.flatMap((i) => i.tickets), ...tablero.loose]) {
+    if (!alone.has(t.key) || t.etapa.etapa !== "te_toca") continue;
+    t.etapa = { ...t.etapa, etapa: "en_revision", holder: null, reason: say(ETAPA_WORDS).entraSola };
+    if (t.turn?.turn === "owner" && t.turn.card === "delivery") t.turn = { turn: "outside", on: "merge", until: null };
   }
 }
 

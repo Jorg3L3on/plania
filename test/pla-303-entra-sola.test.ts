@@ -19,7 +19,7 @@ const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js")
 const { seedOrg } = await import("../scripts/seed-org.js");
 const writes = await import("../src/mcp/writes.js");
 const { releaseGh } = await import("../src/mcp/release-ship.js");
-const { sweepAutoAccept } = await import("../src/api/auto-accept.js");
+const { sweepAutoAccept, clearAloneCacheForTests } = await import("../src/api/auto-accept.js");
 const { builtOf } = await import("../src/api/company-idea.js");
 const { tasks } = await import("../src/db/schema.js");
 // The screen's pure parts, loaded at run time (the server's type-check does not compile the screen).
@@ -89,6 +89,7 @@ beforeEach(async () => {
   // micasa on the defaults: no settings.velocidad (one review per module), no «Aprobar sola».
   await raw.query(`update projects set runs_paused = (slug <> 'micasa'), settings = settings - 'auto_accept' - 'auto_accept_invisible' - 'velocidad'`);
   await raw.query(`update runner_settings set company_paused = false`);
+  clearAloneCacheForTests();
   await raw.query(`update tasks set status = 'Done' where kind = 'ticket' and status = 'In review'`);
   await raw.query(`update thread_messages set action_state = '{"action":"aceptar","at":"2026-01-01T00:00:00Z","result":{}}'::jsonb where action_state is null`);
 });
@@ -114,6 +115,11 @@ test("PLA-303 #1: on por_modulo a green riskless delivery is not a decision: no 
   assert.equal(screenCard(await screen(), d.key), undefined, "no «listo» card on the new screen");
   // The step's page says it goes in by itself instead of offering Aceptar.
   assert.equal(turnoOf(d.key, c.decisions)?.state, "sola");
+  // The board does not say «te toca» either: the orbit and the list read the step's stage and turn.
+  const step = (card.tablero.initiatives as Json[]).flatMap((i) => i.tickets).find((t: Json) => t.key === d.key);
+  assert.equal(step.etapa.etapa, "en_revision");
+  assert.equal(step.etapa.reason, "Entra sola a la copia de prueba: no te necesita.");
+  assert.notEqual(step.turn?.turn, "owner");
 });
 
 test("PLA-303 #1: waiting only on CI (still running) is not a decision either, and says what it waits on", async () => {
