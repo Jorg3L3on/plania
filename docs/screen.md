@@ -10,10 +10,10 @@ The owner flips it in the header's «…» menu (`ScreenSwitch`, `data-control="
 
 With it on:
 
-- the header nav is Te toca (with its count) · Pedir (⌘K) · Producto · Compañía (`ScreenHeaderNav`, `ScreenTabBar` on
+- the header nav is Te toca (with its count) · Pedir (⌘K) · Compañía (`ScreenHeaderNav`, `ScreenTabBar` on
   the phone); the palette button hides, since Pedir carries ⌘K and the shortcut still opens the palette;
 - Bandeja, Progreso and Máquina move into «…» (`data-menu`);
-- `/te-toca`, `/pedir`, `/producto` exist. With it off they redirect to `/`, and the shell is unchanged.
+- `/te-toca` and `/pedir` exist (PLA-I93 removed `/producto`, which now goes home). With it off they redirect to `/`, and the shell is unchanged.
 
 ## Te toca
 
@@ -22,8 +22,8 @@ time it is read. It keeps no copy:
 
 | Pile | Cards | Acts through |
 |---|---|---|
-| Antes de empezar | El mundo's proposed behaviours (three a card, the planner's batch rule), «Qué va a pasar», an open sketch round | the world and sketches routes |
-| Listo para ver | deliveries of ordinary kinds, with «Video de prueba» when the project uses it | `POST /api/company/decisions/:id` |
+| Antes de empezar | «Qué va a pasar» and an open sketch round | the sketches routes |
+| Listo para ver | deliveries of ordinary kinds | `POST /api/company/decisions/:id` |
 | Siempre me pregunta | deliveries of a fixed kind (payments, deleting data, sign-in, releases), Publicar, Deshacer (a release in the last 24 h that can be undone), any other question | the decisions route; Borrar via `POST /api/screen/delete/:id` |
 
 Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"`).
@@ -43,14 +43,11 @@ sweep (`lastTurnPass` in `src/jobs/turns.ts`): when it last looked, and what nob
 
 ## Parar todo
 
-`POST /api/screen/stop` (`src/screen/stop-all.ts`) does five things, then answers one plain sentence per thing it
+`POST /api/screen/stop` (`src/screen/stop-all.ts`) does four things, then answers one plain sentence per thing it
 stopped:
 
 - pauses the company, keeping the first pause time;
 - stops live runs and ends queued ones;
-- stops every night mission at work (`stopNight`, `src/runner/night/index.ts`). The mission ends as the owner's stop
-  («Lo detuviste tú»), which is final, and the caffeinate hold is released. While the company is paused, the night
-  tick starts, steps and holds nothing;
 - ends every «Pensarlo mejor» use still queued or running (`stopUses`, `src/runner/deliberate/use.ts`) and stops its
   live thinking runs (`stopThinking`). The use fails with reason `stopped`, asks the owner nothing and shows nothing.
   A run that finishes after the stop cannot turn it into a result.
@@ -63,11 +60,6 @@ it restarts no stopped mission and no stopped use.
 La corriente's own `PedirBar`, plus one screenshot with up to six numbered pins, each with a note. The pins travel in
 the request's own words (`requestWithPins`), shown as «Lo que le llega al equipo». The picture is attached through the
 request pictures route.
-
-## Producto
-
-`ProductoPlace` (`data-producto-slot`) is the scroller that holds PLA-I86-7's map, `ProductoMapa`
-([docs/product-map.md](product-map.md)).
 
 ## Files
 

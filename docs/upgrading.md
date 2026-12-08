@@ -3,6 +3,27 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## Removing El mundo (PLA-I93)
+
+The owner removed El mundo, Producto, the simulated users, the night shift and «Solo si falla». No project had any of
+them on.
+
+1. **Backup** as for any upgrade.
+2. **Migrate**: `pnpm db:migrate` applies `0097_drop_world`. It is destructive on purpose and safe to run twice: it drops
+   `behaviours`, `scenarios`, `scenario_results`, `walks`, `walk_replays`, `walk_repairs`, `scenario_clips`,
+   `level_landings`, `night_missions`, `simulated_users` and `simulated_user_results`, and takes `scenario.passed` and
+   `scenario.failed` out of `domain_events`' type check.
+3. **Restart**: `pnpm server:restart`. Protocol 2.33: `propose_behaviour`, `list_behaviours`, `write_scenario`,
+   `record_scenario_result`, `record_walk_replay`, `repair_walk_step`, `record_clip`, `open_world`, `close_world` and
+   `record_simulated_result` are gone, with their error codes.
+
+What is left as it was: a stored `settings.world` or `settings.night` is an unknown key nobody reads; a stored
+`asking` level `on_failure` reads as `at_end`. Outside the database, `~/.plania/scenarios/` and a capture's
+`<slug>/clips/` folders are not deleted; the owner may remove them by hand. Sealed runs keep their wall on Plania's
+checkout and every other Plania place; the scenarios folder is no longer part of it.
+
+**Going back.** The old build expects the dropped tables: restore the dump taken in step 1.
+
 ## Upgrading to Plania 2: El resto
 
 El resto brings seven additive migrations, `0083_agent_run_function`, `0088_level_landings`, `0089_night_missions`,
@@ -23,11 +44,9 @@ El bucle manda must be in first (the sections below). Every step is the owner's.
    1. «Cuándo me pregunta» (Ajustes): every kind starts at «Siempre», which is how Plania asked before.
    2. «Quién trabaja en el proyecto» (Ajustes › Avanzado): «Cuatro funciones» makes the planner, worker, verifier and
       tender seats; back to «Los diez puestos» gives the work to the role seats again.
-   3. «Turno de noche» (Ajustes): a share above 0, on a project with El mundo on (it needs approved behaviours and
-      their hidden scenarios). On the MacBook nothing starts on battery.
-   4. The tender's cadence (Equipo, on the four functions) and simulated users (from the owner's routes): upkeep that
+   3. The tender's cadence (Equipo, on the four functions) and simulated users (from the owner's routes): upkeep that
       proposes, never lands.
-   5. «Pantalla nueva» (the header's «…» menu), at any time: the same data, a second screen; Compañía stays one click
+   4. «Pantalla nueva» (the header's «…» menu), at any time: the same data, a second screen; Compañía stays one click
       away.
 
    «Tres borradores» and «Pensarlo mejor» have no switch: the owner starts each one for one idea or one step.

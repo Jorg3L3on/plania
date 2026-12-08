@@ -34,7 +34,6 @@ import { emitDomainEvent } from "../../store/domain-events.js";
 import { buildReason } from "../../api/company-pedido.js";
 import { enqueueWake, eventWakesEnabled } from "../events.js";
 import { STAGE_REASON, type IdeaStage } from "../stages.js";
-import { SCENARIOS_REASON } from "../../world/admission.js";
 import { CRASH_STOPS, desired, diff, loopMode, workKeyOfWant, type LoopMode, type LoopState, type RuleId, type Want } from "./model.js";
 import { shadowPass } from "./shadow.js";
 import { loadLoopState } from "./state.js";
@@ -67,11 +66,6 @@ export const LOOP_NUDGE_TYPES = new Set([
   "claim.expired",
   "claim.released",
   "pedido.construir",
-  // PLA-I84-1 (El mundo): an approved behaviour makes the verifier's turn (scenarios-first); a scenario written, or the
-  // behaviour retired, gives the ticket back to its worker.
-  "behaviour.approved",
-  "behaviour.retired",
-  "scenario.written",
 ]);
 export const nudges = (types: Iterable<string>): boolean => {
   for (const t of types) if (LOOP_NUDGE_TYPES.has(t)) return true;
@@ -110,8 +104,6 @@ export function reasonOf(want: Want, state: LoopState): string {
       return "project resumed";
     case "owner-message":
       return "message from the owner";
-    case "scenarios-first":
-      return SCENARIOS_REASON;
   }
 }
 

@@ -9,7 +9,6 @@
 // Each writes action_state {action, at, result} on the message, so the buttons go away. A refusal is 409 with
 // a reason and changes nothing; a message already acted on is 409 ALREADY_ACTED.
 import { ST } from "../state/status.js";
-import { landingCheck } from "../asking/landing-check.js";
 import { stackHold } from "../runner/stack.js";
 import { mergeRules, missingChecks, type Rollup } from "../camino/guard.js";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -111,10 +110,8 @@ async function record(db: Db, msg: ThreadMessage, state: ActionState): Promise<A
 const prOf = (msg: ThreadMessage, t: Task): string | null => msg.links.find((l) => l.kind === "pr" && PR.test(l.ref))?.ref ?? (t.prUrl && PR.test(t.prUrl) ? t.prUrl : null);
 
 // PLA-I40-7: who accepts. "screen" is the owner's click; "auto" is the project's switch (src/api/auto-accept.ts).
-// PLA-I86-10 (fork PLA-I3-15): "level" is Plania's server under «Solo si falla» (src/asking/land.ts): the same merge,
-// system actor, after the level's check is checked again here (src/asking/landing-check.ts). No MCP tool or agent route
-// reaches this function.
-export type AcceptBy = "screen" | "auto" | "level";
+// No MCP tool or agent route reaches this function.
+export type AcceptBy = "screen" | "auto";
 
 async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: AcceptBy = "screen"): Promise<ActionDone | ActionRefusal> {
   const [, repo, number] = PR.exec(url)!;
@@ -173,7 +170,7 @@ async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: Accep
     // An automatic accept is the server's write and names the evidence it stood on.
     const auto = by !== "screen";
     const [pass] = auto ? await db.select({ id: results.id }).from(results).where(and(eq(results.taskId, t.id), eq(results.verdict, "pass"))).orderBy(desc(results.createdAt)).limit(1) : [];
-    const ctx = auto ? { actor: SYSTEM_ACTOR, system: true, tool: by === "level" ? "level.land" : "auto.accept" } : { ...webCtx, tool: "screen.thread_merge" };
+    const ctx = auto ? { actor: SYSTEM_ACTOR, system: true, tool: "auto.accept" } : { ...webCtx, tool: "screen.thread_merge" };
     await writeTx(db, project, ctx, async (tx, emit) => {
       await emit("pr.merged", { id: t.id, key: t.key }, { number: Number(number), url: after.url || view.url, base, merge_sha: sha, by, message_id: msg.id, ...(auto ? { evidence_id: pass?.id ?? null } : {}) });
       // PLA-I83-4 (fork PLA-I3-3): the accept is a fact only this writer knows; it commits with pr.merged.
@@ -235,12 +232,6 @@ async function accept(db: Db, msg: ThreadMessage, ref: ThreadRef, by: AcceptBy =
   // PLA-I74-10: a delivery photographed on the wrong page is never accepted, from the card or by the auto switch.
   if (t.probador?.wrong) return refuse("PHOTO_WRONG_PAGE", t.probador.error ?? "");
   const pr = prOf(msg, t);
-  // PLA-I86-10 (fork PLA-I3-15): at the moment of landing, the level's check again: a fixed kind, a stored level the
-  // check ignores or a proof that stopped holding sends the delivery back to the owner's Aceptar.
-  if (by === "level") {
-    const check = await landingCheck(db, await projectOf(db, t), t);
-    if (!check.ok) return refuse("LEVEL_HOLDS", check.hold, { key: t.key, hold: check.hold, ...(check.effective?.ignored ? { ignored: check.effective.ignored } : {}) });
-  }
   if (pr && CODE.has(t.workType ?? "code")) return merge(db, msg, t, pr, by);
   // Only a PR is accepted automatically: a doc or a plan is the owner's to read.
   if (by !== "screen") return refuse("NOT_A_PR", w().notAPr);

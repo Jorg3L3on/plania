@@ -1,5 +1,5 @@
 // PLA-I86-11 (fork PLA-I3-17): the owner's new screen. The setting (who may switch it), «Parar todo» (every live and
-// queued run of every lane, the night shift's hook, the company paused, the list in plain words), Te toca's cards as the
+// queued run of every lane, the company paused, the list in plain words), Te toca's cards as the
 // server sends them, Borrar's name-and-code check, and the automatic accept that never takes a fixed kind while the
 // setting is on. Throwaway DB; the runner's stop and gh are fakes: nothing real is ever stopped or merged.
 import assert from "node:assert/strict";
@@ -124,7 +124,7 @@ test("I86-11: the migration runs twice; the setting is Compañía by default and
   assert.deepEqual(await get("/api/screen/setting"), { screen: "nueva" });
 });
 
-test("I86-11 «Parar todo»: stops every live and queued run of every lane and the night missions, pauses the company and lists them in plain words", async () => {
+test("I86-11 «Parar todo»: stops every live and queued run of every lane, pauses the company and lists them in plain words", async () => {
   const t1 = await ticket("Agenda por semana (PLA-I3-17)");
   const t2 = await ticket("Avisos por correo");
   const agent = async (slug: string) => (await one(`select id from agents where slug = $1`, [slug])).id as string;
@@ -141,11 +141,9 @@ test("I86-11 «Parar todo»: stops every live and queued run of every lane and t
   };
   const stoppedRuns: string[] = [];
   let swept = 0;
-  let missionsAsked = 0;
   setStopAllDeps({
     stopRun: (id) => (stoppedRuns.push(id), true),
     stopLive: () => (swept++, 0),
-    missions: async () => (missionsAsked++, [{ what: "Avisos por correo", project: "Mi casa" }]),
   });
 
   const res = await post("/api/screen/stop");
@@ -157,18 +155,16 @@ test("I86-11 «Parar todo»: stops every live and queued run of every lane and t
   // Every live run of every lane went through the runner's stop path; nothing else was signalled.
   assert.deepEqual(stoppedRuns.sort(), [ids.work, ids.consulta, ids.sketch].sort());
   assert.equal(swept, 1);
-  assert.equal(missionsAsked, 1);
   const q = await one(`select status, stop_reason from agent_runs where id = $1`, [ids.queued]);
   assert.deepEqual([q.status, q.stop_reason], ["stopped", "Parar todo"]);
   const rs = await one(`select company_paused, company_paused_at from runner_settings where id = 1`);
   assert.equal(rs.company_paused, true);
   assert.ok(rs.company_paused_at);
-  assert.deepEqual(out.stopped.map((x: Json) => x.kind).sort(), ["mission", "queued", "run", "run", "run"]);
+  assert.deepEqual(out.stopped.map((x: Json) => x.kind).sort(), ["queued", "run", "run", "run"]);
   const text = out.lines.join("\n");
-  assert.match(out.lines[0], /^Paré 5 cosas:/);
+  assert.match(out.lines[0], /^Paré 4 cosas:/);
   assert.match(text, /Taller .* dejó «Agenda por semana» en/);
   assert.match(text, /ya no empezará «Avisos por correo»/);
-  assert.match(text, /turno de noche de «Avisos por correo»/);
   assert.doesNotMatch(text, /contenedor|motor|encerrada/i);
   assert.doesNotMatch(text, KEYISH);
   assert.doesNotMatch(text, BRANCHISH);
@@ -222,24 +218,14 @@ test("I86-11: with the setting on, a fixed-kind change is never accepted by itse
   assert.deepEqual(card.fixed, ["payments"]);
 });
 
-test("I86-11: Te toca's read caps behaviours at three per card and counts the rest; the next batch shows once these are decided; listo and siempre split by kind", async () => {
-  const key = await ticket("Recordatorios");
-  await raw.query(`update projects set settings = settings || '{"world":{"on":true}}'::jsonb where slug = 'micasa'`);
-  for (let i = 1; i <= 5; i++)
-    await raw.query(`insert into behaviours (project_id, task_id, text, state, recorded_by) select project_id, id, $2, 'proposed', '{"agent":"po-micasa"}'::jsonb from tasks where key = $1`, [key, `Cuando abro la agenda veo el aviso ${i}`]);
+// PLA-I93-5: the «antes» card no longer carries behaviours (they went with El mundo); what stays is the split by kind.
+test("I86-11: Te toca's read splits listo and siempre by kind and lists the projects", async () => {
   const plain = await delivery("Ordenar la agenda por hora");
   const read = await get("/api/screen");
-  const antes = read.cards.find((c: Json) => c.kind === "antes" && c.key === key);
-  assert.equal(antes.behaviours.length, 3);
-  assert.equal(antes.more, 2);
-  for (const b of antes.behaviours) assert.equal((await post(`/api/projects/micasa/world/${key}/behaviours/${b.id}`, { state: "approved" })).status, 200);
-  const next = (await get("/api/screen")).cards.find((c: Json) => c.kind === "antes" && c.key === key);
-  assert.deepEqual(next.behaviours.map((b: Json) => [b.text, b.state]), [["Cuando abro la agenda veo el aviso 4", "proposed"], ["Cuando abro la agenda veo el aviso 5", "proposed"]]);
-  assert.equal(next.more, 0);
   assert.ok(read.cards.some((c: Json) => c.kind === "listo" && c.key === plain));
+  assert.ok(!read.cards.some((c: Json) => "behaviours" in c), "no card carries behaviours");
   assert.ok(read.projects.some((p: Json) => p.slug === "micasa"));
   assert.equal(read.stopped.paused, false);
-  await raw.query(`update projects set settings = settings - 'world' where slug = 'micasa'`);
 });
 
 test("I86-11: the header's «Nada atascado» comes from the watchdog's last pass, with who each idle step waits on", async () => {

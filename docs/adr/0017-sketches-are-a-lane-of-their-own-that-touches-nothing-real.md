@@ -1,6 +1,6 @@
 # 0017. Sketches are a lane of their own, and a sketch run is built to touch nothing real
 
-Status: Accepted
+Status: Accepted; amended by PLA-I93-5 (2026-12-08): keeping a sketch queues the planner for the idea's plan, not El mundo's behaviours (docs/sketches.md).
 Recorded: 2026-12-04 (PLA-I86-3, from the fork's PLA-I3-13)
 
 ## Context

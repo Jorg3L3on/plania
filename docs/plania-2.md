@@ -9,9 +9,9 @@ beside Plania 1, and how to go back. PLA-I86-9 closes it.
 | Initiative | Parts | PR to `main` |
 |---|---|---|
 | Cimientos (PLA-I83) | Domain events and their triggers, the fence, the loop in shadow, sealed runs («Trabajo encerrado»), the baseline script, the MCP contract | merged |
-| El mundo (PLA-I84) | Behaviours and hidden scenarios, old and new on the copies, Plania runs the checks, the owner's walks, Video de prueba | #385, merged |
+| El mundo (PLA-I84) | Behaviours and hidden scenarios, old and new on the copies, Plania runs the checks, the owner's walks, Video de prueba (all removed by PLA-I93) | #385, merged |
 | El bucle manda (PLA-I85) | The loop is the only source of state-driven wakes; the wake table, the stalled-idea sweep and the watchdog's wake are gone | #383, merged |
-| El resto (PLA-I86) | Cuatro funciones, Cuándo me pregunta, Tres borradores and «Qué va a pasar», Turno de noche, Pensarlo mejor, Pantalla nueva, Producto: el mapa, Mantenimiento y usuarios simulados | this PR |
+| El resto (PLA-I86) | Cuatro funciones, Cuándo me pregunta, Tres borradores and «Qué va a pasar», Turno de noche (removed by PLA-I93), Pensarlo mejor, Pantalla nueva, Producto: el mapa, Mantenimiento y usuarios simulados | this PR |
 
 Each part is off, or changes nothing, until the owner turns it on for a project (README, «Plania 2: …» sections).
 
@@ -20,8 +20,8 @@ Each part is off, or changes nothing, until the owner turns it on for a project 
 - **El motor** (the fork's step 6, a Rust supervisor): there is no Rust on the MacBook. «Trabajo encerrado» (Claude
   Code's sandbox and deny rules, ADR 0010) is the Mac's wall, and every part that needs a wall uses it. «Pensarlo
   mejor»'s runs go through the run wrapper with a turns budget instead of the motor's.
-- **The container path of step 7**: no Docker on the MacBook. El mundo runs its copies on the copies Plania already
-  makes, one at a time.
+- **The container path of step 7**: no Docker on the MacBook. El mundo ran its copies on the copies Plania already
+  made, one at a time, until PLA-I93 removed it.
 - **Twins** (step 11): dropped by the owner. The tender's «refresh twins» job finds none and says so.
 
 ## The MCP surface
@@ -29,7 +29,8 @@ Each part is off, or changes nothing, until the owner turns it on for a project 
 `test/mcp-contract.json` holds **74 tools and 212 error codes**, the fork's count at its last step with nothing
 dropped. El resto adds `deliberate` and `record_simulated_result`, and `DELIBERATE_BELOW_ALWAYS`, `DELIBERATE_CAP`,
 `DELIBERATE_FORBIDDEN`, `DELIBERATE_OPEN`, `SIMULATED_USER_ONLY`. No tool was removed and no old tool gained a required
-input.
+input. PLA-I93 later removed El mundo's nine tools and `record_simulated_result`, with their error codes (protocol
+2.33, migration `0097_drop_world`).
 
 ## Going back
 

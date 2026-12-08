@@ -10,7 +10,6 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { events, tasks, type Project } from "../db/schema.js";
 import { readDomainEvents } from "../store/domain-events.js";
-import { worldOn } from "../world/settings.js";
 import { classifyTask } from "./facts.js";
 import type { Classification } from "./kinds.js";
 import { OFFER_AFTER, WORK_KINDS, isFixed, nextLighter, storedLevel, type AskLevel, type AskingSettings, type WorkKind } from "./levels.js";
@@ -56,7 +55,7 @@ async function factsOf(db: Db, p: Project): Promise<OfferFacts> {
 }
 
 /** Pure: the streak and the offer of each kind from the facts. */
-export function offersFrom(f: OfferFacts, settings: Project["settings"], world: boolean): KindOffer[] {
+export function offersFrom(f: OfferFacts, settings: Project["settings"]): KindOffer[] {
   const sentKeys = new Set(f.sentBack.map((x) => x.key));
   return WORK_KINDS.map((kind) => {
     if (isFixed(kind)) return { kind, streak: 0, needed: OFFER_AFTER, offer: null };
@@ -64,11 +63,11 @@ export function offersFrom(f: OfferFacts, settings: Project["settings"], world: 
     const start = Math.max(lastSent, f.switched.get(kind)?.getTime() ?? 0);
     const clean = new Set(f.accepted.filter((a) => a.at.getTime() > start && !sentKeys.has(a.key) && f.kindOf.get(a.key)?.kind === kind).map((a) => a.key));
     const streak = clean.size;
-    const to = nextLighter(storedLevel(settings, kind), world);
+    const to = nextLighter(storedLevel(settings, kind));
     return { kind, streak, needed: OFFER_AFTER, offer: streak >= OFFER_AFTER ? to : null };
   });
 }
 
 export async function offersOf(db: Db, p: Project): Promise<KindOffer[]> {
-  return offersFrom(await factsOf(db, p), p.settings, worldOn(p.settings));
+  return offersFrom(await factsOf(db, p), p.settings);
 }

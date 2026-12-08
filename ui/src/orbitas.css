@@ -36,8 +36,14 @@
 .ob-core.toca { border-color: rgba(255, 180, 84, 0.45); background: radial-gradient(circle at 50% 30%, #2a1d0c, #0e0a08 72%); box-shadow: 0 0 0 8px rgba(255, 180, 84, 0.05), 0 0 60px rgba(255, 170, 60, 0.16); }
 .ob-core-toca { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 10px; border: 0; border-radius: 14px; background: none; color: var(--cor-amber); font: inherit; cursor: pointer; transition: background 0.15s ease; }
 .ob-core-toca span { color: #ffcf8f; }
-.ob-core-toca:hover { background: rgba(255, 180, 84, 0.1); }
-.ob-core-toca:focus-visible { outline: 2px solid var(--cor-amber); outline-offset: 2px; }
+/* PLA-300: no box inside the round core: hover and keyboard focus light the circle itself. */
+.ob-core-toca b, .ob-core-toca span { transition: color 0.15s ease, text-shadow 0.15s ease; }
+.ob-core-toca:hover b, .ob-core-toca:focus-visible b { color: #ffc46e; text-shadow: 0 0 18px rgba(255, 180, 84, 0.45); }
+.ob-core-toca:hover span, .ob-core-toca:focus-visible span { color: #ffe0b3; }
+.cor .ob-core-toca:focus-visible { outline: none; } /* beats the screen-wide focus ring on buttons */
+.ob-core.toca { transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease; }
+.ob-core.toca:has(.ob-core-toca:hover), .ob-core.toca:has(.ob-core-toca:focus-visible) { border-color: rgba(255, 180, 84, 0.8); background: radial-gradient(circle at 50% 30%, #3a2810, #120c08 72%); box-shadow: 0 0 0 8px rgba(255, 180, 84, 0.09), 0 0 70px rgba(255, 170, 60, 0.3); }
+.ob-core.toca:has(.ob-core-toca:focus-visible) { outline: 2px solid var(--cor-amber); outline-offset: 4px; }
 .ob-core.paused, .ob-core.empty { border-color: rgba(255, 255, 255, 0.16); background: radial-gradient(circle at 50% 30%, #17161d, #0b0b0f 72%); box-shadow: none; }
 
 /* the picked thing: one still white ring around it */

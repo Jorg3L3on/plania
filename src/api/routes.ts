@@ -63,14 +63,9 @@ import { releaseRoutes } from "./release.js";
 import { limitsRoutes } from "./limits.js";
 import { selfMigrationRoutes } from "./self-migrations.js";
 import { qaRoutes } from "./qa.js";
-import { worldRoutes } from "./world.js";
 import { askingRoutes } from "./asking.js";
 import { pensarloRoutes } from "./pensarlo.js";
 import { sketchRoutes } from "./sketches.js";
-import { simulatedRoutes } from "./simulated.js"; // PLA-I86-8
-import { productoRoutes } from "./producto.js";
-import { walkRoutes } from "./walks.js";
-import { nightRoutes } from "./night.js"; // PLA-I86-4
 import { briefApi } from "./brief.js";
 import { scoreboardRoutes } from "./scoreboard.js";
 import { isOwnerAgent } from "../owner.js";
@@ -838,20 +833,10 @@ api.route("/limits", limitsRoutes());
 api.route("/projects", selfMigrationRoutes);
 // PLA-I46-9: a delivery's QA evidence and the PO's check list (src/api/qa.ts).
 api.route("/projects", qaRoutes);
-// PLA-I84-1: a ticket's behaviours and hidden scenarios, for the owner (src/api/world.ts).
-api.route("/projects", worldRoutes);
 // PLA-I86-10: «Cuándo me pregunta», the asking levels per kind of work (src/api/asking.ts).
 api.route("/projects", askingRoutes);
 // PLA-I86-3: «Tres borradores», a sketch round for an idea and «Qué va a pasar» (src/api/sketches.ts).
 api.route("/projects", sketchRoutes);
-// PLA-I86-8: the owner's simulated users (src/api/simulated.ts).
-api.route("/projects", simulatedRoutes);
-// PLA-I86-7: Producto's map (src/api/producto.ts), read only, cookie only like the rest.
-api.route("/screen", productoRoutes);
-// PLA-I84-3: the owner's walks through a preview, «Así está bien» (src/api/walks.ts).
-api.route("/projects", walkRoutes);
-// PLA-I86-4: El turno de noche, the missions, the week's share and the Mac's power (src/api/night.ts).
-api.route("/projects", nightRoutes);
 // PLA-I86-5 (fork PLA-I3-16): «Pensarlo mejor», drafts, a critic and a judge for a step that cannot be undone (src/api/pensarlo.ts).
 api.route("/projects", pensarloRoutes);
 // PLA-I41-6: the Morning brief (spec §7.3).

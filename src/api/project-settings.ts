@@ -260,8 +260,6 @@ export async function setAdvanced(db: Db, slug: string, input: { version: number
     case "maquinas":
     case "velocidad":
     case "sealed":
-    case "world": // PLA-I84-1
-    case "night": // PLA-I86-4
       if (value !== null && !isObj(value)) return bad;
       patch = { [field]: value };
       break;

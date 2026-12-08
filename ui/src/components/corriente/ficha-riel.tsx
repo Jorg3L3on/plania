@@ -1,0 +1,235 @@
+// PLA-I94-1 (PLA-IDEA44, canvas pass 2): the initiative ficha's frame. Under the project's bars (kept as they are),
+// a header (what it is, its key and the idea it came from, its name, the state chip, who worked on it, Acciones and
+// Cerrar) and a rail on the left: Resumen, the idea's stops with their time, «Dijiste Constrúyelo», Construcción with
+// its steps, Publicado, and Historial and Docs at its foot. Each stop has an icon for its state, styled only by class
+// names (pass 1's purple dots were a bare `span` rule hiding the names). A page's head carries the previous/next
+// arrows. The pages themselves are ficha.tsx's; the rail's data is lib/ficha-riel.ts.
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { words } from "@/lib/i18n";
+import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
+import { headOf, type PageId, type Riel, type RielIcon, type RielItem, type RielStep } from "@/lib/ficha-riel";
+
+const say = () => words(FICHA_RIEL_WORDS);
+
+const Check = () => (
+  <svg className="fi-ck" viewBox="0 0 10 10" aria-hidden>
+    <path d="M2.2 5.2 4.2 7.2 7.8 3" />
+  </svg>
+);
+
+/** The icon of a stop: a filled check, a ring with a check, a pulsing amber core, a spinner, or an empty ring. */
+export const Icon = ({ icon }: { icon: RielIcon }) => (
+  <i className={`fi-ic ${icon}`} aria-hidden>
+    {(icon === "done" || icon === "ok") && <Check />}
+    {icon === "you" && <i className="fi-core" />}
+    {icon === "live" && <i className="fi-spin" />}
+  </i>
+);
+
+const Item = ({ it, on, go, two }: { it: RielItem | RielStep; on: boolean; go: (id: PageId) => void; two: boolean }) => (
+  <button type="button" className={`fi-ri${two ? " two" : ""}${on ? " on" : ""}`} aria-current={on ? "page" : undefined} title={it.tip} onClick={() => go(it.id)} data-control={`ficha-parada-${it.id}`} data-icon={it.icon}>
+    <i className={`fi-ln ${it.line}`} aria-hidden />
+    <Icon icon={it.icon} />
+    <span className="fi-ri-txt">
+      <span className="fi-ri-name">{"n" in it ? `${it.n} · ${it.name}` : it.name}</span>
+      {two && it.meta && <span className={`fi-ri-meta ${it.tone}`}>{it.meta}</span>}
+    </span>
+    {it.time && <time className="fi-ri-time">{it.time}</time>}
+  </button>
+);
+
+const Clock = () => (
+  <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+    <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+    <path d="M7 4v3.2l2 1.3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
+const Doc = () => (
+  <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+    <path d="M3.5 1.5h5l2.5 2.5v8.5h-7.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+  </svg>
+);
+const Grid = () => (
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+    <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    <rect x="1.5" y="9" width="13" height="5.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+  </svg>
+);
+
+/** The rail. Up and down arrows move between its stops; each opens its page. */
+export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go: (id: PageId) => void; compact: boolean }) => {
+  const w = say();
+  const nav = useRef<HTMLElement>(null);
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const all = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-control^='ficha-parada-']") ?? [])];
+    const i = all.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const j = Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+    all[j]?.focus();
+    all[j]?.click();
+  };
+  const obraOn = page === "construccion";
+  // A long build keeps the open step, or else the one that waits for you, in sight inside the scrolling list.
+  const steps = useRef<HTMLDivElement>(null);
+  const focusKey = riel.steps.find((s) => s.id === page)?.id ?? riel.steps.find((s) => s.icon === "you")?.id ?? riel.steps.find((s) => s.icon === "live")?.id ?? null;
+  useEffect(() => {
+    const box = steps.current;
+    const el = focusKey ? box?.querySelector<HTMLElement>(`[data-control='ficha-parada-${focusKey}']`) : null;
+    if (!box || !el) return;
+    const top = el.offsetTop;
+    if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+  }, [focusKey]);
+  return (
+    <nav ref={nav} className="fi-rail" aria-label={w.rail} onKeyDown={onKey}>
+      <button type="button" className={`fi-resumen${page === "resumen" ? " on" : ""}`} aria-current={page === "resumen" ? "page" : undefined} onClick={() => go("resumen")} data-control="ficha-parada-resumen">
+        <Grid />
+        <span className="fi-resumen-name">{w.resumen}</span>
+        {riel.toca > 0 && (
+          <span className="fi-badge you" title={w.tocaCount(riel.toca)}>
+            {riel.toca}
+          </span>
+        )}
+      </button>
+      {riel.camino.length > 0 && (
+        <>
+          <div className="fi-sec">
+            <span className="fi-mono">{w.ideaToPlan}</span>
+            {riel.caminoTime && <span className="fi-mono fi-num">{riel.caminoTime}</span>}
+          </div>
+          {riel.camino.map((it) => (
+            <Item key={it.id} it={it} on={page === it.id} go={go} two={false} />
+          ))}
+          {riel.construyelo && (
+            <div className="fi-yes" title={w.construyeloTip} data-construyelo>
+              <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+                <path d="M2 7.5 5.2 10.5 12 3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="fi-yes-txt">{w.construyelo}</span>
+              <time className="fi-ri-time">{riel.construyelo}</time>
+            </div>
+          )}
+        </>
+      )}
+      <button type="button" className={`fi-obra${obraOn ? " on" : ""}`} aria-current={obraOn ? "page" : undefined} onClick={() => go("construccion")} data-control="ficha-parada-construccion">
+        <span className="fi-obra-top">
+          <span className="fi-mono">{w.construccion}</span>
+          <span className="fi-mono fi-num">{w.nOfM(riel.done, riel.total)}</span>
+        </span>
+        {riel.steps.length > 0 && (
+          <span className="fi-segs" aria-hidden>
+            {riel.steps.map((s) => (
+              <i key={s.key} className={`fi-seg ${s.icon}`} />
+            ))}
+          </span>
+        )}
+      </button>
+      <div className="fi-steps" ref={steps}>
+        {riel.steps.map((s) => (
+          <Item key={s.key} it={s} on={page === s.id} go={go} two={!compact || s.icon === "you" || s.icon === "live"} />
+        ))}
+        <Item it={riel.publicado} on={page === "publicado"} go={go} two={!compact} />
+      </div>
+      <div className="fi-foot">
+        <button type="button" className={`fi-foot-b${page === "historial" ? " on" : ""}`} aria-current={page === "historial" ? "page" : undefined} onClick={() => go("historial")} data-control="ficha-parada-historial">
+          <Clock />
+          <span className="fi-foot-name">{w.historial}</span>
+          <span className="fi-mono fi-num">{riel.historial}</span>
+        </button>
+        <button type="button" className={`fi-foot-b${page === "docs" ? " on" : ""}`} aria-current={page === "docs" ? "page" : undefined} onClick={() => go("docs")} data-control="ficha-parada-docs">
+          <Doc />
+          <span className="fi-foot-name">{w.docs}</span>
+          <span className="fi-mono fi-num">{riel.docs}</span>
+        </button>
+      </div>
+    </nav>
+  );
+};
+
+/** The ficha's head: kind, name, key and source, the state chip, who worked on it, Acciones and Cerrar. */
+export const FrameHead = ({ title, full, keyLabel, born, riel, crew, mando, onClose }: { title: string; full: string; keyLabel: string; born: ReactNode; riel: Riel; crew: { role: string; name: string; ini: string }[]; mando: ReactNode; onClose: () => void }) => {
+  const w = say();
+  const head = headOf(riel);
+  return (
+    <header className="fi-head">
+      <div className="fi-head-id">
+        <h2 className="fi-title" title={full}>
+          {title}
+        </h2>
+        <span className="fi-kind">{w.kind}</span>
+        <span className="fi-key">
+          {keyLabel}
+          {born}
+        </span>
+      </div>
+      <span className={`fi-chip big ${head.tone}`} data-estado={head.tone}>
+        <i className="fi-dt" aria-hidden />
+        {head.text}
+      </span>
+      {crew.length > 0 && (
+        <span className="fi-crew" aria-label={`${w.crew}: ${crew.map((c) => c.name).join(", ")}`} role="img">
+          {crew.map((c, i) => (
+            <b key={c.role} className={`fi-av ${c.role}`} title={c.name} aria-hidden style={{ zIndex: crew.length - i }}>
+              {c.ini}
+            </b>
+          ))}
+        </span>
+      )}
+      {mando}
+      <button type="button" className="fi-btn" onClick={onClose} aria-label={w.closeFicha} data-control="ficha-cerrar">
+        {w.close} <kbd className="fi-kbd">Esc</kbd>
+      </button>
+    </header>
+  );
+};
+
+/** A page's head: what it is (the eyebrow), its title, a chip, a doc link and the previous/next arrows. */
+export const PageHead = ({ eye, title, chip, doc, prev, next, go }: { eye?: string | null; title: string; chip?: { tone: RielIcon; text: string } | null; doc?: ReactNode; prev: PageId | null; next: PageId | null; go: (id: PageId) => void }) => {
+  const w = say();
+  return (
+    <div className="fi-ph">
+      <div className="fi-ph-t">
+        {eye && <div className="fi-mono fi-num fi-ph-eye">{eye}</div>}
+        <h3 className="fi-ph-title">{title}</h3>
+      </div>
+      {chip && (
+        <span className={`fi-chip ${chip.tone}`}>
+          <i className="fi-dt" aria-hidden />
+          {chip.text}
+        </span>
+      )}
+      {doc}
+      <span className="fi-arrows">
+        <button type="button" className="fi-btn sq" disabled={!prev} onClick={() => prev && go(prev)} aria-label={w.prev} data-control="ficha-anterior">
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
+            <path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button type="button" className="fi-btn sq" disabled={!next} onClick={() => next && go(next)} aria-label={w.next} data-control="ficha-siguiente">
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden>
+            <path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+      </span>
+    </div>
+  );
+};
+
+/** Esc closes the ficha, unless something open inside it (a lightbox, a menu, a field) takes it first. */
+export function useEscCloses(onClose: () => void) {
+  const ref = useRef(onClose);
+  ref.current = onClose;
+  useEffect(() => {
+    const on = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']")) return;
+      if (document.querySelector("[role='dialog'][aria-modal='true'], [role='menu']")) return;
+      ref.current();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+}

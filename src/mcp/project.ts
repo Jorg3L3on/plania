@@ -8,8 +8,6 @@ import { checkReleaseSettings } from "./release-plan.js";
 import { parseCaptureSettings } from "../captures/settings.js";
 import { parseQaSettings } from "../runner/qa-settings.js";
 import { parseSealedSettings, sealedModeOf } from "../runner/sealed.js";
-import { parseWorldSettings } from "../world/settings.js";
-import { parseNightSettings } from "../runner/night/settings.js"; // PLA-I86-4
 import { parseAskingSettings } from "../asking/levels.js";
 import { CREWS, onFunctions } from "../runner/functions.js";
 import { ensureFunctionSeats } from "../runner/function-seats.js";
@@ -91,28 +89,8 @@ function mergeSettings(current: ProjectSettings, patch: Record<string, unknown>,
     if (!ak.ok) throw new ToolError("INVALID_FILTER", { field: ak.field, hint: ak.hint });
     next.asking = ak.settings;
   }
-  // PLA-I86-4 (fork PLA-I3-14): El turno de noche (src/runner/night/settings.ts).
-  if (next.night !== undefined) {
-    const nt = parseNightSettings(next.night);
-    if (!nt.ok) throw new ToolError("INVALID_FILTER", { field: nt.field, hint: nt.hint });
-    next.night = nt.settings as never;
-  }
   // PLA-I3-12 (PLA-I86-1): the ten roles or the four functions (src/runner/functions.ts).
   if (next.crew !== undefined && next.crew !== null && !(CREWS as readonly string[]).includes(String(next.crew))) throw new ToolError("INVALID_FILTER", { field: "settings.crew", allowed: [...CREWS] });
-  // PLA-I84-1: El mundo (src/world/settings.ts). Hidden scenarios a worker could read are not hidden: the world turns
-  // on only with the Mac wall for every run (sealed.runs all), and the wall cannot be lowered while it is on.
-  if (next.world !== undefined && next.world !== null) {
-    const wd = parseWorldSettings(next.world);
-    if (!wd.ok) throw new ToolError("INVALID_FILTER", { field: wd.field, hint: wd.hint });
-    next.world = wd.settings;
-  }
-  if ((next.world as { on?: boolean } | undefined)?.on === true && sealedModeOf(next as ProjectSettings) !== "all") {
-    const lowered = (current.world as { on?: boolean } | undefined)?.on === true && patch.world === undefined;
-    throw new ToolError("INVALID_FILTER", {
-      field: lowered ? "settings.sealed.runs" : "settings.world.on",
-      hint: "the world needs sealed runs for every run (settings.sealed.runs: all): hidden scenarios a worker could read are not hidden",
-    });
-  }
   // PLA-I48-2: the floor's Máquinas (src/maquinas/settings.ts): env file name, migrate and seed commands, migrations folder.
   if (next.maquinas !== undefined) {
     const m = parseMaquinasSettings(next.maquinas);

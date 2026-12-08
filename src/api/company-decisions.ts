@@ -35,8 +35,6 @@ import { setCheck } from "../mcp/checks.js";
 import { headFor, resultShape } from "../mcp/evidence.js";
 import { DISMISSED_ANSWER, answer } from "../mcp/questions.js";
 import { webCtx } from "../mcp/tx.js";
-import { adoptBehaviours, orderBehaviours } from "../world/records.js";
-import { worldOn } from "../world/settings.js";
 import { setTask } from "../mcp/writes.js";
 import { loadSettings, roleOf } from "../runner/limits.js";
 import { agentOfActor, enqueueWake, eventWakesEnabled, serviceAgent } from "../runner/events.js";
@@ -203,9 +201,6 @@ export type DecisionPlan = {
   questions?: PlanQuestion[];
   checklist?: string[];
   later_at?: string | null;
-  // PLA-259: with El mundo on, how the owner will know it works: the behaviours recorded on the order (not retired).
-  // Absent when the project does not use El mundo.
-  behaviours?: { id: string; text: string }[];
   // PLA-I88-18: an order's plan (not a leg's): the shape the PO chose, the initiative it joins, and the open
   // initiatives the owner can pick instead before Empezar. Absent on a leg's plan.
   shape?: { now: "ticket" | "extend" | "initiative" | null; parent: { key: string; title: string } | null; open: { key: string; title: string }[]; initiative: string | null };
@@ -439,8 +434,8 @@ export function evidenceRow<R extends { verdict: string; counts: { pass?: number
 /** PLA-266 (guided test): whether the shown result's failures hold Aceptar. A failed verdict always holds. A pass that
  * still counted failures (the builder's full run, red in files the change does not touch) holds only until the
  * project's own checker passes the same commit: QA's newer «verify» pass. Before, that pass counted no tests, so the
- * builder's 4 unrelated timeouts held the card for good («La última prueba falló») while QA, the hidden scenario and
- * the before/after had all passed. The counts stay on the card either way. Rows are newest first. */
+ * builder's 4 unrelated timeouts held the card for good («La última prueba falló») while QA and the before/after had
+ * all passed. The counts stay on the card either way. Rows are newest first. */
 export function failuresHold<R extends { verdict: string; kind: string; commit: string | null; counts: { pass?: number; fail?: number } | null }>(rows: R[], shown: R | null): boolean {
   if (!shown) return false;
   if (shown.verdict === "fail") return true;
@@ -565,7 +560,6 @@ async function proposalRows(db: Db, since: Date, slugById: Map<string, Project>)
               needs_approval: data.needs_approval,
               created: data.created,
               ...(isLegPlan(data) ? { leg: await legRef(db, p.id, data.leg!), questions: data.questions ?? [], checklist: data.checklist ?? [], later_at: data.later_at ?? null } : {}),
-              ...(worldOn(p.settings) ? { behaviours: await orderBehaviours(db, p.id, data.order!) } : {}),
               ...(isLegPlan(data) ? {} : { shape: await planShape(db, p.id, data, !m.actionState && data.needs_approval) }),
             }
           : null,
@@ -859,7 +853,7 @@ export async function decisionsRead(db: Db, now = new Date(), inboxed?: Map<stri
 
 // ---- acting
 
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown; behaviours?: { id?: string; text: string }[]; shape?: string; parent?: string };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: unknown; shape?: string; parent?: string };
 export type DecisionRefusal = { error: string; status: 400 | 404 | 409; hint: string; [k: string]: unknown };
 export type DecisionDone = { ok: true; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 
@@ -1014,9 +1008,6 @@ async function actOnPlan(db: Db, id: string, m: typeof threadMessages.$inferSele
       const kept: ProposalData = shaped ? { ...data, shape: shaped.shape, parent: shaped.parent } : { ...data };
       const created = await makeSteps(db, p.slug, kept, ctx);
       await db.update(threadMessages).set({ proposal: { ...kept, created } }).where(eq(threadMessages.id, m.id));
-      // PLA-259: with El mundo on, the behaviours the owner kept are approved on the plan's last step before anything
-      // wakes, so the verifier writes the hidden scenarios first (rule scenarios-first) and the build waits for them.
-      if (worldOn(p.settings) && data.order && created.length) await adoptBehaviours(db, { project: p.slug, from: data.order, to: created[created.length - 1]!, items: input.behaviours }, ctx);
       await wakeFirstStep(db, p, data, created);
       if (order) await setTask(db, { project: p.slug, key: order.key, note: say(DECISION_WORDS).approvedPlan(created.join(", ")) } as never, ctx);
       await postMessage(db, ref, { author: OWNER_AUTHOR, body: say(DECISION_WORDS).goAhead }, ctx);
@@ -1099,8 +1090,6 @@ async function actOnLegPlan(db: Db, id: string, m: typeof threadMessages.$inferS
       const kept: ProposalData = { ...data, answers, checklist: list, later_at: null };
       const created = await makeSteps(db, p.slug, kept, ctx);
       await db.update(threadMessages).set({ proposal: { ...kept, created } }).where(eq(threadMessages.id, m.id));
-      // PLA-259: the behaviours go to the leg's last step, approved, before the order closes.
-      if (worldOn(p.settings) && data.order && created.length) await adoptBehaviours(db, { project: p.slug, from: data.order, to: created[created.length - 1]!, items: input.behaviours }, ctx);
       // The route stands on this leg now, unless another Active leg still has open steps (then it waits its turn).
       const busy = await db.execute<{ n: number }>(sql`
         select count(*)::int as n from ${tasks} t join ${tasks} i on i.id = t.parent_id

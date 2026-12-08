@@ -282,7 +282,6 @@ test("I60-8 #7: runs that need this machine (QA, a sketch, a trial) are never se
   assert.equal(remote_portable({ ...base, role: "qa" }, p), false);
   assert.equal(remote_portable({ ...base, lane: "sketch" }, p), false);
   assert.equal(remote_portable({ ...base, trigger: "trial", workKey: "trial:x" }, p), false);
-  assert.equal(remote_portable({ ...base, workKey: "simuser:x" }, p), false);
   assert.equal(remote_portable({ ...base, reason: "[pregunta] ¿Por qué?" }, p), false);
   assert.equal(remote_portable(base, { slug: "rem", settings: { sealed: { runs: "all" } } as never }), false);
   assert.equal(remote_portable({ ...base, lane: "consulta", workKey: "consulta:x", trigger: "consulta" }, p), true);

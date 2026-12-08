@@ -22,7 +22,6 @@ import { serverRoot } from "../../self/plania-self.js";
 import { sealedRules } from "../deny.js";
 import { superviseDetached, type DetachedSpawn, type KillFn, type SuperviseOptions, type Supervised } from "../process.js";
 import { runEnv } from "../run-env.js";
-import { scenariosRoot } from "../sealed.js";
 import { StreamReader, totalOf } from "../stream.js";
 import { RUN_TIMEOUT_MS } from "./caps.js";
 import type { Step } from "./kit.js";
@@ -63,14 +62,13 @@ export const DENY_ALL = { permissions: { deny: ["Bash", "Edit", "Write", "Read",
 
 /** The settings file of one run: every tool denied, and the Mac wall's sandbox with nothing to reach (PLA-I86-5). */
 export function thinkSettings(env: NodeJS.ProcessEnv, checkout: string = serverRoot()): object {
-  const root = scenariosRoot(env);
   return {
-    permissions: { deny: [...DENY_ALL.permissions.deny, ...sealedRules(root, checkout)] },
+    permissions: { deny: [...DENY_ALL.permissions.deny, ...sealedRules(checkout)] },
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
       allowUnsandboxedCommands: false,
-      filesystem: { denyRead: [root, checkout], allowRead: [], allowWrite: [] },
+      filesystem: { denyRead: [checkout], allowRead: [], allowWrite: [] },
       network: { allowedDomains: [] },
     },
   };

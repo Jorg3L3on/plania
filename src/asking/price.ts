@@ -2,8 +2,7 @@
 // store already records about runs; nothing here estimates. For each accepted change (a change.accepted domain event,
 // by anyone), every run on its ticket that started before the accept is put in one layer:
 //   build      a run that is not the verifier's, before the ticket's first delivery
-//   scenarios  the verifier writing the hidden scenarios (its run's reason is SCENARIOS_REASON, PLA-I84-1)
-//   verify     every other verifier run: replays, clips, QA's review
+//   verify     every verifier run: QA's review
 //   redo       a run that is not the verifier's, after the first delivery: the work a send-back asked for
 // A run's plan used is its recorded tokens (input + output + cache, agent_runs.tokens_total) when its usage is known
 // and it has ended. Otherwise it is unknown: counted as unknown, never as a number. Tokens an agent reported by hand
@@ -12,12 +11,11 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, tasks, tokenUsage, type AgentRun, type Project } from "../db/schema.js";
 import { readDomainEvents } from "../store/domain-events.js";
-import { SCENARIOS_REASON } from "../world/admission.js";
 import { classifyTask } from "./facts.js";
 import { WORK_KINDS, type WorkKind } from "./levels.js";
 import { sendBacks } from "./offers.js";
 
-export const LAYERS = ["build", "scenarios", "verify", "redo"] as const;
+export const LAYERS = ["build", "verify", "redo"] as const;
 export type Layer = (typeof LAYERS)[number];
 export type LayerUse = { tokens: number; runs: number; unknown: number };
 export type ChangePrice = { key: string; kind: WorkKind; by: string; at: string; layers: Record<Layer, LayerUse> };
@@ -31,11 +29,11 @@ export type KindPrice = {
 };
 export type PriceRead = { changes: ChangePrice[]; kinds: KindPrice[]; unknown_runs: number };
 
-const empty = (): Record<Layer, LayerUse> => ({ build: { tokens: 0, runs: 0, unknown: 0 }, scenarios: { tokens: 0, runs: 0, unknown: 0 }, verify: { tokens: 0, runs: 0, unknown: 0 }, redo: { tokens: 0, runs: 0, unknown: 0 } });
+const empty = (): Record<Layer, LayerUse> => ({ build: { tokens: 0, runs: 0, unknown: 0 }, verify: { tokens: 0, runs: 0, unknown: 0 }, redo: { tokens: 0, runs: 0, unknown: 0 } });
 
 /** Pure: which layer a runner run belongs to, given the ticket's first delivery. A verifier function runs as qa. */
-export function layerOf(run: Pick<AgentRun, "role" | "reason" | "startedAt" | "queuedAt">, firstDelivery: Date | null): Layer {
-  if (run.role === "qa") return run.reason === SCENARIOS_REASON ? "scenarios" : "verify";
+export function layerOf(run: Pick<AgentRun, "role" | "startedAt" | "queuedAt">, firstDelivery: Date | null): Layer {
+  if (run.role === "qa") return "verify";
   const at = run.startedAt ?? run.queuedAt;
   return firstDelivery && at.getTime() > firstDelivery.getTime() ? "redo" : "build";
 }
