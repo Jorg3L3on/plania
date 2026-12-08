@@ -258,12 +258,10 @@ before each. The result reaches the owner as one human-only question of at most 
 
 ## Cuándo me pregunta (PLA-I86-10)
 
-`settings.asking` is the owner's level per kind of work, and «Solo si falla» lands a delivery from the heartbeat tick
-(`sweepLevels`, right after the automatic accept). Everything is in [asking.md](asking.md).
+`settings.asking` is the owner's level per kind of work, «Siempre» or «Al final». Everything is in
+[asking.md](asking.md).
 
-- Tests inject git, the random source of the sample and the change's versions with `setAskingDeps`. The clips are
-  Plania's own (`scenario_clips`, PLA-I84-4); `setClipsSource` can stand in for them (null puts the real read back).
-- No MCP tool or agent route lands a change: `test/asking-no-agent-lands.test.ts` walks every one, and is slow.
+- Tests inject git with `setAskingDeps`.
 
 ## Mantenimiento (PLA-I86-8)
 

@@ -859,7 +859,8 @@ export type ProjectSettings = {
   // PLA-I84-1 (El mundo): behaviours and hidden scenarios per change, checked on Plania's own copies: {on, real_data,
   // people, seed, template} (src/world/settings.ts). Unset: off, every ticket flows as before. on needs sealed.runs all.
   world?: import("../world/settings.js").WorldSettings;
-  // PLA-I86-10 (fork PLA-I3-15, «Cuándo me pregunta»): {levels: {<kind>: always | at_end | on_failure}} (src/asking/levels.ts).
+  // PLA-I86-10 (fork PLA-I3-15, «Cuándo me pregunta»): {levels: {<kind>: always | at_end}} (src/asking/levels.ts;
+  // a stored on_failure, PLA-I93-3, reads as at_end).
   // Owner-only. Unset: every kind at always, every delivery flows as before. The four fixed kinds never go below always.
   asking?: import("../asking/levels.js").AskingSettings;
 };
