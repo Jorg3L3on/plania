@@ -166,7 +166,8 @@ test("PLA-303 #2: on the new screen, a delivery that always asks (payments) stay
   try {
     const d = await delivery("Cobrar con tarjeta");
     const row = decisionOf(await company(), d.key);
-    assert.ok(row?.actions.includes("fusionar"), "Aceptar stays");
+    assert.ok(row, "a decision");
+    assert.ok(row.actions.includes("fusionar"), "Aceptar stays");
     assert.equal(pending(row), true);
     assert.equal(row.sola.entra, false);
     assert.match(row.sola.motivo, /siempre te pregunta/);
