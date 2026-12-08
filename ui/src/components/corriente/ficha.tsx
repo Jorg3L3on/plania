@@ -985,18 +985,33 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     return (
       <Bar tone="you" label={w.yourTurn} side={<Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>}>
         {w.needsBuild} <span>{w.needsBuildLine}</span>
-        {(facts.size || facts.migration !== null) && (
-          <span className="cor-build-facts" data-construir-migracion={facts.migration === null ? "" : String(facts.migration)}>
-            {[facts.size, facts.migration === null ? null : facts.migration ? cw.migration : cw.noMigration].filter(Boolean).join(" · ")}
-          </span>
-        )}
-        {/* PLA-I82-36: the decisions fold to one line; open, they scroll inside the bar, so it never runs past the ficha. */}
-        {facts.assumed.length + facts.confirmed.length > 0 && (
-          <span className="cor-build-fold" data-construir-decisiones={ui.decided ? "abiertas" : "cerradas"}>
-            <span>{cw.fold(facts.assumed.length, facts.confirmed.length)}</span>
-            <button type="button" className="cor-inline" aria-expanded={ui.decided} aria-controls={`ficha-decisiones-${k}`} onClick={() => set({ decided: !ui.decided })} data-control="ficha-ver-decisiones">
-              {ui.decided ? cw.close : cw.open}
-            </button>
+        {/* PLA-I82-36: the size and the folded decisions share one line (they wrap when narrow), the warning follows;
+            opened, the decisions scroll inside the bar, so it never runs past the ficha. */}
+        <span className="cor-build-meta">
+          {(facts.size || facts.migration !== null) && (
+            <span className="cor-build-facts" data-construir-migracion={facts.migration === null ? "" : String(facts.migration)}>
+              {[facts.size, facts.migration === null ? null : facts.migration ? cw.migration : cw.noMigration].filter(Boolean).join(" · ")}
+            </span>
+          )}
+          {facts.assumed.length + facts.confirmed.length > 0 && (
+            <span className="cor-build-fold" data-construir-decisiones={ui.decided ? "abiertas" : "cerradas"}>
+              <span>{cw.fold(facts.assumed.length, facts.confirmed.length)}</span>
+              <button type="button" className="cor-inline" aria-expanded={ui.decided} aria-controls={`ficha-decisiones-${k}`} onClick={(e) => {
+                  const btn = e.currentTarget;
+                  const tx = btn.closest<HTMLElement>(".cor-ficha-ahora-tx");
+                  const opening = !ui.decided;
+                  set({ decided: opening });
+                  // Opened in a short bar, the bar scrolls (the page does not) so «Ocultar» and the list start in view.
+                  if (tx) requestAnimationFrame(() => tx.scrollTo({ top: opening ? Math.max(0, btn.getBoundingClientRect().top - tx.getBoundingClientRect().top + tx.scrollTop - 4) : 0 }));
+                }} data-control="ficha-ver-decisiones">
+                {ui.decided ? cw.close : cw.open}
+              </button>
+            </span>
+          )}
+        </span>
+        {buildWarning(revision, Date.now()) && (
+          <span className="cor-build-warn" role="note" data-aviso-revision>
+            {buildWarning(revision, Date.now())}
           </span>
         )}
         {ui.decided && facts.assumed.length + facts.confirmed.length > 0 && (
@@ -1032,11 +1047,6 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
                 ))}
               </span>
             )}
-          </span>
-        )}
-        {buildWarning(revision, Date.now()) && (
-          <span className="cor-build-warn" role="note" data-aviso-revision>
-            {buildWarning(revision, Date.now())}
           </span>
         )}
       </Bar>
