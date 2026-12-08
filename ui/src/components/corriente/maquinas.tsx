@@ -419,7 +419,7 @@ const Sec = ({ title, aside, children }: { title: string; aside?: ReactNode; chi
   </div>
 );
 
-const KeyRow = ({ slug, name, set, only, editing, onEdit, onSaved }: { slug: string; name: string; set: boolean; only?: string[]; editing: boolean; onEdit: (on: boolean) => void; onSaved: (r: LlavesRead) => void }) => {
+const KeyRow = ({ slug, name, set, only, builds, buildsFixed, editing, onEdit, onSaved }: { slug: string; name: string; set: boolean; only?: string[]; builds: boolean; buildsFixed: boolean; editing: boolean; onEdit: (on: boolean) => void; onSaved: (r: LlavesRead) => void }) => {
   const w = W();
   const [value, setValue] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -436,11 +436,27 @@ const KeyRow = ({ slug, name, set, only, editing, onEdit, onSaved }: { slug: str
     },
     onError: (e) => toast.error(errText(e, w.keyErr)),
   });
+  // PLA-298: whether Taller builds get this key (settings.runner.test_env). Only for a key the app file sets.
+  const obra = useMutation({
+    mutationFn: (on: boolean) => api.llaveCompilaciones(slug, name, on),
+    onSuccess: (r, on) => {
+      onSaved(r);
+      toast.success(on ? w.keyBuildsOn(name) : w.keyBuildsOff(name));
+    },
+    onError: (e) => toast.error(errText(e, w.keyBuildsErr)),
+  });
   return (
     <div className={`cq-row ${set ? "" : "bad"}`} data-llave={name}>
       <span className="cq-rt">
         <b className="cor-mono">{name}</b>
         {only?.length ? <span>{w.keyOnly(only.join(", "))}</span> : null}
+        {set && buildsFixed && builds ? <span data-llave-obras="siempre">{w.keyBuildsAlways}</span> : null}
+        {set && !buildsFixed ? (
+          <label className="cq-obra">
+            <input type="checkbox" checked={builds} disabled={obra.isPending} onChange={(e) => obra.mutate(e.target.checked)} aria-label={w.keyBuildsAria(name)} data-control="llave-compilaciones" />
+            {w.keyBuilds}
+          </label>
+        ) : null}
       </span>
       <span className={`cq-rv ${set ? "ok" : "bad"}`}>{set ? w.keySetWord : w.keyMissingWord}</span>
       {!editing ? (
@@ -685,6 +701,8 @@ const LlavesBody = ({ slug, r, llaves, busy, editKey, setEditKey, act }: DrawerP
             name={l.name}
             set={l.set}
             only={l.iniciativas?.map((k) => r.copias.find((c) => c.key === k)?.title ?? "")?.filter(Boolean)}
+            builds={l.builds}
+            buildsFixed={l.builds_fixed}
             editing={editKey === l.name}
             onEdit={(on) => setEditKey(on ? l.name : null)}
             onSaved={(rr) => {
