@@ -7,7 +7,7 @@
 import { useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
-import { AQUI_WORDS, answerAt, nextWaiting, waitingOn } from "@/lib/aqui";
+import { AQUI_WORDS, answerAt, isDelivery, nextWaiting, waitingOn } from "@/lib/aqui";
 import { hrefOf, linkTo, type Tab } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
 import type { CorrienteActs } from "./acts";
@@ -28,9 +28,9 @@ export const answerHref = (slug: string, d: Decision, tab?: Tab): string => {
   return hrefOf({ slug, ...(tab ? { tab } : {}), ver: at.ver, extra: at.extra });
 };
 
-export const Aqui = ({ p, k, decisions, acts, skip = [] }: { p: OrgProject; k: string; decisions: Decision[]; acts?: CorrienteActs; skip?: string[] }) => {
+export const Aqui = ({ p, k, decisions, acts, skip = [], asksOnly = false }: { p: OrgProject; k: string; decisions: Decision[]; acts?: CorrienteActs; skip?: string[]; asksOnly?: boolean }) => {
   const w = words(AQUI_WORDS);
-  const list = waitingOn(k, decisions).filter((d) => !skip.includes(d.id));
+  const list = waitingOn(k, decisions).filter((d) => !skip.includes(d.id) && !(asksOnly && isDelivery(d)));
   const focus = new URLSearchParams(useLocation().search).get("decision");
   const box = useRef<HTMLElement | null>(null);
   const shown = list.some((d) => d.id === focus);

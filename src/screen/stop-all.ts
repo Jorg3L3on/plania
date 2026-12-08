@@ -8,14 +8,12 @@
 //      process supervises gets its signal chain, one another process supervises is asked through stop_requested);
 //   3. ends every queued run (status stopped, with the reason), so nothing starts when the company is resumed unless
 //      the loop wants it again;
-//   4. stops the night missions at work (src/runner/night stopNight): each ends as the owner's stop, final, and the
-//      Mac's caffeinate hold is released; while the company is paused the night tick starts nothing;
-//   5. ends every «Pensarlo mejor» use still queued or running (src/runner/deliberate/use.ts stopUses) and stops its
+//   4. ends every «Pensarlo mejor» use still queued or running (src/runner/deliberate/use.ts stopUses) and stops its
 //      thinking runs: the use fails with reason «stopped» and shows nothing. «Reanudar» restarts neither;
-//   6. lists what it stopped as facts (who, on what, in which project: names and titles, never keys or branches); the
+//   5. lists what it stopped as facts (who, on what, in which project: names and titles, never keys or branches); the
 //      words are ui/src/lib/pantalla.ts stopLines, the same the screen shows.
 // There is no El motor on the Mac (00-macbook M2): no engine step and no containers. The app copies Plania started for
-// the world, sketches and the night are not shut here: whether they should be is the owner's open question on the
+// the world and sketches are not shut here: whether they should be is the owner's open question on the
 // mockup (PLA-I86-6); the safe default is to leave them to their own teardowns. Every outside call is injectable
 // (tests never stop a real process).
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -24,15 +22,12 @@ import { agentRuns, agents, projects, runnerSettings, tasks, type AgentRun } fro
 import { installLanguage } from "../language.js";
 import { loadSettings } from "../runner/limits.js";
 import { stopLive, stopRun } from "../runner/runner.js";
-import { stopNight } from "../runner/night/index.js";
 import { stopUses } from "../runner/deliberate/use.js";
 import { stopLines, type StoppedItem } from "../../ui/src/lib/pantalla.js";
 
 export type StopAllDeps = {
   stopRun?: (runId: string, reason: string) => boolean;
   stopLive?: (filter: () => boolean, reason: string) => number;
-  /** PLA-I86-4's night shift: stop every mission at work and say which (title and project). Default stopNight. */
-  missions?: (db: Db, now: Date) => Promise<{ what: string; project: string }[]>;
   /** PLA-I86-5's «Pensarlo mejor»: end every use still queued or running and say which. Default stopUses. */
   thinking?: (db: Db) => Promise<{ what: string; project: string }[]>;
   env?: NodeJS.ProcessEnv;
@@ -79,9 +74,7 @@ export async function stopEverything(db: Db, deps: StopAllDeps = {}): Promise<St
     for (const run of queued) if (gone.has(run.id)) stopped.push({ kind: "queued", ...names(run) });
   }
 
-  // 4. Night missions at work (PLA-I86-4): stopped as the owner's, the Mac let sleep; no new one starts while paused.
-  for (const m of await (deps.missions ?? stopNight)(db, now)) stopped.push({ kind: "mission", ...m });
-  // 5. «Pensarlo mejor» (PLA-I86-5): every open use ends stopped, its thinking runs too; nothing half-judged is shown.
+  // 4. «Pensarlo mejor» (PLA-I86-5): every open use ends stopped, its thinking runs too; nothing half-judged is shown.
   for (const t of await (deps.thinking ?? stopUses)(db)) stopped.push({ kind: "thinking", ...t });
 
   const already = wasPaused && stopped.length === 0;

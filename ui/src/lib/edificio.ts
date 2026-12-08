@@ -524,8 +524,7 @@ export function lastLines(p: OrgProject, decisions: Decision[], max = 3, languag
     .filter((d) => d.project === p.slug && d.state)
     .map((d) => {
       // PLA-I40-7: an accept the project's switch made says so, with the test counts it stood on.
-      // PLA-I86-10: a landing under «Solo si falla» (by "level") went in by itself too.
-      const auto = d.state!.result?.by === "auto" || d.state!.result?.by === "level";
+      const auto = d.state!.result?.by === "auto";
       const counts = auto && d.evidence?.pass != null ? w.testsPass(d.evidence.pass) : "";
       return { id: `d-${d.id}`, text: auto ? w.approvedItself(q(d.title, 70, language), counts) : w.didWhat(w.did[d.state!.action] ?? w.didOther, q(d.title, 70, language)), at: d.state!.at, decision: d };
     });

@@ -1,5 +1,5 @@
 // PLA-I86-11 (fork PLA-I3-17): the new screen's words and pure logic (ui/src/lib/pantalla.ts, ui/src/lib/pantalla-words.ts), with no browser
-// and no store: the setting's nav, the three-behaviour card with no approve-all, Publicar's database warning and undo,
+// and no store: the setting's nav, «Antes de empezar» with its sketches and no approve-all, Publicar's database warning and undo,
 // Borrar's name and code, «Parar todo»'s list, the header lines, pins, and that no ticket key or branch reaches a word.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,17 +8,18 @@ import { PANTALLA_WORDS } from "../ui/src/lib/pantalla-words.js";
 import type { RoundRead, WhatHappensRead } from "../ui/src/lib/borradores.js";
 
 type Antes = Extract<s.CardFacts, { kind: "antes" }>;
-const antes = (n: number, more = 0, over: Partial<Antes> = {}): Antes => ({
+const sk = (id: string, n: number, status: "done" | "running", summary = `Borrador en borrador/mic-12-${n}`) => ({ id, n, angle: "simple", branch: `borrador/mic-12-${n}`, status, summary, output: null, diff: null, run_id: null, worktree: null, ended_at: null });
+// PLA-I93: the card only carries an open sketch round now (El mundo's behaviours went with it).
+const roundOf = (sketches: ReturnType<typeof sk>[]) => ({ id: "r1", key: "MIC-12", status: "open", count: 3, kept: null, pins: [], planner_run_id: null, created_at: "", closed_at: null, sketches }) as unknown as RoundRead;
+const antes = (over: Partial<Antes> = {}): Antes => ({
   kind: "antes",
   id: "a-1",
   project: "mic",
   project_title: "Micasa",
   key: "MIC-12",
   title: "Lista de favoritas",
-  behaviours: Array.from({ length: n }, (_, i) => ({ id: `b${i}`, text: `Comportamiento ${i + 1}`, state: i === 0 ? ("approved" as const) : ("proposed" as const) })),
-  more,
   what_happens: null,
-  round: null,
+  round: roundOf([sk("s1", 1, "done"), sk("s2", 2, "done")]),
   ...over,
 });
 const undo = (over: Partial<s.UndoFacts> = {}): s.UndoFacts => ({ data_changes: 0, service: null, manual_rollback: false, env: "prod", ...over });
@@ -31,51 +32,31 @@ test("check 5: with the setting off there is no new nav; on, four places with Co
   const nav = s.screenNav("nueva", "es")!;
   assert.deepEqual(
     nav.map((n) => n.to),
-    ["/te-toca", "/pedir", "/producto", "/ceo"],
+    ["/te-toca", "/pedir", "/ceo"],
   );
   assert.deepEqual(
     nav.map((n) => n.label),
-    ["Te toca", "Pedir", "Producto", "Compañía"],
+    ["Te toca", "Pedir", "Compañía"],
   );
   // The home stays Inicio with the new screen on: no place of the new screen takes "/".
   assert.ok(!nav.some((n) => n.to === "/"));
   assert.deepEqual(
     s.screenNav("nueva", "en")!.map((n) => n.place),
-    ["teToca", "pedir", "producto", "compania"],
+    ["teToca", "pedir", "compania"],
   );
 });
 
-test("check 2: a card never shows more than three behaviours, each proposed one has its own controls, and nothing approves several", () => {
-  for (const n of [1, 3, 4, 9]) {
-    const v = s.antesCard(antes(n, 2), "es");
-    assert.ok(v.behaviours.length <= s.BEHAVIOURS_PER_CARD, `${n} behaviours shown as ${v.behaviours.length}`);
-    // One approve and one send-back per proposed behaviour shown, each naming exactly that behaviour.
-    const proposedShown = v.behaviours.filter((b) => b.state === "proposed").map((b) => b.id);
-    assert.deepEqual(v.controls.filter((c) => c.action === "approve").map((c) => c.behaviour), proposedShown);
-    assert.deepEqual(v.controls.filter((c) => c.action === "send_back").map((c) => c.behaviour), proposedShown);
-    assert.ok(v.controls.every((c) => typeof c.behaviour === "string" && c.behaviour.length > 0));
-    // The rest is a count, never hidden.
-    const hidden = Math.max(0, n - 3) + 2;
-    assert.equal(v.more, PANTALLA_WORDS.es.moreProposed(hidden));
-  }
-  assert.equal(s.antesCard(antes(2), "es").more, null);
-  // Retired ones are not shown and do not take a place.
-  const withRetired = antes(0, 0, { behaviours: [{ id: "r", text: "Ya no", state: "retired" }, ...antes(3).behaviours] });
-  assert.equal(s.antesCard(withRetired, "es").behaviours.length, 3);
-  assert.ok(!s.antesCard(withRetired, "es").behaviours.some((b) => b.id === "r"));
-  // No word anywhere offers to approve everything at once.
+test("check 2: no word anywhere offers to approve everything at once", () => {
   for (const lang of ["es", "en"] as const) {
     const all = JSON.stringify(PANTALLA_WORDS[lang]).toLowerCase();
     for (const banned of ["aprobar todo", "aprobar todos", "aceptar todo", "approve all", "accept all", "todos a la vez"]) assert.ok(!all.includes(banned), `${lang}: ${banned}`);
   }
-  assert.deepEqual(new Set(s.antesCard(antes(9), "es").controls.map((c) => c.action)), new Set(["approve", "send_back"]));
 });
 
 test("«Antes de empezar» shows «Qué va a pasar» and the open round's finished sketches with their own keep", () => {
   const wh: WhatHappensRead = { id: "w", key: "MIC-12", kind: "payments", fixed: ["payments"], changes: "Cobra con tarjeta (MIC-12)", worst_case: "Un cobro doble", undo: "Se devuelve", dry_run: null, service_check: null, created_at: "2026-12-03T10:00:00Z" };
-  const sk = (id: string, n: number, status: "done" | "running") => ({ id, n, angle: "simple", branch: `borrador/mic-12-${n}`, status, summary: `Borrador en borrador/mic-12-${n}`, output: null, diff: null, run_id: null, worktree: null, ended_at: null });
-  const round = { id: "r1", key: "MIC-12", status: "open", count: 3, kept: null, pins: [], planner_run_id: null, created_at: "", closed_at: null, sketches: [sk("s1", 1, "done"), sk("s2", 2, "running")] } as unknown as RoundRead;
-  const v = s.antesCard(antes(1, 0, { what_happens: wh, round }), "es");
+  const round = roundOf([sk("s1", 1, "done"), sk("s2", 2, "running")]);
+  const v = s.antesCard(antes({ what_happens: wh, round }), "es");
   assert.equal(v.whatHappens!.title, PANTALLA_WORDS.es.whatHappens);
   assert.ok(v.whatHappens!.sections.length >= 3);
   assert.deepEqual(v.borradores!.sketches.map((x) => x.id), ["s1"]);
@@ -141,10 +122,10 @@ test("Listo para ver: the decision's own accept and Pedir cambios, never both ac
   assert.equal(s.listoCard({ kind: "listo", id: "m-1", project: "mic", project_title: "Micasa", key: "K-1", title: "x", actions: ["aceptar"], preview_url: null }, "es").previewLabel, null);
 });
 
-test("Te toca groups the cards in three kinds, in order; a question (a failed night mission's too) is in Siempre me pregunta", () => {
+test("Te toca groups the cards in three kinds, in order; a question is in Siempre me pregunta", () => {
   const cards: s.CardFacts[] = [
-    { kind: "pregunta", id: "q-1", project: "mic", project_title: "Micasa", key: "MIC-1", question: "La misión de la noche falló: ¿la intento otra vez?", options: [{ n: 1, label: "Sí" }] },
-    antes(1),
+    { kind: "pregunta", id: "q-1", project: "mic", project_title: "Micasa", key: "MIC-1", question: "¿Qué proveedor de pagos uso?", options: [{ n: 1, label: "Sí" }] },
+    antes(),
     { kind: "listo", id: "m-1", project: "mic", project_title: "Micasa", key: "MIC-3", title: "CSV", actions: ["aceptar"], preview_url: null },
   ];
   const g = s.teTocaGroups(cards, "es");
@@ -154,21 +135,19 @@ test("Te toca groups the cards in three kinds, in order; a question (a failed ni
   assert.deepEqual(s.teTocaGroups([], "es"), []);
 });
 
-test("check 1 words: «Parar todo» lists who stopped on what, the night missions and «Pensarlo mejor»; a second press says nothing was working", () => {
+test("check 1 words: «Parar todo» lists who stopped on what and «Pensarlo mejor»; a second press says nothing was working", () => {
   const lines = s.stopLines(
     {
       stopped: [
         { kind: "run", who: "Taller", what: "Lista de favoritas", project: "Micasa" },
         { kind: "queued", who: null, what: null, project: "Micasa" },
-        { kind: "mission", what: "Arreglar el login", project: "Micasa" },
         { kind: "thinking", what: "¿Qué proveedor elijo?", project: "Micasa" },
       ],
     },
     "es",
   );
-  assert.equal(lines[0], PANTALLA_WORDS.es.stopDone(4));
+  assert.equal(lines[0], PANTALLA_WORDS.es.stopDone(3));
   assert.ok(lines.some((l) => l.includes("Taller") && l.includes("Lista de favoritas")));
-  assert.ok(lines.some((l) => l.includes("Arreglar el login")));
   assert.ok(lines.some((l) => l.includes("¿Qué proveedor elijo?") && l.includes("Pensarlo mejor")));
   assert.deepEqual(s.stopLines({ stopped: [] }, "es"), [PANTALLA_WORDS.es.stopNothing]);
   assert.ok(s.stopLines({ stopped: [] }, "en")[0]!.length > 0);
@@ -211,12 +190,12 @@ test("check 4: no ticket key or branch name reaches any word the screen builds",
   const BRANCHES = ["jl/pla-i3-17", "plania/mic-12", "borrador/mic-12-1", "feat/login", "plania2", "sandbox"];
   const dirty = "Lista PLA-I3-17 de favoritas (MIC-12) en jl/pla-i3-17";
   const cards: s.CardFacts[] = [
-    { ...antes(5, 1), title: dirty, project_title: "Micasa MIC-IDEA3", behaviours: [{ id: "b", text: "Guarda MIC-12 en plania/mic-12", state: "proposed" }] },
+    antes({ title: dirty, project_title: "Micasa MIC-IDEA3", round: roundOf([sk("s1", 1, "done", "Guarda MIC-12 en plania/mic-12")]) }),
     { kind: "listo", id: "m-1", project: "mic", project_title: "Micasa", key: "PLA-I3-17", title: dirty, actions: ["fusionar", "cambios"], preview_url: "https://x", branch: "jl/pla-i3-17" },
     { kind: "siempre", id: "m-2", project: "mic", project_title: "Micasa", key: "PLA-I3-17", title: dirty, fixed: ["deleting_data", "payments", "sign_in", "releases"], actions: ["fusionar", "cambios"], branch: "jl/pla-i3-17" },
     { kind: "publicar", id: "r-mic", project: "mic", project_title: "Micasa (PLA-I3-17)", steps: 3, undo: undo({ data_changes: 2, env: "sandbox" }), from: "plania2", into: "main", env_name: "sandbox" },
     { kind: "deshacer", id: "u-1", project: "mic", project_title: "Micasa PLA-12", at: "2026-12-03T10:00:00Z", undo: undo({ service: "vercel", env: "sandbox" }) },
-    { kind: "pregunta", id: "q-2", project: "mic", project_title: "Micasa", key: "PLA-I3-17", question: `La misión de la noche falló en ${dirty}`, options: [{ n: 1, label: "Reintentar PLA-I3-17" }] },
+    { kind: "pregunta", id: "q-2", project: "mic", project_title: "Micasa", key: "PLA-I3-17", question: `Una duda sobre ${dirty}`, options: [{ n: 1, label: "Reintentar PLA-I3-17" }] },
   ];
   const outputs: unknown[] = [];
   for (const lang of ["es", "en"] as const) {
@@ -236,7 +215,6 @@ test("check 4: no ticket key or branch name reaches any word the screen builds",
           stopped: [
             { kind: "run", who: "Taller (PLA-I3-17)", what: dirty, project: "Micasa jl/pla-i3-17" },
             { kind: "queued", who: "QA", what: "Probar MIC-3 en plania/mic-3", project: "Micasa" },
-            { kind: "mission", what: dirty, project: "Micasa" },
             { kind: "thinking", what: dirty, project: "Micasa" },
           ],
         },
@@ -250,7 +228,7 @@ test("check 4: no ticket key or branch name reaches any word the screen builds",
   const strings: string[] = [];
   const walk = (v: unknown, field = ""): void => {
     if (typeof v === "string") {
-      if (!["id", "behaviour", "action", "to", "place", "code"].includes(field)) strings.push(v);
+      if (!["id", "action", "to", "place", "code"].includes(field)) strings.push(v);
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, field));
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
   };
@@ -286,14 +264,14 @@ test("I86-11: no word speaks of containers or an engine (there is no El motor on
 
 test("I86-11: a pile's peek row: the card's title in the owner's words and a short tag of what it is", () => {
   const w = PANTALLA_WORDS.es;
-  assert.deepEqual(s.peekOf(antes(4, 4), "es"), { title: "Lista de favoritas", project: "Micasa", tag: w.tagBehaviours(7) });
+  assert.deepEqual(s.peekOf(antes(), "es"), { title: "Lista de favoritas", project: "Micasa", tag: w.tagSketches(2) });
   const siempre: s.CardFacts = { kind: "siempre", id: "m-2", project: "mic", project_title: "Micasa", key: "MIC-1", title: "Cobrar (MIC-1)", fixed: ["payments"], actions: ["fusionar"] };
   assert.deepEqual(s.peekOf(siempre, "es"), { title: "Cobrar", project: "Micasa", tag: "toca pagos" });
   const pub: s.CardFacts = { kind: "publicar", id: "r", project: "mic", project_title: "Micasa", steps: 2, undo: undo() };
   assert.equal(s.peekOf(pub, "es").title, "Publicar Micasa");
-  const q: s.CardFacts = { kind: "pregunta", id: "q", project: "mic", project_title: "Micasa", key: "MIC-1", question: "El turno de noche se detuvo", options: [] };
-  assert.deepEqual(s.peekOf(q, "es"), { title: "El turno de noche se detuvo", project: "Micasa", tag: "una pregunta" });
+  const q: s.CardFacts = { kind: "pregunta", id: "q", project: "mic", project_title: "Micasa", key: "MIC-1", question: "¿Seguimos con la lista nueva?", options: [] };
+  assert.deepEqual(s.peekOf(q, "es"), { title: "¿Seguimos con la lista nueva?", project: "Micasa", tag: "una pregunta" });
   // Every card kind lands in one of the three piles, the questions with «Siempre me pregunta».
-  assert.deepEqual([antes(1), siempre, pub, q].map(s.placeOf), ["antes", "siempre", "siempre", "siempre"]);
+  assert.deepEqual([antes(), siempre, pub, q].map(s.placeOf), ["antes", "siempre", "siempre", "siempre"]);
   for (const place of ["antes", "listo", "siempre"] as const) assert.ok(w.kindHints[place].length > 0 && PANTALLA_WORDS.en.kindHints[place].length > 0);
 });

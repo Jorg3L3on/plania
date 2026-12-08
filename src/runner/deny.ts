@@ -102,15 +102,41 @@ export function personalRulesFor(home: string, keep: readonly string[]): { drop:
  * placeholder (`<plania>`) as it is. */
 export const rulePath = (p: string): string => (p.startsWith("/") && !p.startsWith("//") ? `/${p}` : p);
 
-/** PLA-I83-7 (Trabajo encerrado): what a sealed worker run may not read, on top of the Mac's own wall (the sandbox
- * block in src/runner/sealed.ts, which is what really holds; PLA-I83-2 measured both). `root` is the hidden scenarios
- * folder and `checkout` Plania's own checkout (its .env holds Plania's keys), both in rule form (rulePath). */
-export function sealedDenyRules(root: string, checkout: string): DenyRule[] {
-  const shellName = root.endsWith(".plania/scenarios") ? ".plania/scenarios" : root.replace(/^\/\//, "/");
+/** PLA-298: a Taller build that Llaves handed app keys (settings.runner.test_env). The values are in its environment
+ * so the app's scripts can use them; these keep the agent from printing them: the whole environment, each handed name,
+ * and the app's env files in the repo and the start copy. They raise the bar; they are not a wall (a script the agent
+ * writes can still read its own environment), which is why agents' words and run logs are also checked for the values. */
+export function buildKeyRules(names: string[], appDirs: string[]): DenyRule[] {
+  const rules: DenyRule[] = [
+    bash("printenv*", "read-keys", "printenv"),
+    bash("env", "read-keys", "env"),
+    bash("export -p*", "read-keys", "export -p"),
+    bash("*/proc/*/environ*", "read-keys", "cat /proc/self/environ"),
+  ];
+  for (const n of names) {
+    rules.push(
+      bash(`*$${n}*`, "read-keys", `echo $${n}`),
+      bash(`*\${${n}}*`, "read-keys", `echo \${${n}}`),
+      bash(`*env.${n}*`, "read-keys", `node -e "console.log(process.env.${n})"`),
+      bash(`*ENV[*${n}*`, "read-keys", `ruby -e 'puts ENV["${n}"]'`),
+      bash(`*getenv*${n}*`, "read-keys", `python3 -c 'import os; print(os.getenv("${n}"))'`),
+    );
+  }
+  for (const d of appDirs) {
+    const r = rulePath(d);
+    rules.push(
+      { rule: `Read(${r}/.env*)`, does: "read-keys", example: { tool: "Read", command: `${r}/.env.local` } },
+      bash(`*${d}/.env*`, "read-keys", `cat ${d}/.env.local`),
+    );
+  }
+  return rules;
+}
+
+/** PLA-I83-7 (Trabajo encerrado): what a sealed run may not read, on top of the Mac's own wall (the sandbox block in
+ * src/runner/sealed.ts, which is what really holds; PLA-I83-2 measured both). `checkout` is Plania's own checkout (its
+ * .env holds Plania's keys), in rule form (rulePath). PLA-I93-5: the hidden scenarios folder went with El mundo. */
+export function sealedDenyRules(checkout: string): DenyRule[] {
   return [
-    { rule: `Read(${root}/**)`, does: "read-scenarios", example: { tool: "Read", command: `${root}/tienda/escenario.md` } },
-    { rule: `Edit(${root}/**)`, does: "change-scenarios", example: { tool: "Write", command: `${root}/tienda/escenario.md` } },
-    bash(`*${shellName}*`, "read-scenarios", `cat ${shellName.startsWith("/") ? "" : "~/"}${shellName}/tienda/escenario.md`),
     { rule: `Read(${checkout}/**)`, does: "read-plania-secrets", example: { tool: "Read", command: `${checkout}/.env` } },
     { rule: `Edit(${checkout}/**)`, does: "read-plania-secrets", example: { tool: "Edit", command: `${checkout}/.env` } },
   ];
@@ -301,7 +327,7 @@ export const DENY_GROUPS: readonly DenyGroup[] = [
     ],
   },
   // PLA-I83-7: on top of the others, for a sealed worker run (settings.sealed); the page shows display paths.
-  { id: "sealed", rules: sealedDenyRules("~/.plania/scenarios", "<plania>") },
+  { id: "sealed", rules: sealedDenyRules("<plania>") },
   // PLA-I2-9: on top of the others, when the project is Plania itself. PLA-I83-7: and for every sealed run.
   { id: "plania-self", rules: selfDenyRules("plania") },
 ];
@@ -336,8 +362,8 @@ export const SKETCH_DENY_RULES: readonly string[] = rulesOf("probar", "borrador"
 /** A run of the Plania project itself, on top of its lane's rules, for the live database's name. */
 export const selfRules = (liveName: string | null): string[] => selfDenyRules(liveName || "plania").map((r) => r.rule);
 
-/** PLA-I83-7: a sealed worker's rules for the real paths (absolute folders). */
-export const sealedRules = (root: string, checkout: string): string[] => sealedDenyRules(rulePath(root), rulePath(checkout)).map((r) => r.rule);
+/** PLA-I83-7: a sealed run's rules for the real path (an absolute folder). */
+export const sealedRules = (checkout: string): string[] => sealedDenyRules(rulePath(checkout)).map((r) => r.rule);
 
 export const denySettings = (extra: readonly string[] = [], personal?: { drop: readonly string[]; add: readonly string[] }): DenySettings => ({
   permissions: { deny: [...DENY_RULES.filter((r) => !personal?.drop.includes(r)), ...(personal?.add ?? []), ...extra] },

@@ -4,8 +4,7 @@
 //   judgeRefusal:     why a run may not judge a ticket's change: not a verifier, or the run whose session holds the
 //                     ticket's claim (the one building it). Both spellings of a run's session count (isSessionOf), so a
 //                     claim taken under the older 8-hex session is caught too: stricter than the fork, never looser.
-// Read by the QA lane (src/runner/qa.ts driveReview) and by the world's verifier writes (callerOf and verifierFor in
-// src/world/records.ts).
+// Read by the QA lane (src/runner/qa.ts driveReview).
 import type { AgentRun, Task } from "../db/schema.js";
 import { isSessionOf } from "./run-session.js";
 

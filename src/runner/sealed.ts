@@ -6,15 +6,15 @@
 //         are: they read the owner's checkout or a throwaway copy, and hold no product secret.
 //
 // The wall is the one PLA-I83-2 measured under `claude -p` with the runner's flags: Claude Code's own sandbox
-// (Seatbelt) in the run's --settings file, so no process the run's shell starts can read the hidden scenarios folder
-// (~/.plania/scenarios) or Plania's checkout (its .env holds Plania's keys), plus permission deny rules
-// (src/runner/deny.ts sealedDenyRules) for Claude's own Read and Edit tools. A verifier (the QA review) may read its
-// own project's folder, ~/.plania/scenarios/<slug>/, and no other.
+// (Seatbelt) in the run's --settings file, so no process the run's shell starts can read Plania's checkout (its .env
+// holds Plania's keys) or any other Plania place on the Mac, plus permission deny rules (src/runner/deny.ts
+// sealedDenyRules) for Claude's own Read and Edit tools. PLA-I93-5: a verifier and a worker get the same wall now
+// (the hidden scenarios folder a verifier could read went with El mundo).
 //
 // Not walled (docs/sealed-runs.md): hooks and MCP servers run outside the sandbox (so a sealed run carries no
 // Conexiones), loopback ports are reachable (the live database is held by the deny rules and, once the owner sets it,
 // by the password rule), and the macOS keychain. A sealed run signs in with the subscription only.
-import { chmodSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { rulePath, sealedRules } from "./deny.js";
@@ -47,26 +47,15 @@ export function sealedModeOf(settings: { sealed?: SealedSettings } | null | unde
   return r && (SEALED_MODES as readonly string[]).includes(r) ? r : "off";
 }
 
-/** Whether this run is sealed, and as what. null: as before.
- *  PLA-I86-1: a function seat's run is walled by its function: the verifier as the verifier (it reads its project's
- *  scenarios), the worker, planner and tender as a worker (they never read them). Its role (runs_as) is not asked. */
+/** Whether this run is sealed, and as what. null: as before. The kind decides only whether settings.sealed.runs
+ *  verifiers seals it; both kinds get the same wall.
+ *  PLA-I86-1: a function seat's run is sealed by its function: the verifier as the verifier, the worker, planner and
+ *  tender as a worker. Its role (runs_as) is not asked. */
 export function sealedKindOf(settings: { sealed?: SealedSettings } | null | undefined, run: { role: string; consulta: boolean; trial: boolean; fn?: string | null }): SealedKind | null {
   const mode = sealedModeOf(settings);
   if (mode === "off" || run.consulta || run.trial) return null;
   if (run.fn ? run.fn === "verifier" : run.role === "qa") return "verifier";
   return mode === "all" ? "worker" : null;
-}
-
-/** The hidden scenarios folder: PLANIA_SCENARIOS_DIR (tests; no PLANIA_* variable reaches a run), else
- * ~/.plania/scenarios. */
-export const scenariosRoot = (env: NodeJS.ProcessEnv, home: string = os.homedir()): string =>
-  path.resolve(env.PLANIA_SCENARIOS_DIR?.trim() || path.join(home, ".plania", "scenarios"));
-
-const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
-/** One project's folder of hidden scenarios. Throws on a slug that could leave the root. */
-export function scenariosDirOf(root: string, slug: string): string {
-  if (!SLUG.test(slug)) throw new Error(`not a project slug: ${JSON.stringify(slug)}`);
-  return path.join(root, slug);
 }
 
 /** The domains a sealed run's shell may reach (PLA-I83-2: enough for git, GitHub and npm packages). */
@@ -85,26 +74,18 @@ export const packageCaches = (home: string): string[] => [path.join(home, ".npm"
 
 const under = (p: string, dir: string): boolean => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 
-/** The wall's rule this side can check: no allowRead under the scenarios root, except a verifier's own folder.
- * Throws when broken. */
-export function assertMacWall(kind: SealedKind, sandbox: MacSandbox, root: string, own: string | null): void {
+/** The wall's rule this side can check: Plania's checkout is denied and nothing inside it is readable but the
+ * heavy-work shim and, on Plania itself, its .git. Throws when broken. */
+export function assertMacWall(sandbox: MacSandbox, checkout: string, shim: string): void {
+  if (!sandbox.filesystem.denyRead.includes(checkout)) throw new Error("Plania's checkout is not denied");
   for (const p of sandbox.filesystem.allowRead) {
-    if (!under(p, root)) continue;
-    if (kind === "verifier" && own && p === own) continue;
-    throw new Error(`a ${kind} run may not read ${p} inside the scenarios folder`);
+    if (under(p, checkout) && p !== shim && p !== path.join(checkout, ".git")) throw new Error(`a sealed run may not read ${p} inside Plania's checkout`);
   }
-  if (!sandbox.filesystem.denyRead.includes(root)) throw new Error("the scenarios folder is not denied");
 }
 
 export type MacWallInput = {
-  kind: SealedKind;
-  slug: string;
-  /** scenariosRoot(env) */
-  root: string;
   /** Plania's own checkout (serverRoot()). */
   checkout: string;
-  /** The other projects' folders under root at start (scenarioSiblings). */
-  siblings: readonly string[];
   /** The runner's worktrees folder: the heavy-work queue's slots live under it. */
   worktreesRoot: string;
   /** The heavy-work shim every npm/pnpm of a Taller run goes through (inside the checkout). */
@@ -113,54 +94,28 @@ export type MacWallInput = {
   self: boolean;
   /** PLA-257: every other Plania place on the Mac (planiaPlaces): denied like the checkout. */
   others?: readonly string[];
-  /** Lists a folder's entries (tests); the real folder otherwise. */
-  list?: (dir: string) => string[];
   home?: string;
 };
 
 /** The sandbox block and the deny rules of a sealed run (PLA-I83-2's measured settings). */
 export function macWall(input: MacWallInput): { sandbox: MacSandbox; deny: string[] } {
   const home = input.home ?? os.homedir();
-  const { root, checkout } = input;
-  const own = input.kind === "verifier" ? scenariosDirOf(root, input.slug) : null;
-  const allowRead = [...(under(input.shim, checkout) ? [input.shim] : []), ...(input.self ? [path.join(checkout, ".git")] : []), ...(own ? [own] : [])];
+  const { checkout } = input;
+  const allowRead = [...(under(input.shim, checkout) ? [input.shim] : []), ...(input.self ? [path.join(checkout, ".git")] : [])];
   const allowWrite = [path.join(input.worktreesRoot, ".plania-heavy", "slots"), ...packageCaches(home), ...(input.self ? [path.join(checkout, ".git")] : [])];
-  const others = [...(input.others ?? [])].filter((o) => o !== root && o !== checkout);
+  const others = [...(input.others ?? [])].filter((o) => o !== checkout);
   const sandbox: MacSandbox = {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
-    filesystem: { denyRead: [root, checkout, ...others], allowRead, allowWrite },
+    filesystem: { denyRead: [checkout, ...others], allowRead, allowWrite },
     network: { allowLocalBinding: true, allowedDomains: [...SEALED_DOMAINS] },
   };
-  assertMacWall(input.kind, sandbox, root, own);
-  // A deny rule always beats an allow rule, so a verifier's rules name each other project's folder instead of the root.
-  const deny =
-    input.kind === "worker"
-      ? [...sealedRules(root, checkout), ...others.flatMap((o) => placeRules(o))]
-      : [
-          ...input.siblings.filter((s) => s !== input.slug).flatMap((s) => [`Read(${rulePath(path.join(root, s))}/**)`]),
-          `Edit(${rulePath(root)}/**)`,
-          ...sealedRules(root, checkout).filter((r) => r.includes(rulePath(checkout))),
-          // A place that holds the scenarios folder (~/.plania) is named by its other entries: a Read rule on the
-          // place itself would beat the verifier's own folder (a deny rule always wins).
-          ...others.flatMap((o) => (under(root, o) ? placeEntries(o, root, input.list).flatMap((e) => placeRules(e)) : placeRules(o))),
-        ];
-  return { sandbox, deny };
+  assertMacWall(sandbox, checkout, input.shim);
+  return { sandbox, deny: [...sealedRules(checkout), ...others.flatMap((o) => placeRules(o))] };
 }
 
 const placeRules = (p: string): string[] => [`Read(${rulePath(p)}/**)`, `Edit(${rulePath(p)}/**)`];
-
-/** The entries of a place other than the one on the way to the scenarios root. */
-function placeEntries(place: string, root: string, list: ((dir: string) => string[]) | undefined): string[] {
-  let names: string[] = [];
-  try {
-    names = (list ?? ((d: string) => readdirSync(d)))(place);
-  } catch {
-    names = [];
-  }
-  return names.map((n) => path.join(place, n)).filter((e) => !under(root, e)).sort();
-}
 
 export type PlaniaPlacesInput = {
   /** This server's checkout (serverRoot()): already denied, left out of the list. */
@@ -187,8 +142,7 @@ const readOrNull = (file: string): string | null => {
 /** PLA-257: every Plania place on this Mac a walled run or check may not read, beyond this server's own checkout:
  * the folder of every other install the machine records (the launchd service's WorkingDirectory, and the root of the
  * last good start, both the default record and this server's), and Plania's own folders in the home (~/.config/plania
- * holds the GitHub token file and the kept test passwords; ~/.plania the capture helper and, by default, the
- * scenarios). A second server on the same Mac (a guided test's throwaway) walled only its own checkout, so its runs
+ * holds the GitHub token file and the kept test passwords; ~/.plania the capture helper). A second server on the same Mac (a guided test's throwaway) walled only its own checkout, so its runs
  * could read the first install's .env. Generic: no project is named. A place that is the home folder, holds it, or
  * holds the runner's worktrees folder is left out, so a run's own copy stays readable. */
 export function planiaPlaces(input: PlaniaPlacesInput): string[] {
@@ -225,24 +179,6 @@ export function planiaPlaces(input: PlaniaPlacesInput): string[] {
  * `claude setup-token` is one), never an API key, Bedrock, Vertex or Foundry. */
 export const sealedSignInProblem = (env: NodeJS.ProcessEnv): string | null => (claudeSignIn(env) === "plan" ? null : "sealed run needs the subscription sign-in");
 
-/** null when the run's folder is outside every hidden folder. */
-export const sealedFolderProblem = (cwd: string, root: string, checkout: string): string | null =>
-  under(path.resolve(cwd), root) || under(path.resolve(cwd), checkout) ? "sealed run folder is inside a hidden folder" : null;
-
-/** Makes the project's scenarios folder, the root and it mode 700 (mkdir's mode is masked and skips folders that
- * already exist). */
-export function ensureScenariosDir(root: string, slug: string): string {
-  const dir = scenariosDirOf(root, slug);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  chmodSync(root, 0o700);
-  chmodSync(dir, 0o700);
-  return dir;
-}
-
-/** The other projects' folders under the root (only folders whose name is a slug). */
-export function scenarioSiblings(root: string, slug: string): string[] {
-  return readdirSync(root, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && d.name !== slug && SLUG.test(d.name))
-    .map((d) => d.name)
-    .sort();
-}
+/** null when the run's folder is outside Plania's checkout. */
+export const sealedFolderProblem = (cwd: string, checkout: string): string | null =>
+  under(path.resolve(cwd), checkout) ? "sealed run folder is inside a hidden folder" : null;

@@ -1,5 +1,5 @@
 // PLA-I86-11: the one switch between the owner's two screens. "compania" (the default, and what an unset value means)
-// keeps every page and the nav exactly as before; "nueva" adds Te toca, Pedir and Producto to the nav, with Compañía one
+// keeps every page and the nav exactly as before; "nueva" adds Te toca and Pedir to the nav, with Compañía one
 // click away and Inicio still the home. It lives on owner_profile (one row, id 1) because it is about the owner's
 // screen, not one project. Only the owner's screen writes it (src/api/screen.ts refuses a Bearer); no MCP tool reads or
 // writes it. Written like setOwnerName (src/owner.ts): outside writeTx, which takes one project.

@@ -1,6 +1,6 @@
 # 0018. The product map is a read over Plania's own scenario results, and a part is an initiative
 
-Status: Accepted
+Status: Superseded by PLA-I93 (the owner removed Producto and El mundo, 2026-12-08)
 Recorded: 2026-12-04 (PLA-I86-7, from the fork's PLA-I3-18, its ADR 0019)
 
 ## Context

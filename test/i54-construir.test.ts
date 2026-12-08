@@ -190,3 +190,26 @@ test("I54-4 #3: an owner's idea at Lista is never promoted without the order; th
   // PLA-I85-1: the coalesced wake is the loop's now (rule build-asked), with the route's words.
   assert.ok(readFileSync(new URL("../src/runner/loop/act.ts", import.meta.url), "utf8").includes("return buildReason();"));
 });
+
+test("PLA-I82-37: «Constrúyelo» on an idea an agent created records the order and wakes the PO; the PO promotes it", async () => {
+  const made = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Idea que trajo un agente", summary: "s" } as never, PO)) as Json;
+  const key = made.key as string;
+  assert.equal((await raw.query(`select origin from tasks where key = $1`, [key])).rows[0].origin, null);
+  await toLista(key);
+  await raw.query(`delete from agent_runs`);
+  const res = await post(`/api/company/projects/micasa/pedidos/${key}/construir`);
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.deepEqual((await res.json()) as Json, { key, state: "valvula", wake: "queued" });
+  assert.equal((await raw.query(`select count(*)::int as n from events where task_key = $1 and type = 'pedido.construir'`, [key])).rows[0].n, 1);
+  assert.equal((await queuedFor(key)).length, 1);
+  // A second press while the PO's run waits is the usual refusal, not «not found».
+  const again = await post(`/api/company/projects/micasa/pedidos/${key}/construir`);
+  assert.equal(again.status, 409);
+  assert.equal(((await again.json()) as Json).error, "ALREADY_ORDERED");
+  // The PO promotes it (an agent's idea never needed the order to pass, and still does not).
+  const ini = await promote(key, "Lo que trajo el agente");
+  assert.equal((await raw.query(`select promoted_to from tasks where key = $1`, [key])).rows[0].promoted_to, ini);
+  // Guardar stays the owner's own requests'.
+  const other = (await writes.createTask(db, { project: "micasa", kind: "idea", title: "Otra idea de agente" } as never, PO)) as Json;
+  assert.equal((await post(`/api/company/projects/micasa/pedidos/${other.key}/guardar`)).status, 404);
+});

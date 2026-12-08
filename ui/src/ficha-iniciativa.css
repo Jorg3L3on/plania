@@ -1,0 +1,137 @@
+/* PLA-I94-1 (PLA-IDEA44, canvas pass 2): the initiative ficha's frame. Header, rail on the left, the page beside it.
+   Every rule here is by class: the canvas runtime (and React text) wraps words in spans, and pass 1's bare `span`
+   rule hid the stop names and left only dots. Fits 1440×800 and 1280×720 with no page scroll. */
+
+.cor-pbody:has(> .cor-idea > .fi) { padding: 0; overflow: hidden; }
+.cor-idea:has(> .fi) { height: 100%; }
+
+.fi { --fi-rail: 260px; --fi-pad: 18px; --fi-gap: 12px; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--cor-bg); color: var(--cor-body); font-family: var(--cor-sans); font-size: 13px; }
+@media (max-width: 1399px), (max-height: 759px) {
+  .fi { --fi-rail: 236px; --fi-pad: 12px; --fi-gap: 8px; }
+}
+:where(.fi) :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+.fi :focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
+.fi-mono { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-muted); }
+.fi-num { font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+/* ---- header */
+.fi-head { flex: none; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--cor-line); background: linear-gradient(180deg, #0b0b10, #08080b); }
+.fi-head-id { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.fi-title { margin: 0; font-size: 18px; font-weight: 600; color: var(--cor-text); letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fi-kind { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 500; background: rgba(255, 180, 84, 0.1); color: #ffcf8f; }
+.fi-key { flex: none; font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--cor-muted); white-space: nowrap; }
+.fi-key-sep { color: #5f5f6b; }
+.fi-key-born { color: #b9a5fb; }
+.fi-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap; background: rgba(255, 255, 255, 0.06); color: var(--cor-body); }
+.fi-chip.big { height: 28px; padding: 0 11px; font-size: 12.5px; }
+.fi-dt { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.fi-chip.you { background: rgba(255, 180, 84, 0.13); color: var(--cor-amber); }
+.fi-chip.live { background: rgba(139, 92, 246, 0.18); color: var(--cor-violet-3); }
+.fi-chip.ok, .fi-chip.done { background: rgba(110, 231, 160, 0.11); color: var(--cor-green); }
+.fi-chip.bad { background: rgba(255, 122, 122, 0.12); color: var(--cor-red); }
+.fi-crew { flex: none; display: flex; padding-left: 6px; }
+.fi-av { position: relative; width: 26px; height: 26px; margin-left: -6px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 9.5px; font-weight: 600; box-shadow: 0 0 0 2px #09090c; background: #24242e; color: var(--cor-body); }
+.fi-av.product-owner { background: #2a1f4d; color: var(--cor-violet-3); }
+.fi-av.research { background: #1f2350; color: #a5b4fc; }
+.fi-av.artist { background: #3a1f4d; color: #e9b5fd; }
+.fi-av.taller { background: #123a36; color: #99f6e4; }
+.fi-btn { flex: none; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.14) !important; font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--cor-text) !important; transition: background 0.12s; }
+.fi-btn:hover:not(:disabled) { background: #17171f !important; }
+.fi-btn:disabled { opacity: 0.4; cursor: default; }
+.fi-btn.sq { width: 30px; padding: 0; justify-content: center; }
+.fi-kbd { font-family: var(--cor-mono); font-size: 10px; padding: 1px 4px; border-radius: 4px; background: #1b1b24; color: var(--cor-muted); }
+.fi-became { flex: none; margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--cor-line); }
+
+/* ---- body */
+.fi-body { flex: 1; min-height: 0; display: flex; }
+.fi-main { flex: 1; min-width: 0; min-height: 0; padding: var(--fi-pad); display: flex; flex-direction: column; gap: var(--fi-gap); overflow: hidden; position: relative; }
+.fi-scroll { flex: 1; min-height: 0; overflow: auto; }
+
+/* ---- rail */
+.fi-rail { width: var(--fi-rail); flex: none; display: flex; flex-direction: column; padding: 10px 10px 8px; border-right: 1px solid var(--cor-line); background: #070709; overflow: hidden; }
+.fi-resumen { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; color: var(--cor-violet-3); transition: background 0.12s; }
+.fi-resumen:hover { background: #111118; }
+.fi-resumen.on { background: #18181f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.fi-resumen-name { flex: 1; font-size: 13.5px; font-weight: 600; color: var(--cor-text); }
+.fi-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.fi-badge.you { background: rgba(255, 180, 84, 0.13); color: var(--cor-amber); }
+.fi-sec { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 4px; }
+.fi-ri { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 27px; padding: 4px 10px 4px 36px; border-radius: 8px; transition: background 0.12s; }
+.fi-ri.two { min-height: 40px; }
+.fi-ri:hover { background: #111118; }
+.fi-ri.on { background: #18181f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.fi-ri-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.fi-ri-name { font-size: 13px; font-weight: 500; color: #e8e8ee; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fi-ri.on .fi-ri-name { color: #fff; }
+/* PLA-I94-6: the time on the open stop keeps 4.5:1 against its lighter background (axe color-contrast). */
+.fi-ri.on .fi-ri-time { color: #9a9aa6; }
+.fi-ri-meta { font-size: 11.5px; line-height: 15px; color: var(--cor-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fi-ri-meta.you { color: var(--cor-amber); }
+.fi-ri-meta.live { color: var(--cor-violet-3); }
+.fi-ri-meta.ok { color: var(--cor-green); }
+.fi-ri-time { flex: none; font-family: var(--cor-mono); font-size: 10.5px; color: #7d7d8a; font-variant-numeric: tabular-nums; }
+
+/* the state icons */
+.fi-ic { position: absolute; left: 11px; top: 50%; margin-top: -8px; width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; z-index: 1; background: #070709; }
+.fi-ck { width: 10px; height: 10px; fill: none; stroke: transparent; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.fi-ic.done { background: #7c5cf0; }
+.fi-ic.done .fi-ck { stroke: #fff; }
+.fi-ic.ok { background: #173d2a; box-shadow: inset 0 0 0 1.5px var(--cor-green); }
+.fi-ic.ok .fi-ck { stroke: var(--cor-green); }
+.fi-ic.you { box-shadow: inset 0 0 0 2px var(--cor-amber); }
+.fi-core { width: 6px; height: 6px; border-radius: 50%; background: var(--cor-amber); animation: fi-pulse 1.6s ease-out infinite; }
+.fi-ic.live { box-shadow: inset 0 0 0 2px rgba(167, 139, 250, 0.25); }
+.fi-spin { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--cor-violet-3); animation: fi-spin 0.9s linear infinite; }
+.fi-ic.todo { box-shadow: inset 0 0 0 1.5px #44444f; }
+.fi-ln { position: absolute; left: 18.25px; width: 1.5px; top: calc(50% + 9px); height: calc(100% - 16px); z-index: 0; }
+.fi-ln.solid { background: #5b45c4; }
+.fi-ln.dash { background: repeating-linear-gradient(#3a3a46 0 3px, transparent 3px 6px); }
+.fi-ln.none { display: none; }
+@keyframes fi-pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 180, 84, 0.6); } 100% { box-shadow: 0 0 0 7px rgba(255, 180, 84, 0); } }
+@keyframes fi-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .fi-core, .fi-spin { animation: none; }
+}
+
+.fi-yes { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; padding: 6px 10px; border-radius: 8px; background: rgba(255, 180, 84, 0.07); color: var(--cor-amber); }
+.fi-yes-txt { flex: 1; font-size: 12px; color: #ffcf8f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fi-yes .fi-ri-time { color: #c79a5c; }
+.fi-obra { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 10px 10px 6px; border-radius: 8px; transition: background 0.12s; }
+.fi-obra:hover { background: #111118; }
+.fi-obra.on { background: #18181f; }
+.fi-obra-top { display: flex; justify-content: space-between; width: 100%; }
+.fi-segs { display: flex; gap: 3px; width: 100%; }
+.fi-seg { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); }
+.fi-seg.ok { background: var(--cor-green); }
+.fi-seg.you { background: var(--cor-amber); }
+.fi-seg.live { background: var(--cor-violet-2); }
+.fi-steps { position: relative; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.fi-steps::-webkit-scrollbar { display: none; }
+.fi-foot { margin-top: auto; flex: none; display: flex; gap: 4px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.fi-foot-b { flex: 1; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--cor-muted); transition: background 0.12s; }
+.fi-foot-b:hover { background: #121218; }
+.fi-foot-b.on { background: #18181f; }
+.fi-foot-name { flex: 1; color: var(--cor-text); }
+
+/* ---- a page's head */
+.fi-ph { flex: none; display: flex; align-items: flex-end; gap: 12px; }
+.fi-ph-t { flex: 1; min-width: 0; }
+.fi-ph-eye { margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fi-ph-title { margin: 0; font-size: 20px; font-weight: 600; color: var(--cor-text); letter-spacing: -0.015em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fi-ph .fi-chip { height: 26px; padding: 0 10px; }
+.fi-arrows { flex: none; display: flex; gap: 4px; }
+
+/* the interim pages (until PLA-I94-2..5) keep today's content, without its own frame */
+.fi-main .cor-ficha-ahora { flex: none; border-radius: 12px; border: 1px solid var(--cor-line); }
+
+/* ---- docs */
+.fi-docs { list-style: none; margin: 0; padding: 6px 8px; border: 1px solid var(--cor-line); border-radius: 12px; background: var(--cor-surface); }
+.fi-doc { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 8px; color: var(--cor-text); text-decoration: none; }
+.fi-doc:hover { background: #121218; }
+.fi-doc-t { width: 120px; font-weight: 500; }
+.fi-doc-m { flex: 1; color: var(--cor-muted); }
+/* PLA-I94: the slow-machine notice above an initiative's head, as a quiet line in the ficha's own padding. */
+.fi .fi-slow { margin: 0; padding: 6px var(--fi-pad) 0; color: var(--cor-muted, #9a9aa6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* PLA-I94-6: a missing image keeps its tile, never the broken-image icon. */
+.fi .fp-frame-pic[data-broken], .fi .fp-lb-img[data-broken], .fi .fr-thumb-img[data-broken], .fi .fs-pic[data-broken] { visibility: hidden; }

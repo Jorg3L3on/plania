@@ -102,3 +102,19 @@ test("PLA-I82-12: the Constrúyelo bar draws the facts and a Cambiar per decisio
   assert.match(src, /data-control="ficha-cambiar-decision"/);
   assert.match(src, /set\(\{ sel: "entendido" \}\)/, "Cambiar opens the stop where the decisions are changed");
 });
+
+test("PLA-I82-36: the PO's decisions fold to one line that opens them, and the Lista bar scrolls inside the ficha", async () => {
+  const { CONSTRUIR_WORDS } = (await import(lib("construir.ts"))) as typeof import("../ui/src/lib/construir.js");
+  assert.equal(CONSTRUIR_WORDS.es.fold(4, 0), "El PO decidió 4 cosas por ti");
+  assert.equal(CONSTRUIR_WORDS.es.fold(1, 2), "El PO decidió 1 cosa por ti · ya confirmaste 2");
+  assert.equal(CONSTRUIR_WORDS.es.fold(0, 2), "Ya confirmaste 2");
+  assert.equal(CONSTRUIR_WORDS.en.fold(0, 1), "You already confirmed 1");
+  const src = readFileSync(new URL("../ui/src/components/corriente/ficha.tsx", import.meta.url), "utf8");
+  assert.match(src, /data-control="ficha-ver-decisiones"/);
+  assert.match(src, /aria-expanded=\{ui\.decided\}/);
+  // The list renders only once opened; every «Cambiar» is still in it.
+  assert.match(src, /\{ui\.decided && facts\.assumed\.length \+ facts\.confirmed\.length > 0 && \(/);
+  const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
+  assert.match(css, /\.cor-ficha-ahora:has\(\.cor-build-facts, \.cor-build-fold\) \{ flex: 0 1 auto; min-height: 100px; overflow: hidden; \}/);
+  assert.match(css, /> \.cor-ficha-ahora-tx \{ align-self: stretch; min-height: 0; overflow-y: auto;/);
+});

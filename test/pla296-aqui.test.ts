@@ -82,3 +82,15 @@ test("the step's bar names what waits and never says the same thing twice", () =
   assert.equal(asked.detail, "");
   assert.equal(asked.label, "Te toca");
 });
+
+test("the new initiative ficha's Resumen names a step's question, never «acéptalo»", async () => {
+  const fr = await load("lib/ficha-resumen.ts");
+  const step = { key: "DEMO-I4-2", n: 2, full: "Quiniela", icon: "you", pr: null };
+  const b = { published_at: null, can_close: false, deploy: null };
+  const asked = fr.tocaOf({ steps: [step] }, b, { asked: dec({ ref: "DEMO-I4-2", title: "¿Con o sin fotos?" }) });
+  assert.equal(asked.kind, "you");
+  assert.equal(asked.title, "El paso 2, «Quiniela», tiene algo para ti.");
+  assert.equal(asked.body, "Taller te pregunta: «¿Con o sin fotos?».");
+  const delivered = fr.tocaOf({ steps: [step] }, b, { dl: dec({ kind: "pr", ref: "DEMO-I4-2" }), asked: dec({ ref: "DEMO-I4-2" }) });
+  assert.doesNotMatch(delivered.title, /tiene algo para ti/, "a delivery keeps its accept card");
+});

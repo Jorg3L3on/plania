@@ -11,7 +11,7 @@
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
@@ -121,8 +121,6 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
   const qs = plan.questions ?? [];
   const [answers, setAnswers] = useState<number[]>(qs.map((q) => q.suggested));
   const [list, setList] = useState<string[]>([...(plan.checklist ?? [])]);
-  // PLA-259: El mundo on: the order's behaviours, editable; one empty line when the PO recorded none.
-  const [bh, setBh] = useState<{ id?: string; text: string }[]>(plan.behaviours ? (plan.behaviours.length ? plan.behaviours.map((b) => ({ ...b })) : [{ text: "" }]) : []);
   const [changing, setChanging] = useState(false);
   const [text, setText] = useState("");
   // PLA-I88-18: the shape the PO chose for an order's plan, changeable before Empezar.
@@ -188,15 +186,6 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
             ))}
           </div>
         )}
-        {plan.behaviours && (
-          <div data-plan-behaviours>
-            <Label>{w.behaviours}</Label>
-            {bh.map((b, i) => (
-              <input key={b.id ?? `new-${i}`} className="cor-input" value={b.text} maxLength={500} placeholder={w.behaviourEmpty} aria-label={w.behaviourItem(i + 1)} onChange={(e) => setBh((l) => l.map((v, j) => (j === i ? { ...v, text: e.target.value } : v)))} disabled={busy} />
-            ))}
-            <p className="cor-cap">{w.behavioursHint}</p>
-          </div>
-        )}
         {leg && (
           <div>
             <Label>{w.checklist}</Label>
@@ -208,7 +197,7 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
       </div>
       <div className="cor-acts">
         {d.actions.includes("empezar") && (
-          <Btn kind="primary" onClick={() => acts.decisions.decide(d, { action: "empezar", ...(leg ? { answers, checklist: list.map((c) => c.trim()) } : {}), ...(!leg && shape ? shape : {}), ...(plan.behaviours ? { behaviours: bh.map((b) => ({ ...(b.id ? { id: b.id } : {}), text: b.text.trim() })) } : {}) }, "plan-empezar")} disabled={busy} data-action="empezar">
+          <Btn kind="primary" onClick={() => acts.decisions.decide(d, { action: "empezar", ...(leg ? { answers, checklist: list.map((c) => c.trim()) } : {}), ...(!leg && shape ? shape : {}) }, "plan-empezar")} disabled={busy} data-action="empezar">
             {busy && acts.decisions.busy?.key === "plan-empezar" ? "…" : w.start}
           </Btn>
         )}
@@ -353,6 +342,68 @@ const Options = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
   );
 };
 
+/** PLA-299: what was done, kept inside the card. The label («✓ Respondiste», «✓ Elegiste 1») stays a small capital
+ * label; what follows (the owner's own answer, an option's text) is a normal sentence that wraps, clamped to two
+ * lines. Only when it is cut does it become a button that shows all of it. Before, the whole line was one unbroken
+ * capital line that ran out of the card. */
+const DoneLine = ({ state }: { state: NonNullable<Decision["state"]> }) => {
+  const [open, setOpen] = useState(false);
+  const [cutOff, setCutOff] = useState(false);
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const conflict = !!state.result?.conflict;
+  const text = stateText(state);
+  const cut = text.indexOf(" · ");
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const tail = cut < 0 ? "" : text.slice(cut + 3);
+  // One element all along (swapping span and button lost the measurement): it only acts as a button when cut.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.getAttribute("aria-expanded") === "true") return;
+      setCutOff(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [tail]);
+  const toggle = cutOff || open;
+  return (
+    // PLA-I82-27: a delivery Plania sent back to be brought up to date is not done: no check mark.
+    <p className={`cor-state ${conflict ? "amber" : "ok"} cor-done`} data-state={state.action} data-conflict={conflict ? "" : undefined}>
+      <span className="cor-done-h">
+        {conflict ? "" : "✓ "}
+        {head}
+      </span>
+      {tail && (
+        <span
+          ref={ref}
+          className={`cor-done-t${toggle ? " can-open" : ""}`}
+          {...(toggle
+            ? {
+                role: "button",
+                tabIndex: 0,
+                "aria-expanded": open,
+                title: open ? undefined : tail,
+                onClick: () => setOpen((x) => !x),
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setOpen((x) => !x);
+                  }
+                },
+                "data-control": "estado-completo",
+              }
+            : {})}
+        >
+          {tail}
+        </span>
+      )}
+    </p>
+  );
+};
+
 /** A file step: the file and its lines, editable; Agregar al PR y marcar hecho, or Ya lo hice yo. */
 const FileBox = ({ d, acts }: { d: Decision & { file_step: NonNullable<Decision["file_step"]> }; acts: CorrienteActs }) => {
   const f = d.file_step;
@@ -454,10 +505,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d:
           })()}
           {d.state ? (
             // PLA-I82-27: a delivery Plania sent back to be brought up to date is not done: no check mark.
-            <p className={`cor-state ${d.state.result?.conflict ? "amber" : "ok"}`} data-state={d.state.action} data-conflict={d.state.result?.conflict ? "" : undefined}>
-              {d.state.result?.conflict ? "" : "✓ "}
-              {stateText(d.state)}
-            </p>
+            <DoneLine state={d.state} />
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}

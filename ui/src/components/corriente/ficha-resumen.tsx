@@ -1,0 +1,416 @@
+// PLA-I94-2 (PLA-IDEA44, canvas pass 2): the initiative ficha's Resumen page, the one it opens on. Top row: the Te toca
+// card (the step that waits on the owner, with Aceptar, its photos, Pedir cambios and the PR; or who has the work
+// when nothing waits) and Avance (a ring with one arc per step, its legend, an estimate of when it is published).
+// Then «El recorrido en el tiempo» (ficha-tiempo.tsx, PLA-I94-3, drawn into the slot here) and three panels: Qué se
+// construye, Lo que decidiste and Lo último (Historial's newest rows, machine notices folded). The data is
+// lib/ficha-resumen.ts; the calls are the ones the old ficha and the cards use (acts.ts, Ajuste, useCerrar).
+//
+// Accepting: the accept is sent at once, and the step shows as accepted at once too (the ficha's read is patched in
+// the query cache, so the card, the ring and the rail move together). Where the call settles (watchAccept), a refusal or
+// an answer that is not an accept puts the read back and reads it again; a refusal also says why in a toast. There is no «Deshacer» after accepting a
+// step: the server cannot take back an accepted delivery (the only undo the old ficha had is an idea stop's «me
+// gusta», which does not apply here).
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { timelineOf } from "@/lib/ficha-tiempo";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import { ApiError, type Decision, type DecisionResult, type IdeaDetail } from "@/lib/api";
+import { ACTS_WORDS } from "@/lib/acts-words";
+import { evidenceView, acceptWords } from "@/lib/evidencia";
+import { words } from "@/lib/i18n";
+import { seatName } from "@/lib/corriente";
+import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
+import { acceptAction, acceptedRead, acceptHolds, askedAgo, bare, chipOf, chipsOf, decisionsOf, deliveryOf, feedOf, legendOf, photosOf, ringOf, tocaOf } from "@/lib/ficha-resumen";
+import type { FichaPageProps } from "./ficha-page";
+import { Icon } from "./ficha-riel";
+import { Ajuste } from "./ajuste";
+import { useProbadorRead, useQaRead } from "./reads";
+import { useCerrar } from "./tablero";
+import { hideBroken } from "./ficha-page";
+import { Aqui } from "./aqui";
+import { isDelivery, waitingOn } from "@/lib/aqui";
+
+const say = () => words(FICHA_RESUMEN_WORDS);
+type Just = { id: string; key: string; n: number; pr: boolean };
+type Snapshot = [readonly unknown[], IdeaDetail | undefined][];
+
+/**
+ * Watches an accept's call in the query client's mutation cache (acts.ts runs it), so what Resumen showed at once is
+ * put back where the call settles, even after the owner left Resumen or closed the ficha: on an error (a toast says
+ * why) and on an answer that is not an accept (a clash sends the step back to Taller). Both read the ficha again.
+ */
+function watchAccept(client: QueryClient, slug: string, id: string, snapshot: Snapshot) {
+  const since = Date.now();
+  const restore = () => {
+    for (const [qk, data] of snapshot) if (data) client.setQueryData(qk, data);
+    void client.invalidateQueries({ queryKey: ["idea", slug] });
+  };
+  const stop = client.getMutationCache().subscribe((e) => {
+    if (e.type !== "updated") return;
+    const m = e.mutation;
+    if ((m.state.variables as { d?: Decision } | undefined)?.d?.id !== id || m.state.submittedAt < since) return;
+    if (m.state.status === "error") {
+      stop();
+      restore();
+      const err = m.state.error;
+      const aw = words(ACTS_WORDS);
+      toast.error(err instanceof ApiError ? (aw.decisionRefusal[err.code] ?? aw.decisionFailed(err.code)) : aw.sleepy);
+    } else if (m.state.status === "success") {
+      stop();
+      const action = (m.state.data as DecisionResult | undefined)?.state?.action;
+      if (action && action !== "aceptar" && action !== "fusionar") restore();
+    }
+  });
+}
+
+const CheckMark = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+    <path d="M2.5 7.5 5.5 10.5 11.5 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+const Out = () => (
+  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+    <path d="M3 7 7 3M4 3h3v3" fill="none" stroke="currentColor" strokeWidth="1.3" />
+  </svg>
+);
+const Warn = () => (
+  <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden className="fr-warn-ic">
+    <path d="M7 1.5 13 12H1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    <path d="M7 5.5v3M7 10v.4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
+
+export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compact, fmt, recorrido }: FichaPageProps & { recorrido: ReactNode }) => {
+  const w = say();
+  const b = d.built!;
+  const client = useQueryClient();
+  const cerrar = useCerrar();
+  const you = riel.steps.find((s) => s.icon === "you") ?? null;
+  const dl = you ? deliveryOf(you.key, acts.decisions.withActed(decisions)) : null;
+  // PLA-296: a question on the waiting step is answered right here (the Aqui card under this one).
+  const asked = you && !dl ? (waitingOn(you.key, decisions).find((x) => !isDelivery(x)) ?? null) : null;
+
+  // ---- accept: sent at once, shown at once, put back if refused (watchAccept, which outlives this page)
+  const [just, setJust] = useState<Just | null>(null);
+  const [asking, setAsking] = useState(false);
+  const patch = (key: string) => client.setQueriesData<IdeaDetail>({ queryKey: ["idea", p.slug] }, (x) => (x && x.built?.key === b.key ? acceptedRead(x, key) : x));
+  const accept = () => {
+    if (!you || !dl || just) return;
+    const action = acceptAction(dl);
+    if (!action) return;
+    setJust({ id: dl.id, key: you.key, n: you.n, pr: you.pr !== null });
+    setAsking(false);
+    watchAccept(client, p.slug, dl.id, client.getQueriesData<IdeaDetail>({ queryKey: ["idea", p.slug] }));
+    patch(you.key);
+    acts.decisions.decide(dl, { action }, "aceptar");
+  };
+  const inFlight = !!just && acts.decisions.busy?.id === just.id;
+  const holds = !just || acceptHolds({ decision: acts.decisions.withActed(decisions).find((x) => x.id === just.id), step: b.steps.find((s) => s.key === just.key), inFlight });
+  // A clash (the step went back to Taller) or a read that still has the step waiting ends «Aceptaste el paso N».
+  useEffect(() => {
+    if (!holds) setJust(null);
+  }, [holds]);
+  // A read that lands while the accept is on its way (the ficha reads again every 15 s) keeps the step accepted.
+  useEffect(() => {
+    if (just && inFlight && b.steps.some((s) => s.key === just.key && s.etapa !== "integrado")) patch(just.key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d, inFlight]);
+
+  // ---- reads for the card: QA's evidence (the chips) and El Probador's photos (the strip, 1440 only)
+  const qa = useQaRead(p.slug, you?.key ?? null);
+  const chips = you ? chipsOf(evidenceView(qa.data, dl ?? { evidence: null, links: [] })) : [];
+  const stripKey = you?.key ?? just?.key ?? null;
+  const stripN = you?.n ?? just?.n ?? 0;
+  const probador = useProbadorRead(p.slug, stripKey);
+  const photos = photosOf(probador.data);
+  const showStrip = !compact && !!stripKey && photos.strip.length > 0;
+
+  // ---- what the card says
+  // The same estimate the timeline draws (lib/ficha-tiempo.ts), so «Publicado ≈» agrees on the page.
+  const eta = useMemo(() => timelineOf(d, now).eta, [d, now]);
+  const etaText = eta !== null ? fmt(new Date(eta).toISOString()) : null;
+  const liveStep = riel.steps.find((s) => s.icon === "live");
+  const liveWho = liveStep ? p.team.find((m) => m.now?.ticket === liveStep.key)?.role : undefined;
+  const toca = tocaOf(riel, b, {
+    dl,
+    asked,
+    since: dl ? fmt(dl.at) : asked ? fmt(asked.at) : null,
+    eta: etaText,
+    publishedAt: b.published_at ? fmt(b.published_at) : null,
+    justAccepted: just && !you ? { n: just.n, pr: just.pr } : null,
+    live: seatName(liveWho ?? "taller"),
+  });
+  const err = dl ? acts.decisions.errors[dl.id] : "";
+  const busy = !!dl && acts.decisions.busy?.id === dl.id;
+  const seeKey = toca.step?.key ?? just?.key ?? null;
+  const seeN = toca.step?.n ?? just?.n ?? null;
+  const youPr = you ? (b.steps.find((s) => s.key === you.key)?.pr ?? null) : null;
+
+  // ---- Avance
+  const ring = ringOf(riel.steps);
+  const legend = legendOf(riel.steps);
+  const ago = askedAgo(d, now);
+
+  // ---- panels
+  const risk = !compact ? (d.plan?.risks?.[0] ?? null) : null;
+  const decs = decisionsOf(d).slice(0, compact || risk ? 3 : 4);
+  const feed = feedOf(d, compact ? 3 : 4);
+  const hasEntendido = riel.order.includes("entendido");
+  // The steps' list scrolls inside its panel; it opens on the step that waits, or the one being built.
+  const list = useRef<HTMLDivElement>(null);
+  const focus = (you ?? liveStep ?? riel.steps.find((s) => s.icon === "todo"))?.key ?? null;
+  useEffect(() => {
+    const box = list.current;
+    const el = focus ? box?.querySelector<HTMLElement>(`[data-paso='${focus}']`) : null;
+    if (box && el) box.scrollTop = Math.max(0, el.offsetTop - el.offsetHeight);
+  }, [focus]);
+
+  return (
+    <div className="fr" data-resumen={toca.kind}>
+      {/* PLA-296: a question on the initiative itself is answered here too. */}
+      <Aqui p={p} k={b.key} decisions={decisions} acts={acts} asksOnly />
+      <div className="fr-row1">
+        <section className={`fr-toca${toca.waits ? " waits" : ""}`} aria-label={toca.eye} data-toca={toca.kind}>
+          <div className="fr-toca-main">
+            <div className="fr-toca-eye">
+              <span className={`fi-mono fr-eye${toca.waits ? " you" : " calm"}`}>{toca.eye}</span>
+              <span className="fr-flex" />
+              {chips.map((c) => (
+                <span key={c} className="fi-chip ok fr-okchip">
+                  <i className="fr-dt" aria-hidden />
+                  {c}
+                </span>
+              ))}
+            </div>
+            <h2 className={`fr-toca-title${compact ? " one" : ""}`} title={toca.title}>
+              {toca.title}
+            </h2>
+            {asked ? (
+              // PLA-296: the step's question with its options, answered on this card.
+              <Aqui p={p} k={you!.key} decisions={decisions} acts={acts} asksOnly />
+            ) : (
+              <p className={`fr-toca-body${compact ? " one" : ""}`} title={toca.body}>
+                {toca.body}
+              </p>
+            )}
+            {err && (
+              <p className="fr-err" role="alert">
+                {err}
+              </p>
+            )}
+            <div className="fr-flex" />
+            <div className="fr-acts">
+              {toca.kind === "you" && you && (
+                <>
+                  {dl && (
+                    <button type="button" className="fr-btn amber" disabled={busy || !!dl.hold} title={dl.hold ?? undefined} aria-label={acceptWords(dl).aria} onClick={accept} data-control="resumen-aceptar">
+                      <CheckMark />
+                      {w.acceptStep(you.n)}
+                    </button>
+                  )}
+                  <button type="button" className={`fr-btn${dl ? "" : " light"}`} onClick={() => go(`paso:${you.key}`)} data-control="resumen-fotos">
+                    {w.seePhotos(photos.all || null)}
+                  </button>
+                  {dl?.actions.includes("cambios") && (
+                    <button type="button" className="fr-btn" aria-expanded={asking} disabled={busy} onClick={() => setAsking((x) => !x)} data-control="resumen-cambios">
+                      {w.askChanges}
+                    </button>
+                  )}
+                  <span className="fr-flex" />
+                  {youPr?.url && (
+                    <a className="fr-link" href={youPr.url} target="_blank" rel="noreferrer" data-control="resumen-pr">
+                      {w.pr(youPr.number)} <Out />
+                    </a>
+                  )}
+                </>
+              )}
+              {toca.kind === "close" && (
+                <button type="button" className="fr-btn amber" disabled={cerrar.isPending} onClick={() => cerrar.mutate({ slug: p.slug, key: b.key, version: b.version })} data-control="resumen-cerrar">
+                  {cerrar.isPending ? w.closing : w.closeIt}
+                </button>
+              )}
+              {toca.kind === "failed" && (
+                <button type="button" className="fr-btn amber" onClick={() => go("publicado")} data-control="resumen-publicado">
+                  {w.seePublished}
+                </button>
+              )}
+              {toca.kind === "published" && (
+                // PLA-I94: published, the old ficha's way to ask for a tweak stays (Pedir, as a new request).
+                <Link className="fr-btn light" to={links.pedir} data-control="ficha-ajuste">
+                  {w.askTweak}
+                </Link>
+              )}
+              {toca.kind !== "you" && toca.kind !== "close" && toca.kind !== "failed" && toca.kind !== "published" && seeKey && seeN !== null && (
+                <button type="button" className="fr-btn light" onClick={() => go(`paso:${seeKey}`)} data-control="resumen-ver-paso">
+                  {w.seeStep(seeN)}
+                </button>
+              )}
+            </div>
+          </div>
+          {showStrip && (
+            <div className="fr-strip">
+              <div className="fr-strip-head">
+                <span className="fi-mono">{w.photosOf(stripN)}</span>
+                <span className="fi-mono fr-num">{w.nOfM(photos.strip.length, photos.all)}</span>
+              </div>
+              <div className="fr-thumbs">
+                {photos.strip.map((ph) => (
+                  <button key={ph.i} type="button" className="fr-thumb" title={w.photoTitle(ph.label)} aria-label={w.photoTitle(ph.label)} onClick={() => go(`paso:${stripKey}`, { foto: ph.i })} data-control={`resumen-foto-${ph.i}`}>
+                    <img className="fr-thumb-img" src={ph.url} alt="" loading="lazy" onError={hideBroken} />
+                    <span className="fr-thumb-cap">{ph.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {asking && dl && (
+            <div className="fr-ajuste" role="dialog" aria-label={w.askChanges}>
+              <Ajuste d={dl} acts={acts} onDone={() => setAsking(false)} />
+            </div>
+          )}
+        </section>
+
+        <section className="fr-avance" aria-label={w.avance}>
+          <div className="fr-head">
+            <h2 className="fr-h3">{w.avance}</h2>
+            <span className="fr-flex" />
+            {ago && <span className="fi-mono fr-ago">{ago}</span>}
+          </div>
+          <div className="fr-avance-body">
+            <div className="fr-ring">
+              <svg className="fr-ring-svg" viewBox="0 0 88 88" role="img" aria-label={w.ringAria(riel.done, riel.steps.length)}>
+                <circle className="fr-arc base" cx="44" cy="44" r="36" />
+                {ring.map((s, i) => (
+                  <circle key={i} className={`fr-arc ${s.tone}`} cx="44" cy="44" r="36" strokeDasharray={s.dash} strokeDashoffset={s.offset} data-tone={s.tone} />
+                ))}
+              </svg>
+              <div className="fr-ring-mid">
+                <span className="fr-ring-n">
+                  {riel.done}
+                  <span className="fr-ring-of">/{riel.steps.length}</span>
+                </span>
+                <span className="fi-mono fr-ring-cap">{w.steps}</span>
+              </div>
+            </div>
+            <div className="fr-legend">
+              {legend.map((l) => (
+                <div key={l.tone} className="fr-kv" data-legend={l.tone}>
+                  <span className="fr-kv-k">
+                    <i className={`fr-sw ${l.tone}`} aria-hidden />
+                    {l.label}
+                  </span>
+                  <span className="fr-kv-v">{l.n}</span>
+                </div>
+              ))}
+              {(etaText || b.published_at) && <div className="fr-sep" />}
+              {b.published_at ? (
+                <div className="fr-kv">
+                  <span className="fr-kv-k">{w.publishedAt}</span>
+                  <span className="fr-kv-v ok">{bare(fmt(b.published_at))}</span>
+                </div>
+              ) : (
+                etaText && (
+                  <div className="fr-kv" title={w.etaTip} data-eta={bare(etaText)}>
+                    <span className="fr-kv-k">{w.eta}</span>
+                    <span className="fr-kv-v">{w.etaAt(bare(etaText))}</span>
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="fr-tl">{recorrido}</div>
+
+      <div className="fr-row3">
+        <section className="fr-panel fr-steps" aria-label={w.building}>
+          <div className="fr-head fr-head-pad">
+            <h2 className="fr-h3">{w.building}</h2>
+            <span className="fr-flex" />
+            <button type="button" className="fr-link" onClick={() => go("construccion")} data-control="resumen-construccion">
+              {w.toObra}
+            </button>
+          </div>
+          <div className="fr-steps-list" ref={list}>
+            {riel.steps.map((s) => {
+              const c = chipOf(s.icon);
+              return (
+                <button key={s.key} type="button" className="fr-step" title={`${s.n} · ${s.full}`} onClick={() => go(s.id)} data-paso={s.key} data-tone={c.tone}>
+                  <span className="fr-ic-box">
+                    <Icon icon={s.icon} />
+                  </span>
+                  <span className="fr-step-name">{s.name}</span>
+                  {s.pr !== null && <span className="fr-step-pr">#{s.pr}</span>}
+                  <span className={`fi-chip ${c.tone} fr-chip`}>{c.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="fr-panel fr-decs" aria-label={w.decided}>
+          <div className="fr-head">
+            <h2 className="fr-h3">{w.decided}</h2>
+            <span className="fr-flex" />
+            {hasEntendido && (
+              <button type="button" className="fr-link" onClick={() => go("entendido")} data-control="resumen-cambiar">
+                {w.change}
+              </button>
+            )}
+          </div>
+          {decs.length === 0 && <p className="fr-muted">{w.noDecisions}</p>}
+          {decs.map((x, i) => (
+            <div key={i} className="fr-dec" title={`${x.a} · ${x.b}`}>
+              <i className="fr-dia" aria-hidden />
+              <span className="fr-dec-t">
+                <span className="fr-dec-a">{x.a}</span> <span className="fr-dec-b">{x.b}</span>
+              </span>
+            </div>
+          ))}
+          {risk && (
+            <div className="fr-risk" title={risk}>
+              <Warn />
+              <span className="fr-risk-t">
+                <span className="fr-risk-k">{w.risk}</span> {risk}
+              </span>
+            </div>
+          )}
+        </section>
+
+        <section className="fr-panel fr-feed" aria-label={w.latest}>
+          <div className="fr-head">
+            <h2 className="fr-h3">{w.latest}</h2>
+            <span className="fr-flex" />
+            <button type="button" className="fr-link" onClick={() => go("historial")} data-control="resumen-historial">
+              {w.toHist}
+            </button>
+          </div>
+          {feed.rows.length === 0 && <p className="fr-muted">{w.nothingYet}</p>}
+          {feed.rows.map((r, i) => (
+            <div key={`${r.at}-${i}`} className={`fr-feed-row${i === 0 ? " first" : ""}`}>
+              <span className={`fi-av ${r.avatar.cls} fr-av`} title={r.avatar.name}>
+                {r.avatar.ini}
+              </span>
+              <span className="fr-feed-t" title={r.text}>
+                {r.text}
+              </span>
+              <time className="fi-ri-time" dateTime={r.at}>
+                {fmt(r.at)}
+              </time>
+            </div>
+          ))}
+          {feed.machines > 0 && (
+            <p className="fr-folded">
+              {w.machines(feed.machines)} ·{" "}
+              <button type="button" className="fr-link small" onClick={() => go("historial", { machines: true })} data-control="resumen-maquinas">
+                {w.seeThem}
+              </button>
+            </p>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+};

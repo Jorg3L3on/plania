@@ -176,7 +176,12 @@ describe("update", () => {
     assert.ok(!readdirSync(path.dirname(root)).some((n) => n.startsWith(".plania-incoming-")), "the unpacked package is cleaned up");
     // The database: every row that was there is still there; the new migrations are recorded.
     const afterCounts = await tableCounts(UPD_DB);
-    for (const [t, n] of Object.entries(before)) if (t !== "plania_migrations") assert.equal(afterCounts[t], n, `${t} rows`);
+    for (const [t, n] of Object.entries(before)) {
+      if (t === "plania_migrations") continue;
+      // PLA-I93-5: a table the new version drops (0097, El mundo's) is gone; it may only go empty, so no row is lost.
+      if (!(t in afterCounts)) assert.equal(n, 0, `${t} was dropped with rows in it`);
+      else assert.equal(afterCounts[t], n, `${t} rows`);
+    }
     assert.deepEqual(await query(UPD_DB, `select value from machine_state where key = 'test.data'`), [{ value: { n: 42 } }]);
     assert.equal(afterCounts.update_marker, 0);
     assert.deepEqual(

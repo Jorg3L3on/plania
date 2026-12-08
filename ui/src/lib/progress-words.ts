@@ -77,6 +77,8 @@ export const PROGRESS_WORDS = defineWords({
     logFailed: "No se pudo cargar la bitácora",
     // detail pages
     backToProgress: "Volver al progreso",
+    // PLA-I93-6: the page's one heading, for screen readers (axe page-has-heading-one).
+    pageTitle: "Progreso",
     noSuchDay: "Ese día no existe",
     dayHint: (total: number, projects: number) => `${things(total, "cosa", "cosas")} · ${projects} proyectos`,
     yourDay: "Tu día",
@@ -175,6 +177,7 @@ export const PROGRESS_WORDS = defineWords({
     seeAll: "See everything I did ›",
     logFailed: "Could not load the log",
     backToProgress: "Back to progress",
+    pageTitle: "Progress",
     noSuchDay: "That day does not exist",
     dayHint: (total: number, projects: number) => `${things(total, "thing", "things")} · ${projects === 1 ? "1 project" : `${projects} projects`}`,
     yourDay: "Your day",

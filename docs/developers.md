@@ -126,7 +126,6 @@ every Plania 2 ticket follows these rules (PLA-I83-1).
 into its `--settings` file (`src/runner/sealed.ts`, `macWall`). The how-to, the exact block, the gaps and the owner's
 password rule for the `plania` database are in [sealed-runs.md](sealed-runs.md); the decision is ADR 0010.
 
-- Tests point `PLANIA_SCENARIOS_DIR` at a temporary folder; never at `~/.plania/scenarios`.
 - With the setting off a run's settings file must stay byte for byte the same (`test/runner.test.ts`, "I83-7 check 7").
 - After a major Claude Code update, re-run PLA-I83-2's `r2` and `r4c` before trusting the wall.
 
@@ -222,30 +221,6 @@ on test databases: every table's fingerprint is unchanged after the script runs,
 `25006`, and a missing or bare database is refused and left as it was. It reads whole tables for the chosen projects,
 with no paging; for one owner's plan that is a few seconds at most.
 
-## El mundo (PLA-I84-1)
-
-`settings.world` serves a change at its old and new versions on the start and delivery copies, with a blank database
-of invented people, and holds In review until hidden scenarios prove each behaviour. Everything is in [world.md](world.md).
-
-- Tests inject git and the machine with `setWorldDeps`, and the copies with `setPruebaDeps`; `resetWorld()` between
-  tests. `test/world-copies.test.ts` has one real-Postgres check that skips when no local Postgres answers.
-- A world project must have `sealed.runs: all`; a test fixture that turns the world on sets both.
-- PLA-I84-2: Plania runs the hidden checks itself through `srt` (`@anthropic-ai/sandbox-runtime`, pinned). Tests inject
-  the shell, the world and git with `setCheckDeps` and the wall with `setWallDeps` (`probe`, `srt`, `platform`); no test
-  runs the real srt. Background passes are off under `PLANIA_JOBS=0`, as in every test.
-- PLA-I84-3 (walks, world.md "Walks"): the owner's walk goes through a loopback proxy per walk and is replayed by
-  Plania's pass in headless Chrome. `test/walks.test.ts` runs the recorder's own script in `node:vm` with fake
-  elements, a fake preview on a loopback port, and `setCheckDeps({replay, lane})` with `replayWalk` on a fake page; no
-  browser. `setWalkRouteDeps({target})` points the walk routes at any app's port instead of the delivery's live copy,
-  which is how a real-browser check drives the card against a throwaway app.
-- PLA-I84-4 (Video de prueba, world.md "Video de prueba"): Plania's pass of the checks takes a proof clip's frames
-  itself. `setCheckDeps({clips: {shoot, replay, lane}})` injects the frame taker (a fake returning known PNG bytes per
-  version); `clips: false` takes none. Frames are PNG pairs with timings, stored like stills under
-  `PLANIA_CAPTURES_DIR/<slug>/clips/` (no video encoder). `test/world-clip.test.ts` sets `PLANIA_CAPTURES_DIR` and
-  `setClipEnv({PLANIA_WORKTREES_ROOT})` to scratch folders at the top and builds frames from bytes; no browser.
-  `test/video-prueba-ui.test.ts` renders the card's block with react-dom/server from a seeded `["world-clips", slug,
-  key]` read.
-
 ## Pensarlo mejor (PLA-I86-5)
 
 For a ticket at «Siempre», the owner (the step ficha's button, through a route) or a planner's run on its own ticket
@@ -258,34 +233,20 @@ before each. The result reaches the owner as one human-only question of at most 
 
 ## Cuándo me pregunta (PLA-I86-10)
 
-`settings.asking` is the owner's level per kind of work, and «Solo si falla» lands a delivery from the heartbeat tick
-(`sweepLevels`, right after the automatic accept). Everything is in [asking.md](asking.md).
+`settings.asking` is the owner's level per kind of work, «Siempre» or «Al final». Everything is in
+[asking.md](asking.md).
 
-- Tests inject git, the random source of the sample and the change's versions with `setAskingDeps`. The clips are
-  Plania's own (`scenario_clips`, PLA-I84-4); `setClipsSource` can stand in for them (null puts the real read back).
-- No MCP tool or agent route lands a change: `test/asking-no-agent-lands.test.ts` walks every one, and is slow.
+- Tests inject git with `setAskingDeps`.
 
-## El turno de noche (PLA-I86-4)
+## Mantenimiento (PLA-I86-8)
 
-`settings.night` gives a project a weekly share of the plan for night missions; `nightTick` runs from the heartbeat
-right after the switches. Everything is in [night-shift.md](night-shift.md).
+The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), and the
+prompt trial is `scripts/kit-trial.ts` (`pnpm kit-trial`, started by a person, with an injectable engine and git).
+Everything is in [maintenance.md](maintenance.md).
 
-- Tests inject Plania's check pass and the change's versions with `setMissionDeps`, and `pmset`, `sysctl` and
-  `caffeinate` with `setPowerDeps({exec, spawn, pid})`; no test runs them for real. `passesSettled()` waits for a
-  background check pass.
-- `nightTick` is serialized in one process; the scheduler starts one mission at a time company-wide.
-
-## Mantenimiento y usuarios simulados (PLA-I86-8)
-
-The tender's scheduled pass is `src/runner/tender/` (its jobs decide what the run is asked; git is injected), simulated
-users are `src/world/simulated.ts` and `src/runner/night/people.ts`, and the prompt trial is `scripts/kit-trial.ts`
-(`pnpm kit-trial`, started by a person, with an injectable engine and git). Everything is in
-[maintenance.md](maintenance.md).
-
-- `test/maintenance.test.ts` covers the tender, a tidy-up held like any change, when a walk may start (the machine's
-  reading is injected: `peopleTick(db, now, {copyUrl, machine})`, `runnerDeps.machine` for admission) and the number on
-  the tile; `test/kit-trial.test.ts` covers the replay set's prompt cases and the trial's verdict with fake engines only,
-  with `PLANIA_MACHINE_CHECK=0`. A test never starts a real `claude`.
+- `test/maintenance.test.ts` covers the tender and a tidy-up held like any change; `test/kit-trial.test.ts` covers the
+  replay set's prompt cases and the trial's verdict with fake engines only, with `PLANIA_MACHINE_CHECK=0`. A test never
+  starts a real `claude`.
 
 ## Runner workers on other machines (PLA-I60-8)
 
@@ -316,8 +277,8 @@ The routes, each behind the worker's own token (`Authorization: Bearer plw_…`;
 | `POST /api/runner/finish` | `worker, run_id, exit, log` or `worker, run_id, failed` | `finished`; a second call writes nothing |
 
 While the worker is fresh (seen in the last 2 minutes) the runs of its projects that can run there are its own, and this
-server's admission leaves them queued. Runs that need this machine stay here: QA, sketches, skill trials, simulated
-users, sealed runs, delivery questions and logo marks. A remote run carries Plania's MCP only (no seat connections,
+server's admission leaves them queued. Runs that need this machine stay here: QA, sketches, skill trials, sealed
+runs, delivery questions and logo marks. A remote run carries Plania's MCP only (no seat connections,
 whose keys stay here), and a build there uses that machine's own env files and database (no Taller copy database, no
 test variables, no heavy-work queue). A worker that stops calling loses its runs as `worker lost` after its leases run
 out, and its projects come back to this server.

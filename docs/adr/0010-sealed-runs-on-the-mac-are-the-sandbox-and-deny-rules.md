@@ -1,6 +1,6 @@
 # 0010. Sealed runs on the Mac are Claude Code's sandbox and deny rules
 
-Status: Accepted
+Status: Accepted; amended by PLA-I93-5 (2026-12-08): the hidden scenarios folder went with El mundo, so the wall is Plania's checkout and its other places, the same for a verifier and a worker (docs/sealed-runs.md).
 Recorded: 2026-12-04 (PLA-I83-7, on PLA-I83-2's measurements)
 
 ## Context
