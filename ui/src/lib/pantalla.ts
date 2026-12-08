@@ -15,17 +15,17 @@ const W = (language: Language = getLanguage()) => words(PANTALLA_WORDS, language
 export type Screen = "compania" | "nueva";
 export const isNewScreen = (s: Screen | null | undefined): boolean => s === "nueva";
 
-/** The paths of the new screen. The home stays Inicio (the logo); Te toca has a page of its own. Producto's map is PLA-I86-7's (see ProductoPlace). */
-export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", producto: "/producto", compania: "/ceo" } as const;
+/** The paths of the new screen. The home stays Inicio (the logo); Te toca has a page of its own. */
+export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", compania: "/ceo" } as const;
 
 /**
- * The nav for a setting: null with Compañía (the shell keeps its own nav, untouched), else the three places and
+ * The nav for a setting: null with Compañía (the shell keeps its own nav, untouched), else Te toca, Pedir and
  * Compañía one click away.
  */
-export function screenNav(screen: Screen | null | undefined, language?: Language): { to: string; label: string; place: "teToca" | "pedir" | "producto" | "compania" }[] | null {
+export function screenNav(screen: Screen | null | undefined, language?: Language): { to: string; label: string; place: "teToca" | "pedir" | "compania" }[] | null {
   if (!isNewScreen(screen)) return null;
   const w = W(language);
-  return (["teToca", "pedir", "producto", "compania"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
+  return (["teToca", "pedir", "compania"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
 }
 
 // ---- the owner's words, clean

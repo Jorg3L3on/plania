@@ -5,5 +5,3 @@ export const MISSION_MARK = "[night mission]";
 
 export const isMissionRun = (run: { reason: string | null }): boolean => (run.reason ?? "").includes(MISSION_MARK);
 
-// PLA-I86-8: of Plania's tools, the only one a simulated user's walk is offered (src/runner/night/people.ts).
-export const SIMULATED_TOOLS = ["record_simulated_result"] as const;

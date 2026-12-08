@@ -1,5 +1,5 @@
-// PLA-I86-11 (fork PLA-I3-17): every word of the owner's new screen (Te toca, Pedir, Producto's empty place and the header
-// above them), in both languages (lib/i18n.ts). Producto's map brings its own words (PLA-I86-7). The builders in lib/pantalla.ts read these; components never write their own.
+// PLA-I86-11 (fork PLA-I3-17): every word of the owner's new screen (Te toca, Pedir and the header
+// above them), in both languages (lib/i18n.ts). The builders in lib/pantalla.ts read these; components never write their own.
 // No "@/" imports: node tests read this file directly.
 import { defineWords } from "./i18n.js";
 
@@ -8,10 +8,10 @@ export type FixedKindWord = "payments" | "deleting_data" | "sign_in" | "releases
 export const PANTALLA_WORDS = defineWords({
   es: {
     // the nav
-    nav: { teToca: "Te toca", pedir: "Pedir", producto: "Producto", compania: "Compañía" },
+    nav: { teToca: "Te toca", pedir: "Pedir", compania: "Compañía" },
     navAria: "Pantalla",
     switchLabel: "Pantalla nueva",
-    switchHint: "Te toca, Pedir y Producto arriba. Inicio y Compañía siguen a un clic.",
+    switchHint: "Te toca y Pedir arriba. Inicio y Compañía siguen a un clic.",
     // the header: Parar todo
     stop: "Parar todo",
     stopping: "Parando…",
@@ -159,13 +159,12 @@ export const PANTALLA_WORDS = defineWords({
     sentTitle: "Lo que le llega al equipo",
     forProject: "Para",
     close: "Cerrar",
-    productoTitle: "Producto",
   },
   en: {
-    nav: { teToca: "Your turn", pedir: "Ask", producto: "Product", compania: "Company" },
+    nav: { teToca: "Your turn", pedir: "Ask", compania: "Company" },
     navAria: "Screen",
     switchLabel: "New screen",
-    switchHint: "Your turn, Ask and Product on top. Home and Company stay one click away.",
+    switchHint: "Your turn and Ask on top. Home and Company stay one click away.",
     stop: "Stop everything",
     stopping: "Stopping…",
     stopAsk: "Stop everything?",
@@ -299,6 +298,5 @@ export const PANTALLA_WORDS = defineWords({
     sentTitle: "What reaches the team",
     forProject: "For",
     close: "Close",
-    productoTitle: "Product",
   },
 });

@@ -31,17 +31,17 @@ test("check 5: with the setting off there is no new nav; on, four places with Co
   const nav = s.screenNav("nueva", "es")!;
   assert.deepEqual(
     nav.map((n) => n.to),
-    ["/te-toca", "/pedir", "/producto", "/ceo"],
+    ["/te-toca", "/pedir", "/ceo"],
   );
   assert.deepEqual(
     nav.map((n) => n.label),
-    ["Te toca", "Pedir", "Producto", "Compañía"],
+    ["Te toca", "Pedir", "Compañía"],
   );
   // The home stays Inicio with the new screen on: no place of the new screen takes "/".
   assert.ok(!nav.some((n) => n.to === "/"));
   assert.deepEqual(
     s.screenNav("nueva", "en")!.map((n) => n.place),
-    ["teToca", "pedir", "producto", "compania"],
+    ["teToca", "pedir", "compania"],
   );
 });
 

@@ -1136,9 +1136,3 @@ export const screenApi = {
   addBehaviour: (slug: string, key: string, text: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/behaviours`, { text }),
   keepSketch: (slug: string, round: string, sketch: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/sketches/${encodeURIComponent(round)}/keep`, { sketch, pins: [] }),
 };
-
-// PLA-I86-7: Producto's map, derived from Plania's own scenario results on the server (src/screen/producto.ts). Its own
-// export so the new screen (PLA-I86-11) can mount it without touching its own API block.
-export const productoApi = {
-  map: () => request<import("./producto").MapRead>("GET", "/screen/producto"),
-};

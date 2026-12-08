@@ -22,7 +22,6 @@ import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
 import { ActivityTracker, setRunActivity } from "./activity.js";
 import { isMissionRun } from "./night/mark.js"; // PLA-I86-4
-import { SIMULATED_TOOLS } from "./night/mark.js"; // PLA-I86-8
 import {
   agentRuns,
   agentSessions,
@@ -69,7 +68,7 @@ import { fixedWords, lessonRoomOf } from "./lesson-watch.js";
 import { consultaById, consultaPrompt } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
-import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, simulatedUserOfRun, sketchIdOfRun, workKeyOf } from "./queue.js";
+import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, sketchIdOfRun, workKeyOf } from "./queue.js";
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
@@ -393,7 +392,7 @@ async function probeIfUnknown(db: Db, deps: RunnerDeps, now: Date): Promise<void
 // PLA-I40-2: skipRest and pastGuard are the owner's "start now" from the screen, for one run: the rest between
 // runs is not counted, and the plan guard reads as with the override on. Every other check stands.
 // noCap (PLA-I60-2): admission checks the plan and the caps itself, inside its transaction.
-async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, opts: { fromQueue?: string; skipRest?: boolean; pastGuard?: boolean; consulta?: boolean; trial?: boolean; marks?: boolean; sketch?: boolean; simulated?: boolean; trigger?: RunTrigger; noCap?: boolean } = {}): Promise<Preflight> {
+async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, opts: { fromQueue?: string; skipRest?: boolean; pastGuard?: boolean; consulta?: boolean; trial?: boolean; marks?: boolean; sketch?: boolean; trigger?: RunTrigger; noCap?: boolean } = {}): Promise<Preflight> {
   const settings = await loadSettings(db);
   const { agent, role, project, task } = ctx;
   if (!project) return { ok: false, kind: "skipped", summary: "skipped: no project" };
@@ -410,11 +409,9 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   if (own?.code === "rest") return { ok: false, kind: "skipped", summary: "skipped: cooldown" };
   // PLA-I67-6: a skill trial is the owner's own ask, about a delivery already made: no goal and no ticket needed.
   // PLA-118: logo marks (Artist, «[marcas <id>]») are the owner's own ask too: no ticket and no goal needed.
-  // PLA-I86-8: nor a simulated user's walk, which the owner wrote with its own goal.
-  if (own?.code === "no_goal" && !opts.consulta && !opts.trial && !opts.marks && !opts.simulated) return { ok: false, kind: "skipped", summary: "skipped: no goal" };
+  if (own?.code === "no_goal" && !opts.consulta && !opts.trial && !opts.marks) return { ok: false, kind: "skipped", summary: "skipped: no goal" };
   // PLA-I86-3: a sketch run is the owner's ask for one idea, with no ticket of its own.
-  // PLA-I86-8: a simulated user's walk of the test copy has no ticket either.
-  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch && !opts.simulated) return { ok: false, kind: "skipped", summary: "no ready work" };
+  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch) return { ok: false, kind: "skipped", summary: "no ready work" };
 
   if (task) {
     // PLA-I2-5: the project's start branch is the only base (settings.start_branch, never a protected one).
@@ -794,7 +791,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const mine = opts.only === run.id;
       // PLA-118: a task-less Artist run woken for a marks request still drawing.
       const marksRun = !task && ctx.role === "artist" && run.lane === "work" && !!ctx.project && !!marksRequestOfRun(ctx.project.slug, run.reason);
-      const pre = await preflight(tx, ctx, now, deps, { fromQueue: run.id, consulta: run.lane === "consulta", trial: run.trigger === "trial", marks: marksRun, sketch: run.lane === "sketch", simulated: !!simulatedUserOfRun(run), trigger: run.trigger, skipRest: mine && opts.skipRest, noCap: true });
+      const pre = await preflight(tx, ctx, now, deps, { fromQueue: run.id, consulta: run.lane === "consulta", trial: run.trigger === "trial", marks: marksRun, sketch: run.lane === "sketch", trigger: run.trigger, skipRest: mine && opts.skipRest, noCap: true });
       if (!pre.ok && pre.summary === "skipped: cooldown") {
         await hold(run, "rest", {});
         continue;
@@ -834,14 +831,6 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       if (liveSketches > 0 && (!Number.isFinite(machine.freeMb) || !memoryRoom(machine, minFreeMb, startedHere))) {
         await hold(run, "machine", { free_mb: Number.isFinite(machine.freeMb) ? Math.round(machine.freeMb) : null, run_mb: Math.round(runShareMb(machine)), running: liveSketches, lane: "sketch" });
         result.outcomes.set(run.id, { kind: "held", code: "machine", summary: "queued: one sketch at a time" });
-        continue;
-      }
-      // PLA-I86-8 (00-macbook M5): a simulated user's walk is optional work. It waits (machine) while memory or disk is
-      // short even with nothing else live, where an ordinary first run would start; an unread machine is no room. Only
-      // the walk waits: the rest of the queue goes on, and a later pass starts it once memory frees.
-      if (simulatedUserOfRun(run) && (!Number.isFinite(machine.freeMb) || !memoryRoom(machine, minFreeMb, startedHere) || machine.freeDiskGb < settings.minFreeDiskGb)) {
-        await hold(run, "machine", { free_mb: Number.isFinite(machine.freeMb) ? Math.round(machine.freeMb) : null, run_mb: Math.round(runShareMb(machine)), free_disk_gb: Number.isFinite(machine.freeDiskGb) ? Math.round(machine.freeDiskGb) : null, running: onWorker, lane: "simulated" });
-        result.outcomes.set(run.id, { kind: "held", code: "machine", summary: "queued: a walk waits for memory" });
         continue;
       }
       // PLA-I92-6: heavy swap use or memory pressure «critical» is a full machine: no new run while one is live here. The
@@ -1656,9 +1645,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const handoff = resumable ? await freshReason(db, run, env).catch(() => null) : null;
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
   // PLA-I86-4: a night mission's run never resumes: each attempt starts clean, told only what its reason says.
-  // PLA-I86-8: nor does a simulated user's walk: each walk starts clean, told only its goal and its steps.
-  const simulated = !!simulatedUserOfRun(run);
-  const resume = handoff || sealedKind || isMissionRun(run) || simulated ? null : resumable;
+  const resume = handoff || sealedKind || isMissionRun(run) ? null : resumable;
 
   const tmp = path.join(tmpDirOf(deps), run.id);
   mkdirSync(tmp, { recursive: true, mode: 0o700 });
@@ -1844,15 +1831,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
   // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  // PLA-I86-8: a simulated user's walk is tool-limited, on either crew: of Plania's tools, record_simulated_result only.
-  if (simulated && !trial && !sketch) {
-    const all = await planiaToolNames().catch(() => null);
-    if (!all) {
-      rmSync(tmp, { recursive: true, force: true });
-      return fail("fail: the tool list could not be read");
-    }
-    offered = offeredTools({ tools: [...SIMULATED_TOOLS] }, all);
-  } else if (fnDef && !trial && !sketch && !consulta) {
+  if (fnDef && !trial && !sketch && !consulta) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {
       rmSync(tmp, { recursive: true, force: true });

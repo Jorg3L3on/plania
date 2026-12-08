@@ -67,8 +67,6 @@ import { worldRoutes } from "./world.js";
 import { askingRoutes } from "./asking.js";
 import { pensarloRoutes } from "./pensarlo.js";
 import { sketchRoutes } from "./sketches.js";
-import { simulatedRoutes } from "./simulated.js"; // PLA-I86-8
-import { productoRoutes } from "./producto.js";
 import { walkRoutes } from "./walks.js";
 import { nightRoutes } from "./night.js"; // PLA-I86-4
 import { briefApi } from "./brief.js";
@@ -844,10 +842,6 @@ api.route("/projects", worldRoutes);
 api.route("/projects", askingRoutes);
 // PLA-I86-3: «Tres borradores», a sketch round for an idea and «Qué va a pasar» (src/api/sketches.ts).
 api.route("/projects", sketchRoutes);
-// PLA-I86-8: the owner's simulated users (src/api/simulated.ts).
-api.route("/projects", simulatedRoutes);
-// PLA-I86-7: Producto's map (src/api/producto.ts), read only, cookie only like the rest.
-api.route("/screen", productoRoutes);
 // PLA-I84-3: the owner's walks through a preview, «Así está bien» (src/api/walks.ts).
 api.route("/projects", walkRoutes);
 // PLA-I86-4: El turno de noche, the missions, the week's share and the Mac's power (src/api/night.ts).

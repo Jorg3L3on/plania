@@ -605,7 +605,7 @@ export const TeTocaPlace = ({ read }: { read: ScreenRead }) => {
   if (!read.cards.length)
     return (
       <div className="cor-card pan-empty" data-te-toca-empty>
-        <p className="pan-producto-lead">{w.teTocaEmpty}</p>
+        <p className="pan-lead">{w.teTocaEmpty}</p>
         {read.elsewhere > 0 && (
           <BtnLink kind="link" to="/ceo" data-control="en-compania">
             {w.toCompania}

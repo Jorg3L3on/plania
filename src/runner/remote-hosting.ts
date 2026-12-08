@@ -7,7 +7,6 @@
 // this server's admission leaves them queued. Runs that need something only this machine has stay here:
 //   sketch lane          its own copy and branch, sealed as a worker (src/runner/sketch-run.ts)
 //   skill trials         a throwaway copy from this machine's checkout (src/runner/trial.ts)
-//   simulated users      the walk drives this machine's browser
 //   QA                   the review's brief and browser are this machine's (src/runner/qa.ts)
 //   sealed runs          the Mac wall is this machine's sandbox profile (src/runner/sealed.ts)
 //   delivery questions   the head check reads this machine's copy (PLA-I52-6)
@@ -18,7 +17,6 @@ import type { Q } from "../mcp/tx.js";
 import { marksRequestOfRun } from "../brand/marks.js";
 import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { sealedModeOf } from "./sealed.js";
-import { simulatedUserOfRun } from "./queue.js";
 
 export const REMOTE_FRESH_MS = 2 * 60_000;
 
@@ -27,7 +25,6 @@ type RunShape = Pick<AgentRun, "lane" | "role" | "workKey" | "trigger" | "reason
 export function remotePortable(run: RunShape, project: Pick<Project, "slug" | "settings">): boolean {
   if (run.lane !== "work" && run.lane !== "consulta") return false;
   if (run.trigger === "trial" || run.workKey.startsWith("trial:")) return false;
-  if (simulatedUserOfRun(run)) return false;
   if (run.role === "qa") return false;
   if (sealedModeOf(project.settings) !== "off") return false;
   if ((run.reason ?? "").includes(PREGUNTA_MARK)) return false;

@@ -10,10 +10,10 @@ The owner flips it in the header's «…» menu (`ScreenSwitch`, `data-control="
 
 With it on:
 
-- the header nav is Te toca (with its count) · Pedir (⌘K) · Producto · Compañía (`ScreenHeaderNav`, `ScreenTabBar` on
+- the header nav is Te toca (with its count) · Pedir (⌘K) · Compañía (`ScreenHeaderNav`, `ScreenTabBar` on
   the phone); the palette button hides, since Pedir carries ⌘K and the shortcut still opens the palette;
 - Bandeja, Progreso and Máquina move into «…» (`data-menu`);
-- `/te-toca`, `/pedir`, `/producto` exist. With it off they redirect to `/`, and the shell is unchanged.
+- `/te-toca` and `/pedir` exist (PLA-I93 removed `/producto`, which now goes home). With it off they redirect to `/`, and the shell is unchanged.
 
 ## Te toca
 
@@ -63,11 +63,6 @@ it restarts no stopped mission and no stopped use.
 La corriente's own `PedirBar`, plus one screenshot with up to six numbered pins, each with a note. The pins travel in
 the request's own words (`requestWithPins`), shown as «Lo que le llega al equipo». The picture is attached through the
 request pictures route.
-
-## Producto
-
-`ProductoPlace` (`data-producto-slot`) is the scroller that holds PLA-I86-7's map, `ProductoMapa`
-([docs/product-map.md](product-map.md)).
 
 ## Files
 
