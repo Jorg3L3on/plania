@@ -14,6 +14,7 @@ import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, camino, events, projects, questions, sketchRounds, sketches, tasks, whatHappens, type Project } from "../db/schema.js";
 import { decisionsRead, type Decision } from "../api/company-decisions.js";
+import { markAlone } from "../api/auto-accept.js";
 import { classifyTask } from "../asking/facts.js";
 import { isFixed } from "../asking/levels.js";
 import type { Classification } from "../asking/kinds.js";
@@ -46,6 +47,8 @@ export async function screenRead(db: Db, now = new Date()) {
   const cards: ScreenCard[] = [];
   let elsewhere = 0;
   const decisions = await decisionsRead(db, now);
+  // PLA-303: a delivery that goes into the test copy by itself is no card here (it has no actions left).
+  await markAlone(db, decisions, { projects: all, companyPaused: settings.companyPaused });
 
   for (const d of decisions.filter((x) => x.state === null)) {
     const p = d.project ? bySlug.get(d.project) : undefined;

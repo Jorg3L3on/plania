@@ -161,7 +161,9 @@ export type IdeaStop = {
 export type IdeaDecisionView = { n: number; question: string; options: string[]; recommended: number; why: string; state: "assumed" | "decided"; chosen: number; at: string | null };
 export type IdeaOption = { n: number; title: string; text: string };
 // PLA-I65-1: one step of the initiative the idea became, with its stage on the board and its PR.
-export type BuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null };
+// PLA-303: sola_at, when its PR went into the test copy by itself (pr.merged by the switch or the asking level), not
+// by the owner's Aceptar; null otherwise.
+export type BuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at: string | null };
 export type Built = {
   key: string;
   title: string;
@@ -285,7 +287,19 @@ export async function builtOf(db: Db, slug: string, init: Task, stopMarks: Repor
     const r = mine.find((x) => x.state === "open") ?? mine[0];
     return r ? { number: r.number, state: r.state, url: r.url } : null;
   };
-  const steps: BuiltStep[] = sorted.map((k) => ({ key: k.key, title: k.title, status: k.status, phase: k.phase ?? null, etapa: etapas?.byTicket.get(k.key)?.etapa.etapa ?? null, pr: prOf(k.id) }));
+  // PLA-303: the newest merge per step, and whether nobody clicked it (by auto: the switch, by level: the asking level).
+  const merges = kids.length
+    ? await db
+        .select({ taskId: events.taskId, by: sql<string | null>`${events.payload}->>'by'`, at: events.createdAt })
+        .from(events)
+        .where(and(inArray(events.taskId, kids.map((k) => k.id)), eq(events.type, "pr.merged")))
+        .orderBy(desc(events.id))
+    : [];
+  const soloAt = (id: string) => {
+    const m = merges.find((x) => x.taskId === id);
+    return m && (m.by === "auto" || m.by === "level") ? m.at.toISOString() : null;
+  };
+  const steps: BuiltStep[] = sorted.map((k) => ({ key: k.key, title: k.title, status: k.status, phase: k.phase ?? null, etapa: etapas?.byTicket.get(k.key)?.etapa.etapa ?? null, pr: prOf(k.id), sola_at: soloAt(k.id) }));
   const done = sorted.filter((k) => LANDED.includes(k.status)).length;
   const closed = sorted.filter((k) => k.status === "Done").length;
   const landedAt = (k: Task) => (k.resolvedAt ?? k.statusChangedAt ?? k.updatedAt)?.getTime() ?? 0;

@@ -30,6 +30,8 @@ export type PasoView = {
   time: string | null;
   bars: CronoBar[];
   evidence: { kind: string; cite: string }[];
+  /** PLA-303: once it went into the test copy by itself (nobody clicked Aceptar): that, with the time. */
+  sola: string | null;
 };
 
 /** The plan's step for a step of the initiative: by its phase, else by its place. */
@@ -38,8 +40,9 @@ export function planStepOf(d: Pick<IdeaDetail, "plan">, phase: number | null, n:
   return (phase && steps[phase - 1]) || steps[n - 1] || null;
 }
 
-/** The step's page, or null when the key is not a step of this initiative. checks: the ticket's own, once read. */
-export function pasoOf(d: Pick<IdeaDetail, "built" | "plan">, riel: Pick<Riel, "steps" | "total">, key: string, checks: { text: string; done: boolean; waived?: unknown }[] | null = null): PasoView | null {
+/** The step's page, or null when the key is not a step of this initiative. checks: the ticket's own, once read. fmt
+ *  writes a time as the rail does (PLA-303: when the step went in by itself); without it that line is left out. */
+export function pasoOf(d: Pick<IdeaDetail, "built" | "plan">, riel: Pick<Riel, "steps" | "total">, key: string, checks: { text: string; done: boolean; waived?: unknown }[] | null = null, fmt: ((iso: string) => string) | null = null): PasoView | null {
   const s: RielStep | undefined = riel.steps.find((x) => x.key === key);
   const b = d.built?.steps.find((x) => x.key === key);
   if (!s || !b) return null;
@@ -65,7 +68,20 @@ export function pasoOf(d: Pick<IdeaDetail, "built" | "plan">, riel: Pick<Riel, "
     time,
     bars: c ? barsOf(c.totals) : [],
     evidence: (d.built?.evidence ?? []).filter((e) => e.key === key).map((e) => ({ kind: e.kind, cite: e.cite })),
+    sola: solaLine(b.sola_at ?? null, fmt),
   };
+}
+
+/** PLA-303: «Entró solo a la copia de prueba (hoy 14:32)…» for a step whose PR went in by itself; null otherwise. */
+export function solaLine(at: string | null | undefined, fmt: ((iso: string) => string) | null): string | null {
+  return at && fmt ? w().entroSola(fmt(at)) : null;
+}
+
+/** PLA-303: when a step's PR last went into the test copy by itself, from its log (pr.merged by the switch or the
+ *  asking level); null when its newest merge was someone's click, or there is none. */
+export function soloAtOf(log: { type: string; at: string; payload: Record<string, unknown> }[] | null | undefined): string | null {
+  const merged = (log ?? []).filter((e) => e.type === "pr.merged").sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+  return merged && (merged.payload.by === "auto" || merged.payload.by === "level") ? merged.at : null;
 }
 
 // ---- photos
@@ -120,13 +136,16 @@ const plain = (s: string) =>
 
 // ---- the owner's turn
 
-export type Turno = { d: Decision; state: "open" | "accepted" | "changes" };
+// PLA-303: sola, the delivery goes into the test copy by itself (Decision.sola.entra): no Aceptar, a line instead.
+export type Turno = { d: Decision; state: "open" | "accepted" | "changes" | "sola" };
 const about = (d: Decision, key: string) => d.ref === key || (d.links ?? []).some((l) => l.kind === "ticket" && l.ref === key);
 /** The step's delivery and where it stands. Pass acts.decisions.withActed(decisions): an answer just given keeps the
  *  decision (with its state) until the next read, instead of the page losing it the moment it is accepted. */
 export function turnoOf(key: string, decisions: Decision[]): Turno | null {
   const open = decisions.find((d) => d.state === null && about(d, key) && d.actions.some((a) => a === "fusionar" || a === "aceptar"));
   if (open) return { d: open, state: "open" };
+  const alone = decisions.find((d) => d.state === null && about(d, key) && d.sola?.entra);
+  if (alone) return { d: alone, state: "sola" };
   const done = decisions.filter((d) => d.state && about(d, key) && ["aceptar", "fusionar", "cambios"].includes(d.state.action)).sort((a, b) => (b.state!.at > a.state!.at ? 1 : -1))[0];
   if (!done) return null;
   return { d: done, state: done.state!.action === "cambios" ? "changes" : "accepted" };

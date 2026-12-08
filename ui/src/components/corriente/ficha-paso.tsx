@@ -93,6 +93,17 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
       setSending(false);
     }
   };
+  // PLA-303: it goes into the test copy by itself: no Aceptar, the line says so (and what it still waits on).
+  if (turno?.state === "sola")
+    return (
+      <div className="fs-acts" data-paso-turno="sola">
+        <p className="fs-ok" role="status">
+          {w.entraSola(turno.d.sola?.motivo ?? null)}
+        </p>
+        <span className="fs-gap" />
+        {copia}
+      </div>
+    );
   if (turno && turno.state !== "open")
     return (
       <div className="fs-acts" data-paso-turno={turno.state}>
@@ -283,6 +294,14 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
         </div>
       )}
       {v.waits && <Turno p={p} v={v} acts={acts} decisions={decisions} copia={copia} />}
+      {/* PLA-303: it went into the test copy by itself; nobody clicked Aceptar. */}
+      {!v.waits && v.sola && (
+        <div className="fs-acts" data-paso-sola>
+          <p className="fs-ok" role="status">
+            {v.sola}
+          </p>
+        </div>
+      )}
     </section>
   );
 };
@@ -294,7 +313,7 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   const needsTask = !d.plan?.steps?.length;
   const tq = useQuery({ queryKey: ["task", p.slug, k], queryFn: () => api.task(p.slug, k), enabled: needsTask, refetchInterval: 15_000 });
   const t = tq.data as TaskDetail | undefined;
-  const v = pasoOf(d, riel, k, t ? t.checks : null);
+  const v = pasoOf(d, riel, k, t ? t.checks : null, props.fmt);
   if (!v) return null;
   return (
     <>

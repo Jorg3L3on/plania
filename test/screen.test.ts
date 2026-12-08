@@ -220,6 +220,8 @@ test("I86-11: with the setting on, a fixed-kind change is never accepted by itse
 
 // PLA-I93-5: the «antes» card no longer carries behaviours (they went with El mundo); what stays is the split by kind.
 test("I86-11: Te toca's read splits listo and siempre by kind and lists the projects", async () => {
+  // PLA-303: with «Aprobar sola» on a green delivery goes in by itself and is no card; off, it waits for the owner.
+  await raw.query(`update projects set settings = settings - 'auto_accept' where slug = 'micasa'`);
   const plain = await delivery("Ordenar la agenda por hora");
   const read = await get("/api/screen");
   assert.ok(read.cards.some((c: Json) => c.kind === "listo" && c.key === plain));
@@ -253,7 +255,8 @@ test("I86-11: Borrar needs the thing's name and the code the screen shows, then 
   const ok = await post(`/api/screen/delete/${card.id}`, { name: "borrar cuentas VIEJAS", code: deleteCode(card.id).toLowerCase() });
   assert.equal(ok.status, 200, await ok.clone().text());
   assert.equal(merges.length, 1);
-  // A delivery that deletes nothing is not reached through this route.
+  // A delivery that deletes nothing is not reached through this route. PLA-303: with «Aprobar sola» off, so it is a card.
+  await raw.query(`update projects set settings = settings - 'auto_accept' where slug = 'micasa'`);
   const plain = await delivery("Ordenar la agenda por hora");
   const other = (await get("/api/screen")).cards.find((c: Json) => c.key === plain);
   assert.equal((await post(`/api/screen/delete/${other.id}`, { name: "Ordenar la agenda por hora", code: deleteCode(other.id) })).status, 404);
