@@ -6,6 +6,7 @@ import path from "node:path";
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { projects } from "../db/schema.js";
+import { forgetAppSecrets } from "../mcp/app-secrets.js";
 import { webCtx, writeTx } from "../mcp/tx.js";
 import { isPlaniaOwn, TEST_ENV_NAME, testEnvNames } from "../runner/run-env.js";
 import { checkoutEnv, shellExec } from "../captures/run.js";
@@ -192,6 +193,8 @@ export async function ponerLlave(db: Db, slug: string, name: unknown, value: unk
       throw new MaquinaError("COMMAND_FAILED", W.writeFailed(file));
     }
   }
+  // PLA-298: agents' words are checked against the app's keys: read the new value on the next check.
+  forgetAppSecrets();
   // PLA-I72-4: a copy reads its env file at start (copied from the app's): the ones on now need a restart.
   const { copiasRead } = await import("./copias.js");
   const on = (await copiasRead(db, slug, false)).copias.filter((c) => c.managed && ["live", "capturing", "starting"].includes(c.phase)).map((c) => ({ id: c.id, title: c.title }));

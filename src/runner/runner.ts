@@ -8,11 +8,11 @@ import { workPatternOf } from "../camino/store.js";
 import { FRAMES_ONLY, canvasesRoot } from "../pedidos/frames.js";
 import { isLargeStep, resolveMotor, turnsFor } from "./motor.js";
 import { execFile } from "node:child_process";
-import { projectEnvNames, testEnvOf } from "./run-env.js";
+import { projectEnvNames, testEnvNames, testEnvOf } from "./run-env.js";
 import { ENV_FILES, parseEnv } from "../maquinas/env.js";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { resolveClaudeBin } from "../lib/claude-bin.js";
@@ -49,7 +49,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, denySettings, personalRulesFor, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
@@ -1746,7 +1746,11 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       : null;
   // PLA-I87-6: no reading the owner's personal folders, unless the project's repo or the run's copy lives in one.
   const personal = personalRulesFor(place ? place.home : home(env), place ? [cwd, root] : [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
-  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny], personal), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
+  // PLA-298: a build Llaves handed app keys may not print them (src/runner/deny.ts buildKeyRules). Same gate as the
+  // build's test variables below.
+  const handed = role === "taller" && run.lane === "work" && !trial && !readOnly && !self && !place ? testEnvNames(project.settings) : [];
+  const keyRules = handed.length ? buildKeyRules(handed, buildKeyDirs(project)).map((r) => r.rule) : [];
+  writeFileSync(settingsPath, JSON.stringify({ ...denySettings([...laneRules, ...liveRules, ...(wall?.deny ?? []), ...connDeny, ...keyRules], personal), ...(hooks ? { hooks } : {}), ...(wall ? { sandbox: wall.sandbox } : {}) }), { mode: 0o600 });
   if (sealedKind) {
     await db
       .insert(events)
@@ -2012,6 +2016,41 @@ function appValuesOf(project: Project): Map<string, string> {
   }
 }
 
+// PLA-298: the folders that hold the app's env file (the repo and the start copy), for buildKeyRules.
+function buildKeyDirs(project: Project): string[] {
+  try {
+    const { dirs } = appEnvOf(project);
+    return [dirs.repo, dirs.prueba].filter((d): d is string => !!d);
+  } catch {
+    return [];
+  }
+}
+
+// PLA-298: rewrite a finished run's log with every known value hidden. Atomic, mode 0600; a log it cannot read or
+// write is left as it is (the run's record does not depend on it). True when something was hidden.
+export function scrubRunLog(logPath: string, known: string[]): boolean {
+  if (!known.length) return false;
+  // JSON escapes some characters; a value is hidden in the form it was written in, raw and JSON-escaped.
+  const forms = [...new Set(known.flatMap((v) => [v, JSON.stringify(v).slice(1, -1)]))];
+  let hid = false;
+  // The stream log and the wrapper's exit file (it may carry the last output lines).
+  for (const file of [logPath, exitPathOf(logPath)]) {
+    try {
+      if (!existsSync(file)) continue;
+      const text = readFileSync(file, "utf8");
+      const clean = scrubText(text, forms);
+      if (clean === text) continue;
+      const tmp = `${file}.plania-${process.pid}-${Date.now()}`;
+      writeFileSync(tmp, clean, { mode: 0o600 });
+      renameSync(tmp, file);
+      hid = true;
+    } catch {
+      // unreadable or unwritable: left as it is
+    }
+  }
+  return hid;
+}
+
 // PLA-I82-25: the project's test variables for a build in cwd (src/runner/run-env.ts testEnvOf), from the app's env as
 // Plania keeps it; names the worktree's own env files set are left out. Nothing is written into the checkout.
 export function buildTestEnv(project: Project, cwd: string, app: Map<string, string> = appValuesOf(project)): Record<string, string> {
@@ -2083,6 +2122,12 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
       .catch(() => undefined);
   }
   reader.end();
+  // PLA-298: the run's log on this machine keeps no secret value: the app's keys (a build may have been handed some)
+  // and Plania's own are replaced with «(oculto)» once the run is over, before anything reads the log again.
+  {
+    const logPath = run.logPath ?? (await db.select({ p: agentRuns.logPath }).from(agentRuns).where(eq(agentRuns.id, run.id)).catch(() => []))[0]?.p ?? null;
+    if (logPath) scrubRunLog(logPath, knownSecrets(deps.env ?? process.env, appValuesOf(project)));
+  }
   const result = reader.result;
   const endedAt = new Date();
   let status: "ok" | "fail" | "stopped";
