@@ -8,6 +8,7 @@ import { and, desc, inArray, notInArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { events, type Actor, type Task } from "../db/schema.js";
 import { isOwnerAgent } from "../owner.js";
+import { ST } from "../state/status.js";
 import { defineWords, say } from "../words.js";
 import { whoOf } from "./company-pedido.js";
 
@@ -149,20 +150,20 @@ export function lineOf(e: LineIn): LineOut {
     case "task.status": {
       const from = str(p.from);
       const to = str(p.to);
-      if (e.isInit) return to === "Done" ? out(w.published(s)) : null;
-      if (to === "In progress") return out(w.started(s));
-      if (to === "In review") return out(w.delivered(s, prTail), false, pr);
-      if (from === "In review" && (to === "Ready" || to === "Backlog")) {
+      if (e.isInit) return to === ST.done ? out(w.published(s)) : null;
+      if (to === ST.inProgress) return out(w.started(s));
+      if (to === ST.inReview) return out(w.delivered(s, prTail), false, pr);
+      if (from === ST.inReview && (to === ST.ready || to === ST.backlog)) {
         if (e.owner) return out(w.youChanges(s));
         const why = plainWhy(str(p.note ?? p.reason));
         return out(why ? w.sentBackWhy(s, why) : w.sentBack(s));
       }
-      if (to === "Merged" || to === "Done") return e.owner ? out(w.youAccepted(s)) : out(w.accepted(s), true);
-      if (to === "Released") return out(w.published(s));
-      if (to === "Needs owner") return out(w.waitsYou(s));
-      if (to === "Blocked") return out(w.blocked(s));
-      if (to === "Won't do") return out(w.dropped(s));
-      if (to === "Ready") return out(w.ready(s), true);
+      if (to === ST.merged || to === ST.done) return e.owner ? out(w.youAccepted(s)) : out(w.accepted(s), true);
+      if (to === ST.released) return out(w.published(s));
+      if (to === ST.needsOwner) return out(w.waitsYou(s));
+      if (to === ST.blocked) return out(w.blocked(s));
+      if (to === ST.wontDo) return out(w.dropped(s));
+      if (to === ST.ready) return out(w.ready(s), true);
       return out(w.moved(s), true);
     }
     case "pr.opened":
