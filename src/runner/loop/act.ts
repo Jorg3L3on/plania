@@ -34,7 +34,7 @@ import { emitDomainEvent } from "../../store/domain-events.js";
 import { buildReason } from "../../api/company-pedido.js";
 import { enqueueWake, eventWakesEnabled } from "../events.js";
 import { STAGE_REASON, type IdeaStage } from "../stages.js";
-import { CRASH_STOPS, desired, diff, loopMode, workKeyOfWant, type LoopMode, type LoopState, type RuleId, type Want } from "./model.js";
+import { CRASH_STOPS, PLAN_UNREACHABLE, desired, diff, loopMode, workKeyOfWant, type LoopMode, type LoopState, type RuleId, type Want } from "./model.js";
 import { shadowPass } from "./shadow.js";
 import { loadLoopState } from "./state.js";
 
@@ -108,18 +108,20 @@ export function reasonOf(want: Want, state: LoopState): string {
 }
 
 // The slot's runs that crashed (or never reached the plan server) since the want began.
-const crashesOf = (state: LoopState, want: Want): number => {
+const crashesOf = (state: LoopState, want: Want, stops: ReadonlySet<string> = CRASH_STOPS): number => {
   const wk = workKeyOfWant(want.taskKey);
-  return state.runs.filter((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since && r.status === "fail" && CRASH_STOPS.has(r.stopReason ?? "")).length;
+  return state.runs.filter((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since && r.status === "fail" && stops.has(r.stopReason ?? "")).length;
 };
 // The slot's runs crashed CRASH_RETRIES times since the want began.
 const crashedOut = (state: LoopState, want: Want): boolean => crashesOf(state, want) >= CRASH_RETRIES;
 
-// PLA-301: a retry after a crash waits CRASH_BACKOFF_MS, doubled for each crash before it, so a run lost to a server
-// restart starts again once the server is back instead of failing the same way at once.
+// PLA-301: a retry after a run that could not reach the plan server waits CRASH_BACKOFF_MS, doubled for each such
+// run before it, so it starts again once the server answers instead of failing the same way at once. Other crashes
+// (an orphan left by a restart: the server is back by then) retry at once, as before (PLA-52 canary).
 export const CRASH_BACKOFF_MS = 60_000;
+const BACKOFF_STOPS: ReadonlySet<string> = new Set([PLAN_UNREACHABLE]);
 export function retryNotBefore(state: LoopState, want: Want, now: number): number | undefined {
-  const n = crashesOf(state, want);
+  const n = crashesOf(state, want, BACKOFF_STOPS);
   if (n === 0) return want.notBefore;
   return Math.max(want.notBefore ?? 0, now + CRASH_BACKOFF_MS * 2 ** (n - 1));
 }

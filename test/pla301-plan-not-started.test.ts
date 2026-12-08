@@ -197,6 +197,14 @@ test("check 7: a run whose plan server never came up is a lost wake: the loop qu
   assert.ok(q, "queued again");
   const nb = (await raw.query(`select not_before from agent_runs where id = $1`, [q!.runId])).rows[0].not_before as Date | null;
   assert.ok(nb && nb.getTime() >= before + CRASH_BACKOFF_MS - 5_000, "after a pause");
+  // A run orphaned by a restart retries at once: the server is back by then (PLA-52 canary).
+  await raw.query(`delete from agent_runs`);
+  await run(step1, "fail", { stop: "orphaned", ago: 3 });
+  const p2 = await loopPass(db, new Date(), { env: ON, source: "test" });
+  const q2 = p2.queued.find((x) => x.taskKey === step1);
+  assert.ok(q2, "queued again after an orphan");
+  const nb2 = (await raw.query(`select not_before from agent_runs where id = $1`, [q2!.runId])).rows[0].not_before as Date | null;
+  assert.ok(!nb2 || nb2.getTime() <= Date.now() + 5_000, "no pause after an orphan");
   // An ok run that did reach the plan server is the worker's turn, as before.
   await raw.query(`delete from agent_runs`);
   await run(step1, "ok", { ago: 3 });
