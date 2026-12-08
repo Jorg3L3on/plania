@@ -930,6 +930,8 @@ a.cor-prrow:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-pl-log li > .cor-key { width: 90px; flex: none; }
 .cor-scrollbox { max-height: 240px; overflow-y: auto; }
 .cor-pl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding-top: 10px; border-top: 1px solid var(--cor-line); }
+/* PLA-I93-6: a link inside a line of text is told apart by more than colour (axe link-in-text-block). */
+.cor-pl-foot .cor-text .cor-btn.link { text-decoration: underline; text-underline-offset: 3px; }
 .cor-owner { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: 1 1 420px; }
 .cor-owner form { flex-basis: 100%; }
 

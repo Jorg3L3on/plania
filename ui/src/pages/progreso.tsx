@@ -62,6 +62,7 @@ export const ProgresoPage = () => {
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-start lg:gap-10">
       <div className="mx-auto flex w-full max-w-[440px] flex-col gap-3.5 lg:mx-0">
+        <h1 className="sr-only">{w.pageTitle}</h1>
         <RangeSwitch range={range} onChange={handleRange} />
         {summary.isPending && <RecapSkeleton />}
         {summary.isError && (
