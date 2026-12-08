@@ -1,0 +1,205 @@
+// PLA-I94-1 (PLA-IDEA44, canvas pass 2): the initiative ficha's rail, as data. The stops from the idea to the plan,
+// «Dijiste Constrúyelo», the steps being built and Publicado, each with the icon of its state (done, accepted, waits
+// for you, being built, to do), its time and who; the order of the pages for the previous/next arrows; and the
+// sentence in the ficha's head. Pure, tested without a browser (test/i94-ficha-riel.test.ts).
+import type { EtapaId, IdeaBuiltStep, IdeaDetail, PedidoStop } from "./api.js";
+import { duracion } from "./cronometro.js";
+import { seatName } from "./corriente.js";
+import { words } from "./i18n.js";
+import { FICHA_RIEL_WORDS } from "./ficha-riel-words.js";
+import { historyOf } from "./ficha-historial.js";
+
+const w = () => words(FICHA_RIEL_WORDS);
+
+export const RIEL_STOPS: PedidoStop[] = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"];
+/** done: a stop of the idea delivered; ok: a step accepted; you: waits for the owner; live: someone works it. */
+export type RielIcon = "done" | "ok" | "you" | "live" | "todo";
+/** How the line under an icon goes down to the next one: solid for what is behind, dashed for what is ahead. */
+export type RielLine = "solid" | "dash" | "none";
+/** A page of the ficha: resumen, a stop of the idea, construccion, paso:<key>, publicado, historial, docs. */
+export type PageId = "resumen" | PedidoStop | "construccion" | `paso:${string}` | "publicado" | "historial" | "docs";
+
+export type RielItem = { id: PageId; name: string; meta: string | null; icon: RielIcon; line: RielLine; time: string | null; tip: string; tone: RielIcon };
+export type RielStep = RielItem & { key: string; n: number; full: string; pr: number | null };
+export type Riel = {
+  toca: number;
+  /** The idea's stops, or none when the initiative never was an idea (PLA-63). */
+  camino: RielItem[];
+  caminoTime: string | null;
+  construyelo: string | null;
+  steps: RielStep[];
+  done: number;
+  total: number;
+  publicado: RielItem;
+  historial: number;
+  docs: number;
+  order: PageId[];
+};
+
+const isPaso = (id: string): id is `paso:${string}` => id.startsWith("paso:");
+export const pasoKey = (id: PageId): string | null => (isPaso(id) ? id.slice(5) : null);
+
+const OK: EtapaId[] = ["integrado", "publicado", "hecho"];
+const LIVE: EtapaId[] = ["construyendo", "devuelto", "en_qa", "en_revision"];
+const DONE_STATUS = ["Done", "Merged", "Released"];
+const LIVE_STATUS = ["In progress", "In review"];
+
+/** The icon of a step, from its stage (and its status when an older server sends no stage). */
+export function stepIcon(s: Pick<IdeaBuiltStep, "etapa" | "status">): RielIcon {
+  if (s.etapa === "te_toca") return "you";
+  if (s.etapa ? OK.includes(s.etapa) : DONE_STATUS.includes(s.status)) return "ok";
+  if (s.etapa ? LIVE.includes(s.etapa) : LIVE_STATUS.includes(s.status)) return "live";
+  return "todo";
+}
+
+/** The line under a step's name. */
+export function stepMeta(s: Pick<IdeaBuiltStep, "etapa" | "status" | "pr">): string {
+  const x = w().step;
+  const pr = s.pr ? ` · ${w().pr(s.pr.number)}` : "";
+  switch (s.etapa) {
+    case "te_toca":
+      return `${x.you}${pr}`;
+    case "publicado":
+      return x.published;
+    case "integrado":
+    case "hecho":
+      return x.ok;
+    case "en_qa":
+    case "en_revision":
+      return x.qa;
+    case "devuelto":
+      return x.back;
+    case "construyendo":
+      return x.live;
+    case "bloqueado":
+    case "pospuesto":
+    case "en_espera":
+    case "sin_dueno":
+      return x.stopped;
+    default:
+      return stepIcon(s) === "ok" ? x.ok : stepIcon(s) === "live" ? x.live : x.todo;
+  }
+}
+
+/** A short name for a step: its title without the initiative's own words in front, kept whole (CSS cuts it). */
+export const stepName = (title: string) => title.replace(/\s+/g, " ").trim();
+
+const who = (by: string | null) => (!by ? "" : by === "owner" ? w().you : seatName(by));
+
+type Fmt = (iso: string) => string;
+
+/** The rail of an initiative's ficha. fmt writes a time (HH:MM, or a day and a time when it is not today). */
+export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" | "state" | "stop">, fmt: Fmt): Riel {
+  const t = w();
+  const b = d.built ?? null;
+  const alone = !d.stops.some((s) => s.delivered);
+  const order: PageId[] = ["resumen"];
+
+  // The idea's stops. Built, they are history; not built yet, the stop it is at waits for someone.
+  const ordered = [...(d.trail ?? [])].reverse().find((x) => x.kind === "construir")?.at ?? null;
+  // Built, «Lista» is his yes: done at the time he said «Constrúyelo», even when no delivery is on record for it.
+  const shown = (alone ? [] : d.stops).map((s) => (b && s.stop === "lista" && !s.delivered ? { ...s, delivered: true, by: "owner", at: ordered ?? s.at } : s));
+  const camino: RielItem[] = shown.map((s, i) => {
+    const name = t.stops[s.stop];
+    const here = !b && s.state === "here" && !s.delivered;
+    const waitsYou = !b && s.state === "here" && (d.state === "espera" || (s.stop === "lista" && d.state === "quieta"));
+    const icon: RielIcon = s.delivered && !waitsYou ? "done" : waitsYou ? "you" : here ? "live" : "todo";
+    const by = who(s.by) || "—";
+    const at = s.at ? fmt(s.at) : null;
+    const next = shown[i + 1];
+    const line: RielLine = !next ? "none" : icon === "done" && next.delivered ? "solid" : "dash";
+    return { id: s.stop, name, meta: null, icon, tone: icon, line, time: s.delivered && at ? at : null, tip: s.delivered && at ? t.deliveredBy(name, by, at) : name };
+  });
+  for (const c of camino) order.push(c.id);
+  const first = d.stops.find((s) => s.stop === "buzon")?.at ?? null;
+  const caminoMs = b?.tiempo?.before_ms ?? (first && ordered ? Date.parse(ordered) - Date.parse(first) : null);
+  // Under a minute is noise from records written together (a seeded or imported idea): no time rather than «0 s».
+  const caminoTime = camino.length && caminoMs !== null && caminoMs >= 60_000 ? duracion(caminoMs) : null;
+
+  // The steps.
+  const raw = b?.steps ?? [];
+  const crono = new Map((b?.tiempo?.steps ?? []).map((c) => [c.key, c]));
+  const icons = raw.map(stepIcon);
+  const steps: RielStep[] = raw.map((s, i) => {
+    const icon = icons[i]!;
+    const next = icons[i + 1];
+    const line: RielLine = next === undefined ? "dash" : icon === "ok" && next !== "todo" ? "solid" : "dash";
+    const c = crono.get(s.key);
+    const time = icon === "ok" && c?.end ? fmt(c.end) : null;
+    const meta = stepMeta(s);
+    return { id: `paso:${s.key}`, key: s.key, n: i + 1, name: stepName(s.title), full: s.title, meta, icon, tone: icon, line, time, tip: `${i + 1} · ${s.title} · ${meta}`, pr: s.pr?.number ?? null };
+  });
+  if (b || camino.length) order.push("construccion");
+  for (const s of steps) order.push(s.id);
+
+  // Publicado.
+  const pubIcon: RielIcon = b?.published_at ? "ok" : b?.deploy?.state === "error" ? "you" : "todo";
+  const publicado: RielItem = {
+    id: "publicado",
+    name: t.publicado,
+    meta: b?.published_at ? t.pubAt(fmt(b.published_at)) : b?.deploy?.state === "error" ? t.pubFailed : t.pubNot,
+    icon: pubIcon,
+    tone: pubIcon,
+    line: "none",
+    time: null,
+    tip: b?.published_at ? t.pubAt(fmt(b.published_at)) : t.pubTip,
+  };
+  order.push("publicado", "historial", "docs");
+
+  const done = steps.filter((s) => s.icon === "ok").length;
+  const toca = steps.filter((s) => s.icon === "you").length + camino.filter((c) => c.icon === "you").length + (pubIcon === "you" ? 1 : 0);
+  return {
+    toca,
+    camino,
+    caminoTime,
+    construyelo: ordered ? fmt(ordered) : null,
+    steps,
+    done,
+    total: b?.total ?? steps.length,
+    publicado,
+    // PLA-I94-5: the same rows Historial lists (the idea's trail and the initiative's activity, machines included).
+    historial: historyOf(d).length,
+    docs: d.stops.filter((s) => s.doc).length,
+    order,
+  };
+}
+
+/** The pages before and after one, for the arrows in a page's head (none past either end). */
+export function neighbours(order: PageId[], at: PageId): { prev: PageId | null; next: PageId | null } {
+  const i = order.indexOf(at);
+  if (i < 0) return { prev: null, next: null };
+  return { prev: order[i - 1] ?? null, next: order[i + 1] ?? null };
+}
+
+/** The page the ficha opens on: Resumen, always (PLA-IDEA44: «Resumen es la primera pestaña»). */
+export const firstPage = (): PageId => "resumen";
+
+export type HeadState = { tone: "you" | "live" | "ok" | "bad" | "calm"; text: string };
+/** The chip in the ficha's head: what holds the initiative now. */
+export function headOf(r: Pick<Riel, "steps" | "done" | "total" | "publicado">): HeadState {
+  const h = w().head;
+  const m = r.total || r.steps.length;
+  const you = r.steps.find((s) => s.icon === "you");
+  if (you) return { tone: "you", text: h.you(you.n, m) };
+  if (r.publicado.icon === "you") return { tone: "bad", text: h.failed };
+  if (r.publicado.icon === "ok") return { tone: "ok", text: h.published };
+  const live = r.steps.find((s) => s.icon === "live");
+  if (live) return { tone: "live", text: h.live(live.n, m) };
+  if (r.done > 0) return { tone: "calm", text: h.waiting(r.done, m) };
+  return { tone: "calm", text: h.planning };
+}
+
+/** Who worked on it, in order of first appearance: the idea's stops, then Taller once there are steps. */
+export function crewOf(d: Pick<IdeaDetail, "stops" | "built">): { role: string; name: string; ini: string }[] {
+  const seen = new Set<string>();
+  const out: { role: string; name: string; ini: string }[] = [];
+  const add = (role: string) => {
+    if (!role || role === "owner" || seen.has(role)) return;
+    seen.add(role);
+    const name = seatName(role);
+    out.push({ role, name, ini: name === "PO" ? "PO" : name.slice(0, 1).toUpperCase() });
+  };
+  for (const s of d.stops) if (s.delivered && s.by) add(s.by);
+  if (d.built?.steps.length) add("taller");
+  return out;
+}

@@ -1,0 +1,171 @@
+// PLA-I94-5 (PLA-IDEA44, canvas pass 2): a step's page inside the initiative ficha, its Docs page and the address an
+// old step link lands on, as data. The step: its place («Paso 2 de 4 · PR #306 · abierto · 50 min»), what makes it
+// done and how to try it (the plan's step, else the ticket's checks), where its time went, its Probador photos as a
+// numbered list with Antes / Después, and, when it has none, why and how it was verified. Pure, tested without a
+// browser (test/i94-paso.test.ts).
+import type { Decision, IdeaDetail, IdeaPlanStep, ParVista, ProbadorRead, ProjectTicket } from "./api.js";
+import { barsOf, duracion, type CronoBar } from "./cronometro.js";
+import { seatName } from "./corriente.js";
+import { words } from "./i18n.js";
+import { FICHA_PASO_WORDS } from "./ficha-paso-words.js";
+import { FICHA_RIEL_WORDS } from "./ficha-riel-words.js";
+import type { PageId, Riel, RielIcon, RielStep } from "./ficha-riel.js";
+
+const w = () => words(FICHA_PASO_WORDS);
+
+export type ListoItem = { text: string; done: boolean | null };
+export type PasoView = {
+  key: string;
+  n: number;
+  total: number;
+  title: string;
+  icon: RielIcon;
+  eye: string;
+  chip: { tone: RielIcon; text: string };
+  pr: { number: number; url: string; state: string } | null;
+  /** Waits on the owner: the page shows Aceptar / Pedir cambios / Preguntar. */
+  waits: boolean;
+  listo: ListoItem[];
+  probar: string | null;
+  time: string | null;
+  bars: CronoBar[];
+  evidence: { kind: string; cite: string }[];
+};
+
+/** The plan's step for a step of the initiative: by its phase, else by its place. */
+export function planStepOf(d: Pick<IdeaDetail, "plan">, phase: number | null, n: number): IdeaPlanStep | null {
+  const steps = d.plan?.steps ?? [];
+  return (phase && steps[phase - 1]) || steps[n - 1] || null;
+}
+
+/** The step's page, or null when the key is not a step of this initiative. checks: the ticket's own, once read. */
+export function pasoOf(d: Pick<IdeaDetail, "built" | "plan">, riel: Pick<Riel, "steps" | "total">, key: string, checks: { text: string; done: boolean; waived?: unknown }[] | null = null): PasoView | null {
+  const s: RielStep | undefined = riel.steps.find((x) => x.key === key);
+  const b = d.built?.steps.find((x) => x.key === key);
+  if (!s || !b) return null;
+  const r = words(FICHA_RIEL_WORDS);
+  const plan = planStepOf(d, b.phase, s.n);
+  const c = d.built?.tiempo?.steps.find((x) => x.key === key) ?? null;
+  const time = c?.start ? duracion(c.ms) : null;
+  const pr = b.pr;
+  const eye = [r.eyebrow.paso(s.n, riel.total), pr ? r.pr(pr.number) : null, pr ? (w().prState[pr.state] ?? null) : null, time].filter(Boolean).join(" · ");
+  const listo: ListoItem[] = plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : (checks ?? []).map((k) => ({ text: k.text, done: k.done || !!k.waived }));
+  return {
+    key,
+    n: s.n,
+    total: riel.total,
+    title: s.full,
+    icon: s.icon,
+    eye,
+    chip: { tone: s.icon, text: (s.meta ?? "").split(" · ")[0] ?? "" },
+    pr,
+    waits: s.icon === "you",
+    listo,
+    probar: plan?.try_it?.trim() || null,
+    time,
+    bars: c ? barsOf(c.totals) : [],
+    evidence: (d.built?.evidence ?? []).filter((e) => e.key === key).map((e) => ({ kind: e.kind, cite: e.cite })),
+  };
+}
+
+// ---- photos
+
+export type Lado = "antes" | "despues";
+export type Foto = { n: number; key: string; label: string; path: string; antes: string | null; despues: string | null; nueva: boolean; kind: ParVista["kind"] };
+
+/** The step's photos (the desktop stills), one per screen it touched, numbered from 1. */
+export function fotosOf(r: Pick<ProbadorRead, "vistas"> | null | undefined): Foto[] {
+  return (r?.vistas ?? [])
+    .filter((v) => v.desktop.despues.still || v.desktop.antes.still)
+    .map((v, i) => ({
+      n: i + 1,
+      key: v.key,
+      label: v.label,
+      path: v.path,
+      antes: v.desktop.antes.still?.image_url ?? null,
+      despues: v.desktop.despues.still?.image_url ?? null,
+      nueva: v.kind === "nueva" || v.kind === "sin_antes" || !v.desktop.antes.still,
+      kind: v.kind,
+    }));
+}
+
+/** What the large photo shows on one side: the still, or why there is none. */
+export function shownOf(f: Foto | null, lado: Lado): { src: string | null; empty: string | null } {
+  if (!f) return { src: null, empty: null };
+  if (lado === "antes") return f.antes ? { src: f.antes, empty: null } : { src: null, empty: f.nueva ? w().noExistia : w().noAntes };
+  return f.despues ? { src: f.despues, empty: null } : { src: null, empty: w().noDespues };
+}
+
+/** The photo a page opens at: the asked one (props.hint.foto, from 0) when it exists, else the first. */
+export const fotoAt = (fotos: Foto[], asked: number | undefined): number => (asked !== undefined && asked >= 0 && asked < fotos.length ? asked : 0);
+
+/** Why a step shows no photos, and how it was verified, in two short lines. */
+export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas"> | null | undefined, p: Pick<PasoView, "icon" | "evidence">, opts: { error?: boolean } = {}): { why: string; how: string | null } {
+  const x = w().why;
+  if (opts.error) return { why: x.readError, how: null };
+  if (r?.state?.state === "tomando") return { why: x.taking, how: null };
+  if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: null };
+  const delivered = p.icon === "you" || p.icon === "ok";
+  if (!delivered && !p.evidence.length) return { why: x.notYet, how: null };
+  const cite = p.evidence.find((e) => e.cite.trim())?.cite.trim() ?? null;
+  return { why: x.noScreen, how: cite ? x.verifiedWith(plain(cite)) : delivered ? x.verifiedTests : x.noEvidence };
+}
+/** A server's line on screen: no ticket keys, branches or the word for the test copy's box. */
+const plain = (s: string) =>
+  s
+    .replace(/\bsandbox\b/gi, "copia de prueba")
+    .replace(/\b[A-Z]{2,}-(?:I|IDEA)?\d+(?:-\d+)?\b/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+// ---- the owner's turn
+
+export type Turno = { d: Decision; state: "open" | "accepted" | "changes" };
+const about = (d: Decision, key: string) => d.ref === key || (d.links ?? []).some((l) => l.kind === "ticket" && l.ref === key);
+/** The step's delivery and where it stands. Pass acts.decisions.withActed(decisions): an answer just given keeps the
+ *  decision (with its state) until the next read, instead of the page losing it the moment it is accepted. */
+export function turnoOf(key: string, decisions: Decision[]): Turno | null {
+  const open = decisions.find((d) => d.state === null && about(d, key) && d.actions.some((a) => a === "fusionar" || a === "aceptar"));
+  if (open) return { d: open, state: "open" };
+  const done = decisions.filter((d) => d.state && about(d, key) && ["aceptar", "fusionar", "cambios"].includes(d.state.action)).sort((a, b) => (b.state!.at > a.state!.at ? 1 : -1))[0];
+  if (!done) return null;
+  return { d: done, state: done.state!.action === "cambios" ? "changes" : "accepted" };
+}
+
+// ---- old step links
+
+/** The address parameter that opens the ficha at one of its pages (`parte=paso:<key>`). */
+export const PARTE = "parte";
+const PAGE_RE = /^(resumen|buzon|entendido|investigacion|diseno|plan|lista|construccion|publicado|historial|docs|paso:[A-Za-z0-9_-]+)$/;
+/** The page an address asks the ficha to open at, or null. */
+export function pageFromSearch(search: string): PageId | null {
+  const v = new URLSearchParams(search).get(PARTE)?.trim() ?? "";
+  return PAGE_RE.test(v) ? (v as PageId) : null;
+}
+
+/** The initiative a step belongs to, from the board (null: a loose ticket, or not on the board). */
+export function pasoParent(k: string, tablero: { initiatives: { key: string; tickets: Pick<ProjectTicket, "key">[] }[] } | null | undefined): string | null {
+  return tablero?.initiatives.find((i) => i.tickets.some((t) => t.key === k))?.key ?? null;
+}
+
+// ---- Docs
+
+export type DocRow = { id: string; title: string; who: string; version: number | null; at: string | null; stop: string | null };
+/** Every doc of the initiative: the stops' (with their version), then any other the trail names, oldest first. */
+export function docsOf(d: Pick<IdeaDetail, "stops" | "trail">): DocRow[] {
+  const r = words(FICHA_RIEL_WORDS);
+  const out: DocRow[] = [];
+  const seen = new Set<string>();
+  for (const s of d.stops) {
+    if (!s.doc || seen.has(s.doc.id)) continue;
+    seen.add(s.doc.id);
+    out.push({ id: s.doc.id, title: s.doc.title, who: whoOf(s.by), version: s.doc.version, at: s.at, stop: r.stops[s.stop] });
+  }
+  for (const t of d.trail ?? []) {
+    if (t.kind !== "doc" || !t.doc || seen.has(t.doc.id)) continue;
+    seen.add(t.doc.id);
+    out.push({ id: t.doc.id, title: t.doc.title, who: whoOf(t.who), version: null, at: t.at, stop: null });
+  }
+  return out;
+}
+const whoOf = (by: string | null) => (!by ? "" : by === "owner" ? words(FICHA_RIEL_WORDS).you : seatName(by));

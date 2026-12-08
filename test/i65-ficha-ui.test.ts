@@ -134,13 +134,15 @@ import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const fichaMod = await load("components/corriente/ficha.tsx");
 const h = React.createElement;
-const acts = new Proxy({ busy: null, decisions: { busy: null, decide: () => undefined } } as Json, { get: (t, k: string) => (k in t ? t[k] : () => undefined) });
+const acts = new Proxy({ busy: null, decisions: { busy: null, decide: () => undefined, withActed: (x: Json[]) => x, errors: {} } } as Json, { get: (t, k: string) => (k in t ? t[k] : () => undefined) });
 const proj: Json = { slug: "mianovia", title: "Mianovia", team: [], orders: [], next_first: null, tablero: { initiatives: [], loose: [], loose_done: 0 } };
 const links = { doc: (id: string) => `/doc/${id}`, paso: (k: string) => `/paso/${k}`, entrega: (d: Json) => `/e/${d.id}`, pedir: "/pedir" };
-function ficha(d: Json) {
+function ficha(d: Json, parte?: string) {
   const qc = new QueryClient();
   qc.setQueryData(["idea", "mianovia", d.key], d);
-  return renderToStaticMarkup(h(QueryClientProvider, { client: qc }, h(MemoryRouter, null, h(fichaMod.Ficha, { p: proj, k: d.key, now: Date.parse("2026-11-17T22:00:00Z"), timeZone: "America/Mexico_City", acts, decisions: [], links, onClose: () => undefined }))));
+  // PLA-I94: an initiative opens on Resumen; ?parte= opens another page of it, as an old step link does.
+  const at = { initialEntries: [parte ? `/ceo?parte=${parte}` : "/ceo"] };
+  return renderToStaticMarkup(h(QueryClientProvider, { client: qc }, h(MemoryRouter, at, h(fichaMod.Ficha, { p: proj, k: d.key, now: Date.parse("2026-11-17T22:00:00Z"), timeZone: "America/Mexico_City", acts, decisions: [], links, onClose: () => undefined }))));
 }
 const stopRow = (stop: string, i: number, here: number, over: Json = {}) => ({ stop, state: i < here ? "done" : i === here ? "here" : "todo", by: i === 0 ? "owner" : "product-owner", at: "2026-11-17T21:00:00Z", delivered: i < here || (i === here && i < 5) || i === 0, doc: null, seen: true, answer: null, ...over });
 const detail = (stop: string, over: Json = {}): Json => {
@@ -235,11 +237,12 @@ test("I65-4: an initiative opens on Construcción with a channel per step; one w
   assert.match(out, /data-ficha="MIA-I1"/);
   assert.match(out, /data-sel="construccion"/);
   assert.match(out, />Iniciativa</);
-  assert.match(out, /nació de[\s\S]*MIA-IDEA5/);
-  assert.match(out, /data-rio-dam="open"/);
-  assert.match(out, /Te toca<\/span>[\s\S]*Recibo/);
-  assert.match(out, /El paso 2, «Recibo», espera que lo aceptes/);
-  assert.match(out, /href="\/paso\/MIA-I1-2"/);
+  // PLA-I94-1: the initiative opens in its own frame, on Resumen, with the idea it came from in its head.
+  assert.match(out, /fi-key-born">MIA-IDEA5/);
+  assert.match(out, /data-page="resumen"/);
+  // PLA-I94-2: Resumen's card says what waits for him, with the step's photos and its PR.
+  assert.match(out, /data-toca="you"[\s\S]*Te toca[\s\S]*Acepta el paso 2: Recibo\./);
+  assert.match(out, /Ver las fotos[\s\S]*PR #44/);
   assert.ok(primaries(out) <= 1);
   // The old stops still open their delivery.
   assert.match(out, /data-control="ficha-parada-diseno"/);
@@ -247,11 +250,13 @@ test("I65-4: an initiative opens on Construcción with a channel per step; one w
   assert.match(alone, /data-ficha="MIA-I3"/);
   // PLA-63: its idea stops are empty and quiet, as its row in the list draws them.
   assert.ok(!/Sin entrega/.test(alone));
-  assert.equal((alone.match(/class="cor-ficha-tab none"/g) ?? []).length, 6);
+  assert.ok(!/data-control="ficha-parada-buzon"/.test(alone), "no idea stops in the rail");
   const pub = ficha({ ...detail("lista"), promoted_to: "MIA-I2", built: { ...built, key: "MIA-I2", steps: steps.map((s) => ({ ...s, status: "Released", etapa: "publicado" })), published_at: "2026-11-17T21:00:00Z", evidence: [{ key: "MIA-I2-3", kind: "test", cite: "38 de 38", commit: "4c1e9a2abc", env: "prod", at: "x" }] } });
   assert.match(pub, /data-sel="publicado"/);
-  assert.match(pub, /38 de 38 · 4c1e9a2/);
-  assert.match(pub, /Pedir un ajuste/);
+  assert.match(pub, /data-toca="published"[\s\S]*Nada te espera[\s\S]*Publicada a las/);
+  assert.match(pub, /data-control="ficha-ajuste"[^>]*>Pedir un ajuste</);
+  // Its evidence is on Publicado.
+  assert.match(ficha({ ...detail("lista"), promoted_to: "MIA-I2", built: { ...built, key: "MIA-I2", steps: steps.map((s) => ({ ...s, status: "Released", etapa: "publicado" })), published_at: "2026-11-17T21:00:00Z", evidence: [] } }, "publicado"), /data-publicado="done"/);
 });
 
 test("I65-5, PLA-61: the old open panel, both copies of Journey and the retired Fila row are gone", () => {
@@ -281,27 +286,32 @@ test("PLA-63: an initiative that never was an idea is drawn born (no water befor
   assert.equal(geo.rioOf(at("lista", { kind: "idea", built })).born, false);
 });
 
-test("PLA-I74-8: a failed production build opens on Publicado with the host's log and a red bar with «Pedir arreglo»; building and checking say so; a fix asked links to it", () => {
+test("PLA-I74-8, PLA-I94: a failed production build says so on Resumen; Publicado has the host's log and a red bar with «Pedir arreglo»; building and checking say so; a fix asked links to it", () => {
   const steps = [{ key: "MIA-I4-1", title: "Lista", status: "Merged", phase: 1, etapa: "integrado", pr: { number: 51, state: "merged", url: "u" } }];
   const deploy = { state: "error", sha: "abcdef1", url: "https://vercel.com/o/p/dpl_1", probe_url: null, log: "Type error: Property 'precio' does not exist", at: "2026-11-17T21:00:00Z", fix_key: null };
   const built = { key: "MIA-I4", title: "Lista", status: "Active", version: 2, done: 1, total: 1, can_close: false, steps, prs: [{ number: 51, state: "merged", url: "u", key: "MIA-I4-1" }], published_at: null, evidence: [], deploy };
-  const out = ficha({ ...detail("lista"), promoted_to: "MIA-I4", built });
-  assert.match(out, /data-sel="publicado"/);
+  const d = { ...detail("lista"), promoted_to: "MIA-I4", built };
+  const resumen = ficha(d);
+  assert.match(resumen, /data-page="resumen"/);
+  assert.match(resumen, /data-toca="failed"[\s\S]*Falló la publicación|Falló la publicación[\s\S]*data-toca="failed"/);
+  assert.match(resumen, /data-control="resumen-publicado"/);
+  const out = ficha(d, "publicado");
+  assert.match(out, /data-page="publicado"/);
   assert.match(out, /data-deploy-log[\s\S]*Property &#x27;precio&#x27; does not exist/);
   assert.match(out, /data-ahora="bad"[\s\S]*Falló la publicación[\s\S]*El servicio no pudo construir la versión de producción/);
   assert.match(out, /data-control="ficha-pedir-arreglo"[^>]*>Pedir arreglo</);
   assert.match(out, /href="https:\/\/vercel.com\/o\/p\/dpl_1"/);
   assert.ok(!/espera publicarse/.test(out));
-  const asked = ficha({ ...detail("lista"), promoted_to: "MIA-I4", built: { ...built, deploy: { ...deploy, fix_key: "MIA-I4-2" } } });
+  const asked = ficha({ ...d, built: { ...built, deploy: { ...deploy, fix_key: "MIA-I4-2" } } }, "publicado");
   assert.match(asked, /Taller lo está arreglando[\s\S]*href="\/paso\/MIA-I4-2"[^>]*>Ver el arreglo/);
-  const checking = ficha({ ...detail("lista"), promoted_to: "MIA-I4", built: { ...built, deploy: { ...deploy, state: "checking", log: null } } });
-  assert.match(checking, /data-sel="construccion"/);
+  const checking = ficha({ ...d, built: { ...built, deploy: { ...deploy, state: "checking", log: null } } }, "publicado");
   assert.match(checking, /data-ahora="live"[\s\S]*Comprobando[\s\S]*falta que la dirección de producción conteste/);
-  assert.ok(!/En producción/.test(checking), "not in production before the live answer");
-  const building = ficha({ ...detail("lista"), promoted_to: "MIA-I4", built: { ...built, deploy: { ...deploy, state: "building", log: null } } });
+  assert.ok(!/data-deploy-log/.test(checking), "no log while checking");
+  const building = ficha({ ...d, built: { ...built, deploy: { ...deploy, state: "building", log: null } } }, "publicado");
   assert.match(building, /Publicando[\s\S]*construye la versión de producción/);
-  const live = ficha({ ...detail("lista"), promoted_to: "MIA-I4", built: { ...built, steps: steps.map((s) => ({ ...s, status: "Released" })), published_at: "2026-11-17T21:00:00Z", deploy: null } });
-  assert.match(live, /En producción · /);
+  const live = ficha({ ...d, built: { ...built, steps: steps.map((s) => ({ ...s, status: "Released" })), published_at: "2026-11-17T21:00:00Z", deploy: null } }, "publicado");
+  assert.ok(!/data-ahora=/.test(live), "no deploy bar once published");
+  assert.match(live, /data-publicado="done"/);
 });
 
 test("PLA-I88-4: a promoted idea's address says it became the initiative, with a way to its own docs; others as before", () => {
