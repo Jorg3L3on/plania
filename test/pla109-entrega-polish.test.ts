@@ -39,5 +39,6 @@ test("PLA-109 F-41: the header's three-letter names, without accents, switched b
 
 test("PLA-93: the ficha's «Te toca» opens a delivery instead of accepting it", async () => {
   const ficha = await src("components/corriente/ficha.tsx");
-  assert.match(ficha, /\{accept && !dl && \(/);
+  // PLA-296: also hidden while a question on the step waits (the bar names it instead).
+  assert.match(ficha, /\{accept && !dl && !asked && \(/);
 });

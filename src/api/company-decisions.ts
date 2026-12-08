@@ -746,6 +746,8 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       ref: key,
       detail: q.humanOnly ? say(DECISION_WORDS).onlyYou : null,
       ...NO_EVIDENCE,
+      // PLA-297: the whole question (title is its first 200 characters), so a card can show it all.
+      body: q.question,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
       ...(reel ? { reel } : {}),
     });

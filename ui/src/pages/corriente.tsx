@@ -21,6 +21,7 @@ import { Asistente } from "@/components/corriente/asistente";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
+import { AquiDecision, answerHref } from "@/components/corriente/aqui";
 import { PasoEnSuIniciativa } from "@/components/corriente/ficha-paso";
 import { PARTE } from "@/lib/ficha-paso";
 import { Equipo, EquipoNav, type EquipoLinks } from "@/components/corriente/equipo";
@@ -249,9 +250,11 @@ export const CorrientePage = () => {
     reason: (slug, href) => (href === "#te-toca" ? linkTo({ view: "tetoca" }) : href.startsWith("#") ? linkTo({ slug }) : href),
   };
   const pedirTo = (slug: string | null) => (isBuilt({ view: "pedir" }) ? hrefOf({ view: "pedir", extra: slug ? { p: slug } : {} }) : slug ? legacyHref({ slug }) : legacyHref({}));
-  const ahoraLinks = (slug: string): AhoraLinks => ({
+  // PLA-296: inside a project, a decision opens where it lives (lib/aqui.ts), never on the company's Te toca.
+  const ahoraLinks = (slug: string, tab?: Tab): AhoraLinks => ({
     entrega: (d) => linkTo({ slug, ver: { kind: "entrega", id: d.id } }),
-    tetoca: (d) => (isBuilt({ view: "tetoca" }) ? hrefOf({ view: "tetoca", extra: d ? { decision: d.id } : {} }) : d ? legacyHref({ slug, ver: { kind: "entrega", id: d.id } }) : legacyHref({ view: "tetoca" })),
+    // With no decision named, the Panel's own Te toca drawer.
+    tetoca: (d) => (d ? answerHref(slug, d, tab) : hrefOf({ slug, extra: { sel: "_toca" } })),
     paso: (key) => linkTo({ slug, ver: { kind: "paso", key } }),
     tablero: linkTo({ slug, tab: "todo" }),
     equipo: linkTo({ slug, tab: "equipo" }),
@@ -259,7 +262,8 @@ export const CorrientePage = () => {
     publicar: hojaHref("publicar", slug),
     pausar: hojaHref("pausar", slug),
     pagina: `/p/${encodeURIComponent(slug)}`,
-    hash: (href) => (href === "#te-toca" ? linkTo({ view: "tetoca" }) : href === "#publicar" ? hojaHref("publicar", slug) : linkTo({ slug })),
+    // PLA-296: «#te-toca» inside a project is the Panel's own Te toca (sel=_toca), not the company's.
+    hash: (href) => (href === "#te-toca" ? hrefOf({ slug, extra: { sel: "_toca" } }) : href === "#publicar" ? hojaHref("publicar", slug) : linkTo({ slug })),
   });
 
   // PLA-I71-1: Equipo's places, a seat selected on the chart, and its work on the list.
@@ -308,6 +312,8 @@ export const CorrientePage = () => {
             </Btn>
           </div>
         );
+      // PLA-296: a decision that is not a delivery (a question with no thing to open) is answered here, in the project.
+      if (d.kind !== "deliverable" && d.kind !== "pr") return <AquiDecision p={p} d={d} decisions={decisions} acts={acts} back={todoHref} tab={home} />;
       return <Entrega p={p} d={d} acts={acts} back={todoHref} />;
     }
     const boardLinks: BoardLinks = {
@@ -324,12 +330,18 @@ export const CorrientePage = () => {
       const c = cosasOf({ p, decisions, ficha: null, companyPaused: paused }).grupos.flatMap((g) => g.cosas).find((x) => x.key === key);
       return c?.palanca && CARRIED.has(c.palanca.kind) ? <Palanca p={p} c={c} primary={false} acts={acts} decisions={decisions} links={carriedLinks} onFijar={(x) => openHoja("meta", x.slug)} /> : null;
     };
+    // PLA-296: a decision by its id, answered where it lives inside this project.
+    const answerOf = (id: string, tab?: Tab) => {
+      if (!id) return hrefOf({ slug: p.slug, extra: { sel: "_toca" } });
+      const d = decisions.find((x) => x.id === id);
+      return d ? answerHref(p.slug, d, tab) : linkTo({ slug: p.slug, ...(tab ? { tab } : {}), ver: { kind: "entrega", id } });
+    };
     const carriedLinks: PalancaLinks = {
       entrega: (id) => linkTo({ slug: p.slug, ver: { kind: "entrega", id } }),
-      tetoca: (id) => hrefOf({ view: "tetoca", extra: { decision: id } }),
+      tetoca: (id) => answerOf(id, home),
       idea: (key) => linkTo({ slug: p.slug, ver: { kind: "idea", key } }),
       publicar: hojaHref("publicar", p.slug),
-      ahora: ahoraLinks(p.slug),
+      ahora: ahoraLinks(p.slug, home),
     };
     if (at.ver?.kind === "idea" || at.ver?.kind === "iniciativa") return <Idea p={p} k={at.ver.key} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={() => go({ slug: p.slug, tab: home })} extra={carried(at.ver.key)} />;
     // PLA-209: a step opens in the ficha's frame too; an initiative or an idea under this address opens in its own.
@@ -338,7 +350,9 @@ export const CorrientePage = () => {
       const close = () => go({ slug: p.slug, tab: home });
       // PLA-I94-5: a step of an initiative opens inside the initiative's ficha, at its page (parte=paso:<key>); a loose
       // ticket keeps this step ficha.
-      const inIni = (parent: string) => hrefOf({ slug: p.slug, tab: at.tab, ver: { kind: "iniciativa", key: parent }, extra: { [PARTE]: `paso:${k}` } });
+      // PLA-296: decision=<id> rides along, so the question opens on that page.
+      const asked = new URLSearchParams(location.search).get("decision");
+      const inIni = (parent: string) => hrefOf({ slug: p.slug, tab: at.tab, ver: { kind: "iniciativa", key: parent }, extra: { [PARTE]: `paso:${k}`, ...(asked ? { decision: asked } : {}) } });
       return (
         <PasoEnSuIniciativa p={p} k={k} to={inIni}>
           <PasoFicha p={p} k={k} now={now} acts={acts} decisions={decisions} links={boardLinks} onClose={close} other={() => <Idea p={p} k={k} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={close} extra={carried(k)} />} />
@@ -359,13 +373,13 @@ export const CorrientePage = () => {
               ? linkTo({ ...from, ver: { kind: "paso", key: c.key } })
               : c.tipo === "publicar"
                 ? hojaHref("publicar", p.slug)
-                : hrefOf({ view: "tetoca", extra: { decision: c.decisions[0] ?? "" } });
+                : answerOf(c.decisions[0] ?? "", ENTRY);
       const panelLinks: PalancaLinks = {
         entrega: (id) => linkTo({ ...from, ver: { kind: "entrega", id } }),
-        tetoca: (id) => hrefOf({ view: "tetoca", extra: { decision: id } }),
+        tetoca: (id) => answerOf(id, ENTRY),
         idea: (key) => linkTo({ ...from, ver: { kind: "idea", key } }),
         publicar: hojaHref("publicar", p.slug),
-        ahora: ahoraLinks(p.slug),
+        ahora: ahoraLinks(p.slug, ENTRY),
       };
       return (
         <Panel
@@ -397,7 +411,7 @@ export const CorrientePage = () => {
                 ? linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key: c.key } })
                 : c.tipo === "publicar"
                   ? hojaHref("publicar", p.slug)
-                  : hrefOf({ view: "tetoca", extra: { decision: c.decisions[0] ?? "" } }),
+                  : answerOf(c.decisions[0] ?? "", "todo"),
         hecha: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "iniciativa", key } }),
         idea: (key) => linkTo({ slug: p.slug, ver: { kind: "idea", key } }),
         paso: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key } }),
@@ -405,10 +419,10 @@ export const CorrientePage = () => {
       };
       const palancaLinks: PalancaLinks = {
         entrega: (id) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "entrega", id } }),
-        tetoca: (id) => hrefOf({ view: "tetoca", extra: { decision: id } }),
+        tetoca: (id) => answerOf(id, "todo"),
         idea: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "idea", key } }),
         publicar: hojaHref("publicar", p.slug),
-        ahora: ahoraLinks(p.slug),
+        ahora: ahoraLinks(p.slug, "todo"),
       };
       // PLA-I3-5: a step of a row's thread opens in the panel beside the list (?paso=<K>). Opening it from the list adds
       // one entry to the history (Back closes it); moving between steps replaces it; Cerrar goes back to that entry.
@@ -754,7 +768,7 @@ export const CorrientePage = () => {
         if (hoja.kind === "borrar") return <BorrarProyecto p={hp} onClose={closeHoja} onDone={() => (navigate(linkTo({ view: "corriente" }), { replace: true }), refresh())} />;
         const release = decisions.find((d) => d.project === hp.slug && d.kind === "release" && !d.state) ?? null;
         const first = decisions.find((d) => d.project === hp.slug && pending(d) && d.kind !== "release") ?? null;
-        return <Publicar p={hp} release={release} first={first} firstTo={first ? (first.kind === "deliverable" || first.kind === "pr" ? linkTo({ slug: hp.slug, ver: { kind: "entrega", id: first.id } }) : hrefOf({ view: "tetoca", extra: { decision: first.id } })) : null} onClose={closeHoja} />;
+        return <Publicar p={hp} release={release} first={first} firstTo={first ? (first.kind === "deliverable" || first.kind === "pr" ? linkTo({ slug: hp.slug, ver: { kind: "entrega", id: first.id } }) : answerHref(hp.slug, first)) : null} onClose={closeHoja} />;
       })()}
     </div>
   );

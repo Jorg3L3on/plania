@@ -30,6 +30,8 @@ import { offLine, PENSARLO_WORDS } from "@/lib/pensarlo";
 import { Btn, Label, ReadError, State } from "./parts";
 import { dayOf, logLine, PasoActs, Reabrir, RESULT_WORD } from "./tablero";
 import { Trabajo } from "./trabajo";
+import { Aqui } from "./aqui";
+import { waitingOn, waitLine } from "@/lib/aqui";
 
 export type PasoFichaLinks = { iniciativa: (key: string) => string; entrega: (d: Decision) => string; doc: (id: string) => string };
 type Sub = PasoTab | "decir" | "reabrir" | "pensar";
@@ -55,6 +57,13 @@ const Rail = ({ cells, at, tone, label }: { cells: ReturnType<typeof stationsVie
     </div>
   );
 };
+
+/** The history the owner reads, newest first (PLA-297). */
+const historiaOf = (log: TaskDetail["log"]) =>
+  [...log]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map((e) => ({ e, line: logLine(e) }))
+    .filter((x): x is { e: (typeof log)[number]; line: string } => !!x.line);
 
 const Rows = ({ children }: { children: ReactNode }) => <ul className="cor-ficha-rows cor-pf-rows">{children}</ul>;
 
@@ -172,20 +181,22 @@ const Part = ({ t, tab, links, slug }: { t: TaskDetail; tab: PasoTab; links: Pas
         {!t.pr?.url && t.docs.length === 0 && <li className="cor-muted">{tw.noPrDocs}</li>}
       </Rows>
     );
-  const log = [...t.log].sort((a, b) => b.at.localeCompare(a.at));
-  const older = (t.log_total ?? log.length) - log.length;
+  // PLA-297: only lines the owner can read; the machine's bookkeeping is left out.
+  const log = historiaOf(t.log);
+  const older = (t.log_total ?? t.log.length) - t.log.length;
   return (
     <Rows>
-      {log.map((e) => (
+      {log.map(({ e, line }) => (
         <li key={e.id}>
           <span className="cor-cap cor-pf-day">{dayOf(e.at)}</span>
-          <span className="cor-ficha-row-t cor-pf-wrap" title={logLine(e)}>
-            {logLine(e)}
+          <span className="cor-ficha-row-t cor-pf-wrap" title={line}>
+            {line}
           </span>
         </li>
       ))}
       {log.length === 0 && <li className="cor-muted">{tw.noHistory}</li>}
-      {older > 0 && <li className="cor-cap">{w.olderMoves(older)}</li>}
+      {/* PLA-297: the older count would include the machine's bookkeeping, so no number. */}
+      {older > 0 && <li className="cor-cap">{w.olderMoves}</li>}
     </Rows>
   );
 };
@@ -231,14 +242,16 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
     );
   if (!t) return <div className="cor-idea" data-paso={k}><div className="cor-ficha cor-skel" role="status" aria-busy="true" aria-label={w.reading} /></div>;
   const delivery = deliveryFor(k, decisions);
-  const now_ = ahoraOf(e, { status: t.status, delivery: !!delivery, now });
+  // PLA-297: what waits on the owner here is shown and answered here (Aqui), and the bar says what it is.
+  const waits = waitingOn(k, decisions);
+  const now_ = ahoraOf(e, { status: t.status, delivery: !!delivery, now, waiting: waits[0] ? waitLine(waits[0]) : null });
   const rail = stationsView(e, now);
   const sub: Sub = chosen ?? firstTab(e, t);
   const reopen = canReopen(t);
   const counts: Partial<Record<PasoTab, string>> = {
     hecho: t.checks.length ? w.tabCount(t.checks.filter((c) => c.done || c.waived).length, t.checks.length) : undefined,
     evidencia: t.results.length ? String(t.results.length) : undefined,
-    historia: t.log_total ? String(t.log_total) : undefined,
+    historia: historiaOf(t.log).length ? String(historiaOf(t.log).length) : undefined,
   };
   const onKey = (ev: KeyboardEvent<HTMLDivElement>) => {
     const i = PASO_TABS.indexOf(sub as PasoTab);
@@ -276,6 +289,7 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
           </Btn>
         </div>
         <Rail cells={rail.cells} at={rail.at} tone={now_.tone} label={w.stations} />
+        <Aqui p={p} k={k} decisions={decisions} acts={acts} />
         <div role="tablist" aria-label={w.tabs} className="cor-pf-tabs" onKeyDown={onKey}>
           {PASO_TABS.map((x, i) => (
             <button
@@ -320,7 +334,8 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
                   {words(PENSARLO_WORDS).button}
                 </Btn>
               )}
-              {delivery && (
+              {/* PLA-296: the card below already shows the delivery and its answers; the bar does not repeat it. */}
+              {delivery && (waits.length === 0 || !acts) && (
                 <Link className="cor-btn primary" to={links.entrega(delivery)} data-control="paso-ver-entrega">
                   {w.seeDelivery}
                 </Link>

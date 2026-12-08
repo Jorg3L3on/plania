@@ -43,6 +43,14 @@
 .fi-became { flex: none; margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--cor-line); }
 
 /* ---- body */
+/* PLA-296: a question on the initiative itself: one line above the pages, its card floats over them. */
+.fi-aqui { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 7px 20px; border-bottom: 1px solid var(--cor-line); background: linear-gradient(90deg, rgba(255, 180, 84, 0.07), transparent 60%); }
+.fi-aqui-line { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--cor-text); }
+.fi-aqui-more { color: var(--cor-muted); }
+.fi-aqui-btn { flex: none; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--cor-line); background: transparent; color: var(--cor-text); font: inherit; font-weight: 600; cursor: pointer; }
+.fi-aqui-btn.amber { border-color: transparent; background: var(--cor-amber); color: #1a1206; }
+.fi-aqui-pop { position: absolute; top: calc(100% + 6px); left: 20px; right: 20px; z-index: 30; max-height: min(70vh, 560px); overflow: auto; border-radius: 12px; background: var(--cor-bg); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); }
+.fi-aqui-pop .cor-aqui { margin: 0; }
 .fi-body { flex: 1; min-height: 0; display: flex; }
 .fi-main { flex: 1; min-width: 0; min-height: 0; padding: var(--fi-pad); display: flex; flex-direction: column; gap: var(--fi-gap); overflow: hidden; position: relative; }
 .fi-scroll { flex: 1; min-height: 0; overflow: auto; }

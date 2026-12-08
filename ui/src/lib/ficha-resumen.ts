@@ -9,6 +9,7 @@ import { duracion } from "./cronometro.js";
 import { seatName } from "./corriente.js";
 import { words } from "./i18n.js";
 import { FICHA_RESUMEN_WORDS } from "./ficha-resumen-words.js";
+import { stepWaitLine, waitLine } from "./aqui.js";
 
 const w = () => words(FICHA_RESUMEN_WORDS);
 export type StepTone = "ok" | "you" | "live" | "todo";
@@ -76,7 +77,7 @@ export type Toca = {
 export function tocaOf(
   r: { steps: RielStep[] },
   b: Pick<IdeaBuilt, "published_at" | "can_close" | "deploy">,
-  o: { dl?: Decision | null; since?: string | null; eta?: string | null; publishedAt?: string | null; justAccepted?: { n: number; pr: boolean } | null; live?: string } = {},
+  o: { dl?: Decision | null; asked?: Decision | null; since?: string | null; eta?: string | null; publishedAt?: string | null; justAccepted?: { n: number; pr: boolean } | null; live?: string } = {},
 ): Toca {
   const t = w();
   const you = r.steps.find((s) => s.icon === "you") ?? null;
@@ -86,6 +87,9 @@ export function tocaOf(
   const eta = o.eta ? t.etaBody(bare(o.eta), isClock(bare(o.eta))) : "";
   const pub = bare(o.publishedAt ?? "");
   if (b.deploy?.state === "error") return { kind: "failed", step: null, eye: t.eyeFailed, title: t.failedTitle, body: t.failedBody, waits: true };
+  // PLA-296: the step waits on a question, not a delivery: the card names the question; it is answered on this page.
+  if (you && !o.dl && o.asked)
+    return { kind: "you", step: you, eye: o.since ? `${t.eyeYou} · ${t.since(bare(o.since))}` : t.eyeYou, title: stepWaitLine(you.n, you.full, o.asked, false), body: waitLine(o.asked), waits: true };
   if (you)
     return {
       kind: "you",

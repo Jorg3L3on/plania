@@ -56,8 +56,13 @@ export function stationsView(e: Etapa | null, now: number, language: Language = 
   return { at, cells };
 }
 
-/** «Ahora»: one label and one sentence on where the step stands and whose turn it is. */
-export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: boolean; now: number }, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
+// PLA-297: the server's own «needs your decision» reason, in both languages: under «Espera tu decisión.» it said the
+// same thing twice.
+const SAYS_DECIDE = new Set([PASO_FICHA_WORDS.es.serverDecide, PASO_FICHA_WORDS.en.serverDecide]);
+
+/** «Ahora»: one label and one sentence on where the step stands and whose turn it is. waiting: the sentence of what
+ *  waits on the owner on this step (lib/aqui.ts waitLine), the same one the initiative's bar points to. */
+export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: boolean; now: number; waiting?: string | null }, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
   const w = words(PASO_FICHA_WORDS, language);
   const tone = toneOf(e, opts.status);
   const label = w.label[tone];
@@ -67,7 +72,8 @@ export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: bool
   const reason = e.reason ?? "";
   switch (tone) {
     case "you":
-      return { tone, label, text: opts.delivery ? w.youDelivery : w.youDecide, detail: reason };
+      if (opts.waiting) return { tone, label, text: opts.waiting, detail: "" };
+      return { tone, label, text: opts.delivery ? w.youDelivery : w.youDecide, detail: SAYS_DECIDE.has(reason) ? "" : reason };
     case "bad":
       return { tone, label, text: e.etapa === "sin_dueno" ? w.noOwner : w.blocked, detail: reason };
     case "done":

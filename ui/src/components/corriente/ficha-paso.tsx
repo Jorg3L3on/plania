@@ -19,6 +19,8 @@ import { docsOf, fotoAt, fotosOf, pasoOf, pasoParent, shownOf, sinFotosOf, turno
 import { pasoKey } from "@/lib/ficha-riel";
 import type { TaskDetail } from "@/lib/types";
 import { Ajuste } from "./ajuste";
+import { Aqui } from "./aqui";
+import { isDelivery, waitingOn } from "@/lib/aqui";
 import { useProbadorRead } from "./reads";
 import type { FichaPageProps } from "./ficha-page";
 import { hideBroken } from "./ficha-page";
@@ -72,6 +74,7 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
   const turno = turnoOf(v.key, acts.decisions.withActed(decisions));
   const dl = turno?.d ?? null;
   const accept = dl?.actions.find((a): a is "fusionar" | "aceptar" => a === "fusionar" || a === "aceptar");
+  const asked = waitingOn(v.key, decisions).some((x) => !isDelivery(x));
   const busy = !!dl && acts.decisions.busy?.id === dl.id;
   const error = dl ? acts.decisions.errors[dl.id] : null;
   const ask = async (e: FormEvent) => {
@@ -139,7 +142,8 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
             {busy && acts.decisions.busy?.key === "aceptar" ? w.aceptando : w.aceptar}
           </button>
         ) : (
-          !dl && <span className="fs-muted">{w.sinEntrega}</span>
+          // PLA-296: a question waits instead (its card is above): no «su entrega ya no está abierta».
+          !dl && !asked && <span className="fs-muted">{w.sinEntrega}</span>
         )}
         {dl?.actions.includes("cambios") && (
           <button type="button" className="fs-b" aria-expanded={open === "cambios"} disabled={busy} onClick={() => setOpen(open === "cambios" ? null : "cambios")} data-control="paso-cambios">
@@ -295,6 +299,8 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   return (
     <>
       {head(v.title, { eye: v.eye, chip: v.chip.text ? v.chip : null })}
+      {/* PLA-296: a question on this step is answered here; its delivery keeps the Turno row below. */}
+      <Aqui p={p} k={v.key} decisions={decisions} acts={acts} asksOnly />
       <div className={`fs${compact ? " compact" : ""}`} data-paso={v.key} data-turno={v.waits ? "you" : undefined}>
         <div className="fs-left">
           <Card className="fs-listo" title={w.listo}>

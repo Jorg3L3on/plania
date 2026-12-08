@@ -440,7 +440,8 @@ const FileBox = ({ d, acts }: { d: Decision & { file_step: NonNullable<Decision[
   );
 };
 
-export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: OrgProject | null; acts: CorrienteActs; links: PendLinks; big?: boolean }) => {
+// PLA-296: here, the card inside its own project (a ficha, the project's decision view): no project chip.
+export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d: Decision; p: OrgProject | null; acts: CorrienteActs; links: PendLinks; big?: boolean; here?: boolean }) => {
   const [ajuste, setAjuste] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
@@ -455,14 +456,15 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
   const fileStep = d.file_step && d.actions.includes("aplicar") ? (d as Decision & { file_step: NonNullable<Decision["file_step"]> }) : null;
   const failed = delivery && d.actions.includes("verificar") && !!d.hold && !d.verify;
   // PLA-I82-8 (guided test 4): the owner reads the work by its title; ticket keys stay off the card (CLAUDE.md rule 9).
-  const title = d.title;
+  // PLA-297: a question reads whole (its title is the first 200 characters of it).
+  const title = d.kind === "question" && d.body?.trim() ? d.body.trim() : d.title;
   const w = words(PENDIENTE_WORDS);
   const why = delivery ? (d.hold ? null : accept ? acceptWords(d, { seen: true }).hint : null) : d.kind === "release" ? release : d.detail;
   return (
     <article className={`cor-pend ${big ? "big" : ""} ${d.state ? "done" : ""}`} data-pendiente={d.id} data-kind={d.kind} aria-label={`${kindWord(d)}: ${d.title}`}>
       <div className="cor-pend-top">
         <You small={!big} />
-        {p && (
+        {p && !here && (
           <Link className="cor-pend-proj" to={links.project(p.slug)}>
             <Logo slug={p.slug} title={p.title} size="sm" />
             {p.title}
@@ -594,7 +596,8 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
         </div>
         {big && delivery && p && <Shots p={p} d={d} to={links.entrega(d)} />}
       </div>
-      {big && delivery && p && !d.state && <AutoSwitches p={p} acts={acts} />}
+      {/* PLA-296: inside a ficha the project's own switches are noise; they stay on Te toca. */}
+      {big && delivery && p && !d.state && !here && <AutoSwitches p={p} acts={acts} />}
     </article>
   );
 };
