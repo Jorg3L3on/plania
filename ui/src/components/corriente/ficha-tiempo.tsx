@@ -2,7 +2,7 @@
 // initiative ficha). Lanes per role with bars on real times, his decisions as diamonds, ghosts up to «publicado ≈»,
 // the «ahora» line, the Turno ribbon with its totals and a Todo / Construcción switch. Every bar and diamond is a
 // button: hover or focus shows its tooltip, a click opens its page. The data and the scale are in
-// lib/ficha-tiempo.ts. (recorrido.tsx is El mundo's «Grabar mi recorrido», a different thing.)
+// lib/ficha-tiempo.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PageId } from "@/lib/ficha-riel";
 import { LANES, factorText, fitLabels, hmOf, labelW, placeOf, scaleOf, screenRows, subOf, ticksOf, timelineOf, totalsLine, type Lbl, type TItem, type Zoom } from "@/lib/ficha-tiempo";
