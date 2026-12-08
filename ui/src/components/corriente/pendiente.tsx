@@ -11,7 +11,7 @@
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
@@ -342,6 +342,68 @@ const Options = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
   );
 };
 
+/** PLA-299: what was done, kept inside the card. The label («✓ Respondiste», «✓ Elegiste 1») stays a small capital
+ * label; what follows (the owner's own answer, an option's text) is a normal sentence that wraps, clamped to two
+ * lines. Only when it is cut does it become a button that shows all of it. Before, the whole line was one unbroken
+ * capital line that ran out of the card. */
+const DoneLine = ({ state }: { state: NonNullable<Decision["state"]> }) => {
+  const [open, setOpen] = useState(false);
+  const [cutOff, setCutOff] = useState(false);
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const conflict = !!state.result?.conflict;
+  const text = stateText(state);
+  const cut = text.indexOf(" · ");
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const tail = cut < 0 ? "" : text.slice(cut + 3);
+  // One element all along (swapping span and button lost the measurement): it only acts as a button when cut.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.getAttribute("aria-expanded") === "true") return;
+      setCutOff(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [tail]);
+  const toggle = cutOff || open;
+  return (
+    // PLA-I82-27: a delivery Plania sent back to be brought up to date is not done: no check mark.
+    <p className={`cor-state ${conflict ? "amber" : "ok"} cor-done`} data-state={state.action} data-conflict={conflict ? "" : undefined}>
+      <span className="cor-done-h">
+        {conflict ? "" : "✓ "}
+        {head}
+      </span>
+      {tail && (
+        <span
+          ref={ref}
+          className={`cor-done-t${toggle ? " can-open" : ""}`}
+          {...(toggle
+            ? {
+                role: "button",
+                tabIndex: 0,
+                "aria-expanded": open,
+                title: open ? undefined : tail,
+                onClick: () => setOpen((x) => !x),
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setOpen((x) => !x);
+                  }
+                },
+                "data-control": "estado-completo",
+              }
+            : {})}
+        >
+          {tail}
+        </span>
+      )}
+    </p>
+  );
+};
+
 /** A file step: the file and its lines, editable; Agregar al PR y marcar hecho, or Ya lo hice yo. */
 const FileBox = ({ d, acts }: { d: Decision & { file_step: NonNullable<Decision["file_step"]> }; acts: CorrienteActs }) => {
   const f = d.file_step;
@@ -441,10 +503,7 @@ export const Pendiente = ({ d, p, acts, links, big = false }: { d: Decision; p: 
           })()}
           {d.state ? (
             // PLA-I82-27: a delivery Plania sent back to be brought up to date is not done: no check mark.
-            <p className={`cor-state ${d.state.result?.conflict ? "amber" : "ok"}`} data-state={d.state.action} data-conflict={d.state.result?.conflict ? "" : undefined}>
-              {d.state.result?.conflict ? "" : "✓ "}
-              {stateText(d.state)}
-            </p>
+            <DoneLine state={d.state} />
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}

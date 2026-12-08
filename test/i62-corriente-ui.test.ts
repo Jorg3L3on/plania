@@ -315,8 +315,13 @@ test("I62-4: every kind draws /ceo's actions with one white button", () => {
   one(rel.out);
   assert.match(rel.out, /href="\/pub"[^>]*>Publicar</);
   const doneCard = card({ ...decision("d", "filmia", "deliverable"), state: { action: "aceptar", at: "x", result: {} } });
-  assert.match(doneCard.out, /class="cor-state ok"/);
+  // PLA-299: the done-line keeps its label apart from what follows, so the rest can wrap inside the card.
+  assert.match(doneCard.out, /class="cor-state ok cor-done"/);
   assert.ok(!/cor-btn primary/.test(doneCard.out), "an answered card has no button");
+  const long = "Ya puse la llave y las compilaciones ya la reciben. ".repeat(8).trim();
+  const answered = card({ ...decision("q", "filmia", "question"), state: { action: "responder", at: "x", result: { text: long } } });
+  assert.match(answered.out, /<span class="cor-done-h">✓ Respondiste<\/span><span class="cor-done-t">Ya puse la llave/);
+  assert.ok(answered.out.includes(long), "the whole answer is in the card");
 });
 
 // ---- PLA-I62-5: Pedir, Pedidos, Asistente

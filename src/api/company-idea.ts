@@ -27,6 +27,8 @@ import { z } from "zod";
 import { SESSION_COOKIE, verifySession } from "../auth/session.js";
 import { withDb, type Db } from "../db/client.js";
 import { cronometroFor, type Cronometro } from "./cronometro.js";
+// PLA-I94-5: the initiative's and its steps' events as plain lines (Historial of the initiative ficha).
+import { activityOf, type Activity } from "./idea-activity.js";
 import { deployCardOf, type DeployCard } from "./deploy-fix.js";
 import { runReportFor, type ReportMarks, type RunReport } from "./run-report.js";
 import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions, results, tasks, type Actor, type Task } from "../db/schema.js";
@@ -181,6 +183,10 @@ export type Built = {
   deploy: DeployCard | null;
   // PLA-I74-1: the run report (src/api/run-report.ts): fixes, extra clicks, heals, time per stop, the longest gap, tokens.
   informe: RunReport;
+  // PLA-I94-5: what happened on the initiative and its steps, oldest first; machine marks Plania's own notices.
+  activity: Activity[];
+  // PLA-I94-4: when it should be done (a calendar date, YYYY-MM-DD), for the ficha's Publicado page.
+  due_on: string | null;
 };
 export type IdeaDetail = Pedido & {
   summary: string;
@@ -317,6 +323,10 @@ export async function builtOf(db: Db, slug: string, init: Task, stopMarks: Repor
     tiempo,
     deploy: published ? null : await deployCardOf(db, p.id, sorted),
     informe,
+    // PLA-I94-5: additive; steps named by their place in `sorted`, their PR from the rows read above.
+    activity: await activityOf(db, init, sorted, (id) => prOf(id)?.number ?? null),
+    // PLA-I94-4: additive; the initiative's own due date.
+    due_on: init.dueOn ?? null,
   };
 }
 

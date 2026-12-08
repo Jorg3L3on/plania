@@ -1,0 +1,234 @@
+// PLA-I94-5 (PLA-IDEA44): a step's page, Historial and Docs of the initiative ficha. The pure parts (lib/ficha-paso.ts,
+// lib/ficha-historial.ts) and the pages rendered with react-dom/server from seeded reads: a step with photos (list, the
+// large photo with its address, Antes / Después), one without (why, and how it was verified), the owner's actions only
+// on a step that waits on him, Historial's switch, Docs' links, and the old step address. Clicks, the accept write and
+// the no-scroll measures run in the real browser (.demo/pw/i94-5-paso.mts).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+(globalThis as { React?: unknown }).React = React;
+type Json = Record<string, any>;
+const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
+const riel = await load("lib/ficha-riel.ts");
+const paso = await load("lib/ficha-paso.ts");
+const hist = await load("lib/ficha-historial.ts");
+const frame = await load("components/corriente/ficha-riel.tsx");
+const pasoPage = await load("components/corriente/ficha-paso.tsx");
+const histPage = await load("components/corriente/ficha-historial.tsx");
+const h = React.createElement;
+
+const STOPS = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"];
+const T0 = Date.parse("2026-12-07T08:24:00Z");
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+const fmt = (iso: string) => new Date(iso).toISOString().slice(11, 16);
+const stop = (s: string, i: number) => ({ stop: s, state: "done", by: i === 0 ? "owner" : i === 2 ? "research" : i === 3 ? "artist" : "product-owner", at: at([0, 3, 5, 8, 12, 23][i]!), delivered: s !== "lista", doc: i > 0 && i < 5 ? { id: `doc-${s}`, title: ["Idea", "Research", "Design", "Plan"][i - 1], version: i, markdown: "" } : null, seen: true, answer: null });
+const st = (n: number, etapa: string | null, status = "In progress", pr: number | null = null) => ({ key: `ABC-I9-${n}`, title: `Paso número ${n}`, status, phase: n, etapa, pr: pr ? { number: pr, state: "open", url: "u" } : null });
+const tot = (o: Json) => ({ construye: 0, rehace: 0, fotos: 0, verifica: 0, dueno: 0, detenido: 0, ...o });
+const initiative = (steps: Json[], over: Json = {}): Json => ({
+  key: "ABC-IDEA3",
+  kind: "idea",
+  title: "Quiniela",
+  stop: "lista",
+  state: "quieta",
+  stops: STOPS.map((s, i) => stop(s, i)),
+  plan: { steps: steps.map((_, i) => ({ title: `p${i + 1}`, done_when: i === 0 ? "" : `Listo ${i + 1}: aparece la tarjeta.`, try_it: i === 0 ? "" : `Abre Extras y mira el paso ${i + 1}.`, work_type: "code" })), risks: [], size: null },
+  trail: [
+    { at: at(0), who: "owner", kind: "pedido", text: "Lo pediste." },
+    { at: at(3), who: "product-owner", kind: "doc", text: "Escribió «Idea».", doc: { id: "doc-entendido", title: "Idea" } },
+    { at: at(4), who: "plania", kind: "despertar", text: "Lo despertó." },
+    { at: at(23), who: "owner", kind: "construir", text: "Dijiste «Constrúyelo»." },
+    { at: at(24), who: "product-owner", kind: "doc", text: "Escribió «Notas».", doc: { id: "doc-extra", title: "Notas" } },
+  ],
+  built: {
+    key: "ABC-I9",
+    title: "Quiniela",
+    status: "Active",
+    version: 1,
+    done: 1,
+    total: steps.length,
+    can_close: false,
+    steps,
+    prs: [],
+    published_at: null,
+    evidence: [{ key: "ABC-I9-1", kind: "test", cite: "28 categorías cargadas, pruebas en verde", commit: null, env: null, at: at(60) }],
+    tiempo: { start: at(28), end: null, ms: 0, before_ms: 0, totals: tot({}), open: true, steps: [{ key: "ABC-I9-2", title: "", start: at(86), end: null, ms: 50 * 60_000, totals: tot({ construye: 32 * 60_000, verifica: 10 * 60_000, dueno: 8 * 60_000 }) }] },
+    activity: [
+      { at: at(90), who: "taller", kind: "task.status", text: "Empezó el paso 2", step: "ABC-I9-2", pr: null, machine: false },
+      { at: at(91), who: "plania", kind: "claim.acquired", text: "Tomó el paso 2", step: "ABC-I9-2", pr: null, machine: true },
+      { at: at(130), who: "taller", kind: "task.status", text: "Entregó el paso 2 · PR #306", step: "ABC-I9-2", pr: 306, machine: false },
+    ],
+  },
+  ...over,
+});
+const steps = [st(1, "hecho", "Done", 301), st(2, "te_toca", "In review", 306), st(3, "construyendo"), st(4, "despues", "Backlog")];
+const still = (id: string) => ({ id, image_url: `/img/${id}.png`, width: 1440, height: 900, taken_at: at(120) });
+const side = (s: Json | null) => ({ still: s, error: null, missing: !s });
+const vista = (key: string, label: string, path: string, kind: string, antes: Json | null, despues: Json | null) => ({ key, label, path, estado: null, kind, desktop: { antes: side(antes), despues: side(despues), diff: null }, phone: { antes: side(null), despues: side(null), diff: null } });
+const PROBADOR = { key: "ABC-I9-2", muestra: { frase: "x", vistas: [], pasos: [] }, state: { state: "lista", attempts: 1, error: null, commit: null, at: at(120) }, vistas: [vista("q", "Quinielas", "/extras/quinielas", "cambio", still("a1"), still("d1")), vista("t", "Tarjeta", "/extras/quinielas/globos", "nueva", null, still("d2"))], entrega: { phase: "live", port: 4100, url: "http://127.0.0.1:4100", error: null, key: "ABC-I9-2", branch: null, commit: null }, preguntas: [] };
+
+test("I94-5: a step's view: eyebrow, the plan's «Listo cuando» and «Para probarlo», its time, whether it waits", () => {
+  const d = initiative(steps);
+  const r = riel.rielOf(d, fmt);
+  const v = paso.pasoOf(d, r, "ABC-I9-2");
+  assert.equal(v.eye, "Paso 2 de 4 · PR #306 · abierto · 50 min");
+  assert.deepEqual(v.listo, [{ text: "Listo 2: aparece la tarjeta.", done: null }]);
+  assert.equal(v.probar, "Abre Extras y mira el paso 2.");
+  assert.equal(v.waits, true);
+  assert.deepEqual(v.bars.map((b: Json) => [b.tramo, b.text]), [["construye", "32 min"], ["verifica", "10 min"], ["dueno", "8 min"]]);
+  assert.equal(v.chip.text, "Te espera");
+  // No plan text: the ticket's checks, once read.
+  const v1 = paso.pasoOf(d, r, "ABC-I9-1", [{ text: "Funciona", done: true }, { text: "Rápido", done: false, waived: null }]);
+  assert.deepEqual(v1.listo, [{ text: "Funciona", done: true }, { text: "Rápido", done: false }]);
+  assert.equal(v1.probar, null);
+  assert.equal(v1.waits, false);
+  assert.equal(paso.pasoOf(d, r, "ABC-I9-99"), null);
+});
+
+test("I94-5: photos as a numbered list with Antes / Después; a new screen says it did not exist", () => {
+  const f = paso.fotosOf(PROBADOR);
+  assert.deepEqual(f.map((x: Json) => [x.n, x.label, x.path, x.nueva]), [[1, "Quinielas", "/extras/quinielas", false], [2, "Tarjeta", "/extras/quinielas/globos", true]]);
+  assert.deepEqual(paso.shownOf(f[0], "antes"), { src: "/img/a1.png", empty: null });
+  assert.deepEqual(paso.shownOf(f[1], "antes"), { src: null, empty: "Antes de este paso esta pantalla no existía" });
+  assert.deepEqual(paso.shownOf(f[1], "despues"), { src: "/img/d2.png", empty: null });
+  assert.equal(paso.fotoAt(f, 1), 1);
+  assert.equal(paso.fotoAt(f, 9), 0);
+  assert.equal(paso.fotoAt(f, undefined), 0);
+  assert.deepEqual(paso.fotosOf(null), []);
+});
+
+test("I94-5: no photos says why and how it was verified", () => {
+  const none = { state: null, muestra: null, vistas: [] };
+  assert.deepEqual(paso.sinFotosOf(none, { icon: "ok", evidence: [{ kind: "test", cite: "28 categorías ABC-I9-1 en sandbox" }] }), { why: "Este paso no cambia ninguna pantalla, así que no tiene fotos.", how: "Plania lo verificó así: 28 categorías en copia de prueba" });
+  assert.deepEqual(paso.sinFotosOf(none, { icon: "you", evidence: [] }), { why: "Este paso no cambia ninguna pantalla, así que no tiene fotos.", how: "Plania lo verificó con sus pruebas." });
+  assert.equal(paso.sinFotosOf(null, { icon: "todo", evidence: [] }).why, "Cuando Taller entregue este paso, aquí verás sus fotos antes y después.");
+  assert.equal(paso.sinFotosOf({ state: { state: "tomando" }, muestra: null, vistas: [] }, { icon: "you", evidence: [] }).why, "Plania está tomando las fotos de este paso.");
+  assert.equal(paso.sinFotosOf(none, { icon: "you", evidence: [] }, { error: true }).why, "No se pudieron leer las fotos de este paso.");
+});
+
+test("I94-5: the old step address: a step of an initiative opens the ficha at its page; a loose one does not", () => {
+  const tablero = { initiatives: [{ key: "ABC-I9", tickets: [{ key: "ABC-I9-2" }] }], loose: [{ key: "ABC-7" }] };
+  assert.equal(paso.pasoParent("ABC-I9-2", tablero), "ABC-I9");
+  assert.equal(paso.pasoParent("ABC-7", tablero), null);
+  assert.equal(paso.pasoParent("ABC-7", null), null);
+  assert.equal(paso.pageFromSearch("?proyecto=x&ver=iniciativa%3AABC-I9&parte=paso%3AABC-I9-2"), "paso:ABC-I9-2");
+  assert.equal(paso.pageFromSearch("?parte=historial"), "historial");
+  assert.equal(paso.pageFromSearch("?parte=<script>"), null);
+  assert.equal(paso.pageFromSearch(""), null);
+});
+
+test("I94-5: Historial folds machine notices unless asked; chips open the stop or the step", () => {
+  const d = initiative(steps);
+  const r = riel.rielOf(d, fmt);
+  const lo = hist.historialOf(d, r, false, fmt);
+  const all = hist.historialOf(d, r, true, fmt);
+  assert.equal(all.total, 8);
+  assert.equal(lo.rows.length, 6);
+  assert.equal(lo.hidden, 2);
+  assert.ok(lo.rows.every((x: Json) => !x.machine));
+  assert.equal(all.rows.filter((x: Json) => x.machine).length, 2);
+  assert.deepEqual(all.rows[0].chip, { label: "Paso 2", page: "paso:ABC-I9-2" });
+  assert.equal(all.rows[0].text, "Entregó el paso 2 · PR #306");
+  assert.deepEqual(all.rows[0].person, { name: "Taller", ini: "T", cls: "taller" });
+  const pedido = all.rows.find((x: Json) => x.text === "Lo pediste.");
+  assert.deepEqual(pedido.chip, { label: "Buzón", page: "buzon" });
+  assert.deepEqual(pedido.person.ini, "Tú");
+  assert.deepEqual(all.rows.find((x: Json) => x.text === "Escribió «Idea».").chip, { label: "Entendido", page: "entendido" }, "the stop whose doc it wrote");
+  assert.deepEqual(all.rows.find((x: Json) => x.text === "Dijiste «Constrúyelo».").chip, { label: "Lista", page: "lista" });
+  assert.equal(all.first, "08:24");
+  // historyOf keeps its shape for Resumen.
+  assert.equal(hist.historyOf(d).length, 8);
+  assert.equal(hist.isMachine({ kind: "despertar", who: "po" }), true);
+});
+
+test("I94-5: Docs lists the stops' docs with who and version, then any other the trail names", () => {
+  const docs = paso.docsOf(initiative(steps));
+  assert.deepEqual(docs.map((x: Json) => [x.title, x.who, x.version, x.stop]), [["Idea", "PO", 1, "Entendido"], ["Research", "Research", 2, "Investigación"], ["Design", "Artist", 3, "Diseño"], ["Plan", "PO", 4, "Plan"], ["Notas", "PO", null, null]]);
+});
+
+// ---- the pages, rendered
+const acts = new Proxy({ busy: null, decisions: { busy: null, errors: {}, decide: () => undefined, withActed: (d: Json[]) => d } } as Json, { get: (t, k: string) => (k in t ? t[k] : () => undefined) });
+const proj: Json = { slug: "demo", title: "Demo", team: [], orders: [], next_first: null, tablero: { initiatives: [], loose: [], loose_done: 0 } };
+const links = { doc: (id: string) => `/doc/${id}`, paso: (k: string) => `/paso/${k}`, entrega: (d: Json) => `/e/${d.id}`, pedir: "/pedir" };
+const delivery = { id: "m-1", project: "demo", title: "Listo el paso 2", kind: "deliverable", ref: "ABC-I9-2", actions: ["aceptar", "cambios"], options: null, state: null, at: at(130), links: [{ kind: "ticket", ref: "ABC-I9-2", title: "x" }] };
+function render(Page: any, page: string, o: { hint?: Json; probador?: Json | null; d?: Json; decisions?: Json[]; compact?: boolean } = {}) {
+  const d = o.d ?? initiative(steps);
+  const r = riel.rielOf(d, fmt);
+  const qc = new QueryClient();
+  const k = page.startsWith("paso:") ? page.slice(5) : null;
+  if (k && o.probador !== undefined) qc.setQueryData(["probador", "demo", k], o.probador);
+  const props = { p: proj, d, riel: r, page, go: () => undefined, hint: o.hint ?? {}, acts, decisions: o.decisions ?? [], links, now: T0, timeZone: "UTC", compact: !!o.compact, fmt, head: (t: string, extra: Json = {}) => h(frame.PageHead, { title: t, prev: null, next: null, go: () => undefined, ...extra }), legacy: { delivery: null, ahora: null, trail: null } };
+  return renderToStaticMarkup(h(QueryClientProvider, { client: qc }, h(MemoryRouter, null, h(Page, props))));
+}
+
+test("I94-5: a step with photos: the list, the large photo with its address, Antes / Después; the owner's actions", () => {
+  const out = render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: PROBADOR, decisions: [delivery] });
+  assert.match(out, /Paso 2 de 4 · PR #306 · abierto · 50 min/);
+  assert.match(out, /class="fi-ph-title">Paso número 2</);
+  assert.match(out, /Listo cuando[\s\S]*Listo 2: aparece la tarjeta\.[\s\S]*Para probarlo[\s\S]*Abre Extras/);
+  assert.match(out, /Dónde se fue el tiempo · 50 min[\s\S]*Taller construye · 32 min/);
+  assert.match(out, /2 fotos de la copia de prueba/);
+  assert.match(out, /data-control="paso-foto-1"[\s\S]*Quinielas[\s\S]*data-control="paso-foto-2"[\s\S]*Tarjeta/);
+  assert.match(out, /aria-pressed="false"[^>]*data-control="paso-antes">Antes<[\s\S]*aria-pressed="true"[^>]*data-control="paso-despues">Después</);
+  assert.match(out, /data-foto="1" data-lado="despues"[\s\S]*\/extras\/quinielas<[\s\S]*src="\/img\/d1\.png"/);
+  assert.match(out, /data-control="paso-aceptar" data-action="aceptar"[\s\S]*Aceptar el paso/);
+  assert.match(out, /data-control="paso-cambios">Pedir cambios/);
+  assert.match(out, /data-control="paso-preguntar">Preguntar/);
+  assert.match(out, /href="http:\/\/127\.0\.0\.1:4100\/extras\/quinielas"[^>]*data-control="paso-copia">Abrir la copia de prueba ↗/);
+  assert.doesNotMatch(out, /ABC-I9-2</, "no step key on screen");
+  // Opened at a photo (hint.foto).
+  assert.match(render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: PROBADOR, hint: { foto: 1 } }), /data-foto="2" data-lado="despues"/);
+});
+
+test("I94-5: the step's turn keeps its decision once answered: accepted or changes asked, never «sin entrega»", () => {
+  assert.equal(paso.turnoOf("ABC-I9-2", [delivery]).state, "open");
+  const acc = { ...delivery, actions: [], state: { action: "aceptar", at: at(140), result: {} } };
+  const back = { ...delivery, actions: [], state: { action: "cambios", at: at(140), result: {} } };
+  assert.equal(paso.turnoOf("ABC-I9-2", [acc]).state, "accepted");
+  assert.equal(paso.turnoOf("ABC-I9-2", [back]).state, "changes");
+  assert.equal(paso.turnoOf("ABC-I9-3", [acc]), null);
+  const out = render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: PROBADOR, decisions: [acc] });
+  assert.match(out, /data-paso-turno="accepted"[\s\S]*Aceptaste este paso\./);
+  assert.doesNotMatch(out, /sin-entrega|ya no está abierta/);
+  assert.match(render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: PROBADOR, decisions: [back] }), /data-paso-turno="changes"[\s\S]*Pediste cambios/);
+});
+
+test("I94-5: a step without photos says why; a step that does not wait has no actions", () => {
+  const empty = { ...PROBADOR, vistas: [], muestra: null, entrega: null };
+  const out = render(pasoPage.PasoPage, "paso:ABC-I9-1", { probador: empty });
+  assert.match(out, /Sin fotos/);
+  assert.match(out, /data-sin-fotos=""[\s\S]*Este paso no cambia ninguna pantalla[\s\S]*Plania lo verificó así: 28 categorías cargadas, pruebas en verde/);
+  assert.doesNotMatch(out, /paso-aceptar|paso-preguntar|paso-cambios/);
+  const todo = render(pasoPage.PasoPage, "paso:ABC-I9-4");
+  assert.match(todo, /Cuando Taller entregue este paso/);
+  assert.doesNotMatch(todo, /paso-aceptar/);
+});
+
+test("I94-5: Historial renders its switch and rows; hint.machines opens it on «Todo»", () => {
+  const lo = render(histPage.HistorialPage, "historial");
+  assert.match(lo, /aria-pressed="true"[^>]*data-control="historial-importa">Lo que importa/);
+  assert.match(lo, /data-historial="importa" data-rows="6"/);
+  assert.match(lo, /8 cosas pasaron · de 08:24 a ahora/);
+  assert.match(lo, /2 avisos de máquinas ocultos/);
+  assert.match(lo, /<time class="fh-time"[^>]*>10:34<\/time><b class="fh-av taller"[^>]*>T<\/b><span class="fh-who">Taller<\/span><span class="fh-what"[^>]*>Entregó el paso 2 · PR #306<\/span><button[^>]*data-control="historial-ir-paso:ABC-I9-2">Paso 2</);
+  const all = render(histPage.HistorialPage, "historial", { hint: { machines: true } });
+  assert.match(all, /data-historial="todo" data-rows="8"/);
+  assert.match(all, /class="fh-row machine" data-machine=""/);
+});
+
+test("I94-5: Docs opens each doc in the full-page reader", () => {
+  const out = render(pasoPage.DocsPage, "docs");
+  assert.match(out, /5 docs · todos en Plania/);
+  for (const id of ["doc-entendido", "doc-investigacion", "doc-diseno", "doc-plan", "doc-extra"]) assert.match(out, new RegExp(`href="/doc/${id}"`));
+  assert.match(out, /Research<\/b><span class="fh-doc-m">Investigación · Research · versión 2 · 08:29/);
+});
+
+test("I94-5: the CSS is class-only, with this ticket's prefixes", () => {
+  const css = readFileSync(new URL("../ui/src/ficha-paso.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(!/(^|[\s,>])(span|b|i|p|li|ul|ol|a|button|img|figure|div|h4|time)\s*[{,:]/m.test(css), "no bare element selector");
+  for (const sel of css.match(/^[^{}@]+(?=\{)/gm) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.(fs|fh)/, one);
+});
