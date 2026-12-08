@@ -8,12 +8,11 @@
 // its store had no join. The workable parts are upstream's SQL fragments (src/state/workable.ts) read as columns.
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { agentRuns, agents as agentsTable, behaviours, events, goals as goalsTable, nightMissions, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
+import { agentRuns, agents as agentsTable, events, goals as goalsTable, projects as projectsTable, questions as questionsTable, runnerSettings, taskBlockers, tasks, type Actor } from "../../db/schema.js";
 import { DISMISSED_ANSWER } from "../../mcp/questions.js";
 import { LEGACY, OWNER } from "../../owner.js";
 import { SETTLED, ST, isIn, sqlIn } from "../../state/status.js";
 import { noLiveLease, notPersonOwned, parentNotOnHold, unblocked } from "../../state/workable.js";
-import { worldOn } from "../../world/settings.js";
 import { crewOf, functionDefs, functionOf } from "../functions.js";
 import { roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
@@ -219,20 +218,6 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const reviewOf = new Map<string, number>();
   for (const r of reviewRows) reviewOf.set(`${r.taskId}:${r.type}`, ms(r.at)!);
 
-  // 10b. PLA-I84-1 (El mundo): Ready tickets of projects with the world on that have an approved behaviour with no hidden
-  // scenario (rule scenarios-first). No query when no project has the world on.
-  const worldProjects = new Set(projectRows.filter((p) => worldOn(p.settings)).map((p) => p.id));
-  const worldReady = ticketRows.filter((t) => t.status === ST.ready && worldProjects.has(t.project_id)).map((t) => t.id);
-  const pendingRows = worldReady.length
-    ? await q
-        .selectDistinct({ taskId: behaviours.taskId })
-        .from(behaviours)
-        .where(and(inArray(behaviours.taskId, worldReady), eq(behaviours.state, "approved"), sql`not exists (select 1 from scenarios s where s.behaviour_id = ${behaviours.id})`))
-    : [];
-  const scenariosPendingOf = new Set(pendingRows.map((r) => r.taskId));
-  // PLA-I86-4: tickets a night mission is working or verifying.
-  const inMissionOf = new Set((await q.select({ taskId: nightMissions.taskId }).from(nightMissions).where(inArray(nightMissions.state, ["working", "verifying"]))).map((r) => r.taskId));
-
   const tasksOut: LTask[] = [];
   for (const t of ticketRows) {
     const parent = t.parent_id ? parents.get(t.parent_id) : undefined;
@@ -268,8 +253,6 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       heldByEndedRun,
       ciRedAt: reviewOf.get(`${t.id}:pr.ci_failed`) ?? null,
       reviewAt: reviewOf.get(`${t.id}:pr.reviewed`) ?? null,
-      ...(scenariosPendingOf.has(t.id) ? { scenariosPending: true } : {}),
-      ...(inMissionOf.has(t.id) ? { inMission: true } : {}),
     });
   }
 

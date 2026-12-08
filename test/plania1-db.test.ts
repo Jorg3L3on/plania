@@ -3,15 +3,13 @@
 // builds the schema main had (plania1-db.files.json), loads those rows, runs this branch's migrations on top, and checks
 // that nothing main wrote changed, that the new parts start empty or at their defaults, and that the screen and the MCP
 // tools read and write that data. PLA-I84-5: the fixture was regenerated from main after Cimientos merged (117aa434),
-// so the pending files are El mundo's; El mundo then writes through its own paths (the switches, a behaviour, a
-// scenario, Plania's results, a walk with replays and a repair, a clip).
+// so the pending files are El mundo's. PLA-I93-5: El mundo, the landings, the night shift and the simulated users were
+// removed; 0097 drops their tables, so on main's data they are created and dropped again, and nothing writes them.
 // With PLANIA_KEEP_P1_DUMP=1 it leaves test/fixtures/plania1-back.sql, the migrated database, for
 // test/fixtures/plania1-back.check.ts (main's code reading a database this branch migrated: the way back).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { crc32, deflateSync } from "node:zlib";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -19,7 +17,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import pg from "pg";
 import { ADMIN_URL, TEST_DATABASE_URL, TEST_DB, useTestEnv } from "./helpers.js";
 
-process.env.PLANIA_CAPTURES_DIR = mkdtempSync(path.join(tmpdir(), "p1-clips-"));
 useTestEnv();
 const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
@@ -42,11 +39,13 @@ const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "008
 // pending.
 const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_night_missions.sql", "0090_sketches.sql", "0091_owner_screen.sql", "0092_deliberations.sql", "0093_simulated_users.sql"];
 // Migrations added after Plania 2 (PLA-264's warning window, PLA-I87-1's request-id index, PLA-I60-8's remote workers): pending on main's data too.
-const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql"];
+// PLA-I93-5: 0097 drops El mundo's tables and the removed parts' own.
+const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql", "0097_drop_world.sql"];
 const PENDING = [...MUNDO, ...RESTO, ...LATER].sort();
 // PLA-I86-9: El resto's tables (Plania 2 D), empty on main's data until its parts write.
-const RESTO_TABLES = ["level_landings", "night_missions", "sketch_rounds", "sketches", "what_happens", "deliberations", "deliberation_runs", "simulated_users", "simulated_user_results"];
-const WORLD_TABLES = ["behaviours", "scenarios", "scenario_results", "walks", "walk_replays", "walk_repairs", "scenario_clips"];
+const RESTO_TABLES = ["sketch_rounds", "sketches", "what_happens", "deliberations", "deliberation_runs"];
+// PLA-I93-5: the tables 0097 drops (El mundo's, the landings', the night shift's and the simulated users').
+const DROPPED_TABLES = ["behaviours", "scenarios", "scenario_results", "walks", "walk_replays", "walk_repairs", "scenario_clips", "level_landings", "night_missions", "simulated_users", "simulated_user_results"];
 const A = { agent: "Claude Code", session_id: "p2-session", machine: "mac", model: "test" };
 
 let raw: pg.Client;
@@ -145,12 +144,12 @@ test("PLA-I84-5: on main's database, only El mundo's migrations are pending; the
   await client.connect(ct);
 });
 
-test("PLA-I84-5: El mundo's tables start empty and no project has the world on", async () => {
-  for (const t of WORLD_TABLES) assert.equal((await raw.query(`select count(*)::int as n from "${t}"`)).rows[0].n, 0, t);
+test("PLA-I93-5: El mundo's tables and the removed parts' own are gone, and no project has the world on", async () => {
+  for (const t of DROPPED_TABLES) assert.equal((await raw.query(`select to_regclass($1) as t`, [t])).rows[0].t, null, t);
   const on = await raw.query(`select slug from projects where settings ? 'world'`);
   assert.deepEqual(on.rows, []);
-  const cols = await raw.query(`select table_name, column_default from information_schema.columns where column_name in ('by', 'source') and table_name in ('scenario_results', 'walk_replays', 'scenario_clips') order by table_name`);
-  assert.deepEqual(cols.rows.map((r) => [r.table_name, r.column_default]), [["scenario_clips", "'plania'::text"], ["scenario_results", "'verifier'::text"], ["walk_replays", "'plania'::text"]]);
+  const check = (await raw.query(`select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'domain_events_type_check'`)).rows[0].d as string;
+  assert.doesNotMatch(check, /scenario\./);
 });
 
 test("PLA-I86-9: El resto's tables start empty, its new columns read as defaults, and the screen setting is Compañía", async () => {
@@ -219,90 +218,6 @@ test("PLA-I84-5: the MCP tools write on main's data: start takes the next fence,
   }
 });
 
-
-// PLA-I84-5: a small PNG, for the clip's frames.
-function png(shade: number): Buffer {
-  const w = 8;
-  const h = 6;
-  const raw = Buffer.alloc((w * 3 + 1) * h, shade);
-  for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
-  const chunk = (t: string, d: Buffer) => {
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(d.length);
-    const td = Buffer.concat([Buffer.from(t), d]);
-    const c = Buffer.alloc(4);
-    c.writeUInt32BE(crc32(td) >>> 0);
-    return Buffer.concat([len, td, c]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-}
-
-test("PLA-I84-5: El mundo works on main's data: the switches, a behaviour, a scenario, Plania's proof, a walk and a clip", async () => {
-  const records = await import("../src/world/records.js");
-  const walks = await import("../src/world/walks.js");
-  const clips = await import("../src/world/clips.js");
-  const { CHECKS_CTX } = await import("../src/world/checks.js");
-  const OWNER = { actor: { agent: "owner", session_id: "p1-owner" }, human: true };
-  const P = "workia";
-  const KEY = K.working!;
-  const OLD = "a".repeat(40);
-  const NEW = "b".repeat(40);
-
-  // The switches are the owner's: an agent's set_project gets INVALID_FILTER; the owner turns sealed runs, then the world, on.
-  const proj = await call("get_project", { project: P });
-  assert.equal((await call("set_project", { project: P, version: proj.version, settings: { world: { on: true } } })).__error, "INVALID_FILTER");
-  await raw.query(`update projects set settings = settings || $1::jsonb where slug = $2`, [JSON.stringify({ sealed: { runs: "all" }, world: { on: true } }), P]);
-
-  const { db, close } = makeDb();
-  try {
-    const p = (await raw.query(`select * from projects where slug = $1`, [P])).rows[0];
-    const project = { ...p, id: p.id, slug: p.slug, settings: p.settings } as never;
-    // An agent records the owner's words; the owner approves them.
-    const proposed = (await records.proposeBehaviour(db, { project: P, key: KEY, text: "Cuando guardo un pedido veo «Guardado»" }, { actor: A })) as Json;
-    const bid = proposed.behaviour.id as string;
-    await records.decideBehaviour(db, { project: P, key: KEY, id: bid, state: "approved" }, OWNER);
-    // A verifier run writes the hidden scenario.
-    const agent = (await raw.query(`select id from agents order by created_at limit 1`)).rows[0].id;
-    const run = (await raw.query(`insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, lane) values ($1, $2, 'qa', 'running', 'v', $3, $4, 'qa', 'work') returning id`, [agent, p.id, KEY, `task:${KEY}`])).rows[0].id;
-    const verifier = await records.callerOf(db, { identity: { runId: run } });
-    assert.equal(verifier.kind, "verifier");
-    const written = (await records.writeScenario(db, { project: P, key: KEY, behaviour_id: bid, steps: ["abre el pedido", "pulsa Guardar"], check: "test -f guardado" }, verifier, { actor: A })) as Json;
-    const sid = written.scenario.id as string;
-    // Plania's own results: fails on old, passes on new. The domain events land with them.
-    for (const [version, commit, outcome] of [["old", OLD, "failed"], ["new", NEW, "passed"]] as const)
-      await records.recordPlaniaResult(db, project, { key: KEY }, { id: sid, behaviourId: bid }, { version, commit, outcome, exitCode: outcome === "passed" ? 0 : 1, durationMs: 9, tail: "", lane: version === "old" ? "sandbox" : "entrega" }, CHECKS_CTX);
-    const de = await raw.query(`select type from domain_events where type like 'scenario.%' order by seq`);
-    assert.deepEqual(de.rows.map((r) => r.type), ["scenario.failed", "scenario.passed"]);
-    // Plania's clip from its own pass.
-    const clip = (await clips.recordPlaniaClip(db, { project: (await (await import("../src/mcp/queries.js")).findProject(db, P)) as never, task: { id: (await raw.query(`select id from tasks where key = $1`, [KEY])).rows[0].id, key: KEY }, scenarioId: sid, versions: { old: OLD, new: NEW }, old: [png(40), png(60)], new: [png(90), png(120)] }, CHECKS_CTX)) as Json;
-    assert.ok(clip.clip, JSON.stringify(clip));
-    // The owner's walk: recorded, saved as a second scenario, replayed by Plania on old and new, a verifier's replay as a
-    // note, and a repair.
-    const b2 = ((await records.proposeBehaviour(db, { project: P, key: KEY, text: "Cuando busco un cliente lo encuentro" }, { actor: A })) as Json).behaviour.id as string;
-    await records.decideBehaviour(db, { project: P, key: KEY, id: b2, state: "approved" }, OWNER);
-    const walk = ((await walks.startWalk(db, { project: P, key: KEY, behaviour_id: b2 }, OWNER)) as Json).walk.id as string;
-    await walks.appendWalkEvents(db, { project: P, key: KEY, walk_id: walk, events: [{ action: "type", role: "textbox", name: "Buscar", text: "Ana" }, { action: "see", text: "Ana Pérez" }] }, OWNER);
-    const saved = (await walks.approveWalk(db, { project: P, key: KEY, walk_id: walk }, OWNER)) as Json;
-    const wsid = (saved.scenario?.id ?? (await raw.query(`select scenario_id from walks where id = $1`, [walk])).rows[0].scenario_id) as string;
-    await walks.recordWalkReplay(db, { project: P, scenario_id: wsid, version: "old", commit: OLD, outcome: "failed" }, { source: "plania", lane: "sandbox" }, CHECKS_CTX);
-    await walks.recordWalkReplay(db, { project: P, scenario_id: wsid, version: "new", commit: NEW, outcome: "target_not_found", step: 1 }, { source: "plania", lane: "entrega" }, CHECKS_CTX);
-    await walks.recordWalkReplay(db, { project: P, scenario_id: wsid, version: "new", commit: NEW, outcome: "passed" }, { source: "verifier", caller: verifier, versionsOf: async () => ({ old: OLD, new: NEW }) }, { actor: A });
-    await walks.repairWalkStep(db, { project: P, scenario_id: wsid, step: 1, after: { action: "see", text: "Ana P." } } as never, verifier, { actor: A });
-    const counts: Record<string, number> = {};
-    for (const t of WORLD_TABLES) counts[t] = (await raw.query(`select count(*)::int as n from "${t}"`)).rows[0].n;
-    // A replay that stops at a missing step writes no result: the walk turns «sin revisar» instead.
-    assert.deepEqual(counts, { behaviours: 2, scenarios: 2, scenario_results: 3, walks: 1, walk_replays: 3, walk_repairs: 1, scenario_clips: 1 });
-    assert.deepEqual((await raw.query(`select source, count(*)::int as n from walk_replays group by source order by source`)).rows, [{ source: "plania", n: 2 }, { source: "verifier", n: 1 }]);
-  } finally {
-    await close();
-  }
-
-});
 
 // PLA-I85-2: El bucle manda adds no migration, so its way back is about rows: what only the loop writes, on main's data,
 // goes into the dump the back check restores under main's code (test/fixtures/plania1-back.check.ts reads each kind).
@@ -398,7 +313,7 @@ test("PLA-I85-2: the loop writes its rows on main's data: a run it queued, run.w
 
 // PLA-I86-9: one row of each kind only El resto writes, on main's data, before the dump: the back check reads them
 // under main's code (test/fixtures/plania1-back.check.ts, «El resto's rows»).
-test("PLA-I86-9: El resto writes its rows on main's data: a function run, a sketch run and round, a simulated user, a night mission, a deliberation, a landing, the new screen", async () => {
+test("PLA-I86-9: El resto writes its rows on main's data: a function run, a sketch run and round, a deliberation, the new screen", async () => {
   const p = (await raw.query(`select id from projects where slug = 'workia'`)).rows[0].id as string;
   const t = (await raw.query(`select id, key from tasks where key = $1`, [K.working])).rows[0] as { id: string; key: string };
   const agent = (await raw.query(`select id from agents order by created_at limit 1`)).rows[0].id as string;
@@ -420,15 +335,10 @@ test("PLA-I86-9: El resto writes its rows on main's data: a function run, a sket
   const round = (await raw.query(`insert into sketch_rounds (project_id, task_id, task_key, count) values ($1, $2, $3, 1) returning id`, [p, t.id, t.key])).rows[0].id;
   await raw.query(`insert into sketches (project_id, round_id, task_key, n, angle, branch, run_id) values ($1, $2, $3, 1, 'a', 'plania/sketch-a', $4)`, [p, round, t.key, sketchRun]);
   await raw.query(`insert into what_happens (project_id, task_id, task_key, kind, changes, worst_case, undo) values ($1, $2, $3, 'code', 'Cambia el total.', 'Un total mal sumado.', 'Revertir el cambio.')`, [p, t.id, t.key]);
-  const user = (await raw.query(`insert into simulated_users (project_id, task_id, goal, steps) values ($1, $2, 'Guardar un pedido', '["abre","guarda"]') returning id`, [p, t.id])).rows[0].id;
-  const simRun = await run("work", `simuser:${user}`, "verifier");
-  await raw.query(`insert into simulated_user_results (project_id, user_id, run_id, reached) values ($1, $2, $3, true)`, [p, user, simRun]);
-  await raw.query(`insert into night_missions (project_id, task_id, task_key) values ($1, $2, $3)`, [p, t.id, t.key]);
   await raw.query(
     `insert into deliberations (project_id, task_id, task_key, question, via, requested_by, status) values ($1, $2, $3, '¿Cobramos antes?', 'screen', '{"agent":"owner","session_id":"p1"}', 'failed')`,
     [p, t.id, t.key],
   );
-  await raw.query(`insert into level_landings (project_id, task_id, task_key, kind, pr_url) values ($1, $2, $3, 'code', 'https://example.com/pull/1')`, [p, t.id, t.key]);
   await raw.query(`insert into owner_profile (id, screen) values (1, 'nueva') on conflict (id) do update set screen = 'nueva'`);
   for (const tb of RESTO_TABLES.filter((x) => x !== "deliberation_runs")) assert.ok((await raw.query(`select count(*)::int as n from "${tb}"`)).rows[0].n > 0, tb);
   // This branch's own reads keep working on them.

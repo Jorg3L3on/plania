@@ -21,8 +21,6 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm
 import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
 import { ActivityTracker, setRunActivity } from "./activity.js";
-import { isMissionRun } from "./night/mark.js"; // PLA-I86-4
-import { SIMULATED_TOOLS } from "./night/mark.js"; // PLA-I86-8
 import {
   agentRuns,
   agentSessions,
@@ -69,7 +67,7 @@ import { fixedWords, lessonRoomOf } from "./lesson-watch.js";
 import { consultaById, consultaPrompt } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
-import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, simulatedUserOfRun, sketchIdOfRun, workKeyOf } from "./queue.js";
+import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, sketchIdOfRun, workKeyOf } from "./queue.js";
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
@@ -147,9 +145,7 @@ import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
-import { worldHolds } from "../world/admission.js";
-import { worldBlock } from "../world/records.js";
-import { ensureScenariosDir, macWall, planiaPlaces, scenarioSiblings, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
+import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
 import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, readCopyPathFor, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
@@ -393,7 +389,7 @@ async function probeIfUnknown(db: Db, deps: RunnerDeps, now: Date): Promise<void
 // PLA-I40-2: skipRest and pastGuard are the owner's "start now" from the screen, for one run: the rest between
 // runs is not counted, and the plan guard reads as with the override on. Every other check stands.
 // noCap (PLA-I60-2): admission checks the plan and the caps itself, inside its transaction.
-async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, opts: { fromQueue?: string; skipRest?: boolean; pastGuard?: boolean; consulta?: boolean; trial?: boolean; marks?: boolean; sketch?: boolean; simulated?: boolean; trigger?: RunTrigger; noCap?: boolean } = {}): Promise<Preflight> {
+async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, opts: { fromQueue?: string; skipRest?: boolean; pastGuard?: boolean; consulta?: boolean; trial?: boolean; marks?: boolean; sketch?: boolean; trigger?: RunTrigger; noCap?: boolean } = {}): Promise<Preflight> {
   const settings = await loadSettings(db);
   const { agent, role, project, task } = ctx;
   if (!project) return { ok: false, kind: "skipped", summary: "skipped: no project" };
@@ -410,11 +406,9 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   if (own?.code === "rest") return { ok: false, kind: "skipped", summary: "skipped: cooldown" };
   // PLA-I67-6: a skill trial is the owner's own ask, about a delivery already made: no goal and no ticket needed.
   // PLA-118: logo marks (Artist, «[marcas <id>]») are the owner's own ask too: no ticket and no goal needed.
-  // PLA-I86-8: nor a simulated user's walk, which the owner wrote with its own goal.
-  if (own?.code === "no_goal" && !opts.consulta && !opts.trial && !opts.marks && !opts.simulated) return { ok: false, kind: "skipped", summary: "skipped: no goal" };
+  if (own?.code === "no_goal" && !opts.consulta && !opts.trial && !opts.marks) return { ok: false, kind: "skipped", summary: "skipped: no goal" };
   // PLA-I86-3: a sketch run is the owner's ask for one idea, with no ticket of its own.
-  // PLA-I86-8: a simulated user's walk of the test copy has no ticket either.
-  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch && !opts.simulated) return { ok: false, kind: "skipped", summary: "no ready work" };
+  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch) return { ok: false, kind: "skipped", summary: "no ready work" };
 
   if (task) {
     // PLA-I2-5: the project's start branch is the only base (settings.start_branch, never a protected one).
@@ -613,7 +607,6 @@ const HOLD_SUMMARY: Record<HeldCode, string> = {
   lock: "queued: same branch or ticket is busy",
   areas: "queued: same files are busy",
   seat_paused: "queued: the owner paused this seat",
-  scenarios: "queued: hidden scenarios first",
 };
 
 async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<MachineFacts> {
@@ -757,12 +750,6 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         await hold(run, "seat_paused", {});
         continue;
       }
-      // PLA-I84-1: with the world on, a worker on a ticket whose approved behaviours have no hidden scenario yet waits
-      // for the verifier, which is queued here (once per approval) if nothing has queued it.
-      if (await worldHolds(tx, projectById.get(run.projectId)!, run)) {
-        await hold(run, "scenarios", { task_key: run.taskKey });
-        continue;
-      }
       {
         const ps = projectById.get(run.projectId)?.settings;
         const lim = effectiveLimits(ps);
@@ -794,7 +781,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const mine = opts.only === run.id;
       // PLA-118: a task-less Artist run woken for a marks request still drawing.
       const marksRun = !task && ctx.role === "artist" && run.lane === "work" && !!ctx.project && !!marksRequestOfRun(ctx.project.slug, run.reason);
-      const pre = await preflight(tx, ctx, now, deps, { fromQueue: run.id, consulta: run.lane === "consulta", trial: run.trigger === "trial", marks: marksRun, sketch: run.lane === "sketch", simulated: !!simulatedUserOfRun(run), trigger: run.trigger, skipRest: mine && opts.skipRest, noCap: true });
+      const pre = await preflight(tx, ctx, now, deps, { fromQueue: run.id, consulta: run.lane === "consulta", trial: run.trigger === "trial", marks: marksRun, sketch: run.lane === "sketch", trigger: run.trigger, skipRest: mine && opts.skipRest, noCap: true });
       if (!pre.ok && pre.summary === "skipped: cooldown") {
         await hold(run, "rest", {});
         continue;
@@ -834,14 +821,6 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       if (liveSketches > 0 && (!Number.isFinite(machine.freeMb) || !memoryRoom(machine, minFreeMb, startedHere))) {
         await hold(run, "machine", { free_mb: Number.isFinite(machine.freeMb) ? Math.round(machine.freeMb) : null, run_mb: Math.round(runShareMb(machine)), running: liveSketches, lane: "sketch" });
         result.outcomes.set(run.id, { kind: "held", code: "machine", summary: "queued: one sketch at a time" });
-        continue;
-      }
-      // PLA-I86-8 (00-macbook M5): a simulated user's walk is optional work. It waits (machine) while memory or disk is
-      // short even with nothing else live, where an ordinary first run would start; an unread machine is no room. Only
-      // the walk waits: the rest of the queue goes on, and a later pass starts it once memory frees.
-      if (simulatedUserOfRun(run) && (!Number.isFinite(machine.freeMb) || !memoryRoom(machine, minFreeMb, startedHere) || machine.freeDiskGb < settings.minFreeDiskGb)) {
-        await hold(run, "machine", { free_mb: Number.isFinite(machine.freeMb) ? Math.round(machine.freeMb) : null, run_mb: Math.round(runShareMb(machine)), free_disk_gb: Number.isFinite(machine.freeDiskGb) ? Math.round(machine.freeDiskGb) : null, running: onWorker, lane: "simulated" });
-        result.outcomes.set(run.id, { kind: "held", code: "machine", summary: "queued: a walk waits for memory" });
         continue;
       }
       // PLA-I92-6: heavy swap use or memory pressure «critical» is a full machine: no new run while one is live here. The
@@ -1635,30 +1614,18 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // PLA-I86-3 (00-macbook M2): a sketch is always sealed as a worker, whatever settings.sealed says.
   const sealedKind: SealedKind | null = sketch ? "worker" : sealedKindOf(project.settings, { role, fn, consulta: !!consulta, trial: !!trial });
   const checkout = deps.serverRoot ?? serverRoot();
-  const scenarios = sealedKind ? scenariosRoot(env) : null;
-  if (sealedKind && scenarios) {
+  if (sealedKind) {
     // Refused before anything is written or started: the wall is only what A2 measured.
     const problem =
       sealedSignInProblem(env) ??
-      sealedFolderProblem(cwd, scenarios, checkout) ??
-      (isolationOf(env) === "bare" ? "sealed run cannot start with run isolation bare" : null) ??
-      (() => {
-        try {
-          ensureScenariosDir(scenarios, project.slug);
-          return null;
-        } catch (e) {
-          return `sealed run has no scenarios folder (${e instanceof Error ? e.message : String(e)})`;
-        }
-      })();
+      sealedFolderProblem(cwd, checkout) ??
+      (isolationOf(env) === "bare" ? "sealed run cannot start with run isolation bare" : null);
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
   const handoff = resumable ? await freshReason(db, run, env).catch(() => null) : null;
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
-  // PLA-I86-4: a night mission's run never resumes: each attempt starts clean, told only what its reason says.
-  // PLA-I86-8: nor does a simulated user's walk: each walk starts clean, told only its goal and its steps.
-  const simulated = !!simulatedUserOfRun(run);
-  const resume = handoff || sealedKind || isMissionRun(run) || simulated ? null : resumable;
+  const resume = handoff || sealedKind ? null : resumable;
 
   const tmp = path.join(tmpDirOf(deps), run.id);
   mkdirSync(tmp, { recursive: true, mode: 0o700 });
@@ -1741,8 +1708,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // With the setting off the file is byte for byte what it was.
   const liveRules = self || sealedKind ? selfRules(liveDatabaseName(env.DATABASE_URL)) : [];
   const wall =
-    sealedKind && scenarios
-      ? macWall({ kind: sealedKind, slug: project.slug, root: scenarios, checkout, siblings: scenarioSiblings(scenarios, project.slug), worktreesRoot: root, shim: HEAVY_SHIM, self, others: (deps.planiaPlaces ?? planiaPlaces)({ checkout, worktreesRoot: root, env }) })
+    sealedKind
+      ? macWall({ checkout, worktreesRoot: root, shim: HEAVY_SHIM, self, others: (deps.planiaPlaces ?? planiaPlaces)({ checkout, worktreesRoot: root, env }) })
       : null;
   // PLA-I87-6: no reading the owner's personal folders, unless the project's repo or the run's copy lives in one.
   const personal = personalRulesFor(place ? place.home : home(env), place ? [cwd, root] : [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
@@ -1819,9 +1786,6 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   });
   // PLA-I67-3: the owner's approved lessons ride in the prompt, bounded (not for QA, a question, or a delivery question).
   // PLA-I67-5: within what the always-on budget leaves after the role prompt, «tu manera» and the skill list.
-  // PLA-I84-1: the world's lines: a worker reads which approved behaviours stand where (never a scenario's steps); the
-  // verifier reads what it must write. Null when the world is off or the ticket has no behaviours.
-  const worldText = consulta || trial || sketch || marksReq ? null : await worldBlock(db, { project, taskKey: ctx.task?.key ?? null, role }).catch(() => null);
   const carriedLessons = consulta || qa || asks ? [] : await lessonsForRun(db, ctx.agent, lessonRoomOf(await fixedWords(db, ctx.agent, carried, env))).catch(() => []);
   const lessonText = lessonBlock(carriedLessons);
   // PLA-I69-5, PLA-130: how the app addresses people (Marca → Estilo → Trato) rides in every run that writes for it.
@@ -1844,15 +1808,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
   // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  // PLA-I86-8: a simulated user's walk is tool-limited, on either crew: of Plania's tools, record_simulated_result only.
-  if (simulated && !trial && !sketch) {
-    const all = await planiaToolNames().catch(() => null);
-    if (!all) {
-      rmSync(tmp, { recursive: true, force: true });
-      return fail("fail: the tool list could not be read");
-    }
-    offered = offeredTools({ tools: [...SIMULATED_TOOLS] }, all);
-  } else if (fnDef && !trial && !sketch && !consulta) {
+  if (fnDef && !trial && !sketch && !consulta) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {
       rmSync(tmp, { recursive: true, force: true });
@@ -1861,7 +1817,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     offered = offeredTools(fnDef, all);
   }
   const args = claudeArgs({
-    prompt: [prompt, worldText, lessonText, voiceText].filter(Boolean).join("\n\n"),
+    prompt: [prompt, lessonText, voiceText].filter(Boolean).join("\n\n"),
     allowedTools: offered?.allowed ?? null,
     disallowedTools: offered?.disallowed ?? null,
     settingsPath,

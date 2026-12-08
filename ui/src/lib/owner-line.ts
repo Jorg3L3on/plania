@@ -1,5 +1,5 @@
 // PLA-I86-7 (fork PLA-I3-17/18): a title or sentence as the owner reads it on the new screen: ticket keys and branch
-// names taken out, spaces mended. Shared by Producto's map and the rest of the new screen. Pure, no "@/" imports.
+// names taken out, spaces mended. Shared by the new screen. Pure, no "@/" imports.
 
 const KEY = /\(?\b[A-Z][A-Z0-9]{1,9}-(?:IDEA|I)?\d+(?:-\d+)*\b\)?/g;
 // A branch-looking token: a slash between lowercase parts, with a digit, hyphen or a known prefix.

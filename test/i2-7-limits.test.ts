@@ -69,12 +69,13 @@ test("I2-7: one example per rule, refused by deniedBy()", () => {
   for (const ok of ["git push -u origin jl/pla-i2-7", "gh pr create --base sandbox --title x", "git merge origin/sandbox", "git checkout jl/pla-i2-7", "pnpm test"]) {
     assert.equal(deniedBy("Bash", ok), null, ok);
   }
-  // PLA-I83-7: a sealed worker's ordinary reads and edits in its own copy still pass; the hidden folders do not.
-  const sealed = sealedRules("/Users/x/.plania/scenarios", "/Users/x/plania");
+  // PLA-I83-7: a sealed worker's ordinary reads and edits in its own copy still pass; Plania's checkout does not.
+  // PLA-I93-5: the hidden scenarios folder went with El mundo; the checkout is the one place a sealed run is kept from.
+  const sealed = sealedRules("/Users/x/plania");
   for (const [t, c] of [["Read", "/Users/x/wt/tienda/src/a.ts"], ["Edit", "/Users/x/wt/tienda/src/a.ts"], ["Bash", "cat src/a.ts"], ["Grep", "/Users/x/wt/tienda"], ["Read", "/Users/x/plania-other/a.ts"]] as const) {
     assert.equal(deniedBy(t, c, sealed), null, `${t} ${c}`);
   }
-  for (const [t, c] of [["Read", "/Users/x/.plania/scenarios/tienda/escenario.md"], ["Grep", "/Users/x/.plania/scenarios"], ["Glob", "/Users/x/.plania/scenarios/tienda/*.md"], ["Write", "/Users/x/.plania/scenarios/tienda/new.md"], ["Read", "/Users/x/plania/.env"], ["Bash", "cat ~/.plania/scenarios/tienda/escenario.md"], ["Bash", "ls src && head /Users/x/.plania/scenarios/a"]] as const) {
+  for (const [t, c] of [["Read", "/Users/x/plania/.env"], ["Edit", "/Users/x/plania/src/app.ts"]] as const) {
     assert.notEqual(deniedBy(t, c, sealed), null, `${t} ${c}`);
   }
 });

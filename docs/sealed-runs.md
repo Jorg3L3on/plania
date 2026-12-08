@@ -1,7 +1,6 @@
 # Sealed runs on the Mac («Trabajo encerrado», PLA-I83-7)
 
-A sealed run is an agent run that the Mac itself walls in: its shell cannot read the project's hidden scenarios or
-Plania's own checkout (where Plania's `.env` keeps Plania's keys), and Claude's own Read and Edit tools are refused
+A sealed run is an agent run that the Mac itself walls in: its shell cannot read Plania's own checkout (where Plania's `.env` keeps Plania's keys), and Claude's own Read and Edit tools are refused
 the same paths. It is a per-project setting the owner turns on in Ajustes › Avanzado › «Trabajo encerrado».
 
 The wall is the one measured in PLA-I83-2 (Plania doc «Muro en la Mac: resultados» on that ticket): Claude Code's own
@@ -23,22 +22,16 @@ hold no product secret.
 
 ## What a sealed run gets
 
-- **Worker**: the sandbox denies reading `~/.plania/scenarios` (every project's folder) and Plania's checkout. Deny
-  rules refuse `Read`/`Edit` of both (`Read` also covers Grep and Glob) and any shell command naming
-  `.plania/scenarios`.
-- **Verifier**: the same, except it may read its own project's folder `~/.plania/scenarios/<slug>/` (a narrower
-  `allowRead` wins over the root's `denyRead`). Since a deny rule always beats an allow rule, its Read rules name each
-  *other* project's folder present when the run starts. A project folder created while the run is going is not in
-  that list; the sandbox still refuses it to the shell.
-- **Every other Plania place** (PLA-257), for both kinds and for El mundo's checks:
+- **Worker and verifier** get the same wall (PLA-I93-5: the hidden scenarios folder a verifier could read went with
+  El mundo). The sandbox denies reading Plania's checkout; deny rules refuse `Read`/`Edit` of it (`Read` also covers
+  Grep and Glob).
+- **Every other Plania place** (PLA-257):
   - What is denied: `~/.config/plania` (GitHub token file, kept test passwords), `~/.plania`, and the folder of every
     other Plania install the Mac records. Those installs are found from the launchd service's `WorkingDirectory` and
     the root in the last-good start record, both the default one and this server's own.
   - Where it is denied: in `denyRead` and in the Read/Edit rules (`planiaPlaces` in src/runner/sealed.ts).
   - Why: a second server on the same Mac, such as a guided test's throwaway, used to wall only its own checkout, so
     its runs could read the first install's `.env`.
-  - A verifier's own scenarios folder under `~/.plania` stays readable: its rules name the other entries of that
-    folder instead of the folder itself.
   - Never denied: the home folder, a folder that holds it, or one that holds the runner's worktrees folder.
 - Both: the live-database deny group (`selfDenyRules`, until now only for runs of Plania itself) and the start check
   that refuses a run whose environment or folder points at the live database.
@@ -47,8 +40,8 @@ hold no product secret.
   process starts; a `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` is a subscription).
 - One `run.sealed` event per run, payload `{run_id, kind}`.
 
-The runner refuses to start a sealed run, before any process, when the run's folder is inside the scenarios folder or
-Plania's checkout, when run isolation is `bare` (not measured), or when the scenarios folder cannot be made.
+The runner refuses to start a sealed run, before any process, when the run's folder is inside Plania's checkout, or
+when run isolation is `bare` (not measured).
 
 ### The settings block
 
@@ -58,13 +51,11 @@ Plania's checkout, when run isolation is `bare` (not measured), or when the scen
 {
   "permissions": { "deny": [
     "…every run's rules…", "…live-database rules…",
-    "Read(//Users/<user>/.plania/scenarios/**)", "Edit(//Users/<user>/.plania/scenarios/**)",
-    "Bash(*.plania/scenarios*)",
     "Read(//<plania checkout>/**)", "Edit(//<plania checkout>/**)" ] },
   "sandbox": {
     "enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
     "filesystem": {
-      "denyRead": ["/Users/<user>/.plania/scenarios", "<plania checkout>"],
+      "denyRead": ["<plania checkout>", "…every other Plania place…"],
       "allowRead": ["<plania checkout>/src/runner/heavy-shim.mjs"],
       "allowWrite": ["<worktrees>/.plania-heavy/slots", "~/.npm", "~/Library/pnpm", "~/Library/Caches/pnpm", "~/.cache"] },
     "network": {
@@ -83,11 +74,10 @@ Plania's checkout, when run isolation is `bare` (not measured), or when the scen
 - A project whose work needs another domain (another registry, a CDN) fails that step with a network error under
   `all`; turn the setting back to `verifiers` or `off` for it until the list grows.
 
-## The scenarios folder
+## The scenarios folder (removed)
 
-`~/.plania/scenarios/<slug>/`, mode 700 (the runner makes it and sets the root and the folder to 700 on every sealed
-run). Files in it are placed by the owner, or later by the world (PLA-I84). Nothing in git. Tests point
-`PLANIA_SCENARIOS_DIR` at a folder of their own; no `PLANIA_*` variable reaches a run.
+El mundo kept hidden scenarios in `~/.plania/scenarios/<slug>/`. PLA-I93 removed El mundo; the runner no longer makes
+or names that folder, and an old one is left on disk for the owner to delete.
 
 ## What the wall does not cover
 
@@ -96,8 +86,7 @@ run). Files in it are placed by the owner, or later by the world (PLA-I84). Noth
 - **Loopback ports** are reachable (the live Plania HTTP port answers 401 without a token).
 - **The macOS keychain** answers `git credential-osxkeychain`. The GitHub credential is not walled
   (`sandbox.credentials` would be a later ticket).
-- **Other secrets of the user** (`~/.ssh`, other projects) are not in `denyRead`; the wall is about the hidden
-  scenarios and Plania's keys.
+- **Other secrets of the user** (`~/.ssh`, other projects) are not in `denyRead`; the wall is about Plania's keys.
 - It rests on measured, not documented, behaviour. **Re-run PLA-I83-2's `r2` and `r4c` after any major Claude Code
   update.**
 

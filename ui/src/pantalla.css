@@ -1,4 +1,4 @@
-/* PLA-I86-11 (fork PLA-I3-17; PLA-I86-6 mockup pass 1): the owner's new screen: Te toca, Pedir and Producto under one
+/* PLA-I86-11 (fork PLA-I3-17; PLA-I86-6 mockup pass 1): the owner's new screen: Te toca and Pedir under one
    header. La corriente's night tokens (--cor-*), the project's mark as on Inicio, no coloured stripe on any card's edge.
    Every target is 44 px or more. The page fills the screen under the app bar; Te toca's piles scroll inside only when
    they need to. Components: ui/src/components/pantalla/. */
@@ -90,7 +90,6 @@
 .pan-behaviours { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border-top: 1px solid var(--cor-line); }
 .pan-behaviour { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--cor-line); }
 .pan-behaviour-text { margin: 0; font-size: 13px; line-height: 1.4; color: var(--cor-text); }
-.pan-behaviour .pan-form, .pan-behaviour .pan-bad { grid-column: 1 / -1; }
 /* PLA-I87-22: a plan step stacks its title and what done means. */
 .pan-plan-step { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .pan-plan-note { margin: 0; font-size: 12px; color: var(--cor-muted); }
@@ -170,11 +169,7 @@
 .pan-pin-row .pan-x { margin: 0; }
 .pan-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
-/* ---- Producto: the slot that scrolls PLA-I86-7's map (ProductoMapa) */
-.pan-producto { flex: 1; min-height: 0; overflow: auto; padding: 2px 2px 24px; scrollbar-width: thin; }
-/* The screen header already says «Producto»: the map keeps its heading for screen readers only. */
-.pan-producto .pm-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pan-producto-lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--cor-text); }
+.pan-lead { margin: 0; font-size: 15px; line-height: 1.5; color: var(--cor-text); }
 
 @media (prefers-reduced-motion: no-preference) {
   .pan-card { animation: pan-rise 0.35s cubic-bezier(0.2, 0.9, 0.2, 1); }

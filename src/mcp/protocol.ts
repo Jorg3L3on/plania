@@ -4,7 +4,11 @@
 
 import { personalize } from "../owner.js";
 
-export const PROTOCOL_VERSION = "2.32";
+export const PROTOCOL_VERSION = "2.33";
+
+// 2.33: PLA-I93-5 removed El mundo and the simulated users: propose_behaviour, list_behaviours, write_scenario,
+// record_scenario_result, record_walk_replay, repair_walk_step, record_clip, open_world, close_world and
+// record_simulated_result are gone, with their error codes. The text below did not name them.
 
 // 2.25: propose_seat (PLA-I71-3). A PO proposes one more seat with its reason; only the owner's screen accepts or
 // declines it, and an accepted seat arrives paused. Runs never create, move, pause or retire seats. The rules live in

@@ -10,7 +10,6 @@ import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { ScreenHeader, SCREEN_QUERY } from "@/components/pantalla/header";
 import { TeTocaPlace } from "@/components/pantalla/te-toca";
 import { PedirPlace } from "@/components/pantalla/pedir";
-import { ProductoPlace } from "@/components/pantalla/producto";
 import { Btn } from "@/components/corriente/parts";
 
 export const useScreenRead = () => useQuery({ queryKey: SCREEN_QUERY, queryFn: screenApi.read, refetchInterval: 15_000, staleTime: 5_000 });
@@ -36,7 +35,7 @@ export function TeTocaPage() {
         <TeTocaPlace read={q.data} />
       ) : q.isError ? (
         <div className="cor-card pan-empty">
-          <p className="pan-producto-lead">{w.readError}</p>
+          <p className="pan-lead">{w.readError}</p>
           <Btn kind="secondary" onClick={() => void q.refetch()} data-control="reintentar">
             {w.retry}
           </Btn>
@@ -54,15 +53,6 @@ export function PedirPage() {
   return (
     <Frame place="pedir" title={w.pedirTitle} sub={w.pedirIntro}>
       <PedirPlace paused={!!q.data?.stopped.paused} />
-    </Frame>
-  );
-}
-
-export function ProductoPage() {
-  const w = words(PANTALLA_WORDS);
-  return (
-    <Frame place="producto" title={w.productoTitle}>
-      <ProductoPlace />
     </Frame>
   );
 }

@@ -9,7 +9,7 @@
 //     started_at was set, a ticket moved to In review). They fire for every writer of agent_runs and tasks, in or out
 //     of writeTx, so no writer has to remember. They are invisible from src/: the migration is their only home;
 //   - emitDomainEvent(tx, ...) inside a write, for a fact only the writer knows (the owner's Aceptar).
-// The types with no writer yet (change.approved, run.wanted, scenario.*) are in the list so readers can be written
+// The types with no writer yet (change.approved, run.wanted) are in the list so readers can be written
 // against it; nothing emits them until the step that owns them does.
 //
 // Readers: readDomainEventsSince for anything that resumes from a cursor (it stops at the safe horizon), and
@@ -27,9 +27,6 @@ export const DOMAIN_EVENT_TYPES = [
   "run.started",
   // A run that existed ended (ok, fail, skipped, stopped). payload {status, started, stop_reason}.
   "run.ended",
-  // A hidden scenario passed or failed against a change. No writer yet.
-  "scenario.passed",
-  "scenario.failed",
   // A ticket moved to In review: its work was delivered. payload {from, pr_url, branch}.
   "change.delivered",
   // The owner's Aceptar (or the automatic accept) merged a delivery. payload {by, pr, url, merge_sha}.

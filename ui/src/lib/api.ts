@@ -31,9 +31,7 @@ import type { Historial } from "@/lib/historial";
 import type { ArranqueRead } from "@/lib/ajustes-avanzado";
 import type { BaseRead, LlavesRead, MaquinasRead, PruebasRead, RecorridoRead, RowsRead, SeedResult, TableroRead, TablesRead } from "@/lib/maquinas";
 import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuarto";
-import type { WalksRead, WorldRead } from "@/lib/walk";
 import type { PensarloRead } from "@/lib/pensarlo";
-import type { ClipsRead } from "@/lib/video-prueba";
 
 const copiaQ = (copia?: string) => (copia ? `?copia=${encodeURIComponent(copia)}` : "");
 import type { AgentToken, Digest, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
@@ -194,14 +192,6 @@ export const api = {
   // PLA-91: the copy's state while it comes up (the card polls it; it never refreshed before).
   entregaEstado: (slug: string) => request<{ entrega: EntregaRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega`),
   entregaEncender: (slug: string, key: string) => request<{ entrega: EntregaRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/encender`, { key }),
-  // PLA-I84-3: El mundo's behaviours of a change (WORLD_OFF when the project does not use it) and the owner's walks.
-  world: (slug: string, key: string) => request<WorldRead>("GET", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}`),
-  walks: (slug: string, key: string) => request<WalksRead>("GET", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks`),
-  // PLA-I84-4: Plania's proof clips of a delivery (Video de prueba).
-  worldClips: (slug: string, key: string) => request<ClipsRead>("GET", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/clips`),
-  walkStart: (slug: string, key: string, behaviourId: string) => request<{ walk: { id: string }; url: string }>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks`, { behaviour_id: behaviourId }),
-  walkOk: (slug: string, key: string, id: string) => request<{ scenario: { id: string } }>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks/${encodeURIComponent(id)}/ok`, {}),
-  walkDiscard: (slug: string, key: string, id: string) => request<{ walk: { id: string } }>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/walks/${encodeURIComponent(id)}/discard`, {}),
   team: () => request<TeamRoster>("GET", "/team"),
   comments: (slug: string, key: string) =>
     request<{ comments: TaskComment[] }>(
@@ -386,14 +376,8 @@ export const api = {
   importPreview: (source: PackageSource) => request<CompanyImportPreview>("POST", "/company/import/preview", { source }),
   importCompany: (source: PackageSource, choices: Record<string, "create" | "rename" | "skip">) => request<{ created: string[]; renamed: string[]; skipped: string[]; agents: string[] }>("POST", "/company/import", { source, choices }),
   // PLA-I86-10: «Cuándo me pregunta» (src/api/asking.ts), the owner's session only.
-  // PLA-I86-4: El turno de noche (src/api/night.ts).
-  night: (slug: string) => request<import("./turno-noche").NightRead>("GET", `/projects/${encodeURIComponent(slug)}/night`),
-  stopNightMission: (slug: string, id: string) => request<{ id: string; state: string; end_reason: string | null }>("POST", `/projects/${encodeURIComponent(slug)}/night/missions/${encodeURIComponent(id)}/stop`),
   asking: (slug: string) => request<import("./cuando-pregunta").AskingRead>("GET", `/projects/${encodeURIComponent(slug)}/asking`),
   setAskLevel: (slug: string, kind: string, level: string) => request<import("./cuando-pregunta").AskingRead>("PUT", `/projects/${encodeURIComponent(slug)}/asking/${encodeURIComponent(kind)}`, { level }),
-  askingSample: (slug: string) => request<{ project: string; changes: import("./cuando-pregunta").LandedChange[] }>("GET", `/projects/${encodeURIComponent(slug)}/asking/sample`),
-  askingSeen: (slug: string, id: string) => request<{ ok: true }>("POST", `/projects/${encodeURIComponent(slug)}/asking/sample/${encodeURIComponent(id)}/seen`),
-  askingReel: (slug: string, day?: string) => request<{ project: string; day: string; changes: import("./cuando-pregunta").LandedChange[] }>("GET", `/projects/${encodeURIComponent(slug)}/asking/reel${day ? `?day=${encodeURIComponent(day)}` : ""}`),
   // PLA-I71-4: the skill store.
   tienda: (slug: string) => request<import("./tienda").Tienda>("GET", `/company/projects/${encodeURIComponent(slug)}/tienda`),
   seatBelow: (slug: string, agent: string) => request<{ below: string[] }>("GET", `${seatPath(slug, agent)}/below`),
@@ -884,8 +868,6 @@ export type DecisionPlan = {
   questions?: PlanQuestion[];
   checklist?: string[];
   later_at?: string | null;
-  // PLA-259: with El mundo on, how the owner will know it works (absent when the project does not use it).
-  behaviours?: { id: string; text: string }[];
   // PLA-I88-18: an order's plan (not a leg's): the shape the PO chose, the initiative it joins, and the open
   // initiatives the owner can pick instead before Empezar. Absent on a leg's plan.
   shape?: { now: "ticket" | "extend" | "initiative" | null; parent: { key: string; title: string } | null; open: { key: string; title: string }[]; initiative: string | null };
@@ -962,7 +944,7 @@ export type Decision = {
 };
 export type DecisionAsker = { agent: string; role: string };
 export type Marca = { vista: string; side: "antes" | "despues"; width: "desktop" | "phone"; x: number; y: number; note: string };
-export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; behaviours?: { id?: string; text: string }[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
+export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
 export type OrgCompany = {
@@ -1118,7 +1100,7 @@ export const deletePedidoImage = (slug: string, key: string, id: string) =>
   request<{ deleted: true }>("DELETE", `${pedidoImagesPath(slug, key)}/${encodeURIComponent(id)}`);
 
 // PLA-I86-11: the owner's new screen (src/api/screen.ts): the switch, Te toca's read, «Parar todo», Borrar's check, and
-// the existing routes its cards act through (El mundo's behaviours, a sketch round's keep).
+// the existing route its cards act through (a sketch round's keep).
 export type ScreenRead = {
   screen: import("./pantalla").Screen;
   now: string;
@@ -1137,14 +1119,5 @@ export const screenApi = {
   read: () => request<ScreenRead>("GET", "/screen"),
   stopAll: () => request<StopAllResult>("POST", "/screen/stop", {}),
   confirmDelete: (id: string, input: { name: string; code: string }) => request<DecisionResult>("POST", `/screen/delete/${encodeURIComponent(id)}`, input),
-  decideBehaviour: (slug: string, key: string, id: string, state: "approved" | "retired") =>
-    request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/behaviours/${encodeURIComponent(id)}`, { state }),
-  addBehaviour: (slug: string, key: string, text: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/world/${encodeURIComponent(key)}/behaviours`, { text }),
   keepSketch: (slug: string, round: string, sketch: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/sketches/${encodeURIComponent(round)}/keep`, { sketch, pins: [] }),
-};
-
-// PLA-I86-7: Producto's map, derived from Plania's own scenario results on the server (src/screen/producto.ts). Its own
-// export so the new screen (PLA-I86-11) can mount it without touching its own API block.
-export const productoApi = {
-  map: () => request<import("./producto").MapRead>("GET", "/screen/producto"),
 };

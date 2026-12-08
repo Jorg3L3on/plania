@@ -41,8 +41,6 @@ import { hasDoc } from "./docs.js";
 import { liveTaskFootprint, sameMachine } from "./footprint-read.js";
 import { isRunSession } from "../runner/run-session.js";
 import { assertReviewEvidence } from "./evidence.js";
-import { assertScenarioProof, readWorldProof, type WorldProof } from "../world/records.js";
-import { changeVersions } from "../world/world.js";
 import { syncOwnerLines, withdrawParsedBlocker, writtenByRun, type ParsedField } from "./owner-lines.js";
 import { readOldSpellings } from "../owner.js";
 import { resolveInitiativeGoal } from "./goals.js";
@@ -581,8 +579,7 @@ async function closeLandedOrders(tx: Q, emit: Emit, p: Project, step: Task): Pro
   for (const order of await ordersOfStep(tx, step)) await closeOrderIfLanded(tx, emit, p, order);
 }
 
-// world (PLA-I84-2): the change's versions and the checks' pass, read before the write; only In review with the world on reads it.
-export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInput, ctx: Ctx, world?: WorldProof) {
+export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInput, ctx: Ctx) {
   // PLA-I2-14: the old field and status spellings still read, with an OLD_SPELLING warning.
   const { input, warnings: oldSpellings } = readOldSpellings(raw);
   rejectBody(input);
@@ -647,8 +644,6 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
     }
     if (input.status === "In review" && t.kind === "ticket" && t.status !== "In review" && !ctx.human && !ctx.system) {
       await assertReviewEvidence(tx, t, hasDoc);
-      // PLA-I84-1: with the world on, each approved behaviour needs a proven hidden scenario (src/world/records.ts).
-      await assertScenarioProof(tx, p, t, world);
     }
     // The pollers move on what GitHub and the deploys say (reality wins); the audit flags open checks.
     if ((GATED_STATUSES as readonly string[]).includes(input.status) && input.status !== t.status && !ctx.system) await assertChecksClosed(tx, t);
@@ -906,10 +901,8 @@ export async function setTask(db: Db, input: SetTaskInput, ctx: Ctx) {
   const p = await findProject(db, input.project);
   const merge = await followMergeFirst(db, p, input, ctx);
   if (merge?.read.state === "merged" && input.version === merge.version) input = { ...input, version: merge.after };
-  // PLA-I84-2: set_task never runs the hidden checks (finish does); it reads the change's versions for the proof.
-  const world = await readWorldProof(db, p, input.key, input.status, ctx, changeVersions);
   try {
-    return await writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx, world));
+    return await writeTx(db, p, ctx, (tx, emit) => setTaskInTx(tx, emit, p, input, ctx));
   } catch (e) {
     // The refusal says what GitHub said, so the agent knows whether to wait for the merge or for GitHub.
     if (merge && merge.read.state !== "merged" && e instanceof ToolError && (e.code === "INVALID_TRANSITION" || e.code === "EVIDENCE_REQUIRED")) {

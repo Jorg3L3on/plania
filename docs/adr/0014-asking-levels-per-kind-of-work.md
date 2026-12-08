@@ -1,6 +1,6 @@
 # 0014. How much reaches the owner is a level per kind of work, and only he switches it
 
-Status: Accepted
+Status: Accepted; amended by PLA-I93-3 (2026-12-08): the third level, `on_failure` («Solo si falla»), went with El mundo, and two levels remain (docs/asking.md)
 Recorded: 2026-12-04 (PLA-I86-10; fork PLA-I3-15)
 
 ## Context

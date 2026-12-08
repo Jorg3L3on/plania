@@ -1,6 +1,6 @@
 # 0016. Night missions are a cycle in code, inside a weekly share the owner sets
 
-Status: Accepted
+Status: Superseded by PLA-I93 (the owner removed El mundo and the night shift with it, 2026-12-08)
 Recorded: 2026-12-04 (PLA-I86-4, Plania 2 on the MacBook; from the fork's PLA-I3-14)
 
 ## Context

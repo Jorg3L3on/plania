@@ -7,8 +7,8 @@
 //     «Qué va a pasar» record instead (what-happens.ts).
 // The owner keeps one sketch and pins what is wrong with it; the others are discarded (their runs ended, their copies and
 // branches removed). Keeping one queues the planner (the product owner on the ten roles) on the idea to propose its
-// behaviours with propose_behaviour, the kept sketch and the pins in its reason. How behaviours work is unchanged, and
-// the idea's stages are neither read nor moved: this lane does not use them.
+// plan with propose, the kept sketch and the pins in its reason (PLA-I93-5: it proposed El mundo's behaviours before).
+// The idea's stages are neither read nor moved: this lane does not use them.
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
@@ -184,7 +184,7 @@ const cleanPins = (pins: unknown): string[] | null => {
 
 const ANGLE_EN: Record<string, string> = { a: "the plainest version", b: "a different shape", c: "the boldest take" };
 
-/** What the planner is told: the kept sketch, the owner's pins, and to propose the idea's behaviours. English: a prompt. */
+/** What the planner is told: the kept sketch, the owner's pins, and to propose the idea's plan. English: a prompt. */
 export function keptReason(input: { key: string; sketch: Pick<Sketch, "n" | "angle" | "branch" | "worktreePath" | "output">; pins: string[] }): string {
   const s = input.sketch;
   const out = s.output?.trim() ? s.output.trim().slice(0, KEPT_OUTPUT_IN_REASON) : null;
@@ -193,7 +193,7 @@ export function keptReason(input: { key: string; sketch: Pick<Sketch, "n" | "ang
     ...(input.pins.length ? input.pins.map((p) => `- ${p}`) : ["- (no pins: he kept it as it is)"]),
     `Its files are in ${s.worktreePath ?? "its copy"} on the local branch ${s.branch}: read them for what he kept, never deliver or push them.`,
     ...(out ? ["What the sketch said it built:", out] : []),
-    "Now propose this idea's behaviours with propose_behaviour, in the owner's words, from what he kept and what he pinned (the world must be on). Build nothing.",
+    "Now propose this idea's plan with propose: steps whose Done when say, in the owner's words, what he kept and what he pinned must change. Build nothing.",
   ].join("\n");
 }
 
@@ -227,7 +227,7 @@ export async function keepSketch(db: Db, slug: string, roundId: string, input: {
         taskKey: round.taskKey,
         trigger: "owner",
         reason: keptReason({ key: round.taskKey, sketch: kept, pins }),
-        summary: `queued: behaviours for ${round.taskKey}`,
+        summary: `queued: plan for ${round.taskKey}`,
       });
       plannerRunId = q.kind === "queued" ? q.run.id : q.existing.id;
     }

@@ -22,7 +22,7 @@ import { ProgresoPage } from "@/pages/progreso";
 import { TokensPage } from "@/pages/tokens";
 import { CeoPage, CorrienteRedirect } from "@/pages/ceo";
 import { CalidadPage } from "@/pages/calidad";
-import { PedirPage, ProductoPage, TeTocaPage } from "@/pages/pantalla";
+import { PedirPage, TeTocaPage } from "@/pages/pantalla";
 import { useScreenSetting } from "@/components/pantalla/setting";
 import { isNewScreen, SCREEN_PATHS } from "@/lib/pantalla";
 import { LEGACY_REDIRECTS } from "@/lib/compania";
@@ -118,7 +118,6 @@ export function App() {
         <Route path="/calidad" element={<CalidadPage />} />
         <Route path={SCREEN_PATHS.teToca} element={<OnNewScreen><TeTocaPage /></OnNewScreen>} />
         <Route path={SCREEN_PATHS.pedir} element={<OnNewScreen><PedirPage /></OnNewScreen>} />
-        <Route path={SCREEN_PATHS.producto} element={<OnNewScreen><ProductoPage /></OnNewScreen>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
       </Routes>

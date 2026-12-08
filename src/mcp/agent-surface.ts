@@ -12,7 +12,6 @@ import { getContext } from "./context.js";
 import { addResultInTx, type AddResultInput } from "./evidence.js";
 import { planStepFor } from "./plan-step.js";
 import { ToolError, findProject, requireTask } from "./queries.js";
-import { worldCheck } from "../world/checks.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { writeTx, type Ctx } from "./tx.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
@@ -429,9 +428,6 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
   const sample = await muestraCheck(db, p, input, deps);
   await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);
   const checked = await verifyCheck(db, p, input, ctx, deps);
-  // PLA-I84-2: with the world on, Plania runs the hidden checks (old, then new) before the move to In review.
-  // PLA-I88-9: with the views this finish brings, so the proof clip is taken through them (they are written below).
-  const world = await worldCheck(db, p, input.key, ctx, sample.muestra);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
   const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
   return writeTx(db, p, ctx, async (tx, emit) => {
@@ -451,7 +447,6 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       p,
       { project: p.slug, key: t.key, status: "In review", version: input.version ?? t.version, ...(branch ? { branch } : {}), ...(input.pr_url?.trim() ? { pr_url: input.pr_url.trim() } : {}) },
       ctx,
-      world,
     );
     const changed = [...new Set(["results", ...(added.changed.includes("checks") ? ["checks"] : []), ...moved.changed])];
     // PLA-I87-16: how long the local checks took, for the run report (src/api/run-report.ts).

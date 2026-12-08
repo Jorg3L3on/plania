@@ -85,11 +85,6 @@ export type LTask = {
   promotedTo?: string | null;
   // The owner's «Constrúyelo» on the idea (pedido.construir), when.
   buildAskedAt?: number | null;
-  // PLA-I84-1 (El mundo, the fork's PLA-I3-8): the world is on and an approved behaviour has no hidden scenario yet:
-  // the verifier's turn before any worker.
-  scenariosPending?: boolean;
-  // PLA-I86-4: a night mission is working or verifying it: the mission queues its runs (src/runner/night/missions.ts).
-  inMission?: boolean;
   // PLA-I92-5: a ticket's initiative key (its parent), for collapsing a resume's leftovers per initiative.
   parentKey?: string | null;
   // PLA-I92-5: ideas, the newest write the owner made on it (any event whose actor is the owner), null if none.
@@ -155,9 +150,7 @@ export type RuleId =
   | "idea-stage"
   | "build-asked"
   | "project-resumed"
-  | "owner-message"
-  // PLA-I84-1: a workable ticket with approved behaviours and no hidden scenario wants the verifier, not its worker.
-  | "scenarios-first";
+  | "owner-message";
 
 // PLA-I92-5: stale, the want began before the pause its project was resumed from (a resume's leftover); notBefore, when
 // such a run may start (a little after the resume, so what the owner asks for right after it goes first); owner, the
@@ -310,17 +303,11 @@ export function desired(state: LoopState): Want[] {
   }
 
   for (const t of state.tasks) {
-    // PLA-I86-4: a ticket a night mission is working is the mission's: its cycle queues every run it needs.
-    if (t.kind === "ticket" && t.inMission) continue;
     if (t.kind === "ticket") {
       // A Ready ticket that nothing holds wants its worker, unless its plan has not started or its worker handed it back.
       if (isWorkable(t) && !t.prueba && t.parentStarted !== false) {
-        // PLA-I84-1: the verifier writes the hidden scenarios first; the worker is wanted once they exist.
-        if (t.scenariosPending) want(serviceAgentOf(state, "qa", t.projectId), t.projectId, t.key, "scenarios-first", readySince(t));
-        else {
-          const w = readyWorkerOf(state, t);
-          if (w && w.agent.id !== t.handedBackBy) want(w.agent, t.projectId, t.key, w.rule, readySince(t));
-        }
+        const w = readyWorkerOf(state, t);
+        if (w && w.agent.id !== t.handedBackBy) want(w.agent, t.projectId, t.key, w.rule, readySince(t));
       }
       // In progress and held by a runner run that is gone: the agent that held it picks it up again.
       if (t.status === ST.inProgress && t.heldByEndedRun) want(ix.agents.get(t.heldByEndedRun), t.projectId, t.key, "held-by-ended-run", t.statusAt);
@@ -524,12 +511,6 @@ export function turnOf(state: LoopState, t: LTask): Turn | null {
   if (t.leaseLive) return { turn: "agent", agentId: null, why: "lease" };
   if (t.prueba) return { turn: "owner", why: "person" };
   if (t.parentStarted === false) return { turn: "owner", why: "plan_not_started" };
-  // PLA-I84-1: the verifier's turn while the hidden scenarios are missing; a verifier run that ended without them is a card.
-  if (t.scenariosPending) {
-    const v = serviceAgentOf(state, "qa", t.projectId);
-    if (!v) return { turn: "owner", why: "no_worker" };
-    return finishedSince(state, v.id, t.projectId, t.key, readySince(t)) ? { turn: "owner", why: "failed" } : null;
-  }
   const w = readyWorkerOf(state, t);
   if (!w) return { turn: "owner", why: "no_worker" };
   if (t.handedBackBy === w.agent.id) return { turn: "owner", why: "handed_back" };

@@ -17,7 +17,6 @@ import {
   envStates,
   events,
   morningBriefs,
-  nightMissions,
   pollState,
   projects,
   pullRequests,
@@ -35,8 +34,6 @@ import type { Q } from "../mcp/tx.js";
 import { repoPathOf } from "../runner/worktree.js";
 import { KEY_WARN_DAYS, keyWarnings } from "../camino/key-health.js";
 import type { CaminoConfig } from "../camino/types.js";
-import { powerSkip } from "../runner/night/index.js";
-import { nightOf, nightOn } from "../runner/night/settings.js";
 import { loadBriefProjects, loadBriefSettings, resolveBriefSettings } from "./settings.js";
 import type { BriefSettings, Status } from "./types.js";
 
@@ -175,20 +172,7 @@ export type FactsProject = {
   // PLA-I92-11: saved host keys (Despliegue › Conexiones y llaves) that expire within KEY_WARN_DAYS days of the
   // window's end, or already did (days <= 0). From the stored expiry only: the brief makes no call to the service.
   keys_expiring?: { provider: string; days: number; expires_at: string }[];
-  // PLA-I86-4: the night shift (src/runner/night/). null when the project gave night work no share.
-  night: FactsNight | null;
   thread: FactsThread;
-};
-
-// PLA-I86-4: what the night did, for the brief's night line: the missions that moved in the window, whether the Mac
-// was off AC power when a mission could have started (so nothing started), and when it slept or Plania was stopped
-// in the middle of a mission.
-export type FactsNight = {
-  share_pct: number;
-  hours: string;
-  off_power: { first_at: string; power: string } | null;
-  missions: { key: string; title: string | null; state: string; end_reason: string | null; attempts: number; failing: string[] }[];
-  sleeps: { key: string; from: string; to: string; cause: "sleep" | "stopped" }[];
 };
 
 export type Facts = {
@@ -221,29 +205,6 @@ function prFact(slug: string, pr: typeof pullRequests.$inferSelect, ticket: stri
     age_days: openedAt && pr.state === "open" ? days(openedAt, now) : null,
     merged_at: iso(pr.mergedAt),
     updated_at: iso(pr.ghUpdatedAt),
-  };
-}
-
-async function nightFacts(db: Q, p: Project, w: FactsWindow): Promise<FactsNight | null> {
-  if (!nightOn(p.settings)) return null;
-  const n = nightOf(p.settings);
-  const rows = await db
-    .select({ m: nightMissions, title: tasks.title })
-    .from(nightMissions)
-    .leftJoin(tasks, eq(tasks.id, nightMissions.taskId))
-    .where(and(eq(nightMissions.projectId, p.id), gte(nightMissions.updatedAt, w.from), lte(nightMissions.createdAt, w.to)))
-    .orderBy(asc(nightMissions.createdAt));
-  const skip = await powerSkip(db);
-  const inWindow = (at: string) => new Date(at).getTime() >= w.from.getTime() && new Date(at).getTime() <= w.to.getTime();
-  return {
-    share_pct: n.share_pct,
-    hours: `${String(n.from_hour).padStart(2, "0")}:00-${String(n.to_hour).padStart(2, "0")}:00`,
-    off_power: skip && inWindow(skip.at) && skip.projects.includes(p.slug) ? { first_at: skip.first_at, power: skip.power } : null,
-    missions: rows.map(({ m, title }) => {
-      const last = m.attempts[m.attempts.length - 1];
-      return { key: m.taskKey, title: title ? clip(title, 200) : null, state: m.state, end_reason: m.endReason, attempts: m.attempts.length, failing: last?.failing ?? [] };
-    }),
-    sleeps: rows.flatMap(({ m }) => m.sleeps.filter((x) => inWindow(x.from)).map((x) => ({ key: m.taskKey, ...x }))),
   };
 }
 
@@ -508,7 +469,6 @@ async function projectFacts(db: Q, p: Project, s: BriefSettings, w: FactsWindow,
     envs,
     merged_branches_not_deleted,
     keys_expiring,
-    night: await nightFacts(db, p, w),
     thread: await threadFacts(db, pt?.id ?? null, pt?.readAt ?? null, w),
   };
 }

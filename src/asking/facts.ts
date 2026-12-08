@@ -1,5 +1,5 @@
 // PLA-I86-10 (fork PLA-I3-15): the facts about a change that src/asking/kinds.ts classifies, and the outside calls this
-// step makes (git to read a SQL file, the random source of the sample), injectable so tests never run real ones.
+// step makes (git to read a SQL file), injectable so tests never run real ones.
 import { and, eq } from "drizzle-orm";
 import type { Project, Task } from "../db/schema.js";
 import { events } from "../db/schema.js";
@@ -7,19 +7,14 @@ import type { Q } from "../mcp/tx.js";
 import { readAt } from "../api/riesgo.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { classify, type Classification } from "./kinds.js";
-import { changeVersions } from "../world/world.js";
-import type { VersionsOf } from "../world/records.js";
 
-// versions: the change's old and new commits, for the proof (src/world/world.ts changeVersions reads git).
-export type AskingDeps = { git?: GitFn; random?: () => number; versions?: VersionsOf };
+export type AskingDeps = { git?: GitFn };
 let deps: AskingDeps = {};
-/** Tests replace git and the random source; null puts the real ones back. */
+/** Tests replace git; null puts the real one back. */
 export const setAskingDeps = (d: AskingDeps | null): void => {
   deps = d ?? {};
 };
 export const askingGit = (): GitFn => deps.git ?? defaultGit;
-export const askingRandom = (): number => (deps.random ?? Math.random)();
-export const askingVersions = (): VersionsOf => deps.versions ?? changeVersions;
 
 /** Every file a delivery touched, from the runner's task.areas_touched events; null when none were recorded. */
 export async function touchedFiles(db: Q, taskId: string): Promise<string[] | null> {

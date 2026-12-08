@@ -1,6 +1,6 @@
 # 0012. The four functions are seats the runner already knows, and the server, not the offer, keeps the worker from judging
 
-Status: Accepted
+Status: Accepted; amended by PLA-I93 (2026-12-08): El mundo's verifier tools and the scenarios-first rule are gone; the verifier reviews from the outside with read tools only (docs/functions.md).
 Recorded: 2026-12-04 (Plania 2 El resto, PLA-I86-1; the fork's PLA-I3-12)
 
 ## Context

@@ -1,7 +1,7 @@
 // PLA-I30-2: the nav is Inicio (the logo) · Compañía · Bandeja · Progreso · Máquina (PLA-I63-5: Brief moved into Compañía). On the machine the four sit in
 // the header; on a phone they move to a bottom tab bar, so the header never overflows at 390 px.
 // Presentational: the counts come in as props (test/compania-ui.test.ts renders it).
-import { BuildingIcon, CpuIcon, FlameIcon, HandIcon, InboxIcon, SendIcon, WaypointsIcon } from "lucide-react";
+import { BuildingIcon, CpuIcon, FlameIcon, HandIcon, InboxIcon, SendIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link, NavLink } from "react-router";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
@@ -113,9 +113,9 @@ export const TabBar = ({ counts }: { counts: NavCounts }) => (
 );
 
 // PLA-I86-11 (mockup pass 1, item 1): with «Pantalla nueva» on, the header is Te toca (with its count) · Pedir (⌘K) ·
-// Producto · Compañía; Bandeja, Progreso and Máquina move into the «…» menu. The logo still goes to Inicio. With the
+// Compañía (PLA-I93 took Producto out); Bandeja, Progreso and Máquina move into the «…» menu. The logo still goes to Inicio. With the
 // switch off neither of these renders and the nav above is exactly as before.
-const SCREEN_ICON = { teToca: HandIcon, pedir: SendIcon, producto: WaypointsIcon, compania: BuildingIcon } as const;
+const SCREEN_ICON = { teToca: HandIcon, pedir: SendIcon, compania: BuildingIcon } as const;
 
 const ScreenBadge = ({ n }: { n: number }) =>
   n > 0 ? (
