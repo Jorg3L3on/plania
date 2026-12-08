@@ -36,6 +36,8 @@ import { CONSTRUIR_WORDS, buildFacts } from "@/lib/construir";
 import { CRONO_WORDS, cronoView, type CronoBar, type Cronometro as CronoData } from "@/lib/cronometro";
 import { informeView, type RunReport } from "@/lib/informe";
 import { words } from "@/lib/i18n";
+import { AQUI_WORDS, isDelivery, stepWaitLine, waitingOn, waitLine, withDecision } from "@/lib/aqui";
+import { Aqui } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
 
 export type Sel = PedidoStop | "construccion" | "publicado";
@@ -850,7 +852,10 @@ const said = (s: IdeaStop) => {
 const InitiativeBar = ({ p, d, b, m, decisions, acts, links }: { p: OrgProject; d: IdeaDetail; b: IdeaBuilt; m: RioModel; decisions: Decision[]; acts: CorrienteActs; links: FichaLinks }) => {
   const w = say();
   const cerrar = useCerrar();
-  const you = b.steps.find((s) => s.etapa === "te_toca");
+  // PLA-297: a step with a question (or any call that is not a delivery) for the owner is his turn too, and it
+  // comes first: the work waits on it.
+  const asks = (key: string) => waitingOn(key, decisions).filter((x) => !isDelivery(x));
+  const you = b.steps.find((s) => asks(s.key).length > 0) ?? b.steps.find((s) => s.etapa === "te_toca");
   const live = b.steps.find((s) => s.etapa && ["construyendo", "en_qa", "en_revision", "devuelto"].includes(s.etapa));
   if (b.published_at)
     return (
@@ -871,6 +876,8 @@ const InitiativeBar = ({ p, d, b, m, decisions, acts, links }: { p: OrgProject; 
     const t = [...(p.tablero?.initiatives.flatMap((i) => i.tickets) ?? []), ...(p.tablero?.loose ?? [])].find((x) => x.key === you.key);
     const accept = t ? (cardActs(t, { team: p.team, decisions, orders: p.orders, nextFirst: p.next_first }).find((a) => a.kind === "aceptar") as Extract<CardAct, { kind: "aceptar" }> | undefined) : undefined;
     const dl = deliveryFor(you.key, decisions);
+    const first = waitingOn(you.key, decisions)[0] ?? null;
+    const asked = first && !isDelivery(first) ? first : null;
     return (
       <Bar
         tone="you"
@@ -878,12 +885,17 @@ const InitiativeBar = ({ p, d, b, m, decisions, acts, links }: { p: OrgProject; 
         side={
           <>
             {/* PLA-93: a delivery is accepted on its card, after its before/after; here it is only opened. */}
-            {accept && !dl && (
+            {accept && !dl && !asked && (
               <Btn kind="primary" disabled={busyOf(accept, acts) || !!accept.decision.hold} aria-label={acceptWords(accept.decision).aria} onClick={() => run(p.slug, accept, acts)} data-control="ficha-aceptar">
                 {w.accept}
               </Btn>
             )}
-            {dl ? (
+            {asked ? (
+              // PLA-296: the question opens in the step's ficha, answered there; never the company's Te toca.
+              <Link className="cor-btn primary" to={withDecision(links.paso(you.key), asked.id)} data-control="ficha-ver-y-responder">
+                {words(AQUI_WORDS).answerHere}
+              </Link>
+            ) : dl ? (
               <Link className="cor-btn primary" to={links.entrega(dl)} data-control="ficha-ver-entrega">
                 {w.seeDelivery}
               </Link>
@@ -895,7 +907,7 @@ const InitiativeBar = ({ p, d, b, m, decisions, acts, links }: { p: OrgProject; 
           </>
         }
       >
-        {w.stepWaits(n, you.title)} <span>{you.pr ? `PR #${you.pr.number}.` : ""}</span>
+        {stepWaitLine(n, you.title, first, !!dl || !!accept || !!you.pr)} <span>{asked ? waitLine(asked) : you.pr ? `PR #${you.pr.number}.` : ""}</span>
       </Bar>
     );
   }
@@ -1322,6 +1334,10 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
         </p>
       )}
       <Rio d={d} m={m} ui={ui} set={set} stuck={stuckOf(p, d)} />
+      {/* PLA-296: what waits on the owner on this thing, answered here. The idea's own PO question keeps its place
+          in the bar below (the stop's flow), so it is not shown twice. */}
+      <Aqui p={p} k={d.key} decisions={decisions} acts={acts} skip={d.question && isOpen(d) && !d.built && !d.guardada ? [`q-${d.question.id}`] : []} />
+      {d.built && d.built.key !== d.key && <Aqui p={p} k={d.built.key} decisions={decisions} acts={acts} />}
       <div className="cor-ficha-entrega" id={`ficha-panel-${d.key}`} role="tabpanel" aria-labelledby={`ficha-tab-${d.key}-${ui.sel}`} tabIndex={0} data-panel={ui.sub === "entrega" ? ui.sel : ui.sub}>
         {/* PLA-63: the bar below asks it (two lines); the panel repeats it only when it is too long for the bar. */}
         {d.question && isOpen(d) && ui.sub === "entrega" && d.question.text.length > QUESTION_FITS && (

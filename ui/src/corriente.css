@@ -3349,6 +3349,27 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
 /* PLA-I88-8: the live run's activity under the lane's seat line, two lines at most. */
 .cor-lane-doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--cor-violet-4); }
 
+/* PLA-296, PLA-297: what waits on the owner, answered inside the thing's ficha (components/corriente/aqui.tsx). It
+   takes what it needs above the panel, up to about half the screen, and scrolls inside past that. */
+.cor-aqui { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; max-height: 40vh; margin: 0 20px 8px; overflow-y: auto; overscroll-behavior: contain; }
+.cor-aqui > .cor-label { align-self: flex-start; }
+.cor-aqui .cor-pend.big { padding: 12px 16px; gap: 8px; }
+.cor-aqui .cor-pend.big .cor-pend-title { font-size: 17px; line-height: 1.3; }
+/* With a card to answer, the step's parts give it the room: the card comes first, the tabs scroll. */
+.cor-pficha:has(.cor-aqui) .cor-pf-panel { min-height: 44px; }
+.cor-ficha:has(> .cor-aqui) > .cor-ficha-entrega { min-height: 44px; }
+.cor-aqui [data-focus] > .cor-pend { outline: 2px solid rgba(255, 180, 84, 0.55); outline-offset: 2px; }
+/* The project's own view of one decision (ver=entrega:<id> for a question): the card alone, then the next one. */
+.cor-aqui-vista .cor-aqui { max-height: none; margin: 0; overflow: visible; }
+.cor-aqui-vista .cor-aqui .cor-pend.big { padding: 20px; gap: 10px; }
+.cor-aqui-vista .cor-aqui .cor-pend.big .cor-pend-title { font-size: 23px; }
+.cor-aqui-head { display: flex; justify-content: flex-start; }
+/* On the phone the page scrolls, so the card is shown whole rather than in its own scroll box. */
+@media (max-width: 639px) {
+  .cor-aqui { max-height: none; overflow: visible; margin: 0 12px 8px; }
+}
+.cor-aqui-next { margin: 4px 0 0; }
+
 /* ---- PLA-I3-7 «La página del proyecto en el teléfono». Everything that changes the layout lives in the 639 px rule
    below; above it these pieces are not drawn (the steps control, the Pedir chip, the send arrow, the pulse's line). */
 /* An initiative's steps as one control on its card: the segments, «3 de 8», a chevron (components/corriente/tramos.tsx). */
@@ -3474,3 +3495,4 @@ a.cp-mini { display: inline-flex; align-items: center; text-decoration: none; }
   .cor-paso:hover i:not([class]), .cor-paso.on i:not([class]) { background: rgba(255, 255, 255, 0.2); }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
 }
+

@@ -18,6 +18,7 @@ import { WAIVER_WORDS, waiverLine } from "@/lib/waiver";
 import { TASK_PATCH_WORDS } from "@/lib/task-patch-words";
 import { canReopen, prChip, reopenPatch } from "@/lib/paso";
 import { useState, type FormEvent } from "react";
+import { historiaLine } from "@/lib/historia";
 
 export type BoardLinks = { paso: (key: string) => string; iniciativa: (key: string) => string; entrega: (d: Decision) => string; sueltos: string; doc: (id: string) => string };
 
@@ -55,16 +56,9 @@ export const RESULT_WORD = (v: string) => {
   const w = words(TABLERO_WORDS);
   return (v === "pass" ? [w.pass, "ok"] : v === "fail" ? [w.fail, "bad"] : [w.warning, undefined]) as [string, "ok" | "bad" | undefined];
 };
-export function logLine(e: LogEntry): string {
-  const w = words(TABLERO_WORDS);
-  const p = e.payload ?? {};
-  const s = (k: string) => (typeof p[k] === "string" ? (p[k] as string) : null);
-  if (s("note")) return s("note")!;
-  // PLA-112 (guided test PLA-86, F-4): the owner's words for the status («Quitar» read «Pasó a Won't do»).
-  if (s("to")) return w.movedTo(statusWord(s("to")!));
-  if (s("status")) return w.movedTo(statusWord(s("status")!));
-  if (s("cite")) return s("cite")!;
-  return e.type.replace(/^task\./, "").replace(/_/g, " ");
+// PLA-297: the owner's words for every event (lib/historia.ts); the machine's bookkeeping is null (not shown).
+export function logLine(e: LogEntry): string | null {
+  return historiaLine(e, statusWord);
 }
 export const dayOf = (iso: string) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(new Date(iso)).toUpperCase().replace(".", "");
 
