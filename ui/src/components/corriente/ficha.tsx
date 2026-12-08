@@ -43,7 +43,7 @@ import { crewOf, firstPage, neighbours, pasoKey, rielOf, type PageId } from "@/l
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
 import type { FichaPageProps, PageHint } from "./ficha-page";
-import { pageFromSearch } from "@/lib/ficha-paso";
+import { aloneSteps, pageFromSearch } from "@/lib/ficha-paso";
 import { ResumenPage } from "./ficha-resumen";
 import { Tiempo } from "./ficha-tiempo";
 import { ParadaPage } from "./ficha-paradas";
@@ -1414,7 +1414,9 @@ function useCompact() {
   return c;
 }
 
-const IniciativaFicha = ({ p, d, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, born, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; born: string | null; href: string }) => {
+const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, born, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; born: string | null; href: string }) => {
+  // PLA-303: a step going into the test copy by itself is not «te toca» on the rail or in the head.
+  const d = aloneSteps(read, decisions);
   const w = say();
   const r = rielSay();
   const b = d.built!;

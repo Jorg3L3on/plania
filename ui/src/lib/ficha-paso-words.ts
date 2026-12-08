@@ -54,6 +54,9 @@ export const FICHA_PASO_WORDS = defineWords({
     copiaEncendiendo: "Encendiendo la copia…",
     copiaEntrando: "Entrando…",
     sinEntrega: "Este paso te espera, pero su entrega ya no está abierta.",
+    // PLA-303: a step that goes, or went, into the test copy by itself.
+    entraSola: (why: string | null) => (why ? `Este paso entra solo a la copia de prueba, sin pedirte el visto bueno. Solo espera esto: ${why}` : "Este paso entra solo a la copia de prueba en unos minutos, sin pedirte el visto bueno."),
+    entroSola: (at: string) => `Entró solo a la copia de prueba (${at}): las pruebas pasaron y no necesitaba tu visto bueno.`,
     // Historial
     importa: "Lo que importa",
     todo: "Todo, con máquinas",
@@ -118,6 +121,8 @@ export const FICHA_PASO_WORDS = defineWords({
     copiaEncendiendo: "Turning on the copy…",
     copiaEntrando: "Opening…",
     sinEntrega: "This step waits for you, but its delivery is no longer open.",
+    entraSola: (why: string | null) => (why ? `This step goes into the test copy by itself, without your go-ahead. It only waits for this: ${why}` : "This step goes into the test copy by itself in a few minutes, without your go-ahead."),
+    entroSola: (at: string) => `It went into the test copy by itself (${at}): the tests passed and it did not need your go-ahead.`,
     importa: "What matters",
     todo: "Everything, with machines",
     filtro: "What to show",

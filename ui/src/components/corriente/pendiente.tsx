@@ -20,6 +20,7 @@ import { frameOf, hasShots } from "@/lib/probador";
 import { checksText, evidenceText, ordered, previewPart, releaseText, stateText } from "@/lib/v2";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
+import { autoView } from "@/lib/aprobar-sola";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Opt, Switch, You } from "./parts";
@@ -57,13 +58,16 @@ export const AutoSwitches = ({ p, acts, compact }: { p: OrgProject; acts: Corrie
   const invisible = !!p.auto_accept?.invisible;
   const busy = acts.busy === `${p.slug}:auto`;
   const w = words(PENDIENTE_WORDS);
+  // PLA-303: one rule (lib/aprobar-sola.ts): under one review per module the rule comes first and the switch names
+  // only what it adds.
+  const v = autoView(p.auto_accept, { compact });
   return (
     <div className="cor-pend-auto" data-auto={p.slug}>
       {!compact && <Label>{w.inProject(p.title)}</Label>}
-      <Switch on={on} label={w.autoAccept} onChange={(v) => acts.autoAccept(p.slug, v)} disabled={busy} data-control="aceptar-sola" />
-      {!on && <Switch on={invisible} label={w.autoInvisible} onChange={(v) => acts.autoInvisible(p.slug, v)} disabled={busy} data-control="aceptar-invisible" />}
-      {(on || invisible) && p.auto_accept?.hold ? <p data-auto-hold>{w.notAccepted(p.auto_accept.hold)}</p> : !compact && <p>{w.autoHint}</p>}
-      {p.auto_accept?.modulo && <p data-auto-modulo>{w.moduloHint}</p>}
+      {v.rule && <p data-auto-modulo>{v.rule}</p>}
+      <Switch on={on} label={v.label} onChange={(x) => acts.autoAccept(p.slug, x)} disabled={busy} data-control="aceptar-sola" />
+      {v.invisible && <Switch on={invisible} label={w.autoInvisible} onChange={(x) => acts.autoInvisible(p.slug, x)} disabled={busy} data-control="aceptar-invisible" />}
+      {v.status ? <p data-auto-hold={p.auto_accept?.entra ? undefined : ""} data-auto-entra={p.auto_accept?.entra ? "" : undefined}>{v.status}</p> : v.hint && <p>{v.hint}</p>}
     </div>
   );
 };
@@ -547,6 +551,12 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d:
                   {d.hold && !failed && (
                     <span className={`cor-hold ${d.verify ? "wait" : ""}`} role={d.verify ? "status" : undefined} data-hold>
                       {d.hold}
+                    </span>
+                  )}
+                  {/* PLA-303: under one review per module, why this delivery waits for the owner instead of going in by itself. */}
+                  {!d.hold && d.sola && !d.sola.entra && d.sola.motivo && (
+                    <span className="cor-hold wait" data-sola-motivo>
+                      {d.sola.motivo}
                     </span>
                   )}
                   {ajuste && <Ajuste d={d} acts={acts} onDone={() => setAjuste(false)} />}

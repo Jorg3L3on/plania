@@ -304,7 +304,21 @@ export type Decision = {
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
   // PLA-I82-13: a module review question (src/api/module-review.ts) carries every step's photos.
   reel?: ReelItem[];
+  // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
+  // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
+  // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
+  // for the owner and motivo says why.
+  sola?: { entra: boolean; motivo: string | null };
 };
+
+/** PLA-303: whether a delivery's hold only waits on something already on its way (CI running, the owner's run of the
+ *  checks on the latest commit queued or running), so the hold lifts by itself. */
+export function holdOnlyWaits(d: Pick<Decision, "hold" | "verify">): boolean {
+  if (!d.hold) return false;
+  const w = say(DECISION_WORDS);
+  if (d.hold === w.holdRunning) return true;
+  return !!d.verify && d.hold === w.holdVerify(whoWord(d.verify.role), d.verify.state === "running");
+}
 
 // ---- parsing a PO's proposal
 

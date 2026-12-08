@@ -100,7 +100,8 @@ test("I40-7 #2: off by default: with the switch off nothing merges", async () =>
 test("I40-7 #1, #3: with the switch on, a delivery whose checks are done and tests pass on its head is merged, logged by: auto with the evidence", async () => {
   assert.equal((await option(true)).status, 200);
   const d = await delivery("Listado de casas");
-  assert.deepEqual((await card()).auto_accept, { on: true, hold: null });
+  // PLA-303: the floor says it goes in by itself (entra) instead of asking for it.
+  assert.deepEqual((await card()).auto_accept, { on: true, hold: null, entra: true });
 
   const out = await sweepAutoAccept(db);
   assert.deepEqual(out, { accepted: [d.key], held: [] });

@@ -601,7 +601,8 @@ export type IdeaDetail = OrgPedido & {
   built?: IdeaBuilt | null;
 };
 // PLA-I65-1: the initiative the idea became (src/api/company-idea.ts builtOf).
-export type IdeaBuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null };
+// PLA-303: sola_at, when it went into the test copy by itself (nobody clicked Aceptar).
+export type IdeaBuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at?: string | null };
 export type IdeaBuilt = {
   key: string;
   title: string;
@@ -760,7 +761,8 @@ export type OrgProject = {
   // PLA-I35-1: the card as a report.
   plan: OrgPlan | null;
   // PLA-I40-7: the accept-by-itself switch, and why the oldest waiting delivery was not accepted.
-  auto_accept?: { on: boolean; hold: string | null; invisible?: boolean; modulo?: boolean };
+  // PLA-303: entra, the oldest open delivery goes in by itself (hold: what it still waits on).
+  auto_accept?: { on: boolean; hold: string | null; invisible?: boolean; modulo?: boolean; entra?: boolean };
   // PLA-I40-6: what just happened here, and the owner's requests nobody took.
   latest?: OrgLatest[];
   stale_requests?: OrgStaleRequest[];
@@ -929,6 +931,9 @@ export type Decision = {
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
   // PLA-I82-13: a module review carries every step's photos.
   reel?: ReelItem[];
+  // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
+  // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
+  sola?: { entra: boolean; motivo: string | null };
   // PLA-I36-7/8/10.
   combinable?: number[][];
   recommended_reason?: string | null;

@@ -24,7 +24,7 @@ import { promptNote, rolePrompt, rolePrompts } from "../runner/prompts.js";
 import { TEAM_TEMPLATES, TEMPLATE_ROWS, ensureMember, isTeamTemplate, teamOf, teamSlug, type TeamTemplate } from "../runner/team.js";
 import { actionsFor, companyThread, projectThread, threadSummary } from "../runner/threads.js";
 import { companyState, type CompanyState, type RunView } from "../runner/company.js";
-import { autoAcceptOf, type AutoAccept } from "./auto-accept.js";
+import { aloneOnBoard, autoAcceptOf, markAlone, type AutoAccept } from "./auto-accept.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { decisionsRead, inboxByProject, type Decision } from "./company-decisions.js";
 import { ordersOf, type Order } from "./company-orders.js";
@@ -769,11 +769,14 @@ export async function companyRead(db: Db, now = new Date(), prof?: ReadProfile):
   const cards = await Promise.all(all.map(card));
   const [decisions, asistente, spendUsage, [running], brief] = await rest;
   const spend = spendUsage.used;
+  // PLA-303: a delivery the next sweep accepts by itself is not his decision: no Aceptar, not counted as waiting.
+  await t("sola", markAlone(db, decisions, { projects: all, companyPaused: settings.companyPaused }));
+  for (const c of cards) aloneOnBoard(c.slug, c.tablero, decisions);
 
   // PLA-I47-7: the light read a delivery before the decisions were read. A delivery held for QA's pass (or any rule
   // that keeps it off Te toca) is not the owner's turn yet, so the floor must not say it is (it drew a dead button).
   for (const c of cards) {
-    const waiting = decisions.some((d) => d.project === c.slug && d.state === null && (d.kind === "pr" || d.kind === "deliverable"));
+    const waiting = decisions.some((d) => d.project === c.slug && d.state === null && (d.kind === "pr" || d.kind === "deliverable") && !d.sola?.entra);
     if (c.light === "needs_owner" && c.light_reason?.text === ow().deliveryWaits && !waiting) {
       c.light = "ok";
       c.light_reason = null;

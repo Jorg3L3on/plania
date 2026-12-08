@@ -23,7 +23,9 @@ import { TASK } from "@/lib/task-words";
 import { WAIVER_WORDS, waiverLine } from "@/lib/waiver";
 import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
-import { Bar } from "./ficha";
+import { Bar, dayHm } from "./ficha";
+import { solaLine, soloAtOf, turnoOf } from "@/lib/ficha-paso";
+import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { Mando } from "./mando";
 import { Pensarlo } from "./pensarlo";
 import { offLine, PENSARLO_WORDS } from "@/lib/pensarlo";
@@ -244,7 +246,16 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
   const delivery = deliveryFor(k, decisions);
   // PLA-297: what waits on the owner here is shown and answered here (Aqui), and the bar says what it is.
   const waits = waitingOn(k, decisions);
-  const now_ = ahoraOf(e, { status: t.status, delivery: !!delivery, now, waiting: waits[0] ? waitLine(waits[0]) : null, planWaits: !!onBoard && !!planWaits(onBoard) });
+  const ahora = ahoraOf(e, { status: t.status, delivery: !!delivery, now, waiting: waits[0] ? waitLine(waits[0]) : null, planWaits: !!onBoard && !!planWaits(onBoard) });
+  // PLA-303: a delivery that goes into the test copy by itself is not his call; one that went in says so, with the time.
+  const turno = turnoOf(k, decisions);
+  const soloAt = soloAtOf(t.log);
+  const now_ =
+    turno?.state === "sola" && ahora.tone === "you"
+      ? { ...ahora, text: words(FICHA_PASO_WORDS).entraSola(turno.d.sola?.motivo ?? null), detail: "" }
+      : ahora.tone === "done" && soloAt
+        ? { ...ahora, detail: solaLine(soloAt, (iso) => dayHm(iso, now)) ?? ahora.detail }
+        : ahora;
   const rail = stationsView(e, now);
   const sub: Sub = chosen ?? firstTab(e, t);
   const reopen = canReopen(t);

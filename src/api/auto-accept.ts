@@ -12,7 +12,8 @@ import type { Db } from "../db/client.js";
 import { checks, events, projects, pullRequests, tasks, threadMessages, type Project } from "../db/schema.js";
 import { loadSettings } from "../runner/limits.js";
 import { resolveThread } from "../runner/threads.js";
-import { decisionsRead, passOnHead, type Decision } from "./company-decisions.js";
+import { decisionsRead, holdOnlyWaits, passOnHead, type Decision } from "./company-decisions.js";
+import { ETAPA_WORDS, type Tablero } from "./etapa.js";
 import { stackHold } from "../runner/stack.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
@@ -62,64 +63,127 @@ const pending = (d: Decision) => d.state === null && d.actions.some((a) => a ===
 
 // null: it would be accepted now. Otherwise why not, for the floor.
 export async function autoVerdict(db: Db, p: Project, d: Decision, deps: { git?: GitFn } = {}): Promise<string | null> {
+  const v = await verdictOf(db, p, d, deps);
+  return v.waits ?? v.hold;
+}
+
+// PLA-303: the same rules, read once, telling apart what only waits (CI still running, the checks being run on the
+// latest commit: it lifts by itself) from what holds it for the owner. hold null: it goes in by itself, now (waits
+// null) or once what it waits on is done. autoVerdict's answer is waits ?? hold: a wait is always met before a hold.
+async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn }): Promise<{ hold: string | null; waits: string | null }> {
   const w = say(AUTO_ACCEPT_WORDS);
+  const held = (hold: string) => ({ hold, waits: null });
+  let waits: string | null = null;
   const id = UUID.exec(d.id)?.[1];
-  if (d.kind !== "pr" || !id) return w.notAPr;
-  if (!d.asker) return w.notTeam;
-  if (d.hold) return d.hold;
+  if (d.kind !== "pr" || !id) return held(w.notAPr);
+  if (!d.asker) return held(w.notTeam);
+  if (d.hold && !holdOnlyWaits(d)) return held(d.hold);
+  if (d.hold) waits = d.hold;
   const [msg] = await db.select().from(threadMessages).where(eq(threadMessages.id, id)).limit(1);
   const key = msg?.links.find((l) => l.kind === "ticket")?.ref;
   const [t] = key ? await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1) : [];
-  if (!msg || !t || t.status !== "In review") return w.notInReview;
+  if (!msg || !t || t.status !== "In review") return { hold: w.notInReview, waits };
   // PLA-I86-11: with the new screen on, a change of one of the four fixed kinds (payments, deleting data, sign-in,
   // releases; src/asking/kinds.ts) is never accepted by itself: it waits in «Siempre me pregunta». With the switch off
   // this check is skipped and the automatic accept is exactly as before.
-  if ((await readScreen(db)) === "nueva" && (await classifyTask(db, p, t, { readSql: true })).fixed.length > 0) return w.alwaysAsks;
+  if ((await readScreen(db)) === "nueva" && (await classifyTask(db, p, t, { readSql: true })).fixed.length > 0) return { hold: w.alwaysAsks, waits };
   const under = await stackHold(db, t.id);
-  if (under) return w.stackFirst(under.title);
+  if (under) return { hold: w.stackFirst(under.title), waits };
   // PLA-I52-7: with only «solo lo que no se ve» on, a delivery that changes the screen (or that finish could not
   // classify) waits for the owner.
   // PLA-I73-3: with one review per module, a visible change is accepted on its photos (the owner sees every step's
   // before and after at Publicar); a risky one still waits.
   const modulo = velocidadOf(p.settings).revision === "por_modulo";
-  if (!p.settings.auto_accept && !modulo && t.cambio !== "no_se_ve") return t.cambio ? w.visible : w.unknownVisible;
+  if (!p.settings.auto_accept && !modulo && t.cambio !== "no_se_ve") return { hold: t.cambio ? w.visible : w.unknownVisible, waits };
   if (modulo && !p.settings.auto_accept) {
-    if (t.cambio !== "no_se_ve" && !t.muestra) return t.cambio ? w.visible : w.unknownVisible;
+    if (t.cambio !== "no_se_ve" && !t.muestra) return { hold: t.cambio ? w.visible : w.unknownVisible, waits };
     const files = await touchedFiles(db, t.id);
     const branch = t.branch ?? t.workspace?.branch ?? null;
     const risk = await riesgoOf(files, branch ? readAt(deps.git ?? defaultGit, repoPathOf(p.slug, p.settings), branch) : async () => null);
-    if (risk) return risk.reason;
+    if (risk) return { hold: risk.reason, waits };
   }
   const [waived] = await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(eq(checks.taskId, t.id), isNotNull(checks.waivedAt)));
-  if (Number(waived?.n ?? 0) > 0) return w.waived;
-  if (d.evidence?.verdict !== "pass" || (d.evidence.fail ?? 0) > 0) return w.noPass;
+  if (Number(waived?.n ?? 0) > 0) return { hold: w.waived, waits };
+  if (d.evidence?.verdict !== "pass" || (d.evidence.fail ?? 0) > 0) return { hold: w.noPass, waits };
   const url = msg.links.find((l) => l.kind === "pr")?.ref ?? t.prUrl;
   const [pr] = url ? await db.select().from(pullRequests).where(eq(pullRequests.url, url)).orderBy(desc(pullRequests.updatedAt)).limit(1) : [];
-  if (!pr) return w.noPr;
-  if (pr.state !== "open") return w.prClosed;
+  if (!pr) return { hold: w.noPr, waits };
+  if (pr.state !== "open") return { hold: w.prClosed, waits };
   // PLA-I2-5: the project's start branch, never a branch name on the screen.
-  if (pr.baseBranch !== startBranchOf(p.settings)) return w.wrongBase;
-  if (!(await passOnHead(db, t, pr.headSha, pr.headBranch))) return w.noPassOnHead;
-  return null;
+  if (pr.baseBranch !== startBranchOf(p.settings)) return { hold: w.wrongBase, waits };
+  // PLA-303: no pass on the latest commit only waits while one is on its way (CI running, the checks being run).
+  if (!(await passOnHead(db, t, pr.headSha, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
+  return { hold: null, waits };
 }
 
 // What the floor shows under the switch: whether it is on, and why the oldest waiting delivery was not accepted.
 // PLA-I82-13: modulo, one review per module: the card says steps go to the test copy on their photos.
-export type AutoAccept = { on: boolean; hold: string | null; invisible?: boolean; modulo?: boolean };
+// PLA-303: entra, the oldest one goes in by itself (hold is then what it still waits on, or null).
+export type AutoAccept = { on: boolean; hold: string | null; invisible?: boolean; modulo?: boolean; entra?: boolean };
 export async function autoAcceptOf(db: Db, p: Project, decisions: Decision[]): Promise<AutoAccept> {
   const on = !!p.settings.auto_accept;
   const invisible = !!p.settings.auto_accept_invisible;
   const modulo = velocidadOf(p.settings).revision === "por_modulo";
   if (!on && !invisible && !modulo) return { on, hold: null };
-  const d = decisions.filter((x) => x.project === p.slug && x.kind === "pr" && pending(x)).sort((a, b) => a.at.localeCompare(b.at))[0];
-  return { on, hold: d ? await autoVerdict(db, p, d) : null, ...(invisible ? { invisible } : {}), ...(modulo ? { modulo } : {}) };
+  // PLA-303: one markAlone already read has no actions left; its verdict travels with it.
+  const d = decisions.filter((x) => x.project === p.slug && x.kind === "pr" && (pending(x) || (x.state === null && x.sola?.entra))).sort((a, b) => a.at.localeCompare(b.at))[0];
+  const hold = !d ? null : d.sola ? d.sola.motivo : await autoVerdict(db, p, d);
+  return { on, hold, ...(invisible ? { invisible } : {}), ...(modulo ? { modulo } : {}), ...(d?.sola?.entra ? { entra: true } : {}) };
+}
+
+/** Whether the sweep looks at a project at all: one of its accept-by-itself rules is on and its runs are not paused. */
+const swept = (p: Project) => (p.settings.auto_accept || p.settings.auto_accept_invisible || velocidadOf(p.settings).revision === "por_modulo") && !p.runsPaused;
+
+/** PLA-303: a delivery the next sweep accepts by itself is not the owner's decision. On the screen's reads (never the
+ *  sweep's own), each open delivery of a swept project gets `sola`: one that goes in by itself (now, or once CI or the
+ *  checks on its latest commit are done) loses its actions, so no Aceptar is offered and Te toca does not count it;
+ *  one held for the owner keeps them and says why (risk, always asks, no photos, a waived check…). Mutates in place. */
+// The screen reads every few seconds; the verdict reads the repo (the risk check). One verdict per delivery and its
+// facts is kept for ALONE_TTL_MS, so a refetch does not read git again. The sweep never reads this cache.
+const ALONE_TTL_MS = 20_000;
+const aloneCache = new Map<string, { at: number; v: { hold: string | null; waits: string | null } }>();
+export const clearAloneCacheForTests = () => aloneCache.clear();
+
+export async function markAlone(db: Db, decisions: Decision[], opts: { projects?: Project[]; companyPaused?: boolean; git?: GitFn; now?: number } = {}): Promise<void> {
+  const open = decisions.filter((d) => d.kind === "pr" && pending(d) && d.project);
+  if (!open.length) return;
+  if (opts.companyPaused ?? (await loadSettings(db)).companyPaused) return;
+  const all = opts.projects ?? (await db.select().from(projects));
+  const now = opts.now ?? Date.now();
+  for (const [k, c] of aloneCache) if (now - c.at > ALONE_TTL_MS) aloneCache.delete(k);
+  for (const p of all.filter(swept)) {
+    for (const d of open.filter((x) => x.project === p.slug)) {
+      const k = JSON.stringify([d.id, p.settings.auto_accept ?? null, p.settings.velocidad ?? null, d.hold ?? null, d.checks?.ci ?? null, d.evidence?.verdict ?? null, d.at, d.verify?.state ?? null]);
+      const hit = opts.git ? undefined : aloneCache.get(k);
+      const v = hit ? hit.v : await verdictOf(db, p, d, { git: opts.git });
+      if (!hit && !opts.git) aloneCache.set(k, { at: now, v });
+      if (v.hold === null) {
+        d.sola = { entra: true, motivo: v.waits };
+        d.actions = [];
+      } else d.sola = { entra: false, motivo: v.hold };
+    }
+  }
+}
+
+/** PLA-303: the board's steps whose delivery goes in by itself are not «te toca» either: the step reads «en revisión»
+ *  with that reason, and its turn waits on the merge, so the orbit and the list stop saying it waits for the owner. */
+export function aloneOnBoard(slug: string, tablero: Tablero, decisions: readonly Decision[]): void {
+  const alone = new Set(
+    decisions.filter((d) => d.project === slug && d.state === null && d.sola?.entra).flatMap((d) => [d.ref, ...(d.links ?? []).filter((l) => l.kind === "ticket").map((l) => l.ref)]),
+  );
+  if (!alone.size) return;
+  for (const t of [...tablero.initiatives.flatMap((i) => i.tickets), ...tablero.loose]) {
+    if (!alone.has(t.key) || t.etapa.etapa !== "te_toca") continue;
+    t.etapa = { ...t.etapa, etapa: "en_revision", holder: null, reason: say(ETAPA_WORDS).entraSola };
+    if (t.turn?.turn === "owner" && t.turn.card === "delivery") t.turn = { turn: "outside", on: "merge", until: null };
+  }
 }
 
 // One pass over the projects with the switch on. Called from the heartbeat tick; never throws for one delivery.
 export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accepted: string[]; held: { ref: string | null; reason: string }[] }> {
   const out = { accepted: [] as string[], held: [] as { ref: string | null; reason: string }[] };
   if ((await loadSettings(db)).companyPaused) return out;
-  const on = (await db.select().from(projects)).filter((p) => (p.settings.auto_accept || p.settings.auto_accept_invisible || velocidadOf(p.settings).revision === "por_modulo") && !p.runsPaused);
+  const on = (await db.select().from(projects)).filter(swept);
   if (on.length === 0) return out;
   const decisions = await decisionsRead(db, now);
   for (const p of on) {
