@@ -72,6 +72,10 @@ export const AQUI_WORDS = defineWords({
     nothingElse: "Nada más te espera en este proyecto.",
     openThing: "Abrir de qué se trata",
     gone: "Esto ya no te espera.",
+    // The initiative ficha's strip.
+    answer: "Responder",
+    hide: "Ocultar",
+    more: (n: number) => `y ${n} más`,
   },
   en: {
     asks: (who: string, t: string) => `${who} asks you: «${t}».`,
@@ -91,6 +95,9 @@ export const AQUI_WORDS = defineWords({
     nothingElse: "Nothing else waits for you in this project.",
     openThing: "Open what it is about",
     gone: "This no longer waits for you.",
+    answer: "Answer",
+    hide: "Hide",
+    more: (n: number) => `and ${n} more`,
   },
 });
 

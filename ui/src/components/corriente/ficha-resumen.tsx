@@ -28,7 +28,6 @@ import { Ajuste } from "./ajuste";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useCerrar } from "./tablero";
 import { hideBroken } from "./ficha-page";
-import { Aqui } from "./aqui";
 import { isDelivery, waitingOn } from "@/lib/aqui";
 
 const say = () => words(FICHA_RESUMEN_WORDS);
@@ -168,8 +167,6 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
 
   return (
     <div className="fr" data-resumen={toca.kind}>
-      {/* PLA-296: a question on the initiative itself is answered here too. */}
-      <Aqui p={p} k={b.key} decisions={decisions} acts={acts} asksOnly />
       <div className="fr-row1">
         <section className={`fr-toca${toca.waits ? " waits" : ""}`} aria-label={toca.eye} data-toca={toca.kind}>
           <div className="fr-toca-main">
@@ -186,14 +183,9 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             <h2 className={`fr-toca-title${compact ? " one" : ""}`} title={toca.title}>
               {toca.title}
             </h2>
-            {asked ? (
-              // PLA-296: the step's question with its options, answered on this card.
-              <Aqui p={p} k={you!.key} decisions={decisions} acts={acts} asksOnly />
-            ) : (
-              <p className={`fr-toca-body${compact ? " one" : ""}`} title={toca.body}>
-                {toca.body}
-              </p>
-            )}
+            <p className={`fr-toca-body${compact ? " one" : ""}`} title={asked ? asked.title : toca.body}>
+              {toca.body}
+            </p>
             {err && (
               <p className="fr-err" role="alert">
                 {err}
@@ -201,7 +193,13 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             )}
             <div className="fr-flex" />
             <div className="fr-acts">
-              {toca.kind === "you" && you && (
+              {toca.kind === "you" && you && asked && (
+                // PLA-296: the step's question is answered on the step's page, inside this ficha (one click, no Te toca).
+                <button type="button" className="fr-btn amber" onClick={() => go(`paso:${you.key}`)} data-control="resumen-responder">
+                  {w.answer}
+                </button>
+              )}
+              {toca.kind === "you" && you && !asked && (
                 <>
                   {dl && (
                     <button type="button" className="fr-btn amber" disabled={busy || !!dl.hold} title={dl.hold ?? undefined} aria-label={acceptWords(dl).aria} onClick={accept} data-control="resumen-aceptar">

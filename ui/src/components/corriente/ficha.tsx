@@ -37,7 +37,7 @@ import { CRONO_WORDS, cronoView, type CronoBar, type Cronometro as CronoData } f
 import { informeView, type RunReport } from "@/lib/informe";
 import { words } from "@/lib/i18n";
 import { AQUI_WORDS, isDelivery, stepWaitLine, waitingOn, waitLine, withDecision } from "@/lib/aqui";
-import { Aqui } from "./aqui";
+import { Aqui, AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
 import { crewOf, firstPage, neighbours, pasoKey, rielOf, type PageId } from "@/lib/ficha-riel";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
@@ -1491,6 +1491,8 @@ const IniciativaFicha = ({ p, d, m, ui, set, acts, decisions, links, now, timeZo
           </Btn>
         </p>
       )}
+      {/* PLA-296: a question on the initiative itself is answered here, on any page (a step's on the step's page). */}
+      <AquiTira p={p} k={b.key} decisions={decisions} acts={acts} />
       <div className="fi-body">
         <Rail riel={riel} page={page} go={go} compact={compact} />
         <section className="fi-main" id={`ficha-panel-${b.key}`} data-panel={page} aria-label={title}>

@@ -4,10 +4,10 @@
 // Aceptar, Así no), with the same calls (acts.decisions). The address's decision=<id> scrolls to that card. After an
 // answer the card goes with the next read and the owner stays where he is.
 // AquiDecision is the project's own view of a decision that hangs on nothing (ver=entrega:<id> for a non-delivery).
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
-import { AQUI_WORDS, answerAt, isDelivery, nextWaiting, waitingOn } from "@/lib/aqui";
+import { AQUI_WORDS, answerAt, isDelivery, nextWaiting, waitingOn, waitLine } from "@/lib/aqui";
 import { hrefOf, linkTo, type Tab } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
 import type { CorrienteActs } from "./acts";
@@ -51,6 +51,47 @@ export const Aqui = ({ p, k, decisions, acts, skip = [], asksOnly = false }: { p
         </div>
       ))}
     </section>
+  );
+};
+
+/** The initiative ficha's frame has fixed rows, so a question on the initiative itself is one line above its pages;
+ *  «Responder» opens the full card over the page (nothing below moves). decision=<id> opens it at once. */
+export const AquiTira = ({ p, k, decisions, acts }: { p: OrgProject; k: string; decisions: Decision[]; acts: CorrienteActs }) => {
+  const w = words(AQUI_WORDS);
+  const list = waitingOn(k, decisions).filter((d) => !isDelivery(d));
+  const focus = new URLSearchParams(useLocation().search).get("decision");
+  const [open, setOpen] = useState(() => list.some((d) => d.id === focus));
+  // Esc closes this card, never the whole ficha (useEscCloses skips a handled key), wherever the focus is.
+  useEffect(() => {
+    if (!open) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpen(false);
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [open]);
+  if (list.length === 0) return null;
+  return (
+    <div className="fi-aqui" data-aqui-tira={k}>
+      <p className="fi-aqui-line" title={list[0]!.title}>
+        <Label tone="amber">{w.waitsHere(list.length)}</Label> {waitLine(list[0]!)}
+        {list.length > 1 && <span className="fi-aqui-more"> {w.more(list.length - 1)}</span>}
+      </p>
+      <button type="button" className={`fi-aqui-btn${open ? "" : " amber"}`} aria-expanded={open} onClick={() => setOpen((x) => !x)} data-control="ficha-aqui-responder">
+        {open ? w.hide : w.answer}
+      </button>
+      {open && (
+        <div
+          className="fi-aqui-pop"
+          role="dialog"
+          aria-label={w.waitsHere(list.length)}
+        >
+          <Aqui p={p} k={k} decisions={decisions} acts={acts} asksOnly />
+        </div>
+      )}
+    </div>
   );
 };
 
