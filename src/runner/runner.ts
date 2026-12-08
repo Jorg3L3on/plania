@@ -145,9 +145,7 @@ import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
-import { worldHolds } from "../world/admission.js";
-import { worldBlock } from "../world/records.js";
-import { ensureScenariosDir, macWall, planiaPlaces, scenarioSiblings, scenariosRoot, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
+import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
 import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, readCopyPathFor, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
@@ -609,7 +607,6 @@ const HOLD_SUMMARY: Record<HeldCode, string> = {
   lock: "queued: same branch or ticket is busy",
   areas: "queued: same files are busy",
   seat_paused: "queued: the owner paused this seat",
-  scenarios: "queued: hidden scenarios first",
 };
 
 async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<MachineFacts> {
@@ -751,12 +748,6 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       // PLA-I71-3: a seat the owner paused starts nothing; its runs wait in the queue until it is resumed.
       if (agent.pausedAt) {
         await hold(run, "seat_paused", {});
-        continue;
-      }
-      // PLA-I84-1: with the world on, a worker on a ticket whose approved behaviours have no hidden scenario yet waits
-      // for the verifier, which is queued here (once per approval) if nothing has queued it.
-      if (await worldHolds(tx, projectById.get(run.projectId)!, run)) {
-        await hold(run, "scenarios", { task_key: run.taskKey });
         continue;
       }
       {
@@ -1623,21 +1614,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // PLA-I86-3 (00-macbook M2): a sketch is always sealed as a worker, whatever settings.sealed says.
   const sealedKind: SealedKind | null = sketch ? "worker" : sealedKindOf(project.settings, { role, fn, consulta: !!consulta, trial: !!trial });
   const checkout = deps.serverRoot ?? serverRoot();
-  const scenarios = sealedKind ? scenariosRoot(env) : null;
-  if (sealedKind && scenarios) {
+  if (sealedKind) {
     // Refused before anything is written or started: the wall is only what A2 measured.
     const problem =
       sealedSignInProblem(env) ??
-      sealedFolderProblem(cwd, scenarios, checkout) ??
-      (isolationOf(env) === "bare" ? "sealed run cannot start with run isolation bare" : null) ??
-      (() => {
-        try {
-          ensureScenariosDir(scenarios, project.slug);
-          return null;
-        } catch (e) {
-          return `sealed run has no scenarios folder (${e instanceof Error ? e.message : String(e)})`;
-        }
-      })();
+      sealedFolderProblem(cwd, checkout) ??
+      (isolationOf(env) === "bare" ? "sealed run cannot start with run isolation bare" : null);
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
@@ -1726,8 +1708,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // With the setting off the file is byte for byte what it was.
   const liveRules = self || sealedKind ? selfRules(liveDatabaseName(env.DATABASE_URL)) : [];
   const wall =
-    sealedKind && scenarios
-      ? macWall({ kind: sealedKind, slug: project.slug, root: scenarios, checkout, siblings: scenarioSiblings(scenarios, project.slug), worktreesRoot: root, shim: HEAVY_SHIM, self, others: (deps.planiaPlaces ?? planiaPlaces)({ checkout, worktreesRoot: root, env }) })
+    sealedKind
+      ? macWall({ checkout, worktreesRoot: root, shim: HEAVY_SHIM, self, others: (deps.planiaPlaces ?? planiaPlaces)({ checkout, worktreesRoot: root, env }) })
       : null;
   // PLA-I87-6: no reading the owner's personal folders, unless the project's repo or the run's copy lives in one.
   const personal = personalRulesFor(place ? place.home : home(env), place ? [cwd, root] : [repoPathOf(project.slug, project.settings, env), cwd, root, checkout]);
@@ -1804,9 +1786,6 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   });
   // PLA-I67-3: the owner's approved lessons ride in the prompt, bounded (not for QA, a question, or a delivery question).
   // PLA-I67-5: within what the always-on budget leaves after the role prompt, «tu manera» and the skill list.
-  // PLA-I84-1: the world's lines: a worker reads which approved behaviours stand where (never a scenario's steps); the
-  // verifier reads what it must write. Null when the world is off or the ticket has no behaviours.
-  const worldText = consulta || trial || sketch || marksReq ? null : await worldBlock(db, { project, taskKey: ctx.task?.key ?? null, role }).catch(() => null);
   const carriedLessons = consulta || qa || asks ? [] : await lessonsForRun(db, ctx.agent, lessonRoomOf(await fixedWords(db, ctx.agent, carried, env))).catch(() => []);
   const lessonText = lessonBlock(carriedLessons);
   // PLA-I69-5, PLA-130: how the app addresses people (Marca → Estilo → Trato) rides in every run that writes for it.
@@ -1838,7 +1817,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     offered = offeredTools(fnDef, all);
   }
   const args = claudeArgs({
-    prompt: [prompt, worldText, lessonText, voiceText].filter(Boolean).join("\n\n"),
+    prompt: [prompt, lessonText, voiceText].filter(Boolean).join("\n\n"),
     allowedTools: offered?.allowed ?? null,
     disallowedTools: offered?.disallowed ?? null,
     settingsPath,

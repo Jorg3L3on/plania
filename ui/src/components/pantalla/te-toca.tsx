@@ -1,8 +1,8 @@
 // PLA-I86-11 (fork PLA-I3-17; mockup pass 1, items 3 and 5): Te toca draws the life of a change as one current with three
 // stations, «Antes de empezar» → «Listo para ver» → «Siempre me pregunta» → the app. Each station is a pile: its top card
 // is open and decided in place, the rest are one-line peeks that open with a click. Each card's words, controls and
-// rules come from @/lib/pantalla; every act goes through a route that already exists (the world's behaviours, a sketch
-// round's keep, POST /api/company/decisions/:id, Compañía's Publicar sheet, Despliegue). No card has a coloured stripe
+// rules come from @/lib/pantalla; every act goes through a route that already exists (a sketch round's keep,
+// POST /api/company/decisions/:id, Compañía's Publicar sheet, Despliegue). No card has a coloured stripe
 // on its edge; the project is its mark and its name, as on Inicio.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRightIcon, DatabaseIcon, LockIcon, PlayIcon, PlusIcon, MinusIcon, UndoIcon, UploadIcon } from "lucide-react";
@@ -29,7 +29,6 @@ import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { deliveryProof } from "@/lib/pantalla-prueba";
 import { useProbadorRead } from "@/components/corriente/reads";
 import { Btn, BtnLink } from "@/components/corriente/parts";
-import { VideoPrueba } from "@/components/corriente/video-prueba";
 import { ProjectMark } from "@/components/plania-mark";
 
 type Narrow<K extends CardFacts["kind"]> = Extract<CardFacts, { kind: K }>;
@@ -79,84 +78,15 @@ const Fold = ({ label, id, children }: { label: string; id: string; children: Re
 
 // ---- «Antes de empezar»
 
-const Behaviour = ({ c, b, controls }: { c: Narrow<"antes">; b: ReturnType<typeof antesCard>["behaviours"][number]; controls: ReturnType<typeof antesCard>["controls"] }) => {
-  const w = words(PANTALLA_WORDS);
-  const act = useAct();
-  const [writing, setWriting] = useState(false);
-  const [text, setText] = useState("");
-  const approve = useMutation(act(() => screenApi.decideBehaviour(c.project, c.key, b.id, "approved")));
-  // «Así no»: his own words replace it (added approved, as the world adds the owner's words), or it is just retired.
-  const sendBack = useMutation(
-    act(async () => {
-      if (text.trim()) await screenApi.addBehaviour(c.project, c.key, text.trim());
-      await screenApi.decideBehaviour(c.project, c.key, b.id, "retired");
-    }),
-  );
-  const mine = controls.filter((x) => x.behaviour === b.id);
-  const done = approve.isSuccess ? w.approved : sendBack.isSuccess ? (text.trim() ? w.sentBack : w.retired) : b.status;
-  return (
-    <li className="pan-behaviour" data-behaviour={b.id}>
-      <p className="pan-behaviour-text">{b.text}</p>
-      {done ? (
-        <span className="cor-state ok">{done}</span>
-      ) : writing ? (
-        <form
-          className="pan-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            sendBack.mutate();
-          }}
-        >
-          <textarea autoFocus className="cor-textarea" value={text} onChange={(e) => setText(e.target.value)} placeholder={w.sendBackPlaceholder} aria-label={w.sendBackPlaceholder} maxLength={500} rows={2} data-control="asi-no-texto" />
-          <div className="pan-acts">
-            <Btn kind="secondary" small type="submit" disabled={sendBack.isPending} data-control="asi-no-enviar">
-              {w.sendBackSave}
-            </Btn>
-            <Btn kind="quiet" small type="button" onClick={() => setWriting(false)} data-control="asi-no-cancelar">
-              {w.stopNo}
-            </Btn>
-          </div>
-        </form>
-      ) : (
-        <div className="pan-acts tight">
-          {mine.map((x) =>
-            x.action === "approve" ? (
-              <Btn key="a" kind="secondary" small className="pan-yes" onClick={() => approve.mutate()} disabled={approve.isPending} data-control="aprobar-uno">
-                {x.label}
-              </Btn>
-            ) : (
-              <Btn key="s" kind="quiet" small className="pan-no" onClick={() => setWriting(true)} data-control="asi-no">
-                {x.label}
-              </Btn>
-            ),
-          )}
-        </div>
-      )}
-      <Failed show={approve.isError || sendBack.isError} />
-    </li>
-  );
-};
-
 const AntesCard = ({ c }: { c: Narrow<"antes"> }) => {
   const w = words(PANTALLA_WORDS);
   const v = antesCard(c);
   const act = useAct();
-  const keepOne = useMutation(act((sketch: string) => (c.round ? screenApi.keepSketch(c.project, c.round.id, sketch) : Promise.resolve())));
+  const keepOne = useMutation(act((sketch: string) => screenApi.keepSketch(c.project, c.round.id, sketch)));
   const sketches = v.borradores?.sketches ?? [];
   return (
     <article className="cor-card pan-card" data-card="antes">
       <Head c={c} title={v.title} />
-      {v.behaviours.length > 0 && (
-        <>
-          <p className="pan-lead">{v.lead}</p>
-          <ul className="pan-behaviours">
-            {v.behaviours.map((b) => (
-              <Behaviour key={b.id} c={c} b={b} controls={v.controls} />
-            ))}
-          </ul>
-        </>
-      )}
-      {v.more && <p className="pan-muted small" data-more>{v.more}</p>}
       {(v.whatHappens || sketches.length > 0) && (
         <div className="pan-folds">
           {v.whatHappens && (
@@ -311,8 +241,6 @@ const ListoCard = ({ c }: { c: Narrow<"listo"> }) => {
       <Head c={c} title={v.title} />
       <p className="pan-lead">{v.lead}</p>
       <Prueba c={c} tests={v.tests} />
-      {/* PLA-I84-4: El mundo's «Video de prueba», old beside new, when the project uses it; nothing otherwise. */}
-      <VideoPrueba slug={c.project} taskKey={c.key} />
       {c.preview_url && v.previewLabel && (
         <a className="cor-btn secondary small pan-see" href={c.preview_url} target="_blank" rel="noreferrer" data-control="verlo">
           <PlayIcon aria-hidden className="size-3.5" />
@@ -385,7 +313,6 @@ const SiempreCard = ({ c }: { c: Narrow<"siempre"> }) => {
         ))}
       </div>
       <Prueba c={c} tests={v.tests} />
-      <VideoPrueba slug={c.project} taskKey={c.key} />
       {v.borrar && <BorrarForm id={c.id} {...v.borrar} />}
       {v.acts.length > 0 && <Acts id={c.id} acts={v.acts} />}
     </article>

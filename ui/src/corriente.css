@@ -3149,24 +3149,6 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cor-pf-eximir-form input { flex: 1 1 200px; min-width: 0; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--cor-line, rgba(255,255,255,.18)); background: transparent; color: inherit; }
 
 
-/* PLA-I84-3: «Grabar mi recorrido» on the delivery card (components/corriente/recorrido.tsx). */
-.cor-walk { margin-top: 12px; display: grid; gap: 6px; }
-.cor-walk-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
-
-/* PLA-I84-4: Video de prueba on the delivery card (components/corriente/video-prueba.tsx): old (left) beside new
-   (right). Outside the phone block on purpose: the pair stays side by side and shrinks with the card. */
-.cor-clip { margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.cor-clip-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-.cor-clip [data-side] { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cor-clip img { display: block; width: 100%; height: auto; border-radius: 6px; background: #1c1c22; }
-.cor-clip-side { font-size: 11px; }
-.cor-clip-side.bad { color: var(--cor-red); }
-.cor-clip-side.ok { color: var(--cor-green); }
-.cor-clip figcaption { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
-.cor-clip-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 12.5px; }
-.cor-clip-missing { margin: 6px 0 0; color: var(--cor-muted); font-size: 13px; }
-@media (prefers-reduced-motion: reduce) { .cor-clip img { transition: none; } }
-
 /* PLA-I86-10 «Cuándo me pregunta» (I86-2 mockup pass 1): ui/src/components/corriente/cuando-pregunta.tsx. */
 .cp { grid-column: 1 / -1; gap: 10px; padding: 14px 20px 12px; position: relative; overflow: visible; }
 .cp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
@@ -3271,10 +3253,6 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
   .cp-help { grid-column: 1 / -1; }
   .cp-lock { grid-template-columns: 1fr; row-gap: 6px; }
 }
-/* PLA-I84-3: «Grabar mi recorrido» on the delivery card (components/corriente/recorrido.tsx). */
-.cor-walk { margin-top: 12px; display: grid; gap: 6px; }
-.cor-walk-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
-
 /* PLA-I86-5: «Pensarlo mejor», its panel in the step ficha (pensarlo.tsx). */
 .cor-pensar { display: grid; gap: 12px; }
 .cor-pensar-help { margin: 0; max-width: 72ch; }
@@ -3290,8 +3268,6 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cor-pensar-side { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
 .cor-pensar-actions { display: flex; gap: 8px; }
 .cor-pensar-skel { height: 120px; }
-
-/* PLA-I86-10: a sample row's proof clip, played inline under the row with the delivery card's player (PLA-I84-4). */
 
 /* PLA-I88-8: the live run's activity under the lane's seat line, two lines at most. */
 .cor-lane-doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--cor-violet-4); }

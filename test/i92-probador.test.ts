@@ -330,12 +330,11 @@ describe("PLA-I92-4: copy databases run the project's seed after their migration
     });
   }
 
-  test("no seed_command: nothing is guessed; El mundo's blank copy never seeds", async () => {
+  // PLA-I93-5: El mundo's blank copy (which never seeded) went with El mundo.
+  test("no seed_command: nothing is guessed", async () => {
     const wt = wtWithEnv("wt-noseed");
     const plain = await prueba.makeCopyDatabase(db, { slug: "zigzag", wt, envFile: ".env.local", cfg: { env_var: "DATABASE_URL", migrate_command: MIGRATE }, suffix: "_entrega", purpose: "t", footprints: false });
     assert.ok(plain.ok);
-    const blank = await prueba.makeCopyDatabase(db, { slug: "zigzag", wt, envFile: ".env.local", cfg: DB_CFG, suffix: "_prueba", purpose: "t", footprints: false, source: "blank" });
-    assert.ok(blank.ok);
     assert.equal(execs.filter((e) => e.command === SEED).length, 0);
   });
 

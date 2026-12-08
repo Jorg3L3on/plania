@@ -17,11 +17,8 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | QA | The agent that reviews a delivery in a session that did not see it being built. |
 | Seguridad, Copy, Marketing, Data | Specialist agents a project can add to its team. |
 | Asistente | The company's chief of staff: it answers the owner in the company thread and routes work across projects. |
-| Function (planner, worker, verifier, tender) | The four seats a project can work with instead of the ten roles («Cuatro funciones»): the planner shapes and splits the work, the worker builds it, the verifier writes the hidden scenarios and reviews without having seen the build, the tender does the scheduled upkeep. |
+| Function (planner, worker, verifier, tender) | The four seats a project can work with instead of the ten roles («Cuatro funciones»): the planner shapes and splits the work, the worker builds it, the verifier reviews without having seen the build, the tender does the scheduled upkeep. |
 | Borrador (sketch) | One of up to three throwaway versions of an idea the owner asks for at once («Tres borradores»), built on a cheaper model in a sealed copy that reaches no key, no real data and nothing that lands; he keeps one with pins and the others are thrown away. Risky work and work with no screen get «Qué va a pasar» instead: what changes, the worst case and how to undo it. See docs/sketches.md. |
-| Producto (el mapa) | The new screen's map of a product: one tile per Parte, built on every read from the scenarios Plania itself proved. Nobody types it. See docs/product-map.md. |
-| Parte | One tile of the map: an initiative (or a ticket with none) whose approved behaviours it shows, named by its own title. A goal and the project's Marca are parts too. |
-| Funciona / Sin revisar / Se rompió | A part's or a behaviour's colour on the map: green when Plania's own proof passes on the code its branch is at now, red when Plania's last run of its check failed, amber for everything else. |
 
 ## The plan
 
@@ -58,8 +55,8 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Human-only question | A question only the owner's own screen may answer. |
 | Needs owner | The state of a ticket that waits on the owner's answer. |
 | Te toca | Everything that cannot go on until the owner acts, across all projects, one card at a time. |
-| Pantalla nueva | The owner's switch for the new screen: Te toca, Pedir and Producto in the header, Compañía one click away. Off, nothing changes. |
-| Antes de empezar | Te toca's first pile: what he decides before work starts (behaviours, «Qué va a pasar», sketches). |
+| Pantalla nueva | The owner's switch for the new screen: Te toca and Pedir in the header, Compañía one click away. Off, nothing changes. |
+| Antes de empezar | Te toca's first pile: what he decides before work starts («Qué va a pasar», sketches). |
 | Listo para ver | Te toca's second pile: finished work to look at and accept or send back. |
 | Siempre me pregunta | Te toca's third pile: what never goes in on its own (payments, deleting data, sign-in, releases), publishing, undo and other questions. |
 | Parar todo | The header's stop button: pauses the company, stops every run and «Pensarlo mejor», and says who was doing what. «Reanudar» restarts none of them. |
@@ -76,18 +73,12 @@ Which screen names keep their Spanish form in English is in [docs/screen-words.m
 | Heartbeat | Two things: how often an agent may be woken, and a session renewing its claim. |
 | Handoff | Passing a claim to another session, with a note. |
 | Workspace | The folder and branch where a run works on a ticket. |
-| Trabajo encerrado (sealed run) | A run the Mac itself walls in (Claude Code's sandbox plus deny rules): it cannot read the hidden scenarios or Plania's keys. A per-project setting; QA's review may read its own project's scenarios. See docs/sealed-runs.md. |
-| El mundo (world) | A per-project setting: each change is served at its old version (where it branched) and its new one on Plania's own copies, with invented people in its database, and must prove the owner's behaviours with hidden scenarios before In review. See docs/world.md. |
+| Trabajo encerrado (sealed run) | A run the Mac itself walls in (Claude Code's sandbox plus deny rules): it cannot read Plania's keys. A per-project setting. See docs/sealed-runs.md. |
 | Cuándo me pregunta (asking levels) | Per kind of work, when a delivery reaches the owner: «Siempre» or «Al final». Payments, deleting data, sign-in and publishing always ask; only he switches a level. See docs/asking.md. |
 | Mantenimiento (upkeep) | The tender's scheduled pass, off until its seat has a cadence and only on the four functions: refresh twins, find documents that went untrue, find areas that break often. It proposes each fix as an ordinary ticket and never builds, judges or lands it. See docs/maintenance.md. |
-| Arreglo de orden (tidy-up) | A change that leaves behaviour as it is, proposed by the tender as an ordinary debt ticket. It goes through the same scenarios, verifier and landing rules as any change. |
-| Usuarios simulados (simulated users) | A goal in the owner's words, the part it belongs to and the steps it may take. On nights with plan left over after missions, and only while the Mac has memory to spare, one walks the local test copy with a single tool to report. Their number shows on the part's tile («7 de 10 personas lo logran»); it is never proof and never changes a colour. |
+| Arreglo de orden (tidy-up) | A change that leaves behaviour as it is, proposed by the tender as an ordinary debt ticket. It goes through the same review and landing rules as any change. |
 | Prueba de prompts (prompt trial) | `pnpm kit-trial`: one change to one kit file, run on the replay set's real misses ten times with it and ten without. Proven only at 10 of 10 with and at most 4 of 10 without; a person merges. |
 | Replay case (prompt) | A real miss of an agent kept in `replay/cases`: what it was asked, what it did wrong, what right looks like, a check a script runs and the ticket it came from. Cases name a neutral stand-in project, never a real product. |
-| Comportamiento (behaviour) | One thing the owner wants a change to do, in his own words («Cuando yo… veo…»). An agent may record one; only the owner approves it. |
-| Prueba oculta (hidden scenario) | A check a verifier writes from an approved behaviour; the builder never sees it. Plania runs it itself, walled, on the old and the new version; it proves the behaviour when Plania saw it fail on the old version and pass on the new one. |
-| Video de prueba (proof clip) | A clip under 30 seconds per approved behaviour on the delivery card: the version before the change failing on the left, the change passing on the right, the owner's words as caption. Plania takes its frames itself while it runs the hidden checks, so it is never the work of whoever built the change. |
-| Recorrido (walk) | The owner's own use of a change's preview, recorded by Plania as intent (what he pressed, typed and saw, by name, never a password). «Así está bien» makes it the behaviour's hidden scenario, and Plania replays it on the versions before and after the change. One that no longer replays is «sin revisar» until a verifier repairs the step, and every repair is shown. |
 | Pensarlo mejor (think it through) | For a step that cannot be undone: two or three drafts written apart, each from a different side, one critic and one judge with a written rubric. The owner gets at most two options, each with its worst case, as a question only he answers; never the drafts. Only for work at «Siempre»; five runs a use, three uses a week. He starts it from the step's «Pensarlo mejor» button. |
 | Bucle (loop) | Plania 2's way of waking agents: from the plan as it is, work out the runs that should exist and queue the missing ones. It replaced the wake table (El bucle manda); `PLANIA_LOOP=shadow` only records what it would do. See docs/loop.md. |
 | Evento de dominio (domain event) | One fact the loop reads (a run started or ended, a change delivered or landed), written in the same transaction as the rows it explains. |

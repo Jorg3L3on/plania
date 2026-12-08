@@ -131,12 +131,11 @@ export function stopLines(r: Pick<StopResult, "stopped">, language?: Language): 
 
 // ---- Te toca: the facts the server sends
 
-export type BehaviourFacts = { id: string; text: string; state: "proposed" | "approved" | "retired" };
 export type UndoFacts = { data_changes: number; service: string | null; manual_rollback: boolean; env: string | null };
 // PLA-270, PLA-271: the delivery's test counts, the same record Compañía's card reads (null when none were counted).
 export type TestCounts = { pass: number | null; fail: number | null };
 export type CardFacts =
-  | { kind: "antes"; id: string; project: string; project_title: string; key: string; title: string; behaviours: BehaviourFacts[]; more: number; what_happens: WhatHappensRead | null; round: RoundRead | null }
+  | { kind: "antes"; id: string; project: string; project_title: string; key: string; title: string; what_happens: WhatHappensRead | null; round: RoundRead }
   | { kind: "listo"; id: string; project: string; project_title: string; key: string; title: string; actions: string[]; preview_url: string | null; branch?: string | null; tests?: TestCounts | null }
   | { kind: "siempre"; id: string; project: string; project_title: string; key: string; title: string; fixed: FixedKindWord[]; actions: string[]; branch?: string | null; tests?: TestCounts | null }
   | { kind: "publicar"; id: string; project: string; project_title: string; steps: number; undo: UndoFacts; from?: string; into?: string; env_name?: string }
@@ -180,44 +179,20 @@ export function teTocaHead(cards: CardFacts[], language?: Language): string {
 
 // ---- «Antes de empezar»
 
-/** The most behaviours one card shows: the planner's rule (kit/functions/planner.md), kept by the screen too. */
-export const BEHAVIOURS_PER_CARD = 3;
-
-export type AntesControl = { behaviour: string; action: "approve" | "send_back"; label: string };
 export type AntesView = {
   title: string;
   project: string;
-  lead: string;
-  behaviours: { id: string; text: string; state: BehaviourFacts["state"]; status: string | null }[];
-  more: string | null;
-  controls: AntesControl[];
   whatHappens: { title: string; sections: { title: string; text: string }[] } | null;
   borradores: { title: string; sketches: { id: string; title: string; summary: string; keep: string | null }[] } | null;
 };
 
-/**
- * One card of behaviours for a change. At most three are shown (what the server sent beyond that, or more proposed
- * later, is a count); each proposed one gets its own «Sí, así» and «Así no»: there is no control that approves more than
- * one behaviour, on this card or anywhere on the screen.
- */
+/** One card for a change that waits on the owner before it starts: an open sketch round, and what happens next. */
 export function antesCard(c: Extract<CardFacts, { kind: "antes" }>, language?: Language): AntesView {
   const w = W(language);
-  const shown = c.behaviours.filter((b) => b.state !== "retired").slice(0, BEHAVIOURS_PER_CARD);
-  const extra = Math.max(0, c.behaviours.filter((b) => b.state !== "retired").length - shown.length) + Math.max(0, c.more);
-  const controls: AntesControl[] = shown
-    .filter((b) => b.state === "proposed")
-    .flatMap((b) => [
-      { behaviour: b.id, action: "approve" as const, label: w.approve },
-      { behaviour: b.id, action: "send_back" as const, label: w.sendBack },
-    ]);
-  const round = c.round && c.round.status === "open" ? c.round : null;
+  const round = c.round.status === "open" ? c.round : null;
   return {
     title: ownerLine(c.title),
     project: ownerLine(c.project_title),
-    lead: w.antesLead,
-    behaviours: shown.map((b) => ({ id: b.id, text: ownerLine(b.text), state: b.state, status: b.state === "approved" ? w.approved : null })),
-    more: extra ? w.moreProposed(extra) : null,
-    controls,
     whatHappens: c.what_happens ? { title: w.whatHappens, sections: whatHappensSections(c.what_happens, language).map((s) => ({ title: s.title, text: ownerLine(s.text) })) } : null,
     borradores: round
       ? {
@@ -333,9 +308,8 @@ export function peekOf(c: CardFacts, language?: Language): { title: string; proj
   const project = ownerLine(c.project_title);
   switch (c.kind) {
     case "antes": {
-      const n = c.behaviours.filter((b) => b.state === "proposed").length + Math.max(0, c.more);
-      const sketches = c.round && c.round.status === "open" ? c.round.sketches.filter((x) => x.status === "done").length : 0;
-      return { title: ownerLine(c.title), project, tag: n ? w.tagBehaviours(n) : sketches ? w.tagSketches(sketches) : c.what_happens ? w.tagWhatHappens : null };
+      const sketches = c.round.status === "open" ? c.round.sketches.filter((x) => x.status === "done").length : 0;
+      return { title: ownerLine(c.title), project, tag: sketches ? w.tagSketches(sketches) : c.what_happens ? w.tagWhatHappens : null };
     }
     case "listo":
       return { title: ownerLine(c.title), project, tag: c.preview_url ? w.tagPreview : null };

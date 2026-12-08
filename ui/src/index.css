@@ -12,7 +12,7 @@
 /* PLA-I91: Despliegue sections, after camino.css so they win. */
 @import "./camino-pruebas.css";
 @import "./camino-secciones.css";
-/* PLA-I86-11: the owner's new screen (Te toca, Pedir, Producto). */
+/* PLA-I86-11: the owner's new screen (Te toca, Pedir). */
 @import "./pantalla.css";
 @import "./orbitas.css";
 @import "./equipo.css";

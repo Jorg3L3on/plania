@@ -59,7 +59,7 @@ The files, rules and tests that hold the decision in place.
 | [0014](0014-asking-levels-per-kind-of-work.md) | How much reaches the owner is a level per kind of work, and only he switches it |
 | [0016](0016-night-missions-are-a-code-cycle-inside-a-share.md) | Night missions are a cycle in code, inside a weekly share the owner sets, with the MacBook kept awake only while one works (superseded by PLA-I93) |
 | [0017](0017-sketches-are-a-lane-of-their-own-that-touches-nothing-real.md) | Sketches are a lane of their own, and a sketch run is built to touch nothing real |
-| [0018](0018-the-product-map-is-a-read-over-scenario-results.md) | The product map is a read over Plania's own scenario results, and a part is an initiative |
+| [0018](0018-the-product-map-is-a-read-over-scenario-results.md) | The product map is a read over Plania's own scenario results, and a part is an initiative (superseded by PLA-I93) |
 | [0019](0019-the-new-screen-is-a-switch-over-the-same-data.md) | The new screen is a switch over the same data, and «Parar todo» is one route |
 | [0020](0020-pensarlo-mejor-is-a-procedure-in-code.md) | «Pensarlo mejor» is a procedure in code, with caps the owner does not raise |
 | [0021](0021-upkeep-proposes-and-counts-it-never-lands-or-judges.md) | Upkeep proposes and counts: the tender's fixes are ordinary tickets, simulated users never prove, a kit change is proven by a trial a person starts |

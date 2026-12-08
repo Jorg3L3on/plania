@@ -3,6 +3,27 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## Removing El mundo (PLA-I93)
+
+The owner removed El mundo, Producto, the simulated users, the night shift and «Solo si falla». No project had any of
+them on.
+
+1. **Backup** as for any upgrade.
+2. **Migrate**: `pnpm db:migrate` applies `0097_drop_world`. It is destructive on purpose and safe to run twice: it drops
+   `behaviours`, `scenarios`, `scenario_results`, `walks`, `walk_replays`, `walk_repairs`, `scenario_clips`,
+   `level_landings`, `night_missions`, `simulated_users` and `simulated_user_results`, and takes `scenario.passed` and
+   `scenario.failed` out of `domain_events`' type check.
+3. **Restart**: `pnpm server:restart`. Protocol 2.33: `propose_behaviour`, `list_behaviours`, `write_scenario`,
+   `record_scenario_result`, `record_walk_replay`, `repair_walk_step`, `record_clip`, `open_world`, `close_world` and
+   `record_simulated_result` are gone, with their error codes.
+
+What is left as it was: a stored `settings.world` or `settings.night` is an unknown key nobody reads; a stored
+`asking` level `on_failure` reads as `at_end`. Outside the database, `~/.plania/scenarios/` and a capture's
+`<slug>/clips/` folders are not deleted; the owner may remove them by hand. Sealed runs keep their wall on Plania's
+checkout and every other Plania place; the scenarios folder is no longer part of it.
+
+**Going back.** The old build expects the dropped tables: restore the dump taken in step 1.
+
 ## Upgrading to Plania 2: El resto
 
 El resto brings seven additive migrations, `0083_agent_run_function`, `0088_level_landings`, `0089_night_missions`,

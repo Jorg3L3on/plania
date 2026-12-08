@@ -46,19 +46,12 @@ The run proposes each item with `create_task` (now on the tender's allow-list): 
 discovered. The ticket carries no mark of its own, and nothing in the server treats it differently:
 
 - It reaches Ready only by the owner or the planner, like any proposal.
-- With the world on, the owner's approved behaviours hold it: its worker run is held for the hidden scenarios and the
-  verifier is queued (`worldHolds`), and no agent moves it to In review without a proven scenario for each behaviour
-  (`SCENARIO_NOT_PROOF`).
-- The tender is never the verifier: `callerOf` counts only verifier runs, so every verifier write of a tender run is
-  `VERIFIER_ONLY`. Its allow-list has no tool that builds, opens a pull request, finishes, claims, judges or lands, and
+- The tender is never the verifier. Its allow-list has no tool that builds, opens a pull request, finishes, claims, judges or lands, and
   no agent tool lands or releases anyway.
 - It lands only on the owner's Aceptar or under a level he switched on, as every change.
 
-`test/maintenance.test.ts` proves it end to end (on this Plania a verifier's own report is a note, never proof:
-only Plania's own check pass proves, [world.md](world.md)): the tender's run creates the ticket, the owner approves a behaviour,
-the build is held and the verifier queued, the tender is refused `write_scenario`, `record_scenario_result`, In review
-(`NOT_OWNER` while a worker holds it, `SCENARIO_NOT_PROOF` with a passing result of its own) and `finish`, and only a
-verifier run proves it.
+`test/maintenance.test.ts` proves it: the tender's run creates the ticket as an ordinary proposal, and it is refused In
+review and `finish`.
 
 Simulated users were removed with El mundo and Producto (PLA-I93).
 

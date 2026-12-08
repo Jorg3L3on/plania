@@ -7,8 +7,6 @@ import { checkSizes } from "./limits.js";
 import { ToolError, findProject } from "./queries.js";
 import { writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { createTaskInTx, followMergeFirst, setTaskInTx, type CreateInput, type SetTaskInput } from "./writes.js";
-import { readWorldProof, type WorldProof } from "../world/records.js";
-import { changeVersions } from "../world/world.js";
 
 // batch (2.1, R-29): several writes in one call. Atomic (default): one writeTx, one project lock,
 // one request_id replay; the first ToolError aborts everything as BATCH_FAILED {index, ...}.
@@ -22,7 +20,7 @@ const OPS = ["create_task", "set_task", "set_check", "add_result", "add_decision
 
 type Reply = { key?: string; version?: number } & Record<string, unknown>;
 
-async function runOp(tx: Q, emit: Emit, p: Project, op: OpBase, ctx: Ctx, versions: Map<string, number>, worlds: Map<string, WorldProof>): Promise<Reply> {
+async function runOp(tx: Q, emit: Emit, p: Project, op: OpBase, ctx: Ctx, versions: Map<string, number>): Promise<Reply> {
   const { op: name, ...rest } = op;
   if (!(OPS as readonly string[]).includes(name)) throw new ToolError("INVALID_BATCH_OP", { op: name, allowed: OPS });
   checkSizes(rest);
@@ -35,7 +33,7 @@ async function runOp(tx: Q, emit: Emit, p: Project, op: OpBase, ctx: Ctx, versio
     case "set_task": {
       const st = input as unknown as SetTaskInput;
       if (st.version === undefined && versions.has(st.key)) st.version = versions.get(st.key);
-      reply = await setTaskInTx(tx, emit, p, st, ctx, worlds.get(st.key));
+      reply = await setTaskInTx(tx, emit, p, st, ctx);
       break;
     }
     case "note": {
@@ -60,8 +58,6 @@ export async function runBatch(db: Db, input: BatchInput, ctx: Ctx) {
   const p = await findProject(db, input.project);
   const atomic = input.atomic ?? true;
   const versions = new Map<string, number>();
-  // PLA-I84-2: an agent's move to In review with the world on needs the change's versions, read outside the write.
-  const worlds = new Map<string, WorldProof>();
   // PLA-I87-3: an agent's Merged or Done on an In review step whose PR GitHub shows merged follows the merge first, as
   // set_task does, outside the write lock; a version the op read before that move is moved along with it.
   for (const op of input.ops) {
@@ -69,18 +65,13 @@ export async function runBatch(db: Db, input: BatchInput, ctx: Ctx) {
     const merge = await followMergeFirst(db, p, { project: p.slug, key: op.key, status: typeof op.status === "string" ? op.status : undefined, work_type: typeof op.work_type === "string" ? op.work_type : undefined } as SetTaskInput, ctx);
     if (merge?.read.state === "merged" && op.version === merge.version) op.version = merge.after;
   }
-  for (const op of input.ops) {
-    if (op.op !== "set_task" || typeof op.key !== "string") continue;
-    const w = await readWorldProof(db, p, op.key, typeof op.status === "string" ? op.status : undefined, ctx, changeVersions);
-    if (w) worlds.set(op.key, w);
-  }
 
   if (atomic) {
     return writeTx(db, p, ctx, async (tx, emit) => {
       const results: unknown[] = [];
       for (const [index, op] of input.ops.entries()) {
         try {
-          results.push(await runOp(tx, emit, p, op, ctx, versions, worlds));
+          results.push(await runOp(tx, emit, p, op, ctx, versions));
         } catch (e) {
           if (e instanceof ToolError) throw new ToolError("BATCH_FAILED", { index, op: op.op, failed: { error: e.code, status: e.status, ...e.detail } });
           throw e;
@@ -95,7 +86,7 @@ export async function runBatch(db: Db, input: BatchInput, ctx: Ctx) {
   for (const [index, op] of input.ops.entries()) {
     const opCtx: Ctx = { ...ctx, tool: `batch.${op.op}`, requestId: ctx.requestId ? `${ctx.requestId}:${index}` : undefined };
     try {
-      results.push(await writeTx(db, p, opCtx, (tx, emit) => runOp(tx, emit, p, op, opCtx, versions, worlds)));
+      results.push(await writeTx(db, p, opCtx, (tx, emit) => runOp(tx, emit, p, op, opCtx, versions)));
       applied++;
     } catch (e) {
       if (e instanceof ToolError) results.push({ error: e.code, status: e.status, ...e.detail });

@@ -218,24 +218,14 @@ test("I86-11: with the setting on, a fixed-kind change is never accepted by itse
   assert.deepEqual(card.fixed, ["payments"]);
 });
 
-test("I86-11: Te toca's read caps behaviours at three per card and counts the rest; the next batch shows once these are decided; listo and siempre split by kind", async () => {
-  const key = await ticket("Recordatorios");
-  await raw.query(`update projects set settings = settings || '{"world":{"on":true}}'::jsonb where slug = 'micasa'`);
-  for (let i = 1; i <= 5; i++)
-    await raw.query(`insert into behaviours (project_id, task_id, text, state, recorded_by) select project_id, id, $2, 'proposed', '{"agent":"po-micasa"}'::jsonb from tasks where key = $1`, [key, `Cuando abro la agenda veo el aviso ${i}`]);
+// PLA-I93-5: the «antes» card no longer carries behaviours (they went with El mundo); what stays is the split by kind.
+test("I86-11: Te toca's read splits listo and siempre by kind and lists the projects", async () => {
   const plain = await delivery("Ordenar la agenda por hora");
   const read = await get("/api/screen");
-  const antes = read.cards.find((c: Json) => c.kind === "antes" && c.key === key);
-  assert.equal(antes.behaviours.length, 3);
-  assert.equal(antes.more, 2);
-  for (const b of antes.behaviours) assert.equal((await post(`/api/projects/micasa/world/${key}/behaviours/${b.id}`, { state: "approved" })).status, 200);
-  const next = (await get("/api/screen")).cards.find((c: Json) => c.kind === "antes" && c.key === key);
-  assert.deepEqual(next.behaviours.map((b: Json) => [b.text, b.state]), [["Cuando abro la agenda veo el aviso 4", "proposed"], ["Cuando abro la agenda veo el aviso 5", "proposed"]]);
-  assert.equal(next.more, 0);
   assert.ok(read.cards.some((c: Json) => c.kind === "listo" && c.key === plain));
+  assert.ok(!read.cards.some((c: Json) => "behaviours" in c), "no card carries behaviours");
   assert.ok(read.projects.some((p: Json) => p.slug === "micasa"));
   assert.equal(read.stopped.paused, false);
-  await raw.query(`update projects set settings = settings - 'world' where slug = 'micasa'`);
 });
 
 test("I86-11: the header's «Nada atascado» comes from the watchdog's last pass, with who each idle step waits on", async () => {

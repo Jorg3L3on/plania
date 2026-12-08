@@ -148,10 +148,10 @@ after(async () => {
 
 // The full tool surface. Update with the contract.
 const TOOLS = [
-  "add_decision", "add_result", "answer", "answer_consulta", "answer_delegated", "ask", "assign", "attach_doc", "attach_frames", "audit", "batch", "check_in", "claim", "close_world", "comment", "consume", "create_company_project", "create_task", "deliberate", "deliver_marks", "deliver_stage", "explain_steps", "finish",
+  "add_decision", "add_result", "answer", "answer_consulta", "answer_delegated", "ask", "assign", "attach_doc", "attach_frames", "audit", "batch", "check_in", "claim", "comment", "consume", "create_company_project", "create_task", "deliberate", "deliver_marks", "deliver_stage", "explain_steps", "finish",
   "get_context", "get_digest", "get_doc", "get_inbox", "get_memory", "get_next", "get_project", "get_resume", "get_running", "get_task", "handoff", "lease_resource",
-  "list_agents", "list_behaviours", "list_events", "list_goals", "list_heartbeat_runs", "list_projects", "list_routine_runs", "list_tasks", "open_pr", "open_world", "propose", "propose_behaviour", "propose_seat", "record_clip", "record_routine_run", "record_scenario_result", "record_simulated_result", "record_walk_replay", "register_footprint", "release_footprint", "release_resource", "repair_walk_step", "report_tokens", "request_connection", "reserve_sequence", "retire_decision", "set_agent", "set_check", "set_env",
-  "set_goal", "set_metric", "set_project", "set_task", "start", "thread_post", "thread_read", "usage_summary", "waive_check", "wake_agent", "write_scenario",
+  "list_agents", "list_events", "list_goals", "list_heartbeat_runs", "list_projects", "list_routine_runs", "list_tasks", "open_pr", "propose", "propose_seat", "record_routine_run", "register_footprint", "release_footprint", "release_resource", "report_tokens", "request_connection", "reserve_sequence", "retire_decision", "set_agent", "set_check", "set_env",
+  "set_goal", "set_metric", "set_project", "set_task", "start", "thread_post", "thread_read", "usage_summary", "waive_check", "wake_agent",
 ];
 
 test("exposes exactly the contract tools", async () => {
@@ -1145,7 +1145,7 @@ describe("v2 C2: list_events", () => {
 describe("v2 C4: protocol and project text", () => {
   test("the protocol comes with initialize, versioned", async () => {
     const text = client.getInstructions() ?? "";
-    assert.match(text, /^Plania protocol 2\.32\./);
+    assert.match(text, /^Plania protocol 2\.33\./);
     assert.match(text, /A human_only question is answered on the owner's screen/);
     assert.equal(/\bgates?\b/i.test(text.replaceAll("merge-gate", "")), false, "2.17: the protocol names no gate");
     assert.match(text, /answer_delegated/);
@@ -1153,9 +1153,9 @@ describe("v2 C4: protocol and project text", () => {
     assert.match(text, /set_task Done once it is Merged or Released/);
     assert.match(text, /Won't do and reopening a closed task need a reason/);
     assert.match(text, /Unknown or missing data is caution, never ready/);
-    assert.equal(client.getServerVersion()?.version, "2.32.0");
+    assert.equal(client.getServerVersion()?.version, "2.33.0");
     const p = await call("get_project", { project: "zigzag" });
-    assert.equal(p.protocol_version, "2.32");
+    assert.equal(p.protocol_version, "2.33");
   });
 
   test("set_project edits body and rules with the version; rules_version follows the rules", async () => {

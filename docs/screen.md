@@ -22,8 +22,8 @@ time it is read. It keeps no copy:
 
 | Pile | Cards | Acts through |
 |---|---|---|
-| Antes de empezar | El mundo's proposed behaviours (three a card, the planner's batch rule), «Qué va a pasar», an open sketch round | the world and sketches routes |
-| Listo para ver | deliveries of ordinary kinds, with «Video de prueba» when the project uses it | `POST /api/company/decisions/:id` |
+| Antes de empezar | «Qué va a pasar» and an open sketch round | the sketches routes |
+| Listo para ver | deliveries of ordinary kinds | `POST /api/company/decisions/:id` |
 | Siempre me pregunta | deliveries of a fixed kind (payments, deleting data, sign-in, releases), Publicar, Deshacer (a release in the last 24 h that can be undone), any other question | the decisions route; Borrar via `POST /api/screen/delete/:id` |
 
 Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"`).

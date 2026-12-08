@@ -11,6 +11,8 @@
 // harmless, and the owner can drop them: docs/upgrading.md). plania1-back.sql is not committed: it is made on demand.
 // PLA-I85-2: the dump also holds the rows only El bucle manda writes; the check reads them under main's code and lets
 // main's admission start a run the loop queued. PLA-I86-9: and El resto's rows, read and written past.
+// PLA-I93-5: El mundo, the landings, the night shift and the simulated users were removed and 0097 drops their tables:
+// the dump holds none of their rows, and main's code reads the plan without them.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -48,8 +50,8 @@ const pass = (what: string) => {
   console.log(`ok  ${what}`);
 };
 
-// Start-up: main knows every file it has as applied; the ones it does not know (El mundo's four) stay recorded and are
-// never touched.
+// Start-up: main knows every file it has as applied; the ones it does not know (El mundo's four among them) stay
+// recorded and are never touched.
 const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "0087_scenario_clips.sql"];
 assert.equal(await startupProblem(TEST_DATABASE_URL), null);
 assert.deepEqual((await migrate(raw, { named: true })).applied, []);
@@ -77,15 +79,14 @@ async function call(name: string, args: Json): Promise<Json> {
   return data;
 }
 assert.equal((await call("get_task", { project: "workia", key: K.ready })).status, "In review", "the ticket the branch delivered");
-const world = await call("get_task", { project: "workia", key: K.working });
-assert.equal(world.key, K.working, "the ticket with El mundo's behaviours reads");
-const settings = (await call("get_project", { project: "workia" })).settings as Json;
-assert.equal(settings.world?.on, true, "settings.world is kept as an unknown key");
+const working = await call("get_task", { project: "workia", key: K.working });
+assert.equal(working.key, K.working, "the ticket the branch worked on reads");
+await call("get_project", { project: "workia" });
 await call("list_tasks", { project: "workia" });
 await call("list_events", { project: "workia", key: K.working });
 assert.equal((await call("get_task", { project: "workia", key: K.merged })).status, "Merged");
 await call("get_resume", { project: "workia" });
-pass("the MCP tools read the plan, El mundo's own writes included (settings.world kept, its events readable)");
+pass("the MCP tools read the plan");
 
 const before = (await raw.query(`select count(*)::int as n from domain_events`)).rows[0].n as number;
 await call("set_task", { project: "workia", key: K.backlog, status: "Ready", version: (await call("get_task", { project: "workia", key: K.backlog })).version });
@@ -94,7 +95,7 @@ await call("finish", { project: "workia", key: K.backlog, branch: "plania/pedido
 assert.equal((await call("get_task", { project: "workia", key: K.backlog })).status, "In review");
 const de = await raw.query(`select type, task_key from domain_events order by seq offset $1`, [before]);
 assert.deepEqual(de.rows.filter((r) => r.type === "change.delivered"), [{ type: "change.delivered", task_key: K.backlog }]);
-pass("main's start and finish work on a ticket of a world-on project (main does not hold In review on hidden scenarios)");
+pass("main's start and finish work on a ticket of the migrated project");
 
 // PLA-I85-2: El bucle manda's rows (test/plania1-db.test.ts writes them before the dump). Main's code reads them as
 // ordinary rows: its tools list them, its watchdog sweeps past a turn.healed with heal "loop", and its admission starts
@@ -169,11 +170,11 @@ if ((await raw.query(`select 1 from tasks where key = 'WRK-L1'`)).rowCount) {
 }
 
 // PLA-I86-9: El resto's rows (test/plania1-db.test.ts writes them before the dump): a run with a function, a sketch
-// lane and its round, a simuser: work key, a night mission, a deliberation, a landing and the new screen. Main's code
-// never wrote any of them; it reads and writes the plan past them. A dump made before El resto has none: skipped.
-if ((await raw.query(`select to_regclass('night_missions') as t`)).rows[0].t) {
-  const runs = (await raw.query(`select lane, split_part(work_key, ':', 1) as wk from agent_runs where "function" is not null`)).rows;
-  assert.ok(runs.some((r) => r.lane === "sketch") && runs.some((r) => r.wk === "simuser"), JSON.stringify(runs));
+// lane and its round, a deliberation and the new screen. Main's code never wrote any of them; it reads and writes the
+// plan past them. A dump made before El resto has none: skipped.
+if ((await raw.query(`select to_regclass('sketch_rounds') as t`)).rows[0].t) {
+  const runs = (await raw.query(`select lane from agent_runs where "function" is not null`)).rows;
+  assert.ok(runs.some((r) => r.lane === "sketch"), JSON.stringify(runs));
   assert.equal((await raw.query(`select screen from owner_profile where id = 1`)).rows[0]?.screen, "nueva");
   // The sketch run left queued: main's admission (run above) did not start it.
   const sk = (await raw.query(`select status, pid, started_at from agent_runs where work_key = 'sketch:p1-queued:a'`)).rows[0];
@@ -188,15 +189,8 @@ if ((await raw.query(`select to_regclass('night_missions') as t`)).rows[0].t) {
   await call("set_task", { project: "workia", key: K.working, note: "Nota escrita por el código de main." });
   const made = await call("create_task", { project: "workia", title: "Paso nuevo tras volver", scope: "s", checks: ["c"], work_type: "code" });
   assert.ok(made.key, JSON.stringify(made));
-  pass("main's code reads and writes the plan past El resto's rows (function runs, sketch lane, simulated users, night missions, deliberations, landings, the new screen)");
+  pass("main's code reads and writes the plan past El resto's rows (function runs, sketch lane, deliberations, the new screen)");
 }
-
-// The world's rows go with their project: the foreign keys are in the database, not in main's code.
-const counts = async () => (await raw.query(`select (select count(*) from behaviours) + (select count(*) from scenarios) + (select count(*) from scenario_results) + (select count(*) from walks) + (select count(*) from walk_replays) + (select count(*) from walk_repairs) + (select count(*) from scenario_clips) as n`)).rows[0].n as string;
-assert.notEqual(await counts(), "0", "the dump holds El mundo's rows");
-await raw.query(`delete from projects where slug = 'workia'`);
-assert.equal(await counts(), "0");
-pass("deleting the project removes El mundo's rows with it");
 
 await client.close();
 await close();

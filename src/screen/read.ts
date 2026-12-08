@@ -1,7 +1,7 @@
 // PLA-I86-11 (fork PLA-I3-17): what the owner's new screen reads (GET /api/screen, docs/screen.md): the header's facts and
 // the cards of Te toca. Facts only: the words are ui/src/lib/pantalla.ts. Every card comes from a record an existing route
 // already acts on:
-//   antes     a ticket's proposed behaviours (the world's routes approve or retire one), its open sketch round (keep one)
+//   antes     a ticket's open sketch round (keep one)
 //             and its latest «Qué va a pasar» record
 //   listo     a finished delivery waiting for Aceptar (POST /api/company/decisions/:id), not one of the fixed kinds
 //   siempre   a delivery of a fixed kind (payments, deleting data, sign-in, releases; src/asking/kinds.ts)
@@ -12,7 +12,7 @@
 // Decisions of other kinds (a PO's plan or proposal, a step of his, a lesson) stay in Compañía: `elsewhere` counts them.
 import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agents, behaviours, camino, events, projects, questions, sketchRounds, sketches, tasks, whatHappens, type Project } from "../db/schema.js";
+import { agents, camino, events, projects, questions, sketchRounds, sketches, tasks, whatHappens, type Project } from "../db/schema.js";
 import { decisionsRead, type Decision } from "../api/company-decisions.js";
 import { classifyTask } from "../asking/facts.js";
 import { isFixed } from "../asking/levels.js";
@@ -23,9 +23,8 @@ import { lastTurnPass } from "../jobs/turns.js";
 import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import { roundView } from "../sketches/round.js";
 import { whatHappensView } from "../sketches/what-happens.js";
-import { worldOn } from "../world/settings.js";
 import { CLOSED } from "../state/status.js";
-import { BEHAVIOURS_PER_CARD, type CardFacts, type UndoFacts } from "../../ui/src/lib/pantalla.js";
+import { type CardFacts, type UndoFacts } from "../../ui/src/lib/pantalla.js";
 import type { FixedKindWord } from "../../ui/src/lib/pantalla-words.js";
 import { readScreen } from "./setting.js";
 
@@ -82,25 +81,17 @@ export async function screenRead(db: Db, now = new Date()) {
     elsewhere += 1;
   }
 
-  // «Antes de empezar»: open tickets with behaviours waiting for the owner, or an open sketch round.
-  const proposed = await db.select().from(behaviours).where(eq(behaviours.state, "proposed")).orderBy(asc(behaviours.createdAt));
+  // «Antes de empezar»: open tickets with an open sketch round.
   const rounds = await db.select().from(sketchRounds).where(eq(sketchRounds.status, "open")).orderBy(desc(sketchRounds.createdAt));
-  const taskIds = [...new Set([...proposed.map((b) => b.taskId), ...rounds.map((x) => x.taskId)])];
+  const taskIds = [...new Set(rounds.map((x) => x.taskId))];
   const open = taskIds.length ? await db.select().from(tasks).where(and(inArray(tasks.id, taskIds), notInArray(tasks.status, [...CLOSED]))) : [];
   const openById = new Map(open.map((t) => [t.id, t]));
   for (const taskId of taskIds) {
     const t = openById.get(taskId);
     const p = t ? byId.get(t.projectId) : undefined;
     if (!t || !p) continue;
-    const mine = worldOn(p.settings) ? proposed.filter((b) => b.taskId === taskId) : [];
     const round = rounds.find((x) => x.taskId === taskId) ?? null;
-    if (!mine.length && !round) continue;
-    // The server keeps the planner's rule too: three on a card, the rest a count. The batch shown is the one that holds
-    // the first behaviour still waiting, so the ones counted as «more» show once the owner decides these (fork #32).
-    const approved = worldOn(p.settings) ? await db.select().from(behaviours).where(and(eq(behaviours.taskId, taskId), eq(behaviours.state, "approved"))).orderBy(asc(behaviours.createdAt)) : [];
-    const every = [...approved, ...mine];
-    const start = mine.length ? Math.floor(approved.length / BEHAVIOURS_PER_CARD) * BEHAVIOURS_PER_CARD : 0;
-    const shown = every.slice(start, start + BEHAVIOURS_PER_CARD);
+    if (!round) continue;
     const [wh] = await db.select().from(whatHappens).where(and(eq(whatHappens.projectId, p.id), eq(whatHappens.taskKey, t.key))).orderBy(desc(whatHappens.createdAt)).limit(1);
     cards.push({
       kind: "antes",
@@ -109,10 +100,8 @@ export async function screenRead(db: Db, now = new Date()) {
       project_title: p.title,
       key: t.key,
       title: t.title,
-      behaviours: shown.map((b) => ({ id: b.id, text: b.text, state: b.state as "proposed" | "approved" })),
-      more: every.length - start - shown.length,
       what_happens: wh ? (whatHappensView(wh) as never) : null,
-      round: round ? (roundView(round, await db.select().from(sketches).where(eq(sketches.roundId, round.id))) as never) : null,
+      round: roundView(round, await db.select().from(sketches).where(eq(sketches.roundId, round.id))) as never,
     });
   }
 

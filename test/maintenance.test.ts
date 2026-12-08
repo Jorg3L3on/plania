@@ -4,23 +4,13 @@
 //   - the tender's own schedule: off unless the project is on the four functions and its seat has a cadence; its three
 //     jobs decide what the run is asked (twins refreshed through the seam, today none; documents that no longer match
 //     the plan or the code; tidy-ups where the code keeps breaking), each recorded as a routine run;
-//   - check 1: a tender's tidy-up is an ordinary ticket held by the same proof rule as any change: its worker run is
-//     held for the hidden scenarios and the verifier is queued, the tender is refused every verifier write and cannot
-//     move it to In review;
-//   - check 2: a simulated user starts only when the night scheduler reports plan left over: never by day, on battery,
-//     with the share used, with the window at its limit or unknown, or while a mission could use the plan; one starts
-//     when there is plan left, tool-limited, on a test copy that is already running;
-//   - I86-8 check 2 (00-macbook M5): no walk is queued while the Mac is short of memory or disk, and a walk queued
-//     earlier waits in admission with nothing else live until memory frees;
-//   - the walk's result is recorded by that run alone, never counts as proof, and reaches the Producto map as a number
-//     per part that never changes the part's colour;
-//   - migration 0093 runs twice.
+//   - check 1: a tender's tidy-up is an ordinary ticket: a Backlog proposal made through create_task, never proposed
+//     twice, and the tender cannot move it to In review or finish it, nor is it offered a tool that lands or builds.
+// PLA-I93: the simulated users, the walks and the hidden scenarios that held a tidy-up went with El mundo.
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
 import { after, before, test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -35,16 +25,11 @@ process.env.PLANIA_LOOP = "off";
 process.env.PLANIA_PROMPTS_PROJECT = "cuida";
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-maintenance-"));
 const { makeDb } = await import("../src/db/client.js");
-const { app } = await import("../src/app.js");
-const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { ensureTeam, ensureMember } = await import("../src/runner/team.js");
 const { createMcpServer } = await import("../src/mcp/register.js");
 const writes = await import("../src/mcp/writes.js");
 const { setProject } = await import("../src/mcp/project.js");
 const { webCtx } = await import("../src/mcp/tx.js");
-const world = await import("../src/world/world.js");
-const records = await import("../src/world/records.js");
-const { enqueueWake } = await import("../src/runner/events.js");
 const runner = await import("../src/runner/runner.js");
 const fns = await import("../src/runner/functions.js");
 const tender = await import("../src/runner/tender/index.js");
@@ -54,14 +39,7 @@ const { listRoutineRuns } = await import("../src/mcp/delegation.js");
 
 type Json = Record<string, any>;
 const ACTOR = { agent: "test", session_id: "maintenance-test" };
-const OLD = "a".repeat(40);
-const NEW = "b".repeat(40);
-const T0 = new Date();
-const COPY = "http://127.0.0.1:4173";
 const ok = { code: 0, stdout: "", stderr: "" };
-// The Mac with room, and short of memory (admission's floor is 1500 MB free over one run's share).
-const ROOMY = async () => ({ freeMb: 99_999, freeDiskGb: 999 });
-const SHORT = async () => ({ freeMb: 1_200, freeDiskGb: 999 });
 
 let raw: pg.Client;
 let db: ReturnType<typeof makeDb>["db"];
@@ -72,11 +50,6 @@ const clients: Client[] = [];
 
 const q = async (text: string, values: unknown[] = []) => (await raw.query(text, values)).rows as Json[];
 const count = async (text: string, values: unknown[] = []) => Number((await q(text, values))[0]!.n);
-const owner = () => ({ Cookie: `${SESSION_COOKIE}=${createSession()}`, "Content-Type": "application/json" });
-const http = async (method: string, url: string, body?: unknown) => {
-  const res = await app.request(url, { method, headers: owner(), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  return { status: res.status, json: (await res.json().catch(() => null)) as Json };
-};
 async function mcpAs(runId: string | null): Promise<Client> {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const identity = runId ? { tokenId: "00000000-0000-4000-8000-00000000000c", agent: "test", machine: "test-mac", scopes: ["read", "write"] as never, runId } : undefined;
@@ -102,7 +75,6 @@ const agent = async (slug: string) => (await db.query.agents.findFirst({ where: 
 const runRow = async (id: string): Promise<Json> => (await q(`select * from agent_runs where id = $1`, [id]))[0]!;
 const taskRow = async (key: string): Promise<Json> => (await q(`select * from tasks where project_id = $1 and key = $2`, [pid, key]))[0]!;
 const setRun = (id: string, sets: string, values: unknown[] = []) => q(`update agent_runs set ${sets} where id = $1`, [id, ...values]);
-const endAllRuns = () => q(`update agent_runs set status = 'ok', started_at = coalesce(started_at, now()), ended_at = now() where status in ('queued', 'starting', 'running')`);
 async function reading(fields: Json | null) {
   await q(`delete from plan_readings`);
   if (fields)
@@ -119,48 +91,7 @@ const repoGit = async (args: string[]) => {
   if (args[0] === "show" && args[1]!.endsWith(":README.md")) return { ...ok, stdout: README };
   return { code: 1, stdout: "", stderr: "unexpected" };
 };
-const worldGit = async (args: string[]) => {
-  if (args[0] === "rev-parse") return { ...ok, stdout: `${NEW}\n` };
-  if (args[0] === "merge-base") return { ...ok, stdout: `${OLD}\n` };
-  if (args[0] === "worktree" && args[1] === "add") mkdirSync(args[3]!, { recursive: true });
-  return ok;
-};
 
-class FakeChild extends EventEmitter {
-  pid = 61_000;
-  stdout = new PassThrough();
-  stderr = new PassThrough();
-  finish(): void {
-    this.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "sess-walk", result: "OK", modelUsage: {} })}\n`);
-    this.stdout.end();
-    setImmediate(() => this.emit("exit", 0, null));
-  }
-}
-function runnerDeps(machine: () => { freeMb: number; freeDiskGb: number }) {
-  const spawned: string[][] = [];
-  const deps = {
-    env: { HOME: scratch, PATH: "/usr/bin:/bin", PLANIA_RUNNER_TOKEN: "runner-token", PLANIA_PROMPTS_PROJECT: "cuida", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_EVENT_WAKES: "1", PLANIA_LOOP: "off" } as NodeJS.ProcessEnv,
-    logDir: path.join(scratch, "logs"),
-    tmpDir: path.join(scratch, "tmp"),
-    worktreeRoot: path.join(scratch, "wt"),
-    graceMs: 10,
-    liveFlushMs: 0,
-    footprints: false,
-    testEnv: () => ({}),
-    git: async () => ok,
-    spawn: (_c: string, args: string[]) => {
-      spawned.push(args);
-      const child = new FakeChild();
-      setImmediate(() => child.finish());
-      return child;
-    },
-    kill: () => undefined,
-    reportTokens: async () => undefined,
-    probeUsage: async () => null,
-    machine,
-  };
-  return { deps, spawned };
-}
 
 before(async () => {
   raw = await resetTestDb();
@@ -178,13 +109,10 @@ before(async () => {
   await ensureMember(db, proj, "qa");
   repo = path.join(scratch, "repo");
   mkdirSync(repo, { recursive: true });
-  // Written straight into the row: the world is on here without sealed runs (set_project would refuse that pair).
-  await q(`update projects set settings = jsonb_build_object('world', jsonb_build_object('on', true), 'local', jsonb_build_object('repo_path', $2::text)) where id = $1`, [pid, repo]);
-  world.setWorldDeps({ git: worldGit as never, env: { PLANIA_WORKTREES_ROOT: path.join(scratch, "worktrees") } as NodeJS.ProcessEnv, machine: async () => ({ freeMb: 99_999, freeDiskGb: 999 }) as never });
+  await q(`update projects set settings = jsonb_build_object('local', jsonb_build_object('repo_path', $2::text)) where id = $1`, [pid, repo]);
 });
 
 after(async () => {
-  world.setWorldDeps(null);
   setTwinDirectory(null);
   await runner.waitForAllRuns();
   for (const c of clients) await c.close().catch(() => undefined);
@@ -198,11 +126,8 @@ const crew = async (value: "functions" | null) => q(`update projects set setting
 // ---- The tender's schedule
 
 test("the tender has no schedule until its seat has a cadence, and none at all off the four functions", async () => {
-  // The switch goes through set_project (it makes the function seats); the world is off for that one write, since
-  // set_project refuses the world on without sealed runs, and sealed runs need a scenarios folder this test has not.
-  await q(`update projects set settings = jsonb_set(settings, '{world,on}', 'false') where id = $1`, [pid]);
+  // The switch goes through set_project (it makes the function seats).
   await setProject(db, { project: "cuida", version: (await project()).version, settings: { crew: "functions" } } as never, webCtx);
-  await q(`update projects set settings = jsonb_set(settings, '{world,on}', 'true') where id = $1`, [pid]);
   const seat = await agent("tender-cuida");
   assert.equal(seat.heartbeatMinutes, null, "made with no schedule");
   assert.equal((await tender.wakeTender(db, seat, new Date(), { git: repoGit as never })).kind, "off");
@@ -287,7 +212,7 @@ test("twins: whatever the directory lists is refreshed by the tender's code, nev
 // ---- Check 1
 
 let tidyKey = "";
-test("check 1: the tender's tidy-up is an ordinary ticket, held by the same proof rule as any change; the tender never verifies or moves it", async () => {
+test("check 1: the tender's tidy-up is an ordinary ticket; the tender never moves it on or finishes it", async () => {
   await setRun(tenderRun, `status = 'running', started_at = now()`);
   const t = await mcpAs(tenderRun);
   // The tender proposes it through the normal tool, as its run was asked.
@@ -301,55 +226,14 @@ test("check 1: the tender's tidy-up is an ordinary ticket, held by the same proo
   const again = await jobs.tenderPlan(db, await project(), new Date(), { git: repoGit as never });
   assert.ok(!again.tidy.some((f) => f.title === tidyTitle));
 
-  // The owner approves what must still hold and makes it Ready: from here it is any change.
-  const added = await http("POST", `/api/projects/cuida/world/${tidyKey}/behaviours`, { text: "Cuando pago con tarjeta, veo el recibo como antes" });
-  assert.equal(added.status, 200, JSON.stringify(added.json));
-  await q(`update tasks set status = 'Ready', branch = $2, status_changed_at = now() - interval '1 minute' where id = $1`, [row.id, `plania/${tidyKey.toLowerCase()}`]);
-
-  // Its build is held for the hidden scenarios and the verifier is queued, as for every change.
-  const asked = (await enqueueWake(db, { agent: await agent("worker-cuida"), project: { id: pid, slug: "cuida" }, taskKey: tidyKey, reason: "build it", trigger: "owner" } as never)) as Json;
-  assert.equal(asked.kind, "queued", JSON.stringify(asked));
-  const noStart = { env: { HOME: scratch, PATH: "/usr/bin:/bin", CLAUDE_CODE_BIN: "/fake/claude", PLANIA_LOOP: "off" } as NodeJS.ProcessEnv, logDir: scratch, tmpDir: scratch, worktreeRoot: scratch, footprints: false, git: async () => ok, spawn: () => { throw new Error("no run may start"); }, kill: () => undefined, machine: () => ({ freeMb: 99_999, freeDiskGb: 999 }), probeUsage: async () => null, reportTokens: async () => undefined };
-  const admitted = await runner.admit(db, new Date(), noStart as never);
-  assert.equal(admitted.outcomes.get(asked.runId)?.kind, "held", JSON.stringify([...admitted.outcomes.entries()]));
-  assert.equal((await runRow(asked.runId)).held_code, "scenarios");
-  const verifierRun = (await q(`select * from agent_runs where project_id = $1 and task_key = $2 and id <> $3`, [pid, tidyKey, asked.runId]))[0]!;
-  assert.equal(verifierRun.function, "verifier", "the same verifier any change gets");
-
-  // The tender cannot judge it, write its scenario, or move it on.
-  const b = (await call(t, "list_behaviours", { project: "cuida", key: tidyKey })).behaviours[0] as Json;
-  assert.equal(b.hidden, undefined);
-  const ws = await call(t, "write_scenario", { project: "cuida", key: tidyKey, behaviour_id: b.id, steps: ["x"], check: "true", actor: ACTOR });
-  assert.equal(ws.__error, "VERIFIER_ONLY", ws.__raw);
-  assert.equal((await records.callerOf(db, { identity: { runId: tenderRun } })).kind, "worker");
-  // Say a worker built it and holds it: the tender still cannot send it to review.
-  await q(`update tasks set status = 'In progress', owner = $2::jsonb, claimed_at = now(), lease_until = now() + interval '1 hour' where id = $1`, [row.id, JSON.stringify({ agent: "worker-cuida", session_id: "worker-session" })]);
+  // Say the owner made it Ready and a worker built it and holds it: the tender still cannot send it to review.
+  await q(`update tasks set status = 'In progress', branch = $2, owner = $3::jsonb, claimed_at = now(), lease_until = now() + interval '1 hour' where id = $1`, [row.id, `plania/${tidyKey.toLowerCase()}`, JSON.stringify({ agent: "worker-cuida", session_id: "worker-session" })]);
   const held = await call(t, "set_task", { project: "cuida", key: tidyKey, version: (await taskRow(tidyKey)).version, status: "In review", actor: ACTOR });
   assert.equal(held.__error, "NOT_OWNER", held.__raw);
-  // Even with nobody holding it and a passing result of its own, the proof rule holds it: no proven scenario, no In review.
-  await q(`update tasks set owner = null, lease_until = null where id = $1`, [row.id]);
-  const evidence = await call(t, "add_result", { project: "cuida", key: tidyKey, kind: "test", verdict: "pass", cite: "node --test: 3 pass", check_ns: [1], actor: ACTOR });
-  assert.equal(evidence.__error, undefined, evidence.__raw);
-  const toReview = await call(t, "set_task", { project: "cuida", key: tidyKey, version: (await taskRow(tidyKey)).version, status: "In review", actor: ACTOR });
-  assert.equal(toReview.__error, "SCENARIO_NOT_PROOF", toReview.__raw);
   const finished = await call(t, "finish", { project: "cuida", key: tidyKey, pr_url: "https://github.com/example/cuida/pull/9", result: { kind: "test", verdict: "pass", cite: "ok" }, actor: ACTOR });
   assert.ok(finished.__error, "finish is refused too");
   assert.equal((await taskRow(tidyKey)).status, "In progress");
-  // Nothing the tender is offered lands, opens a pull request, builds or judges.
-  for (const tool of ["open_pr", "finish", "start", "claim", "write_scenario", "record_scenario_result", "record_clip", "set_project", "batch"]) assert.ok(!fns.functionDefs().tender!.tools.includes(tool), `tender: ${tool}`);
-
-  // Only a verifier that never saw the build writes its scenario, as for any change; the tender's reports are refused.
-  await setRun(verifierRun.id, `status = 'running', started_at = now()`);
-  const v = await mcpAs(verifierRun.id);
-  const written = await call(v, "write_scenario", { project: "cuida", key: tidyKey, behaviour_id: b.id, steps: ["Pagar", "Ver el recibo"], check: "node check-recibo.js", actor: ACTOR });
-  assert.equal(written.__error, undefined, written.__raw);
-  const sid = written.scenario.id;
-  for (const [version, commit] of [["old", OLD], ["new", NEW]] as const) {
-    const r = await call(t, "record_scenario_result", { project: "cuida", scenario_id: sid, version, commit, passed: version === "new", actor: ACTOR });
-    assert.equal(r.__error, "VERIFIER_ONLY", r.__raw);
-  }
-  // The verifier's own report is accepted as a note; on this Plania only Plania's own runs prove (docs/world.md).
-  assert.equal((await call(v, "record_scenario_result", { project: "cuida", scenario_id: sid, version: "new", commit: NEW, passed: true, actor: ACTOR })).__error, undefined);
-  await endAllRuns();
+  // Nothing the tender is offered lands, opens a pull request or builds.
+  for (const tool of ["open_pr", "finish", "start", "claim", "set_project", "batch"]) assert.ok(!fns.functionDefs().tender!.tools.includes(tool), `tender: ${tool}`);
+  await q(`update agent_runs set status = 'ok', started_at = coalesce(started_at, now()), ended_at = now() where status in ('queued', 'starting', 'running')`);
 });
-

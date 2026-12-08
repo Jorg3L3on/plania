@@ -135,7 +135,7 @@ beforeEach(async () => {
   merges = [];
   // The existing automatic accept is not what these tests are about: one review per step, switches off.
   await raw.query(
-    `update projects set runs_paused = (slug <> 'micasa'), settings = (settings - 'asking' - 'world' - 'sealed') || '{"auto_accept": false, "velocidad": {"revision": "por_paso"}}'::jsonb`,
+    `update projects set runs_paused = (slug <> 'micasa'), settings = (settings - 'asking' - 'sealed') || '{"auto_accept": false, "velocidad": {"revision": "por_paso"}}'::jsonb`,
   );
   await raw.query(`update runner_settings set company_paused = false`);
   await settleEarlier();

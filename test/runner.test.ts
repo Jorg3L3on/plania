@@ -1044,12 +1044,11 @@ test("I59-1: PUT /settings takes the company default and refuses a bad model", a
 
 // ---- PLA-I83-7: Trabajo encerrado (settings.sealed), the Mac wall in the run's settings
 
-const scenariosDir = path.join(scratch, "scenarios");
 const planiaCheckout = path.join(scratch, "plania-checkout");
 const LIVE_DB = "postgres://owner@localhost:5432/plania";
-// A run that may be sealed: the subscription sign-in (no API key), a scenarios folder of the test's own, a checkout.
+// A run that may be sealed: the subscription sign-in (no API key) and a checkout. PLA-I93-5: no scenarios folder any more.
 const sealedDeps = (f: ReturnType<typeof fakes>) => {
-  const env: NodeJS.ProcessEnv = { ...f.deps.env, PLANIA_SCENARIOS_DIR: scenariosDir, DATABASE_URL: LIVE_DB };
+  const env: NodeJS.ProcessEnv = { ...f.deps.env, DATABASE_URL: LIVE_DB };
   delete env.ANTHROPIC_API_KEY;
   delete env.anthropic_auth_token;
   // PLA-257: the other Plania places come from a fixed list here, never this machine's home.
@@ -1096,7 +1095,6 @@ test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the l
   // First an ordinary run, so there is a session to resume.
   await wake("taller", deps, "SEAL-W");
   await finish(f.spawned[0]!);
-  mkdirSync(path.join(scenariosDir, "workia"), { recursive: true });
   await setSealed({ runs: "all" });
   await wake("taller", deps, "SEAL-W");
   const s = f.spawned[1]!;
@@ -1105,10 +1103,10 @@ test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the l
   assert.equal(settings.sandbox.enabled, true);
   assert.equal(settings.sandbox.failIfUnavailable, true);
   assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
-  assert.deepEqual(settings.sandbox.filesystem.denyRead, [scenariosDir, planiaCheckout, OTHER_PLANIA]);
-  assert.ok(settings.sandbox.filesystem.allowRead.every((p) => !p.startsWith(scenariosDir)));
+  assert.deepEqual(settings.sandbox.filesystem.denyRead, [planiaCheckout, OTHER_PLANIA]);
+  assert.ok(settings.sandbox.filesystem.allowRead.every((p) => !p.startsWith(planiaCheckout) || p.endsWith("heavy-shim.mjs")));
   const deny = settings.permissions.deny;
-  for (const [t, c] of [["Read", `${scenariosDir}/micasa/a.md`], ["Grep", scenariosDir], ["Glob", `${scenariosDir}/workia/*.md`], ["Read", `${planiaCheckout}/.env`], ["Read", `${planiaCheckout}/.env.local`], ["Read", `${OTHER_PLANIA}/.env`]] as const) {
+  for (const [t, c] of [["Read", `${planiaCheckout}/.env`], ["Read", `${planiaCheckout}/.env.local`], ["Read", `${OTHER_PLANIA}/.env`]] as const) {
     assert.notEqual(deniedBy(t, c, deny), null, `${t} ${c}`);
   }
   // Check 9: the live database, as for a run of Plania itself.
@@ -1117,10 +1115,7 @@ test("I83-7 checks 8 and 9: a sealed worker's settings carry the Mac wall, the l
   // No connection: the MCP config holds Plania's server only.
   const mcp = JSON.parse(readFileSync(s.args[s.args.indexOf("--mcp-config") + 1]!, "utf8")) as { mcpServers: Record<string, unknown> };
   assert.deepEqual(Object.keys(mcp.mcpServers), ["plania"]);
-  // The folder exists, mode 700; one event, names only.
-  const { statSync } = await import("node:fs");
-  assert.equal(statSync(path.join(scenariosDir, "micasa")).mode & 0o777, 0o700);
-  assert.equal(statSync(scenariosDir).mode & 0o777, 0o700);
+  // One event, names only.
   const ev = await sealedEvents("SEAL-W");
   assert.equal(ev.length, 1);
   assert.deepEqual(Object.keys(ev[0]!).sort(), ["kind", "run_id"]);
@@ -1134,7 +1129,7 @@ test("I83-7: a sealed run with an API-key sign-in, or a folder inside a hidden o
   const f = fakes();
   await ready("micasa", "SEAL-KEY");
   // The fakes' env carries ANTHROPIC_API_KEY (and no strip): a key sign-in.
-  await wake("taller", { ...f.deps, env: { ...f.deps.env, PLANIA_SCENARIOS_DIR: scenariosDir }, serverRoot: planiaCheckout }, "SEAL-KEY");
+  await wake("taller", { ...f.deps, env: { ...f.deps.env }, serverRoot: planiaCheckout }, "SEAL-KEY");
   assert.equal(f.spawned.length, 0, "no process started");
   const [row] = (await raw.query(`select status, summary from agent_runs where task_key = 'SEAL-KEY' order by queued_at desc limit 1`)).rows as { status: string; summary: string }[];
   assert.equal(row!.status, "fail");
