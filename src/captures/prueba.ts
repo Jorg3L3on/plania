@@ -168,6 +168,9 @@ export type PruebaRead = {
   started_at: string | null;
   error: string | null;
   detail: string | null; // the last lines the start printed, for Ver detalle
+  // PLA-308: the copy failed at the machine's level (no fetch, no free port, the process did not start, closed while
+  // starting, never answered), not on the branch's own install, database or seed.
+  machine?: boolean;
   // PLA-I2-4: set when this system cannot take stills (no Chrome); the Ventana says so instead of an error.
   stills?: "unavailable";
 };
@@ -253,6 +256,8 @@ type Copy = {
   keep: boolean;
   // PLA-I72-1: the copy's own database name (when it has one), for Máquinas and Borrar.
   database: string | null;
+  // PLA-308: the failure was the machine's (see PruebaRead.machine).
+  machine: boolean;
   // PLA-I93-5: El mundo's pinned (an older commit) and blank (invented people) copies went with it: every copy runs
   // its branch's head on a copy of the app's database, seeded by the project's seed command.
 };
@@ -345,6 +350,7 @@ function read(c: Copy): PruebaRead {
     // PLA-I76-4: the same scrub as the copy's log (Plania's env, the copy's base, its env file), plus token shapes.
     detail: c.tail.length ? scrubText(c.tail.slice(-DETAIL_LINES).map((l) => scrubLine(l, copySecrets(c))).join("\n")) : null,
     error: c.error ? scrubText(scrubLine(c.error, copySecrets(c))) : null,
+    ...(c.phase === "failed" && c.machine ? { machine: true } : {}),
   });
 }
 
@@ -404,19 +410,20 @@ export async function encender(db: Db, slug: string, opts: { stills?: boolean } 
   c.stills = opts.stills !== false && supported("stills");
   copies.set(c.id, c);
   hook();
-  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
   return read(c);
 }
 
 // Error shows only once the process is stopped and its footprint released (a footprint still being written is
 // waited for first), so whoever reads «failed» never finds the copy still registered.
 function newCopy(slug: string, lane: Lane, ref: string, taskKey: string | null, phase: Phase, managed: boolean, port: number | null = null): Copy {
-  return { id: idOf(slug, lane, taskKey), lane, ref, taskKey, slug, phase, managed, port, pid: null, worktree: null, repo: null, command: null, commit: null, startedAt: now(), seenAt: now(), error: null, tail: [], stopping: false, registering: null, dbEnv: null, datos: null, stills: true, laps: [], earlier: new Set(), keep: false, database: null };
+  return { id: idOf(slug, lane, taskKey), lane, ref, taskKey, slug, phase, managed, port, pid: null, worktree: null, repo: null, command: null, commit: null, startedAt: now(), seenAt: now(), error: null, tail: [], stopping: false, registering: null, dbEnv: null, datos: null, stills: true, laps: [], earlier: new Set(), keep: false, database: null, machine: false };
 }
 
-async function fail(db: Db, c: Copy, error: string): Promise<void> {
+async function fail(db: Db, c: Copy, error: string, machine = false): Promise<void> {
   if (copies.get(c.id) !== c) return;
   c.error = error;
+  c.machine = machine;
   if (c.registering) await c.registering;
   await stopProcess(db, c);
   if (copies.get(c.id) === c) c.phase = "failed";
@@ -438,7 +445,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
 
   // The test copy is origin/sandbox (or the delivery's origin/<branch>), detached. Never main, never a checkout
   // The owner works in.
-  if ((await g(["fetch", "origin", ref], repo)).code !== 0) return fail(db, c, w.noFetch(ref));
+  if ((await g(["fetch", "origin", ref], repo)).code !== 0) return fail(db, c, w.noFetch(ref), true);
   if (existsSync(wt)) {
     const dirty = await g(["status", "--porcelain", "--untracked-files=no"], wt);
     if (dirty.code !== 0) return fail(db, c, w.noRead(what.toLowerCase()));
@@ -524,7 +531,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   });
   portLock = picking.catch(() => null);
   const port = await picking;
-  if (!port) return fail(db, c, w.noPort(s.port, s.port + PORT_SPAN - 1));
+  if (!port) return fail(db, c, w.noPort(s.port, s.port + PORT_SPAN - 1), true);
   if (copies.get(c.id) !== c || c.stopping) return;
   if (self) {
     const ready = selfCopyEnvFile(wt, envFile, c.dbEnv ?? {}, port, env());
@@ -537,9 +544,9 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   try {
     child = (deps.spawn ?? defaultSpawn)(command, { cwd: wt, env: checkoutEnv({ PORT: String(port), ...(c.dbEnv ?? {}) }) });
   } catch (e) {
-    return fail(db, c, w.noSpawn(short(e)));
+    return fail(db, c, w.noSpawn(short(e)), true);
   }
-  if (!child.pid) return fail(db, c, w.noProcess);
+  if (!child.pid) return fail(db, c, w.noProcess, true);
   c.pid = child.pid;
   const keep = (d: unknown) => {
     c.tail = tailOf([...c.tail, ...String(d).split("\n")].join("\n"));
@@ -552,7 +559,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     exited = signal ? w.signal(signal) : w.code(code);
     c.pid = null;
     if (copies.get(c.id) !== c || c.stopping) return;
-    inBackground(fail(db, c, c.phase === "starting" ? w.closedAtStart(what, exited) : w.wentOff(what, exited)));
+    inBackground(fail(db, c, c.phase === "starting" ? w.closedAtStart(what, exited) : w.wentOff(what, exited), c.phase === "starting"));
   });
   if (deps.footprints !== false) {
     c.registering = registerFootprint(
@@ -594,7 +601,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   for (;;) {
     if (copies.get(c.id) !== c || c.stopping || exited) return;
     if (await (deps.up ?? defaultUp)(ready)) break;
-    if (now() > until) return fail(db, c, w.noAnswer(what, Math.round(readyMs / 1000)));
+    if (now() > until) return fail(db, c, w.noAnswer(what, Math.round(readyMs / 1000)), true);
     await new Promise((r) => setTimeout(r, deps.pollMs ?? POLL_MS));
   }
 
@@ -804,7 +811,7 @@ export async function encenderEntrega(db: Db, slug: string, delivery: { key: str
   const c = newCopy(slug, "entrega", branch, delivery.key, "starting", true);
   copies.set(id, c);
   hook();
-  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
   return readEntrega(c);
 }
 
@@ -1245,7 +1252,7 @@ export async function encenderIni(db: Db, slug: string, ini: { key: string; bran
   c.keep = !!ini.keep;
   copies.set(id, c);
   hook();
-  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)))));
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
   return readIni(c);
 }
 

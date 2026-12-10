@@ -26,6 +26,7 @@ export const PROBADOR_ALL = defineWords({
       pasos: "Pruébala en 3 pasos",
       siAceptas: "Si apruebas",
       tomar: "Volver a tomar las fotos",
+      verDetalle: "Ver detalle", // PLA-308
       abrir: "Abrir el probador",
       nueva: "Pantalla nueva: en la copia de prueba esta dirección no existe.",
       sinFoto: "Sin foto",
@@ -42,6 +43,8 @@ export const PROBADOR_ALL = defineWords({
     failed: (error: string) => `No salieron las fotos: ${error}`,
     noDetail: "sin detalle",
     missing: (error: string) => `Faltan fotos: ${error}`,
+    // PLA-308
+    machine: "Fue la máquina, no el cambio. Plania vuelve a intentarlo sola cuando la máquina esté tranquila.",
     testCopy: "copia de prueba",
     ifAccepted: "Pasa a tu copia de prueba; lo publicado no cambia. A producción solo llega cuando tú lances. Se puede deshacer.",
     ifNot: (waiting: string) => `Si no: ${waiting} espera a esta.`,
@@ -62,6 +65,7 @@ export const PROBADOR_ALL = defineWords({
       pasos: "Try it in 3 steps",
       siAceptas: "If you approve",
       tomar: "Take the pictures again",
+      verDetalle: "See detail",
       abrir: "Open El Probador",
       nueva: "New screen: this address does not exist on the test copy.",
       sinFoto: "No picture",
@@ -78,6 +82,7 @@ export const PROBADOR_ALL = defineWords({
     failed: (error: string) => `The pictures did not come out: ${error}`,
     noDetail: "no detail",
     missing: (error: string) => `Pictures missing: ${error}`,
+    machine: "It was the machine, not the change. Plania tries again on its own once the machine is quiet.",
     testCopy: "test copy",
     ifAccepted: "It goes to your test copy; what is published does not change. It reaches production only when you release. It can be undone.",
     ifNot: (waiting: string) => `If not: ${waiting} waits for this one.`,
@@ -139,6 +144,15 @@ export function photoTrouble(r: ProbadorRead | null | undefined, language: Langu
   const v = r.vistas.find((x) => x.kind !== "error" && despuesFailed(x));
   const e = v ? (v.desktop.despues.error ?? v.phone.despues.error) : null;
   return e ? w.missing(`${v!.label}: ${screen(e)}`) : null;
+}
+
+/** PLA-308: under the missing-photos line, whether the machine failed (said in the owner's words) and the copy's last
+ * lines for Ver detalle. Nothing while the pass works or when nothing failed. */
+export function photoFailNote(r: Pick<ProbadorRead, "state"> | null | undefined, language: Language = getLanguage()): { machine: string | null; detail: string | null } {
+  const s = r?.state;
+  if (!s || s.state === "tomando" || (!s.error && s.state !== "fallo")) return { machine: null, detail: null };
+  const w = words(PROBADOR_ALL, language);
+  return { machine: s.machine ? w.machine : null, detail: s.detail?.trim() || null };
 }
 
 /** PLA-70 and PLA-I82-30: every view came back the same, so the sample shows nothing of the change. Not when photos

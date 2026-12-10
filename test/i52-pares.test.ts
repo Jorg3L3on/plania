@@ -791,3 +791,117 @@ describe("PLA-78: the muestra's datos", () => {
     assert.deepEqual(prueba.copyDatabase({ DATABASE_URL: "postgres://localhost/zigzag_dev_prueba" }), { url: "postgres://localhost/zigzag_dev_prueba", name: "zigzag_dev_prueba" });
   });
 });
+
+// PLA-308: a delivery that was fine sat four days without photos: its copy closed while starting (code 0) next to QA's
+// run, the ticket went back to its builder, the copy's last lines were lost, and nothing tried again once the machine
+// was quiet. The copy's failure is the machine's, kept with its lines, and retaken on its own.
+describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
+  const project = async () => (await raw.query(`select * from projects where slug = 'zigzag'`)).rows[0];
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+  beforeEach(async () => {
+    await raw.query(`update tasks set status = 'Done' where status = 'In review'`);
+  });
+
+  test("a delivery copy that exits 0 while starting keeps the ticket In review, with its last lines on the event and the card", async () => {
+    const key = await delivery("Se cierra al arrancar");
+    const run = probador.probar(db, "zigzag", key, { capture: fakeCapture as any, pollMs: 5, waitMs: 3000, installMs: 3000 });
+    await until(() => children.some((c) => c.cwd.endsWith("_entrega")) && children.some((c) => c.cwd.endsWith("_prueba")));
+    // The test copy answers; the delivery's copy prints its error and exits 0 before it ever answers.
+    upPorts.add(Number(children.find((c) => c.cwd.endsWith("_prueba"))!.env.PORT));
+    children.find((c) => c.cwd.endsWith("_entrega"))!.exit(0);
+    const s = await run;
+    assert.equal(s?.state, "fallo");
+    assert.match(s!.error!, /se cerró al arrancar \(código 0\)/);
+    assert.equal(s!.machine, true);
+    assert.match(s!.detail ?? "", /falló el arranque/, "the copy's last lines are on the state");
+    assert.equal((await taskRow(key)).status, "In review", "never back to Taller");
+    const ev = await passEvents(key);
+    assert.ok(!ev.some((e) => e.type === "probador.returned"), ev.map((e) => e.type).join(","));
+    const end = ev.filter((e) => e.type === "probador.pass").at(-1)!;
+    assert.equal(end.payload.machine, true);
+    assert.match(end.payload.detail, /falló el arranque/, "and on the event, so it can be explained afterwards");
+    const r = (await (await app.request(`/api/projects/zigzag/probador/${key}`, { headers: jorge() })).json()) as Json;
+    assert.match(r.state.detail, /falló el arranque/, "the card's read carries them");
+  });
+
+  test("a pass waits while a QA lane of the project runs its checks, says so, then takes the pictures", async () => {
+    const key = await delivery("Espera a QA");
+    let busy = true;
+    let started = 0;
+    const run = pass(key, {
+      qaBusy: () => busy,
+      encenderEntrega: (async (...a: Parameters<typeof prueba.encenderEntrega>) => (started++, prueba.encenderEntrega(...a))) as never,
+    });
+    await until(async () => (await taskRow(key)).probador?.waiting === "Espera a que QA termine sus pruebas en este proyecto.");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(started, 0, "no copy starts while QA checks");
+    busy = false;
+    const s = await run;
+    assert.equal(s?.state, "lista");
+    assert.equal(started, 1);
+    assert.equal((await taskRow(key)).probador.waiting ?? null, null);
+  });
+
+  test("the QA lane counter: a lane counts while its checks run", async () => {
+    const turn = await import("../src/captures/machine-turn.js");
+    turn.resetMachineTurn();
+    let end!: () => void;
+    const job = turn.trackQaChecks("zigzag", new Promise<void>((r) => (end = r)));
+    assert.equal(turn.qaChecking("zigzag"), true);
+    assert.equal(turn.qaChecking("workia"), false, "another project never waits");
+    end();
+    await job;
+    assert.equal(turn.qaChecking("zigzag"), false);
+    await turn.trackQaChecks("zigzag", Promise.reject(new Error("x"))).catch(() => undefined);
+    assert.equal(turn.qaChecking("zigzag"), false, "a lane that crashed is not counted any more");
+  });
+
+  test("a card the machine left without pictures is retaken on its own once quiet, at most three times a day", async () => {
+    const key = await delivery("Reintento tranquilo");
+    const broken = { state: "lista", attempts: 2, error: "La copia de la entrega se cerró al arrancar (código 0)", commit: null, machine: true, at: minutesAgo(40) };
+    await raw.query(`update tasks set probador = $1::jsonb where key = $2`, [JSON.stringify(broken), key]);
+    const deps = { force: true, capture: fakeCapture as any, pollMs: 5, waitMs: 3000 };
+    upPorts.add(3000);
+    upPorts.add(3001);
+    // QA checking the project: not now.
+    assert.equal((await probador.sweepProbador(db, new Date(), { ...deps, qaBusy: () => true })).restarted, 0);
+    // A check-up after the failure that still cannot take its photo: not now either.
+    const p = await project();
+    await raw.query(`insert into events (project_id, type, actor, payload) values ($1, 'revision.pass', '{"agent":"plania","session_id":"t"}'::jsonb, $2::jsonb)`, [p.id, JSON.stringify({ ok: false, steps: [{ id: "foto", estado: "fallo" }] })]);
+    assert.equal((await probador.sweepProbador(db, new Date(), { ...deps, qaBusy: () => false })).restarted, 0);
+    await raw.query(`insert into events (project_id, type, actor, payload) values ($1, 'revision.pass', '{"agent":"plania","session_id":"t"}'::jsonb, $2::jsonb)`, [p.id, JSON.stringify({ ok: true, steps: [{ id: "foto", estado: "ok" }] })]);
+    assert.equal((await probador.sweepProbador(db, new Date(), { ...deps, qaBusy: () => false })).restarted, 1);
+    await probador.waitForProbador();
+    const t = await taskRow(key);
+    assert.equal(t.probador.state, "lista");
+    assert.equal(t.probador.error, null, "the pictures came out");
+    assert.equal(t.probador.retries.n, 1);
+    assert.equal(t.status, "In review");
+    assert.ok((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.retry'`, [key])).rowCount === 1);
+    assert.equal(probador.probadorGate(p, t, null).hold, null, "nothing holds Aceptar now");
+
+    // Pure rule: the wait, the cap per day, and never a card with pictures, a wrong page or a delivery's own failure.
+    const now = new Date("2026-12-10T12:00:00Z");
+    const base = { ...broken, at: "2026-12-10T11:00:00Z" } as never as import("../src/captures/probador.js").ProbadorState;
+    assert.equal(probador.quietRetryDue(base, now), true);
+    assert.equal(probador.quietRetryDue({ ...base, at: "2026-12-10T11:50:00Z" }, now), false, "too soon");
+    assert.equal(probador.quietRetryDue({ ...base, retries: { day: "2026-12-10", n: 3 } }, now), false, "three today");
+    assert.equal(probador.quietRetryDue({ ...base, retries: { day: "2026-12-09", n: 3 } }, now), true, "a new day");
+    assert.equal(probador.quietRetryDue({ ...base, machine: false }, now), false, "the delivery's own failure");
+    assert.equal(probador.quietRetryDue({ ...base, commit: "abc1234" }, now), false, "it has pictures");
+    assert.equal(probador.quietRetryDue({ ...base, state: "fallo" }, now), false, "fallo is the settle sweep's");
+  });
+
+  test("a failed quiet retake goes straight back to the card, never to Taller", async () => {
+    const key = await delivery("Reintento que falla");
+    await raw.query(`update tasks set probador = $1::jsonb where key = $2`, [JSON.stringify({ state: "lista", attempts: 2, error: "x", commit: null, machine: true, at: minutesAgo(40) }), key]);
+    upPorts = new Set();
+    assert.equal((await probador.sweepProbador(db, new Date(), { force: true, capture: fakeCapture as any, pollMs: 5, waitMs: 50, installMs: 50, qaBusy: () => false })).restarted, 1);
+    await probador.waitForProbador();
+    const t = await taskRow(key);
+    assert.equal(t.probador.state, "lista");
+    assert.equal(t.probador.machine, true);
+    assert.equal(t.probador.retries.n, 1);
+    assert.equal(t.status, "In review");
+  });
+});
