@@ -905,3 +905,23 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
     assert.equal(t.status, "In review");
   });
 });
+
+describe("PLA-309: Plania's own copies are put back, not refused", () => {
+  test("a delivery copy the app had written AGENTS.md into gets its photos, the pass names the file, and the ticket stays In review", async () => {
+    mkdirSync(path.join(WT_ROOT, "zigzag", "_entrega"), { recursive: true });
+    prueba.setPruebaDeps(fakeDeps({ git: async (args, cwd) => (args[0] === "status" && cwd.endsWith("_entrega") ? { code: 0, stdout: " M AGENTS.md\n", stderr: "" } : fakeGit(args, cwd)) }));
+    try {
+      const key = await delivery("Copia con AGENTS.md cambiado");
+      const s = await pass(key);
+      assert.equal(s?.state, "lista");
+      assert.equal(s?.error ?? null, null, "no «cambios sin guardar»");
+      const ends = (await passEvents(key)).filter((e) => e.type === "probador.pass");
+      assert.equal(ends.length, 1);
+      assert.equal(ends[0]!.payload.ok, true);
+      assert.ok(ends[0]!.payload.phases.includes("limpié AGENTS.md"), `phases: ${JSON.stringify(ends[0]!.payload.phases)}`);
+      assert.equal((await taskRow(key)).status, "In review", "never sent back to Taller");
+    } finally {
+      prueba.setPruebaDeps(fakeDeps());
+    }
+  });
+});

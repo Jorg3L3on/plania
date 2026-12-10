@@ -34,6 +34,7 @@ import { defineWords, say } from "../words.js";
 export const PROBADOR_WORDS = defineWords({
   es: {
     planiaFailed: (why: string) => `Plania falló al tomar las fotos: ${why}`,
+    cleaned: (files: string) => `limpié ${files}`,
     noBranch: "La entrega no tiene rama: no hay fotos",
     noStart: (why: string) => `No se pudo encender la copia de la entrega: ${why}`,
     late: "La copia de la entrega no arrancó a tiempo",
@@ -65,6 +66,7 @@ export const PROBADOR_WORDS = defineWords({
   },
   en: {
     planiaFailed: (why: string) => `Plania failed while taking the pictures: ${why}`,
+    cleaned: (files: string) => `cleaned ${files}`,
     noBranch: "The delivery has no branch: no pictures",
     noStart: (why: string) => `Could not turn on the delivery's copy: ${why}`,
     late: "The delivery's copy did not start in time",
@@ -319,6 +321,9 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   }
   const e = entregaRead(slug);
   mark("copias");
+  // PLA-309: files the app had changed in Plania's own copies, put back before they started, are named on the pass.
+  const cleaned = [...new Set([...(e?.reset ?? []), ...((outside ? null : pruebaOf(slug))?.reset ?? [])])];
+  if (cleaned.length) lap.push(say(PROBADOR_WORDS).cleaned(cleaned.join(", ").slice(0, 200)));
   // PLA-I87-12: a copy that never answered with no error of its own is Plania's (the machine was slow), not the
   // delivery's: the pass is retaken, the ticket stays In review.
   // PLA-308: so is a copy that failed at the machine's level (closed while starting, never answered, no free port):

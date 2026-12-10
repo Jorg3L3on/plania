@@ -236,13 +236,52 @@ describe("Encenderla", () => {
     assert.equal((await liveServers()).length, 0);
   });
 
-  test("a test copy with unsaved changes is not touched", async () => {
+  // PLA-309: Next.js 16.5 with experimental.agentUpgrade rewrites AGENTS.md on every `next dev`. The first pass
+  // dirtied Plania's own copy and every later pass refused it, so the owner could never accept the delivery.
+  test("Plania's own copy with a file the app changed is put back and starts, naming the file", async () => {
     mkdirSync(path.join(WT_ROOT, "zigzag", "_prueba"), { recursive: true });
-    prueba.setPruebaDeps(fakeDeps({ git: async (args, cwd) => (args[0] === "status" ? { code: 0, stdout: " M src/app.ts\n", stderr: "" } : fakeGit(args, cwd)) }));
+    prueba.setPruebaDeps(fakeDeps({ git: async (args, cwd) => (args[0] === "status" ? { code: 0, stdout: " M AGENTS.md\n", stderr: "" } : fakeGit(args, cwd)) }));
+    upPorts.add(3000);
     await post("zigzag", "encender");
-    await until(async () => (await read("zigzag")).prueba.phase === "failed");
-    assert.match((await read("zigzag")).prueba.error, /cambios sin guardar/);
-    assert.equal(children.length, 0);
+    await until(async () => (await read("zigzag")).prueba.phase === "live");
+    assert.ok(gitCalls.some((c) => c[0] === "checkout" && c[1] === "--force" && c.includes("--detach")), "the copy is checked out by force");
+    assert.deepEqual(prueba.pruebaOf("zigzag")?.reset, ["AGENTS.md"]);
+    await post("zigzag", "apagar");
+  });
+
+  test("a clean copy is checked out without force and names nothing", async () => {
+    mkdirSync(path.join(WT_ROOT, "zigzag", "_prueba"), { recursive: true });
+    gitCalls = [];
+    prueba.setPruebaDeps(fakeDeps());
+    upPorts.add(3000);
+    await post("zigzag", "encender");
+    await until(async () => (await read("zigzag")).prueba.phase === "live");
+    assert.ok(!gitCalls.some((c) => c[0] === "checkout" && c[1] === "--force"));
+    assert.equal(prueba.pruebaOf("zigzag")?.reset, undefined);
+    await post("zigzag", "apagar");
+  });
+
+  // PLA-309: the copy's folder was deleted while git still listed it; `worktree add` refused the path for good.
+  test("a copy whose folder vanished while git still lists it is pruned and created again", async () => {
+    rmSync(path.join(WT_ROOT, "zigzag", "_prueba"), { recursive: true, force: true });
+    gitCalls = [];
+    const listed = `worktree ${path.join(WT_ROOT, "zigzag", "_prueba")}\nHEAD ${SANDBOX}\ndetached\nprunable gitdir file points to non-existent location\n\n`;
+    let pruned = false;
+    prueba.setPruebaDeps(
+      fakeDeps({
+        git: async (args, cwd) => {
+          if (args[0] === "worktree" && args[1] === "list") return { code: 0, stdout: pruned ? "" : listed, stderr: "" };
+          if (args[0] === "worktree" && args[1] === "prune") pruned = true;
+          if (args[0] === "worktree" && args[1] === "add" && !pruned) return (gitCalls.push([...args]), { code: 128, stdout: "", stderr: "missing but already registered worktree" });
+          return fakeGit(args, cwd);
+        },
+      }),
+    );
+    upPorts.add(3000);
+    await post("zigzag", "encender");
+    await until(async () => (await read("zigzag")).prueba.phase === "live");
+    assert.ok(pruned, "the stale registration is pruned before the add");
+    await post("zigzag", "apagar");
   });
 
   test("dependencies install once per lockfile, from the lockfile's tool", async () => {

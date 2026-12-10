@@ -22,7 +22,7 @@ import { footprints, projects } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import type { Ctx } from "../mcp/tx.js";
-import { defaultGit, isInside, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
+import { changedFiles, defaultGit, isInside, isPlaniaCopy, pruneStaleAt, repoPathOf, worktreeRoot, type GitFn } from "../runner/worktree.js";
 import { withInstallLock } from "./install-lock.js";
 import { checkoutEnv, runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec } from "./run.js";
 import type { CaptureSettings } from "./settings.js";
@@ -171,6 +171,8 @@ export type PruebaRead = {
   // PLA-308: the copy failed at the machine's level (no fetch, no free port, the process did not start, closed while
   // starting, never answered), not on the branch's own install, database or seed.
   machine?: boolean;
+  // PLA-309: tracked files the app had changed in Plania's own copy, put back before it started.
+  reset?: string[];
   // PLA-I2-4: set when this system cannot take stills (no Chrome); the Ventana says so instead of an error.
   stills?: "unavailable";
 };
@@ -258,6 +260,8 @@ type Copy = {
   database: string | null;
   // PLA-308: the failure was the machine's (see PruebaRead.machine).
   machine: boolean;
+  // PLA-309: see PruebaRead.reset.
+  reset: string[];
   // PLA-I93-5: El mundo's pinned (an older commit) and blank (invented people) copies went with it: every copy runs
   // its branch's head on a copy of the app's database, seeded by the project's seed command.
 };
@@ -351,6 +355,7 @@ function read(c: Copy): PruebaRead {
     detail: c.tail.length ? scrubText(c.tail.slice(-DETAIL_LINES).map((l) => scrubLine(l, copySecrets(c))).join("\n")) : null,
     error: c.error ? scrubText(scrubLine(c.error, copySecrets(c))) : null,
     ...(c.phase === "failed" && c.machine ? { machine: true } : {}),
+    ...(c.reset.length ? { reset: c.reset } : {}),
   });
 }
 
@@ -417,7 +422,7 @@ export async function encender(db: Db, slug: string, opts: { stills?: boolean } 
 // Error shows only once the process is stopped and its footprint released (a footprint still being written is
 // waited for first), so whoever reads «failed» never finds the copy still registered.
 function newCopy(slug: string, lane: Lane, ref: string, taskKey: string | null, phase: Phase, managed: boolean, port: number | null = null): Copy {
-  return { id: idOf(slug, lane, taskKey), lane, ref, taskKey, slug, phase, managed, port, pid: null, worktree: null, repo: null, command: null, commit: null, startedAt: now(), seenAt: now(), error: null, tail: [], stopping: false, registering: null, dbEnv: null, datos: null, stills: true, laps: [], earlier: new Set(), keep: false, database: null, machine: false };
+  return { id: idOf(slug, lane, taskKey), lane, ref, taskKey, slug, phase, managed, port, pid: null, worktree: null, repo: null, command: null, commit: null, startedAt: now(), seenAt: now(), error: null, tail: [], stopping: false, registering: null, dbEnv: null, datos: null, stills: true, laps: [], earlier: new Set(), keep: false, database: null, machine: false, reset: [] };
 }
 
 async function fail(db: Db, c: Copy, error: string, machine = false): Promise<void> {
@@ -449,10 +454,17 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   if (existsSync(wt)) {
     const dirty = await g(["status", "--porcelain", "--untracked-files=no"], wt);
     if (dirty.code !== 0) return fail(db, c, w.noRead(what.toLowerCase()));
-    if (dirty.stdout.trim()) return fail(db, c, w.dirty(what));
-    if ((await g(["checkout", "--detach", `origin/${ref}`], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
+    // PLA-309: changes in Plania's own copy are what the app wrote while Plania ran it (AGENTS.md on Next.js 16.5):
+    // put back and named on the pass, never a reason to stop. Before, the first pass dirtied the copy and every later
+    // pass refused it, and the owner could not accept the delivery.
+    const changed = changedFiles(dirty.stdout);
+    if (changed.length && !isPlaniaCopy(wt, worktreeRoot(env()))) return fail(db, c, w.dirty(what));
+    if ((await g(["checkout", ...(changed.length ? ["--force"] : []), "--detach", `origin/${ref}`], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
+    c.reset = changed;
   } else {
     mkdirSync(path.dirname(wt), { recursive: true });
+    // PLA-309: a folder that vanished while git still lists it made `worktree add` refuse the same path for good.
+    await pruneStaleAt(repo, wt, g);
     if ((await g(["worktree", "add", "--detach", wt, `origin/${ref}`], repo)).code !== 0) return fail(db, c, w.noCreate(what.toLowerCase()));
     if (deps.footprints !== false) {
       const purpose = c.lane === "sandbox" ? w.worktreeTest(p.title, BRANCH) : c.lane === "entrega" ? w.worktreeDelivery(p.title) : w.worktreeIni(p.title, c.taskKey ?? "", ref);
