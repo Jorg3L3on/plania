@@ -135,3 +135,27 @@ describe("a waived check shows who and why (check 3)", () => {
     assert.ok(!/No aplica/.test(html));
   });
 });
+
+describe("PLA-320: the owner's answer on the ticket, quoted", () => {
+  test("a builder waives a visual check by quoting the owner's screen answer; a paraphrase or a bot answer does not", async () => {
+    const key = await ticket();
+    const answer = "Dar por válida la comprobación y entregar; reviso las fotos";
+    const ask = async (by: object) =>
+      raw.query(
+        "insert into questions (project_id, task_id, question, asked_by, answer, answered_by, answered_at) select project_id, id, '¿La damos por buena?', $2, $3, $4, now() from tasks where key = $1",
+        [key, JSON.stringify(builder.actor), answer, JSON.stringify(by)],
+      );
+    // A bot's answer is not the owner's.
+    await ask({ agent: "Claude Code", session_id: "s-other" });
+    assert.equal(await code(waiveCheck(db, { project: "zigzag", key, n: 1, reason: `El dueño dijo: «${answer}»` }, builder)), "WAIVE_VISUAL_FORBIDDEN");
+    await ask({ agent: "owner", session_id: "web", machine: "screen" });
+    assert.equal(await code(waiveCheck(db, { project: "zigzag", key, n: 1, reason: "Jorge dijo que sí" }, builder)), "WAIVE_VISUAL_FORBIDDEN", "a paraphrase is not the owner's word");
+    assert.equal(await code(waiveCheck(db, { project: "zigzag", key, n: 1, reason: `Respondió en el ticket: «${answer}». No hubo navegador.` }, builder)), null);
+    const { rows } = await raw.query("select waived_at is not null as waived from checks where task_id = (select id from tasks where key = $1) and n = 1", [key]);
+    assert.equal(rows[0].waived, true);
+  });
+
+  test("the refusal tells the builder how, so it stops retrying", () => {
+    assert.match(ERRORS.WAIVE_VISUAL_FORBIDDEN[1], /word for word|do not retry/);
+  });
+});

@@ -1,11 +1,11 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agentRuns, agents, checks, tasks, type Actor, type Project, type Task } from "../db/schema.js";
+import { agentRuns, agents, checks, questions, tasks, type Actor, type Project, type Task } from "../db/schema.js";
 import { roleOf } from "../runner/limits.js";
 import { runPrefixOf } from "../runner/run-session.js";
 import { LEGACY_APPROVAL_HINT } from "./delegate.js";
 import { ToolError, findProject, heldBy, requireTask, writeReply } from "./queries.js";
-import { iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 
 // "Done when" as data. Each check has a stable n; set_check ticks one without touching the rest,
 // and set_task checks replaces the list (an item that keeps its n keeps its done state).
@@ -160,6 +160,17 @@ export async function mayWaiveVisual(tx: Q, ctx: Ctx): Promise<boolean> {
   return !!seat && roleOf(seat) === "qa";
 }
 
+// PLA-320: the owner answered this ticket's question (on the screen) and the builder's reason carries that answer word
+// for word: the waive is theirs, relayed. Seen in a guided initiative: the builder asked, the owner answered «dar por
+// válida», and three runs in a row were refused WAIVE_VISUAL_FORBIDDEN, each asking again or forcing the check done.
+const MIN_QUOTE = 8;
+export async function ownerSaidSo(tx: Q, taskId: string, reason: string): Promise<boolean> {
+  const norm = (x: string) => x.replace(/[«»"“”']/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const said = norm(reason);
+  const rows = await tx.select({ answer: questions.answer, by: questions.answeredBy }).from(questions).where(and(eq(questions.taskId, taskId), sql`${questions.answeredAt} is not null`));
+  return rows.some((r) => !!r.answer && isScreenActor(r.by) && norm(r.answer).length >= MIN_QUOTE && said.includes(norm(r.answer)));
+}
+
 // A check that will not be done, with why. The reason is the record at every status.
 export async function waiveCheckInTx(tx: Q, emit: Emit, p: Project, input: WaiveCheckInput, ctx: Ctx) {
   if (!input.reason.trim()) throw new ToolError("INVALID_APPROVAL", { field: "reason", hint: "say why the check is waived" });
@@ -167,8 +178,12 @@ export async function waiveCheckInTx(tx: Q, emit: Emit, p: Project, input: Waive
   await checkOwner(tx, t, ctx);
   const [before] = await tx.select().from(checks).where(and(eq(checks.taskId, t.id), eq(checks.n, input.n))).limit(1);
   if (!before) throw new ToolError("CHECK_NOT_FOUND", { n: input.n });
-  if (isVisualCheck(before.text) && !(await mayWaiveVisual(tx, ctx)))
-    throw new ToolError("WAIVE_VISUAL_FORBIDDEN", { n: before.n, text: before.text, hint: "a visual check is proven with a visual result, or waived by the QA lane or the owner; ask the owner if it truly does not apply" });
+  if (isVisualCheck(before.text) && !(await mayWaiveVisual(tx, ctx)) && !(await ownerSaidSo(tx, t.id, input.reason)))
+    throw new ToolError("WAIVE_VISUAL_FORBIDDEN", {
+      n: before.n,
+      text: before.text,
+      hint: "a visual check is proven with a visual result, or waived by the QA lane or the owner. If you asked the owner and they answered on this ticket to accept it, waive again with their answer copied word for word inside the reason; otherwise ask the owner (once) and stop, do not retry",
+    });
   const [c] = await tx
     .update(checks)
     .set({ waivedAt: sql`now()`, waivedBy: ctx.actor, waiveReason: input.reason.trim(), approvalId: null })
