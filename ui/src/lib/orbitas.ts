@@ -283,7 +283,9 @@ export function orbitasOf(cosas: Cosas, { now, paused, language = getLanguage() 
     orbit.push(...on);
   }
 
-  const moving = puntos.filter((p) => p.estado === "moving").length;
+  // PLA-312: a thing that waits on the owner while a step of it is being built (a lesson to read, one step to accept)
+  // is still work in motion: «Nada se mueve ahora · 0 en curso» while Taller built a step read as stuck.
+  const moving = puntos.filter((p) => p.estado === "moving" || (!paused && p.estado === "owner" && Boolean(p.cosa?.trabaja))).length;
   const stopped = puntos.filter((p) => p.estado === "stopped").length;
   const counts = {
     moving,
