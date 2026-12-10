@@ -50,7 +50,7 @@ function png(width: number, height: number, tag = ""): Buffer {
 
 const BASE = "http://localhost:3999";
 // PLA-166: hydrateAfter: how many readiness checks the login form fails before React attaches; a submit before that is lost.
-type Fake = { logins: string[]; shots: string[]; broken: Set<string>; closed: number; hydrateAfter?: number; checks?: number; dropFirstSubmit?: boolean; noFieldsFor?: number };
+type Fake = { logins: string[]; shots: string[]; broken: Set<string>; closed: number; hydrateAfter?: number; checks?: number; dropFirstSubmit?: boolean; noFieldsFor?: number; awayWhenIn?: string };
 // A browser over a pretend app: /panel/** wants the login; /panel lists one ficha at /panel/novias/n1.
 function fakeBrowser(state: Fake, password: () => string | null): () => Promise<Browser> {
   return async () => {
@@ -66,6 +66,8 @@ function fakeBrowser(state: Fake, password: () => string | null): () => Promise<
           const u = new URL(url);
           if (state.broken.has(u.pathname)) return { status: 500, url };
           if (u.pathname.startsWith("/panel") && u.pathname !== "/panel/entrar" && !loggedIn) at = `${BASE}/panel/entrar?desde=${u.pathname}`;
+          // PLA-311: an app that sends a signed-in visitor away from a public page (its login page).
+          else if (loggedIn && state.awayWhenIn === u.pathname) at = `${BASE}/panel`;
           else at = url;
           return { status: 200, url: at };
         },
@@ -281,6 +283,23 @@ describe("capture run (fake browser)", () => {
         assert.ok(now.pages.length === 3 && p[v].still, `${p.key} ${v} keeps a still`);
         assert.equal(p[v].error.message, "La copia de prueba no responde en http://localhost:3999");
       }
+    }
+  });
+
+  test("PLA-311: a page without a session is photographed signed out, before the login, at every size", async () => {
+    fake.shots.length = 0;
+    fake.logins.length = 0;
+    fake.awayWhenIn = "/registro/ejemplo";
+    try {
+      const r = await runCapture(db, { project: "zigzag", checkout, actor }, deps());
+      const pub = r.stills.filter((x) => x.page === "formulario");
+      assert.equal(pub.length, 2);
+      assert.ok(pub.every((x) => x.status === "ok"), JSON.stringify(pub.map((x) => x.error)));
+      assert.deepEqual(fake.shots.slice(0, 2), ["/registro/ejemplo@1440", "/registro/ejemplo@390"], "both sizes before the session pages");
+      assert.ok(r.stills.filter((x) => x.page !== "formulario").every((x) => x.status === "ok"), "the session pages still come out");
+      assert.deepEqual(fake.logins, ["asesora@example.com"]);
+    } finally {
+      delete fake.awayWhenIn;
     }
   });
 
