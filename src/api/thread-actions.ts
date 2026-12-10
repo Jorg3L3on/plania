@@ -11,7 +11,7 @@
 import { ST } from "../state/status.js";
 import { stackHold } from "../runner/stack.js";
 import { mergeRules, missingChecks, type Rollup } from "../camino/guard.js";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agents, projects, pullRequests, questions, results, tasks, threadMessages, type ActionState, type Task, type ThreadMessage } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
@@ -178,6 +178,8 @@ async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: Accep
     });
     await mergedNow(db, project, t, { repo: repo!, number: Number(number), url: after.url || view.url, sha });
     void refreshAfterMerge(db, project.slug, base, sha); // PLA-261
+    // PLA-313: the other deliveries now waiting on the owner may clash with what just landed; they go back to Taller now.
+    void bounceConflicting(db, project, base, t.id).catch((e) => console.log(`[accept] ${project.slug}: sibling conflict check failed: ${e instanceof Error ? e.message : String(e)}`));
     return record(db, msg, { action: "aceptar", at: new Date().toISOString(), result: { merged: true, pr: url, base, sha, ticket: t.key, ...(auto ? { by } : {}) } });
   } catch (e) {
     if (e instanceof ToolError && e.code === "RELEASE_MERGE_FAILED") return refuse("MERGE_FAILED", w().mergeFailed, e.detail);
@@ -193,17 +195,57 @@ export const conflictWake = (base: string) =>
 // PLA-I82-27 (guided test 4): the move and its note are Plania's, not the owner's (the note read as if he had written
 // it), and the delivery's card closes saying why it went back, as QA's and El Probador's returns do (action «cambios»,
 // by «plania»): the card stays in place with that line instead of vanishing with no word.
-async function conflictBack(db: Db, msg: ThreadMessage, t: Task, number: number, url: string): Promise<ActionRefusal> {
+async function conflictBack(db: Db, msg: ThreadMessage | null, t: Task, number: number, url: string): Promise<ActionRefusal> {
   const project = await projectOf(db, t);
   const base = startBranchOf(project.settings);
   const ctx = { actor: SYSTEM_ACTOR, system: true, tool: "plania.merge_conflict" };
   await setTask(db, { project: project.slug, key: t.key, status: "Ready", version: t.version, note: w().conflictNote(number) } as never, ctx);
-  await record(db, msg, { action: "cambios", at: new Date().toISOString(), result: { ticket: t.key, status: ST.ready, text: w().conflict, by: "plania", conflict: true, pr: url } });
+  if (msg) await record(db, msg, { action: "cambios", at: new Date().toISOString(), result: { ticket: t.key, status: ST.ready, text: w().conflict, by: "plania", conflict: true, pr: url } });
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);
     if (owner) await enqueueWake(db, { agent: owner, project, taskKey: t.key, reason: conflictWake(base), appendReason: true }).catch(() => undefined);
   }
   return refuse("MERGE_CONFLICT", w().conflict, { key: t.key, pr: number });
+}
+
+/** PLA-313: how long GitHub may answer mergeable UNKNOWN after a merge before a sibling is left for its own accept. */
+export const siblingCheck = { waitMs: 5_000, tries: 6 };
+
+// PLA-313 (seen on a customer project, 2026-12-10): three steps of one initiative waited on the owner with their photos
+// while each accept into sandbox made the others clash with it. Each was found only when the owner pressed Aceptar, and
+// sent back then. After a merge, every other delivery still In review on a PR into the same base is checked; one that
+// now conflicts goes back to its Taller the way Aceptar would send it, before the owner spends a look on it.
+export async function bounceConflicting(db: Db, project: typeof projects.$inferSelect, base: string, mergedTaskId: string): Promise<string[]> {
+  const open = await db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.status, "In review")));
+  const back: string[] = [];
+  for (const t of open) {
+    if (t.id === mergedTaskId || !t.prUrl || !CODE.has(t.workType ?? "code")) continue;
+    const m = PR.exec(t.prUrl);
+    if (!m) continue;
+    const [, repo, number] = m;
+    let mergeable = "UNKNOWN";
+    for (let i = 0; i < siblingCheck.tries && mergeable === "UNKNOWN"; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, siblingCheck.waitMs));
+      const r = await releaseGh.run(["pr", "view", number!, "--repo", repo!, "--json", "mergeable,baseRefName,state"]);
+      if (!r.ok) break;
+      const v = JSON.parse(r.stdout) as { mergeable?: string; baseRefName?: string; state?: string };
+      if (v.state !== "OPEN" || v.baseRefName !== base) break;
+      mergeable = v.mergeable ?? "UNKNOWN";
+    }
+    if (mergeable !== "CONFLICTING") continue;
+    // Re-read: the ticket may have moved while GitHub was asked.
+    const [now] = await db.select().from(tasks).where(eq(tasks.id, t.id)).limit(1);
+    if (!now || now.status !== "In review") continue;
+    const [msg] = await db
+      .select()
+      .from(threadMessages)
+      .where(and(isNull(threadMessages.actionState), sql`${threadMessages.links} @> ${JSON.stringify([{ kind: "ticket", ref: t.key }])}::jsonb`))
+      .orderBy(desc(threadMessages.at))
+      .limit(1);
+    await conflictBack(db, msg ?? null, now, Number(number), t.prUrl);
+    back.push(t.key);
+  }
+  return back;
 }
 
 // PLA-82 (F-31): the merge Plania just made is known now; the floor read «Publicar 4 cambios» with the step still
