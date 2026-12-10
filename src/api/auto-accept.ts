@@ -40,6 +40,10 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     noPassOnHead: "Falta una prueba que pase en el último commit.",
     stackFirst: (title: string) => `Espera a que entre «${title}», que va debajo.`,
     alwaysAsks: "Es de lo que siempre te pregunta (pagos, borrar datos, iniciar sesión o publicar): la decides tú.",
+    // PLA-317: which of the four, and what made it so.
+    alwaysAsksWhy: (kinds: string, why: string) => `${kinds}: siempre te pregunta, la decides tú.${why ? ` Por ${why}.` : ""}`,
+    kinds: { payments: "Toca pagos", deleting_data: "Toca datos guardados", sign_in: "Toca el inicio de sesión", releases: "Cambia cómo se publica" } as Record<string, string>,
+    byWords: "lo que dice el paso",
   },
   en: {
     notAPr: "Only a delivery with a PR is accepted by itself.",
@@ -55,6 +59,9 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     noPassOnHead: "A passing test on the latest commit is missing.",
     stackFirst: (title: string) => `Waits for «${title}», which goes under it, to land.`,
     alwaysAsks: "It is something that always asks you (payments, deleting data, sign-in or releases): you decide it.",
+    alwaysAsksWhy: (kinds: string, why: string) => `${kinds}: it always asks you, you decide it.${why ? ` Because of ${why}.` : ""}`,
+    kinds: { payments: "Touches payments", deleting_data: "Touches stored data", sign_in: "Touches sign-in", releases: "Changes how it ships" } as Record<string, string>,
+    byWords: "what the step says",
   },
 });
 
@@ -86,7 +93,10 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-I86-11: with the new screen on, a change of one of the four fixed kinds (payments, deleting data, sign-in,
   // releases; src/asking/kinds.ts) is never accepted by itself: it waits in «Siempre me pregunta». With the switch off
   // this check is skipped and the automatic accept is exactly as before.
-  if ((await readScreen(db)) === "nueva" && (await classifyTask(db, p, t, { readSql: true })).fixed.length > 0) return { hold: w.alwaysAsks, waits };
+  if ((await readScreen(db)) === "nueva") {
+    const c = await classifyTask(db, p, t, { readSql: true });
+    if (c.fixed.length > 0) return { hold: alwaysAsksLine(c), waits };
+  }
   const under = await stackHold(db, t.id);
   if (under) return { hold: w.stackFirst(under.title), waits };
   // PLA-I52-7: with only «solo lo que no se ve» on, a delivery that changes the screen (or that finish could not
@@ -209,4 +219,19 @@ export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accep
 async function touchedFiles(db: Db, taskId: string): Promise<string[]> {
   const rows = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, taskId), eq(events.type, "task.areas_touched")));
   return [...new Set(rows.flatMap((r) => ((r.payload as { files?: unknown }).files as string[] | undefined) ?? []))];
+}
+
+/** PLA-317: the hold names the kinds that fired and the first file (or the step's words) behind each. */
+export function alwaysAsksLine(c: { fixed: readonly string[]; reasons: string[] }): string {
+  const w = say(AUTO_ACCEPT_WORDS);
+  const kinds = c.fixed.map((k) => w.kinds[k] ?? k);
+  const why = c.fixed
+    .map((k) => c.reasons.find((r) => r.startsWith(`${k}:`)))
+    .filter((r): r is string => !!r)
+    .map((r) => {
+      const rest = r.slice(r.indexOf(":") + 1);
+      return rest === "words" || rest.startsWith("work_type") ? w.byWords : rest.replace(/^(file|sql|unread|migration):/, "");
+    });
+  const list = (xs: string[]) => xs.join(", ");
+  return w.alwaysAsksWhy(list(kinds), list([...new Set(why)]));
 }

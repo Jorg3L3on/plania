@@ -1,6 +1,6 @@
 import { ST } from "../state/status.js";
 import type { Db } from "../db/client.js";
-import { agents, checks, events, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
+import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
 import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, MUESTRA_NOT_FOUND_HINT, muestraPlaceholderIssue, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
@@ -17,6 +17,8 @@ import { writeTx, type Ctx } from "./tx.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { hostname } from "node:os";
 import { knownSecrets, scanDelivery } from "../lib/scan/delivery.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 
@@ -420,9 +422,41 @@ async function checksLeftOpen(db: Db, p: Awaited<ReturnType<typeof findProject>>
   if (open.length) throw new ToolError("CHECKS_OPEN", { open: open.map((c) => c.n), checks: open, hint: "set_check done (or add_result check_ns), or waive_check with a reason" });
 }
 
+// PLA-315: a delivery that no longer merges into its PR's base is refused before anything slow runs. Seen in a guided
+// initiative: a step went back to Taller because its PR clashed with a step accepted after it; the next run read
+// origin without fetching, saw nothing to do and called finish on the same commit, so the owner got the same clashing
+// delivery again. The base is fetched in the ticket's own folder and merged in memory (git merge-tree, nothing written);
+// a clash names its files. Anything unreadable (no PR row yet, no folder here, a failed fetch) lets the finish through.
+async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, ctx: Ctx, deps: FinishDeps): Promise<void> {
+  if (ctx.system) return;
+  const t = await requireTask(db, p.id, input.key);
+  if (t.kind !== "ticket" || (t.workType ?? "code") !== "code") return;
+  const ws = t.workspace;
+  const exists = deps.exists ?? existsSync;
+  if (!ws?.worktree_path || (ws.machine && ws.machine !== hostname()) || !exists(ws.worktree_path)) return;
+  const [pr] = await db.select().from(pullRequests).where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.taskId, t.id), eq(pullRequests.state, "open"))).limit(1);
+  const base = pr?.baseBranch;
+  if (!base) return;
+  const git = deps.git ?? defaultGit;
+  const cwd = ws.worktree_path;
+  const fetched = await git(["fetch", "--quiet", "origin", base], cwd).catch(() => null);
+  if (!fetched || fetched.code !== 0) return;
+  const merged = await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", `origin/${base}`, "HEAD"], cwd).catch(() => null);
+  if (!merged || merged.code !== 1) return;
+  const files = merged.stdout.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+  if (!files.length) return;
+  throw new ToolError("BRANCH_CONFLICTS_BASE", {
+    key: t.key,
+    base,
+    files,
+    hint: `Work accepted into ${base} since this branch was made clashes with it. Run git fetch origin ${base}, merge origin/${base} into the branch, resolve ${files.join(", ")} keeping both changes, run the checks, push, then call finish again.`,
+  });
+}
+
 export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const p = await findProject(db, input.project);
   await checksLeftOpen(db, p, input, ctx);
+  await baseConflictCheck(db, p, input, ctx, deps);
   const secrets = await secretCheck(db, p, input, deps);
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);

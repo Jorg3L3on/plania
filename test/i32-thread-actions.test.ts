@@ -17,6 +17,7 @@ const { createMcpServer } = await import("../src/mcp/register.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { seedOrg } = await import("../scripts/seed-org.js");
 const { releaseGh } = await import("../src/mcp/release-ship.js");
+const threadActions = await import("../src/api/thread-actions.js");
 const writes = await import("../src/mcp/writes.js");
 
 type Db = ReturnType<typeof makeDb>["db"];
@@ -264,6 +265,9 @@ test("PLA-108: a PR that conflicts with sandbox is not merged; the delivery goes
   assert.equal((await raw.query(`select status from tasks where key = $1`, [t.key])).rows[0].status, "Ready");
   const noteRow = (await raw.query(`select payload->>'text' as text, actor->>'agent' as agent from events where type = 'note' and task_key = $1 order by id desc limit 1`, [t.key])).rows[0];
   assert.match(noteRow.text as string, /choca con la rama de trabajo/);
+  // PLA-316: the note is tagged, so the next run's prompt carries it.
+  const kind = (await raw.query(`select payload->>'kind' as kind from events where type = 'note' and task_key = $1 order by id desc limit 1`, [t.key])).rows[0].kind;
+  assert.equal(kind, "merge_conflict");
   // PLA-I82-27 (guided test 4): Plania wrote the note and the move, not the owner.
   assert.equal(noteRow.agent, "plania");
   const moved = (await raw.query(`select actor->>'agent' as agent from events where task_key = $1 and type = 'task.status' order by id desc limit 1`, [t.key])).rows[0];
@@ -298,4 +302,49 @@ test("PLA-108: mergeable UNKNOWN, then gh merge says «not mergeable»: the same
   assert.equal(((await res.json()) as { error: string }).error, "MERGE_CONFLICT");
   assert.equal((await raw.query(`select status from tasks where key = $1`, [t.key])).rows[0].status, "Ready");
   assert.equal((await raw.query(`select count(*)::int n from agent_runs r join agents a on a.id = r.agent_id where a.slug = $1 and r.task_key = $2`, [taller, t.key])).rows[0].n, 1);
+});
+
+test("PLA-313: after an accept, another delivery that now clashes with sandbox goes back to Taller before the owner looks", async () => {
+  const taller = (await raw.query(`select slug from agents where role_template = 'taller' and (project_id = (select id from projects where slug = 'micasa') or project_id is null) order by project_id nulls last limit 1`)).rows[0].slug as string;
+  threadActions.siblingCheck.waitMs = 1;
+  const asked: Record<string, number> = {};
+  releaseGh.run = async (args) => {
+    const n = args[2]!;
+    if (args[1] === "view" && args.includes("baseRefName,state,headRefOid,url")) return { ok: true, stdout: JSON.stringify({ baseRefName: "sandbox", state: "OPEN", headRefOid: "f".repeat(40), url: `https://github.com/example/micasa/pull/${n}` }), stderr: "" };
+    if (args[1] === "view" && args.includes("mergeable,baseRefName,state")) {
+      asked[n] = (asked[n] ?? 0) + 1;
+      // 31 clashes once GitHub has worked it out (UNKNOWN first, as right after a merge); 32 still merges; 33 is into main.
+      const mergeable = n === "31" ? (asked[n] === 1 ? "UNKNOWN" : "CONFLICTING") : n === "32" ? "MERGEABLE" : "CONFLICTING";
+      return { ok: true, stdout: JSON.stringify({ mergeable, baseRefName: n === "33" ? "main" : "sandbox", state: "OPEN" }), stderr: "" };
+    }
+    if (args[1] === "view" && args.includes("mergeable")) return { ok: true, stdout: JSON.stringify({ mergeable: "MERGEABLE" }), stderr: "" };
+    if (args[1] === "merge") return { ok: true, stdout: "", stderr: "" };
+    if (args[1] === "view") return { ok: true, stdout: JSON.stringify({ mergeCommit: { oid: "b".repeat(40) }, url: `https://github.com/example/micasa/pull/${n}` }), stderr: "" };
+    return { ok: false, stdout: "", stderr: "unexpected" };
+  };
+  await raw.query(`update tasks set status = 'Done' where status = 'In review'`);
+  await raw.query(`delete from agent_runs`);
+  const accepted = await reviewTicket("Paso aceptado", "code", { pr: "https://github.com/example/micasa/pull/30", owner: taller });
+  const clash = await reviewTicket("Paso que choca", "code", { pr: "https://github.com/example/micasa/pull/31", owner: taller });
+  const fine = await reviewTicket("Paso que entra", "code", { pr: "https://github.com/example/micasa/pull/32", owner: taller });
+  const other = await reviewTicket("Paso a otra rama", "code", { pr: "https://github.com/example/micasa/pull/33", owner: taller });
+  const accTask = (await raw.query(`select id from tasks where key = $1`, [accepted.key])).rows[0].id as string;
+  const project = (await raw.query(`select * from projects where slug = 'micasa'`)).rows[0];
+  const back = await threadActions.bounceConflicting(db, { ...project, settings: project.settings } as never, "sandbox", accTask);
+  assert.deepEqual(back, [clash.key], "only the one that now clashes");
+  assert.equal(asked["31"], 2, "UNKNOWN is asked again");
+  const status = async (k: string) => (await raw.query(`select status from tasks where key = $1`, [k])).rows[0].status;
+  assert.equal(await status(clash.key), "Ready");
+  assert.equal(await status(fine.key), "In review");
+  assert.equal(await status(other.key), "In review");
+  assert.equal(await status(accepted.key), "In review", "the merged one is not touched here");
+  const m = (await messages()).find((x) => x.id === clash.message)!;
+  assert.equal(m.action_state?.action, "cambios");
+  assert.equal(m.action_state?.result.conflict, true);
+  assert.equal(m.action_state?.result.by, "plania");
+  const run = (await raw.query(`select r.reason from agent_runs r join agents a on a.id = r.agent_id where a.slug = $1 and r.task_key = $2`, [taller, clash.key])).rows;
+  assert.equal(run.length, 1);
+  assert.match(run[0].reason, /Merge origin\/sandbox into the branch/);
+  // And the accept itself calls it.
+  assert.match(await readFile(new URL("../src/api/thread-actions.ts", import.meta.url), "utf8"), /void bounceConflicting\(db, project, base, t\.id\)/);
 });

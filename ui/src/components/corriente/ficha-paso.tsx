@@ -267,6 +267,7 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
               <>
                 <p className="fs-why">{why.why}</p>
                 {why.how && <p className="fs-how">{why.how}</p>}
+                {why.retake && v.icon === "you" && <Retake slug={p.slug} k={v.key} refetch={() => void read.refetch()} />}
               </>
             )
           )}
@@ -415,3 +416,20 @@ export const PasoEnSuIniciativa = ({ p, k, to, children }: { p: OrgProject; k: s
   if (parent) return <Navigate replace to={to(parent)} />;
   return <>{children}</>;
 };
+
+/** PLA-310: «Volver a tomar las fotos» on the step itself, as the delivery card has it. */
+function Retake({ slug, k, refetch }: { slug: string; k: string; refetch: () => void }) {
+  const w = say();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    await api.probadorTomar(slug, k).catch(() => null);
+    refetch();
+    setBusy(false);
+  };
+  return (
+    <button type="button" className="fs-b" disabled={busy} onClick={() => void go()} data-control="paso-tomar">
+      {busy ? w.tomando : w.tomar}
+    </button>
+  );
+}

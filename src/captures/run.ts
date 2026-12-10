@@ -85,8 +85,34 @@ export type Exec = (
 // --env-file does not override a variable that is already set.
 // PLA-I2-13: the same allow-list as a run (src/runner/run-env.ts), without Claude's variables: an app needs no
 // Claude sign-in. extra (PORT, a test copy's own database URL) goes in as given.
+// PLA-319: what tells an app it runs under an AI agent. Next.js >= 16.4 (@vercel/detect-agent) writes a managed block
+// into the app's AGENTS.md on every `next dev` when one of these is set; Plania inherits CLAUDECODE from the session
+// that started it, so its own copies came out dirty (PLA-309) and the block landed in product repos. Plania's app
+// processes are not agents: none of these reach them.
+export const AGENT_DETECTION_VARS = [
+  "AI_AGENT",
+  "ANTIGRAVITY_AGENT",
+  "AUGMENT_AGENT",
+  "CLAUDECODE",
+  "CLAUDE_CODE",
+  "CLAUDE_CODE_IS_COWORK",
+  "CODEX_CI",
+  "CODEX_SANDBOX",
+  "CODEX_THREAD_ID",
+  "COPILOT_ALLOW_ALL",
+  "COPILOT_GITHUB_TOKEN",
+  "COPILOT_MODEL",
+  "CURSOR_AGENT",
+  "CURSOR_EXTENSION_HOST_ROLE",
+  "CURSOR_TRACE_ID",
+  "GEMINI_CLI",
+  "OPENCODE_CLIENT",
+  "REPL_ID",
+] as const;
+
 export function checkoutEnv(extra: Record<string, string> = {}, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env = runEnv(base, { claude: false });
+  for (const k of AGENT_DETECTION_VARS) delete env[k];
   env.PATH = toolPath(base.PATH, process.execPath);
   return { ...env, ...extra };
 }
@@ -541,6 +567,27 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   const navMs = input.nav_ms;
   const browser = navMs ? { page: longerNav(opened.page, navMs), close: () => opened.close() } : opened;
   try {
+    // PLA-311: the pages without a session are photographed signed out, before the login. They were shot in the
+    // signed-in browser, and an app that sends a signed-in visitor away from its login page made «Entrar» a wrong
+    // photo on every pass.
+    const shootAll = async (list: typeof pages, sessionError: string | null) => {
+      for (const vp of viewports) {
+        await browser.page.setViewport(VIEWPORTS[vp]);
+        for (const pg of list) {
+          if (pg.session && sessionError) {
+            await save(pg, vp, { error: sessionError });
+            continue;
+          }
+          try {
+            await save(pg, vp, await shoot(browser.page, base, pg, settings, Boolean(input.allow_missing)));
+          } catch (e) {
+            await save(pg, vp, { error: short(e), missing: e instanceof Missing, ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}) });
+          }
+        }
+      }
+    };
+    const signsIn = pages.some((x) => x.session) && Boolean(settings.session);
+    if (signsIn) await shootAll(pages.filter((x) => !x.session), null);
     // Behind the session: a fresh password on the seed's test user, then the login form. Never stored.
     let sessionError: string | null = null;
     if (pages.some((x) => x.session) && settings.session) {
@@ -560,20 +607,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
         }
       }
     }
-    for (const vp of viewports) {
-      await browser.page.setViewport(VIEWPORTS[vp]);
-      for (const pg of pages) {
-        if (pg.session && sessionError) {
-          await save(pg, vp, { error: sessionError });
-          continue;
-        }
-        try {
-          await save(pg, vp, await shoot(browser.page, base, pg, settings, Boolean(input.allow_missing)));
-        } catch (e) {
-          await save(pg, vp, { error: short(e), missing: e instanceof Missing, ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}) });
-        }
-      }
-    }
+    await shootAll(signsIn ? pages.filter((x) => x.session) : pages, sessionError);
   } finally {
     await browser.close().catch(() => {});
   }

@@ -182,9 +182,26 @@ export function prunableAt(porcelain: string, target: string): boolean {
   }
   return false;
 }
-async function pruneStaleAt(repo: string, target: string, git: GitFn): Promise<void> {
+export async function pruneStaleAt(repo: string, target: string, git: GitFn): Promise<void> {
   const list = await git(["worktree", "list", "--porcelain"], repo).catch(() => null);
   if (list?.code === 0 && prunableAt(list.stdout, target)) await git(["worktree", "prune"], repo).catch(() => null);
+}
+
+/** PLA-309: a copy Plania keeps for itself: <root>/<project>/_<name> (_entrega, _prueba, _publicado, _ini_<key>).
+ *  Nobody works in one, so changes left in it are Plania's own (the app wrote a file while Plania ran it: Next.js
+ *  16.5 with experimental.agentUpgrade rewrites AGENTS.md on every `next dev`) and are discarded, never a reason to
+ *  stop. An agent's worktree (<root>/<project>/<KEY>) is not one: its changes are its work. */
+export function isPlaniaCopy(wt: string, root: string): boolean {
+  return path.resolve(path.dirname(path.dirname(wt))) === path.resolve(root) && path.basename(wt).startsWith("_");
+}
+
+/** PLA-309: the tracked files `git status --porcelain` lists as changed. */
+export function changedFiles(porcelain: string): string[] {
+  return porcelain
+    .split("\n")
+    .map((l) => l.replace(/\s+$/, ""))
+    .filter((l) => l.length > 3)
+    .map((l) => l.slice(3).replace(/^.* -> /, ""));
 }
 
 // PLA-66: a question (Preguntar) reads its own copy of the project, never the owner's checkout as it sits (that

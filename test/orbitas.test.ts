@@ -201,3 +201,21 @@ test("I90-1 #6: the glyph's geometry: one arc per step, gaps between them, a sha
   for (let i = 0; i < 2; i++) assert.ok(((items[i + 1]!.angle - items[i]!.angle + 360) % 360) * (circ / 360) >= orb.needOf(40, 40) - 0.5);
 });
 
+
+test("PLA-312: a thing that waits on the owner while one of its steps is built still counts as in motion", () => {
+  const { cosas } = read();
+  const before = orb.orbitasOf(cosas, { now: NOW, paused: false, language: "es" });
+  const mueve = cosas.grupos.find((g: any) => g.grupo === "mueve");
+  const c = mueve.cosas[0];
+  assert.ok(c, "the fixture has something moving");
+  // The same thing, now held by a lesson for the owner while its step is still built.
+  mueve.cosas = mueve.cosas.slice(1);
+  cosas.grupos.find((g: any) => g.grupo === "toca").cosas.push({ ...c, grupo: "toca", trabaja: c.espera });
+  const o = orb.orbitasOf(cosas, { now: NOW, paused: false, language: "es" });
+  assert.equal(at(o, c.key).estado, "owner", "it keeps the owner's colour");
+  assert.equal(o.frase.moving, before.frase.moving, "and still counts in the core and the sentence");
+  assert.equal(o.core, before.core);
+  assert.notEqual(o.frase.main, "still");
+  // Paused, nothing counts as moving.
+  assert.equal(orb.orbitasOf(cosas, { now: NOW, paused: true, language: "es" }).core, 0);
+});

@@ -68,7 +68,7 @@ export const ERRORS = {
   INVALID_BATCH_OP: [400, "batch: an op is not set_task, set_check, add_result, add_decision, create_task or note"],
   ACTOR_REQUIRED: [400, "actor.agent is missing and no agent token identifies the caller"],
   INVALID_APPROVAL: [400, "a waiver needs a non-empty reason. The old approval action list is no longer a tool"],
-  WAIVE_VISUAL_FORBIDDEN: [403, "waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result or ask the owner"],
+  WAIVE_VISUAL_FORBIDDEN: [403, "waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry"],
   PARENT_MUST_BE_INITIATIVE: [400, "parent_key names a ticket"],
   RESERVED_ACTOR: [400, "actor.agent is owner: only the screen writes as the owner"],
   MUESTRA_REQUIRED: [400, "finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos} (detail: ui_files, hint)"],
@@ -144,6 +144,8 @@ export const ERRORS = {
   VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
   // PLA-I92-1: a delivery whose checks could not run because its folder vanished was accepted with only a warning.
   WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],
+  // PLA-315: a delivery sent back because its PR clashed with the base came back unchanged, still clashing.
+  BRANCH_CONFLICTS_BASE: [409, "finish: the branch no longer merges into its PR's base; files clash with work accepted since (detail: base, files, hint): fetch the base, merge it into the branch, resolve, push, then call finish again"],
   EVIDENCE_STALE: [409, "In review needs a pass recorded against the branch's current head; the passes found are for older commits (detail: head, results)"],
   QUOTA_EXCEEDED: [409, "consume would pass the daily quota (detail: limit, used, remaining)"],
   FOOTPRINT_HELD: [409, "another live session declared this footprint, or releasing one you did not declare (detail: holder, purpose)"],

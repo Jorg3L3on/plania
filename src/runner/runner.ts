@@ -1105,6 +1105,21 @@ export async function ownerChangesOf(db: Db, projectId: string, taskKey: string)
   return text ? text.trim().slice(0, 1500) || null : null;
 }
 
+// PLA-316: Plania sent the last delivery back because its PR clashed with work accepted since (conflictBack writes a
+// note of kind merge_conflict). Seen in a guided initiative: the next run never read the ticket log, compared against a
+// stale origin, found nothing to do and delivered the same commit. The note newer than the last move to In review rides
+// in the prompt, like the owner's own send-back.
+export async function conflictBackOf(db: Db, projectId: string, taskKey: string): Promise<string | null> {
+  const rows = await db.execute<{ text: string | null }>(sql`
+    select e.payload->>'text' as text from events e
+    where e.project_id = ${projectId} and e.task_key = ${taskKey} and e.type = 'note' and e.payload->>'kind' = 'merge_conflict'
+      and e.id > coalesce((select max(s.id) from events s where s.project_id = ${projectId} and s.task_key = ${taskKey}
+                            and s.type = 'task.status' and s.payload->>'to' = ${ST.inReview}), 0)
+    order by e.id desc limit 1`);
+  const text = rows.rows[0]?.text?.trim();
+  return text ? text.slice(0, 500) : null;
+}
+
 // PLA-I82-11 (guided test 4): a re-run asked the owner the same question again minutes after they answered it. The
 // owner's answers on the ticket (newest first, at most ANSWERS_IN_PROMPT) ride in every run on it.
 export const ANSWERS_IN_PROMPT = 6;
@@ -1142,6 +1157,8 @@ export function userPrompt(input: {
   handoff?: string | null;
   // PLA-71: what the owner asked to change when he sent this delivery back (his words), newest first.
   changes?: string | null;
+  // PLA-316: Plania sent the last delivery back for a clash with the base (conflictBackOf).
+  conflict?: string | null;
   // PLA-I67-4: the seat's references, copied into the run's temp folder (src/runner/references.ts).
   references?: ReferenceLine[];
   // PLA-I73-2: the delivered step this one is stacked on (its branch is this worktree's starting point).
@@ -1174,6 +1191,10 @@ export function userPrompt(input: {
   if (input.changes)
     lines.push(
       `The owner sent your last delivery of this ticket back. Their words: «${input.changes}». Do exactly that before you call finish again; re-running the checks alone does not answer them. If what they ask is in your muestra (the views Plania shows them), fix the muestra.`,
+    );
+  if (input.conflict)
+    lines.push(
+      `Plania sent your last delivery of this ticket back because its PR no longer merges: «${input.conflict}». First run git fetch origin ${startBranch} (your origin copy is stale), merge origin/${startBranch} into your branch, resolve every clash keeping both sides, run the checks, push, then call finish. finish refuses a branch that still clashes (BRANCH_CONFLICTS_BASE).`,
     );
   if (input.answers?.length) {
     lines.push(
@@ -1781,6 +1802,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     handoff,
     fn,
     changes: ctx.task ? await ownerChangesOf(db, project.id, ctx.task.key).catch(() => null) : null,
+    conflict: ctx.task ? await conflictBackOf(db, project.id, ctx.task.key).catch(() => null) : null,
     answers: ctx.task ? await ownerAnswersOf(db, project.id, ctx.task.key).catch(() => []) : [],
     images: ctx.task ? await taskImagePaths(db, project.id, ctx.task.key).catch(() => []) : [],
     references,

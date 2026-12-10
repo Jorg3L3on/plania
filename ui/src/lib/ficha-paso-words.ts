@@ -35,6 +35,8 @@ export const FICHA_PASO_WORDS = defineWords({
       verifiedTests: "Plania lo verificó con sus pruebas.",
       noEvidence: "Todavía no hay registro de cómo se verificó.",
       readError: "No se pudieron leer las fotos de este paso.",
+      // PLA-310: a step that changes screens but whose photos did not come out.
+      missing: "Este paso cambia pantallas, pero sus fotos todavía no salieron.",
     },
     // the owner's actions
     aceptar: "Aceptar el paso",
@@ -53,6 +55,8 @@ export const FICHA_PASO_WORDS = defineWords({
     copiaEncender: "Encender la copia de prueba",
     copiaEncendiendo: "Encendiendo la copia…",
     copiaEntrando: "Entrando…",
+    tomar: "Volver a tomar las fotos",
+    tomando: "Tomando las fotos…",
     sinEntrega: "Este paso te espera, pero su entrega ya no está abierta.",
     // PLA-303: a step that goes, or went, into the test copy by itself.
     entraSola: (why: string | null) => (why ? `Este paso entra solo a la copia de prueba, sin pedirte el visto bueno. Solo espera esto: ${why}` : "Este paso entra solo a la copia de prueba en unos minutos, sin pedirte el visto bueno."),
@@ -103,6 +107,7 @@ export const FICHA_PASO_WORDS = defineWords({
       verifiedTests: "Plania checked it with its tests.",
       noEvidence: "There is no record yet of how it was checked.",
       readError: "This step's photos could not be read.",
+      missing: "This step changes screens, but its photos have not come out yet.",
     },
     aceptar: "Accept the step",
     aceptando: "Accepting…",
@@ -120,6 +125,8 @@ export const FICHA_PASO_WORDS = defineWords({
     copiaEncender: "Turn on the test copy",
     copiaEncendiendo: "Turning on the copy…",
     copiaEntrando: "Opening…",
+    tomar: "Take the pictures again",
+    tomando: "Taking the pictures…",
     sinEntrega: "This step waits for you, but its delivery is no longer open.",
     entraSola: (why: string | null) => (why ? `This step goes into the test copy by itself, without your go-ahead. It only waits for this: ${why}` : "This step goes into the test copy by itself in a few minutes, without your go-ahead."),
     entroSola: (at: string) => `It went into the test copy by itself (${at}): the tests passed and it did not need your go-ahead.`,

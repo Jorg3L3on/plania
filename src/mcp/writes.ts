@@ -863,7 +863,8 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   }
   if (input.status !== "Blocked" && input.note?.trim()) {
     changedNames.push("note");
-    await addNote(emit, u, input.note, ctx.human ? screenNoteFields(input) : {});
+    // PLA-316: Plania's own notes may carry a kind too (merge_conflict), so a run can find them; never owner_changes.
+    await addNote(emit, u, input.note, ctx.human ? screenNoteFields(input) : ctx.system && input.note_kind?.trim() ? { kind: input.note_kind.trim() } : {});
   }
   // Blocked with blockers that already hold goes straight back to Ready.
   if (parsed.length || input.withdraw_blocker) changedNames.push("blocked_by");

@@ -4,6 +4,9 @@
 // Throwaway DB for the payload and the routes, server-rendered UI with fake data. Fake names and numbers only.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
@@ -506,7 +509,17 @@ test("I36-11 #3: deleting a project without a valid code is refused, and a code 
   assert.equal(del.status, 403);
   assert.equal((await raw.query(`select count(*)::int as n from projects where slug = 'filmia'`)).rows[0].n, 1);
   const code = await ownerCode();
-  const ok = await post("/api/company/projects/filmia", { code }, "DELETE");
+  // PLA-314: the delete removes the project's copies folder; here that is the test's scratch root, never the Mac's.
+  const { deleteProjectDeps } = await import("../src/runner/delete-project.js");
+  const scratch = mkdtempSync(path.join(tmpdir(), "i36-delete-"));
+  Object.assign(deleteProjectDeps, { worktreeRoot: scratch, stop: async () => 0, git: async () => ({ code: 0, stdout: "", stderr: "" }) });
+  let ok: Response;
+  try {
+    ok = await post("/api/company/projects/filmia", { code }, "DELETE");
+  } finally {
+    for (const k of Object.keys(deleteProjectDeps)) delete (deleteProjectDeps as Record<string, unknown>)[k];
+    rmSync(scratch, { recursive: true, force: true });
+  }
   assert.equal(ok.status, 200);
   assert.equal((await raw.query(`select count(*)::int as n from projects where slug = 'filmia'`)).rows[0].n, 0);
   await raw.query(`insert into projects (slug, title, key_prefix) values ('filmiados', 'Filmia dos', 'FMD')`);

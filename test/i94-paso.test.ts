@@ -108,6 +108,12 @@ test("I94-5: no photos says why and how it was verified", () => {
   assert.equal(paso.sinFotosOf(null, { icon: "todo", evidence: [] }).why, "Cuando Taller entregue este paso, aquí verás sus fotos antes y después.");
   assert.equal(paso.sinFotosOf({ state: { state: "tomando" }, muestra: null, vistas: [] }, { icon: "you", evidence: [] }).why, "Plania está tomando las fotos de este paso.");
   assert.equal(paso.sinFotosOf(none, { icon: "you", evidence: [] }, { error: true }).why, "No se pudieron leer las fotos de este paso.");
+  // PLA-310: a pass that ended without photos, or a step that names views, is not «no cambia ninguna pantalla».
+  const failedPass = { state: { state: "lista", error: "La copia de la entrega tiene cambios sin guardar; no la toco" }, muestra: null, vistas: [] } as never;
+  assert.deepEqual(paso.sinFotosOf(failedPass, { icon: "you", evidence: [] }), { why: "No se pudieron tomar las fotos: La copia de la entrega tiene cambios sin guardar; no la toco", how: null, retake: true });
+  const withViews = { state: { state: "lista" }, muestra: { frase: "f", pasos: [], vistas: [{ key: "a", label: "A", path: "/a" }] }, vistas: [] } as never;
+  assert.deepEqual(paso.sinFotosOf(withViews, { icon: "you", evidence: [] }), { why: "Este paso cambia pantallas, pero sus fotos todavía no salieron.", how: null, retake: true });
+  assert.equal(paso.sinFotosOf(withViews, { icon: "ok", evidence: [] }).retake, true);
 });
 
 test("I94-5: the old step address: a step of an initiative opens the ficha at its page; a loose one does not", () => {

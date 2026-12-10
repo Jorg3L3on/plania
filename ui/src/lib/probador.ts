@@ -157,7 +157,13 @@ export function photoFailNote(r: Pick<ProbadorRead, "state"> | null | undefined,
 
 /** PLA-70 and PLA-I82-30: every view came back the same, so the sample shows nothing of the change. Not when photos
  * are missing: that is said first, as the reason. */
-export const isBlind = (r: ProbadorRead | null | undefined): boolean => !!r && r.vistas.length > 0 && r.vistas.every((x) => x.kind === "igual") && !photoTrouble(r);
+// PLA-318: a step whose diff changes no screen (cambio no_se_ve: only logic, data or tests) is expected to come back
+// «igual» on every view; that is the evidence agreeing, not a blind sample. Seen on a deck-building step.
+export const isBlind = (r: ProbadorRead | null | undefined, cambio?: string | null): boolean =>
+  !!r && cambio !== "no_se_ve" && r.vistas.length > 0 && r.vistas.every((x) => x.kind === "igual") && !photoTrouble(r);
+/** PLA-318: every view the same on a step that says it changes no screen. */
+export const isQuietSame = (r: ProbadorRead | null | undefined, cambio?: string | null): boolean =>
+  !!r && cambio === "no_se_ve" && r.vistas.length > 0 && r.vistas.every((x) => x.kind === "igual") && !photoTrouble(r);
 
 // The default side: a new screen shows después; a change opens on Comparar.
 export const sideFor = (v: ParVista | undefined): Side => (v && v.kind === "cambio" ? "comparar" : "despues");
