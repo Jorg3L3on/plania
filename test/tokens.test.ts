@@ -73,12 +73,15 @@ describe("issuing", () => {
 });
 
 describe("using", () => {
-  test("scopes decide the tools: read sees reads, write adds writes, ops adds set_env and reserve_sequence", async () => {
+  test("scopes decide the tools: read sees reads, write adds writes (and a migration reservation), ops adds set_env", async () => {
     const reads = await tools(secrets["planner"]!);
     assert.ok(reads.includes("get_task") && !reads.includes("set_task"));
     const writes = await tools(secrets["mac-claude"]!);
     assert.ok(writes.includes("set_task") && writes.includes("claim") && writes.includes("batch"));
-    assert.ok(!writes.includes("set_env") && !writes.includes("reserve_sequence"));
+    assert.ok(!writes.includes("set_env"));
+    // PLA-306: a write token keeps reserve_sequence, limited inside the tool to a migration number for its own claim.
+    assert.ok(writes.includes("reserve_sequence"));
+    for (const t of ["set_metric", "lease_resource", "release_resource", "consume"]) assert.ok(!writes.includes(t), t);
     const ops = await tools(secrets["cloud-codex"]!);
     assert.ok(ops.includes("set_env") && ops.includes("reserve_sequence"));
     assert.deepEqual(ops, await tools(TEST_BEARER), "the static token still has everything");
