@@ -115,14 +115,18 @@ export function shownOf(f: Foto | null, lado: Lado): { src: string | null; empty
 /** The photo a page opens at: the asked one (props.hint.foto, from 0) when it exists, else the first. */
 export const fotoAt = (fotos: Foto[], asked: number | undefined): number => (asked !== undefined && asked >= 0 && asked < fotos.length ? asked : 0);
 
-/** Why a step shows no photos, and how it was verified, in two short lines. */
-export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas"> | null | undefined, p: Pick<PasoView, "icon" | "evidence">, opts: { error?: boolean } = {}): { why: string; how: string | null } {
+/** Why a step shows no photos, and how it was verified, in two short lines. retake: the owner can take them again.
+ *  PLA-310: a pass that ended with an error (state lista with no photos), or a step whose muestra names views, is not
+ *  «no cambia ninguna pantalla»: that line hid a failed pass behind a disabled Aceptar whose reason was only a tooltip. */
+export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas"> | null | undefined, p: Pick<PasoView, "icon" | "evidence">, opts: { error?: boolean } = {}): { why: string; how: string | null; retake?: boolean } {
   const x = w().why;
   if (opts.error) return { why: x.readError, how: null };
   if (r?.state?.state === "tomando") return { why: x.taking, how: null };
-  if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: null };
+  if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: null, retake: true };
   const delivered = p.icon === "you" || p.icon === "ok";
   if (!delivered && !p.evidence.length) return { why: x.notYet, how: null };
+  if (r?.state?.error) return { why: x.failed(plain(r.state.error)), how: null, retake: delivered };
+  if (r?.muestra?.vistas?.length) return { why: x.missing, how: null, retake: delivered };
   const cite = p.evidence.find((e) => e.cite.trim())?.cite.trim() ?? null;
   return { why: x.noScreen, how: cite ? x.verifiedWith(plain(cite)) : delivered ? x.verifiedTests : x.noEvidence };
 }
