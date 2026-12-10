@@ -85,8 +85,34 @@ export type Exec = (
 // --env-file does not override a variable that is already set.
 // PLA-I2-13: the same allow-list as a run (src/runner/run-env.ts), without Claude's variables: an app needs no
 // Claude sign-in. extra (PORT, a test copy's own database URL) goes in as given.
+// PLA-319: what tells an app it runs under an AI agent. Next.js >= 16.4 (@vercel/detect-agent) writes a managed block
+// into the app's AGENTS.md on every `next dev` when one of these is set; Plania inherits CLAUDECODE from the session
+// that started it, so its own copies came out dirty (PLA-309) and the block landed in product repos. Plania's app
+// processes are not agents: none of these reach them.
+export const AGENT_DETECTION_VARS = [
+  "AI_AGENT",
+  "ANTIGRAVITY_AGENT",
+  "AUGMENT_AGENT",
+  "CLAUDECODE",
+  "CLAUDE_CODE",
+  "CLAUDE_CODE_IS_COWORK",
+  "CODEX_CI",
+  "CODEX_SANDBOX",
+  "CODEX_THREAD_ID",
+  "COPILOT_ALLOW_ALL",
+  "COPILOT_GITHUB_TOKEN",
+  "COPILOT_MODEL",
+  "CURSOR_AGENT",
+  "CURSOR_EXTENSION_HOST_ROLE",
+  "CURSOR_TRACE_ID",
+  "GEMINI_CLI",
+  "OPENCODE_CLIENT",
+  "REPL_ID",
+] as const;
+
 export function checkoutEnv(extra: Record<string, string> = {}, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env = runEnv(base, { claude: false });
+  for (const k of AGENT_DETECTION_VARS) delete env[k];
   env.PATH = toolPath(base.PATH, process.execPath);
   return { ...env, ...extra };
 }
