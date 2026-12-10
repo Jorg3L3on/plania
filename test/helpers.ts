@@ -46,6 +46,14 @@ export function useTestEnv(): void {
   // AUDIT-2: tests never read the repo's own kit (its skills and default kits would join every run). A test that
   // wants a kit points PLANIA_KIT_DIR at its own folder.
   process.env.PLANIA_KIT_DIR ??= path.join(REPO_ROOT, "test", "fixtures", "no-kit");
+  // PLA-314: copies and project folders go to a scratch root, never this machine's real one. A test that deleted the
+  // project «filmia» through the API removed ~/plania/worktrees/filmia on the owner's Mac, with live agent copies in
+  // it, mid-run. A test that wants its own root still sets it (or passes worktreeRoot / env).
+  if (!process.env.PLANIA_WORKTREES_ROOT) {
+    const root = path.join(tmpdir(), `plania-test-worktrees-${process.pid}`);
+    process.env.PLANIA_WORKTREES_ROOT = root;
+    process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+  }
   // PLA-I72-4: the kept test passwords go to a scratch file, never the user's ~/.config. PLA-159: the file this
   // chose is removed when the test process ends (one was left in the temp folder on every run); a path a test set
   // itself stays the test's to clean.
