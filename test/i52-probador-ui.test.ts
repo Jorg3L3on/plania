@@ -177,7 +177,13 @@ test("PLA-I82-30: a photo that did not come out shows first, with «Volver a tom
   const retake = entrega.indexOf('data-control="tomar-aqui"');
   assert.ok(lead > 0 && lead < stage, "the failure is said before the photos");
   assert.ok(retake > lead && retake < stage, "the retake sits beside it");
-  assert.match(entrega, /const blind = isBlind\(r\);/);
+  assert.match(entrega, /const blind = isBlind\(r, d\.cambio\);/);
+  // PLA-318: a step that says it changes no screen is not a blind sample when its views come out the same.
+  assert.equal(pb.isBlind(todo, "no_se_ve"), false);
+  assert.equal(pb.isQuietSame(todo, "no_se_ve"), true);
+  assert.equal(pb.isBlind(todo, "se_ve"), true);
+  assert.equal(pb.isQuietSame(todo, "se_ve"), false);
+  assert.match(entrega, /data-muestra-quieta/);
 });
 
 

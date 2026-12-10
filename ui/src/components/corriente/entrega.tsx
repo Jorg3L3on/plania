@@ -9,7 +9,7 @@ import { Link } from "react-router";
 import { api, type Decision, type Marca, type OrgProject, type ParVista, type ProbadorQA, type VivoRead } from "@/lib/api";
 import { copiaControl, ENTER_POLL_MS, openBlank, sendTab } from "@/lib/copia-vivo";
 import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
-import { firstVista, isBlind, photoFailNote, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
+import { firstVista, isBlind, isQuietSame, photoFailNote, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Opt, ReadError, You } from "./parts";
@@ -140,7 +140,8 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const imgs = useQuery({ queryKey: ["probador-imagenes", p.slug, d.ref], queryFn: () => api.probadorImagenes(p.slug, d.ref!), enabled: !!d.ref, staleTime: 30_000 });
   const files = imgs.data?.files ?? [];
   const imgUrl = (lado: "antes" | "despues", path: string) => `/api/projects/${encodeURIComponent(p.slug)}/probador/${encodeURIComponent(d.ref!)}/imagen?lado=${lado}&path=${encodeURIComponent(path)}`;
-  const blind = isBlind(r);
+  const blind = isBlind(r, d.cambio);
+  const quiet = isQuietSame(r, d.cambio);
   // PLA-79: a held delivery (missing photos, a red check…) looked acceptable: a white «Aceptar» that did nothing. The
   // hold now leads like a blind sample: «Pedir ajuste» first, the reason said as a reason.
   const held = !!d.hold;
@@ -532,6 +533,11 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
               {blind && (
                 <p className="cor-hold" data-muestra-ciega>
                   {w.blind}
+                </p>
+              )}
+              {quiet && (
+                <p className="cor-text" data-muestra-quieta>
+                  {w.quietSame}
                 </p>
               )}
               <div className="cor-acts">
