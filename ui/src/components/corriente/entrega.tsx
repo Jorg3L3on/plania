@@ -9,7 +9,7 @@ import { Link } from "react-router";
 import { api, type Decision, type Marca, type OrgProject, type ParVista, type ProbadorQA, type VivoRead } from "@/lib/api";
 import { copiaControl, ENTER_POLL_MS, openBlank, sendTab } from "@/lib/copia-vivo";
 import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
-import { firstVista, isBlind, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
+import { firstVista, isBlind, photoFailNote, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Opt, ReadError, You } from "./parts";
@@ -203,6 +203,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const state = r ? stateLine(r) : null;
   // PLA-I82-30 (guided test 4): a photo that did not come out leads the card, with the retake beside it.
   const trouble = photoTrouble(r);
+  const failNote = photoFailNote(r);
   const canRetake = !!d.ref && r?.state?.state !== "tomando";
   const retake = async () => {
     setMore(false);
@@ -416,6 +417,13 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
               <Btn kind="primary" small disabled={retaking} onClick={() => void retake()} data-control="tomar-aqui">
                 {retaking ? w.taking : W.tomar}
               </Btn>
+            )}
+            {failNote.machine && <span className="cor-photo-machine">{failNote.machine}</span>}
+            {failNote.detail && (
+              <details className="cor-photo-detail">
+                <summary data-control="ver-detalle-fotos">{W.verDetalle}</summary>
+                <pre>{failNote.detail}</pre>
+              </details>
             )}
           </div>
         ) : state && r?.muestra && (

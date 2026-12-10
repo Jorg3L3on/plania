@@ -18,7 +18,8 @@ import { supported } from "../lib/system-support.js";
 import { pngDiff, type DiffBox } from "./diff.js";
 import type { Muestra } from "./muestra.js";
 import { caseViews, emptyCases } from "./vacios.js";
-import { measuredWaits } from "./waits.js";
+import { measuredWaits, REVISION_EVENT } from "./waits.js";
+import { qaChecking } from "./machine-turn.js";
 import { apagar, apagarEntrega, cargarDatos, copyCommandEnv, datosDe, encender, encenderEntrega, entregaEnv, entregaRead, hashDatos, pruebaEnv, pruebaInfo, pruebaOf, pruebaRead, BRANCH } from "./prueba.js";
 import { runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec, type ViewPage } from "./run.js";
 import { ENV_FILES, type MaquinasSettings } from "../maquinas/env.js";
@@ -50,6 +51,8 @@ export const PROBADOR_WORDS = defineWords({
     unavailable: (what: string) => `Fotos: ${what}`,
     missing: (why: string) => `Faltan fotos: ${why}`,
     waitLane: "Espera a que terminen las fotos de otra entrega.",
+    // PLA-308
+    waitQa: "Espera a que QA termine sus pruebas en este proyecto.",
     closingLive: "Cierra la copia en vivo de otra entrega que quedó abierta.",
     wrongPage: (why: string) => `No se puede aprobar todavía. ${why}. Hay que corregir la muestra o la pantalla y volver a tomar las fotos.`,
     // PLA-I92-3
@@ -78,6 +81,7 @@ export const PROBADOR_WORDS = defineWords({
     unavailable: (what: string) => `Pictures: ${what}`,
     missing: (why: string) => `Pictures missing: ${why}`,
     waitLane: "Waits for another delivery's pictures to finish.",
+    waitQa: "Waits for QA to finish its tests on this project.",
     closingLive: "Closing another delivery's live copy that was left open.",
     wrongPage: (why: string) => `It cannot be approved yet. ${why}. The preview or the screen needs fixing and the pictures taking again.`,
     notFound: (why: string) => `A view came out as the not-found page: ${why}. The view's path in the preview needs fixing`,
@@ -102,6 +106,13 @@ export type ProbadorState = {
   // PLA-I74-10: a photo landed on another page than its view declares. error says which, in the owner's words, and
   // it holds «Aceptar» back (the card and the server's accept).
   wrong?: boolean;
+  // PLA-308: the last lines the delivery's copy printed before it failed (scrubbed, as Ver detalle shows them).
+  detail?: string | null;
+  // PLA-308: the failure was the machine's (the copy did not start, answer or stay up), not the delivery's: the ticket
+  // stays In review and the sweep tries again once the machine is quiet.
+  machine?: boolean;
+  // PLA-308: the quiet retries taken on this day (UTC), at most MAX_QUIET_RETRIES a day.
+  retries?: { day: string; n: number };
 };
 
 export type ProbadorDeps = {
@@ -117,6 +128,8 @@ export type ProbadorDeps = {
   forHead?: string | null; // PLA-52: the PR head this retake is for (the sweep's)
   retryNavMs?: number; // PLA-I82-2: a retake's wait per page
   exec?: Exec; // PLA-I92-3: a view's path_command
+  qaWaitMs?: number; // PLA-308: the longest a pass waits for QA's checks on the project
+  qaBusy?: (slug: string) => boolean; // PLA-308: tests
 };
 
 // PLA-I82-2: how long a page may take on the retake after a timeout (Chrome's usual wait is 30 s).
@@ -127,6 +140,12 @@ export const timedOut = (error: string | null | undefined): boolean =>
   !!error && !crashed(error) && /no answer after \d+ s|no responde en |does not answer at /.test(error);
 
 const WAIT_MS = 240_000;
+// PLA-308: a QA lane's list runs up to its steps' limits (a full test run took 25 minutes on a loaded machine).
+const QA_WAIT_MS = 30 * 60_000;
+// PLA-308: a pass the machine broke is tried again on its own after this long, while nothing else loads the project,
+// up to MAX_QUIET_RETRIES times a day.
+export const QUIET_RETRY_MS = 30 * 60_000;
+export const MAX_QUIET_RETRIES = 3;
 // PLA-I87-11: the copy's own install limit (src/captures/prueba.ts), waited on top while the copy is still starting.
 const INSTALL_MS = 600_000;
 const POLL_MS = 1_000;
@@ -172,7 +191,9 @@ async function passEvent(db: Db, t: Pick<Task, "id" | "key" | "projectId">, type
 }
 
 async function setState(db: Db, t: Task, s: Omit<ProbadorState, "at">): Promise<ProbadorState> {
-  const state = { ...s, at: new Date().toISOString() };
+  // PLA-308: the day's quiet retries outlive every state of the pass, so the cap holds.
+  const retries = s.retries ?? t.probador?.retries;
+  const state = { ...s, ...(retries ? { retries } : {}), at: new Date().toISOString() };
   await db.update(tasks).set({ probador: state }).where(eq(tasks.id, t.id));
   return state;
 }
@@ -206,7 +227,7 @@ export async function probar(db: Db, slug: string, key: string, deps: ProbadorDe
     console.log(`[probador] ${id} failed: ${short(e)}`);
     const got = await load(db, slug, key).catch(() => null);
     if (!got) return null;
-    return failed(db, got.p, got.t, got.t.probador?.attempts ?? 0, say(PROBADOR_WORDS).planiaFailed(short(e)), { ...deps, returnToTaller: false }).catch((e2) => {
+    return failed(db, got.p, got.t, got.t.probador?.attempts ?? 0, say(PROBADOR_WORDS).planiaFailed(short(e)), { ...deps, returnToTaller: false }, false, undefined, true).catch((e2) => {
       console.log(`[probador] ${id} could not record the failure: ${short(e2)}`);
       return null;
     });
@@ -229,6 +250,16 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   if (!branch) return setState(db, t, { state: "lista", attempts, error: say(PROBADOR_WORDS).noBranch, commit: null });
   await setState(db, t, { state: "tomando", attempts, error: null, commit: t.probador?.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null, waiting: null });
   await passEvent(db, t, "probador.started", { attempts });
+  // PLA-308: never start the copies while a QA lane of this project runs its checks: both loaded the machine at once
+  // and the delivery's copy never answered. Waits up to QA_WAIT_MS, saying so on the card, then goes on.
+  const qaBusy = deps.qaBusy ?? qaChecking;
+  if (qaBusy(slug)) {
+    const tomando = { state: "tomando" as const, attempts, error: null, commit: t.probador?.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null };
+    await setState(db, t, { ...tomando, waiting: say(PROBADOR_WORDS).waitQa });
+    const until = Date.now() + (deps.qaWaitMs ?? QA_WAIT_MS);
+    while (qaBusy(slug) && Date.now() < until) await sleep(deps.pollMs ?? POLL_MS);
+    await setState(db, t, { ...tomando, waiting: null });
+  }
   // PLA-110 (guided test PLA-86, F-40): passes took 10–20 minutes and the log could not say where. Each phase's
   // seconds go to the server log at the end, so a slow pass shows its own breakdown.
   const clock = Date.now();
@@ -290,7 +321,9 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   mark("copias");
   // PLA-I87-12: a copy that never answered with no error of its own is Plania's (the machine was slow), not the
   // delivery's: the pass is retaken, the ticket stays In review.
-  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps, false, lap, !e?.error);
+  // PLA-308: so is a copy that failed at the machine's level (closed while starting, never answered, no free port):
+  // the ticket stays In review and the copy's last lines go on the event and the card.
+  if (!e || e.phase !== "live" || !e.port) return failed(db, p, t, attempts, e?.error ?? say(PROBADOR_WORDS).late, deps, false, lap, !e?.error || e.machine === true, e?.detail ?? null);
 
   // PLA-I74-10: the empty-state cases, before any row is loaded: what the app's migrations and defaults leave.
   let vacios: CaptureSummary | null = null;
@@ -488,14 +521,18 @@ export function antesBlind(antes: CaptureSummary | null, antesError: string | nu
 
 // ours (PLA-I87-12): the failure is Plania's or the machine's (its copy did not start, or never answered): the pass is
 // retaken by the sweep and the ticket is never sent back to Taller, which would rebuild a delivery that was fine.
-async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[], ours = false): Promise<ProbadorState> {
+async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[], ours = false, detail: string | null = null): Promise<ProbadorState> {
   const n = attempts + 1;
-  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}) });
+  // PLA-308: the copy's last lines and whose failure it was, kept on the event: before, only memory had them and a
+  // copy that closed while starting could not be explained afterwards.
+  const tail = detail?.trim() ? detail.slice(-4000) : null;
+  const extra = { ...(tail ? { detail: tail } : {}), ...(ours ? { machine: true } : {}) };
+  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}), ...extra });
   if (n >= MAX_ATTEMPTS) {
     // Second failure: the owner sees the card with what there is and why the rest is missing.
-    return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}) });
+    return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}), ...extra });
   }
-  const state = await setState(db, t, { state: "fallo", attempts: n, error, commit: null });
+  const state = await setState(db, t, { state: "fallo", attempts: n, error, commit: null, ...extra });
   if (!ours && deps.returnToTaller !== false && !(await returnToTaller(db, p, t, error))) {
     // PLA-52: it could not go back to Taller: the owner sees the card with the reason, never a hidden delivery.
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}) });
@@ -562,7 +599,30 @@ export async function waitForProbador(): Promise<void> {
 }
 
 export type ProbadorSweep = { restarted: number; opened: number };
-export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps & { orphanMs?: number; settleMs?: number; force?: boolean } = {}): Promise<ProbadorSweep> {
+/** PLA-308: a card left without pictures (lista, no commit) by a failure of the machine's, QUIET_RETRY_MS after it,
+ * while the day's retries are under MAX_QUIET_RETRIES. */
+export function quietRetryDue(s: ProbadorState, now: Date, quietMs = QUIET_RETRY_MS): boolean {
+  if (s.state !== "lista" || s.machine !== true || s.commit || s.wrong) return false;
+  if (now.getTime() - Date.parse(s.at) < quietMs) return false;
+  const day = now.toISOString().slice(0, 10);
+  return !(s.retries?.day === day && s.retries.n >= MAX_QUIET_RETRIES);
+}
+
+/** PLA-308: the project's newest check-up (newer than the failure) could not take its photo: the machine is still
+ * broken for pictures, so a retake would fail the same way. */
+async function checkupPhotoFails(db: Db, projectId: string, since: string): Promise<boolean> {
+  const [row] = await db
+    .select({ payload: events.payload, at: events.createdAt })
+    .from(events)
+    .where(and(eq(events.projectId, projectId), eq(events.type, REVISION_EVENT)))
+    .orderBy(desc(events.createdAt), desc(events.id))
+    .limit(1);
+  if (!row || row.at.getTime() < Date.parse(since)) return false;
+  const steps = ((row.payload ?? {}) as { steps?: { id?: string; estado?: string }[] }).steps ?? [];
+  return steps.some((x) => x.id === "foto" && x.estado === "fallo");
+}
+
+export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps & { orphanMs?: number; settleMs?: number; quietMs?: number; force?: boolean } = {}): Promise<ProbadorSweep> {
   const out: ProbadorSweep = { restarted: 0, opened: 0 };
   // Off wherever background work is off (tests, a dev server on the same database), as afterFinish is (warmOn).
   if (!deps.force && (process.env.PLANIA_JOBS === "0" || process.env.PLANIA_WARM_ENTREGA === "0")) return out;
@@ -580,8 +640,19 @@ export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps
     const head = pr?.head ?? null;
     const age = now.getTime() - Date.parse(s?.at ?? (t.statusChangedAt ?? t.createdAt).toISOString());
     const moved = !!head && !!s?.commit && s.state === "lista" && !sameCommit(head, s.commit);
-    const need = !s ? age > (deps.settleMs ?? SETTLE_MS) : s.state === "tomando" ? age > (deps.orphanMs ?? ORPHAN_MS) : s.state === "fallo" ? age > (deps.settleMs ?? SETTLE_MS) : moved;
+    // PLA-308: a card left without pictures because the machine failed is retaken on its own (quietRetry says when).
+    const quiet = !moved && !!s && quietRetryDue(s, now, deps.quietMs ?? QUIET_RETRY_MS);
+    const need = !s ? age > (deps.settleMs ?? SETTLE_MS) : s.state === "tomando" ? age > (deps.orphanMs ?? ORPHAN_MS) : s.state === "fallo" ? age > (deps.settleMs ?? SETTLE_MS) : moved || quiet;
     if (!need || probando(p.slug) || started.has(p.slug)) continue;
+    if (quiet) {
+      // Only while nothing else loads the project, and not while the latest check-up still fails its photo.
+      if ((deps.qaBusy ?? qaChecking)(p.slug) || laneBusy(p.slug) || (await checkupPhotoFails(db, p.id, s!.at))) continue;
+      const day = now.toISOString().slice(0, 10);
+      const n = s!.retries?.day === day ? s!.retries.n : 0;
+      // One try per retake (attempts at the last one): a failure goes straight back to the card, never to Taller.
+      await setState(db, t, { ...s!, attempts: MAX_ATTEMPTS - 1, retries: { day, n: n + 1 } });
+      await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "probador.retry", actor: ctx().actor, payload: { reason: "machine", day, n: n + 1, error: (s!.error ?? "").slice(0, 300) } });
+    }
     if (moved && s!.for_head && sameCommit(s!.for_head, head!)) {
       // Asked once for this head already and the copy still shows another commit: show what there is and say so.
       await setState(db, t, { state: "lista", attempts: s!.attempts, error: say(PROBADOR_WORDS).olderCommit(s!.commit!.slice(0, 7)), commit: head, for_head: head });
@@ -589,8 +660,8 @@ export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps
       continue;
     }
     started.add(p.slug);
-    console.log(`[probador] ${p.slug}/${t.key}: ${!s ? "never started" : s.state === "tomando" ? "left mid-pass by an earlier server" : s.state === "fallo" ? "failed and still In review" : "the PR moved"}; taking the pictures again`);
-    const job: Promise<unknown> = probar(db, p.slug, t.key, { ...deps, forHead: head, returnToTaller: s?.state === "fallo" ? false : deps.returnToTaller })
+    console.log(`[probador] ${p.slug}/${t.key}: ${!s ? "never started" : s.state === "tomando" ? "left mid-pass by an earlier server" : s.state === "fallo" ? "failed and still In review" : quiet ? "the machine failed the last pass" : "the PR moved"}; taking the pictures again`);
+    const job: Promise<unknown> = probar(db, p.slug, t.key, { ...deps, forHead: head, returnToTaller: s?.state === "fallo" || quiet ? false : deps.returnToTaller })
       .catch((e) => console.log(`[probador] ${p.slug}/${t.key} failed: ${short(e)}`))
       .finally(() => sweeping.delete(job));
     sweeping.add(job);

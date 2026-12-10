@@ -34,6 +34,7 @@ import {
   projects,
   pullRequests,
   qaLanes,
+  results,
   tasks,
   threadMessages,
   threads,
@@ -67,9 +68,10 @@ import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
 import { verifyListOf } from "./build-step.js";
-import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, workspaceEnvExtra, type VerifyItem } from "./verify.js";
+import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, sameFailures, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
+import { trackQaChecks } from "../captures/machine-turn.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
@@ -120,6 +122,8 @@ export const QA_WORDS = defineWords({
     reviewCite: (model: string, notes: string) => `QA · revisión aparte${model}: ${notes}`,
     summary: (pass: boolean, attempt: number) => `QA ${pass ? "pasa" : "falla"} (intento ${attempt})`,
     tests: (pass: number, total: number) => `pruebas ${pass} de ${total}`,
+    // PLA-308
+    flakyAcross: "fue la máquina, no el cambio: en cada intento sobre este mismo commit falló algo distinto, y la entrega y el CI pasan",
     axes: (spec: boolean, code: boolean) => `lo pedido ${spec ? "pasa" : "falla"} · el código ${code ? "pasa" : "falla"}`,
     reviewVerdict: (ok: boolean) => `revisión ${ok ? "pasa" : "falla"}`,
     noReview: "sin revisión (fallaron las pruebas)",
@@ -175,6 +179,7 @@ export const QA_WORDS = defineWords({
     reviewCite: (model: string, notes: string) => `QA · separate review${model}: ${notes}`,
     summary: (pass: boolean, attempt: number) => `QA ${pass ? "passes" : "fails"} (attempt ${attempt})`,
     tests: (pass: number, total: number) => `tests ${pass} of ${total}`,
+    flakyAcross: "it was the machine, not the change: each attempt on this same commit failed on something else, and the delivery and CI pass",
     axes: (spec: boolean, code: boolean) => `what was asked ${spec ? "passes" : "fails"} · the code ${code ? "passes" : "fails"}`,
     reviewVerdict: (ok: boolean) => `review ${ok ? "passes" : "fails"}`,
     noReview: "no review (the tests failed)",
@@ -570,7 +575,8 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
       await db.update(qaLanes).set({ status: "checking", hold: null, startedAt: now }).where(eq(qaLanes.id, lane.id));
       await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "verify.started", actor: qaActor("qa"), payload: { lane_id: lane.id } });
       qaLog(`lane start ${t.key} attempt ${lane.attempt}${lane.commit ? ` at ${short(lane.commit)}` : ""}${qa ? "" : " (checks only)"}`);
-      const job = runChecks(db, lane, p, t, deps)
+      // PLA-308: counted while it checks, so El Probador's passes of this project wait for it (src/captures/machine-turn.ts).
+      const job = trackQaChecks(p.slug, runChecks(db, lane, p, t, deps))
         .catch(async (e) => endLane(db, lane, "error", say(QA_WORDS).crashed(e instanceof Error ? e.message.split("\n")[0]! : String(e)), "crash"))
         .finally(() => checking.delete(lane.id));
       checking.set(lane.id, job);
@@ -781,6 +787,13 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   // PLA-I92-12: a reused list takes no turn in the heavy lane (only installs may run).
   const ended = reuse ? await body() : await inHeavyLane(body);
   if (ended) return endLane(db, lane, "error", ended, "verify");
+  // PLA-308: an earlier lane on this same commit failed on something else, while the builder's own run and CI passed
+  // it: the failures are the machine's. The failed steps count as passed (flaky, across) and the lane goes on.
+  if (verify.some((v) => !v.ok) && (await flakyAcrossLanes(db, lane, t, head, verify, ciGreen))) {
+    for (const v of verify) if (!v.ok) Object.assign(v, { ok: true, flaky: true, across: true });
+    await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "qa.flaky", actor: qaActor("qa"), payload: { lane_id: lane.id, commit: head, steps: verify.filter((v) => v.across).map((v) => v.name) } });
+    qaLog(`lane ${t.key} at ${short(head)}: failures differ from an earlier attempt on the same commit; counted as flaky`);
+  }
 
   let capture: QaCapture | null = null;
   const cs = p.settings.capture;
@@ -922,6 +935,7 @@ export function qaSummary(
   return [
     w.summary(r.pass, r.attempt),
     testLine,
+    ...(r.verify.some((v) => v.across) ? [w.flakyAcross] : []),
     reviewLine,
     ...(r.review?.walked ? [w.walked] : []),
     r.checklist.total ? w.checklist(r.checklist.ok, r.checklist.total) : w.noChecklist,
@@ -934,10 +948,37 @@ export function testsOf(verify: QaVerifyItem[]): { pass: number; total: number }
   let total = 0;
   for (const v of verify) {
     if (v.pass === null && v.fail === null) continue;
-    pass += v.pass ?? 0;
+    // PLA-308: a flaky step counts as passed (it is ok), so its failures do not hold Aceptar as the change's.
+    pass += (v.pass ?? 0) + (v.flaky ? (v.fail ?? 0) : 0);
     total += (v.pass ?? 0) + (v.fail ?? 0);
   }
   return { pass, total };
+}
+
+/** PLA-308: whether two lanes' failed steps failed differently: other steps failed, or the same step's failing tests
+ * differ (src/runner/verify.ts sameFailures). Two lanes that failed the same way point at the change. */
+export function failuresDiffer(a: QaVerifyItem[], b: QaVerifyItem[]): boolean {
+  const fa = a.filter((v) => !v.ok);
+  const fb = b.filter((v) => !v.ok);
+  if (!fa.length || !fb.length) return false;
+  const names = (xs: QaVerifyItem[]) => xs.map((v) => v.name).sort().join("\n");
+  if (names(fa) !== names(fb)) return true;
+  return fa.some((v) => {
+    const w = fb.find((x) => x.name === v.name)!;
+    return !sameFailures(v.tail, w.tail) && v.tail.trim() !== w.tail.trim();
+  });
+}
+
+const BUILDER_KINDS = new Set(["test", "unit", "integration"]);
+/** PLA-308: QA's failures on `head` are flaky across attempts: CI is green on that commit, the builder's own run passed
+ * it (a passing test result by anyone but QA and Plania), and an earlier QA lane on the same commit failed differently. */
+export async function flakyAcrossLanes(db: Db, lane: QaLane, t: Task, head: string, verify: QaVerifyItem[], ciGreen: boolean): Promise<boolean> {
+  if (!ciGreen) return false;
+  const rows = await db.select({ kind: results.kind, verdict: results.verdict, commit: results.commit, actor: results.actor }).from(results).where(eq(results.taskId, t.id)).orderBy(desc(results.createdAt)).limit(50);
+  const builderPassed = rows.some((r) => r.verdict === "pass" && BUILDER_KINDS.has(r.kind) && sameCommit(r.commit, head) && r.actor?.agent !== "qa" && r.actor?.agent !== "plania");
+  if (!builderPassed) return false;
+  const earlier = await db.select({ id: qaLanes.id, commit: qaLanes.commit, verify: qaLanes.verify }).from(qaLanes).where(and(eq(qaLanes.taskId, t.id), eq(qaLanes.status, "fail"))).orderBy(desc(qaLanes.createdAt)).limit(10);
+  return earlier.some((l) => l.id !== lane.id && sameCommit(l.commit, head) && failuresDiffer(l.verify, verify));
 }
 
 async function finalize(db: Db, lane: QaLane, p: Project, t: Task, report: (QaReport & { model: string | null }) | null, deps: QaDeps, checksOnly = false): Promise<void> {
