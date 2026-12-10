@@ -265,6 +265,9 @@ test("PLA-108: a PR that conflicts with sandbox is not merged; the delivery goes
   assert.equal((await raw.query(`select status from tasks where key = $1`, [t.key])).rows[0].status, "Ready");
   const noteRow = (await raw.query(`select payload->>'text' as text, actor->>'agent' as agent from events where type = 'note' and task_key = $1 order by id desc limit 1`, [t.key])).rows[0];
   assert.match(noteRow.text as string, /choca con la rama de trabajo/);
+  // PLA-316: the note is tagged, so the next run's prompt carries it.
+  const kind = (await raw.query(`select payload->>'kind' as kind from events where type = 'note' and task_key = $1 order by id desc limit 1`, [t.key])).rows[0].kind;
+  assert.equal(kind, "merge_conflict");
   // PLA-I82-27 (guided test 4): Plania wrote the note and the move, not the owner.
   assert.equal(noteRow.agent, "plania");
   const moved = (await raw.query(`select actor->>'agent' as agent from events where task_key = $1 and type = 'task.status' order by id desc limit 1`, [t.key])).rows[0];

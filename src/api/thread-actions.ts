@@ -199,7 +199,7 @@ async function conflictBack(db: Db, msg: ThreadMessage | null, t: Task, number: 
   const project = await projectOf(db, t);
   const base = startBranchOf(project.settings);
   const ctx = { actor: SYSTEM_ACTOR, system: true, tool: "plania.merge_conflict" };
-  await setTask(db, { project: project.slug, key: t.key, status: "Ready", version: t.version, note: w().conflictNote(number) } as never, ctx);
+  await setTask(db, { project: project.slug, key: t.key, status: "Ready", version: t.version, note: w().conflictNote(number), note_kind: CONFLICT_NOTE_KIND } as never, ctx);
   if (msg) await record(db, msg, { action: "cambios", at: new Date().toISOString(), result: { ticket: t.key, status: ST.ready, text: w().conflict, by: "plania", conflict: true, pr: url } });
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);
@@ -209,6 +209,9 @@ async function conflictBack(db: Db, msg: ThreadMessage | null, t: Task, number: 
 }
 
 /** PLA-313: how long GitHub may answer mergeable UNKNOWN after a merge before a sibling is left for its own accept. */
+/** PLA-316: the kind on the note conflictBack writes, read by the runner (src/runner/runner.ts conflictBackOf). */
+export const CONFLICT_NOTE_KIND = "merge_conflict";
+
 export const siblingCheck = { waitMs: 5_000, tries: 6 };
 
 // PLA-313 (seen on a customer project, 2026-12-10): three steps of one initiative waited on the owner with their photos
