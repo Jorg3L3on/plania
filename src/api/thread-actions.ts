@@ -216,7 +216,7 @@ export const siblingCheck = { waitMs: 5_000, tries: 6 };
 // sent back then. After a merge, every other delivery still In review on a PR into the same base is checked; one that
 // now conflicts goes back to its Taller the way Aceptar would send it, before the owner spends a look on it.
 export async function bounceConflicting(db: Db, project: typeof projects.$inferSelect, base: string, mergedTaskId: string): Promise<string[]> {
-  const open = await db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.status, "In review")));
+  const open = await db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.status, ST.inReview)));
   const back: string[] = [];
   for (const t of open) {
     if (t.id === mergedTaskId || !t.prUrl || !CODE.has(t.workType ?? "code")) continue;
@@ -235,7 +235,7 @@ export async function bounceConflicting(db: Db, project: typeof projects.$inferS
     if (mergeable !== "CONFLICTING") continue;
     // Re-read: the ticket may have moved while GitHub was asked.
     const [now] = await db.select().from(tasks).where(eq(tasks.id, t.id)).limit(1);
-    if (!now || now.status !== "In review") continue;
+    if (!now || now.status !== ST.inReview) continue;
     const [msg] = await db
       .select()
       .from(threadMessages)
