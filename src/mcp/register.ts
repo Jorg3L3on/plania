@@ -370,7 +370,10 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: never) => {
       const tool = register(name, config as never, cb);
       const isRead = !!config.annotations?.readOnlyHint;
-      if ((!isRead && !canWrite) || (OPS_TOOLS.has(name) && !canOps)) tool.remove();
+      // PLA-306: reserve_sequence stays for a write token without ops (a build run's), limited inside the tool to a
+      // migration number for a ticket the caller holds, since finish refuses a migration nobody reserved.
+      const opsGated = OPS_TOOLS.has(name) && !canOps && !(name === "reserve_sequence" && canWrite);
+      if ((!isRead && !canWrite) || opsGated) tool.remove();
       return tool;
     }) as typeof server.registerTool;
   }
@@ -907,6 +910,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "value takes a specific number: SEQUENCE_TAKEN if another ticket holds it, unless that ticket is Won't do. at_least skips ahead.",
         "width (digits, default 4) is fixed by the first reservation of a name. get_project lists every reservation.",
         "'migration' never hands out a number at or below the highest migration file already in the project's repo.",
+        "Without the ops scope (a build run's token) only name 'migration' is allowed, for a ticket whose live claim is yours: RESERVE_NOT_ALLOWED otherwise.",
       ].join(" "),
       inputSchema: {
         project,
@@ -921,7 +925,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       },
       annotations: write,
     },
-    writeHandler("reserve_sequence", (input, ctx) => reserveSequence(db, input, ctx)),
+    writeHandler("reserve_sequence", (input, ctx) => reserveSequence(db, input, ctx, { ownClaimOnly: !canOps })),
   );
 
   // PLA-212: the server opens a build's PR, so the agent's own gh (refused at times by its permission classifier) is not needed.
