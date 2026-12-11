@@ -962,6 +962,27 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
     assert.equal(t.probador.retries.n, 1);
     assert.equal(t.status, "In review");
   });
+  test("PLA-324: a quiet retake whose sample shows nothing goes back to Taller once, naming the views", async () => {
+    const key = await delivery("Reintento con muestra en blanco");
+    await raw.query(`update tasks set probador = $1::jsonb where key = $2`, [JSON.stringify({ state: "lista", attempts: 2, error: "La copia de la entrega se cerró al arrancar (código 0)", commit: null, at: minutesAgo(40) }), key]);
+    upPorts.add(3000);
+    upPorts.add(3001);
+    sameAll = true;
+    try {
+      assert.equal((await probador.sweepProbador(db, new Date(), { force: true, capture: fakeCapture as any, pollMs: 5, waitMs: 3000, qaBusy: () => false })).restarted, 1);
+      await probador.waitForProbador();
+    } finally {
+      sameAll = false;
+    }
+    const t = await taskRow(key);
+    assert.equal(t.status, "Ready", "back to Taller, not in by itself");
+    assert.equal(t.probador.state, "fallo");
+    assert.equal(t.probador.blanks, 1);
+    assert.notEqual(t.probador.sin_foto, true);
+    assert.match(t.probador.error, /^todas las vistas salieron iguales que antes/);
+    const ev = (await passEvents(key)).map((e) => e.type);
+    assert.ok(ev.includes("probador.retry") && ev.includes("probador.returned"), ev.join(","));
+  });
 });
 
 describe("PLA-309: Plania's own copies are put back, not refused", () => {

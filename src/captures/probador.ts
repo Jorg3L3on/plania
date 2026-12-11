@@ -134,6 +134,9 @@ export type ProbadorDeps = {
   installMs?: number; // PLA-I87-11: the extra wait for a copy still starting (its install limit)
   pollMs?: number;
   returnToTaller?: boolean; // false: tests that only look at the state
+  // PLA-324: whether a first blank sample goes back to Taller. Unset, it follows returnToTaller. A quiet retake sets
+  // returnToTaller false (the machine's failures never bounce) but a sample that shows nothing is the builder's.
+  blankToTaller?: boolean;
   forHead?: string | null; // PLA-52: the PR head this retake is for (the sweep's)
   retryNavMs?: number; // PLA-I82-2: a retake's wait per page
   exec?: Exec; // PLA-I92-3: a view's path_command
@@ -464,7 +467,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
       const why = say(PROBADOR_WORDS).allSame(r.vistas.map((v) => v.label));
       const forHead = deps.forHead ?? t.probador?.for_head ?? null;
       await passEvent(db, t, "probador.pass", { ok: false, blank: blanks, error: why.slice(0, 300), phases: lap });
-      if (blanks === 1 && deps.returnToTaller !== false) {
+      if (blanks === 1 && (deps.blankToTaller ?? deps.returnToTaller) !== false) {
         const st = await setState(db, t, { state: "fallo", attempts, error: why, commit: e.commit ?? null, for_head: forHead, blanks, machine: false });
         if (await returnToTaller(db, p, t, why)) return st;
       }
@@ -703,7 +706,7 @@ export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps
     }
     started.add(p.slug);
     console.log(`[probador] ${p.slug}/${t.key}: ${!s ? "never started" : s.state === "tomando" ? "left mid-pass by an earlier server" : s.state === "fallo" ? "failed and still In review" : quiet ? "the machine failed the last pass" : "the PR moved"}; taking the pictures again`);
-    const job: Promise<unknown> = probar(db, p.slug, t.key, { ...deps, forHead: head, returnToTaller: s?.state === "fallo" || quiet ? false : deps.returnToTaller })
+    const job: Promise<unknown> = probar(db, p.slug, t.key, { ...deps, forHead: head, returnToTaller: s?.state === "fallo" || quiet ? false : deps.returnToTaller, ...(quiet ? { blankToTaller: deps.returnToTaller !== false } : {}) })
       .catch((e) => console.log(`[probador] ${p.slug}/${t.key} failed: ${short(e)}`))
       .finally(() => sweeping.delete(job));
     sweeping.add(job);
