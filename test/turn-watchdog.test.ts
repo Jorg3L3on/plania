@@ -236,6 +236,36 @@ test("a step a run handed back with a reason is not «nobody took it»: no secon
   assert.doesNotMatch(q[0].question, /MIC-|[A-Z]{2,}-\d/, "no ticket key in the owner's words");
 });
 
+// PLA-321: the watchdog's question quotes the step's title. A title naming a tool made ask refuse it as technical every
+// minute (one operator card got ~4,400 identical notes), and the stuck step never reached the owner.
+test("PLA-321: a step whose title names a tool still reaches the owner; a refused question is not asked again every tick", async () => {
+  const key = await ticket("Correr npm run format:check en la tienda");
+  await handedBack(key, { cite: "No pude terminar." });
+  const t0 = new Date();
+  await sweepTurns(db, t0, ON);
+  await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
+  const s = await sweepTurns(db, new Date(t0.getTime() + 6 * MIN), ON);
+  assert.equal(s.cards, 1, "the owner gets the card");
+  const q = (await raw.query(`select q.id, q.question from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows;
+  assert.equal(q.length, 1);
+  assert.match(q[0].question, /npm run format:check/);
+  // The owner answers; the step goes back to Ready and the card's window is over. Each time the same question comes up
+  // again it is refused (already answered): asked once, then left alone on the next ticks.
+  const answerAll = async () => {
+    await raw.query(`update questions set answer = 'Ya', answered_at = now(), answered_by = '{"agent":"owner","session_id":"web","machine":"screen"}'::jsonb where answered_at is null and task_id = (select id from tasks where key = $1)`, [key]);
+    await raw.query(`delete from events where type = 'turn.unhealed' and task_key = $1`, [key]);
+    await raw.query(`update tasks set status = 'Ready' where key = $1`, [key]);
+  };
+  await answerAll();
+  await sweepTurns(db, new Date(t0.getTime() + 7 * MIN), ON); // the step's reason is new: its own question
+  await answerAll();
+  for (const m of [10, 11, 12]) await sweepTurns(db, new Date(t0.getTime() + m * MIN), ON);
+  const refused = (await raw.query(`select payload from events where type = 'turn.refused' and task_key = $1`, [key])).rows;
+  assert.equal(refused.length, 1, "asked once, then not again on the next ticks");
+  assert.equal(refused[0].payload.error, "QUESTION_ALREADY_ANSWERED");
+  assert.equal((await raw.query(`select count(*)::int as n from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows[0].n, 2, "no new question");
+});
+
 test("only the run's own move and its own result count: a later move by someone else is woken as before (PLA-188)", async () => {
   // A warn written by another session is not what this run said; the runner's summary is not either.
   const other = await ticket("Con un aviso ajeno");

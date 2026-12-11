@@ -290,6 +290,7 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "branch.deleted",
   "turn.healed",
   "turn.unhealed",
+  "turn.refused",
   "assign.limpieza",
   "agent.motor",
   "agent.parallel",

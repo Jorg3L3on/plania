@@ -15,7 +15,7 @@
 // (a server that has read the plan at least once), the step waiting for its run is nobody's fault: no card. A card moves the step to Needs owner, which kept it from
 // running after the hold ended (the guided test's request stopped twice that way). turn.healed says why, with the
 // time the hold ends when known; the company banner already shows the hold.
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, events, projects, tasks, type Project } from "../db/schema.js";
 import { projectEtapas } from "../api/etapa.js";
@@ -167,7 +167,7 @@ async function healOrCard(
   planHolds?: { until: string | null } | null,
   loopCares?: (projectId: string, key: string) => Promise<boolean>,
 ): Promise<"healed" | "card" | "waiting" | "merged" | null> {
-  const [t] = await db.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
+  const [t] = await db.select({ id: tasks.id, key: tasks.key, changed: tasks.updatedAt }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
   if (!t) return null;
   const since = new Date(now.getTime() - HEAL_WINDOW_MS);
   const healed = await lastOf(db, t.id, "turn.healed", since);
@@ -239,7 +239,21 @@ async function healOrCard(
     const why = turn.why === "overdue" && status === ST.merged && !(await readDeployTruth(db, p.id)) && !(await releasesByBranch(db, p)) ? "deploy_unseen" : turn.why;
     const said = turn.detail ? clip(turn.detail) : null;
     const question = turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
-    await ask(db, { project: p.slug, key, question, human_only: true, urgency: "soon" }, { actor: SYSTEM_ACTOR, tool: "turn.watchdog" });
+    // PLA-321: a question ask refused before, on a step that has not changed since, is not asked again every tick.
+    const [refused] = await db
+      .select({ payload: events.payload, at: events.createdAt })
+      .from(events)
+      .where(and(eq(events.taskId, t.id), eq(events.type, "turn.refused")))
+      .orderBy(desc(events.id))
+      .limit(1);
+    if (refused && (refused.payload as { question?: unknown }).question === question && (!t.changed || refused.at >= t.changed)) return null;
+    try {
+      await ask(db, { project: p.slug, key, question, human_only: true, urgency: "soon" }, { actor: SYSTEM_ACTOR, system: true, tool: "turn.watchdog" }, { ownWords: true });
+    } catch (e) {
+      if (!(e instanceof ToolError)) throw e;
+      await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "turn.refused", actor: SYSTEM_ACTOR, payload: { question, error: e.code } });
+      return null;
+    }
   } catch (e) {
     if (!(e instanceof ToolError)) throw e;
     return null;
