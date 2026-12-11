@@ -31,7 +31,7 @@ an older one.
 | `loadLoopState(db, now)` | `src/runner/loop/state.ts` | The snapshot `desired` reads, from Postgres: one read-only repeatable-read transaction, a fixed number of queries (about 15) whatever the plan's size, each bounded by status, a 14-day window or a set of ids |
 | `loopPass(db, now)` | `src/runner/loop/act.ts` | One pass in `on`: read, compute, queue every missing want (below) |
 | `shadowPass(db, now)` | `src/runner/loop/shadow.ts` | One pass in shadow: read, compute, record each new difference as `loop.diff` |
-| The simulation | `src/runner/loop/sim.ts`, `test/loop-sim.test.ts` | Seeded histories over an in-memory model: random writes, lost wakes, crashes |
+| The simulation | `src/runner/loop/sim.ts`, `test/loop-sim-pr.test.ts`, `test/loop-sim.test.ts` | Seeded histories over an in-memory world, played with production's `planPass` and admission core: random writes, lost nudges, crashes |
 
 A want is **met** by any active run (queued, starting, running) on its slot, whoever queued it. It is **answered** once
 a run of that agent on that work, queued at or after the want's time, ended having had its turn: `ok`, `skipped`, or a
@@ -161,22 +161,39 @@ and comes back; a restart records the ones still there once more. At most 50 row
 ## The simulation
 
 `runHistory(seed)` plays one history: two projects (a PO and a Taller each), a company Asistente, a few tickets, some
-chained, then 120 random steps. Each step is one atomic write: the owner's (move to Ready, answer, accept, send back,
-CI red, park a handed-back step, a level, a pause or resume, a message), Plania's automatic accept, admission (one live
-writer per workspace), an agent run's (claim, deliver, ask, hand back, hand to Taller, fail), or a fault:
+chained, then 120 random steps, `STEP_MS` (15 s) apart. Each step is one atomic write: the owner's (move to Ready, a
+request of his own, answer, accept, send back, CI red, park a handed-back step, a level, a pause or resume, a message),
+Plania's automatic accept, admission, an agent run's (claim, deliver, ask, hand back, hand to Taller, fail), or a fault:
 
-- a **lost wake**: the write lands, its wake does not (one write in five);
+- a **lost nudge**: the write lands, the loop pass it asks for does not (one write in five);
 - a **crash in the middle of a write**: the write is worked out and never commits, then the process dies;
-- a **crash between a run's end and its wake** (`finishRun` and `wakePoIfWaiting` are two writes): the end lands, the
-  wake does not;
+- a **crash between a run's end and its pass** (`finishRun` and its nudge): the end lands, the pass does not;
 - a **process crash**: live runs end `fail` with stop reason `crash`; nothing in memory survives the restart.
 
-The simulation keeps Plania 1's wake table as a model (it queues as `events.ts` did) to show what the loop closes; the loop ticks now and then. In `on` the loop queues what is missing and
-ends queued runs nobody wants (stop reason `not_wanted`, which answers no want). Then the faults and the owner stop and
-the history must converge within 200 rounds: no live run, nothing queued outside a paused project, `diff` empty, every
-open step someone's turn. In `shadow` every tick must leave the world unchanged. In `off` (no loop) the same faults leave
-steps nobody's: the test shows the checks catch them. The time is the step number; one seed always plays the same
-history. `test/loop-sim.test.ts` runs 1,000 seeds in `on` and 1,000 in `shadow`, in about three seconds.
+PLA-I98-9: the simulation plays **production's decisions**, not copies. A pass queues what `planPass` (`model.ts`, the
+function `loopPass` runs) says, with its trigger and `not_before`; a pass runs after a nudging write, after a run ends,
+at admission and on the timer, as in production. Admission is `admission.ts`'s pure core, the pieces `admit` in
+`runner.ts` runs: `admissionOrder` (not before `not_before`; questions, then the owner's own requests, then priority,
+then age; round-robin over projects), `ceilingFull`, `capHold`, `countersFrom` and `bump`, `lockKeysOf`, and
+preflight's verdict (`agentHold`: a paused project's run ends skipped). A pause stops the project's live runs as
+`setProjectPaused` does. Its own oldest-first admission and its model of Plania 1's wake table are gone: they ignored
+the owner trigger and `not_before`, which is how the PLA-I92-5 resume bug got past it.
+
+Beside the invariants, admission is checked against PLA-I92-5's rule (`owner_first`): a resume's leftover never starts
+within `RESUME_GRACE_MS` of the resume, nor ahead of the owner's own request in its project. In `on` the faults and the
+owner then stop and the history must converge within 200 rounds: no live or queued run, nothing left for a pass to
+queue, every open step someone's turn (a slot that crashed out, `CRASH_RETRIES`, is the owner's card, as the turn
+watchdog gives it). In `shadow` every pass must leave the world unchanged. In `off` (no loop) the same faults leave
+steps nobody's: the test shows the checks catch them. One seed always plays the same history.
+
+| File | Seeds | When |
+|---|---|---|
+| `test/loop-sim-pr.test.ts` | 200 in `on`, about one second | every pull request (`test/critical.txt`) |
+| `test/loop-sim.test.ts` | 1,000 in `on` and 1,000 in `shadow`, about five seconds | the full suite |
+
+`PLANIA_SIM_SEEDS=<n>` plays seeds 1..n instead (`PLANIA_SIM_SEEDS=1000` on the PR file is the full run);
+`PLANIA_SIM_SEED=<n>` replays one seed. A failure lists the seeds that failed, their first violations and the command
+that replays each.
 
 ## Every wake rule and the state condition that replaces it
 
