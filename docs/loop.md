@@ -77,7 +77,11 @@ Per missing want, one transaction under `writeTx`'s global advisory lock (`WRITE
 1. the ticket is read again, and the want dropped if a write since the read already met it;
 2. **`held-by-ended-run`** releases the hold an ended run left (In progress → Ready, `claim.released` by
    `{agent: "plania", session_id: "loop"}`), as the watchdog's heal did (PLA-167), so the woken run can claim it;
-3. **`po-scoped-code`** hands the ticket to Taller (`task.assigned`), as PLA-211's rule did;
+3. **`po-scoped-code`** hands the ticket to Taller (`task.assigned`), as PLA-211's rule did. A step the PO's run
+   still holds, or left waiting on the owner, is handed over when the run ends instead (PLA-334,
+   `handPoCodeToTaller`): typed code with a scope and Done when, or with changed files in its copy (then with the
+   copy's branch). A product owner's work run cannot edit the app's files, commit, push or open a PR (deny group
+   `producto`);
 4. `enqueueWake` queues the run, trigger `event`, its reason from `reasonOf` (the switches and the one active run per
    slot are checked there);
 5. the `run.wanted` domain event;

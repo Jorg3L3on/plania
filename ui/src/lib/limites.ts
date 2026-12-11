@@ -54,6 +54,12 @@ export const LIMITS_WORDS = defineWords({
         lead: "Cuando le preguntas algo a un proyecto, el agente lee la carpeta del proyecto mismo, así que tampoco cambia archivos ni corre las herramientas de la app. Solo contesta.",
         extra: "Además de todo lo anterior y de lo de quien revisa, cuando contesta una pregunta tuya.",
       },
+      // PLA-334
+      producto: {
+        title: "El PO planea, no escribe código",
+        lead: "El PO de un proyecto convierte lo que pides en tareas y planes. No cambia los archivos de la app, no guarda ni sube cambios y no abre propuestas de cambio: cuando algo necesita código, se lo pasa a Taller.",
+        extra: "Además de todo lo anterior, cuando trabaja el PO de un proyecto.",
+      },
       probar: {
         title: "Una prueba de una habilidad no entrega nada",
         lead: "Cuando pruebas una habilidad en una entrega pasada, el agente trabaja en una copia aparte que se borra al terminar. No toca el plan, no guarda ni sube cambios y no toca la rama ni la propuesta de esa entrega.",
@@ -225,6 +231,11 @@ export const LIMITS_WORDS = defineWords({
         title: "Whoever answers your questions only reads",
         lead: "When you ask a project something, the agent reads the project's own folder, so it does not change files or run the app's tools either. It only answers.",
         extra: "On top of all the above and the reviewer's limits, when it answers a question of yours.",
+      },
+      producto: {
+        title: "The PO plans, it does not write code",
+        lead: "A project's PO turns what you ask into tickets and plans. It does not change the app's files, save or push changes or open change proposals: when something needs code, it hands it to Taller.",
+        extra: "On top of all the above, when a project's PO works.",
       },
       probar: {
         title: "A skill trial delivers nothing",

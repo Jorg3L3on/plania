@@ -11,7 +11,7 @@
 /** The branch names no run may move or aim at. The runner's base check (worktree.ts) uses the same list. */
 export const PROTECTED_BRANCHES = ["main", "master", "production", "prod"] as const;
 
-export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "personal-folders" | "qa" | "preguntar" | "probar" | "borrador" | "sealed" | "plania-self";
+export type DenyGroupId = "protected-branches" | "force-push" | "pull-requests" | "production" | "plania-writes" | "personal-folders" | "qa" | "preguntar" | "producto" | "probar" | "borrador" | "sealed" | "plania-self";
 
 export type DenyRule = {
   /** The rule as Claude Code reads it: Bash(<glob>), Read(<path glob>), Edit(<path glob>) or a tool name. */
@@ -291,6 +291,37 @@ export const DENY_GROUPS: readonly DenyGroup[] = [
       tool("mcp__plania__post_finding", "plan-writes"),
     ],
   },
+  // PLA-334: a product owner's work run plans and never writes the app's code (kit/roles/product-owner.md). It said so
+  // in a sentence only: a run edited a component in its copy, could not commit or open a PR, and the change was
+  // stranded. Its work runs get the question runs' wall on files and git, and keep the plan writes it needs.
+  {
+    id: "producto",
+    rules: [
+      tool("Edit", "edit-files"),
+      tool("Write", "edit-files"),
+      tool("MultiEdit", "edit-files"),
+      tool("NotebookEdit", "edit-files"),
+      bash("rm*", "change-files-shell", "rm -rf src"),
+      bash("mv*", "change-files-shell", "mv a b"),
+      bash("cp*", "change-files-shell", "cp a b"),
+      bash("sed -i*", "change-files-shell", "sed -i s/a/b/ f"),
+      bash("tee*", "change-files-shell", "tee f"),
+      bash("git add*", "commit", "git add -A"),
+      bash("git commit*", "commit", "git commit -m x"),
+      bash("git -C * commit*", "commit", "git -C /w commit -m x"),
+      bash("git push*", "push", "git push origin jl/x"),
+      bash("git -C * push*", "push", "git -C /w push origin jl/x"),
+      bash("git checkout*", "move-branch", "git checkout jl/x"),
+      bash("git switch*", "move-branch", "git switch jl/x"),
+      bash("git reset*", "move-branch", "git reset --hard HEAD~1"),
+      bash("git stash*", "move-branch", "git stash"),
+      bash("git restore*", "move-branch", "git restore ."),
+      bash("gh pr create*", "change-pr", "gh pr create --title x"),
+      bash("gh pr edit*", "change-pr", "gh pr edit 12 --title x"),
+      tool("mcp__plania__open_pr", "change-pr"),
+      tool("mcp__plania__finish", "take-ticket"),
+    ],
+  },
   // PLA-I67-6: a skill trial («Probar») re-runs a past delivery in a throwaway copy. It may edit that copy, but it
   // reaches no Plania tool (its MCP config is empty too), and it never commits, pushes, moves a branch or touches a PR,
   // so the delivery's branch, ticket and PR stay as they were.
@@ -354,6 +385,9 @@ export const QA_DENY_RULES: readonly string[] = rulesOf("qa");
 
 /** A Preguntar run, on top of DENY_RULES: QA's rules and its own. */
 export const CONSULTA_DENY_RULES: readonly string[] = rulesOf("qa", "preguntar");
+
+/** PLA-334: a product owner's work run, on top of DENY_RULES. */
+export const PO_DENY_RULES: readonly string[] = rulesOf("producto");
 
 /** PLA-I67-6: a skill trial, on top of DENY_RULES. */
 export const TRIAL_DENY_RULES: readonly string[] = rulesOf("probar");

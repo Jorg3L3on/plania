@@ -24,6 +24,7 @@ import { ActivityTracker, setRunActivity } from "./activity.js";
 import {
   agentRuns,
   agentSessions,
+  checks,
   agents,
   docs,
   events,
@@ -47,7 +48,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, recordEvent, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, DENY_RULES, PO_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
@@ -100,7 +101,7 @@ import {
   type HeldCode,
   type MachineFacts,
 } from "./admission.js";
-import { areasOverlap, claim, setTask } from "../mcp/writes.js";
+import { areasOverlap, setTask } from "../mcp/writes.js";
 import { isShared, sharedAreasOf } from "./touched.js";
 import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
@@ -163,6 +164,7 @@ import { personalize } from "../owner.js";
 import { languageLine } from "./owner-language.js";
 import { storedRunnerToken } from "../install-state.js";
 import { defineWords, say } from "../words.js";
+import { PO_ENTREGA } from "../../ui/src/lib/po-entrega-words.js";
 import { ST } from "../state/status.js";
 import { PLAN_UNREACHABLE } from "./loop/model.js";
 
@@ -1794,7 +1796,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       : undefined;
   // PLA-I2-9: a run of Plania itself also may not reach the live database or apply a migration.
   const self = isSelfProject(repoPathOf(project.slug, project.settings, env), deps.serverRoot ?? serverRoot());
-  const laneRules = sketch ? [...SKETCH_DENY_RULES, ...sketchRunRules(repoPathOf(project.slug, project.settings, env))] : consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : [];
+  // PLA-334: a product owner's work run may plan but not write the app's files, commit, push or open a PR.
+  const laneRules = sketch ? [...SKETCH_DENY_RULES, ...sketchRunRules(repoPathOf(project.slug, project.settings, env))] : consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : role === "product-owner" ? PO_DENY_RULES : [];
   const connDeny = conn?.deny ?? [];
   // PLA-I83-7: a sealed run also carries the live-database group and the Mac wall (sandbox block + path deny rules).
   // With the setting off the file is byte for byte what it was.
@@ -2384,8 +2387,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     summary: summary.slice(0, 500),
     taskKey: run.taskKey,
   });
-  // PLA-155: a PO that wrote code on a «Hacerlo ya» ticket cannot commit it (its deny rules) and leaves it In progress.
-  if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit).catch(() => null);
+  // PLA-155, PLA-334: a step the PO's run found needs code, or left code on, goes to Taller (handPoCodeToTaller).
+  if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit, agent).catch((e: unknown) => console.warn(`[runner] run ${run.id}: the PO's step was not handed to Taller (${e instanceof Error ? e.message : String(e)})`));
   // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
   // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
   dropVerifyCredit(sessionsOf(run.id));
@@ -2421,28 +2424,37 @@ export async function recordHeldTurn(db: Db, input: HeldTurnInput): Promise<{ mo
   return { moved: held.moved };
 }
 
-// PLA-155 (guided test 3): a PO run on a «Hacerlo ya» ticket wrote the code itself instead of handing it to Taller;
-// its deny rules blocked the commit, the push and the PR, and the run ended «ok» with the ticket In progress and the
-// change uncommitted in the ticket's worktree, which nobody could finish. When a PO run ends with its ticket still
-// In progress and uncommitted changes there, the ticket goes to Taller (Ready, owned by Taller, with a note); the
-// worktree is per ticket, so Taller finds the change and finishes it.
-export async function handPoCodeToTaller(db: Db, project: Project, key: string, cwd: string, git: GitFn): Promise<boolean> {
+// PLA-155, PLA-334: Plania checks at the end of a product owner's run what its step needs, instead of trusting the
+// prompt («you never write the app's code»). A step the run typed as code (or bug, or debt) with a scope and Done when,
+// or one where the run left changed files in its copy, is Taller's: Ready, owned by Taller, with the copy's branch when
+// it holds changes, and Taller is woken once (the loop's want for it is then met by that run). It no longer matters
+// whether the run left the step In progress, Ready or waiting on the owner: in a real run the PO asked the owner for
+// permission to push (Needs owner), the owner said yes, and no answer could make that true; the step stayed the PO's.
+const PO_HANDS_FROM = new Set<string>([ST.inProgress, ST.ready, ST.needsOwner]);
+const TALLER_CODE_TYPES = new Set(["code", "bug", "debt"]);
+export async function handPoCodeToTaller(db: Db, project: Project, key: string, cwd: string, git: GitFn, po?: { id: string }): Promise<boolean> {
   const [t] = await db
-    .select({ key: tasks.key, kind: tasks.kind, status: tasks.status, owner: tasks.owner })
+    .select({ id: tasks.id, kind: tasks.kind, status: tasks.status, owner: tasks.owner, ownerAgent: tasks.ownerAgent, workType: tasks.workType, scope: tasks.scope })
     .from(tasks)
     .where(and(eq(tasks.projectId, project.id), eq(tasks.key, key)))
     .limit(1);
-  if (!t || t.kind !== "ticket" || t.status !== ST.inProgress || !t.owner?.session_id) return false;
-  const st = await git(["status", "--porcelain"], cwd);
-  const changed = st.code === 0 ? st.stdout.split("\n").filter((l) => l.trim()).map((l) => l.slice(3)) : [];
-  if (changed.length === 0) return false;
+  if (!t || t.kind !== "ticket" || !PO_HANDS_FROM.has(t.status)) return false;
+  // Another seat's step (Taller's already, or a specialist's) is not the PO's to hand over.
+  if (po && t.ownerAgent && t.ownerAgent !== po.id) return false;
+  const st = await git(["status", "--porcelain"], cwd).catch(() => null);
+  const changed = st && st.code === 0 ? st.stdout.split("\n").filter((l) => l.trim()).map((l) => l.slice(3)) : [];
+  const [{ n: checkCount } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(eq(checks.taskId, t.id));
+  const scopedCode = !!t.workType && TALLER_CODE_TYPES.has(t.workType) && !!t.scope.trim() && checkCount > 0;
+  if (changed.length === 0 && !scopedCode) return false;
   const ref = { id: project.id, slug: project.slug };
   const taller = await serviceAgent(db, "taller", ref);
   if (!taller) return false;
-  // The run's own session gives the ticket back (In progress → Ready), as an expired runner lease does.
-  const base = sysCtx("runner.po_code");
-  await claim(db, { project: project.slug, key, action: "release" } as never, { ...base, system: false, actor: { ...t.owner, machine: hostname() } } as Ctx);
-  const [now] = await db.select({ version: tasks.version }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, key))).limit(1);
+  // Not a poller's move (system): In progress → Ready is an ordinary move, which the reaper makes for an expired lease.
+  const base = { ...sysCtx("runner.po_code"), system: false };
+  const head = changed.length ? await git(["rev-parse", "--abbrev-ref", "HEAD"], cwd).catch(() => null) : null;
+  const branch = head && head.code === 0 && head.stdout.trim() && head.stdout.trim() !== "HEAD" ? head.stdout.trim() : null;
+  const [now] = await db.select({ version: tasks.version, status: tasks.status }).from(tasks).where(eq(tasks.id, t.id)).limit(1);
+  const w = say(PO_ENTREGA);
   await setTask(
     db,
     {
@@ -2450,11 +2462,18 @@ export async function handPoCodeToTaller(db: Db, project: Project, key: string, 
       key,
       version: now!.version,
       owner_agent: taller.slug,
-      note: `El PO escribió el cambio pero no puede confirmarlo: pasa a Taller. En el worktree del ticket quedan sin confirmar: ${changed.slice(0, 8).join(", ")}${changed.length > 8 ? ", …" : ""}. Revísalo, pruébalo, confírmalo y abre el PR.`,
+      // In progress → Ready drops the lease the ended run left. The run's own session cannot release it any more: a run
+      // that has ended holds nothing (claim's heldBy), so PLA-155's release was refused and its hand-over never
+      // happened. Needs owner leaves only through the owner's answer (an agent never answers his question): the step is
+      // Taller's and his answer sends it on.
+      ...(now!.status === ST.ready || now!.status === ST.needsOwner ? {} : { status: ST.ready }),
+      ...(t.workType && TALLER_CODE_TYPES.has(t.workType) ? {} : { work_type: "code" }),
+      ...(branch ? { branch } : {}),
+      note: changed.length ? w.leftFiles(changed) : w.needsCode,
     } as never,
     base,
   );
-  await enqueueWake(db, { agent: taller, project: ref, taskKey: key, reason: "the PO left code it cannot commit", trigger: "event" });
+  if (now!.status !== ST.needsOwner) await enqueueWake(db, { agent: taller, project: ref, taskKey: key, reason: changed.length ? "the PO left code it cannot commit" : "the PO scoped it as code", trigger: "event" });
   return true;
 }
 
