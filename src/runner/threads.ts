@@ -152,13 +152,16 @@ export async function projectOfMember(db: Q, agent: Agent): Promise<Project | nu
   return (await db.select().from(projects).where(inArray(projects.slug, names)).orderBy(asc(projects.slug)).limit(1))[0] ?? null;
 }
 
-// Asistente may use every thread; any other agent only its own project's thread.
-export async function assertThreadAccess(db: Q, agent: Agent | null, ref: ThreadRef): Promise<{ agent: Agent; role: string }> {
+// Asistente may use every thread; any other agent only its own project's thread, and (PLA-I97-4) a seat running a run
+// in a project that project's thread: every run prompt ends with a line there, and a seat shared across projects (no
+// home project) was refused.
+export async function assertThreadAccess(db: Q, agent: Agent | null, ref: ThreadRef, runProjectId: string | null = null): Promise<{ agent: Agent; role: string }> {
   const denied = () => new ToolError("THREAD_FORBIDDEN", { thread: ref.project?.slug ?? "company", agent: agent?.slug ?? null });
   if (!agent || agent.status === "retired") throw denied();
   const role = roleOf(agent);
   if (role === "asistente") return { agent, role };
   if (!role || ref.thread.kind !== "project" || !ref.project) throw denied();
+  if (runProjectId && runProjectId === ref.project.id) return { agent, role };
   const own = await projectOfMember(db, agent);
   if (!own || own.id !== ref.project.id) throw denied();
   return { agent, role };

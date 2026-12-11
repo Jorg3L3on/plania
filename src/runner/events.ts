@@ -70,6 +70,22 @@ export async function agentOfActor(tx: Q, actor: Actor | null | undefined): Prom
   return row ?? null;
 }
 
+/** PLA-I97-4: the project of the run behind a call (its session id, else the run its token or connection names), or null. */
+export async function runProjectOfCtx(tx: Q, ctx: { actor: Actor | null | undefined; runSession?: string }): Promise<string | null> {
+  for (const session of [ctx.actor?.session_id, ctx.runSession]) {
+    const prefix = runPrefixOf(session);
+    if (!prefix) continue;
+    const [run] = await tx
+      .select({ projectId: agentRuns.projectId })
+      .from(agentRuns)
+      .where(sql`replace(${agentRuns.id}::text, '-', '') like ${`${prefix}%`}`)
+      .orderBy(sql`${agentRuns.queuedAt} desc`)
+      .limit(1);
+    if (run?.projectId) return run.projectId;
+  }
+  return null;
+}
+
 /** PLA-82 (F-12): the roster agent behind a write: its actor, else the run the runner named for the connection. */
 export async function agentOfCtx(tx: Q, ctx: { actor: Actor | null | undefined; runSession?: string }): Promise<Agent | null> {
   return (await agentOfActor(tx, ctx.actor)) ?? (ctx.runSession ? agentOfActor(tx, { agent: "", session_id: ctx.runSession } as Actor) : null);

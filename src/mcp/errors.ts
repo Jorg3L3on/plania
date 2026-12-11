@@ -94,7 +94,7 @@ export const ERRORS = {
   // PLA-I97-1: kept for the contract; the token's agent and machine now replace the caller's (warning ACTOR_FILLED).
   ACTOR_MISMATCH: [403, "no longer returned: an agent token's agent and machine replace the caller's, with warning ACTOR_FILLED"],
   HUMAN_ONLY: [403, "Won't do or reopening a closed task: the owner's call, on screen with a reason, or by an agent with a reason and delegated_by_owner {message_id, quote}. Also a human_only question: only the screen can answer it, by a click; bots are refused. answer_delegated is a different tool and only actor agent plania-bot may call it"],
-  THREAD_FORBIDDEN: [403, "thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member only its own project's (detail: thread, agent)"],
+  THREAD_FORBIDDEN: [403, "thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member its own project's, a run the thread of the project it runs for (detail: thread, agent)"],
   // PLA-I66-5: logo marks from Artist (src/brand/marks.ts).
   MARKS_FORBIDDEN: [403, "deliver_marks by an agent that is not the Artist the request woke (detail: id, agent)"],
   CONSULTA_FORBIDDEN: [403, "answer_consulta by an agent that is not the PO the question woke (detail: consulta, agent)"],

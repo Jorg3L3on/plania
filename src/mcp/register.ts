@@ -40,6 +40,7 @@ import { attachDoc, getDoc } from "./docs.js";
 import { MAX_FRAMES, attachFrames } from "../pedidos/frames.js";
 import { REVIEW_EVIDENCE, RESULT_KINDS, VERDICTS, addResult, validateEvidence } from "./evidence.js";
 import { SCHEMA_SIZED, checkSizes } from "./limits.js";
+import { runSession } from "../runner/run-session.js";
 import type { Ctx } from "./tx.js";
 import { ENV_CONDITIONS, projectMetricsOf, setMetricInTx } from "./blockers.js";
 import { projectBranches } from "./branches.js";
@@ -364,7 +365,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   const scopes = opts.readOnly ? ["read"] : (opts.scopes ?? ["read", "write", "ops"]);
   const canWrite = scopes.includes("write");
   const canOps = scopes.includes("ops");
-  const identity = opts.identity;
+  // PLA-I97-4: a run token names its run; that run is the session the server reads, whatever header came with it.
+  const identity = opts.identity?.runId ? { ...opts.identity, runSession: runSession(opts.identity.runId) } : opts.identity;
   const server = new McpServer(
     { name: "plania", version: `${PROTOCOL_VERSION}.0` },
     { instructions: instructions(!canWrite) },
