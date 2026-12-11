@@ -17,7 +17,15 @@ pnpm build   # typecheck server and UI, then build the SPA into dist/ui
 pnpm start   # serve API, MCP and the built SPA on http://localhost:3737
 pnpm test    # MCP, API, live-event, hooks, seed and backup tests; rebuilds this checkout's local plania_test_<hash> database each run
 pnpm test:critical  # only the files in test/critical.txt, what CI requires on a pull request
+pnpm test:exits     # each test file on its own without --test-force-exit; names any file that never exits
 ```
+
+Running test files by hand, pass the package's flags: `node --import tsx --test --test-concurrency=1
+--test-force-exit --test-timeout=300000 <files>`. Without `--test-force-exit`, a file that leaves a socket, pool or
+timer open keeps its process alive after its last test, and the whole run waits on it for good (PLA-332:
+`test/i52-vivo.test.ts` held a run for 72 minutes). `pnpm test:exits [files…]` finds such a file and names what is
+still open; run it after adding a test that opens a server, a pool or a timer, and close what it names where it was
+opened rather than leaning on force-exit.
 
 ### What CI runs, and what runs only here
 

@@ -16,6 +16,7 @@
     "build": "tsc --noEmit && tsc -p ui && vite build",
     "test": "node --import tsx --test --test-concurrency=1 --test-force-exit --test-timeout=300000 \"test/*.test.ts\"",
     "test:critical": "node scripts/test-critical.mjs",
+    "test:exits": "node scripts/test-exits.mjs",
     "lint": "node scripts/lint.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
