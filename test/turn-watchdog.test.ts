@@ -233,7 +233,7 @@ test("a step a run handed back with a reason is not «nobody took it»: no secon
   assert.equal(s.cards, 1);
   const q = (await raw.query(`select q.question from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows;
   assert.equal(q.length, 1);
-  assert.match(q[0].question, /^.+ tomó «Arreglar la construcción» y lo devolvió sin terminar\. Dijo: «No pude reproducir el fallo: sin acceso al log del build del host\.»/);
+  assert.match(q[0].question, /^.+ tomó «Arreglar la construcción» y lo devolvió sin terminar\. Dijo: «No pude reproducir el fallo: sin acceso al log del build del host»\. /);
   assert.doesNotMatch(q[0].question, /nadie lo tomó|despertó/);
   assert.doesNotMatch(q[0].question, /MIC-|[A-Z]{2,}-\d/, "no ticket key in the owner's words");
 });
@@ -308,7 +308,7 @@ test("PLA-I99-7: a step its seat stalled on twice is not woken again; one card a
   assert.equal(q[0]!.human_only, true);
   assert.match(
     q[0]!.question,
-    /^.+ tomó «Subir el cambio de precios» dos veces seguidas y terminó sin moverlo\. Lo último que dijo: «No pude subir el cambio: el permiso fue denegado\.»\. Plania no lo vuelve a despertar hasta que algo cambie\. Dile qué hacer, o muévelo tú\.$/,
+    /^.+ tomó «Subir el cambio de precios» dos veces seguidas y terminó sin moverlo\. Lo último que dijo: «No pude subir el cambio: el permiso fue denegado»\. Plania no lo vuelve a despertar hasta que algo cambie\. Dile qué hacer, o muévelo tú\.$/,
   );
   assert.equal(count(q[0]!.question, "Lo último que dijo"), 1, "quoted once");
   assert.equal(count(q[0]!.question, "el permiso fue denegado"), 1, "quoted once");
@@ -349,7 +349,7 @@ test("PLA-I99-7: a step that stalls again after the owner answered its card gets
   assert.equal(s.cards, 1, "a new card, though the window of the first is not over");
   q = await questionsOf(key);
   assert.equal(q.length, 2);
-  assert.match(q[1]!.question, /^Otra vez: .+ tomó «Publicar la lista de precios» dos veces seguidas y terminó sin moverlo\. Lo último que dijo: «Sigue denegado el permiso\.»/);
+  assert.match(q[1]!.question, /^Otra vez: .+ tomó «Publicar la lista de precios» dos veces seguidas y terminó sin moverlo\. Lo último que dijo: «Sigue denegado el permiso»\. /);
   assert.equal((await raw.query(`select count(*)::int as n from events where type = 'turn.refused' and task_key = $1`, [key])).rows[0].n, 0, "nothing was refused");
   assert.equal((await turnOfKey(key)).turn?.turn, "owner", "never left with nobody's turn");
 

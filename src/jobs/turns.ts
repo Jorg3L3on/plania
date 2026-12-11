@@ -255,7 +255,8 @@ async function healOrCard(
     // PLA-170: a merged step past its deploy wait, with no host answer at all, says what is missing instead of «outside».
     // PLA-207: never on a project that releases by branch: it has no deploy service to connect.
     const why = turn.why === "overdue" && status === ST.merged && !(await readDeployTruth(db, p.id)) && !(await releasesByBranch(db, p)) ? "deploy_unseen" : turn.why;
-    const said = turn.detail ? clip(turn.detail) : null;
+    // PLA-I99-7: the card closes the quote with its own full stop, so the quote's last one goes («…denegado».).
+    const said = turn.detail ? clip(turn.detail).replace(/\.+$/, "") || null : null;
     const card = turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : turn.why === "no_progress" ? w.noProgress(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
     // PLA-I99-7: an earlier card on this step was answered and it is stuck again.
     const [before] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, "turn.unhealed"))).limit(1);

@@ -246,7 +246,7 @@ export type QaDeps = {
 const qaActor = (agent: string | null): Actor => ({ agent: agent ?? "qa", session_id: "qa-lane", machine: hostname() });
 const qaCtx = (agent: string | null, tool: string): Ctx => ({ actor: qaActor(agent), tool });
 // PLA-I99-5: the lane's own records (a reuse, a retry), written by Plania and never fenced by a lease.
-const laneCtx = (tool: string): Ctx => ({ actor: qaActor("qa"), system: true, tool });
+const laneCtx = (): Ctx => ({ actor: qaActor("qa"), system: true, tool: "qa.lane" });
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : "?");
 export const sameCommit = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
@@ -651,7 +651,7 @@ async function reuseWithoutLane(db: Db, p: Project, t: Task, head: string, env: 
     .where(and(eq(events.taskId, t.id), eq(events.type, "verify.reused"), sql`${events.payload}->>'from_event' = ${reuse.id}`))
     .limit(1);
   if (seen) return true;
-  await writeTx(db, p, laneCtx("qa.reuse"), async (_tx, emit) => {
+  await writeTx(db, p, laneCtx(), async (_tx, emit) => {
     await emit("verify.reused", t, { lane_id: null, commit: head, from_event: reuse.id, text: say(QA_WORDS).reused(short(head)) });
     await emit("verify.done", t, { lane_id: null, pass: true, checks_only: true, reused: true });
   });
@@ -740,7 +740,7 @@ async function machineFail(db: Db, p: Pick<Project, "id" | "slug">, lane: QaLane
   const { n } = await laneRetries(db, lane);
   if (n >= LANE_RETRY_MS.length) return endLane(db, lane, "error", hold, step, false, { machine: true, tries: n + 1 });
   const reason = cut(hold, 300);
-  await writeTx(db, p, laneCtx("qa.retry"), async (tx, emit) => {
+  await writeTx(db, p, laneCtx(), async (tx, emit) => {
     await tx.update(qaLanes).set({ status: "queued", hold: reason }).where(eq(qaLanes.id, lane.id));
     await emit(LANE_RETRY, { id: lane.taskId, key: lane.taskKey }, { lane_id: lane.id, step, reason, n: n + 1, machine: true, commit: lane.commit ?? null });
   });
