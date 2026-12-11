@@ -484,7 +484,7 @@ test("I86-1: sealed runs: a verifier seat seals as a verifier, the other functio
 
 // ---- Check 4: switching back
 
-test("I86-1 check 4: switched back to the ten roles, the role seats take the work again and a run has no tool flags", async () => {
+test("I86-1 check 4: switched back to the ten roles, the role seats take the work again and a run is offered its role's tools", async () => {
   await setProject(db, { project: "obra", version: (await projectRef()).version, settings: { crew: null } }, webCtx);
   const p = await projectRef();
   assert.equal(fns.crewOf(p.settings), "roles");
@@ -516,15 +516,18 @@ test("I86-1 check 4: switched back to the ten roles, the role seats take the wor
   const cad = (await enqueueWake(db, { agent: await agentBySlug("taller-obra"), project: p, taskKey: null, reason: "cadence", trigger: "cadence" })) as Json;
   assert.equal((await runOf(cad.runId)).agent_slug, "taller-obra", "a cadence wake stays on its seat");
   await endRuns();
-  // A run of the ten roles starts the same command line as before: no tool flags, the role's prompt doc.
+  // A run of the ten roles starts with the role's prompt doc. PLA-I97-8: it is offered its role's list from kit/tools.json
+  // (it had every tool before), every other tool named disallowed.
   await raw.query(`update tasks set status = 'Ready', owner = null, lease_until = null where project_id = $1 and key = 'OBR-40'`, [pid]);
   runner.resetRunnerForTests();
   const { deps, spawned } = runnerDeps();
   const res = await wakeAgent(db, { agent: "taller-obra", taskKey: "OBR-40", now: new Date(), trigger: "owner" }, { runner: deps as never });
   await runner.waitForAllRuns();
   assert.equal(spawned.length, 1, JSON.stringify(res));
-  assert.equal(spawned[0]!.args.includes("--allowedTools"), false);
-  assert.equal(spawned[0]!.args.includes("--disallowedTools"), false);
+  const { roleTools } = await import("../src/runner/role-tools.js");
+  const tallerList = roleTools("taller", { PLANIA_KIT_DIR: path.join(ROOT, "kit") } as NodeJS.ProcessEnv)!.filter((t) => allTools.includes(t));
+  assert.deepEqual(flag(spawned[0]!.args, "--allowedTools")!.sort(), tallerList.map((t) => `mcp__plania__${t}`).sort());
+  assert.deepEqual([...flag(spawned[0]!.args, "--disallowedTools")!, ...flag(spawned[0]!.args, "--allowedTools")!].sort(), allTools.map((t) => `mcp__plania__${t}`).sort());
   const run = (await raw.query(`select r.* from agent_runs r join agents a on a.id = r.agent_id where a.slug = 'taller-obra' and r.task_key = 'OBR-40' order by r.queued_at desc limit 1`)).rows[0];
   assert.equal(run.function, null);
   assert.match(run.prompt_version ?? "", /^\d+:/, "the role's prompt doc, as before");

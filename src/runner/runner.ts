@@ -102,6 +102,7 @@ import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
+import { roleTools } from "./role-tools.js";
 import { SKETCH_SLOTS, capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
 // PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
 import { LOOP_CHANNEL, loopNotified, loopPass, startLoopTimer } from "./loop/act.js";
@@ -1912,14 +1913,16 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // server registers named as disallowed so it is not in the run's context. The server still serves and checks every
   // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
   // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
+  // PLA-I97-8: a role seat gets its role's list from kit/tools.json the same way (no list there: every tool, as before).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  if (fnDef && !trial && !sketch && !consulta) {
+  const listed = trial || sketch || consulta ? null : fnDef ? fnDef.tools : roleTools(role);
+  if (listed) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {
       rmSync(tmp, { recursive: true, force: true });
       return fail("fail: the tool list could not be read");
     }
-    offered = offeredTools(fnDef, all);
+    offered = offeredTools({ tools: listed }, all);
   }
   // PLA-I82-34: a Haiku build or a large step gets more turns.
   const maxTurns = turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) });

@@ -1,0 +1,80 @@
+// PLA-I97-8: each role's run is offered only its tools, from kit/tools.json. This holds the list to what the role
+// needs: every name is a tool the server registers, and each role keeps every tool its prompt and the protocol name
+// and every tool its runs called in the logs (8 Nov to 11 Dec, 391 runs; written here because the logs are not in the
+// repo). Tools that only exist for the owner or for ops are on no role's list. No database.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { useTestEnv } from "./helpers.js";
+
+useTestEnv();
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const env = { PLANIA_KIT_DIR: path.join(ROOT, "kit") } as NodeJS.ProcessEnv;
+const { roleTools, roleToolLists } = await import("../src/runner/role-tools.js");
+const { offeredTools, planiaToolNames } = await import("../src/runner/functions.js");
+const { RUNNER_ROLES } = await import("../src/runner/limits.js");
+const { protocolText } = await import("../src/mcp/protocol.js");
+
+const all = await planiaToolNames();
+
+// What each role's runs called, from ~/Library/Logs/plania-runs (tools since removed with El mundo left out).
+const CALLED: Record<string, string[]> = {
+  taller: ["add_decision", "add_result", "ask", "attach_doc", "claim", "comment", "create_task", "finish", "get_doc", "get_memory", "get_project", "get_running", "get_task", "list_events", "list_tasks", "open_pr", "register_footprint", "release_footprint", "reserve_sequence", "set_check", "set_task", "start", "thread_post", "thread_read", "waive_check"],
+  "product-owner": ["add_decision", "add_result", "answer_consulta", "ask", "attach_doc", "batch", "comment", "create_task", "deliver_stage", "finish", "get_doc", "get_memory", "get_project", "get_resume", "get_task", "list_agents", "list_events", "list_goals", "list_heartbeat_runs", "list_tasks", "propose", "set_check", "set_task", "start", "thread_post", "thread_read", "wake_agent"],
+  artist: ["attach_doc", "attach_frames", "comment", "deliver_marks", "deliver_stage", "get_doc", "get_memory", "get_task", "set_task", "thread_post", "thread_read"],
+  research: ["attach_doc", "comment", "deliver_stage", "finish", "get_doc", "get_memory", "get_task", "set_task", "start", "thread_post"],
+  asistente: ["audit", "comment", "get_digest", "get_inbox", "get_resume", "get_task", "list_tasks", "start", "thread_post", "thread_read", "wake_agent"],
+  qa: ["get_task"],
+};
+// Never a run's: the owner's own tools and the ones that set what runs where.
+const NEVER = ["answer", "answer_delegated", "set_project", "set_env", "set_agent", "create_company_project", "set_goal", "retire_decision", "assign", "record_routine_run"];
+
+// A tool name in a prompt: one with an underscore, or a one-word tool written as code (`finish`), so the verb
+// «propose» in a sentence is not read as the tool.
+const named = (text: string) => new Set([...text.matchAll(/`?\b([a-z]+(?:_[a-z]+)*)\b`?/g)].filter((m) => all.includes(m[1]!) && (m[1]!.includes("_") || m[0].startsWith("`"))).map((m) => m[1]!));
+
+describe("kit/tools.json (PLA-I97-8)", () => {
+  test("every role has a list, and every name on it is a tool the server registers", () => {
+    const lists = roleToolLists(env);
+    for (const role of RUNNER_ROLES) {
+      const list = lists[role];
+      assert.ok(list?.length, role);
+      for (const t of list!) assert.ok(all.includes(t), `${role}: ${t} is not a registered tool`);
+      for (const t of NEVER) assert.ok(!list!.includes(t), `${role} must not be offered ${t}`);
+    }
+  });
+
+  test("each role keeps the tools its prompt names and its runs called", () => {
+    for (const role of RUNNER_ROLES) {
+      const list = new Set(roleTools(role, env)!);
+      const prompt = named(readFileSync(path.join(ROOT, "kit", "roles", `${role}.md`), "utf8"));
+      for (const t of prompt) if (!NEVER.includes(t)) assert.ok(list.has(t), `${role}: its prompt names ${t}`);
+      for (const t of CALLED[role] ?? []) assert.ok(list.has(t), `${role}: its runs called ${t}`);
+    }
+  });
+
+  test("the protocol's reading and evidence tools are every role's", () => {
+    const base = roleToolLists(env);
+    for (const t of ["start", "get_resume", "get_project", "get_memory", "get_task", "claim", "handoff", "add_result", "ask", "register_footprint", "set_task"]) {
+      assert.ok(protocolText().includes(t), t);
+      for (const role of RUNNER_ROLES) assert.ok(base[role]!.includes(t), `${role}: ${t}`);
+    }
+  });
+
+  test("a role's run is offered its list and every other tool is named disallowed", () => {
+    for (const role of RUNNER_ROLES) {
+      const { allowed, disallowed } = offeredTools({ tools: roleTools(role, env)! }, all);
+      assert.deepEqual([...allowed, ...disallowed].sort(), all.map((t) => `mcp__plania__${t}`).sort(), role);
+      assert.ok(allowed.length <= 40, `${role}: ${allowed.length} of ${all.length}`);
+    }
+  });
+
+  test("the role-specific tools a prompt calls for are on that role's list", () => {
+    const has = (role: (typeof RUNNER_ROLES)[number], t: string) => roleTools(role, env)!.includes(t);
+    for (const [role, t] of [["taller", "finish"], ["taller", "open_pr"], ["taller", "waive_check"], ["product-owner", "deliver_stage"], ["product-owner", "propose"], ["research", "deliver_stage"], ["research", "answer_consulta"], ["artist", "deliver_marks"], ["artist", "attach_frames"], ["asistente", "wake_agent"], ["qa", "finish"], ["seguridad", "create_task"]] as const) {
+      assert.ok(has(role, t), `${role} needs ${t}`);
+    }
+  });
+});
