@@ -4,12 +4,15 @@
 //             `gh pr merge --merge` through releaseGh (src/mcp/release-ship.ts, the token in
 //             ~/.config/plania/github-token), never into another base; pr.merged is recorded with the sha.
 //             The GitHub poller then moves the ticket to Merged, as for any merge.
+//             PLA-I99-11 (ADR 0022): a step of an initiative on one branch merges nothing: it is marked accepted at its
+//             last commit and lands with its initiative's one pull request.
 //   cambios   the text goes to the ticket as a note, the ticket goes back to Ready and its owner wakes.
 //   responder answers the message's question (the screen's answer, as on Solo tú).
 // Each writes action_state {action, at, result} on the message, so the buttons go away. A refusal is 409 with
 // a reason and changes nothing; a message already acted on is 409 ALREADY_ACTED.
 import { ST } from "../state/status.js";
 import { stackHold } from "../runner/stack.js";
+import { oneBranchOf, stepRangeOf, STEP_ACCEPTED_EVENT, type OneBranch } from "../runner/one-branch.js";
 import { mergeRules, missingChecks, type Rollup } from "../camino/guard.js";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -223,6 +226,8 @@ export async function bounceConflicting(db: Db, project: typeof projects.$inferS
   const back: string[] = [];
   for (const t of open) {
     if (t.id === mergedTaskId || !t.prUrl || !CODE.has(t.workType ?? "code")) continue;
+    // PLA-I99-11 (ADR 0022): a step of an initiative on one branch meets the start branch once, at the close.
+    if (t.parentId && (await oneBranchOf(db, t.id))) continue;
     const m = PR.exec(t.prUrl);
     if (!m) continue;
     const [, repo, number] = m;
@@ -270,6 +275,23 @@ async function mergedNow(db: Db, project: typeof projects.$inferSelect, t: Task,
   }
 }
 
+// PLA-I99-11 (ADR 0022): the step is marked accepted at its last commit (step.accepted, and the accept as a domain fact)
+// and stays In review until its initiative's one pull request lands with every step in it (PLA-I99-12). Nothing is
+// merged, no conflict is checked, no step under it goes first and no other delivery is sent back: they share one branch.
+async function acceptStep(db: Db, msg: ThreadMessage, t: Task, one: OneBranch, by: AcceptBy): Promise<ActionDone | ActionRefusal> {
+  const project = await projectOf(db, t);
+  const commit = (await stepRangeOf(db, t.id))?.to ?? null;
+  const [ini] = await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, one.initiativeId)).limit(1);
+  const auto = by !== "screen";
+  const [pass] = auto ? await db.select({ id: results.id }).from(results).where(and(eq(results.taskId, t.id), eq(results.verdict, "pass"))).orderBy(desc(results.createdAt)).limit(1) : [];
+  const ctx = auto ? { actor: SYSTEM_ACTOR, system: true, tool: "auto.accept" } : { ...webCtx, tool: "screen.thread_accept" };
+  await writeTx(db, project, ctx, async (tx, emit) => {
+    await emit(STEP_ACCEPTED_EVENT, { id: t.id, key: t.key }, { commit, by, message_id: msg.id, initiative: one.key, ...(auto ? { evidence_id: pass?.id ?? null } : {}) });
+    await emitDomainEvent(tx, { type: "change.accepted", projectId: project.id, taskKey: t.key, payload: { by, commit, lands_with: one.key } });
+  });
+  return record(db, msg, { action: "aceptar", at: new Date().toISOString(), result: { accepted: true, merged: false, ticket: t.key, commit, initiative: one.key, lands_with: ini?.title ?? one.key, ...(auto ? { by } : {}) } });
+}
+
 async function accept(db: Db, msg: ThreadMessage, ref: ThreadRef, by: AcceptBy = "screen"): Promise<ActionDone | ActionRefusal> {
   const t = await linkedTicket(db, msg, ref);
   if (!t) return refuse("NO_TICKET", w().noTicket);
@@ -278,6 +300,9 @@ async function accept(db: Db, msg: ThreadMessage, ref: ThreadRef, by: AcceptBy =
   // own Aceptar is never refused for pictures.
   if (by !== "screen" && t.probador?.wrong) return refuse("PHOTO_WRONG_PAGE", t.probador.error ?? "");
   const pr = prOf(msg, t);
+  // PLA-I99-11 (ADR 0022): a step of an initiative on one branch is accepted at its last commit and merges nothing.
+  const one = t.parentId && CODE.has(t.workType ?? "code") ? await oneBranchOf(db, t.id) : null;
+  if (one) return acceptStep(db, msg, t, one, by);
   if (pr && CODE.has(t.workType ?? "code")) return merge(db, msg, t, pr, by);
   // Only a PR is accepted automatically: a doc or a plan is the owner's to read.
   if (by !== "screen") return refuse("NOT_A_PR", w().notAPr);

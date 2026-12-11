@@ -53,6 +53,8 @@ export const ORG_WORDS = defineWords({
     thisDeliveryPr: "esta entrega con su PR",
     thisDelivery: "esta entrega",
     done: { aceptar: "Aprobado · cerrado", cambios: "Cambios pedidos", responder: "Respondido", fusionar: "Aprobado · en la copia de prueba" } as Record<ThreadAction, string>,
+    // PLA-I99-11: a step of an initiative built on one branch, accepted: it lands with the initiative's PR.
+    landsWith: (title: string) => `Aprobado · llega con «${title}»`,
     today: "Hoy",
     yesterday: "Ayer",
   },
@@ -92,6 +94,7 @@ export const ORG_WORDS = defineWords({
     thisDeliveryPr: "this delivery and its PR",
     thisDelivery: "this delivery",
     done: { aceptar: "Approved · closed", cambios: "Changes asked", responder: "Replied", fusionar: "Approved · in the test copy" },
+    landsWith: (title: string) => `Approved · lands with “${title}”`,
     today: "Today",
     yesterday: "Yesterday",
   },
@@ -211,10 +214,12 @@ export function actionTitle(a: ThreadAction, m: ThreadMessage, language: Languag
 // "Aprobado · cerrado", "Aprobado · en la copia de prueba", "Cambios pedidos · el PO despierta".
 // The server records every approve as action "aceptar"; a merge carries result.merged.
 export function actionStateText(s: ThreadActionState, language: Language = getLanguage()): string {
-  const done = words(ORG_WORDS, language).done;
+  const { done, landsWith } = words(ORG_WORDS, language);
   const raw = s.result;
   const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
   if (s.action === "fusionar" || (s.action === "aceptar" && obj?.merged)) return done.fusionar;
+  // PLA-I99-11: an accepted step of an initiative built on one branch: nothing merged, it lands with its initiative.
+  if (s.action === "aceptar" && typeof obj?.lands_with === "string" && obj.lands_with) return landsWith(obj.lands_with);
   if (s.action === "aceptar") return done.aceptar;
   const head = done[s.action] ?? s.action;
   // The server records an object ({ticket, status}); never print it raw.

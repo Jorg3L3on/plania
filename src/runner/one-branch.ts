@@ -116,3 +116,44 @@ export function placeOf(step: { key: string; branch: string | null }, one: OneBr
   if (one) return { folderKey: one.key, branch: one.branch, from: one.branch };
   return { folderKey: step.key, branch: step.branch?.trim() || branchFor(step.key, pattern), from: null };
 }
+
+// PLA-I99-11 (ADR 0022): what a step of an initiative on one branch delivers and how it is accepted.
+//   step.commits {from, to, branch}: written by finish. to: the commit its result names; from: where the step started,
+//     the newest `to` any step of the initiative recorded before it (null: the branch's own start, off the start branch).
+//   step.accepted {commit, by}: written by Aceptar and the automatic accept, which merge nothing.
+export const STEP_COMMITS_EVENT = "step.commits";
+export const STEP_ACCEPTED_EVENT = "step.accepted";
+
+export type StepRange = { from: string | null; to: string; branch: string };
+
+/** A step's newest recorded commit range, or null. */
+export async function stepRangeOf(db: Q, stepId: string): Promise<StepRange | null> {
+  const [e] = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, stepId), eq(events.type, STEP_COMMITS_EVENT))).orderBy(desc(events.id)).limit(1);
+  const p = e?.payload as Partial<StepRange> | undefined;
+  return p?.to ? { from: p.from ?? null, to: p.to, branch: p.branch ?? "" } : null;
+}
+
+/** Where the next delivery on an initiative's branch starts: the newest `to` any of its steps recorded. */
+export async function branchEndOf(db: Q, initiativeId: string): Promise<string | null> {
+  const [e] = await db
+    .select({ payload: events.payload })
+    .from(events)
+    .innerJoin(tasks, eq(tasks.id, events.taskId))
+    .where(and(eq(tasks.parentId, initiativeId), eq(events.type, STEP_COMMITS_EVENT)))
+    .orderBy(desc(events.id))
+    .limit(1);
+  return ((e?.payload as { to?: string } | undefined)?.to ?? null) || null;
+}
+
+/** The range finish records for a step on one branch delivering `to`: from the branch's end so far (a re-delivery after
+ *  a change asked starts on top of any later step's commits). Null when `to` is the range it already has. */
+export async function nextStepRange(db: Q, stepId: string, one: { initiativeId: string; branch: string }, to: string): Promise<StepRange | null> {
+  if ((await stepRangeOf(db, stepId))?.to === to) return null;
+  return { from: await branchEndOf(db, one.initiativeId), to, branch: one.branch };
+}
+
+/** The pictures of a step on one branch: before at the commit before it (null: the start branch, as for any step), after
+ *  at its last commit. Old-shape steps (no range) keep the start branch and their branch head. */
+export function photoRefsOf(range: StepRange | null): { antesAt: string | null; despuesAt: string | null } {
+  return range ? { antesAt: range.from, despuesAt: range.to } : { antesAt: null, despuesAt: null };
+}

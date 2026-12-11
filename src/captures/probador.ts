@@ -28,6 +28,7 @@ import { preguntasOf, type QA } from "./preguntas.js";
 import { VIEWPORT_NAMES, type ViewportName } from "./settings.js";
 import { SISTEMA } from "../../ui/src/lib/sistema.js";
 import { defineWords, say } from "../words.js";
+import { photoRefsOf, stepRangeOf } from "../runner/one-branch.js";
 
 // PLA-I2-10: why pictures are missing, the note back to Taller and the card's hold, in the install's language; the
 // Spanish is unchanged.
@@ -314,7 +315,10 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   if (enDatos && (enDatos !== want || cases.length)) await apagarEntrega(db, slug).catch(() => null);
   if (!outside) await startSandbox(db, slug, { stills: false }).catch(() => null);
   try {
-    await startEntrega(db, slug, { key: t.key, branch, head: deps.forHead ?? null });
+    // PLA-I99-11: a step on its initiative's one branch is photographed at its own last commit (photoRefsOf).
+    const range = await stepRangeOf(db, t.id);
+    const { despuesAt } = photoRefsOf(range);
+    await startEntrega(db, slug, { key: t.key, branch: range?.branch || branch, head: despuesAt ?? deps.forHead ?? null, ...(despuesAt ? { at: despuesAt } : {}) });
   } catch (e) {
     return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps, false, lap, true);
   }
@@ -695,7 +699,9 @@ export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps
     if (!p.settings.capture) continue;
     const s = t.probador;
     const [pr] = await db.select({ head: pullRequests.headSha }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), eq(pullRequests.state, "open"))).orderBy(desc(pullRequests.updatedAt)).limit(1);
-    const head = pr?.head ?? null;
+    // PLA-I99-11: a step on its initiative's one branch shares the PR: its pictures follow its own last commit, so a
+    // later step's delivery does not retake them.
+    const head = (await stepRangeOf(db, t.id))?.to ?? pr?.head ?? null;
     const age = now.getTime() - Date.parse(s?.at ?? (t.statusChangedAt ?? t.createdAt).toISOString());
     const moved = !!head && !!s?.commit && s.state === "lista" && !sameCommit(head, s.commit);
     // PLA-308: a card left without pictures because the machine failed is retaken on its own (quietRetry says when).

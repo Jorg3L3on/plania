@@ -25,6 +25,7 @@ import { writeTx, type Ctx, type Emit, type Q } from "../mcp/tx.js";
 import { roleOf } from "./limits.js";
 import { ST } from "../state/status.js";
 import { waitsOnSteps } from "../mcp/order-steps.js";
+import { oneBranchOf } from "./one-branch.js";
 
 export const MAX_BODY = 4000;
 export const MAX_LINKS = 10;
@@ -208,6 +209,9 @@ export async function actionsFor(db: Q, msg: ThreadMessage, projectId: string | 
   // the step's card (photos, tests, PR) is the delivery, and its Aceptar closes the request too (src/mcp/writes.ts).
   if (!pr && (await waitsOnSteps(db, t))) return [];
   const code = (t.workType ?? "code") === "code" || t.workType === "bug" || t.workType === "debt";
+  // PLA-I99-11: a step of an initiative built on one branch merges nothing when accepted (its PR is the initiative's),
+  // so its approve is aceptar, never «pasar a prueba».
+  if (pr && code && (await oneBranchOf(db, t.id))) return ["aceptar", "cambios"];
   return pr && code ? ["fusionar", "cambios"] : ["aceptar", "cambios"];
 }
 

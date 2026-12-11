@@ -31,6 +31,8 @@ take it back.
 3. Otherwise open it with the `open_pr` tool: `open_pr {key, title, body}`. Plania opens it from the server, from your
    ticket's branch to the start branch, adds "Plania: <KEY>" and records the URL. Use `gh pr create` only if open_pr
    fails (OPEN_PR_FAILED); an OPEN_PR_REFUSED reason says what to fix (push first, not ahead, not your ticket).
+   On a step of an initiative built on one branch, open_pr opens or returns the initiative's one PR, titled after
+   the initiative: add this step's part to its body, never open a second one.
 4. Write the body with the four sections below. The template is in [template.md](template.md).
 5. Pass the URL to `finish`.
 

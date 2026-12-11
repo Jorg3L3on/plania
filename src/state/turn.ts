@@ -75,6 +75,9 @@ export type TurnInput = {
   typed: { type: string; at: string | null; text: string | null } | null;
   // The board's stage (src/api/etapa.ts), for In review.
   etapa: string | null;
+  // PLA-I99-11: an accepted step of an initiative built on one branch: that initiative's title. It waits for the
+  // initiative's one PR, not for a review.
+  landsWith?: string | null;
   qa: string | null;
   ci: string | null;
   // The agent that works it (its owner agent, else Taller or the PO by work type), and whether that agent is full: as
@@ -154,6 +157,7 @@ export function turnOf(f: TurnInput, now: Date): TurnOrNobody | null {
       if (f.etapa === "te_toca") return { turn: "owner", card: "delivery", detail: null };
       if (f.etapa === "devuelto") return f.workerBusy ? { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null } : nobody("sent_back", wake("sent back, nobody took it"));
       if (f.etapa === "integrado") return wait("merge");
+      if (f.landsWith) return { turn: "agent_queued", agent: f.worker, reason: "waits_step", detail: f.landsWith };
       if (f.ci === "failure") return f.workerBusy ? { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null } : nobody("ci_red", wake("ci red, nobody took it"));
       if (f.ci === "pending") return wait("ci");
       return wait("review");

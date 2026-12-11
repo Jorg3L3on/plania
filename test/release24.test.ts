@@ -171,7 +171,7 @@ describe("write-time guards", () => {
 describe("protocol 2.13", () => {
   test("three sections, naming the six tools first", () => {
     const text = instructions(false);
-    assert.equal(PROTOCOL_VERSION, "2.35");
+    assert.equal(PROTOCOL_VERSION, "2.36");
     assert.match(text, /Never forward an answer/);
     for (const section of ["\nStart\n", "\nWork\n", "\nFinish\n"]) assert.ok(text.includes(section), section);
     assert.match(text.split("\n")[0]!, /start, finish, get_next, ask, register_footprint/);
