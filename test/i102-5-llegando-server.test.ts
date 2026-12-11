@@ -79,7 +79,7 @@ test("post_finding writes a finding and a searching line on the idea's current s
     ["stage.finding", { stop: "investigacion", line: "La partida se guarda entera.", source: "partida guardada", url: "https://example.com/partida" }],
     ["stage.searching", { stop: "investigacion", line: "cómo lo hacen otros juegos" }],
   ]);
-  assert.equal(evs[0].actor.session_id, "research-app-idea-20261210");
+  assert.equal(evs[0]!.actor.session_id, "research-app-idea-20261210");
   // Only one of the two; the idea stage writes Entendido, planning writes Plan.
   assert.deepEqual(await call("post_finding", { key, doing: "las reglas de accesibilidad" }), { key, stop: "investigacion", finding: false, searching: true });
   await raw.query(`update tasks set stage = 'idea' where key = $1`, [key]);
