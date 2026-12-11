@@ -260,3 +260,16 @@ test("I102-4 #5: a busy Research seat, or a stage run on the idea, leaves the qu
   for (const c of [...f.spawned, ...f2.spawned]) c.finish();
   await runner.waitForAllRuns();
 });
+
+test("I102-4 #6: a project with no Research seat refuses the question and keeps nothing", async () => {
+  const key = await newIdea("Una idea sin quien investigue.");
+  await raw.query(`update agents set adapter = 'none' where slug = 'research-micasa'`);
+  try {
+    const res = await investigar(key, "¿Alguien lo mira?");
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as Json).error, "NO_RESEARCH_SEAT");
+    assert.equal(Number((await raw.query(`select count(*) from consultas`)).rows[0].count), 0);
+  } finally {
+    await raw.query(`update agents set adapter = 'claude_code' where slug = 'research-micasa'`);
+  }
+});
