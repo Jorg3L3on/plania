@@ -1261,7 +1261,7 @@ export function userPrompt(input: {
   lines.push(...kitLines(input.kit ?? []));
   if (input.handoff) {
     lines.push(
-      `This is a fresh session on work that was already started (${input.handoff}). Before you change anything: read the ticket and its notes (start returns them), then run git status and git log --oneline origin/sandbox..HEAD in the workspace to see what exists. Continue from there; do not start over.`,
+      `This is a fresh session on work that was already started (${input.handoff}). Before you change anything: read the ticket and its notes (start returns them), then run git status and git log --oneline origin/${startBranch}..HEAD in the workspace to see what exists. Continue from there; do not start over.`,
     );
   }
   if (input.verify?.length && input.task && !/-IDEA\d+$/.test(input.task.key)) {
@@ -1399,6 +1399,16 @@ export type ClaudeArgsInput = {
   // PLA-I95-3: the built-in tools the run is offered (--tools), its role's list. Null or unset: the CLI's default set.
   tools?: readonly string[] | null;
 };
+
+/**
+ * PLA-I95-4: the run's limits, one factual line at the end of every lane's prompt: the turn cap the runner passes as
+ * --max-turns, the minutes after which it stops the run, and when it started (the server's clock). No countdown: a
+ * visible budget changes how much a run spends.
+ */
+export function limitsLine(input: { turns: number; minutes: number; startedAt: Date }): string {
+  const at = input.startedAt.toISOString().slice(0, 16).replace("T", " ");
+  return `Your limits: at most ${input.turns} turns and ${input.minutes} minutes; this run started at ${at} UTC. Plania stops the run at either limit. Before the end, commit and leave the ticket so the next run can pick it up.`;
+}
 
 // PLA-I95-2: isolationOf moved to isolation.ts (the machine check reads it too); kept exported from here.
 export { isolationOf };
@@ -1882,8 +1892,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     }
     offered = offeredTools(fnDef, all);
   }
+  // PLA-I82-34: a Haiku build or a large step gets more turns.
+  const maxTurns = turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) });
+  // PLA-I95-4: every lane's prompt says the run's real limits, so a run can plan its end instead of being cut off.
+  const limitsText = limitsLine({ turns: maxTurns, minutes: settings.timeoutMinutes, startedAt: new Date() });
   const args = claudeArgs({
-    prompt: [prompt, lessonText, voiceText].filter(Boolean).join("\n\n"),
+    prompt: [prompt, lessonText, voiceText, limitsText].filter(Boolean).join("\n\n"),
     allowedTools: offered?.allowed ?? null,
     disallowedTools: offered?.disallowed ?? null,
     // PLA-I95-3: the role's built-in tools (a function seat runs as its role).
@@ -1891,8 +1905,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     settingsPath,
     mcpConfigPath,
     systemPromptPath,
-    // PLA-I82-34: a Haiku build or a large step gets more turns.
-    maxTurns: turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) }),
+    maxTurns,
     resume,
     model: motor.model,
     effort: motor.effort,

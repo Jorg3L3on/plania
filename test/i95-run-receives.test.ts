@@ -7,7 +7,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { ROLE_TOOLS, RUNNER_ROLES } from "../src/runner/limits.js";
 import { roleOfLog, toolsByRole, toolsInLog } from "../src/runner/run-tools.js";
-import { claudeArgs } from "../src/runner/runner.js";
+import { claudeArgs, limitsLine, userPrompt } from "../src/runner/runner.js";
+import { FAILED_WORDS, retriesFresh } from "../src/runner/failed.js";
+import { readFileSync } from "node:fs";
 
 const base = { prompt: "p", settingsPath: "s", mcpConfigPath: "m", systemPromptPath: null, maxTurns: 5, resume: null };
 
@@ -47,4 +49,32 @@ test("PLA-I95-3: the log reader names a log's role, counts real tools only, and 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("PLA-I95-4: the limits line says the turns, the minutes and the start, with no countdown", () => {
+  assert.equal(
+    limitsLine({ turns: 60, minutes: 45, startedAt: new Date("2026-12-11T06:30:12Z") }),
+    "Your limits: at most 60 turns and 45 minutes; this run started at 2026-12-11 06:30 UTC. Plania stops the run at either limit. Before the end, commit and leave the ticket so the next run can pick it up.",
+  );
+});
+
+test("PLA-I95-4: the stale lines: the lease, the retry note, the handoff branch and the prototype's limit", () => {
+  // The lease lasts 30 minutes (TTL.default); the builder heartbeats before it runs out, not every hour.
+  const taller = readFileSync(new URL("../kit/roles/taller.md", import.meta.url), "utf8");
+  assert.doesNotMatch(taller, /every hour/);
+  assert.match(taller, /heartbeat before the lease runs out \(it lasts 30 minutes: every 20 minutes or so\)/);
+  // A retry is a fresh session unless PLANIA_RETRY_FRESH=0.
+  assert.equal(retriesFresh({}), true);
+  assert.equal(retriesFresh({ PLANIA_RETRY_FRESH: "ab" }), true);
+  assert.equal(retriesFresh({ PLANIA_RETRY_FRESH: "0" }), false);
+  assert.match(FAILED_WORDS.es.retry("Taller", "x", retriesFresh({})), /lo reintenta una vez, en una sesión nueva que lee el ticket/);
+  assert.match(FAILED_WORDS.es.retry("Taller", "x", retriesFresh({ PLANIA_RETRY_FRESH: "0" })), /en la misma sesión\.$/);
+  assert.match(FAILED_WORDS.en.retry("Taller", "x"), /in a fresh session/);
+  // The handoff uses the project's start branch.
+  const text = userPrompt({ agent: "Taller", role: "taller", project: { slug: "p", title: "P", startBranch: "develop" }, goal: null, task: { key: "P-1", title: "T" }, workspace: { path: "/w", branch: "plania/p-1" }, sessionId: "s", handoff: "the last run on it failed" } as never);
+  assert.match(text, /git log --oneline origin\/develop\.\.HEAD/);
+  assert.doesNotMatch(text, /origin\/sandbox/);
+  const proto = readFileSync(new URL("../kit/skills/prototype/SKILL.md", import.meta.url), "utf8");
+  assert.doesNotMatch(proto, /About half the run\./);
+  assert.match(proto, /About half your turns \(your prompt says how many the run has\)/);
 });

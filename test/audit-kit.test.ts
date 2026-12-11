@@ -238,6 +238,9 @@ test("AUDIT-3: PLANIA_RUN_ISOLATION adds the flag that keeps the server account'
   const f = fakes({ PLANIA_RUN_ISOLATION: "project" });
   await wake("taller", f.deps, "KIT-ISO");
   assert.equal(argAfter(f.spawned[0]!.args, "--setting-sources"), "project,local");
+  // PLA-I95-4: the build's prompt ends with its real limits: the turn cap it is started with, and the minutes.
+  const cap = argAfter(f.spawned[0]!.args, "--max-turns");
+  assert.match(f.spawned[0]!.prompt, new RegExp(`\\n\\nYour limits: at most ${cap} turns and 45 minutes; this run started at [0-9: -]+ UTC\\. Plania stops the run at either limit\\. Before the end, commit and leave the ticket so the next run can pick it up\\.$`));
   // PLA-I95-3: the builder is offered its role's built-in tools.
   assert.equal(argAfter(f.spawned[0]!.args, "--tools"), "Bash,Read,Write,Edit,ToolSearch,Skill,Grep,Glob,Monitor,TaskStop,Agent,WebFetch,WebSearch");
   // PLA-I95-2: auto-memory stays on by default.
@@ -323,6 +326,8 @@ test("AUDIT-7: after a failed run the next one starts a fresh session with a han
   const third = f.spawned[2]!;
   assert.equal(argAfter(third.args, "--resume"), null);
   assert.match(third.prompt, /This is a fresh session on work that was already started \(the last run on it failed\)/);
+  // PLA-I95-4: the handoff names the project's start branch (micasa's is the default, sandbox).
+  assert.match(third.prompt, /git log --oneline origin\/sandbox\.\.HEAD/);
   assert.ok(third.rolePrompt, "a fresh session gets the role prompt again");
   third.child.exit(1, { error: true });
   await runner.waitForAllRuns();
@@ -400,6 +405,8 @@ test("PLA-147: the project's pinned live decisions ride with the role prompt; re
   const f = fakes();
   await wake("research", f.deps, "KIT-P");
   assert.match(f.spawned[0]!.rolePrompt!, /# Pinned decisions\n[\s\S]*Everything runs locally/);
+  // PLA-I95-4: Research's lane is told its limits too.
+  assert.match(f.spawned[0]!.prompt, /Your limits: at most \d+ turns and 45 minutes/);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
   await raw.query(`delete from decision_supersessions`);
