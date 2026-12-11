@@ -31,6 +31,7 @@ import { BudgetBar, HistoryPanel, LessonsPanel, ProposalCard, Reading, TeachBar 
 import { refsApi } from "@/lib/references-api";
 import { RefCard, RefPanel, useRefUpload } from "./oficio-refs";
 import { cardLine } from "./organigrama";
+import { SemanaRow } from "./gasto";
 import { SUMAR_PAGE_WORDS } from "@/lib/sumar-page-words";
 import { CatalogPanel, ConexionesTab, ConnectSheet, ExpertPanel } from "./conexiones";
 import { conexionesApi } from "@/lib/conexiones-api";
@@ -502,6 +503,8 @@ export const AgentePanel = ({ p, m, paused, tab, links, onTab, motorLink, openSk
                       </Link>
                     </dd>
                   </div>
+                  {/* PLA-I96-3: this week in this project; per run, share, time and list price behind a click. */}
+                  <SemanaRow m={m} />
                 </dl>
                 <SeatActions p={p} m={m} onGone={() => navigate(links.equipo, { replace: true })} />
               </>

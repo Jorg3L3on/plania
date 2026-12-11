@@ -33,6 +33,7 @@ import { Btn, Label, ReadError, State } from "./parts";
 import { dayOf, logLine, PasoActs, Reabrir, RESULT_WORD } from "./tablero";
 import { Trabajo } from "./trabajo";
 import { Aqui } from "./aqui";
+import { GastoCard } from "./gasto";
 import { waitingOn, waitLine } from "@/lib/aqui";
 
 export type PasoFichaLinks = { iniciativa: (key: string) => string; entrega: (d: Decision) => string; doc: (id: string) => string };
@@ -324,6 +325,8 @@ export const PasoFicha = ({ p, k, now, acts, decisions = [], links, onClose, oth
         <div className="cor-ficha-entrega cor-pf-panel" id={`paso-panel-${k}`} role={tabbed ? "tabpanel" : undefined} aria-labelledby={tabbed ? `paso-tab-${k}-${sub}` : undefined} tabIndex={tabbed ? 0 : undefined} data-panel={sub}>
           {sub === "pensar" && thinkable ? <Pensarlo slug={p.slug} k={k} title={t.title} onClose={() => setChosen(null)} /> : sub === "decir" && acts ? <Trabajo p={p} k={k} acts={acts} /> : sub === "reabrir" && reopen ? <Reabrir slug={p.slug} k={k} version={t.version} hasMuestra={!!t.muestra} /> : <Part t={t} tab={tabbed ? (sub as PasoTab) : "pide"} links={links} slug={p.slug} />}
         </div>
+        {/* PLA-I96-3: what the step spent, the runs behind a click (the same card as the step page). */}
+        <GastoCard slug={p.slug} k={k} className="cor-pf-gasto" level={3} />
         <Bar
           tone={now_.tone}
           label={now_.label}
