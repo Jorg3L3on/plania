@@ -81,6 +81,14 @@ view would find the data changed (PLA-107: a «ficha» view that pressed «Mover
 appointment, and four of six photos found nobody). To show a state after a save, such as a moved
 appointment and its history, seed that state in `datos` and open it with `path` or `follow`.
 
+Walk each view's `acciones` yourself before `finish`, as a person would, on your own running copy:
+does every click land on a button that is enabled at that moment, and does the screen then show the
+change? A button stays disabled until the step before it is done (a name typed is not a name added:
+press «Agregar» first). A click on a disabled control fails the view, and a pass whose every view looks
+the same as before comes back to you once (PLA-I101-2: a «Siguiente» disabled until «Agregar» was
+pressed left every photo of one module on its empty setup screen, and the owner was asked to approve
+pictures of nothing).
+
 Every view is photographed as a whole page, so a change low on a long page shows. When the change is
 in one part of the page, name it in `scroll` (a plain CSS selector, such as `#pagos`) instead of a
 `#anchor` in `path` (PLA-I82-4: a block below the first screen read «igual» and the owner accepted

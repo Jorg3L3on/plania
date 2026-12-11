@@ -30,16 +30,19 @@ export const MODULE_REVIEW_WORDS = defineWords({
       `«${title}» está completo en la copia de prueba: ${n === 1 ? "su paso entró" : `sus ${n} pasos entraron`}${onPhotos ? ` (${onPhotos === n ? "todos" : onPhotos} con sus fotos, sin pedirte el visto bueno)` : ""}. Revisa el módulo entero antes de publicarlo.`,
     ok: "Se ve bien",
     changes: "Quiero cambios",
+    // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
+    sinFoto: (titles: string) => ` Sin foto del cambio (míralos en la copia de prueba): ${titles}.`,
   },
   en: {
     question: (title: string, n: number, onPhotos: number) =>
       `«${title}» is complete in the test copy: ${n === 1 ? "its step went in" : `its ${n} steps went in`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module before publishing it.`,
     ok: "Looks good",
     changes: "I want changes",
+    sinFoto: (titles: string) => ` No photo of the change (look at them in the test copy): ${titles}.`,
   },
 });
 
-type Step = { key: string; title: string; status: string };
+type Step = { key: string; title: string; status: string; sinFoto?: boolean };
 
 /** The open initiatives of a por_modulo project whose steps have all landed and that have no module review yet. */
 async function due(db: Db, p: Project): Promise<{ id: string; key: string; title: string; steps: Step[] }[]> {
@@ -50,7 +53,7 @@ async function due(db: Db, p: Project): Promise<{ id: string; key: string; title
   const out: { id: string; key: string; title: string; steps: Step[] }[] = [];
   for (const i of inits) {
     const steps = await db
-      .select({ key: tasks.key, title: tasks.title, status: tasks.status })
+      .select({ key: tasks.key, title: tasks.title, status: tasks.status, sinFoto: sql<boolean>`coalesce((${tasks.probador}->>'sin_foto')::boolean, false)` })
       .from(tasks)
       .where(and(eq(tasks.parentId, i.id), eq(tasks.kind, "ticket"), sql`${tasks.status} <> ${ST.wontDo}`))
       .orderBy(tasks.phase, tasks.key);
@@ -118,6 +121,13 @@ export async function withdrawStaleModuleReviews(db: Db): Promise<string[]> {
   return out;
 }
 
+/** PLA-I101-2: the steps the owner should look at himself, named after the question. */
+function unseen(steps: Step[]): string {
+  const w = say(MODULE_REVIEW_WORDS);
+  const blind = steps.filter((s) => s.sinFoto).map((s) => `«${s.title}»`);
+  return blind.length ? w.sinFoto(blind.join(", ")) : "";
+}
+
 /** One pass: asks each due module's review. Returns the initiative keys asked. Never throws for one initiative. */
 export async function sweepModuleReviews(db: Db): Promise<string[]> {
   const asked: string[] = [];
@@ -132,7 +142,7 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
         const actor = po ? { agent: po.slug, session_id: "modulo-revision", machine: "plania" } : SYSTEM_ACTOR;
         const r = (await ask(
           db,
-          { project: p.slug, key: i.key, question: w.question(i.title, i.steps.length, n), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
+          { project: p.slug, key: i.key, question: w.question(i.title, i.steps.length, n) + unseen(i.steps), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
           { actor, system: true, tool: "modulo.revision", requestId: `modulo:${i.id}` },
         )) as { question_id?: string };
         await db.insert(events).values({ projectId: p.id, taskId: i.id, taskKey: i.key, type: MODULE_REVIEW, actor: SYSTEM_ACTOR, payload: { question_id: r.question_id ?? null, steps: i.steps.map((s) => s.key), on_photos: n } });

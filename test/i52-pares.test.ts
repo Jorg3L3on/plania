@@ -195,6 +195,8 @@ let despuesError = "pidió entrar otra vez";
 // PLA-I82-2: a slow copy. Every picture times out unless the run gives pages a longer wait (the retake).
 let slowCopy: false | "despues" | "both" | "always" = false;
 let belowFold = false;
+// PLA-I101-2: the sample never reaches the change: every view exists on both sides and looks the same.
+let sameAll = false;
 const fakeCapture = async (d: typeof db, input: Json) => {
   const [p] = (await raw.query(`select id from projects where slug = $1`, [input.project])).rows;
   const [t] = (await raw.query(`select id from tasks where key = $1`, [input.task_key])).rows;
@@ -204,7 +206,8 @@ const fakeCapture = async (d: typeof db, input: Json) => {
     for (const v of input.views) {
       const base = { projectId: p.id, taskId: t.id, runId, pageKey: v.key, pageLabel: v.label, path: v.path, viewport: vp, width: vp === "desktop" ? 1280 : 390, height: 100, commit: input.commit ?? null, branch: input.branch, actor: input.actor, side: input.side };
       let row;
-      if (input.side === "antes" && v.key === "sucursales") row = await store.recordStill(d, input.project, { ...base, ok: false, error: "no existe todavía", url: null, missing: true });
+      if (sameAll) row = await store.recordStill(d, input.project, { ...base, ok: true, png: png(40, 30), url: null });
+      else if (input.side === "antes" && v.key === "sucursales") row = await store.recordStill(d, input.project, { ...base, ok: false, error: "no existe todavía", url: null, missing: true });
       else if (slowCopy && (slowCopy === "always" || !input.nav_ms) && (input.side === "despues" || slowCopy === "both")) row = await store.recordStill(d, input.project, { ...base, ok: false, error: `opening http://localhost:3001${v.path}: no answer after 30 s`, url: null });
       else if (input.side === "antes" && failAntes) row = await store.recordStill(d, input.project, { ...base, ok: false, error: despuesError, url: null });
       else if (input.side === "despues" && failDespues) row = await store.recordStill(d, input.project, { ...base, ok: false, error: despuesError, url: null });
@@ -364,6 +367,53 @@ describe("antes y después", () => {
       assert.match(g.hold!, /^Faltan fotos: /);
     } finally {
       failDespues = false;
+    }
+  });
+
+  test("PLA-I101-2: every view the same on a screen step goes back to Taller once, naming the views; the next goes on marked sin_foto", async () => {
+    sameAll = true;
+    try {
+      const key = await delivery("Selector que no se ve");
+      const s1 = await pass(key);
+      assert.equal(s1?.state, "fallo");
+      assert.match(s1!.error!, /^todas las vistas salieron iguales que antes \(«Sucursales», «Formulario apagado»\)/);
+      assert.equal(s1?.machine, false);
+      const t1 = await taskRow(key);
+      assert.equal(t1.status, "Ready", "returned to Taller");
+      const back = (await raw.query(`select payload from events where task_key = $1 and type = 'probador.returned'`, [key])).rows[0];
+      assert.match(back.payload.error, /un botón sigue desactivado/, "Taller is told what to look for");
+      const ev = await passEvents(key);
+      assert.ok(ev.some((e) => e.type === "probador.pass" && e.payload.blank === 1 && e.payload.ok === false));
+      assert.ok((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.returned'`, [key])).rowCount === 1);
+      // Redelivered, still blank: it goes on without asking, marked for the module review.
+      await raw.query(`update tasks set status = 'In review' where key = $1`, [key]);
+      const s2 = await pass(key);
+      assert.equal(s2?.state, "lista");
+      assert.equal(s2?.error, null);
+      assert.equal(s2?.sin_foto, true);
+      assert.equal(s2?.blanks, 2);
+      const t2 = await taskRow(key);
+      assert.equal(t2.status, "In review", "not returned a second time");
+      const [p] = (await raw.query(`select * from projects where slug = 'zigzag'`)).rows;
+      assert.deepEqual(probador.probadorGate(p, t2, null), { pending: false, hold: null }, "nothing holds it");
+      assert.equal((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.returned'`, [key])).rowCount, 1);
+    } finally {
+      sameAll = false;
+    }
+  });
+
+  test("PLA-I101-2: every view the same on a step that changes no screen is fine (PLA-318), and nothing goes back", async () => {
+    sameAll = true;
+    try {
+      const key = await delivery("Solo servidor");
+      await raw.query(`update tasks set cambio = 'no_se_ve' where key = $1`, [key]);
+      const s = await pass(key);
+      assert.equal(s?.state, "lista");
+      assert.equal(s?.error, null);
+      assert.equal(s?.sin_foto, undefined);
+      assert.equal((await taskRow(key)).status, "In review");
+    } finally {
+      sameAll = false;
     }
   });
 
