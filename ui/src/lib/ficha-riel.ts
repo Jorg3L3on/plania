@@ -43,6 +43,15 @@ export type Riel = {
 const isPaso = (id: string): id is `paso:${string}` => id.startsWith("paso:");
 export const pasoKey = (id: PageId): string | null => (isPaso(id) ? id.slice(5) : null);
 
+/** PLA-325: the name of the open page, for the folded rail's button on a phone. Steps read «n · name», as on the rail. */
+export function pageLabel(riel: Riel, page: PageId, names: { resumen: string; construccion: string; historial: string; docs: string }): string {
+  if (page === "resumen" || page === "construccion" || page === "historial" || page === "docs") return names[page];
+  const step = riel.steps.find((s) => s.id === page);
+  if (step) return `${step.n} · ${step.name}`;
+  if (page === riel.publicado.id) return riel.publicado.name;
+  return riel.camino.find((c) => c.id === page)?.name ?? names.resumen;
+}
+
 const OK: EtapaId[] = ["integrado", "publicado", "hecho"];
 const LIVE: EtapaId[] = ["construyendo", "devuelto", "en_qa", "en_revision"];
 const DONE_STATUS = ["Done", "Merged", "Released"];

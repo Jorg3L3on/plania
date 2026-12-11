@@ -143,3 +143,49 @@
 
 /* PLA-I94-6: a missing image keeps its tile, never the broken-image icon. */
 .fi .fp-frame-pic[data-broken], .fi .fp-lb-img[data-broken], .fi .fr-thumb-img[data-broken], .fi .fs-pic[data-broken] { visibility: hidden; }
+
+/* ---- PLA-325: a phone. The rail folds behind one full-width button that names the open page; the page below takes the
+   whole width and scrolls with the screen; the header wraps to two lines instead of overlapping. Above 640px nothing
+   changes: the fold's button is not shown and the rail stays on the left. */
+.fi-fold { display: none; }
+@media (max-width: 639px) {
+  .cor-pbody:has(> .cor-idea > .fi) { overflow: visible; }
+  .cor-idea:has(> .fi) { height: auto; }
+  .fi { height: auto; }
+  .fi-head { height: auto; flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; }
+  .fi-head-id { flex: 1 1 100%; flex-wrap: wrap; gap: 4px 10px; }
+  .fi-title { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+  .fi-key { white-space: normal; overflow-wrap: anywhere; }
+  .fi-kbd { display: none; }
+  .fi-head .fi-btn { min-height: 44px; }
+  .fi-aqui { flex-wrap: wrap; padding: 8px 12px; }
+  .fi-aqui-line { white-space: normal; }
+  .fi-aqui-pop { left: 8px; right: 8px; }
+  .fi-became { padding: 8px 12px; }
+
+  .fi-body { flex-direction: column; }
+  .fi-fold { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 16px; border-bottom: 1px solid var(--cor-line); background: #070709; color: var(--cor-violet-3); }
+  .fi-fold-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .fi-fold-name { font-size: 14px; font-weight: 600; color: var(--cor-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fi-fold-chev { flex: none; color: var(--cor-muted); transition: transform 0.15s; }
+  .fi-fold[aria-expanded="true"] .fi-fold-chev { transform: rotate(180deg); }
+  .fi-rail { display: none; width: 100%; max-height: 65vh; overflow-y: auto; border-right: 0; border-bottom: 1px solid var(--cor-line); }
+  .fi-rail.open { display: flex; }
+  .fi-rail .fi-steps { flex: none; overflow: visible; }
+  .fi-rail > * { flex-shrink: 0; }
+  .fi-rail .fi-foot { margin-top: 8px; }
+  .fi-resumen, .fi-ri, .fi-obra, .fi-foot-b { min-height: 44px; }
+  .fi-main { overflow: visible; padding: 12px; }
+  .fi-scroll { overflow: visible; }
+  .fi-ph { flex-wrap: wrap; }
+  .fi-ph-title { white-space: normal; }
+}
+@media (max-width: 639px) and (prefers-reduced-motion: reduce) {
+  .fi-fold-chev { transition: none; }
+}
+/* PLA-325: the «who works now» bar wraps its button under the text on a phone. */
+@media (max-width: 639px) {
+  .fi-main .cor-ficha-ahora { flex-wrap: wrap; }
+  .fi-main .cor-ficha-ahora-tx { flex: 1 1 calc(100% - 40px); }
+  .fi-main .cor-ficha-ahora-tx p { white-space: normal; }
+}

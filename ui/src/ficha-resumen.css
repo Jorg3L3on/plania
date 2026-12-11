@@ -132,3 +132,21 @@
   .fr-feed { gap: 4px; }
   .fr-steps.fr-panel { padding: 10px 8px 6px; gap: 0; }
 }
+
+/* PLA-325: a phone. The rows stack and take their own height; the page scrolls with the screen instead of fitting it. */
+@media (max-width: 639px) {
+  .fr { flex: none; }
+  .fr-row1 { height: auto; flex-direction: column; }
+  .fr-toca { flex: none; flex-direction: column; }
+  .fr-toca-title, .fr-toca-body { -webkit-line-clamp: 4; }
+  .fr-acts { flex-wrap: wrap; }
+  .fr-btn { height: 44px; }
+  .fr-strip { width: 100%; }
+  .fr-thumbs { grid-auto-rows: 120px; }
+  .fr-avance { width: auto; }
+  .fr-tl { flex: none; height: 320px; }
+  .fr-row3 { height: auto; flex-direction: column; }
+  .fr-steps { flex: none; height: 300px; }
+  .fr-decs, .fr-feed { flex: none; }
+  .fr-step { min-height: 44px; }
+}

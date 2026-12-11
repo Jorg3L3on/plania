@@ -7,6 +7,8 @@ type StopId = "buzon" | "entendido" | "investigacion" | "diseno" | "plan" | "lis
 export const FICHA_RIEL_WORDS = defineWords({
   es: {
     rail: "Paradas de la iniciativa",
+    // PLA-325: on a phone the rail folds behind one button that names the open page
+    stopsFold: "Paradas",
     // PLA-I102-1: an idea in the same frame
     asked: "Lo pediste",
     darleForma: "Darle forma",
@@ -103,6 +105,7 @@ export const FICHA_RIEL_WORDS = defineWords({
   },
   en: {
     rail: "Initiative stops",
+    stopsFold: "Stops",
     asked: "You asked",
     darleForma: "Shaping it",
     fuentes: "Sources",

@@ -168,3 +168,20 @@ test("I102-1: a request and an idea not built open in the same frame, marked as 
   assert.match(out, /Darle forma/);
   assert.match(out, /Lo pediste/);
 });
+
+test("PLA-325: on a phone the rail folds behind one button that names the open page", () => {
+  const r = riel.rielOf(initiative([st(1, "hecho", "Done", 301), st(2, "te_toca", "In review", 306)]), fmt);
+  const names = { resumen: "Resumen", construccion: "Construcción", historial: "Historial", docs: "Docs" };
+  assert.equal(riel.pageLabel(r, "resumen", names), "Resumen");
+  assert.equal(riel.pageLabel(r, "historial", names), "Historial");
+  assert.equal(riel.pageLabel(r, "investigacion", names), "Investigación");
+  assert.equal(riel.pageLabel(r, r.steps[1].id, names), "2 · Paso número 2");
+  assert.equal(riel.pageLabel(r, "publicado", names), r.publicado.name);
+  const out = ficha(initiative([st(1, "te_toca")]));
+  assert.match(out, /<button type="button" class="fi-fold" aria-expanded="false" aria-controls="([^"]+)"[^>]*data-control="ficha-paradas-fold">[\s\S]*?Paradas[\s\S]*?class="fi-fold-name">Resumen</);
+  const id = /class="fi-fold" aria-expanded="false" aria-controls="([^"]+)"/.exec(out)![1]!;
+  assert.match(out, new RegExp(`<nav id="${id.replace(/[:]/g, "\\:")}" class="fi-rail"`), "the button controls the rail, closed until pressed");
+  const css = readFileSync(new URL("../ui/src/ficha-iniciativa.css", import.meta.url), "utf8");
+  assert.match(css, /^\.fi-fold \{ display: none; \}/m, "above 640px the button is not shown");
+  assert.match(css, /@media \(max-width: 639px\) \{[\s\S]*?\.fi-rail \{ display: none;[\s\S]*?\.fi-rail\.open \{ display: flex; \}/);
+});
