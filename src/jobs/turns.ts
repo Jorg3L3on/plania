@@ -15,6 +15,10 @@
 // (a server that has read the plan at least once), the step waiting for its run is nobody's fault: no card. A card moves the step to Needs owner, which kept it from
 // running after the hold ended (the guided test's request stopped twice that way). turn.healed says why, with the
 // time the hold ends when known; the company banner already shows the hold.
+// PLA-I99-7: a step whose seat ended two runs in a row holding it without moving it (src/runner/held-turns.ts) is not
+// woken a third time. No heal can take, so its card comes at once and quotes the last run's closing lines. When the
+// owner answers a card and the step stalls again, he gets a new card (it opens with «Otra vez»): the one-card-per-window
+// rule and the repeated-question refusal both stood in its way, and the step was left Ready with nobody's turn.
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, events, projects, tasks, type Project } from "../db/schema.js";
@@ -55,6 +59,9 @@ export const TURN_WORDS = defineWords({
       `Nadie mueve «${title}»: ${why}. Plania ${who ? `despertó a ${who}` : "lo intentó"} y el paso sigue quieto. Dile al equipo qué hacer, o muévelo tú.`,
     handedBack: (title: string, who: string, said: string | null) =>
       `${who} tomó «${title}» y lo devolvió sin terminar${said ? `. Dijo: «${said}»` : ""}. Plania no lo vuelve a despertar sin un cambio. Dale lo que falta o dile al equipo qué hacer.`,
+    noProgress: (title: string, who: string, said: string | null) =>
+      `${who} tomó «${title}» dos veces seguidas y terminó sin moverlo${said ? `. Lo último que dijo: «${said}»` : ""}. Plania no lo vuelve a despertar hasta que algo cambie. Dile qué hacer, o muévelo tú.`,
+    again: (card: string) => `Otra vez: ${card}`,
     team: "El equipo",
     why: {
       not_woken: "estaba listo y nadie lo tomó",
@@ -65,6 +72,7 @@ export const TURN_WORDS = defineWords({
       overdue: "espera algo de fuera que no llega",
       deploy_failed: "la construcción de producción falló y no se pudo pedir el arreglo",
       handed_back: "lo tomaron y lo devolvieron sin terminar",
+      no_progress: "lo tomaron dos veces y terminaron sin moverlo",
       deploy_unseen: "espera publicarse y Plania no ve ningún despliegue; conecta en Camino › Despliegue el servicio que publica",
     } as Record<string, string>,
   },
@@ -73,6 +81,9 @@ export const TURN_WORDS = defineWords({
       `“${title}” has nobody moving it: ${why}. Plania ${who ? `woke ${who}` : "tried"} and it is still stuck. Tell the team what to do, or move it yourself.`,
     handedBack: (title: string, who: string, said: string | null) =>
       `${who} took “${title}” and handed it back unfinished${said ? `. It said: “${said}”` : ""}. Plania will not wake it again without a change. Give it what is missing or tell the team what to do.`,
+    noProgress: (title: string, who: string, said: string | null) =>
+      `${who} took “${title}” twice in a row and ended without moving it${said ? `. The last thing it said: “${said}”` : ""}. Plania will not wake it again until something changes. Tell it what to do, or move it yourself.`,
+    again: (card: string) => `Again: ${card}`,
     team: "The team",
     why: {
       not_woken: "it was ready and nobody took it",
@@ -83,6 +94,7 @@ export const TURN_WORDS = defineWords({
       overdue: "it waits on something outside that does not come",
       deploy_failed: "the production build failed and the fix could not be asked for",
       handed_back: "it was taken and handed back unfinished",
+      no_progress: "it was taken twice and left without being moved",
       deploy_unseen: "it waits to be published and Plania sees no deploy; connect the service that publishes in Camino › Despliegue",
     } as Record<string, string>,
   },
@@ -170,7 +182,11 @@ async function healOrCard(
   const [t] = await db.select({ id: tasks.id, key: tasks.key, changed: tasks.updatedAt }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
   if (!t) return null;
   const since = new Date(now.getTime() - HEAL_WINDOW_MS);
-  const healed = await lastOf(db, t.id, "turn.healed", since);
+  // PLA-I99-7: one card per window, while the owner has not answered it. His answer ends that stall: a step that is
+  // nobody's again after it is a new one, with its own log line, its own wait and its own card.
+  const carded = await lastOf(db, t.id, "turn.unhealed", since);
+  const answered = carded ? await lastOf(db, t.id, "question.answered", carded.at) : null;
+  const healed = await lastOf(db, t.id, "turn.healed", answered?.at ?? since);
   // PLA-198: a step whose PR the owner already merged on GitHub follows the merge; nobody is woken to redo it.
   if (gh && turn.heal.kind === "wake" && status !== ST.merged && status !== ST.released) {
     const merged = await followMergeNow(db, p, key, { ...gh, now }).catch((e: unknown) => {
@@ -196,6 +212,8 @@ async function healOrCard(
   // (its runs crashed out, its plan has not started, no rule asks for it) is nobody's: the owner's card comes at once,
   // instead of a silent log and a card that answers nothing.
   const loopWants = turn.heal.kind === "wake" ? ((await loopCares?.(p.id, key)) ?? true) : true;
+  // PLA-I99-7: a step its seat stalled on waits for nothing: the loop already gave it its two runs.
+  const waits = loopWants && turn.why !== "no_progress";
   if (!healed) {
     const fix = turn.heal.kind === "deploy_fix" ? await arregloDePaso(db, p.slug, key, { system: true }) : null;
     await db.insert(events).values({
@@ -217,11 +235,11 @@ async function healOrCard(
         ...(fix && "key" in fix ? { fix_key: fix.key } : {}),
       },
     });
-    if (loopWants) return "healed";
+    if (waits) return "healed";
   }
   // One card per window, raised two minutes after the heal if it did not take (at once when no heal can take).
-  if (loopWants && healed && now.getTime() - healed.at.getTime() < NOBODY_GRACE_MS) return "waiting";
-  if (await lastOf(db, t.id, "turn.unhealed", since)) return null;
+  if (waits && healed && now.getTime() - healed.at.getTime() < NOBODY_GRACE_MS) return "waiting";
+  if (carded && !answered) return null;
   const w = say(TURN_WORDS);
   const [last] = await db
     .select({ payload: events.payload })
@@ -238,7 +256,10 @@ async function healOrCard(
     // PLA-207: never on a project that releases by branch: it has no deploy service to connect.
     const why = turn.why === "overdue" && status === ST.merged && !(await readDeployTruth(db, p.id)) && !(await releasesByBranch(db, p)) ? "deploy_unseen" : turn.why;
     const said = turn.detail ? clip(turn.detail) : null;
-    const question = turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
+    const card = turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : turn.why === "no_progress" ? w.noProgress(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
+    // PLA-I99-7: an earlier card on this step was answered and it is stuck again.
+    const [before] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, "turn.unhealed"))).limit(1);
+    const question = before ? w.again(card) : card;
     // PLA-321: a question ask refused before, on a step that has not changed since, is not asked again every tick.
     const [refused] = await db
       .select({ payload: events.payload, at: events.createdAt })
@@ -248,7 +269,7 @@ async function healOrCard(
       .limit(1);
     if (refused && (refused.payload as { question?: unknown }).question === question && (!t.changed || refused.at >= t.changed)) return null;
     try {
-      await ask(db, { project: p.slug, key, question, human_only: true, urgency: "soon" }, { actor: SYSTEM_ACTOR, system: true, tool: "turn.watchdog" }, { ownWords: true });
+      await ask(db, { project: p.slug, key, question, human_only: true, urgency: "soon" }, { actor: SYSTEM_ACTOR, system: true, tool: "turn.watchdog" }, { ownWords: true, again: !!before });
     } catch (e) {
       if (!(e instanceof ToolError)) throw e;
       await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "turn.refused", actor: SYSTEM_ACTOR, payload: { question, error: e.code } });

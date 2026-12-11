@@ -91,6 +91,33 @@ At most 50 runs a pass; the rest are still missing on the next one. A slot whose
 The loop **never ends a run**. A run something else queued meets a want on its slot, and a run nothing wants is still
 started (in shadow it is recorded as `extra`).
 
+### A seat that keeps ending without moving its step (PLA-I99-7)
+
+Each claim moves a step's status time, so a run that ended holding its step never answered the `held-by-ended-run` want
+that follows it (it was queued before the claim). A seat whose runs kept ending that way was woken again without limit:
+22 runs on one step in 55 minutes, none of which moved it. The count that stops it:
+
+- When a run ends `ok` and its session still holds its ticket In progress, `finishRun` records one
+  `turn.ended_holding` event on the ticket (`recordHeldTurn`, `src/runner/held-turns.ts`): the seat, the run, its
+  closing lines, and `moved`. A run moved its step when it left a result or a question of its own on it, or a commit
+  on its branch made since it started. Anything else is a **no-progress turn**. Failed and stopped runs are not
+  counted here: `src/runner/failed.ts` owns those.
+- `noProgressOf` counts the no-progress turns one seat had in a row since the step last changed. The loop's snapshot
+  carries it as `LTask.noProgress`. After `NO_PROGRESS_TURNS` (2), `desired()` wants no run of that seat on the step,
+  by any rule: not while the ended run still holds it, and not once its lease lapsed and the reaper set it Ready.
+- The step is then the owner's. `turnOf` in `model.ts` says `owner: no_progress`; the screen's turn
+  (`src/state/turn.ts`) says `nobody: no_progress` with no heal, and the watchdog raises its card at once, quoting the
+  last run's closing lines once: «… tomó «…» dos veces seguidas y terminó sin moverlo. Lo último que dijo: «…»».
+- The count starts again when the step changes: a question on it is answered; it moves to a status other than Ready,
+  In progress or Needs owner; anyone other than Plania's own jobs and runs writes on it (the owner on screen, a
+  person's own session); or a run of that seat ends holding it and did move it. A run's own claims and notes, the
+  loop's release, a lapsed lease and the watchdog's card are not changes. After a change the seat is woken once, and
+  has two turns again.
+- A step that stalls again after the owner answered its card gets a new card, which opens with «Otra vez»: the
+  watchdog's one-card-per-window rule holds only while the last card is unanswered, and its own card is never refused
+  as a repeat of an answered question (`ask`'s `again`). Before, the second card was refused
+  (`QUESTION_ALREADY_ANSWERED`) and the step stayed Ready with nobody's turn.
+
 **In tests**, `test/helpers.ts` sets `PLANIA_LOOP_WAIT=1`: the write awaits its pass, so a test that writes and then reads
 the queue sees what the loop queued. `loopSettled()` waits for a pending pass; call it in `beforeEach` and `after`
 before deleting rows. A test that deletes a run gives that turn back (the loop wants it again); end a run instead (status
@@ -155,7 +182,7 @@ and comes back; a restart records the ones still there once more. At most 50 row
 | Invariant | As code |
 |---|---|
 | At most one writer per workspace | No two live (starting, running) work runs on the same ticket's worktree, or on the same agent's scratch folder of a project; and no two active runs on one (agent, project, work key) slot |
-| Every open step is someone's turn | Every ticket in Ready, In progress, Blocked, Needs owner or In review has a turn (`turnOf`): a run on it, the owner (a delivery, a question, Needs owner, a person's step, a paused project, a plan not started, a step handed back, a run that already had its turn), or another step it waits on. Checked right after the loop acts: between a lost wake and the next pass a step may be nobody's, and that gap is what the loop closes |
+| Every open step is someone's turn | Every ticket in Ready, In progress, Blocked, Needs owner or In review has a turn (`turnOf`): a run on it, the owner (a delivery, a question, Needs owner, a person's step, a paused project, a plan not started, a step handed back, a step its seat stalled on twice in a row, a run that already had its turn), or another step it waits on. Checked right after the loop acts: between a lost wake and the next pass a step may be nobody's, and that gap is what the loop closes |
 | Nothing lands above its level | Every landing was the owner's, or Plania's automatic accept where the project's level allowed what it needed (level 0 nothing, 1 what the screen does not show, 2 everything). An agent never lands |
 
 ## The simulation
@@ -168,7 +195,13 @@ Plania's automatic accept, admission, an agent run's (claim, deliver, ask, hand 
 - a **lost nudge**: the write lands, the loop pass it asks for does not (one write in five);
 - a **crash in the middle of a write**: the write is worked out and never commits, then the process dies;
 - a **crash between a run's end and its pass** (`finishRun` and its nudge): the end lands, the pass does not;
-- a **process crash**: live runs end `fail` with stop reason `crash`; nothing in memory survives the restart.
+- a **process crash**: live runs end `fail` with stop reason `crash`; nothing in memory survives the restart;
+- **a run claims and ends without moving** (PLA-I99-7): a Taller run ends `ok` and leaves its step held, nothing done
+  (one hold in four). A run that takes over such a hold claims it again, which moves the step's status time as in
+  production, so only the count of no-progress turns stops the next wake. A third such turn in a row by one seat is
+  the violation `no_progress_bounded`; the owner may answer a stalled step's card, which starts the count again.
+  `runHistory(seed, { countless: true })` hides the count from the loop: the test uses it to show the check catches a
+  seat woken a third time.
 
 PLA-I98-9: the simulation plays **production's decisions**, not copies. A pass queues what `planPass` (`model.ts`, the
 function `loopPass` runs) says, with its trigger and `not_before`; a pass runs after a nudging write, after a run ends,
@@ -189,7 +222,7 @@ steps nobody's: the test shows the checks catch them. One seed always plays the 
 | File | Seeds | When |
 |---|---|---|
 | `test/loop-sim-pr.test.ts` | 200 in `on`, about one second | every pull request (`test/critical.txt`) |
-| `test/loop-sim.test.ts` | 1,000 in `on` and 1,000 in `shadow`, about five seconds | the full suite |
+| `test/loop-sim.test.ts` | 1,000 in `on`, 1,000 in `shadow` and 1,000 without the no-progress count, about eight seconds | the full suite |
 
 `PLANIA_SIM_SEEDS=<n>` plays seeds 1..n instead (`PLANIA_SIM_SEEDS=1000` on the PR file is the full run);
 `PLANIA_SIM_SEED=<n>` replays one seed. A failure lists the seeds that failed, their first violations and the command

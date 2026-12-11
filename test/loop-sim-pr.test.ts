@@ -17,5 +17,8 @@ test(`${seeds.length} seeded histories: invariants hold, the owner's request goe
     assert.ok(results.filter((r) => r.counts.lostWakes > 0).length > seeds.length * 0.8, "lost nudges in most histories");
     assert.ok(results.filter((r) => r.counts.leftovers > 0).length > seeds.length * 0.1, "resume leftovers in some histories");
     assert.ok(results.some((r) => r.counts.ownerAsks > 0 && r.counts.leftovers > 0), "an owner's request beside a resume's leftovers");
+    // PLA-I99-7: runs that claimed and ended without moving their step, and steps left to the owner after two in a row.
+    assert.ok(results.filter((r) => r.counts.noProgressTurns > 0).length > seeds.length * 0.2, "no-progress turns in many histories");
+    assert.ok(results.some((r) => r.counts.stalledSteps > 0), "a step its seat stalled on");
   }
 });

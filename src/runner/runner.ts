@@ -45,7 +45,7 @@ import {
   type Project,
 } from "../db/schema.js";
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
-import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
+import { SYSTEM_ACTOR, WEB_ACTOR, recordEvent, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
 import { CONSULTA_DENY_RULES, DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
@@ -55,6 +55,8 @@ import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } 
 import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
 import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
 import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
+import { closingLines, heldTurnOf, type HeldTurnInput } from "./held-turns.js";
+import { HELD_TURN } from "../state/no-progress.js";
 import { appEnvOf } from "../maquinas/machines.js";
 import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
 import { rolePrompt } from "./prompts.js";
@@ -2377,6 +2379,12 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   });
   // PLA-155: a PO that wrote code on a «Hacerlo ya» ticket cannot commit it (its deny rules) and leaves it In progress.
   if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit).catch(() => null);
+  // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
+  // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
+  if (status === "ok" && run.taskKey && !consultaRun) {
+    const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);
+    await recordHeldTurn(db, { run, agent, project, cwd: input.cwd, git: deps.git ?? defaultGit, said }).catch(() => null);
+  }
   // PLA-I40-6, PLA-104, PLA-I85-1: a run that ends frees its slot; one loop pass queues what is still wanted there (a PO's
   // next request, Taller's next Ready ticket), whatever the run's status.
   await loopPass(db, new Date(), { env: deps.env ?? process.env, source: "run.ended" }).catch(() => null);
@@ -2393,6 +2401,15 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     }).catch(() => null);
   }
   await notifyQueue(db);
+}
+
+// PLA-I99-7: a run that ended ok still holding its step leaves one turn.ended_holding event on it, with whether it moved
+// the step (src/runner/held-turns.ts). Null: it holds nothing.
+export async function recordHeldTurn(db: Db, input: HeldTurnInput): Promise<{ moved: boolean } | null> {
+  const held = await heldTurnOf(db, input);
+  if (!held) return null;
+  await recordEvent(db, input.project, sysCtx("runner.held_turn"), HELD_TURN, held.task, held.payload);
+  return { moved: held.moved };
 }
 
 // PLA-155 (guided test 3): a PO run on a «Hacerlo ya» ticket wrote the code itself instead of handing it to Taller;
