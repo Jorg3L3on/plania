@@ -160,7 +160,7 @@ export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
           )}
           {m.quote.images > 0 && <span className="fi-mono fm-pics-n">{t.pictures(m.quote.images)}</span>}
           <button type="button" className="fm-see" onClick={() => go("buzon")} data-control="mesa-ver-pedido">
-            {t.readStop(words(FICHA_RIEL_WORDS).asked)}
+            {t.readAsked}
           </button>
         </section>
         <article className="fm-sheet" aria-label={t.title}>

@@ -44,6 +44,7 @@ export const FICHA_MESA_WORDS = defineWords({
     pickNo: "No",
     picked: (letter: string) => `Pediste el camino ${letter}; el PO rehace el diseño y el plan.`,
     readStop: (stop: string) => `Ver ${stop} ›`,
+    readAsked: "Ver el pedido completo ›",
   },
   en: {
     title: "The idea on one sheet",
@@ -84,5 +85,6 @@ export const FICHA_MESA_WORDS = defineWords({
     pickNo: "No",
     picked: (letter: string) => `You asked for path ${letter}; the PO redoes the design and the plan.`,
     readStop: (stop: string) => `See ${stop} ›`,
+    readAsked: "See the whole request ›",
   },
 });

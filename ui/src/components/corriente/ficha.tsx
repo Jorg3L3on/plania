@@ -1308,7 +1308,7 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     head: (t, extra = {}) => <PageHead title={t} prev={prev} next={next} go={go} {...extra} />,
     legacy: {
       delivery: <Delivery d={d} m={m} ui={{ ...ui, sel }} set={setHere} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />,
-      ahora: <Ahora p={p} d={d} m={m} ui={{ ...ui, sel: idea && STOP_SET.has(page) ? (page as Sel) : selOf(d) }} set={setHere} acts={acts} decisions={decisions} links={links} />,
+      ahora: <Ahora p={p} d={d} m={m} ui={{ ...ui, sel: idea ? (STOP_SET.has(page) ? (page as Sel) : d.stop) : selOf(d) }} set={setHere} acts={acts} decisions={decisions} links={links} />,
       trail: <Trail d={d} now={now} timeZone={timeZone} set={setHere} />,
     },
   };
