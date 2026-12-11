@@ -82,3 +82,4 @@
 .fi-rail.idea .fi-foot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* PLA-I102-1: an idea's stop page: the delivery fills the page and scrolls inside it. */
 .fi-legacy { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--fi-gap); scrollbar-width: thin; }
+.cor-build-cuadra { display: block; color: var(--cor-amber); }

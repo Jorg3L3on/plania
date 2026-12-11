@@ -15,8 +15,9 @@ const say = () => words(FICHA_CUADRA_WORDS);
 const open = (d: FichaPageProps["d"]) => d.status === "Open" && !d.promoted_to;
 
 /** «Pídele pruebas»: for now a note to Research on the idea. One place, so it can later ask through «Investigar». */
-export function pidelePruebas(acts: Pick<CorrienteActs, "notePedido">, slug: string, key: string, a: Pick<IdeaAssumption, "question" | "answers" | "owner">): void {
-  acts.notePedido(slug, key, say().askText(a.question, currentAnswer(a) ?? ""), []);
+// PLA-I102-4: the request goes to Research as one question about the idea («Investigar»), answered on this desk.
+export function pidelePruebas(acts: Pick<CorrienteActs, "investigar">, slug: string, key: string, a: Pick<IdeaAssumption, "question" | "answers" | "owner">): void {
+  acts.investigar(slug, key, say().askText(a.question, currentAnswer(a) ?? "").slice(0, 500));
 }
 
 export const NoCuadra = ({ props }: { props: FichaPageProps }) => {

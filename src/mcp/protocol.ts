@@ -4,7 +4,11 @@
 
 import { personalize } from "../owner.js";
 
-export const PROTOCOL_VERSION = "2.33";
+export const PROTOCOL_VERSION = "2.34";
+
+// 2.34: PLA-I102 (the idea's tools). deliver_stage takes assumptions (research, design, planning) and sources (research,
+// design), and the idea stage's decisions take importance and evidence; post_finding posts what a running idea stage
+// finds as it goes; answer_consulta takes links, and Research answers the owner's questions about an idea.
 
 // 2.33: PLA-I93-5 removed El mundo and the simulated users: propose_behaviour, list_behaviours, write_scenario,
 // record_scenario_result, record_walk_replay, repair_walk_step, record_clip, open_world, close_world and
@@ -61,7 +65,7 @@ Work
 7. Evidence is a record: add_result with what ran, the commit and the counts; check_ns ticks the checks it proves. A check that will not be done: waive_check with the reason. The reason is the record at every status.
 8. A PO's options, or its plan for an order: propose. Need the owner to decide? ask, about the app in plain words (commands, env variables, branches and check numbers are refused): the ticket waits in Needs owner. A human_only question is answered on the owner's screen. Away, they may tell actor agent plania-bot in their own chat; only that agent may call answer_delegated, for one named option, and only with delegated_by_owner {message_id, quote}. The server cannot prove the caller is that bot or that the message exists: the quote, the audit, the Delegada badge, one answer per question, and a screen kill switch (default on) are the controls. That tool cannot flip the switch. Any other agent, and the answer tool, is refused. Never forward an answer. Need them to do something? blocked_by human_action (a line that starts with "Owner:" becomes one and warns).
 9. Started something that outlives the command (a dev server, a database copy, a container, a tunnel)? register_footprint with its teardown, and release_footprint once it is gone. Tests and builds are not registered. Never touch a live database for tests.
-10. Decisions go to add_decision (one line, pinned if it must be kept); specs and plans to attach_doc, never a plan file on one machine; idea stages: deliver_stage. Shared numbers (a migration): reserve_sequence. Shared things (a port, the production migrate step): lease_resource.
+10. Decisions go to add_decision (one line, pinned if it must be kept); specs and plans to attach_doc, never a plan file on one machine; idea stages: deliver_stage, and post_finding as you go. Shared numbers (a migration): reserve_sequence. Shared things (a port, the production migrate step): lease_resource.
 
 Finish
 11. Commit, push, open the PR with open_pr, then finish {key, result, pr_url, branch, muestra}: the result and the move to In review land together. A screen change needs muestra {frase, vistas, pasos} (MUESTRA_REQUIRED). Every check must be done or waived (CHECKS_OPEN lists what is left) and the pass must name the branch head (EVIDENCE_STALE says which).

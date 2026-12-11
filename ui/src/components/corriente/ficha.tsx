@@ -42,6 +42,7 @@ import { crewOf, firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId
 import { MesaPage } from "./ficha-mesa";
 import { HallazgosDe } from "./ficha-mesa-llegando";
 import { usualLine } from "@/lib/ficha-llegando";
+import { cuadraLine } from "@/lib/ficha-cuadra";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
 import type { FichaPageProps, PageHint } from "./ficha-page";
@@ -928,6 +929,12 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     return (
       <Bar tone="you" label={w.yourTurn} side={<Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>}>
         {w.needsBuild} <span>{w.needsBuildLine}</span>
+        {/* PLA-I102-2: «Constrúyelo» still works, but he sees when the stages disagree first. */}
+        {cuadraLine(d) && (
+          <span className="cor-build-cuadra" data-no-cuadra>
+            {cuadraLine(d)}
+          </span>
+        )}
         {/* PLA-I82-36: the size and the folded decisions share one line (they wrap when narrow), the warning follows;
             opened, the decisions scroll inside the bar, so it never runs past the ficha. */}
         <span className="cor-build-meta">

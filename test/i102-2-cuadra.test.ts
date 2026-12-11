@@ -89,7 +89,7 @@ test("I102-2: «No cuadra» shows each stop's answer and one «Quedarme con esta
   assert.doesNotMatch(renderToStaticMarkup(h(tabs.NoCuadra, { props: props({ assumptions: [TIMER()], promoted_to: "APP-I9" }) })), /cuadra-quedarme/);
 });
 
-test("I102-2: «Supuestos» draws a point per assumption, opens the top-right one, «Cambiar» for a decision, «Pídele pruebas» notes Research", () => {
+test("I102-2: «Supuestos» draws a point per assumption, opens the top-right one, «Cambiar» for a decision, «Pídele pruebas» asks Research", () => {
   const d = { assumptions: [AGREE, TIMER()], decisions: [{ n: 1, question: "¿El reloj viene encendido?", options: ["10 s por defecto", "Sin límite"], recommended: 0, why: "x", state: "assumed", chosen: 0, at: null }] };
   const html = renderToStaticMarkup(h(tabs.Supuestos, { props: props(d) }));
   assert.equal((html.match(/data-control="supuesto-punto"/g) ?? []).length, 2);
@@ -105,10 +105,10 @@ test("I102-2: «Supuestos» draws a point per assumption, opens the top-right on
   assert.doesNotMatch(own, /supuesto-cambiar/);
   assert.match(own, /Lo supuso Research\./);
   assert.match(renderToStaticMarkup(h(tabs.Supuestos, { props: props({ assumptions: [] }) })), /no da nada por hecho/);
-  // «Pídele pruebas» is one function, a note on the idea.
-  const notes: Json[] = [];
-  tabs.pidelePruebas({ notePedido: (...a: unknown[]) => notes.push(a) }, "app", "APP-IDEA7", TIMER());
-  assert.deepEqual(notes, [["app", "APP-IDEA7", "Busca pruebas de este supuesto: «¿El reloj viene encendido?». Hoy la idea dice «10 s por defecto». Dime si se sostiene.", []]]);
+  // «Pídele pruebas» is one function: a question to Research about the idea (PLA-I102-4, «Investigar»).
+  const asked: Json[] = [];
+  tabs.pidelePruebas({ investigar: (...a: unknown[]) => asked.push(a) }, "app", "APP-IDEA7", TIMER());
+  assert.deepEqual(asked, [["app", "APP-IDEA7", "Busca pruebas de este supuesto: «¿El reloj viene encendido?». Hoy la idea dice «10 s por defecto». Dime si se sostiene."]]);
 });
 
 test("I102-2: the desk's No cuadra tab counts the disagreements and leaves once the docs agree", () => {
