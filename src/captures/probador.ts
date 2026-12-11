@@ -59,7 +59,7 @@ export const PROBADOR_WORDS = defineWords({
     // PLA-308
     waitQa: "Espera a que QA termine sus pruebas en este proyecto.",
     closingLive: "Cierra la copia en vivo de otra entrega que quedó abierta.",
-    wrongPage: (why: string) => `No se puede aprobar todavía. ${why}. Hay que corregir la muestra o la pantalla y volver a tomar las fotos.`,
+    wrongPage: (why: string) => `${why}. Hay que corregir la muestra o la pantalla y volver a tomar las fotos.`,
     // PLA-I92-3
     notFound: (why: string) => `Una vista salió como página no encontrada: ${why}. Hay que corregir la ruta de la vista en la muestra`,
     noPathCommand: (label: string, why: string) => `No se pudo sacar la ruta de la vista «${label}» con su comando: ${why}`,
@@ -91,7 +91,7 @@ export const PROBADOR_WORDS = defineWords({
     waitLane: "Waits for another delivery's pictures to finish.",
     waitQa: "Waits for QA to finish its tests on this project.",
     closingLive: "Closing another delivery's live copy that was left open.",
-    wrongPage: (why: string) => `It cannot be approved yet. ${why}. The preview or the screen needs fixing and the pictures taking again.`,
+    wrongPage: (why: string) => `${why}. The preview or the screen needs fixing and the pictures taking again.`,
     notFound: (why: string) => `A view came out as the not-found page: ${why}. The view's path in the preview needs fixing`,
     noPathCommand: (label: string, why: string) => `Could not get the path of the view «${label}» from its command: ${why}`,
     pathCommandCode: (code: number | null) => `it ended with code ${code}`,

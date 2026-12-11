@@ -983,6 +983,9 @@ export type Decision = {
   files?: number | null;
   preview_url?: string | null;
   hold?: string | null;
+  // PLA-328: why pictures are missing; a note, never a hold on Aceptar.
+  photos_note?: string | null;
+  photos_pending?: boolean;
   // PLA-I39-1: who asked (null: nobody on a team, e.g. a release).
   asker?: DecisionAsker | null;
   // A step that asks for lines in a file: Plania can commit them to the PR (aplicar).
