@@ -1,0 +1,74 @@
+/* PLA-I102-1: an idea's Resumen, the desk (components/corriente/ficha-mesa.tsx), inside the initiative frame. Three
+   columns that fit 1440×800 and 1280×720 without a page scroll: his request, the sheet and the tools. Class-only. */
+.fi-kind.idea { background: rgba(125, 211, 252, 0.12); color: #7dd3fc; }
+.fi-ahead { display: flex; flex-direction: column; gap: 6px; margin: 8px 2px 4px; padding: 9px 10px; border: 1px dashed #3a3a46; border-radius: 10px; color: var(--cor-muted); }
+.fi-ahead-t { color: #7d7d8a; }
+.fi-ahead-row { position: relative; display: flex; align-items: center; gap: 8px; height: 22px; padding-left: 26px; font-size: 12.5px; color: #8a8a96; }
+.fi-ahead-row .fi-ic { left: 1px; }
+.fi-ahead-line { font-size: 11.5px; line-height: 1.4; color: #7d7d8a; }
+
+.fm { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr) 330px; gap: var(--fi-gap); }
+.fm > * { min-height: 0; overflow: hidden; background: var(--cor-surface); border: 1px solid var(--cor-line); border-radius: 12px; }
+.fm-cap { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; font-weight: 400; color: #8a8a96; }
+.fm-see { font: inherit; font-size: 11px; color: var(--cor-violet-3); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+.fm-see:hover { text-decoration: underline; }
+
+.fm-src { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+.fm-quote { margin: 0; color: var(--cor-text); line-height: 1.5; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 9; -webkit-box-orient: vertical; overflow: hidden; }
+.fm-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fm-pic { display: block; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; background: #17171f; }
+.fm-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fm-pics-n { color: #7d7d8a; }
+.fm-src .fm-see { margin-top: auto; align-self: flex-start; }
+
+.fm-sheet { display: flex; flex-direction: column; padding: 4px 18px; overflow-y: auto; scrollbar-width: thin; }
+.fm-part { padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.fm-part:last-child { border-bottom: 0; }
+.fm-txt { margin: 0; line-height: 1.5; color: var(--cor-body); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fm-lead { color: var(--cor-text); font-weight: 600; }
+.fm-wait { margin: 0; color: #7d7d8a; font-style: italic; }
+.fm-part.waits .fm-cap { color: #6a6a76; }
+.fm-chips { display: flex; gap: 4px; margin-top: 6px; }
+.fm-chip { width: 20px; height: 20px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--cor-mono); font-size: 10.5px; color: #8a8a96; box-shadow: inset 0 0 0 1px #33333d; }
+.fm-chip.rec { color: var(--cor-violet-3); box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.5); }
+.fm-chip.followed { color: #0b0b0e; background: var(--cor-green); box-shadow: none; }
+.fm-io { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.fm-io-col ul { margin: 2px 0 0; padding-left: 16px; color: var(--cor-body); line-height: 1.45; }
+.fm-io-col li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fm-io-t.in { color: var(--cor-green); }
+.fm-io-t.out { color: #f5a3a3; }
+.fm-frames { display: flex; gap: 6px; margin-top: 6px; }
+.fm-frame { width: 96px; height: 60px; padding: 0; border-radius: 6px; overflow: hidden; background: #17171f; border: 1px solid rgba(255, 255, 255, 0.09); cursor: pointer; }
+.fm-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.fm-tools { display: flex; flex-direction: column; }
+.fm-tabs { flex: none; display: flex; gap: 2px; padding: 6px 6px 0; border-bottom: 1px solid var(--cor-line); }
+.fm-tab { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font: inherit; font-size: 12.5px; color: var(--cor-muted); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+.fm-tab.on { color: var(--cor-text); border-bottom-color: var(--cor-violet-3); }
+.fm-tab-n { color: #7d7d8a; }
+.fm-tool { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; scrollbar-width: thin; }
+.fm-lead-line { margin: 0 0 10px; color: var(--cor-muted); line-height: 1.45; font-size: 12px; }
+.fm-opts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.fm-opt { display: flex; gap: 10px; padding: 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.07); }
+.fm-opt.followed { border-color: rgba(110, 231, 160, 0.35); }
+.fm-opt.rec { border-color: rgba(196, 181, 253, 0.3); }
+.fm-opt-l { flex: none; width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--cor-mono); font-size: 11px; color: var(--cor-text); background: #1b1b23; }
+.fm-opt-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fm-opt-t { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fm-opt-t b { flex: 1; min-width: 0; color: var(--cor-text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fm-opt-t .fi-chip { flex: none; height: 20px; padding: 0 8px; font-size: 10.5px; }
+.fm-opt-x { margin: 0; color: var(--cor-body); line-height: 1.4; font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fm-pick { align-self: flex-start; height: 24px; font-size: 11.5px; }
+.fm-sure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: #ffcf8f; }
+
+@media (max-width: 1399px), (max-height: 759px) {
+  .fm { grid-template-columns: 200px minmax(0, 1fr) 300px; }
+  .fm-src { padding: 10px; }
+  .fm-quote { -webkit-line-clamp: 7; }
+  .fm-sheet { padding: 2px 14px; }
+  .fm-part { padding: 8px 0; }
+  .fm-txt { -webkit-line-clamp: 2; }
+  .fm-frame { width: 80px; height: 50px; }
+}
+.fi-btn.primary { background: #7c5cf0 !important; border-color: transparent !important; color: #fff !important; }
+.fi-btn.primary:hover:not(:disabled) { background: #8b6ef5 !important; }

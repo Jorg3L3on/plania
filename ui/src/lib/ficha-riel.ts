@@ -22,6 +22,8 @@ export type PageId = "resumen" | PedidoStop | "construccion" | `paso:${string}` 
 export type RielItem = { id: PageId; name: string; meta: string | null; icon: RielIcon; line: RielLine; time: string | null; tip: string; tone: RielIcon };
 export type RielStep = RielItem & { key: string; n: number; full: string; pr: number | null };
 export type Riel = {
+  /** PLA-I102-1: not an initiative yet (a request or an idea): Construcción and Publicado are only ahead. */
+  idea: boolean;
   toca: number;
   /** The idea's stops, or none when the initiative never was an idea (PLA-63). */
   camino: RielItem[];
@@ -92,7 +94,8 @@ type Fmt = (iso: string) => string;
 export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" | "state" | "stop">, fmt: Fmt): Riel {
   const t = w();
   const b = d.built ?? null;
-  const alone = !d.stops.some((s) => s.delivered);
+  // PLA-63: an initiative that never was an idea has no stops; an idea always shows its own (PLA-I102-1).
+  const alone = !!b && !d.stops.some((s) => s.delivered);
   const order: PageId[] = ["resumen"];
 
   // The idea's stops. Built, they are history; not built yet, the stop it is at waits for someone.
@@ -100,7 +103,7 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
   // Built, «Lista» is his yes: done at the time he said «Constrúyelo», even when no delivery is on record for it.
   const shown = (alone ? [] : d.stops).map((s) => (b && s.stop === "lista" && !s.delivered ? { ...s, delivered: true, by: "owner", at: ordered ?? s.at } : s));
   const camino: RielItem[] = shown.map((s, i) => {
-    const name = t.stops[s.stop];
+    const name = !b && s.stop === "buzon" ? t.asked : t.stops[s.stop];
     const here = !b && s.state === "here" && !s.delivered;
     const waitsYou = !b && s.state === "here" && (d.state === "espera" || (s.stop === "lista" && d.state === "quieta"));
     const icon: RielIcon = s.delivered && !waitsYou ? "done" : waitsYou ? "you" : here ? "live" : "todo";
@@ -129,7 +132,8 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
     const meta = stepMeta(s);
     return { id: `paso:${s.key}`, key: s.key, n: i + 1, name: stepName(s.title), full: s.title, meta, icon, tone: icon, line, time, tip: `${i + 1} · ${s.title} · ${meta}`, pr: s.pr?.number ?? null };
   });
-  if (b || camino.length) order.push("construccion");
+  // An idea's Construcción and Publicado are what comes after «Constrúyelo»: drawn, not pages yet (PLA-I102-1).
+  if (b) order.push("construccion");
   for (const s of steps) order.push(s.id);
 
   // Publicado.
@@ -144,11 +148,13 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
     time: null,
     tip: b?.published_at ? t.pubAt(fmt(b.published_at)) : t.pubTip,
   };
-  order.push("publicado", "historial", "docs");
+  if (b) order.push("publicado");
+  order.push("historial", "docs");
 
   const done = steps.filter((s) => s.icon === "ok").length;
   const toca = steps.filter((s) => s.icon === "you").length + camino.filter((c) => c.icon === "you").length + (pubIcon === "you" ? 1 : 0);
   return {
+    idea: !b,
     toca,
     camino,
     caminoTime,
@@ -187,6 +193,25 @@ export function headOf(r: Pick<Riel, "steps" | "done" | "total" | "publicado">):
   if (live) return { tone: "live", text: h.live(live.n, m) };
   if (r.done > 0) return { tone: "calm", text: h.waiting(r.done, m) };
   return { tone: "calm", text: h.planning };
+}
+
+/** PLA-I102-1: the seat that works each stop of an idea. */
+const STOP_SEAT: Record<PedidoStop, string> = { buzon: "product-owner", entendido: "product-owner", investigacion: "research", diseno: "artist", plan: "product-owner", lista: "product-owner" };
+export const stopSeat = (s: PedidoStop) => STOP_SEAT[s];
+
+/** PLA-I102-1: the chip in an idea's head: where it stands and whether it waits for the owner. */
+export function ideaHeadOf(d: Pick<IdeaDetail, "stop" | "state" | "status" | "guardada" | "question" | "promoted_to">): HeadState {
+  const h = w().ideaHead;
+  const stop = w().stops[d.stop];
+  if (d.status !== "Open" && !d.promoted_to) return { tone: "bad", text: h.closed };
+  if (d.guardada) return { tone: "calm", text: h.saved };
+  if (d.question) return { tone: "you", text: h.asks };
+  if (d.state === "valvula") return { tone: "live", text: h.passing };
+  if (d.stop === "lista" && (d.state === "quieta" || d.state === "espera")) return { tone: "you", text: h.build };
+  if (d.state === "espera") return { tone: "you", text: h.you(stop) };
+  if (d.state === "trabajando") return { tone: "live", text: h.live(seatName(stopSeat(d.stop)), stop) };
+  if (d.state === "cola") return { tone: "calm", text: h.queued(stop) };
+  return { tone: "calm", text: h.quiet(stop) };
 }
 
 /** Who worked on it, in order of first appearance: the idea's stops, then Taller once there are steps. */

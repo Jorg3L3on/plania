@@ -9,6 +9,7 @@
 /* PLA-I62: La corriente, scoped under .cor. */
 @import "./corriente.css";
 @import "./ficha-iniciativa.css";
+@import "./ficha-mesa.css";
 @import "./ficha-resumen.css";
 @import "./ficha-tiempo.css";
 @import "./ficha-paradas.css";

@@ -7,7 +7,7 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { headOf, type PageId, type Riel, type RielIcon, type RielItem, type RielStep } from "@/lib/ficha-riel";
+import { headOf, type HeadState, type PageId, type Riel, type RielIcon, type RielItem, type RielStep } from "@/lib/ficha-riel";
 
 const say = () => words(FICHA_RIEL_WORDS);
 
@@ -83,7 +83,7 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
     if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [focusKey]);
   return (
-    <nav ref={nav} className="fi-rail" aria-label={w.rail} onKeyDown={onKey}>
+    <nav ref={nav} className={`fi-rail${riel.idea ? " idea" : ""}`} aria-label={riel.idea ? w.ideaRail : w.rail} onKeyDown={onKey}>
       <button type="button" className={`fi-resumen${page === "resumen" ? " on" : ""}`} aria-current={page === "resumen" ? "page" : undefined} onClick={() => go("resumen")} data-control="ficha-parada-resumen">
         <Grid />
         <span className="fi-resumen-name">{w.resumen}</span>
@@ -96,7 +96,7 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
       {riel.camino.length > 0 && (
         <>
           <div className="fi-sec">
-            <span className="fi-mono">{w.ideaToPlan}</span>
+            <span className="fi-mono">{riel.idea ? w.darleForma : w.ideaToPlan}</span>
             {riel.caminoTime && <span className="fi-mono fi-num">{riel.caminoTime}</span>}
           </div>
           {riel.camino.map((it) => (
@@ -113,6 +113,21 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
           )}
         </>
       )}
+      {riel.idea ? (
+        <div className="fi-ahead" data-ahead>
+          <span className="fi-mono fi-ahead-t">{w.ahead}</span>
+          <span className="fi-ahead-row">
+            <Icon icon="todo" />
+            {w.construccion}
+          </span>
+          <span className="fi-ahead-row">
+            <Icon icon="todo" />
+            {w.publicado}
+          </span>
+          <span className="fi-ahead-line">{w.aheadLine}</span>
+        </div>
+      ) : (
+        <>
       <button type="button" className={`fi-obra${obraOn ? " on" : ""}`} aria-current={obraOn ? "page" : undefined} onClick={() => go("construccion")} data-control="ficha-parada-construccion">
         <span className="fi-obra-top">
           <span className="fi-mono">{w.construccion}</span>
@@ -132,6 +147,8 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
         ))}
         <Item it={riel.publicado} on={page === "publicado"} go={go} two={!compact} />
       </div>
+        </>
+      )}
       <div className="fi-foot">
         <button type="button" className={`fi-foot-b${page === "historial" ? " on" : ""}`} aria-current={page === "historial" ? "page" : undefined} onClick={() => go("historial")} data-control="ficha-parada-historial">
           <Clock />
@@ -149,16 +166,18 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
 };
 
 /** The ficha's head: kind, name, key and source, the state chip, who worked on it, Acciones and Cerrar. */
-export const FrameHead = ({ title, full, keyLabel, born, riel, crew, mando, onClose }: { title: string; full: string; keyLabel: string; born: ReactNode; riel: Riel; crew: { role: string; name: string; ini: string }[]; mando: ReactNode; onClose: () => void }) => {
+export const FrameHead = ({ title, full, keyLabel, born, riel, crew, mando, onClose, head: given }: { title: string; full: string; keyLabel: string; born: ReactNode; riel: Riel; crew: { role: string; name: string; ini: string }[]; mando: ReactNode; onClose: () => void; head?: HeadState }) => {
   const w = say();
-  const head = headOf(riel);
+  const head = given ?? headOf(riel);
   return (
     <header className="fi-head">
       <div className="fi-head-id">
         <h2 className="fi-title" title={full}>
           {title}
         </h2>
-        <span className="fi-kind">{w.kind}</span>
+        <span className={`fi-kind${riel.idea ? " idea" : ""}`} data-kind={riel.idea ? "idea" : "iniciativa"}>
+          {riel.idea ? w.ideaKind : w.kind}
+        </span>
         <span className="fi-key">
           {keyLabel}
           {born}

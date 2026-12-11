@@ -8,7 +8,7 @@
 // the one that waits) and Publicado (when, and the evidence). Calls: GET …/ideas/:key (PLA-I65-1) and the
 // building's writes (acts.ts).
 import { createPortal } from "react-dom";
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -23,11 +23,10 @@ import { Images } from "./images";
 import { useRevision } from "./revision";
 import { buildWarning } from "@/lib/revision";
 import { Btn, Key, Label, Opt, ReadError, State, type StateTone } from "./parts";
-import { Corriente } from "./rio";
-import { CX0, PX, STOP_IDS, STOP_NAMES, SX, VX, W, rioOf, type Chan, type RioModel } from "./rio-geo";
+import { STOP_IDS, rioOf, type Chan, type RioModel } from "./rio-geo";
 import { busyOf, run, useCerrar } from "./tablero";
 import { DeployBar, DeployLog } from "./deploy-card";
-import { firstStop, stopLine, whoName } from "./idea";
+import { firstStop, whoName } from "./idea";
 import { LOCALE } from "@/lib/locale";
 import { FICHA_WORDS } from "@/lib/ficha-words";
 import { ideaName } from "@/lib/nombre";
@@ -37,9 +36,10 @@ import { CRONO_WORDS, cronoView, type CronoBar, type Cronometro as CronoData } f
 import { informeView, type RunReport } from "@/lib/informe";
 import { words } from "@/lib/i18n";
 import { AQUI_WORDS, isDelivery, stepWaitLine, waitingOn, waitLine, withDecision } from "@/lib/aqui";
-import { Aqui, AquiTira } from "./aqui";
+import { AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
-import { crewOf, firstPage, neighbours, pasoKey, rielOf, type PageId } from "@/lib/ficha-riel";
+import { crewOf, firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
+import { MesaPage } from "./ficha-mesa";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
 import type { FichaPageProps, PageHint } from "./ficha-page";
@@ -56,7 +56,6 @@ const SEL_IDS: Sel[] = [...STOP_IDS, "construccion", "publicado"];
 const say = () => words(FICHA_WORDS);
 const selName = (x: Sel): string => say().sel[x];
 const ANSWERABLE: PedidoStop[] = ["entendido", "investigacion", "diseno", "plan"];
-const pct = (x: number) => `${(x / W) * 100}%`;
 const hm = (iso: string, timeZone?: string) => new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(new Date(iso));
 export const dayHm = (iso: string, now: number, timeZone?: string) => {
   const day = (t: number) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", timeZone }).format(new Date(t)).replace(".", "");
@@ -123,90 +122,10 @@ export const previewOf = (w: number | null, h: number | null, boxW: number, boxH
 const initialUi = (d: IdeaDetail, page: PageId | null = null): Ui => ({ page: page ?? firstPage(), sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false, decided: false });
 export type FichaLinks = { doc: (id: string) => string; paso: (key: string) => string; entrega: (d: Decision) => string; pedir: string };
 
-// ---- the stops as tabs over the current
+// ---- the stops
 
 /** About what the bar's two lines hold beside the answer buttons. */
 export const QUESTION_FITS = 110;
-
-type TabInfo = { sel: Sel; who: string; tone: "you" | "live" | "new" | "ok" | ""; gist: string | null; state: "done" | "here" | "todo" | "none" };
-function tabsOf(d: IdeaDetail, m: RioModel, stuck = false): TabInfo[] {
-  const w = say();
-  const alone = d.kind === "initiative" && !d.stops.some((s) => s.delivered);
-  const out: TabInfo[] = d.stops.map((s, i) => {
-    const built = !!d.built;
-    // Once built the stops are history: who delivered, no «sin ver».
-    // PLA-63: an initiative that never was an idea has no idea stops: empty, as its row in the list draws them.
-    const line = alone ? { text: "", tone: "" as const } : built ? { text: s.stop === "lista" ? w.yourYes : s.stop === "buzon" ? w.you : whoName(s.by) || "—", tone: "" as const } : s.stop === "lista" && s.state === "here" && d.state === "valvula" ? (stuck ? { text: w.stuck, tone: "you" as const } : { text: w.passing, tone: "live" as const }) : s.stop === "lista" && s.state === "here" && d.state === "quieta" ? { text: w.waitsYourYes, tone: "you" as const } : s.state === "here" && d.state === "trabajando" ? { text: w.someoneWorks(whoName(d.who)), tone: "live" as const } : stopLine(s, d);
-    return { sel: s.stop, who: line.text, tone: line.tone, gist: d.gist?.[s.stop] ?? null, state: alone ? "none" : i < m.here ? "done" : i === m.here ? "here" : "todo" };
-  });
-  const b = d.built;
-  const you = m.chans.includes("you");
-  out.push({
-    sel: "construccion",
-    who: !b ? (d.plan_steps.length ? w.planSteps(d.plan_steps.length) : w.notYet) : b.published_at ? w.allSteps(b.total) : `${w.stepsDone(b.done, b.total)}${you ? w.oneWaits : m.front === "live" ? w.tallerBuilds : ""}`,
-    tone: b && !b.published_at ? (you ? "you" : m.front === "live" ? "live" : "") : "",
-    gist: b ? (m.per > 1 ? w.channelEvery(m.per) : w.channelPerStep) : null,
-    state: m.here > 6 ? "done" : m.here === 6 ? "here" : "todo",
-  });
-  out.push({ sel: "publicado", who: b?.published_at ? dayHm(b.published_at, Date.now()) : b?.deploy?.state === "error" ? w.deploy.tab : w.notYet, tone: b?.published_at ? "ok" : b?.deploy?.state === "error" ? "you" : "", gist: null, state: m.here === 7 ? "done" : "todo" });
-  return out;
-}
-
-const TAB_POS: Record<Sel, { left: number; width: number }> = {
-  ...(Object.fromEntries(STOP_IDS.map((s, i) => [s, { left: SX(i) - 12, width: 112 }])) as Record<PedidoStop, { left: number; width: number }>),
-  construccion: { left: CX0 - 12, width: 340 },
-  publicado: { left: PX - 46, width: 104 },
-};
-
-const Rio = ({ d, m, ui, set, stuck = false }: { d: IdeaDetail; m: RioModel; ui: Ui; set: (p: Partial<Ui>) => void; stuck?: boolean }) => {
-  const w = say();
-  const tabs = tabsOf(d, m, stuck);
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = SEL_IDS.indexOf(ui.sel);
-    const to = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? SEL_IDS.length - 1 : null;
-    if (to === null) return;
-    e.preventDefault();
-    const j = (to + SEL_IDS.length) % SEL_IDS.length;
-    set({ sel: SEL_IDS[j]!, sub: "entrega", asking: false, text: "" });
-    refs.current[j]?.focus();
-  };
-  const dam = m.dam;
-  return (
-    <div className="cor-ficha-rio">
-      <Corriente m={m} />
-      {m.here <= 5 && <i className={`cor-ficha-mk ${m.front === "you" ? "you" : m.front === "live" ? "agent" : "grey"}`} style={{ left: pct(SX(m.here)) }} aria-hidden />}
-      <div className={`cor-ficha-dam ${dam}`} style={{ left: pct(VX - 42), width: pct(84) }} aria-hidden>
-        <b>{w.buildIt}</b>
-        <span>{dam === "open" ? (d.kind === "initiative" && !d.stops.some((x) => x.delivered) ? w.damOpen : w.damYourYes) : dam === "wait" ? (d.state === "valvula" ? (stuck ? w.damStuck : w.damPassing) : w.damNeedsYes) : w.damClosed}</span>
-      </div>
-      <div role="tablist" aria-label={w.stops} className="cor-ficha-tabs" onKeyDown={onKey}>
-        {tabs.map((t, i) => (
-          <button
-            key={t.sel}
-            ref={(el) => void (refs.current[i] = el)}
-            type="button"
-            role="tab"
-            id={`ficha-tab-${d.key}-${t.sel}`}
-            aria-selected={ui.sel === t.sel && ui.sub === "entrega"}
-            aria-controls={`ficha-panel-${d.key}`}
-            tabIndex={ui.sel === t.sel ? 0 : -1}
-            className={`cor-ficha-tab ${t.state}`}
-            style={{ left: pct(TAB_POS[t.sel].left), width: pct(TAB_POS[t.sel].width) }}
-            onClick={() => set({ sel: t.sel, sub: "entrega", asking: false, text: "" })}
-            data-control={`ficha-parada-${t.sel}`}
-          >
-            <b>{selName(t.sel)}</b>
-            <span className={`cor-ficha-who ${t.tone === "you" ? "amber" : t.tone === "live" || t.tone === "new" ? "live" : t.tone === "ok" ? "ok" : ""}`}>{t.who}</span>
-            {t.gist && t.state !== "todo" && t.state !== "none" && <span className="cor-ficha-gist">{t.gist}</span>}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-// ---- the delivery of the chosen stop
 
 const Eyebrow = ({ children, doc, links }: { children: ReactNode; doc?: { id: string; title: string } | null; links: FichaLinks }) => (
   <div className="cor-ficha-eb">
@@ -1313,88 +1232,12 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   const you = m.front === "you";
   const busy = (a: string) => acts.busy === `pedido-${d.key}:${a}`;
   const born = d.built && d.kind !== "initiative" ? d.key : d.built && d.key !== d.built.key ? d.key : null;
-  // PLA-I94-1: an initiative opens in its own frame, with the rail on the left; a request and an idea keep this one.
-  if (d.built)
-    return (
-      <FichaExtra.Provider value={extra}>
-        <IniciativaFicha p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} now={now} timeZone={timeZone} onClose={onClose} slowRow={slowRow} born={born} href={`${here.pathname}${here.search}`} />
-      </FichaExtra.Provider>
-    );
+  // PLA-I94-1: an initiative opens in its own frame, with the rail on the left; PLA-I102-1: a request and an idea too,
+  // marked as an idea, with the desk as their Resumen.
   return (
-    <section className={`cor-ficha ${you ? "you" : ""}`} data-ficha={d.key} data-sel={ui.sel} aria-label={`${kindWord(d)} ${d.key}: ${d.short ?? d.title}`}>
-      {slowRow}
-      <div className="cor-ficha-head">
-        <div className="cor-ficha-ids">
-          <span className="cor-ficha-line">
-            <Label tone={you ? "amber" : "violet"}>{kindWord(d)}</Label>
-            <Key>{d.key}</Key>
-            {born && (
-              <>
-                <span className="cor-cap">{w.bornFrom}</span>
-                <span className="cor-key muted">{born}</span>
-              </>
-            )}
-            {d.unseen > 0 && !d.built && <span className="cor-cap">{w.unseen(d.unseen)}</span>}
-          </span>
-          {/* PLA-63, PLA-148 (F-6): a request's title is the start of the owner's text: the header shows its first
-              sentence as the name, the whole text on hover (and in Entendido). */}
-          <h2 className="cor-ellipsis" title={d.title}>
-            {ideaName(d.summary || d.title) || d.title}
-          </h2>
-        </div>
-        <Mando slug={p.slug} k={d.key} title={ideaName(d.summary || d.title) || d.title} href={`${here.pathname}${here.search}`} acts={acts} trigger="label" />
-        <Btn kind="quiet" small aria-pressed={ui.sub === "recorrido"} onClick={() => set({ sub: ui.sub === "recorrido" ? "entrega" : "recorrido" })} data-control="ficha-recorrido">
-          {w.trail}
-        </Btn>
-        {isOpen(d) && (
-          <Btn kind="quiet" small aria-pressed={ui.sub === "nota"} onClick={() => set({ sub: ui.sub === "nota" ? "entrega" : "nota" })} data-control="ficha-nota">
-            {w.note}
-          </Btn>
-        )}
-        {/* PLA-I88-1: Descartar closes any open idea, an agent's too; Guardar stays on his own requests (the shelf
-            lists only those). A promoted idea is not open here: its initiative carries the buttons. */}
-        {isOpen(d) && (
-          <>
-            {/* Restaurar a saved one is «Ahora»'s button. */}
-            {d.pedido && !d.guardada && (
-              <Btn kind="quiet" small disabled={busy("guardar") || d.state === "valvula"} onClick={() => acts.pedido(p.slug, d.key, "guardar")} data-control="ficha-guardar">
-                {w.save}
-              </Btn>
-            )}
-            <Btn kind={ui.drop ? "danger" : "quiet"} small disabled={busy("descartar")} onClick={() => (ui.drop ? (set({ drop: false }), acts.pedido(p.slug, d.key, "descartar"), onClose()) : set({ drop: true }))} onBlur={() => ui.drop && set({ drop: false })} data-control="ficha-descartar">
-              {ui.drop ? w.discardSure : w.discard}
-            </Btn>
-          </>
-        )}
-        <Btn kind="quiet" small onClick={onClose} aria-label={w.closeFicha} data-control="ficha-cerrar">
-          {w.close}
-        </Btn>
-      </div>
-      {becameLine(d) && (
-        <p className="cor-text cor-ficha-became" data-idea-promovida={d.key}>
-          {becameLine(d)}{" "}
-          <Btn kind="quiet" small onClick={() => set({ sel: "entendido", sub: "entrega" })} data-control="ficha-ver-idea">
-            {w.readIdea}
-          </Btn>
-        </p>
-      )}
-      <Rio d={d} m={m} ui={ui} set={set} stuck={stuckOf(p, d)} />
-      {/* PLA-296: what waits on the owner on this thing, answered here. The idea's own PO question keeps its place
-          in the bar below (the stop's flow), so it is not shown twice. */}
-      <Aqui p={p} k={d.key} decisions={decisions} acts={acts} skip={d.question && isOpen(d) && !d.built && !d.guardada ? [`q-${d.question.id}`] : []} />
-      <div className="cor-ficha-entrega" id={`ficha-panel-${d.key}`} role="tabpanel" aria-labelledby={`ficha-tab-${d.key}-${ui.sel}`} tabIndex={0} data-panel={ui.sub === "entrega" ? ui.sel : ui.sub}>
-        {/* PLA-63: the bar below asks it (two lines); the panel repeats it only when it is too long for the bar. */}
-        {d.question && isOpen(d) && ui.sub === "entrega" && d.question.text.length > QUESTION_FITS && (
-          <p className="cor-ficha-ask" data-pregunta-texto>
-            <Label tone="amber">{w.poAsks}</Label> {d.question.text}
-          </p>
-        )}
-        {ui.sub === "recorrido" ? <Trail d={d} now={now} timeZone={timeZone} set={set} /> : ui.sub === "nota" ? <Nota d={d} ui={ui} set={set} acts={acts} slug={p.slug} /> : <Delivery d={d} m={m} ui={ui} set={set} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />}
-      </div>
-      <FichaExtra.Provider value={extra}>
-        <Ahora p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} />
-      </FichaExtra.Provider>
-    </section>
+    <FichaExtra.Provider value={extra}>
+      <IniciativaFicha p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} now={now} timeZone={timeZone} onClose={onClose} slowRow={slowRow} born={born} href={`${here.pathname}${here.search}`} />
+    </FichaExtra.Provider>
   );
 };
 
@@ -1414,12 +1257,23 @@ function useCompact() {
   return c;
 }
 
+/** PLA-I102-1: an idea stop's eyebrow: the stop, who delivered it and when (or «todavía no»). */
+const rielEye = (riel: Riel, page: PageId): string | null => {
+  const it = riel.camino.find((c) => c.id === page);
+  return it ? (it.time ? it.tip : rielSay().eyebrow.stopTodo(it.name)) : null;
+};
+
 const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, born, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; born: string | null; href: string }) => {
   // PLA-303: a step going into the test copy by itself is not «te toca» on the rail or in the head.
   const d = aloneSteps(read, decisions);
   const w = say();
   const r = rielSay();
-  const b = d.built!;
+  const b = d.built ?? null;
+  // PLA-I102-1: a request or an idea is not an initiative yet: its own key, the idea's head and the desk as Resumen.
+  const key = b?.key ?? d.key;
+  const idea = !b;
+  const open = isOpen(d);
+  const busy = (a: string) => acts.busy === `pedido-${d.key}:${a}`;
   const compact = useCompact();
   useEscCloses(onClose);
   // The rail writes today's times bare (02:24), as the design does; other days keep their day.
@@ -1454,11 +1308,37 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     head: (t, extra = {}) => <PageHead title={t} prev={prev} next={next} go={go} {...extra} />,
     legacy: {
       delivery: <Delivery d={d} m={m} ui={{ ...ui, sel }} set={setHere} links={links} now={now} timeZone={timeZone} acts={acts} slug={p.slug} />,
-      ahora: <Ahora p={p} d={d} m={m} ui={{ ...ui, sel: selOf(d) }} set={setHere} acts={acts} decisions={decisions} links={links} />,
+      ahora: <Ahora p={p} d={d} m={m} ui={{ ...ui, sel: idea && STOP_SET.has(page) ? (page as Sel) : selOf(d) }} set={setHere} acts={acts} decisions={decisions} links={links} />,
       trail: <Trail d={d} now={now} timeZone={timeZone} set={setHere} />,
     },
   };
   const body = (): ReactNode => {
+    if (idea && ui.sub === "nota")
+      return (
+        <>
+          {props.head(w.note)}
+          <div className="fi-legacy">
+            <Nota d={d} ui={ui} set={set} acts={acts} slug={p.slug} />
+          </div>
+        </>
+      );
+    if (idea && page === "resumen") return <MesaPage {...props} bar={props.legacy.ahora} />;
+    // An idea's stop keeps the delivery with its answers (Me gusta, Pedir cambios, notes pinned on a frame).
+    if (idea && STOP_SET.has(page))
+      return (
+        <>
+          {props.head(r.titles[page as PedidoStop], { eye: rielEye(riel, page) })}
+          <div className="fi-legacy" data-parada={page}>
+            {d.question && open && d.question.text.length > QUESTION_FITS && (
+              <p className="cor-ficha-ask" data-pregunta-texto>
+                <Label tone="amber">{w.poAsks}</Label> {d.question.text}
+              </p>
+            )}
+            {props.legacy.delivery}
+          </div>
+          {props.legacy.ahora}
+        </>
+      );
     if (page === "resumen") return <ResumenPage {...props} recorrido={<Tiempo {...props} />} />;
     if (STOP_SET.has(page) || page === "construccion" || page === "publicado") return <ParadaPage {...props} />;
     if (pasoKey(page)) return <PasoPage {...props} />;
@@ -1466,12 +1346,13 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     return <DocsPage {...props} />;
   };
   return (
-    <section className="fi" data-ficha={b.key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${b.key}: ${title}`}>
+    <section className={`fi${idea ? " idea" : ""}`} data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
       {slowRow}
       <FrameHead
         title={title}
         full={d.title}
-        keyLabel={b.key}
+        keyLabel={key}
+        head={idea ? ideaHeadOf(d) : undefined}
         born={
           born && (
             <>
@@ -1482,7 +1363,27 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
         }
         riel={riel}
         crew={crew}
-        mando={<Mando slug={p.slug} k={b.key} title={title} href={href} acts={acts} trigger="label" />}
+        mando={
+          <>
+            {/* PLA-I88-1: Descartar closes any open idea; Guardar stays on his own requests; Restaurar is the bar's. */}
+            {idea && open && (
+              <>
+                <button type="button" className="fi-btn" aria-pressed={ui.sub === "nota"} onClick={() => set({ sub: ui.sub === "nota" ? "entrega" : "nota" })} data-control="ficha-nota">
+                  {w.note}
+                </button>
+                {d.pedido && !d.guardada && (
+                  <button type="button" className="fi-btn" disabled={busy("guardar") || d.state === "valvula"} onClick={() => acts.pedido(p.slug, d.key, "guardar")} data-control="ficha-guardar">
+                    {w.save}
+                  </button>
+                )}
+                <button type="button" className={`fi-btn${ui.drop ? " danger" : ""}`} disabled={busy("descartar")} onClick={() => (ui.drop ? (set({ drop: false }), acts.pedido(p.slug, d.key, "descartar"), onClose()) : set({ drop: true }))} onBlur={() => ui.drop && set({ drop: false })} data-control="ficha-descartar">
+                  {ui.drop ? w.discardSure : w.discard}
+                </button>
+              </>
+            )}
+            <Mando slug={p.slug} k={key} title={title} href={href} acts={acts} trigger="label" />
+          </>
+        }
         onClose={onClose}
       />
       {becameLine(d) && (
@@ -1494,10 +1395,10 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
         </p>
       )}
       {/* PLA-296: a question on the initiative itself is answered here, on any page (a step's on the step's page). */}
-      <AquiTira p={p} k={b.key} decisions={decisions} acts={acts} />
+      <AquiTira p={p} k={key} decisions={decisions} acts={acts} skip={idea && d.question && open && !d.guardada ? [`q-${d.question.id}`] : []} />
       <div className="fi-body">
         <Rail riel={riel} page={page} go={go} compact={compact} />
-        <section className="fi-main" id={`ficha-panel-${b.key}`} data-panel={page} aria-label={title}>
+        <section className="fi-main" id={`ficha-panel-${key}`} data-panel={page} aria-label={title}>
           {body()}
         </section>
       </div>

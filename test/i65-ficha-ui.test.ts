@@ -141,7 +141,9 @@ function ficha(d: Json, parte?: string) {
   const qc = new QueryClient();
   qc.setQueryData(["idea", "mianovia", d.key], d);
   // PLA-I94: an initiative opens on Resumen; ?parte= opens another page of it, as an old step link does.
-  const at = { initialEntries: [parte ? `/ceo?parte=${parte}` : "/ceo"] };
+  // PLA-I102-1: an idea opens in the same frame; these tests read its stop's page (the delivery), as the old ficha did.
+  const page = parte ?? (!d.built && d.stop ? d.stop : undefined);
+  const at = { initialEntries: [page ? `/ceo?parte=${page}` : "/ceo"] };
   return renderToStaticMarkup(h(QueryClientProvider, { client: qc }, h(MemoryRouter, at, h(fichaMod.Ficha, { p: proj, k: d.key, now: Date.parse("2026-11-17T22:00:00Z"), timeZone: "America/Mexico_City", acts, decisions: [], links, onClose: () => undefined }))));
 }
 const stopRow = (stop: string, i: number, here: number, over: Json = {}) => ({ stop, state: i < here ? "done" : i === here ? "here" : "todo", by: i === 0 ? "owner" : "product-owner", at: "2026-11-17T21:00:00Z", delivered: i < here || (i === here && i < 5) || i === 0, doc: null, seen: true, answer: null, ...over });
@@ -185,17 +187,17 @@ const detail = (stop: string, over: Json = {}): Json => {
 };
 const primaries = (out: string) => (out.match(/cor-btn primary/g) ?? []).length;
 
-test("I65-3: an idea at each stop opens the ficha on its delivery, with at most one white button and the stops as tabs", () => {
+test("I65-3: an idea's stop page shows its delivery, with at most one white button, in the frame's rail (PLA-I102-1)", () => {
   const panels: Record<string, RegExp> = { buzon: /«Una pantalla de usuarios»/, entendido: /quieres una pantalla de usuarios[\s\S]*<strong>lista<\/strong>/, investigacion: /Recomienda · opción 2[\s\S]*Lista con acciones/, diseno: /Marco 1: Lista/, plan: /data-pasos="3"/, lista: /Tres pasos esperan|3 pasos esperan/ };
   for (const s of STOPS) {
     const out = ficha(detail(s));
     assert.match(out, new RegExp(`data-sel="${s}"`), s);
     assert.match(out, panels[s]!, s);
     assert.ok(primaries(out) <= 1, `${s}: ${primaries(out)} primaries`);
-    assert.equal((out.match(/role="tab"/g) ?? []).length, 8, "six stops, Construcción and Publicado");
-    assert.equal((out.match(/tabindex="0" class="cor-ficha-tab/g) ?? []).length, 1, "one tab in the Tab order (arrows move between them)");
-    assert.match(out, /role="tabpanel"/);
-    assert.match(out, /role="img" aria-label="Corriente: parada/);
+    assert.match(out, new RegExp(`data-page="${s}"`), s);
+    assert.equal((out.match(/data-control="ficha-parada-(buzon|entendido|investigacion|diseno|plan|lista)"/g) ?? []).length, 6, "six stops on the rail");
+    assert.match(out, /data-ahead/, "Construcción and Publicado only ahead");
+    assert.doesNotMatch(out, /cor-ficha-rio|role="img" aria-label="Corriente: parada/, "no river");
   }
   assert.match(ficha(detail("lista")), /data-control="ficha-construir"[^>]*>Constrúyelo</);
   assert.match(ficha(detail("entendido")), /data-control="ficha-ok"[^>]*>Así es</);
