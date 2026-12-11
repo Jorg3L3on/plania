@@ -30,7 +30,7 @@ threadRoutes.use("*", async (c, next) => {
     return c.json({ error: "FORBIDDEN", hint: "threads are the owner's screen; bots use thread_read and thread_post" }, 403);
   }
   if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
-  await next();
+  return next();
 });
 
 function fail(c: Context, e: unknown): Response {

@@ -411,7 +411,10 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
         req.on("end", () => {
           const f = new URLSearchParams(body);
           const ok = f.get("correo") === "asesora@example.com" && f.get("contrasena") === readFileSync(pwFile, "utf8").trim();
-          if (!ok) return html(200, "<p>mal</p>");
+          if (!ok) {
+            html(200, "<p>mal</p>");
+            return;
+          }
           res.writeHead(303, { location: "/panel", "set-cookie": "sesion=ok; Path=/panel; HttpOnly" });
           res.end();
         });

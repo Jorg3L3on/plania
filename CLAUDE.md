@@ -17,6 +17,7 @@ Node 22 or newer, pnpm through corepack, a local Postgres on `localhost:5432`.
 | Dev: API on 3738, screen on 5173 | `pnpm dev` | the same |
 | Type-check the server | `pnpm exec tsc --noEmit` | the same |
 | Type-check the screen | `pnpm exec tsc -p ui` | the same |
+| Lint (oxlint against `config/lint-baseline.json`, which may only shrink) | `pnpm lint` | the same |
 | Test | `pnpm test` | the same (the role defaults to `postgres` there) |
 | One test file | `node --import tsx --test test/<name>.test.ts` | the same |
 | Build (both type-checks, then the screen) | `pnpm build` | the same |

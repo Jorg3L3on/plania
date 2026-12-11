@@ -48,6 +48,10 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # PLA-I98-1: oxlint (type-aware) against config/lint-baseline.json, which may only shrink. Seconds.
+      - name: Lint
+        run: pnpm lint
+
       # Both type-checks, then the screen into dist/ui, as a release does.
       - name: Build
         run: pnpm build

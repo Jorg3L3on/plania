@@ -44,7 +44,7 @@ oficioRefRoutes.use(`${BASE}/*`, guard);
 async function guard(c: Context, next: () => Promise<void>) {
   if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "FORBIDDEN", message: say(PEDIDO_IMAGE_WORDS).screenOnly }, 403);
   if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED", message: say(PEDIDO_IMAGE_WORDS).signIn }, 401);
-  await next();
+  return next();
 }
 
 function fail(c: Context, e: unknown): Response {
