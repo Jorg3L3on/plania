@@ -280,6 +280,8 @@ describe("Artist's empty-state frames become sample cases", () => {
       pollMs: 5,
       waitMs: 3000,
     });
+    // PLA-I101-2: these fake pictures cannot be read, so every view reads «igual»; a comparison Plania could not make
+    // is not a blank sample and does not send the step back.
     assert.equal(s?.state, "lista", JSON.stringify(s));
     const despuesCase = order.indexOf("capture:despues:vacia-v2");
     assert.ok(despuesCase >= 0, order.join(" | "));

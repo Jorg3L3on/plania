@@ -135,6 +135,12 @@ async function verifyCheck(
   // not. Clean only when git status says nothing changed (an unreadable status is not clean).
   const status = await (deps.git ?? defaultGit)(["status", "--porcelain"], plan.cwd).catch(() => null);
   const clean = !!status && status.code === 0 && status.stdout.trim() === "";
+  // PLA-I101-2: a redelivery on the same clean commit (only the muestra changed, after the photos came back blank)
+  // reuses the full pass this commit already had: the list took minutes and proves nothing new. Same rule as QA's reuse.
+  if (clean && head) {
+    const { finishVerifyAt } = await import("../runner/qa.js");
+    if (await finishVerifyAt(db, t.id, head, plan.items)) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) at the previous finish` };
+  }
   const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
   const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
   const failed = ran.find((v) => !v.ok);

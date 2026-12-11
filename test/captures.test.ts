@@ -437,6 +437,12 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
           200,
           `<h1>Mover</h1><script>function ver() { setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div aria-label="Hora" role="group"><button onclick="abrir()">17:00</button></div>'), 1500); } function abrir() { document.body.insertAdjacentHTML('beforeend', '<nextjs-portal></nextjs-portal>'); document.querySelector('nextjs-portal').attachShadow({ mode: 'open' }).innerHTML = '<div><h1>Runtime Error</h1><p>Error: clicked</p></div>'; }</script><button onclick="ver()">Ver horas</button>`,
         );
+      // PLA-I101-2: «Siguiente» stays disabled until «Agregar» is pressed, as a real setup screen did.
+      if (url.pathname === "/grupo")
+        return html(
+          200,
+          `<h1>Grupo</h1><script>function abrir() { document.body.insertAdjacentHTML('beforeend', '<nextjs-portal></nextjs-portal>'); document.querySelector('nextjs-portal').attachShadow({ mode: 'open' }).innerHTML = '<div><h1>Runtime Error</h1><p>Error: clicked</p></div>'; }</script><input aria-label="Nombre"><button onclick="document.getElementById('sig').disabled=false">Agregar</button><button id="sig" disabled onclick="abrir()">Siguiente</button><fieldset disabled><button onclick="abrir()">Jugar</button></fieldset>`,
+        );
       return html(404, "no");
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
@@ -510,6 +516,19 @@ describe("capture run (real headless Chrome)", { skip: chrome ? false : "no Chro
     const by = Object.fromEntries(r.stills.map((s: Json) => [s.page, s.error]));
     assert.equal(by.tarde, "/tarde muestra un error: Runtime Error: Error: clicked");
     assert.equal(by.nunca, "En /tarde no encontré «18:30»");
+  });
+
+  test("PLA-I101-2: a click on a disabled control fails the view and names it; once enabled it clicks", { timeout: 120_000 }, async () => {
+    const views = [
+      { key: "antes", label: "Sin agregar", path: "/grupo", acciones: [{ click: "Siguiente" }] },
+      { key: "despues", label: "Agregando", path: "/grupo", acciones: [{ click: "Agregar" }, { click: "Siguiente" }] },
+      { key: "campo", label: "Fieldset", path: "/grupo", acciones: [{ click: "Jugar" }] },
+    ];
+    const r = await runCapture(db, { project: "micasa", checkout, base_url: `http://127.0.0.1:${port}`, commit: "abc1234", branch: "sandbox", views, viewports: ["desktop"], actor }, { launch: launchChrome });
+    const by = Object.fromEntries(r.stills.map((s: Json) => [s.page, s.error]));
+    assert.equal(by.antes, "En /grupo, «Siguiente» está desactivado: falta un paso antes de pulsarlo");
+    assert.equal(by.despues, "/grupo muestra un error: Runtime Error: Error: clicked");
+    assert.equal(by.campo, "En /grupo, «Jugar» está desactivado: falta un paso antes de pulsarlo");
   });
 });
 

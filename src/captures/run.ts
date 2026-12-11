@@ -33,6 +33,8 @@ export const RUN_WORDS = defineWords({
     noMatch: (path: string, follow: string) => `En ${path} no hay nada que coincida con ${follow}`,
     leaves: (follow: string) => `${follow} lleva fuera de la copia de prueba`,
     noClick: (path: string, click: string) => `En ${path} no encontré «${click}»`,
+    // PLA-I101-2
+    disabledClick: (path: string, click: string) => `En ${path}, «${click}» está desactivado: falta un paso antes de pulsarlo`,
     noFill: (path: string, fill: string) => `En ${path} no hay ${fill}`,
     noScroll: (path: string, target: string) => `En ${path} no está ${target} para bajar hasta ahí`,
     noOption: (path: string, fill: string, value: string) => `En ${path}, ${fill} no tiene la opción «${value}»`,
@@ -59,6 +61,7 @@ export const RUN_WORDS = defineWords({
     noMatch: (path: string, follow: string) => `On ${path} nothing matches ${follow}`,
     leaves: (follow: string) => `${follow} leads outside the test copy`,
     noClick: (path: string, click: string) => `On ${path} I did not find «${click}»`,
+    disabledClick: (path: string, click: string) => `On ${path}, «${click}» is disabled: a step is missing before pressing it`,
     noFill: (path: string, fill: string) => `On ${path} there is no ${fill}`,
     noScroll: (path: string, target: string) => `On ${path} there is no ${target} to scroll to`,
     noOption: (path: string, fill: string, value: string) => `On ${path}, ${fill} has no option «${value}»`,
@@ -363,11 +366,13 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
           })()`,
       );
     let done = await act();
-    for (let waited = 0; done === "missing" && waited < ACTION_WAIT_MS; waited += ACTION_POLL_MS) {
+    // PLA-I101-2: a disabled target is waited for like a missing one (it may enable after a load), then fails the view.
+    for (let waited = 0; (done === "missing" || done === "disabled") && waited < ACTION_WAIT_MS; waited += ACTION_POLL_MS) {
       await new Promise((res) => setTimeout(res, ACTION_POLL_MS));
       done = await act();
     }
     if (done === "missing") throw new Error("click" in a ? say(RUN_WORDS).noClick(pg.path, a.click) : say(RUN_WORDS).noFill(pg.path, a.fill));
+    if (done === "disabled" && "click" in a) throw new Error(say(RUN_WORDS).disabledClick(pg.path, a.click));
     if (done === "nooption") throw new Error(say(RUN_WORDS).noOption(pg.path, "fill" in a ? a.fill : "", "fill" in a ? a.value : ""));
     await new Promise((res) => setTimeout(res, 400)); // let the page settle after the action
   }
@@ -378,7 +383,8 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   const target = pg.scroll ?? (anchor ? `#${anchor}` : null);
   if (target) {
     let done = await page.evaluate<string>(scrollScript(target, !pg.scroll));
-    for (let waited = 0; done === "missing" && waited < ACTION_WAIT_MS; waited += ACTION_POLL_MS) {
+    // PLA-I101-2: a disabled target is waited for like a missing one (it may enable after a load), then fails the view.
+    for (let waited = 0; (done === "missing" || done === "disabled") && waited < ACTION_WAIT_MS; waited += ACTION_POLL_MS) {
       await new Promise((res) => setTimeout(res, ACTION_POLL_MS));
       done = await page.evaluate<string>(scrollScript(target, !pg.scroll));
     }
@@ -681,6 +687,14 @@ export const clickScript = (click: string): string => `(() => {
   }
   if (!el && want) el = all.find((e) => text(e).includes(want)) || null;
   if (!el) return 'missing';
+  // PLA-I101-2: a click on a disabled control does nothing, and the pass took the unchanged screen as the delivery
+  // (a «Siguiente» disabled until a name was added). A disabled one with an enabled twin of the same text uses the twin.
+  const off = (e) => !!(e.disabled || (e.getAttribute && e.getAttribute('aria-disabled') === 'true') || (e.closest && e.closest('fieldset[disabled]')) || (e.control && e.control.disabled));
+  if (off(el)) {
+    const twin = all.find((e) => e !== el && text(e) === text(el) && !off(e));
+    if (!twin) return 'disabled';
+    el = twin;
+  }
   el.click();
   return 'ok';
 })()`;

@@ -30,15 +30,15 @@ test("I86-10: the base kind comes from work_type and what the diff changes", () 
   assert.ok(ops.fixed.includes("releases"));
 });
 
-test("I86-10 #2: the fixed kinds are found conservatively: files, SQL, migrations and the ticket's words", () => {
+test("I86-10 #2: the fixed kinds are found conservatively: files, SQL, migrations and (files unknown, PLA-I101-1) the ticket's words", () => {
   const k = (patch: Partial<ChangeFacts>) => classify(facts(patch));
   assert.equal(k({ files: ["src/checkout/PaymentForm.tsx"] }).kind, "payments");
   assert.equal(k({ files: ["app/api/stripe/webhook.ts"] }).kind, "payments");
-  assert.equal(k({ title: "Cobrar con tarjeta" }).kind, "payments");
+  assert.equal(k({ title: "Cobrar con tarjeta", files: null }).kind, "payments");
   assert.equal(k({ files: ["src/auth/session.ts"] }).kind, "sign_in");
   assert.equal(k({ files: ["src/components/LoginButton.tsx"] }).kind, "sign_in", "camelCase names are split");
-  assert.equal(k({ title: "Iniciar sesión con Google" }).kind, "sign_in");
-  assert.equal(k({ title: "Reset password" }).kind, "sign_in");
+  assert.equal(k({ title: "Iniciar sesión con Google", files: null }).kind, "sign_in");
+  assert.equal(k({ title: "Reset password", files: null }).kind, "sign_in");
   assert.equal(k({ files: ["db/migrations/0004.sql"], sqlText: () => "alter table casas drop column precio;" }).kind, "deleting_data");
   assert.equal(k({ files: ["db/migrations/0004.sql"], sqlText: () => "delete from casas where id = 1;" }).kind, "deleting_data");
   assert.equal(k({ files: ["db/migrations/0004.sql"], sqlText: () => null }).kind, "deleting_data", "an unread SQL file counts as deleting data");
@@ -46,10 +46,10 @@ test("I86-10 #2: the fixed kinds are found conservatively: files, SQL, migration
   assert.equal(k({ files: ["db/migrations/0004.sql"], sqlText: () => "create table fotos (id int);" }).kind, "screen", "adding a table is not deleting");
   assert.equal(k({ files: ["prisma/migrations/2026/migration.ts"] }).kind, "deleting_data", "a migration that is not plain SQL");
   assert.equal(k({ files: ["src/jobs/purge-old.ts"] }).kind, "deleting_data");
-  assert.equal(k({ title: "Borrar cuentas viejas" }).kind, "deleting_data");
+  assert.equal(k({ title: "Borrar cuentas viejas", files: null }).kind, "deleting_data");
   assert.equal(k({ files: [".github/workflows/deploy.yml"] }).kind, "releases");
   assert.equal(k({ files: ["vercel.json"] }).kind, "releases");
-  assert.equal(k({ title: "Publicar la versión 2" }).kind, "releases");
+  assert.equal(k({ title: "Publicar la versión 2", files: null }).kind, "releases");
   // More than one: the first in the fixed order names it, every one is kept.
   const two = k({ files: ["src/auth/login.ts", "src/billing/invoice.ts"] });
   assert.equal(two.kind, "payments");

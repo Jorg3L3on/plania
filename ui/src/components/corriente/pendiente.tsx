@@ -53,7 +53,8 @@ export function kindWord(d: Decision, language: Language = getLanguage()): strin
 const isDelivery = (d: Decision) => d.kind === "deliverable" || d.kind === "pr";
 
 /** The project's accept-by-itself switches, as on the building's evidence card (PLA-I40-7, PLA-I52-7). */
-export const AutoSwitches = ({ p, acts, compact }: { p: OrgProject; acts: CorrienteActs; compact?: boolean }) => {
+// PLA-I101-5: said is the hold the card above already leads with; the same reason is not written twice.
+export const AutoSwitches = ({ p, acts, compact, said }: { p: OrgProject; acts: CorrienteActs; compact?: boolean; said?: string | null }) => {
   const on = !!p.auto_accept?.on;
   const invisible = !!p.auto_accept?.invisible;
   const busy = acts.busy === `${p.slug}:auto`;
@@ -61,6 +62,7 @@ export const AutoSwitches = ({ p, acts, compact }: { p: OrgProject; acts: Corrie
   // PLA-303: one rule (lib/aprobar-sola.ts): under one review per module the rule comes first and the switch names
   // only what it adds.
   const v = autoView(p.auto_accept, { compact });
+  if (said && !p.auto_accept?.entra && p.auto_accept?.hold === said) v.status = null;
   return (
     <div className="cor-pend-auto" data-auto={p.slug}>
       {!compact && <Label>{w.inProject(p.title)}</Label>}

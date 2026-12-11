@@ -2,7 +2,7 @@
 // Entendido, Investigación, Diseño, Plan, Lista, Construcción and Publicado.
 import { defineWords } from "./i18n.js";
 
-type Tramo = "construye" | "rehace" | "fotos" | "verifica" | "dueno" | "detenido";
+type Tramo = "construye" | "rehace" | "fotos" | "verifica" | "dueno" | "turno" | "detenido";
 
 export const FICHA_PARADAS_WORDS = defineWords({
   es: {
@@ -102,7 +102,7 @@ export const FICHA_PARADAS_WORDS = defineWords({
     pr: (n: number, state: string) => `PR #${n}${state === "merged" ? " · fusionado" : state === "open" ? " · abierto" : state === "closed" ? " · cerrado" : ""}`,
     noPr: "Sin PR todavía",
     whereTime: "Dónde se fue el tiempo",
-    tramo: { construye: "Taller", rehace: "rehecho", fotos: "fotos", verifica: "Plania", dueno: "tú", detenido: "nadie" } as Record<Tramo, string>,
+    tramo: { construye: "Taller", rehace: "rehecho", fotos: "fotos", verifica: "Plania", dueno: "tú", turno: "en fila", detenido: "nadie" } as Record<Tramo, string>,
     noSteps: "Esta iniciativa todavía no tiene pasos.",
     // Publicado
     pubTitleDone: "Publicada",
@@ -208,7 +208,7 @@ export const FICHA_PARADAS_WORDS = defineWords({
     pr: (n: number, state: string) => `PR #${n}${state === "merged" ? " · merged" : state === "open" ? " · open" : state === "closed" ? " · closed" : ""}`,
     noPr: "No PR yet",
     whereTime: "Where the time went",
-    tramo: { construye: "Taller", rehace: "redone", fotos: "photos", verifica: "Plania", dueno: "you", detenido: "nobody" },
+    tramo: { construye: "Taller", rehace: "redone", fotos: "photos", verifica: "Plania", dueno: "you", turno: "in line", detenido: "nobody" },
     noSteps: "This initiative has no steps yet.",
     pubTitleDone: "Published",
     pubTitleFailed: "Publishing failed",

@@ -160,6 +160,7 @@ const ALLOWED: Record<string, string> = {
   "src/sketches/twins.ts|api externa": "PLA-I86-3: tells that an idea names an outside service, words in both languages; finds no ticket or note",
   "src/camino/key-health.ts|venci": "PLA-I92-11: tells an expired key from a service's own refusal text, words in both languages; finds no ticket or note",
   "src/captures/not-found.ts|encontr": "PLA-I92-3: tells an app's not-found page by its title, words in both languages; finds no ticket or note",
+  "src/captures/probador.ts|no arranc": "PLA-I101-4: tells a machine failure from an error saved before PLA-308, words in both languages; finds no ticket or note",
   "src/captures/not-found.ts|no existe": "PLA-I92-3: the same not-found title words («la página no existe»); finds no ticket or note",
 };
 

@@ -410,6 +410,13 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-pend-auto > p { flex-basis: 100%; font-size: 13px; color: var(--cor-muted); }
 .cor-hold { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255, 122, 122, 0.4); color: var(--cor-red); font-size: 13px; }
 .cor-hold.wait { border-color: var(--cor-line-strong); color: var(--cor-body); }
+/* PLA-I101-5: the decision box opens with how long it waited and why, in plain words; files behind a click. */
+.cor-parada { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px; }
+.cor-parada-line { margin: 0; font-size: 14px; line-height: 1.45; color: var(--cor-text); font-weight: 600; overflow-wrap: anywhere; }
+.cor-parada-files summary { cursor: pointer; font-size: 12.5px; color: var(--cor-muted); }
+.cor-parada-files summary:focus-visible { outline: 2px solid var(--cor-amber); outline-offset: 2px; border-radius: 4px; }
+.cor-parada-files ul { margin: 4px 0 0; padding-left: 16px; font-size: 12px; color: var(--cor-body); }
+.cor-parada-files code { overflow-wrap: anywhere; }
 /* PLA-I82-30: a photo that did not come out leads the delivery, its retake beside it. */
 .cor-photo-fail { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255, 122, 122, 0.4); font-size: 13px; }
 .cor-photo-fail .cor-state { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
@@ -2984,6 +2991,7 @@ button.cq-bar:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-crono-verifica { background: var(--cor-green); }
 .cor-crono-dueno { background: var(--cor-violet-4); opacity: 0.55; }
 .cor-crono-detenido { background: var(--cor-red); }
+.cor-crono-turno { background: var(--cor-violet); }
 /* PLA-I74-1: the run report under the stopwatch (components/corriente/ficha.tsx Informe). */
 .cor-informe { margin-top: 22px; display: grid; gap: 12px; }
 .cor-informe-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13.5px; color: var(--cor-body); }
