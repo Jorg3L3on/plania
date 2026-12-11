@@ -156,7 +156,7 @@ export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
         <section className="fm-src" aria-label={m.quote.from}>
           <h4 className="fi-mono fm-cap">{m.quote.from}</h4>
           <blockquote className="fm-quote" title={m.quote.text}>
-            «{m.quote.text}»
+            {t.quoted(m.quote.text)}
           </blockquote>
           {m.quote.pictures.length > 0 && (
             <div className="fm-pics">
