@@ -5,7 +5,11 @@
 
 import { personalize } from "../owner.js";
 
-export const PROTOCOL_VERSION = "2.35";
+export const PROTOCOL_VERSION = "2.36";
+
+// 2.36: PLA-I99-11 (an initiative is one branch and one pull request, ADR 0022). A step of an initiative built on one
+// branch commits on the initiative's branch, open_pr opens or reuses the initiative's one PR, and finish records the
+// step's own commits; accepting such a step merges nothing (it lands with the initiative's PR).
 
 // 2.35: PLA-I95 (what a run receives). The server instructions are a short order of work under Claude Code's 4,096
 // character cut; the full protocol is in a run's system prompt and in get_memory {protocol: true}. Every run's prompt
@@ -73,7 +77,7 @@ Work
 10. Decisions go to add_decision (one line, pinned if it must be kept); specs and plans to attach_doc, never a plan file on one machine; idea stages: deliver_stage. Shared numbers (a migration): reserve_sequence. Shared things (a port, the production migrate step): lease_resource.
 
 Finish
-11. Commit, push, open the PR with open_pr, then finish {key, result, pr_url, branch, muestra}: the result and the move to In review land together. A screen change needs muestra {frase, vistas, pasos} (MUESTRA_REQUIRED). Every check must be done or waived (CHECKS_OPEN lists what is left) and the pass must name the branch head (EVIDENCE_STALE says which).
+11. Commit, push, open the PR with open_pr, then finish {key, result, pr_url, branch, muestra}: the result and the move to In review land together. A screen change needs muestra {frase, vistas, pasos} (MUESTRA_REQUIRED). Every check must be done or waived (CHECKS_OPEN lists what is left) and the pass must name the branch head (EVIDENCE_STALE says which). A step of an initiative built on one branch (the run says so) commits on the initiative's branch: open_pr opens or reuses the initiative's one PR, finish records the step's own commits, and accepting the step merges nothing: it lands when the initiative's PR merges.
 12. The pollers move the ticket to Merged when the PR merges and to Released when the release target runs it. Never merge a PR, and never merge a release branch into another: a merged ticket waits in the release step until the owner ships it.
 13. Close what you finished: set_task Done once it is Merged or Released, or In review with its PR merged. Ops and research close from any open status once results and checks are done. A code ticket closes with its pr_url (TASK_MISSING_PR_URL), or no_pr_reason when there was none. An initiative is Done once all its tickets are closed. Won't do and reopening a closed task need a reason. On screen that is enough. An agent also sends delegated_by_owner {message_id, quote}; without that evidence the move is HUMAN_ONLY. The move is logged and listed for review. The same kill switch as answer_delegated applies. Sending approval_id does nothing.
 14. Leave the initiative current: finish's note (or set_task) updates its next_action.

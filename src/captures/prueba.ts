@@ -225,6 +225,9 @@ type Copy = {
   id: string;
   lane: Lane;
   ref: string; // the branch it runs: sandbox, or the delivery's branch
+  // PLA-I99-11: a delivery copy of a step on its initiative's one branch runs that step's own last commit (on ref),
+  // not the branch's tip, which may already hold later steps. Null: the branch's tip.
+  at?: string | null;
   taskKey: string | null; // the delivery's ticket (entrega only)
   slug: string;
   phase: Phase;
@@ -459,13 +462,13 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     // pass refused it, and the owner could not accept the delivery.
     const changed = changedFiles(dirty.stdout);
     if (changed.length && !isPlaniaCopy(wt, worktreeRoot(env()))) return fail(db, c, w.dirty(what));
-    if ((await g(["checkout", ...(changed.length ? ["--force"] : []), "--detach", `origin/${ref}`], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
+    if ((await g(["checkout", ...(changed.length ? ["--force"] : []), "--detach", c.at || `origin/${ref}`], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
     c.reset = changed;
   } else {
     mkdirSync(path.dirname(wt), { recursive: true });
     // PLA-309: a folder that vanished while git still lists it made `worktree add` refuse the same path for good.
     await pruneStaleAt(repo, wt, g);
-    const added = await g(["worktree", "add", "--detach", wt, `origin/${ref}`], repo);
+    const added = await g(["worktree", "add", "--detach", wt, c.at || `origin/${ref}`], repo);
     if (added.code !== 0) {
       // PLA-295: git's own reason, kept on the card's detail and in server.log (it was only «No se pudo crear…»).
       c.tail = tailOf(added.stderr || added.stdout);
@@ -811,22 +814,25 @@ async function atHead(c: Copy, branch: string, head?: string | null): Promise<bo
   return c.commit.startsWith(want.slice(0, 7)) || want.startsWith(c.commit.slice(0, 7));
 }
 
-export async function encenderEntrega(db: Db, slug: string, delivery: { key: string; branch: string; head?: string | null }): Promise<EntregaRead> {
+export async function encenderEntrega(db: Db, slug: string, delivery: { key: string; branch: string; head?: string | null; at?: string | null }): Promise<EntregaRead> {
   const { p, s } = await settingsOf(db, slug);
   const branch = delivery.branch.trim();
   if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(branch) || branch.startsWith("-") || branch.includes("..")) {
     throw new ToolError("INVALID_FILTER", { field: "branch", hint: "a plain branch name" });
   }
   if (branch === "main" || branch === BRANCH || branch === startBranchOf(p.settings)) throw new ToolError("INVALID_FILTER", { field: "branch", hint: `the delivery's copy runs the PR branch, never ${branch}` });
+  const at = delivery.at?.trim() || null;
+  if (at && !/^[0-9a-f]{7,40}$/i.test(at)) throw new ToolError("INVALID_FILTER", { field: "at", hint: "a commit id" });
   if (!supported("test_copy")) return { ...withStills(UNAVAILABLE), key: delivery.key, branch, commit: null, worktree: null };
   const id = idOf(slug, "entrega");
   const had = copies.get(id);
-  if (had && had.taskKey === delivery.key && had.ref === branch && had.phase !== "failed" && (await atHead(had, branch, delivery.head))) {
+  if (had && had.taskKey === delivery.key && had.ref === branch && (had.at ?? null) === at && had.phase !== "failed" && (await atHead(had, branch, at ?? delivery.head))) {
     had.seenAt = now();
     return readEntrega(had);
   }
   if (had) await stopId(db, id);
   const c = newCopy(slug, "entrega", branch, delivery.key, "starting", true);
+  c.at = at;
   copies.set(id, c);
   hook();
   inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));

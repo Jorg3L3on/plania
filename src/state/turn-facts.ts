@@ -23,7 +23,7 @@ const TALLER_WORK = new Set(["code", "bug", "debt", "ops"]);
 export const LIVE_RUN = ["starting", "running"] as const;
 
 // What the board already knows of each ticket (src/api/etapa.ts ProjectTicket), by key.
-export type BoardRow = { etapa: { etapa: string; qa: string | null; ci: string | null }; arranque: { summary: string } | null };
+export type BoardRow = { etapa: { etapa: string; qa: string | null; ci: string | null; lands_with?: string | null }; arranque: { summary: string } | null };
 
 export type ItemTurn = { key: string; id: string; title: string; status: string; statusChangedAt: Date | null; turn: TurnOrNobody; worker: Agent | null };
 
@@ -202,6 +202,7 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       orderStep: orderStepBy.get(t.id) ?? null,
       typed: tb ? { type: String(tb.type), at: typeof tb.spec?.at === "string" ? tb.spec.at : null, text: typeof tb.spec?.text === "string" ? tb.spec.text : null } : null,
       etapa: b?.etapa.etapa ?? null,
+      landsWith: b?.etapa.lands_with ?? null,
       qa: b?.etapa.qa ?? null,
       ci: b?.etapa.ci ?? null,
       worker: worker?.slug ?? null,

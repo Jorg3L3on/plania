@@ -51,7 +51,7 @@ test("I73-3 #1: the risk check stops destructive SQL, login and payment files, a
 });
 
 test("I73 #settings: speed settings default on and refuse what is malformed", () => {
-  assert.deepEqual(velocidadOf({}), { apilar: true, revision: "por_modulo", carriles: 2, esqueleto_temprano: true, verificar: true });
+  assert.deepEqual(velocidadOf({}), { apilar: true, revision: "por_modulo", carriles: 2, esqueleto_temprano: true, verificar: true, una_rama: false });
   assert.equal(velocidadOf({ velocidad: { carriles: 9, revision: "por_paso" } }).carriles, 4);
   assert.equal(velocidadOf({ velocidad: { revision: "por_paso" } }).revision, "por_paso");
   checkVelocidad({ apilar: false, carriles: 3 });

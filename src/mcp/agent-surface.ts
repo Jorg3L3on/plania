@@ -1,4 +1,5 @@
 import { ST } from "../state/status.js";
+import { nextStepRange, oneBranchOf, STEP_COMMITS_EVENT } from "../runner/one-branch.js";
 import type { Db } from "../db/client.js";
 import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -458,6 +459,8 @@ async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProjec
   if (ctx.system) return;
   const t = await requireTask(db, p.id, input.key);
   if (t.kind !== "ticket" || (t.workType ?? "code") !== "code") return;
+  // PLA-I99-11 (ADR 0022): a step of an initiative on one branch meets the start branch once, at the close.
+  if (t.parentId && (await oneBranchOf(db, t.id))) return;
   const ws = t.workspace;
   const exists = deps.exists ?? existsSync;
   if (!ws?.worktree_path || (ws.machine && ws.machine !== hostname()) || !exists(ws.worktree_path)) return;
@@ -510,6 +513,16 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       ctx,
     );
     const changed = [...new Set(["results", ...(added.changed.includes("checks") ? ["checks"] : []), ...moved.changed])];
+    // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
+    // last delivery on it ended to the commit its result names.
+    const one = t.parentId ? await oneBranchOf(tx, t.id) : null;
+    const to = input.result?.commit?.trim();
+    // The same commit delivered again keeps the range it had.
+    const range = one && to ? await nextStepRange(tx, t.id, one, to) : null;
+    if (range) {
+      await emit(STEP_COMMITS_EVENT, { id: t.id, key: t.key }, range);
+      changed.push("commits");
+    }
     // PLA-I87-16: how long the local checks took, for the run report (src/api/run-report.ts).
     if (checked.verified?.length) {
       const list = checked.verified;

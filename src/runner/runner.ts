@@ -150,6 +150,8 @@ import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
+import { velocidadOf } from "./velocidad.js";
+import { decideOneBranch, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
@@ -426,7 +428,9 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   if (task) {
     // PLA-I2-5: the project's start branch is the only base (settings.start_branch, never a protected one).
     const start = startBranchOf(project.settings);
-    const base = checkBase(ctx.taskRow?.branch ?? branchFor(task.key, await workPatternOf(db, project.id)), ctx.taskRow?.base ?? null, start);
+    // PLA-I99-10: a step of an initiative on one branch is checked on that branch.
+    const one = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
+    const base = checkBase(one?.branch ?? ctx.taskRow?.branch ?? branchFor(task.key, await workPatternOf(db, project.id)), ctx.taskRow?.base ?? null, start);
     if (!base.ok) return { ok: false, kind: "fail", summary: "fail: base not allowed" };
   }
 
@@ -888,12 +892,18 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const project = ctx.project!;
       // PLA-I60-8: read on the admission's own transaction; a second pool connection while holding ADMIT_LOCK deadlocked
       // the load test once every connection was an admitter waiting for that lock.
-      const branch = task ? ctx.taskRow?.branch?.trim() || branchFor(task.key, await workPatternOf(tx, project.id)) : null;
+      // PLA-I99-10 (ADR 0022): a builder's step of an initiative may put that initiative on one branch here, once, under
+      // ADMIT_LOCK; a step of an initiative already on one branch locks the initiative's folder and branch, so two steps of
+      // one initiative never run at once while lanes still split initiatives and standalone tickets.
+      const pattern = task ? await workPatternOf(tx, project.id) : null;
+      const one = task && ctx.taskRow?.id ? (ctx.role === "taller" ? await decideOneBranch(tx, ctx.taskRow.id, pattern) : await oneBranchOf(tx, ctx.taskRow.id)) : null;
+      const place = task ? placeOf({ key: task.key, branch: ctx.taskRow?.branch ?? null }, one, pattern) : null;
+      const branch = place?.branch ?? null;
       const trialId = trialIdOfRun(run);
       // PLA-I86-3: a sketch's own folder and branch are its lock keys, so the sketches of one idea never share them.
       const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
       const sketchRow = sketchId ? await sketchById(tx, sketchId) : null;
-      const cwd = run.lane === "consulta" ? null : sketchId ? safePath(() => sketchPathFor(root, project.slug, sketchId)) : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : task ? safePath(() => worktreePathFor(root, project.slug, task.key)) : scratchPathFor(root, project.slug, agent.slug);
+      const cwd = run.lane === "consulta" ? null : sketchId ? safePath(() => sketchPathFor(root, project.slug, sketchId)) : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : place ? safePath(() => worktreePathFor(root, project.slug, place.folderKey)) : scratchPathFor(root, project.slug, agent.slug);
       const keys = lockKeysOf({ projectId: project.id, taskKey: run.taskKey, branch: run.lane === "consulta" ? null : (sketchRow?.branch ?? branch), cwd });
       const taken = await takeLocks(tx, run.id, run.lane === "consulta" ? keys.filter((k) => !k.startsWith("task:")) : keys);
       if (!taken.ok) {
@@ -1193,6 +1203,8 @@ export function userPrompt(input: {
   references?: ReferenceLine[];
   // PLA-I73-2: the delivered step this one is stacked on (its branch is this worktree's starting point).
   stackedOn?: { key: string; title: string; branch: string } | null;
+  // PLA-I99-10 (ADR 0022): the initiative this step builds on one branch with its other steps.
+  oneBranch?: { key: string; branch: string } | null;
   // PLA-I82-11: the owner's answers to questions on this ticket, newest first.
   answers?: { question: string; answer: string }[];
   // PLA-I3-12 (PLA-I86-1): the function a function seat plays. Its run is offered only its allow-list, so the lines
@@ -1245,6 +1257,12 @@ export function userPrompt(input: {
   );
   if (input.workspace) {
     lines.push(`Workspace: ${input.workspace.path}${input.workspace.branch ? ` on branch ${input.workspace.branch}` : ""}, base ${startBranch}.`);
+  }
+  if (input.oneBranch) {
+    const o = input.oneBranch;
+    lines.push(
+      `This step is one of initiative ${o.key}'s, which is built on one branch: ${o.branch}, in this one folder, with every step of it as commits. The steps delivered before this one are already here. Commit on top of what is there; never merge or rebase ${startBranch} into it, and never start a new branch.`,
+    );
   }
   if (input.stackedOn) {
     const b = input.stackedOn;
@@ -1571,21 +1589,25 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   let cwd: string;
   let worktree: string | null = null;
   let stacked: StackBase | null = null;
+  let oneBranch: OneBranch | null = null;
   let branch: string | null = null;
   let readCopy: { branch: string | null; commit: string | null; fallback?: string } | null = null;
   if (place) {
     // PLA-I60-8: the worker makes the copy; here only its path and what to check out. Admission sends no sketch or
     // trial to a remote worker (remote-hosting.ts).
     if (ctx.task) {
-      const wanted = ctx.taskRow?.branch?.trim() || branchFor(ctx.task.key, await workPatternOf(db, project.id));
-      stacked = ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
-      const early = !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
-      const path_ = safePath(() => worktreePathFor(root, project.slug, ctx.task!.key));
+      // PLA-I99-10: a step of an initiative on one branch works in the initiative's folder, on its branch.
+      oneBranch = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
+      const at = placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
+      const wanted = at.branch;
+      stacked = !oneBranch && ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
+      const early = !oneBranch && !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
+      const path_ = safePath(() => worktreePathFor(root, project.slug, at.folderKey));
       if (!path_) return fail("fail: bad worktree name");
       cwd = path_;
       worktree = path_;
       branch = wanted;
-      copyPlan = { op: "worktree", key: ctx.task.key, branch: wanted, base: startBranchOf(project.settings), from: stacked?.branch ?? early?.branch ?? null };
+      copyPlan = { op: "worktree", key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), from: at.from ?? stacked?.branch ?? early?.branch ?? null };
     } else if (consulta) {
       cwd = readCopyPathFor(root, project.slug);
       readCopy = { branch: startBranchOf(project.settings), commit: null };
@@ -1620,14 +1642,18 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     worktree = target;
   } else if (ctx.task) {
     const repo = repoPathOf(project.slug, project.settings, env);
-    const wanted = ctx.taskRow?.branch?.trim() || branchFor(ctx.task.key, await workPatternOf(db, project.id));
+    // PLA-I99-10 (ADR 0022): a step of an initiative on one branch works in the initiative's folder on its branch, and
+    // starts where the step before it ended; no stacking and no skeleton base (the skeleton's branch is the initiative's).
+    oneBranch = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
+    const at = placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
+    const wanted = at.branch;
     // PLA-I60-2: one git writer per repo across processes (a Postgres advisory lock), with lock errors retried.
     // PLA-I73-2: a step stacked on a delivered one starts from that step's branch.
-    stacked = ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
+    stacked = !oneBranch && ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
     // PLA-I73-6: step 1 starts from the skeleton built early on the idea's branch.
-    const early = !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
-    const from = stacked?.branch ?? early?.branch;
-    const made = await withRepoLock(db, repo, () => ensureWorktree({ repo, root, project: project.slug, key: ctx.task!.key, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)));
+    const early = !oneBranch && !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
+    const from = at.from ?? stacked?.branch ?? early?.branch;
+    const made = await withRepoLock(db, repo, () => ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)));
     if (!made.ok) {
       if (made.summary === "fail: no repo" && role !== "taller") {
         cwd = scratchPathFor(root, project.slug, ctx.agent.slug);
@@ -1646,9 +1672,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
             project: project.slug,
             kind: "worktree",
             locator: made.path,
-            purpose: `Runner worktree for ${ctx.task.key} (${ctx.agent.slug})`,
+            purpose: oneBranch ? `Runner worktree for initiative ${oneBranch.key} on ${oneBranch.branch} (${ctx.agent.slug})` : `Runner worktree for ${ctx.task.key} (${ctx.agent.slug})`,
             teardown: `git -C ${repo} worktree remove ${made.path}`,
-            task_key: ctx.task.key,
+            task_key: oneBranch?.key ?? ctx.task.key,
           },
           { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: `runner-${ctx.agent.slug}` } },
         ).catch(() => undefined);
@@ -1870,6 +1896,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     task: ctx.task ? { key: ctx.task.key, title: ctx.task.title } : null,
     workspace: { path: cwd, branch },
     stackedOn: stacked,
+    oneBranch: oneBranch ? { key: oneBranch.key, branch: oneBranch.branch } : null,
     sessionId: planiaSession,
     reason: run.reason?.trim() || null,
     packs,
@@ -2846,25 +2873,32 @@ export async function prewarmQueued(db: Db, deps: RunnerDeps = {}, limit = 2): P
     if (made.length >= limit) break;
     const [project] = await db.select().from(projects).where(eq(projects.id, r.projectId)).limit(1);
     if (!project) continue;
-    const [t] = await db.select({ id: tasks.id, key: tasks.key, branch: tasks.branch, status: tasks.status }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, r.taskKey!))).limit(1);
+    const [t] = await db.select({ id: tasks.id, key: tasks.key, branch: tasks.branch, status: tasks.status, parentId: tasks.parentId }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, r.taskKey!))).limit(1);
     if (!t || t.status !== ST.ready) continue;
-    const target = worktreePathFor(root, project.slug, t.key);
+    // PLA-I99-10: a step of an initiative on one branch warms the initiative's folder (once: it is kept between steps).
+    // A step whose initiative is not decided yet while una_rama is on is left to admission, which decides it: a folder
+    // of its own made now would be the old shape's.
+    const one = await oneBranchOf(db, t.id);
+    if (!one && t.parentId && velocidadOf(project.settings).una_rama) continue;
+    const at = placeOf({ key: t.key, branch: t.branch }, one, await workPatternOf(db, project.id));
+    const target = worktreePathFor(root, project.slug, at.folderKey);
     if (existsSync(target)) continue;
     const repo = repoPathOf(project.slug, project.settings, env);
     if (!existsSync(repo)) continue;
     const [agent] = await db.select({ slug: agents.slug }).from(agents).where(eq(agents.id, r.agentId)).limit(1);
-    const stacked = await stackBaseOf(db, t.id);
-    const from = stacked?.branch ?? (await earlyBaseOf(db, t.id))?.branch;
-    const branch = t.branch?.trim() || branchFor(t.key, await workPatternOf(db, project.id));
+    const stacked = one ? null : await stackBaseOf(db, t.id);
+    const from = at.from ?? stacked?.branch ?? (one ? undefined : (await earlyBaseOf(db, t.id))?.branch);
+    const branch = at.branch;
     const out = await withRepoLock(db, repo, () =>
-      ensureWorktree({ repo, root, project: project.slug, key: t.key, branch, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)),
+      ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)),
     ).catch(() => null);
     if (!out?.ok || !out.created) continue;
     await cloneModules(repo, out.path).catch(() => false);
     if (deps.footprints !== false) {
+      const purpose = one ? `Runner worktree for initiative ${one.key} on ${one.branch} (${agent?.slug ?? "taller"})` : `Runner worktree for ${t.key} (${agent?.slug ?? "taller"})`;
       await registerFootprint(
         db,
-        { project: project.slug, kind: "worktree", locator: out.path, purpose: `Runner worktree for ${t.key} (${agent?.slug ?? "taller"})`, teardown: `git -C ${repo} worktree remove ${out.path}`, task_key: t.key },
+        { project: project.slug, kind: "worktree", locator: out.path, purpose, teardown: `git -C ${repo} worktree remove ${out.path}`, task_key: one?.key ?? t.key },
         { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: `runner-${agent?.slug ?? "taller"}` } },
       ).catch(() => undefined);
     }

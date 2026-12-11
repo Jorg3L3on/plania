@@ -1095,7 +1095,7 @@ Advanced settings, which can be left alone:
 | `release_target` | prod | Only matters with more than one deploy target; prod fits a project with one. |
 | `release_on` | env with Vercel or a recorded commit, else branch | Plania picks it from what the project has; set it only when the guess is wrong. |
 | `auto_done` | on | On is what a new owner wants; off keeps every closing by hand. |
-| `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
+| `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on, una_rama off | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
 | `sealed` | off | PLA-I83-7: the Mac wall around each run. |
 | `crew` | roles: the ten roles, every run as before | Projects work as before on the ten roles; switch one product at a time. |
 | `branch_pattern` | none: any branch name | The runner already names its branches; a pattern only binds outside clients. |

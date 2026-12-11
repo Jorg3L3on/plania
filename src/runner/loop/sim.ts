@@ -70,6 +70,8 @@ type SimTicket = {
   origin: "owner" | null;
   // PLA-I99-7: the seat whose runs ended holding it without moving it, and how many in a row since it last changed.
   noProgress: { agentId: string; turns: number } | null;
+  // PLA-I99-10 (ADR 0022): the initiative on one branch it is a step of; its runs share that initiative's folder and branch.
+  initiative?: string | null;
 };
 
 // PLA-I98-9: a run as the store keeps it (notBefore, startedAt), plus what the simulation's judge reads: ownerAsk, it
@@ -93,6 +95,9 @@ export type SimWorld = {
   // PLA-I99-7: the loop does not see the count of no-progress turns (runHistory's countless option): what the loop did
   // before the rule, kept so a test can show the simulation catches a seat woken a third time.
   countless: boolean;
+  // PLA-I99-10: admission locks each step's own folder and branch even on an initiative on one branch (runHistory's
+  // stepLocks option): what admission did before the rule, kept so a test can show the one-writer check catches it.
+  stepLocks?: boolean;
 };
 
 const LANDED = new Set<string>([ST.merged, ST.released, ST.done]);
@@ -118,7 +123,10 @@ export function initialWorld(rand: () => number): SimWorld {
       const owner = kind < 0.4 ? `taller-${p.id}` : kind < 0.8 ? null : `po-${p.id}`;
       const workType = owner === `po-${p.id}` && rand() < 0.5 ? "docs" : "code";
       const blockers = i > 1 && rand() < 0.35 ? [`${p.id.toUpperCase()}-${1 + Math.floor(rand() * (i - 1))}`] : [];
-      tickets.push({ key, projectId: p.id, status: rand() < 0.5 ? ST.ready : ST.backlog, owner, workType, blockers, statusAt: 0, handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: null, noProgress: null });
+      // PLA-I99-10: the first three tickets of p1 are the steps of one initiative on one branch (no draw, so every seed
+      // keeps the history it had).
+      const initiative = p.id === "p1" && i <= 3 ? "P1-I1" : null;
+      tickets.push({ key, projectId: p.id, status: rand() < 0.5 ? ST.ready : ST.backlog, owner, workType, blockers, statusAt: 0, handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: null, noProgress: null, initiative });
     }
   }
   return { t: 1, projects, agents, tickets, runs: [], questions: [], landings: [], ownerMessage: null, nextId: 1, lastProject: "", noProgressTurns: 0, countless: false };
@@ -153,6 +161,7 @@ export function viewOf(w: SimWorld): LoopState {
       handedBackBy: t.status === ST.ready ? t.handedBackBy : null,
       heldByEndedRun: t.status === ST.inProgress && leaseRun && !isLive(leaseRun) ? leaseRun.agentId : null,
       noProgress: w.countless ? null : t.noProgress,
+      workspace: t.initiative ?? null,
       ciRedAt: t.status === ST.inReview ? t.ciRedAt : null,
       reviewAt: null,
       origin: t.origin,
@@ -307,9 +316,12 @@ const autoAccept: Write = (w, rand) => {
 export type SimViolation = { rule: LoopViolation["rule"] | "owner_first" | "no_progress_bounded"; detail: string };
 
 // A run's lock keys as admit takes them: its ticket's worktree, branch and key, or the agent's scratch folder.
+// PLA-I99-10: a step of an initiative on one branch takes the initiative's folder and branch (runner.ts placeOf).
 const lockKeysOfRun = (w: SimWorld, r: SimRun): string[] => {
   const slug = w.agents.find((a) => a.id === r.agentId)!.slug;
-  return lockKeysOf({ projectId: r.projectId, taskKey: r.taskKey, branch: r.taskKey ? `plania/${r.taskKey}` : null, cwd: r.taskKey ? `wt/${r.projectId}/${r.taskKey}` : `scratch/${r.projectId}/${slug}` });
+  const ini = w.stepLocks ? null : (w.tickets.find((t) => t.key === r.taskKey)?.initiative ?? null);
+  const folder = ini ?? r.taskKey;
+  return lockKeysOf({ projectId: r.projectId, taskKey: r.taskKey, branch: folder ? `plania/${folder}` : null, cwd: folder ? `wt/${r.projectId}/${folder}` : `scratch/${r.projectId}/${slug}` });
 };
 
 // One admission pass. It returns what PLA-I92-5's rule finds wrong in it: a resume's leftover started inside the grace
@@ -497,12 +509,13 @@ export type HistoryResult = {
   counts: { lostWakes: number; crashes: number; crashesMidWrite: number; crashesBeforeWake: number; loopTicks: number; differences: number; landings: number; shadowChanges: number; leftovers: number; ownerAsks: number; noProgressTurns: number; stalledSteps: number };
 };
 
-export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off"; steps?: number; countless?: boolean } = {}): HistoryResult {
+export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off"; steps?: number; countless?: boolean; stepLocks?: boolean } = {}): HistoryResult {
   const mode = opts.mode ?? "on";
   const steps = opts.steps ?? 120;
   const rand = rng(seed);
   const w = initialWorld(rand);
   w.countless = !!opts.countless;
+  w.stepLocks = !!opts.stepLocks;
   const res: HistoryResult = { seed, mode, steps, converged: false, violations: [], counts: { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0, shadowChanges: 0, leftovers: 0, ownerAsks: 0, noProgressTurns: 0, stalledSteps: 0 } };
   // PLA-I99-7: the steps a seat stalled on at some point (the owner's card).
   const stalledSeen = new Set<string>();

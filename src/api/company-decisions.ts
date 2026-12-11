@@ -20,6 +20,7 @@
 // Acted rows stay 24 hours with their state so the screen can show the result in place. Acting twice is 409
 // ALREADY_ACTED: a message's action_state is claimed before anything is posted, a ticket must still be Ready,
 // a question still open.
+import { oneBranchOf, stepRangeOf } from "../runner/one-branch.js";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, checks, projects, pullRequests, questions, results, tasks, threadMessages, threads, type ActionState, type Actor, type Agent, type Project, type PlanQuestion, type ProposalData, type Task, type ThreadLink } from "../db/schema.js";
@@ -486,8 +487,12 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
   const url = prUrl ?? t?.prUrl ?? null;
   const [pr] = url || t ? await db.select({ files: pullRequests.changedFiles, head: pullRequests.headSha, branch: pullRequests.headBranch }).from(pullRequests).where(url ? eq(pullRequests.url, url) : eq(pullRequests.taskId, t!.id)).orderBy(desc(pullRequests.updatedAt)).limit(1) : [];
   const verify = await verifyingOf(db, t);
+  // PLA-I99-11 (ADR 0022): a step of an initiative on one branch is judged at its own last commit; later steps' commits
+  // on the shared pull request never make it stale.
+  const range = t?.parentId ? await stepRangeOf(db, t.id) : null;
+  const head = range?.to ?? pr?.head ?? null;
   // No CI and the pass on record is on an older commit: the owner can be asked to run the checks again (verificar).
-  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, pr?.head ?? null, pr?.branch ?? null));
+  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, head, pr?.branch ?? null));
   const who = whoWord(verify?.role);
   const w = say(DECISION_WORDS);
   const hold =
@@ -504,7 +509,7 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
             : stale
               ? w.holdNoCi
               : null;
-  return { checks, release: null, combinable: [] as number[][], recommended_reason: null, plan: null, evidence, files: pr?.files ?? null, preview_url: p?.settings.preview_url ?? null, hold, verify, stale, head: pr?.head ?? null, headBranch: pr?.branch ?? null };
+  return { checks, release: null, combinable: [] as number[][], recommended_reason: null, plan: null, evidence, files: pr?.files ?? null, preview_url: p?.settings.preview_url ?? null, hold, verify, stale, head, headBranch: pr?.branch ?? null };
 }
 
 async function ticketByKey(db: Db, projectId: string | null | undefined, key: string | null | undefined): Promise<Task | null> {
@@ -687,7 +692,8 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
-    const under = !m.actionState && pr && ticket ? await stackHold(db, ticket.id) : null;
+    // PLA-I99-11: a step of an initiative on one branch is never held for the step under it (there is nothing to merge in order).
+    const under = !m.actionState && pr && ticket && !(ticket.parentId && (await oneBranchOf(db, ticket.id))) ? await stackHold(db, ticket.id) : null;
     const stackLine = under ? say(DECISION_WORDS).holdStack(under.title, under.status === ST.inReview) : null;
     out.push({
       file_step: null,

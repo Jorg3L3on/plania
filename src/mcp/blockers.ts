@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { blockers, envCommits, envStates, events, projectMetrics, projects, taskAliases, taskBlockers, tasks, type Actor, type Task } from "../db/schema.js";
 import { ToolError } from "./errors.js";
 import { LANDED, ST, sqlNotIn } from "../state/status.js";
@@ -301,6 +301,11 @@ export async function promoteUnblocked(tx: Q, emit: Emit, projectId: string): Pr
 // branch counts too. The step then starts on top of that branch (src/runner/stack.ts), so Taller builds while the
 // previous step waits for its photos and the owner; it is accepted only after the one under it (stackHold).
 const apilarOn = sql`coalesce((select pp.settings->'velocidad'->>'apilar' from ${projects} pp where pp.id = ${tasks.projectId}), 'true') <> 'false'`;
+// PLA-I99-10 (ADR 0022): a step of an initiative on one branch (its `initiative.one_branch` marker) counts a sibling it
+// waits on once that sibling is delivered (In review), whatever apilar says: accepting a step merges nothing, so waiting
+// for a merge would wait for the initiative's close. The name is spelled here: the runner's module loads after this one.
+const oneBranchSibling = (b: SQL) =>
+  sql`(${b}.status = ${ST.inReview} and ${b}.parent_id = ${tasks.parentId} and exists (select 1 from ${events} ob where ob.task_id = ${tasks.parentId} and ob.type = 'initiative.one_branch'))`;
 // PLA-214 (guided test 4): an initiative is building once it is Active or Shipping, or, still in Planning, once the
 // owner said «Constrúyelo» to the idea it came from (PLA-164's rule): a PO that never moved it to Active left every
 // step after the first in Backlog.
@@ -314,7 +319,7 @@ const phaseChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = ${ST.ba
   and not exists (select 1 from ${taskBlockers} tb where tb.task_id = ${tasks.id})
   and exists (select 1 from ${tasks} s where s.parent_id = ${tasks.parentId} and s.kind = 'ticket' and s.phase < ${tasks.phase})
   and not exists (select 1 from ${tasks} s where s.parent_id = ${tasks.parentId} and s.kind = 'ticket' and s.phase < ${tasks.phase}
-    and ${sqlNotIn(sql`s.status`, [...LANDED, ST.wontDo])})
+    and ${sqlNotIn(sql`s.status`, [...LANDED, ST.wontDo])} and not ${oneBranchSibling(sql`s`)})
   and not ${hasUnsatisfiedBlocker(tasks.id)})`;
 const linkedChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backlog' and ${tasks.statusChangedAt} is null
   and ${initiativeBuilding}
@@ -323,9 +328,10 @@ const linkedChained = sql`(${tasks.kind} = 'ticket' and ${tasks.status} = 'Backl
     select 1 from ${taskBlockers} tb join ${tasks} b on b.id = tb.blocker_id
     where tb.task_id = ${tasks.id} and b.status not in ('Merged', 'Released', 'Done')
       and not (b.status = 'In review' and b.branch is not null and ${apilarOn})
+      and not ${oneBranchSibling(sql`b`)}
   )
   and (select count(*) from ${taskBlockers} tb join ${tasks} b on b.id = tb.blocker_id
-    where tb.task_id = ${tasks.id} and b.status not in ('Merged', 'Released', 'Done')) <= 1
+    where tb.task_id = ${tasks.id} and b.status not in ('Merged', 'Released', 'Done') and not ${oneBranchSibling(sql`b`)}) <= 1
   and not ${hasUnsatisfiedBlocker(tasks.id)})`;
 // PLA-I82-7 (guided test 4): a chain of loose steps (no initiative) waited in Backlog step by step until the owner
 // pressed «Pasar a Lista» on each. The owner starting the first step starts the chain: a loose step filed in Backlog

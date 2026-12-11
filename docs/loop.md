@@ -350,3 +350,20 @@ MEASURE_WAKES=1 node --import tsx scripts/measure-writes.ts --label main        
 `MEASURE_SETTLE=1` starts each write on an idle server and `MEASURE_GAP=<ms>` idles longer first; `MEASURE_WAIT=1` makes
 each write await its pass, as tests do. Numbers move a lot with what else the Mac runs: interleave the two sides and
 take several rounds.
+
+### One branch per initiative (PLA-I99-10, ADR 0022)
+
+With `settings.velocidad.una_rama` on (off by default until PLA-I99-12), the first builder step of an initiative that
+admission takes puts the initiative on one branch, once, inside admission's transaction (`decideOneBranch`,
+`src/runner/one-branch.ts`): the initiative's branch is set and registered, and one `initiative.one_branch` event is
+written on it. An initiative any of whose steps already recorded a branch, a pull request or a workspace branch of its
+own stays in the old shape. From then on:
+
+- every step of it works in `<root>/<project>/<INITIATIVE KEY>` on that branch (`placeOf`), starting where the step
+  before it ended; the folder, its modules and its build caches are kept between steps, and no step is stacked or cut
+  from the skeleton (the skeleton's idea branch already is the initiative's);
+- the run's lock keys are that folder and branch, so admission holds a second step of the initiative while one runs
+  (`held_code` `lock`) and lanes go to other initiatives and standalone tickets. The loop's `one_writer` invariant
+  counts writers per initiative folder (`LTask.workspace`); the simulation plays the first three tickets of one project
+  as such an initiative, and with per-step locks (`stepLocks`) the check finds two writers;
+- a step waiting on a sibling counts it once it is delivered (In review), whatever `apilar` says (`blockers.ts`).

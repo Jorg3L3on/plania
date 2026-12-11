@@ -801,6 +801,9 @@ export type VelocidadSettings = {
   esqueleto_temprano?: boolean;
   /** Plania runs settings.qa.verify on each delivery even without a QA seat */
   verificar?: boolean;
+  /** PLA-I99-10 (ADR 0022): an initiative whose first step starts while this is on is built on one branch, one worktree
+   *  and one pull request; its steps are commits. Off by default until PLA-I99-12 */
+  una_rama?: boolean;
 };
 export type ProjectSettings = {
   // PLA-I60: «Agentes a la vez», «Preguntas a la vez», «Por agente» (Motores) and same-files serialization.
