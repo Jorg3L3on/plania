@@ -298,3 +298,60 @@ describe("footprint in get_task, get_context and the inventory", () => {
     assert.deepEqual(totals, { servers: 1, databases: 1, worktree_kb: 1500, orphan: 1, stale: 1 });
   });
 });
+
+// PLA-I97-3: the inputs runs sent that failed most (run logs, 8 Nov to 11 Dec): register_footprint 47 of 197,
+// release_footprint 24 of 167, add_result 13 of 110.
+describe("the shapes runs send (PLA-I97-3)", () => {
+  test("a server given as its command or URL, and a database given as host:port/name or a URL", async () => {
+    assert.equal(normalizeLocator("server", "next dev :3112"), "port:3112");
+    assert.equal(normalizeLocator("server", "http://localhost:3100/panel"), "port:3100");
+    assert.equal(normalizeLocator("server", "next dev en puerto 3100 (MIA-I13-5)"), "port:3100");
+    assert.equal(normalizeLocator("database", "localhost:5433/mia49_shots"), "mia49_shots@127.0.0.1:5433");
+    assert.equal(normalizeLocator("database", "postgres://u:secret@127.0.0.1:5433/zig_scratch?sslmode=disable"), "zig_scratch@127.0.0.1:5433");
+    const two = await call("register_footprint", { ...P, kind: "server", locator: "next dev :3000 and api :3001", purpose: "p", teardown: "t" });
+    assert.equal(two.__error, "INVALID_FOOTPRINT");
+    assert.match(two.fix, /several ports/);
+    const none = await call("register_footprint", { ...P, kind: "server", locator: "next dev", purpose: "p", teardown: "t" });
+    assert.match(none.fix, /no port in «next dev»/);
+    const ok = await call("register_footprint", { ...P, kind: "server", locator: "next dev :3112", purpose: "dev server", teardown: "kill $(lsof -ti tcp:3112)", task_key: "ZIG-I1-1" });
+    assert.equal(ok.footprint.locator, "port:3112", JSON.stringify(ok));
+    const stored = await rows("port:3112");
+    assert.equal(stored.length, 1);
+    assert.ok(!JSON.stringify(stored).includes("secret"));
+  });
+
+  test("release_footprint takes the id register_footprint returned", async () => {
+    const reg = await call("register_footprint", { ...P, kind: "database", locator: "zig_i97_rel", purpose: "copy", teardown: "dropdb zig_i97_rel", task_key: "ZIG-I1-1" });
+    const id = reg.footprint.id as string;
+    assert.ok(id, JSON.stringify(reg));
+    const other = await call("release_footprint", { ...P, id, actor: B });
+    assert.equal(other.__error, "FOOTPRINT_HELD");
+    const done = await call("release_footprint", { ...P, id });
+    assert.deepEqual([done.released, done.locator, done.kind], [true, "zig_i97_rel@127.0.0.1:5432", "database"]);
+    assert.deepEqual(await call("release_footprint", { ...P, id }), { id, released: false });
+    assert.equal((await call("release_footprint", { ...P, id: "not-a-uuid" })).field, "id");
+    const neither = await call("release_footprint", { ...P });
+    assert.deepEqual([neither.__error, neither.field], ["INVALID_FOOTPRINT", "locator"]);
+  });
+
+  test("a run's token carries the machine the run runs on, so the actor needs none", async () => {
+    const { issueRunToken, runTokenName } = await import("../src/auth/run-tokens.js");
+    await issueRunToken(db, "00000000-0000-4000-8000-0000000000a1", "test-mac");
+    await issueRunToken(db, "00000000-0000-4000-8000-0000000000a2");
+    const { rows: t } = await raw.query("select name, machine from agent_tokens where name in ($1, $2) order by name", [runTokenName("00000000-0000-4000-8000-0000000000a1"), runTokenName("00000000-0000-4000-8000-0000000000a2")]);
+    assert.deepEqual(t.map((r) => r.machine), ["test-mac", null]);
+  });
+
+  test("add_result: a local path in attachments moves into the cite with a warning; anything else not a link is refused with the fix", async () => {
+    const r = await call("add_result", { ...P, key: "ZIG-I1-2", kind: "visual", verdict: "pass", cite: "Three widths, no overflow", attachments: ["/tmp/shots/list-375.png", "https://example.com/run/1"] });
+    assert.equal(r.__error, undefined, JSON.stringify(r));
+    assert.deepEqual(r.warnings, [{ code: "ATTACHMENT_LOCAL", field: "attachments", moved: ["/tmp/shots/list-375.png"], fix_hint: "attachments take links (https://...); local paths were added to cite" }]);
+    assert.equal(r.result.cite, "Three widths, no overflow\nLocal files: /tmp/shots/list-375.png");
+    assert.deepEqual(r.result.attachments, ["https://example.com/run/1"]);
+    const bad = await call("add_result", { ...P, key: "ZIG-I1-2", kind: "visual", verdict: "pass", cite: "x", attachments: ["shot.png"] });
+    assert.deepEqual([bad.__error, bad.field, bad.value], ["INVALID_RESULT", "attachments", "shot.png"]);
+    assert.match(bad.fix, /local file path goes in cite/);
+    const scan = await call("add_result", { ...P, key: "ZIG-I1-2", kind: "scan", verdict: "pass", cite: "x", commit: "3bedc4a" });
+    assert.match(scan.fix, /git rev-parse HEAD/);
+  });
+});
