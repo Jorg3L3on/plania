@@ -402,6 +402,7 @@
       "initiative_key": "optional",
       "limit": "optional",
       "project": "required",
+      "protocol": "optional",
       "tag": "optional",
       "task_key": "optional",
       "view": "optional"
