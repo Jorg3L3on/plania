@@ -986,6 +986,22 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
 });
 
 describe("PLA-309: Plania's own copies are put back, not refused", () => {
+  test("PLA-295: a delivery copy git refuses to create leaves a [probador] line with git's reason", async () => {
+    rmSync(path.join(WT_ROOT, "zigzag", "_entrega"), { recursive: true, force: true });
+    prueba.setPruebaDeps(fakeDeps({ git: async (args, cwd) => (args[0] === "worktree" && args[1] === "add" && String(args[3] ?? "").endsWith("_entrega") ? { code: 128, stdout: "", stderr: "fatal: '_entrega' is a missing but already registered worktree\n" } : fakeGit(args, cwd)) }));
+    const logged: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => void logged.push(a.join(" "));
+    try {
+      const key = await delivery("Copia que git no crea");
+      await pass(key, { returnToTaller: false });
+      assert.ok(logged.some((l) => l.startsWith(`[probador] zigzag/${key}: no pictures:`) && l.includes("already registered worktree")), logged.join("\n"));
+    } finally {
+      console.log = log;
+      prueba.setPruebaDeps(fakeDeps());
+    }
+  });
+
   test("a delivery copy the app had written AGENTS.md into gets its photos, the pass names the file, and the ticket stays In review", async () => {
     mkdirSync(path.join(WT_ROOT, "zigzag", "_entrega"), { recursive: true });
     prueba.setPruebaDeps(fakeDeps({ git: async (args, cwd) => (args[0] === "status" && cwd.endsWith("_entrega") ? { code: 0, stdout: " M AGENTS.md\n", stderr: "" } : fakeGit(args, cwd)) }));

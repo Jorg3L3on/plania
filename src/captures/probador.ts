@@ -565,6 +565,10 @@ async function failed(db: Db, p: Project, t: Task, attempts: number, error: stri
   // PLA-I101-4: machine is always written now (false: the delivery's own), so an unset flag only means a card saved
   // before PLA-308, read from its error by machineFailure.
   const extra = { ...(tail ? { detail: tail } : {}), machine: ours };
+  // PLA-295: every failed pass leaves a [probador] line with its reason and the first line of its detail (a git or
+  // copy error), so server.log explains a card without opening it.
+  const first = tail?.split("\n").find((l) => l.trim());
+  console.log(`[probador] ${p.slug}/${t.key}: no pictures: ${error.slice(0, 200)}${first ? ` (${first.trim().slice(0, 200)})` : ""}`);
   await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}), ...extra });
   if (n >= MAX_ATTEMPTS) {
     // Second failure: the owner sees the card with what there is and why the rest is missing.
