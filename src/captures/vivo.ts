@@ -154,6 +154,10 @@ function proxy(live: Omit<Live, "server" | "port" | "read">): http.Server {
     });
     up.on("error", () => socket.destroy());
     socket.on("error", () => up.destroy());
+    // PLA-332: pipe() never closes the other side. stopVivo destroys the owner's socket, and the connection on to
+    // the dev server stayed open (the test process never exited; a stopped copy kept a dangling live-reload socket).
+    socket.once("close", () => up.destroy());
+    up.once("close", () => socket.destroy());
   });
   return server;
 }
