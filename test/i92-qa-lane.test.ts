@@ -4,6 +4,9 @@
 // PLA-I92-1: a step that fails because the checkout vanished (`spawn /bin/sh ENOENT`) ends the lane as a missing folder.
 // PLA-I92-12: one run of the checks per commit: when finish recorded a full passing verify.local on the lane's commit,
 // the lane does not run the list again; a moved head, a skipped, failed or flaky finish verify runs it as before.
+// PLA-I99-5: no lane that cannot decide anything. A delivery whose PR landed gets no lane and a lane whose delivery left
+// In review is closed without a word on the step; with no QA seat, finish's passing run on the same clean commit is
+// recorded and no lane opens; a lane with no working copy is the machine's failure and tries again later.
 // Every process is fake (git, the verify commands); throwaway DB; nothing reaches a real repo.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -42,12 +45,14 @@ const git = async (args: string[]) => {
 let onExec: (command: string, cwd: string) => { code: number | null; stdout: string; stderr: string } = () => ({ code: 0, stdout: "", stderr: "" });
 const execCalls: string[] = [];
 const exec = async (command: string, opts: { cwd: string }) => (execCalls.push(command), onExec(command, opts.cwd));
-const qaDeps = () => ({ exec, git, env: { HOME: scratch, PATH: "/usr/bin:/bin" }, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: ROOT, freePort: async () => 4455, probadorBusy: () => false }) as never;
+let photosBusy = false;
+const qaDeps = () => ({ exec, git, env: { HOME: scratch, PATH: "/usr/bin:/bin" }, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: ROOT, freePort: async () => 4455, probadorBusy: () => photosBusy }) as never;
 const zid = async () => (await raw.query(`select id from projects where slug = 'zigzag'`)).rows[0].id as string;
 const lane = async (key: string) => (await raw.query(`select * from qa_lanes where task_key = $1 order by created_at desc limit 1`, [key])).rows[0];
 const eventsOf = async (key: string, type: string) => (await raw.query(`select payload from events where task_key = $1 and type = $2 order by id`, [key, type])).rows.map((r) => r.payload as Json);
-async function tick() {
-  await qa.sweepQa(db, new Date(), qaDeps());
+// minutes: how far ahead of now the sweep's clock is (PLA-I99-5: a lane the machine failed waits before its next try).
+async function tick(minutes = 0) {
+  await qa.sweepQa(db, new Date(Date.now() + minutes * 60_000), qaDeps());
   await qa.waitForQa();
 }
 
@@ -96,6 +101,7 @@ beforeEach(async () => {
   await raw.query(`update qa_lanes set status = 'error', hold = 'closed between tests', ended_at = now() where status in ('queued', 'checking', 'reviewing')`);
   execCalls.length = 0;
   onExec = () => ({ code: 0, stdout: "", stderr: "" });
+  photosBusy = false;
 });
 after(async () => {
   await qa.waitForQa();
@@ -116,17 +122,29 @@ test("PLA-I92-2 #1 #3: a lane that ends in error writes qa.error with its reason
   const logged: string[] = [];
   const log = console.log;
   console.log = (...a: unknown[]) => void logged.push(a.map(String).join(" "));
+  let l: Json;
   try {
     await tick();
+    // PLA-I99-5: a folder that vanished is the machine's failure: the lane waits to try again and the step hears nothing.
+    l = await lane(key);
+    assert.deepEqual([l.status, l.hold], ["queued", "La carpeta de trabajo ya no existe"]);
+    assert.deepEqual(await eventsOf(key, "qa.error"), []);
+    // Three more tries, 2, 10 and 30 minutes after each failure; one that comes too early does not start.
+    await tick(1);
+    assert.equal((await eventsOf(key, "qa.retry")).length, 1, "not yet");
+    for (const minutes of [3, 15, 50]) await tick(minutes);
   } finally {
     console.log = log;
   }
-  const l = await lane(key);
+  assert.deepEqual((await eventsOf(key, "qa.retry")).map((e) => [e.n, e.step, e.machine]), [[1, "verify", true], [2, "verify", true], [3, "verify", true]]);
+  l = await lane(key);
   assert.equal(l.status, "error");
   assert.equal(l.hold, "La carpeta de trabajo ya no existe", "a missing folder, not a failing check");
   assert.equal(l.returned, false, "not sent back to Taller");
-  const [ev] = await eventsOf(key, "qa.error");
-  assert.deepEqual([ev!.step, ev!.reason, ev!.lane_id, ev!.commit], ["verify", "La carpeta de trabajo ya no existe", l.id, SHA1]);
+  const errors = await eventsOf(key, "qa.error");
+  assert.equal(errors.length, 1, "said once, after the last try");
+  const ev = errors[0];
+  assert.deepEqual([ev!.step, ev!.reason, ev!.lane_id, ev!.commit, ev!.machine, ev!.tries], ["verify", "La carpeta de trabajo ya no existe", l.id, SHA1, true, 4]);
   assert.ok(logged.some((x) => x.startsWith(`[qa] lane start ${key}`) && x.includes("(checks only)")), logged.join("\n"));
   assert.ok(logged.some((x) => x.startsWith(`[qa] lane end ${key} error at verify: La carpeta de trabajo ya no existe`)), logged.join("\n"));
 
@@ -137,18 +155,88 @@ test("PLA-I92-2 #1 #3: a lane that ends in error writes qa.error with its reason
   assert.doesNotMatch(card.etapa.reason!, /ENOENT|[A-Z]{2,}-\d/);
 });
 
-test("PLA-I92-2: every early end says why too (no worktree), and the pure card keeps the old line when there is no reason", async () => {
+test("PLA-I99-5 #3: a missing working copy is the machine's failure: the lane tries again later and writes no qa.error on the step", async () => {
   const key = await deliver("Entrega sin copia", SHA1);
   rmSync(worktreePathFor(ROOT, "zigzag", key), { recursive: true, force: true });
   rmSync(REPO, { recursive: true, force: true });
   try {
     await tick();
+    const [retry] = await eventsOf(key, "qa.retry");
+    assert.deepEqual([retry!.step, retry!.reason, retry!.n, retry!.machine], ["worktree", "Sin copia de trabajo (no repo)", 1, true]);
+    const l = await lane(key);
+    assert.deepEqual([l.status, l.hold, l.ended_at], ["queued", "Sin copia de trabajo (no repo)", null]);
+    // The step is not the owner's to review by hand: the lane is still coming.
+    const card = (await projectEtapas(db, await findProject(db, "zigzag"))).byTicket.get(key)!;
+    assert.doesNotMatch(card.etapa.reason ?? "", /QA no pudo terminar/);
+    // Too early: nothing starts. Two minutes later it tries again, fails again, and waits ten.
+    await tick(1);
+    assert.equal((await eventsOf(key, "qa.retry")).length, 1);
+    await tick(3);
+    assert.deepEqual((await eventsOf(key, "qa.retry")).map((e) => e.n), [1, 2]);
+    await tick(5);
+    assert.equal((await eventsOf(key, "qa.retry")).length, 2, "ten minutes, not two, after the second failure");
   } finally {
     mkdirSync(REPO, { recursive: true });
   }
-  const [ev] = await eventsOf(key, "qa.error");
-  assert.equal(ev!.step, "worktree");
-  assert.equal(ev!.reason, "Sin copia de trabajo (no repo)");
+  // The repo is back: the next try runs the list and the lane concludes like any other.
+  mkdirSync(worktreePathFor(ROOT, "zigzag", key), { recursive: true });
+  await tick(15);
+  assert.deepEqual(execCalls, ["tsc", "pnpm test"]);
+  assert.equal((await lane(key)).hold, null);
+  await tick(15);
+  assert.equal((await lane(key)).status, "pass");
+  assert.deepEqual(await eventsOf(key, "qa.error"), [], "never a qa.error on the step");
+});
+
+test("PLA-I99-5 #3: a working copy that cannot reach the PR's commit is tried again too, never a qa.error at once", async () => {
+  const key = await deliver("Entrega con la copia atrasada", SHA1);
+  // The checkout stays on an older commit than the PR's head (the fetch did not land).
+  repo.head = SHA0;
+  await tick();
+  const [retry] = await eventsOf(key, "qa.retry");
+  assert.deepEqual([retry!.step, retry!.reason], ["commit", "La copia de trabajo no llega al commit del PR (a1b2c3d)"]);
+  assert.equal((await lane(key)).status, "queued");
+  assert.deepEqual(await eventsOf(key, "qa.error"), []);
+  repo.head = SHA1;
+  await tick(3);
+  assert.deepEqual(execCalls, ["tsc", "pnpm test"]);
+  assert.deepEqual(await eventsOf(key, "qa.error"), []);
+  await tick(3);
+});
+
+test("PLA-I99-5 #1: no lane opens for a delivery whose PR already merged, and a lane whose delivery left In review before its turn closes without a qa.error", async () => {
+  // Accepted: the PR merged and the poller has not moved the ticket yet.
+  const merged = await deliver("Entrega ya aceptada", SHA1);
+  await raw.query(`update pull_requests set state = 'merged', merged_at = now() where task_id = (select id from tasks where key = $1)`, [merged]);
+  await tick();
+  assert.equal(await lane(merged), undefined, "no lane");
+  assert.deepEqual(execCalls, []);
+
+  // A lane waits its turn behind the delivery's photos; meanwhile the delivery is accepted and merged.
+  photosBusy = true;
+  const left = await deliver("Entrega que se integra mientras espera", SHA1);
+  const landed = await deliver("Entrega con el PR integrado mientras espera", SHA1);
+  await tick();
+  assert.deepEqual([(await lane(left)).status, (await lane(landed)).status], ["queued", "queued"]);
+  await raw.query(`update tasks set status = 'Merged', status_changed_at = now() where key = $1`, [left]);
+  await raw.query(`update pull_requests set state = 'merged', merged_at = now() where task_id = (select id from tasks where key = $1)`, [landed]);
+  photosBusy = false;
+  await tick();
+  const [a, b] = [await lane(left), await lane(landed)];
+  assert.deepEqual([a.status, a.hold], ["error", "La entrega ya no está en revisión (Merged)"]);
+  assert.deepEqual([b.status, b.hold], ["error", "El PR de la entrega ya se integró o se cerró"]);
+  assert.ok(a.ended_at && b.ended_at);
+  for (const key of [left, landed]) {
+    assert.deepEqual(await eventsOf(key, "qa.error"), [], `${key}: nothing on the step`);
+    assert.deepEqual(await eventsOf(key, "verify.started"), [], `${key}: never started`);
+  }
+  assert.deepEqual(execCalls, [], "no check ran");
+  // And no new lane on the next tick for the one still In review.
+  await tick();
+  assert.equal((await raw.query(`select count(*)::int as n from qa_lanes where task_key = $1`, [landed])).rows[0].n, 1);
+});
+
+test("PLA-I92-2: the pure card says why a lane in error stopped, and keeps the old line when there is no reason", async () => {
   const now = new Date();
   const facts = (hold: string | null) =>
     ({
@@ -168,9 +256,37 @@ test("PLA-I92-2: every early end says why too (no worktree), and the pure card k
   assert.equal(etapaOf(facts("Sin copia de trabajo (no repo)"), now)!.reason, "QA no pudo terminar (Sin copia de trabajo (no repo)): revísala tú.");
 });
 
+test("PLA-I99-5 #2: with no QA seat and finish passed on the same clean commit, the reuse is recorded on the step and no lane starts", async () => {
+  const key = await deliver("Entrega ya comprobada, sin carril", SHA1);
+  await finishVerified(key, "verify.local", passed(SHA1));
+  await tick();
+  assert.equal(await lane(key), undefined, "no lane row");
+  assert.deepEqual(execCalls, [], "nothing ran: no install, no list");
+  assert.deepEqual(await eventsOf(key, "verify.started"), []);
+  const reused = await eventsOf(key, "verify.reused");
+  assert.equal(reused.length, 1);
+  assert.deepEqual([reused[0]!.text, reused[0]!.commit, reused[0]!.lane_id], ["comprobaciones de la entrega reutilizadas (commit a1b2c3d)", SHA1, null]);
+  assert.deepEqual((await eventsOf(key, "verify.done")).map((e) => [e.pass, e.checks_only, e.reused]), [[true, true, true]]);
+  // Recorded once, however many sweeps pass.
+  await tick();
+  await tick();
+  assert.equal((await eventsOf(key, "verify.reused")).length, 1);
+  assert.equal(await lane(key), undefined);
+  // A new commit that finish did not check gets its lane.
+  await raw.query(`update pull_requests set head_sha = $2 where task_id = (select id from tasks where key = $1)`, [key, SHA0]);
+  repo.head = SHA0;
+  await tick();
+  assert.deepEqual(execCalls, ["tsc", "pnpm test"]);
+  assert.equal((await lane(key)).commit, SHA0);
+  await tick();
+});
+
 test("PLA-I92-12 #1: a lane on a commit whose finish ran the full list and passed skips the list and records the reuse", async () => {
   const key = await deliver("Entrega ya comprobada", SHA1);
   await finishVerified(key, "verify.local", passed(SHA1));
+  // PLA-I99-5: the PR's head is not known yet (the poller has not seen the push), so the lane opens and finds the
+  // commit in its own checkout; with the head known and no QA seat no lane opens at all (the test above).
+  await raw.query(`update pull_requests set head_sha = null where task_id = (select id from tasks where key = $1)`, [key]);
   await tick();
   assert.deepEqual(execCalls, [], "the list did not run a third time");
   let l = await lane(key);

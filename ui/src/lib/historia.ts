@@ -292,6 +292,7 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "turn.unhealed",
   "turn.refused",
   "turn.ended_holding",
+  "qa.retry", // PLA-I99-5: the machine's own retry of a QA lane
   "assign.limpieza",
   "agent.motor",
   "agent.parallel",
