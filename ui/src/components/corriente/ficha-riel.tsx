@@ -4,10 +4,10 @@
 // its steps, Publicado, and Historial and Docs at its foot. Each stop has an icon for its state, styled only by class
 // names (pass 1's purple dots were a bare `span` rule hiding the names). A page's head carries the previous/next
 // arrows. The pages themselves are ficha.tsx's; the rail's data is lib/ficha-riel.ts.
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { headOf, type HeadState, type PageId, type Riel, type RielIcon, type RielItem, type RielStep } from "@/lib/ficha-riel";
+import { headOf, pageLabel, type HeadState, type PageId, type Riel, type RielIcon, type RielItem, type RielStep } from "@/lib/ficha-riel";
 
 const say = () => words(FICHA_RIEL_WORDS);
 
@@ -62,10 +62,17 @@ const Grid = () => (
   </svg>
 );
 
-/** The rail. Up and down arrows move between its stops; each opens its page. */
-export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go: (id: PageId) => void; compact: boolean }) => {
+/** The rail. Up and down arrows move between its stops; each opens its page. PLA-325: under 640px it folds behind one
+ *  button that names the open page (the CSS shows that button only there); picking a stop folds it again. */
+export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: PageId; go: (id: PageId) => void; compact: boolean }) => {
   const w = say();
   const nav = useRef<HTMLElement>(null);
+  const navId = useId();
+  const [open, setOpen] = useState(false);
+  const go = (id: PageId) => {
+    setOpen(false);
+    open_(id);
+  };
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const all = [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-control^='ficha-parada-']") ?? [])];
@@ -74,7 +81,8 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
     e.preventDefault();
     const j = Math.max(0, Math.min(all.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
     all[j]?.focus();
-    all[j]?.click();
+    // In the open fold the arrows only move; Enter picks (a click would fold the list away under the finger).
+    if (!open) all[j]?.click();
   };
   const obraOn = page === "construccion";
   // A long build keeps the open step, or else the one that waits for you, in sight inside the scrolling list.
@@ -87,8 +95,25 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
     const top = el.offsetTop;
     if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [focusKey]);
+  const label = pageLabel(riel, page, w);
   return (
-    <nav ref={nav} className={`fi-rail${riel.idea ? " idea" : ""}`} aria-label={riel.idea ? w.ideaRail : w.rail} onKeyDown={onKey}>
+    <>
+    <button type="button" className="fi-fold" aria-expanded={open} aria-controls={navId} onClick={() => setOpen((o) => !o)} data-control="ficha-paradas-fold">
+      <Grid />
+      <span className="fi-fold-txt">
+        <span className="fi-mono">{w.stopsFold}</span>
+        <span className="fi-fold-name">{label}</span>
+      </span>
+      {riel.toca > 0 && (
+        <span className="fi-badge you" title={w.tocaCount(riel.toca)}>
+          {riel.toca}
+        </span>
+      )}
+      <svg className="fi-fold-chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden>
+        <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    </button>
+    <nav ref={nav} id={navId} className={`fi-rail${riel.idea ? " idea" : ""}${open ? " open" : ""}`} aria-label={riel.idea ? w.ideaRail : w.rail} onKeyDown={onKey}>
       <button type="button" className={`fi-resumen${page === "resumen" ? " on" : ""}`} aria-current={page === "resumen" ? "page" : undefined} onClick={() => go("resumen")} data-control="ficha-parada-resumen">
         <Grid />
         <span className="fi-resumen-name">{w.resumen}</span>
@@ -174,6 +199,7 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
         )}
       </div>
     </nav>
+    </>
   );
 };
 

@@ -91,3 +91,14 @@
   .fm-tab { padding: 0 5px; font-size: 12px; }
   .fm-tabs:has(.fm-tab:nth-child(4)) .fm-tab:not(.badge) .fm-tab-n { display: none; }
 }
+
+/* PLA-325: a phone. The idea's three columns (source, sheet, tools) stack and grow to their content. */
+@media (max-width: 639px) {
+  .fm { flex: none; grid-template-columns: minmax(0, 1fr); }
+  .fm > * { overflow: visible; }
+  .fm-sheet, .fm-tool { overflow: visible; }
+  .fm-tabs { overflow-x: auto; scrollbar-width: none; }
+  .fm-tab { flex: none; min-height: 44px; }
+  .fm-io { grid-template-columns: minmax(0, 1fr); }
+  .fi-legacy { flex: none; overflow: visible; }
+}
