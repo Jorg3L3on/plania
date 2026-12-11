@@ -157,6 +157,9 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
     .strict(),
 };
 
+// PLA-I97-5: read by the test that holds the size walk to the schema's limits.
+export const STAGE_SHAPES: Readonly<Record<DeliverStage, z.ZodType>> = SHAPES;
+
 // PLA-I102-2: assumptions are optional on every stage after the idea.
 const ASSUMPTIONS_HINT = `assumptions?: [{question, answer, decision?: 1-based number of the idea's decision it is}] (at most ${MAX_ASSUMPTIONS})`;
 const SOURCES_HINT = `sources?: [{kind: pedido|app|web|diseno, line, url? (http or https), secondhand?: true when the page reports what someone else said, parts?: [problem|who|proposal|inout|look]}] (at most ${MAX_SOURCES})`;
