@@ -147,6 +147,7 @@ import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
+import { protocolText } from "../mcp/protocol.js";
 import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, readCopyPathFor, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
@@ -1706,7 +1707,10 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // a question from Preguntar, which run on the role alone).
     const manner = qa || consulta ? null : mannerBlock(ctx.agent.manner);
     if (manner) mannerStamp = mannerVersion(ctx.agent.manner);
-    const parts = [doc.markdown.trimEnd(), context, manner].filter((x): x is string => !!x);
+    // PLA-I95-1: the whole protocol, which the server's instructions only point to (Claude Code cuts those at 4,096
+    // characters). A trial or a sketch reaches no Plania server, so it gets none.
+    const protocol = trial || sketch ? null : `# Plania protocol\n\n${protocolText()}`;
+    const parts = [doc.markdown.trimEnd(), context, manner, protocol].filter((x): x is string => !!x);
     writeFileSync(systemPromptPath, parts.length > 1 ? `${parts.join("\n\n")}\n` : doc.markdown, { mode: 0o600 });
   }
   const settingsPath = path.join(tmp, "settings.json");

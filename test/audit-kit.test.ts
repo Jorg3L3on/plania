@@ -322,6 +322,9 @@ test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed 
   assert.match(text, /^# Prompt: Taller\nNever main\.\n\n# Project context\n/);
   assert.ok(text.indexOf("## Glossary") < text.indexOf("## Commands"));
   assert.match(text, /## Commands\n\nTest: pnpm test/);
+  // PLA-I95-1: the whole protocol, through its last step, after the project's context.
+  assert.ok(text.indexOf("# Plania protocol\n\nPlania protocol ") > text.indexOf("## Commands"));
+  assert.match(text, /14\. Leave the initiative current[\s\S]*409 means the state moved/);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
 
