@@ -48,3 +48,10 @@ test/i98-2-plania-rules.test.ts
 test/i98-3-layers.test.ts
 test/i98-4-knip.test.ts
 test/i98-5-guards-on-pr.test.ts
+
+# PLA-I98-7..10: the loop and the leases tested with generated cases. Each prints the seed that reproduces a failure.
+test/i98-7-loop-properties.test.ts # fast-check on the loop's pure functions (PLANIA_FC_SEED)
+test/i98-8-lease-model.test.ts # model-based claim, heartbeat, take over, handoff, release and expiry (PLANIA_FC_SEED)
+test/loop-sim-pr.test.ts # 200 seeded histories on production admission (PLANIA_SIM_SEED); 1,000 in loop-sim.test.ts
+test/i98-6-event-bus.test.ts # the three event writes reach the bus (PLA-I98-6)
+test/i98-10-seeded-load.test.ts # the load test's schedule replays from its seed

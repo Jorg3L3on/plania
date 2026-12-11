@@ -34,14 +34,13 @@ import { emitDomainEvent } from "../../store/domain-events.js";
 import { buildReason } from "../../api/company-pedido.js";
 import { enqueueWake, eventWakesEnabled } from "../events.js";
 import { STAGE_REASON, type IdeaStage } from "../stages.js";
-import { CRASH_BACKOFF_MS, CRASH_RETRIES, crashedOut, desired, loopMode, planPass, retryNotBefore, type LoopMode, type LoopState, type PlannedRun, type RuleId, type Want } from "./model.js";
+import { crashedOut, desired, loopMode, planPass, type LoopMode, type LoopState, type PlannedRun, type RuleId, type Want } from "./model.js";
 import { shadowPass } from "./shadow.js";
 import { loadLoopState } from "./state.js";
 
 export const LOOP_INTERVAL_MS = 60_000;
 // PLA-I98-9: MAX_PER_PASS, CRASH_RETRIES, CRASH_BACKOFF_MS, retryNotBefore and what a pass queues (planPass) live in
 // model.ts, pure, so the loop's simulation queues what this pass queues.
-export { CRASH_BACKOFF_MS, CRASH_RETRIES, retryNotBefore };
 
 // PLA-I85-1: the Postgres channel a committed nudging write notifies (writeTx), and this process's token as its payload,
 // so the listener skips its own writes (they already nudged in process) and a write starts one pass, not two.

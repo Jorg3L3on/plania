@@ -24,6 +24,7 @@ export type Q = PgDatabase<NodePgQueryResultHKT, typeof schema>;
 export type Ctx = { actor: Actor; human?: boolean; system?: boolean; requestId?: string; tool?: string; verbose?: boolean; tokenId?: string; runSession?: string; noNudge?: boolean; clock?: () => Date };
 
 // PLA-I98-8: "now" for lease expiry. With no clock: Postgres now() in SQL and new Date() in code (the behaviour before).
+// oxlint-disable-next-line plania/server-dates -- the one place a test clock stands in for this process's clock
 export const leaseNow = (ctx: Pick<Ctx, "clock">): Date => ctx.clock?.() ?? new Date();
 export const leaseNowSql = (at: Date | undefined): SQL => (at ? sql`${at.toISOString()}::timestamptz` : sql`now()`);
 

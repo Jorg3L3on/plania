@@ -145,8 +145,7 @@
     "knip(exports)": 1
   },
   "src/api/module-review.ts": {
-    "import(no-cycle)": 4,
-    "plania(write-through-writetx)": 1
+    "import(no-cycle)": 4
   },
   "src/api/project-settings.ts": {
     "knip(exports)": 1,
@@ -542,7 +541,6 @@
     "plania(write-through-writetx)": 2
   },
   "src/mcp/agent-surface.ts": {
-    "plania(write-through-writetx)": 1,
     "unicorn(no-useless-fallback-in-spread)": 2
   },
   "src/mcp/app-secrets.ts": {
@@ -672,7 +670,7 @@
   "src/mcp/proposals.ts": {
     "import(no-cycle)": 3,
     "plania(server-dates)": 1,
-    "plania(write-through-writetx)": 3
+    "plania(write-through-writetx)": 2
   },
   "src/mcp/queries.ts": {
     "import(no-cycle)": 13,
@@ -753,7 +751,7 @@
   "src/mcp/writes.ts": {
     "eslint(no-unused-vars)": 1,
     "import(no-cycle)": 15,
-    "plania(server-dates)": 7
+    "plania(server-dates)": 6
   },
   "src/ops/shutdown.ts": {
     "knip(exports)": 1
