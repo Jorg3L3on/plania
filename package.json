@@ -16,6 +16,7 @@
     "build": "tsc --noEmit && tsc -p ui && vite build",
     "test": "node --import tsx --test --test-concurrency=1 --test-force-exit --test-timeout=300000 \"test/*.test.ts\"",
     "test:critical": "node scripts/test-critical.mjs",
+    "lint": "node scripts/lint.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "baseline": "tsx scripts/baseline.ts",
@@ -97,6 +98,10 @@
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^6.1.2",
     "drizzle-kit": "^0.31.11",
+    "fast-check": "^4.11.0",
+    "knip": "^6.55.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "vite": "^8.3.3"

@@ -1,21 +1,33 @@
-// PLA-I3-4: a seeded simulation of the loop beside the wake table. Pure and in memory: no store, no engine, no timers,
-// no clock (time is the step number). One seed always plays the same history.
+// PLA-I3-4: a seeded simulation of the loop. Pure and in memory: no store, no engine, no timers, no clock (time is the
+// step number, STEP_MS apart). One seed always plays the same history.
+//
+// PLA-I98-9: the simulation plays production's decisions, not copies of them. What a loop pass queues is planPass
+// (model.ts, the same function loopPass in act.ts runs), and admission is admission.ts's pure core (admissionOrder,
+// ceilingFull, capHold, countersFrom, bump, lockKeysOf) plus preflight's verdict (agentHold in hold.ts), the pieces
+// runner.ts admit runs. Its own admission (oldest first, one writer per workspace) and its model of the wake table
+// that PLA-I85-1 removed are gone: they ignored the owner trigger and not_before, which is how the PLA-I92-5 resume bug
+// (a resume's leftovers admitted ahead of the owner's new request) got past it.
 //
 // A history: two projects (a PO and a Taller each) and a company Asistente, a handful of tickets (some chained), then
-// random steps. Each step is one atomic write: the owner's (move to Ready, answer, accept, send back, CI red, a level,
-// a pause or resume, a message), Plania's (the automatic accept, admission), an agent run's (claim, deliver, ask, hand
-// back, hand to Taller, fail) or a fault: a lost wake (the write lands, its wake does not), a crash before a write
-// commits (nothing of it lands), a crash between a run's ending and the wake that follows it (the end lands, the wake
-// does not), a process crash (live runs die with stop reason crash; a restart forgets everything in memory). The wake
-// table queues runs as src/runner/events.ts does, from the event of each write; the loop ticks now and then.
+// random steps. Each step is one atomic write: the owner's (move to Ready, a request, answer, accept, send back, CI red,
+// a level, a pause or resume, a message), Plania's (the automatic accept, admission), an agent run's (claim, deliver,
+// ask, hand back, hand to Taller, fail) or a fault: a lost nudge (the write lands, the loop pass it asks for does not),
+// a crash before a write commits (nothing of it lands), a crash between a run's ending and the pass that follows it
+// (the end lands, the pass does not), a process crash (live runs die with stop reason crash; a restart forgets
+// everything in memory). As in production, a pass runs after a write that nudges, after a run ends, at admission and on
+// the timer (a tick).
 //
-// mode "on": each tick the loop queues what is missing and ends queued runs nobody wants (what PLA-I3-5 will turn on),
-// and the turn invariant is checked right after; at the end the faults stop and the history must converge: no live
-// run, nothing missing, every open step someone's turn. mode "shadow": the loop only records differences; each tick
-// must leave the world exactly as it found it. mode "off": no loop at all, the wake table alone; the checks still run, so
-// a test can show they catch the gaps lost wakes and crashes leave.
+// mode "on": the loop queues what is missing, and the turn invariant is checked after each timer pass; at the end the
+// faults stop and the history must converge: no live run, nothing missing, every open step someone's turn. Admission is
+// checked against PLA-I92-5's rule: a resume's leftover waits RESUME_GRACE_MS, and never starts ahead of the owner's
+// own request in its project (owner_first). mode "shadow": the loop only records differences; each pass must leave the
+// world exactly as it found it. mode "off": no loop at all (PLANIA_LOOP=off: nothing state-driven wakes); the checks
+// still run, so a test can show they catch the gaps.
 import { ST } from "../../state/status.js";
-import { checkInvariants, desired, diff, NOT_WANTED_STOP, type Landing, type LAgent, type LoopDiff, type LoopState, type LoopViolation, type LProject, type LQuestion, type LRun, type LTask, ACTIVE_RUN, LIVE_RUN } from "./model.js";
+import { admissionOrder, bump, capHold, ceilingFull, countersFrom, lockKeysOf, type LiveRow } from "../admission.js";
+import { agentHold, SKETCH_SLOTS } from "../hold.js";
+import type { RunnerRole } from "../limits.js";
+import { checkInvariants, crashedOut, desired, diff, planPass, RESUME_GRACE_MS, type Landing, type LAgent, type LoopDiff, type LoopState, type LoopViolation, type LProject, type LQuestion, type LRun, type LTask, LIVE_RUN } from "./model.js";
 
 // mulberry32: a small seeded generator, enough for a simulation.
 export function rng(seed: number): () => number {
@@ -28,6 +40,11 @@ export function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+// PLA-I98-9: one step is this long, so production's times (RESUME_GRACE_MS, CRASH_BACKOFF_MS) mean what they mean there.
+export const STEP_MS = 15_000;
+// The company's «a la vez» in the simulation (runner_settings.max_concurrent); the projects keep their default lanes.
+export const SIM_MAX_CONCURRENT = 3;
 
 type SimTicket = {
   key: string;
@@ -45,25 +62,34 @@ type SimTicket = {
   need: 1 | 2;
   // The status it goes back to once its open question is answered.
   before: string | null;
+  // PLA-I98-9: owner, a request the owner made on screen (Pedir).
+  origin: "owner" | null;
 };
+
+// PLA-I98-9: a run as the store keeps it (notBefore, startedAt), plus what the simulation's judge reads: ownerAsk, it
+// was queued for the owner's own request; leftoverOf, it was queued for a resume's leftover, the time of that resume.
+export type SimRun = LRun & { notBefore: number | null; startedAt: number | null; ownerAsk: boolean; leftoverOf: number | null };
 
 export type SimWorld = {
   t: number;
   projects: LProject[];
   agents: LAgent[];
   tickets: SimTicket[];
-  runs: LRun[];
+  runs: SimRun[];
   questions: LQuestion[];
   landings: Landing[];
   ownerMessage: { projectId: string; at: number } | null;
   nextId: number;
+  // runner.rr: the project admission took last.
+  lastProject: string;
 };
 
 const LANDED = new Set<string>([ST.merged, ST.released, ST.done]);
 const clone = (w: SimWorld): SimWorld => structuredClone(w);
+const nowOf = (w: SimWorld): number => w.t * STEP_MS;
 
 export function initialWorld(rand: () => number): SimWorld {
-  const projects: LProject[] = ["p1", "p2"].map((id) => ({ id, slug: id, paused: false, level: Math.floor(rand() * 3) as 0 | 1 | 2, resumedAt: null }));
+  const projects: LProject[] = ["p1", "p2"].map((id) => ({ id, slug: id, paused: false, level: Math.floor(rand() * 3) as 0 | 1 | 2, resumedAt: null, pausedAt: null }));
   const agents: LAgent[] = [
     ...projects.flatMap((p) => [
       { id: `po-${p.id}`, slug: `po-${p.id}`, role: "product-owner", projectId: p.id, paused: false },
@@ -81,14 +107,13 @@ export function initialWorld(rand: () => number): SimWorld {
       const owner = kind < 0.4 ? `taller-${p.id}` : kind < 0.8 ? null : `po-${p.id}`;
       const workType = owner === `po-${p.id}` && rand() < 0.5 ? "docs" : "code";
       const blockers = i > 1 && rand() < 0.35 ? [`${p.id.toUpperCase()}-${1 + Math.floor(rand() * (i - 1))}`] : [];
-      tickets.push({ key, projectId: p.id, status: rand() < 0.5 ? ST.ready : ST.backlog, owner, workType, blockers, statusAt: 0, handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null });
+      tickets.push({ key, projectId: p.id, status: rand() < 0.5 ? ST.ready : ST.backlog, owner, workType, blockers, statusAt: 0, handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: null });
     }
   }
-  return { t: 1, projects, agents, tickets, runs: [], questions: [], landings: [], ownerMessage: null, nextId: 1 };
+  return { t: 1, projects, agents, tickets, runs: [], questions: [], landings: [], ownerMessage: null, nextId: 1, lastProject: "" };
 }
 
 const isLive = (r: LRun | undefined): boolean => !!r && (LIVE_RUN as readonly string[]).includes(r.status);
-const isActive = (r: LRun): boolean => (ACTIVE_RUN as readonly string[]).includes(r.status);
 
 // The world as the loop reads it (what src/runner/loop/state.ts builds from the store).
 export function viewOf(w: SimWorld): LoopState {
@@ -118,32 +143,10 @@ export function viewOf(w: SimWorld): LoopState {
       heldByEndedRun: t.status === ST.inProgress && leaseRun && !isLive(leaseRun) ? leaseRun.agentId : null,
       ciRedAt: t.status === ST.inReview ? t.ciRedAt : null,
       reviewAt: null,
+      origin: t.origin,
     };
   });
   return { companyPaused: false, projects: w.projects, agents: w.agents, tasks, runs: w.runs, questions: w.questions, ownerMessage: w.ownerMessage };
-}
-
-// ---- The wake table, as src/runner/events.ts queues (simplified to the rules these writes reach)
-
-type WakeEvent =
-  | { type: "ready"; key: string; byRunOf?: string }
-  | { type: "landed"; key: string }
-  | { type: "answered"; questionId: string }
-  | { type: "asked"; questionId: string }
-  | { type: "ci_failed"; key: string }
-  | { type: "resumed"; projectId: string }
-  | { type: "message"; projectId: string }
-  | { type: "run_ended"; runId: string };
-
-function queue(w: SimWorld, agentId: string | null, projectId: string, taskKey: string | null, trigger: string): void {
-  if (!agentId) return;
-  const agent = w.agents.find((a) => a.id === agentId)!;
-  const project = w.projects.find((p) => p.id === projectId)!;
-  if (project.paused && agent.role !== "asistente") return;
-  const workKey = taskKey ? `task:${taskKey}` : "general";
-  // insertRun: one active run per (agent, project, work key); a second wake coalesces.
-  if (w.runs.some((r) => r.agentId === agentId && r.projectId === projectId && r.workKey === workKey && isActive(r))) return;
-  w.runs.push({ id: `r${w.nextId++}`, agentId, projectId, taskKey, workKey, status: "queued", trigger, lane: "work", queuedAt: w.t });
 }
 
 const tallerOf = (projectId: string) => `taller-${projectId}`;
@@ -158,49 +161,14 @@ function workerOfTicket(w: SimWorld, t: SimTicket): string | null {
 const workableT = (w: SimWorld, t: SimTicket): boolean =>
   t.status === ST.ready && t.blockers.every((k) => LANDED.has(w.tickets.find((x) => x.key === k)!.status)) && !isLive(w.runs.find((r) => r.id === t.leaseRun));
 
-function wakeTable(w: SimWorld, e: WakeEvent): void {
-  if (e.type === "ready") {
-    const t = w.tickets.find((x) => x.key === e.key)!;
-    const worker = workerOfTicket(w, t);
-    // PLA-188: a run that set its own ticket back to Ready wakes nobody.
-    if (worker && worker !== e.byRunOf) queue(w, worker, t.projectId, t.key, "event");
-  } else if (e.type === "landed") {
-    // PLA-15: the first Ready ticket this landing freed, if it is Taller's.
-    const t = w.tickets.find((x) => x.key === e.key)!;
-    const freed = w.tickets.filter((x) => x.projectId === t.projectId && x.blockers.includes(t.key) && workableT(w, x) && workerOfTicket(w, x) === tallerOf(x.projectId));
-    if (freed[0]) queue(w, tallerOf(t.projectId), t.projectId, freed[0].key, "event");
-  } else if (e.type === "answered") {
-    const q = w.questions.find((x) => x.id === e.questionId)!;
-    queue(w, q.askedBy, q.projectId, q.taskKey, "event");
-  } else if (e.type === "asked") {
-    const q = w.questions.find((x) => x.id === e.questionId)!;
-    if (q.askedBy === poOf(q.projectId) && !q.humanOnly) queue(w, "asistente", q.projectId, q.taskKey, "event");
-  } else if (e.type === "ci_failed") {
-    const t = w.tickets.find((x) => x.key === e.key)!;
-    queue(w, tallerOf(t.projectId), t.projectId, t.key, "event");
-  } else if (e.type === "resumed") {
-    queue(w, poOf(e.projectId), e.projectId, null, "event");
-  } else if (e.type === "message") {
-    queue(w, "asistente", e.projectId, null, "event");
-  } else if (e.type === "run_ended") {
-    // wakePoIfWaiting / wakeTallerIfWaiting: the oldest workable ticket of that agent, other than the one it just ran.
-    const run = w.runs.find((r) => r.id === e.runId)!;
-    if (run.status !== "ok") return;
-    const agent = w.agents.find((a) => a.id === run.agentId)!;
-    if (agent.role !== "taller" && agent.role !== "product-owner") return;
-    const next = w.tickets.find((t) => t.projectId === run.projectId && t.key !== run.taskKey && t.owner === agent.id && workableT(w, t));
-    if (next) queue(w, workerOfTicket(w, next), next.projectId, next.key, "event");
-  }
-}
+// ---- Writes. Each returns whether it nudges the loop (an event in LOOP_NUDGE_TYPES), or null when it found nothing to do.
 
-// ---- Writes. Each returns the wake events it emits, or null when it found nothing to do.
-
-type Write = (w: SimWorld, rand: () => number) => WakeEvent[] | null;
+type Write = (w: SimWorld, rand: () => number) => boolean | null;
 const pick = <T>(rand: () => number, xs: readonly T[]): T | undefined => (xs.length ? xs[Math.floor(rand() * xs.length)] : undefined);
 
 function setStatus(w: SimWorld, t: SimTicket, status: string): void {
   t.status = status;
-  t.statusAt = w.t;
+  t.statusAt = nowOf(w);
 }
 
 const ownerWrites: Write[] = [
@@ -210,20 +178,28 @@ const ownerWrites: Write[] = [
     if (!t) return null;
     setStatus(w, t, ST.ready);
     t.handedBackBy = null;
-    return [{ type: "ready", key: t.key }];
+    return true;
+  },
+  // PLA-I98-9: a request (Pedir): a new step for the project's PO, the owner's own. The loop queues it as his (trigger
+  // owner), as the screen's own wake does (src/api/company-pedidos.ts).
+  (w, rand) => {
+    const p = pick(rand, w.projects)!;
+    const key = `${p.id.toUpperCase()}-R${w.nextId++}`;
+    w.tickets.push({ key, projectId: p.id, status: ST.ready, owner: poOf(p.id), workType: rand() < 0.5 ? "docs" : "code", blockers: [], statusAt: nowOf(w), handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: "owner" });
+    return true;
   },
   // Answer an open question: the ticket goes back to where it was.
   (w, rand) => {
     const q = pick(rand, w.questions.filter((x) => x.state === "open"));
     if (!q) return null;
     q.state = "answered";
-    q.answeredAt = w.t;
+    q.answeredAt = nowOf(w);
     const t = w.tickets.find((x) => x.key === q.taskKey)!;
     if (t.status === ST.needsOwner) {
       setStatus(w, t, t.before ?? ST.ready);
       t.handedBackBy = null;
     }
-    return [{ type: "answered", questionId: q.id }];
+    return true;
   },
   // Accept a delivery: it lands, by the owner.
   (w, rand) => {
@@ -232,7 +208,7 @@ const ownerWrites: Write[] = [
     const p = w.projects.find((x) => x.id === t.projectId)!;
     setStatus(w, t, ST.merged);
     w.landings.push({ key: t.key, by: "owner", need: t.need, levelAt: p.level });
-    return [{ type: "landed", key: t.key }];
+    return true;
   },
   // Send a delivery back.
   (w, rand) => {
@@ -241,14 +217,14 @@ const ownerWrites: Write[] = [
     setStatus(w, t, ST.ready);
     t.handedBackBy = null;
     t.ciRedAt = null;
-    return [{ type: "ready", key: t.key }];
+    return true;
   },
   // CI goes red on a delivery.
   (w, rand) => {
     const t = pick(rand, w.tickets.filter((x) => x.status === ST.inReview));
     if (!t) return null;
-    t.ciRedAt = w.t;
-    return [{ type: "ci_failed", key: t.key }];
+    t.ciRedAt = nowOf(w);
+    return true;
   },
   // Park a ticket an agent handed back.
   (w, rand) => {
@@ -256,27 +232,31 @@ const ownerWrites: Write[] = [
     if (!t) return null;
     setStatus(w, t, ST.backlog);
     t.handedBackBy = null;
-    return [];
+    return true;
   },
-  // Change a project's level.
+  // Change a project's level (a setting: it nudges nothing).
   (w, rand) => {
     const p = pick(rand, w.projects)!;
     p.level = Math.floor(rand() * 3) as 0 | 1 | 2;
-    return [];
+    return false;
   },
-  // Pause or resume a project's runs.
+  // Pause or resume a project's runs. A pause stops its live runs but Asistente's (setProjectPaused, stopLive).
   (w, rand) => {
     const p = pick(rand, w.projects)!;
     p.paused = !p.paused;
-    if (p.paused) return [];
-    p.resumedAt = w.t;
-    return [{ type: "resumed", projectId: p.id }];
+    if (p.paused) {
+      p.pausedAt = nowOf(w);
+      for (const r of w.runs) if (r.projectId === p.id && isLive(r) && w.agents.find((a) => a.id === r.agentId)!.role !== "asistente") Object.assign(r, { status: "stopped", stopReason: "paused" });
+      return false;
+    }
+    p.resumedAt = nowOf(w);
+    return true;
   },
   // A message to the company thread.
   (w, rand) => {
     const p = pick(rand, w.projects)!;
-    w.ownerMessage = { projectId: p.id, at: w.t };
-    return [{ type: "message", projectId: p.id }];
+    w.ownerMessage = { projectId: p.id, at: nowOf(w) };
+    return true;
   },
 ];
 
@@ -290,23 +270,73 @@ const autoAccept: Write = (w, rand) => {
   const p = w.projects.find((x) => x.id === t.projectId)!;
   setStatus(w, t, ST.merged);
   w.landings.push({ key: t.key, by: "auto", need: t.need, levelAt: p.level });
-  return [{ type: "landed", key: t.key }];
+  return true;
 };
 
-// Admission: start queued runs, oldest first, one live writer per workspace, paused projects start nothing.
-function admit(w: SimWorld): void {
-  for (const r of w.runs.filter((x) => x.status === "queued").sort((a, b) => a.queuedAt - b.queuedAt)) {
-    const agent = w.agents.find((a) => a.id === r.agentId)!;
-    if (w.projects.find((p) => p.id === r.projectId)!.paused && agent.role !== "asistente") continue;
-    const ws = r.taskKey ? `task:${r.taskKey}` : `scratch:${r.agentId}`;
-    const busy = w.runs.some((o) => o !== r && o.projectId === r.projectId && isLive(o) && (o.taskKey ? `task:${o.taskKey}` : `scratch:${o.agentId}`) === ws);
-    if (!busy) r.status = "running";
+// ---- Admission: runner.ts admit's decisions, through admission.ts's pure core.
+
+export type SimViolation = { rule: LoopViolation["rule"] | "owner_first"; detail: string };
+
+// A run's lock keys as admit takes them: its ticket's worktree, branch and key, or the agent's scratch folder.
+const lockKeysOfRun = (w: SimWorld, r: SimRun): string[] => {
+  const slug = w.agents.find((a) => a.id === r.agentId)!.slug;
+  return lockKeysOf({ projectId: r.projectId, taskKey: r.taskKey, branch: r.taskKey ? `plania/${r.taskKey}` : null, cwd: r.taskKey ? `wt/${r.projectId}/${r.taskKey}` : `scratch/${r.projectId}/${slug}` });
+};
+
+// One admission pass. It returns what PLA-I92-5's rule finds wrong in it: a resume's leftover started inside the grace
+// after its resume, or ahead of the owner's own request in its project.
+function admit(w: SimWorld): SimViolation[] {
+  const now = nowOf(w);
+  const at = new Date(now);
+  const out: SimViolation[] = [];
+  const agentOf = (id: string) => w.agents.find((a) => a.id === id)!;
+  const live = w.runs.filter(isLive);
+  const rows: LiveRow[] = live.map((r) => ({ project_id: r.projectId, lane: r.lane, agent_id: r.agentId, worker_id: "sim", started_at: r.startedAt != null ? new Date(r.startedAt) : null, plan_weight: 0, team: agentOf(r.agentId).projectId != null }));
+  const c = countersFrom(rows, at, 0);
+  const locks = new Set(live.flatMap((r) => lockKeysOfRun(w, r)));
+  const ordered = admissionOrder(
+    w.runs.filter((r) => r.status === "queued"),
+    (r) => ({ projectId: r.projectId, project: r.projectId, lane: r.lane, trigger: r.trigger, priority: null, queuedAt: r.queuedAt, notBefore: r.notBefore }),
+    now,
+    w.lastProject,
+  );
+  let workStopped = false;
+  let lastAdmitted: string | null = null;
+  for (const [n, run] of ordered.entries()) {
+    if (workStopped && run.lane === "work") continue;
+    if (ceilingFull(run.lane, c, SIM_MAX_CONCURRENT)) {
+      workStopped = true;
+      continue;
+    }
+    const agent = agentOf(run.agentId);
+    if (capHold({ projectId: run.projectId, lane: run.lane, role: agent.role }, { id: agent.id, projectId: agent.projectId, maxParallel: null }, undefined, c, SKETCH_SLOTS)) continue;
+    // preflight's verdict: a paused project's run ends skipped (Asistente's goes on).
+    const project = w.projects.find((p) => p.id === run.projectId)!;
+    const hold = agentHold({ companyPaused: false, projectPaused: project.paused, role: agent.role as RunnerRole, cooldownMinutes: 0, lastEndedAt: null, hasGoal: true, now: at });
+    if (hold?.code === "paused") {
+      run.status = "skipped";
+      continue;
+    }
+    const keys = lockKeysOfRun(w, run);
+    if (keys.some((k) => locks.has(k))) continue;
+    for (const k of keys) locks.add(k);
+    if (run.leftoverOf != null) {
+      if (now < run.leftoverOf + RESUME_GRACE_MS) out.push({ rule: "owner_first", detail: `${run.agentId} ${run.taskKey ?? "general"}: a resume's leftover started ${now - run.leftoverOf} ms after the resume` });
+      const ahead = ordered.slice(n + 1).find((o) => o.ownerAsk && o.projectId === run.projectId && o.status === "queued");
+      if (ahead) out.push({ rule: "owner_first", detail: `${run.agentId} ${run.taskKey ?? "general"}: a resume's leftover started ahead of the owner's request ${ahead.taskKey}` });
+    }
+    run.status = "running";
+    run.startedAt = now;
+    bump(c, { projectId: run.projectId, lane: run.lane, agentId: agent.id, team: agent.projectId != null, weight: 0 }, "sim", at);
+    lastAdmitted = run.projectId;
   }
+  if (lastAdmitted) w.lastProject = lastAdmitted;
+  return out;
 }
 
-// One step of a live run. Returns the wake events of its write and whether the run ended (its follow-up wake is a write
-// of its own, as finishRun's wakePoIfWaiting is).
-function act(w: SimWorld, run: LRun, rand: () => number, faults: boolean): { events: WakeEvent[]; ended: boolean } {
+// One step of a live run. Returns whether its write nudges and whether the run ended (the pass after it is a write of
+// its own, as finishRun's nudge is).
+function act(w: SimWorld, run: LRun, rand: () => number, faults: boolean): { nudge: boolean; ended: boolean } {
   const end = (status: "ok" | "fail" = "ok") => {
     run.status = status;
     return true;
@@ -315,16 +345,16 @@ function act(w: SimWorld, run: LRun, rand: () => number, faults: boolean): { eve
   const t = run.taskKey ? w.tickets.find((x) => x.key === run.taskKey) : undefined;
   if (faults && rand() < 0.04) {
     // The run fails (not a crash): it had its turn, and whatever it held stays held.
-    return { events: [], ended: end("fail") };
+    return { nudge: false, ended: end("fail") };
   }
-  if (!t) return { events: [], ended: end() };
+  if (!t) return { nudge: false, ended: end() };
   const holdsIt = t.leaseRun === run.id || (t.status === ST.inProgress && !isLive(w.runs.find((r) => r.id === t.leaseRun)));
   if (agent.role === "taller") {
     if (t.status === ST.ready && workableT(w, t) && workerOfTicket(w, t) === agent.id) {
       setStatus(w, t, ST.inProgress);
       t.leaseRun = run.id;
       t.handedBackBy = null;
-      return { events: [], ended: false };
+      return { nudge: true, ended: false };
     }
     if (t.status === ST.inProgress && holdsIt) {
       t.leaseRun = null;
@@ -333,25 +363,25 @@ function act(w: SimWorld, run: LRun, rand: () => number, faults: boolean): { eve
         setStatus(w, t, ST.inReview);
         t.ciRedAt = null;
       } else if (roll < 0.85) {
-        const q: LQuestion = { id: `q${w.nextId++}`, projectId: t.projectId, taskKey: t.key, askedBy: agent.id, humanOnly: rand() < 0.5, state: "open", askedAt: w.t, answeredAt: null };
+        const q: LQuestion = { id: `q${w.nextId++}`, projectId: t.projectId, taskKey: t.key, askedBy: agent.id, humanOnly: rand() < 0.5, state: "open", askedAt: nowOf(w), answeredAt: null };
         w.questions.push(q);
         t.before = ST.ready;
         setStatus(w, t, ST.needsOwner);
         end();
-        return { events: [{ type: "asked", questionId: q.id }], ended: true };
+        return { nudge: true, ended: true };
       } else {
         setStatus(w, t, ST.ready);
         t.handedBackBy = agent.id;
         end();
-        return { events: [{ type: "ready", key: t.key, byRunOf: agent.id }], ended: true };
+        return { nudge: true, ended: true };
       }
-      return { events: [], ended: end() };
+      return { nudge: true, ended: end() };
     }
     if (t.status === ST.inReview && t.ciRedAt != null) {
       t.ciRedAt = null;
-      return { events: [], ended: end() };
+      return { nudge: false, ended: end() };
     }
-    return { events: [], ended: end() };
+    return { nudge: false, ended: end() };
   }
   if (agent.role === "product-owner" && t.status === ST.ready && t.owner === agent.id && workableT(w, t)) {
     const roll = rand();
@@ -360,44 +390,58 @@ function act(w: SimWorld, run: LRun, rand: () => number, faults: boolean): { eve
       t.owner = tallerOf(t.projectId);
       t.workType = "code";
       end();
-      return { events: [], ended: true };
+      return { nudge: true, ended: true };
     }
     if (roll < 0.75) {
-      const q: LQuestion = { id: `q${w.nextId++}`, projectId: t.projectId, taskKey: t.key, askedBy: agent.id, humanOnly: rand() < 0.3, state: "open", askedAt: w.t, answeredAt: null };
+      const q: LQuestion = { id: `q${w.nextId++}`, projectId: t.projectId, taskKey: t.key, askedBy: agent.id, humanOnly: rand() < 0.3, state: "open", askedAt: nowOf(w), answeredAt: null };
       w.questions.push(q);
       t.before = ST.ready;
       setStatus(w, t, ST.needsOwner);
       end();
-      return { events: [{ type: "asked", questionId: q.id }], ended: true };
+      return { nudge: true, ended: true };
     }
     setStatus(w, t, ST.backlog);
-    return { events: [], ended: end() };
+    return { nudge: true, ended: end() };
   }
-  return { events: [], ended: end() };
+  return { nudge: false, ended: end() };
 }
 
 // ---- The loop
 
-export type Tick = { differences: LoopDiff[]; queued: number; dropped: number };
+export type Tick = { differences: LoopDiff[]; queued: number };
 
-// One pass of the loop. In shadow it only reads; on, it queues what is missing and drops queued runs nobody wants.
+// One pass of the loop. In shadow it only reads; on, it queues what planPass says (loopPass in act.ts), each through
+// enqueueWake's rules: nothing on a paused project but Asistente's, one active run per slot.
 export function loopTick(w: SimWorld, mode: "shadow" | "on"): Tick {
-  const differences = diff(desired(viewOf(w)), w.runs);
-  if (mode === "shadow") return { differences, queued: 0, dropped: 0 };
+  const view = viewOf(w);
+  const differences = diff(desired(view), w.runs);
+  if (mode === "shadow") return { differences, queued: 0 };
+  const now = nowOf(w);
   let queued = 0;
-  let dropped = 0;
-  for (const d of differences) {
-    if (d.kind === "missing") {
-      queue(w, d.want.agentId, d.want.projectId, d.want.taskKey, "loop");
-      queued++;
-    } else {
-      const run = w.runs.find((r) => r.id === d.run.id)!;
-      run.status = "skipped";
-      run.stopReason = NOT_WANTED_STOP;
-      dropped++;
-    }
+  for (const { want, trigger } of planPass(view, now).runs) {
+    const agent = w.agents.find((a) => a.id === want.agentId)!;
+    const project = w.projects.find((p) => p.id === want.projectId)!;
+    if (project.paused && agent.role !== "asistente") continue;
+    const workKey = want.taskKey ? `task:${want.taskKey}` : "general";
+    if (w.runs.some((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === workKey && (r.status === "queued" || isLive(r)))) continue;
+    w.runs.push({
+      id: `r${w.nextId++}`,
+      agentId: want.agentId,
+      projectId: want.projectId,
+      taskKey: want.taskKey,
+      workKey,
+      status: "queued",
+      trigger,
+      lane: "work",
+      queuedAt: now,
+      notBefore: want.notBefore != null && want.notBefore > now ? want.notBefore : null,
+      startedAt: null,
+      ownerAsk: !!want.owner,
+      leftoverOf: want.stale ? project.resumedAt : null,
+    });
+    queued++;
   }
-  return { differences, queued, dropped };
+  return { differences, queued };
 }
 
 // ---- A history
@@ -407,8 +451,8 @@ export type HistoryResult = {
   mode: "shadow" | "on" | "off";
   steps: number;
   converged: boolean;
-  violations: (LoopViolation & { step: number })[];
-  counts: { lostWakes: number; crashes: number; crashesMidWrite: number; crashesBeforeWake: number; loopTicks: number; differences: number; landings: number; shadowChanges: number };
+  violations: (SimViolation & { step: number })[];
+  counts: { lostWakes: number; crashes: number; crashesMidWrite: number; crashesBeforeWake: number; loopTicks: number; differences: number; landings: number; shadowChanges: number; leftovers: number; ownerAsks: number };
 };
 
 export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off"; steps?: number } = {}): HistoryResult {
@@ -416,35 +460,54 @@ export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off";
   const steps = opts.steps ?? 120;
   const rand = rng(seed);
   const w = initialWorld(rand);
-  const res: HistoryResult = { seed, mode, steps, converged: false, violations: [], counts: { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0, shadowChanges: 0 } };
+  const res: HistoryResult = { seed, mode, steps, converged: false, violations: [], counts: { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0, shadowChanges: 0, leftovers: 0, ownerAsks: 0 } };
   const check = (step: number, turns: boolean) => {
-    for (const v of checkInvariants(viewOf(w), w.landings, { turns })) res.violations.push({ ...v, step });
+    const view = viewOf(w);
+    // A slot whose runs crashed CRASH_RETRIES times is left to the owner: the turn watchdog (src/jobs/turns.ts) gives
+    // him the step's card at once, since the loop no longer takes care of it (loopTakesCare). That step is his turn.
+    const leftToOwner = new Set(desired(view).flatMap((want) => (want.taskKey && crashedOut(view, want) ? [want.taskKey] : [])));
+    for (const v of checkInvariants(view, w.landings, { turns })) {
+      // checkInvariants names the step first: "<key> (<status>) is nobody's" (ticket keys are unique in a history).
+      if (v.rule === "open_step_has_turn" && leftToOwner.has(v.detail.split(" ")[0]!)) continue;
+      res.violations.push({ ...v, step });
+    }
   };
   const crash = () => {
     // The process dies: its live runs end with stop reason crash. Queued runs stay in the store; nothing in memory
-    // survives (the loop keeps nothing, the wake table's pending kicks are gone).
+    // survives (the loop keeps nothing, a pending nudge is gone).
     for (const r of w.runs) if (isLive(r)) Object.assign(r, { status: "fail", stopReason: "crash" });
     res.counts.crashes++;
   };
-  const tick = () => {
-    res.counts.loopTicks++;
+  // One loop pass: after a write that nudges, after a run ends, at admission, on the timer.
+  const pass = () => {
+    if (mode === "off") return;
     if (mode === "shadow") {
       const before = JSON.stringify(w);
       res.counts.differences += loopTick(w, "shadow").differences.length;
       if (JSON.stringify(w) !== before) res.counts.shadowChanges++;
       return;
     }
-    if (mode === "on") res.counts.differences += loopTick(w, "on").differences.length;
-    check(w.t, true);
+    res.counts.differences += loopTick(w, "on").differences.length;
   };
-  // A write lands with its wakes, unless the wake is lost.
-  const commit = (events: WakeEvent[] | null, lose: boolean) => {
-    if (!events) return;
+  // admit runs a pass first (runner.ts admit), then admits.
+  const admission = () => {
+    pass();
+    for (const v of admit(w)) res.violations.push({ ...v, step: w.t });
+  };
+  // The timer's pass. The turn rule is checked after it, except in shadow, where nothing state-driven wakes.
+  const tick = () => {
+    res.counts.loopTicks++;
+    pass();
+    if (mode !== "shadow") check(w.t, true);
+  };
+  // A write lands; its nudge starts a pass, unless the nudge is lost.
+  const commit = (nudge: boolean | null, lose: boolean) => {
+    if (!nudge) return;
     if (lose) {
-      if (events.length) res.counts.lostWakes++;
+      res.counts.lostWakes++;
       return;
     }
-    for (const e of events) wakeTable(w, e);
+    pass();
   };
 
   for (; w.t <= steps; w.t++) {
@@ -455,18 +518,18 @@ export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off";
     } else if (roll < 0.36) {
       commit(autoAccept(w, rand), lose);
     } else if (roll < 0.5) {
-      admit(w);
+      admission();
     } else if (roll < 0.74) {
       const run = pick(rand, w.runs.filter(isLive));
       if (run) {
         const out = act(w, run, rand, true);
-        commit(out.events, lose);
+        commit(out.nudge, lose);
         if (out.ended) {
-          // The follow-up wake is a write of its own: a crash between the two loses it.
+          // The pass after a run ends is a write of its own: a crash between the two loses it.
           if (rand() < 0.08) {
             res.counts.crashesBeforeWake++;
             crash();
-          } else if (!lose) wakeTable(w, { type: "run_ended", runId: run.id });
+          } else if (!lose) pass();
         }
       }
     } else if (roll < 0.8) {
@@ -484,29 +547,33 @@ export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off";
     if (w.landings.some((l) => l.by === "agent")) break;
   }
 
-  res.counts.landings = w.landings.length;
+  const tally = () => {
+    res.counts.landings = w.landings.length;
+    res.counts.leftovers = w.runs.filter((r) => r.leftoverOf != null).length;
+    res.counts.ownerAsks = w.runs.filter((r) => r.ownerAsk).length;
+  };
   if (mode === "shadow") {
+    tally();
     res.converged = true;
     return res;
   }
   // Quiet: no owner, no faults. The loop, admission and the runs only. It must reach a fixed point.
   for (let round = 0; round < 200; round++, w.t++) {
     tick();
-    admit(w);
+    admission();
     for (const run of w.runs.filter(isLive)) {
       const out = act(w, run, rand, false);
-      for (const e of out.events) wakeTable(w, e);
-      if (out.ended) wakeTable(w, { type: "run_ended", runId: run.id });
+      if (out.nudge || out.ended) pass();
     }
     check(w.t, false);
-    const view = viewOf(w);
-    // A paused project's queued runs wait for its resume, as admission leaves them.
-    const pausedIds = new Set(w.projects.filter((p) => p.paused).map((p) => p.id));
-    if (!w.runs.some((r) => isLive(r) || (r.status === "queued" && !pausedIds.has(r.projectId))) && diff(desired(view), w.runs).length === 0) {
+    // A paused project's queued runs end at its next admission (preflight skips them); a run waiting for its
+    // not_before is still to come. Nothing is left for a pass to queue: a slot that crashed out is the owner's card.
+    if (!w.runs.some((r) => isLive(r) || r.status === "queued") && planPass(viewOf(w), nowOf(w)).runs.length === 0) {
       check(w.t, true);
       res.converged = true;
       break;
     }
   }
+  tally();
   return res;
 }

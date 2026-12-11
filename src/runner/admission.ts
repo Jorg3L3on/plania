@@ -100,29 +100,34 @@ export type Counters = {
   weightSince: (at: Date | null) => number;
 };
 
-type LiveRow = { project_id: string; lane: string; agent_id: string; worker_id: string | null; started_at: Date | null; plan_weight: number | null; team: boolean } & Record<string, unknown>;
+export type LiveRow = { project_id: string; lane: string; agent_id: string; worker_id: string | null; started_at: Date | null; plan_weight: number | null; team: boolean } & Record<string, unknown>;
 
 export async function readCounters(tx: Q, now: Date, extraReserved = 0): Promise<Counters> {
   const live = await tx.execute<LiveRow>(sql`
     select r.project_id, r.lane, r.agent_id, r.worker_id, r.started_at, r.plan_weight, (a.project_id is not null) as team
     from agent_runs r join agents a on a.id = r.agent_id
     where r.status in ('starting', 'running')`);
+  const [res] = await tx
+    .select({ n: sql<number>`coalesce(sum(${runnerReservations.slots}), 0)::int` })
+    .from(runnerReservations)
+    .where(sql`${runnerReservations.expiresAt} > ${now.toISOString()}::timestamptz`);
+  return countersFrom(live.rows, now, Math.max(res?.n ?? 0, extraReserved));
+}
+
+// PLA-I98-9: the counters from the live rows, pure, so the loop's simulation (src/runner/loop/sim.ts) counts what admission
+// counts.
+export function countersFrom(rows: LiveRow[], now: Date, reserved: number): Counters {
   const byProjectLane = new Map<string, number>();
   const byAgent = new Map<string, number>();
   const byWorker = new Map<string, number>();
   let starts = 0;
-  for (const r of live.rows) {
+  for (const r of rows) {
     // PLA-I86-3: the sketch lane is counted per project like the question lane, whoever's seat runs it.
     if (r.team || r.lane !== "work") byProjectLane.set(`${r.project_id}:${r.lane}`, (byProjectLane.get(`${r.project_id}:${r.lane}`) ?? 0) + 1);
     if (r.lane === "work") byAgent.set(r.agent_id, (byAgent.get(r.agent_id) ?? 0) + 1);
     if (r.worker_id) byWorker.set(r.worker_id, (byWorker.get(r.worker_id) ?? 0) + 1);
     if (r.started_at && new Date(r.started_at).getTime() >= now.getTime() - 60_000) starts += 1;
   }
-  const [res] = await tx
-    .select({ n: sql<number>`coalesce(sum(${runnerReservations.slots}), 0)::int` })
-    .from(runnerReservations)
-    .where(sql`${runnerReservations.expiresAt} > ${now.toISOString()}::timestamptz`);
-  const rows = live.rows;
   return {
     total: rows.length,
     work: rows.filter((r) => r.lane === "work").length,
@@ -130,7 +135,7 @@ export async function readCounters(tx: Q, now: Date, extraReserved = 0): Promise
     byAgent,
     byWorker,
     startsLastMinute: starts,
-    reserved: Math.max(res?.n ?? 0, extraReserved),
+    reserved,
     weightSince: (at) => rows.filter((r) => !at || (r.started_at && new Date(r.started_at).getTime() >= at.getTime())).reduce((a, r) => a + (r.plan_weight ?? 0), 0),
   };
 }
@@ -145,6 +150,67 @@ export const bump = (c: Counters, run: { projectId: string; lane: string; agentI
   const prev = c.weightSince;
   c.weightSince = (at) => prev(at) + (!at || now.getTime() >= at.getTime() ? run.weight : 0);
 };
+
+// ---- PLA-I98-9: admission's decisions that need no database, one copy for runner.ts admit and the loop's simulation
+// (src/runner/loop/sim.ts), so the simulation plays the admission production runs.
+
+// A queued run as the order reads it. Times are epoch milliseconds.
+export type AdmitCandidate = { projectId: string; project: string; lane: string; trigger: string; priority: string | null; queuedAt: number; notBefore: number | null };
+
+const PRIORITY_RANK = ["P0", "P1", "P2", "P3"];
+const priorityRank = (p: string | null): number => {
+  const i = p ? PRIORITY_RANK.indexOf(p) : -1;
+  return i < 0 ? 9 : i + 1;
+};
+
+/** The order admission considers queued runs in: none before its not_before; questions first, then the owner's own
+ * requests (trigger owner, PLA-I92-5: a resume's leftovers never go ahead of them), then priority, then the oldest.
+ * Then round-robin over projects, in the order of their first candidate, the project admitted last (lastProject) at the
+ * end, so a busy project never starves the others. Stable: runs equal on every key keep the order they came in. */
+export function admissionOrder<T>(rows: readonly T[], view: (row: T) => AdmitCandidate, now: number, lastProject: string): T[] {
+  const ready = rows
+    .map((row) => ({ row, v: view(row) }))
+    .filter(({ v }) => v.notBefore == null || v.notBefore <= now)
+    .sort(
+      (a, b) =>
+        Number(b.v.lane === "consulta") - Number(a.v.lane === "consulta") ||
+        Number(b.v.trigger === "owner") - Number(a.v.trigger === "owner") ||
+        priorityRank(a.v.priority) - priorityRank(b.v.priority) ||
+        a.v.queuedAt - b.v.queuedAt,
+    );
+  const byProject = new Map<string, T[]>();
+  for (const { row, v } of ready) byProject.set(v.project, [...(byProject.get(v.project) ?? []), row]);
+  const order = [...byProject.keys()];
+  const rotated = order.includes(lastProject) ? [...order.filter((x) => x !== lastProject), lastProject] : order;
+  const out: T[] = [];
+  for (let round = 0; out.length < ready.length; round++) for (const p of rotated) { const r = byProject.get(p)![round]; if (r) out.push(r); }
+  return out;
+}
+
+/** The company ceiling is full for this run: work runs count against max_concurrent less the reserved slots. */
+export const ceilingFull = (lane: string, c: Pick<Counters, "work" | "reserved">, maxConcurrent: number): boolean => lane === "work" && c.work >= maxConcurrent - c.reserved;
+
+/** The project's lane cap and the seat's own cap (PLA-I73-5 lanes, PLA-I86-3 sketch slots, PLA-50 question slots). */
+export function capHold(
+  run: { projectId: string; lane: string; role: string },
+  agent: { id: string; projectId: string | null; maxParallel: number | null },
+  settings: CapSettings,
+  c: Pick<Counters, "byProjectLane" | "byAgent">,
+  sketchSlots: number,
+): { code: "project_cap" | "agent_cap"; detail: Record<string, unknown> } | null {
+  const lim = effectiveLimits(settings);
+  if (run.lane !== "work" || agent.projectId) {
+    const used = c.byProjectLane.get(`${run.projectId}:${run.lane}`) ?? 0;
+    const cap = run.lane === "consulta" ? lim.consultaSlots : run.lane === "sketch" ? sketchSlots : lim.maxConcurrent;
+    if (used >= cap) return { code: "project_cap", detail: { running: used, cap, lane: run.lane } };
+  }
+  if (run.lane === "work") {
+    const used = c.byAgent.get(agent.id) ?? 0;
+    const cap = seatCapIn({ maxParallel: agent.maxParallel, projectId: agent.projectId, role: run.role }, settings);
+    if (used >= cap) return { code: "agent_cap", detail: { running: used, cap } };
+  }
+  return null;
+}
 
 // ---- this worker and machine
 export const workerId = (env: NodeJS.ProcessEnv = process.env): string => env.PLANIA_WORKER_ID?.trim() || `${hostname()}:main`;

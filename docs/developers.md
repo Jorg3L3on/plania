@@ -64,6 +64,19 @@ pnpm scan:diff --json <repo-path> --base main --head HEAD
 
 It prints `file:line` and a rule id. It does not print the matched value. Exit 0 when there are no findings, 1 when there is at least one, 2 when the scan does not finish (usage, git, or gitleaks). The allowlist is `~/.config/plania/scan-allowlist` or `PLANIA_SCAN_ALLOWLIST`: a literal value, `/regex/`, or `path:` entry per line.
 
+## Lint, dead code and the seeded tests (PLA-I98)
+
+- `pnpm lint` runs oxlint type-aware (`.oxlintrc.json`) and knip in production mode (`knip.json`) and compares what
+  they find, per file and rule, with `config/lint-baseline.json`. More than the baseline fails, here and in the
+  pull-request job; fewer passes, and `pnpm lint --update` locks the smaller counts in (it refuses a count that grew).
+  A deliberate case says why: `// oxlint-disable-next-line <rule> -- <why>`.
+- Plania's own rules are a JS plugin, `config/oxlint-plania.mjs`: writes through `writeTx`, only `ToolError` in tools,
+  the server's clock in tools, no ticket keys, branch names or "sandbox" in words files.
+- Import layers and `import/no-cycle` are lint rules too; `node scripts/import-loop.mjs` measures the loop, and
+  [import-layers.md](import-layers.md) is the plan for pulling mcp and the runner apart.
+- Generated-case tests print their seed and replay it: `PLANIA_FC_SEED` (loop properties, the lease model),
+  `PLANIA_SIM_SEED` / `PLANIA_SIM_SEEDS` (the loop simulation), `PLANIA_LOAD_SEED` (the runner load test).
+
 ## Plania 2 on the MacBook: worktrees, a dev instance of its own, numbers
 
 Plania 2 lands in four initiatives, not one long branch: `plania2-cimientos`, `plania2-mundo`, `plania2-bucle` and

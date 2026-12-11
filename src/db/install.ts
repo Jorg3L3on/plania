@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import pg from "pg";
 import { serverBinDir } from "../lib/pg-connect.js";
-import { newInstallSettings } from "../runner/isolation.js";
+import { newInstallSettings } from "../lib/install-settings.js";
 import {
   assertDatabaseName,
   databaseName,

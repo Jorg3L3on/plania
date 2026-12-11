@@ -7,7 +7,6 @@ import * as React from "react";
 (globalThis as { React?: unknown }).React = React;
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const geo = await load("components/corriente/rio-geo.ts");
-const rio = await load("components/corriente/rio.tsx");
 
 type Json = Record<string, any>;
 const STOPS = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"];
@@ -97,35 +96,7 @@ test("I65-2: the text says the stop, the state and the steps done", () => {
   assert.equal(geo.rioLabel(pub), "Corriente: publicada, nada pendiente; 1 de 1 pasos hechos.");
 });
 
-// A 2D context that records what is drawn.
-function recorder() {
-  const ops: string[] = [];
-  const rec = (name: string) => (...a: unknown[]) => void ops.push(`${name}(${a.map((x) => (typeof x === "number" ? x.toFixed(2) : typeof x === "string" ? x : "·")).join(",")})`);
-  const g: Json = { ops };
-  for (const f of ["clearRect", "beginPath", "lineTo", "closePath", "fill", "stroke", "fillRect", "arc", "setTransform"]) g[f] = rec(f);
-  g.createLinearGradient = () => ({ addColorStop: () => undefined });
-  g.createRadialGradient = () => ({ addColorStop: () => undefined });
-  for (const p of ["fillStyle", "strokeStyle", "lineWidth", "shadowColor", "shadowBlur", "lineCap"])
-    Object.defineProperty(g, p, { set: (v: unknown) => void ops.push(`${p}=${typeof v === "object" ? "grad" : v}`), get: () => undefined });
-  return g;
-}
-const TOK = { violet: "#8b5cf6", violet2: "#a78bfa", amber: "#ffb454", green: "#6ee7a0", surface: "#0c0c10", text: "#f4f4f6" };
-
-test("I65-2: the still frame is the same at any time (reduced motion shows the final state, quiet)", () => {
-  const steps = [step("Done", "hecho"), step("In progress", "construyendo")];
-  for (const m of [geo.rioOf(at("lista")), geo.rioOf(at("investigacion", { state: "trabajando" })), geo.rioOf(at("lista", { built: { steps, published_at: null } }))]) {
-    const a = recorder();
-    const b = recorder();
-    rio.drawRio(a, m, "ficha", 1374, TOK, 0, null);
-    rio.drawRio(b, m, "ficha", 1374, TOK, 37.5, null);
-    assert.deepEqual(a.ops, b.ops);
-    assert.ok(a.ops.length > 50);
-  }
-  // The row size draws the same model, smaller.
-  const r = recorder();
-  rio.drawRio(r, geo.rioOf(at("plan")), "fila", 220, TOK, 0, null);
-  assert.ok(r.ops.some((o: string) => o.startsWith("arc(")));
-});
+// PLA-I98-4: the river canvas (rio.tsx) was replaced by the timeline (PLA-I94-3) and is gone; so is its drawing test.
 
 // ---- PLA-I65-3/4/5: the ficha and the rows, rendered on the server with a seeded read.
 import { readdirSync, readFileSync, statSync } from "node:fs";
