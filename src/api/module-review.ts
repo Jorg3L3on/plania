@@ -21,6 +21,7 @@ import { ask } from "../mcp/questions.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
+import { agentWaivers } from "./auto-accept.js";
 
 export const MODULE_REVIEW = "modulo.revision";
 
@@ -32,6 +33,8 @@ export const MODULE_REVIEW_WORDS = defineWords({
     changes: "Quiero cambios",
     // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
     sinFoto: (titles: string) => ` Sin foto del cambio (míralos en la copia de prueba): ${titles}.`,
+    sinComprobar: (items: string) => ` Puntos que el equipo dejó sin comprobar: ${items}.`,
+    item: (title: string, text: string, reason: string) => `«${title}»: «${text}»${reason ? ` (${reason})` : ""}`,
   },
   en: {
     question: (title: string, n: number, onPhotos: number) =>
@@ -39,10 +42,12 @@ export const MODULE_REVIEW_WORDS = defineWords({
     ok: "Looks good",
     changes: "I want changes",
     sinFoto: (titles: string) => ` No photo of the change (look at them in the test copy): ${titles}.`,
+    sinComprobar: (items: string) => ` Points the team left unchecked: ${items}.`,
+    item: (title: string, text: string, reason: string) => `«${title}»: «${text}»${reason ? ` (${reason})` : ""}`,
   },
 });
 
-type Step = { key: string; title: string; status: string; sinFoto?: boolean };
+type Step = { id?: string; key: string; title: string; status: string; sinFoto?: boolean };
 
 /** The open initiatives of a por_modulo project whose steps have all landed and that have no module review yet. */
 async function due(db: Db, p: Project): Promise<{ id: string; key: string; title: string; steps: Step[] }[]> {
@@ -53,7 +58,7 @@ async function due(db: Db, p: Project): Promise<{ id: string; key: string; title
   const out: { id: string; key: string; title: string; steps: Step[] }[] = [];
   for (const i of inits) {
     const steps = await db
-      .select({ key: tasks.key, title: tasks.title, status: tasks.status, sinFoto: sql<boolean>`coalesce((${tasks.probador}->>'sin_foto')::boolean, false)` })
+      .select({ id: tasks.id, key: tasks.key, title: tasks.title, status: tasks.status, sinFoto: sql<boolean>`coalesce((${tasks.probador}->>'sin_foto')::boolean, false)` })
       .from(tasks)
       .where(and(eq(tasks.parentId, i.id), eq(tasks.kind, "ticket"), sql`${tasks.status} <> ${ST.wontDo}`))
       .orderBy(tasks.phase, tasks.key);
@@ -128,6 +133,14 @@ function unseen(steps: Step[]): string {
   return blind.length ? w.sinFoto(blind.join(", ")) : "";
 }
 
+/** PLA-I101-3: the checks an agent waived on its own (they no longer hold a step under por_modulo), with their reasons. */
+async function unchecked(db: Db, steps: Step[]): Promise<string> {
+  const w = say(MODULE_REVIEW_WORDS);
+  const items: string[] = [];
+  for (const s of steps) if (s.id) for (const c of await agentWaivers(db, s.id)) items.push(w.item(s.title, c.text, c.reason.slice(0, 160)));
+  return items.length ? w.sinComprobar(items.join("; ")) : "";
+}
+
 /** One pass: asks each due module's review. Returns the initiative keys asked. Never throws for one initiative. */
 export async function sweepModuleReviews(db: Db): Promise<string[]> {
   const asked: string[] = [];
@@ -142,7 +155,7 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
         const actor = po ? { agent: po.slug, session_id: "modulo-revision", machine: "plania" } : SYSTEM_ACTOR;
         const r = (await ask(
           db,
-          { project: p.slug, key: i.key, question: w.question(i.title, i.steps.length, n) + unseen(i.steps), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
+          { project: p.slug, key: i.key, question: (w.question(i.title, i.steps.length, n) + unseen(i.steps) + (await unchecked(db, i.steps))).slice(0, 1900), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
           { actor, system: true, tool: "modulo.revision", requestId: `modulo:${i.id}` },
         )) as { question_id?: string };
         await db.insert(events).values({ projectId: p.id, taskId: i.id, taskKey: i.key, type: MODULE_REVIEW, actor: SYSTEM_ACTOR, payload: { question_id: r.question_id ?? null, steps: i.steps.map((s) => s.key), on_photos: n } });

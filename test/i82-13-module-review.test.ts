@@ -134,3 +134,15 @@ test("the module review names the steps that went in without a photo of the chan
   const [q] = await reviewsOf(m.i);
   assert.match(q!.question, /Revisa el módulo entero antes de publicarlo\. Sin foto del cambio \(míralos en la copia de prueba\): «Mayor o menor paso 2»\.$/);
 });
+
+// PLA-I101-3: an agent's own waiver no longer stops a step under one review per module: the review lists it.
+test("the module review lists the checks an agent left unchecked, with their reasons; the owner's own waivers are not listed", async () => {
+  const m = await initiative("tienda", "Selector", 2);
+  await raw.query(`update checks set waived_at = now(), waived_by = '{"agent":"taller-tienda","session_id":"r"}'::jsonb, waive_reason = 'no pude tomar las capturas a 375' where task_id = (select id from tasks where key = $1)`, [m.steps[0]]);
+  await raw.query(`update checks set waived_at = now(), waived_by = '{"agent":"owner","session_id":"web","machine":"screen"}'::jsonb, waive_reason = 'no hace falta' where task_id = (select id from tasks where key = $1)`, [m.steps[1]]);
+  for (const s of m.steps) await land("tienda", s, "auto");
+  assert.deepEqual(await sweepModuleReviews(db), [m.i]);
+  const [q] = await reviewsOf(m.i);
+  assert.match(q!.question, /Puntos que el equipo dejó sin comprobar: «Selector paso 1»: «c» \(no pude tomar las capturas a 375\)\.$/);
+  assert.doesNotMatch(q!.question, /no hace falta/);
+});

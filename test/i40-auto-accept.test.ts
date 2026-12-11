@@ -195,3 +195,45 @@ test("PLA-I73-3: one review per module accepts a green riskless delivery and hol
   assert.match(out.held[0]!.reason, /acceso o las sesiones/);
   assert.equal(await status(risky.key), "In review");
 });
+
+// PLA-I101-3: a step the owner had let through without screenshots was held for him again over that same waiver.
+test("PLA-I101-3: a waiver the owner gave never holds; an agent's own waiver holds per step and goes in under one review per module", async () => {
+  await option(true);
+  const WEB = `'{"agent":"owner","session_id":"web","machine":"screen"}'::jsonb`;
+  const reset = async () => {
+    await raw.query(`update tasks set status = 'Done' where kind = 'ticket' and status = 'In review'`);
+    await raw.query(`update thread_messages set action_state = '{"action":"aceptar","at":"2026-01-01T00:00:00Z","result":{}}'::jsonb where action_state is null`);
+  };
+  // Waived on the screen by the owner.
+  await reset();
+  const screen = await delivery("Exento por el dueño", { waived: true });
+  await raw.query(`update checks set waived_by = ${WEB}, waive_reason = 'no hace falta' where task_id = (select id from tasks where key = $1)`, [screen.key]);
+  assert.deepEqual((await sweepAutoAccept(db)).accepted, [screen.key]);
+
+  // Waived by the builder, quoting the owner's answer on this ticket word for word.
+  await reset();
+  const quoted = await delivery("Exento con su respuesta", { waived: true });
+  const answer = "Sí, ciérrala sin capturas y se revisa después";
+  await raw.query(
+    `insert into questions (project_id, task_id, question, options, asked_by, answer, answered_by, answered_at) select project_id, id, '¿Sin capturas?', '{}', '{"agent":"taller-micasa"}'::jsonb, $2, ${WEB}, now() from tasks where key = $1`,
+    [quoted.key, answer],
+  );
+  await raw.query(`update checks set waived_by = '{"agent":"taller-micasa","session_id":"r"}'::jsonb, waive_reason = $2 where task_id = (select id from tasks where key = $1)`, [quoted.key, `El dueño respondió en el ticket: «${answer}»`]);
+  assert.deepEqual((await sweepAutoAccept(db)).accepted, [quoted.key]);
+
+  // The builder's own waiver: held per step, as before.
+  await reset();
+  const own = await delivery("Exento por su cuenta", { waived: true });
+  await raw.query(`update checks set waived_by = '{"agent":"taller-micasa","session_id":"r"}'::jsonb, waive_reason = 'no pude tomar las capturas' where task_id = (select id from tasks where key = $1)`, [own.key]);
+  const held = await sweepAutoAccept(db);
+  assert.deepEqual(held.accepted, []);
+  assert.match(held.held[0]!.reason, /punto exento/);
+
+  // Under one review per module (switch off) the same waiver lets it in; the module review lists it instead.
+  await raw.query(`update projects set settings = (settings - 'auto_accept') || '{"velocidad": {"revision": "por_modulo"}}'::jsonb where slug = 'micasa'`);
+  await raw.query(`update tasks set cambio = 'no_se_ve' where key = $1`, [own.key]);
+  assert.deepEqual((await sweepAutoAccept(db)).accepted, [own.key]);
+  const { agentWaivers } = await import("../src/api/auto-accept.js");
+  const id = (await raw.query(`select id from tasks where key = $1`, [own.key])).rows[0].id;
+  assert.deepEqual((await agentWaivers(db, id)).map((c) => c.reason), ["no pude tomar las capturas"]);
+});

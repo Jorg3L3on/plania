@@ -2,7 +2,9 @@
 // it on. With it on, a delivery a teammate made is accepted on the heartbeat tick when every one of these holds:
 //   - it is a PR on a ticket In review, and nothing the screen would hold it for applies (no open check, CI not
 //     red or still running, the last result not failing);
-//   - no check on the ticket was waived;
+//   - no check on the ticket was waived by an agent on its own (PLA-I101-3: a waiver the owner gave, on the screen or
+//     quoted word for word from his answer, never holds; under one review per module an agent's waiver goes in and
+//     the module review lists it with its reason);
 //   - its latest result is a pass, and a pass stands on the PR's current head;
 //   - the PR's base is the test copy (MERGE_BASE), so never main or a release target.
 // Accepting is the screen's own merge (thread-actions.ts), recorded as pr.merged with by: "auto" and the evidence
@@ -23,6 +25,8 @@ import { threadAction } from "./thread-actions.js";
 import { defineWords, say } from "../words.js";
 import { classifyTask } from "../asking/facts.js";
 import { readScreen } from "../screen/setting.js";
+import { ownerSaidSo } from "../mcp/checks.js";
+import { isScreenActor } from "../mcp/tx.js";
 
 // PLA-I2-10: why a delivery was not accepted by itself, in the install's language; the Spanish is unchanged.
 export const AUTO_ACCEPT_WORDS = defineWords({
@@ -112,8 +116,7 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
     const risk = await riesgoOf(files, branch ? readAt(deps.git ?? defaultGit, repoPathOf(p.slug, p.settings), branch) : async () => null);
     if (risk) return { hold: risk.reason, waits };
   }
-  const [waived] = await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(eq(checks.taskId, t.id), isNotNull(checks.waivedAt)));
-  if (Number(waived?.n ?? 0) > 0) return { hold: w.waived, waits };
+  if (!modulo && (await agentWaivers(db, t.id)).length > 0) return { hold: w.waived, waits };
   if (d.evidence?.verdict !== "pass" || (d.evidence.fail ?? 0) > 0) return { hold: w.noPass, waits };
   const url = msg.links.find((l) => l.kind === "pr")?.ref ?? t.prUrl;
   const [pr] = url ? await db.select().from(pullRequests).where(eq(pullRequests.url, url)).orderBy(desc(pullRequests.updatedAt)).limit(1) : [];
@@ -124,6 +127,19 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-303: no pass on the latest commit only waits while one is on its way (CI running, the checks being run).
   if (!(await passOnHead(db, t, pr.headSha, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
   return { hold: null, waits };
+}
+
+/** PLA-I101-3: the waived checks of a ticket the owner did not waive himself: not on the screen, and the reason does not
+ * carry his answer on this ticket word for word (PLA-320). An owner-approved waiver had held a step for him again. */
+export async function agentWaivers(db: Db, taskId: string): Promise<{ n: number; text: string; reason: string }[]> {
+  const rows = await db.select().from(checks).where(and(eq(checks.taskId, taskId), isNotNull(checks.waivedAt))).orderBy(checks.n);
+  const out: { n: number; text: string; reason: string }[] = [];
+  for (const c of rows) {
+    if (isScreenActor(c.waivedBy)) continue;
+    if (c.waiveReason && (await ownerSaidSo(db as never, taskId, c.waiveReason))) continue;
+    out.push({ n: c.n, text: c.text, reason: c.waiveReason ?? "" });
+  }
+  return out;
 }
 
 // What the floor shows under the switch: whether it is on, and why the oldest waiting delivery was not accepted.
