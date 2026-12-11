@@ -80,8 +80,42 @@ function sorted(c) {
   return out;
 }
 
+/**
+ * PLA-I98-4: knip in production mode (knip.json): files nothing in the app reaches, exports and types nothing in the
+ * app uses (tests do not count), dependencies nobody imports. One finding per item, rule `knip(<kind>)`.
+ */
+export function knip() {
+  const r = spawnSync(process.execPath, [`${ROOT}node_modules/knip/bin/knip.js`, "--production", "--no-progress", "--reporter", "json"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  let out;
+  try {
+    out = JSON.parse(r.stdout);
+  } catch {
+    process.stderr.write(r.stdout + r.stderr);
+    throw new Error(`knip did not answer with JSON (exit ${r.status})`);
+  }
+  const findings = [];
+  for (const issue of out.issues ?? []) {
+    for (const [kind, v] of Object.entries(issue)) {
+      if (kind === "file" || kind === "owners") continue;
+      const items = Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v).flat() : [];
+      for (const item of items) {
+        if (!item || typeof item !== "object") continue;
+        findings.push({ file: issue.file, rule: `knip(${kind})`, line: item.line ?? 0, message: `${kind}: ${item.name ?? issue.file}` });
+      }
+    }
+  }
+  return findings;
+}
+
 /** Each check gives its name and findings; all share one baseline, keyed by file and rule. */
-const CHECKS = [{ name: "oxlint", run: () => oxlint() }];
+const CHECKS = [
+  { name: "oxlint", run: () => oxlint() },
+  { name: "knip", run: () => knip() },
+];
 
 async function main() {
   const started = Date.now();
