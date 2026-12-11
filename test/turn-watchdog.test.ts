@@ -17,6 +17,8 @@ const { projectEtapas } = await import("../src/api/etapa.js");
 const { sweepTurns, resetTurnWatchForTests } = await import("../src/jobs/turns.js");
 const { runSession } = await import("../src/runner/run-session.js");
 const { loopPass } = await import("../src/runner/loop/act.js");
+const { answer } = await import("../src/mcp/questions.js");
+const { webCtx } = await import("../src/mcp/tx.js");
 const { isWorking, tonoOf } = (await import(new URL("../ui/src/lib/cosas.ts", import.meta.url).href)) as Record<string, any>;
 
 const A = { actor: { agent: "test-agent", session_id: "s-turns" } };
@@ -231,7 +233,7 @@ test("a step a run handed back with a reason is not «nobody took it»: no secon
   assert.equal(s.cards, 1);
   const q = (await raw.query(`select q.question from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows;
   assert.equal(q.length, 1);
-  assert.match(q[0].question, /^.+ tomó «Arreglar la construcción» y lo devolvió sin terminar\. Dijo: «No pude reproducir el fallo: sin acceso al log del build del host\.»/);
+  assert.match(q[0].question, /^.+ tomó «Arreglar la construcción» y lo devolvió sin terminar\. Dijo: «No pude reproducir el fallo: sin acceso al log del build del host»\. /);
   assert.doesNotMatch(q[0].question, /nadie lo tomó|despertó/);
   assert.doesNotMatch(q[0].question, /MIC-|[A-Z]{2,}-\d/, "no ticket key in the owner's words");
 });
@@ -264,6 +266,111 @@ test("PLA-321: a step whose title names a tool still reaches the owner; a refuse
   assert.equal(refused.length, 1, "asked once, then not again on the next ticks");
   assert.equal(refused[0].payload.error, "QUESTION_ALREADY_ANSWERED");
   assert.equal((await raw.query(`select count(*)::int as n from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows[0].n, 2, "no new question");
+});
+
+// PLA-I99-7: Taller took the step twice in a row and each run ended ok still holding it, nothing done (what finishRun
+// records as turn.ended_holding, src/runner/held-turns.ts). said: the last run's closing lines.
+async function stalledTwice(key: string, said: string): Promise<void> {
+  const id = await heldByEndedRun(key);
+  for (const text of ["Primer intento, sin poder subirlo.", said])
+    await raw.query(
+      `insert into events (project_id, task_id, task_key, type, actor, payload)
+       select project_id, id, key, 'turn.ended_holding', '{"agent":"plania","session_id":"system"}'::jsonb, $2::jsonb from tasks where key = $1`,
+      [key, JSON.stringify({ agent: "taller-micasa", agent_id: taller, run_id: id, moved: false, said: text })],
+    );
+}
+const questionsOf = async (key: string) =>
+  (await raw.query(`select q.id, q.question, q.human_only, q.answered_at from questions q join tasks t on t.id = q.task_id where t.key = $1 order by q.asked_at`, [key])).rows as { id: string; question: string; human_only: boolean; answered_at: Date | null }[];
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+test("PLA-I99-7: a step its seat stalled on twice is not woken again; one card at once quotes the last run's closing lines", async () => {
+  const key = await ticket("Subir el cambio de precios");
+  await stalledTwice(key, "No pude subir el cambio: el permiso fue denegado (MIC-12).");
+  const row = await turnOfKey(key);
+  assert.deepEqual(row.turn?.turn === "nobody" && [row.turn.why, row.turn.heal.kind, row.turn.agent, row.turn.detail], ["no_progress", "none", "taller-micasa", "No pude subir el cambio: el permiso fue denegado (MIC-12)."]);
+  assert.equal(isWorking(row), false);
+  // The loop wants no third run: nothing is freed, nothing queued.
+  const t0 = new Date();
+  assert.deepEqual((await loopPass(db, t0, { env: ON, source: "test" })).queued, []);
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "In progress");
+
+  let s = await sweepTurns(db, t0, ON);
+  assert.deepEqual([s.nobody, s.cards], [1, 0], "not before two minutes");
+  // No heal can take (the seat already had its two runs): the card comes with the log line, not two minutes later.
+  s = await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
+  assert.equal(s.cards, 1);
+  const healed = (await raw.query(`select payload from events where type = 'turn.healed' and task_key = $1`, [key])).rows;
+  assert.deepEqual(healed.map((h) => [h.payload.reason, h.payload.heal, h.payload.woke]), [["no_progress", "none", false]]);
+  assert.equal((await raw.query(`select count(*)::int as n from agent_runs where status = 'queued'`)).rows[0].n, 0, "nobody is woken");
+
+  const q = await questionsOf(key);
+  assert.equal(q.length, 1);
+  assert.equal(q[0]!.human_only, true);
+  assert.match(
+    q[0]!.question,
+    /^.+ tomó «Subir el cambio de precios» dos veces seguidas y terminó sin moverlo\. Lo último que dijo: «No pude subir el cambio: el permiso fue denegado»\. Plania no lo vuelve a despertar hasta que algo cambie\. Dile qué hacer, o muévelo tú\.$/,
+  );
+  assert.equal(count(q[0]!.question, "Lo último que dijo"), 1, "quoted once");
+  assert.equal(count(q[0]!.question, "el permiso fue denegado"), 1, "quoted once");
+  assert.doesNotMatch(q[0]!.question, /Primer intento/, "the last run's words, not an earlier one's");
+  assert.doesNotMatch(q[0]!.question, /MIC-|[A-Z]{2,}-\d|nadie lo tomó|despertó a/, "no ticket key, and not the «nobody took it» card");
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "Needs owner");
+  assert.equal((await turnOfKey(key)).turn?.turn, "owner");
+  for (const m of [4, 5, 12]) {
+    s = await sweepTurns(db, new Date(t0.getTime() + m * MIN), ON);
+    assert.deepEqual([s.healed, s.cards], [0, 0], "the owner's turn now: one card, nothing more");
+  }
+});
+
+test("PLA-I99-7: a step that stalls again after the owner answered its card gets a new card, not QUESTION_ALREADY_ANSWERED", async () => {
+  const key = await ticket("Publicar la lista de precios");
+  await stalledTwice(key, "El permiso fue denegado.");
+  const t0 = new Date();
+  await sweepTurns(db, t0, ON);
+  await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
+  let q = await questionsOf(key);
+  assert.equal(q.length, 1);
+
+  // The owner answers on screen: the step is Ready again, the count starts again and Taller is woken once.
+  await answer(db, { project: "micasa", question_id: q[0]!.id, answer: "Continúa." }, webCtx);
+  assert.deepEqual((await raw.query(`select status, owner from tasks where key = $1`, [key])).rows[0], { status: "Ready", owner: null });
+  let pass = await loopPass(db, new Date(t0.getTime() + 4 * MIN), { env: ON, source: "test" });
+  assert.deepEqual(pass.queued.map((x) => [x.taskKey, x.rule]), [[key, "ready-taller"]]);
+  await sweepTurns(db, new Date(t0.getTime() + 4 * MIN), ON);
+
+  // The woken run and the one after it end the same way: stalled again, inside the first card's window.
+  await raw.query(`delete from agent_runs where status = 'queued'`);
+  await stalledTwice(key, "Sigue denegado el permiso.");
+  pass = await loopPass(db, new Date(t0.getTime() + 5 * MIN), { env: ON, source: "test" });
+  assert.deepEqual(pass.queued, [], "no third run this time either");
+  let s = await sweepTurns(db, new Date(t0.getTime() + 5 * MIN), ON);
+  assert.equal(s.cards, 0);
+  s = await sweepTurns(db, new Date(t0.getTime() + 8 * MIN), ON);
+  assert.equal(s.cards, 1, "a new card, though the window of the first is not over");
+  q = await questionsOf(key);
+  assert.equal(q.length, 2);
+  assert.match(q[1]!.question, /^Otra vez: .+ tomó «Publicar la lista de precios» dos veces seguidas y terminó sin moverlo\. Lo último que dijo: «Sigue denegado el permiso»\. /);
+  assert.equal((await raw.query(`select count(*)::int as n from events where type = 'turn.refused' and task_key = $1`, [key])).rows[0].n, 0, "nothing was refused");
+  assert.equal((await turnOfKey(key)).turn?.turn, "owner", "never left with nobody's turn");
+
+  // The plain «Nadie mueve» too: he answers, Taller has its run, ends without taking the step, and it is nobody's again.
+  await answer(db, { project: "micasa", question_id: q[1]!.id, answer: "Inténtalo otra vez." }, webCtx);
+  await raw.query(
+    `insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, queued_at, started_at, ended_at)
+     values ($1, $2, 'taller', 'ok', 'listo', $3, 'task:' || $3, 'event', now(), now(), now())`,
+    [taller, pid, key],
+  );
+  assert.deepEqual((await loopPass(db, new Date(t0.getTime() + 9 * MIN), { env: ON, source: "test" })).queued, [], "its worker had its turn");
+  await sweepTurns(db, new Date(t0.getTime() + 9 * MIN), ON);
+  s = await sweepTurns(db, new Date(t0.getTime() + 12 * MIN), ON);
+  assert.equal(s.cards, 1);
+  q = await questionsOf(key);
+  assert.equal(q.length, 3);
+  assert.match(q[2]!.question, /^Otra vez: Nadie mueve «Publicar la lista de precios»: estaba listo y nadie lo tomó\./);
+  assert.equal((await raw.query(`select count(*)::int as n from events where type = 'turn.refused' and task_key = $1`, [key])).rows[0].n, 0);
+  // While he has not answered, no card is added.
+  for (const m of [13, 14, 20]) assert.equal((await sweepTurns(db, new Date(t0.getTime() + m * MIN), ON)).cards, 0);
+  assert.equal((await questionsOf(key)).length, 3);
 });
 
 test("only the run's own move and its own result count: a later move by someone else is woken as before (PLA-188)", async () => {

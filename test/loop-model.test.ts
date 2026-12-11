@@ -1,7 +1,7 @@
 // PLA-I3-4: the loop's pure rules: desired (each state condition that replaces a wake rule), diff and the invariants.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkInvariants, desired, diff, loopMode, type LoopState, type LRun, type LTask } from "../src/runner/loop/model.js";
+import { checkInvariants, desired, diff, loopMode, NO_PROGRESS_TURNS, planPass, stalledBy, turnOf, type LoopState, type LRun, type LTask } from "../src/runner/loop/model.js";
 
 function base(): LoopState {
   return {
@@ -212,4 +212,48 @@ test("PLA-I83-5: a resumed project's PO already wanted on work there is not want
   // An owner's idea at stage idea wants the same PO: that run answers the resume too.
   s.tasks = [ticket({ id: "I-2", key: "I-2", kind: "idea", status: "Open", workType: null, stage: "idea", stageAt: 110, owner: "po", origin: "owner" })];
   assert.deepEqual(rules(s), ["idea-stage:po:I-2"]);
+});
+
+// PLA-I99-7: each claim moves a step's status time, so a run that ended holding it never answered the want that follows
+// (it was queued before the claim). Only the count of no-progress turns stops the next wake.
+test("PLA-I99-7: after two no-progress turns in a row by one seat the loop wants no run of it there, and the step is the owner's", () => {
+  assert.equal(NO_PROGRESS_TURNS, 2);
+  const s = base();
+  // The run that just ended was queued before it claimed the step (statusAt 100): it does not discharge the want.
+  s.runs = [run({ status: "ok", queuedAt: 90 })];
+  const held = (turns: number, agentId = "taller") => ticket({ status: "In progress", heldByEndedRun: "taller", noProgress: turns ? { agentId, turns } : null });
+
+  s.tasks = [held(0)];
+  assert.deepEqual(rules(s), ["held-by-ended-run:taller:T-1"]);
+  s.tasks = [held(1)];
+  assert.equal(stalledBy(s.tasks[0]!), null);
+  assert.deepEqual(rules(s), ["held-by-ended-run:taller:T-1"], "one no-progress turn: woken once more");
+  assert.equal(turnOf(s, s.tasks[0]!), null, "an agent's turn with no run yet: the pass queues it");
+
+  s.tasks = [held(2)];
+  assert.equal(stalledBy(s.tasks[0]!), "taller");
+  assert.deepEqual(rules(s), [], "two in a row: no third run");
+  assert.deepEqual(planPass(s, 1_000).runs, []);
+  assert.deepEqual(turnOf(s, s.tasks[0]!), { turn: "owner", why: "no_progress" });
+  assert.deepEqual(checkInvariants(s, [], { turns: true }), [], "it is the owner's turn, not nobody's");
+  s.tasks = [held(5)];
+  assert.deepEqual(rules(s), []);
+
+  // Another seat's stall does not stop this one.
+  s.tasks = [held(2, "po")];
+  assert.deepEqual(rules(s), ["held-by-ended-run:taller:T-1"]);
+
+  // Its hold lapsed and the reaper set it Ready: still not woken, still the owner's.
+  s.tasks = [ticket({ statusAt: 200, noProgress: { agentId: "taller", turns: 2 } })];
+  assert.deepEqual(rules(s), []);
+  assert.deepEqual(turnOf(s, s.tasks[0]!), { turn: "owner", why: "no_progress" });
+  // The step changed (the count is gone): Ready again wakes its worker once.
+  s.tasks = [ticket({ statusAt: 200, noProgress: null })];
+  assert.deepEqual(rules(s), ["ready-taller:taller:T-1"]);
+  // A PO that stalled on a code ticket it already ran on: Taller takes it (po-scoped-code), as before.
+  s.runs = [run({ id: "r2", agentId: "po", status: "ok", queuedAt: 90 })];
+  s.tasks = [ticket({ owner: "po", statusAt: 200, noProgress: { agentId: "po", turns: 2 } })];
+  assert.deepEqual(rules(s), ["po-scoped-code:taller:T-1"]);
+  s.tasks = [ticket({ owner: "po", workType: "ops", statusAt: 200, noProgress: { agentId: "po", turns: 2 } })];
+  assert.deepEqual(rules(s), [], "its own kind of work: the owner's card");
 });

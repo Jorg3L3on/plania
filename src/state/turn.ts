@@ -12,6 +12,8 @@
 // PLA-188: a Ready step an agent's run took and handed back (that run itself set it back to Ready, nothing moved it
 // since) is not «nobody took it»: waking the same agent again changes nothing. It is nobody's with no heal,
 // and the owner's card quotes what the run said.
+// PLA-I99-7: a step whose seat ended two runs in a row holding it without moving it (src/runner/held-turns.ts) is not
+// woken again either: nobody's with no heal, and the owner's card quotes the last run's closing lines.
 // Pure: turnFacts (src/state/turn-facts.ts) reads the facts.
 import { ST } from "./status.js";
 
@@ -25,7 +27,7 @@ export type QueueReason = "run_queued" | "agent_busy" | "waits_step" | "qa_queue
 // no run on it until the owner's go («Empezar» on the initiative, or «Constrúyelo» on its idea).
 export type OwnerCard = "question" | "delivery" | "own_step" | "action" | "postponed" | "backlog" | "blocked" | "paused" | "publish" | "plan_not_started";
 export type OutsideOn = keyof typeof OUTSIDE_LIMIT_MIN | "time";
-export type NobodyWhy = "not_woken" | "held_by_ended_run" | "lease_lapsed" | "sent_back" | "ci_red" | "overdue" | "deploy_failed" | "handed_back";
+export type NobodyWhy = "not_woken" | "held_by_ended_run" | "lease_lapsed" | "sent_back" | "ci_red" | "overdue" | "deploy_failed" | "handed_back" | "no_progress";
 // What one heal does: wake the agent that works the step (after releasing a hold an ended run left), or nothing
 // (an overdue outside wait has no agent to wake: it goes straight to the owner's card).
 // deploy_fix (PLA-170): ask Taller for the fix of the failed production build (src/api/deploy-fix.ts arregloDePaso).
@@ -37,7 +39,7 @@ export type Turn =
   | { turn: "owner"; card: OwnerCard; detail: string | null }
   | { turn: "outside"; on: OutsideOn; until: string | null }
   | { turn: "failed"; detail: string | null };
-// detail: what the run said when it handed the step back (handed_back).
+// detail: what the run said when it handed the step back (handed_back), or its closing lines (no_progress).
 export type Nobody = { turn: "nobody"; why: NobodyWhy; heal: Heal; agent: string | null; detail?: string | null };
 export type TurnOrNobody = Turn | Nobody;
 export const TURNS = ["agent_working", "agent_queued", "owner", "outside", "failed"] as const;
@@ -84,6 +86,9 @@ export type TurnInput = {
   // PLA-188: the newest move to Ready was a runner run's own (it handed the step back); agent: that run's agent; text: its
   // newest warn/fail result on the step, written by the same session.
   handedBack?: { agent: string; text: string | null } | null;
+  // PLA-I99-7: the seat that works it (or held it) ended NO_PROGRESS_TURNS runs in a row holding it without moving it,
+  // and nothing changed it since; text: the last run's closing lines.
+  stalled?: { agent: string; text: string | null } | null;
   // PLA-207: how the project releases. publish: by branch through the owner's Publicar (an integration branch merged
   // into the published one); branch: by branch with no publish step (the merge itself lands on the release branch,
   // and the release rule moves it on its next pass); deploy (or unset): a deploy the pollers see.
@@ -128,11 +133,13 @@ export function turnOf(f: TurnInput, now: Date): TurnOrNobody | null {
       // PLA-301: the loop wants no run here until the owner starts the initiative; nothing else can move it.
       if (f.planNotStarted) return { turn: "owner", card: "plan_not_started", detail: null };
       if (f.handedBack) return { turn: "nobody", why: "handed_back", heal: { kind: "none" }, agent: f.handedBack.agent, detail: f.handedBack.text };
+      if (f.stalled) return { turn: "nobody", why: "no_progress", heal: { kind: "none" }, agent: f.stalled.agent, detail: f.stalled.text };
       if (f.etapa === "devuelto") return f.workerBusy ? { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null } : nobody("sent_back", wake("sent back, nobody took it"));
       if (f.workerBusy) return { turn: "agent_queued", agent: f.worker, reason: "agent_busy", detail: null };
       return nobody("not_woken", wake("ready, no wake reached it"));
     }
     case ST.inProgress:
+      if (f.stalled) return { turn: "nobody", why: "no_progress", heal: { kind: "none" }, agent: f.stalled.agent, detail: f.stalled.text };
       if (f.lease?.runnerEnded) return nobody("held_by_ended_run", wake("its run ended holding it", true));
       return nobody("lease_lapsed", wake("its lease lapsed", true));
     case ST.blocked:

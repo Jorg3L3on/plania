@@ -75,7 +75,7 @@ import { registerProposalTools } from "./proposals.js";
 import { registerStageTools } from "./stage-docs.js";
 // PLA-I102-5: post_finding, a running idea stage's findings as it goes.
 import { registerFindingTools } from "./findings.js";
-import { finish, start } from "./agent-surface.js";
+import { finish, start, type FinishDeps } from "./agent-surface.js";
 import { MUESTRA_LIM, muestraSchema } from "../captures/muestra.js";
 import { afterFinish, warmOn } from "../captures/entrega.js";
 import { projectReleases } from "./releases.js";
@@ -356,7 +356,19 @@ const batchOp = z.discriminatedUnion("op", [
 
 // scopes: what the token may do (read tools; writes; ops tools). identity: the agent token behind
 // the connection, when there is one. Without options the server is wide open (tests, local tools).
-export type ServerOptions = { scopes?: Scope[]; identity?: Identity; readOnly?: boolean };
+// finishDeps (PLA-I99-6): the outside calls finish makes (the project's checks, git), for tests.
+export type ServerOptions = { scopes?: Scope[]; identity?: Identity; readOnly?: boolean; finishDeps?: FinishDeps };
+
+// PLA-I99-6: a tool that works for minutes (finish, while the project's checks run) tells its caller so. Sent only when
+// the request asked for progress (a progress token); a client that resets its timeout on progress then never drops
+// the call as silent.
+function progressOf(extra: unknown): ((message: string, n: number) => void) | undefined {
+  const x = extra as { _meta?: { progressToken?: string | number }; sendNotification?: (n: { method: "notifications/progress"; params: { progressToken: string | number; progress: number; message: string } }) => Promise<void> } | undefined;
+  const token = x?._meta?.progressToken;
+  const send = x?.sendNotification;
+  if (token === undefined || !send) return undefined;
+  return (message, n) => void send({ method: "notifications/progress", params: { progressToken: token, progress: n, message } }).catch(() => undefined);
+}
 
 // Writes that touch what runs where or shared numbers: ops scope only.
 export const OPS_TOOLS = new Set(["set_env", "set_metric", "reserve_sequence", "lease_resource", "release_resource", "consume"]);
@@ -414,12 +426,13 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   }
 
   // Registers a write tool: adds actor, request_id and verbose to its schema and builds its Ctx.
-  function writeHandler<I extends WriteInput>(tool: string, fn: (input: Omit<I, "actor" | "request_id" | "verbose">, ctx: Ctx) => Promise<unknown>) {
-    return (input: I) =>
+  // extra: the request's own handle (its progress token and how to notify the caller), for a tool that takes minutes.
+  function writeHandler<I extends WriteInput>(tool: string, fn: (input: Omit<I, "actor" | "request_id" | "verbose">, ctx: Ctx, extra?: unknown) => Promise<unknown>) {
+    return (input: I, extra?: unknown) =>
       run(() => {
         const ctx = writeCtx(tool, input, identity);
         const { actor: _a, request_id: _r, verbose: _v, ...rest } = input;
-        return fn(rest, ctx);
+        return fn(rest, ctx, extra);
       });
   }
 
@@ -753,8 +766,9 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       },
       annotations: write,
     },
-    writeHandler("finish", async (input, ctx) => {
-      const out = await finish(db, input as never, ctx);
+    writeHandler("finish", async (input, ctx, extra) => {
+      const progress = progressOf(extra);
+      const out = await finish(db, input as never, ctx, { ...opts.finishDeps, ...(progress ? { progress } : {}) });
       // PLA-I32-3: a runner's finish leaves its line in the project thread (best effort, after the commit).
       const i = input as { project: string; key: string; result?: { cite?: string; verdict?: string }; pr_url?: string };
       await closingLine(db, ctx, { project: i.project, key: i.key, via: "finish", cite: i.result?.cite, verdict: i.result?.verdict, prUrl: i.pr_url }).catch((e) => (console.log(`[thread] closing line of ${i.project}/${i.key} failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), null));

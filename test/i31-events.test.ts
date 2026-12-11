@@ -21,6 +21,7 @@ const { webCtx } = await import("../src/mcp/tx.js");
 const { pollGithubProject } = await import("../src/jobs/github.js");
 const { runHeartbeat } = await import("../src/jobs/heartbeat.js");
 const runner = await import("../src/runner/runner.js");
+const { runSession } = await import("../src/runner/run-session.js");
 const events = await import("../src/runner/events.js");
 const { setCompanyPaused, setProjectPaused } = await import("../src/runner/company.js");
 
@@ -39,8 +40,9 @@ class FakeChild extends EventEmitter {
   constructor(readonly pid: number) {
     super();
   }
-  finish(): void {
-    this.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "sess-ev", modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } })}\n`);
+  // said (PLA-I99-7): the run's final message.
+  finish(said?: string): void {
+    this.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "sess-ev", ...(said ? { result: said } : {}), modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } })}\n`);
     this.stdout.end();
     setImmediate(() => this.emit("exit", 0, null));
   }
@@ -842,6 +844,43 @@ test("PLA-16: the heartbeat tick sweeps the failed run and starts its retry in t
   assert.deepEqual(running.map((x) => [x.agent, x.task_key, x.status]), [["taller", "FR-D1", "running"]]);
   f.spawned[0]!.finish();
   await runner.waitForAllRuns();
+});
+
+// PLA-I99-7: the whole path, with the runner's own end of a run: it records the run that ends ok still holding its
+// step (turn.ended_holding, with its closing lines), and the loop pass that follows wakes the seat once more, then not
+// a third time.
+test("PLA-I99-7: a Taller run that ends holding its step, nothing done, is woken once more and then left to the owner", async () => {
+  await backlog("NP-1");
+  await toReady("NP-1");
+  const f = fakes();
+  const held = async (n: number, said: string) => {
+    const drained = await runner.drainQueue(db, new Date(), f.deps as never);
+    assert.equal(drained.started, 1, `run ${n} starts`);
+    const run = (await raw.query(`select id from agent_runs where task_key = 'NP-1' and status in ('starting', 'running')`)).rows[0];
+    // The run claims its step, then ends without a result, a question or a commit.
+    await raw.query(`update tasks set status = 'In progress', status_changed_at = now(), owner = $1::jsonb, claimed_at = now(), lease_until = now() + interval '25 minutes' where key = 'NP-1'`, [
+      JSON.stringify({ agent: "taller", session_id: runSession(run.id) }),
+    ]);
+    f.spawned[n - 1]!.finish(said);
+    await runner.waitForAllRuns();
+  };
+  await held(1, "Revisé el paso.\nNo pude subir el cambio: la orden fue denegada.");
+  let turns = (await raw.query(`select payload from events where type = 'turn.ended_holding' and task_key = 'NP-1' order by id`)).rows;
+  assert.equal(turns.length, 1);
+  assert.deepEqual([turns[0].payload.agent, turns[0].payload.moved, turns[0].payload.said], ["taller", false, "Revisé el paso. No pude subir el cambio: la orden fue denegada."]);
+  // The pass after the run freed the hold and queued Taller again.
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.status]), [["taller", "NP-1", "queued"]]);
+  assert.equal((await raw.query(`select status from tasks where key = 'NP-1'`)).rows[0].status, "Ready");
+
+  await held(2, "Sigo sin poder subir el cambio.");
+  turns = (await raw.query(`select payload from events where type = 'turn.ended_holding' and task_key = 'NP-1' order by id`)).rows;
+  assert.deepEqual(turns.map((t) => t.payload.moved), [false, false]);
+  // Two in a row: no third run, now or on the heartbeat's passes; the step stays held for the owner's card.
+  assert.deepEqual(await wakes(), []);
+  await runHeartbeat(db, new Date(), { runner: f.deps as never });
+  assert.deepEqual((await wakes()).filter((x) => x.task_key === "NP-1"), []);
+  assert.equal((await raw.query(`select count(*)::int as n from agent_runs where task_key = 'NP-1'`)).rows[0].n, 2);
+  assert.equal((await raw.query(`select status from tasks where key = 'NP-1'`)).rows[0].status, "In progress");
 });
 
 test("PLA-16 #3: a runner run's lease that runs out wakes Taller on the ticket; a person's expired lease wakes nobody", async () => {

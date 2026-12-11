@@ -16,6 +16,10 @@
 // (the end lands, the pass does not), a process crash (live runs die with stop reason crash; a restart forgets
 // everything in memory). As in production, a pass runs after a write that nudges, after a run ends, at admission and on
 // the timer (a tick).
+// PLA-I99-7: one more fault, «a run claims and ends without moving»: a Taller run ends ok and leaves its step held, with
+// nothing done. The loop takes the hold off and wakes the seat again, and that run's claim moves the step's status time
+// (as the release and the claim do in production), so nothing but the count of no-progress turns stops the next wake.
+// After NO_PROGRESS_TURNS in a row the step is the owner's; a third such turn is the violation no_progress_bounded.
 //
 // mode "on": the loop queues what is missing, and the turn invariant is checked after each timer pass; at the end the
 // faults stop and the history must converge: no live run, nothing missing, every open step someone's turn. Admission is
@@ -27,7 +31,7 @@ import { ST } from "../../state/status.js";
 import { admissionOrder, bump, capHold, ceilingFull, countersFrom, lockKeysOf, type LiveRow } from "../admission.js";
 import { agentHold, SKETCH_SLOTS } from "../hold.js";
 import type { RunnerRole } from "../limits.js";
-import { checkInvariants, crashedOut, desired, diff, planPass, RESUME_GRACE_MS, type Landing, type LAgent, type LoopDiff, type LoopState, type LoopViolation, type LProject, type LQuestion, type LRun, type LTask, LIVE_RUN } from "./model.js";
+import { checkInvariants, crashedOut, desired, diff, planPass, NO_PROGRESS_TURNS, RESUME_GRACE_MS, stalledBy, type Landing, type LAgent, type LoopDiff, type LoopState, type LoopViolation, type LProject, type LQuestion, type LRun, type LTask, LIVE_RUN } from "./model.js";
 
 // mulberry32: a small seeded generator, enough for a simulation.
 export function rng(seed: number): () => number {
@@ -64,6 +68,8 @@ type SimTicket = {
   before: string | null;
   // PLA-I98-9: owner, a request the owner made on screen (Pedir).
   origin: "owner" | null;
+  // PLA-I99-7: the seat whose runs ended holding it without moving it, and how many in a row since it last changed.
+  noProgress: { agentId: string; turns: number } | null;
 };
 
 // PLA-I98-9: a run as the store keeps it (notBefore, startedAt), plus what the simulation's judge reads: ownerAsk, it
@@ -82,6 +88,11 @@ export type SimWorld = {
   nextId: number;
   // runner.rr: the project admission took last.
   lastProject: string;
+  // PLA-I99-7: how many runs ended holding their step without moving it.
+  noProgressTurns: number;
+  // PLA-I99-7: the loop does not see the count of no-progress turns (runHistory's countless option): what the loop did
+  // before the rule, kept so a test can show the simulation catches a seat woken a third time.
+  countless: boolean;
 };
 
 const LANDED = new Set<string>([ST.merged, ST.released, ST.done]);
@@ -107,10 +118,10 @@ export function initialWorld(rand: () => number): SimWorld {
       const owner = kind < 0.4 ? `taller-${p.id}` : kind < 0.8 ? null : `po-${p.id}`;
       const workType = owner === `po-${p.id}` && rand() < 0.5 ? "docs" : "code";
       const blockers = i > 1 && rand() < 0.35 ? [`${p.id.toUpperCase()}-${1 + Math.floor(rand() * (i - 1))}`] : [];
-      tickets.push({ key, projectId: p.id, status: rand() < 0.5 ? ST.ready : ST.backlog, owner, workType, blockers, statusAt: 0, handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: null });
+      tickets.push({ key, projectId: p.id, status: rand() < 0.5 ? ST.ready : ST.backlog, owner, workType, blockers, statusAt: 0, handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: null, noProgress: null });
     }
   }
-  return { t: 1, projects, agents, tickets, runs: [], questions: [], landings: [], ownerMessage: null, nextId: 1, lastProject: "" };
+  return { t: 1, projects, agents, tickets, runs: [], questions: [], landings: [], ownerMessage: null, nextId: 1, lastProject: "", noProgressTurns: 0, countless: false };
 }
 
 const isLive = (r: LRun | undefined): boolean => !!r && (LIVE_RUN as readonly string[]).includes(r.status);
@@ -141,6 +152,7 @@ export function viewOf(w: SimWorld): LoopState {
       unblockedAt: blockerRows.length && !blocked ? Math.max(...blockerRows.map((b) => b.statusAt)) : null,
       handedBackBy: t.status === ST.ready ? t.handedBackBy : null,
       heldByEndedRun: t.status === ST.inProgress && leaseRun && !isLive(leaseRun) ? leaseRun.agentId : null,
+      noProgress: w.countless ? null : t.noProgress,
       ciRedAt: t.status === ST.inReview ? t.ciRedAt : null,
       reviewAt: null,
       origin: t.origin,
@@ -166,9 +178,13 @@ const workableT = (w: SimWorld, t: SimTicket): boolean =>
 type Write = (w: SimWorld, rand: () => number) => boolean | null;
 const pick = <T>(rand: () => number, xs: readonly T[]): T | undefined => (xs.length ? xs[Math.floor(rand() * xs.length)] : undefined);
 
+// PLA-I99-7: the statuses a stalled step moves between without changing (a claim, the loop's release, the card).
+const WORKING = new Set<string>([ST.ready, ST.inProgress, ST.needsOwner]);
 function setStatus(w: SimWorld, t: SimTicket, status: string): void {
   t.status = status;
   t.statusAt = nowOf(w);
+  // The step changed (delivered, parked, landed): its count of no-progress turns starts again.
+  if (!WORKING.has(status)) t.noProgress = null;
 }
 
 const ownerWrites: Write[] = [
@@ -185,7 +201,7 @@ const ownerWrites: Write[] = [
   (w, rand) => {
     const p = pick(rand, w.projects)!;
     const key = `${p.id.toUpperCase()}-R${w.nextId++}`;
-    w.tickets.push({ key, projectId: p.id, status: ST.ready, owner: poOf(p.id), workType: rand() < 0.5 ? "docs" : "code", blockers: [], statusAt: nowOf(w), handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: "owner" });
+    w.tickets.push({ key, projectId: p.id, status: ST.ready, owner: poOf(p.id), workType: rand() < 0.5 ? "docs" : "code", blockers: [], statusAt: nowOf(w), handedBackBy: null, leaseRun: null, ciRedAt: null, need: rand() < 0.5 ? 1 : 2, before: null, origin: "owner", noProgress: null });
     return true;
   },
   // Answer an open question: the ticket goes back to where it was.
@@ -199,6 +215,8 @@ const ownerWrites: Write[] = [
       setStatus(w, t, t.before ?? ST.ready);
       t.handedBackBy = null;
     }
+    // PLA-I99-7: an answer changes the step.
+    t.noProgress = null;
     return true;
   },
   // Accept a delivery: it lands, by the owner.
@@ -258,6 +276,17 @@ const ownerWrites: Write[] = [
     w.ownerMessage = { projectId: p.id, at: nowOf(w) };
     return true;
   },
+  // PLA-I99-7: the owner answers the card of a step its seat stalled on: it goes back to Ready, the count starts again
+  // and the seat is woken once more.
+  (w, rand) => {
+    const t = pick(rand, w.tickets.filter((x) => x.status === ST.inProgress && stalledBy(x)));
+    if (!t) return null;
+    t.leaseRun = null;
+    setStatus(w, t, ST.ready);
+    t.handedBackBy = null;
+    t.noProgress = null;
+    return true;
+  },
 ];
 
 // Plania lands a delivery without the owner only where the project's level allows what it needs.
@@ -275,7 +304,7 @@ const autoAccept: Write = (w, rand) => {
 
 // ---- Admission: runner.ts admit's decisions, through admission.ts's pure core.
 
-export type SimViolation = { rule: LoopViolation["rule"] | "owner_first"; detail: string };
+export type SimViolation = { rule: LoopViolation["rule"] | "owner_first" | "no_progress_bounded"; detail: string };
 
 // A run's lock keys as admit takes them: its ticket's worktree, branch and key, or the agent's scratch folder.
 const lockKeysOfRun = (w: SimWorld, r: SimRun): string[] => {
@@ -357,6 +386,19 @@ function act(w: SimWorld, run: LRun, rand: () => number, faults: boolean): { nud
       return { nudge: true, ended: false };
     }
     if (t.status === ST.inProgress && holdsIt) {
+      // PLA-I99-7: a hold a dead run left is taken as in production: the loop's release and this run's claim, which
+      // moves the step's status time.
+      if (t.leaseRun !== run.id) {
+        t.leaseRun = run.id;
+        t.statusAt = nowOf(w);
+        return { nudge: true, ended: false };
+      }
+      // PLA-I99-7, the fault «a run claims and ends without moving»: it ends ok, its step stays held, nothing was done.
+      if (faults && rand() < 0.25) {
+        t.noProgress = { agentId: agent.id, turns: t.noProgress?.agentId === agent.id ? t.noProgress.turns + 1 : 1 };
+        w.noProgressTurns++;
+        return { nudge: false, ended: end() };
+      }
       t.leaseRun = null;
       const roll = rand();
       if (roll < 0.7) {
@@ -452,17 +494,26 @@ export type HistoryResult = {
   steps: number;
   converged: boolean;
   violations: (SimViolation & { step: number })[];
-  counts: { lostWakes: number; crashes: number; crashesMidWrite: number; crashesBeforeWake: number; loopTicks: number; differences: number; landings: number; shadowChanges: number; leftovers: number; ownerAsks: number };
+  counts: { lostWakes: number; crashes: number; crashesMidWrite: number; crashesBeforeWake: number; loopTicks: number; differences: number; landings: number; shadowChanges: number; leftovers: number; ownerAsks: number; noProgressTurns: number; stalledSteps: number };
 };
 
-export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off"; steps?: number } = {}): HistoryResult {
+export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off"; steps?: number; countless?: boolean } = {}): HistoryResult {
   const mode = opts.mode ?? "on";
   const steps = opts.steps ?? 120;
   const rand = rng(seed);
   const w = initialWorld(rand);
-  const res: HistoryResult = { seed, mode, steps, converged: false, violations: [], counts: { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0, shadowChanges: 0, leftovers: 0, ownerAsks: 0 } };
+  w.countless = !!opts.countless;
+  const res: HistoryResult = { seed, mode, steps, converged: false, violations: [], counts: { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0, shadowChanges: 0, leftovers: 0, ownerAsks: 0, noProgressTurns: 0, stalledSteps: 0 } };
+  // PLA-I99-7: the steps a seat stalled on at some point (the owner's card).
+  const stalledSeen = new Set<string>();
   const check = (step: number, turns: boolean) => {
     const view = viewOf(w);
+    // PLA-I99-7: no seat gets a third run in a row that ends holding its step without moving it.
+    for (const t of w.tickets) {
+      if (!t.noProgress) continue;
+      if (t.noProgress.turns >= NO_PROGRESS_TURNS) stalledSeen.add(t.key);
+      if (t.noProgress.turns > NO_PROGRESS_TURNS && !res.violations.some((v) => v.rule === "no_progress_bounded" && v.detail.startsWith(`${t.key} `))) res.violations.push({ rule: "no_progress_bounded", detail: `${t.key} had ${t.noProgress.turns} no-progress turns in a row`, step });
+    }
     // A slot whose runs crashed CRASH_RETRIES times is left to the owner: the turn watchdog (src/jobs/turns.ts) gives
     // him the step's card at once, since the loop no longer takes care of it (loopTakesCare). That step is his turn.
     const leftToOwner = new Set(desired(view).flatMap((want) => (want.taskKey && crashedOut(view, want) ? [want.taskKey] : [])));
@@ -551,6 +602,8 @@ export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off";
     res.counts.landings = w.landings.length;
     res.counts.leftovers = w.runs.filter((r) => r.leftoverOf != null).length;
     res.counts.ownerAsks = w.runs.filter((r) => r.ownerAsk).length;
+    res.counts.noProgressTurns = w.noProgressTurns;
+    res.counts.stalledSteps = stalledSeen.size;
   };
   if (mode === "shadow") {
     tally();

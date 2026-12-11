@@ -86,7 +86,10 @@ export async function ask(
   // PLA-321: ownWords: the question is Plania's own wording around a step's title (the nobody-moves watchdog, the module
   // review). The technical-words guard is for agents' questions; a title naming a tool or product made it refuse the
   // watchdog's question every minute, so the stuck step never reached the owner.
-  opts: { guard?: (tx: Q) => Promise<boolean>; ownWords?: boolean } = {},
+  // PLA-I99-7: again: Plania's own card on a step that is stuck now. The owner answered an earlier card with the same
+  // words, the step moved on and stalled again: that is a new fact, so the repeat check (PLA-I82-11, for agents that
+  // ask what was already answered) does not apply. Only the turn watchdog passes it, at most once per owner's answer.
+  opts: { guard?: (tx: Q) => Promise<boolean>; ownWords?: boolean; again?: boolean } = {},
 ) {
   if (!input.question.trim()) throw new ToolError("INVALID_QUESTION");
   if (input.urgency !== undefined && !(URGENCIES as readonly string[]).includes(input.urgency)) throw new ToolError("INVALID_QUESTION", { field: "urgency", accepts: URGENCIES });
@@ -107,7 +110,7 @@ export async function ask(
     if (opts.guard && !(await opts.guard(tx))) throw new AskGuarded("the ask's guard refused it");
     const t = await requireTask(tx, p.id, input.key);
     // PLA-I82-11: the owner answered this already on this ticket.
-    if (!ctx.human) {
+    if (!ctx.human && !(ctx.system && opts.again)) {
       const done = await answeredRepeat(tx, t, input.question);
       if (done)
         throw new ToolError("QUESTION_ALREADY_ANSWERED", {
