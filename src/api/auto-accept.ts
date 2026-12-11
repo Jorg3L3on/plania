@@ -34,6 +34,7 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     notAPr: "Solo una entrega con PR se acepta sola.",
     notTeam: "No la entregó alguien del equipo.",
     notInReview: "La entrega ya no está en revisión.",
+    photosPending: "Espera las fotos de la entrega.",
     visible: "Cambia lo que se ve: revísala tú.",
     unknownVisible: "No se sabe si cambia la pantalla: revísala tú.",
     waived: "Tiene un punto exento: revísala tú.",
@@ -53,6 +54,7 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     notAPr: "Only a delivery with a PR is accepted by itself.",
     notTeam: "It was not delivered by someone on the team.",
     notInReview: "The delivery is no longer in review.",
+    photosPending: "Waits for the delivery's pictures.",
     visible: "It changes what you see: review it yourself.",
     unknownVisible: "It is unknown whether it changes the screen: review it yourself.",
     waived: "It has a waived check: review it yourself.",
@@ -90,6 +92,10 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   if (!d.asker) return held(w.notTeam);
   if (d.hold && !holdOnlyWaits(d)) return held(d.hold);
   if (d.hold) waits = d.hold;
+  // PLA-328: the pictures no longer hold the owner's Aceptar, but nobody looks at an automatic accept: it still holds
+  // on missing pictures and waits for pictures being taken.
+  if (d.photos_note) return held(d.photos_note);
+  if (d.photos_pending) waits ??= w.photosPending;
   const [msg] = await db.select().from(threadMessages).where(eq(threadMessages.id, id)).limit(1);
   const key = msg?.links.find((l) => l.kind === "ticket")?.ref;
   const [t] = key ? await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1) : [];

@@ -379,7 +379,7 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  test("wrong-page photos: the sample's view lands on another page; the photo is marked wrong and Aceptar waits", async () => {
+  test("wrong-page photos: the sample's view lands on another page; the photo is marked wrong, said on the card, and Aceptar stays the owner's", async () => {
     await row("npm", {}, async (w) => {
       // On the delivery's copy, the Clientes view ends on the login page (a session that expired mid-pass).
       w.landing = (url) => {
@@ -393,16 +393,13 @@ describe("PLA-I74-3: scenario rows", () => {
       await w.until("the photos taken", async () => (await w.task(w.stepKey!))?.probador?.state === "lista", 12);
       for (let i = 0; i < 2; i += 1) await w.tick();
       const card = await deliveryCard(w);
-      assert.ok(!card || card.hold, `Aceptar is not offered on a photo of the wrong page: ${JSON.stringify(card)}`);
+      // PLA-328: the wrong photo is a note on the card, never a hold on the owner's Aceptar.
+      assert.ok(card, "the card is raised");
+      assert.equal(card.hold, null, JSON.stringify(card));
+      assert.match(String(card.photos_note), /Foto equivocada/);
       const probador = (await w.task(w.stepKey!))!.probador;
       assert.equal(probador.wrong, true);
       assert.match(probador.error, /\/login/, "the pass names the page it landed on");
-      // The server refuses the accept too, not only the card.
-      if (card) {
-        const r = await w.click("aceptar", `/api/company/decisions/${card.id}`, { action: (card.actions as string[]).includes("fusionar") ? "fusionar" : "aceptar" });
-        assert.notEqual(r.status, 200, JSON.stringify(r.json));
-        assert.match(JSON.stringify(r.json), /PHOTO_WRONG_PAGE/);
-      }
       assert.notEqual((await w.task(w.stepKey!))!.status, "Merged");
       assert.deepEqual(w.fakeErrors, []);
     });
