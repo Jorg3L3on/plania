@@ -115,6 +115,7 @@ import { hostedProjects, remotePortable } from "./remote-hosting.js";
 export { projectGoal };
 import { asistenteHome } from "./threads.js";
 import { qaBriefFor } from "./qa.js";
+import { closeQaBriefFor } from "./close-qa.js";
 import {
   PROMPT_DOCS,
   ROLE_TOOLS,
@@ -1684,7 +1685,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     .where(and(eq(agentSessions.agentId, ctx.agent.id), eq(agentSessions.projectId, project.id), eq(agentSessions.workKey, run.workKey)))
     .limit(1);
   // PLA-I46-9: a QA run is always a fresh session, so its review has not seen anyone's earlier reasoning.
-  const qa = role === "qa" ? await qaBriefFor(db, run.id, cwd) : null;
+  // PLA-I99-4: a QA run no lane owns may be an initiative's close (its one walk of the whole).
+  const qa = role === "qa" ? ((await qaBriefFor(db, run.id, cwd)) ?? (await closeQaBriefFor(db, run.id, cwd))) : null;
   // PLA-I60-8: a session lives on the machine it ran on; a remote run's is recorded as "<worker>:<cwd>" (sessionPlace).
   const resumable = !qa && !consulta && !trial && !sketch && session && session.cwd === sessionPlace(place ? run.workerId : null, cwd) ? session.claudeSessionId : null;
   // PLA-I83-7 (Trabajo encerrado): whether this run is walled in on the Mac, and as what (src/runner/sealed.ts).

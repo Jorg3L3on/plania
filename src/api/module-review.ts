@@ -14,7 +14,7 @@
 //   kept Te toca's count at 7 when one thing waited.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { events, projects, questions, tasks, type Project } from "../db/schema.js";
+import { captureStills, events, projects, questions, tasks, type Project } from "../db/schema.js";
 import { LANDED, OPEN_INITIATIVE, ST, TERMINAL } from "../state/status.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { serviceAgent } from "../runner/events.js";
@@ -24,6 +24,8 @@ import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
 import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-gate.js";
+import { closeShownOf } from "../runner/close-qa.js";
+import { imageUrl } from "../captures/store.js";
 
 export const MODULE_REVIEW = "modulo.revision";
 
@@ -37,6 +39,8 @@ export const MODULE_REVIEW_WORDS = defineWords({
     sinFoto: (titles: string[]) => ` Sin foto del cambio (míralos en la copia de prueba): ${titles.map((t) => `«${t}»`).join(", ")}.`,
     sinComprobar: (items: string) => ` Puntos que el equipo dejó sin comprobar: ${items}.`,
     item: (title: string, text: string, reason: string) => `«${title}»: «${text}»${reason ? ` (${reason})` : ""}`,
+    // PLA-I99-4: what the initiative's close found, said in the question for a reader without the card.
+    qa: (n: number) => (n === 0 ? " QA revisó la iniciativa completa y no encontró nada que corregir." : ` QA revisó la iniciativa completa y dejó ${n === 1 ? "1 hallazgo" : `${n} hallazgos`}: míralos abajo.`),
   },
   en: {
     question: (title: string, n: number, onPhotos: number) =>
@@ -46,6 +50,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
     sinFoto: (titles: string[]) => ` No photo of the change (look at them in the test copy): ${titles.map((t) => `«${t}»`).join(", ")}.`,
     sinComprobar: (items: string) => ` Points the team left unchecked: ${items}.`,
     item: (title: string, text: string, reason: string) => `«${title}»: «${text}»${reason ? ` (${reason})` : ""}`,
+    qa: (n: number) => (n === 0 ? " QA reviewed the whole initiative and found nothing to fix." : ` QA reviewed the whole initiative and left ${n === 1 ? "1 finding" : `${n} findings`}: see them below.`),
   },
 });
 
@@ -144,6 +149,12 @@ async function unchecked(db: Db, steps: Step[]): Promise<string> {
   return items.length ? w.sinComprobar(items.join("; ")) : "";
 }
 
+/** PLA-I99-4: the close's QA line for the question, when a QA run walked the initiative. */
+async function qaLine(db: Db, initiativeId: string): Promise<string> {
+  const shown = await closeShownOf(db, initiativeId);
+  return shown?.qa ? say(MODULE_REVIEW_WORDS).qa(shown.findings.length) : "";
+}
+
 /** One pass: asks each due module's review. Returns the initiative keys asked. Never throws for one initiative. */
 export async function sweepModuleReviews(db: Db): Promise<string[]> {
   const asked: string[] = [];
@@ -158,7 +169,7 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
         const actor = po ? { agent: po.slug, session_id: "modulo-revision", machine: "plania" } : SYSTEM_ACTOR;
         const r = (await ask(
           db,
-          { project: p.slug, key: i.key, question: (w.question(i.title, i.steps.length, n) + unseen(i.steps) + (await unchecked(db, i.steps))).slice(0, 1900), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
+          { project: p.slug, key: i.key, question: (w.question(i.title, i.steps.length, n) + unseen(i.steps) + (await unchecked(db, i.steps)) + (await qaLine(db, i.id))).slice(0, 1900), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
           { actor, system: true, tool: "modulo.revision", requestId: `modulo:${i.id}` },
         )) as { question_id?: string };
         // PLA-I98-6: through writeTx (recordEvent), so the bus and the loop hear the marker.
@@ -187,6 +198,40 @@ export async function moduleReels(db: Db, questionIds: string[]): Promise<Map<st
     const titled = keys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, r.projectId!), inArray(tasks.key, keys))) : [];
     const ordered = keys.map((k) => titled.find((t) => t.key === k)).filter((t): t is { key: string; title: string } => !!t);
     out.set(payload.question_id, await releaseReel(db, r.projectId!, r.slug, ordered));
+  }
+  return out;
+}
+
+/** PLA-I99-4: what the module review card shows from the initiative's close: the whole photo set (desktop first, at most
+ *  12) and QA's findings, each with the title of the step it names. */
+export type CloseCard = {
+  photos: { label: string; path: string; viewport: string; image_url: string }[];
+  findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
+  notes: string | null;
+  qa: boolean;
+};
+export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<string, CloseCard>> {
+  const out = new Map<string, CloseCard>();
+  if (!questionIds.length) return out;
+  const rows = await db
+    .select({ taskId: events.taskId, projectId: events.projectId, payload: events.payload, slug: projects.slug })
+    .from(events)
+    .innerJoin(projects, eq(projects.id, events.projectId))
+    .where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' in (${sql.join(questionIds.map((id) => sql`${id}`), sql`, `)})`));
+  for (const r of rows) {
+    if (!r.taskId) continue;
+    const shown = await closeShownOf(db, r.taskId);
+    if (!shown || (!shown.still_ids.length && !shown.qa)) continue;
+    const stills = shown.still_ids.length ? await db.select().from(captureStills).where(inArray(captureStills.id, shown.still_ids)) : [];
+    stills.sort((a, b) => Number(a.viewport !== "desktop") - Number(b.viewport !== "desktop") || shown.still_ids.indexOf(a.id) - shown.still_ids.indexOf(b.id));
+    const keys = [...new Set(shown.findings.map((f) => f.step).filter((k): k is string => !!k))];
+    const titled = keys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, r.projectId!), inArray(tasks.key, keys))) : [];
+    out.set((r.payload as { question_id: string }).question_id, {
+      photos: stills.slice(0, 12).map((s) => ({ label: s.pageLabel, path: s.path, viewport: s.viewport, image_url: imageUrl(r.slug, s.id) })),
+      findings: shown.findings.map((f) => ({ ...f, step_title: titled.find((t) => t.key === f.step)?.title ?? null })),
+      notes: shown.notes,
+      qa: shown.qa,
+    });
   }
   return out;
 }

@@ -47,7 +47,7 @@ import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js
 import { qaGate } from "../runner/qa.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
-import { moduleReels } from "./module-review.js";
+import { moduleCloses, moduleReels, type CloseCard } from "./module-review.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -316,6 +316,8 @@ export type Decision = {
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
   // PLA-I82-13: a module review question (src/api/module-review.ts) carries every step's photos.
   reel?: ReelItem[];
+  // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings.
+  cierre?: CloseCard;
   // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
@@ -760,11 +762,13 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
   const out: Decision[] = [];
   const reels = await moduleReels(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, ReelItem[]>());
+  const closes = await moduleCloses(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, CloseCard>());
   for (const { q, key } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
     const reel = reels.get(q.id);
+    const cierre = closes.get(q.id);
     out.push({
       id: `q-${q.id}`,
       project: p.slug,
@@ -782,6 +786,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       body: q.question,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
       ...(reel ? { reel } : {}),
+      ...(cierre ? { cierre } : {}),
     });
   }
   return out;

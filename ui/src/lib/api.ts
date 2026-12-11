@@ -1,3 +1,4 @@
+import type { CierreCard } from "@/lib/cierre";
 import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
@@ -972,6 +973,8 @@ export type Decision = {
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
   // PLA-I82-13: a module review carries every step's photos.
   reel?: ReelItem[];
+  // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings (src/api/module-review.ts).
+  cierre?: CierreCard;
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   sola?: { entra: boolean; motivo: string | null };

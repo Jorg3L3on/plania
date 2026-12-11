@@ -310,6 +310,8 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "turn.ended_holding",
   "qa.retry", // PLA-I99-5: the machine's own retry of a QA lane
   "close.retry", // PLA-I99-3: the machine's own retry of an initiative's close
+  "close.checked", // PLA-I99-4: the close's checks passed; its QA run is next (close.passed says the rest)
+  "close.qa_queued",
   "assign.limpieza",
   "agent.motor",
   "agent.parallel",

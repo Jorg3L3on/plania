@@ -21,7 +21,7 @@
 import { hostname } from "node:os";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agents, projects, tasks, type Actor, type Project, type Task } from "../db/schema.js";
+import { agentRuns, agents, projects, tasks, type Actor, type Agent, type Project, type Task } from "../db/schema.js";
 import { checkoutEnv, runCapture, shellExec, type CaptureSummary } from "../captures/run.js";
 import { makeCopyDatabase, PRUEBA_WORDS, syncEnvFile, type CopyDb } from "../captures/prueba.js";
 import { measuredWaits } from "../captures/waits.js";
@@ -36,10 +36,13 @@ import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { ST, OPEN_INITIATIVE } from "../state/status.js";
 import { defineWords, say } from "../words.js";
-import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-gate.js";
+import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeQaAgent, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-gate.js";
+import { CLOSE_QA_REASON, parseCloseReport, type CloseFinding, type CloseReport } from "./close-qa.js";
+import { canStart } from "./runner.js";
 import { enqueueWake } from "./events.js";
 import { loadSettings } from "./limits.js";
-import { freePort, LANE_RETRY_MS, parseCounts, startApp, tailOf, type QaDeps, type StartedApp } from "./qa.js";
+import { freePort, LANE_RETRY_MS, parseCounts, resultTextOf, startApp, tailOf, type QaDeps, type StartedApp } from "./qa.js";
+import { existsSync, readFileSync } from "node:fs";
 import { startBranchOf } from "./start-branch.js";
 import { cwdGone, inHeavyLane, retryStep, workspaceEnvExtra } from "./verify.js";
 import { defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
@@ -57,6 +60,12 @@ export const CLOSE_WORDS = defineWords({
     noInstall: (command: string, line: string) => `No se pudo instalar (${command}): ${line}`,
     noApp: (why: string) => `La copia de prueba no arrancó para las fotos: ${why}`,
     machine: (why: string) => `La revisión final no pudo terminar en esta máquina después de varios intentos: ${why}`,
+    // PLA-I99-4: the one QA walk at the close.
+    qaReturned: (initiative: string, findings: string) =>
+      `QA revisó «${initiative}» completa y encontró algo que este paso debe corregir antes de que el dueño lo vea:\n${findings}\n\nCorrígelo y vuelve a entregar; la revisión final corre otra vez cuando se entregue el último paso.`,
+    finding: (what: string, where: string) => `- ${what}${where ? ` (${where})` : ""}`,
+    qaCite: (verdict: "pass" | "fail", n: number) => `QA de la iniciativa completa: ${verdict === "pass" ? "pasó" : "falló"}${n ? `, ${n === 1 ? "1 hallazgo" : `${n} hallazgos`}` : ", sin hallazgos"}.`,
+    qaNoReport: "QA no dejó su informe; el dueño revisa con las fotos.",
   },
   en: {
     returned: (initiative: string, checks: string, output: string) =>
@@ -70,11 +79,21 @@ export const CLOSE_WORDS = defineWords({
     noInstall: (command: string, line: string) => `The install failed (${command}): ${line}`,
     noApp: (why: string) => `The test copy did not start for the photos: ${why}`,
     machine: (why: string) => `The final check could not finish on this machine after several tries: ${why}`,
+    qaReturned: (initiative: string, findings: string) =>
+      `QA reviewed the whole of «${initiative}» and found something this step must fix before the owner sees it:\n${findings}\n\nFix it and deliver again; the final check runs again once the last step is delivered.`,
+    finding: (what: string, where: string) => `- ${what}${where ? ` (${where})` : ""}`,
+    qaCite: (verdict: "pass" | "fail", n: number) => `QA of the whole initiative: ${verdict === "pass" ? "passed" : "failed"}${n ? `, ${n === 1 ? "1 finding" : `${n} findings`}` : ", no findings"}.`,
+    qaNoReport: "QA left no report; the owner reviews with the photos.",
   },
 });
 
 // wait: the sweep returns once the close it started has ended (tests; the heartbeat does not wait).
-export type CloseDeps = QaDeps & { wait?: boolean };
+// queueQa and runResult (PLA-I99-4): how the close's one QA run is queued and read back; the runner's by default.
+export type CloseDeps = QaDeps & {
+  wait?: boolean;
+  queueQa?: (input: { qa: Agent; project: Project; key: string; now: Date }) => Promise<{ runId: string } | { held: string }>;
+  runResult?: (runId: string) => Promise<{ status: string; text: string | null } | null>;
+};
 type Initiative = { id: string; key: string; title: string; branch: string | null };
 export type CloseCheck = { name: string; command: string; ok: boolean; exit_code: number | null; pass: number | null; fail: number | null; duration_s: number; tail: string; flaky?: boolean };
 
@@ -87,11 +106,11 @@ const closeLog = (line: string): void => console.log(`[close] ${line}`);
 // One close at a time in this server: it holds a working copy, the heavy lane and the photo copy.
 const closing = new Map<string, Promise<void>>();
 
-export type CloseSweep = { started: number; held: number };
+export type CloseSweep = { started: number; held: number; qa_queued: number };
 
 /** One pass: starts the close of each initiative whose last step is in and that has none since. Never throws. */
 export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}): Promise<CloseSweep> {
-  const out: CloseSweep = { started: 0, held: 0 };
+  const out: CloseSweep = { started: 0, held: 0, qa_queued: 0 };
   const env = deps.env ?? process.env;
   const settings = await loadSettings(db);
   if (settings.companyPaused) return out;
@@ -105,12 +124,23 @@ export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}
       const [p] = await db.select().from(projects).where(eq(projects.id, i.projectId)).limit(1);
       if (!p || p.runsPaused) continue;
       const repo = repoPathOf(p.slug, p.settings, env);
-      if (!closeNeeded(p, repo)) continue;
+      const qa = await closeQaAgent(db, p);
+      if (!closeNeeded(p, repo, !!qa)) continue;
       const steps = await stepsOf(db, i.id);
       if (!allDelivered(steps)) continue;
       const delivered = await deliveries(db, steps.map((s) => s.id));
       const last = delivered[0]?.at ?? null;
       if ((await closeEventsSince(db, i.id, last, ENDED)).length) continue;
+      // PLA-I99-4: the checks and photos passed already: the close waits for, or reads, its one QA run.
+      const [checked] = await closeEventsSince(db, i.id, last, [CLOSE_EV.checked]);
+      if (checked) {
+        if (qa) {
+          const r = await driveCloseQa(db, p, i, steps, checked, qa, now, deps);
+          if (r === "held") out.held += 1;
+          if (r === "queued") out.qa_queued += 1;
+        } else await passClose(db, p, i, checked.payload as Checked, null);
+        continue;
+      }
       const retries = await closeEventsSince(db, i.id, last, [CLOSE_EV.retry]);
       if (retries.length && now.getTime() - retries[0]!.at.getTime() < LANE_RETRY_MS[Math.min(retries.length, LANE_RETRY_MS.length) - 1]!) {
         out.held += 1;
@@ -121,7 +151,7 @@ export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}
         out.held += 1;
         continue;
       }
-      const job = trackQaChecks(p.slug, runClose(db, p, i, steps, delivered, retries.length, deps))
+      const job = trackQaChecks(p.slug, runClose(db, p, i, steps, delivered, retries.length, qa, now, deps))
         .catch((e) => closeLog(`${i.key} crashed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`))
         .finally(() => closing.delete(i.id));
       closing.set(i.id, job);
@@ -202,7 +232,7 @@ export function blameStep(steps: Pick<Step, "id" | "key" | "status">[], delivere
   return scored[0]!.s.key;
 }
 
-async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delivered: { taskId: string; at: Date }[], tries: number, deps: CloseDeps): Promise<void> {
+async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delivered: { taskId: string; at: Date }[], tries: number, qa: Agent | null, now: Date, deps: CloseDeps): Promise<void> {
   const env = deps.env ?? process.env;
   const git = deps.git ?? defaultGit;
   const exec = deps.exec ?? shellExec;
@@ -296,33 +326,124 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     }
   }
 
-  // 3. One result on the initiative, then the close is passed and the owner may be asked.
+  // 3. With a QA agent, the checks and photos are recorded as checked and the one QA run is queued; the close passes or
+  // fails on its report (driveCloseQa). Without one, the close passes now. Either way: one result on the initiative.
   const ok = shot?.ok ?? 0;
   const bad = (shot?.failed ?? 0) + (photoError ? 1 : 0);
-  const cite = w.passedCite(checks.length, ok, bad) + (photoError ? ` ${photoError}` : "");
-  await addResult(
-    db,
-    {
-      project: p.slug,
-      key: i.key,
-      kind: "verify",
-      verdict: bad ? "warn" : "pass",
-      cite,
-      commit: head,
-      branch: made.branch,
-      command: list.map((v) => v.command).join(" && ") || undefined,
-      counts: { pass: checks.length, fail: 0 },
-    } as never,
-    closeCtx(),
-  );
-  await emitOn(db, p, i, CLOSE_EV.passed, {
+  const done: Checked = {
     commit: head,
     branch: made.branch,
     checks: checks.map((c) => ({ name: c.name, command: c.command, duration_s: c.duration_s, ...(c.flaky ? { flaky: true } : {}) })),
     photos: shot ? { run_id: shot.run_id, ok: shot.ok, failed: shot.failed, still_ids: shot.stills.filter((s) => s.status === "ok").map((s) => s.id) } : null,
     photo_error: photoError,
-  });
-  closeLog(`${i.key} passed at ${short(head)}: ${checks.length} close checks, ${ok} photos${bad ? `, ${bad} not taken` : ""}`);
+    cite: w.passedCite(checks.length, ok, bad) + (photoError ? ` ${photoError}` : ""),
+    warn: bad > 0,
+    command: list.map((v) => v.command).join(" && ") || null,
+  };
+  closeLog(`${i.key} checked at ${short(head)}: ${checks.length} close checks, ${ok} photos${bad ? `, ${bad} not taken` : ""}${qa ? "; QA next" : ""}`);
+  if (!qa) return passClose(db, p, i, done, null);
+  await emitOn(db, p, i, CLOSE_EV.checked, done);
+  const [checked] = await closeEventsSince(db, i.id, null, [CLOSE_EV.checked]);
+  if (checked) await driveCloseQa(db, p, i, steps, checked, qa, now, deps);
+}
+
+// What the close's checks and photos left, carried on close.checked and close.passed.
+type Checked = {
+  commit: string;
+  branch: string;
+  checks: { name: string; command: string; duration_s: number; flaky?: boolean }[];
+  photos: { run_id: string | null; ok: number; failed: number; still_ids: string[] } | null;
+  photo_error: string | null;
+  cite: string;
+  warn: boolean;
+  command: string | null;
+};
+type QaShown = { verdict: "pass" | "fail"; notes: string; findings: CloseFinding[]; run_id: string | null; error?: string };
+
+/** The close passed: one result on the initiative and close.passed, with the photos and QA's findings for the owner. */
+async function passClose(db: Db, p: Project, i: Initiative, done: Checked, qa: QaShown | null): Promise<void> {
+  const w = say(CLOSE_WORDS);
+  const cite = done.cite + (qa ? ` ${qa.error ?? w.qaCite(qa.verdict, qa.findings.length)}` : "");
+  await addResult(
+    db,
+    { project: p.slug, key: i.key, kind: "verify", verdict: done.warn || qa?.error ? "warn" : "pass", cite, commit: done.commit, branch: done.branch, command: done.command ?? undefined, counts: { pass: done.checks.length, fail: 0 } } as never,
+    closeCtx(),
+  );
+  await emitOn(db, p, i, CLOSE_EV.passed, { ...done, qa });
+  closeLog(`${i.key} passed at ${short(done.commit)}${qa ? ` (QA ${qa.error ? "no report" : `${qa.verdict}, ${qa.findings.length} findings`})` : ""}`);
+}
+
+// PLA-I99-4: at most this many QA runs per close: one, and again only when a run ended without a report.
+const QA_RUNS_MAX = 2;
+
+/** The close's one QA run: queued once, read once it ended. A failing verdict sends the step its first blocking finding
+ *  names back (only a step In review can go back); a fail that names no such step reaches the owner as findings. */
+async function driveCloseQa(
+  db: Db,
+  p: Project,
+  i: Initiative,
+  steps: Step[],
+  checked: { at: Date; payload: unknown },
+  qa: Agent,
+  now: Date,
+  deps: CloseDeps,
+): Promise<"waiting" | "held" | "queued" | "concluded"> {
+  const w = say(CLOSE_WORDS);
+  const done = checked.payload as Checked;
+  const queued = await closeEventsSince(db, i.id, new Date(checked.at.getTime() - 1), [CLOSE_EV.qaQueued]);
+  const last = queued[0]?.payload as { run_id?: string } | undefined;
+  if (last?.run_id) {
+    const run = await (deps.runResult ?? ((id: string) => defaultRunResult(db, id, deps)))(last.run_id);
+    if (run && ["queued", "starting", "running"].includes(run.status)) return "waiting";
+    const report: CloseReport | null = run?.status === "ok" ? parseCloseReport(run.text, steps.map((s) => s.key)) : null;
+    if (report) return concludeQa(db, p, i, steps, done, report, last.run_id);
+    // Skipped or stopped by a hold, or ended without a report: once more, then the owner reviews without it.
+    if (queued.length >= QA_RUNS_MAX) {
+      await passClose(db, p, i, done, { verdict: "pass", notes: "", findings: [], run_id: last.run_id, error: w.qaNoReport });
+      return "concluded";
+    }
+  }
+  const got = await (deps.queueQa ?? ((input) => defaultQueueQa(db, input, deps)))({ qa, project: p, key: i.key, now });
+  if ("held" in got) return "held";
+  await emitOn(db, p, i, CLOSE_EV.qaQueued, { run_id: got.runId, agent: qa.slug, commit: done.commit, branch: done.branch, still_ids: done.photos?.still_ids ?? [], checks: done.checks.map((c) => ({ name: c.name, command: c.command })) });
+  closeLog(`${i.key} QA run ${got.runId.slice(0, 8)} queued (${qa.slug})`);
+  return "queued";
+}
+
+async function concludeQa(db: Db, p: Project, i: Initiative, steps: Step[], done: Checked, report: CloseReport, runId: string): Promise<"concluded"> {
+  const w = say(CLOSE_WORDS);
+  const shown: QaShown = { verdict: report.verdict, notes: report.notes, findings: report.findings, run_id: runId };
+  if (report.verdict === "fail") {
+    const open = new Set(steps.filter((s) => s.status === ST.inReview).map((s) => s.key));
+    const named = report.findings.find((f) => f.blocks && f.step && open.has(f.step))?.step ?? null;
+    if (named) {
+      const mine = report.findings.filter((f) => f.step === named);
+      const sent = await sendBack(db, p, i, named, w.qaReturned(i.title, mine.map((f) => w.finding(f.what, f.where)).join("\n")).slice(0, 4000), done.commit);
+      if (sent) {
+        await addResult(db, { project: p.slug, key: i.key, kind: "verify", verdict: "fail", cite: `${done.cite} ${w.qaCite("fail", report.findings.length)}`, commit: done.commit, branch: done.branch } as never, closeCtx());
+        await emitOn(db, p, i, CLOSE_EV.failed, { commit: done.commit, branch: done.branch, step: named, named, qa: shown });
+        closeLog(`${i.key} QA failed; ${named} sent back`);
+        return "concluded";
+      }
+    }
+  }
+  await passClose(db, p, i, done, shown);
+  return "concluded";
+}
+
+async function defaultQueueQa(db: Db, input: { qa: Agent; project: Project; key: string; now: Date }, deps: CloseDeps): Promise<{ runId: string } | { held: string }> {
+  const { qa, project: p, key, now } = input;
+  const ok = await canStart(db, qa, p.id, key, now, deps.runner);
+  if (!ok.ok) return { held: ok.summary };
+  const out = await enqueueWake(db, { agent: qa, project: { id: p.id, slug: p.slug }, taskKey: key, reason: `${CLOSE_QA_REASON} ${key}`, now, trigger: "qa" });
+  return out.kind === "queued" ? { runId: out.runId } : { held: out.reason };
+}
+
+async function defaultRunResult(db: Db, runId: string, deps: CloseDeps): Promise<{ status: string; text: string | null } | null> {
+  const [run] = await db.select().from(agentRuns).where(eq(agentRuns.id, runId)).limit(1);
+  if (!run) return null;
+  const read = deps.readLog ?? ((f: string) => (existsSync(f) ? readFileSync(f, "utf8") : null));
+  return { status: run.status, text: run.status === "ok" && run.logPath ? resultTextOf(read(run.logPath)) : null };
 }
 
 /** Sends one step back to the builder with the failing output (In review → Ready), as QA's send-back does. */

@@ -86,6 +86,7 @@ import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
 import { laneBusy, probadorGate } from "../captures/probador.js";
 import { ST } from "../state/status.js";
+import { classifyTask } from "../asking/facts.js";
 
 // PLA-I2-10: what QA writes for the owner and for Taller (holds, lane errors, the notes sent back, the results' lines),
 // in the install's language; the Spanish is unchanged.
@@ -610,7 +611,9 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
       continue;
     }
     if (lane.status === "reviewing") {
-      if (!qa) {
+      // PLA-I99-4: a step of an initiative gets no agent review of its own: its initiative's close has the one QA walk.
+      // A step the always-asks rules flag (a migration that loses data, sign-in, money) is still reviewed alone.
+      if (!qa || !(await reviewsAlone(db, p, t))) {
         // PLA-I73-2: checks only, no seat to review: the checks passed, that is the verdict.
         await finalize(db, lane, p, t, null, deps, true);
         out.concluded += 1;
@@ -623,6 +626,14 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
     }
   }
   return out;
+}
+
+/** PLA-I99-4: whether this delivery gets an agent review of its own: a standalone ticket, or a step of one of the
+ *  always-asks kinds (payments, deleting data, sign-in, releases; src/asking/kinds.ts), which is reviewed alone as
+ *  before. Every other step of an initiative is walked once, with the whole, at its close (src/runner/close.ts). */
+export async function reviewsAlone(db: Db, p: Project, t: Task): Promise<boolean> {
+  if (!t.parentId) return true;
+  return (await classifyTask(db, p, t, { readSql: true })).fixed.length > 0;
 }
 
 // PLA-I87-20: whether the builder delivered the ticket again (In progress → In review) after a lane was opened. In a
