@@ -115,3 +115,13 @@ export const ACTS_WORDS = defineWords({
     childrenOpen: "It can't be closed yet: it still has open steps.",
   },
 });
+
+/** PLA-326: what the owner reads when a decision is refused. A code with its own words keeps them; any other refusal
+ *  that carries the server's plain sentence (hint, already in the install's language) says it; only a refusal with
+ *  neither falls back to the code. A STACK_ORDER read «No se pudo (STACK_ORDER)» while its hint named the step. */
+export function decisionRefusalText(code: string, detail: Record<string, unknown> | undefined, w: { decisionRefusal: Record<string, string>; decisionFailed: (code: string) => string }): string {
+  const known = w.decisionRefusal[code];
+  if (known) return known;
+  const hint = detail?.hint;
+  return typeof hint === "string" && hint.trim() ? hint.trim() : w.decisionFailed(code);
+}

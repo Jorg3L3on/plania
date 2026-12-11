@@ -167,6 +167,18 @@ export type CaptureInput = {
 // so a 200 page is never read as the not-found page; a 404 status still is.
 export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean };
 class Missing extends Error {}
+// PLA-327: a step of the delivery's own photo script (follow, acciones, scroll) found nothing to act on. That is the
+// muestra's mistake, not the machine's: probador.ts sends it back to the builder even when «antes» failed the same way.
+class ScriptStep extends Error {}
+
+// PLA-327: «input[type=text]» misses <input> written with no type, which is a text box all the same (a real delivery's
+// name field). A fill that names [type=text] also tries the same selector with no type attribute.
+const TYPE_TEXT = /\[type=(["']?)text\1\]/gi;
+export function fillFallback(selector: string): string | null {
+  if (!TYPE_TEXT.test(selector)) return null;
+  TYPE_TEXT.lastIndex = 0;
+  return selector.replace(TYPE_TEXT, ":not([type])");
+}
 // PLA-I92-3: the view opened the app's not-found page (a 404, or a 200 that shows it): a failed photo, never a pass.
 class NotFound extends Error {}
 // PLA-I74-10: the photo was of another page than the one the view declares.
@@ -179,7 +191,7 @@ class WrongPage extends Error {
   }
 }
 
-export type CaptureOutcome = { page: string; viewport: ViewportName; status: "ok" | "error"; id: string; error?: string; missing?: boolean; wrong?: boolean; not_found?: boolean };
+export type CaptureOutcome = { page: string; viewport: ViewportName; status: "ok" | "error"; id: string; error?: string; missing?: boolean; wrong?: boolean; not_found?: boolean; script?: boolean };
 export type CaptureSummary = {
   run_id: string;
   project: string;
@@ -334,8 +346,8 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     // is a CSS selector, as before. Taller was told to give the prefix and the photo pass threw on it.
     const sel = followSelector(pg.follow);
     const href = await page.evaluate<string | null>(`(() => { const a = document.querySelector(${JSON.stringify(sel)}); return a ? a.href : null; })()`);
-    if (!href) throw new Error(say(RUN_WORDS).noMatch(pg.path, pg.follow));
-    if (new URL(href).origin !== new URL(base).origin) throw new Error(say(RUN_WORDS).leaves(pg.follow));
+    if (!href) throw new ScriptStep(say(RUN_WORDS).noMatch(pg.path, pg.follow));
+    if (new URL(href).origin !== new URL(base).origin) throw new ScriptStep(say(RUN_WORDS).leaves(pg.follow));
     nav = await page.goto(href);
     check();
     await lost();
@@ -348,7 +360,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
       "click" in a
         ? clickScript(a.click)
         : `(() => {
-            const el = document.querySelector(${JSON.stringify(a.fill)});
+            const el = document.querySelector(${JSON.stringify(a.fill)}) || ${fillFallback(a.fill) ? `document.querySelector(${JSON.stringify(fillFallback(a.fill))})` : "null"};
             if (!el) return 'missing';
             // PLA-80: a <select> has its own value setter (the input one threw «Illegal invocation»), and its value
             // may be given as the option's visible text.
@@ -371,9 +383,9 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
       await new Promise((res) => setTimeout(res, ACTION_POLL_MS));
       done = await act();
     }
-    if (done === "missing") throw new Error("click" in a ? say(RUN_WORDS).noClick(pg.path, a.click) : say(RUN_WORDS).noFill(pg.path, a.fill));
-    if (done === "disabled" && "click" in a) throw new Error(say(RUN_WORDS).disabledClick(pg.path, a.click));
-    if (done === "nooption") throw new Error(say(RUN_WORDS).noOption(pg.path, "fill" in a ? a.fill : "", "fill" in a ? a.value : ""));
+    if (done === "missing") throw new ScriptStep("click" in a ? say(RUN_WORDS).noClick(pg.path, a.click) : say(RUN_WORDS).noFill(pg.path, a.fill));
+    if (done === "disabled" && "click" in a) throw new ScriptStep(say(RUN_WORDS).disabledClick(pg.path, a.click));
+    if (done === "nooption") throw new ScriptStep(say(RUN_WORDS).noOption(pg.path, "fill" in a ? a.fill : "", "fill" in a ? a.value : ""));
     await new Promise((res) => setTimeout(res, 400)); // let the page settle after the action
   }
   // PLA-76 (F-24): a page that answered 200 but shows the framework's error (Next's overlay, «Application error»)
@@ -388,7 +400,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
       await new Promise((res) => setTimeout(res, ACTION_POLL_MS));
       done = await page.evaluate<string>(scrollScript(target, !pg.scroll));
     }
-    if (done === "missing") throw new Error(say(RUN_WORDS).noScroll(pg.path, target));
+    if (done === "missing") throw new ScriptStep(say(RUN_WORDS).noScroll(pg.path, target));
     await new Promise((res) => setTimeout(res, 300));
   }
   const crash = pageError(await page.evaluate<PageText>(PAGE_TEXT_SCRIPT).catch(() => null));
@@ -491,7 +503,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   const runId = randomUUID();
   const stills: CaptureOutcome[] = [];
 
-  const save = async (pg: CapturePage, vp: ViewportName, r: { png: Buffer; url: string } | { error: string; missing?: boolean; url?: string; notFound?: boolean }) => {
+  const save = async (pg: CapturePage, vp: ViewportName, r: { png: Buffer; url: string } | { error: string; missing?: boolean; url?: string; notFound?: boolean; script?: boolean }) => {
     const v = VIEWPORTS[vp];
     const common = {
       projectId: p.id,
@@ -511,7 +523,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
       "png" in r
         ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url })
         : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null, missing: Boolean(r.missing) });
-    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...(row.missing ? { missing: true } : {}), ...("error" in r && r.url ? { wrong: true } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}) });
+    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...(row.missing ? { missing: true } : {}), ...("error" in r && r.url ? { wrong: true } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}) });
   };
   const failAll = async (list: CapturePage[], error: string) => {
     for (const vp of viewports) for (const pg of list) await save(pg, vp, { error });
@@ -587,7 +599,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
           try {
             await save(pg, vp, await shoot(browser.page, base, pg, settings, Boolean(input.allow_missing)));
           } catch (e) {
-            await save(pg, vp, { error: short(e), missing: e instanceof Missing, ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}) });
+            await save(pg, vp, { error: short(e), missing: e instanceof Missing, ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}), ...(e instanceof ScriptStep ? { script: true } : {}) });
           }
         }
       }

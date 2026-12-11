@@ -89,6 +89,13 @@ the same as before comes back to you once (PLA-I101-2: a «Siguiente» disabled 
 pressed left every photo of one module on its empty setup screen, and the owner was asked to approve
 pictures of nothing).
 
+Point each `fill`, `click`, `follow` and `scroll` at something that is surely there: an `#id`, a
+`[name=…]`, a `[data-…]` attribute, or a button's visible text. `input[type=text]` only matches an
+input whose markup says `type="text"`; a plain `<input>` with no type is a text box all the same and
+is missed (PLA-327: a group-setup name field had no `type`, every photo pass stopped on its first
+`fill`, and the step waited hours for an owner who could not accept it). A step that finds nothing
+comes back to you with the step it stopped on.
+
 Every view is photographed as a whole page, so a change low on a long page shows. When the change is
 in one part of the page, name it in `scroll` (a plain CSS selector, such as `#pagos`) instead of a
 `#anchor` in `path` (PLA-I82-4: a block below the first screen read «igual» and the owner accepted

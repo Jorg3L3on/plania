@@ -192,6 +192,8 @@ let failDespues = false;
 // PLA-I87-19: the antes copy fails the same way (every view that exists there).
 let failAntes = false;
 let despuesError = "pidió entrar otra vez";
+// PLA-327: the failing still came from a step of the muestra's own script (CaptureOutcome.script).
+let scriptStep = false;
 // PLA-I82-2: a slow copy. Every picture times out unless the run gives pages a longer wait (the retake).
 let slowCopy: false | "despues" | "both" | "always" = false;
 let belowFold = false;
@@ -215,7 +217,7 @@ const fakeCapture = async (d: typeof db, input: Json) => {
       // A first-screen photo shows the same 30 px on both sides; only a whole-page photo shows the change.
       else if (belowFold) row = await store.recordStill(d, input.project, { ...base, ok: true, png: v.full_page ? png(40, 90, input.side === "despues" ? { x: 10, y: 60, w: 8, h: 6 } : undefined) : png(40, 30), url: null });
       else row = await store.recordStill(d, input.project, { ...base, ok: true, png: png(40, 30, input.side === "despues" && v.key === "apagada" ? { x: 10, y: 5, w: 8, h: 6 } : undefined), url: null });
-      stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, error: row.error ?? undefined, ...(row.missing ? { missing: true } : {}) });
+      stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, error: row.error ?? undefined, ...(row.missing ? { missing: true } : {}), ...(scriptStep && row.status === "error" && !row.missing ? { script: true } : {}) });
     }
   }
   const ok = stills.filter((s) => s.status === "ok").length;
@@ -601,6 +603,32 @@ describe("antes y después", () => {
     assert.equal(probador.antesBlind(sum([err("b", true)]), null, true), false, "only new screens: no evidence");
     assert.equal(probador.antesBlind(null, "No se pudo fotografiar el antes", true), true, "antes capture threw");
     assert.equal(probador.antesBlind(null, "Sin antes: la copia de prueba no arrancó", false), false, "antes never ran");
+  });
+
+  // PLA-327: a fill whose selector matched nothing failed on both copies (the same field is on both pages), so the
+  // pass read as the machine's: never sent back, retaken quietly forever, and the owner held without a way to accept.
+  test("PLA-327: a photo step that finds nothing on both copies is the delivery's: it goes back with the step and a selector hint", async () => {
+    failDespues = true;
+    failAntes = true;
+    scriptStep = true;
+    despuesError = "En /grupo no hay input[type=text]";
+    try {
+      const key = await delivery("Un paso de la muestra no encuentra el campo");
+      const s = await pass(key);
+      assert.equal(s?.state, "fallo");
+      assert.equal(s?.machine, false, "not the machine's");
+      assert.equal(s?.script, true);
+      assert.equal((await taskRow(key)).status, "Ready", "back to its builder");
+      const note = (await raw.query(`select payload from events where task_key = $1 and type = 'note' order by id desc limit 1`, [key])).rows[0]?.payload?.text ?? "";
+      assert.match(note, /no hay input\[type=text\]/);
+      assert.match(note, /selectores estables/);
+      assert.equal(probador.quietRetryDue({ ...s!, state: "lista", at: new Date(Date.now() - 3_600_000).toISOString() } as never, new Date()), false, "never retaken quietly");
+    } finally {
+      failDespues = false;
+      failAntes = false;
+      scriptStep = false;
+      despuesError = "pidió entrar otra vez";
+    }
   });
 
   test("without a muestra nothing happens and nothing is held", async () => {

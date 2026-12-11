@@ -48,6 +48,8 @@ export const PROBADOR_WORDS = defineWords({
     noPicture: (why: string) => `No salió ninguna foto de la entrega: ${why}`,
     someMissing: (n: number, of: number, why: string | undefined) => `${n} de ${of} fotos no salieron (${why})`,
     returned: (error: string) => `Plania no pudo fotografiar la entrega para El Probador: ${error}. Revisa la muestra (rutas, sesión, acciones) o que la app arranque, y vuelve a entregar.`,
+    // PLA-327
+    scriptHint: "Un paso de la muestra no encontró nada en la página: usa selectores estables (#id, [name=…], [data-…]); input[type=text] no encuentra un <input> escrito sin type",
     // PLA-I82-26: the same mistake an approved lesson was learned from.
     againstLesson: (lessons: string[]) => ` Es el mismo error que dejó una lección aprobada por el dueño: ${lessons.map((l) => `«${l}»`).join(" ")}. Síguela antes de entregar otra vez.`,
     olderCommit: (sha: string) => `Las fotos son de un commit anterior (${sha})`,
@@ -81,6 +83,7 @@ export const PROBADOR_WORDS = defineWords({
     noPicture: (why: string) => `No picture of the delivery came out: ${why}`,
     someMissing: (n: number, of: number, why: string | undefined) => `${n} of ${of} pictures did not come out (${why})`,
     returned: (error: string) => `Plania could not photograph the delivery for El Probador: ${error}. Check the preview (paths, session, actions) or that the app starts, and deliver again.`,
+    scriptHint: "A step of the preview found nothing on the page: use stable selectors (#id, [name=…], [data-…]); input[type=text] misses an <input> written with no type",
     againstLesson: (lessons: string[]) => ` It is the same mistake an approved lesson of the owner came from: ${lessons.map((l) => `«${l}»`).join(" ")}. Follow it before you deliver again.`,
     olderCommit: (sha: string) => `The pictures are of an earlier commit (${sha})`,
     unavailable: (what: string) => `Pictures: ${what}`,
@@ -122,6 +125,9 @@ export type ProbadorState = {
   // retries). The first goes back to Taller; a later one lets the step through, marked sin_foto for the module review.
   blanks?: number;
   sin_foto?: boolean;
+  // PLA-327: the pass failed on a step of the delivery's own photo script (a fill, click, follow or scroll that found
+  // nothing). Not the machine's: it went back to the builder, and a retake would fail the same way.
+  script?: boolean;
 };
 
 export type ProbadorDeps = {
@@ -441,9 +447,12 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   const lost = despues.stills.find((x) => x.not_found);
   if (lost) return failed(db, p, t, attempts, say(PROBADOR_WORDS).notFound(lost.error ?? ""), deps, false, lap);
   if (despues.ok === 0) {
-    const why = despues.stills.find((x) => x.error)?.error ?? say(PROBADOR_WORDS).noView;
+    // PLA-327: a view whose own photo script found nothing to act on names that step first; it is the delivery's
+    // mistake even when «antes» failed the same way (the same field is on both pages), so it never reads as the machine.
+    const scripted = despues.stills.find((x) => x.script);
+    const why = scripted?.error ?? despues.stills.find((x) => x.error)?.error ?? say(PROBADOR_WORDS).noView;
     const wrongAll = despues.stills.find((x) => x.wrong);
-    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap, !wrongAll && antesBlind(antes, antesError, sb?.phase === "live"));
+    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap, !wrongAll && !scripted && antesBlind(antes, antesError, sb?.phase === "live"), null, !wrongAll && !!scripted);
   }
   const missing = despues.stills.filter((x) => x.status === "error");
   // PLA-I74-10: a wrong page says so first, and the card cannot be accepted until the delivery is photographed right.
@@ -475,7 +484,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
     }
   }
   await passEvent(db, t, "probador.pass", { ok: true, phases: lap, ...(error ? { partial: error.slice(0, 300) } : {}) });
-  return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null });
+  return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null, ...(missing.some((x) => x.script) ? { script: true } : {}) });
 }
 
 /** PLA-I92-3: the env file a copy's commands see (settings.maquinas.env_file, else the first of ENV_FILES there). */
@@ -557,14 +566,14 @@ export function antesBlind(antes: CaptureSummary | null, antesError: string | nu
 
 // ours (PLA-I87-12): the failure is Plania's or the machine's (its copy did not start, or never answered): the pass is
 // retaken by the sweep and the ticket is never sent back to Taller, which would rebuild a delivery that was fine.
-async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[], ours = false, detail: string | null = null): Promise<ProbadorState> {
+async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[], ours = false, detail: string | null = null, script = false): Promise<ProbadorState> {
   const n = attempts + 1;
   // PLA-308: the copy's last lines and whose failure it was, kept on the event: before, only memory had them and a
   // copy that closed while starting could not be explained afterwards.
   const tail = detail?.trim() ? detail.slice(-4000) : null;
   // PLA-I101-4: machine is always written now (false: the delivery's own), so an unset flag only means a card saved
   // before PLA-308, read from its error by machineFailure.
-  const extra = { ...(tail ? { detail: tail } : {}), machine: ours };
+  const extra = { ...(tail ? { detail: tail } : {}), machine: ours, ...(script ? { script: true } : {}) };
   // PLA-295: every failed pass leaves a [probador] line with its reason and the first line of its detail (a git or
   // copy error), so server.log explains a card without opening it.
   const first = tail?.split("\n").find((l) => l.trim());
@@ -575,9 +584,9 @@ async function failed(db: Db, p: Project, t: Task, attempts: number, error: stri
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}), ...extra });
   }
   const state = await setState(db, t, { state: "fallo", attempts: n, error, commit: null, ...extra });
-  if (!ours && deps.returnToTaller !== false && !(await returnToTaller(db, p, t, error))) {
+  if (!ours && deps.returnToTaller !== false && !(await returnToTaller(db, p, t, script ? `${error}. ${say(PROBADOR_WORDS).scriptHint}` : error))) {
     // PLA-52: it could not go back to Taller: the owner sees the card with the reason, never a hidden delivery.
-    return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}) });
+    return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}), ...(script ? { script: true } : {}) });
   }
   return state;
 }

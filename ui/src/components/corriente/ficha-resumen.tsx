@@ -16,7 +16,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { ApiError, type Decision, type DecisionResult, type IdeaDetail } from "@/lib/api";
-import { ACTS_WORDS } from "@/lib/acts-words";
+import { ACTS_WORDS, decisionRefusalText } from "@/lib/acts-words";
 import { evidenceView, acceptWords } from "@/lib/evidencia";
 import { words } from "@/lib/i18n";
 import { seatName } from "@/lib/corriente";
@@ -55,7 +55,7 @@ function watchAccept(client: QueryClient, slug: string, id: string, snapshot: Sn
       restore();
       const err = m.state.error;
       const aw = words(ACTS_WORDS);
-      toast.error(err instanceof ApiError ? (aw.decisionRefusal[err.code] ?? aw.decisionFailed(err.code)) : aw.sleepy);
+      toast.error(err instanceof ApiError ? decisionRefusalText(err.code, err.detail, aw) : aw.sleepy);
     } else if (m.state.status === "success") {
       stop();
       const action = (m.state.data as DecisionResult | undefined)?.state?.action;

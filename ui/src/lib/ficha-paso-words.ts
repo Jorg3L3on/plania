@@ -33,6 +33,8 @@ export const FICHA_PASO_WORDS = defineWords({
       notYet: "Cuando Taller entregue este paso, aquí verás sus fotos antes y después.",
       taking: "Plania está tomando las fotos de este paso.",
       failed: (e: string) => `No se pudieron tomar las fotos: ${e}`,
+      // PLA-327
+      script: "Taller dejó mal cómo tomar las fotos: un paso no encuentra un campo o un botón de la página. Volver a tomarlas no lo arregla: pídele cambios.",
       noScreen: "Este paso no cambia ninguna pantalla, así que no tiene fotos.",
       verifiedWith: (how: string) => `Plania lo verificó así: ${how}`,
       verifiedTests: "Plania lo verificó con sus pruebas.",
@@ -107,6 +109,7 @@ export const FICHA_PASO_WORDS = defineWords({
       notYet: "When Taller delivers this step, you will see its before and after photos here.",
       taking: "Plania is taking this step's photos.",
       failed: (e: string) => `The photos could not be taken: ${e}`,
+      script: "Taller wrote the photo steps wrong: one step finds no field or button on the page. Taking them again won't fix it: ask for changes.",
       noScreen: "This step changes no screen, so it has no photos.",
       verifiedWith: (how: string) => `Plania checked it this way: ${how}`,
       verifiedTests: "Plania checked it with its tests.",
