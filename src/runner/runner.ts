@@ -17,7 +17,7 @@ import { homedir, hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { resolveClaudeBin } from "../lib/claude-bin.js";
 import { defaultRunLogDir, defaultRunTmpDir } from "../lib/run-dirs.js";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { makeDb, type Db } from "../db/client.js";
 import { bus } from "../events.js";
 import { ActivityTracker, setRunActivity } from "./activity.js";
@@ -140,7 +140,8 @@ import {
 } from "./process.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
-import { StreamReader, parseStream, parseUsageText, totalOf, type PlanWindowReading } from "./stream.js";
+import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
+import { NO_COUNTS, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { cloneModules } from "../lib/clone-modules.js";
@@ -2125,6 +2126,25 @@ const mcpCallsOf = (reader: StreamReader) => {
 export const startRemote = (db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, place: RemotePlace) => start(db, run, ctx, deps, place);
 export const endRunWithoutProcess = endWithoutProcess;
 
+// PLA-I96-1: what a run used itself. A result line with model_usage_since_last_result says it; an older CLI's says only
+// the session's running total, which is cut by what the session's earlier runs already recorded.
+export async function ownModelsOf(db: Db, runId: string, result: RunResult): Promise<ModelTokens[]> {
+  if (result.ownUsage || !result.sessionId || !result.models.length) return result.models;
+  const rows = await db
+    .select({
+      input: sql<string>`coalesce(sum(${agentRuns.inputTokens}), 0)`,
+      output: sql<string>`coalesce(sum(${agentRuns.outputTokens}), 0)`,
+      cacheRead: sql<string>`coalesce(sum(${agentRuns.cacheReadTokens}), 0)`,
+      cacheCreate: sql<string>`coalesce(sum(${agentRuns.cacheCreateTokens}), 0)`,
+    })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.claudeSessionId, result.sessionId), ne(agentRuns.id, runId), inArray(agentRuns.status, ["ok", "fail", "stopped"])))
+    .catch(() => []);
+  const e = rows[0];
+  const earlier = e ? { input: Number(e.input), output: Number(e.output), cacheRead: Number(e.cacheRead), cacheCreate: Number(e.cacheCreate) } : NO_COUNTS;
+  return minusEarlier(result.models, earlier);
+}
+
 export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {}): Promise<void> {
   const { run, agent, project, reader, exit } = input;
   // PLA-I76-1: the run is over; its token stops working before anything else is recorded.
@@ -2155,12 +2175,9 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   const stopped = input.stopReason && input.stopReason !== "timeout" ? input.stopReason : null;
 
   if (result) {
-    for (const m of result.models) {
-      tokens.input += m.input;
-      tokens.output += m.output;
-      tokens.cacheRead += m.cacheRead;
-      tokens.cacheCreate += m.cacheCreate;
-    }
+    // PLA-I96-1: the run's own usage, never the session's running total carried over from earlier runs.
+    result.models = await ownModelsOf(db, run.id, result);
+    tokens = sumTokens(result.models);
     // A result with turns but no modelUsage spent tokens nobody can count: unknown, which blocks.
     // PLA-I2-12: a signed-out Claude spent nothing; its missing usage must not block the next run.
     const signedOut = isSignedOut(result);
@@ -2492,14 +2509,8 @@ export async function sweepOrphans(db: Db, deps: RunnerDeps = {}): Promise<numbe
       }
     }
     const result = parsed?.result ?? null;
-    const tokens = result?.hasModelUsage
-      ? result.models.reduce((a, m) => ({ input: a.input + m.input, output: a.output + m.output, cacheRead: a.cacheRead + m.cacheRead, cacheCreate: a.cacheCreate + m.cacheCreate }), {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheCreate: 0,
-        })
-      : (parsed?.liveTokens ?? { input: 0, output: 0, cacheRead: 0, cacheCreate: 0 });
+    if (result) result.models = await ownModelsOf(db, run.id, result);
+    const tokens = result?.hasModelUsage ? sumTokens(result.models) : (parsed?.liveTokens ?? { ...NO_COUNTS });
     const known = !!result?.hasModelUsage;
     const summary = run.status === "starting" ? "fail: start lost" : known ? "fail: orphaned (result kept)" : "fail: orphaned (usage unknown)";
     // PLA-I46-12: the dead run's packs leave its folder too.

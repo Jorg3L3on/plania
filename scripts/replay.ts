@@ -23,6 +23,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { resolveClaudeBin } from "../src/lib/claude-bin.js";
+import { NO_COUNTS, sumTokens, totalOf, type TokenCounts } from "../src/lib/run-tokens.js";
+import { parseStream } from "../src/runner/stream.js";
 import { denySettings } from "../src/runner/deny.js";
 import { childEnv } from "../src/runner/process.js";
 import { defaultGit, expandHome, type GitFn } from "../src/runner/worktree.js";
@@ -39,7 +41,8 @@ export type TrialResult = {
   claude: { ok: boolean; exit_code: number | null; subtype: string | null; timed_out: boolean };
   verify: VerifyResult[];
   turns: number;
-  tokens: { input: number; output: number; total: number };
+  // PLA-I96-1: every kind of token the trial's run used (src/lib/run-tokens.ts), total included.
+  tokens: TokenCounts & { total: number };
   duration_s: number;
   error: string | null;
 };
@@ -152,26 +155,11 @@ function run(command: string, args: string[] | null, opts: { cwd: string; env: N
   });
 }
 
-// The stream's result line: how the run ended, its turns and its tokens.
-export function readResult(stdout: string): { subtype: string | null; isError: boolean; turns: number; input: number; output: number } {
-  let result: Record<string, unknown> | null = null;
-  for (const line of stdout.split("\n")) {
-    if (!line.includes('"result"')) continue;
-    try {
-      const o = JSON.parse(line) as Record<string, unknown>;
-      if (o.type === "result") result = o;
-    } catch {
-      // a partial or non-JSON line: not the result
-    }
-  }
-  if (!result) return { subtype: null, isError: true, turns: 0, input: 0, output: 0 };
-  let input = 0;
-  let output = 0;
-  for (const u of Object.values((result.modelUsage ?? {}) as Record<string, { inputTokens?: number; outputTokens?: number }>)) {
-    input += Number(u.inputTokens ?? 0);
-    output += Number(u.outputTokens ?? 0);
-  }
-  return { subtype: typeof result.subtype === "string" ? result.subtype : null, isError: result.is_error === true, turns: Number(result.num_turns ?? 0), input, output };
+// The stream's result line: how the run ended, its turns and its own tokens, every kind (PLA-I96-1).
+export function readResult(stdout: string): { subtype: string | null; isError: boolean; turns: number } & TokenCounts {
+  const result = parseStream(stdout).result;
+  if (!result) return { subtype: null, isError: true, turns: 0, ...NO_COUNTS };
+  return { subtype: result.subtype === "unknown" ? null : result.subtype, isError: result.isError, turns: result.numTurns, ...sumTokens(result.models) };
 }
 
 const tail = (text: string): string => text.trim().split("\n").slice(-15).join("\n").slice(-1200);
@@ -188,7 +176,7 @@ async function trial(c: ReplayCase, n: number, options: Required<Pick<ReplayOpti
   const repo = path.resolve(expandHome(c.repo));
   const scratch = mkdtempSync(path.join(tmpRoot, `${c.id}-t${n}-`));
   const worktree = path.join(scratch, "wt");
-  const out: TrialResult = { n, passed: false, claude: { ok: false, exit_code: null, subtype: null, timed_out: false }, verify: [], turns: 0, tokens: { input: 0, output: 0, total: 0 }, duration_s: 0, error: null };
+  const out: TrialResult = { n, passed: false, claude: { ok: false, exit_code: null, subtype: null, timed_out: false }, verify: [], turns: 0, tokens: { ...NO_COUNTS, total: 0 }, duration_s: 0, error: null };
   let added = false;
   try {
     if (!existsSync(repo)) throw new Error(`repo not found: ${c.repo}`);
@@ -207,7 +195,8 @@ async function trial(c: ReplayCase, n: number, options: Required<Pick<ReplayOpti
     const r = readResult(ran.stdout);
     out.claude = { ok: ran.code === 0 && !ran.timedOut && !r.isError, exit_code: ran.code, subtype: r.subtype, timed_out: ran.timedOut };
     out.turns = r.turns;
-    out.tokens = { input: r.input, output: r.output, total: r.input + r.output };
+    const own = { input: r.input, output: r.output, cacheRead: r.cacheRead, cacheCreate: r.cacheCreate };
+    out.tokens = { ...own, total: totalOf(own) };
 
     // The verify list always runs, also after a failed run: what broke is worth reading.
     for (const v of c.verify) {

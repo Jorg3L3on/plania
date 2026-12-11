@@ -51,6 +51,8 @@ type RunSeed = {
   skills?: string[];
   input?: number;
   output?: number;
+  cacheRead?: number;
+  cacheCreate?: number;
   context?: number | null;
 };
 async function run(s: RunSeed): Promise<void> {
@@ -58,9 +60,9 @@ async function run(s: RunSeed): Promise<void> {
   const started = new Date(ended.getTime() - 30 * 60_000);
   const live = s.status === "queued";
   await raw.query(
-    `insert into agent_runs (agent_id, project_id, task_key, role, status, summary, resumed, queued_at, started_at, ended_at, input_tokens, output_tokens,
+    `insert into agent_runs (agent_id, project_id, task_key, role, status, summary, resumed, queued_at, started_at, ended_at, input_tokens, output_tokens, cache_read_tokens, cache_create_tokens,
        requested_model, prompt_version, skills, context_tokens, cwd, worktree_path, log_path, work_key)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, '/secret/cwd', '/secret/worktree', '/secret/log.jsonl', $17)`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $18, $19, $13, $14, $15, $16, '/secret/cwd', '/secret/worktree', '/secret/log.jsonl', $17)`,
     [
       agentId.get(s.agent),
       projectId.get(s.project),
@@ -79,6 +81,8 @@ async function run(s: RunSeed): Promise<void> {
       s.skills ?? [],
       s.context ?? null,
       s.key ?? "general",
+      s.cacheRead ?? 0,
+      s.cacheCreate ?? 0,
     ],
   );
 }
@@ -116,7 +120,7 @@ async function seed(): Promise<void> {
   // outside the period and still counts toward what the ticket cost.
   await ticket("zigzag", "ZIG-1", "Merged", 2);
   await statusEvent("zigzag", "ZIG-1", "In review", "Merged", 2);
-  await run({ agent: "taller-zig", project: "zigzag", key: "ZIG-1", role: "taller", status: "ok", summary: "ok: success, 9 turns", endedDaysAgo: 40, model: "opus", prompt: V1, skills: [TDD], input: 5000, output: 500 });
+  await run({ agent: "taller-zig", project: "zigzag", key: "ZIG-1", role: "taller", status: "ok", summary: "ok: success, 9 turns", endedDaysAgo: 40, model: "opus", prompt: V1, skills: [TDD], input: 5000, output: 500, cacheRead: 3000, cacheCreate: 1000 });
   await run({ agent: "taller-zig", project: "zigzag", key: "ZIG-1", role: "taller", status: "ok", summary: "ok: success, 12 turns", endedDaysAgo: 5, model: "opus", prompt: V1, skills: [TDD], input: 1000, output: 200, context: 50_000 });
   await lane("zigzag", "ZIG-1", 1, "pass", 4.9, 4.8, false, "Todo bien.");
   await run({ agent: "qa-zig", project: "zigzag", key: "ZIG-1", role: "qa", status: "ok", summary: "ok: success, 4 turns", endedDaysAgo: 4.8, model: "sonnet", input: 300, output: 100 });
@@ -213,7 +217,8 @@ test("by model: runs, landed tickets and their cost, QA, send-backs, failures, B
   assert.equal(opus.runs, 5); // skipped and queued never ran; the 40-day-old run is outside the period
   assert.equal(opus.tickets_landed, 1);
   assert.equal(opus.runs_per_ticket, 2); // the old run still counts toward ZIG-1
-  assert.equal(opus.tokens_per_ticket, 6700);
+  // PLA-I96-1: cache reads and writes count (5500 + 4000 cache + 1200).
+  assert.equal(opus.tokens_per_ticket, 10700);
   assert.deepEqual(opus.qa_first, { passed: 1, concluded: 1, rate: 1 });
   assert.deepEqual(opus.sent_back, { count: 0, passed: 1, rate: 0 });
   assert.deepEqual(opus.failures, {

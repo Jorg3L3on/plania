@@ -88,7 +88,7 @@ writeFileSync(process.env.CLAUDE_REPLAY_RECORD, JSON.stringify({
   settings: JSON.parse(readFileSync(after("--settings"), "utf8")), mcp: JSON.parse(readFileSync(after("--mcp-config"), "utf8")),
   rolePrompt: readFileSync(after("--append-system-prompt-file"), "utf8"), env: Object.keys(process.env),
 }));
-console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 7, result: "OK", modelUsage: { m1: { inputTokens: 100, outputTokens: 20 }, m2: { inputTokens: 5, outputTokens: 1 } } }));
+console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 7, result: "OK", modelUsage: { m1: { inputTokens: 100, outputTokens: 20, cacheReadInputTokens: 1000, cacheCreationInputTokens: 400 }, m2: { inputTokens: 5, outputTokens: 1 } } }));
 `,
   );
 });
@@ -159,7 +159,7 @@ test("a run with the fake Claude: worktree at the base commit, verify graded, wo
   assert.deepEqual([red!.id, red!.passed, red!.pass_rate, red!.pass_k], ["red", 0, 0, false]);
   for (const t of [...green!.trials, ...red!.trials]) {
     assert.equal(t.turns, 3);
-    assert.deepEqual(t.tokens, { input: 30, output: 15, total: 45 });
+    assert.deepEqual(t.tokens, { input: 30, output: 15, cacheRead: 0, cacheCreate: 0, total: 45 });
     assert.deepEqual(t.claude, { ok: true, exit_code: 0, subtype: "success", timed_out: false });
     assert.equal(t.error, null);
     assert.ok(t.duration_s > 0);
@@ -192,7 +192,8 @@ test("the run happens in the worktree at base_sha, with the role prompt, the kit
   // The verify command found the file the run made: same folder.
   assert.equal(t.passed, true);
   assert.equal(t.turns, 7);
-  assert.deepEqual(t.tokens, { input: 105, output: 21, total: 126 });
+  // PLA-I96-1: cache reads and writes are the run's tokens too.
+  assert.deepEqual(t.tokens, { input: 105, output: 21, cacheRead: 1000, cacheCreate: 400, total: 1526 });
 
   const rec = JSON.parse(readFileSync(RECORD, "utf8")) as { argv: string[]; cwd: string; a: boolean; b: boolean; settings: { permissions: { deny: string[] } }; mcp: unknown; rolePrompt: string; env: string[] };
   // The base commit: a.txt is there, the ticket's own change is not.
@@ -244,7 +245,7 @@ test("bad options are refused before anything starts", async () => {
   rmSync(path.join(REPO, "tmp"), { recursive: true, force: true });
 });
 
-const trialOf = (passed: boolean, turns: number, tokens: number) => ({ n: 1, passed, claude: { ok: true, exit_code: 0, subtype: "success", timed_out: false }, verify: [], turns, tokens: { input: tokens, output: 0, total: tokens }, duration_s: 1, error: null });
+const trialOf = (passed: boolean, turns: number, tokens: number) => ({ n: 1, passed, claude: { ok: true, exit_code: 0, subtype: "success", timed_out: false }, verify: [], turns, tokens: { input: tokens, output: 0, cacheRead: 0, cacheCreate: 0, total: tokens }, duration_s: 1, error: null });
 const resultOf = (stamp: string, model: string | null, cases: Record<string, ReturnType<typeof trialOf>[]>): ReplayResult =>
   replay.summarize(stamp, new Date("2026-11-17T00:00:00Z"), { trials: 2, role_prompt: null, kit: null, model, max_turns: 60 }, Object.entries(cases).map(([id, trials]) => ({ c: theCase(id, [{ name: "t", command: PASS }]), trials })));
 

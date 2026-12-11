@@ -18,7 +18,8 @@ import { denySettings } from "../runner/deny.js";
 import { lastReading, loadSettings, planGuardSummary, planView, recordReading, type PlanView } from "../runner/limits.js";
 import { childEnv, defaultKill, defaultSpawn, supervise, type ExitInfo, type KillFn, type SpawnFn } from "../runner/process.js";
 import { defaultProbeUsage, liveRuns, releaseReservation, reserveSlot, settleRunner } from "../runner/runner.js";
-import { StreamReader, parseUsageText, totalOf, type ModelTokens } from "../runner/stream.js";
+import { StreamReader, parseUsageText, type ModelTokens } from "../runner/stream.js";
+import { sumTokens, totalOf } from "../lib/run-tokens.js";
 import { worktreeRoot } from "../runner/worktree.js";
 import { storedBriefToken } from "../install-state.js";
 
@@ -352,11 +353,9 @@ export async function spawnPass<T>(db: Db, input: SpawnPassInput<T>, deps: Spawn
       const tally = async (attempt: Attempt, n: number) => {
         const result = attempt.reader.result;
         const used = result?.hasModelUsage ? result.models : [];
+        // PLA-I96-1: one sum for a run's tokens (src/lib/run-tokens.ts).
+        Object.assign(tokens, sumTokens([tokens, ...used, ...(result?.hasModelUsage ? [] : [attempt.reader.liveTokens])]));
         for (const m of used) {
-          tokens.input += m.input;
-          tokens.output += m.output;
-          tokens.cacheRead += m.cacheRead;
-          tokens.cacheCreate += m.cacheCreate;
           models.push(m);
           if (input.usage) {
             await (deps.reportTokens ?? reportTokens)(
@@ -376,13 +375,6 @@ export async function spawnPass<T>(db: Db, input: SpawnPassInput<T>, deps: Spawn
               sysCtx,
             ).catch(() => undefined);
           }
-        }
-        if (!result?.hasModelUsage) {
-          const live = attempt.reader.liveTokens;
-          tokens.input += live.input;
-          tokens.output += live.output;
-          tokens.cacheRead += live.cacheRead;
-          tokens.cacheCreate += live.cacheCreate;
         }
         tokens.total = totalOf(tokens);
         turns += result?.numTurns ?? attempt.reader.liveTurns;

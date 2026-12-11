@@ -40,6 +40,7 @@ import { ToolError } from "../mcp/errors.js";
 import { addSeat, catalog } from "../runner/puestos.js";
 import { machineLoadNow, type MachineLoad } from "../runner/admission.js";
 import { quietHomeSlug } from "./onboarding.js";
+import { runTokensSql } from "../lib/run-tokens.js";
 
 // PLA-I2-10: the light's reasons, the holds and the team errors in the install's language; the Spanish is unchanged.
 // A title arrives clipped; each language puts its own quotes around it.
@@ -383,10 +384,10 @@ function motorView(a: Agent, settings: RunnerSettings, consulta: boolean): Motor
   return effectiveMotor(a, { model: settings.defaultModel, effort: settings.defaultEffort }, consulta);
 }
 
-// PLA-I59-2: each seat's input + output tokens this week in this project, and its share of the project's total.
+// PLA-I59-2: each seat's tokens this week (every kind, PLA-I96-1) in this project, and its share of the project's total.
 async function weekUsedBySeat(db: Db, projectId: string, startsAt: Date): Promise<Map<string, number>> {
   const rows = await db
-    .select({ agentId: agentRuns.agentId, used: sql<string>`coalesce(sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens}), 0)` })
+    .select({ agentId: agentRuns.agentId, used: sql<string>`coalesce(sum(${runTokensSql("agent_runs")}), 0)` })
     .from(agentRuns)
     .where(and(eq(agentRuns.projectId, projectId), sql`${agentRuns.startedAt} >= ${startsAt.toISOString()}`))
     .groupBy(agentRuns.agentId);
