@@ -604,8 +604,9 @@
       "actor.machine": "optional",
       "actor.model": "optional",
       "actor.session_id": "required",
+      "id": "optional",
       "kind": "optional",
-      "locator": "required",
+      "locator": "optional",
       "project": "required",
       "request_id": "optional"
     },

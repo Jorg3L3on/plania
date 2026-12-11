@@ -219,7 +219,7 @@ describe("evidence and the review gate", () => {
     assert.equal(r.result.counts.pass, 12);
     assert.equal(r.result.stale_for_head, false, "the only commit seen on the branch is the head");
     assert.equal((await call("add_result", { ...P, key: "FIL-I1-1", kind: "ci", verdict: "pass", cite: "x", commit: "nope" })).__error, "INVALID_RESULT");
-    assert.equal((await call("add_result", { ...P, key: "FIL-I1-1", kind: "ci", verdict: "pass", cite: "x", attachments: ["file:///x"] })).__error, "INVALID_RESULT");
+    assert.equal((await call("add_result", { ...P, key: "FIL-I1-1", kind: "ci", verdict: "pass", cite: "x", attachments: ["ftp://x"] })).__error, "INVALID_RESULT"); // PLA-I97-3: a local path moves to cite; anything else that is not a link is refused
     // The poller learns a newer head.
     await raw.query("update branches set head_sha = 'bbbbbbb1234' where name = 'jl/google-sso'");
     const t = await call("get_task", { ...P, key: "FIL-I1-1" });

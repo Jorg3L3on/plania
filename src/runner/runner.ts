@@ -47,7 +47,7 @@ import {
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
 import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
@@ -102,6 +102,7 @@ import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
+import { roleTools, withoutDenied } from "./role-tools.js";
 import { SKETCH_SLOTS, capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
 // PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
 import { LOOP_CHANNEL, loopNotified, loopPass, startLoopTimer } from "./loop/act.js";
@@ -1912,14 +1913,17 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // server registers named as disallowed so it is not in the run's context. The server still serves and checks every
   // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
   // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
+  // PLA-I97-8: a role seat gets its role's list from kit/tools.json the same way (no list there: every tool, as before).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  if (fnDef && !trial && !sketch && !consulta) {
+  const listed = trial || sketch || consulta ? null : fnDef ? fnDef.tools : roleTools(role);
+  if (listed) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {
       rmSync(tmp, { recursive: true, force: true });
       return fail("fail: the tool list could not be read");
     }
-    offered = offeredTools(fnDef, all);
+    // PLA-I97-8: a tool the run's own settings deny (its lane's rules) is not pre-approved; it goes to disallowed.
+    offered = offeredTools({ tools: withoutDenied(listed, [...DENY_RULES, ...laneRules]) }, all);
   }
   // PLA-I82-34: a Haiku build or a large step gets more turns.
   const maxTurns = turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) });
@@ -1982,7 +1986,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
   const runEnvValue = sketch
     ? childEnv(env, memoryEnv, [])
-    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname()), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });

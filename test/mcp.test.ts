@@ -732,7 +732,8 @@ describe("v2 A6: idempotency and limits", () => {
     const text = ((await client.callTool({
       name: "create_task", arguments: { ...P, key: "ZIG-I-02", title: "t", blocked_by: Array(51).fill("K"), actor: A },
     })) as Json).content[0].text;
-    assert.deepEqual(JSON.parse(text), { error: "TOO_LARGE", status: 400, field: "blocked_by", max: 50 });
+    // PLA-I97-2: it also says what was sent and the fix.
+    assert.deepEqual(JSON.parse(text), { error: "TOO_LARGE", status: 400, field: "blocked_by", max: 50, sent: 51, fix: "send 50 items or fewer" });
   });
 
   test("get_next with an unknown initiative is INITIATIVE_NOT_FOUND", async () => {

@@ -17,12 +17,15 @@ const LIVE = ["starting", "running"] as const;
 export const runTokenName = (runId: string): string => `${RUN_TOKEN_PREFIX}${runId}`;
 export const runIdOfTokenName = (name: string): string | null => (name.startsWith(RUN_TOKEN_PREFIX) ? name.slice(RUN_TOKEN_PREFIX.length) || null : null);
 
-/** A fresh token for one run. The secret is returned once and kept nowhere but the run's environment. */
-export async function issueRunToken(db: Q, runId: string): Promise<string> {
+/** A fresh token for one run. The secret is returned once and kept nowhere but the run's environment.
+ * PLA-I97-3: machine is the host the run runs on, so the token fills actor.machine: register_footprint and
+ * release_footprint refused 21 run calls in a month because a run token had none. */
+export async function issueRunToken(db: Q, runId: string, machine?: string | null): Promise<string> {
   const secret = `${TOKEN_PREFIX}${randomBytes(30).toString("base64url")}`;
   await db.insert(agentTokens).values({
     name: runTokenName(runId),
     agent: RUN_TOKEN_AGENT,
+    machine: machine?.trim() || null,
     scopes: RUN_SCOPES,
     tokenHash: hashToken(secret),
     prefix: secret.slice(0, TOKEN_PREFIX.length + 6),
