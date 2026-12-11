@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import type { NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
 import { loadavg } from "node:os";
 import { PgTransaction, type PgDatabase } from "drizzle-orm/pg-core";
@@ -19,7 +19,13 @@ export type Q = PgDatabase<NodePgQueryResultHKT, typeof schema>;
 // An app-repo code ticket still needs a scan pass before Merged.
 // noNudge (PLA-I85-1): the first write of a two-write step (src/runner/failed.ts, the screen's Seguir) does not nudge the
 // loop, so no pass acts on its middle state; the second write nudges.
-export type Ctx = { actor: Actor; human?: boolean; system?: boolean; requestId?: string; tool?: string; verbose?: boolean; tokenId?: string; runSession?: string; noNudge?: boolean };
+// clock (PLA-I98-8): the time leases are measured against. Unset (production) it is the server's own: Postgres now() in
+// SQL, new Date() in code, exactly as before. A test sets it to move time forward and watch leases expire.
+export type Ctx = { actor: Actor; human?: boolean; system?: boolean; requestId?: string; tool?: string; verbose?: boolean; tokenId?: string; runSession?: string; noNudge?: boolean; clock?: () => Date };
+
+// PLA-I98-8: "now" for lease expiry. With no clock: Postgres now() in SQL and new Date() in code (the behaviour before).
+export const leaseNow = (ctx: Pick<Ctx, "clock">): Date => ctx.clock?.() ?? new Date();
+export const leaseNowSql = (at: Date | undefined): SQL => (at ? sql`${at.toISOString()}::timestamptz` : sql`now()`);
 
 const REQUEST_TTL = "30 days";
 // arbitrary constant: the one advisory lock every writeTx takes. PLA-I83-5: exported, so goals and the shadow loop take
@@ -83,7 +89,9 @@ export async function writeTx<T>(
       if (seen && seen.tool !== ctx.tool) throw new ToolError("REQUEST_ID_REUSED", { tool: seen.tool });
       if (seen) return ((seen.response as { __void?: boolean })?.__void ? undefined : seen.response) as T;
     }
-    for (const key of await reapExpiredLeases(tx, project.id)) {
+    // PLA-I98-8: the caller's clock, read once, is the time leases expire against in this write (Postgres now() without one).
+    const leaseAt = ctx.clock?.();
+    for (const key of await reapExpiredLeases(tx, project.id, leaseAt)) {
       touched("claim.expired", key);
       emitted.add("claim.expired");
     }
@@ -93,7 +101,7 @@ export async function writeTx<T>(
       // PLA-I83-6 (fork PLA-I3-5): fencing. A session that lost its lease on this ticket to another session is
       // refused (CLAIM_FENCED); the throw rolls back the whole write.
       if (task && actor === ctx.actor && !ctx.human && !ctx.system && !fenced.has(task.id)) {
-        await assertFence(tx, task.id, ctx.actor.session_id);
+        await assertFence(tx, task.id, ctx.actor.session_id, leaseAt);
         fenced.add(task.id);
       }
       touched(type, task?.key ?? null);
@@ -158,10 +166,10 @@ export async function writeTx<T>(
 // claims written by code without fencing carry no number and do not bump it, so both are read (a mixed history still
 // fences). A session that holds its live claim writes exactly as before; so does any session that never claimed the
 // ticket, or that let it go itself.
-export async function assertFence(tx: Q, taskId: string, sessionId: string | undefined): Promise<void> {
+export async function assertFence(tx: Q, taskId: string, sessionId: string | undefined, at?: Date): Promise<void> {
   if (!sessionId) return;
   const [t] = await tx
-    .select({ owner: tasks.owner, leaseUntil: tasks.leaseUntil, fence: tasks.fence, live: sql<boolean>`${tasks.leaseUntil} > now()` })
+    .select({ owner: tasks.owner, leaseUntil: tasks.leaseUntil, fence: tasks.fence, live: sql<boolean>`${tasks.leaseUntil} > ${leaseNowSql(at)}` })
     .from(tasks)
     .where(eq(tasks.id, taskId));
   if (!t || !t.owner || !t.leaseUntil || !t.live) return;
@@ -290,11 +298,12 @@ export const resetWriteLockStats = (): void => {
 // when nobody writes. The workspace stays, so whoever claims next knows where the code is.
 // PLA-16, PLA-I85-1: a runner run's ticket that falls back to Ready wakes its role again through the loop: writeTx
 // nudges it with claim.expired.
-export async function reapExpiredLeases(tx: Q, projectId: string): Promise<string[]> {
+// PLA-I98-8: at is the time leases expire against; without it Postgres now(), as before.
+export async function reapExpiredLeases(tx: Q, projectId: string, at?: Date): Promise<string[]> {
   const expired = await tx.execute<{ id: string; key: string; owner: Actor; from: string; to: string; lease_until: Date }>(sql`
     with expired as (
       select id, owner, status, lease_until from tasks
-      where project_id = ${projectId} and lease_until < now()
+      where project_id = ${projectId} and lease_until < ${leaseNowSql(at)}
       for update
     )
     update tasks t set

@@ -49,7 +49,7 @@ import { addAlias, assignKey } from "./keys.js";
 import { GATED_STATUSES, SEVERITIES, TERMINAL, WORK_TYPES, actionForMove, assertTransition } from "./lifecycle.js";
 import { markHeadlineStale } from "./project.js";
 import { requireAgentId, agentRefOf } from "./team.js";
-import { SYSTEM_ACTOR, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { SYSTEM_ACTOR, iso, leaseNow, leaseNowSql, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { withdrawQuestionsOfClosedTask } from "./questions.js";
 import { dropIdeasOfDropped } from "./idea-cascade.js";
 import { orderSteps, ordersOfStep } from "./order-steps.js";
@@ -132,7 +132,7 @@ const NO_LEASE = { owner: null, claimedAt: null, leaseUntil: null } as const;
 
 // While another session holds a live lease, only its owner (or the owner on screen) changes the task.
 async function checkOwner(tx: Q, t: Task, ctx: Ctx): Promise<void> {
-  const owner = await heldBy(tx, t);
+  const owner = await heldBy(tx, t, leaseNow(ctx));
   if (owner && owner.session_id !== ctx.actor.session_id && !ctx.human) {
     throw new ToolError("NOT_OWNER", { owner, lease_until: iso(t.leaseUntil) });
   }
@@ -885,9 +885,10 @@ export async function handoff(
   const p = await findProject(db, input.project);
   return writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
-    const owner = await heldBy(tx, t);
+    const now = leaseNow(ctx); // PLA-I98-8
+    const owner = await heldBy(tx, t, now);
     if (owner && owner.session_id !== ctx.actor.session_id && !ctx.human) throw new ToolError("NOT_OWNER", { owner, lease_until: iso(t.leaseUntil) });
-    const until = new Date(Date.now() + HANDOFF_HOLD_MIN * 60_000);
+    const until = new Date(now.getTime() + HANDOFF_HOLD_MIN * 60_000);
     // What the ticket still has running, so whoever takes it over knows before starting a second server.
     const footprint = await liveTaskFootprint(tx, t.id);
     const record = { to: input.to.trim() || "open", note: input.note.trim(), ...(input.head_sha ? { head_sha: input.head_sha } : {}), from: ctx.actor, at: new Date().toISOString(), until: until.toISOString(), footprint };
@@ -978,7 +979,8 @@ function ttlMinutes(ttl: number | undefined): number {
   return m;
 }
 
-const leaseEnd = (minutes: number) => sql`now() + make_interval(mins => ${minutes})`;
+// PLA-I98-8: at is the caller's clock (Ctx.clock); without one, Postgres now() as before.
+const leaseEnd = (minutes: number, at: Date | undefined) => sql`${leaseNowSql(at)} + make_interval(mins => ${minutes})`;
 
 export type ClaimInput = {
   project: string;
@@ -998,8 +1000,11 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
   const minutes = ttlMinutes(input.ttl_minutes);
   const t = await requireTask(tx, p.id, input.key);
   if (t.kind !== "ticket") throw new ToolError("NOT_CLAIMABLE", { reason: t.kind === "idea" ? "ideas are not claimed" : "initiatives are not claimed" });
+  // PLA-I98-8: lease times against the caller's clock; with none, the server's (Postgres now(), new Date()) as before.
+  const at = ctx.clock?.();
+  const now = at ?? new Date();
   // PLA-198: a lease an ended run left is free to claim (heldBy).
-  const owner = await heldBy(tx, t);
+  const owner = await heldBy(tx, t, now);
   const mine = owner?.session_id === ctx.actor.session_id;
   const held = () => new ToolError("CLAIM_HELD", { owner, lease_until: iso(t.leaseUntil), workspace: t.workspace });
   let workspace = input.workspace ? { machine: ctx.actor.machine, ...input.workspace } : undefined;
@@ -1030,7 +1035,7 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     // Heartbeat, or a repeated claim: extend the lease without bumping the version.
     const [u] = await tx
       .update(tasks)
-      .set({ leaseUntil: leaseEnd(minutes), lastSeenAt: sql`now()`, expiringWarnedAt: null, ...(workspace ? { workspace } : {}) })
+      .set({ leaseUntil: leaseEnd(minutes, at), lastSeenAt: sql`now()`, expiringWarnedAt: null, ...(workspace ? { workspace } : {}) })
       .where(eq(tasks.id, t.id))
       .returning();
     if (workspace) await emit("claim.workspace", u!, { workspace });
@@ -1040,7 +1045,7 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
   if (action === "heartbeat") throw new ToolError("LEASE_EXPIRED", { hint: "claim again" });
   if (!CLAIMABLE_FROM.includes(t.status)) throw new ToolError("NOT_CLAIMABLE", { status: t.status });
   // A handoff holds the ticket for its receiver for a while; the receiver gets the note back.
-  const hold = t.handoff && new Date(t.handoff.until) > new Date() ? t.handoff : null;
+  const hold = t.handoff && new Date(t.handoff.until) > now ? t.handoff : null;
   if (hold && hold.to !== "open" && hold.to !== ctx.actor.session_id && !ctx.human) {
     throw new ToolError("HANDOFF_HELD", { to: hold.to, until: hold.until, note: hold.note });
   }
@@ -1057,7 +1062,7 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     const live = await tx
       .select({ key: tasks.key, areas: tasks.areas, owner: tasks.owner })
       .from(tasks)
-      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > now()`, sql`${tasks.id} <> ${t.id}`));
+      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > ${leaseNowSql(at)}`, sql`${tasks.id} <> ${t.id}`));
     for (const other of live) {
       const overlap = other.areas.filter((a) => t.areas.some((b) => areasOverlap(a, b)));
       if (overlap.length) warnings.push(`${other.key} (${other.owner?.agent ?? "?"}) also works on ${overlap.join(", ")}`);
@@ -1070,7 +1075,7 @@ export async function claimInTx(tx: Q, emit: Emit, p: Project, input: ClaimInput
     {
       owner: ctx.actor,
       claimedAt: sql`now()`,
-      leaseUntil: leaseEnd(minutes),
+      leaseUntil: leaseEnd(minutes, at),
       lastSeenAt: sql`now()`,
       status: "In progress",
       blockedNote: null,
@@ -1113,10 +1118,11 @@ export async function heartbeatAll(db: Db, input: ClaimInput, ctx: Ctx) {
   const p = await findProject(db, input.project);
   const minutes = ttlMinutes(input.ttl_minutes);
   return writeTx(db, p, ctx, async (tx) => {
+    const at = ctx.clock?.(); // PLA-I98-8
     const rows = await tx
       .update(tasks)
-      .set({ leaseUntil: leaseEnd(minutes), lastSeenAt: sql`now()`, expiringWarnedAt: null })
-      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > now()`, sql`${tasks.owner}->>'session_id' = ${ctx.actor.session_id}`))
+      .set({ leaseUntil: leaseEnd(minutes, at), lastSeenAt: sql`now()`, expiringWarnedAt: null })
+      .where(and(eq(tasks.projectId, p.id), sql`${tasks.leaseUntil} > ${leaseNowSql(at)}`, sql`${tasks.owner}->>'session_id' = ${ctx.actor.session_id}`))
       .returning({ key: tasks.key, leaseUntil: tasks.leaseUntil });
     return { extended: rows.map((r) => r.key).sort(), lease_until: rows[0] ? iso(rows[0].leaseUntil) : null, changed: rows.length ? ["claim"] : [] };
   });
