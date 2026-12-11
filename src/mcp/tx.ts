@@ -151,6 +151,21 @@ export async function writeTx<T>(
   return result;
 }
 
+// PLA-I98-6: one event written on its own, outside any other write (a refused finish's record, a screen mark, a job's
+// marker). It used to be a bare insert, so live screens and the loop never heard it until some other write came by.
+// It goes through writeTx: the write lock, the bus once it commits, the loop's nudge. ctx is a fresh one (no request id,
+// so nothing replays); pass system or human so a fenced session's record is still kept.
+export async function recordEvent(
+  db: Db,
+  project: Pick<Project, "id" | "slug">,
+  ctx: Ctx,
+  type: string,
+  task: { id: string; key: string } | null,
+  payload: Record<string, unknown> = {},
+): Promise<void> {
+  await writeTx(db, project, ctx, (_tx, emit) => emit(type, task, payload));
+}
+
 // PLA-I83-6 (fork PLA-I3-5): fencing. Every claim that gives a ticket to a holder bumps tasks.fence and records the
 // value in its claim.acquired event. A write by a session that held the ticket, never gave it up itself (no release,
 // no handoff, no status move of its own since), and lost it to another session that now holds a live lease, is
