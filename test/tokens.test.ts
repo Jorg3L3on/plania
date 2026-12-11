@@ -88,21 +88,29 @@ describe("using", () => {
     assert.equal((await rpc("pla_nope", { jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 401);
   });
 
-  test("the token fills the actor, refuses a different one, and lands on every event", async () => {
+  test("the token fills the actor, replaces a different one with a warning, and lands on every event", async () => {
     const filled = await callTool(secrets["mac-claude"]!, "set_task", { project: "filmia", key: "FIL-01", note: "hi", actor: { session_id: "s1" } });
     assert.equal(filled.key, "FIL-01");
     const { rows } = await raw.query("select actor, token_id from events where type = 'note' order by id desc limit 1");
     assert.deepEqual(rows[0].actor, { session_id: "s1", agent: "Claude Code", machine: "MacBook-Air" });
     assert.equal(rows[0].token_id, ids["mac-claude"]);
 
+    // PLA-I97-1: a different agent or machine is replaced by the token's, never refused, and the result says so.
     const mismatch = await callTool(secrets["mac-claude"]!, "set_task", { project: "filmia", key: "FIL-01", note: "x", actor: { agent: "Codex", session_id: "s1" } });
-    assert.equal(mismatch.__error, "ACTOR_MISMATCH");
-    assert.equal(mismatch.__status, 403);
-    assert.equal(mismatch.expected, "Claude Code");
+    assert.equal(mismatch.__error, undefined, JSON.stringify(mismatch));
+    assert.equal(mismatch.key, "FIL-01");
+    assert.deepEqual(mismatch.warnings, [{ code: "ACTOR_FILLED", field: "agent", sent: "Codex", used: "Claude Code", fix_hint: "leave actor.agent and actor.machine out: this token fills them" }]);
+    const asToken = await raw.query("select actor from events where type = 'note' order by id desc limit 1");
+    assert.equal(asToken.rows[0].actor.agent, "Claude Code");
     const machine = await callTool(secrets["mac-claude"]!, "set_task", { project: "filmia", key: "FIL-01", note: "x", actor: { session_id: "s1", machine: "other" } });
-    assert.equal(machine.__error, "ACTOR_MISMATCH");
+    assert.equal(machine.__error, undefined);
+    assert.equal(machine.warnings[0].field, "machine");
+    assert.equal(machine.warnings[0].used, "MacBook-Air");
+    const machineRow = await raw.query("select actor from events where type = 'note' order by id desc limit 1");
+    assert.equal(machineRow.rows[0].actor.machine, "MacBook-Air");
     const same = await callTool(secrets["mac-claude"]!, "set_task", { project: "filmia", key: "FIL-01", note: "x", actor: { agent: "Claude Code", session_id: "s1", machine: "MacBook-Air" } });
     assert.equal(same.changed[0], "note");
+    assert.equal(same.warnings, undefined);
     // A token without a machine takes the caller's; the static token fills nothing and needs agent.
     const noMachine = await callTool(secrets["cloud-codex"]!, "set_task", { project: "filmia", key: "FIL-01", note: "x", actor: { session_id: "s2" } });
     assert.equal(noMachine.key, "FIL-01");
@@ -110,6 +118,9 @@ describe("using", () => {
     assert.equal(required.__error, "ACTOR_REQUIRED");
     const legacy = await callTool(TEST_BEARER, "set_task", { project: "filmia", key: "FIL-01", note: "x", actor: { agent: "t", session_id: "s3" } });
     assert.equal(legacy.key, "FIL-01");
+    assert.equal(legacy.warnings, undefined); // PLA-I97-1: a token with no agent bound keeps today's rule
+    const { rows: legacyRow } = await raw.query("select actor from events where type = 'note' order by id desc limit 1");
+    assert.equal(legacyRow[0].actor.agent, "t");
     const { rows: last } = await raw.query("select token_id from events order by id desc limit 1");
     assert.equal(last[0].token_id, null);
   });

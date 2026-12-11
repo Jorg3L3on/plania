@@ -91,7 +91,8 @@ export const ERRORS = {
   SEAT_PROPOSAL_NOT_PO: [403, "propose_seat: only the project's product owner proposes a seat; runs never create, change or retire seats"],
   CONNECTION_REQUEST_NO_SEAT: [403, "request_connection: only a run of a seat on that project asks for a connection, for itself; runs never connect, accept or turn on a tool"],
   CONNECTION_TOOL_NEVER: [403, "that tool is never allowed on a connection (merging, shipping, deleting what the agent did not make)"],
-  ACTOR_MISMATCH: [403, "actor.agent or actor.machine disagrees with the agent token's (detail: expected)"],
+  // PLA-I97-1: kept for the contract; the token's agent and machine now replace the caller's (warning ACTOR_FILLED).
+  ACTOR_MISMATCH: [403, "no longer returned: an agent token's agent and machine replace the caller's, with warning ACTOR_FILLED"],
   HUMAN_ONLY: [403, "Won't do or reopening a closed task: the owner's call, on screen with a reason, or by an agent with a reason and delegated_by_owner {message_id, quote}. Also a human_only question: only the screen can answer it, by a click; bots are refused. answer_delegated is a different tool and only actor agent plania-bot may call it"],
   THREAD_FORBIDDEN: [403, "thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member only its own project's (detail: thread, agent)"],
   // PLA-I66-5: logo marks from Artist (src/brand/marks.ts).

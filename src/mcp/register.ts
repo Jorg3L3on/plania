@@ -141,9 +141,9 @@ const blockedBy = z
 
 const actor = z
   .object({
-    agent: z.string().min(1).max(60).optional().describe("Your client, e.g. Claude Code, Codex, Cursor. Filled from your agent token when it has one"),
+    agent: z.string().min(1).max(60).optional().describe("Your client, e.g. Claude Code, Codex, Cursor. Filled from your agent token when it has one; a different value is replaced (warning ACTOR_FILLED)"),
     session_id: z.string().min(1).max(120).describe("Stable id of this session. It owns your claims; reuse it on every call"),
-    machine: z.string().max(120).optional().describe("Host name of the machine you run on. Filled from your agent token when it has one"),
+    machine: z.string().max(120).optional().describe("Host name of the machine you run on. Filled from your agent token when it has one; a different value is replaced (warning ACTOR_FILLED)"),
     model: z.string().max(120).optional(),
   })
   .describe("Who is writing. Required on every write; recorded in the event log");
@@ -161,18 +161,48 @@ const verbose = z
 
 type WriteInput = { actor: z.infer<typeof actor>; request_id?: string; verbose?: boolean } & Record<string, unknown>;
 
+// PLA-I97-1: what the token replaced in the caller's actor, as warnings on the result. No caller can claim another
+// identity: the token's agent and machine are the ones recorded.
+export function actorWarnings(input: unknown, identity: Identity | undefined): { code: string; field: string; sent: string; used: string; fix_hint: string }[] {
+  const sent = (input as { actor?: { agent?: unknown; machine?: unknown } } | null)?.actor;
+  if (!identity || !sent) return [];
+  const out = [];
+  const fix_hint = "leave actor.agent and actor.machine out: this token fills them";
+  if (typeof sent.agent === "string" && sent.agent !== identity.agent) out.push({ code: ACTOR_FILLED, field: "agent", sent: sent.agent, used: identity.agent, fix_hint });
+  if (typeof sent.machine === "string" && identity.machine && sent.machine !== identity.machine) {
+    out.push({ code: ACTOR_FILLED, field: "machine", sent: sent.machine, used: identity.machine, fix_hint });
+  }
+  return out;
+}
+export const ACTOR_FILLED = "ACTOR_FILLED";
+
+// Adds warnings to a successful JSON tool result (an object; anything else is left alone).
+function withWarnings(result: CallToolResult, extra: unknown[]): CallToolResult {
+  if (!extra.length || result.isError) return result;
+  const first = result.content?.[0];
+  if (!first || first.type !== "text") return result;
+  let body: unknown;
+  try {
+    body = JSON.parse(first.text);
+  } catch {
+    return result;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return result;
+  const b = body as { warnings?: unknown };
+  const warnings = [...(Array.isArray(b.warnings) ? b.warnings : []), ...extra];
+  return { ...result, content: [{ ...first, text: JSON.stringify({ ...b, warnings }) }, ...result.content.slice(1)] };
+}
+
 // Every write: size limits, the actor ("owner" is reserved for the screen; an agent token fills
-// agent and machine and refuses values that disagree) and the idempotency key.
+// agent and machine, replacing what the caller sent) and the idempotency key.
 function writeCtx(tool: string, input: WriteInput, identity: Identity | undefined): Ctx {
   checkSizes(input);
   // PLA-I76-5: no secret in an agent's words (set_env has its own check, SECRET_LIKE_VALUE).
   if (tool !== "set_env") refuseSecretText(input);
   let { agent, machine } = input.actor;
   if (identity) {
-    if (agent !== undefined && agent !== identity.agent) throw new ToolError("ACTOR_MISMATCH", { field: "agent", expected: identity.agent });
-    if (machine !== undefined && identity.machine && machine !== identity.machine) {
-      throw new ToolError("ACTOR_MISMATCH", { field: "machine", expected: identity.machine });
-    }
+    // PLA-I97-1: the token says who is calling. A different agent or machine from the caller is replaced, not
+    // refused (one run in four lost its first call to ACTOR_MISMATCH); actorWarnings tells the caller.
     agent = identity.agent;
     machine = identity.machine ?? machine;
   }
@@ -352,16 +382,17 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   {
     const register = server.registerTool.bind(server);
     server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (input: unknown, extra: unknown) => unknown) =>
-      register(name, config as never, (config.annotations?.readOnlyHint || name === "set_env"
+      register(name, config as never, (config.annotations?.readOnlyHint
         ? cb
         : async (input: unknown, extra: unknown) => {
             try {
-              // PLA-298: the app keys Llaves holds count too, not only Plania's own.
-              refuseSecretText(input, await appSecrets(db));
+              // PLA-298: the app keys Llaves holds count too, not only Plania's own. set_env has its own check.
+              if (name !== "set_env") refuseSecretText(input, await appSecrets(db));
             } catch (e) {
               return fail(e);
             }
-            return cb(input, extra);
+            // PLA-I97-1: say what the token replaced in the actor.
+            return withWarnings((await cb(input, extra)) as CallToolResult, actorWarnings(input, identity));
           }) as never)) as typeof server.registerTool;
   }
 
