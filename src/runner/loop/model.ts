@@ -78,6 +78,9 @@ export type LTask = {
   // PLA-I99-7: the seat whose runs ended holding this step without moving it, and how many did in a row since the step
   // last changed (src/runner/held-turns.ts). Null or unset: none.
   noProgress?: { agentId: string; turns: number } | null;
+  // PLA-I99-10 (ADR 0022): the key of the initiative whose one branch and folder this step works in; unset or null, the
+  // step's own folder.
+  workspace?: string | null;
   // In review: the newest red CI and the newest review on its PR.
   ciRedAt: number | null;
   reviewAt: number | null;
@@ -592,13 +595,16 @@ export type LoopViolation = { rule: "one_writer" | "one_run_per_slot" | "open_st
 // lost wake and the next pass a step may be nobody's for a moment: that gap is what the loop exists to close).
 export function checkInvariants(state: LoopState, landings: readonly Landing[] = [], opts: { turns?: boolean } = {}): LoopViolation[] {
   const out: LoopViolation[] = [];
-  // At most one writer per workspace: one live work run per ticket's worktree (and per agent's scratch folder).
+  // At most one writer per workspace: one live work run per ticket's worktree (and per agent's scratch folder). PLA-I99-10:
+  // the steps of an initiative on one branch share one worktree, the initiative's.
+  const folderOf = new Map(state.tasks.filter((t) => t.workspace).map((t) => [`${t.projectId}|${t.key}`, t.workspace!]));
   const writers = new Map<string, number>();
   const slots = new Map<string, number>();
   for (const r of state.runs) {
     if ((ACTIVE_RUN as readonly string[]).includes(r.status)) slots.set(slotOf(r.agentId, r.projectId, r.workKey), (slots.get(slotOf(r.agentId, r.projectId, r.workKey)) ?? 0) + 1);
     if (!(LIVE_RUN as readonly string[]).includes(r.status) || r.lane !== "work") continue;
-    const ws = r.taskKey ? `${r.projectId}|task:${r.taskKey}` : `${r.projectId}|scratch:${r.agentId}`;
+    const ini = r.taskKey ? folderOf.get(`${r.projectId}|${r.taskKey}`) : undefined;
+    const ws = ini ? `${r.projectId}|initiative:${ini}` : r.taskKey ? `${r.projectId}|task:${r.taskKey}` : `${r.projectId}|scratch:${r.agentId}`;
     writers.set(ws, (writers.get(ws) ?? 0) + 1);
   }
   for (const [ws, n] of writers) if (n > 1) out.push({ rule: "one_writer", detail: `${ws}: ${n} live runs` });

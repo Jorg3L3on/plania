@@ -72,3 +72,14 @@ test("PLA-I99-7: without the count of no-progress turns the same fault wakes a s
   if (HISTORIES >= 100) assert.ok(third > 0, "no seat was ever woken a third time");
   // With the count, never (the histories above): a third run in a row that ends holding its step is a violation.
 });
+
+test("PLA-I99-10: two steps of one initiative on one branch never write at once; the check has teeth when admission locks each step's own folder", () => {
+  let clash = 0;
+  for (const seed of seeds) {
+    // With the initiative's folder and branch as the lock keys (production's placeOf), the histories above hold one_writer.
+    const r = runHistory(seed, { stepLocks: true });
+    clash += r.violations.filter((v) => v.rule === "one_writer").length;
+    assert.deepEqual(r.violations.filter((v) => v.rule !== "one_writer"), [], `seed ${seed}`);
+  }
+  if (HISTORIES >= 100) assert.ok(clash > 0, "two steps of one initiative never ran at once even with per-step locks");
+});

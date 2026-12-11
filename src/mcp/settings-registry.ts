@@ -197,7 +197,7 @@ export const SETTINGS = {
     tier: "advanced",
     get defecto() { return say(SETTING_WORDS).defecto.velocidad!; },
     control: "ajustes.avanzado",
-    default: "apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on",
+    default: "apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on, una_rama off",
     get frase() { return say(SETTING_WORDS).frase.velocidad; },
     reason: "PLA-I73: measured on guided test 3, most of a module's time was waiting between steps.",
     owner_only: "It decides when work is accepted without the owner and how much runs at once.",
