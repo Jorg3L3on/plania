@@ -45,7 +45,7 @@ export function normalizeLocator(kind: FootprintKind, raw: string): string {
       // one port in it is the server.
       const found = new Set([...s.matchAll(/(?:(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])?:|\b(?:port|puerto|-p|--port)[\s=:]*)(\d{2,5})\b/gi)].map((x) => x[1]!));
       if (found.size === 1) return `port:${port([...found][0]!)}`;
-      throw bad("locator", "a server is port:3069 (or 3069, :3069): its port alone", { kind, fix: found.size > 1 ? `several ports in «${s}»: register one footprint per port` : `no port in «${s}»: pass the port it listens on` });
+      throw bad("locator", "a server is port:3069 (or 3069, :3069): its port alone", { kind, fix: found.size > 1 ? `several ports in ${JSON.stringify(s)}: register one footprint per port` : `no port in ${JSON.stringify(s)}: pass the port it listens on` });
     }
     case "db_server": {
       const m = /^(?:(postgres|postgresql|redis|mysql|mariadb|mongodb):)?:?(\d{1,5})$/i.exec(s);

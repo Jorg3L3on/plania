@@ -98,6 +98,7 @@ describe("using", () => {
     // PLA-I97-1: a different agent or machine is replaced by the token's, never refused, and the result says so.
     const mismatch = await callTool(secrets["mac-claude"]!, "set_task", { project: "filmia", key: "FIL-01", note: "x", actor: { agent: "Codex", session_id: "s1" } });
     assert.equal(mismatch.__error, undefined, JSON.stringify(mismatch));
+    assert.notEqual(mismatch.__error, "ACTOR_MISMATCH", "retired: the code stays in the catalog, never returned");
     assert.equal(mismatch.key, "FIL-01");
     assert.deepEqual(mismatch.warnings, [{ code: "ACTOR_FILLED", field: "agent", sent: "Codex", used: "Claude Code", fix_hint: "leave actor.agent and actor.machine out: this token fills them" }]);
     const asToken = await raw.query("select actor from events where type = 'note' order by id desc limit 1");

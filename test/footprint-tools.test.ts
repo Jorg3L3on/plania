@@ -312,7 +312,7 @@ describe("the shapes runs send (PLA-I97-3)", () => {
     assert.equal(two.__error, "INVALID_FOOTPRINT");
     assert.match(two.fix, /several ports/);
     const none = await call("register_footprint", { ...P, kind: "server", locator: "next dev", purpose: "p", teardown: "t" });
-    assert.match(none.fix, /no port in «next dev»/);
+    assert.match(none.fix, /no port in "next dev"/);
     const ok = await call("register_footprint", { ...P, kind: "server", locator: "next dev :3112", purpose: "dev server", teardown: "kill $(lsof -ti tcp:3112)", task_key: "ZIG-I1-1" });
     assert.equal(ok.footprint.locator, "port:3112", JSON.stringify(ok));
     const stored = await rows("port:3112");
