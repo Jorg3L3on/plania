@@ -10,7 +10,7 @@ import { checkoutEnv, shellExec, type Exec } from "../captures/run.js";
 import { desc, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { pullRequests, type Project, type Task } from "../db/schema.js";
-import { verifyListOf, type ReadFile } from "./build-step.js";
+import { verifyListOf, verifyScopeOf, type ReadFile } from "./build-step.js";
 import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { ENV_FILES, parseEnv } from "../maquinas/env.js";
 
@@ -233,10 +233,11 @@ export type VerifyPlan = { run: true; cwd: string; items: VerifyItem[] } | { run
 // Whether finish runs the checks for this ticket, and where. It does when the ticket is code-like, the project has a
 // verify list and has not turned this off, the caller holds the ticket, and its workspace is a folder on this machine.
 // PLA-I74-9: the list includes the host's production build, read from the workspace (src/runner/build-step.ts).
-export function verifyPlan(p: Pick<Project, "settings">, t: Pick<Task, "kind" | "workType" | "workspace" | "owner">, sessionId: string, exists: (path: string) => boolean = existsSync, read?: ReadFile): VerifyPlan {
+// PLA-I99-2: a step of an initiative runs the entries marked step (its close runs the rest); a standalone ticket runs all.
+export function verifyPlan(p: Pick<Project, "settings">, t: Pick<Task, "kind" | "workType" | "workspace" | "owner"> & { parentId?: string | null }, sessionId: string, exists: (path: string) => boolean = existsSync, read?: ReadFile): VerifyPlan {
   const qa = p.settings?.qa;
   const ws0 = t.workspace?.worktree_path && exists(t.workspace.worktree_path) ? t.workspace.worktree_path : null;
-  const items = verifyListOf(p, ws0, read);
+  const items = verifyListOf(p, ws0, read, verifyScopeOf(t));
   if (t.kind !== "ticket" || !VERIFY_WORK.has(t.workType ?? "code") || items.length === 0 || qa?.verify_on_finish === false) return { run: false };
   if (!t.owner || t.owner.session_id !== sessionId) return { run: false };
   const ws = t.workspace;

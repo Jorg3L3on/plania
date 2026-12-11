@@ -76,7 +76,7 @@ import { oneLine, queueRetro } from "./retro.js";
 import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
-import { verifyListOf } from "./build-step.js";
+import { verifyListOf, verifyScopeOf } from "./build-step.js";
 import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, sameFailures, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
@@ -643,7 +643,7 @@ export async function redeliveredSince(db: Db, taskId: string, since: Date): Pro
 // 34 lanes that passed were checks only, and 16 of them only repeated what finish had recorded on the same commit, after
 // making a working copy, installing and waiting their turn. False: finish does not cover this commit; the lane runs.
 async function reuseWithoutLane(db: Db, p: Project, t: Task, head: string, env: NodeJS.ProcessEnv): Promise<boolean> {
-  const reuse = await finishVerifyAt(db, t.id, head, verifyListOf(p, repoPathOf(p.slug, p.settings, env)));
+  const reuse = await finishVerifyAt(db, t.id, head, verifyListOf(p, repoPathOf(p.slug, p.settings, env), undefined, verifyScopeOf(t)));
   if (!reuse) return false;
   const [seen] = await db
     .select({ id: events.id })
@@ -815,8 +815,9 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   // server), and a failed step gets the same one more try when the machine was overloaded or the commit's CI is green.
   // In a real run QA failed a delivery on one unrelated test that timed out under load, with CI green on that commit.
   const ciGreen = await ciGreenAtHead(db, t, head).catch(() => false);
-  // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
-  const list = verifyListOf(p, cwd);
+  // PLA-I74-9: the owner's list plus the host's production build, read from this checkout. PLA-I99-2: a step of an
+  // initiative runs its step entries; the close runs the rest.
+  const list = verifyListOf(p, cwd, undefined, verifyScopeOf(t));
   // PLA-I92-12: finish already ran this whole list on this commit and it passed: the checks are not run a third time.
   const reuse = await finishVerifyAt(db, t.id, head, list);
   if (reuse) {

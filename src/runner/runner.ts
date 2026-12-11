@@ -1837,7 +1837,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const kitDir = path.join(tmp, "kit");
   const kit = inWorktree ? [] : writeKitPlugin(kitDir, carried);
   // AUDIT-1: the builder is told the checks its delivery will meet.
-  const verify = role === "taller" && ctx.task ? (project.settings?.qa?.verify ?? []).map((v) => ({ name: v.name, command: v.command })) : [];
+  // PLA-I99-2: a step of an initiative names the entries finish runs for it; the close runs the ones marked close.
+  const isStep = role === "taller" && ctx.taskRow?.id ? !!(await db.select({ parentId: tasks.parentId }).from(tasks).where(eq(tasks.id, ctx.taskRow.id)).limit(1))[0]?.parentId : false;
+  const verify = role === "taller" && ctx.task ? (project.settings?.qa?.verify ?? []).filter((v) => !isStep || v.when !== "close").map((v) => ({ name: v.name, command: v.command })) : [];
 
   // PLA-I67-4: the seat's references, copied into this run's temp folder and recorded as carried. Not for a question
   // (Preguntar) or a QA review, which judge on their own.

@@ -18,7 +18,8 @@ export type Ajustes = {
   version: number;
   code: AjustesCodigo;
   release: { from: string; into: string; env: string; mode: "command" | "merge"; prod_migrations?: "deploy" | "owner" | "none" | null } | null;
-  verify: { name: string; command: string }[];
+  // PLA-I99-2: an older server sends no when: every entry runs on every step.
+  verify: { name: string; command: string; when?: "step" | "close" }[];
   // PLA-I74-9: the host's production build QA runs by default (src/runner/build-step.ts); an older server sends none.
   build?: { command: string | null; source: "vercel.json" | "vercel-build" | "build" | null; on: boolean; in_list: boolean; off_reason: string | null };
   preview_url: string | null;
@@ -130,6 +131,13 @@ export const comandos = (text: string): string[] =>
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
+
+export type Cuando = "step" | "close";
+/** PLA-I99-2: when each command of the list runs, from what was saved; a new line runs on every step. */
+export const cuandoInicial = (verify: Ajustes["verify"]): Record<string, Cuando> =>
+  Object.fromEntries(verify.filter((v) => v.when === "close").map((v) => [v.command, "close" as const]));
+/** The commands of the list as typed that run at the initiative's close (what the save sends as close). */
+export const alCerrar = (cmds: string[], cuando: Record<string, Cuando>): string[] => cmds.filter((c) => cuando[c] === "close");
 
 /** Why the list cannot be saved as it is, or null. */
 export function comandosAviso(cmds: string[], language: Language = getLanguage()): string | null {
