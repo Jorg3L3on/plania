@@ -103,13 +103,19 @@ export function mapOf(d: Pick<IdeaDetail, "assumptions">): MapPoint[] {
   const sizes = new Map<string, number>();
   for (const a of all) sizes.set(cellOf(a), (sizes.get(cellOf(a)) ?? 0) + 1);
   const seen = new Map<string, number>();
+  // A row (one importance) with points in more than one evidence column: the labels run toward each other, so each
+  // column sits a little higher or lower and no label covers another point (found in the browser pass, PLA-I102-6).
+  const cols = new Map<string, Set<string>>();
+  for (const a of all) cols.set(a.importance ?? "none", (cols.get(a.importance ?? "none") ?? new Set()).add(a.evidence ?? "none"));
+  const ROW_NUDGE: Record<"high" | "low" | "none", number> = { high: -0.09, none: 0, low: 0.09 };
   return all.map((a) => {
     const cell = cellOf(a);
     const i = seen.get(cell) ?? 0;
     seen.set(cell, i + 1);
     const n = sizes.get(cell)!;
     const step = Math.min(0.11, 0.4 / n);
-    const y = Math.max(0.07, Math.min(0.93, AXIS[a.importance ?? "none"] + (i - (n - 1) / 2) * step));
+    const nudge = (cols.get(a.importance ?? "none")?.size ?? 0) > 1 ? ROW_NUDGE[a.evidence ?? "none"] : 0;
+    const y = Math.max(0.07, Math.min(0.93, AXIS[a.importance ?? "none"] + nudge + (i - (n - 1) / 2) * step));
     const x = Math.max(0.06, Math.min(0.94, AXIS[a.evidence ?? "none"] + (n > 1 ? (i % 2 ? 0.04 : -0.04) : 0)));
     return { id: a.id, x, y, label: shortLabel(a.question), hot: a.importance === "high" && a.evidence === "low", left: x > 0.55, a };
   });

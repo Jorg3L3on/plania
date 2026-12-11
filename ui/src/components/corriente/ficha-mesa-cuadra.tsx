@@ -79,7 +79,7 @@ export const Supuestos = ({ props }: { props: FichaPageProps }) => {
   const decision = a.n !== null ? d.decisions?.find((x) => x.n === a.n) : undefined;
   const now = currentAnswer(a);
   const can = open(d);
-  const busy = acts.busy === `pedido-${d.key}:decision` || acts.busy === `pedido-${d.key}:note`;
+  const busy = acts.busy === `pedido-${d.key}:decision` || acts.busy === `pedido-${d.key}:investigar`;
   const marks = t.marks(a.importance ? t.importance[a.importance]! : t.importanceNone, a.evidence ? t.evidence[a.evidence]! : t.evidenceNone);
   const pick = (id: string) => {
     setSel(id);
