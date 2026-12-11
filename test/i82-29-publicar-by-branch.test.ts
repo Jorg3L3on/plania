@@ -46,5 +46,6 @@ test("PLA-I82-29: the plan, the decision, the ship result and Camino's read carr
   const sheet = read("ui/src/components/corriente/hojas.tsx");
   // PLA-I92-8: the by-branch sentence now comes from deploySentence (which uses the same words).
   assert.match(sheet, /deploySentence\(r\)/);
-  assert.match(sheet, /done\.prod_migrations && !done\.by_branch/);
+  // PLA-330: «no deploy» is by branch with no host on Despliegue (noDeploy), not by_branch alone.
+  assert.match(sheet, /done\.prod_migrations && !noDeploy\(/);
 });

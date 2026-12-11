@@ -95,7 +95,8 @@ test("PLA-I92-8: a project with a production host gets «se despliega en …»; 
   assert.doesNotMatch(host!.text, /no se despliega/);
   const branch = lib.deploySentence({ into: "main", by_branch: true }, "es");
   assert.deepEqual(branch, { kind: "branch", text: "Este proyecto no se despliega: publicar pone los cambios en main y ahí queda publicado." });
-  assert.equal(lib.deploySentence({ into: "main", by_branch: true, deploy_host: { provider: "vercel" } }, "es")?.kind, "branch", "by branch (the owner's choice) wins");
+  // PLA-330: release_on «branch» says what Released means; a host Plania reads still deploys production.
+  assert.equal(lib.deploySentence({ into: "main", by_branch: true, deploy_host: { provider: "vercel" } }, "es")?.kind, "host", "a readable host deploys, whatever counts as published");
   assert.equal(lib.deploySentence({ into: "main" }, "es"), null, "nothing known: nothing said, never «no se despliega»");
   assert.match(lib.deploySentence({ into: "main", deploy_host: { provider: "netlify" } }, "en")!.text, /^It deploys on Netlify/);
 });

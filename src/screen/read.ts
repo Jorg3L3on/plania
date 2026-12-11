@@ -24,6 +24,7 @@ import { lastTurnPass } from "../jobs/turns.js";
 import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import { roundView } from "../sketches/round.js";
 import { whatHappensView } from "../sketches/what-happens.js";
+import { migrationEntries } from "../mcp/release-ship.js";
 import { CLOSED } from "../state/status.js";
 import { type CardFacts, type UndoFacts } from "../../ui/src/lib/pantalla.js";
 import type { FixedKindWord } from "../../ui/src/lib/pantalla-words.js";
@@ -116,7 +117,9 @@ export async function screenRead(db: Db, now = new Date()) {
     const p = byId.get(e.project_id);
     if (!p) continue;
     const pl = (e.payload ?? {}) as { migrations?: unknown; migration_files?: unknown };
-    const n = (Array.isArray(pl.migrations) ? pl.migrations.length : 0) + (Array.isArray(pl.migration_files) ? pl.migration_files.length : 0);
+    // PLA-331: a migration is counted once, not as its tag and again as its file.
+    const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    const n = migrationEntries(strs(pl.migrations), strs(pl.migration_files)).length;
     cards.push({ kind: "deshacer", id: `u-${e.id}`, project: p.slug, project_title: p.title, at: new Date(e.created_at).toISOString(), undo: await undoFacts(db, p, n) });
   }
 

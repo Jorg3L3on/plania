@@ -12,6 +12,7 @@ import type { Cambios } from "./camino-store";
 import { lostRequired, requiredIn } from "@/lib/camino-ci";
 import { requiredNames } from "./camino-pruebas";
 import { baseBranch } from "@/lib/camino";
+import { refreshAfter } from "@/lib/refresco";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
@@ -120,6 +121,8 @@ const Review = ({ r, cambios, onClose }: { r: CaminoRead; cambios: Cambios; onCl
       setOutcome(m);
       setSummary(out.stopped ? w.stopped(out.applied, whyStopped(out.stopped.error ?? "", out.stopped.detail)) : w.done(out.applied));
       client.setQueryData(caminoKey(r.slug), out.read);
+      // PLA-329: what Publicar, Te toca and the Panel read follows the change at once, not on the live stream's word.
+      if (out.applied > 0) void refreshAfter(client, "despliegue", r.slug);
     },
     onError: (e) => {
       const stale = e instanceof ApiError && e.code === "STALE_VERSION";
