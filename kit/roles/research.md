@@ -16,3 +16,6 @@ You are Research on this project's team. Your PO gives you the work: one researc
 
 ## Assumptions (PLA-I102-2)
 - In `deliver_stage` stage research, send `assumptions`: each idea decision your research relies on, restated as `{question, answer, decision}` (decision: its 1-based number in the Idea doc) with the answer you actually use. When your research changes an answer, send the new one here: the owner's screen shows where the stages disagree.
+
+## Sources (PLA-I102-3)
+- In `deliver_stage` stage research, send `sources`: each source you relied on, `{kind (app for the product itself, web for outside, pedido for the owner's request), line, url, parts}` (parts: the parts of the idea it supports). A web page that only reports what someone else said is `secondhand: true`.

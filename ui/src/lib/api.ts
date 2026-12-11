@@ -487,6 +487,9 @@ export const api = {
   // PLA-I102-2: he settles an assumption the stages answer differently («No cuadra»).
   ideaCuadra: (slug: string, key: string, input: { id: string; answer: string }) =>
     request<{ key: string; id: string; answer: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/cuadra`, input),
+  // PLA-I102-3: he adds a source to the idea («+ Agregar una fuente»).
+  ideaFuente: (slug: string, key: string, input: { line: string; url?: string }) =>
+    request<{ key: string; line: string; url: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/fuente`, input),
   pedirArreglo: (slug: string, key: string) => request<{ key: string; existing: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/initiatives/${encodeURIComponent(key)}/arreglo`),
   // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
   ideaMarcos: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/marcos`),

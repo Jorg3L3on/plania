@@ -11,6 +11,7 @@ import { refreshAfter } from "@/lib/refresco";
 import { words } from "@/lib/i18n";
 import { ACTS_WORDS } from "@/lib/acts-words";
 import { FICHA_CUADRA_WORDS } from "@/lib/ficha-cuadra-words"; // PLA-I102-2
+import { FICHA_FUENTES_WORDS } from "@/lib/ficha-fuentes-words"; // PLA-I102-3
 
 // PLA-I2-10: the words live in @/lib/acts-words; these exports stay for the files that import them (the language is
 // fixed for the page's life, so reading them once at load is the same as reading them at use).
@@ -187,6 +188,16 @@ export function useCorrienteActs() {
           void client.invalidateQueries({ queryKey: ["idea", slug, key] });
         },
         () => words(FICHA_CUADRA_WORDS).sent,
+      ),
+    // PLA-I102-3: «+ Agregar una fuente»: the next Research or Artist run reads it.
+    fuente: (slug: string, key: string, input: { line: string; url?: string }) =>
+      run(
+        `pedido-${key}:fuente`,
+        async () => {
+          await api.ideaFuente(slug, key, input);
+          void client.invalidateQueries({ queryKey: ["idea", slug, key] });
+        },
+        () => words(FICHA_FUENTES_WORDS).added,
       ),
     notePedido: (slug: string, key: string, text: string, files: File[]) =>
       run(`pedido-${key}:note`, async () => {
