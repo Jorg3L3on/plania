@@ -12,7 +12,8 @@ import { useTestEnv } from "./helpers.js";
 useTestEnv();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const env = { PLANIA_KIT_DIR: path.join(ROOT, "kit") } as NodeJS.ProcessEnv;
-const { roleTools, roleToolLists } = await import("../src/runner/role-tools.js");
+const { roleTools, roleToolLists, withoutDenied } = await import("../src/runner/role-tools.js");
+const { QA_DENY_RULES, DENY_RULES } = await import("../src/runner/deny.js");
 const { offeredTools, planiaToolNames } = await import("../src/runner/functions.js");
 const { RUNNER_ROLES } = await import("../src/runner/limits.js");
 const { protocolText } = await import("../src/mcp/protocol.js");
@@ -29,7 +30,12 @@ const CALLED: Record<string, string[]> = {
   qa: ["get_task"],
 };
 // Never a run's: the owner's own tools and the ones that set what runs where.
-const NEVER = ["answer", "answer_delegated", "set_project", "set_env", "set_agent", "create_company_project", "set_goal", "retire_decision", "assign", "record_routine_run"];
+// Named in a skill only to explain another tool, not called by that role: handoff says what finish takes, and the
+// Asistente, which carries handoff, works no ticket of its own.
+const MENTIONED: Record<string, string[]> = { "asistente:handoff": ["finish"] };
+// A run token carries read and write, never ops: these it cannot call (reserve_sequence is allowed with write).
+const OPS_ONLY = ["lease_resource", "release_resource", "consume", "set_metric"];
+const NEVER = ["answer", "answer_delegated", "set_project", "set_env", "set_agent", "create_company_project", "set_goal", "retire_decision", "record_routine_run"];
 
 // A tool name in a prompt: one with an underscore, or a one-word tool written as code (`finish`), so the verb
 // «propose» in a sentence is not read as the tool.
@@ -61,6 +67,33 @@ describe("kit/tools.json (PLA-I97-8)", () => {
       assert.ok(protocolText().includes(t), t);
       for (const role of RUNNER_ROLES) assert.ok(base[role]!.includes(t), `${role}: ${t}`);
     }
+  });
+
+  test("each role keeps the tools its default skills call (kit/kits.json)", () => {
+    const kits = JSON.parse(readFileSync(path.join(ROOT, "kit", "kits.json"), "utf8")) as Record<string, string[]>;
+    for (const role of RUNNER_ROLES) {
+      const list = new Set(roleTools(role, env)!);
+      for (const slug of kits[role] ?? []) {
+        const text = readFileSync(path.join(ROOT, "kit", "skills", slug, "SKILL.md"), "utf8");
+        for (const t of named(text)) {
+          if (NEVER.includes(t) || OPS_ONLY.includes(t) || MENTIONED[`${role}:${slug}`]?.includes(t)) continue;
+          assert.ok(list.has(t), `${role}: its skill ${slug} calls ${t}`);
+        }
+      }
+    }
+  });
+
+  test("deliberate is the product owner's alone: the server refuses it to every other run", () => {
+    for (const role of RUNNER_ROLES) assert.equal(roleTools(role, env)!.includes("deliberate"), role === "product-owner", role);
+  });
+
+  test("a tool the run's settings deny is never pre-approved (the QA lane)", () => {
+    const qa = withoutDenied(roleTools("qa", env)!, [...DENY_RULES, ...QA_DENY_RULES]);
+    for (const t of ["start", "claim", "finish", "set_task", "thread_post", "open_pr"]) assert.ok(!qa.includes(t), t);
+    assert.ok(qa.includes("get_task") && qa.includes("add_result"));
+    const { allowed, disallowed } = offeredTools({ tools: qa }, all);
+    assert.ok(disallowed.includes("mcp__plania__finish") && !allowed.includes("mcp__plania__finish"));
+    assert.deepEqual(withoutDenied(["start", "finish"], []), ["start", "finish"]);
   });
 
   test("a role's run is offered its list and every other tool is named disallowed", () => {

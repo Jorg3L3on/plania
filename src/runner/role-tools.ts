@@ -40,3 +40,10 @@ export function roleToolLists(env: NodeJS.ProcessEnv = process.env): Partial<Rec
 }
 
 export const roleTools = (role: RunnerRole, env: NodeJS.ProcessEnv = process.env): string[] | null => roleToolLists(env)[role] ?? null;
+
+/** The list without the Plania tools the run's settings deny (`mcp__plania__<tool>` rules, e.g. the QA lane's start,
+ *  finish and thread_post), so a run is never pre-approved a tool its own settings refuse; those go to disallowed. */
+export function withoutDenied(list: readonly string[], denyRules: readonly string[]): string[] {
+  const denied = new Set(denyRules.map((r) => /^mcp__plania__([a-z_]+)$/.exec(r)?.[1]).filter((t): t is string => !!t));
+  return list.filter((t) => !denied.has(t));
+}
