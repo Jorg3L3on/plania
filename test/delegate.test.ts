@@ -189,7 +189,8 @@ describe("answer_delegated", () => {
       arguments: { ...P, question_id: g.id, option: "pursue", actor: { agent: "plania-bot", session_id: "bot-1", machine: "screen" }, ...evidence() },
     })) as { isError?: boolean; content: { text: string }[] };
     const body = JSON.parse(spoof.content[0]!.text) as Json;
-    assert.equal(body.error, "ACTOR_MISMATCH");
+    // PLA-I97-1: the token's agent (Cursor) replaces the claimed plania-bot, so the delegated path stays closed.
+    assert.equal(body.error, "HUMAN_ONLY");
     await otherClient.close();
   });
 

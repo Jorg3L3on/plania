@@ -45,6 +45,8 @@ export const PROBADOR_ALL = defineWords({
     missing: (error: string) => `Faltan fotos: ${error}`,
     // PLA-308
     machine: "Fue la máquina, no el cambio. Plania vuelve a intentarlo sola cuando la máquina esté tranquila.",
+    // PLA-327
+    script: "Taller dejó mal cómo tomar las fotos: un paso no encuentra un campo o un botón de la página. Volver a tomarlas no lo arregla: pídele cambios.",
     testCopy: "copia de prueba",
     ifAccepted: "Pasa a tu copia de prueba; lo publicado no cambia. A producción solo llega cuando tú lances. Se puede deshacer.",
     ifNot: (waiting: string) => `Si no: ${waiting} espera a esta.`,
@@ -83,6 +85,7 @@ export const PROBADOR_ALL = defineWords({
     noDetail: "no detail",
     missing: (error: string) => `Pictures missing: ${error}`,
     machine: "It was the machine, not the change. Plania tries again on its own once the machine is quiet.",
+    script: "Taller wrote the photo steps wrong: one step finds no field or button on the page. Taking them again won't fix it: ask for changes.",
     testCopy: "test copy",
     ifAccepted: "It goes to your test copy; what is published does not change. It reaches production only when you release. It can be undone.",
     ifNot: (waiting: string) => `If not: ${waiting} waits for this one.`,
@@ -148,11 +151,12 @@ export function photoTrouble(r: ProbadorRead | null | undefined, language: Langu
 
 /** PLA-308: under the missing-photos line, whether the machine failed (said in the owner's words) and the copy's last
  * lines for Ver detalle. Nothing while the pass works or when nothing failed. */
-export function photoFailNote(r: Pick<ProbadorRead, "state"> | null | undefined, language: Language = getLanguage()): { machine: string | null; detail: string | null } {
+export function photoFailNote(r: Pick<ProbadorRead, "state"> | null | undefined, language: Language = getLanguage()): { machine: string | null; detail: string | null; script: string | null } {
   const s = r?.state;
-  if (!s || s.state === "tomando" || (!s.error && s.state !== "fallo")) return { machine: null, detail: null };
+  if (!s || s.state === "tomando" || (!s.error && s.state !== "fallo")) return { machine: null, detail: null, script: null };
   const w = words(PROBADOR_ALL, language);
-  return { machine: s.machine ? w.machine : null, detail: s.detail?.trim() || null };
+  // PLA-327: a broken photo step is the delivery's: it says so, and a retake (which would fail the same way) is not offered.
+  return { machine: s.machine ? w.machine : null, detail: s.detail?.trim() || null, script: s.script && !s.machine ? w.script : null };
 }
 
 /** PLA-70 and PLA-I82-30: every view came back the same, so the sample shows nothing of the change. Not when photos

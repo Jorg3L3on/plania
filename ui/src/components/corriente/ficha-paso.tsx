@@ -25,6 +25,7 @@ import { planWaits } from "@/lib/etapas";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { PALANCA } from "@/lib/corriente-parts-words";
 import { useProbadorRead } from "./reads";
+import { photoFailNote } from "@/lib/probador";
 import { GastoCard } from "./gasto";
 import type { FichaPageProps } from "./ficha-page";
 import { hideBroken } from "./ficha-page";
@@ -78,6 +79,10 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
   // The decision with its state, open or just answered (withActed), so the page never says «sin entrega» right after.
   const turno = turnoOf(v.key, acts.decisions.withActed(decisions));
   const dl = turno?.d ?? null;
+  // PLA-327: a step held by a broken photo step leads with «Pedir cambios» (a retake fails the same way). The read is
+  // the photos' own, already cached by the page.
+  const photos = useProbadorRead(p.slug, dl ? v.key : null);
+  const scriptHold = !!dl?.hold && !!photoFailNote(photos.data).script;
   const accept = dl?.actions.find((a): a is "fusionar" | "aceptar" => a === "fusionar" || a === "aceptar");
   const asked = waitingOn(v.key, decisions).some((x) => !isDelivery(x));
   const busy = !!dl && acts.decisions.busy?.id === dl.id;
@@ -151,7 +156,7 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
       )}
       <div className="fs-acts" data-paso-turno={dl ? "entrega" : "sin-entrega"}>
         {accept && dl ? (
-          <button type="button" className="fs-b amber" disabled={busy || !!dl.hold} title={dl.hold ?? acceptWords(dl).aria} aria-label={acceptWords(dl).aria} onClick={() => acts.decisions.decide(dl, { action: accept }, "aceptar")} data-control="paso-aceptar" data-action={accept}>
+          <button type="button" className={dl.hold ? "fs-b" : "fs-b amber"} disabled={busy || !!dl.hold} title={dl.hold ?? acceptWords(dl).aria} aria-label={acceptWords(dl).aria} onClick={() => acts.decisions.decide(dl, { action: accept }, "aceptar")} data-control="paso-aceptar" data-action={accept}>
             <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
               <path d="M2.5 7.5 5.5 10.5 11.5 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -162,7 +167,7 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
           !dl && !asked && <span className="fs-muted">{w.sinEntrega}</span>
         )}
         {dl?.actions.includes("cambios") && (
-          <button type="button" className="fs-b" aria-expanded={open === "cambios"} disabled={busy} onClick={() => setOpen(open === "cambios" ? null : "cambios")} data-control="paso-cambios">
+          <button type="button" className={scriptHold ? "fs-b amber" : "fs-b"} aria-expanded={open === "cambios"} disabled={busy} onClick={() => setOpen(open === "cambios" ? null : "cambios")} data-control="paso-cambios">
             {w.cambios}
           </button>
         )}

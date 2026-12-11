@@ -39,7 +39,8 @@ import { setCheck } from "./checks.js";
 import { attachDoc, getDoc } from "./docs.js";
 import { MAX_FRAMES, attachFrames } from "../pedidos/frames.js";
 import { REVIEW_EVIDENCE, RESULT_KINDS, VERDICTS, addResult, validateEvidence } from "./evidence.js";
-import { checkSizes } from "./limits.js";
+import { SCHEMA_SIZED, checkSizes } from "./limits.js";
+import { runSession } from "../runner/run-session.js";
 import type { Ctx } from "./tx.js";
 import { ENV_CONDITIONS, projectMetricsOf, setMetricInTx } from "./blockers.js";
 import { projectBranches } from "./branches.js";
@@ -75,7 +76,7 @@ import { registerStageTools } from "./stage-docs.js";
 // PLA-I102-5: post_finding, a running idea stage's findings as it goes.
 import { registerFindingTools } from "./findings.js";
 import { finish, start } from "./agent-surface.js";
-import { muestraSchema } from "../captures/muestra.js";
+import { MUESTRA_LIM, muestraSchema } from "../captures/muestra.js";
 import { afterFinish, warmOn } from "../captures/entrega.js";
 import { projectReleases } from "./releases.js";
 import { runnerOfProject } from "../api/company-runner.js";
@@ -141,9 +142,9 @@ const blockedBy = z
 
 const actor = z
   .object({
-    agent: z.string().min(1).max(60).optional().describe("Your client, e.g. Claude Code, Codex, Cursor. Filled from your agent token when it has one"),
+    agent: z.string().min(1).max(60).optional().describe("Your client, e.g. Claude Code, Codex, Cursor. Filled from your agent token when it has one; a different value is replaced (warning ACTOR_FILLED)"),
     session_id: z.string().min(1).max(120).describe("Stable id of this session. It owns your claims; reuse it on every call"),
-    machine: z.string().max(120).optional().describe("Host name of the machine you run on. Filled from your agent token when it has one"),
+    machine: z.string().max(120).optional().describe("Host name of the machine you run on. Filled from your agent token when it has one; a different value is replaced (warning ACTOR_FILLED)"),
     model: z.string().max(120).optional(),
   })
   .describe("Who is writing. Required on every write; recorded in the event log");
@@ -161,18 +162,48 @@ const verbose = z
 
 type WriteInput = { actor: z.infer<typeof actor>; request_id?: string; verbose?: boolean } & Record<string, unknown>;
 
+// PLA-I97-1: what the token replaced in the caller's actor, as warnings on the result. No caller can claim another
+// identity: the token's agent and machine are the ones recorded.
+export function actorWarnings(input: unknown, identity: Identity | undefined): { code: string; field: string; sent: string; used: string; fix_hint: string }[] {
+  const sent = (input as { actor?: { agent?: unknown; machine?: unknown } } | null)?.actor;
+  if (!identity || !sent) return [];
+  const out = [];
+  const fix_hint = "leave actor.agent and actor.machine out: this token fills them";
+  if (typeof sent.agent === "string" && sent.agent !== identity.agent) out.push({ code: ACTOR_FILLED, field: "agent", sent: sent.agent, used: identity.agent, fix_hint });
+  if (typeof sent.machine === "string" && identity.machine && sent.machine !== identity.machine) {
+    out.push({ code: ACTOR_FILLED, field: "machine", sent: sent.machine, used: identity.machine, fix_hint });
+  }
+  return out;
+}
+export const ACTOR_FILLED = "ACTOR_FILLED";
+
+// Adds warnings to a successful JSON tool result (an object; anything else is left alone).
+function withWarnings(result: CallToolResult, extra: unknown[]): CallToolResult {
+  if (!extra.length || result.isError) return result;
+  const first = result.content?.[0];
+  if (!first || first.type !== "text") return result;
+  let body: unknown;
+  try {
+    body = JSON.parse(first.text);
+  } catch {
+    return result;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return result;
+  const b = body as { warnings?: unknown };
+  const warnings = [...(Array.isArray(b.warnings) ? b.warnings : []), ...extra];
+  return { ...result, content: [{ ...first, text: JSON.stringify({ ...b, warnings }) }, ...result.content.slice(1)] };
+}
+
 // Every write: size limits, the actor ("owner" is reserved for the screen; an agent token fills
-// agent and machine and refuses values that disagree) and the idempotency key.
+// agent and machine, replacing what the caller sent) and the idempotency key.
 function writeCtx(tool: string, input: WriteInput, identity: Identity | undefined): Ctx {
-  checkSizes(input);
+  checkSizes(input, SCHEMA_SIZED[tool]);
   // PLA-I76-5: no secret in an agent's words (set_env has its own check, SECRET_LIKE_VALUE).
   if (tool !== "set_env") refuseSecretText(input);
   let { agent, machine } = input.actor;
   if (identity) {
-    if (agent !== undefined && agent !== identity.agent) throw new ToolError("ACTOR_MISMATCH", { field: "agent", expected: identity.agent });
-    if (machine !== undefined && identity.machine && machine !== identity.machine) {
-      throw new ToolError("ACTOR_MISMATCH", { field: "machine", expected: identity.machine });
-    }
+    // PLA-I97-1: the token says who is calling. A different agent or machine from the caller is replaced, not
+    // refused (one run in four lost its first call to ACTOR_MISMATCH); actorWarnings tells the caller.
     agent = identity.agent;
     machine = identity.machine ?? machine;
   }
@@ -289,7 +320,7 @@ const addResultFields = {
   exit_code: z.number().int().optional(),
   counts: z.object({ pass: z.number().int().optional(), fail: z.number().int().optional(), skip: z.number().int().optional() }).optional(),
   duration_s: z.number().int().optional(),
-  attachments: z.array(z.string()).optional().describe("Links to screenshots, logs or traces (Plania stores no files)"),
+  attachments: z.array(z.string()).optional().describe("Links (https://...) to screenshots, logs or traces (Plania stores no files); a local path is moved into cite with warning ATTACHMENT_LOCAL"),
   viewport: z.string().optional().describe("UI checks: e.g. 375x812"),
   device: z.string().optional(),
   metrics: z.record(z.string(), z.number()).optional().describe("Values this run measured, for metric_gte blockers, e.g. {pickevent_nights: 31}"),
@@ -334,7 +365,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   const scopes = opts.readOnly ? ["read"] : (opts.scopes ?? ["read", "write", "ops"]);
   const canWrite = scopes.includes("write");
   const canOps = scopes.includes("ops");
-  const identity = opts.identity;
+  // PLA-I97-4: a run token names its run; that run is the session the server reads, whatever header came with it.
+  const identity = opts.identity?.runId ? { ...opts.identity, runSession: runSession(opts.identity.runId) } : opts.identity;
   const server = new McpServer(
     { name: "plania", version: `${PROTOCOL_VERSION}.0` },
     { instructions: instructions(!canWrite) },
@@ -352,16 +384,17 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   {
     const register = server.registerTool.bind(server);
     server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: (input: unknown, extra: unknown) => unknown) =>
-      register(name, config as never, (config.annotations?.readOnlyHint || name === "set_env"
+      register(name, config as never, (config.annotations?.readOnlyHint
         ? cb
         : async (input: unknown, extra: unknown) => {
             try {
-              // PLA-298: the app keys Llaves holds count too, not only Plania's own.
-              refuseSecretText(input, await appSecrets(db));
+              // PLA-298: the app keys Llaves holds count too, not only Plania's own. set_env has its own check.
+              if (name !== "set_env") refuseSecretText(input, await appSecrets(db));
             } catch (e) {
               return fail(e);
             }
-            return cb(input, extra);
+            // PLA-I97-1: say what the token replaced in the actor.
+            return withWarnings((await cb(input, extra)) as CallToolResult, actorWarnings(input, identity));
           }) as never)) as typeof server.registerTool;
   }
 
@@ -711,7 +744,11 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         muestra: muestraSchema
           .optional()
           .describe(
-            "What the owner will be shown (El Probador): frase (one sentence on what changes for the app's users), vistas (the views it touched: key, label, path, estado?, session?, follow?, acciones? [{click: a button's visible text or a CSS selector} | {fill: a CSS selector, value}], scroll? (a CSS selector of the part the change is in, scrolled into view; every view is photographed as a whole page, and a #anchor in path is scrolled to, PLA-I82-4); plain CSS only: Playwright forms such as :has-text( or >> are MUESTRA_SELECTOR, PLA-158), pasos (three ways to try it). Each view must land on the screen that changed: a record page reached from a list (one client, one ticket) needs follow: the href prefix of the link to open (e.g. /panel/novias/) or a CSS selector of that link; a view whose before and after are the same shows the owner nothing (PLA-70); a page that shows the framework's error overlay or a 5xx is marked error and holds Aceptar back (PLA-76). url: the path the photo must land on (default: path; with a follow, anything under the follow path, or under path for a CSS follow; a plain url beside a follow also means anything under it; :name matches one segment, a final * the rest); a photo taken on another URL is marked wrong and holds Aceptar back (PLA-I74-10). path is opened exactly as written: a placeholder (<id>, [id], :id, {id}) is MUESTRA_PATH, and so is a path that answers 404 or shows the app's not-found page on the running delivery copy; a view whose path needs a value the copy has to make (a signed link, a token from a secret) gives path_command, a shell command run in the delivery copy (the app's env file and the copy's database) that prints the path on its last line, and keeps path as the fixed part; a view that opens the not-found page is a failed photo (PLA-I92-3). Empty-state frames Artist put on the idea become extra views, photographed before datos loads. datos: when a view needs rows the app's dev data lacks (an appointment today, a client at some stage), the SQL that inserts fake ones (example.com, times from now()); Plania runs it on both throwaway copies' databases, never the app's own, in one transaction before the pictures (PLA-78). The views run in order on that one database, every view on desktop and then every view on phone, so acciones may open, pick and fill but never press a button that saves, cancels or sends: a later view would find the data changed. Show a state after a save (a moved appointment, its history) by seeding it in datos and opening it with path or follow (PLA-107). The rows of the initiative's earlier accepted steps are loaded after yours, statement by statement, skipping what your datos already made (PLA-97): seed only what this step needs. Derive every fake id, link token and other unique value in datos from the ticket key (e.g. the key in lowercase as a prefix), never a fixed one another step could reuse: steps that shared a token showed impossible states (PLA-158). Required when the diff touches the screen on a project with settings.capture (MUESTRA_REQUIRED)",
+            "What the owner will be shown (El Probador): frase (one sentence on what changes for the app's users), vistas (the views it touched: key, label, path, estado?, session?, follow?, acciones? [{click: a button's visible text or a CSS selector} | {fill: a CSS selector, value}], scroll? (a CSS selector of the part the change is in, scrolled into view; every view is photographed as a whole page, and a #anchor in path is scrolled to, PLA-I82-4); plain CSS only: Playwright forms such as :has-text( or >> are MUESTRA_SELECTOR, PLA-158), pasos (three ways to try it). Each view must land on the screen that changed: a record page reached from a list (one client, one ticket) needs follow: the href prefix of the link to open (e.g. /panel/novias/) or a CSS selector of that link; a view whose before and after are the same shows the owner nothing (PLA-70); a page that shows the framework's error overlay or a 5xx is marked error and holds Aceptar back (PLA-76). url: the path the photo must land on (default: path; with a follow, anything under the follow path, or under path for a CSS follow; a plain url beside a follow also means anything under it; :name matches one segment, a final * the rest); a photo taken on another URL is marked wrong and holds Aceptar back (PLA-I74-10). path is opened exactly as written: a placeholder (<id>, [id], :id, {id}) is MUESTRA_PATH, and so is a path that answers 404 or shows the app's not-found page on the running delivery copy; a view whose path needs a value the copy has to make (a signed link, a token from a secret) gives path_command, a shell command run in the delivery copy (the app's env file and the copy's database) that prints the path on its last line, and keeps path as the fixed part; a view that opens the not-found page is a failed photo (PLA-I92-3). Empty-state frames Artist put on the idea become extra views, photographed before datos loads. datos: when a view needs rows the app's dev data lacks (an appointment today, a client at some stage), the SQL that inserts fake ones (example.com, times from now()); Plania runs it on both throwaway copies' databases, never the app's own, in one transaction before the pictures (PLA-78). The views run in order on that one database, every view on desktop and then every view on phone, so acciones may open, pick and fill but never press a button that saves, cancels or sends: a later view would find the data changed. Show a state after a save (a moved appointment, its history) by seeding it in datos and opening it with path or follow (PLA-107). The rows of the initiative's earlier accepted steps are loaded after yours, statement by statement, skipping what your datos already made (PLA-97): seed only what this step needs. Derive every fake id, link token and other unique value in datos from the ticket key (e.g. the key in lowercase as a prefix), never a fixed one another step could reuse: steps that shared a token showed impossible states (PLA-158). Required when the diff touches the screen on a project with settings.capture (MUESTRA_REQUIRED). " +
+              // PLA-I97-5: the forms runs learned by failing, and the limits, from the schema's own numbers.
+              `follow is a path that starts with / (the first link whose href starts with it) or a plain CSS selector; a full URL or a path without its / is read as that path. Limits: frase ${MUESTRA_LIM.frase}, label ${MUESTRA_LIM.label}, path and url ${MUESTRA_LIM.path}, follow ${MUESTRA_LIM.follow}, 1 to ${MUESTRA_LIM.vistas} vistas, ${MUESTRA_LIM.pasos} pasos of ${MUESTRA_LIM.paso}, datos ${MUESTRA_LIM.datos}. ` +
+              'Example: {"frase":"La recepción ve las citas de mañana.","vistas":[{"key":"cita","label":"Ficha de una cita","path":"/panel","follow":"/panel/citas/","session":true}],"pasos":["Abre el panel","Entra a una cita de mañana","Revisa la hora"]}',
+
           ),
       },
       annotations: write,
@@ -793,6 +830,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Record evidence on a task: kind, verdict pass|warn|fail, cite (what ran and what it showed), url (CI run, screenshot, recording), and the structured fields: commit, branch, env, command, exit_code, counts, duration_s, attachments, viewport, device, metrics.",
         "A result that names a commit on a branch the poller tracks is marked stale_for_head once the branch moves; In review then needs a fresh pass (EVIDENCE_STALE).",
         "Anyone may add results: the owner, a QA session, CI. A pass with check_ns also ticks those Done when items, linked to this result.",
+        'Example: {"project":"tienda","key":"TND-12","kind":"test","verdict":"pass","cite":"pnpm test: 84 pass, 0 fail","command":"pnpm test","commit":"3bedc4a","branch":"plania/tnd-12","counts":{"pass":84,"fail":0},"check_ns":[1]}. commit is 7-40 hex (40 for kind scan).',
         `In review needs a pass recorded during the current claim: code ${REVIEW_EVIDENCE.code!.join("|")}; ops ${REVIEW_EVIDENCE.ops!.join("|")}; research any result or a doc; decision-needed never (it is answered).`,
       ].join(" "),
       inputSchema: { project, actor, request_id, verbose, ...addResultFields },
@@ -1235,18 +1273,19 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       description: [
         "Declare something you started that outlives the command: a dev server, a database or a copy of one, a container, a service, a tunnel, a worktree. Plania also watches the machine itself;",
         "a declaration for something it already sees merges into that row (source both) and adds who, why and how to remove it. Needs actor.machine (or an agent token with a machine).",
-        "locator by kind: server port:3069 (3069 and :3069 work); db_server postgres:5433; database name@host:port (name alone means @127.0.0.1:5432);",
+        "locator by kind: server port:3069 (3069, :3069, or a command or URL with one port in it, e.g. next dev :3069); db_server postgres:5433; database name@host:port (name alone means @127.0.0.1:5432; host:port/name and postgres:// URLs work too);",
         "worktree an absolute path; browser and tunnel pid:N; service brew:<formula> or launchagent:<label>; container docker:<name>; cache free text.",
         "teardown is the command that removes it (Plania never runs it). task_key defaults to your only live claim in the project (none or several: no ticket; pass task_key).",
         "Name databases <project>_<ticket key lowercased, - to _>_<purpose>, e.g. tienda_tnd_i5_scratch. FOOTPRINT_HELD when another live session declared it. Registering again updates your own.",
+        'Example: {"project":"tienda","kind":"server","locator":"port:3100","purpose":"next dev for TND-12","teardown":"kill $(lsof -ti tcp:3100)","task_key":"TND-12"}. A run\'s token fills actor.machine. The reply\'s footprint.id releases it (release_footprint id).',
         "Short commands (tests, builds) are not registered. What nobody registered and no claim explains shows as orphan, and what outlives its ticket as stale, in the audit. Closing a ticket with footprint still registered warns FOOTPRINT_LIVE per item with its teardown; handoff carries the list to the next session.",
       ].join(" "),
       inputSchema: {
         project,
         actor,
         request_id,
-        kind: z.enum(FOOTPRINT_KINDS),
-        locator: z.string().min(1),
+        kind: z.enum(FOOTPRINT_KINDS).describe("A dev server or any process listening on a port is server (locator port:N); a copy of a database is database"),
+        locator: z.string().min(1).describe("By kind, e.g. server port:3100, database tienda_tnd_12_scratch@127.0.0.1:5432, worktree /abs/path"),
         purpose: z.string().min(1).describe("What it is for, in a line"),
         teardown: z.string().min(1).describe("The command that removes it, e.g. kill 41152 or dropdb tienda_tnd_i5_scratch"),
         task_key: key.optional(),
@@ -1263,8 +1302,16 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       description: [
         "Say a registered footprint is torn down; it leaves the Machine inventory. Only the session that declared it (or the owner) may: FOOTPRINT_HELD otherwise. A row the job only observed has no holder and anyone in the project may release it.",
         "Unknown locator: {released: false}. Release it after you ran its teardown; if Plania still sees it running on its next look, it comes back as a new observed row. kind is only needed when the locator fits several.",
+        "Pass locator (as registered, e.g. port:3100) or id (footprint.id in register_footprint's reply). A run's token fills actor.machine.",
       ].join(" "),
-      inputSchema: { project, actor, request_id, locator: z.string().min(1), kind: z.enum(FOOTPRINT_KINDS).optional() },
+      inputSchema: {
+        project,
+        actor,
+        request_id,
+        locator: z.string().min(1).optional().describe("As registered, e.g. port:3100; or pass id"),
+        id: z.string().optional().describe("The id register_footprint returned; instead of locator"),
+        kind: z.enum(FOOTPRINT_KINDS).optional(),
+      },
       annotations: write,
     },
     writeHandler("release_footprint", (input, ctx) => releaseFootprint(db, input, ctx)),

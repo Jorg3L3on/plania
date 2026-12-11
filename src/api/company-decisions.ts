@@ -45,6 +45,7 @@ import { ownerPosts } from "./threads.js";
 import { applyFileStep, fileStepOf, stepOf, type FileStep } from "./file-step.js";
 import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js";
 import { qaGate } from "../runner/qa.js";
+import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
 import { moduleReels } from "./module-review.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
@@ -64,6 +65,9 @@ export const DECISION_WORDS = defineWords({
     holdLastFailed: "La última prueba falló.",
     holdRunning: "Las pruebas siguen corriendo.",
     holdNoCi: "Este repo no tiene CI y falta una prueba que pase en el último commit.",
+    // PLA-326: a stacked step carries the commits of the step under it; Aceptar waits for that one.
+    holdStack: (title: string, yours: boolean) =>
+      yours ? `Primero acepta «${title}»: este paso está construido encima de él.` : `Espera a que «${title}» esté lista: este paso está construido encima de él.`,
     onlyYou: "solo tú",
     waitsOn: (t: string) => `Lo espera: ${t}`,
     releaseTitle: (n: number) => `${n} ${n === 1 ? "cambio listo" : "cambios listos"} para publicar`,
@@ -124,6 +128,8 @@ export const DECISION_WORDS = defineWords({
     holdLastFailed: "The last test failed.",
     holdRunning: "The tests are still running.",
     holdNoCi: "This repo has no CI and needs a passing test on the latest commit.",
+    holdStack: (title: string, yours: boolean) =>
+      yours ? `Accept «${title}» first: this step is built on top of it.` : `Waits for «${title}» to be ready: this step is built on top of it.`,
     onlyYou: "only you",
     waitsOn: (t: string) => `Waiting on it: ${t}`,
     releaseTitle: (n: number) => `${n} ${n === 1 ? "change" : "changes"} ready to publish`,
@@ -673,6 +679,10 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-I52-3: nor before its pictures exist (El Probador); a delivery without a muestra is unchanged.
     const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
     if (shots?.pending) continue;
+    // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
+    // with the same reason, so the button is never offered only to be refused.
+    const under = !m.actionState && pr && ticket ? await stackHold(db, ticket.id) : null;
+    const stackLine = under ? say(DECISION_WORDS).holdStack(under.title, under.status === ST.inReview) : null;
     out.push({
       file_step: null,
       id: `m-${m.id}`,
@@ -687,7 +697,7 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       ref: link?.ref ?? null,
       detail: firstLine(m.body, 200),
       ...ev,
-      hold: ev.hold ?? qa?.hold ?? shots?.hold ?? null,
+      hold: ev.hold ?? qa?.hold ?? shots?.hold ?? stackLine,
       cambio: (ticket?.cambio as Decision["cambio"]) ?? null,
       links: linksOf(m.links),
       body: m.body,

@@ -90,9 +90,10 @@ test("PLA-308: the card says it was the machine and keeps the copy's last lines 
   assert.deepEqual(photoFailNote(state({ machine: true, detail: "Error: falló el arranque\n" }), "es"), {
     machine: "Fue la máquina, no el cambio. Plania vuelve a intentarlo sola cuando la máquina esté tranquila.",
     detail: "Error: falló el arranque",
+    script: null,
   });
-  assert.deepEqual(photoFailNote(state({ detail: "   " }), "es"), { machine: null, detail: null }, "the delivery's own failure, no lines");
-  assert.deepEqual(photoFailNote(state({ state: "tomando", machine: true }), "es"), { machine: null, detail: null }, "nothing while it works");
-  assert.deepEqual(photoFailNote(state({ error: null, machine: true }), "es"), { machine: null, detail: null }, "nothing when nothing failed");
+  assert.deepEqual(photoFailNote(state({ detail: "   " }), "es"), { machine: null, detail: null, script: null }, "the delivery's own failure, no lines");
+  assert.deepEqual(photoFailNote(state({ state: "tomando", machine: true }), "es"), { machine: null, detail: null, script: null }, "nothing while it works");
+  assert.deepEqual(photoFailNote(state({ error: null, machine: true }), "es"), { machine: null, detail: null, script: null }, "nothing when nothing failed");
   assert.match(photoFailNote(state({ machine: true }), "en").machine!, /^It was the machine/);
 });

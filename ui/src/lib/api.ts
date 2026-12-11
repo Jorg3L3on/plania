@@ -942,7 +942,7 @@ export type MuestraVista = { key: string; label: string; path: string; estado?: 
 export type Muestra = { frase: string; vistas: MuestraVista[]; pasos: string[] };
 // PLA-158 (F-27): waiting says what a pass in «tomando» waits on, in the owner's words (null while it works).
 // PLA-308: detail (the copy's last lines when it failed) and machine (the failure was the machine's, not the change's).
-export type ProbadorState = { state: "tomando" | "lista" | "fallo"; attempts: number; error: string | null; commit: string | null; at: string; waiting?: string | null; detail?: string | null; machine?: boolean };
+export type ProbadorState = { state: "tomando" | "lista" | "fallo"; attempts: number; error: string | null; commit: string | null; at: string; waiting?: string | null; detail?: string | null; machine?: boolean; script?: boolean };
 export type ParShot = { id: string; image_url: string; width: number; height: number | null; taken_at: string } | null;
 export type ParSide = { still: ParShot; error: string | null; missing: boolean };
 export type DiffBox = { x: number; y: number; w: number; h: number; ratio: number };

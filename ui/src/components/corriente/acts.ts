@@ -9,7 +9,7 @@ import { ApiError, api, uploadPedidoImages, type Decision, type DecisionInput, t
 import { arranqueLine } from "@/lib/arranque";
 import { refreshAfter } from "@/lib/refresco";
 import { words } from "@/lib/i18n";
-import { ACTS_WORDS } from "@/lib/acts-words";
+import { ACTS_WORDS, decisionRefusalText } from "@/lib/acts-words";
 // PLA-I102-4: «Investigar»'s toasts.
 import { FICHA_INVESTIGAR_WORDS } from "@/lib/ficha-investigar-words";
 import { FICHA_CUADRA_WORDS } from "@/lib/ficha-cuadra-words"; // PLA-I102-2
@@ -73,7 +73,7 @@ export function useCorrienteActs() {
         ...x,
         [v.d.id]:
           e instanceof ApiError
-            ? (w.decisionRefusal[e.code] ?? ((e.code.startsWith("FILE_") || e.code === "NOT_WOKEN" || e.code === "NO_OWNER") && typeof e.detail.hint === "string" ? e.detail.hint : w.decisionFailed(e.code)))
+            ? decisionRefusalText(e.code, e.detail, w)
             : w.sleepy,
       }));
     },

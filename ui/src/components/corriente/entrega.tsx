@@ -418,12 +418,17 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
         {trouble && r?.muestra ? (
           <div className="cor-photo-fail" role="alert" data-photo-fail={r.state?.state}>
             <span className="cor-state bad">{trouble}</span>
-            {canRetake && (
+            {canRetake && !failNote.script && (
               <Btn kind="primary" small disabled={retaking} onClick={() => void retake()} data-control="tomar-aqui">
                 {retaking ? w.taking : W.tomar}
               </Btn>
             )}
             {failNote.machine && <span className="cor-photo-machine">{failNote.machine}</span>}
+            {failNote.script && (
+              <span className="cor-photo-machine" data-photo-script>
+                {failNote.script}
+              </span>
+            )}
             {failNote.detail && (
               <details className="cor-photo-detail">
                 <summary data-control="ver-detalle-fotos">{W.verDetalle}</summary>

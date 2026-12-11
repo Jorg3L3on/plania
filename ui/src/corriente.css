@@ -3442,3 +3442,25 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
 }
 
+
+/* PLA-289: the standalone step ficha (a step with no initiative) on a phone. The head wraps: the title takes its own
+   lines and the buttons go under it. The six stations fit with smaller names and only the open one's «who» line; the
+   side margins tighten; «Ahora» wraps its button under the text. Above 640px nothing changes. */
+@media (max-width: 639px) {
+  .cor-idea > .cor-pficha { max-height: none; }
+  .cor-pficha .cor-ficha-head { flex-wrap: wrap; gap: 6px; padding: 10px 12px 4px; }
+  .cor-pficha .cor-ficha-ids { flex: 1 1 100%; }
+  .cor-pficha .cor-ficha-head h2 { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
+  .cor-pficha .cor-pf-rail { margin: 4px 12px 0; }
+  .cor-pficha .cor-pf-st { padding: 38px 1px 0; }
+  .cor-pficha .cor-pf-st b { font-size: 11.5px; white-space: normal; line-height: 1.2; }
+  .cor-pficha .cor-pf-st:not(.here) .cor-ficha-who { visibility: hidden; }
+  .cor-pficha .cor-pf-st.here .cor-ficha-who { white-space: nowrap; }
+  .cor-pficha .cor-pf-tabs { margin: 2px 12px 0; }
+  .cor-pficha .cor-ficha-entrega { margin: 0 12px; padding: 12px; }
+  .cor-pficha .cor-pf-gasto { margin: 10px 12px 0; }
+  .cor-pficha .cor-ficha-rows .cor-state, .cor-pficha .cor-pf-link .cor-state { flex-basis: 84px; }
+  .cor-pficha .cor-ficha-ahora { flex-wrap: wrap; padding: 10px 12px 10px 22px; }
+  .cor-pficha .cor-ficha-ahora-tx { flex: 1 1 calc(100% - 40px); }
+  .cor-pficha .cor-ficha-ahora-tx p { white-space: normal; }
+}
