@@ -223,8 +223,8 @@ test("wizard step 1: «Requisitos del entorno», its body, and Revisar that turn
   const tablero = src.slice(src.indexOf("function Tablero"), src.indexOf("/** Step 2"));
   assert.match(tablero, /\{MACHINE_ITEMS_BY_NEED\.map\(\(id, n\) =>/);
   assert.deepEqual([...MACHINE_ITEMS_BY_NEED].sort(), [...MACHINE_ITEMS].sort());
-  assert.deepEqual(MACHINE_ITEMS_BY_NEED.slice(-2), ["gh", "chrome"]);
-  assert.ok(MACHINE_ITEMS_BY_NEED.slice(0, -2).every((id) => REQUIRED[id]));
+  assert.deepEqual(MACHINE_ITEMS_BY_NEED.slice(-3), ["gh", "isolation", "chrome"]);
+  assert.ok(MACHINE_ITEMS_BY_NEED.slice(0, -3).every((id) => REQUIRED[id]));
   assert.match(tablero, /delay: item && !reducido \? n \* 0\.045 : 0/);
   assert.match(tablero, /font-display text-base font-black tabular-nums/);
   assert.match(tablero, /!REQUIRED\[id\] \? w\.opcionalMarca : null/);

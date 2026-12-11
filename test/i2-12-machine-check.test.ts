@@ -45,7 +45,7 @@ function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string } = {}): Mach
   };
   return {
     calls,
-    env: { HOME: "/home/someone", DATABASE_URL: "postgres://localhost:5432/plania_fake", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_PG_BIN: "/fake/pg" },
+    env: { HOME: "/home/someone", DATABASE_URL: "postgres://localhost:5432/plania_fake", CLAUDE_CODE_BIN: "/fake/bin/claude", PLANIA_PG_BIN: "/fake/pg", PLANIA_RUN_ISOLATION: "project" },
     exec,
     nodeVersion: "22.11.0",
     pgProbe: async () => ({ ok: true, versionNum: 160002 }),
@@ -116,8 +116,26 @@ test("I2-12 #1: the install gate goes on when only the optional Chrome is missin
   assert.ok(gate.text.includes("· Chrome, para las fotos de pantalla:"));
   assert.ok(gate.text.includes("(opcional)"));
   assert.equal(new Set(deps.calls).size, deps.calls.length, deps.calls.join(" | "));
-  // Only gh (F2: needed before the first project with code, not to install) and Chrome are optional.
-  assert.deepEqual(MACHINE_ITEMS.filter((id) => !REQUIRED[id]), ["gh", "chrome"]);
+  // Only gh (F2: needed before the first project with code, not to install), run isolation (PLA-I95-2) and Chrome
+  // are optional.
+  assert.deepEqual(MACHINE_ITEMS.filter((id) => !REQUIRED[id]), ["gh", "isolation", "chrome"]);
+});
+
+test("PLA-I95-2: run isolation unset or off is a caution, in plain words, with how to turn it on; it never stops the install", async () => {
+  for (const value of [undefined, "off", "bare"]) {
+    const base = machine();
+    const env = { ...base.env, PLANIA_RUN_ISOLATION: value };
+    const deps = { ...base, env };
+    const item = byId(await machineCheck(deps)).get("isolation")!;
+    assert.deepEqual([item.state, item.reason, item.required], ["optional", "off", false], String(value));
+    assert.match(item.sentence, /^Las corridas cargan también tus skills, plugins y memoria personales de Claude/);
+    assert.equal(item.fix, "Escribe PLANIA_RUN_ISOLATION=project en el archivo .env y reinicia Plania.");
+    assert.equal((await installGate(deps)).proceed, true);
+  }
+  const on = byId(await machineCheck(machine())).get("isolation")!;
+  assert.deepEqual([on.state, on.fix], ["ready", null]);
+  const en = byId(await machineCheck({ ...machine(), env: { ...machine().env, PLANIA_RUN_ISOLATION: "" }, language: "en" })).get("isolation")!;
+  assert.equal(en.fix, "Write PLANIA_RUN_ISOLATION=project in the .env file and restart Plania.");
 });
 
 test("PLA-I2-4: PLANIA_UNSUPPORTED_SKIP_CHECK (CI only) lets the gate pass an item; unknown ids are ignored", async () => {

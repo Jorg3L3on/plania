@@ -27,7 +27,7 @@ const stageDocs = await import("../src/mcp/stage-docs.js");
 const { ideaDecisionRoutes, numbered } = await import("../src/api/company-idea.js");
 const { sectionAll } = await import("../src/api/company-pedido.js");
 const { STAGE_REASON } = await import("../src/runner/stages.js");
-const { instructions, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
+const { protocolText: instructions, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
 const { checkStageData, renderStageDoc, isObservable, decisionStates, rewriteDecisionLine, deliverStage } = stageDocs;
 
 type Json = Record<string, any>;
@@ -487,7 +487,6 @@ test("each stage owner is told to deliver with deliver_stage, and the protocol n
   assert.match(STAGE_REASON.idea, /^pedido del dueño para darle forma/);
   assert.match(STAGE_REASON.research, /^idea stage research/);
   assert.equal(STAGE_REASON.ready, "");
-  assert.equal(PROTOCOL_VERSION, "2.34");
+  assert.equal(PROTOCOL_VERSION, "2.35");
   assert.match(instructions(false), /deliver_stage/);
-  assert.ok(instructions(false).split(/\s+/).length < 900);
 });

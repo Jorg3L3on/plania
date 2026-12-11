@@ -15,7 +15,7 @@ import { resetTestDb, useTestEnv } from "./helpers.js";
 useTestEnv();
 const { makeDb } = await import("../src/db/client.js");
 const { createMcpServer } = await import("../src/mcp/register.js");
-const { instructions, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
+const { protocolText: instructions, PROTOCOL_VERSION } = await import("../src/mcp/protocol.js");
 const { uiFiles, globToRegex, parseMuestra, DEFAULT_UI_GLOBS } = await import("../src/captures/muestra.js");
 const surface = await import("../src/mcp/agent-surface.js");
 
@@ -300,7 +300,7 @@ describe("finish and the muestra", () => {
 
 describe("the protocol", () => {
   test("2.22 names the muestra in finish", () => {
-    assert.equal(PROTOCOL_VERSION, "2.34");
+    assert.equal(PROTOCOL_VERSION, "2.35");
     assert.match(instructions(false), /finish \{key, result, pr_url, branch, muestra\}/);
     assert.match(instructions(false), /MUESTRA_REQUIRED/);
   });

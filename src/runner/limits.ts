@@ -32,6 +32,27 @@ export const PROMPT_DOCS: Record<RunnerRole, string> = {
   data: "Prompt: Data",
 };
 
+// PLA-I95-3: the built-in tools each role is offered (--tools). The default offers 24, and in 392 runs 18 were never
+// called; an empty isolated run starts at about 15.6k tokens with a role's list against 31.9k with the default. Each
+// list is what that role called in the last 30 days of run logs (scripts/run-tools.ts checks it), plus Grep and Glob
+// for the roles that read code. Agent is the subagent tool (the init event names it Task). WebFetch sits behind
+// ToolSearch when the list is long; it is still offered. MCP tools (Plania's, a connection's) are not affected.
+const BASE_TOOLS = ["Bash", "Read", "Write", "Edit", "ToolSearch", "Skill"] as const;
+const WEB_TOOLS = ["WebFetch", "WebSearch"] as const;
+const SEARCH_TOOLS = ["Grep", "Glob"] as const;
+export const ROLE_TOOLS: Record<RunnerRole, readonly string[]> = {
+  "product-owner": [...BASE_TOOLS],
+  taller: [...BASE_TOOLS, ...SEARCH_TOOLS, "Monitor", "TaskStop", "Agent", ...WEB_TOOLS],
+  research: [...BASE_TOOLS, ...SEARCH_TOOLS, "Agent", ...WEB_TOOLS],
+  artist: [...BASE_TOOLS, "Monitor", "TaskStop", "Agent", ...WEB_TOOLS],
+  asistente: [...BASE_TOOLS],
+  qa: [...BASE_TOOLS, ...SEARCH_TOOLS],
+  copy: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
+  seguridad: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
+  marketing: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
+  data: [...BASE_TOOLS, ...SEARCH_TOOLS, ...WEB_TOOLS],
+};
+
 const ROLE_SET = new Set<string>(RUNNER_ROLES);
 export const isRunnerRole = (v: string | null | undefined): v is RunnerRole => !!v && ROLE_SET.has(v);
 

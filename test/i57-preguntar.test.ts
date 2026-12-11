@@ -159,6 +159,9 @@ test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy 
   assert.match(prompt, new RegExp(`answer_consulta \\{project: "micasa", id: "${out.consulta}"`));
   assert.ok(!prompt.includes("Plania first: open the ticket"), "not the ticket prompt");
   assert.ok(!child.args.includes("--resume"));
+  // PLA-I95-4: a question's run is told its own cap (at most 40 turns) and the minutes.
+  assert.match(prompt, /\n\nYour limits: at most 40 turns and 45 minutes; this run started at \d{4}-\d\d-\d\d \d\d:\d\d UTC\./);
+  assert.equal(child.args[child.args.indexOf("--max-turns") + 1], "40");
   // PLA-I2-13 #1 #2: a Preguntar run gets the same allow-list: no Plania secret, Claude's key unchanged.
   for (const k of ["DATABASE_URL", "MCP_BEARER_TOKEN", "SESSION_SECRET", "GITHUB_TOKEN", "VAPID_PRIVATE_KEY"]) assert.equal(child.env[k], undefined, k);
   assert.equal(child.env.ANTHROPIC_API_KEY, "sk-ant-buyer");

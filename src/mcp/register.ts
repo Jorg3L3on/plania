@@ -48,7 +48,7 @@ import { registerFootprint, releaseFootprint } from "./footprint.js";
 import { consume, leaseResource, projectResources, releaseResource } from "./resources.js";
 import { SEVERITIES } from "./lifecycle.js";
 import { writeTx } from "./tx.js";
-import { PROTOCOL_VERSION, instructions } from "./protocol.js";
+import { PROTOCOL_VERSION, instructions, protocolText } from "./protocol.js";
 import { LEGACY, isOwnerAgent, personalize, readOldSpellings } from "../owner.js";
 import { releasePlan } from "./release-plan.js";
 import { answerDelegated } from "./delegate.js";
@@ -528,6 +528,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Fixed memory: rules, design_docs (project docs, with markdown; view summary lists them without it), and the decision log, newest first (limit default 100, max 500).",
         "Filter decisions by task_key, initiative_key (the initiative and its tickets) or tag.",
         "Reversed (superseded_by) and retired decisions are left out unless include_superseded / include_retired is true.",
+        "protocol: true adds protocol, the whole working protocol (the server's instructions are its short form).",
       ].join(" "),
       inputSchema: {
         project,
@@ -538,10 +539,11 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         include_retired: z.boolean().optional(),
         view: z.enum(["summary", "full"]).optional(),
         limit: z.number().int().min(1).max(500).optional(),
+        protocol: z.boolean().optional(),
       },
       annotations: readOnly,
     },
-    ({ project, task_key, initiative_key, tag, include_superseded, include_retired, view, limit }) =>
+    ({ project, task_key, initiative_key, tag, include_superseded, include_retired, view, limit, protocol }) =>
       run(async () => {
         const memory = await getMemory(db, await findProject(db, project), {
           taskKey: task_key,
@@ -551,8 +553,10 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
           includeRetired: include_retired,
           limit,
         });
-        if (view !== "summary") return memory;
-        return { ...memory, design_docs: memory.design_docs.map(({ markdown: _m, ...d }) => ({ ...d, chars: _m.length })) };
+        // PLA-I95-1: the whole protocol, for a client that is not a Plania run.
+        const withProtocol = protocol ? { ...memory, protocol: protocolText(!canWrite) } : memory;
+        if (view !== "summary") return withProtocol;
+        return { ...withProtocol, design_docs: memory.design_docs.map(({ markdown: _m, ...d }) => ({ ...d, chars: _m.length })) };
       }),
   );
 
