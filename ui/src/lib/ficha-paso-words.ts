@@ -10,6 +10,9 @@ export const FICHA_PASO_WORDS = defineWords({
     tiempo: "Dónde se fue el tiempo",
     noListo: "El plan no dice cuándo queda listo.",
     noProbar: "El plan no dice cómo probarlo.",
+    // PLA-I101-5
+    waived: "Sin comprobar",
+    waivedWhy: (why: string) => `Sin comprobar: ${why}`,
     noTiempo: "Todavía no hay tiempo que medir.",
     readingTask: "Leyendo el paso…",
     prState: { open: "abierto", merged: "fusionado", closed: "cerrado" } as Record<string, string>,
@@ -83,6 +86,8 @@ export const FICHA_PASO_WORDS = defineWords({
     tiempo: "Where the time went",
     noListo: "The plan does not say when it is done.",
     noProbar: "The plan does not say how to try it.",
+    waived: "Not checked",
+    waivedWhy: (why: string) => `Not checked: ${why}`,
     noTiempo: "No time to measure yet.",
     readingTask: "Reading the step…",
     prState: { open: "open", merged: "merged", closed: "closed" } as Record<string, string>,

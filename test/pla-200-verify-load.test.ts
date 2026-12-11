@@ -210,3 +210,37 @@ test("failing tests are read from node, jest and vitest tails", () => {
   assert.equal(sameFailures("✖ a", "✖ b"), false);
   assert.equal(sameFailures("", ""), false, "nothing named is not the same failure");
 });
+
+// Sent back to Taller (Ready) and claimed again, as a real redelivery is.
+async function retake(key: string, dir: string): Promise<void> {
+  await raw.query(`update tasks set status = 'Ready', owner = null where key = $1`, [key]);
+  await surface.start(db, { project: "micasa", key, workspace: { worktree_path: dir, branch: `jl/${key.toLowerCase()}` } }, me as never);
+}
+
+// PLA-I101-2: a delivery sent back only for its photos is delivered again on the same commit; the list is not run again.
+test("a redelivery on the same clean commit reuses the passing list; a new commit runs it", async () => {
+  const { dir } = workspace();
+  // A clean tree: only a committed worktree proves the commit (PLA-I92-12).
+  execFileSync("git", ["add", "-A"], { cwd: dir });
+  execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "app"], { cwd: dir });
+  const key = await startTicket("Paso reentregado", dir, [{ name: "test", command: "jest" }, { name: "lint", command: "eslint" }]);
+  let runs = 0;
+  const ok: Exec = async (command) => {
+    if (command === "jest" || command === "eslint") runs += 1;
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const deps = { exec: ok, appEnv: () => new Map(), load: () => 0 };
+  await surface.finish(db, finishInput(key, "https://github.com/o/micasa/pull/91") as never, me as never, deps);
+  assert.equal(runs, 2);
+  await retake(key, dir);
+  const again = (await surface.finish(db, finishInput(key, "https://github.com/o/micasa/pull/91") as never, me as never, deps)) as { status: string; warnings?: string[] };
+  assert.equal(again.status, "In review");
+  assert.equal(runs, 2, "not run again on the same commit");
+  assert.ok((again.warnings ?? []).some((w) => /not run again/.test(w)), JSON.stringify(again.warnings));
+
+  // A new commit: the list runs.
+  execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "d"], { cwd: dir });
+  await retake(key, dir);
+  await surface.finish(db, finishInput(key, "https://github.com/o/micasa/pull/91") as never, me as never, deps);
+  assert.equal(runs, 4);
+});

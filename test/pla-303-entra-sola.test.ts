@@ -136,10 +136,9 @@ test("PLA-303 #1: waiting only on CI (still running) is not a decision either, a
   assert.match(out.held[0]!.reason, /siguen corriendo/);
 });
 
-test("PLA-303 #2: a held delivery stays a decision with Aceptar, and says why: risk, a waived check, no photos", async () => {
+test("PLA-303 #2: a held delivery stays a decision with Aceptar, and says why: risk, no photos", async () => {
   const cases: [string, Parameters<typeof delivery>[1], RegExp][] = [
     ["Pantalla de acceso", { files: ["src/app/panel/login/page.tsx"] }, /acceso o las sesiones/],
-    ["Con punto exento", { waived: true }, /punto exento/],
     ["Cambia sin fotos", { cambio: "se_ve" }, /Cambia lo que se ve/],
   ];
   for (const [title, patch, why] of cases) {
@@ -164,7 +163,8 @@ test("PLA-303 #2: on the new screen, a delivery that always asks (payments) stay
   await raw.query(`update thread_messages set action_state = '{"action":"aceptar","at":"2026-01-01T00:00:00Z","result":{}}'::jsonb where action_state is null`);
   await setScreen(db, "nueva");
   try {
-    const d = await delivery("Cobrar con tarjeta");
+    // PLA-I101-1: the files decide once they are known («tarjeta» alone is a UI card), so the step touches payments.
+    const d = await delivery("Cobrar con tarjeta", { files: ["src/lib/payments/charge.ts"] });
     const row = decisionOf(await company(), d.key);
     assert.ok(row, "a decision");
     assert.ok(row.actions.includes("fusionar"), "Aceptar stays");
@@ -175,6 +175,14 @@ test("PLA-303 #2: on the new screen, a delivery that always asks (payments) stay
   } finally {
     await setScreen(db, "compania");
   }
+});
+
+// PLA-I101-3: under one review per module an agent's own waiver no longer holds the step; the module review lists it.
+test("PLA-I101-3: under one review per module a step with a waived check goes in by itself", async () => {
+  await raw.query(`update tasks set status = 'Done' where kind = 'ticket' and status = 'In review'`);
+  await raw.query(`update thread_messages set action_state = '{"action":"aceptar","at":"2026-01-01T00:00:00Z","result":{}}'::jsonb where action_state is null`);
+  const d = await delivery("Con punto exento", { waived: true });
+  assert.deepEqual((await sweepAutoAccept(db)).accepted, [d.key]);
 });
 
 test("PLA-303 #3: after the sweep merges it, the step's page says in plain Spanish it went into the test copy by itself, with the time", async () => {

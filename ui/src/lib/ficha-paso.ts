@@ -13,7 +13,8 @@ import type { PageId, Riel, RielIcon, RielStep } from "./ficha-riel.js";
 
 const w = () => words(FICHA_PASO_WORDS);
 
-export type ListoItem = { text: string; done: boolean | null };
+// PLA-I101-5: waived, a check nobody proved (the owner or the team let it go): its reason, never a green dot.
+export type ListoItem = { text: string; done: boolean | null; waived?: string };
 export type PasoView = {
   key: string;
   n: number;
@@ -42,7 +43,14 @@ export function planStepOf(d: Pick<IdeaDetail, "plan">, phase: number | null, n:
 
 /** The step's page, or null when the key is not a step of this initiative. checks: the ticket's own, once read. fmt
  *  writes a time as the rail does (PLA-303: when the step went in by itself); without it that line is left out. */
-export function pasoOf(d: Pick<IdeaDetail, "built" | "plan">, riel: Pick<Riel, "steps" | "total">, key: string, checks: { text: string; done: boolean; waived?: unknown }[] | null = null, fmt: ((iso: string) => string) | null = null): PasoView | null {
+export function pasoOf(
+  d: Pick<IdeaDetail, "built" | "plan">,
+  riel: Pick<Riel, "steps" | "total">,
+  key: string,
+  checks: { text: string; done: boolean; waived?: unknown }[] | null = null,
+  fmt: ((iso: string) => string) | null = null,
+  pasos: readonly string[] | null = null,
+): PasoView | null {
   const s: RielStep | undefined = riel.steps.find((x) => x.key === key);
   const b = d.built?.steps.find((x) => x.key === key);
   if (!s || !b) return null;
@@ -52,7 +60,7 @@ export function pasoOf(d: Pick<IdeaDetail, "built" | "plan">, riel: Pick<Riel, "
   const time = c?.start ? duracion(c.ms) : null;
   const pr = b.pr;
   const eye = [r.eyebrow.paso(s.n, riel.total), pr ? r.pr(pr.number) : null, pr ? (w().prState[pr.state] ?? null) : null, time].filter(Boolean).join(" · ");
-  const listo: ListoItem[] = plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : (checks ?? []).map((k) => ({ text: k.text, done: k.done || !!k.waived }));
+  const listo: ListoItem[] = plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : (checks ?? []).map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : { text: k.text, done: k.done }));
   return {
     key,
     n: s.n,
@@ -64,12 +72,25 @@ export function pasoOf(d: Pick<IdeaDetail, "built" | "plan">, riel: Pick<Riel, "
     pr,
     waits: s.icon === "you",
     listo,
-    probar: plan?.try_it?.trim() || null,
+    // PLA-I101-5: the plan's «Pruébalo», else the three ways to try it the delivery's sample carries.
+    probar: plan?.try_it?.trim() || probarOf(pasos),
     time,
     bars: c ? barsOf(c.totals) : [],
     evidence: (d.built?.evidence ?? []).filter((e) => e.key === key).map((e) => ({ kind: e.kind, cite: e.cite })),
     sola: solaLine(b.sola_at ?? null, fmt),
   };
+}
+
+/** PLA-I101-5: a waived check's reason, as stored (an older read gives only true). */
+export function waivedWhy(w: unknown): string {
+  const r = typeof w === "object" && w && "reason" in w ? (w as { reason?: unknown }).reason : null;
+  return typeof r === "string" ? r.trim() : "";
+}
+
+/** PLA-I101-5: the sample's ways to try it, one line each. */
+export function probarOf(pasos: readonly string[] | null | undefined): string | null {
+  const xs = (pasos ?? []).map((x) => x.trim()).filter(Boolean);
+  return xs.length ? xs.map((x, i) => `${i + 1}. ${x}`).join("\n") : null;
 }
 
 /** PLA-303: «Entró solo a la copia de prueba (hoy 14:32)…» for a step whose PR went in by itself; null otherwise. */
