@@ -90,6 +90,19 @@ function windowsAllowed(windows: Record<string, { status?: unknown } | undefined
 }
 
 // Accumulates one run's stream. feed() takes raw chunks; lines may split across chunks.
+/** PLA-I95-2: the names of the init event's plugins that came from the account, not from Plania's kit or the CLI. */
+export function userPluginsOf(plugins: unknown[]): string[] {
+  const out: string[] = [];
+  for (const p of plugins) {
+    const { name, source } = (p ?? {}) as { name?: unknown; source?: unknown };
+    if (typeof name !== "string" || !name) continue;
+    const src = typeof source === "string" ? source : "";
+    if (src.endsWith("@inline") || src.endsWith("@builtin")) continue;
+    out.push(name.slice(0, 60));
+  }
+  return out.slice(0, 20);
+}
+
 export class StreamReader {
   result: RunResult | null = null;
   readings: PlanWindowReading[] = [];
@@ -107,6 +120,8 @@ export class StreamReader {
   // PLA-301: what the CLI's init event said of the plan server's connection ("connected", "failed", "pending"…), null
   // when the stream never showed it.
   planServer: string | null = null;
+  // PLA-I95-2: the account's own plugins the init event listed (names), empty when isolation kept them out.
+  userPlugins: string[] = [];
   private denied = new Set<string>();
   private buffer = "";
   private messages = new Map<string, { input: number; output: number; cacheRead: number; cacheCreate: number }>();
@@ -174,9 +189,14 @@ export class StreamReader {
     }
     const sid = str(event.session_id);
     if (sid) this.sessionId = sid;
-    if (event.type === "system" && event.subtype === "init" && Array.isArray(event.mcp_servers)) {
-      const plan = (event.mcp_servers as { name?: unknown; status?: unknown }[]).find((m) => m?.name === "plania");
-      if (plan) this.planServer = typeof plan.status === "string" ? plan.status : "unknown";
+    if (event.type === "system" && event.subtype === "init") {
+      // PLA-I95-2: plugins that are neither Plania's kit (@inline) nor Claude Code's own (@builtin) came from the
+      // account the server runs as: run isolation is off.
+      if (Array.isArray(event.plugins)) this.userPlugins = userPluginsOf(event.plugins);
+      if (Array.isArray(event.mcp_servers)) {
+        const plan = (event.mcp_servers as { name?: unknown; status?: unknown }[]).find((m) => m?.name === "plania");
+        if (plan) this.planServer = typeof plan.status === "string" ? plan.status : "unknown";
+      }
       return;
     }
     if (event.type === "rate_limit_event") {

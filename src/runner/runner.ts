@@ -56,7 +56,7 @@ import { runConnections, runModes, sealConnections } from "./conexiones-store.js
 import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
 import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { appEnvOf } from "../maquinas/machines.js";
-import { kitLines, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
+import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
 import { rolePrompt } from "./prompts.js";
 import { runActor } from "./run-actor.js";
 import { mannerBlock, mannerVersion, resolvedKit } from "./skills.js";
@@ -112,6 +112,7 @@ import { asistenteHome } from "./threads.js";
 import { qaBriefFor } from "./qa.js";
 import {
   PROMPT_DOCS,
+  ROLE_TOOLS,
   lastReading,
   loadSettings,
   planGuardSummary,
@@ -147,6 +148,8 @@ import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
+import { protocolText } from "../mcp/protocol.js";
+import { autoMemoryOff, isolationOf } from "./isolation.js";
 import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, readCopyPathFor, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
@@ -1258,7 +1261,7 @@ export function userPrompt(input: {
   lines.push(...kitLines(input.kit ?? []));
   if (input.handoff) {
     lines.push(
-      `This is a fresh session on work that was already started (${input.handoff}). Before you change anything: read the ticket and its notes (start returns them), then run git status and git log --oneline origin/sandbox..HEAD in the workspace to see what exists. Continue from there; do not start over.`,
+      `This is a fresh session on work that was already started (${input.handoff}). Before you change anything: read the ticket and its notes (start returns them), then run git status and git log --oneline origin/${startBranch}..HEAD in the workspace to see what exists. Continue from there; do not start over.`,
     );
   }
   if (input.verify?.length && input.task && !/-IDEA\d+$/.test(input.task.key)) {
@@ -1385,7 +1388,7 @@ export type ClaudeArgsInput = {
   // PLA-I67-4: more folders the run may read (its references).
   addDirs?: string[];
   // AUDIT-3 (PLANIA_RUN_ISOLATION): "project" loads no user-level settings, skills or CLAUDE.md of the account the
-  // server runs as; "bare" skips every auto-discovery. Unset: as before, the CLI's defaults.
+  // server runs as. Unset: as before, the CLI's defaults. PLA-I95-2: "bare" is gone (it skipped Plania's hooks).
   isolation?: string | null;
   // AUDIT-6: a JSON Schema the run's final answer must match (the QA report).
   jsonSchema?: unknown;
@@ -1393,12 +1396,31 @@ export type ClaudeArgsInput = {
   // from its context). Null or unset: no flag, every tool offered as before.
   allowedTools?: string[] | null;
   disallowedTools?: string[] | null;
+  // PLA-I95-3: the built-in tools the run is offered (--tools), its role's list. Null or unset: the CLI's default set.
+  tools?: readonly string[] | null;
 };
 
-export const isolationOf = (env: NodeJS.ProcessEnv): "project" | "bare" | null => {
-  const v = env.PLANIA_RUN_ISOLATION?.trim().toLowerCase();
-  return v === "project" || v === "bare" ? v : null;
-};
+/** PLA-I95-5: kit/endings.md, the stops a builder must not make. A kit folder without it (a moved kit) reads the
+ *  checkout's own. */
+export function endingsBlock(env: NodeJS.ProcessEnv = process.env): string | null {
+  for (const file of [path.join(kitRoot(env), "endings.md"), path.resolve(import.meta.dirname, "../../kit/endings.md")]) {
+    if (existsSync(file)) return readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim() || null;
+  }
+  return null;
+}
+
+/**
+ * PLA-I95-4: the run's limits, one factual line at the end of every lane's prompt: the turn cap the runner passes as
+ * --max-turns, the minutes after which it stops the run, and when it started (the server's clock). No countdown: a
+ * visible budget changes how much a run spends.
+ */
+export function limitsLine(input: { turns: number; minutes: number; startedAt: Date }): string {
+  const at = input.startedAt.toISOString().slice(0, 16).replace("T", " ");
+  return `Your limits: at most ${input.turns} turns and ${input.minutes} minutes; this run started at ${at} UTC. Plania stops the run at either limit. Before the end, commit and leave the ticket so the next run can pick it up.`;
+}
+
+// PLA-I95-2: isolationOf moved to isolation.ts (the machine check reads it too); kept exported from here.
+export { isolationOf };
 
 export function claudeArgs(input: ClaudeArgsInput): string[] {
   const args = [
@@ -1419,16 +1441,17 @@ export function claudeArgs(input: ClaudeArgsInput): string[] {
     "--max-turns",
     String(input.maxTurns),
   ];
-  // The role prompt goes on a session's first run only; a resumed session already has it.
-  if (input.systemPromptPath && !input.resume) args.push("--append-system-prompt-file", input.systemPromptPath);
+  // PLA-I95-6: the role prompt goes on every run, resumed or not: the CLI ignores it until a resumed session is
+  // compacted, and after that it is what the session's prompt is rendered from.
+  if (input.systemPromptPath) args.push("--append-system-prompt-file", input.systemPromptPath);
   if (input.resume) args.push("--resume", input.resume);
   if (input.model) args.push("--model", input.model);
   if (input.effort) args.push("--effort", input.effort);
   if (input.pluginDir) args.push("--plugin-dir", input.pluginDir, "--add-dir", input.pluginDir);
   for (const dir of input.addDirs ?? []) args.push("--add-dir", dir);
   if (input.isolation === "project") args.push("--setting-sources", "project,local");
-  if (input.isolation === "bare") args.push("--bare");
   if (input.jsonSchema) args.push("--json-schema", JSON.stringify(input.jsonSchema));
+  if (input.tools?.length) args.push("--tools", input.tools.join(","));
   if (input.allowedTools?.length) args.push("--allowedTools", input.allowedTools.join(","));
   if (input.disallowedTools?.length) args.push("--disallowedTools", input.disallowedTools.join(","));
   return args;
@@ -1672,8 +1695,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // Refused before anything is written or started: the wall is only what A2 measured.
     const problem =
       sealedSignInProblem(env) ??
-      sealedFolderProblem(cwd, checkout) ??
-      (isolationOf(env) === "bare" ? "sealed run cannot start with run isolation bare" : null);
+      sealedFolderProblem(cwd, checkout);
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
@@ -1686,28 +1708,40 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   let systemPromptPath: string | null = null;
   let promptVersion: string | null = null;
   let mannerStamp: string | null = null;
-  if (!resume) {
+  // PLA-I95-6: the file is written on a resume too. The CLI sends a resumed session's recorded prompt until the
+  // conversation is compacted, then renders it again from this launch's flags: without the file a compacted session
+  // would lose its role, context and pinned decisions. The stamps (prompt and «tu manera» versions) stay a fresh
+  // session's: before a compaction the resumed run still has what its first run got.
+  {
     const doc = fn ? functionPrompt(fn, env) : await promptDoc(db, role, env);
-    if (!doc) {
+    if (!doc && !resume) {
       rmSync(tmp, { recursive: true, force: true });
       return fail(fn ? `fail: no prompt (kit/functions/${fn}.md)` : `fail: no prompt doc (${PROMPT_DOCS[role]})`);
     }
-    promptVersion = doc.version;
-    // AUDIT-9: the project's own context rides with the role prompt (not for the company's Asistente or a QA review,
-    // which judges the change on its own).
-    const own = role === "asistente" || qa ? null : await projectContext(db, project.id).catch(() => null);
-    const pinned = role === "asistente" || qa ? null : await pinnedDecisionsBlock(db, project.id).catch(() => null);
-    const base = own && pinned ? `${own}\n\n${pinned}` : (own ?? pinned);
-    // PLA-I68-4: the commit rules chosen in Camino, the text the page shows, for the builder.
-    const commitsText = role === "taller" ? await commitInstructions(db, project).catch(() => null) : null;
-    const context = base && commitsText ? `${base}\n\n${commitsText}` : (base ?? (commitsText ? `# Project context\n\n${commitsText}` : null));
-    systemPromptPath = path.join(tmp, "role-prompt.md");
-    // PLA-I67-2: «tu manera», the owner's text for this agent, after the role prompt and the context (not for QA or
-    // a question from Preguntar, which run on the role alone).
-    const manner = qa || consulta ? null : mannerBlock(ctx.agent.manner);
-    if (manner) mannerStamp = mannerVersion(ctx.agent.manner);
-    const parts = [doc.markdown.trimEnd(), context, manner].filter((x): x is string => !!x);
-    writeFileSync(systemPromptPath, parts.length > 1 ? `${parts.join("\n\n")}\n` : doc.markdown, { mode: 0o600 });
+    if (doc) {
+      if (!resume) promptVersion = doc.version;
+      // AUDIT-9: the project's own context rides with the role prompt (not for the company's Asistente or a QA review,
+      // which judges the change on its own).
+      const own = role === "asistente" || qa ? null : await projectContext(db, project.id).catch(() => null);
+      const pinned = role === "asistente" || qa ? null : await pinnedDecisionsBlock(db, project.id).catch(() => null);
+      const base = own && pinned ? `${own}\n\n${pinned}` : (own ?? pinned);
+      // PLA-I68-4: the commit rules chosen in Camino, the text the page shows, for the builder.
+      const commitsText = role === "taller" ? await commitInstructions(db, project).catch(() => null) : null;
+      const context = base && commitsText ? `${base}\n\n${commitsText}` : (base ?? (commitsText ? `# Project context\n\n${commitsText}` : null));
+      systemPromptPath = path.join(tmp, "role-prompt.md");
+      // PLA-I67-2: «tu manera», the owner's text for this agent, after the role prompt and the context (not for QA or
+      // a question from Preguntar, which run on the role alone).
+      const manner = qa || consulta ? null : mannerBlock(ctx.agent.manner);
+      if (manner && !resume) mannerStamp = mannerVersion(ctx.agent.manner);
+      // PLA-I95-1: the whole protocol, which the server's instructions only point to (Claude Code cuts those at 4,096
+      // characters). A trial or a sketch reaches no Plania server, so it gets none.
+      const protocol = trial || sketch ? null : `# Plania protocol\n\n${protocolText()}`;
+      // PLA-I95-5: a builder's system prompt ends with the stops it must not make (kit/endings.md), there from its
+      // first request. Not for a question, a QA review, a trial or a sketch, which deliver nothing.
+      const endings = role === "taller" && !consulta && !qa && !trial && !sketch ? endingsBlock(env) : null;
+      const parts = [doc.markdown.trimEnd(), context, manner, protocol, endings].filter((x): x is string => !!x);
+      writeFileSync(systemPromptPath, parts.length > 1 ? `${parts.join("\n\n")}\n` : doc.markdown, { mode: 0o600 });
+    }
   }
   const settingsPath = path.join(tmp, "settings.json");
   // PLA-I52-6: a run that answers the owner's question about a delivery reads only, like QA.
@@ -1877,15 +1911,20 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     }
     offered = offeredTools(fnDef, all);
   }
+  // PLA-I82-34: a Haiku build or a large step gets more turns.
+  const maxTurns = turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) });
+  // PLA-I95-4: every lane's prompt says the run's real limits, so a run can plan its end instead of being cut off.
+  const limitsText = limitsLine({ turns: maxTurns, minutes: settings.timeoutMinutes, startedAt: new Date() });
   const args = claudeArgs({
-    prompt: [prompt, lessonText, voiceText].filter(Boolean).join("\n\n"),
+    prompt: [prompt, lessonText, voiceText, limitsText].filter(Boolean).join("\n\n"),
     allowedTools: offered?.allowed ?? null,
     disallowedTools: offered?.disallowed ?? null,
+    // PLA-I95-3: the role's built-in tools (a function seat runs as its role).
+    tools: ROLE_TOOLS[role],
     settingsPath,
     mcpConfigPath,
     systemPromptPath,
-    // PLA-I82-34: a Haiku build or a large step gets more turns.
-    maxTurns: turnsFor({ base: settings.maxTurns, consulta: !!consulta, model: motor.model, large: role === "taller" && isLargeStep(planStep) }),
+    maxTurns,
     resume,
     model: motor.model,
     effort: motor.effort,
@@ -1929,9 +1968,11 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
   // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
   // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
+  // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with Claude Code's auto-memory off.
+  const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
   const runEnvValue = sketch
-    ? childEnv(env, {}, [])
-    : childEnv(env, { ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    ? childEnv(env, memoryEnv, [])
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });
@@ -1948,7 +1989,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       cwd,
       checkout: copyPlan,
       // The one token issued above (runEnvValue), never a second one.
-      env: { PLANIA_RUNNER_TOKEN: runEnvValue.PLANIA_RUNNER_TOKEN!, ...(env.MCP_TOOL_TIMEOUT ? { MCP_TOOL_TIMEOUT: env.MCP_TOOL_TIMEOUT } : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) },
+      env: { ...memoryEnv, PLANIA_RUNNER_TOKEN: runEnvValue.PLANIA_RUNNER_TOKEN!, ...(env.MCP_TOOL_TIMEOUT ? { MCP_TOOL_TIMEOUT: env.MCP_TOOL_TIMEOUT } : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) },
       // The project's extra variable names (settings.runner.env); their values come from the worker's environment.
       names: projectEnvNames(project.settings),
       tmp,
@@ -2210,6 +2251,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     summary = stopped ? `stopped: ${stopped} (no result)` : "fail: no result";
   }
   if (exit.timedOut && status !== "ok") summary = `${summary} after timeout`.slice(0, 500);
+  // PLA-I95-2: a run that loaded the account's own plugins (run isolation off) says so.
+  if (reader.userPlugins.length) summary = `${summary} · personal plugins loaded: ${reader.userPlugins.join(", ")}`.slice(0, 500);
   // PLA-301: a run whose plan server never came up (the server restarted under it) did nothing on the plan. It ends as a
   // lost wake (stop reason plan_unreachable, one of the loop's CRASH_STOPS): the loop queues the step again after a
   // pause instead of counting this run as the worker's turn and handing the step to the owner.

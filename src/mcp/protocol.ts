@@ -1,10 +1,15 @@
-// The working protocol, served as the MCP server's instructions so every client and every product
-// repo reads the same version. Project-specific additions live in the project's rules (set_project).
-// Bump PROTOCOL_VERSION whenever the text changes meaning.
+// The working protocol. PLA-I95-1: Claude Code keeps only the first 4,096 characters of a server's instructions, so the
+// server serves a short order of work (SERVER_TEXT) and the whole text (PROTOCOL) reaches a run in its system prompt
+// (runner.ts) and any other client through get_memory {protocol: true}. Project-specific additions live in the
+// project's rules (set_project). Bump PROTOCOL_VERSION whenever the text changes meaning.
 
 import { personalize } from "../owner.js";
 
-export const PROTOCOL_VERSION = "2.34";
+export const PROTOCOL_VERSION = "2.35";
+
+// 2.35: PLA-I95 (what a run receives). The server instructions are a short order of work under Claude Code's 4,096
+// character cut; the full protocol is in a run's system prompt and in get_memory {protocol: true}. Every run's prompt
+// says its turn cap and minutes, and its system prompt ends with the stops to avoid.
 
 // 2.34: PLA-I102 (the idea's tools). deliver_stage takes assumptions (research, design, planning) and sources (research,
 // design), and the idea stage's decisions take importance and evidence; post_finding posts what a running idea stage
@@ -75,8 +80,28 @@ Finish
 
 Never type dates: the server stamps them. Pass request_id on writes you may retry. Errors come back as {error, status, ...detail}; 409 means the state moved or someone else holds it: re-read before deciding.`;
 
+// PLA-I95-1: what the server serves as its instructions. Kept well under 4,096 characters (a test holds it there), so
+// a client that cuts at that length still reads all of it, including where the rest is.
+const SERVER_TEXT = `Plania protocol ${PROTOCOL_VERSION} (short). Plania is the source of the plan; product repos hold code and conventions, not plans. Each tool's description carries its own rules and errors. This is the order of work; the full protocol (steps 1 to 14) is in a Plania run's system prompt, and any other client reads it with get_memory {project, protocol: true} before its first write.
+
+Identity: every write takes actor {agent, session_id, machine, model}; one session_id for the whole session. Never write as owner.
+
+Start: start {key, workspace} claims a ticket and returns its context; read the pinned decisions first. No ticket? get_next. requests are the owner's asks from the screen: read them first. Reading only: get_resume, get_project, get_memory, get_task.
+
+Work: heartbeat the lease (claim action heartbeat, key "*") before it runs out; leaving mid-ticket: handoff. Field writes carry the version you read (STALE_VERSION: re-read, retry). Evidence: add_result with what ran, the commit and the counts. The owner decides through ask, in plain words about the app; never answer a human question yourself. register_footprint for anything that outlives a command; never touch a live database for tests.
+
+Finish: commit, push, open_pr, then finish {key, result, pr_url, branch, muestra}. Never merge a PR: the pollers move tickets to Merged and Released. Close what you finished with set_task Done, and leave the initiative's next_action current.
+
+Never type dates. Pass request_id on writes you may retry. 409 means the state moved: re-read before deciding.`;
+
 const READ_ONLY = `This connection is read-only (a planning token): every read tool works; writes are not available. Hand your plan to a session with a write token.`;
 
+/** The server's instructions: the short order of work (PLA-I95-1). */
 export function instructions(readOnly: boolean): string {
+  return personalize(readOnly ? `${SERVER_TEXT}\n\n${READ_ONLY}` : SERVER_TEXT);
+}
+
+/** The whole protocol, for a run's system prompt and get_memory {protocol: true} (PLA-I95-1). */
+export function protocolText(readOnly = false): string {
   return personalize(readOnly ? `${PROTOCOL}\n\n${READ_ONLY}` : PROTOCOL);
 }

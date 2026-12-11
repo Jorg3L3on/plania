@@ -517,9 +517,11 @@ outcomes and no buttons. Migration `0050` adds `brief_actions`, one row per acti
 otherwise `401 {"error":"UNAUTHORIZED"}`. The screen cookie is never accepted here.
 `MCP_BEARER_TOKEN` sees every tool; `MCP_READ_TOKEN` sees only the read tools.
 
-The working protocol (Start / Work / Finish, under 900 words since 2.13; each tool's own rules live in its
-description) is served as the server's `instructions`
-on `initialize`, versioned (`PROTOCOL_VERSION` in `src/mcp/protocol.ts`, also in `get_project`). Project-specific
+The working protocol (Start / Work / Finish; each tool's own rules live in its description) is versioned
+(`PROTOCOL_VERSION` in `src/mcp/protocol.ts`, also in `get_project`). Claude Code keeps only the first 4,096
+characters of a server's `instructions`, so since 2.35 (PLA-I95-1) `initialize` serves a short order of work that
+fits, and says where the rest is: the whole text rides in every Plania run's system prompt, and any other client reads
+it with `get_memory {protocol: true}`. Project-specific
 additions are the project's `rules` (`set_project`). Product repos point here instead of copying the rules.
 
 ### Readiness

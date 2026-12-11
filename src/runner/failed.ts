@@ -87,7 +87,7 @@ async function retry(db: Db, p: Project, agent: Agent, row: Held): Promise<boole
     if (out.kind !== "queued") return false;
     const u = await free(tx, emit, row, "run failed");
     if (!u) throw new Error(`PLA-16: ${row.key} changed hands inside the retry`);
-    await emit("note", u, { text: say(FAILED_WORDS).retry(agent.name, failureWords(row.summary)) });
+    await emit("note", u, { text: say(FAILED_WORDS).retry(agent.name, failureWords(row.summary), retriesFresh(process.env)) });
     return true;
   });
 }
@@ -156,10 +156,14 @@ export function limitOf(status: string, summary: string, stopReason: string | nu
 }
 
 // PLA-I2-10: the notes in the install's language; the Spanish is unchanged.
+/** PLA-I95-4: whether a retry after a failed run starts a fresh session (freshReason: PLANIA_RETRY_FRESH, default "1"). */
+export const retriesFresh = (env: NodeJS.ProcessEnv): boolean => (env.PLANIA_RETRY_FRESH ?? "1") !== "0";
+
 export const FAILED_WORDS = defineWords({
   es: {
     noDetail: "sin detalle",
-    retry: (agent: string, why: string) => `La corrida de ${agent} terminó con error (${why}). Plania liberó el ticket y lo reintenta una vez, en la misma sesión.`,
+    // PLA-I95-4: a retry is a fresh session unless PLANIA_RETRY_FRESH=0 (freshReason in runner.ts).
+    retry: (agent: string, why: string, fresh = true) => `La corrida de ${agent} terminó con error (${why}). Plania liberó el ticket y lo reintenta una vez, ${fresh ? "en una sesión nueva que lee el ticket y el trabajo ya hecho" : "en la misma sesión"}.`,
     twice: (agent: string, why: string) => `${agent} falló dos veces seguidas en este paso (${why}). Revisa qué lo detiene; cuando marques esto como hecho, lo retoma.`,
     stopped: { budget: ["se acabó el presupuesto semanal", "se retoma enseguida: ya no hay límite semanal"], switch: ["el proyecto o la compañía se pusieron en pausa", "se retoma al reanudar"] } as Record<string, [string, string]>,
     resumable: "queda listo para retomarse",
@@ -167,7 +171,7 @@ export const FAILED_WORDS = defineWords({
   },
   en: {
     noDetail: "no detail",
-    retry: (agent: string, why: string) => `${agent}'s run ended with an error (${why}). Plania freed the ticket and retries it once, in the same session.`,
+    retry: (agent: string, why: string, fresh = true) => `${agent}'s run ended with an error (${why}). Plania freed the ticket and retries it once, ${fresh ? "in a fresh session that reads the ticket and the work already done" : "in the same session"}.`,
     twice: (agent: string, why: string) => `${agent} failed twice in a row on this step (${why}). Check what stops it; when you mark this done, it picks it up again.`,
     stopped: { budget: ["the weekly budget ran out", "it picks up again right away: there is no weekly limit any more"], switch: ["the project or the company was paused", "it picks up again on resume"] } as Record<string, [string, string]>,
     resumable: "it is ready to pick up again",
