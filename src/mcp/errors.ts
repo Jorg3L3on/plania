@@ -173,6 +173,10 @@ export const ERRORS = {
   PEDIDO_SIN_ORDEN: [409, "an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab"],
   FRAME_INVALID: [400, "attach_frames: the task is not an idea, more than 40 frames, an id repeats, or a frame's path is outside the canvases folder, missing, not a PNG/JPEG/WebP, or over 5 MB (detail: frame, hint)"],
   IDEA_CLOSED: [409,"a Done or Won't do idea does not change stage or promoted_to (detail: status)"],
+  // PLA-I102-5: post_finding, a running idea stage's findings as it goes (src/mcp/findings.ts).
+  FINDING_NOT_IDEA: [400, "post_finding: the task is not an idea (findings belong to an idea's stage; detail: kind)"],
+  FINDING_EMPTY: [400, "post_finding: neither line nor doing has text; send a finding (line), what you look at now (doing), or both"],
+  FINDING_IDEA_SHUT: [409, "post_finding: the idea is Done or Won't do, already promoted to an initiative, or on ready, where no stage runs (detail: status, promoted_to, stage)"],
   KEY_EXISTS: [409, "create with a key that exists (or is an alias of one); creates are not idempotent without request_id"],
   KEY_BELOW_COUNTER: [409, "an explicit key with a number already issued for that scope (detail: next); omit key to get the next one"],
   BATCH_FAILED: [409, "an atomic batch rolled back because one op failed (detail: index, op, failed: {error, status, ...})"],
