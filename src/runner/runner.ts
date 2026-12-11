@@ -141,7 +141,7 @@ import {
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
 import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
-import { NO_COUNTS, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
+import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { cloneModules } from "../lib/clone-modules.js";
@@ -2261,6 +2261,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
       cacheReadTokens: tokens.cacheRead,
       cacheCreateTokens: tokens.cacheCreate,
       tokensTotal: totalOf(tokens),
+      // PLA-I96-2: the run's own list-price cost (null when the usage is unknown or the line carried none).
+      costUsd: result && usageKnown ? costOf(result.models) : null,
       usageKnown,
       exitCode: exit.code,
       stopReason,
@@ -2528,6 +2530,7 @@ export async function sweepOrphans(db: Db, deps: RunnerDeps = {}): Promise<numbe
         cacheReadTokens: tokens.cacheRead,
         cacheCreateTokens: tokens.cacheCreate,
         tokensTotal: totalOf(tokens),
+        costUsd: known && result ? costOf(result.models) : null,
         stopReason: "orphaned",
       })
       .where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["starting", "running"])))

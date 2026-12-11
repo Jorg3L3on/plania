@@ -438,18 +438,37 @@ test("I29-2 #3: modelUsage for 2 models gives one report_tokens call per model w
     { input: 120, output: 45, cr: 300, cc: 0 },
   );
   assert.notEqual(f.reports[0]!.run_id, f.reports[1]!.run_id);
-  const [run] = (await raw.query(`select status, summary, turns, tokens_total, claude_session_id from agent_runs`)).rows;
+  const [run] = (await raw.query(`select status, summary, turns, tokens_total, claude_session_id, cost_usd from agent_runs`)).rows;
   assert.equal(run.status, "ok");
   assert.equal(Number(run.tokens_total), 2 + 4 + 10835 + 16161 + 120 + 45 + 300);
   assert.equal(run.turns, 3);
   assert.equal(run.claude_session_id, "sess-aaaa-1111");
-  assert.equal(JSON.stringify(run).includes("0.13"), false);
+  // PLA-I96-2: the row holds the run's list-price cost, the sum of its models' figures; the summary does not.
+  assert.equal(run.cost_usd, 0.14);
+  assert.equal(String(run.summary).includes("0.1"), false);
   const hb = await runsOf("taller");
   assert.equal(hb.at(-1)!.status, "ok");
   assert.match(hb.at(-1)!.summary, /^ok: success, 3 turns, session sess-aaa/);
   // The stream's rate_limit_event became the plan reading.
   const reading = (await raw.query(`select status, five_hour_pct, seven_day_pct, source from plan_readings order by at desc limit 1`)).rows[0];
   assert.deepEqual({ ...reading, five_hour_pct: Number(reading.five_hour_pct) }, { status: "allowed", five_hour_pct: 21, seven_day_pct: 19, source: "stream" });
+});
+
+test("PLA-I96-2: a resumed session's run records its own tokens and cost, not the session's running total", async () => {
+  const f = fakes();
+  await ready("micasa", "RUN-OWN");
+  await wake("taller", f.deps, "RUN-OWN");
+  const child = f.spawned[0]!.child;
+  const own = { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 300, cacheCreationInputTokens: 40, costUSD: 0.02 };
+  child.write([
+    { type: "system", subtype: "init", session_id: "sess-own-1" },
+    resultEvent({ "claude-opus-5-5": { ...OPUS, costUSD: 0.5 } }, { session_id: "sess-own-1", model_usage_since_last_result: { "claude-opus-5-5": own } }),
+  ]);
+  child.exit(0);
+  await runner.waitForAllRuns();
+  const run = (await raw.query(`select tokens_total, cache_read_tokens, cost_usd from agent_runs where task_key = 'RUN-OWN'`)).rows[0];
+  assert.deepEqual({ total: Number(run.tokens_total), cacheRead: Number(run.cache_read_tokens), cost: run.cost_usd }, { total: 343, cacheRead: 300, cost: 0.02 });
+  assert.deepEqual(f.reports.filter((r) => r.run_id.includes("/claude-opus-5-5") && r.input === 1).map((r) => [r.input, r.output, r.cache_read, r.cache_create]), [[1, 2, 300, 40]]);
 });
 
 test("I29-2 #4: exit 143 with no result is 'fail: no result' with 0 tokens reported", async () => {

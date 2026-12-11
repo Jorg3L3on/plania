@@ -101,3 +101,15 @@ export const runTokensSql = (alias = "r"): SQL =>
 
 /** The same for a token_usage row (u by default). */
 export const usageTokensSql = (alias = "u"): SQL => sql.raw(`(${alias}.input + ${alias}.output + ${alias}.cache_read + ${alias}.cache_create)`);
+
+/** PLA-I96-2: a run's cost at list price, the sum of its models' own figures. Null when any model's is missing: a
+ *  partial sum would look like a cost and be less than one. Notional on a subscription; whoever shows it says so. */
+export function costOf(models: readonly ModelTokens[]): number | null {
+  if (!models.length) return null;
+  let sum = 0;
+  for (const m of models) {
+    if (m.costUsd == null) return null;
+    sum += m.costUsd;
+  }
+  return Math.round(sum * 1e6) / 1e6;
+}
