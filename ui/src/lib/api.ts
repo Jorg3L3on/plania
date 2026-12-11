@@ -626,6 +626,8 @@ export type IdeaTools = {
   findings?: IdeaFinding[];
   searching?: { stop: PedidoStop; line: string; at: string } | null;
   usual_ms?: Partial<Record<PedidoStop, number>>;
+  // PLA-I102-5: when the run working on it now started (null when none runs).
+  working_since?: string | null;
 };
 // PLA-I65-1: the initiative the idea became (src/api/company-idea.ts builtOf).
 // PLA-303: sola_at, when it went into the test copy by itself (nobody clicked Aceptar).

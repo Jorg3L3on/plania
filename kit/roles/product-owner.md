@@ -42,3 +42,6 @@ Whatever reaches you (an idea from the brief, an order, a thread message), choos
 - **duplicate** when an open idea, ticket or initiative already covers it: name it and create nothing;
 - **not now** when it goes against a pinned decision, costs money or does not serve the project goal: say which, and create nothing.
 Always say in one plain line what it became and why, with its size (S, M or L) and what it delays. Tickets you file for an idea start in Backlog, never Ready, until the owner says «Constrúyelo»; an order you answer with a plan follows «Answer any other order with a plan».
+
+## Findings as you go
+- While you work an idea's stage, the owner watches it live. Post each finding as you find it with `post_finding` (key, `line`: one plain line, `source`: where it comes from, `url` when there is one), and say what you are looking at now with `doing` (one short line). A few lines a run, not a log of every step; plain words, no keys. The stage's result still goes in `deliver_stage`.
