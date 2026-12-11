@@ -409,7 +409,8 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   // PLA-118: logo marks (Artist, «[marcas <id>]») are the owner's own ask too: no ticket and no goal needed.
   if (own?.code === "no_goal" && !opts.consulta && !opts.trial && !opts.marks) return { ok: false, kind: "skipped", summary: "skipped: no goal" };
   // PLA-I86-3: a sketch run is the owner's ask for one idea, with no ticket of its own.
-  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch) return { ok: false, kind: "skipped", summary: "no ready work" };
+  // PLA-I102-4: a question (consulta) needs no ticket either, whoever's seat answers it (Research's, about an idea).
+  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch && !opts.consulta) return { ok: false, kind: "skipped", summary: "no ready work" };
 
   if (task) {
     // PLA-I2-5: the project's start branch is the only base (settings.start_branch, never a protected one).
@@ -771,7 +772,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         const [stageRun] = await tx
           .select({ id: agentRuns.id })
           .from(agentRuns)
-          .where(and(eq(agentRuns.projectId, run.projectId), eq(agentRuns.taskKey, askedIdea), inArray(agentRuns.status, [...ACTIVE_STATUSES])))
+          .where(and(eq(agentRuns.projectId, run.projectId), eq(agentRuns.taskKey, askedIdea), inArray(agentRuns.status, [...LIVE_STATUSES])))
           .limit(1);
         if (stageRun) {
           await hold(run, "lock", { keys: [`task:${askedIdea}`] });
