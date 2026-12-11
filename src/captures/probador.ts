@@ -531,7 +531,9 @@ async function failed(db: Db, p: Project, t: Task, attempts: number, error: stri
   // PLA-308: the copy's last lines and whose failure it was, kept on the event: before, only memory had them and a
   // copy that closed while starting could not be explained afterwards.
   const tail = detail?.trim() ? detail.slice(-4000) : null;
-  const extra = { ...(tail ? { detail: tail } : {}), ...(ours ? { machine: true } : {}) };
+  // PLA-I101-4: machine is always written now (false: the delivery's own), so an unset flag only means a card saved
+  // before PLA-308, read from its error by machineFailure.
+  const extra = { ...(tail ? { detail: tail } : {}), machine: ours };
   await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}), ...extra });
   if (n >= MAX_ATTEMPTS) {
     // Second failure: the owner sees the card with what there is and why the rest is missing.
@@ -606,8 +608,15 @@ export async function waitForProbador(): Promise<void> {
 export type ProbadorSweep = { restarted: number; opened: number };
 /** PLA-308: a card left without pictures (lista, no commit) by a failure of the machine's, QUIET_RETRY_MS after it,
  * while the day's retries are under MAX_QUIET_RETRIES. */
+// PLA-I101-4: a card saved before PLA-308 has no machine flag, so its machine failure never retried (one waited five
+// days). Without the flag, the stored error says it: the copy did not start in time, never answered, closed while
+// starting with code 0 or a signal, or found no free port. A copy that closed with another code may be the
+// delivery's own crash, and an explicit machine: false is always the delivery's.
+const MACHINE_ERROR = /no arranc[oó] a tiempo|did not start in time|no respondi[oó] en \d+ s|did not answer in \d+ s|se cerr[oó] al arrancar \((c[oó]digo 0|se[nñ]al \w+)\)|closed while starting \((code 0|signal \w+)\)|No hay un puerto libre|no free port/i;
+export const machineFailure = (s: Pick<ProbadorState, "machine" | "error">): boolean => s.machine === true || (s.machine === undefined && !!s.error && MACHINE_ERROR.test(s.error));
+
 export function quietRetryDue(s: ProbadorState, now: Date, quietMs = QUIET_RETRY_MS): boolean {
-  if (s.state !== "lista" || s.machine !== true || s.commit || s.wrong) return false;
+  if (s.state !== "lista" || !machineFailure(s) || s.commit || s.wrong) return false;
   if (now.getTime() - Date.parse(s.at) < quietMs) return false;
   const day = now.toISOString().slice(0, 10);
   return !(s.retries?.day === day && s.retries.n >= MAX_QUIET_RETRIES);

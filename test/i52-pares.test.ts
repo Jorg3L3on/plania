@@ -890,6 +890,14 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
     assert.equal(probador.quietRetryDue({ ...base, machine: false }, now), false, "the delivery's own failure");
     assert.equal(probador.quietRetryDue({ ...base, commit: "abc1234" }, now), false, "it has pictures");
     assert.equal(probador.quietRetryDue({ ...base, state: "fallo" }, now), false, "fallo is the settle sweep's");
+    // PLA-I101-4: a card saved before PLA-308 (no flag) is read from its error.
+    const legacy = (error: string) => ({ ...base, machine: undefined, error }) as never as import("../src/captures/probador.js").ProbadorState;
+    assert.equal(probador.quietRetryDue(legacy("La copia de la entrega se cerró al arrancar (código 0)"), now), true, "closed with code 0");
+    assert.equal(probador.quietRetryDue(legacy("La copia de la entrega no arrancó a tiempo"), now), true);
+    assert.equal(probador.quietRetryDue(legacy("No hay un puerto libre entre 3100 y 3199"), now), true);
+    assert.equal(probador.quietRetryDue(legacy("La copia de la entrega se cerró al arrancar (código 1)"), now), false, "may be the delivery's own crash");
+    assert.equal(probador.quietRetryDue(legacy("No se pudo fotografiar la entrega: En /x no encontré «Guardar»"), now), false, "the sample's own mistake");
+    assert.equal(probador.quietRetryDue({ ...legacy("La copia de la entrega no arrancó a tiempo"), machine: false }, now), false, "an explicit false wins");
   });
 
   test("a failed quiet retake goes straight back to the card, never to Taller", async () => {
