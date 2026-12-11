@@ -143,10 +143,12 @@ export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas">
   const x = w().why;
   if (opts.error) return { why: x.readError, how: null };
   if (r?.state?.state === "tomando") return { why: x.taking, how: null };
-  if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: null, retake: true };
+  // PLA-327: a broken photo step fails the same way on every retake: say so and point at «Pedir cambios».
+  const script = !!r?.state?.script && !r.state.machine;
+  if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: script ? x.script : null, retake: !script };
   const delivered = p.icon === "you" || p.icon === "ok";
   if (!delivered && !p.evidence.length) return { why: x.notYet, how: null };
-  if (r?.state?.error) return { why: x.failed(plain(r.state.error)), how: null, retake: delivered };
+  if (r?.state?.error) return { why: x.failed(plain(r.state.error)), how: script ? x.script : null, retake: delivered && !script };
   if (r?.muestra?.vistas?.length) return { why: x.missing, how: null, retake: delivered };
   const cite = p.evidence.find((e) => e.cite.trim())?.cite.trim() ?? null;
   return { why: x.noScreen, how: cite ? x.verifiedWith(plain(cite)) : delivered ? x.verifiedTests : x.noEvidence };
