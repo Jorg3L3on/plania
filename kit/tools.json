@@ -1,20 +1,98 @@
 {
-  "_why": "PLA-I97-8: the Plania tools a role's run is offered. 391 runs (8 Nov to 11 Dec) called 26 of the 65 tools; every other tool took room in each run's context. base is every role's (reads, the ticket's life, the thread, evidence, footprint); a role adds what its runs called and its prompt names. The server still serves and checks every tool. The consulta, trial and sketch lanes and the four functions keep their own lists.",
+  "_why": "PLA-I97-8: the Plania tools a role's run is offered. 391 runs (8 Nov to 11 Dec) called 26 of the 65 tools; every other tool took room in each run's context. base is every role's (reads, the ticket's life, the thread, evidence, footprint); a role adds what its runs called and its prompt names. The server still serves and checks every tool. The consulta, trial and sketch lanes and the four functions keep their own lists. Reads that overlap: a run opens with start (its ticket, initiative, decisions, requests), so get_context, the same opening read for a session in a worktree, is not offered to runs; get_resume stays as the project's overview.",
   "base": [
-    "get_task", "get_doc", "get_memory", "get_project", "get_resume", "get_next", "get_context", "list_tasks", "list_events",
-    "start", "claim", "handoff", "ask", "comment", "set_task", "set_check", "add_result", "attach_doc", "batch",
-    "thread_post", "thread_read", "register_footprint", "release_footprint", "post_finding", "deliberate", "request_connection"
+    "get_task",
+    "get_doc",
+    "get_memory",
+    "get_project",
+    "get_resume",
+    "get_next",
+    "list_tasks",
+    "list_events",
+    "start",
+    "claim",
+    "handoff",
+    "ask",
+    "comment",
+    "set_task",
+    "set_check",
+    "add_result",
+    "attach_doc",
+    "batch",
+    "thread_post",
+    "thread_read",
+    "register_footprint",
+    "release_footprint",
+    "post_finding",
+    "deliberate",
+    "request_connection"
   ],
   "roles": {
-    "product-owner": ["create_task", "deliver_stage", "propose", "propose_seat", "wake_agent", "list_agents", "list_goals", "list_heartbeat_runs", "add_decision", "answer_consulta", "finish", "waive_check", "get_running", "explain_steps"],
-    "taller": ["finish", "open_pr", "waive_check", "reserve_sequence", "create_task", "add_decision", "get_running"],
-    "research": ["deliver_stage", "finish", "answer_consulta"],
-    "artist": ["deliver_stage", "attach_frames", "deliver_marks"],
-    "asistente": ["audit", "get_digest", "get_inbox", "list_projects", "list_agents", "list_goals", "list_heartbeat_runs", "get_running", "wake_agent", "create_task"],
-    "qa": ["finish", "waive_check", "get_running"],
-    "copy": ["finish"],
-    "seguridad": ["create_task", "finish"],
-    "marketing": ["finish"],
-    "data": ["finish", "set_metric"]
+    "product-owner": [
+      "create_task",
+      "deliver_stage",
+      "propose",
+      "propose_seat",
+      "wake_agent",
+      "list_agents",
+      "list_goals",
+      "list_heartbeat_runs",
+      "add_decision",
+      "answer_consulta",
+      "finish",
+      "waive_check",
+      "get_running",
+      "explain_steps"
+    ],
+    "taller": [
+      "finish",
+      "open_pr",
+      "waive_check",
+      "reserve_sequence",
+      "create_task",
+      "add_decision",
+      "get_running"
+    ],
+    "research": [
+      "deliver_stage",
+      "finish",
+      "answer_consulta"
+    ],
+    "artist": [
+      "deliver_stage",
+      "attach_frames",
+      "deliver_marks"
+    ],
+    "asistente": [
+      "audit",
+      "get_digest",
+      "get_inbox",
+      "list_projects",
+      "list_agents",
+      "list_goals",
+      "list_heartbeat_runs",
+      "get_running",
+      "wake_agent",
+      "create_task"
+    ],
+    "qa": [
+      "finish",
+      "waive_check",
+      "get_running"
+    ],
+    "copy": [
+      "finish"
+    ],
+    "seguridad": [
+      "create_task",
+      "finish"
+    ],
+    "marketing": [
+      "finish"
+    ],
+    "data": [
+      "finish",
+      "set_metric"
+    ]
   }
 }
