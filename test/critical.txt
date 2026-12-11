@@ -30,3 +30,21 @@ test/scan-detectors.test.ts
 # Install, the migration record and the start-up check.
 test/install.test.ts
 test/test-template.test.ts # PLA-255: the template copy equals a rebuild from the migrations
+
+# PLA-I98-5: the cheap text guards (no database, well under a second each): the owner's words, forbidden strings,
+# retired codes, and the lint configuration's own tests (PLA-I98-1..4). Anything that needs the database stays in
+# the full suite.
+test/screen-words.test.ts
+test/i20-words.test.ts
+test/i82-8-owner-words.test.ts
+test/i82-17-pause-restart-words.test.ts
+test/inbox-words.test.ts
+test/newproj-2-sheet-words.test.ts
+test/sketches-words.test.ts
+test/pla45-brief-plain.test.ts
+test/i88-retired-errors.test.ts
+test/i98-1-lint.test.ts
+test/i98-2-plania-rules.test.ts
+test/i98-3-layers.test.ts
+test/i98-4-knip.test.ts
+test/i98-5-guards-on-pr.test.ts
