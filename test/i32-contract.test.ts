@@ -30,7 +30,7 @@ const get = async (path: string): Promise<Json> => {
 const keys = (o: Json) => Object.keys(o).sort();
 const STATES = ["running", "idle", "waiting_owner", "paused"];
 const LIGHTS = ["ok", "needs_owner", "failed", "blocked", "late", "quiet", "paused"];
-// PLA-I46-5: used is input + output; the four parts travel with it.
+// PLA-I96-1: used is every kind of token (PLA-I46-5 had input + output); the four parts travel with it.
 const USAGE = ["cache_create", "cache_read", "input", "output", "used"];
 // PLA-I59-2 added consulta_motor, motor and used_week. PLA-I67-1 added skills_on (the «Oficio» door's count). PLA-I75 added connections (the «N con.» tag).
 const MEMBER = ["agent", "connections", "consulta_motor", "last", "lessons", "motor", "name", "next_start", "now", "packs", "paused_at", "produced", "puesto", "queue", "reports_to", "role", "skills_on", "state", "template", "used_week", "waiting"];
@@ -80,7 +80,7 @@ test("I32-6 #1: GET /api/company has exactly the contract keys, a team of four p
   assert.deepEqual(keys(c.asistente.usage), USAGE);
   assert.ok(STATES.includes(c.asistente.state));
   assert.deepEqual(keys(c.plumbing), ["paused", "running", "spend"]);
-  assert.deepEqual([c.plumbing.running, c.plumbing.paused, c.plumbing.spend], [1, false, 400], "PLA-I46-5: input + output, cache apart");
+  assert.deepEqual([c.plumbing.running, c.plumbing.paused, c.plumbing.spend], [1, false, 1200], "PLA-I96-1: every kind of token");
   assert.deepEqual(c.projects.map((p: Json) => p.slug), ["filmia", "mianovia", "micasa", "workia", "zigzag"]);
   for (const p of c.projects) {
     assert.deepEqual(keys(p), ["ahora", "auto_accept", "goal", "latest", "light", "light_reason", "next", "next_first", "next_move", "orders", "paused", "pedidos", "plan", "plan_approval", "preview_url", "quiet_home", "ready", "route", "rumbo", "runner", "slug", "stale_requests", "tablero", "team", "this_week", "thread", "title", "usage", "work"], p.slug);

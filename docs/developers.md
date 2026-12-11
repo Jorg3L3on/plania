@@ -221,6 +221,56 @@ on test databases: every table's fingerprint is unchanged after the script runs,
 `25006`, and a missing or bare database is refused and left as it was. It reads whole tables for the chosen projects,
 with no paging; for one owner's plan that is a few seconds at most.
 
+## Measuring a kit change: replay and compare (PLA-I96-6, PLA-I96-7)
+
+A change to `kit/` (a role prompt, a skill, a context template) is measured before it ships: the same past tickets
+are built again with the kit at two commits, and the two results are compared. Nothing here touches the real plan.
+
+**The cases.** Each case is one past delivery: the repo, the commit the work started on, the ticket's title, scope
+and checks, the role, and the commands that prove it (`verify`). Real cases come from real products, so they never go
+into this repo: keep them in a folder of their own (for example `~/.plania/replay/cases`) and pass it with
+`--cases-dir`. `scripts/replay-capture.ts` writes one from a delivered ticket. A case is good when every verify
+command passes on its own delivered commit and it holds no secret or customer data; check it with the diff scanner
+(`docs/scan-diff.md`) before using it.
+
+**One replay** (`pnpm replay`) starts each run as the runner does: the runner's own `claudeArgs`, its system prompt
+from `kit/roles/<role>.md`, the role's default skills as a plugin, the deny settings and isolation. Its Plania is a
+fake MCP server (`scripts/replay-plania.ts`) with the real server's tools and instructions: it answers from the case
+(`plania.answers` replaces an answer), records every call, and touches no database. Tokens are counted by the same
+helper as the runner (`src/lib/run-tokens.ts`): every kind, the run's own. The result is a JSON file in
+`replay/results/` (git-ignored).
+
+```bash
+pnpm replay --cases-dir ~/.plania/replay/cases --trials 3 --dry-run       # print the commands, start nothing
+pnpm replay --cases-dir ~/.plania/replay/cases --case <id> --trials 1     # one case end to end
+pnpm replay --cases-dir ~/.plania/replay/cases --kit-dir /path/to/kit      # another kit/ tree
+```
+
+**The compare** (`pnpm kit:compare`) runs the replay set once per commit, each against this repo's `kit/` as it was
+at that commit (written to a temp folder with `git archive`), three trials per case by default:
+
+```bash
+pnpm kit:compare <commit a> <commit b> --cases-dir ~/.plania/replay/cases
+pnpm kit:compare <commit a> <commit b> --cases-dir ~/.plania/replay/cases --case <id> --trials 3 --model sonnet
+pnpm kit:compare --from replay/results/<a>.json replay/results/<b>.json   # two results already on disk
+```
+
+The report puts both side by side: pass rate, pass^k (cases that passed every trial), turns, every token kind
+(input, output, cache read, cache write and their total), list-price cost and minutes, each as a mean per trial ±
+its standard deviation. The verdict:
+
+| Case | Verdict |
+|---|---|
+| The pass-rate gap is larger than the noise floor, 1/√(cases × trials) (about 12 points for 25 × 3) | The higher pass rate wins |
+| Same score (gap inside the floor), and one side used fewer tokens by more than twice the standard error | That side wins: the same score with fewer tokens |
+| Anything else | No difference seen |
+
+The report is markdown, written next to the results (or `--out`). Attach it to the ticket as a Plania doc
+(`attach_doc`): the numbers live in the plan, not on one machine. Every trial is a real `claude -p` run: 25 cases ×
+3 trials × 2 commits is 150 runs, a large share of a plan's week, so start with a few cases and say what you ran.
+`test/i96-kit-compare.test.ts` checks the verdict on made-up results, among them a shorter prompt with the same pass
+rate winning on tokens.
+
 ## Pensarlo mejor (PLA-I86-5)
 
 For a ticket at «Siempre», the owner (the step ficha's button, through a route) or a planner's run on its own ticket

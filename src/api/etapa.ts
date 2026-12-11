@@ -48,6 +48,7 @@ import type { TurnOrNobody } from "../state/turn.js";
 import { entregasRotas, type EntregaRota } from "./entrega-rota.js";
 import { waitsOnSteps } from "../mcp/order-steps.js";
 import { runActivity, type RunActivity } from "../runner/activity.js";
+import { runTokensSql } from "../lib/run-tokens.js";
 
 export const ETAPAS = ["despues", "lista", "en_espera", "pospuesto", "bloqueado", "construyendo", "devuelto", "sin_dueno", "en_qa", "en_revision", "te_toca", "integrado", "publicado", "hecho"] as const;
 export type EtapaId = (typeof ETAPAS)[number];
@@ -271,8 +272,9 @@ export type AhoraItem = { key: string; title: string; initiative: string | null 
 // the run's summary and when it ended. Null otherwise, and once a newer run is queued, runs or ends.
 export type Arranque = { summary: string; at: string | null };
 // PLA-I3-1: what the runner measured on a ticket or an initiative (agent_runs, never the self-reported token_usage).
-// used is input + output, the figure the screen shows; the prompt cache is kept apart (cache_read, cache_write) since
-// it costs a fraction of fresh tokens. runs counts the runs summed, of any status.
+// used is every kind of token (input, output, cache read and cache write: src/lib/run-tokens.ts, PLA-I96-1), the figure
+// the screen shows; cache_read and cache_write say how much of it was the prompt cache. runs counts the runs summed, of
+// any status.
 export type Tokens = { used: number; cache_read: number; cache_write: number; runs: number };
 export const NO_TOKENS: Tokens = Object.freeze({ used: 0, cache_read: 0, cache_write: 0, runs: 0 }) as Tokens;
 export const addTokens = (a: Tokens, b: Tokens): Tokens => ({ used: a.used + b.used, cache_read: a.cache_read + b.cache_read, cache_write: a.cache_write + b.cache_write, runs: a.runs + b.runs });
@@ -332,7 +334,7 @@ export async function projectTokens(db: Db, projectId: string): Promise<Map<stri
   const rows = (
     await db.execute(sql`
       select coalesce(t.id, al.task_id) as task_id,
-        coalesce(sum(r.input_tokens + r.output_tokens), 0)::bigint as used,
+        coalesce(sum(${runTokensSql("r")}), 0)::bigint as used,
         coalesce(sum(r.cache_read_tokens), 0)::bigint as cache_read,
         coalesce(sum(r.cache_create_tokens), 0)::bigint as cache_write,
         count(*)::int as runs

@@ -14,6 +14,7 @@ import { readDomainEvents } from "../store/domain-events.js";
 import { classifyTask } from "./facts.js";
 import { WORK_KINDS, type WorkKind } from "./levels.js";
 import { sendBacks } from "./offers.js";
+import { totalOf } from "../lib/run-tokens.js";
 
 export const LAYERS = ["build", "verify", "redo"] as const;
 export type Layer = (typeof LAYERS)[number];
@@ -72,7 +73,7 @@ export async function priceOf(db: Db, p: Project): Promise<PriceRead> {
       if (ids.has(runId) || u.at.getTime() > a.at.getTime()) continue;
       const l = layers[first && u.at.getTime() > first.getTime() ? "redo" : "build"];
       l.runs++;
-      l.tokens += u.input + u.output + u.cacheRead + u.cacheCreate;
+      l.tokens += totalOf(u);
     }
     const c = await classifyTask(db, p, t);
     changes.push({ key: t.key, kind: c.kind, by: String(a.payload.by ?? "screen"), at: a.at.toISOString(), layers });

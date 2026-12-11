@@ -9,12 +9,12 @@ import { LOCALE } from "./locale.js";
 export const FILA_WORDS = defineWords({
   es: {
     todo: "Todo",
-    title: (used: string, read: string, written: string, runs: string) => `Entrada y salida: ${used} · caché leída: ${read} · caché escrita: ${written} (${runs})`,
+    title: (used: string, read: string, written: string, runs: string) => `Todos los tokens: ${used} · de ellos releídos: ${read} · guardados para releer: ${written} (${runs})`,
     runs: (n: number, whole: string) => (n === 1 ? "1 corrida" : `${whole} corridas`),
   },
   en: {
     todo: "All",
-    title: (used: string, read: string, written: string, runs: string) => `Input and output: ${used} · cache read: ${read} · cache written: ${written} (${runs})`,
+    title: (used: string, read: string, written: string, runs: string) => `Every token: ${used} · of them re-read: ${read} · stored to re-read: ${written} (${runs})`,
     runs: (n: number, whole: string) => (n === 1 ? "1 run" : `${whole} runs`),
   },
 });

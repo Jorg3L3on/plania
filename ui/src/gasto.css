@@ -1,0 +1,41 @@
+/* PLA-I96-3: what a step, an initiative and an agent spent (components/corriente/gasto.tsx). One line closed; the
+   split and the list price open under it. No coloured stripe on any edge. */
+.gs-card { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.gs-card .fs-h { margin: 0; }
+.cor-pf-gasto { margin: 10px 20px 0; padding: 10px 16px; border: 1px solid var(--cor-line); border-radius: 12px; background: var(--cor-surface); }
+.gs-line { margin: 0; font-size: 13px; line-height: 1.45; color: var(--cor-text); font-variant-numeric: tabular-nums; }
+.gs-open { align-self: flex-start; padding: 2px 0; border: 0; background: none; font-size: 12.5px; color: var(--cor-violet-2, var(--cor-text)); cursor: pointer; }
+.gs-open:hover, .gs-week:hover { text-decoration: underline; }
+.gs-open:focus-visible, .gs-kv:focus-visible { outline: 2px solid var(--cor-violet-2, currentColor); outline-offset: 2px; border-radius: 4px; }
+.gs-drop { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--cor-line); }
+.gs-runs, .gs-steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.gs-run, .gs-step { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 12px; row-gap: 2px; align-items: baseline; font-size: 12.5px; }
+.gs-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cor-text); }
+.gs-n { color: var(--cor-text); font-variant-numeric: tabular-nums; text-align: right; }
+.gs-t { color: var(--cor-muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.gs-parts { grid-column: 1 / -1; color: var(--cor-muted); font-size: 11.5px; line-height: 1.4; }
+.gs-price { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--cor-muted); }
+/* The initiative's line: a row of Avance that is also a button. */
+.gs-tokens { display: flex; flex-direction: column; gap: 6px; }
+.gs-kv { width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.gs-kv:disabled { cursor: default; }
+/* Opened, the initiative's breakdown is a panel under the Avance card (as «Pedir cambios» is under its card), so the
+   card keeps its height. */
+.fr-avance { position: relative; }
+.fr-avance .gs-tokens .gs-drop { position: absolute; z-index: 20; left: -1px; right: -1px; top: calc(100% + 6px); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--cor-line-strong, var(--cor-line)); background: #121218; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6); white-space: normal; }
+/* The legend gains a line: its rows sit one pixel closer so the card keeps its height. */
+.fr-legend:has(.gs-tokens) { gap: 1px; }
+/* The agent's week. */
+.gs-week { padding: 0; }
+.eq-kv > .gs-semana { flex-wrap: wrap; }
+.gs-semana > .gs-week-drop { flex-basis: 100%; margin: 0 0 10px; padding-top: 10px; text-align: left; }
+.gs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.gs-grid > div { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.gs-grid-k { font-size: 11.5px; color: var(--cor-muted); }
+.gs-grid-v { font-size: 13px; color: var(--cor-text); }
+.gs-runs:focus-visible, .gs-steps:focus-visible { outline: 2px solid var(--cor-violet-2, currentColor); outline-offset: 2px; }
+/* A phone's thumb: the doors that open the detail are 44px tall there. */
+@media (max-width: 640px) {
+  .gs-open, .gs-week { min-height: 44px; display: inline-flex; align-items: center; }
+  .gs-kv { min-height: 44px; align-items: center; }
+}

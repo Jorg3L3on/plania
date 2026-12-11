@@ -2,18 +2,14 @@
 // The result event carries modelUsage (per model, subagents included), num_turns, session_id and subtype.
 // rate_limit_event carries the plan windows (decision dec6d6f1: the runner's usage source).
 // Assistant events give live turns and tokens while the run is still going.
-// total_cost_usd is never read: Plania does not show money.
+// PLA-I96-1: a run's tokens are its own usage (model_usage_since_last_result), never the session's running total;
+// src/lib/run-tokens.ts is the one place that reads and sums them.
 
+import { ownModelUsage, sumTokens, type ModelTokens } from "../lib/run-tokens.js";
 import { addTally, splitMcpName, type McpTally } from "./conexiones.js";
 import type { ActivityTracker } from "./activity.js";
 
-export type ModelTokens = {
-  model: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheCreate: number;
-};
+export { totalOf, parseModelUsage, type ModelTokens } from "../lib/run-tokens.js";
 
 export type PlanWindowReading = {
   status: string | null;
@@ -33,7 +29,10 @@ export type RunResult = {
   isError: boolean;
   numTurns: number;
   sessionId: string | null;
+  // PLA-I96-1: the run's own usage per model when ownUsage; otherwise the session's running total (an older CLI), which
+  // the runner reduces by the session's earlier runs before recording it.
   models: ModelTokens[];
+  ownUsage: boolean;
   hasModelUsage: boolean;
   // PLA-I41-3: with --json-schema the result event carries the validated object as structured_output
   // (confirmed on CLI 2.1.302; result holds the same JSON as a string). undefined when absent.
@@ -45,22 +44,6 @@ const num = (value: unknown): number => (typeof value === "number" && Number.isF
 const str = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
 const pct = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? Math.round(value * 1000) / 10 : null);
 const epoch = (value: unknown): Date | null => (typeof value === "number" && Number.isFinite(value) && value > 0 ? new Date(value * 1000) : null);
-
-export const totalOf = (t: { input: number; output: number; cacheRead: number; cacheCreate: number }): number =>
-  t.input + t.output + t.cacheRead + t.cacheCreate;
-
-export function parseModelUsage(raw: unknown): ModelTokens[] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
-  return Object.entries(raw as Record<string, Record<string, unknown>>)
-    .filter(([model, usage]) => model.trim() && usage && typeof usage === "object")
-    .map(([model, usage]) => ({
-      model: model.slice(0, 80),
-      input: num(usage.inputTokens),
-      output: num(usage.outputTokens),
-      cacheRead: num(usage.cacheReadInputTokens),
-      cacheCreate: num(usage.cacheCreationInputTokens),
-    }));
-}
 
 // utilization is a fraction (0.83); readings are stored as percent (83).
 export function parseRateLimit(raw: unknown): PlanWindowReading | null {
@@ -168,14 +151,7 @@ export class StreamReader {
   }
 
   get liveTokens(): { input: number; output: number; cacheRead: number; cacheCreate: number } {
-    const sum = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0 };
-    for (const m of this.messages.values()) {
-      sum.input += m.input;
-      sum.output += m.output;
-      sum.cacheRead += m.cacheRead;
-      sum.cacheCreate += m.cacheCreate;
-    }
-    return sum;
+    return sumTokens([...this.messages.values()]);
   }
 
   private line(text: string): void {
@@ -251,14 +227,15 @@ export class StreamReader {
         const name = typeof d?.tool_name === "string" ? splitMcpName(d.tool_name) : null;
         if (name && typeof d?.tool_use_id === "string" && !this.mcpCalls.has(d.tool_use_id)) this.mcpCalls.set(d.tool_use_id, { ...name, outcome: "blocked" });
       }
-      const usage = event.modelUsage;
+      const usage = ownModelUsage(event);
       this.result = {
         subtype: str(event.subtype) ?? "unknown",
         isError: event.is_error === true,
         numTurns: num(event.num_turns),
         sessionId: sid,
-        models: parseModelUsage(usage),
-        hasModelUsage: !!usage && typeof usage === "object" && Object.keys(usage as object).length > 0,
+        models: usage.models,
+        ownUsage: usage.own,
+        hasModelUsage: usage.hasUsage,
         structuredOutput: "structured_output" in event ? event.structured_output : undefined,
         resultText: typeof event.result === "string" ? event.result : null,
       };

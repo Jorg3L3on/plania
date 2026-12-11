@@ -13,6 +13,7 @@ import {
   pgTable,
   primaryKey,
   real,
+  doublePrecision,
   text,
   time,
   timestamp,
@@ -1160,6 +1161,8 @@ export const agentRuns = pgTable(
     cacheReadTokens: bigint("cache_read_tokens", { mode: "number" }).notNull().default(0),
     cacheCreateTokens: bigint("cache_create_tokens", { mode: "number" }).notNull().default(0),
     tokensTotal: bigint("tokens_total", { mode: "number" }).notNull().default(0),
+    // PLA-I96-2 (0098): the run's own cost at list price, from the CLI (notional on a subscription); null: not known.
+    costUsd: doublePrecision("cost_usd"),
     reserveTokens: integer("reserve_tokens").notNull().default(0),
     usageKnown: boolean("usage_known").notNull().default(true),
     usageAckAt: timestamp("usage_ack_at", { withTimezone: true }),

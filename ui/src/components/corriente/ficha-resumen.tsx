@@ -28,6 +28,7 @@ import { Ajuste } from "./ajuste";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useCerrar } from "./tablero";
 import { hideBroken } from "./ficha-page";
+import { TokensRow } from "./gasto";
 import { isDelivery, waitingOn } from "@/lib/aqui";
 
 const say = () => words(FICHA_RESUMEN_WORDS);
@@ -315,6 +316,8 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
                   </div>
                 )
               )}
+              {/* PLA-I96-3: every token its steps and its earlier stages spent; what spent most behind a click. */}
+              <TokensRow slug={p.slug} k={b.key} />
             </div>
           </div>
         </section>

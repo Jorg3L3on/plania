@@ -25,6 +25,7 @@ import { planWaits } from "@/lib/etapas";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { PALANCA } from "@/lib/corriente-parts-words";
 import { useProbadorRead } from "./reads";
+import { GastoCard } from "./gasto";
 import type { FichaPageProps } from "./ficha-page";
 import { hideBroken } from "./ficha-page";
 
@@ -366,6 +367,8 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
             <p className={v.probar ? "fs-text fs-pre" : "fs-muted"}>{v.probar ?? w.noProbar}</p>
           </Card>
           <Tiempo v={v} />
+          {/* PLA-I96-3: what the step spent, the runs behind a click. */}
+          <GastoCard slug={p.slug} k={v.key} />
         </div>
         <Fotos key={v.key} p={p} v={v} foto={hint.foto} acts={acts} decisions={decisions} />
       </div>

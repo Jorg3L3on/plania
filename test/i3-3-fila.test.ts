@@ -48,7 +48,7 @@ test("I3-3 #2: one token figure per initiative", () => {
   assert.equal(fila.tokensLabel(1_500), "1.5 k tokens");
   assert.equal(fila.tokensLabel(999_700), "1 M tokens", "never «1000 k»");
   assert.equal(fila.tokensLabel(14_200_000), "14 M tokens");
-  assert.equal(fila.tokensTitle({ used: 2_410_000, cache_read: 1_200_000, cache_write: 30_000, runs: 3 }), "Entrada y salida: 2,410,000 · caché leída: 1,200,000 · caché escrita: 30,000 (3 corridas)");
+  assert.equal(fila.tokensTitle({ used: 2_410_000, cache_read: 1_200_000, cache_write: 30_000, runs: 3 }), "Todos los tokens: 2,410,000 · de ellos releídos: 1,200,000 · guardados para releer: 30,000 (3 corridas)");
 });
 
 test("I3-3: an initiative carries its tokens through Cosa; violet with a dot while a step is live", () => {
@@ -60,7 +60,7 @@ test("I3-3: an initiative carries its tokens through Cosa; violet with a dot whi
   const out = html(h(todo.TodoList, { p, cosas, links, companyPaused: false }));
   assert.match(out, /class="cor-tokens live"[^>]*><i aria-hidden="true"><\/i>2\.4 M tokens/);
   assert.match(out, /class="cor-tokens"[^>]*>96 k tokens/);
-  assert.match(out, /title="Entrada y salida: 96,000/);
+  assert.match(out, /title="Todos los tokens: 96,000/);
 });
 
 test("I3-3 #3: pressing a count shows only that group; Todo shows all", () => {

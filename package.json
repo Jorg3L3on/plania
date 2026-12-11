@@ -50,7 +50,8 @@
     "kit:sync": "tsx --env-file=.env scripts/kit.ts sync",
     "replay": "tsx --env-file=.env scripts/replay.ts",
     "replay:capture": "tsx --env-file=.env scripts/replay-capture.ts",
-    "kit-trial": "tsx scripts/kit-trial.ts"
+    "kit-trial": "tsx scripts/kit-trial.ts",
+    "kit:compare": "tsx scripts/kit-compare.ts"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",

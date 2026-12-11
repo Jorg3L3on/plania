@@ -40,6 +40,7 @@ import { ToolError } from "../mcp/errors.js";
 import { addSeat, catalog } from "../runner/puestos.js";
 import { machineLoadNow, type MachineLoad } from "../runner/admission.js";
 import { quietHomeSlug } from "./onboarding.js";
+import { runTokensSql } from "../lib/run-tokens.js";
 
 // PLA-I2-10: the light's reasons, the holds and the team errors in the install's language; the Spanish is unchanged.
 // A title arrives clipped; each language puts its own quotes around it.
@@ -163,9 +164,9 @@ export type TeamMember = {
   // whether each part is the seat's own or the company's. A PO also carries its Preguntar motor.
   motor: MotorView;
   consulta_motor: MotorView | null;
-  // This ISO week's input + output tokens of the seat's runs in this project, and its share of the project's
-  // total (null when nothing was reported this week).
-  used_week: { tokens: number; share: number } | null;
+  // This ISO week's tokens (every kind, PLA-I96-1) of the seat's runs in this project, its share of the project's
+  // total (null when nothing was reported this week), and (PLA-I96-3) its runs, minutes and list price.
+  used_week: (SeatWeek & { share: number }) | null;
   // PLA-I71-1 (the org chart): the seat's name, the slug of the agent it reports to (a teammate, the company's ceo
   // seat, or null), and its own lessons in force and waiting for the owner.
   name: string;
@@ -383,14 +384,35 @@ function motorView(a: Agent, settings: RunnerSettings, consulta: boolean): Motor
   return effectiveMotor(a, { model: settings.defaultModel, effort: settings.defaultEffort }, consulta);
 }
 
-// PLA-I59-2: each seat's input + output tokens this week in this project, and its share of the project's total.
-async function weekUsedBySeat(db: Db, projectId: string, startsAt: Date): Promise<Map<string, number>> {
+// PLA-I59-2: each seat's tokens this week (every kind, PLA-I96-1) in this project, and its share of the project's total.
+// PLA-I96-3: a seat's week: every kind of token (src/lib/run-tokens.ts), how many runs, the minutes they ran, and
+// the list price of the runs that recorded one (cost_partial: some did not).
+export type SeatWeek = { tokens: number; runs: number; minutes: number; cost_usd: number | null; cost_partial: boolean };
+async function weekUsedBySeat(db: Db, projectId: string, startsAt: Date): Promise<Map<string, SeatWeek>> {
   const rows = await db
-    .select({ agentId: agentRuns.agentId, used: sql<string>`coalesce(sum(${agentRuns.inputTokens} + ${agentRuns.outputTokens}), 0)` })
+    .select({
+      agentId: agentRuns.agentId,
+      used: sql<string>`coalesce(sum(${runTokensSql("agent_runs")}), 0)`,
+      runs: sql<number>`count(*)::int`,
+      minutes: sql<string>`coalesce(sum(extract(epoch from (${agentRuns.endedAt} - ${agentRuns.startedAt})) / 60), 0)`,
+      cost: sql<string | null>`sum(${agentRuns.costUsd})`,
+      priced: sql<number>`count(${agentRuns.costUsd})::int`,
+    })
     .from(agentRuns)
     .where(and(eq(agentRuns.projectId, projectId), sql`${agentRuns.startedAt} >= ${startsAt.toISOString()}`))
     .groupBy(agentRuns.agentId);
-  return new Map(rows.map((r) => [r.agentId, Number(r.used)]));
+  return new Map(
+    rows.map((r) => [
+      r.agentId,
+      {
+        tokens: Number(r.used),
+        runs: Number(r.runs),
+        minutes: Math.round(Number(r.minutes) * 10) / 10,
+        cost_usd: r.cost == null ? null : Math.round(Number(r.cost) * 1e6) / 1e6,
+        cost_partial: Number(r.priced) > 0 && Number(r.priced) < Number(r.runs),
+      },
+    ]),
+  );
 }
 
 type GoalRow = { id: string; title: string; why: string; target_on: string | null };
@@ -515,10 +537,10 @@ async function teamView(db: Db, p: Project, ctx: { paused: boolean; threadId: st
   for (const a of seats) out.push(await memberView(db, a, { ...ctx, waiting, settings, fns }));
   // PLA-I59-2: this week's usage per seat, as a share of the project's total.
   const used = await weekUsedBySeat(db, p.id, (await weekBounds(db, new Date())).startsAt);
-  const total = [...used.values()].reduce((a, b) => a + b, 0);
+  const total = [...used.values()].reduce((a, b) => a + b.tokens, 0);
   seats.forEach((a, i) => {
-    const n = used.get(a.id) ?? 0;
-    out[i]!.used_week = total > 0 ? { tokens: n, share: n / total } : null;
+    const w = used.get(a.id);
+    out[i]!.used_week = total > 0 ? { ...(w ?? { tokens: 0, runs: 0, minutes: 0, cost_usd: null, cost_partial: false }), share: (w?.tokens ?? 0) / total } : null;
   });
   // PLA-I71-1: who each seat reports to (by slug), and its own lessons by state.
   const bosses = [...new Set(seats.map((a) => a.reportsTo).filter((x): x is string => !!x))];

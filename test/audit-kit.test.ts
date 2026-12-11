@@ -362,6 +362,32 @@ test("AUDIT-7: a delivery QA sent back, or a session that grew long, is not resu
   f.spawned[2]!.child.exit(0);
 });
 
+test("PLA-I96-4: a session whose last call is older than 55 minutes starts fresh with a handoff; a warm one resumes", async () => {
+  await ready("KIT-COLD");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-COLD");
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // 50 minutes later the cache is still warm: resumed.
+  const at = (await raw.query(`select ended_at from agent_runs order by queued_at desc limit 1`)).rows[0].ended_at as Date;
+  const warm = fakes();
+  await wake("taller", { ...warm.deps, now: () => new Date(at.getTime() + 50 * 60_000) }, "KIT-COLD");
+  assert.equal(argAfter(warm.spawned[0]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`);
+  warm.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  assert.equal((await lastRun("taller")).resumed, true);
+  // 56 minutes after that run: cold, a fresh session with the handoff, and agent_runs.resumed says so.
+  const at2 = (await raw.query(`select ended_at from agent_runs order by queued_at desc limit 1`)).rows[0].ended_at as Date;
+  const cold = fakes();
+  await wake("taller", { ...cold.deps, now: () => new Date(at2.getTime() + 56 * 60_000) }, "KIT-COLD");
+  assert.equal(argAfter(cold.spawned[0]!.args, "--resume"), null);
+  assert.match(cold.spawned[0]!.prompt, /This is a fresh session on work that was already started \(the earlier session went cold\)/);
+  assert.ok(cold.spawned[0]!.rolePrompt, "a fresh session gets the role prompt again");
+  cold.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  assert.equal((await lastRun("taller")).resumed, false);
+});
+
 test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed order and cut at 200 lines", async () => {
   const micasa = await projectId("micasa");
   const actor = JSON.stringify({ agent: "test", session_id: "s" });

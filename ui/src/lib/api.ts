@@ -300,6 +300,8 @@ export const api = {
   marcaHistorial: (slug: string) => request<Historial>("GET", `/company/projects/${encodeURIComponent(slug)}/marca/historial`),
   // PLA-I39-2: the clock's read.
   companyProject: (slug: string) => request<OrgProjectDetail>("GET", `/company/projects/${encodeURIComponent(slug)}`),
+  // PLA-I96-3: what a step or an initiative spent, with the runs it summed (src/api/gasto.ts).
+  gasto: (slug: string, key: string) => request<Gasto>("GET", `/company/projects/${encodeURIComponent(slug)}/gasto/${encodeURIComponent(key)}`),
   companyFicha: (slug: string, all = false) => request<OrgFicha>("GET", `/company/projects/${encodeURIComponent(slug)}/ficha${all ? "?todo=1" : ""}`),
   // PLA-I64-6: what landed day by day (a window of 14 days ending on hasta).
   hecho: (slug: string, hasta?: string | null) => request<Hecho>("GET", `/company/projects/${encodeURIComponent(slug)}/hecho${hasta ? `?hasta=${encodeURIComponent(hasta)}` : ""}`),
@@ -738,10 +740,10 @@ export type OrgMember = {
   // PLA-I67-1: how many skills its next run carries (its own list, else its role's default kit).
   skills_on?: number;
   // PLA-I59-2 (Motores): what this seat's next run asks for and whether each part is its own; a PO's Preguntar
-  // motor; this week's input + output tokens and share of the project. Optional for older servers.
+  // motor; this week's tokens (every kind), share of the project, runs, minutes and list price (PLA-I96-3). Optional for older servers.
   motor?: MotorView;
   consulta_motor?: MotorView | null;
-  used_week?: { tokens: number; share: number } | null;
+  used_week?: SeatWeek | null;
   // PLA-I71-1: the org chart's facts (its name, who it reports to by slug, its own lessons). Optional for older servers.
   name?: string;
   reports_to?: string | null;
@@ -836,7 +838,7 @@ export type AhoraItem = { key: string; title: string; initiative: string | null 
 // PLA-I53-6: zonas, what part of the app a ticket touches (from its areas); none when it has no areas.
 export type Zona = "pantalla" | "servidor" | "datos" | "docs";
 // NEWPROJ-5: arranque, when the step's newest run failed before it started (its summary, when). Optional for older servers.
-// PLA-I3-1: tokens, what the runner measured: used is input + output (the figure to show), the prompt cache apart.
+// PLA-I3-1: tokens, what the runner measured: used is every kind of token (PLA-I96-1, the figure to show); cache_read and cache_write are its share.
 // An initiative's rolls up its tickets, its own runs and the idea it was promoted from. Optional for older servers.
 export type Tokens = { used: number; cache_read: number; cache_write: number; runs: number };
 // PLA-I74-5: whose turn the step is (src/state/turn.ts). Optional so older servers and fixtures render.
@@ -1080,7 +1082,7 @@ export type MachinePlumbing = {
   settings: Company["settings"];
   week: Company["week"];
   plan: CompanyPlan;
-  // PLA-I46-5: week is the whole company's, input + output in used, cache reads and writes apart.
+  // PLA-I46-5: week is the whole company's, every kind of token in used (PLA-I96-1), cache reads and writes also apart.
   usage: { asistente: Usage; projects: CompanyProjectRow[]; week?: Usage };
   runs: { live: CompanyRun[]; queued: CompanyRun[] };
   log: RunBrief[];
@@ -1167,3 +1169,13 @@ export const screenApi = {
   confirmDelete: (id: string, input: { name: string; code: string }) => request<DecisionResult>("POST", `/screen/delete/${encodeURIComponent(id)}`, input),
   keepSketch: (slug: string, round: string, sketch: string) => request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/sketches/${encodeURIComponent(round)}/keep`, { sketch, pins: [] }),
 };
+
+// PLA-I96-3: what a step or an initiative spent (src/api/gasto.ts). Tokens are every kind (input, output, cache read,
+// cache write); cost_usd is the list price the CLI reported, notional on a subscription (null: not recorded).
+export type Spent = { input: number; output: number; cacheRead: number; cacheCreate: number; total: number };
+export type RunSpend = Spent & { id: string; task_key: string; agent: string; agent_name: string | null; role: string; model: string | null; status: string; started_at: string | null; minutes: number | null; cost_usd: number | null };
+export type SpendSum = Spent & { runs: number; minutes: number; cost_usd: number | null; cost_partial: boolean };
+export type StepSpend = SpendSum & { key: string; title: string };
+export type Gasto = { key: string; kind: "ticket" | "initiative"; title: string; sum: SpendSum; runs: RunSpend[]; steps?: StepSpend[]; before?: SpendSum };
+// A seat's week (src/api/company-org.ts): runs, minutes and list price are optional for older servers.
+export type SeatWeek = { tokens: number; share: number; runs?: number; minutes?: number; cost_usd?: number | null; cost_partial?: boolean };
