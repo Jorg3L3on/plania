@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { PlumbingMissing } from "@/components/compania/plumbing";
 import { Head } from "@/components/corriente/header";
 import { Plomeria } from "@/components/corriente/plomeria";
@@ -21,7 +22,8 @@ import type { FootprintItem, FootprintKind, FootprintState, MachineBackup } from
 import { cn } from "@/lib/utils";
 
 // What runs and is stored on this machine for agent work, from the machine job (observed) and from
-// register_footprint (declared). Read-only: it shows the teardown command, it never runs one.
+// register_footprint (declared). It shows the teardown command, it never runs one. The owner may take a row
+// off the list (PLA-335): bookkeeping only, nothing on the machine changes.
 
 const ICON: Record<FootprintKind, ComponentType<{ className?: string }>> = {
   worktree: GitBranchIcon,
@@ -78,8 +80,30 @@ function CopyTeardown({ command, declared }: { command: string; declared: boolea
   return <CopyCommand command={command} caption={declared ? w.declared : w.suggested} />;
 }
 
+// PLA-335: «Soltar» asks once, in place under the row, then releases it; the list refetches and the row leaves.
+function ReleaseAsk({ id, onCancel }: { id: string; onCancel: () => void }) {
+  const w = words(MACHINE_PAGE);
+  const qc = useQueryClient();
+  const release = useMutation({
+    mutationFn: () => api.releaseFootprint(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["machine"] }),
+  });
+  return (
+    <div role="group" aria-label={w.release} className="col-span-full flex flex-wrap items-center gap-2 rounded-lg bg-surface-sunken px-3 py-2 text-sm">
+      <span className="min-w-0 flex-1 basis-60">{release.isError ? w.releaseFailed : w.releaseAsk}</span>
+      <Button variant="destructive" size="sm" disabled={release.isPending} onClick={() => release.mutate()}>
+        {w.releaseYes}
+      </Button>
+      <Button variant="ghost" size="sm" disabled={release.isPending} onClick={onCancel}>
+        {w.releaseNo}
+      </Button>
+    </div>
+  );
+}
+
 function Row({ it, nowMs, showTicket }: { it: FootprintItem; nowMs: number; showTicket: boolean }) {
   const w = words(MACHINE_PAGE);
+  const [asking, setAsking] = useState(false);
   const Icon = ICON[it.kind];
   const { name, detail } = nameOf(it);
   const size = sizeOf(it);
@@ -131,9 +155,17 @@ function Row({ it, nowMs, showTicket }: { it: FootprintItem; nowMs: number; show
           </p>
         )}
       </div>
-      <StateBadge state={it.state} />
+      <div className="flex flex-col items-end gap-1">
+        <StateBadge state={it.state} />
+        {!asking && (
+          <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setAsking(true)}>
+            {w.release}
+          </Button>
+        )}
+      </div>
       {/* The command takes the whole row, under the icon too: it is the longest thing on it. */}
       {it.teardown && <div className="col-span-full"><CopyTeardown command={it.teardown} declared={it.source !== "observed"} /></div>}
+      {asking && <ReleaseAsk id={it.id} onCancel={() => setAsking(false)} />}
     </li>
   );
 }

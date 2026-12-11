@@ -1,13 +1,13 @@
 import path from "node:path";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { footprints, tasks, type Task } from "../db/schema.js";
+import { footprints, projects, tasks, type Task } from "../db/schema.js";
 import { bus } from "../events.js";
 import { FOOTPRINT_KINDS, type FootprintKind } from "../jobs/machine/infer.js";
 import { ToolError } from "./errors.js";
 import { footprintShape, sameMachine } from "./footprint-read.js";
 import { findProject, findTask } from "./queries.js";
-import { iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { iso, webCtx, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 
 // Declarations (PLA-I1-4): an agent says what it started that outlives its command, with the command
 // that removes it. The `machine` job (src/jobs/machine) sees the same things on the machine; a declaration
@@ -323,6 +323,32 @@ async function releaseOwned(tx: Q, emit: Emit, row: Row, projectId: string, ctx:
   const saved = await releaseRow(tx, emit, row, ctx.human ? "released by the owner" : "released by its holder");
   const ref = await taskRef(tx, saved.taskId);
   return { locator: saved.locator, kind: saved.kind, released: true, footprint: replyShape(saved, ref?.key ?? null) };
+}
+
+// PLA-335: the owner takes any row off the machine list from the screen, whoever declared it, so a row the
+// timers miss is never stuck for good. Bookkeeping only: nothing on the machine is stopped or deleted.
+// A row with a project is released through writeTx (event footprint.released, reason owner); a row with
+// none cannot carry an event (events.project_id is NOT NULL) and is only marked released.
+export type OwnerReleaseReply = { id: string; released: boolean; reason?: "not_found" | "already_released" };
+
+export async function ownerReleaseFootprint(db: Db, id: string): Promise<OwnerReleaseReply> {
+  if (!UUID.test(id)) throw bad("id", "a footprint id (uuid)");
+  const [row] = await db.select().from(footprints).where(eq(footprints.id, id));
+  if (!row) return { id, released: false, reason: "not_found" };
+  if (row.releasedAt) return { id, released: false, reason: "already_released" };
+  const [p] = row.projectId ? await db.select({ id: projects.id, slug: projects.slug }).from(projects).where(eq(projects.id, row.projectId)) : [];
+  const releaseLocked = async (tx: Q, emit: Emit | null): Promise<OwnerReleaseReply> => {
+    const [locked] = await tx.select().from(footprints).where(and(eq(footprints.id, id), isNull(footprints.releasedAt))).for("update");
+    if (!locked) return { id, released: false, reason: "already_released" };
+    if (emit) await releaseRow(tx, emit, locked, "owner");
+    else await tx.update(footprints).set({ releasedAt: sql`now()`, state: "released", updatedAt: sql`now()` }).where(eq(footprints.id, id));
+    return { id, released: true };
+  };
+  const result = p
+    ? await writeTx(db, p, { ...webCtx, tool: "screen.machine" }, (tx, emit) => releaseLocked(tx, emit))
+    : await db.transaction((tx) => releaseLocked(tx, null));
+  if (result.released) bus.publish({ type: "footprint", project: "" });
+  return result;
 }
 
 async function releaseById(db: Db, input: ReleaseInput & { id: string }, ctx: Ctx): Promise<ReleaseReply> {
