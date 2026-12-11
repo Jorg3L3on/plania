@@ -13,7 +13,7 @@ import { addResultInTx, type AddResultInput } from "./evidence.js";
 import { planStepFor } from "./plan-step.js";
 import { ToolError, findProject, requireTask } from "./queries.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
-import { writeTx, type Ctx } from "./tx.js";
+import { recordEvent, writeTx, type Ctx } from "./tx.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
@@ -148,18 +148,16 @@ async function verifyCheck(
     const gone = !!failed.missing_cwd;
     // PLA-201: the refusal is kept on the step (verify.failed, with the commit it ran on), so the screen can say why a
     // step whose PR is ready never became a delivery, and offer to deliver it anyway.
-    await db
-      .insert(events)
-      .values({
-        projectId: p.id,
-        taskId: t.id,
-        taskKey: t.key,
-        type: "verify.failed",
-        actor: ctx.actor,
-        // PLA-I87-16: duration_s is every check's time in this finish, for the run report.
-        payload: { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null, duration_s: ran.reduce((a, v) => a + v.duration_s, 0), ...(gone ? { missing_cwd: true } : {}) },
-      })
-      .catch(() => undefined);
+    // PLA-I98-6: written as its own write (recordEvent), so the bus tells the screen at once and the card shows.
+    await recordEvent(
+      db,
+      p,
+      { actor: ctx.actor, system: true, tool: "finish.verify" },
+      "verify.failed",
+      { id: t.id, key: t.key },
+      // PLA-I87-16: duration_s is every check's time in this finish, for the run report.
+      { name: failed.name, command: failed.command, exit_code: failed.exit_code, tail: failed.tail.slice(-1500), head: head || null, attempts: failed.attempts ?? 1, load: failed.load ?? null, duration_s: ran.reduce((a, v) => a + v.duration_s, 0), ...(gone ? { missing_cwd: true } : {}) },
+    ).catch(() => undefined);
     // PLA-I92-1: the folder vanished while the list ran (`spawn /bin/sh ENOENT`): no failing check, a missing folder.
     if (gone) throw workspaceMissing(t, plan.cwd, input.branch);
     throw new ToolError("VERIFY_FAILED", {

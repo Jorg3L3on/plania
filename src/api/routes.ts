@@ -174,7 +174,7 @@ api.post("/first-start", async (c) => {
 api.use("/first-start/machine-check", async (c, next) => {
   if (!firstStartOpen()) return c.json({ error: "FIRST_START_CLOSED" }, 410);
   if (!fromLoopback(remoteAddress(c), c.req.raw)) return c.json({ error: "NOT_LOOPBACK" }, 403);
-  await next();
+  return next();
 });
 api.route("/first-start/machine-check", machineCheckRoutes());
 
@@ -243,7 +243,7 @@ api.get("/language", (c) => c.json({ language: installLanguage(), chosen: langua
 // Everything below needs a valid session.
 api.use("*", async (c, next) => {
   if (!verifySession(getCookie(c, SESSION_COOKIE))) return c.json({ error: "UNAUTHORIZED" }, 401);
-  await next();
+  return next();
 });
 
 api.get("/session", (c) => c.body(null, 204));

@@ -248,6 +248,8 @@ export const ERRORS = {
   CAMINO_MEANING_OWNER: [409, "explain_steps: a step already has a meaning the owner wrote; an agent never overwrites it and nothing was saved (detail: ids)"],
   // PLA-I102-2: deliver_stage's assumptions point at the idea stage's decisions by number.
   ASSUMPTION_DECISION_UNKNOWN: [400, "deliver_stage: an assumption names a decision number the idea stage did not deliver (detail: stage, field, decisions: how many it has); nothing was stored"],
+  // PLA-I98-2: tools throw only ToolError; the product owner's template (kit) is read when a company project is made.
+  PRODUCT_OWNER_TEMPLATE_BROKEN: [409, "create_company_project: the product owner's template on this server has no Playbook section or is empty (detail: reason missing_playbook or empty); reinstall or fix the kit, nothing was created"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;
 
 export type ErrorCode = keyof typeof ERRORS;

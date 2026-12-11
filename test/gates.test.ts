@@ -24,7 +24,6 @@ test("the screen has no gate UI: no Compuertas panel, gate chip or gate option w
   }
   const files = [
     "../ui/src/components/resume.tsx",
-    "../ui/src/components/home/te-toca.tsx",
     "../ui/src/components/task-sheet.tsx",
     "../ui/src/pages/inbox.tsx",
     "../ui/src/lib/inbox.ts",

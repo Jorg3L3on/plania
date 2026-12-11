@@ -136,7 +136,10 @@ function proxy(live: Omit<Live, "server" | "port" | "read">): http.Server {
   const open = new Set<Socket>();
   upgraded.set(server, open);
   server.on("upgrade", (req, socket: Socket, head) => {
-    if (!isLoopback(socket.remoteAddress)) return socket.destroy();
+    if (!isLoopback(socket.remoteAddress)) {
+      socket.destroy();
+      return;
+    }
     open.add(socket);
     socket.once("close", () => open.delete(socket));
     const up = connect(live.target, "127.0.0.1", () => {

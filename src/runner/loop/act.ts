@@ -34,16 +34,13 @@ import { emitDomainEvent } from "../../store/domain-events.js";
 import { buildReason } from "../../api/company-pedido.js";
 import { enqueueWake, eventWakesEnabled } from "../events.js";
 import { STAGE_REASON, type IdeaStage } from "../stages.js";
-import { CRASH_STOPS, PLAN_UNREACHABLE, desired, diff, loopMode, workKeyOfWant, type LoopMode, type LoopState, type RuleId, type Want } from "./model.js";
+import { crashedOut, desired, loopMode, planPass, type LoopMode, type LoopState, type PlannedRun, type RuleId, type Want } from "./model.js";
 import { shadowPass } from "./shadow.js";
 import { loadLoopState } from "./state.js";
 
 export const LOOP_INTERVAL_MS = 60_000;
-// At most this many runs queued in one pass; the rest are still missing on the next one.
-const MAX_PER_PASS = 50;
-// A slot whose runs crashed this many times since its want began is left to the owner (the step's card says the run
-// could not start): queuing it again every pass would only crash again.
-export const CRASH_RETRIES = 2;
+// PLA-I98-9: MAX_PER_PASS, CRASH_RETRIES, CRASH_BACKOFF_MS, retryNotBefore and what a pass queues (planPass) live in
+// model.ts, pure, so the loop's simulation queues what this pass queues.
 
 // PLA-I85-1: the Postgres channel a committed nudging write notifies (writeTx), and this process's token as its payload,
 // so the listener skips its own writes (they already nudged in process) and a write starts one pass, not two.
@@ -107,25 +104,6 @@ export function reasonOf(want: Want, state: LoopState): string {
   }
 }
 
-// The slot's runs that crashed (or never reached the plan server) since the want began.
-const crashesOf = (state: LoopState, want: Want, stops: ReadonlySet<string> = CRASH_STOPS): number => {
-  const wk = workKeyOfWant(want.taskKey);
-  return state.runs.filter((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since && r.status === "fail" && stops.has(r.stopReason ?? "")).length;
-};
-// The slot's runs crashed CRASH_RETRIES times since the want began.
-const crashedOut = (state: LoopState, want: Want): boolean => crashesOf(state, want) >= CRASH_RETRIES;
-
-// PLA-301: a retry after a run that could not reach the plan server waits CRASH_BACKOFF_MS, doubled for each such
-// run before it, so it starts again once the server answers instead of failing the same way at once. Other crashes
-// (an orphan left by a restart: the server is back by then) retry at once, as before (PLA-52 canary).
-export const CRASH_BACKOFF_MS = 60_000;
-const BACKOFF_STOPS: ReadonlySet<string> = new Set([PLAN_UNREACHABLE]);
-export function retryNotBefore(state: LoopState, want: Want, now: number): number | undefined {
-  const n = crashesOf(state, want, BACKOFF_STOPS);
-  if (n === 0) return want.notBefore;
-  return Math.max(want.notBefore ?? 0, now + CRASH_BACKOFF_MS * 2 ** (n - 1));
-}
-
 // PLA-301: whether the loop takes care of this step: some run is wanted on it (by any rule) and the slot did not crash
 // out. The turn watchdog (src/jobs/turns.ts) says «the loop queues it» only when this is true; otherwise the step is
 // nobody's and the owner gets the card at once.
@@ -139,7 +117,7 @@ const LOOP_ACTOR = { agent: "plania", session_id: "loop" };
 
 // Queue one want, in one transaction under the global write lock. The ticket is read again inside it: a want worked out
 // from a snapshot that moved since (claimed, moved on) is skipped, and the next pass works it out again.
-async function queueWant(db: Db, state: LoopState, want: Want, source: LoopSource): Promise<LoopQueued | null> {
+async function queueWant(db: Db, state: LoopState, { want, trigger }: PlannedRun, source: LoopSource): Promise<LoopQueued | null> {
   const [agent] = await db.select().from(agents).where(eq(agents.id, want.agentId)).limit(1);
   const project = state.projects.find((p) => p.id === want.projectId);
   if (!agent || !project) return null;
@@ -181,7 +159,8 @@ async function queueWant(db: Db, state: LoopState, want: Want, source: LoopSourc
       }
       // PLA-I92-5: the owner's own request is queued as his (admission takes it first); a resume's leftover waits a little.
       const notBefore = want.notBefore != null && want.notBefore > at.getTime() ? new Date(want.notBefore) : null;
-      const out = await enqueueWake(tx, { agent, project: ref, taskKey: want.taskKey, reason, now: at, trigger: want.owner ? "owner" : "event", notBefore });
+      // PLA-I98-9: the trigger is planPass's (model.ts), the one the loop's simulation plays.
+      const out = await enqueueWake(tx, { agent, project: ref, taskKey: want.taskKey, reason, now: at, trigger, notBefore });
       if (out.kind !== "queued") throw new Skip();
       await emitDomainEvent(tx, { type: "run.wanted", projectId: ref.id, taskKey: want.taskKey, runId: out.runId, payload: { rule: want.rule, agent_id: agent.id, role: out.role, since: new Date(want.since).toISOString(), source, ...(want.stale ? { stale: true } : {}) } });
       await tx.insert(events).values({
@@ -225,12 +204,12 @@ export async function loopPass(db: Db, now: Date, opts: { env?: NodeJS.ProcessEn
       now = new Date();
     }
     const state = await loadLoopState(db, now);
-    const missing = diff(desired(state), state.runs).flatMap((d) => (d.kind === "missing" ? [d.want] : []));
+    const plan = planPass(state, now.getTime());
     const queued: LoopQueued[] = [];
     const changes = new Map<string, PlaniaEvent>();
-    for (const want of missing.slice(0, MAX_PER_PASS)) {
-      if (crashedOut(state, want)) continue;
-      const q = await queueWant(db, state, { ...want, notBefore: retryNotBefore(state, want, now.getTime()) }, opts.source ?? "admission");
+    for (const planned of plan.runs) {
+      const { want } = planned;
+      const q = await queueWant(db, state, planned, opts.source ?? "admission");
       if (!q) continue;
       queued.push(q);
       const slug = state.projects.find((p) => p.id === want.projectId)?.slug ?? "";
@@ -238,7 +217,7 @@ export async function loopPass(db: Db, now: Date, opts: { env?: NodeJS.ProcessEn
       changes.set(JSON.stringify(change), change);
     }
     for (const c of changes.values()) bus.publish(c);
-    return { mode, acted: true, missing: missing.length, queued };
+    return { mode, acted: true, missing: plan.missing, queued };
   };
   const p = chain.then(run, run);
   chain = p.catch(() => undefined);

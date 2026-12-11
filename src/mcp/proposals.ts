@@ -28,7 +28,7 @@ import { ORDER_PLAN_SHAPES, events, projects, tasks, type OrderPlanShape, type P
 import { agentOfCtx } from "../runner/events.js";
 import { assertThreadAccess, checkLinks, messageView, postMessage, projectThread } from "../runner/threads.js";
 import { ToolError } from "./errors.js";
-import { WEB_ACTOR, type Ctx } from "./tx.js";
+import { recordEvent, webCtx, type Ctx } from "./tx.js";
 import { createTask, setTask } from "./writes.js";
 import { CLOSED, ST } from "../state/status.js";
 import { defineWords, ownersEn, say } from "../words.js";
@@ -356,7 +356,8 @@ export const ORDER_NOW_EVENT = "order.now";
 
 export async function markOrderNow(db: Db, slug: string, key: string): Promise<void> {
   const [t] = await db.select({ id: tasks.id, projectId: tasks.projectId }).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId)).where(and(eq(projects.slug, slug), eq(tasks.key, key))).limit(1);
-  if (t) await db.insert(events).values({ projectId: t.projectId, taskId: t.id, taskKey: key, type: ORDER_NOW_EVENT, actor: WEB_ACTOR, payload: { mode: "ya" } });
+  // PLA-I98-6: through writeTx (recordEvent), so the bus and the loop hear the mark.
+  if (t) await recordEvent(db, { id: t.projectId, slug }, { ...webCtx, tool: "order.now" }, ORDER_NOW_EVENT, { id: t.id, key }, { mode: "ya" });
 }
 
 export async function orderSentNow(db: Db, projectId: string, key: string): Promise<boolean> {
