@@ -18,7 +18,7 @@ import { LANDED, OPEN_INITIATIVE, ST, TERMINAL } from "../state/status.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { serviceAgent } from "../runner/events.js";
 import { ask } from "../mcp/questions.js";
-import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
+import { SYSTEM_ACTOR, recordEvent, writeTx, type Ctx } from "../mcp/tx.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
 import { agentWaivers } from "./auto-accept.js";
@@ -158,7 +158,8 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
           { project: p.slug, key: i.key, question: (w.question(i.title, i.steps.length, n) + unseen(i.steps) + (await unchecked(db, i.steps))).slice(0, 1900), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
           { actor, system: true, tool: "modulo.revision", requestId: `modulo:${i.id}` },
         )) as { question_id?: string };
-        await db.insert(events).values({ projectId: p.id, taskId: i.id, taskKey: i.key, type: MODULE_REVIEW, actor: SYSTEM_ACTOR, payload: { question_id: r.question_id ?? null, steps: i.steps.map((s) => s.key), on_photos: n } });
+        // PLA-I98-6: through writeTx (recordEvent), so the bus and the loop hear the marker.
+        await recordEvent(db, p, { actor: SYSTEM_ACTOR, system: true, tool: "modulo.revision" }, MODULE_REVIEW, { id: i.id, key: i.key }, { question_id: r.question_id ?? null, steps: i.steps.map((s) => s.key), on_photos: n });
         asked.push(i.key);
       } catch (e) {
         console.log(`[module-review] ${p.slug}/${i.key}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
