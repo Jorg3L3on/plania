@@ -61,7 +61,7 @@ export function createRefresher(invalidate: (key: QueryKey) => void, ms = REFRES
 
 // ---- PLA-I82-20: what an owner's action reads again
 
-export type OwnerAction = "motores" | "a-lista" | "aceptar" | "publicar" | "empezar";
+export type OwnerAction = "motores" | "a-lista" | "aceptar" | "publicar" | "empezar" | "despliegue";
 
 /** The queries the open view reads after one of the owner's actions; each is refreshed right away (not throttled). */
 export function afterAction(action: OwnerAction, slug: string, key?: string): QueryKey[] {
@@ -82,6 +82,11 @@ export function afterAction(action: OwnerAction, slug: string, key?: string): Qu
     // Published: nothing waits to be published, the Panel's production and Despliegue's history change.
     case "publicar":
       return [...base, ["inbox"], ["digest"], ["release"], ["camino", slug], ["panel-pulso", slug], ["task", slug], ["idea", slug]];
+    // PLA-329: a change applied in Despliegue (who migrates production, its database) moves what Publicar and Te toca
+    // say; the sheet kept «Falta un dato» until a reload while the live stream was down. Camino's own read is set by
+    // the apply itself, so it is not read again here.
+    case "despliegue":
+      return [...base, ["inbox"], ["digest"], ["release"], ["company-project", slug], ["panel-pulso", slug]];
   }
 }
 

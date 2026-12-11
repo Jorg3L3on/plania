@@ -107,6 +107,26 @@ export function migrateMode(p: { settings: { capture?: { database?: unknown } } 
   return p.settings.capture?.database ? "auto" : "manual";
 }
 
+/** PLA-331: a release names its migrations twice, as tags («0049») and as files («drizzle/0049_x.sql»). What the owner
+ * reads and counts is one entry per migration: each file by its name, then each tag no file carries (matched by the
+ * leading number). Order: files first, as the plan lists them. */
+export function migrationEntries(tags: string[], files: string[]): string[] {
+  const lead = (s: string): string | null => {
+    const m = /^0*(\d{1,6})(?=$|[_.-])/.exec(s);
+    return m?.[1] ?? null;
+  };
+  const names = files.map((f) => f.split("/").pop()!).filter(Boolean);
+  const seen = new Set(names.map(lead).filter((n): n is string => n !== null));
+  const out = [...new Set(names)];
+  for (const t of tags) {
+    const n = lead(t);
+    if (n !== null ? seen.has(n) : out.includes(t)) continue;
+    if (n !== null) seen.add(n);
+    out.push(t);
+  }
+  return out;
+}
+
 // Test seam: the background migration.
 export const shipDeps: {
   migrar?: (db: Db, p: Awaited<ReturnType<typeof findProject>>, into: string, migrations: string[]) => Promise<unknown>;

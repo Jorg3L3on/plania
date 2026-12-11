@@ -30,7 +30,7 @@ import { writeTx } from "../mcp/tx.js";
 import { ToolError } from "../mcp/errors.js";
 import { ST, isIn } from "../state/status.js";
 import type { ReleasePlan } from "../mcp/release-plan.js";
-import { migrateMode } from "../mcp/release-ship.js";
+import { migrateMode, migrationEntries } from "../mcp/release-ship.js";
 import { setCheck } from "../mcp/checks.js";
 import { headFor, resultShape } from "../mcp/evidence.js";
 import { DISMISSED_ANSWER, answer } from "../mcp/questions.js";
@@ -233,7 +233,8 @@ export type DecisionAsker = { agent: string; role: string };
 function releaseMigrations(p: Project, plan: ReleasePlan): Pick<DecisionRelease, "migrations" | "migrate" | "prod_migrations" | "prod_fix"> {
   const tags = plan.migrations ?? [];
   const files = plan.migration_files ?? [];
-  const migrations = [...tags, ...files.map((f) => f.split("/").pop()!)];
+  // PLA-331: one entry per migration, never its tag and its file side by side («4 cambios» for 2).
+  const migrations = migrationEntries(tags, files);
   if (!migrations.length) return {};
   const prod_migrations = plan.prod_migrations ?? null;
   // PLA-158 (F-25): where «Decir quién migra» lands: Camino's production environment, and the field it lacks.
@@ -259,7 +260,8 @@ export type DecisionRelease = {
   prod_fix?: { env: string; name: string; missing: "provider" | null };
   // PLA-I78-6: open critical/high security alerts: Publicar warns and asks, it does not block.
   alerts?: { critical: number; high: number; url: string };
-  // PLA-I82-29: the project releases by branch: nothing deploys, Publicar updates `into`.
+  // PLA-I82-29: the project releases by branch: Released means `into` has the merge. With no deploy_host nothing deploys
+  // it either; with one (PLA-330) the host still deploys production.
   by_branch?: boolean;
   // PLA-I92-8: the host that deploys production (null or absent: none, or a plan read before it was sent).
   deploy_host?: { provider: string; project: string | null; url: string | null } | null;
@@ -842,7 +844,9 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
             open_checks: plan.open_checks,
             ...releaseMigrations(p, plan),
             ...(plan.by_branch ? { by_branch: true } : {}),
-            ...(!plan.by_branch && plan.deploy_host ? { deploy_host: plan.deploy_host } : {}),
+            // PLA-330: Despliegue's host goes out whatever counts as published. release_on «branch» says when a step is
+            // Released; it never means nothing deploys (the sheet said «no se despliega» on a project Vercel deploys).
+            ...(plan.deploy_host ? { deploy_host: plan.deploy_host } : {}),
             ...(plan.by_branch && plan.deploy_host_unread ? { deploy_host_unread: plan.deploy_host_unread } : {}),
             ...(extra.length ? { extra } : {}),
             before: plan.before.length,

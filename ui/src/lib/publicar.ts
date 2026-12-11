@@ -144,12 +144,18 @@ export function deploySentence(
   language: Language = getLanguage(),
 ): { kind: "host" | "branch" | "unwatched"; text: string } | null {
   const w = words(PUBLICAR_WORDS, language);
-  if (r.deploy_host && !r.by_branch) return { kind: "host", text: w.host(hostName(r.deploy_host.provider), r.into) };
+  // PLA-330: a host Plania reads deploys production even when release_on is «branch» (that only says what Released means).
+  if (r.deploy_host) return { kind: "host", text: w.host(hostName(r.deploy_host.provider), r.into) };
   // PLA-I92-8 (review): a host Plania cannot read releases by branch; the sheet says so instead of «no se despliega».
   if (r.by_branch && r.deploy_host_unread) return { kind: "unwatched", text: w.unwatched(hostName(r.deploy_host_unread.provider), r.into) };
   if (r.by_branch) return { kind: "branch", text: w.branch(r.into) };
   return null;
 }
+
+/** PLA-330: nothing deploys the project: it releases by branch and Despliegue names no host for production. Only then do
+ * the sheet's words say «no se despliega» and leave production's migrations out. */
+export const noDeploy = (r: { by_branch?: boolean; deploy_host?: unknown; deploy_host_unread?: unknown } | null | undefined): boolean =>
+  !!r?.by_branch && !r.deploy_host && !r.deploy_host_unread;
 
 /** PLA-I92-8: production has the release once the release env runs the merge commit (a short sha on either side). */
 export function productionHas(mergeSha: string | null | undefined, envs: { env: string; commit: string | null }[] | null | undefined, env: string): boolean {
