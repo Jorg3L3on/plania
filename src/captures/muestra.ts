@@ -110,8 +110,35 @@ export function cambioOf(files: string[], globs: readonly string[] = DEFAULT_UI_
   return "no_se_ve";
 }
 
+// PLA-I97-2: shapes runs sent that mean one thing: the muestra as a JSON string, and a view without a key (it gets one
+// from its label, or vista-N). Anything else goes to the schema as sent.
+export function normalizeMuestra(v: unknown): unknown {
+  let m = v;
+  if (typeof m === "string") {
+    try {
+      m = JSON.parse(m);
+    } catch {
+      return v;
+    }
+  }
+  if (!m || typeof m !== "object" || Array.isArray(m)) return m;
+  const vistas = (m as { vistas?: unknown }).vistas;
+  if (!Array.isArray(vistas)) return m;
+  const used = new Set(vistas.map((x) => (x && typeof x === "object" ? (x as { key?: unknown }).key : undefined)).filter((k): k is string => typeof k === "string"));
+  const keyed = vistas.map((x, i) => {
+    if (!x || typeof x !== "object" || (x as { key?: unknown }).key !== undefined) return x;
+    const label = (x as { label?: unknown }).label;
+    const base = (typeof label === "string" ? label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) : "") || `vista-${i + 1}`;
+    let key = base;
+    for (let n = 2; used.has(key); n++) key = `${base}-${n}`;
+    used.add(key);
+    return { key, ...x };
+  });
+  return { ...m, vistas: keyed };
+}
+
 export function parseMuestra(v: unknown): { ok: true; muestra: Muestra } | { ok: false; field: string; hint: string } {
-  const r = muestraSchema.safeParse(v);
+  const r = muestraSchema.safeParse(normalizeMuestra(v));
   if (r.success) return { ok: true, muestra: r.data };
   const issue = r.error.issues[0]!;
   return { ok: false, field: ["muestra", ...issue.path].join("."), hint: issue.message };

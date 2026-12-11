@@ -93,6 +93,8 @@ export const isDeliverStage = (s: string): s is DeliverStage => (DELIVER_STAGES 
 // ---- Shape. Everything is optional here on purpose: a field that is absent is reported with the content checks
 // below (STAGE_REQUIREMENTS_MISSING names every one at once); zod only refuses what is malformed (INVALID_FILTER).
 const text = (max: number) => z.string().max(max);
+// PLA-I97-2: the character limits the description states, so the text and the schema cannot drift apart.
+export const LIM = { problem: 1500, who: 600, learned: 800, option: 800, approach: 2000, item: 400, done_when: 400 } as const;
 const list = (max: number, item = 400) => z.array(text(item)).max(max);
 // PLA-I102-2: the assumptions a later stage relies on.
 const assumptionsShape = z.array(z.object({ question: text(300).optional(), answer: text(300).optional(), decision: z.number().int().min(1).max(MAX_DECISIONS).optional() }).strict()).max(MAX_ASSUMPTIONS).optional();
@@ -106,9 +108,9 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
   idea: z
     .object({
       title: text(200).optional(),
-      problem: text(1500).optional(),
-      who: text(600).optional(),
-      why_now: text(600).optional(),
+      problem: text(LIM.problem).optional(),
+      who: text(LIM.who).optional(),
+      why_now: text(LIM.who).optional(),
       decisions: z
         .array(z.object({ question: text(300).optional(), options: list(4, 120).optional(), recommended: z.number().int().min(0).max(3).optional(), why: text(400).optional(), importance: markShape, evidence: markShape }).strict())
         .max(MAX_DECISIONS)
@@ -117,15 +119,16 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
     .strict(),
   research: z
     .object({
-      learned: list(12).optional(),
-      options: z.array(z.object({ title: text(140).optional(), text: text(800).optional() }).strict()).max(4).optional(),
-      recommendation: z.object({ option: z.number().int().min(0).max(3).optional(), why: text(800).optional() }).strict().optional(),
-      unknowns: list(12).optional(),
+      // PLA-I97-2: 400 refused 13 of the 15 learned items runs sent over it (up to 1238); 800 holds a finding and its why.
+      learned: list(12, LIM.learned).optional(),
+      options: z.array(z.object({ title: text(140).optional(), text: text(LIM.option).optional() }).strict()).max(4).optional(),
+      recommendation: z.object({ option: z.number().int().min(0).max(3).optional(), why: text(LIM.option).optional() }).strict().optional(),
+      unknowns: list(12, LIM.learned).optional(),
       assumptions: assumptionsShape,
       sources: sourcesShape,
     })
     .strict(),
-  design: z.object({ approach: text(2000).optional(), scope: list(12).optional(), out_of_scope: list(12).optional(), assumptions: assumptionsShape, sources: sourcesShape }).strict(),
+  design: z.object({ approach: text(LIM.approach).optional(), scope: list(12, LIM.item).optional(), out_of_scope: list(12, LIM.item).optional(), assumptions: assumptionsShape, sources: sourcesShape }).strict(),
   planning: z
     .object({
       steps: z
@@ -133,8 +136,9 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
           z
             .object({
               title: text(200).optional(),
-              done_when: text(300).optional(),
-              try_it: text(300).optional(),
+              // PLA-I97-2: done_when at 300 was refused 17 times (longest 375).
+              done_when: text(LIM.done_when).optional(),
+              try_it: text(LIM.done_when).optional(),
               work_type: z.string().max(20).optional(),
               esqueleto: z.boolean().optional(),
               depends_on: z.array(z.number().int().min(0).max(MAX_STEPS - 1)).max(MAX_STEPS).optional(),
@@ -146,7 +150,7 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
         )
         .max(MAX_STEPS)
         .optional(),
-      risks: list(12).optional(),
+      risks: list(12, LIM.item).optional(),
       size: text(200).optional(),
       assumptions: assumptionsShape,
     })
@@ -357,6 +361,15 @@ export function checkStageData<S extends DeliverStage>(stage: S, raw: unknown): 
     const unknown = issue.code === "unrecognized_keys" ? (issue as { keys?: string[] }).keys?.[0] : undefined;
     const path = [...issue.path.map(String), ...(unknown ? [unknown] : [])];
     const field = path.reduce((acc, part) => (/^\d+$/.test(part) ? `${acc}[${part}]` : acc ? `${acc}.${part}` : part), "") || "data";
+    // PLA-I97-2: a size refusal names the limit, what was sent and the fix, not only zod's message.
+    if (issue.code === "too_big") {
+      const max = Number((issue as { maximum?: number | bigint }).maximum);
+      const sent = issue.path.reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k as string] : undefined), raw);
+      const n = typeof sent === "string" || Array.isArray(sent) ? sent.length : undefined;
+      const unit = (issue as { origin?: string }).origin === "array" || Array.isArray(sent) ? "items" : "characters";
+      const fix = unit === "items" ? `keep the ${max} that matter most` : `shorten it to ${max} characters or fewer: one or two plain sentences; the detail goes in the scope or a doc`;
+      throw new ToolError("INVALID_FILTER", { field, hint: `at most ${max} ${unit}${n !== undefined ? `, you sent ${n}` : ""}`, max, ...(n !== undefined ? { sent: n } : {}), fix, stage, shape: SHAPE_HINT[stage] });
+    }
     throw malformed(stage, field, unknown ? "not a field of this stage" : issue.message);
   }
   const missing: Missing[] = [];
@@ -665,6 +678,8 @@ export const registerStageTools = (
         `stage planning: data {steps (1 to ${MAX_STEPS}): [{title, done_when, try_it, work_type code|ops|research|bug|debt, esqueleto? (first step only: the module's tables, names, sample data and empty screens), depends_on? (earlier steps, 0-based), files? (globs it touches), effort? low|medium|high, muestra? (its «Pruébalo» as finish's muestra)}], risks: [..], size (optional, one line)}. Steps that depend only on the skeleton and share no files run at the same time; the ticket of each step gets its blocked_by and areas from the plan when the PO files none, and its muestra at finish when Taller passes none. done_when states something a person can see or check; try_it says what someone can try once that step lands.`,
         `research, design and planning also take assumptions (optional, at most ${MAX_ASSUMPTIONS}): [{question, answer, decision?}], each assumption your stage relies on and the answer you take; decision is the 1-based number of the idea stage's decision it restates (a number the idea lacks is ASSUMPTION_DECISION_UNKNOWN). Restate every idea decision your stage relies on with the answer you actually use; when you change one, say the new answer here: the owner's screen shows where the stages disagree.`,
         `research and design also take sources (optional, at most ${MAX_SOURCES}): [{kind pedido|app|web|diseno, line (what it is and says, one line), url? (http or https), secondhand? (true when the page only reports what someone else said), parts? (problem|who|proposal|inout|look: the parts of the idea it supports)}]; the owner sees them numbered beside the idea.`,
+        `Limits in characters: problem ${LIM.problem}, who and why_now ${LIM.who}; learned and unknowns items ${LIM.learned} (12 at most), option text and recommendation why ${LIM.option}; approach ${LIM.approach}; scope, out_of_scope and risks items ${LIM.item} (12 at most); done_when and try_it ${LIM.done_when}. Over a limit is INVALID_FILTER {field, max, sent, fix}: shorten that field and send again; detail goes in a doc, not in the stage.`,
+        'Every field goes inside data, never beside it. Example: {"project":"tienda","key":"TND-IDEA3","stage":"design","data":{"approach":"Una lista de pedidos con un filtro por fecha arriba.","scope":["Filtrar por fecha"],"out_of_scope":["Exportar a Excel"]}}.',
         "Refusals store nothing: STAGE_REQUIREMENTS_MISSING lists every field to fix (missing) with how (fix): empty or filler text (TBD, n/a), a done_when that only says it works, no out_of_scope, a step without try_it. INVALID_FILTER names one malformed field. Send the whole data again; a new delivery replaces the doc.",
         "Plain words for the owner: no ticket keys or branch names in questions, labels or steps.",
         "PLA-149: when the owner decided or wrote on the idea after your run started, the reply carries owner_newer {since, words} and a warning instead of next: the idea stays on its stage (set_task stage from this run is IDEA_OWNER_NEWER) and you are woken again with his words.",
@@ -675,7 +690,7 @@ export const registerStageTools = (
         project: z.string().min(1),
         key: z.string().min(1).max(40).describe("The idea's key"),
         stage: z.enum(DELIVER_STAGES),
-        data: z.record(z.string(), z.unknown()).describe("The stage's fields, as the description lists them"),
+        data: z.record(z.string(), z.unknown()).describe("The stage's fields, as the description lists them, inside this object (e.g. design: {approach, scope, out_of_scope})"),
       },
       annotations: write,
     },

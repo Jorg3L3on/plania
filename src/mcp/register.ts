@@ -39,7 +39,7 @@ import { setCheck } from "./checks.js";
 import { attachDoc, getDoc } from "./docs.js";
 import { MAX_FRAMES, attachFrames } from "../pedidos/frames.js";
 import { REVIEW_EVIDENCE, RESULT_KINDS, VERDICTS, addResult, validateEvidence } from "./evidence.js";
-import { checkSizes } from "./limits.js";
+import { SCHEMA_SIZED, checkSizes } from "./limits.js";
 import type { Ctx } from "./tx.js";
 import { ENV_CONDITIONS, projectMetricsOf, setMetricInTx } from "./blockers.js";
 import { projectBranches } from "./branches.js";
@@ -196,7 +196,7 @@ function withWarnings(result: CallToolResult, extra: unknown[]): CallToolResult 
 // Every write: size limits, the actor ("owner" is reserved for the screen; an agent token fills
 // agent and machine, replacing what the caller sent) and the idempotency key.
 function writeCtx(tool: string, input: WriteInput, identity: Identity | undefined): Ctx {
-  checkSizes(input);
+  checkSizes(input, SCHEMA_SIZED[tool]);
   // PLA-I76-5: no secret in an agent's words (set_env has its own check, SECRET_LIKE_VALUE).
   if (tool !== "set_env") refuseSecretText(input);
   let { agent, machine } = input.actor;
