@@ -30,8 +30,8 @@ export function findingsOf(d: Pick<IdeaDetail, "findings">, stop: PedidoStop): I
 /** «unos 6 min», «menos de un minuto», «unas 2 h». */
 export function durationWords(ms: number): string {
   const t = w();
+  if (ms < 60_000) return t.lessThanMin;
   const min = Math.round(ms / 60_000);
-  if (min < 1) return t.lessThanMin;
   if (min < 90) return t.minutes(min);
   return t.hours(Math.round(min / 60));
 }
