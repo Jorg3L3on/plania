@@ -71,7 +71,9 @@ import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdO
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
-  effectiveLimits,
+  admissionOrder,
+  capHold,
+  ceilingFull,
   availableMemoryMb,
   bump,
   memoryLoad,
@@ -85,7 +87,6 @@ import {
   lockKeysOf,
   planWeight,
   projectLimits,
-  seatCapIn,
   readCounters,
   reapLostStarts,
   reapLostWorkers,
@@ -702,14 +703,14 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
     // Round-robin over projects, starting after the one admitted last, so a busy project never starves the others.
     const [rr] = await tx.select().from(machineState).where(eq(machineState.key, "runner.rr")).limit(1);
     const lastProject = (rr?.value as { project?: string } | undefined)?.project ?? "";
-    const byProject = new Map<string, typeof queued>();
-    for (const q of queued) byProject.set(q.slug, [...(byProject.get(q.slug) ?? []), q]);
-    // Projects in the order of their first candidate (oldest, most urgent work first); the project admitted last
-    // goes to the end, so the next admission serves the others first.
-    const order = [...byProject.keys()];
-    const rotated = order.includes(lastProject) ? [...order.filter((x) => x !== lastProject), lastProject] : order;
-    const ordered: typeof queued = [];
-    for (let round = 0; ordered.length < queued.length; round++) for (const slug of rotated) { const q = byProject.get(slug)![round]; if (q) ordered.push(q); }
+    // PLA-I98-9: the order is admissionOrder's (admission.ts), the one the loop's simulation plays. The query's own order
+    // and not_before filter only choose which 1000 rows it reads.
+    const ordered = admissionOrder(
+      queued,
+      (q) => ({ projectId: q.run.projectId, project: q.slug, lane: q.run.lane, trigger: q.run.trigger, priority: q.priority ?? null, queuedAt: q.run.queuedAt.getTime(), notBefore: q.run.notBefore ? q.run.notBefore.getTime() : null }),
+      now.getTime(),
+      lastProject,
+    );
 
     const out: Admitted[] = [];
     const hold = async (run: AgentRun, code: HeldCode, detail: Record<string, unknown>) => {
@@ -748,8 +749,8 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       if (result.outcomes.has(run.id) || stopped.has(run.lane)) continue;
       // A full ceiling (or a slot reserved for the Morning brief) leaves the work queue as it is. The ceiling counts
       // work runs; questions have their own slots per project (PLA-50) and wait only while the brief holds its slot.
-      const ceiling = settings.maxConcurrent - c.reserved;
-      if (run.lane === "work" && c.work >= ceiling) {
+      // PLA-I98-9: ceilingFull (admission.ts), shared with the loop's simulation.
+      if (ceilingFull(run.lane, c, settings.maxConcurrent)) {
         await holdRest(n, "ceiling", { running: c.work, cap: settings.maxConcurrent, reserved: c.reserved }, "work");
         // PLA-I41-3: the wake says the Morning brief holds the slot.
         if (c.reserved > 0) for (const id of ordered.slice(n).filter((x) => x.run.lane === "work").map((x) => x.run.id)) result.outcomes.set(id, { kind: "held", code: "ceiling", summary: `queued: slot reserved (${reservation?.label ?? "reserved"})` });
@@ -790,28 +791,15 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         continue;
       }
       {
-        const ps = projectById.get(run.projectId)?.settings;
-        const lim = effectiveLimits(ps);
         // PLA-I73-5: lanes. Unless the owner set the project's caps by hand, a project runs settings.velocidad.carriles
         // work runs at once (2 by default) and its Taller seat that many steps; areas still never overlap (below).
         // PLA-I89-4: computed in admission.ts, the same numbers Motores and get_project show.
-        const workCap = lim.maxConcurrent;
         // PLA-I86-3: a sketch run counts against SKETCH_SLOTS of its project, never against the work cap.
-        if (run.lane !== "work" || agent.projectId) {
-          const used = c.byProjectLane.get(`${run.projectId}:${run.lane}`) ?? 0;
-          const cap = run.lane === "consulta" ? lim.consultaSlots : run.lane === "sketch" ? SKETCH_SLOTS : workCap;
-          if (used >= cap) {
-            await hold(run, "project_cap", { running: used, cap, lane: run.lane });
-            continue;
-          }
-        }
-        if (run.lane === "work") {
-          const used = c.byAgent.get(agent.id) ?? 0;
-          const cap = seatCapIn({ maxParallel: agent.maxParallel, projectId: agent.projectId, role: run.role }, ps);
-          if (used >= cap) {
-            await hold(run, "agent_cap", { running: used, cap });
-            continue;
-          }
+        // PLA-I98-9: capHold (admission.ts), shared with the loop's simulation.
+        const capped = capHold(run, agent, projectById.get(run.projectId)?.settings, c, SKETCH_SLOTS);
+        if (capped) {
+          await hold(run, capped.code, capped.detail);
+          continue;
         }
       }
       const task = run.taskKey ? await readyWorkOf(tx, run.projectId, run.taskKey) : null;
