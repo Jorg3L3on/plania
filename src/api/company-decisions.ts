@@ -301,6 +301,10 @@ export type Decision = {
   files: number | null;
   preview_url: string | null;
   hold: string | null;
+  // PLA-328: why the delivery's pictures are missing, and whether they are still being taken. Never part of hold: the
+  // owner may accept without pictures; only the automatic accept waits for them (auto-accept.ts).
+  photos_note?: string | null;
+  photos_pending?: boolean;
   asker: DecisionAsker | null;
   // A step that asks for lines in a file: what, where, and that Plania can do it.
   file_step: FileStep | null;
@@ -676,9 +680,9 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-I46-9: a code delivery on a project with QA waits for its QA pass before it is the owner's turn.
     const qa = !m.actionState && pr ? await qaGate(db, p ?? null, ticket, head) : null;
     if (qa?.pending) continue;
-    // PLA-I52-3: nor before its pictures exist (El Probador); a delivery without a muestra is unchanged.
+    // PLA-I52-3 / PLA-328: its pictures (El Probador) are shown when they exist, but never hide the card nor hold
+    // Aceptar: the owner may accept without them. The automatic accept still waits for them.
     const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
-    if (shots?.pending) continue;
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
     const under = !m.actionState && pr && ticket ? await stackHold(db, ticket.id) : null;
@@ -697,7 +701,9 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       ref: link?.ref ?? null,
       detail: firstLine(m.body, 200),
       ...ev,
-      hold: ev.hold ?? qa?.hold ?? shots?.hold ?? stackLine,
+      hold: ev.hold ?? qa?.hold ?? stackLine,
+      photos_note: shots?.hold ?? null,
+      photos_pending: !!shots?.pending,
       cambio: (ticket?.cambio as Decision["cambio"]) ?? null,
       links: linksOf(m.links),
       body: m.body,

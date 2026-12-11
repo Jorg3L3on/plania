@@ -82,7 +82,7 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
   // PLA-327: a step held by a broken photo step leads with «Pedir cambios» (a retake fails the same way). The read is
   // the photos' own, already cached by the page.
   const photos = useProbadorRead(p.slug, dl ? v.key : null);
-  const scriptHold = !!dl?.hold && !!photoFailNote(photos.data).script;
+  const scriptHold = !!dl?.photos_note && !!photoFailNote(photos.data).script;
   const accept = dl?.actions.find((a): a is "fusionar" | "aceptar" => a === "fusionar" || a === "aceptar");
   const asked = waitingOn(v.key, decisions).some((x) => !isDelivery(x));
   const busy = !!dl && acts.decisions.busy?.id === dl.id;

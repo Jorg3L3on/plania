@@ -200,7 +200,7 @@ describe("a wrong photo holds «Aceptar»", () => {
     prueba.setPruebaDeps(pruebaDeps() as never);
   });
 
-  test("#2 the pass marks the card wrong; the hold is a plain Spanish reason, and the server refuses the accept", async () => {
+  test("#2 the pass marks the card wrong; the hold is a plain Spanish reason, and the automatic accept is refused", async () => {
     const { key } = await delivery("Ficha con enlace roto");
     const order: Order = [];
     const s = await probador.probar(db, "zigzag", key, { capture: captureWith(order, new Set(["ficha"])) as any, cargarDatos: (async () => ({ ok: true })) as any, pollMs: 5, waitMs: 3000 });
@@ -212,14 +212,14 @@ describe("a wrong photo holds «Aceptar»", () => {
     const toT = { ...t, muestra: t.muestra, probador: t.probador } as never;
     const gate = probador.probadorGate(toP, toT, null);
     assert.equal(gate.pending, false);
-    assert.equal(gate.hold, "No se puede aprobar todavía. Foto equivocada: «Ficha de la novia» salió en /panel/ajustes y debía salir en /panel/novias/*. Hay que corregir la muestra o la pantalla y volver a tomar las fotos.");
+    assert.equal(gate.hold, "Foto equivocada: «Ficha de la novia» salió en /panel/ajustes y debía salir en /panel/novias/*. Hay que corregir la muestra o la pantalla y volver a tomar las fotos.");
     assert.doesNotMatch(gate.hold!, /PLA-|sandbox|jl\//, "no ticket keys or branch names on the screen");
-    // The server's accept refuses it too: the hold is not only a disabled button.
+    // PLA-328: the automatic accept refuses it; the owner's own click is never refused for pictures.
     const ref = await resolveThread(db, "zigzag");
     const [msg] = (
       await raw.query(`insert into thread_messages (thread_id, author_agent, author_role, body, links) values ($1, 'taller', 'taller', 'Entregué', $2::jsonb) returning id`, [ref.thread.id, JSON.stringify([{ kind: "ticket", ref: key }, { kind: "pr", ref: "https://github.com/acme/app/pull/7" }])])
     ).rows;
-    const out = (await threadAction(db, ref, { message_id: msg.id, action: "aceptar" })) as Json;
+    const out = (await threadAction(db, ref, { message_id: msg.id, action: "aceptar" }, "auto")) as Json;
     assert.equal(out.error, "PHOTO_WRONG_PAGE");
     assert.match(out.hint, /Foto equivocada/);
     assert.equal((await taskRow(key)).status, "In review", "nothing moved");
