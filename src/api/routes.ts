@@ -19,6 +19,7 @@ import { bus } from "../events.js";
 import { backupFindings, backupStatus } from "../jobs/backup.js";
 import { recheckGithubProject } from "../jobs/github.js";
 import { machineInventory, machineTotals, thisMachine } from "../jobs/machine/index.js";
+import { ownerReleaseFootprint } from "../mcp/footprint.js";
 import { delegationEnabled, markDelegatedReviewed, setDelegationEnabled } from "../mcp/delegate.js";
 import { resolveHumanAction, SETTLED_STATUSES } from "../mcp/blockers.js";
 import { waiveCheck } from "../mcp/checks.js";
@@ -743,7 +744,7 @@ api.delete("/push/subscribe", async (c) => {
 
 // What runs and is stored on this machine for agent work (the machine job's footprints plus declarations),
 // every unreleased row with its project, initiative, ticket and session, and the header totals.
-// Read-only: the screen never stops or deletes anything.
+// Read-only: the screen never stops or deletes anything (it may only take a row off the list, PLA-335).
 api.get("/machine", async (c) => {
   const { items, findings, backup, runner } = await withDb(async (db) => {
     const backup = await backupStatus(db);
@@ -758,6 +759,17 @@ api.get("/machine", async (c) => {
     };
   });
   return c.json({ machine: thisMachine(), totals: machineTotals(items), backup, findings, items, plumbing: runner });
+});
+
+// PLA-335: the owner takes one row off the machine list, whoever declared it. Bookkeeping only: the machine is
+// not touched. The screen's cookie only; a request that carries a Bearer token is a bot and is refused.
+api.post("/machine/footprints/:id/release", async (c) => {
+  if (/^\s*bearer\b/i.test(c.req.header("Authorization") ?? "")) return c.json({ error: "HUMAN_ONLY", hint: "only the owner releases another session's row, from the screen" }, 403);
+  try {
+    return c.json(await withDb((db) => ownerReleaseFootprint(db, c.req.param("id"))));
+  } catch (e) {
+    return errorResponse(c, e);
+  }
 });
 
 // ---- Agent tokens (issued here only; the secret is shown once)

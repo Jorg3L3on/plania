@@ -444,6 +444,9 @@ export const api = {
     request<ThreadActionResult>("POST", `/threads/${encodeURIComponent(id)}/actions`, input),
   // Máquina's plumbing rides on GET /api/machine (MachineWithPlumbing).
   machinePlumbing: () => request<MachineWithPlumbing>("GET", "/machine"),
+  // PLA-335: the owner takes a row off the machine list (bookkeeping only; nothing on the machine changes).
+  releaseFootprint: (id: string) =>
+    request<{ id: string; released: boolean; reason?: "not_found" | "already_released" }>("POST", `/machine/footprints/${encodeURIComponent(id)}/release`),
   // PLA-I30 writes, kept (cookie session only; a Bearer is 403).
   promptDoc: (id: string) => request<{ id: string; title: string; version: number; markdown: string }>("GET", `/company/docs/${encodeURIComponent(id)}`),
   setCompanyPaused: (paused: boolean) => request<{ paused: boolean; stopped: number }>("POST", "/company/switch", { paused }),
