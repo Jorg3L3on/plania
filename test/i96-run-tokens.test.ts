@@ -129,7 +129,7 @@ test("replay counts cache reads and writes, and the run's own usage", () => {
   const r = readResult(line(SECOND, BOTH, 4));
   assert.deepEqual({ input: r.input, output: r.output, cacheRead: r.cacheRead, cacheCreate: r.cacheCreate }, SECOND);
   assert.equal(r.turns, 4);
-  assert.deepEqual(readResult("no result here"), { subtype: null, isError: true, turns: 0, input: 0, output: 0, cacheRead: 0, cacheCreate: 0 });
+  assert.deepEqual(readResult("no result here"), { subtype: null, isError: true, turns: 0, costUsd: null, input: 0, output: 0, cacheRead: 0, cacheCreate: 0 });
 });
 
 test("one helper sums a run's tokens: no other file adds the four kinds or reads modelUsage itself", () => {
@@ -147,4 +147,51 @@ test("one helper sums a run's tokens: no other file adds the four kinds or reads
     if (/\.modelUsage\b|model_usage_since_last_result/.test(text.replace(/\/\/.*$/gm, ""))) offenders.push(`${f}: reads the result line's usage`);
   }
   assert.deepEqual(offenders, []);
+});
+
+// PLA-I96-6: the fake Plania server a replayed run is given. Same face as the real one, answers from the case.
+test("the fake Plania server shows the real instructions and tools, answers from the case and records start and finish", async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { serveFake, realFace } = await import("../scripts/replay-plania.js");
+  const { instructions } = await import("../src/mcp/protocol.js");
+  const c = {
+    id: "tienda-tnd-7",
+    project: "tienda",
+    repo: "~/x",
+    base_sha: "a".repeat(40),
+    role: "taller",
+    title: "El carrito recuerda lo último",
+    scope: "Guardar el carrito.",
+    checks: ["Se guarda", "Se borra al pagar"],
+    verify: [{ name: "test", command: "true" }],
+    ticket_key: "TND-7",
+    plania: { answers: { get_resume: { stage: "replay" } } },
+  };
+  const calls: { tool: string; args: unknown; answer: unknown }[] = [];
+  const face = await realFace();
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = await serveFake(c, (call) => calls.push(call), a, face);
+  const client = new Client({ name: "t", version: "0" });
+  await client.connect(b);
+  try {
+    assert.equal(client.getInstructions(), instructions(false));
+    const tools = (await client.listTools()).tools;
+    assert.deepEqual(tools.map((t) => t.name), face.tools.map((t) => t.name));
+    for (const name of ["start", "finish", "add_result", "get_task"]) assert.ok(tools.some((t) => t.name === name), name);
+    const text = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0]!.text) as Record<string, unknown>;
+    const started = text(await client.callTool({ name: "start", arguments: { project: "tienda", key: "TND-7", actor: { session_id: "s" } } }));
+    assert.equal(started.key, "TND-7");
+    assert.deepEqual((started.tickets as { checks: { text: string }[] }[])[0]!.checks.map((x) => x.text), c.checks);
+    assert.equal((started.tickets as { scope: string }[])[0]!.scope, c.scope);
+    assert.deepEqual(text(await client.callTool({ name: "get_resume", arguments: { project: "tienda" } })), { stage: "replay" });
+    assert.equal(text(await client.callTool({ name: "finish", arguments: { project: "tienda", key: "TND-7" } })).status, "In review");
+    const unknown = await client.callTool({ name: "no_such_tool", arguments: {} });
+    assert.equal(unknown.isError, true);
+    assert.deepEqual(calls.map((x) => x.tool), ["start", "get_resume", "finish", "no_such_tool"]);
+    assert.deepEqual(calls[0]!.args, { project: "tienda", key: "TND-7", actor: { session_id: "s" } });
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
