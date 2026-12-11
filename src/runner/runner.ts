@@ -112,6 +112,7 @@ import { asistenteHome } from "./threads.js";
 import { qaBriefFor } from "./qa.js";
 import {
   PROMPT_DOCS,
+  ROLE_TOOLS,
   lastReading,
   loadSettings,
   planGuardSummary,
@@ -1395,6 +1396,8 @@ export type ClaudeArgsInput = {
   // from its context). Null or unset: no flag, every tool offered as before.
   allowedTools?: string[] | null;
   disallowedTools?: string[] | null;
+  // PLA-I95-3: the built-in tools the run is offered (--tools), its role's list. Null or unset: the CLI's default set.
+  tools?: readonly string[] | null;
 };
 
 // PLA-I95-2: isolationOf moved to isolation.ts (the machine check reads it too); kept exported from here.
@@ -1428,6 +1431,7 @@ export function claudeArgs(input: ClaudeArgsInput): string[] {
   for (const dir of input.addDirs ?? []) args.push("--add-dir", dir);
   if (input.isolation === "project") args.push("--setting-sources", "project,local");
   if (input.jsonSchema) args.push("--json-schema", JSON.stringify(input.jsonSchema));
+  if (input.tools?.length) args.push("--tools", input.tools.join(","));
   if (input.allowedTools?.length) args.push("--allowedTools", input.allowedTools.join(","));
   if (input.disallowedTools?.length) args.push("--disallowedTools", input.disallowedTools.join(","));
   return args;
@@ -1882,6 +1886,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     prompt: [prompt, lessonText, voiceText].filter(Boolean).join("\n\n"),
     allowedTools: offered?.allowed ?? null,
     disallowedTools: offered?.disallowed ?? null,
+    // PLA-I95-3: the role's built-in tools (a function seat runs as its role).
+    tools: ROLE_TOOLS[role],
     settingsPath,
     mcpConfigPath,
     systemPromptPath,

@@ -238,6 +238,8 @@ test("AUDIT-3: PLANIA_RUN_ISOLATION adds the flag that keeps the server account'
   const f = fakes({ PLANIA_RUN_ISOLATION: "project" });
   await wake("taller", f.deps, "KIT-ISO");
   assert.equal(argAfter(f.spawned[0]!.args, "--setting-sources"), "project,local");
+  // PLA-I95-3: the builder is offered its role's built-in tools.
+  assert.equal(argAfter(f.spawned[0]!.args, "--tools"), "Bash,Read,Write,Edit,ToolSearch,Skill,Grep,Glob,Monitor,TaskStop,Agent,WebFetch,WebSearch");
   // PLA-I95-2: auto-memory stays on by default.
   assert.equal(f.spawned[0]!.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
   f.spawned[0]!.child.exit(0);
