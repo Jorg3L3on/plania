@@ -124,3 +124,19 @@
 .fh-doc-m { flex: 1; min-width: 0; font-size: 12.5px; color: var(--cor-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fh-read { flex: none; font-size: 12.5px; color: var(--cor-violet-3); }
 .fs-listo:focus-visible, .fs-probar:focus-visible { outline: 2px solid var(--cor-violet); outline-offset: 2px; }
+
+/* PLA-323: a step page on a phone. The cards and the photos stack in one column at full width; the photo list sits
+   above the picture as a row; the page grows and scrolls with the screen. Above 640px nothing changes. */
+@media (max-width: 639px) {
+  .fs { flex: none; flex-direction: column; }
+  .fs-left { width: auto; }
+  .fs-listo, .fs-probar { overflow: visible; }
+  .fs-fotos { flex: none; }
+  .fs-view { flex: none; flex-direction: column; }
+  .fs-list { width: auto; flex-direction: row; overflow-x: auto; }
+  .fs.compact .fs-list { width: auto; }
+  .fs-li { min-height: 44px; white-space: nowrap; }
+  .fs-shot { min-height: 280px; }
+  .fs-b { height: 44px; }
+  .fs-why, .fs-how { align-self: stretch; }
+}
