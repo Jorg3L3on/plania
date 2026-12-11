@@ -64,6 +64,88 @@
       "rules": {
         "plania/no-keys-in-words": "error"
       }
+    },
+    {
+      "files": [
+        "src/**"
+      ],
+      "rules": {
+        "import/no-cycle": [
+          "error",
+          {
+            "ignoreTypes": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/db/**",
+        "src/lib/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/runner/**",
+                  "**/mcp/**",
+                  "**/api/**"
+                ],
+                "allowTypeImports": true,
+                "message": "PLA-I98-3: src/db and src/lib are the bottom layer; they import no runner, mcp or api (type imports are fine)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/mcp/**",
+        "src/runner/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/api/**"
+                ],
+                "allowTypeImports": true,
+                "message": "PLA-I98-3: the API sits above mcp and the runner; they never import it (type imports are fine)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "ui/src/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "../../src/**",
+                  "../../../src/**",
+                  "../../../../src/**"
+                ],
+                "allowTypeImports": true,
+                "message": "PLA-I98-3: the screen is apart from the server; it may import the server's types only."
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "ignorePatterns": [

@@ -11,10 +11,8 @@
 // sets the variable. First start (PLA-I2-2), if it ever writes a new settings file of its own, calls
 // newInstallSettings() for the same values. To turn isolation off on a new install: PLANIA_RUN_ISOLATION=off.
 
-export const NEW_INSTALL_ISOLATION = "project";
-
-/** The settings a new install starts with, as .env keys and values. */
-export const newInstallSettings = (): Record<string, string> => ({ PLANIA_RUN_ISOLATION: NEW_INSTALL_ISOLATION });
+// PLA-I98-3: they live in src/lib/install-settings.ts, below the runner, so src/db need not import it.
+export { NEW_INSTALL_ISOLATION, newInstallSettings } from "../lib/install-settings.js";
 
 /** PLANIA_RUN_ISOLATION as the runner reads it: "project", or null (unset, "off", or anything else). */
 export const isolationOf = (env: NodeJS.ProcessEnv): "project" | null => (env.PLANIA_RUN_ISOLATION?.trim().toLowerCase() === "project" ? "project" : null);

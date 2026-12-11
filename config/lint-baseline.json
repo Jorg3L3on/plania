@@ -21,12 +21,14 @@
     "typescript(no-meaningless-void-operator)": 1
   },
   "src/api/auto-accept.ts": {
-    "eslint(no-unused-vars)": 1
+    "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 6
   },
   "src/api/brief.ts": {
     "plania(write-through-writetx)": 2
   },
   "src/api/company-actions.ts": {
+    "import(no-cycle)": 8,
     "plania(write-through-writetx)": 1,
     "unicorn(no-useless-spread)": 1
   },
@@ -34,9 +36,11 @@
     "eslint(no-unused-vars)": 1
   },
   "src/api/company-decisions-lessons.ts": {
-    "eslint(no-unused-vars)": 1
+    "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 1
   },
   "src/api/company-decisions.ts": {
+    "import(no-cycle)": 19,
     "plania(write-through-writetx)": 12,
     "typescript(no-base-to-string)": 2,
     "unicorn(prefer-string-starts-ends-with)": 1
@@ -55,6 +59,7 @@
     "unicorn(no-useless-fallback-in-spread)": 1
   },
   "src/api/company-orders.ts": {
+    "import(no-cycle)": 5,
     "typescript(no-base-to-string)": 4
   },
   "src/api/company-org.ts": {
@@ -65,10 +70,18 @@
     "typescript(restrict-template-expressions)": 4
   },
   "src/api/company-pedido.ts": {
+    "import(no-cycle)": 5,
     "typescript(no-base-to-string)": 10
   },
+  "src/api/company-pedidos.ts": {
+    "import(no-cycle)": 4
+  },
   "src/api/company-plan.ts": {
+    "import(no-cycle)": 2,
     "typescript(no-redundant-type-constituents)": 2
+  },
+  "src/api/company-runs.ts": {
+    "import(no-cycle)": 5
   },
   "src/api/company.ts": {
     "typescript(no-base-to-string)": 2
@@ -76,12 +89,20 @@
   "src/api/cronometro.ts": {
     "typescript(no-base-to-string)": 1
   },
+  "src/api/deploy-fix.ts": {
+    "import(no-cycle)": 4
+  },
   "src/api/entrega-rota.ts": {
+    "import(no-cycle)": 5,
     "plania(write-through-writetx)": 1,
     "typescript(no-base-to-string)": 1
   },
   "src/api/etapa.ts": {
+    "import(no-cycle)": 7,
     "typescript(no-base-to-string)": 13
+  },
+  "src/api/file-step.ts": {
+    "import(no-cycle)": 1
   },
   "src/api/gasto.ts": {
     "typescript(no-base-to-string)": 3
@@ -93,6 +114,7 @@
     "unicorn(no-useless-fallback-in-spread)": 1
   },
   "src/api/module-review.ts": {
+    "import(no-cycle)": 4,
     "plania(write-through-writetx)": 1
   },
   "src/api/project-settings.ts": {
@@ -108,13 +130,23 @@
   "src/api/run-report.ts": {
     "typescript(no-base-to-string)": 1
   },
+  "src/api/scoreboard.ts": {
+    "import(no-cycle)": 2
+  },
   "src/api/settings-avanzado.ts": {
     "unicorn(no-useless-fallback-in-spread)": 1
   },
   "src/api/thread-actions.ts": {
     "eslint(no-unused-vars)": 2,
+    "import(no-cycle)": 6,
     "plania(write-through-writetx)": 2,
     "typescript(restrict-template-expressions)": 2
+  },
+  "src/api/threads.ts": {
+    "import(no-cycle)": 5
+  },
+  "src/api/verify.ts": {
+    "import(no-cycle)": 1
   },
   "src/asking/price.ts": {
     "typescript(no-base-to-string)": 1
@@ -129,9 +161,11 @@
     "plania(write-through-writetx)": 1
   },
   "src/auth/run-tokens.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 4
   },
   "src/auth/tokens.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 3
   },
   "src/brand/check.ts": {
@@ -140,24 +174,41 @@
   "src/brand/logos.ts": {
     "plania(write-through-writetx)": 1
   },
+  "src/brand/marca.ts": {
+    "import(no-cycle)": 3
+  },
+  "src/brand/marks.ts": {
+    "import(no-cycle)": 2
+  },
   "src/brand/pedido.ts": {
+    "import(no-cycle)": 5,
     "plania(write-through-writetx)": 1,
     "unicorn(no-useless-fallback-in-spread)": 1
   },
   "src/brand/style.ts": {
+    "import(no-cycle)": 3,
     "typescript(no-meaningless-void-operator)": 1
   },
+  "src/brand/surfaces.ts": {
+    "import(no-cycle)": 1
+  },
   "src/brand/upload.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 1,
     "typescript(no-redundant-type-constituents)": 1
   },
+  "src/brand/voz.ts": {
+    "import(no-cycle)": 1
+  },
   "src/brief/act.ts": {
     "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 2,
     "plania(write-through-writetx)": 6,
     "typescript(no-base-to-string)": 5,
     "typescript(require-array-sort-compare)": 2
   },
   "src/brief/actions.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 2,
     "typescript(no-base-to-string)": 1,
     "typescript(no-meaningless-void-operator)": 1
@@ -175,9 +226,13 @@
     "typescript(no-base-to-string)": 1
   },
   "src/brief/pipeline.ts": {
+    "import(no-cycle)": 2,
     "plania(write-through-writetx)": 6,
     "typescript(no-floating-promises)": 1,
     "typescript(no-misused-promises)": 1
+  },
+  "src/brief/schedule.ts": {
+    "import(no-cycle)": 1
   },
   "src/brief/settings.ts": {
     "eslint(no-unused-expressions)": 1,
@@ -202,6 +257,9 @@
   "src/camino/github.ts": {
     "unicorn(no-new-array)": 1
   },
+  "src/camino/guard.ts": {
+    "import(no-cycle)": 1
+  },
   "src/camino/keys.ts": {
     "typescript(no-base-to-string)": 1
   },
@@ -220,12 +278,14 @@
     "unicorn(no-useless-fallback-in-spread)": 2
   },
   "src/camino/store.ts": {
+    "import(no-cycle)": 4,
     "plania(write-through-writetx)": 3
   },
   "src/captures/preguntas.ts": {
     "plania(write-through-writetx)": 2
   },
   "src/captures/probador.ts": {
+    "import(no-cycle)": 2,
     "plania(write-through-writetx)": 6,
     "unicorn(no-useless-spread)": 1
   },
@@ -233,6 +293,7 @@
     "eslint(no-control-regex)": 1,
     "eslint(no-unused-vars)": 2,
     "eslint(no-useless-escape)": 2,
+    "import(no-cycle)": 1,
     "unicorn(no-useless-fallback-in-spread)": 1,
     "unicorn(no-useless-spread)": 2
   },
@@ -262,18 +323,24 @@
   "src/jobs/backup.ts": {
     "plania(write-through-writetx)": 1
   },
+  "src/jobs/deploy-host.ts": {
+    "import(no-cycle)": 1
+  },
   "src/jobs/deploy-truth.ts": {
     "eslint(no-control-regex)": 1,
+    "import(no-cycle)": 2,
     "plania(write-through-writetx)": 2
   },
   "src/jobs/gh-process.ts": {
     "eslint(prefer-const)": 1
   },
   "src/jobs/github.ts": {
+    "import(no-cycle)": 12,
     "plania(write-through-writetx)": 6
   },
   "src/jobs/heartbeat.ts": {
     "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 13,
     "plania(write-through-writetx)": 4
   },
   "src/jobs/machine/collect.ts": {
@@ -285,6 +352,7 @@
     "typescript(restrict-template-expressions)": 2
   },
   "src/jobs/machine/infer.ts": {
+    "import(no-cycle)": 1,
     "typescript(no-base-to-string)": 2,
     "typescript(restrict-template-expressions)": 1
   },
@@ -321,6 +389,7 @@
     "plania(write-through-writetx)": 5
   },
   "src/maquinas/machines.ts": {
+    "import(no-cycle)": 3,
     "typescript(no-base-to-string)": 2
   },
   "src/maquinas/numeros.ts": {
@@ -345,50 +414,87 @@
   "src/mcp/app-secrets.ts": {
     "plania(server-dates)": 1
   },
+  "src/mcp/ask-guard.ts": {
+    "import(no-cycle)": 1
+  },
   "src/mcp/audit.ts": {
+    "eslint(no-restricted-imports)": 1,
+    "import(no-cycle)": 4,
     "plania(server-dates)": 3,
     "plania(write-through-writetx)": 1
   },
   "src/mcp/blockers.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 2
+  },
+  "src/mcp/branches.ts": {
+    "import(no-cycle)": 1
   },
   "src/mcp/ceo-signals.ts": {
     "typescript(no-base-to-string)": 1
   },
+  "src/mcp/checks.ts": {
+    "import(no-cycle)": 3
+  },
   "src/mcp/dashboard.ts": {
     "plania(server-dates)": 1
   },
+  "src/mcp/decisions.ts": {
+    "import(no-cycle)": 3
+  },
   "src/mcp/delegate.ts": {
+    "import(no-cycle)": 3,
     "plania(write-through-writetx)": 3
   },
   "src/mcp/delegation.ts": {
+    "import(no-cycle)": 2,
     "plania(server-dates)": 1,
     "plania(write-through-writetx)": 1
   },
+  "src/mcp/docs.ts": {
+    "import(no-cycle)": 2
+  },
   "src/mcp/env.ts": {
+    "import(no-cycle)": 4,
     "unicorn(no-useless-fallback-in-spread)": 1
   },
+  "src/mcp/evidence.ts": {
+    "import(no-cycle)": 3
+  },
+  "src/mcp/findings.ts": {
+    "eslint(no-restricted-imports)": 1
+  },
   "src/mcp/footprint-audit.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 1
   },
   "src/mcp/footprint-read.ts": {
-    "eslint(no-unused-vars)": 1
+    "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 1
   },
   "src/mcp/footprint.ts": {
+    "import(no-cycle)": 4,
     "plania(server-dates)": 2
   },
   "src/mcp/goals.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 2
   },
   "src/mcp/idea-cascade.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 1
   },
   "src/mcp/inbox-turns.ts": {
+    "eslint(no-restricted-imports)": 3,
     "plania(server-dates)": 3,
     "unicorn(no-useless-spread)": 1
   },
   "src/mcp/inbox.ts": {
+    "import(no-cycle)": 6,
     "plania(server-dates)": 4
+  },
+  "src/mcp/initiative-state.ts": {
+    "import(no-cycle)": 2
   },
   "src/mcp/keys.ts": {
     "typescript(no-redundant-type-constituents)": 2
@@ -399,6 +505,9 @@
   "src/mcp/orden.ts": {
     "plania(server-dates)": 1
   },
+  "src/mcp/plan-step.ts": {
+    "import(no-cycle)": 1
+  },
   "src/mcp/po-checklist.ts": {
     "plania(server-dates)": 1,
     "plania(write-through-writetx)": 1
@@ -408,24 +517,39 @@
   },
   "src/mcp/project.ts": {
     "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 3,
     "typescript(no-base-to-string)": 5
   },
   "src/mcp/proposals.ts": {
+    "import(no-cycle)": 3,
     "plania(server-dates)": 1,
     "plania(write-through-writetx)": 3
   },
   "src/mcp/queries.ts": {
+    "import(no-cycle)": 13,
     "plania(server-dates)": 3
   },
+  "src/mcp/questions.ts": {
+    "import(no-cycle)": 4
+  },
   "src/mcp/readiness.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 2
   },
+  "src/mcp/register.ts": {
+    "eslint(no-restricted-imports)": 1
+  },
   "src/mcp/release-plan.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 1,
     "typescript(no-base-to-string)": 2
   },
   "src/mcp/release-ship.ts": {
+    "import(no-cycle)": 5,
     "plania(server-dates)": 1
+  },
+  "src/mcp/releases.ts": {
+    "import(no-cycle)": 2
   },
   "src/mcp/requests.ts": {
     "plania(server-dates)": 1
@@ -434,12 +558,14 @@
     "plania(server-dates)": 2
   },
   "src/mcp/resume.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 2
   },
   "src/mcp/sequences.ts": {
     "plania(server-dates)": 1
   },
   "src/mcp/stage-docs.ts": {
+    "import(no-cycle)": 3,
     "typescript(no-base-to-string)": 1
   },
   "src/mcp/status.ts": {
@@ -449,18 +575,22 @@
     "typescript(no-base-to-string)": 1
   },
   "src/mcp/team.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 4,
     "plania(write-through-writetx)": 1
   },
   "src/mcp/tx.ts": {
+    "import(no-cycle)": 1,
     "plania(server-dates)": 3,
     "plania(write-through-writetx)": 1
   },
   "src/mcp/usage.ts": {
+    "import(no-cycle)": 2,
     "plania(server-dates)": 2
   },
   "src/mcp/watch.ts": {
     "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 1,
     "plania(server-dates)": 4,
     "plania(write-through-writetx)": 1,
     "typescript(no-base-to-string)": 1
@@ -470,6 +600,7 @@
   },
   "src/mcp/writes.ts": {
     "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 15,
     "plania(server-dates)": 7
   },
   "src/owner.ts": {
@@ -477,8 +608,12 @@
     "plania(write-through-writetx)": 1
   },
   "src/pedidos/consultas.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 3,
     "typescript(no-base-to-string)": 3
+  },
+  "src/pedidos/frames.ts": {
+    "import(no-cycle)": 2
   },
   "src/pedidos/images.ts": {
     "plania(write-through-writetx)": 1
@@ -491,16 +626,23 @@
     "plania(write-through-writetx)": 4,
     "typescript(restrict-template-expressions)": 1
   },
+  "src/runner/admission.ts": {
+    "import(no-cycle)": 2
+  },
   "src/runner/asistente.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 1
   },
   "src/runner/company-package.ts": {
+    "eslint(no-restricted-imports)": 1,
     "plania(write-through-writetx)": 9
   },
   "src/runner/company.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 2
   },
   "src/runner/conexiones-store.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 9,
     "unicorn(no-useless-fallback-in-spread)": 1
   },
@@ -511,7 +653,11 @@
     "plania(write-through-writetx)": 1
   },
   "src/runner/failed.ts": {
+    "import(no-cycle)": 4,
     "typescript(no-useless-default-assignment)": 1
+  },
+  "src/runner/heal.ts": {
+    "import(no-cycle)": 1
   },
   "src/runner/invariants.ts": {
     "typescript(restrict-template-expressions)": 18
@@ -520,13 +666,23 @@
     "plania(write-through-writetx)": 6
   },
   "src/runner/lessons.ts": {
+    "eslint(no-restricted-imports)": 1,
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 9
   },
   "src/runner/limits.ts": {
     "plania(write-through-writetx)": 2
   },
+  "src/runner/loop/act.ts": {
+    "eslint(no-restricted-imports)": 1,
+    "import(no-cycle)": 4
+  },
   "src/runner/loop/shadow.ts": {
+    "import(no-cycle)": 2,
     "unicorn(no-useless-spread)": 1
+  },
+  "src/runner/loop/state.ts": {
+    "import(no-cycle)": 2
   },
   "src/runner/new-project.ts": {
     "plania(write-through-writetx)": 3
@@ -544,6 +700,7 @@
   "src/runner/qa.ts": {
     "eslint(no-control-regex)": 1,
     "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 8,
     "plania(write-through-writetx)": 24,
     "unicorn(no-useless-fallback-in-spread)": 1,
     "unicorn(no-useless-spread)": 1
@@ -553,6 +710,9 @@
   },
   "src/runner/references.ts": {
     "plania(write-through-writetx)": 2
+  },
+  "src/runner/remote-hosting.ts": {
+    "import(no-cycle)": 1
   },
   "src/runner/remote-worker.ts": {
     "typescript(no-base-to-string)": 3
@@ -565,6 +725,7 @@
   },
   "src/runner/runner.ts": {
     "eslint(no-unused-vars)": 4,
+    "import(no-cycle)": 22,
     "plania(write-through-writetx)": 20,
     "typescript(no-base-to-string)": 1,
     "typescript(restrict-template-expressions)": 1
@@ -582,15 +743,21 @@
     "unicorn(prefer-string-starts-ends-with)": 1
   },
   "src/runner/teams.ts": {
+    "eslint(no-restricted-imports)": 1,
     "plania(write-through-writetx)": 9,
     "typescript(no-meaningless-void-operator)": 1
   },
   "src/runner/tender/index.ts": {
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 1
   },
   "src/runner/threads.ts": {
     "eslint(no-unused-vars)": 1,
+    "import(no-cycle)": 1,
     "plania(write-through-writetx)": 3
+  },
+  "src/runner/touched.ts": {
+    "import(no-cycle)": 2
   },
   "src/runner/trial.ts": {
     "plania(write-through-writetx)": 2
@@ -613,6 +780,12 @@
   },
   "src/state/status.ts": {
     "typescript(no-redundant-type-constituents)": 2
+  },
+  "src/state/turn-facts.ts": {
+    "import(no-cycle)": 5
+  },
+  "src/state/workable.ts": {
+    "import(no-cycle)": 1
   },
   "src/update/restore.ts": {
     "typescript(no-misused-promises)": 1
