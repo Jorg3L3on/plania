@@ -1818,6 +1818,8 @@ export type ConsultaAnswer = {
   tried: boolean;
   fix: string | null;
   by: string;
+  // PLA-I102-4: a Research answer's sources (a line each, a web address when there is one); older answers have none.
+  links?: { line: string; url: string | null }[];
 };
 export const consultas = pgTable(
   "consultas",

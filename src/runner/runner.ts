@@ -64,7 +64,7 @@ import { lessonBlock, lessonsForRun, recordKnowledge } from "./lessons.js";
 import { voiceBlock } from "../brand/voz.js";
 import { addTrialCopy, setTrial, trialById, trialIdOfRun, trialKit, trialPathFor, trialPrompt, trialResult, trialScope, trialStatusOf } from "./trial.js";
 import { fixedWords, lessonRoomOf } from "./lesson-watch.js";
-import { consultaById, consultaPrompt } from "../pedidos/consultas.js";
+import { consultaById, consultaPrompt, ideaConsultaPrompt, ideaKeyOfReason } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
 import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, sketchIdOfRun, workKeyOf } from "./queue.js";
@@ -409,7 +409,8 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   // PLA-118: logo marks (Artist, «[marcas <id>]») are the owner's own ask too: no ticket and no goal needed.
   if (own?.code === "no_goal" && !opts.consulta && !opts.trial && !opts.marks) return { ok: false, kind: "skipped", summary: "skipped: no goal" };
   // PLA-I86-3: a sketch run is the owner's ask for one idea, with no ticket of its own.
-  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch) return { ok: false, kind: "skipped", summary: "no ready work" };
+  // PLA-I102-4: a question (consulta) needs no ticket either, whoever's seat answers it (Research's, about an idea).
+  if (!task && role !== "product-owner" && role !== "asistente" && !opts.trial && !opts.marks && !opts.sketch && !opts.consulta) return { ok: false, kind: "skipped", summary: "no ready work" };
 
   if (task) {
     // PLA-I2-5: the project's start branch is the only base (settings.start_branch, never a protected one).
@@ -725,6 +726,16 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
     const agentById = new Map((agentIds.length ? await tx.select().from(agents).where(inArray(agents.id, agentIds)) : []).map((a) => [a.id, a]));
     const projectIds = [...new Set(ordered.map((q) => q.run.projectId))];
     const projectById = new Map((projectIds.length ? await tx.select().from(projects).where(inArray(projects.id, projectIds)) : []).map((p) => [p.id, p]));
+    // PLA-I102-4: seats answering a question about an idea right now. That seat starts nothing else meanwhile, and
+    // such a question waits while its seat or a stage run on that idea is busy (one run of a seat at a time).
+    const asking = new Set(
+      (
+        await tx
+          .select({ agentId: agentRuns.agentId })
+          .from(agentRuns)
+          .where(and(inArray(agentRuns.status, [...LIVE_STATUSES]), eq(agentRuns.lane, "consulta"), sql`${agentRuns.reason} like '%[idea %'`))
+      ).map((r) => r.agentId),
+    );
     for (const [n, q] of ordered.entries()) {
       const run = q.run;
       if (result.outcomes.has(run.id) || stopped.has(run.lane)) continue;
@@ -749,6 +760,26 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       // PLA-I71-3: a seat the owner paused starts nothing; its runs wait in the queue until it is resumed.
       if (agent.pausedAt) {
         await hold(run, "seat_paused", {});
+        continue;
+      }
+      // PLA-I102-4: a question about an idea, and the seat's other work, one at a time.
+      const askedIdea = run.lane === "consulta" ? ideaKeyOfReason(run.reason) : null;
+      if (askedIdea) {
+        if ((c.byAgent.get(agent.id) ?? 0) > 0 || asking.has(agent.id)) {
+          await hold(run, "agent_cap", { running: (c.byAgent.get(agent.id) ?? 0) + (asking.has(agent.id) ? 1 : 0), cap: 1 });
+          continue;
+        }
+        const [stageRun] = await tx
+          .select({ id: agentRuns.id })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.projectId, run.projectId), eq(agentRuns.taskKey, askedIdea), inArray(agentRuns.status, [...LIVE_STATUSES])))
+          .limit(1);
+        if (stageRun) {
+          await hold(run, "lock", { keys: [`task:${askedIdea}`] });
+          continue;
+        }
+      } else if (asking.has(agent.id)) {
+        await hold(run, "agent_cap", { running: 1, cap: 1 });
         continue;
       }
       {
@@ -887,6 +918,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         continue;
       }
       bump(c, { projectId: run.projectId, lane: run.lane, agentId: agent.id, team, weight }, worker, now);
+      if (askedIdea) asking.add(agent.id);
       startedHere += 1;
       out.push({ run: updated, ctx });
       lastAdmitted = q.slug;
@@ -1777,11 +1809,17 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const goal = await projectGoal(db, project.id);
   const planiaSession = runSession(run.id);
   const [idea] = sketch ? await db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, sketch.taskKey))).limit(1) : [];
+  // PLA-I102-4: a question about one idea (Sigue investigando) gets Research's question prompt for that idea.
+  const askedKey = consulta ? ideaKeyOfReason(run.reason) : null;
+  const [askedRow] = askedKey ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, askedKey))).limit(1) : [];
+  const askedIdea = askedKey ? (askedRow ?? { key: askedKey, title: askedKey }) : null;
   const [sketchRound] = sketch ? await db.select({ count: sketchRounds.count }).from(sketchRounds).where(eq(sketchRounds.id, sketch.roundId)).limit(1) : [];
   const prompt = sketch
     ? sketchPrompt({ agent: ctx.agent.name, role, project: { slug: project.slug, title: project.title }, idea: { key: sketch.taskKey, title: idea?.title ?? sketch.taskKey, scope: idea?.scope?.trim() ? idea.scope.slice(0, 4000) : null, ownerWords: idea?.ownerWords ?? null }, angle: sketch.angle as SketchAngle, n: sketch.n, count: sketchRound?.count ?? 1, cwd, branch: sketch.branch, kit })
     : trial
     ? trialPrompt({ agent: ctx.agent.name, role, project: { slug: project.slug, title: project.title }, trial, scope: await trialScope(db, trial.projectId, trial.taskKey).catch(() => null), cwd, kit })
+    : consulta && askedIdea
+    ? ideaConsultaPrompt({ agent: ctx.agent.name, project: { slug: project.slug, title: project.title }, idea: askedIdea, consulta, cwd, sessionId: planiaSession })
     : consulta
     ? consultaPrompt({ agent: ctx.agent.name, project: { slug: project.slug, title: project.title }, consulta, cwd, sessionId: planiaSession, copy: readCopy })
     : marksReq

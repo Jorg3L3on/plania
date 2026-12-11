@@ -177,6 +177,9 @@ export const ERRORS = {
   FINDING_NOT_IDEA: [400, "post_finding: the task is not an idea (findings belong to an idea's stage; detail: kind)"],
   FINDING_EMPTY: [400, "post_finding: neither line nor doing has text; send a finding (line), what you look at now (doing), or both"],
   FINDING_IDEA_SHUT: [409, "post_finding: the idea is Done or Won't do, already promoted to an initiative, or on ready, where no stage runs (detail: status, promoted_to, stage)"],
+  // PLA-I102-4: «Sigue investigando» (POST /api/company/projects/:slug/ideas/:key/investigar, the owner's screen).
+  IDEA_BUILT: [409, "a question to Research on an idea already ordered built («Constrúyelo») or promoted to an initiative"],
+  NO_RESEARCH_SEAT: [409, "a question to Research on an idea of a project with no Research seat to answer it"],
   KEY_EXISTS: [409, "create with a key that exists (or is an alias of one); creates are not idempotent without request_id"],
   KEY_BELOW_COUNTER: [409, "an explicit key with a number already issued for that scope (detail: next); omit key to get the next one"],
   BATCH_FAILED: [409, "an atomic batch rolled back because one op failed (detail: index, op, failed: {error, status, ...})"],
