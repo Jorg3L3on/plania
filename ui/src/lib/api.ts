@@ -484,6 +484,9 @@ export const api = {
   // AUDIT-8: his pick on one of the PO's decisions (numbers as the screen shows them, from 1).
   ideaDecision: (slug: string, key: string, input: IdeaDecisionInput) =>
     request<{ key: string; stage: string | null; changed: boolean; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/decision`, input),
+  // PLA-I102-2: he settles an assumption the stages answer differently («No cuadra»).
+  ideaCuadra: (slug: string, key: string, input: { id: string; answer: string }) =>
+    request<{ key: string; id: string; answer: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/cuadra`, input),
   pedirArreglo: (slug: string, key: string) => request<{ key: string; existing: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/initiatives/${encodeURIComponent(key)}/arreglo`),
   // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
   ideaMarcos: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/marcos`),

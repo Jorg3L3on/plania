@@ -238,6 +238,8 @@ export const ERRORS = {
   CAMINO_NO_AGENT: [409, "camino: «Pedir a un agente» queued no run: the project has no PO, or the project or the company is paused (detail: reason)"],
   CAMINO_MEANINGS_FORBIDDEN: [403, "explain_steps: the owner did not ask for this workflow's steps, the ask was already answered, or the caller is not the agent or run the ask woke (detail: path, reason not_asked, answered or other_agent)"],
   CAMINO_MEANING_OWNER: [409, "explain_steps: a step already has a meaning the owner wrote; an agent never overwrites it and nothing was saved (detail: ids)"],
+  // PLA-I102-2: deliver_stage's assumptions point at the idea stage's decisions by number.
+  ASSUMPTION_DECISION_UNKNOWN: [400, "deliver_stage: an assumption names a decision number the idea stage did not deliver (detail: stage, field, decisions: how many it has); nothing was stored"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;
 
 export type ErrorCode = keyof typeof ERRORS;

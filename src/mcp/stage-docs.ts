@@ -34,14 +34,20 @@ export const DECISION = "idea.decision";
 export const DELIVER_STAGES = ["idea", "research", "design", "planning"] as const;
 export type DeliverStage = (typeof DELIVER_STAGES)[number];
 
-export type StageDecision = { question: string; options: string[]; recommended: number; why: string };
+// PLA-I102-2: importance and evidence, the PO's marks for the «Supuestos» map (each low or high; absent: unknown).
+export type Mark = "low" | "high";
+export type StageDecision = { question: string; options: string[]; recommended: number; why: string; importance?: Mark; evidence?: Mark };
+// PLA-I102-2: an assumption a later stage relies on, in its words: the question, the answer it takes, and the 1-based
+// number of the idea stage's decision it is (absent: an assumption of its own). «No cuadra» compares these.
+export type StageAssumption = { question: string; answer: string; decision?: number };
+export const MAX_ASSUMPTIONS = 8;
 // PLA-I92-10 (F-7): title is the idea's short name, in the owner's language; absent keeps the title it has.
 export type IdeaData = { problem: string; who: string; why_now: string; decisions: StageDecision[]; title?: string };
 /** PLA-I92-10: an idea's name: at most this many characters and words. */
 export const IDEA_TITLE_MAX = 80;
 export const IDEA_TITLE_WORDS = 8;
-export type ResearchData = { learned: string[]; options: { title: string; text: string }[]; recommendation: { option: number; why: string }; unknowns: string[] };
-export type DesignData = { approach: string; scope: string[]; out_of_scope: string[] };
+export type ResearchData = { learned: string[]; options: { title: string; text: string }[]; recommendation: { option: number; why: string }; unknowns: string[]; assumptions?: StageAssumption[] };
+export type DesignData = { approach: string; scope: string[]; out_of_scope: string[]; assumptions?: StageAssumption[] };
 export type PlanStep = {
   title: string;
   done_when: string;
@@ -57,7 +63,7 @@ export type PlanStep = {
   // PLA-I73-3: «Pruébalo» as the views El Probador will photograph, written with the plan; Taller delivers to it.
   muestra?: Muestra;
 };
-export type PlanningData = { steps: PlanStep[]; risks: string[]; size: string | null };
+export type PlanningData = { steps: PlanStep[]; risks: string[]; size: string | null; assumptions?: StageAssumption[] };
 export type StageDataMap = { idea: IdeaData; research: ResearchData; design: DesignData; planning: PlanningData };
 export type StageData = StageDataMap[DeliverStage];
 
@@ -71,6 +77,9 @@ export const isDeliverStage = (s: string): s is DeliverStage => (DELIVER_STAGES 
 // below (STAGE_REQUIREMENTS_MISSING names every one at once); zod only refuses what is malformed (INVALID_FILTER).
 const text = (max: number) => z.string().max(max);
 const list = (max: number, item = 400) => z.array(text(item)).max(max);
+// PLA-I102-2: the assumptions a later stage relies on.
+const assumptionsShape = z.array(z.object({ question: text(300).optional(), answer: text(300).optional(), decision: z.number().int().min(1).max(MAX_DECISIONS).optional() }).strict()).max(MAX_ASSUMPTIONS).optional();
+const markShape = z.enum(["low", "high"]).optional();
 const SHAPES: Record<DeliverStage, z.ZodType> = {
   idea: z
     .object({
@@ -79,7 +88,7 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
       who: text(600).optional(),
       why_now: text(600).optional(),
       decisions: z
-        .array(z.object({ question: text(300).optional(), options: list(4, 120).optional(), recommended: z.number().int().min(0).max(3).optional(), why: text(400).optional() }).strict())
+        .array(z.object({ question: text(300).optional(), options: list(4, 120).optional(), recommended: z.number().int().min(0).max(3).optional(), why: text(400).optional(), importance: markShape, evidence: markShape }).strict())
         .max(MAX_DECISIONS)
         .optional(),
     })
@@ -90,9 +99,10 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
       options: z.array(z.object({ title: text(140).optional(), text: text(800).optional() }).strict()).max(4).optional(),
       recommendation: z.object({ option: z.number().int().min(0).max(3).optional(), why: text(800).optional() }).strict().optional(),
       unknowns: list(12).optional(),
+      assumptions: assumptionsShape,
     })
     .strict(),
-  design: z.object({ approach: text(2000).optional(), scope: list(12).optional(), out_of_scope: list(12).optional() }).strict(),
+  design: z.object({ approach: text(2000).optional(), scope: list(12).optional(), out_of_scope: list(12).optional(), assumptions: assumptionsShape }).strict(),
   planning: z
     .object({
       steps: z
@@ -115,15 +125,18 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
         .optional(),
       risks: list(12).optional(),
       size: text(200).optional(),
+      assumptions: assumptionsShape,
     })
     .strict(),
 };
 
+// PLA-I102-2: assumptions are optional on every stage after the idea.
+const ASSUMPTIONS_HINT = `assumptions?: [{question, answer, decision?: 1-based number of the idea's decision it is}] (at most ${MAX_ASSUMPTIONS})`;
 const SHAPE_HINT: Record<DeliverStage, string> = {
-  idea: "data is {title, problem, who, why_now, decisions: [{question, options: [2 to 4 short labels], recommended: 0-based index, why}]} with 0 to 6 decisions; title is a short name (8 words at most)",
-  research: "data is {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option: 0-based index, why}, unknowns: [..]}",
-  design: "data is {approach, scope: [..], out_of_scope: [at least one thing]}",
-  planning: "data is {steps: [{title, done_when, try_it, work_type?, esqueleto?, depends_on?: [earlier 0-based indexes], files?: [globs], effort?: low|medium|high, muestra?}] (1 to 6), risks: [..], size?}",
+  idea: "data is {title, problem, who, why_now, decisions: [{question, options: [2 to 4 short labels], recommended: 0-based index, why, importance?: low|high, evidence?: low|high}]} with 0 to 6 decisions; title is a short name (8 words at most)",
+  research: `data is {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option: 0-based index, why}, unknowns: [..], ${ASSUMPTIONS_HINT}}`,
+  design: `data is {approach, scope: [..], out_of_scope: [at least one thing], ${ASSUMPTIONS_HINT}}`,
+  planning: `data is {steps: [{title, done_when, try_it, work_type?, esqueleto?, depends_on?: [earlier 0-based indexes], files?: [globs], effort?: low|medium|high, muestra?}] (1 to 6), risks: [..], size?, ${ASSUMPTIONS_HINT}}`,
 };
 
 // ---- Content.
@@ -183,7 +196,7 @@ function checkIdea(raw: Partial<IdeaData>, miss: (field: string, hint: string) =
     if (d.recommended === undefined) miss(`${at}.recommended`, "the 0-based index of the option you recommend: it applies unless the owner changes it");
     else if (options.length >= 2 && d.recommended >= options.length) throw malformed("idea", `${at}.recommended`, `0-based index of one of its ${options.length} options`);
     if (thin(d.why, 3)) miss(`${at}.why`, "why you recommend that option, in a sentence");
-    return { question: tidy(d.question).replace(/\*/g, ""), options, recommended: d.recommended ?? 0, why: tidy(d.why) };
+    return { question: tidy(d.question).replace(/\*/g, ""), options, recommended: d.recommended ?? 0, why: tidy(d.why), ...(d.importance ? { importance: d.importance } : {}), ...(d.evidence ? { evidence: d.evidence } : {}) };
   });
   const questions = decisions.map((d) => d.question.toLowerCase());
   const twice = questions.findIndex((q, i) => q && questions.indexOf(q) !== i);
@@ -201,6 +214,33 @@ export function ideaTitle(raw: string | undefined): string | null {
   if (/\b[A-Z][A-Z0-9]*-(IDEA|I)?\d+\b/.test(t)) throw malformed("idea", "title", "plain words: no ticket keys");
   return t;
 }
+
+/** PLA-I102-2: the assumptions a stage relies on, tidied; absent stays absent. Each question once, each decision once. */
+function checkAssumptions(stage: DeliverStage, raw: Partial<StageAssumption>[] | undefined, miss: (field: string, hint: string) => void): { assumptions?: StageAssumption[] } {
+  if (!raw?.length) return {};
+  const out = raw.map((a, i) => {
+    const at = `assumptions[${i}]`;
+    if (thin(a.question, 2)) miss(`${at}.question`, "the assumption as a question, in the idea's words, e.g. «Is the timer on by default?»");
+    if (isPlaceholder(a.answer)) miss(`${at}.answer`, "the answer this stage relies on, in a few words (no TBD, n/a)");
+    return { question: tidy(a.question).replace(/\*/g, ""), answer: tidy(a.answer).replace(/\*/g, ""), ...(a.decision ? { decision: a.decision } : {}) };
+  });
+  const qs = out.map((a) => normQuestion(a.question));
+  const twice = qs.findIndex((q, i) => q && qs.indexOf(q) !== i);
+  if (twice >= 0) throw malformed(stage, `assumptions[${twice}].question`, "the same assumption twice: state it once");
+  const ns = out.map((a) => a.decision ?? 0);
+  const again = ns.findIndex((n, i) => n && ns.indexOf(n) !== i);
+  if (again >= 0) throw malformed(stage, `assumptions[${again}].decision`, "two assumptions point at the same decision: state it once");
+  return { assumptions: out };
+}
+
+/** PLA-I102-2: a question or an answer as compared: case, accents, spaces and punctuation do not count. */
+export const normQuestion = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 
 function checkResearch(raw: Partial<ResearchData>, miss: (field: string, hint: string) => void): ResearchData {
   const items = (field: "learned" | "unknowns", need: boolean) => {
@@ -220,7 +260,7 @@ function checkResearch(raw: Partial<ResearchData>, miss: (field: string, hint: s
   if (rec.option === undefined) miss("recommendation.option", "the 0-based index of the option you recommend");
   else if (options.length >= 2 && rec.option >= options.length) throw malformed("research", "recommendation.option", `0-based index of one of the ${options.length} options`);
   if (thin(rec.why, 3)) miss("recommendation.why", "why that option, in a sentence");
-  return { learned, options, recommendation: { option: rec.option ?? 0, why: para(rec.why) }, unknowns: items("unknowns", false) };
+  return { learned, options, recommendation: { option: rec.option ?? 0, why: para(rec.why) }, unknowns: items("unknowns", false), ...checkAssumptions("research", raw.assumptions, miss) };
 }
 
 function checkDesign(raw: Partial<DesignData>, miss: (field: string, hint: string) => void): DesignData {
@@ -231,7 +271,7 @@ function checkDesign(raw: Partial<DesignData>, miss: (field: string, hint: strin
   const out = (raw.out_of_scope ?? []).map(tidy);
   if (!out.length) miss("out_of_scope", HINTS.out);
   out.forEach((x, i) => isPlaceholder(x) && miss(`out_of_scope[${i}]`, HINTS.out));
-  return { approach: para(raw.approach), scope, out_of_scope: out };
+  return { approach: para(raw.approach), scope, out_of_scope: out, ...checkAssumptions("design", raw.assumptions, miss) };
 }
 
 function checkPlanning(raw: Partial<PlanningData>, miss: (field: string, hint: string) => void): PlanningData {
@@ -267,7 +307,7 @@ function checkPlanning(raw: Partial<PlanningData>, miss: (field: string, hint: s
   const risks = (raw.risks ?? []).map(tidy);
   if (!risks.length) miss("risks", "at least one thing that could go wrong");
   risks.forEach((x, i) => isPlaceholder(x) && miss(`risks[${i}]`, HINTS.item));
-  return { steps, risks, size: tidy(raw.size ?? undefined) || null };
+  return { steps, risks, size: tidy(raw.size ?? undefined) || null, ...checkAssumptions("planning", raw.assumptions, miss) };
 }
 
 /** The stage's data, trimmed, or a refusal that names every field to fix. */
@@ -322,6 +362,11 @@ export const STAGE_DOC_WORDS = defineWords({
     size: "Tamaño",
     // PLA-149: the wake reason for a stage delivered by a run older than the owner's words.
     late: (words: string) => `${ownerEs(undefined, { capital: true })} escribió esto y llegó después de que empezaste: revisa y vuelve a entregar. ${words}`,
+    // PLA-I102-2: the PO's marks on a decision, and a later stage's «Relies on» line.
+    importance: { high: "importa mucho", low: "importa poco" } as Record<Mark, string>,
+    evidence: { high: "hay pruebas", low: "sin pruebas" } as Record<Mark, string>,
+    marks: (parts: string[]) => ` (${parts.join(", ")})`,
+    decisionN: (n: number) => ` (decisión ${n})`,
   },
   en: {
     q: (s: string) => `"${s}"`,
@@ -331,21 +376,30 @@ export const STAGE_DOC_WORDS = defineWords({
     option: (n: number, title: string) => `**Option ${n}: ${title}.**`,
     size: "Size",
     late: (words: string) => `${ownerName("en", { capital: true })} wrote this and it arrived after you started: review it and deliver again. ${words}`,
+    importance: { high: "matters a lot", low: "matters little" } as Record<Mark, string>,
+    evidence: { high: "evidence found", low: "no evidence" } as Record<Mark, string>,
+    marks: (parts: string[]) => ` (${parts.join(", ")})`,
+    decisionN: (n: number) => ` (decision ${n})`,
   },
 });
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const ASSUMPTIONS = "Assumptions";
+// PLA-I102-2: the section of a later stage's doc that restates the assumptions it relies on.
+export const RELIES_ON = "Relies on";
 
 /** One line of the Assumptions section. It starts with the number and the question in bold, which is how it is found again. */
 export function decisionLine(n: number, d: StageDecision, chosen: number | null = null): string {
   const head = `${n}. **${d.question}**`;
   const rec = d.options[d.recommended]!;
   const w = say(STAGE_DOC_WORDS);
+  // PLA-I102-2: the PO's marks, when it gave them.
+  const marked = [d.importance ? w.importance[d.importance] : null, d.evidence ? w.evidence[d.evidence] : null].filter((x): x is string => !!x);
+  const marks = marked.length ? w.marks(marked) : "";
   if (chosen === null) {
     const others = d.options.filter((_, i) => i !== d.recommended).map(w.q);
-    return `${head} ${w.assumed(w.q(rec), d.why, others.join(", "))}`;
+    return `${head} ${w.assumed(w.q(rec), d.why, others.join(", "))}${marks}`;
   }
-  return `${head} ${w.decided(w.q(d.options[chosen]!))}${chosen === d.recommended ? "" : w.poRecommended(w.q(rec))}`;
+  return `${head} ${w.decided(w.q(d.options[chosen]!))}${chosen === d.recommended ? "" : w.poRecommended(w.q(rec))}${marks}`;
 }
 
 /** The doc with that decision's line as decided. A doc someone rewrote by hand gets the line added under Assumptions. */
@@ -367,6 +421,12 @@ export const recommendationText = (d: ResearchData) => `${say(STAGE_DOC_WORDS).o
 const bullets = (items: string[]) => items.map((x) => `- ${x}`).join("\n");
 const numbered = (items: string[]) => items.map((x, i) => `${i + 1}. ${x}`).join("\n");
 const sections = (parts: [string, string][]) => `${parts.map(([h, body]) => `## ${h}\n\n${body}`).join("\n\n")}\n`;
+/** PLA-I102-2: «Relies on»: one line per assumption the stage relies on. */
+function reliesOn(parts: [string, string][], list: StageAssumption[] | undefined): [string, string][] {
+  if (!list?.length) return parts;
+  const w = say(STAGE_DOC_WORDS);
+  return [...parts, [RELIES_ON, bullets(list.map((a) => `${w.q(a.question)} → ${a.answer}${a.decision ? w.decisionN(a.decision) : ""}`))]];
+}
 
 /** The stage doc. It passes forwardBlock, and the readers that parse Markdown find what they found before. */
 export function renderStageDoc<S extends DeliverStage>(stage: S, data: StageDataMap[S], picks: DecisionPick[] = []): string {
@@ -389,15 +449,20 @@ export function renderStageDoc<S extends DeliverStage>(stage: S, data: StageData
       ["Recommendation", recommendationText(d)],
     ];
     if (d.unknowns.length) parts.push(["Unknown", bullets(d.unknowns)]);
-    return sections(parts);
+    return sections(reliesOn(parts, d.assumptions));
   }
   if (stage === "design") {
     const d = data as DesignData;
-    return sections([
-      ["Approach", d.approach],
-      ["Scope", bullets(d.scope)],
-      ["Out of scope", bullets(d.out_of_scope)],
-    ]);
+    return sections(
+      reliesOn(
+        [
+          ["Approach", d.approach],
+          ["Scope", bullets(d.scope)],
+          ["Out of scope", bullets(d.out_of_scope)],
+        ],
+        d.assumptions,
+      ),
+    );
   }
   const d = data as PlanningData;
   const parts: [string, string][] = [
@@ -407,7 +472,7 @@ export function renderStageDoc<S extends DeliverStage>(stage: S, data: StageData
     ["Risks", bullets(d.risks)],
   ];
   if (d.size) parts.push([say(STAGE_DOC_WORDS).size, d.size]);
-  return sections(parts);
+  return sections(reliesOn(parts, d.assumptions));
 }
 
 // ---- Reads.
@@ -482,7 +547,14 @@ export async function deliverStage(db: Db, input: DeliverStageInput, ctx: Ctx) {
     if (t.status === "Done" || t.status === "Won't do") throw new ToolError("IDEA_CLOSED", { status: t.status });
     const title = STAGE_DOCS[stage].doc;
     // What the owner already decided stays decided in the new doc.
-    const picks = stage === "idea" ? (await deliveredFor(tx, t.id)).picks : [];
+    const delivered = await deliveredFor(tx, t.id);
+    const picks = stage === "idea" ? delivered.picks : [];
+    // PLA-I102-2: an assumption that names a decision names one the idea stage delivered.
+    if (stage !== "idea") {
+      const have = delivered.stages.idea?.decisions.length ?? 0;
+      const bad = ((data as { assumptions?: StageAssumption[] }).assumptions ?? []).findIndex((a) => a.decision !== undefined && a.decision > have);
+      if (bad >= 0) throw new ToolError("ASSUMPTION_DECISION_UNKNOWN", { stage, field: `assumptions[${bad}].decision`, decisions: have, hint: have ? `1 to ${have}: the number of one of the idea stage's decisions, or leave decision out` : "the idea stage delivered no decisions as data: leave decision out" });
+    }
     const [existing] = await tx.select({ version: docs.version }).from(docs).where(and(eq(docs.taskId, t.id), eq(docs.title, title))).limit(1);
     const d = await putDoc(tx, emit, ctx, p.id, t, { title, markdown: renderStageDoc(stage, data, picks), version: existing?.version });
     // PLA-I92-10 (F-7): the idea stage names the idea. Its title was the start of the owner's raw sentence (in any
@@ -534,10 +606,11 @@ export const registerStageTools = (
     {
       description: [
         "Deliver an idea's stage as data. Plania checks it, writes the stage doc for you (same title and headings as before, so do not also attach_doc it) and keeps the data for the owner's screen. Then move the idea with set_task stage.",
-        "stage idea: data {title, problem, who, why_now, decisions}. title: the idea's short name in the owner's plain words and language (8 words at most, no keys); it renames the idea (his own words are kept). decisions are the open questions you would otherwise ask (0 to 6): each {question, options (2 to 4 short labels), recommended (0-based index), why}. Nothing waits: your recommended option is assumed, the owner can change it on their screen, and a change sends the idea back to you with his note.",
+        "stage idea: data {title, problem, who, why_now, decisions}. title: the idea's short name in the owner's plain words and language (8 words at most, no keys); it renames the idea (his own words are kept). decisions are the open questions you would otherwise ask (0 to 6): each {question, options (2 to 4 short labels), recommended (0-based index), why}. Nothing waits: your recommended option is assumed, the owner can change it on their screen, and a change sends the idea back to you with his note. Mark each decision importance (low|high: how much the idea depends on it) and evidence (low|high: whether anything backs it).",
         "stage research: data {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option (0-based index), why}, unknowns: [..] (may be empty)}.",
         "stage design: data {approach, scope: [..], out_of_scope: [at least one thing it will not do]}.",
         `stage planning: data {steps (1 to ${MAX_STEPS}): [{title, done_when, try_it, work_type code|ops|research|bug|debt, esqueleto? (first step only: the module's tables, names, sample data and empty screens), depends_on? (earlier steps, 0-based), files? (globs it touches), effort? low|medium|high, muestra? (its «Pruébalo» as finish's muestra)}], risks: [..], size (optional, one line)}. Steps that depend only on the skeleton and share no files run at the same time; the ticket of each step gets its blocked_by and areas from the plan when the PO files none, and its muestra at finish when Taller passes none. done_when states something a person can see or check; try_it says what someone can try once that step lands.`,
+        `research, design and planning also take assumptions (optional, at most ${MAX_ASSUMPTIONS}): [{question, answer, decision?}], each assumption your stage relies on and the answer you take; decision is the 1-based number of the idea stage's decision it restates (a number the idea lacks is ASSUMPTION_DECISION_UNKNOWN). Restate every idea decision your stage relies on with the answer you actually use; when you change one, say the new answer here: the owner's screen shows where the stages disagree.`,
         "Refusals store nothing: STAGE_REQUIREMENTS_MISSING lists every field to fix (missing) with how (fix): empty or filler text (TBD, n/a), a done_when that only says it works, no out_of_scope, a step without try_it. INVALID_FILTER names one malformed field. Send the whole data again; a new delivery replaces the doc.",
         "Plain words for the owner: no ticket keys or branch names in questions, labels or steps.",
         "PLA-149: when the owner decided or wrote on the idea after your run started, the reply carries owner_newer {since, words} and a warning instead of next: the idea stays on its stage (set_task stage from this run is IDEA_OWNER_NEWER) and you are woken again with his words.",

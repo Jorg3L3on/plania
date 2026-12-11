@@ -10,6 +10,7 @@ import { arranqueLine } from "@/lib/arranque";
 import { refreshAfter } from "@/lib/refresco";
 import { words } from "@/lib/i18n";
 import { ACTS_WORDS } from "@/lib/acts-words";
+import { FICHA_CUADRA_WORDS } from "@/lib/ficha-cuadra-words"; // PLA-I102-2
 
 // PLA-I2-10: the words live in @/lib/acts-words; these exports stay for the files that import them (the language is
 // fixed for the page's life, so reading them once at load is the same as reading them at use).
@@ -176,6 +177,16 @@ export function useCorrienteActs() {
           }
         },
         (r) => (!r ? null : r.changed ? w.decisionChanged : w.decisionKept),
+      ),
+    // PLA-I102-2: «Quedarme con esta» in «No cuadra»: the PO is woken to fix the docs that say otherwise.
+    cuadra: (slug: string, key: string, input: { id: string; answer: string }) =>
+      run(
+        `pedido-${key}:cuadra`,
+        async () => {
+          await api.ideaCuadra(slug, key, input);
+          void client.invalidateQueries({ queryKey: ["idea", slug, key] });
+        },
+        () => words(FICHA_CUADRA_WORDS).sent,
       ),
     notePedido: (slug: string, key: string, text: string, files: File[]) =>
       run(`pedido-${key}:note`, async () => {
