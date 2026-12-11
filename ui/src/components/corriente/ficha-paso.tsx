@@ -32,8 +32,9 @@ const say = () => words(FICHA_PASO_WORDS);
 
 // ---- the step page
 
-const Card = ({ title, children, className = "" }: { title: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={`fs-card ${className}`}>
+// PLA-I101-5: a card that scrolls on a phone (Listo cuando, Para probarlo) is reachable by keyboard.
+const Card = ({ title, children, className = "", scrolls = false }: { title: ReactNode; children: ReactNode; className?: string; scrolls?: boolean }) => (
+  <section className={`fs-card ${className}`} {...(scrolls && typeof title === "string" ? { tabIndex: 0, "aria-label": title } : {})}>
     <h4 className="fi-mono fi-num fs-h">{title}</h4>
     {children}
   </section>
@@ -343,7 +344,7 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
       <Aqui p={p} k={v.key} decisions={decisions} acts={acts} asksOnly />
       <div className={`fs${compact ? " compact" : ""}`} data-paso={v.key} data-turno={v.waits ? "you" : undefined}>
         <div className="fs-left">
-          <Card className="fs-listo" title={w.listo}>
+          <Card className="fs-listo" scrolls title={w.listo}>
             {v.listo.length === 0 ? (
               <p className="fs-muted">{needsTask && tq.isPending ? w.readingTask : w.noListo}</p>
             ) : v.listo.length === 1 && v.listo[0]!.done === null ? (
@@ -361,7 +362,7 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
               </ul>
             )}
           </Card>
-          <Card className="fs-probar" title={w.probar}>
+          <Card className="fs-probar" scrolls title={w.probar}>
             <p className={v.probar ? "fs-text fs-pre" : "fs-muted"}>{v.probar ?? w.noProbar}</p>
           </Card>
           <Tiempo v={v} />

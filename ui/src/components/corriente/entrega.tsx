@@ -589,7 +589,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             </p>
           )}
         </section>
-        <AutoSwitches p={p} acts={acts} compact />
+        <AutoSwitches p={p} acts={acts} compact said={parada?.reason} />
         <section className="cor-ev" aria-label={w.evidence} data-evidencia>
           <Label as="h2">{w.evidence}</Label>
           <dl>
