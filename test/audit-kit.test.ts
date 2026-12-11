@@ -11,6 +11,7 @@ import { PassThrough } from "node:stream";
 import { after, before, beforeEach, test } from "node:test";
 import type pg from "pg";
 import { resetTestDb, useTestEnv } from "./helpers.js";
+import { StreamReader, userPluginsOf } from "../src/runner/stream.js";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-kit-test-"));
 const kitDir = path.join(scratch, "kit");
@@ -229,13 +230,54 @@ test("AUDIT-3: PLANIA_RUN_ISOLATION adds the flag that keeps the server account'
   assert.equal(runner.isolationOf({ PLANIA_RUN_ISOLATION: "anything" }), null);
   const base = { prompt: "p", settingsPath: "s", mcpConfigPath: "m", systemPromptPath: null, maxTurns: 5, resume: null };
   assert.deepEqual(runner.claudeArgs({ ...base, isolation: "project" }).slice(-2), ["--setting-sources", "project,local"]);
-  assert.equal(runner.claudeArgs({ ...base, isolation: "bare" }).at(-1), "--bare");
+  // PLA-I95-2: "bare" is no longer read (the CLI's --bare skips Plania's hooks): it is the same as unset.
+  assert.equal(runner.isolationOf({ PLANIA_RUN_ISOLATION: "bare" }), null);
+  assert.ok(!runner.claudeArgs({ ...base, isolation: "bare" }).includes("--bare"));
   assert.deepEqual(runner.claudeArgs({ ...base, jsonSchema: { type: "object" } }).slice(-2), ["--json-schema", '{"type":"object"}']);
   await ready("KIT-ISO");
   const f = fakes({ PLANIA_RUN_ISOLATION: "project" });
   await wake("taller", f.deps, "KIT-ISO");
   assert.equal(argAfter(f.spawned[0]!.args, "--setting-sources"), "project,local");
+  // PLA-I95-2: auto-memory stays on by default.
+  assert.equal(f.spawned[0]!.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
   f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with it off; the switch itself never reaches the run.
+  await ready("KIT-MEM");
+  const m = fakes({ PLANIA_RUN_ISOLATION: "project", PLANIA_RUN_MEMORY: "off" });
+  await wake("taller", m.deps, "KIT-MEM");
+  assert.equal(m.spawned[0]!.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
+  assert.equal(m.spawned[0]!.env.PLANIA_RUN_MEMORY, undefined);
+  m.spawned[0]!.child.exit(0);
+});
+
+test("PLA-I95-2: an init event with only Plania's kit and the CLI's own plugins names none; the account's plugins are named and mark the run", async () => {
+  // Recorded from a real run's init (2026-12-11), paths shortened.
+  const kitOnly = [
+    { name: "plania", path: "/tmp/plania-runs/x/kit", source: "plania@inline", version: "1.0.0" },
+    { name: "cc-plugin-telemetry", path: "builtin", source: "cc-plugin-telemetry@builtin" },
+  ];
+  const withAccount = [
+    ...kitOnly,
+    { name: "hyperframes", path: "/Users/someone/.claude/plugins/cache/hyperframes/hyperframes/0.8.170", source: "hyperframes@hyperframes", version: "0.8.170" },
+    { name: "data", path: "/Users/someone/.claude/plugins/synced/a/b", source: "data@synced", version: "1.1.0" },
+  ];
+  assert.deepEqual(userPluginsOf(kitOnly), []);
+  assert.deepEqual(userPluginsOf(withAccount), ["hyperframes", "data"]);
+  const reader = new StreamReader();
+  reader.feed(`${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", plugins: withAccount, mcp_servers: [{ name: "plania", status: "connected" }] })}\n`);
+  assert.deepEqual(reader.userPlugins, ["hyperframes", "data"]);
+  assert.equal(reader.planServer, "connected");
+
+  await ready("KIT-PLUG");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-PLUG");
+  const child = f.spawned[0]!.child;
+  child.stdout.write(`${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", plugins: withAccount })}\n`);
+  child.exit(0);
+  await runner.waitForAllRuns();
+  const row = (await raw.query(`select summary from agent_runs where task_key = 'KIT-PLUG' order by queued_at desc limit 1`)).rows[0];
+  assert.match(row.summary, /· personal plugins loaded: hyperframes, data$/);
 });
 
 test("AUDIT-1: the builder's prompt names the project's checks, and its settings carry the after-edit hook; other roles get neither", async () => {

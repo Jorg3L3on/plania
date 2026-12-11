@@ -189,6 +189,8 @@ test("I2-7 #2: a new install starts runs with isolation on; an existing install 
   // The page says which it is.
   assert.match(limitsPage(limitsInput({ PLANIA_RUN_ISOLATION: "project" })).where[2]!, /no cargan tus ajustes personales/);
   assert.match(limitsPage(limitsInput({})).where[2]!, /cargan también tus ajustes personales/);
+  // PLA-I95-2: and how to turn it on.
+  assert.match(limitsPage(limitsInput({})).where[2]!, /escribe PLANIA_RUN_ISOLATION=project en el archivo \.env y reinicia Plania/);
 });
 
 test("I2-7 #3: the page is linked from Plomería and its link target is exported for first start", async () => {

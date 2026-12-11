@@ -148,6 +148,7 @@ import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
 import { protocolText } from "../mcp/protocol.js";
+import { autoMemoryOff, isolationOf } from "./isolation.js";
 import { branchFor, checkBase, inheritedBase, defaultGit, ensureReadCopy, ensureWorktree, readCopyPathFor, repoPathOf, scratchPathFor, worktreePathFor, worktreeRoot, carefulGit, resetGitThrottleForTests, type GitFn } from "./worktree.js";
 import { taskImagePaths } from "../pedidos/images.js";
 import { carryReferences, markOpened, referenceLines, type ReferenceLine } from "./references.js";
@@ -1386,7 +1387,7 @@ export type ClaudeArgsInput = {
   // PLA-I67-4: more folders the run may read (its references).
   addDirs?: string[];
   // AUDIT-3 (PLANIA_RUN_ISOLATION): "project" loads no user-level settings, skills or CLAUDE.md of the account the
-  // server runs as; "bare" skips every auto-discovery. Unset: as before, the CLI's defaults.
+  // server runs as. Unset: as before, the CLI's defaults. PLA-I95-2: "bare" is gone (it skipped Plania's hooks).
   isolation?: string | null;
   // AUDIT-6: a JSON Schema the run's final answer must match (the QA report).
   jsonSchema?: unknown;
@@ -1396,10 +1397,8 @@ export type ClaudeArgsInput = {
   disallowedTools?: string[] | null;
 };
 
-export const isolationOf = (env: NodeJS.ProcessEnv): "project" | "bare" | null => {
-  const v = env.PLANIA_RUN_ISOLATION?.trim().toLowerCase();
-  return v === "project" || v === "bare" ? v : null;
-};
+// PLA-I95-2: isolationOf moved to isolation.ts (the machine check reads it too); kept exported from here.
+export { isolationOf };
 
 export function claudeArgs(input: ClaudeArgsInput): string[] {
   const args = [
@@ -1428,7 +1427,6 @@ export function claudeArgs(input: ClaudeArgsInput): string[] {
   if (input.pluginDir) args.push("--plugin-dir", input.pluginDir, "--add-dir", input.pluginDir);
   for (const dir of input.addDirs ?? []) args.push("--add-dir", dir);
   if (input.isolation === "project") args.push("--setting-sources", "project,local");
-  if (input.isolation === "bare") args.push("--bare");
   if (input.jsonSchema) args.push("--json-schema", JSON.stringify(input.jsonSchema));
   if (input.allowedTools?.length) args.push("--allowedTools", input.allowedTools.join(","));
   if (input.disallowedTools?.length) args.push("--disallowedTools", input.disallowedTools.join(","));
@@ -1673,8 +1671,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // Refused before anything is written or started: the wall is only what A2 measured.
     const problem =
       sealedSignInProblem(env) ??
-      sealedFolderProblem(cwd, checkout) ??
-      (isolationOf(env) === "bare" ? "sealed run cannot start with run isolation bare" : null);
+      sealedFolderProblem(cwd, checkout);
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
@@ -1933,9 +1930,11 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
   // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
   // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
+  // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with Claude Code's auto-memory off.
+  const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
   const runEnvValue = sketch
-    ? childEnv(env, {}, [])
-    : childEnv(env, { ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    ? childEnv(env, memoryEnv, [])
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });
@@ -1952,7 +1951,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       cwd,
       checkout: copyPlan,
       // The one token issued above (runEnvValue), never a second one.
-      env: { PLANIA_RUNNER_TOKEN: runEnvValue.PLANIA_RUNNER_TOKEN!, ...(env.MCP_TOOL_TIMEOUT ? { MCP_TOOL_TIMEOUT: env.MCP_TOOL_TIMEOUT } : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) },
+      env: { ...memoryEnv, PLANIA_RUNNER_TOKEN: runEnvValue.PLANIA_RUNNER_TOKEN!, ...(env.MCP_TOOL_TIMEOUT ? { MCP_TOOL_TIMEOUT: env.MCP_TOOL_TIMEOUT } : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) },
       // The project's extra variable names (settings.runner.env); their values come from the worker's environment.
       names: projectEnvNames(project.settings),
       tmp,
@@ -2214,6 +2213,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     summary = stopped ? `stopped: ${stopped} (no result)` : "fail: no result";
   }
   if (exit.timedOut && status !== "ok") summary = `${summary} after timeout`.slice(0, 500);
+  // PLA-I95-2: a run that loaded the account's own plugins (run isolation off) says so.
+  if (reader.userPlugins.length) summary = `${summary} · personal plugins loaded: ${reader.userPlugins.join(", ")}`.slice(0, 500);
   // PLA-301: a run whose plan server never came up (the server restarted under it) did nothing on the plan. It ends as a
   // lost wake (stop reason plan_unreachable, one of the loop's CRASH_STOPS): the loop queues the step again after a
   // pause instead of counting this run as the worker's turn and handing the step to the owner.

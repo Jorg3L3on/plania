@@ -3,6 +3,15 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## What a run receives (PLA-I95)
+
+- Check run isolation: `pnpm machine:check` now lists «Corridas aisladas». An install made before the setting has
+  `PLANIA_RUN_ISOLATION` unset, so every run loads your personal Claude skills, plugins, hooks and memory. Write
+  `PLANIA_RUN_ISOLATION=project` in `.env` and restart Plania. `bare` is no longer read (it skipped Plania's hooks).
+- Optional: `PLANIA_RUN_MEMORY=off` turns Claude Code's auto-memory off for runs. Leave it unset for now.
+- Protocol 2.35: the server's instructions are a short form; the whole protocol rides in each run's system prompt.
+  Other clients read it with `get_memory {protocol: true}`. Nothing to migrate.
+
 ## Removing El mundo (PLA-I93)
 
 The owner removed El mundo, Producto, the simulated users, the night shift and «Solo si falla». No project had any of
