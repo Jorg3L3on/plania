@@ -1441,8 +1441,9 @@ export function claudeArgs(input: ClaudeArgsInput): string[] {
     "--max-turns",
     String(input.maxTurns),
   ];
-  // The role prompt goes on a session's first run only; a resumed session already has it.
-  if (input.systemPromptPath && !input.resume) args.push("--append-system-prompt-file", input.systemPromptPath);
+  // PLA-I95-6: the role prompt goes on every run, resumed or not: the CLI ignores it until a resumed session is
+  // compacted, and after that it is what the session's prompt is rendered from.
+  if (input.systemPromptPath) args.push("--append-system-prompt-file", input.systemPromptPath);
   if (input.resume) args.push("--resume", input.resume);
   if (input.model) args.push("--model", input.model);
   if (input.effort) args.push("--effort", input.effort);
@@ -1707,34 +1708,40 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   let systemPromptPath: string | null = null;
   let promptVersion: string | null = null;
   let mannerStamp: string | null = null;
-  if (!resume) {
+  // PLA-I95-6: the file is written on a resume too. The CLI sends a resumed session's recorded prompt until the
+  // conversation is compacted, then renders it again from this launch's flags: without the file a compacted session
+  // would lose its role, context and pinned decisions. The stamps (prompt and «tu manera» versions) stay a fresh
+  // session's: before a compaction the resumed run still has what its first run got.
+  {
     const doc = fn ? functionPrompt(fn, env) : await promptDoc(db, role, env);
-    if (!doc) {
+    if (!doc && !resume) {
       rmSync(tmp, { recursive: true, force: true });
       return fail(fn ? `fail: no prompt (kit/functions/${fn}.md)` : `fail: no prompt doc (${PROMPT_DOCS[role]})`);
     }
-    promptVersion = doc.version;
-    // AUDIT-9: the project's own context rides with the role prompt (not for the company's Asistente or a QA review,
-    // which judges the change on its own).
-    const own = role === "asistente" || qa ? null : await projectContext(db, project.id).catch(() => null);
-    const pinned = role === "asistente" || qa ? null : await pinnedDecisionsBlock(db, project.id).catch(() => null);
-    const base = own && pinned ? `${own}\n\n${pinned}` : (own ?? pinned);
-    // PLA-I68-4: the commit rules chosen in Camino, the text the page shows, for the builder.
-    const commitsText = role === "taller" ? await commitInstructions(db, project).catch(() => null) : null;
-    const context = base && commitsText ? `${base}\n\n${commitsText}` : (base ?? (commitsText ? `# Project context\n\n${commitsText}` : null));
-    systemPromptPath = path.join(tmp, "role-prompt.md");
-    // PLA-I67-2: «tu manera», the owner's text for this agent, after the role prompt and the context (not for QA or
-    // a question from Preguntar, which run on the role alone).
-    const manner = qa || consulta ? null : mannerBlock(ctx.agent.manner);
-    if (manner) mannerStamp = mannerVersion(ctx.agent.manner);
-    // PLA-I95-1: the whole protocol, which the server's instructions only point to (Claude Code cuts those at 4,096
-    // characters). A trial or a sketch reaches no Plania server, so it gets none.
-    const protocol = trial || sketch ? null : `# Plania protocol\n\n${protocolText()}`;
-    // PLA-I95-5: a builder's system prompt ends with the stops it must not make (kit/endings.md), there from its
-    // first request. Not for a question, a QA review, a trial or a sketch, which deliver nothing.
-    const endings = role === "taller" && !consulta && !qa && !trial && !sketch ? endingsBlock(env) : null;
-    const parts = [doc.markdown.trimEnd(), context, manner, protocol, endings].filter((x): x is string => !!x);
-    writeFileSync(systemPromptPath, parts.length > 1 ? `${parts.join("\n\n")}\n` : doc.markdown, { mode: 0o600 });
+    if (doc) {
+      if (!resume) promptVersion = doc.version;
+      // AUDIT-9: the project's own context rides with the role prompt (not for the company's Asistente or a QA review,
+      // which judges the change on its own).
+      const own = role === "asistente" || qa ? null : await projectContext(db, project.id).catch(() => null);
+      const pinned = role === "asistente" || qa ? null : await pinnedDecisionsBlock(db, project.id).catch(() => null);
+      const base = own && pinned ? `${own}\n\n${pinned}` : (own ?? pinned);
+      // PLA-I68-4: the commit rules chosen in Camino, the text the page shows, for the builder.
+      const commitsText = role === "taller" ? await commitInstructions(db, project).catch(() => null) : null;
+      const context = base && commitsText ? `${base}\n\n${commitsText}` : (base ?? (commitsText ? `# Project context\n\n${commitsText}` : null));
+      systemPromptPath = path.join(tmp, "role-prompt.md");
+      // PLA-I67-2: «tu manera», the owner's text for this agent, after the role prompt and the context (not for QA or
+      // a question from Preguntar, which run on the role alone).
+      const manner = qa || consulta ? null : mannerBlock(ctx.agent.manner);
+      if (manner && !resume) mannerStamp = mannerVersion(ctx.agent.manner);
+      // PLA-I95-1: the whole protocol, which the server's instructions only point to (Claude Code cuts those at 4,096
+      // characters). A trial or a sketch reaches no Plania server, so it gets none.
+      const protocol = trial || sketch ? null : `# Plania protocol\n\n${protocolText()}`;
+      // PLA-I95-5: a builder's system prompt ends with the stops it must not make (kit/endings.md), there from its
+      // first request. Not for a question, a QA review, a trial or a sketch, which deliver nothing.
+      const endings = role === "taller" && !consulta && !qa && !trial && !sketch ? endingsBlock(env) : null;
+      const parts = [doc.markdown.trimEnd(), context, manner, protocol, endings].filter((x): x is string => !!x);
+      writeFileSync(systemPromptPath, parts.length > 1 ? `${parts.join("\n\n")}\n` : doc.markdown, { mode: 0o600 });
+    }
   }
   const settingsPath = path.join(tmp, "settings.json");
   // PLA-I52-6: a run that answers the owner's question about a delivery reads only, like QA.

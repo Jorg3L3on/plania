@@ -318,6 +318,8 @@ test("AUDIT-7: after a failed run the next one starts a fresh session with a han
   await wake("taller", f.deps, "KIT-R");
   assert.equal(argAfter(f.spawned[1]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`, "a run that ended well is resumed");
   assert.doesNotMatch(f.spawned[1]!.prompt, /fresh session/);
+  // PLA-I95-6: a resumed run still carries the role prompt, for after a compaction.
+  assert.match(f.spawned[1]!.rolePrompt ?? "", /^# Prompt: Taller\n/);
   f.spawned[1]!.child.exit(1, { error: true });
   await runner.waitForAllRuns();
   assert.equal((await lastRun("taller")).status, "fail");

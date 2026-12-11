@@ -96,3 +96,9 @@ test("PLA-I95-5: a builder run that succeeded without finish, ask, handoff or de
   assert.deepEqual(endingOf([call("mcp__plania__finish"), result("success")].join("\n")), { success: true, ended: true });
   assert.deepEqual(endingOf([call("mcp__plania__ask"), result("error_max_turns")].join("\n")), { success: false, ended: true });
 });
+
+test("PLA-I95-6: claudeArgs passes the system prompt file together with --resume", () => {
+  const args = claudeArgs({ ...base, systemPromptPath: "/tmp/run/role-prompt.md", resume: "sess-1" });
+  assert.equal(args[args.indexOf("--append-system-prompt-file") + 1], "/tmp/run/role-prompt.md");
+  assert.equal(args[args.indexOf("--resume") + 1], "sess-1");
+});
