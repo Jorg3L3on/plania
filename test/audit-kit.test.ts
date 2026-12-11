@@ -291,7 +291,8 @@ test("AUDIT-1: the builder's prompt names the project's checks, and its settings
   const f = fakes();
   await wake("taller", f.deps, "KIT-V");
   const taller = f.spawned[0]!;
-  assert.match(taller.prompt, /finish runs them again and refuses a delivery that fails one:\n- test: `pnpm test`\n- types: `pnpm tsc --noEmit`/);
+  // PLA-I99-6: finish is the one full run; the builder is told not to run the whole list first.
+  assert.match(taller.prompt, /do not run this whole list yourself first\. finish refuses a delivery that fails one and returns its failing lines; the time it takes does not count against this run's limit:\n- test: `pnpm test`\n- types: `pnpm tsc --noEmit`/);
   const hooks = taller.settings.hooks as { PreToolUse: { matcher: string; hooks: { command: string }[] }[]; PostToolUse: unknown };
   assert.deepEqual(hooks.PostToolUse, [{ matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: "pnpm prettier --write .", timeout: 20 }] }]);
   // PLA-I76-2: every writing run also checks its commits and pushes for secrets.

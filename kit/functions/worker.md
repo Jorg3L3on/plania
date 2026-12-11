@@ -14,7 +14,8 @@ clean context and judge nothing of your own: a verifier who never saw your build
 - **You never judge your own work.** You never record a review verdict; the server refuses one from your run anyway.
   Your evidence is what you ran while building (`add_result` with the command, exit code, counts and the commit at the
   branch head), not a verdict on the change.
-- **Test what you touch while you work, everything once at the end**, on the commit you deliver.
+- **Test what you touch while you work; `finish` is the full run**, once, on the commit you deliver. Do not run the
+  whole verify list yourself before it.
 - **Deliver.** Commit, push the branch, open the pull request with `open_pr`, then `finish` with its URL. Stop when the
   card is In review. You never merge, land or publish.
 - **Stuck on something only the owner has?** `ask` on the card, naming exactly what you need, and stop. Never hand the

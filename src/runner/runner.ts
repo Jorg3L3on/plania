@@ -56,6 +56,7 @@ import { runConnections, runModes, sealConnections } from "./conexiones-store.js
 import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
 import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { closingLines, heldTurnOf, type HeldTurnInput } from "./held-turns.js";
+import { dropVerifyCredit, verifyCreditMs } from "./verify-credit.js";
 import { HELD_TURN } from "../state/no-progress.js";
 import { appEnvOf } from "../maquinas/machines.js";
 import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
@@ -1260,7 +1261,9 @@ export function userPrompt(input: {
   }
   if (input.verify?.length && input.task && !/-IDEA\d+$/.test(input.task.key)) {
     lines.push(
-      "Checks Plania runs on your delivery. Run them in the workspace and fix what fails before you call finish; finish runs them again and refuses a delivery that fails one:",
+      // PLA-I99-6: finish is the full run. Builders ran the whole list themselves and finish ran it again (a median of
+      // 188 and 236 seconds, then 161 and 228, on the two projects with a real list).
+      "Checks Plania runs on your delivery, inside finish, once, on the commit you deliver. While you build, run only the tests next to your change and the type check; do not run this whole list yourself first. finish refuses a delivery that fails one and returns its failing lines; the time it takes does not count against this run's limit:",
       ...input.verify.map((v) => `- ${v.name}: \`${v.command}\``),
     );
   }
@@ -2017,6 +2020,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     env: runEnvValue,
     logPath,
     timeoutMs: deps.timeoutMs ?? settings.timeoutMinutes * MINUTE,
+    // PLA-I99-6: the time the run waits inside finish while Plania runs the project's checks does not count.
+    extraMs: () => verifyCreditMs(sessionsOf(run.id)),
     graceMs: deps.graceMs ?? 30_000,
     kill: deps.kill ?? defaultKill,
     onStdout,
@@ -2381,6 +2386,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit).catch(() => null);
   // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
   // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
+  dropVerifyCredit(sessionsOf(run.id));
   if (status === "ok" && run.taskKey && !consultaRun) {
     const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);
     await recordHeldTurn(db, { run, agent, project, cwd: input.cwd, git: deps.git ?? defaultGit, said }).catch(() => null);
@@ -2626,7 +2632,7 @@ async function reattach(db: Db, run: AgentRun, deps: RunnerDeps, timeoutMs: numb
   });
   trackActivity(reader, run, project);
   const left = Math.max(60_000, timeoutMs - (Date.now() - (run.startedAt ?? run.queuedAt).getTime()));
-  const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
+  const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, extraMs: () => verifyCreditMs(sessionsOf(run.id)), graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
   const cwd = run.cwd ?? "";
   const entry: LiveRun = { runId: run.id, agentId: agent.id, projectId: project.id, role: run.role, proc, finished: Promise.resolve(), stopReason: run.stopRequested };
   entry.finished = proc.done

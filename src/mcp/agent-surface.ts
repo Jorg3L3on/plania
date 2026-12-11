@@ -20,6 +20,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { knownSecrets, scanDelivery } from "../lib/scan/delivery.js";
+import { beginVerify } from "../runner/verify-credit.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
@@ -81,6 +82,10 @@ export type FinishDeps = {
   exists?: (path: string) => boolean;
   appEnv?: () => Map<string, string>;
   load?: LoadFn;
+  // PLA-I99-6: told every progressMs (default PROGRESS_MS) while the project's checks run, so the caller's tool call is
+  // not dropped as silent; n counts the calls. The MCP server passes the request's progress notification.
+  progress?: (message: string, n: number) => void;
+  progressMs?: number;
   // PLA-I92-3: the running delivery copy (default: El Probador's, src/captures/prueba.ts entregaRead) and how its
   // pages are asked.
   // datos: the hash of the muestra rows the copy loaded (prueba.ts datosDe), null when none.
@@ -108,6 +113,9 @@ function workspaceMissing(t: { key: string; branch: string | null; workspace: { 
     hint: `The workspace folder ${folder} is gone (${MISSING_CWD_TEXT}), so the project's checks cannot run. Push your commits, re-create the folder from the pushed branch (git worktree prune; git worktree add ${folder} ${b}), then call finish again`,
   });
 }
+
+// PLA-I99-6: how often a finish that is running the project's checks tells its caller so.
+export const PROGRESS_MS = 20_000;
 
 // AUDIT-1: the project's checks, run in the ticket's workspace before the delivery is accepted. A failing one refuses
 // the finish with its last lines, so the builder fixes it in the same run. Nothing is written when it refuses.
@@ -142,7 +150,22 @@ async function verifyCheck(
     if (await finishVerifyAt(db, t.id, head, plan.items)) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) at the previous finish` };
   }
   const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
-  const ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
+  // PLA-I99-6: the list runs inside this call and may take many minutes (1,562 seconds in one real finish). That time
+  // is not the run's: its clock stops counting against the run's limit (src/runner/verify-credit.ts), and the caller
+  // hears a progress line while it waits.
+  const waited = performance.now();
+  const credited = beginVerify(ctx.runSession);
+  let beats = 0;
+  const beat = deps.progress
+    ? setInterval(() => deps.progress!(`running the project's checks (${Math.round((performance.now() - waited) / 1000)} s so far)`, ++beats), deps.progressMs ?? PROGRESS_MS)
+    : null;
+  let ran: Awaited<ReturnType<typeof runVerifyList>>;
+  try {
+    ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
+  } finally {
+    if (beat) clearInterval(beat);
+    credited();
+  }
   const failed = ran.find((v) => !v.ok);
   if (failed) {
     const gone = !!failed.missing_cwd;
