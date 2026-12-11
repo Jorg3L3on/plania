@@ -8,9 +8,14 @@
 //   payments        a changed file or the ticket's words name payments, charges, billing or refunds
 //   sign_in         a changed file or the words name login, sessions, passwords, tokens or OAuth
 //   deleting_data   a SQL file that drops, deletes or rewrites rows, or one that could not be read; a migration that
-//                   is not plain SQL; a file named for deleting; or the words name deleting or purging data
+//                   is code rather than plain SQL; a file named for deleting; code the diff adds that deletes rows
+//                   (bulk deletes, raw DELETE/TRUNCATE/DROP); or the words name deleting or purging data
 //   releases        work_type ops; a deploy, workflow or release file; or the words name publishing or deploying
 // A code change whose files are not known at all is unsure: it keeps «Siempre» whatever its kind.
+// PLA-I101-1: the ticket's words count only while the files are unknown. Once the diff is read (PLA-317) it is the
+// evidence: in a week words alone flagged 8 merged deliveries and 6 were wrong («tarjeta» for a UI card, «session»
+// for a game session). A migration folder's bookkeeping (Drizzle's meta/*.json, Prisma's migration_lock.toml) is
+// not a migration: every add-only migration on one project was held for its snapshot file.
 import { sqlChanges } from "../camino/prod.js";
 import type { FixedKind, WorkKind } from "./levels.js";
 
@@ -21,6 +26,8 @@ export type ChangeFacts = {
   scope?: string | null;
   // The files the change touched; null when nothing recorded them.
   files: string[] | null;
+  // PLA-I101-1: the lines the diff adds, per file; null or undefined when not read.
+  added?: Map<string, string[]> | null;
   // A SQL file's text; null or undefined when it could not be read (counts as deleting data).
   sqlText?: (file: string) => string | null | undefined;
 };
@@ -38,17 +45,34 @@ const RESEARCH = new Set(["research", "decision-needed"]);
 
 // Path segments. Shared shape with src/api/riesgo.ts, wider on purpose.
 // A camelCase name is split first (PaymentForm.tsx reads payment-form.tsx), so a word is matched as a whole segment.
-const seg = (words: string) => new RegExp(`(^|[\\/._-])(${words})([\\/._-]|$)`, "i");
-const segments = (p: string) => p.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
-const MONEY_FILE = seg("pay|payment|payments|pago|pagos|cobro|cobros|stripe|paypal|mercadopago|checkout|billing|factura|facturas|invoice|invoices|refund|refunds|reembolso|subscription|suscripcion|wallet|charge|charges");
-const AUTH_FILE = seg("auth|login|logout|session|sessions|sesion|password|passwords|contrase|token|tokens|oauth|signin|signup|sign-in|sign-up|middleware|jwt|cookie|cookies|credential|credentials|2fa|otp|mfa");
+export const seg = (words: string) => new RegExp(`(^|[\\/._-])(${words})([\\/._-]|$)`, "i");
+export const segments = (p: string) => p.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+export const MONEY_FILE = seg("pay|payment|payments|pago|pagos|cobro|cobros|stripe|paypal|mercadopago|checkout|billing|factura|facturas|invoice|invoices|refund|refunds|reembolso|subscription|suscripcion|wallet|charge|charges");
+export const AUTH_FILE = seg("auth|login|logout|session|sessions|sesion|password|passwords|contrase|token|tokens|oauth|signin|signup|sign-in|sign-up|middleware|jwt|cookie|cookies|credential|credentials|2fa|otp|mfa");
 const DELETE_FILE = seg("delete|deletes|purge|cleanup|wipe|truncate|borrar|eliminar|vaciar|retention");
 const RELEASE_FILE = /(^|\/)(\.github\/workflows\/|deploy\/|release\/|releases\/|Dockerfile|docker-compose[^/]*$|vercel\.json$|netlify\.toml$|fly\.toml$|Procfile$|eas\.json$|app\.json$|render\.yaml$|railway\.json$)/i;
 const MIGRATION_DIR = /(^|\/)(migrations?|migrate|db\/migrate|prisma\/migrations|drizzle)\//i;
 const SQL_FILE = /\.sql$/i;
-
+// PLA-I101-1: a file in a migrations folder runs as a migration only when it is code; data files beside it are the
+// tool's bookkeeping (a schema snapshot, a journal, a lock) and change nothing in the database.
+const MIGRATION_CODE = /\.(ts|tsx|js|mjs|cjs|rb|py|go|php|ex|exs|java|kt|cs)$/i;
+// PLA-I101-1: code the diff adds that deletes or rewrites rows. Bulk ORM deletes and raw destructive SQL; a plain
+// .delete( on a Map, a Set or a URL's params is not one (only a database handle's is).
+const DELETE_CODE = [
+  /\.deleteMany\s*\(/,
+  /\b(db|tx|trx|database|knex)\s*\.\s*delete\s*\(/,
+  /\bprisma\s*\.\s*\w+\s*\.\s*delete\s*\(/,
+  /\.destroy\s*\(\s*\{\s*(where|truncate)\b/,
+  /\.truncate\s*\(/,
+  /\b(delete\s+from|truncate\s+table|drop\s+(table|column|schema|database))\b/i,
+  /\bupdate\s+["`]?\w+["`]?\s+set\s+["`]?\w+["`]?\s*=/i,
+];
+// Tests and fixtures delete rows to clean up; they change no one's data.
+const TEST_FILE = /(^|\/)(test|tests|__tests__|e2e|fixtures?|spec)\/|\.(test|spec)\.[a-z]+$/i;
+const COMMENT_LINE = /^\s*(\/\/|#|\*|\/\*|--)/;
 // Words in the ticket's title and scope, Spanish and English, accents optional.
-const MONEY_WORDS = /\b(pag(o|os|ar|ue)|cobr(o|os|ar)|factur\w*|reembols\w*|suscripci\w*|tarjeta|payments?|pay|billing|invoices?|refunds?|checkout|stripe|paypal|mercado ?pago|subscriptions?)\b/i;
+// PLA-I101-1: «tarjeta» alone is a UI card far more often than a bank card.
+const MONEY_WORDS = /\b(pag(o|os|ar|ue)|cobr(o|os|ar)|factur\w*|reembols\w*|suscripci\w*|tarjetas? de (cr[eé]dito|d[eé]bito)|payments?|pay|billing|invoices?|refunds?|checkout|stripe|paypal|mercado ?pago|subscriptions?)\b/i;
 const AUTH_WORDS = /\b(login|logout|log in|sign[ -]?in|sign[ -]?up|iniciar sesi\w*|sesi.n(es)?|sessions?|contrase\w*|passwords?|auth(entication|enticate|orization|orize)?|oauth|access tokens?|tokens? de acceso|credencial\w*|credentials?|2fa|mfa|otp)\b/i;
 const DELETE_WORDS = /\b(borr(ar|a|o|ado|ados)|elimin(ar|a|o|ado|ados)|vaciar|purg\w*|delete[sd]?|deleting|drop (table|column|database)|truncate|wipe|remove (all|every|the) (rows|records|data|users|accounts))\b/i;
 const RELEASE_WORDS = /\b(publicar|publica|publicaci\w*|despliegue|desplegar|release[sd]?|deploy\w*|lanzar (la )?versi\w*|ship(ping)? to prod\w*)\b/i;
@@ -66,13 +90,16 @@ export function classify(f: ChangeFacts): Classification {
     reasons.push(`${k}:${why}`);
   };
   if (wt === "ops") add("releases", "work_type:ops");
-  const words = `${f.title}\n${f.scope ?? ""}`;
-  if (MONEY_WORDS.test(words)) add("payments", "words");
-  if (AUTH_WORDS.test(words)) add("sign_in", "words");
-  if (DELETE_WORDS.test(words)) add("deleting_data", "words");
-  if (RELEASE_WORDS.test(words)) add("releases", "words");
   const code = CODE.has(wt) || wt === "ops";
   const files = f.files ?? [];
+  // PLA-I101-1: words only while the diff is not known.
+  if (files.length === 0) {
+    const words = `${f.title}\n${f.scope ?? ""}`;
+    if (MONEY_WORDS.test(words)) add("payments", "words");
+    if (AUTH_WORDS.test(words)) add("sign_in", "words");
+    if (DELETE_WORDS.test(words)) add("deleting_data", "words");
+    if (RELEASE_WORDS.test(words)) add("releases", "words");
+  }
   for (const file of files) {
     const p = file.replace(/\\/g, "/");
     const n = segments(p);
@@ -87,7 +114,13 @@ export function classify(f: ChangeFacts): Classification {
         const body = text.replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
         if (sqlChanges(body).length > 0 || REWRITES.test(body)) add("deleting_data", `sql:${p}`);
       }
-    } else if (MIGRATION_DIR.test(p)) add("deleting_data", `migration:${p}`);
+    } else if (MIGRATION_DIR.test(p) && MIGRATION_CODE.test(p)) add("deleting_data", `migration:${p}`);
+  }
+  // PLA-I101-1: code that deletes rows without a SQL file of its own.
+  for (const [file, lines] of f.added ?? []) {
+    const p = file.replace(/\\/g, "/");
+    if (SQL_FILE.test(p) || TEST_FILE.test(p)) continue;
+    if (lines.some((l) => !COMMENT_LINE.test(l) && DELETE_CODE.some((re) => re.test(l)))) add("deleting_data", `code:${p}`);
   }
   // A code change with nothing recorded about its files: what it touched is not known, so it is not sure.
   const unsure = code && files.length === 0 ? "files_unknown" : null;

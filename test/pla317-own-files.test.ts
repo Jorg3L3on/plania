@@ -62,6 +62,6 @@ test("PLA-317 #3: the hold names each kind and the file or the words behind it",
   const line = alwaysAsksLine(c);
   assert.match(line, /Toca datos guardados, Toca el inicio de sesión: siempre te pregunta/);
   assert.match(line, /Por drizzle\/0047_sala\.sql, src\/lib\/auth\/session\.ts\./);
-  const words = alwaysAsksLine(classify({ workType: "code", cambio: "se_ve", title: "Cambiar la contraseña", scope: "s", files: ["src/app/x.tsx"] }));
+  const words = alwaysAsksLine(classify({ workType: "code", cambio: "se_ve", title: "Cambiar la contraseña", scope: "s", files: null }));
   assert.match(words, /Toca el inicio de sesión: siempre te pregunta, la decides tú\. Por lo que dice el paso\./);
 });

@@ -42,14 +42,47 @@ export async function deliveryFiles(git: GitFn, repo: string, base: string, bran
   return files.length ? files : null;
 }
 
+/**
+ * PLA-I101-1: the lines the delivery adds, per file (origin/<base>...origin/<branch>, no context), so code that deletes
+ * rows is found without a SQL file. Null when git cannot answer. Capped: a huge diff is read up to MAX_DIFF characters.
+ */
+const MAX_DIFF = 2_000_000;
+export async function deliveryAdded(git: GitFn, repo: string, base: string, branch: string): Promise<Map<string, string[]> | null> {
+  const r = await git(["diff", "--no-color", "--unified=0", `origin/${base}...origin/${branch}`], repo).catch(() => null);
+  if (!r || r.code !== 0) return null;
+  return addedLines(r.stdout.slice(0, MAX_DIFF));
+}
+
+/** Parses a unified diff into the added lines of each file (the new path; a deleted file has none). */
+export function addedLines(diff: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let file: string | null = null;
+  let header = false; // between «diff --git» and the first «@@»: «+++ » names the file, it is not an added line
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("diff --git")) {
+      file = null;
+      header = true;
+    } else if (header && line.startsWith("+++ ")) {
+      const p = line.slice(4).trim();
+      file = p === "/dev/null" ? null : p.replace(/^b\//, "");
+      if (file && !out.has(file)) out.set(file, []);
+    } else if (line.startsWith("@@")) header = false;
+    else if (!header && file && line.startsWith("+")) out.get(file)!.push(line.slice(1));
+  }
+  return out;
+}
+
 export async function classifyTask(db: Q, p: Pick<Project, "slug" | "settings">, t: Task, opts: { readSql?: boolean; base?: string } = {}): Promise<Classification> {
   const branch = t.branch ?? (t.workspace as { branch?: string } | null)?.branch ?? null;
-  const own = opts.readSql && branch ? await deliveryFiles(askingGit(), repoPathOf(p.slug, p.settings), opts.base ?? startBranchOf(p.settings), branch) : null;
+  const repo = repoPathOf(p.slug, p.settings);
+  const base = opts.base ?? startBranchOf(p.settings);
+  const own = opts.readSql && branch ? await deliveryFiles(askingGit(), repo, base, branch) : null;
+  const added = own && branch ? await deliveryAdded(askingGit(), repo, base, branch) : null;
   const files = own ?? (await touchedFiles(db, t.id));
   const texts = new Map<string, string | null>();
   if (opts.readSql && files && branch) {
-    const read = readAt(askingGit(), repoPathOf(p.slug, p.settings), branch);
+    const read = readAt(askingGit(), repo, branch);
     for (const f of files.filter((x) => /\.sql$/i.test(x))) texts.set(f.replace(/\\/g, "/"), await read(f));
   }
-  return classify({ workType: t.workType, cambio: t.cambio, title: t.title, scope: t.scope, files, sqlText: (f) => texts.get(f) ?? null });
+  return classify({ workType: t.workType, cambio: t.cambio, title: t.title, scope: t.scope, files, added, sqlText: (f) => texts.get(f) ?? null });
 }

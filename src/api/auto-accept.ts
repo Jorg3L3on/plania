@@ -230,7 +230,7 @@ export function alwaysAsksLine(c: { fixed: readonly string[]; reasons: string[] 
     .filter((r): r is string => !!r)
     .map((r) => {
       const rest = r.slice(r.indexOf(":") + 1);
-      return rest === "words" || rest.startsWith("work_type") ? w.byWords : rest.replace(/^(file|sql|unread|migration):/, "");
+      return rest === "words" || rest.startsWith("work_type") ? w.byWords : rest.replace(/^(file|sql|unread|migration|code):/, "");
     });
   const list = (xs: string[]) => xs.join(", ");
   return w.alwaysAsksWhy(list(kinds), list([...new Set(why)]));
