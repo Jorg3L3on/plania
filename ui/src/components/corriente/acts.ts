@@ -10,6 +10,8 @@ import { arranqueLine } from "@/lib/arranque";
 import { refreshAfter } from "@/lib/refresco";
 import { words } from "@/lib/i18n";
 import { ACTS_WORDS } from "@/lib/acts-words";
+// PLA-I102-4: «Investigar»'s toasts.
+import { FICHA_INVESTIGAR_WORDS } from "@/lib/ficha-investigar-words";
 
 // PLA-I2-10: the words live in @/lib/acts-words; these exports stay for the files that import them (the language is
 // fixed for the page's life, so reading them once at load is the same as reading them at use).
@@ -176,6 +178,21 @@ export function useCorrienteActs() {
           }
         },
         (r) => (!r ? null : r.changed ? w.decisionChanged : w.decisionKept),
+      ),
+    // PLA-I102-4: a question to Research about the idea (Sigue investigando). The server's refusal is in his words.
+    investigar: (slug: string, key: string, question: string) =>
+      run(
+        `pedido-${key}:investigar`,
+        async () => {
+          const r = await api.ideaInvestigar(slug, key, question);
+          void client.invalidateQueries({ queryKey: ["idea", slug, key] });
+          return r;
+        },
+        (r: { wake: string }) => {
+          const iw = words(FICHA_INVESTIGAR_WORDS);
+          return r.wake === "queued" ? iw.sent : r.wake === "busy" ? iw.sentBusy : iw.sentOff;
+        },
+        (e) => (e instanceof ApiError && e.status !== 401 && typeof e.detail.hint === "string" ? e.detail.hint : refusal(e)),
       ),
     notePedido: (slug: string, key: string, text: string, files: File[]) =>
       run(`pedido-${key}:note`, async () => {

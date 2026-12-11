@@ -173,6 +173,9 @@ export const ERRORS = {
   PEDIDO_SIN_ORDEN: [409, "an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab"],
   FRAME_INVALID: [400, "attach_frames: the task is not an idea, more than 40 frames, an id repeats, or a frame's path is outside the canvases folder, missing, not a PNG/JPEG/WebP, or over 5 MB (detail: frame, hint)"],
   IDEA_CLOSED: [409,"a Done or Won't do idea does not change stage or promoted_to (detail: status)"],
+  // PLA-I102-4: «Sigue investigando» (POST /api/company/projects/:slug/ideas/:key/investigar, the owner's screen).
+  IDEA_BUILT: [409, "a question to Research on an idea already ordered built («Constrúyelo») or promoted to an initiative"],
+  NO_RESEARCH_SEAT: [409, "a question to Research on an idea of a project with no Research seat to answer it"],
   KEY_EXISTS: [409, "create with a key that exists (or is an alias of one); creates are not idempotent without request_id"],
   KEY_BELOW_COUNTER: [409, "an explicit key with a number already issued for that scope (detail: next); omit key to get the next one"],
   BATCH_FAILED: [409, "an atomic batch rolled back because one op failed (detail: index, op, failed: {error, status, ...})"],
