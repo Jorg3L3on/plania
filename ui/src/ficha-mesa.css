@@ -76,3 +76,7 @@
 .fm-cap-t { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .fm-tab.badge .fm-tab-n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--cor-amber); color: #1a1206; display: inline-flex; align-items: center; justify-content: center; }
 .fm-tabs { overflow: hidden; }
+/* PLA-I102-3: an idea's rail foot holds Historial, Docs and Fuentes: no icons, tighter, so the three fit 236 px. */
+.fi-rail.idea .fi-foot-b { min-width: 0; gap: 5px; padding: 7px 6px; font-size: 12px; }
+.fi-rail.idea .fi-foot-b svg { display: none; }
+.fi-rail.idea .fi-foot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
