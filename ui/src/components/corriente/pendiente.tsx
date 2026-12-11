@@ -21,6 +21,7 @@ import { checksText, evidenceText, ordered, previewPart, releaseText, stateText 
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import { autoView } from "@/lib/aprobar-sola";
+import { cierreFoto, cierreHallazgos, cierreQaLinea, type CierreCard } from "@/lib/cierre";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Opt, Switch, You } from "./parts";
@@ -526,6 +527,8 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d:
                   ))}
                 </div>
               )}
+              {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
+              {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
               {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
@@ -629,3 +632,40 @@ export const PendienteRow = ({ d, p, onOpen }: { d: Decision; p: OrgProject | nu
     </Btn>
   </div>
 );
+
+/** PLA-I99-4: the module review's part from the initiative's close: the whole photo set, then QA's findings. */
+export function Cierre({ c }: { c: CierreCard }) {
+  const w = words(PENDIENTE_WORDS);
+  const qa = cierreQaLinea(c);
+  const hallazgos = cierreHallazgos(c);
+  return (
+    <div className="cor-cierre" data-cierre={c.photos.length}>
+      {c.photos.length > 0 && (
+        <>
+          <p className="cor-cap">{w.cierreFotos(c.photos.length)}</p>
+          <div className="cor-reel">
+            {c.photos.map((p) => (
+              <figure key={p.image_url}>
+                <img src={p.image_url} alt={cierreFoto(p)} loading="lazy" />
+                <figcaption className="cor-cap">{cierreFoto(p)}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </>
+      )}
+      {qa && <p className="cor-text">{qa}</p>}
+      {hallazgos.length > 0 && (
+        <ul className="cor-cierre-hallazgos">
+          {hallazgos.map((h, n) => (
+            <li key={n} data-bloquea={h.bloquea ? "si" : "no"}>
+              <span className="cor-cierre-etiqueta">{h.etiqueta}</span>
+              <span className="cor-cierre-donde">{h.donde}</span>
+              <span className="cor-text">{h.texto}</span>
+              {h.lugar && <code className="cor-mono cor-cap">{h.lugar}</code>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

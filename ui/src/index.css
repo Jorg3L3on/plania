@@ -853,3 +853,21 @@
 .zt { border: 1px dashed color-mix(in srgb, currentColor 45%, transparent); border-radius: 5px; padding: 0 5px; font-size: 10.5px; line-height: 1.35; white-space: nowrap; }
 
 /* PLA-I61-6: what the team left that the owner has not opened: Para mirar in Ahora, a ring on the small tube. */
+
+/* PLA-I99-2: when each verify command runs (Ajustes, «Lo que QA comprueba»). One row per command; it wraps at 390. */
+.cor-ajustes-cuando { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.cor-ajustes-cuando-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+.cor-ajustes-cuando-fila code { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.cor-ajustes-cuando-fila .cor-select { flex: 0 1 230px; min-width: 0; }
+
+/* PLA-I99-4: the initiative's close on the module review card: its photos (the reel's grid) and QA's findings. */
+.cor-cierre { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cor-cierre-hallazgos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cor-cierre-hallazgos li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--cor-line); min-width: 0; }
+.cor-cierre-hallazgos li[data-bloquea="si"] { border-color: rgba(255, 180, 84, 0.4); }
+.cor-cierre-hallazgos .cor-text { flex: 1 1 100%; overflow-wrap: anywhere; }
+.cor-cierre-hallazgos code { overflow-wrap: anywhere; }
+.cor-cierre-donde { font-weight: 600; font-size: 13.5px; }
+@media (max-width: 600px) { .cor-cierre .cor-reel { grid-template-columns: repeat(2, 1fr); } }
+.cor-cierre-etiqueta { font-size: 12px; color: var(--cor-muted); }
+.cor-cierre-hallazgos li[data-bloquea="si"] .cor-cierre-etiqueta { color: var(--cor-amber); }
