@@ -6,6 +6,7 @@ import { seatName } from "./corriente.js";
 import { stopSeat } from "./ficha-riel.js";
 import { FICHA_LLEGANDO_WORDS } from "./ficha-llegando-words.js";
 import { words } from "./i18n.js";
+import { consultaFindings } from "./ficha-investigar.js";
 
 const w = () => words(FICHA_LLEGANDO_WORDS);
 /** At most this many findings show in the live block; the rest are counted. */
@@ -23,8 +24,11 @@ export function arrivingOf(d: Pick<IdeaDetail, "findings" | "stop" | "state">): 
 }
 
 /** One stop's findings, oldest first; they stay with that stop's delivery. */
-export function findingsOf(d: Pick<IdeaDetail, "findings">, stop: PedidoStop): IdeaFinding[] {
-  return (d.findings ?? []).filter((f) => f.stop === stop);
+export function findingsOf(d: Pick<IdeaDetail, "findings"> & Partial<Pick<IdeaDetail, "consultas">>, stop: PedidoStop): IdeaFinding[] {
+  // PLA-I102-4: his questions' answers are Research's findings too, with their sources.
+  const own = (d.findings ?? []).filter((f) => f.stop === stop);
+  const asked = stop === "investigacion" ? consultaFindings(d) : [];
+  return [...own, ...asked].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
 /** «unos 6 min», «menos de un minuto», «unas 2 h». */

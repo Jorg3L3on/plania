@@ -162,3 +162,13 @@ test("I102-1: the desk renders his request, the sheet, Opciones and the idea's o
   // A stop's page keeps its delivery with its answers.
   assert.match(ficha(researched(), "investigacion"), /data-page="investigacion"[\s\S]*data-parada="investigacion"/);
 });
+
+test("I102-4/5: an answered question to Research shows among Investigación's findings, with its source", async () => {
+  const ll = await load("lib/ficha-llegando.ts");
+  const d = { findings: [{ stop: "investigacion", line: "Uno", source: null, url: null, by: "research", at: at(5) }], consultas: [{ id: "c1", question: "¿Y los equipos?", state: "answered", answer: "Cinco segundos alcanzan en equipo. Más detalle.", sources: [{ line: "Guía de juego", url: "https://example.com/g" }], at: at(6), answered_at: at(8) }] };
+  const rows = ll.findingsOf(d, "investigacion");
+  assert.equal(rows.length, 2);
+  assert.match(rows[1].line, /^Cinco segundos alcanzan en equipo/);
+  assert.equal(rows[1].url, "https://example.com/g");
+  assert.equal(ll.findingsOf(d, "diseno").length, 0);
+});
