@@ -17,7 +17,7 @@ take it back.
 
 ## Rules with no exceptions
 
-- The base is the one your run prompt names for the workspace: `sandbox`. **Never main.**
+- The base is the project's start branch: the one your run prompt names on its `Workspace: … base <branch>` line. **Never main.**
 - You never merge a pull request, and you never force-push. Merging is the owner's.
 - The body carries the line `Plania: <KEY>`. Plania links the pull request to the ticket by it.
 - No secrets, tokens or personal data, in the text or in a screenshot.
@@ -130,7 +130,7 @@ different records showed impossible states in the copies (PLA-158).
 
 ## Done when
 
-- The pull request is open against `sandbox`, never main, and is not merged.
+- The pull request is open against the start branch your run prompt names, never main, and is not merged.
 - The body has the four sections and the `Plania: <KEY>` line.
 - The evidence comes from this run at the head commit, and says what was not verified.
 - The risk names what applies, and the way back is concrete.
