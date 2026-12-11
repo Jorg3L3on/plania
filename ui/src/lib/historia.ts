@@ -41,6 +41,10 @@ export const HISTORIA_WORDS = defineWords({
     delegated: "El bot lo movió por ti.",
     docPut: "Se adjuntó un documento.",
     decisionAdded: "Se anotó una decisión.",
+    cuadra: "Elegiste qué respuesta vale.",
+    sourceAdded: "Agregaste una fuente.",
+    consulta: "Le preguntaste algo a Research.",
+    finding: "Se encontró algo.",
     decisionRetired: "Se retiró una decisión.",
     verifyStarted: "Se empezaron a correr sus pruebas.",
     verifyLocal: "Se corrieron sus pruebas en la máquina.",
@@ -111,6 +115,10 @@ export const HISTORIA_WORDS = defineWords({
     delegated: "The bot moved it for you.",
     docPut: "A document was attached.",
     decisionAdded: "A decision was written down.",
+    cuadra: "You chose which answer stands.",
+    sourceAdded: "You added a source.",
+    consulta: "You asked Research something.",
+    finding: "Something was found.",
     decisionRetired: "A decision was retired.",
     verifyStarted: "Its tests started running.",
     verifyLocal: "Its tests ran on the machine.",
@@ -231,6 +239,11 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
   "pedido.guardada": (w) => w.saved,
   "pedido.restaurada": (w) => w.restored,
   "idea.decision": (w) => w.decisionAdded,
+  // PLA-I102: the idea's tools.
+  "idea.cuadra": (w) => w.cuadra,
+  "idea.source": (w) => w.sourceAdded,
+  "idea.consulta": (w) => w.consulta,
+  "stage.finding": (w) => w.finding,
   "idea.respuesta": (w) => w.answered,
   "stage.delivered": (w) => w.stageDelivered,
   "frames.attached": (w) => w.frames,
@@ -247,6 +260,7 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
 
 /** The machine's bookkeeping, or events that never belong to one step: never shown in a step's history. */
 export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
+  "stage.searching", // PLA-I102-5: «Buscando…» is live only
   "task.areas_touched",
   "claim.workspace",
   "claim.stale",

@@ -5,6 +5,7 @@
 // Why a tool of its own, not a note or a comment: notes are the idea's log the PO reads back (its «Entendí» line and the
 // owner's answers live there, company-pedido.ts trailOf), and twenty findings would bury them; comments have no stop,
 // source or link. A finding is an event {stop, line, source, url}; what it looks at now is an event {stop, line}.
+import { ST } from "../state/status.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -58,7 +59,7 @@ export async function postFinding(db: Db, input: PostFindingInput, ctx: Ctx): Pr
     if (t.kind !== "idea") throw new ToolError("FINDING_NOT_IDEA", { kind: t.kind });
     const stage = t.stage ?? "idea";
     const stop = FINDING_STOP[stage];
-    if (t.status !== "Open" || t.promotedTo || !stop) throw new ToolError("FINDING_IDEA_SHUT", { status: t.status, promoted_to: t.promotedTo, stage });
+    if (t.status !== ST.open || t.promotedTo || !stop) throw new ToolError("FINDING_IDEA_SHUT", { status: t.status, promoted_to: t.promotedTo, stage });
     if (f.line) await emit(FINDING, t, { stop, line: f.line, source: f.source || null, url: f.url || null });
     if (f.doing) await emit(SEARCHING, t, { stop, line: f.doing });
     return { key: t.key, stop, finding: !!f.line, searching: !!f.doing };
@@ -84,7 +85,7 @@ export const registerFindingTools = (
       description: [
         "While you work an idea's stage (idea, research, design or planning), tell the owner what you find as you go: his screen shows it live, and the stop keeps it with its delivery.",
         `line: one finding in plain words (at most ${FINDING_LINE_MAX} characters), with source (where it comes from: a screen of the app, a file, a site; at most ${FINDING_SOURCE_MAX}) and url (an http or https link) when there is one.`,
-        `doing: what you are looking at now (at most ${DOING_MAX} characters), shown as «Buscando: …» until your next one or your delivery. Send line, doing, or both.`,
+        `doing: what you are looking at now (at most ${DOING_MAX} characters), shown on the owner's screen until your next one or your delivery. Send line, doing, or both.`,
         "Agents only. Refusals: FINDING_NOT_IDEA (not an idea), FINDING_IDEA_SHUT (closed, promoted, or on ready), FINDING_EMPTY (no line and no doing), INVALID_FILTER (a url that is not http/https, or source/url without a line), TOO_LARGE.",
         "It does not replace deliver_stage: the stage's result is still delivered there.",
       ].join(" "),

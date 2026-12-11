@@ -5,6 +5,7 @@
 //        queues the seat's short read-only run (src/pedidos/consultas.ts askIdeaConsulta). Any stage before
 //        «Constrúyelo»; the stage does not move. A busy seat or a stage run on the idea: the run waits in the queue.
 // The answer comes back through answer_consulta (short, why, links) and reads here as one IdeaConsulta.
+import { ST } from "../state/status.js";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -76,7 +77,7 @@ export async function ideaInvestigar(db: Db, slug: string, key: string, question
   if (!p) return { error: "PROJECT_NOT_FOUND", status: 404, hint: w.notHere };
   const [t] = await db.select().from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, key))).limit(1);
   if (!t || t.kind !== "idea") return { error: "IDEA_NOT_FOUND", status: 404, hint: w.notHere };
-  if (t.status !== "Open") return { error: "IDEA_CLOSED", status: 409, hint: w.closed };
+  if (t.status !== ST.open) return { error: "IDEA_CLOSED", status: 409, hint: w.closed };
   if (t.promotedTo) return { error: "IDEA_BUILT", status: 409, hint: w.built };
   return writeTx(db, p, { ...webCtx, tool: "company.idea.investigar" }, async (tx, emit): Promise<InvestigarResult | InvestigarRefusal> => {
     // «Constrúyelo» already said: the idea is on its way to an initiative; a question goes there.

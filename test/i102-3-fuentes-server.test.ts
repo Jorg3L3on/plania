@@ -135,7 +135,7 @@ test("I102-3: «Agregar una fuente» writes the source and a note for the next r
   const ev = (await raw.query(`select payload from events where task_key = $1 and type = 'idea.source'`, [key])).rows;
   assert.deepEqual(ev, [{ payload: { kind: "pedido", line: "Las reglas de accesibilidad", url: null } }]);
   const note = (await raw.query(`select payload from events where task_key = $1 and type = 'note' order by id desc limit 1`, [key])).rows[0].payload;
-  assert.match(note.text, /^The owner added a source for this idea: «Las reglas de accesibilidad»\. Read it/);
+  assert.match(note.text, /^The owner added a source for this idea: "Las reglas de accesibilidad"\. Read it/);
   assert.equal(await runs(), before, "nobody is woken");
   await raw.query(`update tasks set promoted_to = 'ALF-I9' where key = $1`, [key]);
   const built = await post(url, { line: "Otra fuente" });

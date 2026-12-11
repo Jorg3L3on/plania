@@ -10,6 +10,7 @@
 //   usual_ms      per stop, the median time from reaching the stage to delivering it, over the project's last 20
 //                 deliveries of that stage (a stop with fewer than 3 such deliveries is left out)
 //   working_since when the run working on it now started (null when none runs)
+import { ST } from "../state/status.js";
 import { Hono } from "hono";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -70,7 +71,7 @@ export async function llegandoOf(db: Db, _slug: string, t: Task): Promise<IdeaLl
     .where(and(eq(agentRuns.projectId, t.projectId), eq(agentRuns.taskKey, t.key), inArray(agentRuns.status, ["starting", "running"])))
     .orderBy(desc(agentRuns.queuedAt))
     .limit(1);
-  const working = !!run && t.status === "Open" && !t.promotedTo;
+  const working = !!run && t.status === ST.open && !t.promotedTo;
   const stage = t.stage ?? "idea";
   const stop = FINDING_STOP[stage] ?? null;
   let searching: IdeaSearching | null = null;

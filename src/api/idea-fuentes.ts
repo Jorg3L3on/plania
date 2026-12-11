@@ -4,6 +4,7 @@
 //   POST /api/company/projects/:slug/ideas/:key/fuente {line, url?}
 //        he adds a source: an event `idea.source` {kind: "pedido", line, url} and a note, so the next Research or
 //        Artist run reads it with get_task. Nothing is woken and nothing moves.
+import { ST } from "../state/status.js";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -73,14 +74,14 @@ type Refusal = { error: string; status: 400 | 404 | 409; hint: string };
 
 /** The note the next Research or Artist run reads. */
 export const sourceNote = (line: string, url: string | null) =>
-  `The owner added a source for this idea: «${line}»${url ? ` (${url})` : ""}. Read it, use it in research and design, and list it in deliver_stage sources.`;
+  `The owner added a source for this idea: "${line}"${url ? ` (${url})` : ""}. Read it, use it in research and design, and list it in deliver_stage sources.`;
 
 export async function ideaFuente(db: Db, slug: string, key: string, input: { line: string; url?: string }): Promise<{ key: string; line: string; url: string | null } | Refusal> {
   const [p0] = await db.select({ id: projects.id }).from(projects).where(eq(projects.slug, slug)).limit(1);
   if (!p0) return { error: "PROJECT_NOT_FOUND", status: 404, hint: "no such project" };
   const [t] = await db.select().from(tasks).where(and(eq(tasks.projectId, p0.id), eq(tasks.key, key))).limit(1);
   if (!t || t.kind !== "idea") return { error: "IDEA_NOT_FOUND", status: 404, hint: "no such idea" };
-  if (t.status !== "Open") return { error: "IDEA_CLOSED", status: 409, hint: "the idea is closed" };
+  if (t.status !== ST.open) return { error: "IDEA_CLOSED", status: 409, hint: "the idea is closed" };
   if (t.promotedTo) return { error: "IDEA_PROMOTED", status: 409, hint: `the idea is already being built as ${t.promotedTo}` };
   const line = input.line.replace(/\s+/g, " ").trim();
   if (!/\p{L}/u.test(line)) return { error: "INVALID_SOURCE", status: 400, hint: "say what the source is in a few words" };

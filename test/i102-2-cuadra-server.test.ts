@@ -182,7 +182,7 @@ test("I102-2: «Quedarme con esta» writes his pick and a note, wakes the PO, mo
   const ev = (await raw.query(`select payload from events where task_key = $1 and type = 'idea.cuadra'`, [key])).rows;
   assert.deepEqual(ev, [{ payload: { id: "d1", question: "¿El reloj viene encendido?", answer: "Sin límite" } }]);
   const note = (await raw.query(`select payload from events where task_key = $1 and type = 'note' order by id desc limit 1`, [key])).rows[0].payload;
-  assert.match(note.text, /^The owner settled «¿El reloj viene encendido\?» with «Sin límite»\. Fix every stage doc that says otherwise/);
+  assert.match(note.text, /^The owner settled "¿El reloj viene encendido\?" with "Sin límite"\. Fix every stage doc that says otherwise/);
   const runs = (await raw.query(`select a.slug, r.status from agent_runs r join agents a on a.id = r.agent_id where r.task_key = $1`, [key])).rows;
   assert.deepEqual(runs, [{ slug: `po-${P}`, status: "queued" }]);
   assert.equal(await stage(), before, "no stage move");

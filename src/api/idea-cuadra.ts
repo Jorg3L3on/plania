@@ -9,6 +9,7 @@
 // One row per idea decision (id d<n>): the stop «entendido» answers with the option in force (his pick on the decision
 // included), then research, design and planning answer with the `assumptions` they delivered, matched by decision
 // number or by the question's words. An assumption a later stage states that matches no decision is its own row.
+import { ST } from "../state/status.js";
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -116,16 +117,16 @@ type Refusal = { error: string; status: 400 | 404 | 409; hint: string };
 
 /** The note the PO reads: what he settled, and what to do about it. */
 export const cuadraNote = (question: string, answer: string) =>
-  `The owner settled «${question}» with «${answer}». Fix every stage doc that says otherwise (the Idea decision, and the assumptions research, design and planning delivered with deliver_stage) so they all say «${answer}».`;
+  `The owner settled "${question}" with "${answer}". Fix every stage doc that says otherwise (the Idea decision, and the assumptions research, design and planning delivered with deliver_stage) so they all say "${answer}".`;
 const cuadraReason = (question: string) =>
-  `the owner settled an assumption the stages disagreed on («${question}»): read his note (get_task) and deliver again the stage docs that say otherwise`;
+  `the owner settled an assumption the stages disagreed on ("${question}"): read his note (get_task) and deliver again the stage docs that say otherwise`;
 
 export async function ideaCuadra(db: Db, slug: string, key: string, input: { id: string; answer: string }): Promise<{ key: string; id: string; answer: string; wake: "queued" | "busy" | "off" } | Refusal> {
   const [p0] = await db.select({ id: projects.id }).from(projects).where(eq(projects.slug, slug)).limit(1);
   if (!p0) return { error: "PROJECT_NOT_FOUND", status: 404, hint: "no such project" };
   const [t] = await db.select().from(tasks).where(and(eq(tasks.projectId, p0.id), eq(tasks.key, key))).limit(1);
   if (!t || t.kind !== "idea") return { error: "IDEA_NOT_FOUND", status: 404, hint: "no such idea" };
-  if (t.status !== "Open") return { error: "IDEA_CLOSED", status: 409, hint: "the idea is closed" };
+  if (t.status !== ST.open) return { error: "IDEA_CLOSED", status: 409, hint: "the idea is closed" };
   if (t.promotedTo) return { error: "IDEA_PROMOTED", status: 409, hint: `the idea is already being built as ${t.promotedTo}` };
   const row = assumptionsOf(await eventsOf(db, t.id)).find((r) => r.id === input.id);
   if (!row) return { error: "UNKNOWN_ASSUMPTION", status: 404, hint: "that assumption is no longer on the idea" };
