@@ -10,10 +10,15 @@ import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { mesaOf, type Mesa, type OptionChip, type SheetPart, type ToolId } from "@/lib/ficha-mesa";
 import type { FichaPageProps } from "./ficha-page";
 import { hideBroken } from "./ficha-page";
+// PLA-I102-2..5: each tool lives in its own file.
+import { NoCuadra, Supuestos } from "./ficha-mesa-cuadra";
+import { Cites, FuentesCol } from "./ficha-mesa-fuentes";
+import { Investigar } from "./ficha-mesa-investigar";
+import { Llegando } from "./ficha-mesa-llegando";
 
 const say = () => words(FICHA_MESA_WORDS);
 
-const Part = ({ part, go }: { part: SheetPart; go: FichaPageProps["go"] }) => {
+const Part = ({ part, go, props }: { part: SheetPart; go: FichaPageProps["go"]; props: FichaPageProps }) => {
   const t = say();
   const stopName = words(FICHA_RIEL_WORDS).stops[part.stop];
   const body: ReactNode[] = [];
@@ -58,7 +63,10 @@ const Part = ({ part, go }: { part: SheetPart; go: FichaPageProps["go"] }) => {
   return (
     <section className={`fm-part${part.wait ? " waits" : ""}`} data-parte={part.key}>
       <h4 className="fi-mono fm-cap">
-        {part.label}
+        <span className="fm-cap-t">
+          {part.label}
+          <Cites props={props} part={part.key} />
+        </span>
         {!part.wait && (
           <button type="button" className="fm-see" onClick={() => go(part.stop)} data-control={`mesa-ver-${part.key}`}>
             {t.readStop(stopName)}
@@ -117,20 +125,21 @@ const Opciones = ({ m, props }: { m: Mesa; props: FichaPageProps }) => {
 /** The tools' tabs: one open at a time; each later tool (PLA-I102-2..5) adds its own here. */
 export const Herramientas = ({ m, props, extra = {} }: { m: Mesa; props: FichaPageProps; extra?: Partial<Record<string, ReactNode>> }) => {
   const t = say();
-  const [on, setOn] = useState<ToolId | string>(m.tools[0]?.id ?? "opciones");
+  // Opens on No cuadra while the stages disagree, else on Opciones.
+  const [on, setOn] = useState<ToolId | string>(m.tools.find((x) => x.badge)?.id ?? "opciones");
   const tab = m.tools.find((x) => x.id === on) ?? m.tools[0]!;
   return (
     <aside className="fm-tools" aria-label={t.tools}>
       <div className="fm-tabs" role="tablist">
         {m.tools.map((x) => (
-          <button key={x.id} type="button" role="tab" aria-selected={x.id === tab.id} className={`fm-tab${x.id === tab.id ? " on" : ""}`} onClick={() => setOn(x.id)} data-control={`mesa-tab-${x.id}`}>
+          <button key={x.id} type="button" role="tab" aria-selected={x.id === tab.id} className={`fm-tab${x.id === tab.id ? " on" : ""}${x.badge ? " badge" : ""}`} onClick={() => setOn(x.id)} data-control={`mesa-tab-${x.id}`}>
             {x.label}
             {x.count !== null && <span className="fi-mono fi-num fm-tab-n">{x.count}</span>}
           </button>
         ))}
       </div>
       <div className="fm-tool" role="tabpanel" data-tool={tab.id}>
-        {tab.id === "opciones" ? <Opciones m={m} props={props} /> : extra[tab.id]}
+        {tab.id === "opciones" ? <Opciones m={m} props={props} /> : tab.id === "nocuadra" ? <NoCuadra props={props} /> : tab.id === "supuestos" ? <Supuestos props={props} /> : tab.id === "investigar" ? <Investigar props={props} /> : extra[tab.id]}
       </div>
     </aside>
   );
@@ -159,13 +168,15 @@ export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
             </div>
           )}
           {m.quote.images > 0 && <span className="fi-mono fm-pics-n">{t.pictures(m.quote.images)}</span>}
+          <FuentesCol props={props} />
           <button type="button" className="fm-see" onClick={() => go("buzon")} data-control="mesa-ver-pedido">
             {t.readAsked}
           </button>
         </section>
         <article className="fm-sheet" aria-label={t.title}>
+          <Llegando props={props} />
           {m.sheet.map((x) => (
-            <Part key={x.key} part={x} go={go} />
+            <Part key={x.key} part={x} go={go} props={props} />
           ))}
         </article>
         <Herramientas m={m} props={props} />

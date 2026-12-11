@@ -33,7 +33,7 @@ export const FICHA_MESA_WORDS = defineWords({
     stopWord: { entendido: "Entendido", investigacion: "la investigación", diseno: "el diseño", plan: "el plan" } as Record<string, string>,
     // the tools
     tools: "Herramientas de la idea",
-    tabs: { opciones: "Opciones" } as Record<string, string>,
+    tabs: { supuestos: "Supuestos", investigar: "Investigar", opciones: "Opciones", nocuadra: "No cuadra" } as Record<string, string>,
     optionsLead: "Los caminos que encontró Research. Cambiar de camino hace que el PO rehaga el diseño y el plan.",
     optionsNone: "Research todavía no propone caminos.",
     recommended: "Recomendada",
@@ -74,7 +74,7 @@ export const FICHA_MESA_WORDS = defineWords({
     stopped: "It never came: the idea stopped earlier.",
     stopWord: { entendido: "Understood", investigacion: "the research", diseno: "the design", plan: "the plan" } as Record<string, string>,
     tools: "The idea's tools",
-    tabs: { opciones: "Options" } as Record<string, string>,
+    tabs: { supuestos: "Assumptions", investigar: "Research", opciones: "Options", nocuadra: "Doesn't add up" } as Record<string, string>,
     optionsLead: "The paths Research found. Changing path makes the PO redo the design and the plan.",
     optionsNone: "Research has not proposed paths yet.",
     recommended: "Recommended",

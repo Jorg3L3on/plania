@@ -10,6 +10,8 @@ export const FICHA_RIEL_WORDS = defineWords({
     // PLA-I102-1: an idea in the same frame
     asked: "Lo pediste",
     darleForma: "Darle forma",
+    fuentes: "Fuentes",
+    fuentesTip: "De dónde sale la idea: están a la izquierda del Resumen",
     ideaKind: "Idea · aún no es iniciativa",
     ideaRail: "Paradas de la idea",
     ahead: "Si dices «Constrúyelo»",
@@ -103,6 +105,8 @@ export const FICHA_RIEL_WORDS = defineWords({
     rail: "Initiative stops",
     asked: "You asked",
     darleForma: "Shaping it",
+    fuentes: "Sources",
+    fuentesTip: "Where the idea comes from: on the left of the Summary",
     ideaKind: "Idea · not an initiative yet",
     ideaRail: "Idea stops",
     ahead: "If you say «Build it»",

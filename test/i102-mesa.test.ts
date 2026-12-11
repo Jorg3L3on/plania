@@ -114,7 +114,7 @@ test("I102-1: the sheet fills from delivered stages and says when the rest comes
   assert.deepEqual(m.options.map((o: Json) => [o.letter, o.rec, o.followed]), [["A", false, false], ["B", true, false], ["C", false, false]]);
   assert.equal(m.byline, "la escriben PO y Research");
   assert.equal(m.canPick, true);
-  assert.deepEqual(m.tools.map((t: Json) => [t.id, t.count]), [["opciones", 3]]);
+  assert.deepEqual(m.tools.map((t: Json) => [t.id, t.count]), [["supuestos", null], ["investigar", null], ["opciones", 3]], "No cuadra only while the stages disagree");
 
   // His pick leads once he made it; an idea saved, on its way or closed cannot switch.
   const picked = researched({ stops: researched().stops.map((s: Json) => (s.stop === "investigacion" ? { ...s, answer: { verdict: "opcion", option: 3, text: null, notes: [], at: at(9) } } : s)) });

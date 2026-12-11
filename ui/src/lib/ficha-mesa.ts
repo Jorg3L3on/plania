@@ -8,6 +8,8 @@ import { seatName } from "./corriente.js";
 import { approachOf, entendidoCells, followedOption, plain, recommendedOption, stopOf } from "./ficha-paradas.js";
 import { crewOf, stopSeat } from "./ficha-riel.js";
 import { FICHA_MESA_WORDS } from "./ficha-mesa-words.js";
+import { disagreements, supuestosCount } from "./ficha-cuadra.js";
+import { investigarCount } from "./ficha-investigar.js";
 import { words } from "./i18n.js";
 
 const w = () => words(FICHA_MESA_WORDS);
@@ -29,8 +31,10 @@ export type SheetPart = {
   inout?: { goes: string[]; out: string | null };
   frames?: IdeaFrame[];
 };
-export type ToolId = "opciones";
-export type ToolTab = { id: ToolId; label: string; count: number | null };
+/** The tools, in the canvas's order; each later ticket's own (PLA-I102-2..4). */
+export type ToolId = "supuestos" | "investigar" | "opciones" | "nocuadra";
+/** badge: the count is something to look at (amber), not just a size. */
+export type ToolTab = { id: ToolId; label: string; count: number | null; badge?: boolean };
 export type Mesa = {
   quote: { text: string; owner: boolean; from: string; pictures: { id: string; url: string }[]; images: number };
   byline: string;
@@ -118,6 +122,18 @@ export function mesaOf(d: IdeaDetail): Mesa {
     sheet,
     options: chips,
     canPick: researched && chips.length > 1 && isOpenIdea(d) && !d.guardada && d.state !== "valvula",
-    tools: [{ id: "opciones", label: t.tabs.opciones!, count: chips.length || null }],
+    tools: toolsOf(d, chips.length),
   };
+}
+
+/** The tools' tabs: Supuestos, Investigar and Opciones always; No cuadra only while the stages disagree. */
+export function toolsOf(d: IdeaDetail, options: number): ToolTab[] {
+  const t = w().tabs;
+  const off = disagreements(d).length;
+  return [
+    { id: "supuestos", label: t.supuestos!, count: supuestosCount(d) || null },
+    { id: "investigar", label: t.investigar!, count: investigarCount(d) },
+    { id: "opciones", label: t.opciones!, count: options || null },
+    ...(off ? [{ id: "nocuadra" as const, label: t.nocuadra!, count: off, badge: true }] : []),
+  ];
 }

@@ -35,6 +35,8 @@ export type Riel = {
   publicado: RielItem;
   historial: number;
   docs: number;
+  /** PLA-I102-3: the idea's sources (null on an initiative: no «Fuentes» in its foot). */
+  fuentes: number | null;
   order: PageId[];
 };
 
@@ -91,7 +93,7 @@ const who = (by: string | null) => (!by ? "" : by === "owner" ? w().you : seatNa
 type Fmt = (iso: string) => string;
 
 /** The rail of an initiative's ficha. fmt writes a time (HH:MM, or a day and a time when it is not today). */
-export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" | "state" | "stop">, fmt: Fmt): Riel {
+export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" | "state" | "stop" | "sources">, fmt: Fmt): Riel {
   const t = w();
   const b = d.built ?? null;
   // PLA-63: an initiative that never was an idea has no stops; an idea always shows its own (PLA-I102-1).
@@ -166,6 +168,7 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
     // PLA-I94-5: the same rows Historial lists (the idea's trail and the initiative's activity, machines included).
     historial: historyOf(d).length,
     docs: d.stops.filter((s) => s.doc).length,
+    fuentes: b ? null : (d.sources?.length ?? 0),
     order,
   };
 }

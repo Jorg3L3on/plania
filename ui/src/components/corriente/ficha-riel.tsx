@@ -49,6 +49,11 @@ const Doc = () => (
     <path d="M3.5 1.5h5l2.5 2.5v8.5h-7.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
   </svg>
 );
+const Link2 = () => (
+  <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+    <path d="M6 8a2.5 2.5 0 0 0 3.5 0l2-2A2.5 2.5 0 0 0 8 2.5l-.8.8M8 6a2.5 2.5 0 0 0-3.5 0l-2 2A2.5 2.5 0 0 0 6 11.5l.8-.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
 const Grid = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
     <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
@@ -160,6 +165,13 @@ export const Rail = ({ riel, page, go, compact }: { riel: Riel; page: PageId; go
           <span className="fi-foot-name">{w.docs}</span>
           <span className="fi-mono fi-num">{riel.docs}</span>
         </button>
+        {riel.fuentes !== null && (
+          <button type="button" className="fi-foot-b" onClick={() => go("resumen")} title={w.fuentesTip} data-control="ficha-fuentes">
+            <Link2 />
+            <span className="fi-foot-name">{w.fuentes}</span>
+            <span className="fi-mono fi-num">{riel.fuentes}</span>
+          </button>
+        )}
       </div>
     </nav>
   );

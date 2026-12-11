@@ -29,6 +29,11 @@ import { withDb, type Db } from "../db/client.js";
 import { cronometroFor, type Cronometro } from "./cronometro.js";
 // PLA-I94-5: the initiative's and its steps' events as plain lines (Historial of the initiative ficha).
 import { activityOf, type Activity } from "./idea-activity.js";
+// PLA-I102-2..5: the idea's tools, each in its own module.
+import { cuadraOf, type IdeaCuadraRead } from "./idea-cuadra.js";
+import { fuentesOf, type IdeaFuentesRead } from "./idea-fuentes.js";
+import { investigarOf, type IdeaInvestigarRead } from "./idea-investigar.js";
+import { llegandoOf, type IdeaLlegandoRead } from "./idea-llegando.js";
 import { deployCardOf, type DeployCard } from "./deploy-fix.js";
 import { runReportFor, type ReportMarks, type RunReport } from "./run-report.js";
 import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions, results, tasks, type Actor, type Task } from "../db/schema.js";
@@ -190,7 +195,15 @@ export type Built = {
   // PLA-I94-4: when it should be done (a calendar date, YYYY-MM-DD), for the ficha's Publicado page.
   due_on: string | null;
 };
-export type IdeaDetail = Pedido & {
+/** PLA-I102-2..5: the idea's tools on its read (absent on an initiative read on its own). */
+export type IdeaExtras = IdeaCuadraRead & IdeaFuentesRead & IdeaInvestigarRead & IdeaLlegandoRead;
+export async function extrasOf(db: Db, slug: string, t: Task): Promise<IdeaExtras> {
+  if (t.kind !== "idea") return {};
+  const [a, b, c, d] = await Promise.all([cuadraOf(db, slug, t), fuentesOf(db, slug, t), investigarOf(db, slug, t), llegandoOf(db, slug, t)]);
+  return { ...a, ...b, ...c, ...d };
+}
+
+export type IdeaDetail = Pedido & IdeaExtras & {
   summary: string;
   // The owner's words when he asked for it (else the title).
   text: string;
@@ -532,7 +545,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
     })(),
     built: promoted?.kind === "initiative" ? await builtOf(db, slug, promoted, marksOf(stops)) : null,
   };
-  return { ...out, gist: gistOf(out) };
+  return { ...out, gist: gistOf(out), ...(opts.lite ? {} : await extrasOf(db, slug, t)) };
 }
 
 // An initiative no idea points at: empty stops (nothing delivered there) and its built.
