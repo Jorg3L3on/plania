@@ -11,6 +11,7 @@ import { desc, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { pullRequests, type Project, type Task } from "../db/schema.js";
 import { verifyListOf, verifyScopeOf, type ReadFile } from "./build-step.js";
+import { inHeavySlot, type HeavyQueue } from "./heavy.js";
 import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { ENV_FILES, parseEnv } from "../maquinas/env.js";
 
@@ -86,17 +87,19 @@ export const HEAVY_LOAD = 1;
 
 // PLA-200: one heavy lane. A verify list (a whole test suite, a production build) waits while another one runs in this
 // server, so two deliveries finishing together do not starve each other into timeouts.
+// PLA-I99-8: and then a slot of the machine's heavy-work queue, the one a builder run's own npm and pnpm wait in, so a
+// verify list never runs beside a run's build on a machine with one slot.
 let lane: Promise<void> = Promise.resolve();
 let inLane = 0;
 export const verifyLaneBusy = (): boolean => inLane > 0;
-export async function inHeavyLane<T>(fn: () => Promise<T>): Promise<T> {
+export async function inHeavyLane<T>(fn: () => Promise<T>, queue?: HeavyQueue): Promise<T> {
   const before = lane;
   let release!: () => void;
   lane = new Promise<void>((r) => (release = r));
   await before;
   inLane += 1;
   try {
-    return await fn();
+    return await inHeavySlot(fn, queue);
   } finally {
     inLane -= 1;
     release();
@@ -148,6 +151,8 @@ export type VerifyOpts = {
   load?: LoadFn;
   /** PLA-I92-1: whether the workspace folder is still there (tests inject it). */
   exists?: (path: string) => boolean;
+  /** PLA-I99-8: the heavy-work queue (the machine's by default). */
+  queue?: HeavyQueue;
 };
 
 // Runs the list in order and stops at the first failure: the builder fixes one thing at a time.
@@ -172,7 +177,7 @@ export async function runVerifyList(cwd: string, items: VerifyItem[], exec: Exec
       if (!row.ok) break;
     }
     return out;
-  });
+  }, opts.queue);
 }
 const round2 = (n: number) => Math.round(n * 100) / 100;
 

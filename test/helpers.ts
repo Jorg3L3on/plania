@@ -36,6 +36,9 @@ export function useTestEnv(): void {
   process.env.PLANIA_JOBS = "0";
   // PLA-I60-2: admission's free-memory and disk floor reads this machine; tests that check it pass deps.machine.
   process.env.PLANIA_MACHINE_CHECK = "0";
+  // PLA-I99-8: build lanes follow the machine's heavy slots (one on an 8 GB machine); tests do not depend on the
+  // machine they run on. Tests of the slots themselves pass their own env.
+  process.env.PLANIA_HEAVY_SLOTS ??= "4";
   // PLA-I85-1 (fork PLA-I3-20): a write waits for the loop pass its nudge asked for (on the service it does not:
   // loopWaits in src/runner/loop/act.ts), so a test that writes and then reads the queue sees what the pass queued.
   process.env.PLANIA_LOOP_WAIT ??= "1";

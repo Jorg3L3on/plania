@@ -920,6 +920,38 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
     assert.equal((await taskRow(key)).probador.waiting ?? null, null);
   });
 
+  test("PLA-I99-8: a pass waits for a slot of the machine's heavy-work queue, says so, then takes the pictures and frees it", async () => {
+    const key = await delivery("Espera un turno");
+    let give!: () => void;
+    let taken = 0;
+    let freed = 0;
+    const heavyQueue = {
+      acquire: async (onWait?: () => void) => {
+        onWait?.();
+        await new Promise<void>((r) => (give = r));
+        taken++;
+        return () => {
+          freed++;
+        };
+      },
+    };
+    let started = 0;
+    const run = pass(key, {
+      qaBusy: () => false,
+      heavyQueue,
+      encenderEntrega: (async (...a: Parameters<typeof prueba.encenderEntrega>) => (started++, prueba.encenderEntrega(...a))) as never,
+    });
+    await until(async () => (await taskRow(key)).probador?.waiting === "Espera su turno: la máquina está compilando o probando otra cosa.");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(started, 0, "no copy starts before the slot");
+    give();
+    const s = await run;
+    assert.equal(s?.state, "lista");
+    assert.equal(started, 1);
+    assert.deepEqual([taken, freed], [1, 1], "one slot, given back");
+    assert.equal((await taskRow(key)).probador.waiting ?? null, null);
+  });
+
   test("the QA lane counter: a lane counts while its checks run", async () => {
     const turn = await import("../src/captures/machine-turn.js");
     turn.resetMachineTurn();

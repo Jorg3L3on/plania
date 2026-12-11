@@ -77,7 +77,11 @@ Per missing want, one transaction under `writeTx`'s global advisory lock (`WRITE
 1. the ticket is read again, and the want dropped if a write since the read already met it;
 2. **`held-by-ended-run`** releases the hold an ended run left (In progress → Ready, `claim.released` by
    `{agent: "plania", session_id: "loop"}`), as the watchdog's heal did (PLA-167), so the woken run can claim it;
-3. **`po-scoped-code`** hands the ticket to Taller (`task.assigned`), as PLA-211's rule did;
+3. **`po-scoped-code`** hands the ticket to Taller (`task.assigned`), as PLA-211's rule did. A step the PO's run
+   still holds, or left waiting on the owner, is handed over when the run ends instead (PLA-334,
+   `handPoCodeToTaller`): typed code with a scope and Done when, or with changed files in its copy (then with the
+   copy's branch). A product owner's work run cannot edit the app's files, commit, push or open a PR (deny group
+   `producto`);
 4. `enqueueWake` queues the run, trigger `event`, its reason from `reasonOf` (the switches and the one active run per
    slot are checked there);
 5. the `run.wanted` domain event;
@@ -122,6 +126,26 @@ that follows it (it was queued before the claim). A seat whose runs kept ending 
 the queue sees what the loop queued. `loopSettled()` waits for a pending pass; call it in `beforeEach` and `after`
 before deleting rows. A test that deletes a run gives that turn back (the loop wants it again); end a run instead (status
 `ok`) when the test means "it had its turn".
+
+## Heavy work and lanes (PLA-I99-8)
+
+The machine has one heavy-work queue: `heavySlots` slots (one per 3 GB above 4 GB, so one on an 8 GB machine;
+`PLANIA_HEAVY_SLOTS` overrides it), kept as folders under `<worktrees>/.plania-heavy/slots` (`src/runner/heavy.ts`).
+Everything heavy waits there for a slot:
+
+- a builder run's own `npm`, `npx`, `pnpm` and `yarn` test, type-check and build commands (the wrapper on its `PATH`,
+  `src/runner/heavy-shim.mjs`);
+- the verify list inside `finish` and the QA lane's checks (`inHeavyLane`, `src/runner/verify.ts`), after the one
+  in-process lane that keeps two lists from running together;
+- a photo pass, from its copies' start to its last picture (`src/captures/probador.ts`), taken after its wait for QA
+  so the two never hold each other; its card says it waits.
+
+The time a run's own command waits for a slot is noted by the wrapper in `slots/waits/<run id>/` and the run's limit
+timer adds it, like the time inside `finish` (PLA-I99-6): waiting for the machine never ends a run.
+
+Build lanes follow the machine: unless the owner set the project's caps by hand in Motores, a project runs
+`min(velocidad.carriles, heavySlots)` work runs at once (`lanesOf`, `src/runner/admission.ts`), so a one-slot machine
+builds one step at a time instead of two steps each waiting for the other's build.
 
 ## After a resume (PLA-I92-5)
 

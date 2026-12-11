@@ -20,6 +20,7 @@ import type { Muestra } from "./muestra.js";
 import { caseViews, emptyCases } from "./vacios.js";
 import { measuredWaits, REVISION_EVENT } from "./waits.js";
 import { qaChecking } from "./machine-turn.js";
+import { heavyQueue, type HeavyQueue } from "../runner/heavy.js";
 import { apagar, apagarEntrega, cargarDatos, copyCommandEnv, datosDe, encender, encenderEntrega, entregaEnv, entregaRead, hashDatos, pruebaEnv, pruebaInfo, pruebaOf, pruebaRead, BRANCH } from "./prueba.js";
 import { runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec, type ViewPage } from "./run.js";
 import { ENV_FILES, type MaquinasSettings } from "../maquinas/env.js";
@@ -59,6 +60,8 @@ export const PROBADOR_WORDS = defineWords({
     waitLane: "Espera a que terminen las fotos de otra entrega.",
     // PLA-308
     waitQa: "Espera a que QA termine sus pruebas en este proyecto.",
+    // PLA-I99-8
+    waitSlot: "Espera su turno: la máquina está compilando o probando otra cosa.",
     closingLive: "Cierra la copia en vivo de otra entrega que quedó abierta.",
     wrongPage: (why: string) => `${why}. Hay que corregir la muestra o la pantalla y volver a tomar las fotos.`,
     // PLA-I92-3
@@ -91,6 +94,7 @@ export const PROBADOR_WORDS = defineWords({
     missing: (why: string) => `Pictures missing: ${why}`,
     waitLane: "Waits for another delivery's pictures to finish.",
     waitQa: "Waits for QA to finish its tests on this project.",
+    waitSlot: "Waits its turn: the machine is building or testing something else.",
     closingLive: "Closing another delivery's live copy that was left open.",
     wrongPage: (why: string) => `${why}. The preview or the screen needs fixing and the pictures taking again.`,
     notFound: (why: string) => `A view came out as the not-found page: ${why}. The view's path in the preview needs fixing`,
@@ -148,6 +152,7 @@ export type ProbadorDeps = {
   retryNavMs?: number; // PLA-I82-2: a retake's wait per page
   exec?: Exec; // PLA-I92-3: a view's path_command
   qaWaitMs?: number; // PLA-308: the longest a pass waits for QA's checks on the project
+  heavyQueue?: HeavyQueue; // PLA-I99-8: the machine's heavy-work queue by default
   qaBusy?: (slug: string) => boolean; // PLA-308: tests
 };
 
@@ -280,6 +285,25 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
     while (qaBusy(slug) && Date.now() < until) await sleep(deps.pollMs ?? POLL_MS);
     await setState(db, t, { ...tomando, waiting: null });
   }
+  // PLA-I99-8: the copies' installs and builds and the browser are heavy work: the pass takes a slot of the machine's
+  // heavy-work queue (the one a builder run's own build waits in), after its wait for QA so the two never hold each
+  // other. While it waits the card says so.
+  const tomando = { state: "tomando" as const, attempts, error: null, commit: t.probador?.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null };
+  let waited = false;
+  const release = await (deps.heavyQueue ?? heavyQueue()).acquire(() => {
+    waited = true;
+    void setState(db, t, { ...tomando, waiting: say(PROBADOR_WORDS).waitSlot }).catch(() => null);
+  });
+  try {
+    if (waited) await setState(db, t, { ...tomando, waiting: null });
+    const muestra = t.muestra;
+    return await photograph(db, slug, p, { ...t, muestra }, settings, branch, attempts, deps);
+  } finally {
+    release();
+  }
+}
+
+async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra: NonNullable<Task["muestra"]> }, settings: NonNullable<Project["settings"]["capture"]>, branch: string, attempts: number, deps: ProbadorDeps): Promise<ProbadorState | null> {
   // PLA-110 (guided test PLA-86, F-40): passes took 10–20 minutes and the log could not say where. Each phase's
   // seconds go to the server log at the end, so a slow pass shows its own breakdown.
   const clock = Date.now();
