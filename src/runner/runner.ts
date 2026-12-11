@@ -185,6 +185,8 @@ export type RunnerDeps = {
   // Runs the free `claude -p /usage` and returns its result text, or null.
   probeUsage?: () => Promise<string | null>;
   reportTokens?: (db: Db, input: ReportTokensInput, ctx: Ctx) => Promise<unknown>;
+  // PLA-I96-4: the clock the resume decision reads (tests move it); the real time when unset.
+  now?: () => Date;
   env?: NodeJS.ProcessEnv;
   logDir?: string;
   tmpDir?: string;
@@ -1348,11 +1350,14 @@ export async function pinnedDecisionsBlock(db: Db, projectId: string): Promise<s
 // that grew past PLANIA_RESUME_MAX_CONTEXT tokens carries its dead ends; a fresh one reads the ticket and git instead.
 // PLANIA_RETRY_FRESH: "1" (default) fresh in those cases, "0" always resume, "ab" fresh for every other such run, so
 // agent_runs.resumed splits them evenly and the scoreboard can compare both.
-export async function freshReason(db: Db, run: AgentRun, env: NodeJS.ProcessEnv): Promise<string | null> {
+// PLA-I96-4: and a session whose last call is older than PLANIA_RESUME_COLD_MINUTES (default 55) has lost its prompt
+// cache (it lasts one hour): resumed, it rewrites its whole context (a median 67k tokens), dearer than a clean start.
+export const COLD_MINUTES = 55;
+export async function freshReason(db: Db, run: AgentRun, env: NodeJS.ProcessEnv, now: Date = new Date()): Promise<string | null> {
   const mode = env.PLANIA_RETRY_FRESH ?? "1";
   if (mode === "0") return null;
   const [prior] = await db
-    .select({ status: agentRuns.status, context: agentRuns.contextTokens })
+    .select({ status: agentRuns.status, context: agentRuns.contextTokens, endedAt: agentRuns.endedAt })
     .from(agentRuns)
     .where(and(eq(agentRuns.agentId, run.agentId), eq(agentRuns.projectId, run.projectId), eq(agentRuns.workKey, run.workKey), inArray(agentRuns.status, ["ok", "fail", "stopped"])))
     .orderBy(desc(sql`coalesce(${agentRuns.endedAt}, ${agentRuns.queuedAt})`))
@@ -1361,6 +1366,10 @@ export async function freshReason(db: Db, run: AgentRun, env: NodeJS.ProcessEnv)
   let why: string | null = null;
   if (prior?.status === "fail") why = "the last run on it failed";
   else if (prior?.context != null && prior.context > max) why = "the earlier session grew too long";
+  else if (prior?.endedAt) {
+    const cold = Number(env.PLANIA_RESUME_COLD_MINUTES) > 0 ? Number(env.PLANIA_RESUME_COLD_MINUTES) : COLD_MINUTES;
+    if (now.getTime() - prior.endedAt.getTime() > cold * 60_000) why = "the earlier session went cold";
+  }
   if (!why && run.taskKey) {
     const returned = await db.execute<{ returned: boolean }>(sql`
       select l.returned from qa_lanes l where l.project_id = ${run.projectId} and l.task_key = ${run.taskKey} order by l.created_at desc limit 1`);
@@ -1678,7 +1687,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
-  const handoff = resumable ? await freshReason(db, run, env).catch(() => null) : null;
+  const handoff = resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null;
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
   const resume = handoff || sealedKind ? null : resumable;
 
