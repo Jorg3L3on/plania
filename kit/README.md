@@ -27,6 +27,7 @@ kit/
     <slug>/
       SKILL.md               the skill: frontmatter, then the body
       <other>.md             detail the body points to, read only when needed
+  endings.md                 PLA-I95-5: the stops a builder must not make, at the end of its system prompt (under 120 words)
   functions/
     functions.json           the four functions (PLA-I86-1, docs/functions.md): role each runs as, roles it replaces,
                              skills, and the Plania tools its run is offered

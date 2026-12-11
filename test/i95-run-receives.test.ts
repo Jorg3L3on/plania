@@ -78,3 +78,21 @@ test("PLA-I95-4: the stale lines: the lease, the retry note, the handoff branch 
   assert.doesNotMatch(proto, /About half the run\./);
   assert.match(proto, /About half your turns \(your prompt says how many the run has\)/);
 });
+
+test("PLA-I95-5: the endings block stays under 120 words and names the wrong and the right places to stop", async () => {
+  const { endingsBlock } = await import("../src/runner/runner.js");
+  const text = endingsBlock({})!;
+  assert.ok(text.split(/\s+/).length < 120, `${text.split(/\s+/).length} words`);
+  for (const line of ["finish was not called", "finish was refused", "not committed and pushed", "offer to continue", "diagnose it", "In review", "ask", "deny rule is deliberate"]) assert.ok(text.includes(line), line);
+  // A moved kit without the file reads the checkout's own.
+  assert.equal(endingsBlock({ PLANIA_KIT_DIR: "/nowhere" }), text);
+});
+
+test("PLA-I95-5: a builder run that succeeded without finish, ask, handoff or deliver_stage counts as a wrong stop", async () => {
+  const { endingOf } = await import("../src/runner/run-tools.js");
+  const result = (subtype: string) => JSON.stringify({ type: "result", subtype, is_error: subtype !== "success" });
+  const call = (name: string) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name }] } });
+  assert.deepEqual(endingOf([call("Bash"), result("success")].join("\n")), { success: true, ended: false });
+  assert.deepEqual(endingOf([call("mcp__plania__finish"), result("success")].join("\n")), { success: true, ended: true });
+  assert.deepEqual(endingOf([call("mcp__plania__ask"), result("error_max_turns")].join("\n")), { success: false, ended: true });
+});

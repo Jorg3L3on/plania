@@ -56,7 +56,7 @@ import { runConnections, runModes, sealConnections } from "./conexiones-store.js
 import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
 import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { appEnvOf } from "../maquinas/machines.js";
-import { kitLines, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
+import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
 import { rolePrompt } from "./prompts.js";
 import { runActor } from "./run-actor.js";
 import { mannerBlock, mannerVersion, resolvedKit } from "./skills.js";
@@ -1400,6 +1400,15 @@ export type ClaudeArgsInput = {
   tools?: readonly string[] | null;
 };
 
+/** PLA-I95-5: kit/endings.md, the stops a builder must not make. A kit folder without it (a moved kit) reads the
+ *  checkout's own. */
+export function endingsBlock(env: NodeJS.ProcessEnv = process.env): string | null {
+  for (const file of [path.join(kitRoot(env), "endings.md"), path.resolve(import.meta.dirname, "../../kit/endings.md")]) {
+    if (existsSync(file)) return readFileSync(file, "utf8").replace(/\r\n/g, "\n").trim() || null;
+  }
+  return null;
+}
+
 /**
  * PLA-I95-4: the run's limits, one factual line at the end of every lane's prompt: the turn cap the runner passes as
  * --max-turns, the minutes after which it stops the run, and when it started (the server's clock). No countdown: a
@@ -1721,7 +1730,10 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // PLA-I95-1: the whole protocol, which the server's instructions only point to (Claude Code cuts those at 4,096
     // characters). A trial or a sketch reaches no Plania server, so it gets none.
     const protocol = trial || sketch ? null : `# Plania protocol\n\n${protocolText()}`;
-    const parts = [doc.markdown.trimEnd(), context, manner, protocol].filter((x): x is string => !!x);
+    // PLA-I95-5: a builder's system prompt ends with the stops it must not make (kit/endings.md), there from its
+    // first request. Not for a question, a QA review, a trial or a sketch, which deliver nothing.
+    const endings = role === "taller" && !consulta && !qa && !trial && !sketch ? endingsBlock(env) : null;
+    const parts = [doc.markdown.trimEnd(), context, manner, protocol, endings].filter((x): x is string => !!x);
     writeFileSync(systemPromptPath, parts.length > 1 ? `${parts.join("\n\n")}\n` : doc.markdown, { mode: 0o600 });
   }
   const settingsPath = path.join(tmp, "settings.json");

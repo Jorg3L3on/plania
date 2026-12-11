@@ -374,6 +374,9 @@ test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed 
   // PLA-I95-1: the whole protocol, through its last step, after the project's context.
   assert.ok(text.indexOf("# Plania protocol\n\nPlania protocol ") > text.indexOf("## Commands"));
   assert.match(text, /14\. Leave the initiative current[\s\S]*409 means the state moved/);
+  // PLA-I95-5: the builder's system prompt ends with the stops it must not make, after the protocol.
+  assert.ok(text.indexOf("# Where a run must not stop") > text.indexOf("409 means the state moved"));
+  assert.match(text, /- The PR is open but finish was not called\.[\s\S]*do not work around it\.\n$/);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
 
@@ -405,6 +408,8 @@ test("PLA-147: the project's pinned live decisions ride with the role prompt; re
   const f = fakes();
   await wake("research", f.deps, "KIT-P");
   assert.match(f.spawned[0]!.rolePrompt!, /# Pinned decisions\n[\s\S]*Everything runs locally/);
+  // PLA-I95-5: the endings block is the builder's only.
+  assert.doesNotMatch(f.spawned[0]!.rolePrompt!, /Where a run must not stop/);
   // PLA-I95-4: Research's lane is told its limits too.
   assert.match(f.spawned[0]!.prompt, /Your limits: at most \d+ turns and 45 minutes/);
   f.spawned[0]!.child.exit(0);

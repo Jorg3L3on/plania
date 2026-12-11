@@ -380,7 +380,7 @@ test("I86-1 check 3: the QA lane ends with no verdict for a run the judge rule r
 
 // ---- Check 2: what a run is offered
 
-type Spawned = { args: string[]; child: FakeChild };
+type Spawned = { args: string[]; child: FakeChild; systemPrompt?: string | null };
 class FakeChild extends EventEmitter {
   pid: number;
   stdout = new PassThrough();
@@ -415,7 +415,8 @@ function runnerDeps() {
     spawn: (_command: string, args: string[]) => {
       n += 1;
       const child = new FakeChild(n);
-      spawned.push({ args, child });
+      const sys = args.includes("--append-system-prompt-file") ? args[args.indexOf("--append-system-prompt-file") + 1]! : null;
+      spawned.push({ args, child, systemPrompt: sys && existsSync(sys) ? readFileSync(sys, "utf8") : null });
       setImmediate(() => child.finish());
       return child;
     },
@@ -447,6 +448,10 @@ test("I86-1 check 2: each function's run is offered exactly its allow-list; ever
     // Its prompt and skills come from the kit's function, not the role it runs as.
     const promptFile = args.includes("--append-system-prompt-file") ? args[args.indexOf("--append-system-prompt-file") + 1]! : null;
     assert.ok(!promptFile || !existsSync(promptFile) || readFileSync(promptFile, "utf8").includes(`# Function: ${def.title}`));
+    // PLA-I95-5: the worker's system prompt ends with the stops it must not make; the others, which run as other
+    // roles, do not get them.
+    const sys = spawned[0]!.systemPrompt ?? "";
+    assert.equal(sys.trimEnd().endsWith("A deny rule is deliberate: report it, do not work around it."), fn === "worker", `${fn}: endings block`);
     const run = (await raw.query(`select * from agent_runs where project_id = $1 order by queued_at desc limit 1`, [pid])).rows[0];
     assert.equal(run.function, fn);
     assert.equal(run.prompt_version, fns.functionPrompt(fn)!.version);

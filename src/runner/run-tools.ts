@@ -72,3 +72,41 @@ export function toolsByRole(dir: string, since: Date, lists: Record<RunnerRole, 
 
 /** Tools the CLI adds on its own (a --json-schema's answer, a subagent's return), never named in --tools. */
 const CLI_OWN = new Set(["StructuredOutput", "SubagentHandback"]);
+
+// PLA-I95-5: how a builder run ended. A successful run (its result event says success) that called none of finish,
+// ask, handoff or deliver_stage stopped in one of the wrong places kit/endings.md names.
+const ENDING_TOOLS = ["finish", "ask", "handoff", "deliver_stage"].map((t) => `mcp__plania__${t}`);
+
+/** For one run log: whether it ended with a success result, and whether it called an ending tool. */
+export function endingOf(text: string): { success: boolean; ended: boolean } {
+  let success = false;
+  let ended = false;
+  for (const line of text.split("\n")) {
+    if (line.includes('"type":"result"')) {
+      try {
+        const e = JSON.parse(line) as { type?: string; subtype?: string; is_error?: boolean };
+        if (e.type === "result") success = e.subtype === "success" && !e.is_error;
+      } catch {
+        /* a cut line */
+      }
+    }
+    if (!ended && ENDING_TOOLS.some((t) => line.includes(`"name":"${t}"`))) ended = true;
+  }
+  return { success, ended };
+}
+
+/** Builder runs (taller and worker seats) newer than `since`: successful ones, and those that ended with no ending tool. */
+export function builderEndings(dir: string, since: Date): { successful: number; noEnding: number; share: number } {
+  let successful = 0;
+  let noEnding = 0;
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith(".jsonl") || roleOfLog(file) !== "taller") continue;
+    const full = path.join(dir, file);
+    if (statSync(full).mtime < since) continue;
+    const e = endingOf(readFileSync(full, "utf8"));
+    if (!e.success) continue;
+    successful += 1;
+    if (!e.ended) noEnding += 1;
+  }
+  return { successful, noEnding, share: successful ? noEnding / successful : 0 };
+}
