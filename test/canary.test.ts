@@ -352,7 +352,8 @@ describe("PLA-I74-3: scenario rows", () => {
       await w.until("the first Taller run over, its step back in Ready", async () => !first && (await liveRuns(w)) === 0 && (await w.task(w.stepKey!))?.status === "Ready", 8);
       const card = async () => (await w.one(`select id, question from questions where project_id = $1 and answered_at is null and question like '%devolvió sin terminar%'`, [w.pid])) as { id: string; question: string } | null;
       await w.until("the owner's card quoting what Taller said", async () => !!(await card()), 8);
-      assert.ok((await card())!.question.includes(said), (await card())!.question);
+      // The card closes the quote with its own full stop (PLA-I99-7).
+      assert.ok((await card())!.question.includes(said.replace(/\.+$/, "")), (await card())!.question);
       assert.equal(await runsOn(w, w.stepKey!), 1, "Taller is not woken again on a step it handed back");
       const heal = (await w.one(`select payload from events where project_id = $1 and type = 'turn.healed' order by id limit 1`, [w.pid]))!.payload;
       assert.deepEqual([heal.reason, heal.heal, heal.woke], ["handed_back", "none", false]);
