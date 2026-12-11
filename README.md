@@ -908,6 +908,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `OPEN_PR_REFUSED` | 409 | open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base) |
 | `PEDIDO_SIN_ORDEN` | 409 | an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab |
 | `PING_PONG` | 409 | this owner pair already assigned the other way (detail: from, to). The owner stays |
+| `PRODUCT_OWNER_TEMPLATE_BROKEN` | 409 | create_company_project: the product owner's template on this server has no Playbook section or is empty (detail: reason missing_playbook or empty); reinstall or fix the kit, nothing was created |
 | `PROPOSAL_DECIDED` | 409 | the seat proposal was already accepted or declined |
 | `PUESTO_IN_USE` | 409 | a seat still has that role on some team; retire it first (detail: seats) |
 | `QUESTION_ALREADY_ANSWERED` | 409 | ask: the owner already answered this question on this ticket; apply the answer (detail: question_id, question, answer, answered_at) |
