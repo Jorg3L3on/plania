@@ -44,7 +44,7 @@ export const PROBADOR_WORDS = defineWords({
     noShoot: (why: string) => `No se pudo fotografiar la entrega: ${why}`,
     noView: "ninguna vista salió",
     // PLA-I101-2
-    allSame: (views: string) => `todas las vistas salieron iguales que antes (${views}): la muestra no llega al cambio. Haz en la muestra lo que haría una persona para verlo (¿un botón sigue desactivado? ¿falta llenar algo o pulsar otro antes?)`,
+    allSame: (views: string[]) => `todas las vistas salieron iguales que antes (${views.map((v) => `«${v}»`).join(", ")}): la muestra no llega al cambio. Haz en la muestra lo que haría una persona para verlo (¿un botón sigue desactivado? ¿falta llenar algo o pulsar otro antes?)`,
     noPicture: (why: string) => `No salió ninguna foto de la entrega: ${why}`,
     someMissing: (n: number, of: number, why: string | undefined) => `${n} de ${of} fotos no salieron (${why})`,
     returned: (error: string) => `Plania no pudo fotografiar la entrega para El Probador: ${error}. Revisa la muestra (rutas, sesión, acciones) o que la app arranque, y vuelve a entregar.`,
@@ -77,7 +77,7 @@ export const PROBADOR_WORDS = defineWords({
     noBefore: "No before: the test copy did not start",
     noShoot: (why: string) => `Could not photograph the delivery: ${why}`,
     noView: "no view came out",
-    allSame: (views: string) => `every view came out the same as before (${views}): the preview does not reach the change. Do in the preview what a person would do to see it (is a button still disabled? is something to fill or press first missing?)`,
+    allSame: (views: string[]) => `every view came out the same as before (${views.map((v) => `«${v}»`).join(", ")}): the preview does not reach the change. Do in the preview what a person would do to see it (is a button still disabled? is something to fill or press first missing?)`,
     noPicture: (why: string) => `No picture of the delivery came out: ${why}`,
     someMissing: (n: number, of: number, why: string | undefined) => `${n} of ${of} pictures did not come out (${why})`,
     returned: (error: string) => `Plania could not photograph the delivery for El Probador: ${error}. Check the preview (paths, session, actions) or that the app starts, and deliver again.`,
@@ -459,7 +459,7 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
     const r = await probadorRead(db, slug, t.key);
     if (r && r.vistas.length > 0 && r.vistas.every((v) => v.kind === "igual")) {
       const blanks = (t.probador?.blanks ?? 0) + 1;
-      const why = say(PROBADOR_WORDS).allSame(r.vistas.map((v) => `«${v.label}»`).join(", "));
+      const why = say(PROBADOR_WORDS).allSame(r.vistas.map((v) => v.label));
       const forHead = deps.forHead ?? t.probador?.for_head ?? null;
       await passEvent(db, t, "probador.pass", { ok: false, blank: blanks, error: why.slice(0, 300), phases: lap });
       if (blanks === 1 && deps.returnToTaller !== false) {

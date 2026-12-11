@@ -65,7 +65,7 @@ const DELETE_CODE = [
   /\.destroy\s*\(\s*\{\s*(where|truncate)\b/,
   /\.truncate\s*\(/,
   /\b(delete\s+from|truncate\s+table|drop\s+(table|column|schema|database))\b/i,
-  /\bupdate\s+["`]?\w+["`]?\s+set\s+["`]?\w+["`]?\s*=/i,
+  /\bupdate\s+["\x60]?\w+["\x60]?\s+set\s+["\x60]?\w+["\x60]?\s*=/i,
 ];
 // Tests and fixtures delete rows to clean up; they change no one's data.
 const TEST_FILE = /(^|\/)(test|tests|__tests__|e2e|fixtures?|spec)\/|\.(test|spec)\.[a-z]+$/i;

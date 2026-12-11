@@ -318,7 +318,9 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   const needsTask = !d.plan?.steps?.length;
   const tq = useQuery({ queryKey: ["task", p.slug, k], queryFn: () => api.task(p.slug, k), enabled: needsTask, refetchInterval: 15_000 });
   const t = tq.data as TaskDetail | undefined;
-  const v = pasoOf(d, riel, k, t ? t.checks : null, props.fmt);
+  // PLA-I101-5: the sample's ways to try it, when the plan gives none (the same read the photos use).
+  const pr = useProbadorRead(p.slug, k);
+  const v = pasoOf(d, riel, k, t ? t.checks : null, props.fmt, pr.data?.muestra?.pasos ?? null);
   if (!v) return null;
   // PLA-301: the initiative was never started: no agent takes this step until the owner does, and he starts it here.
   const onBoard = (p.tablero?.initiatives ?? []).flatMap((i) => i.tickets).find((x) => x.key === v.key);
@@ -349,16 +351,18 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
             ) : (
               <ul className="fs-checks">
                 {v.listo.map((c, j) => (
-                  <li key={j} className={`fs-check${c.done ? " done" : ""}`}>
+                  <li key={j} className={`fs-check${c.done ? " done" : ""}${c.waived !== undefined ? " waived" : ""}`} data-waived={c.waived !== undefined ? "" : undefined}>
                     <i className="fs-tick" aria-hidden />
                     {c.text}
+                    {/* PLA-I101-5: let go without proof; never the green of a done check. */}
+                    {c.waived !== undefined && <span className="fs-waived">{c.waived ? w.waivedWhy(c.waived) : w.waived}</span>}
                   </li>
                 ))}
               </ul>
             )}
           </Card>
           <Card className="fs-probar" title={w.probar}>
-            <p className={v.probar ? "fs-text" : "fs-muted"}>{v.probar ?? w.noProbar}</p>
+            <p className={v.probar ? "fs-text fs-pre" : "fs-muted"}>{v.probar ?? w.noProbar}</p>
           </Card>
           <Tiempo v={v} />
         </div>

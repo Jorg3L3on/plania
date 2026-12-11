@@ -18,6 +18,7 @@ import { useProbadorRead, useQaRead } from "./reads";
 import { useQuery } from "@tanstack/react-query";
 import { words } from "@/lib/i18n";
 import { ENTREGA_WORDS } from "@/lib/entrega-words";
+import { paradaOf, PARADA_WORDS } from "@/lib/parada";
 
 const W = probadorWords();
 
@@ -145,6 +146,9 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   // PLA-79: a held delivery (missing photos, a red check…) looked acceptable: a white «Aceptar» that did nothing. The
   // hold now leads like a blind sample: «Pedir ajuste» first, the reason said as a reason.
   const held = !!d.hold;
+  // PLA-I101-5
+  const parada = paradaOf(d);
+  const pw = words(PARADA_WORDS);
   const [key, setKey] = useState<string | null>(null);
   const v = r?.vistas.find((x) => x.key === key) ?? r?.vistas.find((x) => x.key === (r ? firstVista(r) : null)) ?? r?.vistas[0];
   const [side, setSide] = useState<Side | null>(null);
@@ -527,6 +531,25 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             <p className="cor-state ok">{w.decided}</p>
           ) : (
             <>
+              {/* PLA-I101-5: first, how long it has waited and why it stopped, in plain words; the files behind a click. */}
+              {parada && (
+                <div className="cor-parada" data-parada>
+                  <p className="cor-parada-line">{parada.line}</p>
+                  {parada.selfClearing && <p className="cor-cap" data-parada-sola>{pw.selfClearing}</p>}
+                  {parada.files.length > 0 && (
+                    <details className="cor-parada-files">
+                      <summary data-control="parada-archivos">{pw.files(parada.files.length)}</summary>
+                      <ul>
+                        {parada.files.map((f) => (
+                          <li key={f}>
+                            <code>{f}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              )}
               <p className="cor-text">{siAceptas(null, null)[0]} {w.changesHint}</p>
               {/* PLA-70: every view came back the same, so the card shows nothing of the change (MIA-I9-1 showed the
                   list for «Ficha de una clienta»). Say so, and make asking for another sample the main move. */}
@@ -552,7 +575,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
                   </Btn>
                 )}
               </div>
-              {d.hold && (
+              {d.hold && d.hold !== parada?.reason && (
                 <span className="cor-hold" data-hold>
                   {w.held(`${d.hold.charAt(0).toLowerCase()}${d.hold.slice(1)}`)}
                 </span>

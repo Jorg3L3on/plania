@@ -176,7 +176,8 @@ export function timelineOf(d: In, now: number): Timeline {
           break;
         }
         default:
-          // detenido: nobody's turn; the ribbon shows it hatched, the lanes leave it empty.
+          // detenido: nobody's turn; turno (PLA-I101-5): in line behind a sibling step. The ribbon shows both hatched,
+          // the lanes leave them empty.
           break;
       }
     });

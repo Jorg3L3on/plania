@@ -32,7 +32,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
     ok: "Se ve bien",
     changes: "Quiero cambios",
     // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
-    sinFoto: (titles: string) => ` Sin foto del cambio (míralos en la copia de prueba): ${titles}.`,
+    sinFoto: (titles: string[]) => ` Sin foto del cambio (míralos en la copia de prueba): ${titles.map((t) => `«${t}»`).join(", ")}.`,
     sinComprobar: (items: string) => ` Puntos que el equipo dejó sin comprobar: ${items}.`,
     item: (title: string, text: string, reason: string) => `«${title}»: «${text}»${reason ? ` (${reason})` : ""}`,
   },
@@ -41,7 +41,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
       `«${title}» is complete in the test copy: ${n === 1 ? "its step went in" : `its ${n} steps went in`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module before publishing it.`,
     ok: "Looks good",
     changes: "I want changes",
-    sinFoto: (titles: string) => ` No photo of the change (look at them in the test copy): ${titles}.`,
+    sinFoto: (titles: string[]) => ` No photo of the change (look at them in the test copy): ${titles.map((t) => `«${t}»`).join(", ")}.`,
     sinComprobar: (items: string) => ` Points the team left unchecked: ${items}.`,
     item: (title: string, text: string, reason: string) => `«${title}»: «${text}»${reason ? ` (${reason})` : ""}`,
   },
@@ -129,8 +129,8 @@ export async function withdrawStaleModuleReviews(db: Db): Promise<string[]> {
 /** PLA-I101-2: the steps the owner should look at himself, named after the question. */
 function unseen(steps: Step[]): string {
   const w = say(MODULE_REVIEW_WORDS);
-  const blind = steps.filter((s) => s.sinFoto).map((s) => `«${s.title}»`);
-  return blind.length ? w.sinFoto(blind.join(", ")) : "";
+  const blind = steps.filter((s) => s.sinFoto).map((s) => s.title);
+  return blind.length ? w.sinFoto(blind) : "";
 }
 
 /** PLA-I101-3: the checks an agent waived on its own (they no longer hold a step under por_modulo), with their reasons. */

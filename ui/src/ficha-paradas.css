@@ -157,6 +157,7 @@
 .fp-t.verifica { background: #3a3a4c; }
 .fp-t.dueno { background: var(--cor-amber); }
 .fp-t.detenido { background: rgba(255, 255, 255, 0.1); }
+.fp-t.turno { background: rgba(167, 139, 250, 0.35); }
 .fp-where { display: flex; align-items: center; gap: 16px; padding: 12px 16px; flex: none; }
 .fp-where-h { flex: none; }
 .fp-where-l { flex: none; max-width: 45%; font-size: 12px; color: var(--cor-body); }
