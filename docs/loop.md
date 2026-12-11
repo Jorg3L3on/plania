@@ -350,3 +350,21 @@ MEASURE_WAKES=1 node --import tsx scripts/measure-writes.ts --label main        
 `MEASURE_SETTLE=1` starts each write on an idle server and `MEASURE_GAP=<ms>` idles longer first; `MEASURE_WAIT=1` makes
 each write await its pass, as tests do. Numbers move a lot with what else the Mac runs: interleave the two sides and
 take several rounds.
+
+## The close of an initiative (PLA-I99-3)
+
+The close is not a want: it starts no agent run (PLA-I99-4 adds the one QA run it queues), so the loop does not model
+it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per delivery of an initiative's last step:
+
+- **Due** when every step of an open initiative (On hold excluded, Won't do steps ignored) is In review or landed, at
+  least one is not published yet, the project has close work (a verify entry marked `close`, or a photo set), and no
+  close ended (`close.passed`, `close.failed`, `close.error`) after the last time any step moved into In review.
+- **Where**: a working copy of the initiative's integration branch, else of the branch of the step delivered last.
+- **What**: the `close` entries in the heavy lane, then every page of the photo set on a `_cierre` copy of the app's
+  database; one result on the initiative.
+- **Failing entry**: the step whose commits touched the files the failing lines name (a tie or none: the step delivered
+  last) goes back to Ready with the output, and nobody is asked. Its next delivery makes the close due again.
+- **Machine failure**: `close.retry` (hidden from the history), tried again 2, 10 and 30 minutes later
+  (`LANE_RETRY_MS`), then `close.error` on the initiative. No card, nothing on a step.
+- **The owner**: the module review (`src/api/module-review.ts`) asks only once `closeCleared` says the close passed
+  after the last delivery, or that the project has no close.

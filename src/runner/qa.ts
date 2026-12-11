@@ -355,7 +355,7 @@ export function parseCounts(out: string): { pass: number | null; fail: number | 
 // PLA-I76-4: QA notes reach the ticket, the screen and every agent that reads it: scrubbed before they are kept.
 // PLA-I87-23: values passed into the step's env are scrubbed too. PLA-I87-24: the first real error lines are kept when
 // the last lines are only a wrapper script's stack.
-const tailOf = (out: string, lines = 15, known: string[] = []) =>
+export const tailOf = (out: string, lines = 15, known: string[] = []) =>
   cut(
     keepErrorLines(
       scrubText(out.replace(ANSI, ""), [...known, ...knownSecrets(process.env)])

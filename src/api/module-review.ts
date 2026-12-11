@@ -7,6 +7,7 @@
 //   (the release reel's pictures, carried on Te toca's card), whether the steps went in on their photos or the owner
 //   already accepted some of them. One per initiative (event modulo.revision). It is asked in the PO's name, so the
 //   owner's answer («Quiero cambios», or his own words) wakes the PO on the initiative.
+// PLA-I99-3: and only once the initiative's close passed (closeCleared), when the project has a close at all.
 // PLA-I88-19: the question says «antes de publicarlo», so it is only true while a step is still unpublished (Merged).
 //   It is not asked when every step is already Released or Done, and an open one is withdrawn (closed as answered by
 //   the system) once its initiative closes or every step is published: five such cards on closed, live initiatives
@@ -22,6 +23,7 @@ import { SYSTEM_ACTOR, recordEvent, writeTx, type Ctx } from "../mcp/tx.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
 import { agentWaivers } from "./auto-accept.js";
+import { closeCleared } from "../runner/close-gate.js";
 
 export const MODULE_REVIEW = "modulo.revision";
 
@@ -66,7 +68,8 @@ async function due(db: Db, p: Project): Promise<{ id: string; key: string; title
     // PLA-I88-19: nothing left to publish, so nothing to review before publishing.
     if (!steps.some((s) => s.status === ST.merged)) continue;
     const [seen] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, i.id), eq(events.type, MODULE_REVIEW))).limit(1);
-    if (!seen) out.push({ ...i, steps });
+    // PLA-I99-3: the owner is asked only after the initiative's close passed on its branch (src/runner/close.ts).
+    if (!seen && (await closeCleared(db, p, i.id))) out.push({ ...i, steps });
   }
   return out;
 }
