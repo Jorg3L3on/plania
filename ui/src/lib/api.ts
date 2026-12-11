@@ -484,6 +484,15 @@ export const api = {
   // AUDIT-8: his pick on one of the PO's decisions (numbers as the screen shows them, from 1).
   ideaDecision: (slug: string, key: string, input: IdeaDecisionInput) =>
     request<{ key: string; stage: string | null; changed: boolean; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/decision`, input),
+  // PLA-I102-4: a question to Research about the idea; its answer comes back on the idea's read (consultas).
+  ideaInvestigar: (slug: string, key: string, question: string) =>
+    request<{ key: string; consulta: string; wake: "queued" | "busy" | "off" }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/investigar`, { question }),
+  // PLA-I102-2: he settles an assumption the stages answer differently («No cuadra»).
+  ideaCuadra: (slug: string, key: string, input: { id: string; answer: string }) =>
+    request<{ key: string; id: string; answer: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/cuadra`, input),
+  // PLA-I102-3: he adds a source to the idea («+ Agregar una fuente»).
+  ideaFuente: (slug: string, key: string, input: { line: string; url?: string }) =>
+    request<{ key: string; line: string; url: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/fuente`, input),
   pedirArreglo: (slug: string, key: string) => request<{ key: string; existing: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/initiatives/${encodeURIComponent(key)}/arreglo`),
   // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
   ideaMarcos: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/marcos`),
@@ -565,7 +574,7 @@ export type IdeaDecisionInput = { decision: number; option: number; question?: s
 // PLA-I82-12: the server sends the whole step (src/mcp/stage-docs.ts PlanStep); files says whether it migrates.
 export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean };
 export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
-export type IdeaDetail = OrgPedido & {
+export type IdeaDetail = OrgPedido & IdeaTools & {
   // PLA-I92-6: whether the machine is slow (and cached_at: this is the last good ficha, the new read is late).
   load?: MachineLoadView;
   summary: string;
@@ -599,6 +608,35 @@ export type IdeaDetail = OrgPedido & {
   understood_text?: string | null;
   gist?: Partial<Record<PedidoStop, string | null>>;
   built?: IdeaBuilt | null;
+};
+// PLA-I102-2..5 (PLA-IDEA46): the idea's tools on its read (src/api/idea-*.ts); an older server sends none.
+// PLA-I102-2: an assumption of the idea and the answer each stage relies on; owner: his pick in «No cuadra».
+export type IdeaAssumption = {
+  id: string;
+  n: number | null;
+  question: string;
+  by: string;
+  importance: "low" | "high" | null;
+  evidence: "low" | "high" | null;
+  answers: { stop: PedidoStop; by: string; answer: string; at: string | null }[];
+  owner: { answer: string; at: string } | null;
+};
+// PLA-I102-3: where the idea's findings come from (parts: the sheet's parts that cite it).
+export type IdeaSourceKind = "pedido" | "app" | "web" | "diseno";
+export type IdeaSource = { n: number; kind: IdeaSourceKind; line: string; url: string | null; secondhand: boolean; parts: ("problem" | "who" | "proposal" | "inout" | "look")[]; stop: PedidoStop | null; by: string; at: string | null };
+// PLA-I102-4: his questions to Research on the idea.
+export type IdeaConsulta = { id: string; question: string; state: "waiting" | "running" | "answered" | "failed"; answer: string | null; sources: { line: string; url: string | null }[]; at: string; answered_at: string | null };
+// PLA-I102-5: what a running stage found so far.
+export type IdeaFinding = { stop: PedidoStop; line: string; source: string | null; url: string | null; by: string; at: string };
+export type IdeaTools = {
+  assumptions?: IdeaAssumption[];
+  sources?: IdeaSource[];
+  consultas?: IdeaConsulta[];
+  findings?: IdeaFinding[];
+  searching?: { stop: PedidoStop; line: string; at: string } | null;
+  usual_ms?: Partial<Record<PedidoStop, number>>;
+  // PLA-I102-5: when the run working on it now started (null when none runs).
+  working_since?: string | null;
 };
 // PLA-I65-1: the initiative the idea became (src/api/company-idea.ts builtOf).
 // PLA-303: sola_at, when it went into the test copy by itself (nobody clicked Aceptar).

@@ -72,6 +72,8 @@ import { registerMarksTools } from "./marks.js";
 import { registerCaminoMeaningTools } from "./camino-meanings.js";
 import { registerProposalTools } from "./proposals.js";
 import { registerStageTools } from "./stage-docs.js";
+// PLA-I102-5: post_finding, a running idea stage's findings as it goes.
+import { registerFindingTools } from "./findings.js";
 import { finish, start } from "./agent-surface.js";
 import { muestraSchema } from "../captures/muestra.js";
 import { afterFinish, warmOn } from "../captures/entrega.js";
@@ -1316,6 +1318,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   registerProposalTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // AUDIT-8: deliver_stage, an idea stage as data with content checks (src/mcp/stage-docs.ts).
   registerStageTools(server, { db, identity, writeCtx, actor, request_id, run, write });
+  // PLA-I102-5: post_finding, what a running idea stage finds as it goes (src/mcp/findings.ts).
+  registerFindingTools(server, { db, identity, writeCtx, actor, request_id, run, write });
 
   return server;
 }

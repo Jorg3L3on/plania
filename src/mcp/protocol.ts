@@ -4,7 +4,11 @@
 
 import { personalize } from "../owner.js";
 
-export const PROTOCOL_VERSION = "2.33";
+export const PROTOCOL_VERSION = "2.34";
+
+// 2.34: PLA-I102 (the idea's tools). deliver_stage takes assumptions (research, design, planning) and sources (research,
+// design), and the idea stage's decisions take importance and evidence; post_finding posts what a running idea stage
+// finds as it goes; answer_consulta takes links, and Research answers the owner's questions about an idea.
 
 // 2.33: PLA-I93-5 removed El mundo and the simulated users: propose_behaviour, list_behaviours, write_scenario,
 // record_scenario_result, record_walk_replay, repair_walk_step, record_clip, open_world, close_world and

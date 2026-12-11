@@ -609,6 +609,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `explain_steps` | Answer the owner's ask to explain a workflow's steps (a run whose reason says [pasos <path>]). |
 | `propose` | Post a proposal as data in your project's thread; the owner decides it in Te toca. |
 | `deliver_stage` | Deliver an idea's stage as data. |
+| `post_finding` | While you work an idea's stage (idea, research, design or planning), tell the owner what you find as you go: his screen shows it live, and the stop keeps it with its delivery. |
 <!-- mcp-tools:end -->
 
 Rules every write follows:
@@ -714,6 +715,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | Code | Status | When |
 |---|---|---|
 | `ACTOR_REQUIRED` | 400 | actor.agent is missing and no agent token identifies the caller |
+| `ASSUMPTION_DECISION_UNKNOWN` | 400 | deliver_stage: an assumption names a decision number the idea stage did not deliver (detail: stage, field, decisions: how many it has); nothing was stored |
 | `BASE_NOT_ALLOWED` | 400 | an initiative's base_branch is a branch its steps cannot start from or its PR cannot target: use the project's start branch (detail: base, allowed) |
 | `BLOCKED_REQUIRES_NOTE` | 400 | status Blocked without a note (create_task cannot block: it takes no note) |
 | `BLOCKER_NOT_FOUND` | 400 | a blocked_by key does not exist in this project, or names the task itself |
@@ -739,7 +741,9 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `FETCH_TYPE_REFUSED` | 400 | safe fetch: the content type is not one this use accepts (detail: content_type) |
 | `FETCH_URL_INVALID` | 400 | safe fetch: not an absolute address, longer than 2048 characters, or it carries a user name or password |
 | `FIELD_NOT_ALLOWED` | 400 | a field of the other kind: priority/parent_key/origin/work_type/phase on an initiative, base_branch/next_action/in_progress_note on a ticket |
+| `FINDING_EMPTY` | 400 | post_finding: neither line nor doing has text; send a finding (line), what you look at now (doing), or both |
 | `FINDING_NOT_FIXABLE` | 400 | audit fix: the code has no one-click fix (copy findings: run the command; the rest: the tool the fix_hint names) |
+| `FINDING_NOT_IDEA` | 400 | post_finding: the task is not an idea (findings belong to an idea's stage; detail: kind) |
 | `FRAME_INVALID` | 400 | attach_frames: the task is not an idea, more than 40 frames, an id repeats, or a frame's path is outside the canvases folder, missing, not a PNG/JPEG/WebP, or over 5 MB (detail: frame, hint) |
 | `INVALID_APPROVAL` | 400 | a waiver needs a non-empty reason. The old approval action list is no longer a tool |
 | `INVALID_BATCH_OP` | 400 | batch: an op is not set_task, set_check, add_result, add_decision, create_task or note |
@@ -875,9 +879,11 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `DOC_EXISTS` | 409 | attach_doc without version for a title that exists (detail: doc_id, version): pass version to replace |
 | `EVIDENCE_REQUIRED` | 409 | In review without evidence for the work_type from the current claim (detail: accepts, since) |
 | `EVIDENCE_STALE` | 409 | In review needs a pass recorded against the branch's current head; the passes found are for older commits (detail: head, results) |
+| `FINDING_IDEA_SHUT` | 409 | post_finding: the idea is Done or Won't do, already promoted to an initiative, or on ready, where no stage runs (detail: status, promoted_to, stage) |
 | `FOOTPRINT_HELD` | 409 | another live session declared this footprint, or releasing one you did not declare (detail: holder, purpose) |
 | `HANDOFF_HELD` | 409 | the ticket was handed to another session; the hold lasts ten minutes (detail: to, until, note) |
 | `HOP_CAP` | 409 | assign would pass 3 hops (detail: hops, cap). The owner stays and a limpieza inbox item is posted |
+| `IDEA_BUILT` | 409 | a question to Research on an idea already ordered built («Constrúyelo») or promoted to an initiative |
 | `IDEA_CLOSED` | 409 | a Done or Won't do idea does not change stage or promoted_to (detail: status) |
 | `IDEA_OWNER_NEWER` | 409 | set_task stage: the owner decided or wrote on the idea after this run started; it stays on its stage and its agent is woken again with his words (detail: since, words) |
 | `IDEA_STAGE_NOT_YOURS` | 409 | Research moves an idea only out of research, Artist only out of design (detail: role, stage, owns) |
@@ -893,6 +899,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
 | `MIGRATION_NOT_RESERVED` | 409 | finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again |
 | `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again |
+| `NO_RESEARCH_SEAT` | 409 | a question to Research on an idea of a project with no Research seat to answer it |
 | `NOT_CLAIMABLE` | 409 | the ticket cannot be claimed (detail: status, or unsatisfied blocked_by) |
 | `NOT_OWNER` | 409 | another session holds a live lease on this task (detail: owner, lease_until) |
 | `OPEN_PR_FAILED` | 409 | open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded |

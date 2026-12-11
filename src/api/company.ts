@@ -72,6 +72,10 @@ import { noteForAgent, resumeRun, stopOneRun } from "./company-runs.js";
 import { cancelOrder } from "./company-orders.js";
 import { construirPedido, descartarPedido, guardarPedido, pedidoDetail, restaurarPedido } from "./company-pedido.js";
 import { empezarIniciativa } from "./company-empezar.js";
+import { ideaCuadraRoutes } from "./idea-cuadra.js";
+import { ideaFuentesRoutes } from "./idea-fuentes.js";
+import { ideaInvestigarRoutes } from "./idea-investigar.js";
+import { ideaLlegandoRoutes } from "./idea-llegando.js";
 import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuesta, ideaVisto } from "./company-idea.js";
 import { frameBytes } from "../pedidos/frames.js";
 import { promptDoc } from "./company-extra.js";
@@ -730,6 +734,11 @@ companyRoutes.get("/projects/:slug/ideas/:key", async (c) => {
   if ("error" in out.value) return send(c, out.value);
   return c.json({ ...out.value, load: { ...(await machineLoadNow()), cached_at: out.cachedAt ? new Date(out.cachedAt).toISOString() : null } });
 });
+// PLA-I102-2..5: the idea's tools (No cuadra and Supuestos, Fuentes, Sigue investigando, Llegando).
+companyRoutes.route("/", ideaCuadraRoutes);
+companyRoutes.route("/", ideaFuentesRoutes);
+companyRoutes.route("/", ideaInvestigarRoutes);
+companyRoutes.route("/", ideaLlegandoRoutes);
 companyRoutes.post("/projects/:slug/ideas/:key/visto", async (c) => {
   const input = await body(c, z.object({ stop: z.string().min(1).max(20) }).strict());
   if (input instanceof Response) return input;

@@ -116,7 +116,7 @@ test("I94-1: an initiative opens in the new frame on Resumen: header, the rail w
   const out = ficha(initiative([st(1, "hecho", "Done", 301), st(2, "te_toca", "In review", 306), st(3, "construyendo")]));
   assert.match(out, /<section class="fi" data-ficha="FIL-I69"[^>]*data-page="resumen"/);
   assert.match(out, /class="fi-title"[^>]*>Quiniela de los Globos de Oro 2027</);
-  assert.match(out, /class="fi-kind">Iniciativa</);
+  assert.match(out, /class="fi-kind" data-kind="iniciativa">Iniciativa</);
   assert.match(out, /FIL-I69 <span class="fi-key-sep">·<\/span> de <span class="fi-key-born">FIL-IDEA33/);
   assert.match(out, /data-estado="you"[^>]*><i class="fi-dt"[^>]*><\/i>Te espera · paso 2 de 3/);
   assert.match(out, /aria-label="Quién trabajó en ella: PO, Research, Artist, Taller"/);
@@ -156,10 +156,15 @@ test("I94-1: a page's head walks the pages in order; the arrows stop at either e
   assert.match(rail, /class="fi-ri"[^>]*data-control="ficha-parada-publicado"/);
 });
 
-test("I94-1: a request and an idea not built keep the old ficha", () => {
+test("I102-1: a request and an idea not built open in the same frame, marked as an idea, on the desk", () => {
   const idea = initiative([], { promoted_to: null, built: null, stop: "plan", state: "espera" });
   const out = ficha(idea);
-  assert.match(out, /class="cor-ficha/);
-  assert.ok(!/<section class="fi"/.test(out));
-  assert.match(out, /role="tablist"/);
+  assert.match(out, /<section class="fi idea"/);
+  assert.ok(!/class="cor-ficha /.test(out) && !/cor-ficha-rio/.test(out), "not the old ficha");
+  assert.match(out, /data-kind="idea">Idea · aún no es iniciativa</);
+  assert.match(out, /data-ahead[\s\S]*Si dices «Constrúyelo»[\s\S]*Construcción[\s\S]*Publicado[\s\S]*sus pasos aparecen en este mismo riel/);
+  assert.doesNotMatch(out, /data-control="ficha-parada-construccion"|data-control="ficha-parada-publicado"/, "not pages yet");
+  assert.match(out, /data-mesa="FIL-IDEA33"/, "Resumen is the desk");
+  assert.match(out, /Darle forma/);
+  assert.match(out, /Lo pediste/);
 });

@@ -56,9 +56,10 @@ export const Aqui = ({ p, k, decisions, acts, skip = [], asksOnly = false }: { p
 
 /** The initiative ficha's frame has fixed rows, so a question on the initiative itself is one line above its pages;
  *  «Responder» opens the full card over the page (nothing below moves). decision=<id> opens it at once. */
-export const AquiTira = ({ p, k, decisions, acts }: { p: OrgProject; k: string; decisions: Decision[]; acts: CorrienteActs }) => {
+export const AquiTira = ({ p, k, decisions, acts, skip = [] }: { p: OrgProject; k: string; decisions: Decision[]; acts: CorrienteActs; skip?: string[] }) => {
   const w = words(AQUI_WORDS);
-  const list = waitingOn(k, decisions).filter((d) => !isDelivery(d));
+  // PLA-I102-1: an idea's own PO question is asked in its bar, so it is not shown twice.
+  const list = waitingOn(k, decisions).filter((d) => !isDelivery(d) && !skip.includes(d.id));
   const focus = new URLSearchParams(useLocation().search).get("decision");
   const [open, setOpen] = useState(() => list.some((d) => d.id === focus));
   // Esc closes this card, never the whole ficha (useEscCloses skips a handled key), wherever the focus is.

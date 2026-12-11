@@ -173,6 +173,13 @@ export const ERRORS = {
   PEDIDO_SIN_ORDEN: [409, "an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab"],
   FRAME_INVALID: [400, "attach_frames: the task is not an idea, more than 40 frames, an id repeats, or a frame's path is outside the canvases folder, missing, not a PNG/JPEG/WebP, or over 5 MB (detail: frame, hint)"],
   IDEA_CLOSED: [409,"a Done or Won't do idea does not change stage or promoted_to (detail: status)"],
+  // PLA-I102-5: post_finding, a running idea stage's findings as it goes (src/mcp/findings.ts).
+  FINDING_NOT_IDEA: [400, "post_finding: the task is not an idea (findings belong to an idea's stage; detail: kind)"],
+  FINDING_EMPTY: [400, "post_finding: neither line nor doing has text; send a finding (line), what you look at now (doing), or both"],
+  FINDING_IDEA_SHUT: [409, "post_finding: the idea is Done or Won't do, already promoted to an initiative, or on ready, where no stage runs (detail: status, promoted_to, stage)"],
+  // PLA-I102-4: «Sigue investigando» (POST /api/company/projects/:slug/ideas/:key/investigar, the owner's screen).
+  IDEA_BUILT: [409, "a question to Research on an idea already ordered built («Constrúyelo») or promoted to an initiative"],
+  NO_RESEARCH_SEAT: [409, "a question to Research on an idea of a project with no Research seat to answer it"],
   KEY_EXISTS: [409, "create with a key that exists (or is an alias of one); creates are not idempotent without request_id"],
   KEY_BELOW_COUNTER: [409, "an explicit key with a number already issued for that scope (detail: next); omit key to get the next one"],
   BATCH_FAILED: [409, "an atomic batch rolled back because one op failed (detail: index, op, failed: {error, status, ...})"],
@@ -238,6 +245,8 @@ export const ERRORS = {
   CAMINO_NO_AGENT: [409, "camino: «Pedir a un agente» queued no run: the project has no PO, or the project or the company is paused (detail: reason)"],
   CAMINO_MEANINGS_FORBIDDEN: [403, "explain_steps: the owner did not ask for this workflow's steps, the ask was already answered, or the caller is not the agent or run the ask woke (detail: path, reason not_asked, answered or other_agent)"],
   CAMINO_MEANING_OWNER: [409, "explain_steps: a step already has a meaning the owner wrote; an agent never overwrites it and nothing was saved (detail: ids)"],
+  // PLA-I102-2: deliver_stage's assumptions point at the idea stage's decisions by number.
+  ASSUMPTION_DECISION_UNKNOWN: [400, "deliver_stage: an assumption names a decision number the idea stage did not deliver (detail: stage, field, decisions: how many it has); nothing was stored"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;
 
 export type ErrorCode = keyof typeof ERRORS;

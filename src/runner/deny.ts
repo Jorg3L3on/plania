@@ -287,6 +287,8 @@ export const DENY_GROUPS: readonly DenyGroup[] = [
       tool("mcp__plania__attach_doc", "plan-writes"),
       tool("mcp__plania__deliver_stage", "plan-writes"),
       tool("mcp__plania__attach_frames", "plan-writes"),
+      // PLA-I102-5: findings are an idea stage's, never QA's.
+      tool("mcp__plania__post_finding", "plan-writes"),
     ],
   },
   // PLA-I67-6: a skill trial («Probar») re-runs a past delivery in a throwaway copy. It may edit that copy, but it
