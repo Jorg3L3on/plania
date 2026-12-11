@@ -67,7 +67,7 @@ test("PLA-330: the decision sends the host whatever counts as published, and the
 
 test("PLA-329: a change applied in Despliegue reads again what Publicar and Te toca show", () => {
   const keys = refresco.afterAction("despliegue", "tienda").map((k) => JSON.stringify(k));
-  for (const k of [["company"], ["inbox"], ["release"], ["company-project", "tienda"], ["project", "tienda"]]) assert.ok(keys.includes(JSON.stringify(k)), `${JSON.stringify(k)} in ${keys}`);
+  for (const k of [["company"], ["inbox"], ["release"], ["company-project", "tienda"], ["project", "tienda"]]) assert.ok(keys.includes(JSON.stringify(k)), `${JSON.stringify(k)} in ${keys.join(", ")}`);
   assert.ok(!keys.includes(JSON.stringify(["camino", "tienda"])), "Camino's read comes with the apply's answer");
   const asked: unknown[] = [];
   void refresco.refreshAfter({ invalidateQueries: async (f) => void asked.push(f.queryKey) }, "despliegue", "tienda");
