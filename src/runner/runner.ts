@@ -151,7 +151,7 @@ import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens }
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { cloneModules } from "../lib/clone-modules.js";
-import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
+import { SHIM as HEAVY_SHIM, dropHeavyWaits, heavyEnv, heavyWaitMs, waitsDir } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
 import { protocolText } from "../mcp/protocol.js";
@@ -1970,7 +1970,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // main checkout itself; the worktree's own env files win, and the taller database above wins over both.
   const testEnv = role === "taller" && run.lane === "work" && !trial && !readOnly && !self && !place ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
   // PLA-I73-5: Taller's heavy commands take turns through the heavy-work queue.
-  const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env) : {};
+  // PLA-I99-8: with the run's id, so the wrapper notes the time it waits for a slot (not counted against its limit).
+  const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env, process.platform, run.id) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
   // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
@@ -2021,7 +2022,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     logPath,
     timeoutMs: deps.timeoutMs ?? settings.timeoutMinutes * MINUTE,
     // PLA-I99-6: the time the run waits inside finish while Plania runs the project's checks does not count.
-    extraMs: () => verifyCreditMs(sessionsOf(run.id)),
+    // PLA-I99-8: nor the time its own heavy commands wait for a slot.
+    extraMs: () => verifyCreditMs(sessionsOf(run.id)) + heavyWaitMs(waitsDir(root, run.id)),
     graceMs: deps.graceMs ?? 30_000,
     kill: deps.kill ?? defaultKill,
     onStdout,
@@ -2387,6 +2389,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
   // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
   dropVerifyCredit(sessionsOf(run.id));
+  dropHeavyWaits(waitsDir(rootOf(deps, deps.env ?? process.env), run.id));
   if (status === "ok" && run.taskKey && !consultaRun) {
     const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);
     await recordHeldTurn(db, { run, agent, project, cwd: input.cwd, git: deps.git ?? defaultGit, said }).catch(() => null);
@@ -2632,7 +2635,7 @@ async function reattach(db: Db, run: AgentRun, deps: RunnerDeps, timeoutMs: numb
   });
   trackActivity(reader, run, project);
   const left = Math.max(60_000, timeoutMs - (Date.now() - (run.startedAt ?? run.queuedAt).getTime()));
-  const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, extraMs: () => verifyCreditMs(sessionsOf(run.id)), graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
+  const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, extraMs: () => verifyCreditMs(sessionsOf(run.id)) + heavyWaitMs(waitsDir(rootOf(deps, deps.env ?? process.env), run.id)), graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
   const cwd = run.cwd ?? "";
   const entry: LiveRun = { runId: run.id, agentId: agent.id, projectId: project.id, role: run.role, proc, finished: Promise.resolve(), stopReason: run.stopRequested };
   entry.finished = proc.done

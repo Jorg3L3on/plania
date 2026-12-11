@@ -123,6 +123,26 @@ the queue sees what the loop queued. `loopSettled()` waits for a pending pass; c
 before deleting rows. A test that deletes a run gives that turn back (the loop wants it again); end a run instead (status
 `ok`) when the test means "it had its turn".
 
+## Heavy work and lanes (PLA-I99-8)
+
+The machine has one heavy-work queue: `heavySlots` slots (one per 3 GB above 4 GB, so one on an 8 GB machine;
+`PLANIA_HEAVY_SLOTS` overrides it), kept as folders under `<worktrees>/.plania-heavy/slots` (`src/runner/heavy.ts`).
+Everything heavy waits there for a slot:
+
+- a builder run's own `npm`, `npx`, `pnpm` and `yarn` test, type-check and build commands (the wrapper on its `PATH`,
+  `src/runner/heavy-shim.mjs`);
+- the verify list inside `finish` and the QA lane's checks (`inHeavyLane`, `src/runner/verify.ts`), after the one
+  in-process lane that keeps two lists from running together;
+- a photo pass, from its copies' start to its last picture (`src/captures/probador.ts`), taken after its wait for QA
+  so the two never hold each other; its card says it waits.
+
+The time a run's own command waits for a slot is noted by the wrapper in `slots/waits/<run id>/` and the run's limit
+timer adds it, like the time inside `finish` (PLA-I99-6): waiting for the machine never ends a run.
+
+Build lanes follow the machine: unless the owner set the project's caps by hand in Motores, a project runs
+`min(velocidad.carriles, heavySlots)` work runs at once (`lanesOf`, `src/runner/admission.ts`), so a one-slot machine
+builds one step at a time instead of two steps each waiting for the other's build.
+
 ## After a resume (PLA-I92-5)
 
 Guided test 7: «Reanudar» queued nine wakes at once (eight PO «question answered» on old initiatives, Research on an old

@@ -80,6 +80,7 @@ import { verifyListOf } from "./build-step.js";
 import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, sameFailures, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
+import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
@@ -238,6 +239,8 @@ export type QaDeps = {
   readLog?: (path: string) => string | null;
   // PLA-I87-23: the app's env values (its own env files on this machine), as the builder's finish verify reads them.
   appEnv?: () => Map<string, string>;
+  // PLA-I99-8: the machine's heavy-work queue, which the lane's checks wait in (the machine's by default).
+  heavyQueue?: HeavyQueue;
   runner?: RunnerDeps;
   // Where the PNGs are served, for result attachments (results take absolute links only).
   publicUrl?: string;
@@ -871,7 +874,7 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     return null;
   };
   // PLA-I92-12: a reused list takes no turn in the heavy lane (only installs may run).
-  const ended = reuse ? await body() : await inHeavyLane(body);
+  const ended = reuse ? await body() : await inHeavyLane(body, deps.heavyQueue);
   // PLA-I99-5: the folder vanished under the checks: no working copy, the machine's failure like the two above.
   if (ended && cwdGone(cwd)) return machineFail(db, p, lane, ended, "verify");
   if (ended) return endLane(db, lane, "error", ended, "verify");
