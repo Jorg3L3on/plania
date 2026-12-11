@@ -5,9 +5,9 @@
 //   ticket in Plania's own project (the operator card), one per stuck ticket, never an owner decision.
 //   Repeats. A re-run asked the same question again minutes after the owner answered it. A question close to one the
 //   owner already answered on the same ticket is refused with that answer.
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { projects, questions, tasks, type Project, type Task } from "../db/schema.js";
+import { events, projects, questions, tasks, type Project, type Task } from "../db/schema.js";
 import { ST } from "../state/status.js";
 import { SYSTEM_ACTOR, type Q } from "./tx.js";
 
@@ -96,7 +96,16 @@ export async function operatorCard(db: Db, p: Pick<Project, "slug" | "title">, t
     .where(and(eq(tasks.projectId, home.id), eq(tasks.title, title), sql`${tasks.status} not in (${ST.done}, ${ST.wontDo})`))
     .limit(1);
   if (open) {
-    await setTask(db, { project: slug, key: open.key, note: text }, ctx);
+    // PLA-321: one note per distinct question. The same refused question asked again (a job's tick) wrote one card
+    // about 4,400 identical notes in three days.
+    const [last] = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .innerJoin(tasks, eq(tasks.id, events.taskId))
+      .where(and(eq(tasks.projectId, home.id), eq(tasks.key, open.key), eq(events.type, "note")))
+      .orderBy(desc(events.id))
+      .limit(1);
+    if ((last?.payload as { text?: unknown } | undefined)?.text !== text) await setTask(db, { project: slug, key: open.key, note: text }, ctx);
     return open.key;
   }
   const made = (await createTask(

@@ -76,6 +76,20 @@ test("an agent's technical question is refused with a hint, files one operator c
   await questions.ask(db, { project: "tienda", key, question: "Nota para mí: revisar la rama norte" }, webCtx);
 });
 
+test("PLA-321: the same refused question asked again adds no note to the operator card; a different one adds one", async () => {
+  const key = await step("Corte de caja");
+  const ask = (q: string) => refusal(questions.ask(db, { project: "tienda", key, question: q }, run));
+  const first = await ask("¿Corro pnpm test:db antes de entregar?");
+  const card = first.detail.operator_card as string;
+  for (let i = 0; i < 3; i++) assert.equal((await ask("¿Corro pnpm test:db antes de entregar?")).detail.operator_card, card);
+  await ask("¿Exporto TEST_DATABASE_URL en el entorno?");
+  await ask("¿Exporto TEST_DATABASE_URL en el entorno?");
+  const notes = (await raw.query(`select payload->>'text' as text from events where task_key = $1 and type = 'note' order by id`, [card])).rows.map((r: { text: string }) => r.text);
+  assert.equal(notes.length, 2, notes.join("\n"));
+  assert.match(notes[0]!, /pnpm test:db/);
+  assert.match(notes[1]!, /TEST_DATABASE_URL/);
+});
+
 test("PLA-I82-10: an install without Plania's own project files the card on the asking project's board", async () => {
   const key = await step("Cobro en efectivo");
   const was = process.env.PLANIA_PROMPTS_PROJECT;

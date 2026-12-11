@@ -83,7 +83,10 @@ export async function ask(
   ctx: Ctx,
   // PLA-I86-11: runs first inside the question's own write (under the global write lock); false writes nothing and
   // throws AskGuarded. «Pensarlo mejor» uses it so a «Parar todo» that landed first leaves no question behind.
-  opts: { guard?: (tx: Q) => Promise<boolean> } = {},
+  // PLA-321: ownWords: the question is Plania's own wording around a step's title (the nobody-moves watchdog, the module
+  // review). The technical-words guard is for agents' questions; a title naming a tool or product made it refuse the
+  // watchdog's question every minute, so the stuck step never reached the owner.
+  opts: { guard?: (tx: Q) => Promise<boolean>; ownWords?: boolean } = {},
 ) {
   if (!input.question.trim()) throw new ToolError("INVALID_QUESTION");
   if (input.urgency !== undefined && !(URGENCIES as readonly string[]).includes(input.urgency)) throw new ToolError("INVALID_QUESTION", { field: "urgency", accepts: URGENCIES });
@@ -92,7 +95,7 @@ export async function ask(
   const ignoredLegacy = legacy !== undefined && legacy !== null;
   const p = await findProject(db, input.project);
   // PLA-I82-10: an agent's technical question never reaches the owner; it becomes the operator's card.
-  if (!ctx.human) {
+  if (!ctx.human && !(ctx.system && opts.ownWords)) {
     const terms = technicalTerms([input.question, ...(input.options ?? [])].join("\n"));
     if (terms.length) {
       const t = await requireTask(db, p.id, input.key);
