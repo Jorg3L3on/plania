@@ -174,7 +174,7 @@ export const LIMITS_WORDS = defineWords({
     whereCopy: (worktrees: string) =>
       `Cada agente trabaja en su propia copia del código, una por tarea, en ${worktrees}. Esa carpeta queda fuera de la carpeta de tu proyecto, y la copia sale de la rama de inicio del proyecto.`,
     whereAsk: "Quien contesta tus preguntas lee la carpeta del proyecto mismo, sin cambiar nada.",
-    isolationOff: "Las corridas cargan también tus ajustes personales de Claude en esta máquina: tus skills y tus instrucciones.",
+    isolationOff: "Las corridas cargan también tus ajustes personales de Claude en esta máquina: tus skills, plugins, instrucciones y memoria. Para apagarlo, escribe PLANIA_RUN_ISOLATION=project en el archivo .env y reinicia Plania.",
     isolationOn: "Las corridas no cargan tus ajustes personales de Claude: solo lo que Plania les da y lo del proyecto.",
     missing: "(sin palabras)",
     // The page (/machine/limites).
@@ -341,7 +341,7 @@ export const LIMITS_WORDS = defineWords({
     whereCopy: (worktrees: string) =>
       `Each agent works in its own copy of the code, one per task, in ${worktrees}. That folder sits outside your project's folder, and the copy comes from the project's starting branch.`,
     whereAsk: "Whoever answers your questions reads the project's own folder, without changing anything.",
-    isolationOff: "Runs also load your personal Claude settings on this machine: your skills and your instructions.",
+    isolationOff: "Runs also load your personal Claude settings on this machine: your skills, plugins, instructions and memory. To stop it, write PLANIA_RUN_ISOLATION=project in the .env file and restart Plania.",
     isolationOn: "Runs do not load your personal Claude settings: only what Plania gives them and what is in the project.",
     missing: "(no words)",
     kicker: "Your team",
@@ -374,7 +374,7 @@ export type LimitsInput = {
   /** Where the agents' own copies live (the worktrees folder). */
   worktrees: string;
   /** PLANIA_RUN_ISOLATION as the runner reads it. */
-  isolation: "project" | "bare" | null;
+  isolation: "project" | null;
 };
 
 export type LimitsPage = {

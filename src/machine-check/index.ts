@@ -14,6 +14,7 @@ import { commandOf } from "../brief/claude.js";
 import { findChrome } from "../captures/chrome.js";
 import { pgDumpFor } from "../jobs/backup.js";
 import { pgToolFor } from "../lib/pg-bin.js";
+import { isolationOf } from "../runner/isolation.js";
 import { readPg, userOf, type PgReading } from "../lib/pg-connect.js";
 import { installLanguage, type Language } from "../language.js";
 import {
@@ -163,6 +164,9 @@ export async function machineCheck(deps: MachineCheckDeps = {}): Promise<Machine
     // No result, or a run that could not start, is what a signed-out Claude looks like from here.
     else put(machineItem("claude_session", "signed_out"));
   }
+
+  // PLA-I95-2: whether runs load the account's own Claude setup. Unset or off is a caution with how to turn it on.
+  put(machineItem("isolation", isolationOf(env) === "project" ? "ok" : "off"));
 
   // Disk and memory
   const free = await (deps.freeDisk ?? defaultFreeDisk)(env.HOME ?? process.cwd());

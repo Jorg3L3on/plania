@@ -465,7 +465,13 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     mkdirSync(path.dirname(wt), { recursive: true });
     // PLA-309: a folder that vanished while git still lists it made `worktree add` refuse the same path for good.
     await pruneStaleAt(repo, wt, g);
-    if ((await g(["worktree", "add", "--detach", wt, `origin/${ref}`], repo)).code !== 0) return fail(db, c, w.noCreate(what.toLowerCase()));
+    const added = await g(["worktree", "add", "--detach", wt, `origin/${ref}`], repo);
+    if (added.code !== 0) {
+      // PLA-295: git's own reason, kept on the card's detail and in server.log (it was only «No se pudo crear…»).
+      c.tail = tailOf(added.stderr || added.stdout);
+      console.log(`[prueba] ${c.slug} ${c.lane}: git worktree add ${wt} failed: ${c.tail.find((l) => l.trim()) ?? `exit ${added.code}`}`);
+      return fail(db, c, w.noCreate(what.toLowerCase()));
+    }
     if (deps.footprints !== false) {
       const purpose = c.lane === "sandbox" ? w.worktreeTest(p.title, BRANCH) : c.lane === "entrega" ? w.worktreeDelivery(p.title) : w.worktreeIni(p.title, c.taskKey ?? "", ref);
       await registerFootprint(db, { project: p.slug, kind: "worktree", locator: wt, purpose, teardown: `git -C ${repo} worktree remove --force ${wt}` }, ctx()).catch(() => undefined);

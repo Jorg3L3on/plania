@@ -526,7 +526,7 @@ test("I29-2: stream and /usage parsers read the spike's real shapes", () => {
 
 // ---- PLA-I29-3: role prompts, goal and ticket
 
-test("I29-3 #2: --append-system-prompt-file on a session's first run, --resume and no prompt file after", async () => {
+test("I29-3 #2 (PLA-I95-6): --append-system-prompt-file on a session's first run, and with --resume after", async () => {
   const f = fakes();
   await ready("micasa", "RUN-RES", "Resume me");
   await wake("taller", f.deps, "RUN-RES");
@@ -543,7 +543,9 @@ test("I29-3 #2: --append-system-prompt-file on a session's first run, --resume a
 
   await wake("taller", f.deps, "RUN-RES");
   const second = f.spawned[1]!;
-  assert.equal(second.args.includes("--append-system-prompt-file"), false);
+  // PLA-I95-6: the CLI ignores it until the resumed session is compacted; after that the session's prompt is rendered
+  // from it, so it is passed every time.
+  assert.equal(second.args.includes("--append-system-prompt-file"), true);
   assert.deepEqual(second.args.slice(second.args.indexOf("--resume"), second.args.indexOf("--resume") + 2), ["--resume", "sess-aaaa-1111"]);
   second.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
   second.child.exit(0);

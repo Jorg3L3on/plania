@@ -1,6 +1,8 @@
-// PLA-I2-7: run isolation is on for a new install and unchanged for an existing one.
+// PLA-I2-7: run isolation is on for a new install and unchanged for an existing one. PLA-I95-2: an existing install
+// with it unset is told so by the machine check (pnpm machine:check, /machine/falta) and /machine/limites, and "bare"
+// is gone: the CLI's --bare skips hooks (Plania's guards) and never reads the subscription sign-in.
 //
-// The runner reads PLANIA_RUN_ISOLATION (isolationOf in runner.ts): "project" loads no user-level Claude settings,
+// The runner reads PLANIA_RUN_ISOLATION (isolationOf): "project" loads no user-level Claude settings,
 // skills or CLAUDE.md of the account the server runs as. That limits what a run picks up from the account; it is not
 // a barrier: a run still reads any file its user can.
 //
@@ -13,3 +15,12 @@ export const NEW_INSTALL_ISOLATION = "project";
 
 /** The settings a new install starts with, as .env keys and values. */
 export const newInstallSettings = (): Record<string, string> => ({ PLANIA_RUN_ISOLATION: NEW_INSTALL_ISOLATION });
+
+/** PLANIA_RUN_ISOLATION as the runner reads it: "project", or null (unset, "off", or anything else). */
+export const isolationOf = (env: NodeJS.ProcessEnv): "project" | null => (env.PLANIA_RUN_ISOLATION?.trim().toLowerCase() === "project" ? "project" : null);
+
+/**
+ * PLA-I95-2: PLANIA_RUN_MEMORY=off starts runs with Claude Code's auto-memory off (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1).
+ * Off by default (memory stays on) until the notes runs wrote are carried by the kit instead.
+ */
+export const autoMemoryOff = (env: NodeJS.ProcessEnv): boolean => env.PLANIA_RUN_MEMORY?.trim().toLowerCase() === "off";

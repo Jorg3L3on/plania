@@ -284,6 +284,42 @@ describe("Encenderla", () => {
     await post("zigzag", "apagar");
   });
 
+  // PLA-295: when `worktree add` still fails, git's own reason reaches the card's detail and server.log.
+  test("a copy git refuses to create shows git's reason on the card and logs it", async () => {
+    rmSync(path.join(WT_ROOT, "zigzag", "_prueba"), { recursive: true, force: true });
+    prueba.setPruebaDeps(
+      fakeDeps({
+        git: async (args, cwd) =>
+          args[0] === "worktree" && args[1] === "add" ? { code: 128, stdout: "", stderr: "fatal: '/x/_prueba' is a missing but locked worktree;\nuse 'add -f -f' to override\n" } : fakeGit(args, cwd),
+      }),
+    );
+    const logged: string[] = [];
+    const log = console.log;
+    console.log = (...a: unknown[]) => void logged.push(a.join(" "));
+    try {
+      await post("zigzag", "encender");
+      await until(async () => (await read("zigzag")).prueba.phase === "failed");
+    } finally {
+      console.log = log;
+    }
+    const r = await read("zigzag");
+    assert.match(r.prueba.error, /No se pudo crear/);
+    assert.match(r.prueba.detail, /missing but locked worktree/);
+    assert.ok(logged.some((l) => l.startsWith("[prueba] zigzag sandbox: git worktree add") && l.includes("missing but locked worktree")), logged.join("\n"));
+  });
+
+  // PLA-295: a registered copy whose folder is still there is never pruned: it is reused in place.
+  test("a copy whose folder exists is reused and nothing is pruned", async () => {
+    mkdirSync(path.join(WT_ROOT, "zigzag", "_prueba"), { recursive: true });
+    gitCalls = [];
+    prueba.setPruebaDeps(fakeDeps());
+    upPorts.add(3000);
+    await post("zigzag", "encender");
+    await until(async () => (await read("zigzag")).prueba.phase === "live");
+    assert.ok(!gitCalls.some((c) => c[0] === "worktree" && (c[1] === "prune" || c[1] === "remove" || c[1] === "add")), gitCalls.map((c) => c.join(" ")).join("\n"));
+    await post("zigzag", "apagar");
+  });
+
   test("dependencies install once per lockfile, from the lockfile's tool", async () => {
     const wt = path.join(WT_ROOT, "zigzag", "_prueba");
     mkdirSync(wt, { recursive: true });

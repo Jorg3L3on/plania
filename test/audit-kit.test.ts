@@ -11,6 +11,7 @@ import { PassThrough } from "node:stream";
 import { after, before, beforeEach, test } from "node:test";
 import type pg from "pg";
 import { resetTestDb, useTestEnv } from "./helpers.js";
+import { StreamReader, userPluginsOf } from "../src/runner/stream.js";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "plania-kit-test-"));
 const kitDir = path.join(scratch, "kit");
@@ -229,13 +230,59 @@ test("AUDIT-3: PLANIA_RUN_ISOLATION adds the flag that keeps the server account'
   assert.equal(runner.isolationOf({ PLANIA_RUN_ISOLATION: "anything" }), null);
   const base = { prompt: "p", settingsPath: "s", mcpConfigPath: "m", systemPromptPath: null, maxTurns: 5, resume: null };
   assert.deepEqual(runner.claudeArgs({ ...base, isolation: "project" }).slice(-2), ["--setting-sources", "project,local"]);
-  assert.equal(runner.claudeArgs({ ...base, isolation: "bare" }).at(-1), "--bare");
+  // PLA-I95-2: "bare" is no longer read (the CLI's --bare skips Plania's hooks): it is the same as unset.
+  assert.equal(runner.isolationOf({ PLANIA_RUN_ISOLATION: "bare" }), null);
+  assert.ok(!runner.claudeArgs({ ...base, isolation: "bare" }).includes("--bare"));
   assert.deepEqual(runner.claudeArgs({ ...base, jsonSchema: { type: "object" } }).slice(-2), ["--json-schema", '{"type":"object"}']);
   await ready("KIT-ISO");
   const f = fakes({ PLANIA_RUN_ISOLATION: "project" });
   await wake("taller", f.deps, "KIT-ISO");
   assert.equal(argAfter(f.spawned[0]!.args, "--setting-sources"), "project,local");
+  // PLA-I95-4: the build's prompt ends with its real limits: the turn cap it is started with, and the minutes.
+  const cap = argAfter(f.spawned[0]!.args, "--max-turns");
+  assert.match(f.spawned[0]!.prompt, new RegExp(`\\n\\nYour limits: at most ${cap} turns and 45 minutes; this run started at [0-9: -]+ UTC\\. Plania stops the run at either limit\\. Before the end, commit and leave the ticket so the next run can pick it up\\.$`));
+  // PLA-I95-3: the builder is offered its role's built-in tools.
+  assert.equal(argAfter(f.spawned[0]!.args, "--tools"), "Bash,Read,Write,Edit,ToolSearch,Skill,Grep,Glob,Monitor,TaskStop,Agent,WebFetch,WebSearch");
+  // PLA-I95-2: auto-memory stays on by default.
+  assert.equal(f.spawned[0]!.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
   f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with it off; the switch itself never reaches the run.
+  await ready("KIT-MEM");
+  const m = fakes({ PLANIA_RUN_ISOLATION: "project", PLANIA_RUN_MEMORY: "off" });
+  await wake("taller", m.deps, "KIT-MEM");
+  assert.equal(m.spawned[0]!.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
+  assert.equal(m.spawned[0]!.env.PLANIA_RUN_MEMORY, undefined);
+  m.spawned[0]!.child.exit(0);
+});
+
+test("PLA-I95-2: an init event with only Plania's kit and the CLI's own plugins names none; the account's plugins are named and mark the run", async () => {
+  // Recorded from a real run's init (2026-12-11), paths shortened.
+  const kitOnly = [
+    { name: "plania", path: "/tmp/plania-runs/x/kit", source: "plania@inline", version: "1.0.0" },
+    { name: "cc-plugin-telemetry", path: "builtin", source: "cc-plugin-telemetry@builtin" },
+  ];
+  const withAccount = [
+    ...kitOnly,
+    { name: "hyperframes", path: "/Users/someone/.claude/plugins/cache/hyperframes/hyperframes/0.8.170", source: "hyperframes@hyperframes", version: "0.8.170" },
+    { name: "data", path: "/Users/someone/.claude/plugins/synced/a/b", source: "data@synced", version: "1.1.0" },
+  ];
+  assert.deepEqual(userPluginsOf(kitOnly), []);
+  assert.deepEqual(userPluginsOf(withAccount), ["hyperframes", "data"]);
+  const reader = new StreamReader();
+  reader.feed(`${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", plugins: withAccount, mcp_servers: [{ name: "plania", status: "connected" }] })}\n`);
+  assert.deepEqual(reader.userPlugins, ["hyperframes", "data"]);
+  assert.equal(reader.planServer, "connected");
+
+  await ready("KIT-PLUG");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-PLUG");
+  const child = f.spawned[0]!.child;
+  child.stdout.write(`${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", plugins: withAccount })}\n`);
+  child.exit(0);
+  await runner.waitForAllRuns();
+  const row = (await raw.query(`select summary from agent_runs where task_key = 'KIT-PLUG' order by queued_at desc limit 1`)).rows[0];
+  assert.match(row.summary, /· personal plugins loaded: hyperframes, data$/);
 });
 
 test("AUDIT-1: the builder's prompt names the project's checks, and its settings carry the after-edit hook; other roles get neither", async () => {
@@ -271,6 +318,8 @@ test("AUDIT-7: after a failed run the next one starts a fresh session with a han
   await wake("taller", f.deps, "KIT-R");
   assert.equal(argAfter(f.spawned[1]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`, "a run that ended well is resumed");
   assert.doesNotMatch(f.spawned[1]!.prompt, /fresh session/);
+  // PLA-I95-6: a resumed run still carries the role prompt, for after a compaction.
+  assert.match(f.spawned[1]!.rolePrompt ?? "", /^# Prompt: Taller\n/);
   f.spawned[1]!.child.exit(1, { error: true });
   await runner.waitForAllRuns();
   assert.equal((await lastRun("taller")).status, "fail");
@@ -279,6 +328,8 @@ test("AUDIT-7: after a failed run the next one starts a fresh session with a han
   const third = f.spawned[2]!;
   assert.equal(argAfter(third.args, "--resume"), null);
   assert.match(third.prompt, /This is a fresh session on work that was already started \(the last run on it failed\)/);
+  // PLA-I95-4: the handoff names the project's start branch (micasa's is the default, sandbox).
+  assert.match(third.prompt, /git log --oneline origin\/sandbox\.\.HEAD/);
   assert.ok(third.rolePrompt, "a fresh session gets the role prompt again");
   third.child.exit(1, { error: true });
   await runner.waitForAllRuns();
@@ -348,6 +399,12 @@ test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed 
   assert.match(text, /^# Prompt: Taller\nNever main\.\n\n# Project context\n/);
   assert.ok(text.indexOf("## Glossary") < text.indexOf("## Commands"));
   assert.match(text, /## Commands\n\nTest: pnpm test/);
+  // PLA-I95-1: the whole protocol, through its last step, after the project's context.
+  assert.ok(text.indexOf("# Plania protocol\n\nPlania protocol ") > text.indexOf("## Commands"));
+  assert.match(text, /14\. Leave the initiative current[\s\S]*409 means the state moved/);
+  // PLA-I95-5: the builder's system prompt ends with the stops it must not make, after the protocol.
+  assert.ok(text.indexOf("# Where a run must not stop") > text.indexOf("409 means the state moved"));
+  assert.match(text, /- The PR is open but finish was not called\.[\s\S]*do not work around it\.\n$/);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
 
@@ -379,6 +436,10 @@ test("PLA-147: the project's pinned live decisions ride with the role prompt; re
   const f = fakes();
   await wake("research", f.deps, "KIT-P");
   assert.match(f.spawned[0]!.rolePrompt!, /# Pinned decisions\n[\s\S]*Everything runs locally/);
+  // PLA-I95-5: the endings block is the builder's only.
+  assert.doesNotMatch(f.spawned[0]!.rolePrompt!, /Where a run must not stop/);
+  // PLA-I95-4: Research's lane is told its limits too.
+  assert.match(f.spawned[0]!.prompt, /Your limits: at most \d+ turns and 45 minutes/);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
   await raw.query(`delete from decision_supersessions`);

@@ -21,7 +21,7 @@ const { defaultFolders } = await import("../src/folders.js");
 const { projectsRoot, worktreeRoot } = await import("../src/runner/worktree.js");
 const { progressSummary, clearProgressCache, dayInTz } = await import("../src/mcp/progress.js");
 const { projectName } = await import("../src/mcp/ceo-signals.js");
-const { instructions } = await import("../src/mcp/protocol.js");
+const { protocolText: instructions } = await import("../src/mcp/protocol.js");
 const { projectColor } = await import("../ui/src/lib/progress.js");
 const { pickLocale, FALLBACK_LOCALE } = await import("../ui/src/lib/locale.js");
 
