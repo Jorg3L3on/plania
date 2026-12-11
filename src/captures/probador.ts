@@ -457,7 +457,9 @@ async function pass(db: Db, slug: string, key: string, deps: ProbadorDeps): Prom
   // a later one goes on without asking, marked so the module review lists it «sin foto del cambio».
   if (!error && t.cambio !== "no_se_ve") {
     const r = await probadorRead(db, slug, t.key);
-    if (r && r.vistas.length > 0 && r.vistas.every((v) => v.kind === "igual")) {
+    // A comparison Plania could not make (a picture it could not read) reads «igual» too: that is not the sample's fault.
+    const compared = r ? !(await db.select({ id: captureStills.id }).from(captureStills).where(and(eq(captureStills.taskId, t.id), eq(captureStills.side, "despues"), sql`${captureStills.diff}->>'unreadable' = 'true'`, inArray(captureStills.runId, [despues.run_id, ...(vacios ? [vacios.run_id] : [])]))).limit(1)).length : false;
+    if (r && compared && r.vistas.length > 0 && r.vistas.every((v) => v.kind === "igual")) {
       const blanks = (t.probador?.blanks ?? 0) + 1;
       const why = say(PROBADOR_WORDS).allSame(r.vistas.map((v) => v.label));
       const forHead = deps.forHead ?? t.probador?.for_head ?? null;

@@ -43,7 +43,8 @@ const ticket = async (title: string) => ((await writes.createTask(db, { project:
 
 // A code ticket In review with a passing result on its PR's head, the files it touched and Taller's delivery message:
 // what the automatic accept would take (the shape test/i40-auto-accept.test.ts builds).
-async function delivery(title: string) {
+// PLA-I101-1: the kinds come from the files the step touched; a ticket's words no longer flag it once they are known.
+async function delivery(title: string, files: string[] = ["src/app.ts"]) {
   const num = ++n;
   const url = `https://github.com/example/micasa/pull/${num}`;
   const key = await ticket(title);
@@ -58,8 +59,8 @@ async function delivery(title: string) {
     [key, num, url, HEAD, `jl/b-${num}`],
   );
   await raw.query(
-    `insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'task.areas_touched', '{"agent":"taller-micasa"}'::jsonb, '{"files":["src/app.ts"]}'::jsonb from tasks where key = $1`,
-    [key],
+    `insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, 'task.areas_touched', '{"agent":"taller-micasa"}'::jsonb, $2::jsonb from tasks where key = $1`,
+    [key, JSON.stringify({ files })],
   );
   const thread = (await one(`select id from threads where kind = 'project' and project_id = (select id from projects where slug = 'micasa')`)).id;
   await raw.query(`insert into thread_messages (thread_id, author_agent, author_role, body, links) values ($1, 'taller-micasa', 'taller', 'Listo para revisar.', $2::jsonb)`, [thread, JSON.stringify([{ kind: "ticket", ref: key, title }, { kind: "pr", ref: url, title: "PR" }])]);
@@ -205,7 +206,7 @@ test("I86-11: with the setting off, the automatic accept takes a fixed-kind chan
 
 test("I86-11: with the setting on, a fixed-kind change is never accepted by itself and waits in «Siempre me pregunta»", async () => {
   await setting("nueva");
-  const fixedKey = await delivery("Cobrar con tarjeta en la agenda");
+  const fixedKey = await delivery("Cobrar con tarjeta en la agenda", ["src/lib/payments/charge.ts"]);
   const plainKey = await delivery("Ordenar la agenda por hora");
   const out = await sweepAutoAccept(db);
   assert.ok(!out.accepted.includes(fixedKey));
@@ -244,7 +245,7 @@ test("I86-11: the header's «Nada atascado» comes from the watchdog's last pass
 
 test("I86-11: Borrar needs the thing's name and the code the screen shows, then lands through Aceptar's own action", async () => {
   await setting("nueva");
-  const key = await delivery("Borrar cuentas viejas");
+  const key = await delivery("Borrar cuentas viejas", ["src/db/migrations/0003_borrar_cuentas.ts"]);
   const read = await get("/api/screen");
   const card = read.cards.find((c: Json) => c.key === key);
   assert.equal(card.kind, "siempre");
