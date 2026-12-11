@@ -1,40 +1,42 @@
 // PLA-I3-4: the loop's seeded simulation. Pure (src/runner/loop/sim.ts): no store, no engine, no timers. Each seed plays
-// one history of random writes, lost wakes, crashes before a write commits, crashes between a run's end and its wake,
+// one history of random writes, lost nudges, crashes before a write commits, crashes between a run's end and its pass,
 // and process crashes. In "on" the loop must keep every invariant and converge; in "shadow" it must change nothing.
+// PLA-I98-9: the full run, 1,000 histories (PLANIA_SIM_SEEDS and PLANIA_SIM_SEED: test/loop-sim-check.ts); every pull
+// request plays 200 of them in test/loop-sim-pr.test.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runHistory } from "../src/runner/loop/sim.js";
+import { failureText, playOn, simSeeds } from "./loop-sim-check.js";
 
-const HISTORIES = 1000;
+const seeds = simSeeds(1000);
+const HISTORIES = seeds.length;
 
 test("the same seed plays the same history", () => {
   for (const seed of [1, 42, 977]) assert.deepEqual(runHistory(seed), runHistory(seed));
 });
 
-test(`${HISTORIES} seeded histories with lost wakes and crashes mid-write: invariants hold and the loop converges`, () => {
-  const totals = { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0 };
-  let withLost = 0;
-  let withMidWrite = 0;
-  for (let seed = 1; seed <= HISTORIES; seed++) {
-    const r = runHistory(seed, { mode: "on" });
-    assert.deepEqual(r.violations, [], `seed ${seed}: ${JSON.stringify(r.violations.slice(0, 3))}`);
-    assert.ok(r.converged, `seed ${seed} did not converge`);
-    for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += r.counts[k];
-    if (r.counts.lostWakes > 0) withLost++;
-    if (r.counts.crashesMidWrite > 0) withMidWrite++;
+test(`${HISTORIES} seeded histories with lost nudges and crashes mid-write: invariants hold and the loop converges`, () => {
+  const { results, failures } = playOn(seeds, "test/loop-sim.test.ts");
+  if (failures.length) console.error(failureText(failures, HISTORIES));
+  assert.equal(failures.length, 0, failureText(failures, HISTORIES));
+  const totals = { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0, leftovers: 0, ownerAsks: 0 };
+  for (const r of results) for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += r.counts[k];
+  const withLost = results.filter((r) => r.counts.lostWakes > 0).length;
+  const withMidWrite = results.filter((r) => r.counts.crashesMidWrite > 0).length;
+  if (HISTORIES >= 100) {
+    // The faults really happened, in most histories.
+    assert.ok(withLost > HISTORIES * 0.8, `lost nudges in ${withLost} histories`);
+    assert.ok(withMidWrite > HISTORIES * 0.8, `crashes mid-write in ${withMidWrite} histories`);
+    assert.ok(totals.crashesBeforeWake > 0 && totals.landings > 0 && totals.differences > 0 && totals.leftovers > 0 && totals.ownerAsks > 0);
   }
-  // The faults really happened, in most histories.
-  assert.ok(withLost > HISTORIES * 0.8, `lost wakes in ${withLost} histories`);
-  assert.ok(withMidWrite > HISTORIES * 0.8, `crashes mid-write in ${withMidWrite} histories`);
-  assert.ok(totals.crashesBeforeWake > 0 && totals.landings > 0 && totals.differences > 0);
-  console.log(`# ${HISTORIES} histories: ${JSON.stringify(totals)}; lost wakes in ${withLost}, crashes mid-write in ${withMidWrite}`);
+  console.log(`# ${HISTORIES} histories: ${JSON.stringify(totals)}; lost nudges in ${withLost}, crashes mid-write in ${withMidWrite}`);
 });
 
 test(`in shadow, ${HISTORIES} histories: the loop sees differences and never changes the world`, () => {
   let differences = 0;
-  for (let seed = 1; seed <= HISTORIES; seed++) {
+  for (const seed of seeds) {
     const r = runHistory(seed, { mode: "shadow" });
-    assert.equal(r.counts.shadowChanges, 0, `seed ${seed}: a shadow tick changed the world`);
+    assert.equal(r.counts.shadowChanges, 0, `seed ${seed}: a shadow pass changed the world`);
     assert.deepEqual(r.violations, [], `seed ${seed}: ${JSON.stringify(r.violations.slice(0, 3))}`);
     differences += r.counts.differences;
   }

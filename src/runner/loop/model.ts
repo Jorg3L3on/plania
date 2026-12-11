@@ -464,6 +464,51 @@ export function diff(wants: readonly Want[], runs: readonly LRun[]): LoopDiff[] 
   return out;
 }
 
+// ---- What one pass queues (PLA-I98-9: moved here from act.ts, pure, so the loop's simulation in sim.ts queues what
+// loopPass queues; act.ts re-exports CRASH_RETRIES, CRASH_BACKOFF_MS and retryNotBefore).
+
+// At most this many runs queued in one pass; the rest are still missing on the next one.
+export const MAX_PER_PASS = 50;
+// A slot whose runs crashed this many times since its want began is left to the owner (the step's card says the run
+// could not start): queuing it again every pass would only crash again.
+export const CRASH_RETRIES = 2;
+
+// The slot's runs that crashed (or never reached the plan server) since the want began.
+const crashesOf = (state: LoopState, want: Want, stops: ReadonlySet<string> = CRASH_STOPS): number => {
+  const wk = workKeyOfWant(want.taskKey);
+  return state.runs.filter((r) => r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since && r.status === "fail" && stops.has(r.stopReason ?? "")).length;
+};
+// The slot's runs crashed CRASH_RETRIES times since the want began.
+export const crashedOut = (state: LoopState, want: Want): boolean => crashesOf(state, want) >= CRASH_RETRIES;
+
+// PLA-301: a retry after a run that could not reach the plan server waits CRASH_BACKOFF_MS, doubled for each such
+// run before it, so it starts again once the server answers instead of failing the same way at once. Other crashes
+// (an orphan left by a restart: the server is back by then) retry at once, as before (PLA-52 canary).
+export const CRASH_BACKOFF_MS = 60_000;
+const BACKOFF_STOPS: ReadonlySet<string> = new Set([PLAN_UNREACHABLE]);
+export function retryNotBefore(state: LoopState, want: Want, now: number): number | undefined {
+  const n = crashesOf(state, want, BACKOFF_STOPS);
+  if (n === 0) return want.notBefore;
+  return Math.max(want.notBefore ?? 0, now + CRASH_BACKOFF_MS * 2 ** (n - 1));
+}
+
+
+// One run a pass queues: the want (its notBefore from retryNotBefore) and the trigger it is queued with.
+// PLA-I92-5: the owner's own request is queued as his (trigger owner: admission takes it first); a resume's leftover is
+// plain work (event) and waits until its notBefore.
+export type PlannedRun = { want: Want; trigger: "owner" | "event" };
+
+/** What one loop pass queues: every missing want (at most MAX_PER_PASS), except a slot that crashed out. */
+export function planPass(state: LoopState, now: number): { missing: number; runs: PlannedRun[] } {
+  const missing = diff(desired(state), state.runs).flatMap((d) => (d.kind === "missing" ? [d.want] : []));
+  const runs: PlannedRun[] = [];
+  for (const want of missing.slice(0, MAX_PER_PASS)) {
+    if (crashedOut(state, want)) continue;
+    runs.push({ want: { ...want, notBefore: retryNotBefore(state, want, now) }, trigger: want.owner ? "owner" : "event" });
+  }
+  return { missing: missing.length, runs };
+}
+
 // One difference as a stable string (the shadow loop logs a difference once while it lasts).
 export function diffKey(d: LoopDiff): string {
   return d.kind === "missing" ? `missing|${d.want.agentId}|${d.want.projectId}|${workKeyOfWant(d.want.taskKey)}` : `extra|${d.run.id}`;

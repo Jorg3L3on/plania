@@ -11,7 +11,7 @@
 //                   first) and the ship call's progress, result and refusal words (POST …/release/ship).
 //   Meta            the goal and its date (the goal routes /ceo's dialog uses).
 // Esc and Cancelar close; focus starts inside and returns where it was.
-import { deployAfterLine, deploySentence, elapsedClock, migrationLine, prodFixLink, prodWaits, productionHas, publicarWords, publishRows } from "@/lib/publicar";
+import { deployAfterLine, deploySentence, elapsedClock, migrationLine, noDeploy, prodFixLink, prodWaits, productionHas, publicarWords, publishRows } from "@/lib/publicar";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshAfter } from "@/lib/refresco";
@@ -486,7 +486,8 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
   const r = (release ?? kept)?.release ?? null;
   // PLA-I92-8: after publishing on a project a host deploys, the sheet watches production reach the merge commit
   // (Despliegue's environment record, written by the deploy pollers) and says when it has.
-  const host = r?.deploy_host && !r.by_branch ? r.deploy_host : null;
+  // PLA-330: by Despliegue's host alone; release_on «branch» does not stop a host from deploying.
+  const host = r?.deploy_host ?? null;
   const mergeSha = ship.isSuccess ? ship.data.merge_sha : null;
   const prodRead = useQuery({
     queryKey: ["publicar-deploy", p.slug, mergeSha],
@@ -588,7 +589,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
       )}
       {!!r.migrations?.length && (
         <p className="cor-text" data-publish-migrations={r.migrate ?? ""} data-publish-prod={r.prod_migrations ?? "unset"}>
-          {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null, !!r.by_branch)}
+          {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null, noDeploy(r))}
         </p>
       )}
       {waits && prodFix.why && (
@@ -639,7 +640,7 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
         <p className="cor-state ok" role="status" data-publish-done>
           {w.published(n, done.merge_sha.slice(0, 7))}
           {done.migrate === "auto" ? w.migrateAuto : ""}
-          {done.prod_migrations && !done.by_branch ? ` ${pw.prod[done.prod_migrations]}` : ""}
+          {done.prod_migrations && !noDeploy({ ...r, by_branch: done.by_branch }) ? ` ${pw.prod[done.prod_migrations]}` : ""}
           {done.backup ? ` ${w.backupDone(done.backup.path.replace(/^\/Users\/[^/]+/, "~"), done.backup.bytes > 1e6 ? `${(done.backup.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(done.backup.bytes / 1e3))} KB`)}` : ""}{" "}
           <a className="cor-inline" href={done.pr.url} target="_blank" rel="noreferrer">
             {w.seeGithub}
