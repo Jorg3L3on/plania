@@ -40,6 +40,8 @@ import { AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
 import { crewOf, firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
 import { MesaPage } from "./ficha-mesa";
+import { HallazgosDe } from "./ficha-mesa-llegando";
+import { usualLine } from "@/lib/ficha-llegando";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
 import type { FichaPageProps, PageHint } from "./ficha-page";
@@ -1137,7 +1139,8 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     );
   }
   // Nothing to answer here: what the thing is doing.
-  if (d.state === "trabajando") return <Bar tone="live" label={w.someoneWorks(whoName(d.who))}>{w.onSel(selName(d.stop))} <span>{w.tellsYou}</span></Bar>;
+  // PLA-I102-5: the bar says how long that stage usually takes.
+  if (d.state === "trabajando") return <Bar tone="live" label={w.someoneWorks(whoName(d.who))}>{w.onSel(selName(d.stop))} <span>{[usualLine(d), w.tellsYou].filter(Boolean).join(" · ")}</span></Bar>;
   if (d.queued) return <Bar tone="live" label={w.inQueue(whoName(d.queued))}>{w.takesNextTurn} <span>{w.nothingWaits}</span></Bar>;
   if (d.state === "cola")
     return (
@@ -1335,6 +1338,8 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
               </p>
             )}
             {props.legacy.delivery}
+            {/* PLA-I102-5: what the stage found while it worked stays with its delivery. */}
+            <HallazgosDe props={props} stop={page as PedidoStop} />
           </div>
           {props.legacy.ahora}
         </>
