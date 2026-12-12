@@ -2009,13 +2009,14 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env, process.platform, run.id) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
+  // PLA-I103-4: a question run's token reads and answers (answer_consulta); the server refuses it any other write.
   // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
   // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
   // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with Claude Code's auto-memory off.
   const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
   const runEnvValue = sketch
     ? childEnv(env, memoryEnv, [])
-    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname()), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname(), { answerOnly: !!consulta }), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });

@@ -97,6 +97,8 @@ export const ERRORS = {
   THREAD_FORBIDDEN: [403, "thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member its own project's, a run the thread of the project it runs for (detail: thread, agent)"],
   // PLA-I66-5: logo marks from Artist (src/brand/marks.ts).
   MARKS_FORBIDDEN: [403, "deliver_marks by an agent that is not the Artist the request woke (detail: id, agent)"],
+  // PLA-I103-4: a question run's token reads and answers; the server refuses it every other write.
+  SCOPE_FORBIDDEN: [403, "a write by a token that may only read and answer (a question run's token): no change was made (detail: tool, scope, allowed: the writes this token may call); answer with answer_consulta and end the run"],
   CONSULTA_FORBIDDEN: [403, "answer_consulta by an agent that is not the PO the question woke (detail: consulta, agent)"],
   DELEGATION_OFF: [403, "delegated answers and delegated moves are off: the kill switch on the screen is off"],
   NOT_DELEGABLE: [403, "answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored"],

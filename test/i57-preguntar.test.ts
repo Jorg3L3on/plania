@@ -145,7 +145,12 @@ test("I57-1 #1: Preguntar keeps a consulta, creates no task, and queues the PO m
 test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy of origin/sandbox, gets the question prompt and keeps no session", async () => {
   const out = await ask({ text: "¿Dónde se guarda el teléfono?", mode: "pregunta" });
   const f = fakes();
-  const d = await runner.drainQueue(db, new Date(), f.deps as never);
+  // PLA-I103-3: the question's tool list is the kit's (tests run with no kit unless they name one).
+  const noKit = process.env.PLANIA_KIT_DIR;
+  process.env.PLANIA_KIT_DIR = path.resolve(import.meta.dirname, "..", "kit");
+  const d = await runner.drainQueue(db, new Date(), f.deps as never).finally(() => {
+    process.env.PLANIA_KIT_DIR = noKit;
+  });
   assert.equal(d.started, 1, JSON.stringify((await raw.query(`select status, summary from agent_runs`)).rows));
   const child = f.spawned[0]!;
   const copy = path.join(scratch, "worktrees", "micasa", "_consulta");
@@ -173,6 +178,8 @@ test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy 
   // PLA-I76-1: its own token, revoked when it ends.
   assert.match(child.env.PLANIA_RUNNER_TOKEN ?? "", /^pla_/);
   const runToken = child.env.PLANIA_RUNNER_TOKEN!;
+  // PLA-I103-4: it reads and answers; the server refuses it any other write.
+  assert.deepEqual([...(await (await import("../src/auth/tokens.js")).findToken(db, runToken))!.scopes].sort(), ["answer", "read"]);
   child.finish([{ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: path.join(copy, "src/app/page.tsx") } }, { type: "tool_use", name: "Grep", input: { pattern: "telefono" } }] } }]);
   await runner.waitForAllRuns();
   const { findToken } = await import("../src/auth/tokens.js");
