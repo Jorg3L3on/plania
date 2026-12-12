@@ -36,7 +36,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split(/[\\/]/).p
     } catch {
       refuse("the tool call could not be read.");
     }
-    if (!/^mcp__browser__/.test(String(call.tool_name ?? ""))) process.exit(0);
+    if (!String(call.tool_name ?? "").startsWith("mcp__browser__")) process.exit(0);
     const args = call.tool_input && typeof call.tool_input === "object" ? call.tool_input : {};
     const why = urlProblem(args.url);
     if (why) refuse(`this browser opens only the copy of your own worktree (the base_url the look tool answers, on localhost): ${why}.`);

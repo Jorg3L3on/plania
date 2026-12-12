@@ -203,6 +203,9 @@ export const ERRORS = {
   RELEASE_BACKUP_FAILED: [409, "release/ship: Plania could not copy production before a release with migrations (detail: reason no_access | no_key | failed, output, folder); nothing was merged; the owner may publish without the copy"],
   // PLA-212: open_pr, the server opening a build's PR (src/mcp/open-pr.ts).
   OPEN_PR_REFUSED: [409, "open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base)"],
+  // PLA-I105-3: visual items close with photos (src/mcp/visual-proof.ts).
+  VISUAL_NEEDS_PHOTO: [409, "set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open"],
+  ASK_VISUAL_UNSEEN: [409, "ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: the item waits for the photo pass, and the owner sees the photos with the delivery"],
   // PLA-I105-1: the builder's look (src/captures/look.ts).
   LOOK_REFUSED: [409, "look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file, hint)"],
   LOOK_FAILED: [409, "look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed"],

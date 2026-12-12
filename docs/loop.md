@@ -427,3 +427,23 @@ initiative that carries the one-branch marker and decides with `landingDecision`
 The simulation plays it for its one-branch initiative: a step is accepted without landing, and the initiative lands each
 step as it was accepted. With `landUnaccepted` (land on deliveries alone) the `level` invariant finds steps landed above
 their project's level.
+
+## What a builder sees while it builds (PLA-I105, ADR 0023)
+
+A builder's run on a project with capture settings has two things a run did not have before: the `look` tool and a
+browser held to this machine.
+
+| Moment | What happens | Where |
+|---|---|---|
+| The run edits a screen | `look {key, views}` starts the app from the run's own worktree with a copy database `<db>_mira_<session>`, in a heavy slot, and answers one still per view and size | `src/captures/look.ts` |
+| The run looks again | The running copy is reused; stills of uncommitted edits are marked `dirty` | the same |
+| The run proves a visual item | `add_result` kind `visual` with the stills' links ticks it; any other result leaves it open | `src/mcp/visual-proof.ts` |
+| `look` cannot start | `LOOK_FAILED` names the step, a `look.failed` event is written; the run goes on to `finish` | `src/captures/look.ts` |
+| `finish` with visual items open | They wait for photos (`checks.waiting_photos_at`); the step reaches In review | `src/mcp/agent-surface.ts` |
+| The photo pass ends | Clean: the waiting items are ticked by its stills. Sent back: they are open again | `src/captures/probador.ts` |
+| The run ends, or 20 idle minutes pass | The copy's process, port footprint and database are removed | `endLooks`, `sweepLooks` |
+| The server starts | Copies left by a server that died are removed | `reapLooks`, `scripts/dev.ts` |
+
+No wake rule changes: a look is work inside a run, not a run. A waiting item is never a reason to wake a seat or to
+hold the owner's Aceptar.
+

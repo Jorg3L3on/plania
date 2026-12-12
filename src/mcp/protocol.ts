@@ -5,7 +5,12 @@
 
 import { personalize } from "../owner.js";
 
-export const PROTOCOL_VERSION = "2.36";
+export const PROTOCOL_VERSION = "2.37";
+
+// 2.37: PLA-I105 (the builder sees the screen it changes). look starts the app from the run's own worktree and answers
+// stills; a visual item is ticked only by a visual result that carries stills; on a delivery with a muestra, visual
+// items still open wait for the photo pass instead of holding finish; a builder never asks the owner to accept a
+// visual item unseen (ASK_VISUAL_UNSEEN).
 
 // 2.36: PLA-I99-11 (an initiative is one branch and one pull request, ADR 0022). A step of an initiative built on one
 // branch commits on the initiative's branch, open_pr opens or reuses the initiative's one PR, and finish records the
@@ -71,13 +76,13 @@ Start
 Work
 5. Keep the lease: claim action heartbeat before it runs out (key "*" for every ticket you hold). A new session of yours reclaims it: take_over. Leaving mid-ticket: handoff {to, note, head_sha}.
 6. Writes that change fields carry the version you read; STALE_VERSION means re-read, merge, retry. Notes need no version: prefer a note to rewriting scope. Several writes at once: batch.
-7. Evidence is a record: add_result with what ran, the commit and the counts; check_ns ticks the checks it proves. A check that will not be done: waive_check with the reason. The reason is the record at every status.
+7. Evidence is a record: add_result with what ran, the commit and the counts; check_ns ticks the checks it proves. A change to the screen is looked at, not assumed: look {key, views} starts the app from your own worktree and answers stills (open each file and look; two or three rounds of fix and look is normal). Never start the app or make a database by hand for that. A check about what the screen shows is ticked only by a visual result that carries those stills (attachments: their image_url); any other result leaves it open (VISUAL_NEEDS_PHOTO). A check that will not be done: waive_check with the reason. The reason is the record at every status.
 8. A PO's options, or its plan for an order: propose. Need the owner to decide? ask, about the app in plain words (commands, env variables, branches and check numbers are refused): the ticket waits in Needs owner. A human_only question is answered on the owner's screen. Away, they may tell actor agent plania-bot in their own chat; only that agent may call answer_delegated, for one named option, and only with delegated_by_owner {message_id, quote}. The server cannot prove the caller is that bot or that the message exists: the quote, the audit, the Delegada badge, one answer per question, and a screen kill switch (default on) are the controls. That tool cannot flip the switch. Any other agent, and the answer tool, is refused. Never forward an answer. Need them to do something? blocked_by human_action (a line that starts with "Owner:" becomes one and warns).
 9. Started something that outlives the command (a dev server, a database copy, a container, a tunnel)? register_footprint with its teardown, and release_footprint once it is gone. Tests and builds are not registered. Never touch a live database for tests.
 10. Decisions go to add_decision (one line, pinned if it must be kept); specs and plans to attach_doc, never a plan file on one machine; idea stages: deliver_stage. Shared numbers (a migration): reserve_sequence. Shared things (a port, the production migrate step): lease_resource.
 
 Finish
-11. Commit, push, open the PR with open_pr, then finish {key, result, pr_url, branch, muestra}: the result and the move to In review land together. A screen change needs muestra {frase, vistas, pasos} (MUESTRA_REQUIRED). Every check must be done or waived (CHECKS_OPEN lists what is left) and the pass must name the branch head (EVIDENCE_STALE says which). A step of an initiative built on one branch (the run says so) commits on the initiative's branch: open_pr opens or reuses the initiative's one PR, finish records the step's own commits, and accepting the step merges nothing: it lands when the initiative's PR merges.
+11. Commit, push, open the PR with open_pr, then finish {key, result, pr_url, branch, muestra}: the result and the move to In review land together. A screen change needs muestra {frase, vistas, pasos} (MUESTRA_REQUIRED). Every check must be done or waived (CHECKS_OPEN lists what is left); on a delivery with a muestra, a visual check still open does not hold finish: it waits for Plania's photo pass, which ticks it or sends the step back (never ask the owner to accept it unseen: ASK_VISUAL_UNSEEN) and the pass must name the branch head (EVIDENCE_STALE says which). A step of an initiative built on one branch (the run says so) commits on the initiative's branch: open_pr opens or reuses the initiative's one PR, finish records the step's own commits, and accepting the step merges nothing: it lands when the initiative's PR merges.
 12. The pollers move the ticket to Merged when the PR merges and to Released when the release target runs it. Never merge a PR, and never merge a release branch into another: a merged ticket waits in the release step until the owner ships it.
 13. Close what you finished: set_task Done once it is Merged or Released, or In review with its PR merged. Ops and research close from any open status once results and checks are done. A code ticket closes with its pr_url (TASK_MISSING_PR_URL), or no_pr_reason when there was none. An initiative is Done once all its tickets are closed. Won't do and reopening a closed task need a reason. On screen that is enough. An agent also sends delegated_by_owner {message_id, quote}; without that evidence the move is HUMAN_ONLY. The move is logged and listed for review. The same kill switch as answer_delegated applies. Sending approval_id does nothing.
 14. Leave the initiative current: finish's note (or set_task) updates its next_action.

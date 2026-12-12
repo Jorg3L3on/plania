@@ -939,7 +939,7 @@ export async function closeReleased(db: Db, p: Project): Promise<number> {
   let closed = 0;
   for (const t of released) {
     if (!AUTO_DONE_TYPES.includes(t.workType ?? "code")) continue;
-    const [open] = await db.select({ n: checks.n }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt))).limit(1);
+    const [open] = await db.select({ n: checks.n }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt))).limit(1);
     if (open) continue;
     const [asked] = await db.select({ id: questions.id }).from(questions).where(and(eq(questions.taskId, t.id), isNull(questions.answeredAt))).limit(1);
     if (asked) continue;

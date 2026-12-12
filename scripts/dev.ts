@@ -19,7 +19,8 @@ import { startupProblem } from "../src/db/migrate.js";
 import { sweepOrphans } from "../src/runner/runner.js";
 import { healthUi, readUiBuild, rebuildReason } from "../src/ui-build.js";
 import { reapOrphans } from "../src/captures/prueba.js";
-import { reapLooks } from "../src/captures/look.js";
+import { endLooks, reapLooks, stopAllLooks, sweepLooks } from "../src/captures/look.js";
+import { onRunEnd } from "../src/runner/run-end.js";
 import { reconcileCopias } from "../src/maquinas/copias.js";
 import { drainOnParentRequest, exitAfterDrain, setHttpServer } from "../src/ops/shutdown.js";
 import { GOOD_AFTER_MS, lastGoodFile, recordsGoodStart, writeLastGood } from "../src/ops/last-good.js";
@@ -113,7 +114,7 @@ if (recordsGoodStart(port)) {
     }
   }, GOOD_AFTER_MS).unref();
 }
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => exitAfterDrain(sig === "SIGINT" ? 130 : 143));
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => (stopAllLooks(), exitAfterDrain(sig === "SIGINT" ? 130 : 143)));
 // PLA-I2-19: under the Windows service the supervisor asks over IPC (no signals on Windows).
 drainOnParentRequest();
 
@@ -152,6 +153,11 @@ if (process.env.PLANIA_JOBS !== "0") {
 void withDb((db) => reapLooks(db))
   .then((n) => n > 0 && console.log(`[look] stopped ${n} look cop${n === 1 ? "y" : "ies"} left by an earlier server`))
   .catch((e) => console.log(`[look] orphan reap failed: ${e instanceof Error ? e.message : String(e)}`));
+
+// A run that ends takes its look copy with it (process, port, database).
+onRunEnd((db, sessions) => endLooks(db, sessions));
+// A look nobody used for the idle time (a session that is not a run never ends for Plania) is stopped, every minute.
+setInterval(() => void withDb((db) => sweepLooks(db)).catch(() => undefined), 60_000).unref();
 
 // PLA-I46-8: a test copy an earlier server left on (Encenderla) is stopped and its footprint released.
 void withDb((db) => reapOrphans(db))

@@ -11,7 +11,7 @@ import type { Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { launchChrome, type BrowserPage, type LaunchBrowser } from "./chrome.js";
-import { baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings, type ViewportName } from "./settings.js";
+import { baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
 import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";

@@ -105,7 +105,7 @@ import { areasOverlap, setTask } from "../mcp/writes.js";
 import { isShared, sharedAreasOf } from "./touched.js";
 import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
-import { endLooks } from "../captures/look.js";
+import { runEnded } from "./run-end.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
 import { consultaTools, roleTools, withoutDenied } from "./role-tools.js";
@@ -2500,7 +2500,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
   dropVerifyCredit(sessionsOf(run.id));
   // PLA-I105-1: the copy the run looked at (its app, port and database) goes with the run.
-  await endLooks(db, sessionsOf(run.id)).catch(() => 0);
+  await runEnded(db, sessionsOf(run.id));
   dropHeavyWaits(waitsDir(rootOf(deps, deps.env ?? process.env), run.id));
   if (status === "ok" && run.taskKey && !consultaRun) {
     const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);

@@ -10,3 +10,6 @@ alter table capture_stills add constraint capture_stills_side_check check (side 
 -- A look also photographs the sizes a project names (settings.capture.viewports), so viewport is any short name.
 alter table capture_stills drop constraint if exists capture_stills_viewport_check;
 alter table capture_stills add constraint capture_stills_viewport_check check (viewport ~ '^[a-z][a-z0-9-]{0,23}$');
+
+-- PLA-I105-3: a visual Done-when item delivered without photos waits for the photo pass instead of stopping the step.
+alter table checks add column if not exists waiting_photos_at timestamptz;

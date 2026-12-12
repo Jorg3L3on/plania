@@ -411,6 +411,9 @@ export const checks = pgTable(
     waivedBy: jsonb("waived_by").$type<Actor>(),
     waiveReason: text("waive_reason"),
     approvalId: uuid("approval_id"),
+    // PLA-I105-3: a visual item delivered without photos waits for the photo pass (src/mcp/visual-proof.ts): it does
+    // not hold In review; the pass ticks it or opens it again.
+    waitingPhotosAt: timestamp("waiting_photos_at", { withTimezone: true }),
   },
   (t) => [unique("checks_task_n_unique").on(t.taskId, t.n)],
 );

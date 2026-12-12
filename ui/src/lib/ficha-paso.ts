@@ -14,7 +14,8 @@ import type { PageId, Riel, RielIcon, RielStep } from "./ficha-riel.js";
 const w = () => words(FICHA_PASO_WORDS);
 
 // PLA-I101-5: waived, a check nobody proved (the owner or the team let it go): its reason, never a green dot.
-export type ListoItem = { text: string; done: boolean | null; waived?: string };
+// PLA-I105-3: waiting, a visual item the delivery's photos will close.
+export type ListoItem = { text: string; done: boolean | null; waived?: string; waiting?: true };
 export type PasoView = {
   key: string;
   n: number;
@@ -47,7 +48,7 @@ export function pasoOf(
   d: Pick<IdeaDetail, "built" | "plan">,
   riel: Pick<Riel, "steps" | "total">,
   key: string,
-  checks: { text: string; done: boolean; waived?: unknown }[] | null = null,
+  checks: { text: string; done: boolean; waived?: unknown; waiting_photos?: boolean }[] | null = null,
   fmt: ((iso: string) => string) | null = null,
   pasos: readonly string[] | null = null,
 ): PasoView | null {
@@ -60,7 +61,7 @@ export function pasoOf(
   const time = c?.start ? duracion(c.ms) : null;
   const pr = b.pr;
   const eye = [r.eyebrow.paso(s.n, riel.total), pr ? r.pr(pr.number) : null, pr ? (w().prState[pr.state] ?? null) : null, time].filter(Boolean).join(" · ");
-  const listo: ListoItem[] = plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : (checks ?? []).map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : { text: k.text, done: k.done }));
+  const listo: ListoItem[] = plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : (checks ?? []).map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const } : { text: k.text, done: k.done }));
   return {
     key,
     n: s.n,
@@ -139,7 +140,7 @@ export const fotoAt = (fotos: Foto[], asked: number | undefined): number => (ask
 /** Why a step shows no photos, and how it was verified, in two short lines. retake: the owner can take them again.
  *  PLA-310: a pass that ended with an error (state lista with no photos), or a step whose muestra names views, is not
  *  «no cambia ninguna pantalla»: that line hid a failed pass behind a disabled Aceptar whose reason was only a tooltip. */
-export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas"> | null | undefined, p: Pick<PasoView, "icon" | "evidence">, opts: { error?: boolean } = {}): { why: string; how: string | null; retake?: boolean } {
+export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas" | "toca_pantalla"> | null | undefined, p: Pick<PasoView, "icon" | "evidence">, opts: { error?: boolean } = {}): { why: string; how: string | null; retake?: boolean } {
   const x = w().why;
   if (opts.error) return { why: x.readError, how: null };
   if (r?.state?.state === "tomando") return { why: x.taking, how: null };
@@ -147,11 +148,39 @@ export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas">
   const script = !!r?.state?.script && !r.state.machine;
   if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: script ? x.script : null, retake: !script };
   const delivered = p.icon === "you" || p.icon === "ok";
+  // PLA-I105-4: «no cambia ninguna pantalla» was said whenever there was no muestra, also of a step whose commits
+  // touch screen files. Now only when that is known (toca_pantalla false). A step that touches the screen and has
+  // neither photos nor a muestra says its photos are not taken yet, delivered or not.
+  const touches = r?.toca_pantalla ?? null;
+  const sample = !!r?.muestra?.vistas?.length;
+  if (touches === true && !sample && !r?.state?.error) return { why: x.pending, how: null };
   if (!delivered && !p.evidence.length) return { why: x.notYet, how: null };
   if (r?.state?.error) return { why: x.failed(plain(r.state.error)), how: script ? x.script : null, retake: delivered && !script };
-  if (r?.muestra?.vistas?.length) return { why: x.missing, how: null, retake: delivered };
+  if (sample) return { why: x.missing, how: null, retake: delivered };
+  // Nobody can tell whether it touches the screen: before delivery the photos may still come; after, only the fact.
+  if (touches === null && !delivered) return { why: x.notYet, how: null };
   const cite = p.evidence.find((e) => e.cite.trim())?.cite.trim() ?? null;
-  return { why: x.noScreen, how: cite ? x.verifiedWith(plain(cite)) : delivered ? x.verifiedTests : x.noEvidence };
+  return { why: touches === false ? x.noScreen : x.noPhotos, how: cite ? x.verifiedWith(plain(cite)) : delivered ? x.verifiedTests : x.noEvidence };
+}
+
+// ---- PLA-I105-4: the builder's own photos
+
+export type MiraView = { id: string; label: string; path: string; size: string; src: string; stale: string | null; alt: string };
+/** The name of a photo's size: «Escritorio», «Teléfono», or the project's own name with a capital. */
+export function sizeName(viewport: string): string {
+  const s = w().sizes;
+  if (viewport === "desktop") return s.desktop;
+  if (viewport === "phone") return s.phone;
+  const name = viewport.replace(/-/g, " ").trim();
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : s.desktop;
+}
+/** The photos the builder took while building, for the step's page while the delivery has no pairs: each with its
+ *  size's name and, when it is not of the step's last commit (or had unsaved changes), a line saying so. */
+export function miraOf(r: Pick<ProbadorRead, "mira"> | null | undefined): MiraView[] {
+  return (r?.mira ?? []).map((m) => {
+    const size = sizeName(m.viewport);
+    return { id: m.id, label: m.label, path: m.path, size, src: m.image_url, stale: m.current ? null : w().mira.stale, alt: w().mira.alt(m.label, size) };
+  });
 }
 /** A server's line on screen: no ticket keys, branches or the word for the test copy's box. */
 const plain = (s: string) =>

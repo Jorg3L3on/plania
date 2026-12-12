@@ -7,6 +7,7 @@ import { ToolError } from "./errors.js";
 import { TERMINAL, assertTransition } from "./lifecycle.js";
 import { deadRunOwner, findProject, liveOwner, requireTask, writeReply } from "./queries.js";
 import { SYSTEM_ACTOR, WEB_ACTOR, isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { asksToAcceptUnseen, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
 import { ST } from "../state/status.js";
 import { TECHNICAL_HINT, answeredRepeat, operatorCard, technicalTerms } from "./ask-guard.js";
 
@@ -109,6 +110,11 @@ export async function ask(
   return writeTx(db, p, ctx, async (tx, emit) => {
     if (opts.guard && !(await opts.guard(tx))) throw new AskGuarded("the ask's guard refused it");
     const t = await requireTask(tx, p.id, input.key);
+    // PLA-I105-3: never a question to stand in for photos of a visual item.
+    if (!ctx.human && !ctx.system) {
+      const unseen = await asksToAcceptUnseen(tx, p, t, [input.question, ...(input.options ?? [])].join("\n"), ctx);
+      if (unseen) throw new ToolError("ASK_VISUAL_UNSEEN", { ns: unseen, hint: VISUAL_NEEDS_PHOTO_HINT });
+    }
     // PLA-I82-11: the owner answered this already on this ticket.
     if (!ctx.human && !(ctx.system && opts.again)) {
       const done = await answeredRepeat(tx, t, input.question);

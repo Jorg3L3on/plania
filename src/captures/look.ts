@@ -11,6 +11,8 @@
 // file when the repo does not already ignore it.
 import { spawn as nodeSpawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+/* oxlint-disable plania/write-through-writetx -- a look changes no task: its events (look.taken, look.failed) are a
+   record for finish and the step's page, written with no ticket move, so there is nothing for the bus or the loop. */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
@@ -134,16 +136,19 @@ let moduleDeps: LookDeps = {};
 let sweeper: ReturnType<typeof setInterval> | null = null;
 let hooked = false;
 
-/** Tests: the outside calls every look makes. */
+/** Tests: the outside calls every look makes.
+ * @internal */
 export function setLookDeps(d: LookDeps): void {
   moduleDeps = d;
 }
+/** @internal */
 export function resetLooks(): void {
   looks.clear();
   chains.clear();
   moduleDeps = {};
 }
-/** The sessions that have a copy running (tests, Máquinas). */
+/** The sessions that have a copy running (tests).
+ * @internal */
 export const liveLooks = (): { session: string; project: string; worktree: string; port: number; base_url: string }[] => [...looks.values()].map((l) => ({ session: l.session, project: l.slug, worktree: l.wt, port: l.port, base_url: l.base }));
 
 const idOf = (slug: string, session: string) => `${slug}::${session}`;
@@ -196,6 +201,8 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
   const lease = t.leaseUntil ? new Date(t.leaseUntil).getTime() : 0;
   if (!t.owner || t.owner.session_id !== ctx.actor.session_id || lease <= now()) throw refuse("not_your_ticket");
   const wt = (t.workspace as Workspace | null)?.worktree_path?.trim();
+  // PLA-I105-3: recorded as a look that could not happen, so finish lets the visual items wait for the photo pass.
+  if (!wt || !existsSync(wt)) await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: LOOK_FAILED_EVENT, actor: ctx.actor, payload: { step: "worktree", error: "no worktree on this machine", session_id: ctx.actor.session_id } }).catch(() => undefined);
   if (!wt || !existsSync(wt)) throw refuse("no_worktree", { hint: "the claim names no worktree_path on this machine (start with workspace.worktree_path)" });
   const views = viewsOf(input.views ?? [], s);
   if (!views.length && !input.from_file && !input.sign_in) throw refuse("no_views", { hint: "pass views [{path}], from_file or sign_in" });
@@ -410,7 +417,7 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
   child.stderr?.on("data", keep);
   child.once("error", (e) => (live.exited = short(e)));
   child.once("exit", (code, signal) => {
-    live.exited = signal ? `signal ${String(signal)}` : `code ${String(code)}`;
+    live.exited = signal ? `signal ${signal as string}` : `code ${code as number}`;
     live.pid = null;
   });
   looks.set(id, live);
