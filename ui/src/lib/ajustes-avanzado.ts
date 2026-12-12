@@ -19,6 +19,10 @@ export type ArranqueRead = {
   seed_command?: string | null;
 };
 
+/** PLA-I99-12: the choice «Cómo entra una iniciativa a la copia de prueba» shows. Empty: the project has not chosen. */
+export type Entrada = "" | "completa" | "por_paso";
+export const ENTRADAS: readonly Entrada[] = ["", "completa", "por_paso"];
+
 export const AVANZADO_WORDS = defineWords({
   es: {
     arranque: {
@@ -61,6 +65,14 @@ export const AVANZADO_WORDS = defineWords({
       functions: "Cuatro funciones",
     } as Record<string, string>,
     automatico: "Automático",
+    // PLA-I99-12 (ADR 0022): how an initiative goes into the test copy, the one part of «Velocidad al construir» with a
+    // control of its own (settings.velocidad.una_rama). The rest stays in the expert editor under it.
+    entrada: {
+      label: "Cómo entra una iniciativa a la copia de prueba",
+      texto: "Completa: sus pasos se construyen uno tras otro en el mismo lugar, apruebas cada uno sin que entre nada, y la iniciativa entra una sola vez al final, después de su revisión completa. Paso por paso: cada paso entra por separado en cuanto lo apruebas. Solo cambia las iniciativas que todavía no empiezan.",
+      opciones: { "": "Automático (completa, al final)", completa: "Completa, una sola vez al final", por_paso: "Paso por paso" } as Record<Entrada, string>,
+      experto: "Modo experto",
+    },
     porDefecto: (defecto: string) => `Si lo dejas vacío: ${defecto}`,
     minutos: "Un número entero de minutos, de 1 a 1440.",
     variable: "Va el NOMBRE de la variable (mayúsculas, números y _), nunca la llave.",
@@ -117,6 +129,12 @@ export const AVANZADO_WORDS = defineWords({
       functions: "Four functions",
     },
     automatico: "Automatic",
+    entrada: {
+      label: "How an initiative goes into the test copy",
+      texto: "Whole: its steps are built one after another in the same place, you approve each one without anything going in, and the initiative goes in once at the end, after its full review. Step by step: each step goes in by itself as soon as you approve it. It only changes initiatives that have not started yet.",
+      opciones: { "": "Automatic (whole, at the end)", completa: "Whole, once at the end", por_paso: "Step by step" } as Record<Entrada, string>,
+      experto: "Expert mode",
+    },
     porDefecto: (defecto: string) => `If you leave it empty: ${defecto}`,
     minutos: "A whole number of minutes, from 1 to 1440.",
     variable: "It takes the variable's NAME (capitals, numbers and _), never the key.",
@@ -153,6 +171,22 @@ export function avanzadoTexto(f: Pick<AvanzadoRead, "editor" | "value">): string
   if (f.value === null || f.value === undefined) return "";
   if (f.editor === "json") return JSON.stringify(f.value, null, 2);
   return String(f.value);
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** PLA-I99-12: what the project chose for how an initiative goes in, read from settings.velocidad as the server sent it. */
+export function entradaDe(velocidad: unknown): Entrada {
+  const v = isObj(velocidad) ? velocidad.una_rama : undefined;
+  return v === true ? "completa" : v === false ? "por_paso" : "";
+}
+
+/** The settings.velocidad to save for a choice: every other part of it is kept; «Automático» takes the choice out, and
+ *  an object left empty is null (the defaults come back). */
+export function conEntrada(velocidad: unknown, choice: Entrada): Record<string, unknown> | null {
+  const { una_rama: _old, ...rest } = isObj(velocidad) ? velocidad : {};
+  const next = choice === "" ? rest : { ...rest, una_rama: choice === "completa" };
+  return Object.keys(next).length ? next : null;
 }
 
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;

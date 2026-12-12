@@ -5,7 +5,9 @@ import type { ProjectSettings, VelocidadSettings } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 
 export type Velocidad = Required<VelocidadSettings>;
-export const VELOCIDAD_DEFAULT: Velocidad = { apilar: true, revision: "por_modulo", carriles: 2, esqueleto_temprano: true, verificar: true, una_rama: false };
+// PLA-I99-12 (ADR 0022): una_rama is on by default now that an initiative's one pull request lands by itself after its
+// close (src/api/landing.ts). It only decides initiatives none of whose steps has started (src/runner/one-branch.ts).
+export const VELOCIDAD_DEFAULT: Velocidad = { apilar: true, revision: "por_modulo", carriles: 2, esqueleto_temprano: true, verificar: true, una_rama: true };
 export const MAX_CARRILES = 4;
 
 export function velocidadOf(s: Pick<ProjectSettings, "velocidad"> | null | undefined): Velocidad {
