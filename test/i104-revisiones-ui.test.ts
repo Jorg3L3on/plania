@@ -76,7 +76,8 @@ test("I104-1 #3: the empty, loading and error states say it in plain Spanish", (
   for (const s of [empty, loading, err]) assert.doesNotMatch(s.replace(/<[^>]+>/g, " "), /PLA-|sandbox|jl\//i);
   // The page itself starts loading.
   const page = html(h(rev.RevisionesPage, { p: { slug: "tienda", title: "Tienda", team: [] }, open: null, nav: null, links }));
-  assert.match(page, /Revisiones de Tienda/);
+  assert.match(page, /Lo que tus agentes ya no pueden olvidar/);
+  assert.match(page, /Cada revisión nació de una corrección que volvió\./);
   assert.match(page, /data-rev-state="loading"/);
 });
 
@@ -141,4 +142,99 @@ test("I104-3 #4: the proposal card says what it checks, where it runs, the messa
   assert.match(on, /data-check-card=/);
   // The new CSS draws no left accent stripe.
   assert.doesNotMatch(index.slice(index.indexOf("PLA-I104-3")), /border-left\s*:/);
+});
+
+// ---- PLA-I104-5: Revisiones drawn (frames B1 and B2)
+const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const aCatch = (n: number, over: Record<string, unknown> = {}) => ({ id: `c${n}000000-0000-4000-8000-000000000000`, task_key: `TND-${n}`, task_title: `Paso ${n} del carrito`, outcome: "caught", detail: `src/carrito-${n}.tsx: «Checkout»\nmás líneas`, not_useful: null, at: "2026-12-09T10:00:00.000Z", ...over });
+
+test("I104-5 #3: the stream draws one grate per check that is on or off, with the month's count, and the page its three totals", () => {
+  const checks = [
+    sampleCheck({ id: "a1111111-1111-4111-8111-111111111111", name: "Precios con $ y dos decimales", runs_on: "product_test", seat_role: "taller", counts: { caught: 4, passed: 30, not_useful: 0, caught_month: 4 } }),
+    sampleCheck({ id: "a2222222-2222-4222-8222-222222222222", name: "Nada en inglés", state: "off", off_reason: "noisy", seat_role: "artist", counts: { caught: 6, passed: 9, not_useful: 2, caught_month: 6 } }),
+    sampleCheck({ id: "a3333333-3333-4333-8333-333333333333", name: "La foto muestra lo que cambió", runs_on: "photo", counts: { caught: 3, passed: 1, not_useful: 0, caught_month: 3 } }),
+    sampleCheck({ id: "a4444444-4444-4444-8444-444444444444", name: "Una propuesta", state: "proposed" }),
+    sampleCheck({ id: "a5555555-5555-4555-8555-555555555555", name: "Una retirada", state: "retired" }),
+  ];
+  assert.deepEqual(revLib.streamOf(checks).gates.map((g: { kind: string; caught: number }) => [g.kind, g.caught]), [["active", 4], ["off", 6], ["photo", 3]]);
+  // Many checks: six grates at most, the rest counted.
+  const many = Array.from({ length: 12 }, (_x, i) => sampleCheck({ id: `b${String(i).padStart(7, "0")}-0000-4000-8000-000000000000`, name: `Revisión ${i}` }));
+  assert.deepEqual([revLib.streamOf(many).gates.length, revLib.streamOf(many).more], [6, 6]);
+  const out = html(h(rev.RevisionesBody, { checks, open: null, links }));
+  assert.equal([...out.matchAll(/data-gate="/g)].length, 3);
+  assert.match(out, /data-gate="a2222222-2222-4222-8222-222222222222" data-kind="off"/);
+  assert.match(out, /href="\/ceo\?p=tienda&amp;ver=revisiones:a1111111-1111-4111-8111-111111111111"/);
+  assert.match(out, /aria-label="Nada en inglés: atrapó 6 este mes, apagada"/);
+  assert.match(text(out), /TALLER · ARTIST/);
+  assert.match(text(out), /TÚ/);
+  assert.match(text(out), /solo frena la aceptación automática/);
+  assert.match(html(h(rev.RevisionesBody, { checks: many, open: null, links })), /y 6 más en la lista/);
+  // All five stay in the list, each with what it caught.
+  assert.equal([...out.matchAll(/data-check="/g)].length, 5);
+  assert.match(text(out), /atrapó 6/);
+  const totals = text(html(h(rev.Totals, { t: { caught_month: 13, reached_you: 0, off: 1 } })));
+  assert.match(totals, /13 atrapados este mes 0 te llegaron a ti 1 apagada/);
+  assert.match(text(html(h(rev.Totals, { t: { caught_month: 0, reached_you: 2, off: 3 } }))), /3 apagadas/);
+  // Motion moves position only and stops under reduced motion; no stripe on a card's left edge.
+  const mine = index.slice(index.indexOf("/* PLA-I104-5: Revisiones drawn"));
+  const block = mine.slice(0, mine.indexOf("\n/* ", 10) > 0 ? mine.indexOf("\n/* ", 10) : undefined);
+  assert.match(block, /@keyframes rev-flow \{ from \{ transform: translateX\([^)]*\); \} to \{ transform: translateX\(.*\); \} \}/);
+  assert.match(block, /prefers-reduced-motion: reduce\) \{ \.cor \.rev-flow i \{ animation: none;/);
+  assert.doesNotMatch(block, /border-left\s*:/);
+});
+
+test("I104-5 #3: an active check's card shows where it runs, its three counts, its last catches with «No sirve», «Apagarla» and «Retirarla»", () => {
+  const c = sampleCheck({ runs_on: "product_test", seat_role: "taller", counts: { caught: 4, passed: 31, not_useful: 1, caught_month: 4 }, last: [aCatch(1), aCatch(2, { not_useful: { by: "owner", at: "2026-12-09T11:00:00.000Z" } }), aCatch(3, { not_useful: { by: "taller", at: "2026-12-09T11:00:00.000Z" } }), aCatch(4, { task_title: null })] });
+  const out = html(h(rev.RevisionesBody, { checks: [c], open: c.id, links, project: "Tienda", slug: "tienda" }));
+  const t = text(out);
+  assert.match(t, /Activa · Prueba en el producto/);
+  assert.match(t, /corre con las demás pruebas de Tienda/);
+  assert.match(t, /4 atrapó 31 dejó pasar 1 no sirvieron/);
+  assert.match(t, /Lo último que atrapó/);
+  assert.match(t, /Paso 1 del carrito src\/carrito-1\.tsx: «Checkout» No sirve/);
+  assert.match(t, /no sirvió · lo marcaste tú/);
+  assert.match(t, /no sirvió · lo marcó Taller/);
+  // A catch with no step title is named by the line the check printed, never by a key.
+  assert.match(t, /src\/carrito-4\.tsx: «Checkout» No sirve/);
+  assert.doesNotMatch(t, /TND-|PLA-|sandbox/);
+  assert.equal([...out.matchAll(/data-control="no-sirve"/g)].length, 2, "only catches nobody marked offer it");
+  assert.match(out, /aria-label="No sirve: Paso 1 del carrito"/);
+  for (const control of ["apagar-revision", "retirar-revision", "cerrar-revision"]) assert.match(out, new RegExp(`data-control="${control}"`));
+  assert.doesNotMatch(out, /encender-|editar-arreglo/);
+  // The stream steps aside while a card is open.
+  assert.doesNotMatch(out, /data-stream/);
+});
+
+test("I104-5 #3: a check that turned itself off says why, shows its last catches, that the lesson rides again, and the PO's fix with its three decisions", () => {
+  const base = { state: "off", off_reason: "noisy", off_at: "2026-12-09T18:00:00.000Z", seat_role: "artist", name: "Nada en inglés en pantalla", noise: { window: 10, not_useful: 2 }, lesson: { id: "l1", text: "Nada en inglés en pantalla.", state: "active" }, last: [aCatch(1), aCatch(2, { not_useful: { by: "owner", at: "x" } }), aCatch(3, { not_useful: { by: "taller", at: "x" } })] };
+  const withFix = sampleCheck({ ...base, fix: { note: "Que no avise por «OK», «email» ni otras palabras que ya usas en Tienda.", command: "node scripts/idioma.mjs --permitidas" } });
+  const out = html(h(rev.RevisionesBody, { checks: [withFix], open: withFix.id, links, project: "Tienda", slug: "tienda" }));
+  const t = text(out);
+  assert.match(t, /Apagada sola · 9 dic/);
+  assert.match(t, /2 de sus últimos 10 avisos no servían\./);
+  assert.match(t, /más de 1 de cada 10 veces estorba más de lo que ayuda/);
+  assert.match(t, /Sus últimos avisos/);
+  assert.match(t, /Paso 1 del carrito .* sirvió/);
+  assert.match(t, /no sirvió · lo marcaste tú/);
+  assert.match(t, /no sirvió · lo marcó Taller/);
+  assert.match(t, /Mientras está apagada, la lección de Artist vuelve a ir en cada corrida\./);
+  assert.match(t, /Tu PO propone el arreglo Que no avise por «OK»/);
+  assert.deepEqual([...out.matchAll(/data-control="(encender-con-arreglo|editar-arreglo|retirar-revision|pedir-arreglo|encender-revision|apagar-revision|no-sirve)"/g)].map((m) => m[1]), ["encender-con-arreglo", "editar-arreglo", "retirar-revision"]);
+  assert.match(t, /Encenderla con el arreglo Editar el arreglo Retirarla/);
+  // While the PO writes: no button to ask again, the owner may still turn it on as it was.
+  const writing = text(html(h(rev.CheckCard, { c: sampleCheck({ ...base, fix: null, fix_asked: true }), project: "Tienda", home: "/x", slug: "tienda" })));
+  assert.match(writing, /Tu PO está escribiendo el arreglo/);
+  assert.deepEqual(revLib.offActions({ fix: null, fix_asked: true }), ["on", "retire"]);
+  assert.deepEqual(revLib.offActions({ fix: null, fix_asked: false }), ["ask-fix", "on", "retire"]);
+  assert.deepEqual(revLib.offActions({ fix: { note: "x" } }), ["on-fix", "edit-fix", "retire"]);
+  // The owner's own «Apagarla» is not blamed on noise.
+  const mine = text(html(h(rev.CheckCard, { c: sampleCheck({ ...base, off_reason: "owner", fix: null }), project: "Tienda", home: "/x", slug: "tienda" })));
+  assert.match(mine, /La apagaste · 9 dic/);
+  assert.doesNotMatch(mine, /no servían|Tu PO propone/);
+  assert.match(mine, /Encenderla como estaba/);
+  assert.equal(revLib.offHead({ off_reason: "noisy", off_at: null }), "Apagada sola");
+  // Retired: nothing left to press but closing.
+  const gone = html(h(rev.CheckCard, { c: sampleCheck({ state: "retired" }), project: "Tienda", home: "/x", slug: "tienda" }));
+  assert.match(text(gone), /Retirada\. Ya no corre\./);
+  assert.deepEqual([...gone.matchAll(/data-control="([a-z-]+)"/g)].map((m) => m[1]), ["cerrar-revision"]);
 });

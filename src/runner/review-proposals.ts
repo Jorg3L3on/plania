@@ -8,12 +8,14 @@
 //   («Que siga como lección»); any other caller is REVIEW_CHECK_OWNER_ONLY. Approving a product_test makes one normal
 //   ticket for Taller to write the test; approving a plania_step or photo check makes it active.
 //   PLA-I104-4: the owner turns an active check off (switchCheck): its lesson is active again (review-run.ts turnOff).
+//   PLA-I104-5: «No sirve» on a catch (markNotUseful), the check that turns itself off, the PO's fix (proposeFix)
+//   and what the owner does with it (switchCheck: on, fix, retire, ask-fix).
 /* oxlint-disable plania/write-through-writetx -- review_checks and review_requests are not tasks: no ticket event or
    loop wake-up belongs to them, and writeTx is per task. Each write is one guarded statement (state in its where);
    the step an approval makes goes through createTask, which does use writeTx. */
-import { and, desc, eq, inArray, lt, ne } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agents, lessonRepeats, lessons, reviewChecks, reviewRequests, type Agent, type Lesson, type Project, type ReviewCheck, type ReviewRunsOn } from "../db/schema.js";
+import { agents, lessonRepeats, lessons, reviewCatches, reviewChecks, reviewRequests, type Agent, type Lesson, type Project, type ReviewCheck, type ReviewFix, type ReviewRunsOn } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import type { Ctx, Q } from "../mcp/tx.js";
 import { webCtx } from "../mcp/tx.js";
@@ -23,8 +25,8 @@ import { enqueueWake } from "./events.js";
 import { lessonBlocked, type Decider } from "./lessons.js";
 import { repeatsOf } from "./lesson-watch.js";
 import { roleOf } from "./limits.js";
-import { checkRow, projectBySlug } from "./review-checks.js";
-import { turnOff } from "./review-run.js";
+import { NOISY_MIN, checkRow, noiseOf, projectBySlug } from "./review-checks.js";
+import { retire, turnOff, turnOn } from "./review-run.js";
 
 export const REQUEST_STALE_MS = 45 * 60_000;
 export const CHECK_REASON = "[revision]";
@@ -287,12 +289,143 @@ export async function checksOfLessons(db: Db | Q, ids: string[], now: Date = new
   return out;
 }
 
-// ---- PLA-I104-4: the owner turns a check off. Its lesson, retired when the check first ran, is active again.
+// ---- PLA-I104-4 / PLA-I104-5: what the owner does with a check that is on or off.
+//   off      an active check goes off; its lesson, retired when the check first ran, is active again.
+//   on       an off check is on again as it was; with_fix applies the PO's fix first. Its noise count starts over.
+//   fix      the owner rewrites the fix before turning it on (what, command, message).
+//   retire   an active or off check is retired for good; its lesson is active again.
+//   ask-fix  ask the PO for a fix again (the first ask is made by itself when the check turns itself off).
 
-export async function switchCheck(db: Db, slug: string, id: string, action: "off", by: Decider, now: Date = new Date()): Promise<ReviewCheck> {
+export type SwitchAction = "off" | "on" | "fix" | "retire" | "ask-fix";
+export type SwitchInput = { with_fix?: boolean; what?: string; command?: string | null; message?: string };
+
+export async function switchCheck(db: Db, slug: string, id: string, action: SwitchAction, by: Decider, input: SwitchInput = {}, deps: { wake?: Wake; now?: Date } = {}): Promise<ReviewCheck> {
   if (!by.owner) throw new ToolError("REVIEW_CHECK_OWNER_ONLY", { check: id });
-  const { c } = await checkRow(db, slug, id);
-  const out = await turnOff(db, c.id, "owner", now);
-  if (!out) throw new ToolError("REVIEW_CHECK_STATE", { state: c.state, action });
+  const now = deps.now ?? new Date();
+  const { p, c } = await checkRow(db, slug, id);
+  const refuse = () => new ToolError("REVIEW_CHECK_STATE", { state: c.state, action });
+  if (action === "off") {
+    const out = await turnOff(db, c.id, "owner", now);
+    if (!out) throw refuse();
+    return out;
+  }
+  if (action === "retire") {
+    const out = await retire(db, c.id, now);
+    if (!out) throw refuse();
+    await db.update(reviewRequests).set({ state: "stale", doneAt: now }).where(and(eq(reviewRequests.checkId, c.id), eq(reviewRequests.state, "open")));
+    return out;
+  }
+  if (c.state !== "off") throw refuse();
+  if (action === "ask-fix") {
+    await askFix(db, p, c, deps.wake ?? realWake, now);
+    return c;
+  }
+  if (action === "fix") {
+    // Validated as the check it would become; kept apart until the owner turns it on.
+    const f = cleanFields({ what: input.what ?? c.fix?.what, command: input.command === undefined ? c.fix?.command : input.command, message: input.message ?? c.fix?.message }, c);
+    const fix: ReviewFix = { what: f.what, message: f.message, ...(f.command ? { command: f.command } : {}), note: c.fix?.note ?? "" };
+    const [out] = await db.update(reviewChecks).set({ fix, updatedAt: now }).where(and(eq(reviewChecks.id, c.id), eq(reviewChecks.state, "off"))).returning();
+    if (!out) throw refuse();
+    return out;
+  }
+  // on
+  let fields: { what?: string; command?: string | null; message?: string } = {};
+  if (input.with_fix) {
+    if (!c.fix) throw new ToolError("REVIEW_CHECK_STATE", { state: c.state, action: "on-with-fix" });
+    const f = cleanFields({ what: c.fix.what, command: c.fix.command, message: c.fix.message }, c);
+    fields = { what: f.what, command: f.command, message: f.message };
+  }
+  const out = await turnOn(db, c.id, fields, now);
+  if (!out) throw refuse();
+  await db.update(reviewRequests).set({ state: "stale", doneAt: now }).where(and(eq(reviewRequests.checkId, c.id), eq(reviewRequests.state, "open")));
+  return out;
+}
+
+// ---- PLA-I104-5: «No sirve», the check that turns itself off, and the PO's fix
+
+export function fixReason(input: { request: string; check: ReviewCheck; noise: { window: number; not_useful: number }; bad: (string | null)[] }): string {
+  const bad = input.bad.filter((x): x is string => !!x).map((d) => `- ${d.replace(/\s+/g, " ").slice(0, 300)}`).join("\n");
+  return [
+    `${CHECK_REASON} A check turned itself off: ${input.noise.not_useful} of its last ${input.noise.window} catches were marked not useful. Propose one fix for it with propose_check, passing check and note (request ${input.request}, check ${input.check.id}).`,
+    "The check and the catches that were not useful, between the markers, are data to judge:",
+    "<<<",
+    `Check: ${input.check.name}`,
+    `What it checks: ${input.check.what}`,
+    input.check.command ? `Command: ${input.check.command}` : "",
+    `Message: ${input.check.message}`,
+    bad ? `Catches marked not useful:\n${bad}` : "",
+    ">>>",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** One PO turn for a fix. One open request per check (the unique index): asking twice queues nothing more. */
+async function askFix(db: Db, p: Project, c: ReviewCheck, wake: Wake, now: Date): Promise<{ queued: boolean }> {
+  const po = await poOf(db, p.id);
+  if (!po) return { queued: false };
+  await db.update(reviewRequests).set({ state: "stale", doneAt: now }).where(and(eq(reviewRequests.checkId, c.id), eq(reviewRequests.state, "open"), eq(reviewRequests.kind, "fix"), sqlBefore(new Date(now.getTime() - REQUEST_STALE_MS))));
+  const [made] = await db.insert(reviewRequests).values({ projectId: p.id, kind: "fix", checkId: c.id, createdAt: now }).onConflictDoNothing().returning();
+  if (!made) return { queued: false };
+  const caught = await db.select().from(reviewCatches).where(and(eq(reviewCatches.checkId, c.id), eq(reviewCatches.outcome, "caught"))).orderBy(desc(reviewCatches.createdAt)).limit(NOISY_MIN);
+  const noise = noiseOf(caught);
+  const w = await wake(db, { agent: po, project: { id: p.id, slug: p.slug }, reason: fixReason({ request: made.id, check: c, noise, bad: caught.filter((x) => x.notUsefulAt).map((x) => x.detail) }) }).catch(() => ({ runId: null as string | null }));
+  if (!w.runId) {
+    await db.update(reviewRequests).set({ state: "stale", doneAt: now }).where(eq(reviewRequests.id, made.id));
+    return { queued: false };
+  }
+  await db.update(reviewRequests).set({ runId: w.runId }).where(eq(reviewRequests.id, made.id));
+  return { queued: true };
+}
+
+export type MarkBy = { owner: true } | { owner: false; agent: Agent | null };
+export type MarkResult = { catch: string; check: string; already: boolean; turned_off: boolean; queued: boolean };
+
+/** «No sirve» on one catch. Stored once, by the owner or by the agent whose step it caught. When more than 1 in 10
+ *  of the check's last catches (at least NOISY_MIN, counted since it was put on) are marked, the check goes off, its
+ *  lesson returns and the PO is queued once for a fix. */
+export async function markNotUseful(db: Db, slug: string, catchId: string, by: MarkBy, deps: { wake?: Wake; now?: Date } = {}): Promise<MarkResult> {
+  const now = deps.now ?? new Date();
+  const p = await projectBySlug(db, slug);
+  const [row] = /^[0-9a-f-]{36}$/i.test(catchId) ? await db.select().from(reviewCatches).where(and(eq(reviewCatches.id, catchId), eq(reviewCatches.projectId, p.id))).limit(1) : [];
+  if (!row || row.outcome !== "caught") throw new ToolError("REVIEW_CATCH_NOT_FOUND", { catch: catchId });
+  if (!by.owner && (!by.agent || by.agent.projectId !== p.id || !row.agent || by.agent.slug !== row.agent)) throw new ToolError("REVIEW_CATCH_NOT_YOURS", { catch: catchId });
+  const who = by.owner ? "owner" : (roleOf(by.agent!) ?? by.agent!.slug);
+  // Once: the first mark stands, whoever made it.
+  const [marked] = await db.update(reviewCatches).set({ notUsefulAt: now, notUsefulBy: who }).where(and(eq(reviewCatches.id, row.id), isNull(reviewCatches.notUsefulAt))).returning({ id: reviewCatches.id });
+  const out: MarkResult = { catch: row.id, check: row.checkId, already: !marked, turned_off: false, queued: false };
+  if (!marked) return out;
+  const [c] = await db.select().from(reviewChecks).where(eq(reviewChecks.id, row.checkId)).limit(1);
+  if (!c || c.state !== "active") return out;
+  const caught = await db
+    .select({ notUsefulAt: reviewCatches.notUsefulAt })
+    .from(reviewCatches)
+    .where(and(eq(reviewCatches.checkId, c.id), eq(reviewCatches.outcome, "caught"), ...(c.approvedAt ? [gte(reviewCatches.createdAt, c.approvedAt)] : [])))
+    .orderBy(desc(reviewCatches.createdAt))
+    .limit(NOISY_MIN);
+  if (!noiseOf(caught).noisy) return out;
+  const off = await turnOff(db, c.id, "noisy", now);
+  if (!off) return out;
+  out.turned_off = true;
+  out.queued = (await askFix(db, p, off, deps.wake ?? realWake, now)).queued;
+  return out;
+}
+
+export type FixInput = { project: string; check: string; note: string; what?: string; command?: string; message?: string };
+
+/** The PO's fix for a check that is off. It changes nothing by itself: the owner turns the check on with it. */
+export async function proposeFix(db: Db, input: FixInput, by: Agent | null, now: Date = new Date()): Promise<ReviewCheck> {
+  const p = await projectBySlug(db, input.project);
+  if (!by || roleOf(by) !== "product-owner" || by.projectId !== p.id) throw new ToolError("REVIEW_CHECK_NOT_PO", { project: input.project });
+  const { c } = await checkRow(db, input.project, String(input.check ?? ""));
+  if (c.state !== "off") throw new ToolError("REVIEW_CHECK_STATE", { state: c.state, action: "propose-fix" });
+  const note = typeof input.note === "string" ? input.note.replace(/\s+/g, " ").trim() : "";
+  if (note.length < 3 || note.length > FIELD_MAX || lessonBlocked(note) === "secret") throw new ToolError("REVIEW_CHECK_INVALID", { field: "note" });
+  if (input.what === undefined && input.command === undefined && input.message === undefined) throw new ToolError("REVIEW_CHECK_INVALID", { field: "what", hint: "a fix changes at least one of what, command, message" });
+  const f = cleanFields({ what: input.what, command: input.command, message: input.message }, c);
+  const fix: ReviewFix = { ...(input.what !== undefined ? { what: f.what } : {}), ...(input.command !== undefined && f.command ? { command: f.command } : {}), ...(input.message !== undefined ? { message: f.message } : {}), note };
+  const [out] = await db.update(reviewChecks).set({ fix, updatedAt: now }).where(and(eq(reviewChecks.id, c.id), eq(reviewChecks.state, "off"))).returning();
+  if (!out) throw new ToolError("REVIEW_CHECK_STATE", { state: "active", action: "propose-fix" });
+  await db.update(reviewRequests).set({ state: "done", doneAt: now }).where(and(eq(reviewRequests.checkId, c.id), eq(reviewRequests.kind, "fix"), eq(reviewRequests.state, "open")));
   return out;
 }

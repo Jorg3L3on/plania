@@ -606,7 +606,8 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `answer_consulta` | Answer a question the owner asked about a project with Pedir's Preguntar mode. |
 | `propose_seat` | Propose one more seat for a project's team, with the reason, for the owner to accept or decline on the screen. |
 | `request_connection` | Ask the owner for one more tool for your own seat, with the reason, from Plania's reviewed catalog; the owner accepts or declines it on your sheet. |
-| `propose_check` | Propose one check for a lesson that keeps coming back, for the owner to approve, edit, postpone or decline on the screen. |
+| `propose_check` | Propose one check for a lesson that keeps coming back, for the owner to approve, edit, postpone or decline on the screen; or, with check, one fix for a check that turned itself off. |
+| `catch_not_useful` | Say that one catch of a check on your own step was a false alarm (finish refused with REVIEW_CHECK_CAUGHT and what it caught is not what the check is for). |
 | `deliberate` | A planner's run on its own ticket only (by its own run token; DELIBERATE_FORBIDDEN for a worker, a verifier, another run or an agent token): before a step that cannot be undone, ask Plania to think it through. |
 | `deliver_marks` | Artist: answer a logo-marks request (a run whose reason says [marcas <id>]). |
 | `explain_steps` | Answer the owner's ask to explain a workflow's steps (a run whose reason says [pasos <path>]). |
@@ -825,6 +826,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MARKS_FORBIDDEN` | 403 | deliver_marks by an agent that is not the Artist the request woke (detail: id, agent) |
 | `NOT_DELEGABLE` | 403 | answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored |
 | `RESERVE_NOT_ALLOWED` | 403 | reserve_sequence: without the ops scope you may reserve only name 'migration', for a ticket whose live claim is yours (detail: reason not_migration | not_your_ticket) |
+| `REVIEW_CATCH_NOT_YOURS` | 403 | catch_not_useful: only the owner, or the agent whose step the check caught, may say a catch was not useful |
 | `REVIEW_CHECK_NOT_PO` | 403 | propose_check: only the project's product owner proposes a check, and only for a lesson or check of its own project |
 | `REVIEW_CHECK_OWNER_ONLY` | 403 | only the owner's screen asks for, approves, edits, postpones, turns off, turns on or retires a check («revisión»); agents only propose one (detail: check or lesson) |
 | `SEAT_PROPOSAL_NOT_PO` | 403 | propose_seat: only the project's product owner proposes a seat; runs never create, change or retire seats |
@@ -850,6 +852,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `QUESTION_NOT_FOUND` | 404 | no question with that id in this project |
 | `REFERENCE_NOT_FOUND` | 404 | no reference with that id on this seat |
 | `RESULT_NOT_FOUND` | 404 | evidence_id is not a result of this project |
+| `REVIEW_CATCH_NOT_FOUND` | 404 | catch_not_useful or the screen's «No sirve»: no catch with that id in the project, or it is a pass (only something a check caught can be marked) |
 | `REVIEW_CHECK_NOT_FOUND` | 404 | no check («revisión») with that id in this project (detail: check) |
 | `SKILL_NOT_FOUND` | 404 | no skill with that slug for this agent, no such version, or a deleted skill past its 30 days (detail: skill) |
 | `TASK_NOT_FOUND` | 404 | unknown key in this project (also an unknown parent_key or task_key) |
@@ -924,7 +927,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `RELEASE_NOT_READY` | 409 | release/ship: the step cannot ship now (detail: reason mode_command | no_repo | no_release | no_github_data | nothing_to_ship | before_steps | open_checks | merged | freeze: Camino's production environment is in its freeze window | prod_migration_unhandled: the release adds migrations and neither settings.release.prod_migrations nor Camino's production environment names who migrates) |
 | `REQUEST_ID_REUSED` | 409 | request_id was already used by a different tool in this project |
 | `RESOURCE_HELD` | 409 | another session holds the resource (detail: holder, lease_until, purpose) |
-| `REVIEW_CHECK_CAUGHT` | 409 | finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{name, message, lines}], hint): do what each message says, commit and call finish again; a catch you believe is wrong is the owner's to mark, never yours to skip |
+| `REVIEW_CHECK_CAUGHT` | 409 | finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{catch, name, message, lines}], hint): do what each message says, commit and call finish again; a false alarm is said with catch_not_useful, which lifts nothing |
 | `REVIEW_CHECK_STATE` | 409 | the check is not in a state that action takes: approve, edit, postpone and keep-lesson take a proposal; a lesson asked to become a check must be active and flagged (detail: state, action) |
 | `SEAT_REQUIRED` | 409 | the product owner cannot be retired: every project keeps one |
 | `SEAT_TAKEN` | 409 | that role already has a seat on this team, or a role of the owner's own with that name exists |

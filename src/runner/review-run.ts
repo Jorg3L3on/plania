@@ -14,7 +14,7 @@
 //   lesson is active again.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { checkoutEnv, shellExec, type Exec } from "../captures/run.js";
 import type { Db } from "../db/client.js";
 import { lessons, reviewCatches, reviewChecks, type ReviewCheck } from "../db/schema.js";
@@ -25,17 +25,18 @@ export const CATCH_LINES = 1500;
 // 126: found but not executable. 127: command not found. null: never started, or killed at its time limit.
 const NOT_STARTED = new Set<number | null>([126, 127, null]);
 
-export type StepCheckRun = { id: string; name: string; outcome: "caught" | "passed" | "machine"; message: string; lines: string; duration_s: number; why?: string };
+export type StepCheckRun = { id: string; catch?: string; name: string; outcome: "caught" | "passed" | "machine"; message: string; lines: string; duration_s: number; why?: string };
 export type StepChecksOpts = { exec?: Exec; env?: Record<string, string>; exists?: (p: string) => boolean; taskKey: string; agent?: string | null; now?: () => Date };
 
 const activeOf = (db: Db, projectId: string, runsOn: ReviewCheck["runsOn"]) =>
   db.select().from(reviewChecks).where(and(eq(reviewChecks.projectId, projectId), eq(reviewChecks.state, "active"), eq(reviewChecks.runsOn, runsOn))).orderBy(asc(reviewChecks.createdAt));
 
 /** A catch row, and what the first run of a check does: its source lesson retires by itself. */
-async function record(db: Db, c: ReviewCheck, outcome: "caught" | "passed", detail: string | null, o: { taskKey: string; agent?: string | null }, now: Date): Promise<void> {
-  await db.insert(reviewCatches).values({ checkId: c.id, projectId: c.projectId, taskKey: o.taskKey, agent: o.agent ?? null, outcome, detail: detail ? detail.slice(-CATCH_LINES) : null, createdAt: now });
+async function record(db: Db, c: ReviewCheck, outcome: "caught" | "passed", detail: string | null, o: { taskKey: string; agent?: string | null }, now: Date): Promise<string> {
+  const [row] = await db.insert(reviewCatches).values({ checkId: c.id, projectId: c.projectId, taskKey: o.taskKey, agent: o.agent ?? null, outcome, detail: detail ? detail.slice(-CATCH_LINES) : null, createdAt: now }).returning({ id: reviewCatches.id });
   const [first] = await db.update(reviewChecks).set({ firstRunAt: now, updatedAt: now }).where(and(eq(reviewChecks.id, c.id), isNull(reviewChecks.firstRunAt))).returning({ id: reviewChecks.id });
   if (first && c.lessonId) await db.update(lessons).set({ state: "retired", checkId: c.id, decidedAt: now, updatedAt: now }).where(and(eq(lessons.id, c.lessonId), eq(lessons.state, "active")));
+  return row!.id;
 }
 
 /** The project's active Plania-side checks, run in order in the step's folder. All of them run: each catch is its own. */
@@ -67,8 +68,8 @@ export async function runStepChecks(db: Db, p: { id: string }, cwd: string, o: S
       continue;
     }
     const lines = tailOf(`${r.stdout}\n${r.stderr}`, Object.values(o.env ?? {}));
-    await record(db, c, "caught", lines, o, now);
-    out.push({ ...base, outcome: "caught", lines });
+    const id = await record(db, c, "caught", lines, o, now);
+    out.push({ ...base, catch: id, outcome: "caught", lines });
   }
   return out;
 }
@@ -102,6 +103,23 @@ export async function countProductTests(db: Db, p: { id: string }, cwd: string, 
 /** A check goes off (the owner's «Apagarla», or by itself when noisy): the lesson it retired is active again. */
 export async function turnOff(db: Db, checkId: string, reason: "noisy" | "owner", now: Date = new Date()): Promise<ReviewCheck | null> {
   const [c] = await db.update(reviewChecks).set({ state: "off", offReason: reason, decidedAt: now, updatedAt: now }).where(and(eq(reviewChecks.id, checkId), eq(reviewChecks.state, "active"))).returning();
+  if (!c) return null;
+  if (c.lessonId) await db.update(lessons).set({ state: "active", decidedAt: now, lastConfirmedAt: now, updatedAt: now }).where(and(eq(lessons.id, c.lessonId), eq(lessons.state, "retired"), eq(lessons.checkId, c.id)));
+  return c;
+}
+
+/** The owner turns an off check on again (PLA-I104-5): the lesson it had retired steps back, and its noise count
+ *  starts over (approvedAt is the mark the count reads from). */
+export async function turnOn(db: Db, checkId: string, fields: Partial<typeof reviewChecks.$inferInsert> = {}, now: Date = new Date()): Promise<ReviewCheck | null> {
+  const [c] = await db.update(reviewChecks).set({ ...fields, state: "active", offReason: null, fix: null, approvedAt: now, decidedAt: now, updatedAt: now }).where(and(eq(reviewChecks.id, checkId), eq(reviewChecks.state, "off"))).returning();
+  if (!c) return null;
+  if (c.lessonId && c.firstRunAt) await db.update(lessons).set({ state: "retired", decidedAt: now, updatedAt: now }).where(and(eq(lessons.id, c.lessonId), eq(lessons.state, "active"), eq(lessons.checkId, c.id)));
+  return c;
+}
+
+/** The owner retires a check for good: nothing guards its lesson any more, so the lesson is active again. */
+export async function retire(db: Db, checkId: string, now: Date = new Date()): Promise<ReviewCheck | null> {
+  const [c] = await db.update(reviewChecks).set({ state: "retired", fix: null, decidedAt: now, updatedAt: now }).where(and(eq(reviewChecks.id, checkId), inArray(reviewChecks.state, ["active", "off"]))).returning();
   if (!c) return null;
   if (c.lessonId) await db.update(lessons).set({ state: "active", decidedAt: now, lastConfirmedAt: now, updatedAt: now }).where(and(eq(lessons.id, c.lessonId), eq(lessons.state, "retired"), eq(lessons.checkId, c.id)));
   return c;

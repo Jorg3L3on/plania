@@ -141,9 +141,9 @@ async function stepChecksGate(
     await recordEvent(db, p, { actor: ctx.actor, system: true, tool: "finish.review" }, "review.caught", { id: t.id, key: t.key }, { checks: caught.map((c) => ({ id: c.id, name: c.name, message: c.message, lines: c.lines.slice(-800) })), head: head || null }).catch(() => undefined);
     throw new ToolError("REVIEW_CHECK_CAUGHT", {
       key: t.key,
-      caught: caught.map((c) => ({ name: c.name, message: c.message, lines: c.lines })),
+      caught: caught.map((c) => ({ catch: c.catch, name: c.name, message: c.message, lines: c.lines })),
       passed: ran.filter((r) => r.outcome === "passed").map((r) => r.name),
-      hint: "Do what each message says in the workspace, commit, then call finish again",
+      hint: "Do what each message says in the workspace, commit, then call finish again. A catch that is plainly a false alarm: fix what you can and say so with catch_not_useful {catch}; the check still has to pass",
     });
   }
   return ran.filter((r) => r.outcome === "machine").map((r) => `check "${r.name}" could not run on this machine (${r.why}): not counted, the delivery goes on`);

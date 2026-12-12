@@ -50,6 +50,7 @@
       "open_pr",
       "waive_check",
       "reserve_sequence",
+      "catch_not_useful",
       "create_task",
       "add_decision",
       "get_running",
