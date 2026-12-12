@@ -72,6 +72,9 @@ type SimTicket = {
   noProgress: { agentId: string; turns: number } | null;
   // PLA-I99-10 (ADR 0022): the initiative on one branch it is a step of; its runs share that initiative's folder and branch.
   initiative?: string | null;
+  // PLA-I99-12 (ADR 0022): a step of such an initiative is accepted without landing: who accepted it, and the project's
+  // level then. It lands with its initiative's one pull request, once every step of it is accepted.
+  accepted?: { by: "owner" | "auto"; levelAt: 0 | 1 | 2 } | null;
 };
 
 // PLA-I98-9: a run as the store keeps it (notBefore, startedAt), plus what the simulation's judge reads: ownerAsk, it
@@ -98,6 +101,10 @@ export type SimWorld = {
   // PLA-I99-10: admission locks each step's own folder and branch even on an initiative on one branch (runHistory's
   // stepLocks option): what admission did before the rule, kept so a test can show the one-writer check catches it.
   stepLocks?: boolean;
+  // PLA-I99-12: the initiative's one pull request lands as soon as every step is delivered, whoever accepted what
+  // (runHistory's landUnaccepted option): a landing without the accepts, kept so a test can show the level check
+  // catches it.
+  landUnaccepted?: boolean;
 };
 
 // PLA-I99-8: the simulated machine's heavy slots. Fixed, so a history never depends on the memory of the machine
@@ -136,6 +143,10 @@ export function initialWorld(rand: () => number): SimWorld {
   return { t: 1, projects, agents, tickets, runs: [], questions: [], landings: [], ownerMessage: null, nextId: 1, lastProject: "", noProgressTurns: 0, countless: false };
 }
 
+// A step waits until the step it names landed. PLA-I99-11 (ADR 0022): a sibling on the same initiative's one branch
+// counts once it is delivered, since accepting it merges nothing (src/mcp/blockers.ts).
+const blockerMet = (t: SimTicket, b: SimTicket): boolean => LANDED.has(b.status) || (!!t.initiative && b.initiative === t.initiative && b.status === ST.inReview);
+
 const isLive = (r: LRun | undefined): boolean => !!r && (LIVE_RUN as readonly string[]).includes(r.status);
 
 // The world as the loop reads it (what src/runner/loop/state.ts builds from the store).
@@ -145,7 +156,7 @@ export function viewOf(w: SimWorld): LoopState {
   const tasks: LTask[] = w.tickets.map((t) => {
     const leaseRun = t.leaseRun ? runById.get(t.leaseRun) : undefined;
     const blockerRows = t.blockers.map((k) => byKey.get(k)!);
-    const blocked = blockerRows.some((b) => !LANDED.has(b.status));
+    const blocked = blockerRows.some((b) => !blockerMet(t, b));
     return {
       id: t.key,
       key: t.key,
@@ -184,7 +195,7 @@ function workerOfTicket(w: SimWorld, t: SimTicket): string | null {
   return t.owner ?? tallerOf(t.projectId);
 }
 const workableT = (w: SimWorld, t: SimTicket): boolean =>
-  t.status === ST.ready && t.blockers.every((k) => LANDED.has(w.tickets.find((x) => x.key === k)!.status)) && !isLive(w.runs.find((r) => r.id === t.leaseRun));
+  t.status === ST.ready && t.blockers.every((k) => blockerMet(t, w.tickets.find((x) => x.key === k)!)) && !isLive(w.runs.find((r) => r.id === t.leaseRun));
 
 // ---- Writes. Each returns whether it nudges the loop (an event in LOOP_NUDGE_TYPES), or null when it found nothing to do.
 
@@ -198,6 +209,23 @@ function setStatus(w: SimWorld, t: SimTicket, status: string): void {
   t.statusAt = nowOf(w);
   // The step changed (delivered, parked, landed): its count of no-progress turns starts again.
   if (!WORKING.has(status)) t.noProgress = null;
+  // PLA-I99-12: an accept holds for the delivery it was given on.
+  if (status !== ST.inReview) t.accepted = null;
+}
+
+// PLA-I99-12 (ADR 0022): the landing of an initiative on one branch (src/api/landing.ts landingDecision). Its one pull
+// request lands when every step is accepted (or landed already), and each step lands as it was accepted: by the owner,
+// or by Plania at the level the project had then. Nobody else lands anything.
+function landInitiative(w: SimWorld, initiative: string): void {
+  const steps = w.tickets.filter((x) => x.initiative === initiative);
+  const waiting = steps.filter((x) => x.status === ST.inReview);
+  if (!waiting.length || !steps.every((x) => LANDED.has(x.status) || x.status === ST.inReview)) return;
+  if (!w.landUnaccepted && !waiting.every((x) => x.accepted)) return;
+  for (const t of waiting) {
+    const p = w.projects.find((x) => x.id === t.projectId)!;
+    w.landings.push({ key: t.key, by: t.accepted?.by ?? "auto", need: t.need, levelAt: t.accepted?.levelAt ?? p.level });
+    setStatus(w, t, ST.merged);
+  }
 }
 
 const ownerWrites: Write[] = [
@@ -237,6 +265,12 @@ const ownerWrites: Write[] = [
     const t = pick(rand, w.tickets.filter((x) => x.status === ST.inReview));
     if (!t) return null;
     const p = w.projects.find((x) => x.id === t.projectId)!;
+    // PLA-I99-12: a step of an initiative on one branch is accepted and waits for its initiative.
+    if (t.initiative) {
+      t.accepted = { by: "owner", levelAt: p.level };
+      landInitiative(w, t.initiative);
+      return true;
+    }
     setStatus(w, t, ST.merged);
     w.landings.push({ key: t.key, by: "owner", need: t.need, levelAt: p.level });
     return true;
@@ -306,10 +340,15 @@ const ownerWrites: Write[] = [
 const autoAccept: Write = (w, rand) => {
   const t = pick(
     rand,
-    w.tickets.filter((x) => x.status === ST.inReview && x.need <= w.projects.find((p) => p.id === x.projectId)!.level),
+    w.tickets.filter((x) => x.status === ST.inReview && !x.accepted && x.need <= w.projects.find((p) => p.id === x.projectId)!.level),
   );
   if (!t) return null;
   const p = w.projects.find((x) => x.id === t.projectId)!;
+  if (t.initiative) {
+    t.accepted = { by: "auto", levelAt: p.level };
+    landInitiative(w, t.initiative);
+    return true;
+  }
   setStatus(w, t, ST.merged);
   w.landings.push({ key: t.key, by: "auto", need: t.need, levelAt: p.level });
   return true;
@@ -419,6 +458,8 @@ function act(w: SimWorld, run: LRun, rand: () => number, faults: boolean): { nud
       const roll = rand();
       if (roll < 0.7) {
         setStatus(w, t, ST.inReview);
+        // PLA-I99-12: a delivery alone lands nothing (no step is accepted yet); landUnaccepted is the broken rule.
+        if (t.initiative) landInitiative(w, t.initiative);
         t.ciRedAt = null;
       } else if (roll < 0.85) {
         const q: LQuestion = { id: `q${w.nextId++}`, projectId: t.projectId, taskKey: t.key, askedBy: agent.id, humanOnly: rand() < 0.5, state: "open", askedAt: nowOf(w), answeredAt: null };
@@ -513,13 +554,14 @@ export type HistoryResult = {
   counts: { lostWakes: number; crashes: number; crashesMidWrite: number; crashesBeforeWake: number; loopTicks: number; differences: number; landings: number; shadowChanges: number; leftovers: number; ownerAsks: number; noProgressTurns: number; stalledSteps: number };
 };
 
-export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off"; steps?: number; countless?: boolean; stepLocks?: boolean } = {}): HistoryResult {
+export function runHistory(seed: number, opts: { mode?: "shadow" | "on" | "off"; steps?: number; countless?: boolean; stepLocks?: boolean; landUnaccepted?: boolean } = {}): HistoryResult {
   const mode = opts.mode ?? "on";
   const steps = opts.steps ?? 120;
   const rand = rng(seed);
   const w = initialWorld(rand);
   w.countless = !!opts.countless;
   w.stepLocks = !!opts.stepLocks;
+  w.landUnaccepted = !!opts.landUnaccepted;
   const res: HistoryResult = { seed, mode, steps, converged: false, violations: [], counts: { lostWakes: 0, crashes: 0, crashesMidWrite: 0, crashesBeforeWake: 0, loopTicks: 0, differences: 0, landings: 0, shadowChanges: 0, leftovers: 0, ownerAsks: 0, noProgressTurns: 0, stalledSteps: 0 } };
   // PLA-I99-7: the steps a seat stalled on at some point (the owner's card).
   const stalledSeen = new Set<string>();

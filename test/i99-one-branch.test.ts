@@ -113,7 +113,7 @@ before(async () => {
   mkdirSync(repo, { recursive: true });
   await raw.query(`update agents set heartbeat_minutes = null, adapter = 'none', adapter_config = '{}'::jsonb`);
   await raw.query(`update agents set adapter = 'claude_code' where slug in ('taller')`);
-  await raw.query(`update projects set settings = jsonb_build_object('local', jsonb_build_object('repo_path', $1::text)) where slug = 'micasa'`, [repo]);
+  await raw.query(`update projects set settings = jsonb_build_object('local', jsonb_build_object('repo_path', $1::text), 'github', jsonb_build_object('repo', 'acme/tienda')) where slug = 'micasa'`, [repo]); // PLA-I99-12: one branch needs a repository on GitHub
   await raw.query(`insert into goals (project_id, title, why) values ($1, 'Ship the beta', 'first users')`, [await projectId("micasa")]);
   await raw.query(`insert into docs (project_id, title, markdown, actor) values ($1, 'Prompt: Taller', '# Taller', '{"agent":"test","session_id":"s"}')`, [await projectId("micasa")]);
 });

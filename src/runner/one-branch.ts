@@ -80,6 +80,9 @@ export async function decideOneBranch(tx: Q, stepId: string, pattern: string | n
   const [p] = await tx.select({ settings: projects.settings }).from(projects).where(eq(projects.id, step.projectId)).limit(1);
   const setting = velocidadOf(p?.settings).una_rama;
   if (!setting) return null;
+  // PLA-I99-12: one branch means one pull request, and it lands through GitHub. A project with no repository there (or
+  // with no code at all) has nothing that could land it: its initiatives keep the old shape, where Aceptar closes a step.
+  if (!p?.settings?.github?.repo || p.settings.local?.no_code) return null;
   const steps = await tx.select({ branch: tasks.branch, prUrl: tasks.prUrl, workspace: tasks.workspace }).from(tasks).where(and(eq(tasks.parentId, ini.id), eq(tasks.kind, "ticket")));
   const early = (await earlyBaseOf(tx, stepId))?.branch ?? null;
   const branch = oneBranchDecision({
@@ -156,4 +159,88 @@ export async function nextStepRange(db: Q, stepId: string, one: { initiativeId: 
  *  at its last commit. Old-shape steps (no range) keep the start branch and their branch head. */
 export function photoRefsOf(range: StepRange | null): { antesAt: string | null; despuesAt: string | null } {
   return range ? { antesAt: range.from, despuesAt: range.to } : { antesAt: null, despuesAt: null };
+}
+
+// PLA-I99-12 (ADR 0022): what the landing of an initiative's one pull request reads.
+export type LandStep = { id: string; key: string; title: string; status: string; ownerAgent: string | null; version: number; prUrl: string | null; to: string | null; deliveredAt: Date | null; accepted: { commit: string | null; by: string } | null };
+
+/** Whether an initiative carries the one-branch marker. */
+export async function isOneBranch(db: Q, initiativeId: string): Promise<boolean> {
+  const [e] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, initiativeId), eq(events.type, ONE_BRANCH_EVENT))).limit(1);
+  return !!e;
+}
+
+/** The steps of an initiative on one branch (Won't do left out), each with its newest range and whether it is accepted
+ *  at that range: a step.accepted written after its newest step.commits. A step sent back and delivered again with new
+ *  commits is not accepted until it is accepted again. */
+export async function landStepsOf(db: Q, initiativeId: string): Promise<LandStep[]> {
+  const rows = await db
+    .select({ id: tasks.id, key: tasks.key, title: tasks.title, status: tasks.status, ownerAgent: tasks.ownerAgent, version: tasks.version, prUrl: tasks.prUrl })
+    .from(tasks)
+    .where(and(eq(tasks.parentId, initiativeId), eq(tasks.kind, "ticket"), ne(tasks.status, ST.wontDo)))
+    .orderBy(tasks.phase, tasks.key);
+  const out: LandStep[] = [];
+  for (const s of rows) {
+    const [c] = await db.select({ id: events.id, at: events.createdAt, payload: events.payload }).from(events).where(and(eq(events.taskId, s.id), eq(events.type, STEP_COMMITS_EVENT))).orderBy(desc(events.id)).limit(1);
+    const [a] = await db.select({ id: events.id, payload: events.payload }).from(events).where(and(eq(events.taskId, s.id), eq(events.type, STEP_ACCEPTED_EVENT))).orderBy(desc(events.id)).limit(1);
+    const [d] = await db
+      .select({ at: events.createdAt })
+      .from(events)
+      .where(and(eq(events.taskId, s.id), eq(events.type, "task.status"), sql`${events.payload}->>'to' = ${ST.inReview}`))
+      .orderBy(desc(events.id))
+      .limit(1);
+    const ap = a?.payload as { commit?: string | null; by?: string } | undefined;
+    const current = !!a && Number(a.id) > Number(c?.id ?? 0);
+    const times = [c?.at, d?.at].filter((x): x is Date => !!x).map((x) => new Date(x).getTime());
+    out.push({
+      ...s,
+      to: ((c?.payload as { to?: string } | undefined)?.to ?? null) || null,
+      deliveredAt: times.length ? new Date(Math.max(...times)) : null,
+      accepted: current ? { commit: ap?.commit ?? null, by: ap?.by ?? "screen" } : null,
+    });
+  }
+  return out;
+}
+
+const LANDED_STEP: readonly string[] = [ST.merged, ST.released, ST.done];
+/** Every step is accepted at its last commit (or landed already, as a step with no code does), and at least one waits
+ *  on the pull request: the initiative's one pull request may land. */
+export const readyToLand = (steps: Pick<LandStep, "status" | "accepted">[]): boolean =>
+  steps.length > 0 && steps.every((s) => LANDED_STEP.includes(s.status) || (s.status === ST.inReview && !!s.accepted)) && steps.some((s) => s.status === ST.inReview);
+
+/** The newest delivered step: the one whose range ends the branch (the newest step.commits among its steps). A clash
+ *  with the start branch, a red check or a review on the initiative's pull request is this step's to fix. */
+export async function newestDeliveredStep(db: Q, initiativeId: string): Promise<{ id: string; key: string; to: string | null } | null> {
+  const [e] = await db
+    .select({ id: tasks.id, key: tasks.key, payload: events.payload })
+    .from(events)
+    .innerJoin(tasks, eq(tasks.id, events.taskId))
+    .where(and(eq(tasks.parentId, initiativeId), eq(tasks.kind, "ticket"), eq(events.type, STEP_COMMITS_EVENT), ne(tasks.status, ST.wontDo)))
+    .orderBy(desc(events.id))
+    .limit(1);
+  return e ? { id: e.id, key: e.key, to: ((e.payload as { to?: string }).to ?? null) || null } : null;
+}
+
+const sameSha = (a: string, b: string) => a.startsWith(b.slice(0, 7)) || b.startsWith(a.slice(0, 7));
+
+/** Whose a red check or a review on a pull request is. A pull request linked to an initiative on one branch (or to one
+ *  of its steps) answers to the newest delivered step when the head is that step's last commit; a head past every
+ *  delivery is the work of the step being built now, when there is one. Any other task answers for itself. */
+export async function feedbackStepOf(db: Q, task: { id: string; kind: string; parentId: string | null }, headSha: string | null): Promise<string> {
+  const initiativeId = task.kind === "initiative" ? ((await isOneBranch(db, task.id)) ? task.id : null) : task.parentId ? ((await oneBranchOf(db, task.id))?.initiativeId ?? null) : null;
+  if (!initiativeId) return task.id;
+  const newest = await newestDeliveredStep(db, initiativeId);
+  if (newest && headSha && newest.to && !sameSha(headSha, newest.to)) {
+    const [working] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.parentId, initiativeId), eq(tasks.kind, "ticket"), eq(tasks.status, ST.inProgress))).limit(1);
+    if (working) return working.id;
+  }
+  return newest?.id ?? task.id;
+}
+
+/** The range a finish of `to` would record for this step, without writing it: the one it has when `to` is unchanged,
+ *  else from the branch's end so far. finish's own checks (the muestra, the secret scan) read this range. */
+export async function pendingRange(db: Q, stepId: string, one: { initiativeId: string; branch: string }, to: string): Promise<StepRange> {
+  const had = await stepRangeOf(db, stepId);
+  if (had?.to === to) return had;
+  return { from: await branchEndOf(db, one.initiativeId), to, branch: one.branch };
 }

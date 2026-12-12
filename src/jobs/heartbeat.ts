@@ -326,6 +326,10 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   // Loaded here, not at the top: the close reaches the writes, which reach this file (an import cycle).
   const { sweepCloses } = await import("../runner/close.js");
   const closes = await sweepCloses(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("close sweep"));
+  // PLA-I99-12 (ADR 0022): an initiative on one branch whose steps are all accepted and whose close passed is reviewed
+  // once by the owner, or landed by Plania where the project reviews per step; its one pull request lands here.
+  const { sweepLandings } = await import("../api/landing.js");
+  await sweepLandings(db).catch(logged("landing sweep"));
   // PLA-52: El Probador's pictures an earlier server left half-taken (or that never started) are taken again.
   const fotos = await sweepProbador(db, now).catch(logged("probador sweep"));
   // PLA-I57-1: a question whose PO was busy gets queued again now that it may be free.

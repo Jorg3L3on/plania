@@ -36,9 +36,10 @@ request, exactly as today.
 
 - **The setting** is `settings.velocidad.una_rama` (boolean), beside the other speed switches (`src/runner/velocidad.ts`,
   `checkVelocidad`, the settings registry). It is read only when an initiative's first step is admitted.
-- **Default: off** until PLA-I99-12 ships (the one pull request lands after the close). Without that ticket nothing would
-  land an initiative's pull request; PLA-I99-12 turns the default on. A project may turn it on earlier with `set_project`
-  (owner-only, like the rest of `velocidad`).
+- **Default: on** since PLA-I99-12 (the one pull request lands after the close; it shipped off in PLA-I99-10). A project
+  turns it off with `set_project` or on the screen (Ajustes, Avanzado, «Cómo entra una iniciativa a la copia de
+  prueba»), owner-only like the rest of `velocidad`. A project with no repository on GitHub (or with no code) never gets
+  the marker, whatever the setting: nothing could land its pull request.
 - **The marker.** When the runner admits a step of an initiative, the project's setting is on and no step of that
   initiative has started in the old shape, the initiative is put on one branch, once, in the admission's transaction
   (under `ADMIT_LOCK`, so two lanes cannot decide it twice): its integration branch is set and registered as today
@@ -83,6 +84,31 @@ For an initiative on one branch none of these run: `stackBaseOf`/`stackHold`/`st
 (`BRANCH_CONFLICTS_BASE`), the per-step `gh pr merge`, and `refreshAfterMerge` after an accept. They stay in the code for
 standalone tickets and for initiatives in the old shape. Once PLA-I99-12 turned the default on and no old-shape
 initiative is open, a debt ticket removes what only old-shape initiatives used.
+
+### The landing (PLA-I99-12)
+
+`src/api/landing.ts`, swept by the heartbeat. An initiative on one branch lands when every step is accepted at its last
+commit (a `step.accepted` newer than its newest `step.commits`), the close passed after the last delivery
+(`closeCleared`) and its pull request's checks are not red or running.
+
+- **Who lands it.** Under one review per module (`velocidad.revision` `por_modulo`, the default) the owner is asked once,
+  on the module review card (every step's photos, the close's photo set, QA's findings), before anything merges; his
+  «Se ve bien» lands the pull request, and any other answer wakes the product owner as before. Where every step is
+  reviewed by itself (`por_paso`) each step already has its accept, the owner's or the project's own switch's under its
+  rules, so Plania lands the pull request itself (never while the project's or the company's runs are paused, unless
+  the owner accepted every step himself). Nothing else lands it: no agent, no tool.
+- **One merge.** `mergePr` (shared with Aceptar: only into the start branch, Camino's required checks, the head it read),
+  one `pr.merged` on the initiative `{by, steps, question_id}`, and every step In review moves to Merged; the pollers do
+  the same from the merge alone, and Released follows per step.
+- **A clash with the start branch** is read once before the owner is asked and again by the merge itself. The newest
+  delivered step (its range ends the branch) goes back to Ready with the reason, alone; its builder merges the start
+  branch in with one commit on top (the one time that is allowed), and its next delivery is accepted and closed like any
+  other. `landing.conflict` on the initiative names the step.
+- **A later delivery** makes an open review stale: it is withdrawn and a new one is asked once the module is ready again.
+- **A red check or a review** on the pull request goes to the newest delivered step (`feedbackStepOf`); a head past every
+  delivery is the work of the step being built.
+- **A step's own range** is what `finish`'s muestra and secret checks read (`pendingRange`), and what the QA lane checks:
+  a copy of the step's own at its last commit with no branch checked out, and the diff `from..to`.
 
 ## In flight, and the way back
 

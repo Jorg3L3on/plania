@@ -6,6 +6,7 @@
 //             The GitHub poller then moves the ticket to Merged, as for any merge.
 //             PLA-I99-11 (ADR 0022): a step of an initiative on one branch merges nothing: it is marked accepted at its
 //             last commit and lands with its initiative's one pull request.
+//             PLA-I99-12: that pull request lands in src/api/landing.ts, with the same merge (mergePr).
 //   cambios   the text goes to the ticket as a note, the ticket goes back to Ready and its owner wakes.
 //   responder answers the message's question (the screen's answer, as on Solo tú).
 // Each writes action_state {action, at, result} on the message, so the buttons go away. A refusal is 409 with
@@ -116,70 +117,88 @@ const prOf = (msg: ThreadMessage, t: Task): string | null => msg.links.find((l) 
 // No MCP tool or agent route reaches this function.
 export type AcceptBy = "screen" | "auto";
 
-async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: AcceptBy = "screen"): Promise<ActionDone | ActionRefusal> {
+// PLA-I99-12: the merge itself, apart from what it is recorded on: Aceptar on a delivery's card (merge, below) and the
+// landing of an initiative's one pull request (src/api/landing.ts) make the same gh calls under the same rules: only into
+// the project's start branch, never a closed PR, Camino's required checks, the head the view read. Throws
+// RELEASE_MERGE_FAILED when gh itself fails.
+export type PrMerge =
+  | { kind: "merged"; already: boolean; sha: string | null; url: string; repo: string; number: number; base: string }
+  | { kind: "conflict"; repo: string; number: number; base: string }
+  | { kind: "refused"; refusal: ActionRefusal };
+
+export async function mergePr(db: Db, project: typeof projects.$inferSelect, url: string): Promise<PrMerge> {
   const [, repo, number] = PR.exec(url)!;
-  const base = startBranchOf((await projectOf(db, t)).settings);
+  const base = startBranchOf(project.settings);
   const gh = async (step: string, args: string[]) => {
     const r = await releaseGh.run(args);
     if (!r.ok) throw new ToolError("RELEASE_MERGE_FAILED", { step, output: r.stderr.slice(0, 500) });
     return r.stdout.trim();
   };
+  const at = { repo: repo!, number: Number(number), base };
+  const view = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "baseRefName,state,headRefOid,url"])) as {
+    baseRefName: string;
+    state: string;
+    headRefOid: string;
+    url: string;
+  };
+  // Never main, never anything but sandbox: the runner's deny rules hold for the screen too.
+  if (view.baseRefName !== base) return { kind: "refused", refusal: refuse("BASE_NOT_SANDBOX", w().baseNotWork, { base: view.baseRefName }) };
+  // Already merged into sandbox (another card or GitHub, before the poller caught up): that is the accept the
+  // owner asked for. This message records it; pr.merged is not written twice (the merge already has its event
+  // or the poller writes it).
+  if (view.state === "MERGED") {
+    const done = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "mergeCommit,url"])) as { mergeCommit: { oid: string } | null };
+    return { kind: "merged", already: true, sha: done.mergeCommit?.oid ?? null, url: view.url || url, ...at };
+  }
+  if (view.state !== "OPEN") return { kind: "refused", refusal: refuse("PR_NOT_OPEN", w().prNotOpen(number), { state: view.state }) };
+  // PLA-108 (guided test PLA-86): MIA-I10-5 conflicted with sandbox after MIA-40 was accepted, and Aceptar only said
+  // «No se pudo fusionar: revisa el PR», a step the owner cannot take. A conflict goes back to Taller to bring the
+  // branch up to date, and the owner is told so.
+  const { mergeable } = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "mergeable"])) as { mergeable?: string };
+  if (mergeable === "CONFLICTING") return { kind: "conflict", ...at };
+  // PLA-I68-3: Camino's rule for this branch (required checks) and how ticket PRs merge (squash once chosen there).
+  const rules = await mergeRules(db, project);
+  const required = rules.required(base);
+  const rollup = required.length ? (JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "statusCheckRollup"])) as { statusCheckRollup?: Rollup }).statusCheckRollup : [];
+  const missing = missingChecks(required, rollup);
+  if (missing.length) return { kind: "refused", refusal: refuse("CAMINO_RULE_BLOCKS", w().ruleBlocks(missing.join(", ")), { base, checks: missing }) };
+  try {
+    await gh("merge", ["pr", "merge", number!, "--repo", repo!, rules.squash ? "--squash" : "--merge", "--match-head-commit", view.headRefOid]);
+  } catch (e) {
+    // PLA-108: right after another PR lands on sandbox GitHub answers mergeable UNKNOWN, and the merge itself is
+    // what says «not mergeable: the merge commit cannot be cleanly created». That is the same conflict.
+    if (e instanceof ToolError && e.code === "RELEASE_MERGE_FAILED" && NOT_MERGEABLE.test(String((e.detail as { output?: string } | undefined)?.output ?? ""))) return { kind: "conflict", ...at };
+    throw e;
+  }
+  const after = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "mergeCommit,url"])) as { mergeCommit: { oid: string } | null; url: string };
+  const sha = after.mergeCommit?.oid;
+  if (!sha) return { kind: "refused", refusal: refuse("MERGE_FAILED", w().noMergeCommit, { step: "view" }) };
+  return { kind: "merged", already: false, sha, url: after.url || view.url, ...at };
+}
+
+async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: AcceptBy = "screen"): Promise<ActionDone | ActionRefusal> {
   // PLA-I73-2: a stacked step carries the commits of the step under it; merging it first would land that step
   // without its own review. The step under it goes first.
   const under = await stackHold(db, t.id);
   if (under) return refuse("STACK_ORDER", w().stackFirst(under.title), { under: under.key });
   try {
-    const view = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "baseRefName,state,headRefOid,url"])) as {
-      baseRefName: string;
-      state: string;
-      headRefOid: string;
-      url: string;
-    };
-    // Never main, never anything but sandbox: the runner's deny rules hold for the screen too.
-    if (view.baseRefName !== base) return refuse("BASE_NOT_SANDBOX", w().baseNotWork, { base: view.baseRefName });
-    // Already merged into sandbox (another card or GitHub, before the poller caught up): that is the accept the
-    // owner asked for. This message records it; pr.merged is not written twice (the merge already has its event
-    // or the poller writes it).
-    if (view.state === "MERGED") {
-      const done = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "mergeCommit,url"])) as { mergeCommit: { oid: string } | null };
-      return record(db, msg, { action: "aceptar", at: new Date().toISOString(), result: { merged: true, already: true, pr: url, base, sha: done.mergeCommit?.oid ?? null, ticket: t.key } });
-    }
-    if (view.state !== "OPEN") return refuse("PR_NOT_OPEN", w().prNotOpen(number), { state: view.state });
-    // PLA-108 (guided test PLA-86): MIA-I10-5 conflicted with sandbox after MIA-40 was accepted, and Aceptar only said
-    // «No se pudo fusionar: revisa el PR», a step the owner cannot take. A conflict goes back to Taller to bring the
-    // branch up to date, and the owner is told so.
-    const { mergeable } = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "mergeable"])) as { mergeable?: string };
-    if (mergeable === "CONFLICTING") return conflictBack(db, msg, t, Number(number), url);
-    // PLA-I68-3: Camino's rule for this branch (required checks) and how ticket PRs merge (squash once chosen there).
-    const rules = await mergeRules(db, await projectOf(db, t));
-    const required = rules.required(base);
-    const rollup = required.length ? (JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "statusCheckRollup"])) as { statusCheckRollup?: Rollup }).statusCheckRollup : [];
-    const missing = missingChecks(required, rollup);
-    if (missing.length) return refuse("CAMINO_RULE_BLOCKS", w().ruleBlocks(missing.join(", ")), { base, checks: missing });
-    try {
-      await gh("merge", ["pr", "merge", number!, "--repo", repo!, rules.squash ? "--squash" : "--merge", "--match-head-commit", view.headRefOid]);
-    } catch (e) {
-      // PLA-108: right after another PR lands on sandbox GitHub answers mergeable UNKNOWN, and the merge itself is
-      // what says «not mergeable: the merge commit cannot be cleanly created». That is the same conflict.
-      if (e instanceof ToolError && e.code === "RELEASE_MERGE_FAILED" && NOT_MERGEABLE.test(String((e.detail as { output?: string } | undefined)?.output ?? ""))) {
-        return conflictBack(db, msg, t, Number(number), url);
-      }
-      throw e;
-    }
-    const after = JSON.parse(await gh("view", ["pr", "view", number!, "--repo", repo!, "--json", "mergeCommit,url"])) as { mergeCommit: { oid: string } | null; url: string };
-    const sha = after.mergeCommit?.oid;
-    if (!sha) return refuse("MERGE_FAILED", w().noMergeCommit, { step: "view" });
     const project = await projectOf(db, t);
+    const m = await mergePr(db, project, url);
+    if (m.kind === "refused") return m.refusal;
+    if (m.kind === "conflict") return conflictBack(db, msg, t, m.number, url);
+    const { base, number, repo } = m;
+    if (m.already) return record(db, msg, { action: "aceptar", at: new Date().toISOString(), result: { merged: true, already: true, pr: url, base, sha: m.sha, ticket: t.key } });
+    const sha = m.sha!;
     // An automatic accept is the server's write and names the evidence it stood on.
     const auto = by !== "screen";
     const [pass] = auto ? await db.select({ id: results.id }).from(results).where(and(eq(results.taskId, t.id), eq(results.verdict, "pass"))).orderBy(desc(results.createdAt)).limit(1) : [];
     const ctx = auto ? { actor: SYSTEM_ACTOR, system: true, tool: "auto.accept" } : { ...webCtx, tool: "screen.thread_merge" };
     await writeTx(db, project, ctx, async (tx, emit) => {
-      await emit("pr.merged", { id: t.id, key: t.key }, { number: Number(number), url: after.url || view.url, base, merge_sha: sha, by, message_id: msg.id, ...(auto ? { evidence_id: pass?.id ?? null } : {}) });
+      await emit("pr.merged", { id: t.id, key: t.key }, { number, url: m.url, base, merge_sha: sha, by, message_id: msg.id, ...(auto ? { evidence_id: pass?.id ?? null } : {}) });
       // PLA-I83-4 (fork PLA-I3-3): the accept is a fact only this writer knows; it commits with pr.merged.
-      await emitDomainEvent(tx, { type: "change.accepted", projectId: project.id, taskKey: t.key, payload: { by, pr: Number(number), url: after.url || view.url, merge_sha: sha } });
+      await emitDomainEvent(tx, { type: "change.accepted", projectId: project.id, taskKey: t.key, payload: { by, pr: number, url: m.url, merge_sha: sha } });
     });
-    await mergedNow(db, project, t, { repo: repo!, number: Number(number), url: after.url || view.url, sha });
+    await mergedNow(db, project, t, { repo, number, url: m.url, sha });
     void refreshAfterMerge(db, project.slug, base, sha); // PLA-261
     // PLA-313: the other deliveries now waiting on the owner may clash with what just landed; they go back to Taller now.
     void bounceConflicting(db, project, base, t.id).catch((e) => console.log(`[accept] ${project.slug}: sibling conflict check failed: ${e instanceof Error ? e.message : String(e)}`));
@@ -259,13 +278,14 @@ export async function bounceConflicting(db: Db, project: typeof projects.$inferS
 // PLA-82 (F-31): the merge Plania just made is known now; the floor read «Publicar 4 cambios» with the step still
 // «en revisión» for ~40 s until the GitHub poller saw it. The stored PR becomes merged (so the poller does not say
 // pr.merged twice) and the In review tickets it carries move to Merged, as the poller would.
-async function mergedNow(db: Db, project: typeof projects.$inferSelect, t: Task, pr: { repo: string; number: number; url: string; sha: string }): Promise<void> {
+export async function mergedNow(db: Db, project: typeof projects.$inferSelect, t: Task | null, pr: { repo: string; number: number; url: string; sha: string }): Promise<void> {
   await db
     .update(pullRequests)
     .set({ state: "merged", mergeSha: pr.sha, mergedAt: new Date(), baseBranch: startBranchOf(project.settings) })
     .where(and(eq(pullRequests.projectId, project.id), eq(pullRequests.repo, pr.repo), eq(pullRequests.number, pr.number)));
   const sharing = await db.select().from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.prUrl, pr.url), eq(tasks.status, "In review")));
-  const moving = [t, ...sharing.filter((x) => x.id !== t.id)];
+  // PLA-I99-12: t null is an initiative's one pull request: only the steps that carry it move.
+  const moving = t ? [t, ...sharing.filter((x) => x.id !== t.id)] : sharing;
   for (const m of moving) {
     await setTask(
       db,
