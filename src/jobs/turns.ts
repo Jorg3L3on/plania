@@ -19,12 +19,15 @@
 // woken a third time. No heal can take, so its card comes at once and quotes the last run's closing lines. When the
 // owner answers a card and the step stalls again, he gets a new card (it opens with «Otra vez»): the one-card-per-window
 // rule and the repeated-question refusal both stood in its way, and the step was left Ready with nobody's turn.
+// PLA-337: a step whose run's technical question was filed as an operator card (src/mcp/ask-guard.ts) gets a card that
+// says so: the cause was known and the owner read «it was ready and nobody took it».
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, events, projects, tasks, type Project } from "../db/schema.js";
 import { projectEtapas } from "../api/etapa.js";
 import { arregloDePaso } from "../api/deploy-fix.js";
 import { ask } from "../mcp/questions.js";
+import { hasOpenOperatorCard } from "../mcp/ask-guard.js";
 import { readDeployTruth, releasesByBranch } from "./deploy-truth.js";
 import { ST } from "../state/status.js";
 import { SYSTEM_ACTOR } from "../mcp/tx.js";
@@ -61,6 +64,8 @@ export const TURN_WORDS = defineWords({
       `${who} tomó «${title}» y lo devolvió sin terminar${said ? `. Dijo: «${said}»` : ""}. Plania no lo vuelve a despertar sin un cambio. Dale lo que falta o dile al equipo qué hacer.`,
     noProgress: (title: string, who: string, said: string | null) =>
       `${who} tomó «${title}» dos veces seguidas y terminó sin moverlo${said ? `. Lo último que dijo: «${said}»` : ""}. Plania no lo vuelve a despertar hasta que algo cambie. Dile qué hacer, o muévelo tú.`,
+    technical: (title: string) =>
+      `«${title}» está detenido por un problema técnico de Plania, no de tu app, y ya quedó anotado para quien mantiene Plania. No tienes que decidir nada sobre la app. Cuando esté arreglado, responde aquí para que el equipo lo retome.`,
     again: (card: string) => `Otra vez: ${card}`,
     team: "El equipo",
     why: {
@@ -83,6 +88,8 @@ export const TURN_WORDS = defineWords({
       `${who} took “${title}” and handed it back unfinished${said ? `. It said: “${said}”` : ""}. Plania will not wake it again without a change. Give it what is missing or tell the team what to do.`,
     noProgress: (title: string, who: string, said: string | null) =>
       `${who} took “${title}” twice in a row and ended without moving it${said ? `. The last thing it said: “${said}”` : ""}. Plania will not wake it again until something changes. Tell it what to do, or move it yourself.`,
+    technical: (title: string) =>
+      `“${title}” is held by a technical problem in Plania, not in your app, and it is already filed for whoever runs Plania. There is nothing to decide about the app. Once it is fixed, answer here so the team takes it again.`,
     again: (card: string) => `Again: ${card}`,
     team: "The team",
     why: {
@@ -251,13 +258,16 @@ async function healOrCard(
   const name = slug ? ((await db.select({ name: agents.name }).from(agents).where(eq(agents.slug, slug)).limit(1))[0]?.name ?? null) : null;
   // PLA-188: «despertó a X» only when the heal woke X.
   const who = last?.payload?.woke === true ? name : null;
+  let technical = false;
   try {
     // PLA-170: a merged step past its deploy wait, with no host answer at all, says what is missing instead of «outside».
     // PLA-207: never on a project that releases by branch: it has no deploy service to connect.
     const why = turn.why === "overdue" && status === ST.merged && !(await readDeployTruth(db, p.id)) && !(await releasesByBranch(db, p)) ? "deploy_unseen" : turn.why;
     // PLA-I99-7: the card closes the quote with its own full stop, so the quote's last one goes («…denegado».).
     const said = turn.detail ? clip(turn.detail).replace(/\.+$/, "") || null : null;
-    const card = turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : turn.why === "no_progress" ? w.noProgress(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
+    // PLA-337: a step with an open operator card is stuck on Plania, and its card says so instead of «nobody took it».
+    technical = await hasOpenOperatorCard(db, p, { title });
+    const card = technical ? w.technical(title) : turn.why === "handed_back" ? w.handedBack(title, name ?? w.team, said) : turn.why === "no_progress" ? w.noProgress(title, name ?? w.team, said) : w.card(title, who, w.why[why] ?? w.why.not_woken!);
     // PLA-I99-7: an earlier card on this step was answered and it is stuck again.
     const [before] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, "turn.unhealed"))).limit(1);
     const question = before ? w.again(card) : card;
@@ -280,7 +290,7 @@ async function healOrCard(
     if (!(e instanceof ToolError)) throw e;
     return null;
   }
-  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "turn.unhealed", actor: SYSTEM_ACTOR, payload: { reason: turn.why } });
+  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "turn.unhealed", actor: SYSTEM_ACTOR, payload: { reason: turn.why, ...(technical ? { technical: true } : {}) } });
   return "card";
 }
 
