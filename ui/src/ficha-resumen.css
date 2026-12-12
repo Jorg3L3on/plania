@@ -43,7 +43,7 @@
 .fr-thumb:hover { border-color: rgba(196, 181, 253, 0.6) !important; }
 .fr-thumb-img { flex: none; height: 84px; width: 100%; object-fit: cover; object-position: top; display: block; }
 .fr-thumb-cap { flex: none; padding: 4px 7px 5px; font-size: var(--fi-t-cap); line-height: 1.35; color: var(--cor-muted); overflow-wrap: anywhere; }
-@media (max-width: 1399px), (max-height: 759px) {
+@media (max-width: 1399px) {
   .fr-strip { display: none; }
 }
 
@@ -81,7 +81,7 @@
 .fr-sw.you { background: var(--cor-amber); }
 .fr-sw.live { background: var(--cor-violet-2); }
 .fr-sep { height: 1px; background: rgba(255, 255, 255, 0.07); margin: 4px 0; flex: none; }
-@media (max-width: 1399px), (max-height: 759px) {
+@media (max-width: 1399px) {
   .fr-avance { width: 268px; }
   .fr-ring { width: 74px; height: 74px; }
 }

@@ -31,6 +31,7 @@ import { useProbadorRead, useQaRead } from "./reads";
 import { useCerrar } from "./tablero";
 import { hideBroken } from "./ficha-page";
 import { TokensRow } from "./gasto";
+import { Enlazado } from "./ficha-texto";
 import { isDelivery, waitingOn } from "@/lib/aqui";
 
 const say = () => words(FICHA_RESUMEN_WORDS);
@@ -177,7 +178,10 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               ))}
             </div>
             <h2 className="fr-toca-title">{toca.title}</h2>
-            <p className="fr-toca-body">{toca.body}</p>
+            {/* PLA-I106-6: an address inside any text an agent wrote is a named link («PR #345 ↗»), never the raw URL. */}
+            <p className="fr-toca-body">
+              <Enlazado text={toca.body} />
+            </p>
             {err && (
               <p className="fr-err" role="alert">
                 {err}
@@ -185,7 +189,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             )}
             {/* PLA-I106-3: why Aceptar is off is written beside it, not only in a tooltip. */}
             {toca.kind === "you" && dl?.hold && !asked && (
-              <p className="fr-hold" data-espera-por>
+              <p className="fr-hold" id="resumen-espera" data-espera-por>
                 {dl.hold}
               </p>
             )}
@@ -200,7 +204,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               {toca.kind === "you" && you && !asked && (
                 <>
                   {dl && (
-                    <button type="button" className="fr-btn amber" disabled={busy || !!dl.hold} aria-label={acceptWords(dl).aria} onClick={accept} data-control="resumen-aceptar">
+                    <button type="button" className="fr-btn amber" disabled={busy || !!dl.hold} aria-label={acceptWords(dl).aria} aria-describedby={dl.hold ? "resumen-espera" : undefined} onClick={accept} data-control="resumen-aceptar">
                       <CheckMark />
                       {w.acceptStep(you.n)}
                     </button>
@@ -363,7 +367,12 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             <div key={i} className="fr-dec">
               <i className="fr-dia" aria-hidden />
               <span className="fr-dec-t">
-                <span className="fr-dec-a">{x.a}</span> <span className="fr-dec-b">{x.b}</span>
+                <span className="fr-dec-a">
+                  <Enlazado text={x.a} />
+                </span>{" "}
+                <span className="fr-dec-b">
+                  <Enlazado text={x.b} />
+                </span>
               </span>
             </div>
           ))}
@@ -371,7 +380,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             <div className="fr-risk">
               <Warn />
               <span className="fr-risk-t">
-                <span className="fr-risk-k">{w.risk}</span> {risk}
+                <span className="fr-risk-k">{w.risk}</span> <Enlazado text={risk} />
               </span>
             </div>
           )}
@@ -391,7 +400,9 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               <span className={`fi-av ${r.avatar.cls} fr-av`} title={r.avatar.name}>
                 {r.avatar.ini}
               </span>
-              <span className="fr-feed-t">{r.text}</span>
+              <span className="fr-feed-t">
+                <Enlazado text={r.text} />
+              </span>
               <time className="fi-ri-time" dateTime={r.at}>
                 {fmt(r.at)}
               </time>

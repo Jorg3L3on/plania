@@ -550,6 +550,12 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-thread-me { align-self: flex-end; max-width: 90%; padding: 10px 14px; border-radius: 12px; background: var(--cor-raised); font-size: 14px; }
 .cor-thread-short { font-size: 15px; font-weight: 500; line-height: 1.4; }
 .cor-thread-trail { display: flex; flex-direction: column; gap: 4px; padding-left: 16px; list-style: disc; font-family: var(--cor-mono); font-size: 11px; color: var(--cor-muted); }
+/* PLA-I106-5: the thread's link to the question's own ficha (ver=duda:<id>). */
+.cor-thread-open { align-self: flex-start; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--cor-line-strong); font-size: 13px; font-weight: 500; color: var(--cor-text); text-decoration: none; }
+.cor-thread-open:hover { background: rgba(255, 255, 255, 0.04); }
+@media (max-width: 639px) {
+  .cor-thread-open { min-height: 44px; }
+}
 
 .cor-pedidos { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
 .cor-pedidos-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--cor-line); }
@@ -779,39 +785,7 @@ a.cor-ficha-paso:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-ficha-nota .cor-acts { justify-content: flex-end; }
 .cor-ficha-nota .cor-images { border: 0; padding: 0; }
 
-/* PLA-209: a step in the ficha's frame. The rail: the six stations it goes through, the water up to where it is. */
-.cor-pf-rail { position: relative; height: 84px; flex: none; margin: 4px 20px 0; }
-.cor-pf-bed, .cor-pf-water { position: absolute; top: 22px; height: 6px; margin-top: -3px; border-radius: 3px; }
-.cor-pf-bed { background: rgba(255, 255, 255, 0.055); }
-.cor-pf-water { background: linear-gradient(90deg, rgba(139, 92, 246, 0.5), rgba(167, 139, 250, 0.85)); box-shadow: 0 0 20px rgba(139, 92, 246, 0.35); }
-.cor-pf-rail .cor-pf-mk { top: 22px; }
-.cor-pf-stations { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.cor-pf-st { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 38px 6px 0; min-width: 0; text-align: center; }
-.cor-pf-dot { position: absolute; top: 22px; left: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #3a3a44; box-shadow: 0 0 0 3px var(--cor-surface); }
-.cor-pf-st.done .cor-pf-dot { background: #fff; }
-.cor-pf-st.here .cor-pf-dot { visibility: hidden; }
-.cor-pf-st[data-station="hecho"].done .cor-pf-dot { background: var(--cor-green); box-shadow: 0 0 0 3px var(--cor-surface), 0 0 14px 2px rgba(110, 231, 160, 0.45); }
-.cor-pf-st b { font-size: 13.5px; font-weight: 500; color: var(--cor-text); white-space: nowrap; }
-.cor-pf-st.todo b { color: #8a8a96; }
 .cor-ficha-who.bad { color: var(--cor-red); }
-.cor-pf-tabs { display: flex; gap: 2px; margin: 2px 20px 0; flex: none; overflow-x: auto; }
-.cor-pf-tab { position: relative; z-index: 1; margin-bottom: -1px; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0; background: transparent; color: var(--cor-body); font: inherit; font-size: 13.5px; white-space: nowrap; }
-.cor-pf-tab:hover { background: rgba(255, 255, 255, 0.03); }
-.cor-pf-tab[aria-selected="true"] { border-color: rgba(167, 139, 250, 0.5); background: var(--cor-raised); color: var(--cor-text); }
-.cor-pf-count { font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.04em; color: var(--cor-muted); }
-.cor-pf-panel { flex: 1 1 auto; min-height: 150px; }
-.cor-pf-rows li { align-items: flex-start; padding: 8px 6px; }
-.cor-pf-rows li .cor-state { margin-top: 1px; }
-.cor-pf-rows li:has(> .cor-pf-link) { padding: 0; }
-.cor-pf-wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
-.cor-pf-day { flex: 0 0 64px; padding-top: 2px; }
-.cor-pf-rows li > .cor-cap:last-child:not(:first-child) { flex: none; padding-top: 2px; }
-.cor-pf-link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 6px; color: inherit; text-decoration: none; }
-.cor-pf-link:hover { background: rgba(255, 255, 255, 0.03); }
-.cor-pf-link .cor-state { flex: 0 0 96px; }
-.cor-pf-parent { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; color: var(--cor-text); text-decoration: underline dotted rgba(255, 255, 255, 0.35); text-underline-offset: 3px; }
-.cor-pf-parent:hover { text-decoration-style: solid; }
-.cor-pf-panel .cor-trabajo { border: 0; padding: 0; }
 .cor-ficha-ahora.done .cor-ficha-gl { border-color: var(--cor-green); }
 
 .cor-ficha-ahora { display: flex; align-items: center; gap: 12px; min-height: 62px; margin-top: 10px; padding: 8px 14px 8px 22px; border-top: 1px solid var(--cor-line); border-radius: 0 0 13px 13px; flex: none; }
@@ -3166,10 +3140,6 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cor-mando-x:hover { color: var(--cor-text); background: rgba(255, 255, 255, 0.06); }
 .cor-mando-x:focus-visible { outline: 2px solid var(--cor-violet); outline-offset: 2px; }
 
-/* PLA-215: the owner waives an open Done when item from the step card. */
-.cor-pf-eximir { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
-.cor-pf-eximir-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; padding-top: 4px; }
-.cor-pf-eximir-form input { flex: 1 1 200px; min-width: 0; font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--cor-line, rgba(255,255,255,.18)); background: transparent; color: inherit; }
 
 
 /* PLA-I86-10 «Cuándo me pregunta» (I86-2 mockup pass 1): ui/src/components/corriente/cuando-pregunta.tsx. */
@@ -3301,8 +3271,6 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cor-aqui > .cor-label { align-self: flex-start; }
 .cor-aqui .cor-pend.big { padding: 12px 16px; gap: 8px; }
 .cor-aqui .cor-pend.big .cor-pend-title { font-size: 17px; line-height: 1.3; }
-/* With a card to answer, the step's parts give it the room: the card comes first, the tabs scroll. */
-.cor-pficha:has(.cor-aqui) .cor-pf-panel { min-height: 44px; }
 .cor-ficha:has(> .cor-aqui) > .cor-ficha-entrega { min-height: 44px; }
 .cor-aqui [data-focus] > .cor-pend { outline: 2px solid rgba(255, 180, 84, 0.55); outline-offset: 2px; }
 /* The project's own view of one decision (ver=entrega:<id> for a question): the card alone, then the next one. */
@@ -3440,27 +3408,4 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
   .cor-paso:hover i, .cor-paso.on i { transform: none; }
   .cor-paso:hover i:not([class]), .cor-paso.on i:not([class]) { background: rgba(255, 255, 255, 0.2); }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
-}
-
-
-/* PLA-289: the standalone step ficha (a step with no initiative) on a phone. The head wraps: the title takes its own
-   lines and the buttons go under it. The six stations fit with smaller names and only the open one's «who» line; the
-   side margins tighten; «Ahora» wraps its button under the text. Above 640px nothing changes. */
-@media (max-width: 639px) {
-  .cor-idea > .cor-pficha { max-height: none; }
-  .cor-pficha .cor-ficha-head { flex-wrap: wrap; gap: 6px; padding: 10px 12px 4px; }
-  .cor-pficha .cor-ficha-ids { flex: 1 1 100%; }
-  .cor-pficha .cor-ficha-head h2 { font-size: 20px; white-space: normal; overflow-wrap: anywhere; }
-  .cor-pficha .cor-pf-rail { margin: 4px 12px 0; }
-  .cor-pficha .cor-pf-st { padding: 38px 1px 0; }
-  .cor-pficha .cor-pf-st b { font-size: 11.5px; white-space: normal; line-height: 1.2; }
-  .cor-pficha .cor-pf-st:not(.here) .cor-ficha-who { visibility: hidden; }
-  .cor-pficha .cor-pf-st.here .cor-ficha-who { white-space: nowrap; }
-  .cor-pficha .cor-pf-tabs { margin: 2px 12px 0; }
-  .cor-pficha .cor-ficha-entrega { margin: 0 12px; padding: 12px; }
-  .cor-pficha .cor-pf-gasto { margin: 10px 12px 0; }
-  .cor-pficha .cor-ficha-rows .cor-state, .cor-pficha .cor-pf-link .cor-state { flex-basis: 84px; }
-  .cor-pficha .cor-ficha-ahora { flex-wrap: wrap; padding: 10px 12px 10px 22px; }
-  .cor-pficha .cor-ficha-ahora-tx { flex: 1 1 calc(100% - 40px); }
-  .cor-pficha .cor-ficha-ahora-tx p { white-space: normal; }
 }

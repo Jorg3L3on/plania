@@ -4,6 +4,7 @@
 // historialOf (the idea's trail and the initiative's activity).
 // PLA-I106-3: a row's text wraps and is read whole, the list is as tall as its rows (the page scrolls) and the stage
 // docs go by their Spanish names.
+import { Enlazado } from "./ficha-texto";
 import { useState } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
@@ -44,7 +45,10 @@ export const HistorialPage = ({ d, riel, head, go, hint, fmt }: FichaPageProps) 
                   {x.person.ini}
                 </b>
                 <span className="fh-who">{x.person.name}</span>
-                <span className="fh-what">{x.text}</span>
+                <span className="fh-what">
+                  {/* PLA-I106-6: an address in a row is a named link. */}
+                  <Enlazado text={x.text} />
+                </span>
                 {x.chip &&
                   (x.chip.page ? (
                     <button type="button" className="fh-chip" onClick={() => go(x.chip!.page!)} aria-label={w.goStop(x.chip.label)} data-control={`historial-ir-${x.chip.page}`}>

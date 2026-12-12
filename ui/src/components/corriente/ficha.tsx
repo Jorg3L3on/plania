@@ -7,6 +7,8 @@
 // team note with pictures, the trail, «visto». An initiative adds Construcción (its steps, stage and PR, Aceptar on
 // the one that waits) and Publicado (when, and the evidence). Calls: GET …/ideas/:key (PLA-I65-1) and the
 // building's writes (acts.ts).
+import { Enlazado } from "./ficha-texto";
+import { keepFocusIn } from "@/lib/foco";
 import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -374,7 +376,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
                 <ol className="fp-list num">
                   {v.steps.rows.map((x, n) => (
                     <li key={n} className="fp-list-i">
-                      <span>{x}</span>
+                      <span><Enlazado text={x} /></span>
                     </li>
                   ))}
                 </ol>
@@ -387,8 +389,8 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
                   {v.decisions.rows.map((x) => (
                     <li key={x.question} className="fp-list-i">
                       <span>
-                        <span className="fp-list-q">{x.question}</span>
-                        {x.answer}
+                        <span className="fp-list-q"><Enlazado text={x.question} /></span>
+                        <Enlazado text={x.answer} />
                       </span>
                     </li>
                   ))}
@@ -426,7 +428,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
             {po.understood && (
               <div className="fi-po-c" data-po-celda="entendio">
                 <h4 className="fi-mono fp-cap">{w.understoodCap}</h4>
-                <p className="fp-txt">{po.understood}</p>
+                <p className="fp-txt"><Enlazado text={po.understood} /></p>
               </div>
             )}
             {po.cells.map((c) => (
@@ -499,6 +501,11 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
     </i>
   ));
   const go = (n: number) => set({ frame: (n + d.frames.length) % d.frames.length });
+  // PLA-I106-6: closing the large frame gives the focus back to «Ampliar», the control that opened it.
+  const closeBig = () => {
+    set({ grande: false });
+    setTimeout(() => document.querySelector<HTMLElement>("[data-control='ficha-ampliar']")?.focus(), 0);
+  };
   return (
     <>
       {/* PLA-72 (F-14): the frame in the ficha is 124 px tall, too small to judge a design; Ampliar opens it large,
@@ -514,7 +521,9 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
           tabIndex={-1}
           ref={focusOnOpen}
           onKeyDown={(e) => {
-            if (e.key === "Escape") set({ grande: false });
+            // PLA-I106-6: Tab stays inside the open lightbox.
+            if (keepFocusIn(e.currentTarget, e)) return;
+            if (e.key === "Escape") closeBig();
             if (e.key === "ArrowRight") go(i + 1);
             if (e.key === "ArrowLeft") go(i - 1);
           }}
@@ -531,7 +540,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
             <Btn kind="quiet" small aria-label={w.nextFrame} onClick={() => go(i + 1)}>
               ›
             </Btn>
-            <Btn kind="secondary" small onClick={() => set({ grande: false })} data-control="ficha-cerrar-grande">
+            <Btn kind="secondary" small onClick={closeBig} data-control="ficha-cerrar-grande">
               {w.close}
             </Btn>
           </div>
@@ -866,7 +875,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
         }
       >
         <span className="cor-ficha-q" data-pregunta-texto>
-          {d.question.text}
+          <Enlazado text={d.question.text} />
         </span>
       </Bar>
     );
@@ -1216,9 +1225,11 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
 
 const rielSay = () => words(FICHA_RIEL_WORDS);
 const STOP_SET = new Set<string>(STOP_IDS);
-/** Below 1400×760 the rail keeps one line per stop, except for the steps that wait or are being built. */
+/** Under 1400px wide the rail keeps one line per stop, except for the steps that wait or are being built.
+ *  PLA-I106-6: the width alone decides (the stylesheets' `max-width: 1399px`): the page scrolls now, so a short window
+ *  no longer changes the layout. */
 function useCompact() {
-  const get = () => typeof window !== "undefined" && (window.innerWidth < 1400 || window.innerHeight < 760);
+  const get = () => typeof window !== "undefined" && window.innerWidth < 1400;
   const [c, setC] = useState(get);
   useEffect(() => {
     const on = () => setC(get());
@@ -1364,8 +1375,14 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
                 <button type="button" className="fi-btn" aria-pressed={ui.sub === "nota"} onClick={() => set({ sub: ui.sub === "nota" ? "entrega" : "nota" })} data-control="ficha-nota">
                   {w.note}
                 </button>
+                {/* PLA-I106-6: off for good once he said «Constrúyelo»; the reason is written beside it. */}
+                {d.pedido && !d.guardada && d.state === "valvula" && (
+                  <span className="fi-why fi-head-why" id={`ficha-save-why-${d.key}`}>
+                    {w.saveOff}
+                  </span>
+                )}
                 {d.pedido && !d.guardada && (
-                  <button type="button" className="fi-btn" disabled={busy("guardar") || d.state === "valvula"} onClick={() => acts.pedido(p.slug, d.key, "guardar")} data-control="ficha-guardar">
+                  <button type="button" className="fi-btn" disabled={busy("guardar") || d.state === "valvula"} aria-describedby={d.state === "valvula" ? `ficha-save-why-${d.key}` : undefined} onClick={() => acts.pedido(p.slug, d.key, "guardar")} data-control="ficha-guardar">
                     {w.save}
                   </button>
                 )}

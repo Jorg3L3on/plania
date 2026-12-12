@@ -3,6 +3,7 @@
 // it, or one line saying who writes it now or when it comes; never an empty panel), and the tools to shape the idea on
 // the right: Opciones, Research's paths, where switching one asks the PO to redo the design and the plan. The bar under
 // it is the idea's own (Constrúyelo, answers, Restaurar, Despertar). Data: lib/ficha-mesa.ts.
+import { Enlazado } from "./ficha-texto";
 import { useState, type ReactNode } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_MESA_WORDS } from "@/lib/ficha-mesa-words";
@@ -22,14 +23,14 @@ const Part = ({ part, go, props }: { part: SheetPart; go: FichaPageProps["go"]; 
   const t = say();
   const stopName = words(FICHA_RIEL_WORDS).stops[part.stop];
   const body: ReactNode[] = [];
-  if (part.text) body.push(<p key="t" className="fm-txt">{part.lead && <b className="fm-lead">{part.lead} </b>}{part.text}</p>);
+  if (part.text) body.push(<p key="t" className="fm-txt">{part.lead && <b className="fm-lead">{part.lead} </b>}<Enlazado text={part.text} /></p>);
   if (part.inout)
     body.push(
       <div key="io" className="fm-io">
         {part.inout.goes.length > 0 && (
           <div className="fm-io-col">
             <span className="fi-mono fm-io-t in">{t.goesIn}</span>
-            <ul>{part.inout.goes.map((g, i) => <li key={i}>{g}</li>)}</ul>
+            <ul>{part.inout.goes.map((g, i) => <li key={i}><Enlazado text={g} /></li>)}</ul>
             {part.inout.more > 0 && (
               <button type="button" className="fm-see fm-more" onClick={() => go(part.stop)} data-control="mesa-ver-mas-pasos">
                 {t.andMore(part.inout.more, stopName)} ›
@@ -40,7 +41,7 @@ const Part = ({ part, go, props }: { part: SheetPart; go: FichaPageProps["go"]; 
         {part.inout.out && (
           <div className="fm-io-col">
             <span className="fi-mono fm-io-t out">{t.staysOut}</span>
-            <p className="fm-txt">{part.inout.out}</p>
+            <p className="fm-txt"><Enlazado text={part.inout.out} /></p>
           </div>
         )}
       </div>,
@@ -105,7 +106,7 @@ const Opciones = ({ m, props }: { m: Mesa; props: FichaPageProps }) => {
           {o.followed && <span className="fi-chip ok">{t.followed}</span>}
           {o.rec && !o.followed && <span className="fi-chip live">{t.recommended}</span>}
         </div>
-        {o.text && <p className="fm-opt-x">{o.text}</p>}
+        {o.text && <p className="fm-opt-x"><Enlazado text={o.text} /></p>}
         {m.canPick && !o.followed && (sure === o.n ? (
           <div className="fm-sure" role="group" aria-label={t.pickSure(o.letter)}>
             <span>{t.pickSure(o.letter)}</span>
@@ -168,7 +169,7 @@ export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
         <section className="fm-src" aria-label={m.quote.from}>
           <h4 className="fi-mono fm-cap">{m.quote.from}</h4>
           <blockquote className="fm-quote">
-            {t.quoted(m.quote.text)}
+            <Enlazado text={t.quoted(m.quote.text)} />
           </blockquote>
           {m.quote.pictures.length > 0 && (
             <div className="fm-pics">

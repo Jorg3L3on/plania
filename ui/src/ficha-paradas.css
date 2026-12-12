@@ -110,6 +110,8 @@
 .fp-lb .fi-btn { flex: none; height: var(--fi-h); padding: 0 12px; border-radius: var(--fi-r-s); border: 1px solid rgba(255, 255, 255, 0.14); background: none; color: var(--cor-text); font: inherit; font-size: var(--fi-t-note); display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .fp-lb .fi-btn.sq { width: var(--fi-h); padding: 0; justify-content: center; font-size: var(--fi-t-lead); }
 .fp-lb .fi-btn:disabled { opacity: var(--fi-off); cursor: default; }
+/* PLA-I106-6: the lightbox lives outside .fi (a portal), so it carries the frame's focus ring itself. */
+.fp-lb :focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
 .fp-lb .fi-btn:hover:not(:disabled) { background: #17171f; }
 .fp-lb .fi-btn:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
 .fp-lb .fi-kbd { font-family: var(--cor-mono); font-size: var(--fi-t-cap); padding: 1px 4px; border-radius: var(--fi-r-xs); background: #1b1b24; color: var(--cor-muted); }
@@ -200,13 +202,13 @@
 .fp-row .fp-ic-box { margin-top: 4px; }
 .fp-row-n { flex: none; min-width: 18px; font-size: var(--fi-t-note); line-height: 24px; color: var(--cor-muted); text-align: right; }
 .fp-row-t { flex: 1; min-width: 0; padding-top: 2px; font-size: var(--fi-t-read); line-height: 1.45; color: var(--cor-text); overflow-wrap: anywhere; }
-.fp-row-s { flex: none; max-width: 50%; min-height: 24px; padding: 3px 10px; border-radius: 12px; display: inline-flex; align-items: center; font-size: var(--fi-t-note); line-height: 1.45; text-align: right; background: rgba(255, 255, 255, 0.06); color: var(--cor-muted); }
+.fp-row-s { flex: none; max-width: 50%; min-height: 24px; padding: 3px 10px; border-radius: var(--fi-r); display: inline-flex; align-items: center; font-size: var(--fi-t-note); line-height: 1.45; text-align: right; background: rgba(255, 255, 255, 0.06); color: var(--cor-muted); }
 .fp-row-s.ok { background: rgba(110, 231, 160, 0.11); color: var(--cor-green); }
 .fp-row-s.you { background: rgba(255, 180, 84, 0.13); color: var(--cor-amber); }
 .fp-row-s.live { background: rgba(139, 92, 246, 0.18); color: var(--cor-violet-3); }
 
 /* ---- a narrow page: the columns stack; nothing gets smaller than the scale */
-@media (max-width: 1399px), (max-height: 759px) {
+@media (max-width: 1399px) {
   .fp-frames { --fp-fh: 112px; }
 }
 @media (max-width: 1099px) {

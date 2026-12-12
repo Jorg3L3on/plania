@@ -85,6 +85,11 @@ export const FICHA_PASO_WORDS = defineWords({
     copiaEntrando: "Entrando…",
     tomar: "Volver a tomar las fotos",
     tomando: "Tomando las fotos…",
+    // PLA-I106-6: a failure is said where it happened, with «Reintentar».
+    copiaFallo: "No se pudo encender la copia de prueba.",
+    tomarFallo: "No se pudieron volver a tomar las fotos.",
+    reintentar: "Reintentar",
+    reintentando: "Reintentando…",
     sinEntrega: "Este paso te espera, pero su entrega ya no está abierta.",
     // PLA-303: a step that goes, or went, into the test copy by itself.
     entraSola: (why: string | null) => (why ? `Este paso entra solo a la copia de prueba, sin pedirte el visto bueno. Solo espera esto: ${why}` : "Este paso entra solo a la copia de prueba en unos minutos, sin pedirte el visto bueno."),
@@ -177,6 +182,10 @@ export const FICHA_PASO_WORDS = defineWords({
     copiaEntrando: "Opening…",
     tomar: "Take the pictures again",
     tomando: "Taking the pictures…",
+    copiaFallo: "The test copy could not be turned on.",
+    tomarFallo: "The pictures could not be taken again.",
+    reintentar: "Retry",
+    reintentando: "Retrying…",
     sinEntrega: "This step waits for you, but its delivery is no longer open.",
     entraSola: (why: string | null) => (why ? `This step goes into the test copy by itself, without your go-ahead. It only waits for this: ${why}` : "This step goes into the test copy by itself in a few minutes, without your go-ahead."),
     entroSola: (at: string) => `It went into the test copy by itself (${at}): the tests passed and it did not need your go-ahead.`,

@@ -14,13 +14,21 @@ export const GASTO_WORDS = defineWords({
     // PLA-I106-2: the control names what it opens, in the owner's words.
     open: "Ver el detalle",
     close: "Ocultar el detalle",
+    // The agent's week (Equipo) counts its runs in Equipo's own word.
     runs: (n: number) => (n === 1 ? "1 corrida" : `${n} corridas`),
-    spent: (tokens: string, runs: string, time: string) => `Gastó ${tokens} de tokens en ${runs}${time ? ` · ${time}` : ""}`,
-    nothing: "Todavía no gastó tokens: ninguna corrida trabajó en esto.",
+    // PLA-I106-6: inside the ficha the owner reads how many times an agent tried, never «corrida».
+    tries: (n: number) => (n === 1 ? "1 intento" : `${n} intentos`),
+    spent: (tokens: string, tries: string, time: string) => `Gastó ${tokens} de tokens en ${tries}${time ? ` · ${time}` : ""}`,
+    nothing: "Todavía no gastó tokens: ningún agente trabajó en esto.",
+    // PLA-I106-6: the read failed; said where it happened, with «Reintentar».
+    readFailed: "No se pudo leer lo que gastó.",
+    retry: "Reintentar",
+    retrying: "Leyendo…",
+    reading: "Leyendo lo que gastó…",
     parts: (read: string, reread: string, wrote: string) => `Leyó al empezar ${read} · releyó mientras trabajaba ${reread} · escribió ${wrote}`,
     price: (usd: string) => `≈ US$ ${usd} a precio de lista; tú pagas la suscripción.`,
-    priceFloor: (usd: string) => `≈ US$ ${usd} o más a precio de lista (algunas corridas no lo anotaron); tú pagas la suscripción.`,
-    noPrice: "Sin precio de lista: estas corridas no lo anotaron. Tú pagas la suscripción.",
+    priceFloor: (usd: string) => `≈ US$ ${usd} o más a precio de lista (algún intento no lo anotó); tú pagas la suscripción.`,
+    noPrice: "Sin precio de lista: no quedó anotado. Tú pagas la suscripción.",
     running: "sigue trabajando",
     // The initiative
     tokens: "Tokens",
@@ -41,12 +49,17 @@ export const GASTO_WORDS = defineWords({
     open: "See the detail",
     close: "Hide the detail",
     runs: (n: number) => (n === 1 ? "1 run" : `${n} runs`),
-    spent: (tokens: string, runs: string, time: string) => `Spent ${tokens} tokens in ${runs}${time ? ` · ${time}` : ""}`,
-    nothing: "No tokens spent yet: no run has worked on this.",
+    tries: (n: number) => (n === 1 ? "1 run" : `${n} runs`),
+    spent: (tokens: string, tries: string, time: string) => `Spent ${tokens} tokens in ${tries}${time ? ` · ${time}` : ""}`,
+    nothing: "No tokens spent yet: no agent has worked on this.",
+    readFailed: "What it spent could not be read.",
+    retry: "Retry",
+    retrying: "Reading…",
+    reading: "Reading what it spent…",
     parts: (read: string, reread: string, wrote: string) => `Read at the start ${read} · re-read while working ${reread} · wrote ${wrote}`,
     price: (usd: string) => `≈ US$ ${usd} at list price; you pay the subscription.`,
     priceFloor: (usd: string) => `≈ US$ ${usd} or more at list price (some runs did not record it); you pay the subscription.`,
-    noPrice: "No list price: these runs did not record it. You pay the subscription.",
+    noPrice: "No list price: it was not recorded. You pay the subscription.",
     running: "still working",
     tokens: "Tokens",
     before: "Before building",
@@ -87,11 +100,11 @@ export function duracion(minutes: number, language: Language = getLanguage()): s
 /** Dollars with two decimals in the locale: «3.31». */
 export const dolares = (usd: number): string => new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(usd);
 
-/** The closed line: «Gastó 1.6 M de tokens en 3 corridas · 29 min», or that nothing ran. */
+/** The closed line: «Gastó 1.6 M de tokens en 3 intentos · 29 min», or that nothing ran. */
 export function gastoLine(s: Pick<SpendSum, "total" | "runs" | "minutes">, language: Language = getLanguage()): string {
   const w = words(GASTO_WORDS, language);
   if (s.runs === 0) return w.nothing;
-  return w.spent(cuanto(s.total), w.runs(s.runs), duracion(s.minutes, language));
+  return w.spent(cuanto(s.total), w.tries(s.runs), duracion(s.minutes, language));
 }
 
 /** Where a run's tokens went: read at the start is the cache it wrote (the context loaded once), re-read is the cache

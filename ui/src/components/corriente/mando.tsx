@@ -3,6 +3,7 @@
 // from lib/mando.ts; a disallowed action shows dimmed with its reason. Writes go through the screen's PATCH route
 // (status, priority, reason, the version read when the menu opened), a request's Descartar and today's calls (Hacer
 // primero, a note); each status change can be undone from its toast.
+import { keepFocusIn } from "@/lib/foco";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Popover } from "radix-ui";
@@ -193,13 +194,14 @@ export function useMandoWrites(slug: string, acts: CorrienteActs) {
 }
 
 /** The item as the menu needs it, read when the menu opens (an initiative's steps too). */
-function useItem(slug: string, k: string, open: boolean): { item: MandoItem | null; error: boolean } {
+function useItem(slug: string, k: string, open: boolean): { item: MandoItem | null; error: boolean; retry?: () => void } {
   const q = useQuery({ queryKey: ["task", slug, k], queryFn: () => api.task(slug, k), enabled: open, staleTime: 0 });
   const t = q.data;
   const kids = useQueries({
     queries: (open && t?.kind === "initiative" ? t.child_keys : []).map((ck) => ({ queryKey: ["task", slug, ck], queryFn: () => api.task(slug, ck), staleTime: 0 })),
   });
-  if (q.isError || kids.some((x) => x.isError)) return { item: null, error: true };
+  // PLA-I106-6: a failed read can be tried again from the menu itself.
+  if (q.isError || kids.some((x) => x.isError)) return { item: null, error: true, retry: () => (void q.refetch(), kids.forEach((x) => x.isError && void x.refetch())) };
   if (!t || kids.some((x) => !x.data)) return { item: null, error: false };
   return { item: toItem(t, kids.map((x) => x.data!)), error: false };
 }
@@ -391,7 +393,7 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const back = useRef<HTMLElement | null>(null);
-  const { item, error } = useItem(slug, k, open);
+  const { item, error, retry } = useItem(slug, k, open);
   const writes = useMandoWrites(slug, acts);
   useEffect(() => {
     if (!open) {
@@ -447,6 +449,8 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    // PLA-I106-6: Tab stays inside the open menu (it cycles); Esc closes it and focus goes back to what opened it.
+    if (keepFocusIn(content.current, e)) return;
     if (view !== "menu" || !item || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
     if ((e.target as HTMLElement).closest("input, textarea")) return;
     const a = keyOf(item, e.key);
@@ -528,9 +532,14 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
             <b className="cor-mando-title">{item?.title ?? title}</b>
           </div>
           {error ? (
-            <p className="cor-state bad cor-mando-pad" role="alert">
-              {w.readFailed}
-            </p>
+            <div className="cor-mando-pad cor-mando-fallo" role="alert">
+              <span className="cor-state bad">{w.readFailedHere}</span>
+              {retry && (
+                <button type="button" className="cor-btn secondary small" onClick={retry} data-control="mando-reintentar">
+                  {w.retry}
+                </button>
+              )}
+            </div>
           ) : !item ? (
             <p className="cor-muted cor-mando-pad" role="status" aria-busy="true">
               {w.reading}

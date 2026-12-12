@@ -6,6 +6,7 @@
 // and his decisions). Data: lib/ficha-paradas.ts.
 // PLA-I106-3: every text reads whole. No clamp, no tooltip standing in for the text, no card with its own scroll: a
 // page that does not fit grows, and the ficha's one scroll moves it.
+import { Enlazado } from "./ficha-texto";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import type { IdeaFrame, PedidoStop } from "@/lib/api";
@@ -45,7 +46,7 @@ export const BuzonPage = (props: FichaPageProps) => {
             {v.ini}
           </b>
           <div className="fp-quote-t">
-            <p className="fp-quote-text">{t.quote(v.quote)}</p>
+            <p className="fp-quote-text"><Enlazado text={t.quote(v.quote)} /></p>
             <div className="fp-chips">
               {v.chips.map((c) => (
                 <span key={c.text} className={`fi-chip${c.tone === "done" ? " done" : ""}`}>
@@ -61,13 +62,13 @@ export const BuzonPage = (props: FichaPageProps) => {
             {v.understood && (
               <section className="fp-card">
                 <h4 className="fi-mono fp-cap">{t.understood}</h4>
-                <p className="fp-txt">{v.understood}</p>
+                <p className="fp-txt"><Enlazado text={v.understood} /></p>
               </section>
             )}
             {v.after && (
               <section className="fp-card">
                 <h4 className="fi-mono fp-cap">{t.afterwards}</h4>
-                <p className="fp-txt">{v.after}</p>
+                <p className="fp-txt"><Enlazado text={v.after} /></p>
               </section>
             )}
           </div>
@@ -100,12 +101,12 @@ const Decisions = ({ d }: { d: FichaPageProps["d"] }) => {
       <div className="fp-decs-list">
         {list.map((q) => (
           <div key={q.n} className="fp-card fp-dec" data-decision={q.n} data-eligio={q.by}>
-            <h5 className="fp-dec-q">{q.question}</h5>
+            <h5 className="fp-dec-q"><Enlazado text={q.question} /></h5>
             <div className="fp-ans">
               <i className="fp-ans-ic" aria-hidden>
                 <Check />
               </i>
-              <span className="fp-ans-t">{q.answer}</span>
+              <span className="fp-ans-t"><Enlazado text={q.answer} /></span>
               <span className={`fp-tag${q.by === "you" ? " you" : ""}`}>{q.tag}</span>
             </div>
             {q.more && (
@@ -115,7 +116,7 @@ const Decisions = ({ d }: { d: FichaPageProps["d"] }) => {
                   {q.why && (
                     <div>
                       <span className="fi-mono fp-cap">{t.whyPO}</span>
-                      <p className="fp-why">{q.why}</p>
+                      <p className="fp-why"><Enlazado text={q.why} /></p>
                     </div>
                   )}
                   {q.others.length > 0 && (
@@ -125,7 +126,7 @@ const Decisions = ({ d }: { d: FichaPageProps["d"] }) => {
                         {q.others.map((o) => (
                           <li key={o.text} className="fp-other">
                             <span>
-                              {o.text}
+                              <Enlazado text={o.text} />
                               {o.rec && q.by === "you" && <span className="fp-other-rec"> · {t.poRecommended}</span>}
                             </span>
                           </li>
@@ -161,14 +162,14 @@ export const EntendidoPage = (props: FichaPageProps) => {
             {cells.map((c) => (
               <section key={c.key} className="fp-cell" data-cell={c.key}>
                 <h4 className="fi-mono fp-cap">{c.label}</h4>
-                <p className="fp-txt">{c.text}</p>
+                <p className="fp-txt"><Enlazado text={c.text} /></p>
               </section>
             ))}
           </div>
         )}
         {quote && (
           <section className="fp-card">
-            <p className="fp-txt">{quote}</p>
+            <p className="fp-txt"><Enlazado text={quote} /></p>
           </section>
         )}
         <Decisions d={d} />
@@ -203,7 +204,7 @@ export const InvestigacionPage = (props: FichaPageProps) => {
                     <ul className="fp-dots">
                       {v.learned.map((x) => (
                         <li key={x} className="fp-dot">
-                          {x}
+                          <Enlazado text={x} />
                         </li>
                       ))}
                     </ul>
@@ -215,7 +216,7 @@ export const InvestigacionPage = (props: FichaPageProps) => {
                     <ul className="fp-dots grey">
                       {v.unknown.map((x) => (
                         <li key={x} className="fp-dot">
-                          {x}
+                          <Enlazado text={x} />
                         </li>
                       ))}
                     </ul>
@@ -236,7 +237,7 @@ export const InvestigacionPage = (props: FichaPageProps) => {
                       ))}
                     </div>
                     <h5 className="fp-opt-t">{o.title}</h5>
-                    {o.text && <p className="fp-txt">{o.text}</p>}
+                    {o.text && <p className="fp-txt"><Enlazado text={o.text} /></p>}
                   </section>
                 ))}
               </div>
@@ -343,7 +344,7 @@ export const DisenoPage = (props: FichaPageProps) => {
         {approach && (
           <section className="fp-card fp-approach">
             <h4 className="fi-mono fp-cap">{t.chosenCap}</h4>
-            <p className="fp-txt">{approach}</p>
+            <p className="fp-txt"><Enlazado text={approach} /></p>
           </section>
         )}
         {/* PLA-I106-3: what the design takes on and what it leaves out, from the stage's own data. */}
@@ -355,7 +356,7 @@ export const DisenoPage = (props: FichaPageProps) => {
                 <ul className="fp-io-l">
                   {io.scope.map((x) => (
                     <li key={x} className="fp-io-i">
-                      {x}
+                      <Enlazado text={x} />
                     </li>
                   ))}
                 </ul>
@@ -367,7 +368,7 @@ export const DisenoPage = (props: FichaPageProps) => {
                 <ul className="fp-io-l out">
                   {io.out.map((x) => (
                     <li key={x} className="fp-io-i">
-                      {x}
+                      <Enlazado text={x} />
                     </li>
                   ))}
                 </ul>
@@ -445,13 +446,13 @@ export const PlanPage = (props: FichaPageProps) => {
                     {s.done && (
                       <div className="fp-step-done">
                         <span className="fi-mono fp-cap">{t.doneWhen}</span>
-                        <p className="fp-txt">{s.done}</p>
+                        <p className="fp-txt"><Enlazado text={s.done} /></p>
                       </div>
                     )}
                     {s.try && (
                       <div className="fp-step-try">
                         <span className="fi-mono fp-cap">{t.tryIt}</span>
-                        <p className="fp-txt">{s.try}</p>
+                        <p className="fp-txt"><Enlazado text={s.try} /></p>
                       </div>
                     )}
                     {s.key && (
@@ -469,7 +470,7 @@ export const PlanPage = (props: FichaPageProps) => {
                 <ul className="fp-dots red">
                   {v.risks.map((x) => (
                     <li key={x} className="fp-dot">
-                      {x}
+                      <Enlazado text={x} />
                     </li>
                   ))}
                 </ul>
@@ -511,7 +512,7 @@ export const ListaPage = (props: FichaPageProps) => {
           </svg>
           <div className="fp-yes-t">
             <div className="fp-yes-title">{v.yes}</div>
-            {(v.line || v.took) && <p className="fp-txt">{[v.line, v.took].filter(Boolean).join(" ")}</p>}
+            {(v.line || v.took) && <p className="fp-txt"><Enlazado text={[v.line, v.took].filter(Boolean).join(" ")} /></p>}
           </div>
         </section>
         {/* PLA-I106-3: what he said yes to, by name: the steps and his decisions with their answers. */}
@@ -523,7 +524,7 @@ export const ListaPage = (props: FichaPageProps) => {
                 <ol className="fp-list num">
                   {v.steps.rows.map((x, i) => (
                     <li key={i} className="fp-list-i">
-                      <span>{x}</span>
+                      <span><Enlazado text={x} /></span>
                     </li>
                   ))}
                 </ol>
@@ -536,8 +537,8 @@ export const ListaPage = (props: FichaPageProps) => {
                   {v.decisions.rows.map((x) => (
                     <li key={x.question} className="fp-list-i">
                       <span>
-                        <span className="fp-list-q">{x.question}</span>
-                        {x.answer}
+                        <span className="fp-list-q"><Enlazado text={x.question} /></span>
+                        <Enlazado text={x.answer} />
                       </span>
                     </li>
                   ))}

@@ -121,6 +121,8 @@
 .fs-ask { display: flex; align-items: center; gap: 8px; }
 .fs-ask-in { flex: 1; min-width: 0; }
 .fs-note { flex: none; margin: 0; font-size: var(--fi-t-ui); line-height: 1.45; }
+/* PLA-I106-6: why Aceptar is off, written above the row of actions. */
+.fs-hold { flex: 1 1 100%; margin: 0; max-width: var(--fi-measure); font-size: var(--fi-t-note); line-height: 1.45; color: var(--cor-amber); overflow-wrap: anywhere; }
 .fs-note.bad { color: var(--cor-red); }
 .fs-note.ok, .fs-ok { color: var(--cor-green); }
 .fs-ok { margin: 0; font-size: var(--fi-t-ui); line-height: 1.5; }

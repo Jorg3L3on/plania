@@ -3,6 +3,7 @@
 // the whole build's «Dónde se fue el tiempo». Publicado: what is left to go out, step by step, the deploy, when it
 // went out and the due date. Data: lib/ficha-paradas.ts; the icons are the rail's (ficha-riel.tsx).
 // PLA-I106-3: titles and «Listo cuando» whole on every card; a step nobody started says «Sin empezar».
+import { Enlazado } from "./ficha-texto";
 import { LOCALE } from "@/lib/locale";
 import { obraView, pubView, type PubRow } from "@/lib/ficha-paradas";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
@@ -51,7 +52,7 @@ export const ObraPage = (props: FichaPageProps) => {
                 {c.done && (
                   <span className="fp-sc-done">
                     <span className="fi-mono fp-cap">{t.doneWhen}</span>
-                    <span className="fp-txt">{c.done}</span>
+                    <span className="fp-txt"><Enlazado text={c.done} /></span>
                   </span>
                 )}
                 <span className="fp-sc-f">
@@ -120,7 +121,9 @@ export const PublicadoPage = (props: FichaPageProps) => {
         {!dep && (
           <section className={`fp-card fp-pub ${v.state}`} data-publicado={v.state}>
             <Ic icon={v.icon} />
-            <p className="fp-txt fp-pub-line">{v.line}</p>
+            <p className="fp-txt fp-pub-line">
+              <Enlazado text={v.line} />
+            </p>
             {v.due && (
               <span className={`fi-chip fp-due${v.due.late ? " late" : ""}`} data-vence={v.due.late || undefined}>
                 {v.due.text}

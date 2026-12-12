@@ -9,9 +9,10 @@ import type { CronoBar, Tramo } from "./cronometro.js";
 import { duracion } from "./cronometro.js";
 import { columnOf, statusEtapa, statusWord, type StationId } from "./etapas.js";
 import { getLanguage, words, type Language } from "./i18n.js";
-import { probarOf, solaLine, soloAtOf, waivedWhy, type ListoItem, type PasoView } from "./ficha-paso.js";
+import { probarOf, solaLine, soloAtOf, type ListoItem, type PasoView } from "./ficha-paso.js";
 import { stepIcon, type HeadState, type RielIcon, type RielLine } from "./ficha-riel.js";
 import { FICHA_SUELTO_WORDS } from "./ficha-suelto-words.js";
+import { prChip } from "./paso.js";
 import { stationsView, type PasoTone } from "./paso-ficha.js";
 
 const w = (language?: Language) => words(FICHA_SUELTO_WORDS, language);
@@ -127,11 +128,12 @@ type Ticket = {
 export function sueltoPaso(t: Ticket, e: Etapa | null, ahora: { tone: PasoTone; label: string }, opts: { now: number; fmt?: ((iso: string) => string) | null; pasos?: readonly string[] | null; language?: Language }): PasoView {
   const language = opts.language ?? getLanguage();
   const x = w(language);
-  const listo: ListoItem[] = t.checks.map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const } : { text: k.text, done: k.done }));
+  // A waived check says who let it go and why on its own line (the page adds it), so the card's «Sin comprobar» is bare.
+  const listo: ListoItem[] = t.checks.map((k) => (k.waived ? { text: k.text, done: false, waived: "" } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const } : { text: k.text, done: k.done }));
   const time = tiempoOf(t.log, t.log_total, opts.now, language);
   const icon: RielIcon = ahora.tone === "you" ? "you" : stepIcon({ etapa: e?.etapa ?? null, status: t.status });
   const pr = t.pr?.url && t.pr.number ? { number: t.pr.number, url: t.pr.url, state: t.pr.state ?? "open" } : null;
-  const prState = t.pr?.url ? prStateOf(t.status, t.pr.state) : null;
+  const prState = t.pr?.url ? prChip(t.status, t.pr.state) : null;
   const eye = [ahora.label, t.pr?.url ? (t.pr.number ? `PR #${t.pr.number}` : "PR") : null, prState ? x.prState[prState] : null, time?.time ?? null].filter(Boolean).join(" · ");
   return {
     key: t.key,
@@ -151,12 +153,6 @@ export function sueltoPaso(t: Ticket, e: Etapa | null, ahora: { tone: PasoTone; 
     evidence: t.results.map((r) => ({ kind: r.kind, cite: r.cite })),
     sola: solaLine(soloAtOf(t.log), opts.fmt ?? null),
   };
-}
-
-/** The PR's state as the screen says it (a step already merged says so even when the PR's own state is unknown). */
-export function prStateOf(status: string, prState: string | null | undefined): "merged" | "open" | "closed" {
-  if (prState === "merged" || ["Merged", "Released", "Done"].includes(status)) return "merged";
-  return prState === "closed" ? "closed" : "open";
 }
 
 // ---- evidence
@@ -209,9 +205,8 @@ export function tableroOf(t: { status: string; priority: string | null; blocked_
 
 /** A blocked step says why in one line: the board's reason, else what it waits on, else its note. */
 export function bloqueoLine(reason: string | null | undefined, rows: TableroRow[], language: Language = getLanguage()): string {
-  const x = w(language);
   const why = reason?.trim() || rows.find((r) => r.id === "espera")?.value || rows.find((r) => r.id === "nota")?.value || "";
-  return why ? x.blockedLine(why.replace(/\.$/, "")) + "." : x.blockedBare;
+  return why ? (/[.!?]$/.test(why) ? why : `${why}.`) : w(language).blockedBare;
 }
 
 // ---- the list's arrows

@@ -31,6 +31,7 @@ import { photoFailNote } from "@/lib/probador";
 import { GastoCard } from "./gasto";
 import type { FichaPageProps } from "./ficha-page";
 import { hideBroken } from "./ficha-page";
+import { Fallo, falloText } from "./ficha-fallo";
 
 const say = () => words(FICHA_PASO_WORDS);
 
@@ -38,7 +39,7 @@ const say = () => words(FICHA_PASO_WORDS);
 
 // PLA-I106-2: no card scrolls any more (the page does), so none is a tab stop of its own. note: what sits beside the
 // caption in plain type («1 de 3 comprobados»).
-const Card = ({ title, note, children, className = "" }: { title: ReactNode; note?: ReactNode; children: ReactNode; className?: string }) => (
+export const Card = ({ title, note, children, className = "" }: { title: ReactNode; note?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={`fs-card ${className}`}>
     <h4 className="fi-mono fi-num fs-h">
       {title}
@@ -48,7 +49,7 @@ const Card = ({ title, note, children, className = "" }: { title: ReactNode; not
   </section>
 );
 
-const Tiempo = ({ v }: { v: PasoView }) => {
+export const Tiempo = ({ v }: { v: PasoView }) => {
   const w = say();
   return (
     <Card className="fs-time" title={w.tiempo} note={v.time}>
@@ -132,9 +133,15 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
     );
   return (
     <>
+      {/* PLA-I106-6: why Aceptar is off is written above it, not only in its tooltip. */}
+      {accept && dl?.hold && (
+        <p className="fs-hold" id={`paso-espera-${v.key}`} data-espera-por>
+          {dl.hold}
+        </p>
+      )}
       <div className="fs-acts" data-paso-turno={dl ? "entrega" : "sin-entrega"}>
         {accept && dl ? (
-          <button type="button" className={dl.hold ? "fs-b" : "fs-b amber"} disabled={busy || !!dl.hold} title={dl.hold ?? acceptWords(dl).aria} aria-label={acceptWords(dl).aria} onClick={() => acts.decisions.decide(dl, { action: accept }, "aceptar")} data-control="paso-aceptar" data-action={accept}>
+          <button type="button" className={dl.hold ? "fs-b" : "fs-b amber"} disabled={busy || !!dl.hold} title={dl.hold ? undefined : acceptWords(dl).aria} aria-label={acceptWords(dl).aria} aria-describedby={dl.hold ? `paso-espera-${v.key}` : undefined} onClick={() => acts.decisions.decide(dl, { action: accept }, "aceptar")} data-control="paso-aceptar" data-action={accept}>
             <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
               <path d="M2.5 7.5 5.5 10.5 11.5 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -201,6 +208,7 @@ const Copia = ({ p, k, entrega, path, refetch }: { p: OrgProject; k: string; ent
   const w = say();
   const [vivo, setVivo] = useState<VivoRead | null>(null);
   const [starting, setStarting] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
   const live = entrega?.phase === "live";
   useEffect(() => {
     if (!live) return;
@@ -223,16 +231,19 @@ const Copia = ({ p, k, entrega, path, refetch }: { p: OrgProject; k: string; ent
     );
   const on = async () => {
     setStarting(true);
+    setFallo(null);
     try {
       await api.entregaEncender(p.slug, k);
-    } catch {
-      // the probador read says how it went
+    } catch (e) {
+      // PLA-I106-6: said here, with «Reintentar» (the probador read still says how the copy is).
+      setFallo(falloText(e, w.copiaFallo));
     } finally {
       setStarting(false);
       refetch();
     }
   };
   const wait = starting || entrega?.phase === "starting";
+  if (fallo && !wait) return <Fallo text={fallo} onRetry={() => void on()} control="paso-copia" />;
   return (
     <button type="button" className="fs-link" disabled={wait} onClick={() => void on()} data-control="paso-copia-encender">
       {wait ? w.copiaEncendiendo : w.copiaEncender}
@@ -242,7 +253,7 @@ const Copia = ({ p, k, entrega, path, refetch }: { p: OrgProject; k: string; ent
 
 // strip (PLA-I106-2): the step has no photos to show, so this is one line across the page («Sin fotos», why, and the
 // step's actions on the same row), not a box beside the text.
-const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v: PasoView; foto: number | undefined; acts: FichaPageProps["acts"]; decisions: FichaPageProps["decisions"]; strip: boolean }) => {
+export const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v: PasoView; foto: number | undefined; acts: FichaPageProps["acts"]; decisions: FichaPageProps["decisions"]; strip: boolean }) => {
   const w = say();
   // A step not started has nothing to photograph: no read.
   const asks = v.icon !== "todo";
@@ -279,8 +290,8 @@ const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v: PasoV
       {none && mira.length ? (
         <div className="fs-mira" data-mira={mira.length}>
           <div className="fs-mira-top">
-            {why && <p className="fs-why">{why.why}</p>}
-            {why?.how && <p className="fs-how">{why.how}</p>}
+            {why && <p className="fs-why"><Enlazado text={why.why} /></p>}
+            {why?.how && <p className="fs-how"><Enlazado text={why.how} /></p>}
             <p className="fs-how">{w.mira.note}</p>
             {why?.retake && v.icon === "you" && <Retake slug={p.slug} k={v.key} refetch={() => void read.refetch()} />}
           </div>
@@ -376,9 +387,63 @@ const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v: PasoV
   );
 };
 
+/** «Listo cuando»: the step's checks, each with its state, and how many are proved. PLA-I106-5: shared with the loose
+ *  step's ficha; after(j) is what it adds at the end of check j (the owner's «eximir»), empty what it says with none. */
+export const ListoCard = ({ v, reading, after, empty }: { v: PasoView; reading: boolean; after?: (j: number) => ReactNode; empty?: string }) => {
+  const w = say();
+  return (
+          <Card className="fs-listo" title={w.listo} note={v.count ? w.comprobados(v.count.done, v.count.total) : null}>
+            {v.listo.length === 0 ? (
+              <p className="fs-muted">{reading ? w.readingTask : (empty ?? w.noListo)}</p>
+            ) : v.listo.length === 1 && v.listo[0]!.done === null ? (
+              <p className="fs-text">
+                <Enlazado text={v.listo[0]!.text} />
+              </p>
+            ) : (
+              <ul className="fs-checks">
+                {v.listo.map((c, j) => (
+                  <li key={j} className={`fs-check${c.done ? " done" : ""}${c.waived !== undefined ? " waived" : ""}`} data-waived={c.waived !== undefined ? "" : undefined}>
+                    <i className="fs-tick" aria-hidden />
+                    <span className="fs-check-t">
+                      <Enlazado text={c.text} />
+                    </span>
+                    {/* PLA-I101-5: let go without proof; never the green of a done check. */}
+                    {c.waived !== undefined && <span className="fs-waived">{c.waived ? w.waivedWhy(c.waived) : w.waived}</span>}
+                    {c.waiting && <span className="fs-waived" data-waiting-photos>{w.waitingPhotos}</span>}
+                    {after?.(j)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+  );
+};
+
+/** «Para probarlo»: several sentences, lines or a written numbering read as numbered steps (PLA-I106-2). */
+export const ProbarCard = ({ v, empty }: { v: PasoView; empty?: string }) => {
+  const w = say();
+  const probar = stepsOf(v.probar);
+  return (
+          <Card className="fs-probar" title={w.probar}>
+            {probar.length > 1 ? (
+              <ol className="fs-steps" data-pasos={probar.length}>
+                {probar.map((x, j) => (
+                  <li key={j} className="fs-step">
+                    <span className="fs-step-t">
+                      <Enlazado text={x} />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className={probar.length ? "fs-text" : "fs-muted"}>{probar.length ? <Enlazado text={probar[0]!} /> : (empty ?? w.noProbar)}</p>
+            )}
+          </Card>
+  );
+};
+
 const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   const { p, d, riel, head, acts, decisions, hint, compact } = props;
-  const w = say();
   // The ticket's checks, the read the old step ficha uses. PLA-I106-2: always read: the step's own checks, each with
   // its state, are what «Listo cuando» shows; the plan's paragraph stands in while they load or when there are none.
   const known = riel.steps.some((x) => x.key === k);
@@ -400,7 +465,6 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
     return () => ro?.disconnect();
   }, [k]);
   if (!v) return <Gone props={props} />;
-  const probar = stepsOf(v.probar);
   // The same read Fotos makes: a step not started has nothing to photograph, and neither has one whose read is empty.
   const strip = v.icon === "todo" || (!fotosOf(pr.data).length && !miraOf(pr.data).length);
   // PLA-301: the initiative was never started: no agent takes this step until the owner does, and he starts it here.
@@ -424,45 +488,8 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
       <Aqui p={p} k={v.key} decisions={decisions} acts={acts} asksOnly frame />
       <div className={`fs${compact ? " compact" : ""}${strip ? " nofotos" : ""}`} ref={box} style={top !== null ? ({ "--fs-top": `${top}px` } as CSSProperties) : undefined} data-paso={v.key} data-turno={v.waits ? "you" : undefined}>
         <div className="fs-left">
-          <Card className="fs-listo" title={w.listo} note={v.count ? w.comprobados(v.count.done, v.count.total) : null}>
-            {v.listo.length === 0 ? (
-              <p className="fs-muted">{tq.isPending ? w.readingTask : w.noListo}</p>
-            ) : v.listo.length === 1 && v.listo[0]!.done === null ? (
-              <p className="fs-text">
-                <Enlazado text={v.listo[0]!.text} />
-              </p>
-            ) : (
-              <ul className="fs-checks">
-                {v.listo.map((c, j) => (
-                  <li key={j} className={`fs-check${c.done ? " done" : ""}${c.waived !== undefined ? " waived" : ""}`} data-waived={c.waived !== undefined ? "" : undefined}>
-                    <i className="fs-tick" aria-hidden />
-                    <span className="fs-check-t">
-                      <Enlazado text={c.text} />
-                    </span>
-                    {/* PLA-I101-5: let go without proof; never the green of a done check. */}
-                    {c.waived !== undefined && <span className="fs-waived">{c.waived ? w.waivedWhy(c.waived) : w.waived}</span>}
-                    {c.waiting && <span className="fs-waived" data-waiting-photos>{w.waitingPhotos}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-          <Card className="fs-probar" title={w.probar}>
-            {/* PLA-I106-2: several sentences, lines or a written numbering read as numbered steps. */}
-            {probar.length > 1 ? (
-              <ol className="fs-steps" data-pasos={probar.length}>
-                {probar.map((x, j) => (
-                  <li key={j} className="fs-step">
-                    <span className="fs-step-t">
-                      <Enlazado text={x} />
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className={probar.length ? "fs-text" : "fs-muted"}>{probar.length ? <Enlazado text={probar[0]!} /> : w.noProbar}</p>
-            )}
-          </Card>
+          <ListoCard v={v} reading={tq.isPending} />
+          <ProbarCard v={v} />
           {/* PLA-I106-2: time and spend side by side; they stack when the column is narrow. */}
           <div className="fs-duo">
             <Tiempo v={v} />
@@ -546,12 +573,16 @@ export const PasoEnSuIniciativa = ({ p, k, to, children }: { p: OrgProject; k: s
 function Retake({ slug, k, refetch }: { slug: string; k: string; refetch: () => void }) {
   const w = say();
   const [busy, setBusy] = useState(false);
+  const [fallo, setFallo] = useState<string | null>(null);
   const go = async () => {
     setBusy(true);
-    await api.probadorTomar(slug, k).catch(() => null);
+    setFallo(null);
+    // PLA-I106-6: a retake that did not start is said here, with «Reintentar».
+    await api.probadorTomar(slug, k).catch((e: unknown) => setFallo(falloText(e, w.tomarFallo)));
     refetch();
     setBusy(false);
   };
+  if (fallo) return <Fallo text={fallo} onRetry={() => void go()} busy={busy} control="paso-tomar" />;
   return (
     <button type="button" className="fs-b" disabled={busy} onClick={() => void go()} data-control="paso-tomar">
       {busy ? w.tomando : w.tomar}

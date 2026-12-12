@@ -69,7 +69,7 @@
 .fm-sure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; font-size: var(--fi-t-ui); line-height: 1.45; color: #ffcf8f; }
 .fm-sure > span { flex: 1 1 100%; }
 
-@media (max-width: 1399px), (max-height: 759px) {
+@media (max-width: 1399px) {
   .fm { grid-template-columns: 216px minmax(0, 1fr) 300px; }
   .fm-src { padding: 14px; }
   .fm-tool { padding: 12px 14px 14px; }
@@ -199,7 +199,7 @@
 .fi-main:has(> .fi-own .fi-pins) > .fp-body > .fp-frames, .fi-main:has(> .fi-own .fi-pins) > .fp-body > .fp-hint, .fi-main:has(> .fi-own .fi-pins) > .fp-body:not(:has(> :not(.fp-frames, .fp-hint))) { display: none; }
 /* the page above the idea's own parts is as tall as what it says: the own parts follow it, not the bottom of the screen */
 .fi-main:has(> .fi-own) > .fp-body { flex: none; }
-@media (max-width: 1399px), (max-height: 759px) {
+@media (max-width: 1399px) {
   .fi-pins .cor-ficha-frames { grid-template-columns: 360px minmax(0, 1fr); }
   .fi-pins .cor-ficha-why { grid-column: 1 / -1; }
 }
