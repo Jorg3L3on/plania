@@ -85,15 +85,20 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
     if (!open) all[j]?.click();
   };
   const obraOn = page === "construccion";
-  // A long build keeps the open step, or else the one that waits for you, in sight inside the scrolling list.
+  // PLA-I106-1: the rail scrolls as one; the open stop (or else the step that waits for you, or the one being built)
+  // stays in sight between the pinned Resumen and the pinned foot.
   const steps = useRef<HTMLDivElement>(null);
-  const focusKey = riel.steps.find((s) => s.id === page)?.id ?? riel.steps.find((s) => s.icon === "you")?.id ?? riel.steps.find((s) => s.icon === "live")?.id ?? null;
+  const focusKey = page !== "resumen" ? page : (riel.steps.find((s) => s.icon === "you")?.id ?? riel.steps.find((s) => s.icon === "live")?.id ?? null);
   useEffect(() => {
-    const box = steps.current;
+    const box = nav.current;
     const el = focusKey ? box?.querySelector<HTMLElement>(`[data-control='ficha-parada-${focusKey}']`) : null;
-    if (!box || !el) return;
-    const top = el.offsetTop;
-    if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+    if (!box || !el || box.scrollHeight <= box.clientHeight) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const head = (box.querySelector<HTMLElement>(".fi-resumen")?.offsetHeight ?? 0) + 18;
+    const foot = (box.querySelector<HTMLElement>(".fi-foot")?.offsetHeight ?? 0) + 8;
+    if (r.top < b.top + head) box.scrollTop -= b.top + head - r.top;
+    else if (r.bottom > b.bottom - foot) box.scrollTop += r.bottom - (b.bottom - foot);
   }, [focusKey]);
   const label = pageLabel(riel, page, w);
   return (
