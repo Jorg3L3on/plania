@@ -32,6 +32,7 @@
       "deliver_stage",
       "propose",
       "propose_seat",
+      "propose_check",
       "wake_agent",
       "list_agents",
       "list_goals",

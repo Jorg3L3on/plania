@@ -392,6 +392,9 @@ export type LessonView = {
   // PLA-I67-5
   repeats: RepeatView;
   retire_due: boolean;
+  // PLA-I104-3: the check this lesson became (or is proposed to become), and whether the PO is writing the proposal.
+  check: { id: string; state: string; name: string } | null;
+  check_asked: boolean;
 };
 export type LessonsRead = { project: string; agent: string; lessons: LessonView[]; reading: { task_key: string | null; at: string }[]; budget: Budget; history: HistoryItem[]; repeat_counter: "owner" };
 
@@ -420,6 +423,8 @@ export async function lessonsRead(db: Db, project: string, agent: string, now: D
   const repTitles = repKeys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, a.projectId!), inArray(tasks.key, repKeys))) : [];
   for (const r of repLines) r.task_title = repTitles.find((t) => t.key === r.task_key)?.title ?? null;
   const lastRun = await lastCarried(db, rows.map((l) => l.id));
+  const { checksOfLessons } = await import("./review-proposals.js");
+  const lessonChecks = await checksOfLessons(db, rows.map((l) => l.id), now);
   const kit = await resolvedKit(db, a, env);
   const fixed = await fixedWords(db, a, kit, env);
   const carriedNow = await lessonsForRun(db, a, lessonRoomOf(fixed));
@@ -446,6 +451,8 @@ export async function lessonsRead(db: Db, project: string, agent: string, now: D
       carried: counts.find((c) => c.item === l.id)?.n ?? 0,
       repeats: reps.get(l.id)!,
       retire_due: retirementDue(l, lastRun.get(l.id), now),
+      check: lessonChecks.get(l.id)?.check ?? null,
+      check_asked: lessonChecks.get(l.id)?.asked ?? false,
     })),
     reading: reading.map((r) => ({ task_key: r.taskKey, at: r.at.toISOString() })),
   };

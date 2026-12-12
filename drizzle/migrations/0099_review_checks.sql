@@ -8,6 +8,9 @@
 --                   PO's proposed fix. task_key: the Taller step an approved product_test made.
 --   review_catches  one per run of a check on a step: caught or passed, the failing lines, and «No sirve» (who
 --                   marked it and when).
+--   review_requests one per time the project's PO was asked to write something for a check: a proposal for a lesson
+--                   («Volverla revisión», PLA-I104-3) or a fix for a check that turned itself off (PLA-I104-5).
+--                   At most one open per lesson or check, so the button queues one PO turn.
 --   feedback_events  a QA send-back is now read as a correction too (kind qa, PLA-I104-2): the kind check of 0069 is
 --                   widened. It only ever suggests that an active lesson repeated; it never makes a lesson.
 -- Separate from the project's verify list (qa-settings, 8 entries) on purpose. Additive only. Safe to run twice.
@@ -64,3 +67,21 @@ create index if not exists review_catches_project_idx on review_catches (project
 -- PLA-I104-2: QA returns count as corrections. Dropped and added again so a second run changes nothing.
 alter table feedback_events drop constraint if exists feedback_events_kind_check;
 alter table feedback_events add constraint feedback_events_kind_check check (kind in ('changes', 'idea', 'dile', 'qa'));
+
+-- PLA-I104-3: why the PO proposes the check, in plain words (frame A2), and the requests the PO was queued for.
+alter table review_checks add column if not exists why text;
+create table if not exists review_requests (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references projects(id) on delete cascade,
+  kind text not null,
+  lesson_id uuid references lessons(id) on delete cascade,
+  check_id uuid references review_checks(id) on delete cascade,
+  state text not null default 'open',
+  run_id uuid,
+  created_at timestamptz not null default now(),
+  done_at timestamptz,
+  constraint review_requests_kind_check check (kind in ('proposal', 'fix')),
+  constraint review_requests_state_check check (state in ('open', 'done', 'stale'))
+);
+create unique index if not exists review_requests_lesson_open on review_requests (lesson_id) where state = 'open' and kind = 'proposal';
+create unique index if not exists review_requests_check_open on review_requests (check_id) where state = 'open' and kind = 'fix';

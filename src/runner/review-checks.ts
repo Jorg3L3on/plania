@@ -21,7 +21,9 @@ export type ReviewCheckView = {
   timeout_s: number;
   lesson: { id: string; text: string; state: string } | null;
   seat: string | null;
+  seat_role: string | null;
   task_key: string | null;
+  why: string | null;
   off_reason: "noisy" | "owner" | null;
   fix: ReviewFix | null;
   postponed: boolean;
@@ -56,7 +58,7 @@ async function viewsOf(db: Q, rows: ReviewCheck[], now: Date): Promise<ReviewChe
   const lessonIds = rows.map((r) => r.lessonId).filter((x): x is string => !!x);
   const ls = lessonIds.length ? await db.select({ id: lessons.id, text: lessons.text, state: lessons.state }).from(lessons).where(inArray(lessons.id, lessonIds)) : [];
   const seatIds = rows.map((r) => r.agentId).filter((x): x is string => !!x);
-  const seats = seatIds.length ? await db.select({ id: agents.id, slug: agents.slug }).from(agents).where(inArray(agents.id, seatIds)) : [];
+  const seats = seatIds.length ? await db.select({ id: agents.id, slug: agents.slug, role: agents.roleTemplate }).from(agents).where(inArray(agents.id, seatIds)) : [];
   return rows.map((r) => {
     const mine = catches.filter((c) => c.checkId === r.id);
     const l = ls.find((x) => x.id === r.lessonId);
@@ -72,7 +74,9 @@ async function viewsOf(db: Q, rows: ReviewCheck[], now: Date): Promise<ReviewChe
       timeout_s: r.timeoutS,
       lesson: l ? { id: l.id, text: l.text, state: l.state } : null,
       seat: seats.find((s) => s.id === r.agentId)?.slug ?? null,
+      seat_role: seats.find((s) => s.id === r.agentId)?.role ?? null,
       task_key: r.taskKey,
+      why: r.why ?? null,
       off_reason: r.offReason ?? null,
       fix: r.fix ?? null,
       postponed: !!r.postponedAt,

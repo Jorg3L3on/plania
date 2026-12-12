@@ -3,11 +3,16 @@
 // MCP, never approve one here.
 //   GET  /api/company/projects/:slug/revisiones        {checks: ReviewCheckView[]} (empty for a project with none)
 //   GET  /api/company/projects/:slug/revisiones/:id    {check} — another project's check is 404 REVIEW_CHECK_NOT_FOUND
-// Errors: 404 PROJECT_NOT_FOUND | REVIEW_CHECK_NOT_FOUND.
+// PLA-I104-3:
+//   POST /api/company/projects/:slug/revisiones/ask         {lesson} «Volverla revisión»: queues the PO once → {request, queued, check}
+//   POST /api/company/projects/:slug/revisiones/:id/decide  {action: approve | edit | postpone | keep-lesson, name?, what?, runs_on?, message?, command?, test_file?}
+// Errors: 400 REVIEW_CHECK_INVALID, 404 PROJECT_NOT_FOUND | REVIEW_CHECK_NOT_FOUND | LESSON_NOT_FOUND | AGENT_NOT_FOUND, 409 REVIEW_CHECK_STATE.
 import { Hono, type Context } from "hono";
+import { z } from "zod";
 import { withDb } from "../db/client.js";
 import { ToolError } from "../mcp/errors.js";
 import { checkOf, checksOf } from "../runner/review-checks.js";
+import { askCheck, decideCheck } from "../runner/review-proposals.js";
 
 export const revisionesRoutes = new Hono();
 
@@ -22,3 +27,39 @@ const act = async (c: Context, run: () => Promise<Response>) => {
 
 revisionesRoutes.get("/projects/:slug/revisiones", (c) => act(c, async () => c.json({ checks: await withDb((db) => checksOf(db, c.req.param("slug"))) })));
 revisionesRoutes.get("/projects/:slug/revisiones/:id", (c) => act(c, async () => c.json({ check: await withDb((db) => checkOf(db, c.req.param("slug"), c.req.param("id"))) })));
+
+const OWNER = { owner: true };
+async function body<T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T> | Response> {
+  if (!c.req.header("Content-Type")?.startsWith("application/json")) return c.json({ error: "JSON_REQUIRED" }, 415);
+  const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
+  if (!parsed.success) return c.json({ error: "INVALID_BODY" }, 400);
+  return parsed.data;
+}
+
+revisionesRoutes.post("/projects/:slug/revisiones/ask", async (c) => {
+  const input = await body(c, z.object({ lesson: z.string().uuid() }).strict());
+  if (input instanceof Response) return input;
+  return act(c, async () => c.json(await withDb((db) => askCheck(db, c.req.param("slug"), input.lesson, OWNER))));
+});
+
+const Fields = z
+  .object({
+    action: z.enum(["approve", "edit", "postpone", "keep-lesson"]),
+    name: z.string().max(200).optional(),
+    what: z.string().max(1200).optional(),
+    runs_on: z.enum(["product_test", "plania_step", "photo"]).optional(),
+    message: z.string().max(1200).optional(),
+    command: z.string().max(800).nullable().optional(),
+    test_file: z.string().max(400).nullable().optional(),
+  })
+  .strict();
+revisionesRoutes.post("/projects/:slug/revisiones/:id/decide", async (c) => {
+  const input = await body(c, Fields);
+  if (input instanceof Response) return input;
+  const { action, ...edit } = input;
+  return act(c, async () => {
+    const slug = c.req.param("slug");
+    const row = await withDb((db) => decideCheck(db, slug, c.req.param("id"), action, OWNER, edit));
+    return c.json({ check: await withDb((db) => checkOf(db, slug, row.id)) });
+  });
+});

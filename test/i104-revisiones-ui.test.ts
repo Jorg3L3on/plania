@@ -108,3 +108,37 @@ test("I104-2 #3: the lesson history shows owner and QA corrections apart, in pla
   // No ticket key reaches the owner in the new lines.
   for (const line of [pastLine(qa, "3 dic", "es"), suggestedLine(qa, "es")]) assert.doesNotMatch(line, /TND-07/);
 });
+
+// ---- PLA-I104-3: «Volverla revisión» and the proposal card (frame A2)
+const revLib = await load("lib/revisiones.ts");
+
+test("I104-3 #1: only a flagged lesson with no check offers «Volverla revisión»", () => {
+  const offer = revLib.lessonCheckOffer;
+  assert.deepEqual(offer({ repeats: { flagged: false } }), { kind: "none" });
+  assert.deepEqual(offer({ repeats: { flagged: true } }), { kind: "ask" });
+  assert.deepEqual(offer({ repeats: { flagged: true }, check_asked: true }), { kind: "asked" });
+  assert.deepEqual(offer({ repeats: { flagged: true }, check: { id: "c1", state: "proposed", name: "Precios" } }), { kind: "proposal", id: "c1" });
+  assert.deepEqual(offer({ repeats: { flagged: true }, check: { id: "c1", state: "active", name: "Precios" } }), { kind: "check", id: "c1", name: "Precios" });
+  const w = REVISIONES_WORDS.es;
+  assert.equal(w.toCheck, "Volverla revisión");
+  assert.equal(revLib.askError("AGENT_NOT_FOUND", "es"), "Este proyecto no tiene PO que la escriba. Súmalo en Equipo.");
+  assert.match(revLib.checkError("REVIEW_CHECK_INVALID", "command", "es"), /una sola línea/);
+  assert.equal(revLib.checkError("OTRO", "", "es"), "No se pudo (OTRO).");
+});
+
+test("I104-3 #4: the proposal card says what it checks, where it runs, the message, what approving does and why, with its four decisions", () => {
+  const c = sampleCheck({ state: "proposed", runs_on: "product_test", command: null, name: "Ningún precio sin dos decimales", what: "Que todo precio pase por el mismo formato.", message: "Hay un precio sin formato.\nUsa formatoPrecio(valor).", why: "Corregiste lo mismo dos veces y QA una más.", lesson: { id: "l1", text: "Los precios llevan dos decimales.", state: "active" }, seat_role: "taller", approved_at: null });
+  const out = html(h(rev.RevisionesBody, { checks: [c], open: c.id, links, project: "Tienda", slug: "tienda" }));
+  for (const text of ["Propuesta de revisión · de tu PO", "Ningún precio sin dos decimales", "Qué revisa", "Dónde corre", "Prueba en el producto", "la que recomienda tu PO", "Plania, en cada paso", "Lo que le dice a Taller cuando lo atrapa", "Si la apruebas", "Taller recibe un paso para escribirla", "Por qué la propone", "Corregiste lo mismo dos veces y QA una más.", "Nunca te frena a ti"]) assert.ok(out.includes(text), text);
+  const controls = [...out.matchAll(/data-control="([a-z-_]+)"/g)].map((m) => m[1]);
+  for (const cta of ["aprobar-revision", "editar-revision", "todavia-no", "siga-leccion", "donde-product_test", "donde-plania_step", "cerrar-revision"]) assert.ok(controls.includes(cta), cta);
+  assert.match(out, /data-control="donde-product_test"[^>]*|aria-pressed="true"[^>]*data-control="donde-product_test"/);
+  // Plain Spanish: no keys, branches or English labels reach the owner.
+  assert.doesNotMatch(out.replace(/data-[a-z-]+="[^"]*"/g, ""), /product_test|plania_step|TND-\d|branch/);
+  // A check that is on shows its own short card, not the proposal's decisions.
+  const on = html(h(rev.RevisionesBody, { checks: [sampleCheck({ seat_role: "taller" })], open: sampleCheck().id, links, project: "Tienda", slug: "tienda" }));
+  assert.doesNotMatch(on, /aprobar-revision/);
+  assert.match(on, /data-check-card=/);
+  // The new CSS draws no left accent stripe.
+  assert.doesNotMatch(index.slice(index.indexOf("PLA-I104-3")), /border-left\s*:/);
+});

@@ -2,6 +2,7 @@
 // codes, so a new one cannot ship undocumented; the README catalog and a test are checked against this.
 export const ERRORS = {
   // 400: the request itself is wrong; retrying it unchanged fails again.
+  REVIEW_CHECK_INVALID: [400, "a check field is missing or not allowed: name 3-120, what and message 3-600, runs_on product_test | plania_step | photo, a plania_step needs a one-line command without deletes, pushes, installs or network calls, a product_test may name its test_file, timeout_s 5-1800; nothing may hold a secret (detail: field)"],
   BLOCKED_REQUIRES_NOTE: [400, "status Blocked without a note (create_task cannot block: it takes no note)"],
   BODY_REMOVED: [400, "body is gone in v2: use scope, checks, and note (the log)"],
   BLOCKER_NOT_FOUND: [400, "a blocked_by key does not exist in this project, or names the task itself"],
@@ -100,6 +101,8 @@ export const ERRORS = {
   CONSULTA_FORBIDDEN: [403, "answer_consulta by an agent that is not the PO the question woke (detail: consulta, agent)"],
   DELEGATION_OFF: [403, "delegated answers and delegated moves are off: the kill switch on the screen is off"],
   NOT_DELEGABLE: [403, "answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored"],
+  REVIEW_CHECK_OWNER_ONLY: [403, "only the owner's screen asks for, approves, edits, postpones, turns off, turns on or retires a check («revisión»); agents only propose one (detail: check or lesson)"],
+  REVIEW_CHECK_NOT_PO: [403, "propose_check: only the project's product owner proposes a check, and only for a lesson or check of its own project"],
   LESSON_OWNER_ONLY: [403, "only the owner's screen approves, edits, rejects or retires a lesson; the reflector and agents only propose (detail: lesson)"],
   // 404: something named does not exist.
   PROPOSAL_NOT_FOUND: [404, "no seat proposal with that id in this project"],
@@ -201,6 +204,7 @@ export const ERRORS = {
   HOP_CAP: [409, "assign would pass 3 hops (detail: hops, cap). The owner stays and a limpieza inbox item is posted"],
   PING_PONG: [409, "this owner pair already assigned the other way (detail: from, to). The owner stays"],
   LESSON_CONFLICT: [409, "approving a lesson that clashes with an active one: say which stays with keep new | old (detail: lesson, text, other {id, text})"],
+  REVIEW_CHECK_STATE: [409, "the check is not in a state that action takes: approve, edit, postpone and keep-lesson take a proposal; a lesson asked to become a check must be active and flagged (detail: state, action)"],
   LESSON_STATE: [409, "the lesson is not in a state that action takes: approve, one-off and reject take a proposal, retire an active lesson (detail: state, action)"],
   SKILL_EXISTS: [409, "a live skill already has that slug (detail: slug)"],
   SKILL_IMPORT_CHANGED: [409, "the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash)"],

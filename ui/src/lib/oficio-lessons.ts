@@ -21,6 +21,9 @@ export type LessonView = {
   // PLA-I104-2: each repeat says where it came from (the owner, a QA send-back, El Probador); past is the history.
   repeats?: { confirmed: number; flagged: boolean; suggested: RepeatLine[]; last: { task_key: string | null; words: string | null; at: string } | null; past?: RepeatLine[] };
   retire_due?: boolean;
+  // PLA-I104-3: the check it became or is proposed to become; check_asked while the PO writes the proposal.
+  check?: { id: string; state: string; name: string } | null;
+  check_asked?: boolean;
 };
 export type RepeatSource = "owner" | "qa" | "probador";
 export type RepeatLine = { id: string; task_key: string | null; task_title?: string | null; words: string | null; source?: RepeatSource; at?: string };

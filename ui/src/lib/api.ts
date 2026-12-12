@@ -371,6 +371,10 @@ export const api = {
   equipo: (slug: string) => request<EquipoRead>("GET", `/company/projects/${encodeURIComponent(slug)}/equipo`),
   // PLA-I104: Equipo › Revisiones, a project's checks.
   revisiones: (slug: string) => request<{ checks: ReviewCheckView[] }>("GET", `/company/projects/${encodeURIComponent(slug)}/revisiones`),
+  // PLA-I104-3: «Volverla revisión» and the owner's decision on the PO's proposal.
+  askCheck: (slug: string, lesson: string) => request<{ request: string | null; queued: boolean; check: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/revisiones/ask`, { lesson }),
+  decideCheck: (slug: string, id: string, action: ReviewCheckAction, edit: ReviewCheckEdit = {}) =>
+    request<{ check: ReviewCheckView }>("POST", `/company/projects/${encodeURIComponent(slug)}/revisiones/${encodeURIComponent(id)}/decide`, { action, ...edit }),
   // PLA-I71-6: the team catalog, adopting a team, and the whole company in a file.
   teams: () => request<{ teams: TeamView[] }>("GET", "/company/teams"),
   saveTeam: (slug: string, input: { name: string; line?: string; lessons?: boolean; references?: boolean }) => request<TeamView>("POST", `/company/projects/${encodeURIComponent(slug)}/teams/save`, input),
@@ -788,6 +792,8 @@ export type ReviewCheckView = {
   lesson: { id: string; text: string; state: string } | null;
   seat: string | null;
   task_key: string | null;
+  why?: string | null;
+  seat_role?: string | null;
   off_reason: "noisy" | "owner" | null;
   fix: { what?: string; command?: string; message?: string; note: string } | null;
   postponed: boolean;
@@ -796,6 +802,8 @@ export type ReviewCheckView = {
   created_at: string;
   approved_at: string | null;
 };
+export type ReviewCheckAction = "approve" | "edit" | "postpone" | "keep-lesson";
+export type ReviewCheckEdit = { name?: string; what?: string; runs_on?: ReviewRunsOn; message?: string; command?: string | null; test_file?: string | null };
 export type EquipoRead = { puestos: PuestoView[]; proposals: SeatProposalView[] };
 // A part null clears it (the seat inherits again); the whole patch null clears both.
 export type MotorPatch = { model?: string | null; effort?: string | null };

@@ -2577,6 +2577,7 @@ export const reviewChecks = pgTable(
     taskKey: text("task_key"),
     offReason: text("off_reason").$type<"noisy" | "owner">(),
     fix: jsonb("fix").$type<ReviewFix>(),
+    why: text("why"),
     postponedAt: timestamp("postponed_at", { withTimezone: true }),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     firstRunAt: timestamp("first_run_at", { withTimezone: true }),
@@ -2590,6 +2591,22 @@ export const reviewChecks = pgTable(
   ],
 );
 export type ReviewCheck = typeof reviewChecks.$inferSelect;
+
+// PLA-I104-3: each time the project's PO was queued to write for a check: a proposal for a lesson or (PLA-I104-5) a
+// fix for a check that turned itself off. One open per lesson or check.
+export const reviewRequests = pgTable("review_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"proposal" | "fix">().notNull(),
+  lessonId: uuid("lesson_id").references(() => lessons.id, { onDelete: "cascade" }),
+  checkId: uuid("check_id").references(() => reviewChecks.id, { onDelete: "cascade" }),
+  state: text("state").$type<"open" | "done" | "stale">().notNull().default("open"),
+  runId: uuid("run_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+});
 
 export const reviewCatches = pgTable(
   "review_catches",
