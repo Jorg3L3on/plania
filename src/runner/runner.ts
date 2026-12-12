@@ -51,7 +51,7 @@ import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
 import { CONSULTA_DENY_RULES, DENY_RULES, PO_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
-import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
+import { isSelfProject, liveDatabaseName, selfRunEnv, selfRunProblem, serverRoot } from "../self/plania-self.js";
 import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } from "./conexiones.js";
 import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
 import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
@@ -107,7 +107,7 @@ import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
-import { roleTools, withoutDenied } from "./role-tools.js";
+import { consultaTools, roleTools, withoutDenied } from "./role-tools.js";
 import { SKETCH_SLOTS, capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
 // PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
 import { LOOP_CHANNEL, loopNotified, loopPass, startLoopTimer } from "./loop/act.js";
@@ -148,7 +148,7 @@ import {
 } from "./process.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
-import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
+import { REFUSAL_STOP, StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
@@ -1404,6 +1404,22 @@ export async function freshReason(db: Db, run: AgentRun, env: NodeJS.ProcessEnv,
   return why;
 }
 
+// PLA-I103-5 (H-5): a seat's motor can change between runs (Motores). A session's thinking blocks belong to the model
+// that wrote them: resumed on another model they are dropped, or the resume is refused. So a session is resumed only
+// on the model its last run was started with; otherwise the run starts clean with the handoff note. Not an A/B: it
+// holds whatever PLANIA_RETRY_FRESH says. No earlier run recorded on the session: nothing to compare, resume as before.
+export async function modelChangeReason(db: Db, run: AgentRun, sessionId: string, model: string | null): Promise<string | null> {
+  const [last] = await db
+    .select({ model: agentRuns.requestedModel })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.agentId, run.agentId), eq(agentRuns.projectId, run.projectId), eq(agentRuns.workKey, run.workKey), eq(agentRuns.claudeSessionId, sessionId), inArray(agentRuns.status, ["ok", "fail", "stopped"])))
+    .orderBy(desc(sql`coalesce(${agentRuns.endedAt}, ${agentRuns.queuedAt})`))
+    .limit(1);
+  if (!last) return null;
+  const name = (m: string | null) => m?.trim().toLowerCase() || null;
+  return name(last.model) === name(model) ? null : "the model changed since the earlier session";
+}
+
 export type ClaudeArgsInput = {
   prompt: string;
   settingsPath: string;
@@ -1739,7 +1755,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
-  const handoff = resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null;
+  // PLA-I103-5: nor one whose last run was on another model than this run's (a resumable run is never QA, a question
+  // or a sketch, so its model is the seat's, else the company's: the same resolveMotor answers below).
+  const switched = resumable
+    ? await modelChangeReason(db, run, resumable, resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model).catch(() => null)
+    : null;
+  const handoff = switched ?? (resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null);
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
   const resume = handoff || sealedKind ? null : resumable;
 
@@ -1944,11 +1965,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   });
   // PLA-I3-12 (PLA-I86-1): what a function's run is offered of Plania's tools: its allow-list, and every other tool the
   // server registers named as disallowed so it is not in the run's context. The server still serves and checks every
-  // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
-  // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
+  // tool. A trial reaches no Plania server, so it is offered nothing either way.
   // PLA-I97-8: a role seat gets its role's list from kit/tools.json the same way (no list there: every tool, as before).
+  // PLA-I103-3 (H-4): a Preguntar run (consulta) gets the kit's consulta list, reads and answer_consulta, whoever's
+  // seat answers it (PLA-I86-1: the planner's function list has no answer_consulta, which that run must call).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  const listed = trial || sketch || consulta ? null : fnDef ? fnDef.tools : roleTools(role);
+  const listed = trial || sketch ? null : consulta ? consultaTools() : fnDef ? fnDef.tools : roleTools(role);
   if (listed) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {
@@ -2014,13 +2036,22 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env, process.platform, run.id) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
+  // PLA-I103-4: a question run's token reads and answers (answer_consulta); the server refuses it any other write.
   // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
   // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
   // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with Claude Code's auto-memory off.
   const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
+  // PLA-I103-16 (H-17): a run of Plania itself starts with every database name pointing at its folder's own test
+  // database, never without one (src/self/plania-self.ts selfRunEnv). The check below still refuses a start whose
+  // variables or folder point at the live one. Not for a remote worker's run: that machine has its own Postgres.
+  const selfEnv = self && !sketch && !place ? selfRunEnv(env.DATABASE_URL, cwd, env) : null;
+  if (self && !sketch && !place && !selfEnv) {
+    rmSync(tmp, { recursive: true, force: true });
+    return fail("fail: the run's test database would be the live database");
+  }
   const runEnvValue = sketch
     ? childEnv(env, memoryEnv, [])
-    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname()), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, ...selfEnv, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname(), { answerOnly: !!consulta }), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });
@@ -2264,6 +2295,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   let usageKnown = true;
   let turns = reader.liveTurns;
   const stopped = input.stopReason && input.stopReason !== "timeout" ? input.stopReason : null;
+  let refused = false;
 
   if (result) {
     // PLA-I96-1: the run's own usage, never the session's running total carried over from earlier runs.
@@ -2282,6 +2314,13 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     } else if (signedOut) {
       status = "fail";
       summary = `fail: signed out (${turns} turns${sid})`;
+    } else if (result.refusal) {
+      // PLA-I103-8 (H-8): the model declined to go on (stop reason refusal). Not an ordinary failure: the same run
+      // again would be declined again, so it is recorded apart (stop reason refusal, with the category) and the
+      // failed-run sweep hands the step to the owner instead of retrying it (src/runner/failed.ts).
+      status = "fail";
+      summary = `fail: model refusal (category ${result.refusal.category ?? "none"}, ${turns} turns${sid})`;
+      refused = true;
     } else if (result.isError || result.subtype !== "success") {
       status = "fail";
       summary = `fail: ${result.subtype} (${turns} turns${sid})`;
@@ -2324,6 +2363,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // lost wake (stop reason plan_unreachable, one of the loop's CRASH_STOPS): the loop queues the step again after a
   // pause instead of counting this run as the worker's turn and handing the step to the owner.
   let stopReason = input.stopReason;
+  if (refused) stopReason = REFUSAL_STOP;
   if (status !== "stopped" && run.lane !== "consulta" && reader.planUnreachable()) {
     status = "fail";
     summary = `fail: plan server unreachable (${reader.planServer ?? "unknown"}, ${turns} turns)`;

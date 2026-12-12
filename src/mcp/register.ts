@@ -373,10 +373,15 @@ function progressOf(extra: unknown): ((message: string, n: number) => void) | un
 // Writes that touch what runs where or shared numbers: ops scope only.
 export const OPS_TOOLS = new Set(["set_env", "set_metric", "reserve_sequence", "lease_resource", "release_resource", "consume"]);
 
+// PLA-I103-4: the writes an answer-scoped token (a question run's) may call.
+export const ANSWER_TOOLS = new Set(["answer_consulta"]);
+
 export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   const scopes = opts.readOnly ? ["read"] : (opts.scopes ?? ["read", "write", "ops"]);
   const canWrite = scopes.includes("write");
   const canOps = scopes.includes("ops");
+  // PLA-I103-4: read tools plus ANSWER_TOOLS; every other write stays registered and answers SCOPE_FORBIDDEN.
+  const answerOnly = !canWrite && scopes.includes("answer");
   // PLA-I97-4: a run token names its run; that run is the session the server reads, whatever header came with it.
   const identity = opts.identity?.runId ? { ...opts.identity, runSession: runSession(opts.identity.runId) } : opts.identity;
   const server = new McpServer(
@@ -415,8 +420,15 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   if (!canWrite || !canOps) {
     const register = server.registerTool.bind(server);
     server.registerTool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, cb: never) => {
-      const tool = register(name, config as never, cb);
       const isRead = !!config.annotations?.readOnlyHint;
+      // PLA-I103-4: an answer token's other writes are refused by name, with the error a run can read, instead of
+      // vanishing (a missing tool reads as a broken server and gets retried).
+      if (answerOnly && !isRead) {
+        if (ANSWER_TOOLS.has(name)) return register(name, config as never, cb);
+        const refuse = async () => fail(new ToolError("SCOPE_FORBIDDEN", { tool: name, scope: "answer", allowed: [...ANSWER_TOOLS] }));
+        return register(name, config as never, refuse as never);
+      }
+      const tool = register(name, config as never, cb);
       // PLA-306: reserve_sequence stays for a write token without ops (a build run's), limited inside the tool to a
       // migration number for a ticket the caller holds, since finish refuses a migration nobody reserved.
       const opsGated = OPS_TOOLS.has(name) && !canOps && !(name === "reserve_sequence" && canWrite);

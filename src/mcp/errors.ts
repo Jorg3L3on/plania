@@ -97,6 +97,8 @@ export const ERRORS = {
   THREAD_FORBIDDEN: [403, "thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member its own project's, a run the thread of the project it runs for (detail: thread, agent)"],
   // PLA-I66-5: logo marks from Artist (src/brand/marks.ts).
   MARKS_FORBIDDEN: [403, "deliver_marks by an agent that is not the Artist the request woke (detail: id, agent)"],
+  // PLA-I103-4: a question run's token reads and answers; the server refuses it every other write.
+  SCOPE_FORBIDDEN: [403, "a write by a token that may only read and answer (a question run's token): no change was made (detail: tool, scope, allowed: the writes this token may call); answer with answer_consulta and end the run"],
   CONSULTA_FORBIDDEN: [403, "answer_consulta by an agent that is not the PO the question woke (detail: consulta, agent)"],
   DELEGATION_OFF: [403, "delegated answers and delegated moves are off: the kill switch on the screen is off"],
   NOT_DELEGABLE: [403, "answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored"],
@@ -141,7 +143,7 @@ export const ERRORS = {
   BRANCH_IN_USE: [409, "the branch belongs to another live initiative (detail: owner_key); pass share_branch: true with a reason to share it"],
   CHECKS_OPEN: [409, "In review, Merged, Released or Done while a check is neither done nor waived (detail: open, the check numbers)"],
   // PLA-I76-2: a delivery that carries a secret never leaves.
-  SECRET_IN_DIFF: [409, "finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}], never the value): take it out of the code and the history, then call finish again"],
+  SECRET_IN_DIFF: [409, "finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}] (the first 20) and total, never the value): take it out of the code and the history, then call finish again"],
   VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
   // PLA-I92-1: a delivery whose checks could not run because its folder vanished was accepted with only a warning.
   WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],

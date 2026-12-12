@@ -2,7 +2,9 @@
 // test copies must never touch the live server's database, and a copy must never run the live server's jobs.
 // Everything that decides "this project is Plania itself" goes through isSelfProject(), which compares repos on
 // disk, never a slug.
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { userInfo } from "node:os";
 import path from "node:path";
 
 /** The running server's own checkout (or release folder). */
@@ -120,6 +122,33 @@ export function rewriteEnvText(text: string, overrides: Record<string, string>):
 }
 
 // ---- a run of the Plania project
+
+/** The throwaway database a checkout's tests build (test/helpers.ts): plania_test_<first 6 of the sha256 of its root>. */
+export const testDatabaseName = (root: string): string => `plania_test_${createHash("sha256").update(path.resolve(root)).digest("hex").slice(0, 6)}`;
+
+/**
+ * PLA-I103-16 (H-17): what a run of the Plania project starts with, so that no default leads to the live database.
+ * Before, such a run had no DATABASE_URL at all and stayed off the live database only through deny rules and prompt
+ * text: anything that looked for "the database" (an env file it copied, a script's default) could find the live one.
+ * Now every name the repo and a Postgres client read for it names the run folder's own test database, the one its
+ * tests build and drop, on the local server, with no password: DATABASE_URL and the PG* defaults (a bare psql, a
+ * client made with no options). The process environment wins over env files, so a copied .env changes nothing.
+ * A dev server started from the run runs no jobs and wakes nobody. Null when that database would be the live one.
+ */
+export function selfRunEnv(live: string | null | undefined, cwd: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Record<string, string> | null {
+  const name = testDatabaseName(cwd);
+  let user = env.PLANIA_TEST_PGUSER?.trim() || (platform === "win32" ? "postgres" : "");
+  if (!user) {
+    try {
+      user = userInfo().username;
+    } catch {
+      user = "postgres";
+    }
+  }
+  const url = `postgres://${encodeURIComponent(user)}@localhost:5432/${name}`;
+  if (sameDatabase(url, live)) return null;
+  return { DATABASE_URL: url, PGHOST: "localhost", PGPORT: "5432", PGUSER: user, PGDATABASE: name, PLANIA_JOBS: "0", PLANIA_EVENT_WAKES: "0" };
+}
 
 /** One sentence when a run of the Plania project would reach the live database, else null: any variable of the run
  * pointing at it, or an env file in the run's folder that does. */

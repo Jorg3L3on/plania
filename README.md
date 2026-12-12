@@ -353,7 +353,8 @@ itself: the restart names the last version that started.
 When a project's repo is this server's own checkout (Plania working on Plania, `src/self/plania-self.ts`): its test
 copies get a new database of their own (`<live>_prueba`, `<live>_entrega`, built from the copy's migrations), a
 rewritten env file with `PLANIA_JOBS=0`, and never the live port; its runs carry extra deny rules (no live database,
-no migrations, no restart) and do not start when their folder points at the live database. Migrations agents wrote in
+no migrations, no restart), start with every database name (`DATABASE_URL`, the `PG*` defaults) on the run folder's
+own `plania_test_*` database, and do not start when their folder points at the live database. Migrations agents wrote in
 its deliveries are listed on its Máquinas page, for you to apply with `pnpm db:migrate`.
 
 Deploy note: the service reads `~/.config/plania/github-token` itself. It does not run `gh`, and it does not read the macOS keychain, unless `PLANIA_GH_FALLBACK=1`. `pnpm server:restart` is enough after a code deploy; the plist or unit stays as it is. A group-readable token file still works and logs one line, with no token in it.
@@ -823,6 +824,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MARKS_FORBIDDEN` | 403 | deliver_marks by an agent that is not the Artist the request woke (detail: id, agent) |
 | `NOT_DELEGABLE` | 403 | answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored |
 | `RESERVE_NOT_ALLOWED` | 403 | reserve_sequence: without the ops scope you may reserve only name 'migration', for a ticket whose live claim is yours (detail: reason not_migration | not_your_ticket) |
+| `SCOPE_FORBIDDEN` | 403 | a write by a token that may only read and answer (a question run's token): no change was made (detail: tool, scope, allowed: the writes this token may call); answer with answer_consulta and end the run |
 | `SEAT_PROPOSAL_NOT_PO` | 403 | propose_seat: only the project's product owner proposes a seat; runs never create, change or retire seats |
 | `THREAD_FORBIDDEN` | 403 | thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member its own project's, a run the thread of the project it runs for (detail: thread, agent) |
 | `WAIVE_VISUAL_FORBIDDEN` | 403 | waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry |
@@ -921,7 +923,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `RESOURCE_HELD` | 409 | another session holds the resource (detail: holder, lease_until, purpose) |
 | `SEAT_REQUIRED` | 409 | the product owner cannot be retired: every project keeps one |
 | `SEAT_TAKEN` | 409 | that role already has a seat on this team, or a role of the owner's own with that name exists |
-| `SECRET_IN_DIFF` | 409 | finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}], never the value): take it out of the code and the history, then call finish again |
+| `SECRET_IN_DIFF` | 409 | finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}] (the first 20) and total, never the value): take it out of the code and the history, then call finish again |
 | `SEQUENCE_TAKEN` | 409 | the requested sequence value is held by another live ticket |
 | `SKILL_EXISTS` | 409 | a live skill already has that slug (detail: slug) |
 | `SKILL_IMPORT_CHANGED` | 409 | the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash) |

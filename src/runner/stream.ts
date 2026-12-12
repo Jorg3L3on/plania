@@ -38,6 +38,18 @@ export type RunResult = {
   // (confirmed on CLI 2.1.302; result holds the same JSON as a string). undefined when absent.
   structuredOutput: unknown;
   resultText: string | null;
+  // PLA-I103-8 (H-8): why the last turn stopped, as the result line says it (end_turn, refusal, ...; null: an older
+  // CLI), and when the model declined to go on (stop reason refusal), the category its stop details name (cyber,
+  // bio, ...; null when it names none).
+  stopReason: string | null;
+  refusal: { category: string | null } | null;
+};
+
+/** PLA-I103-8: the stop reason a refused run is recorded with (agent_runs.stop_reason). */
+export const REFUSAL_STOP = "refusal";
+const categoryOf = (details: unknown): string | null => {
+  const c = details && typeof details === "object" ? (details as { category?: unknown }).category : null;
+  return typeof c === "string" && /^[a-z][a-z0-9_-]{0,39}$/i.test(c.trim()) ? c.trim().toLowerCase() : null;
 };
 
 const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0);
@@ -96,6 +108,8 @@ export class StreamReader {
   filesRead = new Set<string>();
   // AUDIT-7: the context the last top-level turn carried (input + cache read + cache create). Null before any turn.
   contextTokens: number | null = null;
+  // PLA-I103-8: how the run's own last message stopped.
+  private lastStop: { reason: string; category: string | null } | null = null;
   // PLA-I75: every mcp__ call by its tool_use id (server, tool, and what its result said), and the ids the CLI's result
   // event lists as permission denials. The run log is the record of what an agent did with a connection, never its own
   // account of it.
@@ -196,6 +210,11 @@ export class StreamReader {
         if (mcp && typeof part.id === "string" && this.mcpCalls.size < 5000) this.mcpCalls.set(part.id, { ...mcp, outcome: "pending" });
         if (this.activity && event.parent_tool_use_id == null && typeof part.name === "string" && this.activity.call(typeof part.id === "string" ? part.id : null, part.name, input)) this.onActivity?.();
       }
+      // PLA-I103-8: the run's own last message says when the model declined (its stop details carry the category).
+      if (event.parent_tool_use_id == null) {
+        const m = message as { stop_reason?: unknown; stop_details?: unknown } | undefined;
+        if (typeof m?.stop_reason === "string") this.lastStop = { reason: m.stop_reason, category: categoryOf(m.stop_details) };
+      }
       const id = str(message?.id);
       if (!id) return;
       const usage = message?.usage ?? {};
@@ -228,7 +247,12 @@ export class StreamReader {
         if (name && typeof d?.tool_use_id === "string" && !this.mcpCalls.has(d.tool_use_id)) this.mcpCalls.set(d.tool_use_id, { ...name, outcome: "blocked" });
       }
       const usage = ownModelUsage(event);
+      // PLA-I103-8: the result line's stop reason; an older CLI's line has none, so the last message's stands in.
+      const stopReason = str(event.stop_reason) ?? this.lastStop?.reason ?? null;
+      const refusal = stopReason === REFUSAL_STOP ? { category: categoryOf(event.stop_details) ?? (this.lastStop?.reason === REFUSAL_STOP ? this.lastStop.category : null) } : null;
       this.result = {
+        stopReason,
+        refusal,
         subtype: str(event.subtype) ?? "unknown",
         isError: event.is_error === true,
         numTurns: num(event.num_turns),

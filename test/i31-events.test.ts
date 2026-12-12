@@ -942,6 +942,26 @@ test("PLA-I99-7: a Taller run that ends holding its step, nothing done, is woken
   assert.equal((await raw.query(`select status from tasks where key = 'NP-1'`)).rows[0].status, "In progress");
 });
 
+test("PLA-I103-8: a run the model refused is not retried: its step goes to the owner at once, with the category", async () => {
+  const { refusalCategory } = await import("../src/runner/failed.js");
+  const REFUSED = "fail: model refusal (category cyber, 3 turns, session 491bc14d)";
+  assert.equal(refusalCategory(REFUSED), "cyber");
+  assert.equal(refusalCategory("fail: model refusal (category none, 3 turns)"), null);
+  await backlog("FR-REF");
+  const run = await endedRunHolding("FR-REF", "fail", REFUSED);
+  await raw.query(`update agent_runs set stop_reason = 'refusal' where id = $1`, [run]);
+  // The first failure in a row, yet no retry: held for the owner.
+  assert.deepEqual(await sweepFailedRuns(db), { retried: 0, held: 1 });
+  const t = await ticket("FR-REF");
+  assert.deepEqual([t.status, t.owner, t.lease_until], ["Blocked", null, null]);
+  assert.match(t.blocked_note, /^Owner: El modelo de Taller se negó a seguir con este paso \(categoría: cyber\)\. Plania no lo reintenta solo/);
+  assert.deepEqual(await wakes(), [], "no run is queued on it");
+  assert.equal((await eventsOf("FR-REF", "claim.released"))[0].reason, "model refusal");
+  assert.equal((await raw.query(`select count(*) from blockers where task_id = $1 and type = 'human_action'`, [t.id])).rows[0].count, "1", "one step in the owner's inbox");
+  assert.deepEqual(await sweepFailedRuns(db), { retried: 0, held: 0 });
+  await settle();
+});
+
 test("PLA-16 #3: a runner run's lease that runs out wakes Taller on the ticket; a person's expired lease wakes nobody", async () => {
   await backlog("FR-E1");
   const run = await endedRunHolding("FR-E1", "ok", "ok: success, 12 turns, session 0a1b2c3d");
