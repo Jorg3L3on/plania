@@ -1,5 +1,5 @@
 import { ST } from "../state/status.js";
-import { nextStepRange, oneBranchOf, STEP_COMMITS_EVENT } from "../runner/one-branch.js";
+import { nextStepRange, oneBranchOf, pendingRange, STEP_COMMITS_EVENT } from "../runner/one-branch.js";
 import type { Db } from "../db/client.js";
 import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -206,6 +206,16 @@ async function verifyCheck(
   };
 }
 
+// PLA-I99-12 (ADR 0022): on an initiative's one branch a step answers for its own commits, not for the steps before it:
+// the range this finish records (from the branch's end so far to the commit its result names). null: any other ticket,
+// or a finish that names no commit, reads its whole branch against its base as before.
+async function ownRange(db: Db, t: { id: string; parentId: string | null }, input: FinishInput): Promise<{ from: string | null; to: string } | null> {
+  const to = input.result?.commit?.trim();
+  if (!to || !t.parentId) return null;
+  const one = await oneBranchOf(db, t.id);
+  return one ? pendingRange(db, t.id, one, to) : null;
+}
+
 // The muestra check, before the transaction (it reads git). A code delivery on a project Plania photographs
 // (settings.capture) that touches the screen needs a muestra, passed now or stored by an earlier finish. When
 // Plania cannot read the diff (no repo on this machine, unknown branch) it does not refuse: the warning says so.
@@ -241,8 +251,9 @@ async function muestraCheck(
   }
   const repo = repoPathOf(p.slug, p.settings ?? null);
   const read = deps.changedFiles ?? ((r, b, h) => changedFiles(deps.git ?? defaultGit, r, b, h));
-  const files = await read(repo, base, branch).catch(() => null);
-  if (!files) return { muestra, warning: `muestra not checked: could not read ${base}...${branch} in ${repo}` };
+  const own = await ownRange(db, t, input);
+  const files = await read(repo, own?.from ?? base, own?.to ?? branch).catch(() => null);
+  if (!files) return { muestra, warning: `muestra not checked: could not read ${own?.from ?? base}...${own?.to ?? branch} in ${repo}` };
   const ui = uiFiles(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
   const cambio = cambioOf(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
   if (ui.length && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
@@ -320,11 +331,18 @@ async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, i
   const git = deps.git ?? bigGit;
   await git(["fetch", "--quiet", "origin", base, branch], repo).catch(() => null);
   let diff: string | null = null;
-  for (const [b, h] of [
-    [`origin/${base}`, `origin/${branch}`],
-    [base, branch],
-    [`origin/${base}`, branch],
-  ] as const) {
+  const own = await ownRange(db, t, input);
+  const pairs: (readonly [string, string])[] = own
+    ? [
+        [own.from ?? `origin/${base}`, own.to],
+        [own.from ?? base, own.to],
+      ]
+    : [
+        [`origin/${base}`, `origin/${branch}`],
+        [base, branch],
+        [`origin/${base}`, branch],
+      ];
+  for (const [b, h] of pairs) {
     const r = await git(["diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", `${b}...${h}`], repo).catch(() => null);
     if (r && r.code === 0) {
       diff = r.stdout;

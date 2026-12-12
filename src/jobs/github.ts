@@ -22,6 +22,7 @@ import { refreshAfterMerge } from "../captures/prueba.js";
 import { startBranchOf } from "../runner/start-branch.js";
 import { defineWords, say } from "../words.js";
 import { ST } from "../state/status.js";
+import { feedbackStepOf } from "../runner/one-branch.js";
 
 // The GitHub poller (R-21, R-12, R-09, R-17). Outbound only: the server is not reachable, so it
 // asks GitHub every minute, with ETags, for the repo named in projects.settings.github:
@@ -202,6 +203,16 @@ async function linkPr(db: Db, p: Project, pr: Pr, current: { taskId: string | nu
   const m = KEY_LINE.exec(pr.body ?? "");
   if (m) return findTask(db, p.id, m[1]!);
   return undefined;
+}
+
+// PLA-I99-12 (ADR 0022): the task a red check or a review on a pull request goes to. The pull request of an initiative
+// on one branch is linked to the initiative (or to whichever step the poller met first): its feedback is the newest
+// delivered step's, which fixes it with a commit on top (feedbackStepOf).
+async function feedbackTask(db: Db, task: Task, headSha: string | null): Promise<Task> {
+  const id = await feedbackStepOf(db, task, headSha);
+  if (id === task.id) return task;
+  const [t] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  return t ?? task;
 }
 
 async function trailerKey(deps: GithubDeps, token: string, repo: string, pr: Pr): Promise<string | undefined> {
@@ -448,8 +459,10 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
               .filter((r) => REVIEW_WAKES.includes(r.state) && r.submitted_at)
               .sort((a, b) => b.submitted_at!.localeCompare(a.submitted_at!))[0];
             if (latest) {
+              // PLA-I99-12 (ADR 0022): a review on an initiative's one pull request is the newest delivered step's.
+              const to = await feedbackTask(db, task, pr.head.sha);
               await writeTx(db, p, systemCtx(`gh:${cfg.repo}#${pr.number}:review:${latest.id}`, "jobs.github"), async (_tx, emit) => {
-                await emit("pr.reviewed", { id: task!.id, key: task!.key }, { pr: pr.html_url, review_id: latest.id, state: latest.state, submitted_at: latest.submitted_at });
+                await emit("pr.reviewed", { id: to.id, key: to.key }, { pr: pr.html_url, review_id: latest.id, state: latest.state, submitted_at: latest.submitted_at });
               });
               summary.reviews = (summary.reviews ?? 0) + 1;
             }
@@ -457,7 +470,8 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
         }
         // 2. Check runs on open linked PRs.
         if (state === "open") {
-          await pollCi(db, p, deps, token, { number: pr.number, url: pr.html_url, sha: pr.head.sha, ref: pr.head.ref }, task, !current, summary);
+          // PLA-I99-12 (ADR 0022): a red check on an initiative's one pull request sends back the newest delivered step.
+          await pollCi(db, p, deps, token, { number: pr.number, url: pr.html_url, sha: pr.head.sha, ref: pr.head.ref }, await feedbackTask(db, task, pr.head.sha), !current, summary);
           seen.add(pr.number);
         }
       }
@@ -472,8 +486,9 @@ export async function pollGithubProject(db: Db, p: Project, deps: GithubDeps): P
       .where(and(eq(pullRequests.projectId, p.id), eq(pullRequests.repo, cfg.repo), eq(pullRequests.state, "open"), sql`${pullRequests.taskId} is not null`, sql`(${pullRequests.ciState} is null or ${pullRequests.ciState} in ('pending', 'failure'))`));
     for (const row of waiting) {
       if (seen.has(row.number) || !row.headSha || !row.headBranch) continue;
-      const [task] = await db.select().from(tasks).where(eq(tasks.id, row.taskId!)).limit(1);
-      if (!task) continue;
+      const [linked] = await db.select().from(tasks).where(eq(tasks.id, row.taskId!)).limit(1);
+      if (!linked) continue;
+      const task = await feedbackTask(db, linked, row.headSha);
       // PLA-187: a re-run that turns a red check green touches neither the PR nor its head, so a red PR is asked
       // again too, but only while its step waits on that bounce (two calls a tick per such PR, none otherwise).
       if (row.ciState === "failure" && !(task.status === ST.ready && (await bouncedByCi(db, task.id)))) continue;
