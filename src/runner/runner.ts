@@ -1237,7 +1237,13 @@ export function userPrompt(input: {
     lines.push(
       `The owner sent your last delivery of this ticket back. Their words: «${input.changes}». Do exactly that before you call finish again; re-running the checks alone does not answer them. If what they ask is in your muestra (the views Plania shows them), fix the muestra.`,
     );
-  if (input.conflict)
+  // PLA-I99-12 (ADR 0022): on an initiative's one branch the clash is the whole initiative's, met once: this step merges
+  // the start branch in, and finish does not check the base again.
+  if (input.conflict && input.oneBranch)
+    lines.push(
+      `Plania sent this step back because the initiative's one pull request no longer merges into ${startBranch}: «${input.conflict}». This once, run git fetch origin ${startBranch} (your origin copy is stale), merge origin/${startBranch} into ${input.oneBranch.branch}, resolve every clash keeping both sides, run the checks, push, then call finish. Change nothing else: the other steps of the initiative stay as delivered.`,
+    );
+  else if (input.conflict)
     lines.push(
       `Plania sent your last delivery of this ticket back because its PR no longer merges: «${input.conflict}». First run git fetch origin ${startBranch} (your origin copy is stale), merge origin/${startBranch} into your branch, resolve every clash keeping both sides, run the checks, push, then call finish. finish refuses a branch that still clashes (BRANCH_CONFLICTS_BASE).`,
     );
@@ -1264,7 +1270,7 @@ export function userPrompt(input: {
   if (input.oneBranch) {
     const o = input.oneBranch;
     lines.push(
-      `This step is one of initiative ${o.key}'s, which is built on one branch: ${o.branch}, in this one folder, with every step of it as commits. The steps delivered before this one are already here. Commit on top of what is there; never merge or rebase ${startBranch} into it, and never start a new branch.`,
+      `This step is one of initiative ${o.key}'s, which is built on one branch: ${o.branch}, in this one folder, with every step of it as commits. The steps delivered before this one are already here. Commit on top of what is there; ${input.conflict ? `apart from the one merge of ${startBranch} asked above, never` : "never"} merge or rebase ${startBranch} into it, and never start a new branch.`,
     );
   }
   if (input.stackedOn) {

@@ -54,6 +54,8 @@ export const HISTORIA_WORDS = defineWords({
     closeStarted: "Empezó la revisión final de la iniciativa completa.",
     closePassed: "La iniciativa completa pasó su revisión final.",
     closeFailed: "La revisión final de la iniciativa falló.",
+    // PLA-I99-12: the initiative's one pull request clashed with the start branch; one step went back to fix it.
+    landingConflict: "La iniciativa chocó con lo último que entró a la copia de prueba: un paso volvió a Taller para ponerla al día.",
     closeReturned: "La revisión final de su iniciativa lo devolvió para corregirlo.",
     closeError: "La revisión final no pudo terminar en esta máquina.",
     qaPassed: "QA lo revisó y pasó.",
@@ -133,6 +135,7 @@ export const HISTORIA_WORDS = defineWords({
     closeStarted: "The final check of the whole initiative started.",
     closePassed: "The whole initiative passed its final check.",
     closeFailed: "The initiative's final check failed.",
+    landingConflict: "The initiative clashed with the latest work in the test copy: one step went back to Taller to bring it up to date.",
     closeReturned: "Its initiative's final check sent it back to be fixed.",
     closeError: "The final check could not finish on this machine.",
     qaPassed: "QA reviewed it and it passed.",
@@ -240,6 +243,7 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
   "close.failed": (w) => w.closeFailed,
   "close.returned": (w) => w.closeReturned,
   "close.error": (w) => w.closeError,
+  "landing.conflict": (w) => w.landingConflict,
   "probador.started": (w) => w.photos,
   "probador.pass": (w, p) => (p.ok === false ? w.photosFailed : w.photosOk),
   "probador.returned": (w) => w.photosBack,
@@ -312,6 +316,7 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "close.retry", // PLA-I99-3: the machine's own retry of an initiative's close
   "close.checked", // PLA-I99-4: the close's checks passed; its QA run is next (close.passed says the rest)
   "close.qa_queued",
+  "landing.held", // PLA-I99-12: the initiative's pull request could not land on this pass; the next one tries again
   "assign.limpieza",
   "agent.motor",
   "agent.parallel",

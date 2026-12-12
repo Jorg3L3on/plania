@@ -377,7 +377,7 @@ take several rounds.
 
 ### One branch per initiative (PLA-I99-10, ADR 0022)
 
-With `settings.velocidad.una_rama` on (off by default until PLA-I99-12), the first builder step of an initiative that
+With `settings.velocidad.una_rama` on (the default since PLA-I99-12, for a project with a repository on GitHub), the first builder step of an initiative that
 admission takes puts the initiative on one branch, once, inside admission's transaction (`decideOneBranch`,
 `src/runner/one-branch.ts`): the initiative's branch is set and registered, and one `initiative.one_branch` event is
 written on it. An initiative any of whose steps already recorded a branch, a pull request or a workspace branch of its
@@ -409,3 +409,21 @@ it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per deliv
   (`LANE_RETRY_MS`), then `close.error` on the initiative. No card, nothing on a step.
 - **The owner**: the module review (`src/api/module-review.ts`) asks only once `closeCleared` says the close passed
   after the last delivery, or that the project has no close.
+
+### The landing of an initiative on one branch (PLA-I99-12, ADR 0022)
+
+Not a want either: no agent run lands anything. The heartbeat's `sweepLandings` (`src/api/landing.ts`) reads each open
+initiative that carries the one-branch marker and decides with `landingDecision`, a pure function:
+
+- **Waits** while a step is not accepted at its last commit, the close has not passed after the last delivery, the pull
+  request is unknown, or its checks are red or running.
+- **Asks** the owner's one module review (por_modulo) before anything merges; an open review waits, «Se ve bien» lands,
+  any other answer leaves it with the product owner. A review older than a later delivery is withdrawn.
+- **Lands** the pull request: by the owner's review, or by Plania on the accepts already given where every step is
+  reviewed by itself (never while runs are paused unless the owner accepted every step). One merge, one `pr.merged` on
+  the initiative, every step to Merged.
+- **A clash with the start branch** sends back the newest delivered step only, once (`landing.conflict`).
+
+The simulation plays it for its one-branch initiative: a step is accepted without landing, and the initiative lands each
+step as it was accepted. With `landUnaccepted` (land on deliveries alone) the `level` invariant finds steps landed above
+their project's level.
