@@ -5,7 +5,7 @@
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 /** Every item the check reports, in the order it is shown. */
-export const MACHINE_ITEMS = ["node", "postgres", "git", "gh", "claude", "claude_session", "isolation", "pg_dump", "disk", "memory", "chrome"] as const;
+export const MACHINE_ITEMS = ["node", "postgres", "git", "gh", "claude", "claude_session", "isolation", "pg_dump", "run_tools", "disk", "memory", "chrome"] as const;
 export type MachineItemId = (typeof MACHINE_ITEMS)[number];
 
 /** ready: there and working. missing: required and not ready (the install stops). optional: not there, not needed. */
@@ -37,6 +37,8 @@ export type MachineDetail = {
   subtype?: string;
   /** B3: the Postgres user in the address, when it names one. */
   user?: string;
+  /** PLA-I100-3: the programs a run's shell did not find, by name. */
+  tools?: string[];
 };
 
 export const MIN_NODE_MAJOR = 22;
@@ -47,6 +49,11 @@ export const MIN_MEMORY_GB = 8;
 const v = (d: MachineDetail) => (d.version ? ` ${d.version}` : "");
 const gbOf = (d: MachineDetail) => d.gb ?? "?";
 const who = (d: MachineDetail) => (d.user ? ` ${d.user}` : "");
+// "npm", "npm y npx", "npm, npx y createdb".
+const listOf = (names: string[] | undefined, and: string) => {
+  const l = names?.length ? names : ["?"];
+  return l.length === 1 ? l[0]! : `${l.slice(0, -1).join(", ")} ${and} ${l.at(-1)}`;
+};
 
 type Said = { sentence: string; fix: string | null };
 
@@ -63,6 +70,7 @@ export const FALTA = defineWords({
       claude_session: "Sesión de Claude",
       isolation: "Corridas aisladas",
       pg_dump: "pg_dump, para los respaldos",
+      run_tools: "Programas que usan las corridas",
       disk: "Espacio en disco",
       memory: "Memoria",
       chrome: "Chrome, para las fotos de pantalla",
@@ -77,6 +85,7 @@ export const FALTA = defineWords({
       claude_session: () => "Claude tiene la sesión iniciada: una prueba corta respondió.",
       isolation: () => "Las corridas no cargan tus ajustes personales de Claude: solo lo que Plania les da y lo del proyecto.",
       pg_dump: (d: MachineDetail) => `pg_dump${v(d)} sirve para la versión de tu Postgres.`,
+      run_tools: () => "Las corridas encuentran node, npm, npx, psql y createdb sin que nadie les diga dónde están.",
       disk: (d: MachineDetail) => `Hay ${gbOf(d)} GB libres.`,
       memory: (d: MachineDetail) => `La máquina tiene ${gbOf(d)} GB de memoria.`,
       chrome: () => "Chrome está instalado.",
@@ -121,6 +130,11 @@ export const FALTA = defineWords({
       fix: "Instala las herramientas de Postgres de la misma versión que el servidor, o escribe su carpeta en PLANIA_PG_BIN.",
     }),
     dumpAbsent: { sentence: "pg_dump no está instalado: sin él no hay respaldos.", fix: "Instala las herramientas de Postgres de la misma versión que el servidor, o escribe su carpeta en PLANIA_PG_BIN." } as Said,
+    // PLA-I100-3: each missing program by name. npm and npx come with Node; psql and createdb with Postgres.
+    runToolsAbsent: (d: MachineDetail): Said => ({
+      sentence: `Las corridas no encuentran ${listOf(d.tools, "y")} en esta máquina: los agentes no podrían instalar, probar ni preparar la base de datos.`,
+      fix: "npm y npx vienen con Node; psql y createdb vienen con las herramientas de Postgres. Instala lo que falta, o escribe la carpeta de las de Postgres en PLANIA_PG_BIN, y revisa otra vez.",
+    }),
     diskLow: (d: MachineDetail): Said => ({ sentence: `Quedan ${gbOf(d)} GB libres; Plania necesita al menos ${MIN_FREE_DISK_GB} GB para copias de trabajo y respaldos.`, fix: "Libera espacio en el disco." }),
     memoryLow: (d: MachineDetail): Said => ({ sentence: `La máquina tiene ${gbOf(d)} GB de memoria; Plania necesita al menos ${MIN_MEMORY_GB} GB.`, fix: "Usa una máquina con más memoria." }),
     chromeAbsent: { sentence: "Chrome no está instalado: no habrá fotos de pantalla, todo lo demás funciona.", fix: "Instálalo: https://www.google.com/chrome/ (o escribe su ruta en PLANIA_CHROME_PATH)" } as Said,
@@ -153,6 +167,7 @@ export const FALTA = defineWords({
       claude_session: "Claude session",
       isolation: "Isolated runs",
       pg_dump: "pg_dump, for backups",
+      run_tools: "Programs the runs use",
       disk: "Disk space",
       memory: "Memory",
       chrome: "Chrome, for screenshots",
@@ -167,6 +182,7 @@ export const FALTA = defineWords({
       claude_session: () => "Claude is signed in: a short test answered.",
       isolation: () => "Runs do not load your personal Claude settings: only what Plania gives them and what is in the project.",
       pg_dump: (d: MachineDetail) => `pg_dump${v(d)} works with your Postgres version.`,
+      run_tools: () => "Runs find node, npm, npx, psql and createdb without being told where they are.",
       disk: (d: MachineDetail) => `${gbOf(d)} GB free.`,
       memory: (d: MachineDetail) => `The machine has ${gbOf(d)} GB of memory.`,
       chrome: () => "Chrome is installed.",
@@ -208,6 +224,10 @@ export const FALTA = defineWords({
       fix: "Install the Postgres tools of the same version as the server, or write their folder in PLANIA_PG_BIN.",
     }),
     dumpAbsent: { sentence: "pg_dump is not installed: without it there are no backups.", fix: "Install the Postgres tools of the same version as the server, or write their folder in PLANIA_PG_BIN." },
+    runToolsAbsent: (d: MachineDetail): Said => ({
+      sentence: `Runs cannot find ${listOf(d.tools, "and")} on this machine: the agents could not install, test or set up the database.`,
+      fix: "npm and npx come with Node; psql and createdb come with the Postgres tools. Install what is missing, or write the folder of the Postgres ones in PLANIA_PG_BIN, and check again.",
+    }),
     diskLow: (d: MachineDetail): Said => ({ sentence: `${gbOf(d)} GB free; Plania needs at least ${MIN_FREE_DISK_GB} GB for working copies and backups.`, fix: "Free up disk space." }),
     memoryLow: (d: MachineDetail): Said => ({ sentence: `The machine has ${gbOf(d)} GB of memory; Plania needs at least ${MIN_MEMORY_GB} GB.`, fix: "Use a machine with more memory." }),
     chromeAbsent: { sentence: "Chrome is not installed: there will be no screenshots, everything else works.", fix: "Install it: https://www.google.com/chrome/ (or write its path in PLANIA_CHROME_PATH)" },
@@ -243,6 +263,8 @@ export const REQUIRED: Record<MachineItemId, boolean> = {
   // PLA-I95-2: a caution, never a stop: runs work either way.
   isolation: false,
   pg_dump: true,
+  // PLA-I100-3: a run whose shell lacks npm or createdb fails at its first command.
+  run_tools: true,
   disk: true,
   memory: true,
   chrome: false,
@@ -284,6 +306,8 @@ export function machineWords(id: MachineItemId, reason: MachineReason, d: Machin
       return w.isolationOff;
     case "pg_dump":
       return reason === "mismatch" ? w.dumpMismatch(d) : w.dumpAbsent;
+    case "run_tools":
+      return w.runToolsAbsent(d);
     case "disk":
       return w.diskLow(d);
     case "memory":

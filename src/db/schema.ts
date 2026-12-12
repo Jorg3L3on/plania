@@ -1202,6 +1202,9 @@ export const agentRuns = pgTable(
     // PLA-I3-12 (PLA-I86-1, 0083): the function the run's seat plays (planner, worker, verifier, tender;
     // src/runner/functions.ts), null for a run of the ten roles. The QA lane's judge rule reads it (judgeRefusal).
     function: text("function"),
+    // PLA-I100-1 (0101): the run's failed and refused tool calls that were its environment's, counted by kind
+    // (src/runner/env-failures.ts); null: none.
+    envFailures: jsonb("env_failures").$type<Record<string, number>>(),
   },
   (t) => [
     index("agent_runs_status_idx").on(t.status, t.queuedAt),

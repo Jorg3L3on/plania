@@ -148,6 +148,9 @@ import {
 } from "./process.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
+import { noteSignInEnding } from "./sign-in-ending.js";
+import { envFailuresOf, raiseEnvCards, type EnvFailureKind } from "./env-failures.js";
+import { runToolDirs } from "./run-path.js";
 import { REFUSAL_STOP, StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
@@ -213,6 +216,8 @@ export type RunnerDeps = {
   machine?: () => Promise<MachineFacts> | MachineFacts;
   // PLA-I82-25: a build's test variables (tests pass a fake project env).
   testEnv?: (project: Project, cwd: string) => Record<string, string>;
+  // PLA-I100-3: the folders appended to a run's PATH (tests pass fixed ones).
+  toolDirs?: (env: NodeJS.ProcessEnv, cwd: string) => string[];
   // PLA-I60-3: start runs through wrapper.mjs (default when spawn is not injected), and how to spawn it.
   detached?: boolean;
   spawnDetached?: DetachedSpawn;
@@ -2049,9 +2054,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     rmSync(tmp, { recursive: true, force: true });
     return fail("fail: the run's test database would be the live database");
   }
+  // PLA-I100-3: the run's shell finds node, the project's package manager, gh and Postgres's client programs: their
+  // folders, looked for on this machine, go after what PATH has (a remote run's are looked for on its own machine).
+  const toolDirs = place ? [] : (deps.toolDirs ?? runToolDirs)(env, cwd);
   const runEnvValue = sketch
-    ? childEnv(env, memoryEnv, [])
-    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, ...selfEnv, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname(), { answerOnly: !!consulta }), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    ? childEnv(env, memoryEnv, [], toolDirs)
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, ...selfEnv, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname(), { answerOnly: !!consulta }), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings), toolDirs);
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });
@@ -2304,6 +2312,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     // A result with turns but no modelUsage spent tokens nobody can count: unknown, which blocks.
     // PLA-I2-12: a signed-out Claude spent nothing; its missing usage must not block the next run.
     const signedOut = isSignedOut(result);
+    // PLA-I100-2: every run says when this machine's Claude sign-in ends; near the end the owner gets one card.
+    if (result.credentialExpiresAt) await noteSignInEnding(db, { expiresAt: result.credentialExpiresAt, project, machine: input.remoteWorker ?? null }, { env: deps.env ?? process.env }).catch(() => undefined);
     usageKnown = result.hasModelUsage || result.numTurns === 0 || signedOut;
     if (!usageKnown) tokens = reader.liveTokens;
     turns = result.numTurns;
@@ -2379,6 +2389,9 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   }
 
   const sessionId = result?.sessionId ?? reader.sessionId;
+  // PLA-I100-1: the failed and refused tool calls sorted by fixed rules; the agent is never asked.
+  const toolFailures = reader.toolFailures();
+  const envFailures = envFailuresOf(toolFailures);
   // PLA-I60-6: the end and the lock release in one transaction (the load test saw a finished run holding keys).
   const finished = await db.transaction(async (tx) => {
     const rows = await tx
@@ -2404,6 +2417,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
       contextTokens: reader.contextTokens,
       // PLA-I75: each mcp__ call the stream showed, ran, failed or blocked (Conexiones reads it).
       mcpCalls: mcpCallsOf(reader),
+      // PLA-I100-1: what the run tripped on that was its environment's, by kind (Máquinas reads it).
+      envFailures,
     })
     .where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["starting", "running"])))
     .returning({ id: agentRuns.id, absorbed: agentRuns.absorbed });
@@ -2414,6 +2429,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   if (finished.length === 0) return;
   // PLA-I67-4: which of the references it carried the run opened.
   await markOpened(db, run.id, reader.filesRead).catch(() => 0);
+  // PLA-I100-1: a kind that repeats in this project gets one card for whoever runs Plania, never one per occurrence.
+  if (envFailures) await raiseEnvCards(db, project, { env: deps.env ?? process.env, kinds: Object.keys(envFailures) as EnvFailureKind[], failures: toolFailures }).catch(() => undefined);
 
   // PLA-I86-3: a sketch keeps its answer and what it built; its copy stays until the owner keeps one and the round
   // discards the others (src/sketches/round.ts). Nothing else follows: it keeps no session and delivers nothing.

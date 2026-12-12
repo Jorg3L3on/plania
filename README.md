@@ -20,6 +20,9 @@ Windows, Homebrew on macOS, apt or dnf on Linux). Expect your computer's passwor
 - **Claude Code** stays yours to install and sign in
   ([claude.com/claude-code](https://claude.com/claude-code)): Plania's agents run on it, and only you can sign it in.
   Plania installs without it and reminds you at the end.
+  A normal sign-in ends after a while: Plania warns you a few days before, on a card with the date. On a machine that
+  runs unattended, sign in once with `claude setup-token` instead: that sign-in lasts a year, and runs accept it
+  ([docs/sealed-runs.md](docs/sealed-runs.md)).
 - **The GitHub CLI** is only needed later, for projects with code; Plania's guide tells you when.
 
 ### One line
