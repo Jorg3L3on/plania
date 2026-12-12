@@ -8,7 +8,7 @@ import { ApiError, api } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { dayLabel, skillWords, type Oficio } from "@/lib/oficio";
 import { LESSON_WORDS } from "@/lib/oficio-lesson-words";
-import { budgetShare, historyLine, lessonError, type Budget, type LessonAction, type LessonView, type LessonsRead } from "@/lib/oficio-lessons";
+import { budgetShare, historyLine, lessonError, pastLine, suggestedLine, type Budget, type LessonAction, type LessonView, type LessonsRead } from "@/lib/oficio-lessons";
 import { Btn, Label, Opt, useSingleFlight } from "./parts";
 
 function useDecide(o: Oficio) {
@@ -173,8 +173,8 @@ const LessonItem = ({ o, x, skills }: { o: Oficio; x: LessonView; skills: { slug
         </span>
       </span>
       {r?.suggested.map((s) => (
-        <span key={s.id} className="ofi-lesson-ask" data-suggested={s.id}>
-          <span className="cor-cap">{w.suggested(s.task_key)}</span>
+        <span key={s.id} className="ofi-lesson-ask" data-suggested={s.id} data-source={s.source ?? "owner"}>
+          <span className="cor-cap">{suggestedLine(s)}</span>
           <Btn kind="link" disabled={busy} onClick={() => confirm.mutate({ rid: s.id, yes: true })} data-control={`repite-si-${s.id}`}>
             {w.yes}
           </Btn>
@@ -183,6 +183,21 @@ const LessonItem = ({ o, x, skills }: { o: Oficio; x: LessonView; skills: { slug
           </Btn>
         </span>
       ))}
+      {/* PLA-I104-2 (frame A1): the lesson's history, the owner's corrections and QA's send-backs told apart. Behind a
+          click, so the list stays short. */}
+      {!!r?.past?.length && (
+        <details className="ofi-past" data-past={x.id}>
+          <summary aria-label={w.pastOf(x.text)}>{w.pastTitle}</summary>
+          <ul>
+            {r.past.map((h) => (
+              <li key={h.id} data-source={h.source ?? "owner"}>
+                <span className={`cor-cap ofi-past-src ${h.source === "qa" ? "qa" : ""}`}>{pastLine(h, h.at ? dayLabel(h.at, Date.now()) : "")}</span>
+                {h.words && <span className="ofi-past-words">{w.quote(h.words)}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {r?.flagged && (
         <div className="ofi-flag" data-flagged={x.id}>
           <p className="cor-cap">

@@ -8,6 +8,8 @@
 --                   PO's proposed fix. task_key: the Taller step an approved product_test made.
 --   review_catches  one per run of a check on a step: caught or passed, the failing lines, and «No sirve» (who
 --                   marked it and when).
+--   feedback_events  a QA send-back is now read as a correction too (kind qa, PLA-I104-2): the kind check of 0069 is
+--                   widened. It only ever suggests that an active lesson repeated; it never makes a lesson.
 -- Separate from the project's verify list (qa-settings, 8 entries) on purpose. Additive only. Safe to run twice.
 -- Written here, applied by the owner; never applied by an agent to a real database.
 
@@ -58,3 +60,7 @@ create table if not exists review_catches (
 );
 create index if not exists review_catches_check_idx on review_catches (check_id, created_at);
 create index if not exists review_catches_project_idx on review_catches (project_id, created_at);
+
+-- PLA-I104-2: QA returns count as corrections. Dropped and added again so a second run changes nothing.
+alter table feedback_events drop constraint if exists feedback_events_kind_check;
+alter table feedback_events add constraint feedback_events_kind_check check (kind in ('changes', 'idea', 'dile', 'qa'));

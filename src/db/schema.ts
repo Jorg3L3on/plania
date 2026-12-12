@@ -1994,7 +1994,8 @@ export type SkillTrialRow = typeof skillTrials.$inferSelect;
 // PLA-I67-3: the owner's corrections, the lessons they become, and what each run carried (migration 0069).
 // src/runner/lessons.ts reads corrections, runs the reflector and injects active lessons; only the owner approves.
 export type LessonState = "proposed" | "active" | "one-off" | "rejected" | "retired" | "expired";
-export type FeedbackKind = "changes" | "idea" | "dile";
+// PLA-I104-2: qa is a QA send-back (migration 0099). It can only suggest a repeat of an active lesson.
+export type FeedbackKind = "changes" | "idea" | "dile" | "qa";
 export const feedbackEvents = pgTable(
   "feedback_events",
   {

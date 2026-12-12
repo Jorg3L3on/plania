@@ -873,3 +873,13 @@
 @media (max-width: 600px) { .cor-cierre .cor-reel { grid-template-columns: repeat(2, 1fr); } }
 .cor-cierre-etiqueta { font-size: 12px; color: var(--cor-muted); }
 .cor-cierre-hallazgos li[data-bloquea="si"] .cor-cierre-etiqueta { color: var(--cor-amber); }
+
+/* PLA-I104-2: a lesson's history in Aprendizaje (frame A1): the owner's corrections and QA's send-backs, told apart
+   by their words and a violet tone for QA. No left accent. */
+.cor .ofi-past { font-size: 13px; color: var(--cor-body); }
+.cor .ofi-past > summary { cursor: pointer; min-height: 28px; display: inline-flex; align-items: center; color: var(--cor-muted); text-decoration: underline; text-underline-offset: 3px; }
+.cor .ofi-past > summary:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; border-radius: 4px; }
+.cor .ofi-past > ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto; }
+.cor .ofi-past > ul > li { display: flex; flex-direction: column; gap: 2px; }
+.cor .ofi-past-src.qa { color: #c4b5fd; }
+.cor .ofi-past-words { overflow-wrap: anywhere; }

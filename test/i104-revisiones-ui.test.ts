@@ -92,3 +92,19 @@ test("I104-1: the CSS is reached from index.css and draws no left accent stripe"
   assert.match(index, /@import "\.\/revisiones\.css";/);
   assert.doesNotMatch(css, /border-left\s*:/);
 });
+
+// ---- PLA-I104-2: a lesson's history tells the owner's corrections and QA's send-backs apart
+const { historyLine, pastLine, suggestedLine } = await import("../ui/src/lib/oficio-lessons.js");
+
+test("I104-2 #3: the lesson history shows owner and QA corrections apart, in plain Spanish", () => {
+  const qa = { id: "1", task_key: "TND-07", task_title: "Envío gratis", words: "El resumen muestra 99.9.", source: "qa" as const, at: "2026-12-03T10:00:00Z" };
+  const own = { ...qa, id: "2", task_title: "Cupones", source: "owner" as const };
+  assert.equal(pastLine(qa, "3 dic", "es"), "3 dic · Envío gratis · QA lo devolvió");
+  assert.equal(pastLine(own, "26 nov", "es"), "26 nov · Cupones · pediste cambios");
+  assert.equal(pastLine({ ...own, task_title: null }, "26 nov", "es"), "26 nov · pediste cambios");
+  assert.equal(suggestedLine(qa, "es"), "QA devolvió «Envío gratis». ¿Es lo mismo que dice esta lección?");
+  assert.equal(suggestedLine({ ...qa, task_title: null }, "es"), "QA lo devolvió. ¿Es lo mismo que dice esta lección?");
+  assert.equal(historyLine({ at: "", kind: "lesson_repeat_qa", what: "Precios con dos decimales.", by: "plania" }, "es"), "QA devolvió algo que ya decía «Precios con dos decimales».");
+  // No ticket key reaches the owner in the new lines.
+  for (const line of [pastLine(qa, "3 dic", "es"), suggestedLine(qa, "es")]) assert.doesNotMatch(line, /TND-07/);
+});
