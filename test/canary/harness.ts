@@ -410,6 +410,13 @@ export async function makeWorld(m: Mods, raw: pg.Client, db: Db, scratch: string
       [pid],
     );
     if (awaitingQa!.n) return { who: "agent", why: "QA lane opens on the next sweep" };
+    // PLA-I99-12: a step approved on its initiative's one branch waits for Plania: the close of the whole (its checks,
+    // photos and QA's walk), then the landing of the initiative's pull request on the next sweep.
+    const landing = await one(
+      `select count(*)::int n from tasks t where t.project_id = $1 and t.status = 'In review' and exists (select 1 from events e where e.task_id = t.id and e.type = 'step.accepted' and e.created_at >= t.status_changed_at)`,
+      [pid],
+    );
+    if (landing!.n) return { who: "agent", why: "the initiative's close and landing" };
     if (steps.some((s) => s.status === "Merged") && !(await one(`select 1 as x from events where project_id = $1 and type = 'release.merged'`, [pid]))) return { who: "owner", why: "Publicar waits" };
     if (steps.some((s) => s.status === "Merged")) return { who: "outside", why: "waiting for the deploy" };
     return { who: "nobody", why: `steps ${steps.map((s) => `${s.key} ${s.status}`).join(", ")}` };

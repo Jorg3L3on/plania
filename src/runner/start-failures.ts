@@ -12,6 +12,8 @@ export const START_FAILURES = [
   "the tool list could not be read",
   // PLA-158 (F-31): a builder run never falls back to the app's own database.
   "no taller database",
+  // PLA-I103-16: a run of Plania itself whose own test database would be the live one (runner.ts).
+  "the run's test database would be the live database",
   "base not allowed",
   "bad worktree name",
   "worktree inside the repo",

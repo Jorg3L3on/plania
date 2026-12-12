@@ -20,6 +20,7 @@ import { ToolError } from "../mcp/errors.js";
 import type { Ctx, Q } from "../mcp/tx.js";
 import { webCtx } from "../mcp/tx.js";
 import { createTask } from "../mcp/writes.js";
+import { ST } from "../state/status.js";
 import { defineWords, say } from "../words.js";
 import { enqueueWake } from "./events.js";
 import { lessonBlocked, type Decider } from "./lessons.js";
@@ -224,7 +225,7 @@ const makeTask: MakeTask = async (db, p, c, lesson) => {
   const ctx: Ctx = { ...webCtx, tool: "review.approve" };
   const made = (await createTask(
     db,
-    { project: p.slug, title: w.taskTitle(c.name), status: "Ready", work_type: "code", priority: "P2", scope: w.taskScope({ what: c.what, message: c.message, lesson, file: c.testFile }), checks: [w.taskCheck] } as never,
+    { project: p.slug, title: w.taskTitle(c.name), status: ST.ready, work_type: "code", priority: "P2", scope: w.taskScope({ what: c.what, message: c.message, lesson, file: c.testFile }), checks: [w.taskCheck] } as never,
     ctx,
   )) as { key: string };
   return made.key;

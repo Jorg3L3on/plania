@@ -231,7 +231,7 @@ export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accep
         continue;
       }
       try {
-        const res = await threadAction(db, await resolveThread(db, p.slug), { message_id: UUID.exec(d.id)![1]!, action: "fusionar" }, "auto");
+        const res = await threadAction(db, await resolveThread(db, p.slug), { message_id: UUID.exec(d.id)![1]!, action: d.actions.includes("fusionar") ? "fusionar" : "aceptar" }, "auto");
         if ("error" in res) out.held.push({ ref: d.ref, reason: res.hint });
         else if (d.ref) out.accepted.push(d.ref);
       } catch (e) {

@@ -1,5 +1,6 @@
 // PLA-I104: Equipo › Revisiones, the pure part: what a lesson's row offers about its check, what a refusal says, and
 // (PLA-I104-5) the stream's numbers. Tested without a browser (test/i104-revisiones-ui.test.ts). No "@/" imports.
+import { FALLBACK_LOCALES } from "./locale.js";
 import { getLanguage, words, type Language } from "./i18n.js";
 import { REVISIONES_WORDS } from "./revisiones-words.js";
 
@@ -34,15 +35,15 @@ export const placesOf = (runsOn: string): string[] => (runsOn === "photo" ? ["ph
 // ---- PLA-I104-5: the page drawn (frames B1 and B2)
 
 export type StreamCheck = { id: string; name: string; state: string; runs_on: string; counts: { caught_month: number } };
-export type Gate = { id: string; name: string; kind: "active" | "off" | "photo"; caught: number };
+export type Grate = { id: string; name: string; kind: "active" | "off" | "photo"; caught: number };
 export const STREAM_MAX = 6;
 
 /** One grate per check that stands in the stream: the ones on and the ones off (a proposal is not there yet, a
  *  retired one is gone). At most STREAM_MAX are drawn; the rest stay in the list. */
-export function streamOf(checks: StreamCheck[]): { gates: Gate[]; more: number } {
+export function streamOf(checks: StreamCheck[]): { grates: Grate[]; more: number } {
   const standing = checks.filter((c) => c.state === "active" || c.state === "off");
-  const gates = standing.slice(0, STREAM_MAX).map((c) => ({ id: c.id, name: c.name, kind: c.state === "off" ? ("off" as const) : c.runs_on === "photo" ? ("photo" as const) : ("active" as const), caught: c.counts.caught_month }));
-  return { gates, more: standing.length - gates.length };
+  const grates = standing.slice(0, STREAM_MAX).map((c) => ({ id: c.id, name: c.name, kind: c.state === "off" ? ("off" as const) : c.runs_on === "photo" ? ("photo" as const) : ("active" as const), caught: c.counts.caught_month }));
+  return { grates, more: standing.length - grates.length };
 }
 
 /** What a catch is called on the card: the step in its own words, else the first line the check printed. Never a key. */
@@ -68,7 +69,7 @@ export function catchVerdict(c: { not_useful: { by: string } | null }, seatName:
 export function offHead(c: { off_reason: string | null; off_at?: string | null }, language: Language = getLanguage()): string {
   const w = words(REVISIONES_WORDS, language);
   const t = c.off_at ? new Date(c.off_at) : null;
-  const day = t && Number.isFinite(t.getTime()) ? t.toLocaleDateString(language === "en" ? "en-US" : "es-MX", { day: "numeric", month: "short" }).replace(".", "") : "";
+  const day = t && Number.isFinite(t.getTime()) ? t.toLocaleDateString(FALLBACK_LOCALES[language], { day: "numeric", month: "short" }).replace(".", "") : "";
   const line = (c.off_reason === "noisy" ? w.offSelf : w.offByYou)(day);
   return day ? line : line.replace(/\s·\s$/, "");
 }

@@ -438,8 +438,8 @@ export const Totals = ({ t }: { t: ReviewTotals }) => {
  *  The dots only move along the band, and stand still under reduced motion. */
 export const Stream = ({ checks, links }: { checks: ReviewCheckView[]; links: RevisionesLinks }) => {
   const w = words(REVISIONES_WORDS);
-  const { gates, more } = streamOf(checks);
-  if (gates.length === 0) return null;
+  const { grates, more } = streamOf(checks);
+  if (grates.length === 0) return null;
   const seats = [...new Set(checks.filter((c) => c.state === "active" || c.state === "off").map((c) => seatOf(c).toUpperCase()))].slice(0, 3).join(" · ");
   return (
     <section className="rev-stream" aria-label={w.streamLabel} data-stream>
@@ -450,12 +450,12 @@ export const Stream = ({ checks, links }: { checks: ReviewCheckView[]; links: Re
           <i />
           <i />
         </span>
-        {gates.map((g) => (
-          <Link key={g.id} className={`rev-gate ${g.kind}`} to={links.check(g.id)} aria-label={w.gateLabel(g.name, g.caught, g.kind === "off" ? w.offTag : w.state.active!.toLowerCase())} data-gate={g.id} data-kind={g.kind}>
-            <b className="rev-gate-n">{g.caught}</b>
+        {grates.map((g) => (
+          <Link key={g.id} className={`rev-grate ${g.kind}`} to={links.check(g.id)} aria-label={w.grateLabel(g.name, g.caught, g.kind === "off" ? w.offTag : w.state.active!.toLowerCase())} data-grate={g.id} data-kind={g.kind}>
+            <b className="rev-grate-n">{g.caught}</b>
             <span className={`rev-grate tall ${g.kind === "off" ? "off" : g.kind === "photo" ? "wait" : ""}`} aria-hidden="true" />
-            <span className="rev-gate-name">{g.name}</span>
-            {g.kind !== "active" && <span className="rev-gate-tag">{g.kind === "off" ? w.offTag : w.photoTag}</span>}
+            <span className="rev-grate-name">{g.name}</span>
+            {g.kind !== "active" && <span className="rev-grate-tag">{g.kind === "off" ? w.offTag : w.photoTag}</span>}
           </Link>
         ))}
       </div>

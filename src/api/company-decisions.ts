@@ -687,8 +687,14 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       if (actions.length === 0) continue;
     } else if (!["aceptar", "cambios"].includes(m.actionState.action)) continue;
     if (card) carded.add(card);
-    const pr = m.actionState ? m.links.some((l) => l.kind === "pr") || !!m.actionState.result?.merged : actions.includes("fusionar");
     const ticket = link?.kind === "ticket" ? await ticketByKey(db, projectId, link.ref) : null;
+    // PLA-I99-11: a step of an initiative on one branch.
+    const oneB = ticket?.parentId ? await oneBranchOf(db, ticket.id) : null;
+    // PLA-I99-12: its approve is «aceptar» (nothing merges), but it is still a code delivery with a pull request (the
+    // initiative's): QA, the photos and the automatic accept read it as one. Read as a plain deliverable, its photo
+    // note was lost and the automatic accept never looked at it.
+    const oneCode = !!oneB && actions.includes("aceptar") && (m.links.some((l) => l.kind === "pr") || !!ticket?.prUrl);
+    const pr = m.actionState ? m.links.some((l) => l.kind === "pr") || !!m.actionState.result?.merged : actions.includes("fusionar") || oneCode;
     const { stale, head, headBranch: _branch, ...ev } = await workEvidence(db, p ?? null, ticket, m.links.find((l) => l.kind === "pr")?.ref ?? null);
     // PLA-I46-9: a code delivery on a project with QA waits for its QA pass before it is the owner's turn.
     const qa = !m.actionState && pr ? await qaGate(db, p ?? null, ticket, head) : null;
@@ -701,7 +707,6 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
     // PLA-I99-11: a step of an initiative on one branch is never held for the step under it (there is nothing to merge in order).
-    const oneB = ticket?.parentId ? await oneBranchOf(db, ticket.id) : null;
     const under = !m.actionState && pr && ticket && !oneB ? await stackHold(db, ticket.id) : null;
     const landsWith = oneB ? ((await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, oneB.initiativeId)).limit(1))[0]?.title ?? oneB.key) : null;
     const stackLine = under ? say(DECISION_WORDS).holdStack(under.title, under.status === ST.inReview) : null;

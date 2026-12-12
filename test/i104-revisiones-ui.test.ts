@@ -156,13 +156,13 @@ test("I104-5 #3: the stream draws one grate per check that is on or off, with th
     sampleCheck({ id: "a4444444-4444-4444-8444-444444444444", name: "Una propuesta", state: "proposed" }),
     sampleCheck({ id: "a5555555-5555-4555-8555-555555555555", name: "Una retirada", state: "retired" }),
   ];
-  assert.deepEqual(revLib.streamOf(checks).gates.map((g: { kind: string; caught: number }) => [g.kind, g.caught]), [["active", 4], ["off", 6], ["photo", 3]]);
+  assert.deepEqual(revLib.streamOf(checks).grates.map((g: { kind: string; caught: number }) => [g.kind, g.caught]), [["active", 4], ["off", 6], ["photo", 3]]);
   // Many checks: six grates at most, the rest counted.
   const many = Array.from({ length: 12 }, (_x, i) => sampleCheck({ id: `b${String(i).padStart(7, "0")}-0000-4000-8000-000000000000`, name: `Revisión ${i}` }));
-  assert.deepEqual([revLib.streamOf(many).gates.length, revLib.streamOf(many).more], [6, 6]);
+  assert.deepEqual([revLib.streamOf(many).grates.length, revLib.streamOf(many).more], [6, 6]);
   const out = html(h(rev.RevisionesBody, { checks, open: null, links }));
-  assert.equal([...out.matchAll(/data-gate="/g)].length, 3);
-  assert.match(out, /data-gate="a2222222-2222-4222-8222-222222222222" data-kind="off"/);
+  assert.equal([...out.matchAll(/data-grate="/g)].length, 3);
+  assert.match(out, /data-grate="a2222222-2222-4222-8222-222222222222" data-kind="off"/);
   assert.match(out, /href="\/ceo\?p=tienda&amp;ver=revisiones:a1111111-1111-4111-8111-111111111111"/);
   assert.match(out, /aria-label="Nada en inglés: atrapó 6 este mes, apagada"/);
   assert.match(text(out), /TALLER · ARTIST/);

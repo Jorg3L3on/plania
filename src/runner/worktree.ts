@@ -152,7 +152,16 @@ export async function ensureWorktree(
   let from = `origin/${start}`;
   if (!exists && input.from && input.from !== start) {
     const got = await git(["fetch", "origin", input.from], input.repo);
-    if (got.code === 0) from = `origin/${input.from}`;
+    if (got.code === 0) {
+      from = `origin/${input.from}`;
+      // A clone that follows one branch only has no origin/<from> after the fetch (the initiative's branch, pushed by
+      // the early skeleton, was an invalid reference and the builder's run failed at «worktree add»): start from the
+      // commit the fetch just read.
+      if ((await git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${input.from}`], input.repo)).code !== 0) {
+        const read = await git(["rev-parse", "--verify", "--quiet", "FETCH_HEAD"], input.repo);
+        if (read.code === 0 && read.stdout.trim()) from = read.stdout.trim();
+      }
+    }
   }
   // PLA-I92-2: a folder that vanished while git still lists it (prunable) made `worktree add` fail at the same path,
   // and the QA lane ended with no word. That stale registration is pruned first.

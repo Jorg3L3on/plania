@@ -120,7 +120,7 @@ async function aceptar(w: World) {
 async function publicar(w: World) {
   // The sheet's own read (releasePlan) says when Publicar may ship.
   const { releasePlan } = await import("../src/mcp/release-plan.js");
-  await w.until("Publicar ready", async () => (await releasePlan(db, await m.queries.findProject(db, w.slug)))?.ship.ready === true);
+  await w.until("Publicar ready", async () => (await releasePlan(db, await m.queries.findProject(db, w.slug)))?.ship.ready === true, 40);
   const r = await w.click("publicar", `/api/projects/${w.slug}/release/ship`);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   // The host builds what was merged into main.
@@ -618,17 +618,26 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  test("default review (one per module): Plania accepts the step on its photos; the owner reviews at Publicar", async () => {
+  // PLA-I99-12 (ADR 0022): the initiative is built on one branch. Plania approves the step on its photos (nothing
+  // merges), the close passes with QA's walk, and the owner is asked once about the whole; his «Se ve bien» is what
+  // puts it in the test copy.
+  test("default review (one per module): Plania accepts the step on its photos; the owner reviews the whole once and it goes in", async () => {
     await row("pnpm", { revision: "por_modulo" }, async (w) => {
       await pedir(w);
       await asiEs(w);
       await meGusta(w);
       await construir(w);
-      await w.until("the step accepted by Plania", async () => (await w.task(w.stepKey!))?.status === "Merged", 30);
+      await w.until("the step approved by Plania", async () => !!(await w.one(`select 1 as x from events where project_id = $1 and type = 'step.accepted' and payload->>'by' <> 'screen'`, [w.pid])), 30);
+      assert.equal((await w.task(w.stepKey!))?.status, "In review", "approved, not merged: it goes in with its initiative");
+      await w.until("the review of the whole on the owner's screen", async () => !!(await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid])), 12);
+      const q = (await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid]))!;
+      const r = await w.click("responder", `/api/projects/${w.slug}/questions/${q.id}/answer`, { answer: "Se ve bien" });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      await w.until("the initiative in the test copy", async () => (await w.task(w.stepKey!))?.status === "Merged", 12);
       await publicar(w);
       await enProduccion(w);
-      await settled(w, ["pedir", "asi_es", "me_gusta", "construir", "publicar"]);
-      assert.ok(await w.one(`select 1 as x from events where project_id = $1 and type = 'pr.merged' and payload->>'by' = 'auto'`, [w.pid]), "the merge was Plania's");
+      await settled(w, ["pedir", "asi_es", "me_gusta", "construir", "responder", "publicar"]);
+      assert.ok(await w.one(`select 1 as x from events where project_id = $1 and type = 'pr.merged'`, [w.pid]), "the initiative's one pull request was merged after his review");
     });
   });
 });

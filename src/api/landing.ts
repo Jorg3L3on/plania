@@ -138,7 +138,7 @@ async function conflictBack(db: Db, p: Project, ini: Ini, url: string): Promise<
   if (!t || t.status !== ST.inReview) return null;
   const base = startBranchOf(p.settings);
   const ctx = { actor: SYSTEM_ACTOR, system: true, tool: "plania.merge_conflict" };
-  await setTask(db, { project: p.slug, key: t.key, status: "Ready", version: t.version, note: say(LANDING_WORDS).conflictNote(ini.title, base), note_kind: CONFLICT_NOTE_KIND } as never, ctx);
+  await setTask(db, { project: p.slug, key: t.key, status: ST.ready, version: t.version, note: say(LANDING_WORDS).conflictNote(ini.title, base), note_kind: CONFLICT_NOTE_KIND } as never, ctx);
   await recordEvent(db, p, ctx, LANDING_EV.conflict, { id: ini.id, key: ini.key }, { step: t.key, pr: url, base });
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);
@@ -209,7 +209,7 @@ export async function landInitiative(db: Db, p: Project, ini: Ini, steps: LandSt
     if (now?.status !== ST.inReview) continue;
     await setTask(
       db,
-      { project: p.slug, key: s.key, status: "Merged", note: `PR #${m.number} merged into ${m.base} (${sha.slice(0, 7)})` } as never,
+      { project: p.slug, key: s.key, status: ST.merged, note: `PR #${m.number} merged into ${m.base} (${sha.slice(0, 7)})` } as never,
       { actor: SYSTEM_ACTOR, system: true, requestId: `landing:${m.repo}#${m.number}:merged:${sha}:${s.key}`, tool: "plania.landing" },
     ).catch((e) => console.log(`[landing] ${s.key} stays for the poller: ${e instanceof Error ? e.message : String(e)}`));
   }
