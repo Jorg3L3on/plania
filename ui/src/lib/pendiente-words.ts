@@ -34,7 +34,17 @@ export const PENDIENTE_WORDS = defineWords({
     reelChanged: "CAMBIÓ",
     // PLA-I99-4: the initiative's close on the module review card.
     cierreFotos: (n: number) => (n === 1 ? "La iniciativa completa: 1 foto" : `La iniciativa completa: ${n} fotos`),
-    cierreQa: (n: number) => (n === 0 ? "QA revisó la iniciativa completa: nada que corregir." : n === 1 ? "QA revisó la iniciativa completa: 1 hallazgo." : `QA revisó la iniciativa completa: ${n} hallazgos.`),
+    cierreQa: (n: number, bloquean: number) =>
+      n === 0
+        ? "QA revisó la iniciativa completa: nada que corregir"
+        : `QA revisó la iniciativa completa: ${n === 1 ? "1 hallazgo" : `${n} hallazgos`}${bloquean === 0 ? "" : bloquean === 1 ? ", 1 hay que corregirlo" : `, ${bloquean} hay que corregirlos`}`,
+    cierreToca: "toca una para verla grande",
+    cierreVer: "Ver",
+    cierreOcultar: "Ocultar",
+    cierreFotoDe: (i: number, n: number) => `Foto ${i} de ${n}`,
+    cierreAnterior: "Foto anterior",
+    cierreSiguiente: "Foto siguiente",
+    cierreCerrar: "Cerrar",
     cierrePaso: (title: string) => `En «${title}»`,
     cierreGeneral: "En la iniciativa",
     cierreBloquea: "Hay que corregirlo",
@@ -121,7 +131,17 @@ export const PENDIENTE_WORDS = defineWords({
     reelNew: "NEW",
     reelChanged: "CHANGED",
     cierreFotos: (n: number) => (n === 1 ? "The whole initiative: 1 photo" : `The whole initiative: ${n} photos`),
-    cierreQa: (n: number) => (n === 0 ? "QA reviewed the whole initiative: nothing to fix." : n === 1 ? "QA reviewed the whole initiative: 1 finding." : `QA reviewed the whole initiative: ${n} findings.`),
+    cierreQa: (n: number, blocking: number) =>
+      n === 0
+        ? "QA reviewed the whole initiative: nothing to fix"
+        : `QA reviewed the whole initiative: ${n === 1 ? "1 finding" : `${n} findings`}${blocking === 0 ? "" : `, ${blocking} must be fixed`}`,
+    cierreToca: "tap one to see it large",
+    cierreVer: "Show",
+    cierreOcultar: "Hide",
+    cierreFotoDe: (i: number, n: number) => `Photo ${i} of ${n}`,
+    cierreAnterior: "Previous photo",
+    cierreSiguiente: "Next photo",
+    cierreCerrar: "Close",
     cierrePaso: (title: string) => `In «${title}»`,
     cierreGeneral: "In the initiative",
     cierreBloquea: "Must be fixed",

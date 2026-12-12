@@ -868,6 +868,17 @@
 .cor-cierre-hallazgos .cor-text { flex: 1 1 100%; overflow-wrap: anywhere; }
 .cor-cierre-hallazgos code { overflow-wrap: anywhere; }
 .cor-cierre-donde { font-weight: 600; font-size: 13.5px; }
-@media (max-width: 600px) { .cor-cierre .cor-reel { grid-template-columns: repeat(2, 1fr); } }
+/* One row of small thumbnails, whatever the count: the card stays one screen tall (PLA-I99-4 browser pass). A phone
+   photo keeps a portrait box, a desktop one a landscape box; both show the whole page top, never a cropped sliver. */
+.cor-cierre-tiras { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; min-width: 0; }
+.cor-cierre-tira { flex: 0 0 auto; height: 64px; padding: 0; border: 1px solid var(--cor-line); border-radius: 6px; background: var(--cor-bg, #000); overflow: hidden; cursor: zoom-in; }
+.cor-cierre-tira[data-forma="pantalla"] { aspect-ratio: 1440 / 800; }
+.cor-cierre-tira[data-forma="telefono"] { aspect-ratio: 390 / 844; }
+.cor-cierre-tira img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.cor-cierre-tira:hover, .cor-cierre-tira:focus-visible { border-color: var(--cor-text); }
+.cor-cierre-qa { margin: 0; }
+.cor-cierre-ver { background: none; border: 0; padding: 0; font: inherit; color: var(--cor-text); text-decoration: underline; cursor: pointer; }
+.cor-cierre .cor-cierre-hallazgos { max-height: 40svh; overflow-y: auto; }
+.cor-cierre-grande img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .cor-cierre-etiqueta { font-size: 12px; color: var(--cor-muted); }
 .cor-cierre-hallazgos li[data-bloquea="si"] .cor-cierre-etiqueta { color: var(--cor-amber); }

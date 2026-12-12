@@ -32,7 +32,16 @@ export function cierreFoto(p: CierreCard["photos"][number], language: Language =
   return p.viewport === "phone" ? `${p.label} · ${words(PENDIENTE_WORDS, language).cierreMovil}` : p.label;
 }
 
-/** The line over the findings, or null when no QA run walked the initiative. */
+/** The one line the findings fold behind («… 3 hallazgos, 1 hay que corregirlo»), or null when no QA run walked the
+ *  initiative. The findings themselves open behind «Ver»: the card stays one screen tall with the answer buttons in view. */
 export function cierreQaLinea(c: Pick<CierreCard, "findings" | "qa">, language: Language = getLanguage()): string | null {
-  return c.qa ? words(PENDIENTE_WORDS, language).cierreQa(c.findings.length) : null;
+  return c.qa ? words(PENDIENTE_WORDS, language).cierreQa(c.findings.length, c.findings.filter((f) => f.blocks).length) : null;
+}
+
+export type Tira = { src: string; texto: string; forma: "telefono" | "pantalla" };
+
+/** The photos as one row of small thumbnails: a phone photo keeps a portrait box (never cropped to a landscape sliver),
+ *  a desktop one a landscape box. Each opens large on click. */
+export function cierreTiras(c: Pick<CierreCard, "photos">, language: Language = getLanguage()): Tira[] {
+  return c.photos.map((p) => ({ src: p.image_url, texto: cierreFoto(p, language), forma: p.viewport === "phone" ? "telefono" : "pantalla" }));
 }

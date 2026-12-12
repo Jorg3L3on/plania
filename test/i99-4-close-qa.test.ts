@@ -255,13 +255,13 @@ test("check 3: the module review card carries the photo set and the findings, sa
   const h = cierre.cierreHallazgos(card, "es");
   assert.deepEqual(h[0], { donde: `En «Paso 1 de la agenda ${n}»`, texto: "El título se corta en el teléfono", lugar: "Agenda, foto del teléfono", bloquea: false, etiqueta: "Nota" });
   assert.equal(cierre.cierreFoto(card.photos[1]!, "es"), "Agenda · en el teléfono");
-  assert.equal(cierre.cierreQaLinea(card, "es"), "QA revisó la iniciativa completa: 1 hallazgo.");
+  assert.equal(cierre.cierreQaLinea(card, "es"), "QA revisó la iniciativa completa: 1 hallazgo");
   assert.equal(cierre.cierreQaLinea({ qa: false, findings: [] }, "es"), null);
   assert.deepEqual(cierre.cierreHallazgos({ findings: [{ step: null, step_title: null, what: "a", where: "", blocks: false }, { step: null, step_title: null, what: "b", where: "", blocks: true }] }, "es").map((x) => [x.texto, x.etiqueta, x.donde]), [["b", "Hay que corregirlo", "En la iniciativa"], ["a", "Nota", "En la iniciativa"]]);
   const html = renderToStaticMarkup(React.createElement(pendiente.Cierre, { c: card }));
   assert.match(html, /La iniciativa completa: 2 fotos/);
-  assert.match(html, /QA revisó la iniciativa completa: 1 hallazgo\./);
-  assert.match(html, /En «Paso 1 de la agenda \d+»/);
+  assert.match(html, /QA revisó la iniciativa completa: 1 hallazgo/);
+  assert.doesNotMatch(html, /En «Paso 1 de la agenda \d+»/, "the findings fold behind «Ver»");
   assert.equal((html.match(/<img /g) ?? []).length, 2);
   assert.doesNotMatch(html, /ZIG-|PLA-|sandbox/i, "no keys or branch words on the screen");
 });

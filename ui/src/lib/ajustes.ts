@@ -34,7 +34,7 @@ export type Ajustes = {
 export const AJUSTES_WORDS = defineWords({
   es: {
     secciones: {
-      pruebas: { titulo: "Lo que QA comprueba", texto: "Un comando por línea. QA los corre en orden en cada entrega; si uno falla, la entrega vuelve a Taller." },
+      pruebas: { titulo: "Lo que QA comprueba", texto: "Un comando por línea, en orden. Los de «En cada paso» corren con cada entrega; los de «Al cerrar la iniciativa», una sola vez cuando se entrega el último paso. Si uno falla, el trabajo vuelve a Taller." },
       // PLA-132: the address and the release step are in Despliegue now.
       vista: { titulo: "Planes", texto: "Si un plan del PO espera tu «Sí, empiecen» antes de crear sus tickets. Dónde está el código, cómo se publica y la dirección de la app están en Despliegue." },
       // PLA-I86-10: the asking levels per kind of work (ui/src/components/corriente/cuando-pregunta.tsx).
@@ -78,7 +78,7 @@ export const AJUSTES_WORDS = defineWords({
   },
   en: {
     secciones: {
-      pruebas: { titulo: "What QA checks", texto: "One command per line. QA runs them in order on every delivery; if one fails, the delivery goes back to Taller." },
+      pruebas: { titulo: "What QA checks", texto: "One command per line, in order. «On every step» ones run with each delivery; «At the initiative's close» ones run once, when the last step is delivered. If one fails, the work goes back to Taller." },
       vista: { titulo: "Plans", texto: "Whether a plan from the PO waits for your «Yes, go ahead» before it makes its tickets. Where the code is, how it is released and the app's address are in Deploy." },
       pregunta: { titulo: "When I am asked", texto: "Per kind of work, when a delivery reaches you for you to accept it." },
       contexto: { titulo: "Team context", texto: "Three notes every run reads when it starts. They are made from a template and edited here." },
