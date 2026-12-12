@@ -100,6 +100,10 @@ export type SimWorld = {
   stepLocks?: boolean;
 };
 
+// PLA-I99-8: the simulated machine's heavy slots. Fixed, so a history never depends on the memory of the machine
+// that plays it (on an 8 GB machine admission's default is one lane, and the seeds played another history).
+const SIM_HEAVY_SLOTS = 4;
+
 const LANDED = new Set<string>([ST.merged, ST.released, ST.done]);
 const clone = (w: SimWorld): SimWorld => structuredClone(w);
 const nowOf = (w: SimWorld): number => w.t * STEP_MS;
@@ -350,7 +354,7 @@ function admit(w: SimWorld): SimViolation[] {
       continue;
     }
     const agent = agentOf(run.agentId);
-    if (capHold({ projectId: run.projectId, lane: run.lane, role: agent.role }, { id: agent.id, projectId: agent.projectId, maxParallel: null }, undefined, c, SKETCH_SLOTS)) continue;
+    if (capHold({ projectId: run.projectId, lane: run.lane, role: agent.role }, { id: agent.id, projectId: agent.projectId, maxParallel: null }, undefined, c, SKETCH_SLOTS, SIM_HEAVY_SLOTS)) continue;
     // preflight's verdict: a paused project's run ends skipped (Asistente's goes on).
     const project = w.projects.find((p) => p.id === run.projectId)!;
     const hold = agentHold({ companyPaused: false, projectPaused: project.paused, role: agent.role as RunnerRole, cooldownMinutes: 0, lastEndedAt: null, hasGoal: true, now: at });

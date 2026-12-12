@@ -13,7 +13,7 @@ import type { Db } from "../db/client.js";
 import { captureStills, checks, events, projects, tasks } from "../db/schema.js";
 import { capturesDir } from "../captures/store.js";
 import { ownerLanguage } from "./owner-language.js";
-import { CLOSE_EV } from "./close-gate.js";
+import { CLOSE_EV } from "./close-ready.js";
 import { startBranchOf } from "./start-branch.js";
 import { ST } from "../state/status.js";
 

@@ -633,7 +633,10 @@ export const SCRIPTS: Record<string, Script> = {
   // Asistente answers what Plania already says; a PO's product question is the owner's, so it leaves it.
   asistente: async () => "La pregunta es del dueño.",
   // QA's review run: its report is the run's final text, a qa-report block over the PO's checks.
+  // PLA-I99-4: a step of an initiative has no review of its own; QA walks the whole once, at its close, on a run with no
+  // step, and reports in a close-report block.
   qa: async (run) => {
+    if (!run.key) return "Recorrí la iniciativa completa.\n```close-report\n" + JSON.stringify({ verdict: "pass", notes: "Todo hace lo que pide.", findings: [] }) + "\n```";
     const t = await run.call("get_task", { project: run.project, key: run.key });
     const checklist = (t.checks as Json[]).map((c) => ({ n: c.n, mark: "pass", note: "Visto en la página Clientes." }));
     return "Revisé la entrega.\n```qa-report\n" + JSON.stringify({ spec: { verdict: "pass", notes: "Hace lo que pide el paso." }, code: { verdict: "pass", notes: "Cambio pequeño y claro." }, checklist, walked: true }) + "\n```";

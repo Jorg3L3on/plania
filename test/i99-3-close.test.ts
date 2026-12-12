@@ -16,7 +16,7 @@ const { makeDb } = await import("../src/db/client.js");
 const writes = await import("../src/mcp/writes.js");
 const { setProject } = await import("../src/mcp/project.js");
 const { findProject } = await import("../src/mcp/queries.js");
-const close = { ...(await import("../src/runner/close.js")), ...(await import("../src/runner/close-gate.js")) };
+const close = { ...(await import("../src/runner/close.js")), ...(await import("../src/runner/close-ready.js")) };
 const { worktreePathFor } = await import("../src/runner/worktree.js");
 const { supported } = await import("../src/lib/system-support.js");
 
@@ -74,6 +74,8 @@ async function initiative(steps: number): Promise<{ key: string; steps: string[]
   const keys: string[] = [];
   for (let s = 1; s <= steps; s++) keys.push(((await writes.createTask(db, { project: "zigzag", title: `Paso ${s} de ${n}`, scope: "s", checks: ["c"], work_type: "code", status: "Ready", parent_key: i.key, phase: s } as never, A)) as Json).key);
   mkdirSync(worktreePathFor(ROOT, "zigzag", i.key), { recursive: true });
+  // The close of an initiative whose steps have their own branches works in the folder of the step delivered last.
+  for (const k of keys) mkdirSync(worktreePathFor(ROOT, "zigzag", k), { recursive: true });
   return { key: i.key, steps: keys };
 }
 async function deliver(key: string): Promise<void> {

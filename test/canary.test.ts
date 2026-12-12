@@ -213,6 +213,10 @@ describe("PLA-I74-2: the happy path", () => {
         const env = await w.one(`select commit from env_states where project_id = $1 and env = 'prod'`, [w.pid]);
         assert.equal(env!.commit, main);
         // Every role ran, each as the runner started it.
+        // PLA-I99-3, PLA-I99-4: the initiative was closed as one piece, on the delivered step's branch, in that step's own
+        // folder (git refuses a second copy of a checked-out branch), and QA's one walk is on the close.
+        const closed = await w.one(`select payload from events where project_id = $1 and type = 'close.passed'`, [w.pid]);
+        assert.equal(closed?.payload?.qa?.verdict, "pass", "the initiative's close passed with QA's walk on it");
         assert.deepEqual([...new Set(w.spawned.map((r) => r.role))].sort(), ["artist", "product-owner", "qa", "research", "taller"]);
       } finally {
         w.restore();

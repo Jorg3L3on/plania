@@ -36,7 +36,7 @@ import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { ST, OPEN_INITIATIVE } from "../state/status.js";
 import { defineWords, say } from "../words.js";
-import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeQaAgent, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-gate.js";
+import { allDelivered, CLOSE_EV, closeEventsSince, closeNeeded, closeQaAgent, closeWork, deliveries, ENDED, stepsOf, type Step } from "./close-ready.js";
 import { CLOSE_QA_REASON, parseCloseReport, type CloseFinding, type CloseReport } from "./close-qa.js";
 import { canStart } from "./runner.js";
 import { enqueueWake } from "./events.js";
@@ -243,7 +243,12 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   if (!branch) return machineFail(db, p, i, tries, w.noWorktree("no branch"), "worktree", null);
   await emitOn(db, p, i, CLOSE_EV.started, { branch, try: tries + 1 });
   closeLog(`${i.key} start on ${branch}${tries ? ` (try ${tries + 1})` : ""}`);
-  const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: i.key, branch, base: start }, git);
+  // The folder: the initiative's own when it builds on one branch. A step's branch is already checked out in that
+  // step's folder, and git refuses a second copy of a checked-out branch (every close failed at «worktree add»): the
+  // close works in the step's folder, as the QA lane does. Every step is delivered, so no builder is writing there.
+  const own = i.branch?.trim() === branch;
+  const folder = own ? i.key : (steps.find((s) => s.branch?.trim() === branch)?.key ?? i.key);
+  const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: folder, branch, base: start }, git);
   if (!made.ok) return machineFail(db, p, i, tries, w.noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree", null);
   const cwd = made.path;
   // The branch may have moved since the copy was made: catch up, fast-forward only (never rewrites anything).

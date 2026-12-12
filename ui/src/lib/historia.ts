@@ -28,6 +28,7 @@ export const HISTORIA_WORDS = defineWords({
     blockerOn: "Quedó esperando algo antes de seguir.",
     blockerOff: "Ya no espera nada para seguir.",
     prMerged: "Se integró el cambio.",
+    stepAccepted: "Aprobado: llega a la copia de prueba con su iniciativa.",
     prCi: "Las pruebas del cambio fallaron.",
     prReviewed: "Se revisó el cambio.",
     prDrift: "El cambio en GitHub no coincidía con el tablero; se corrigió.",
@@ -108,6 +109,7 @@ export const HISTORIA_WORDS = defineWords({
     blockerOn: "It now waits for something before going on.",
     blockerOff: "It no longer waits for anything.",
     prMerged: "The change was merged.",
+    stepAccepted: "Approved: it reaches the test copy with its initiative.",
     prCi: "The change's tests failed.",
     prReviewed: "The change was reviewed.",
     prDrift: "The change on GitHub did not match the board; it was corrected.",
@@ -219,6 +221,7 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
   "pr.opened": (w) => w.prOpened,
   "pr.closed": (w) => w.prClosed,
   "pr.merged": (w) => w.prMerged,
+  "step.accepted": (w) => w.stepAccepted, // PLA-I99-11
   "pr.merge_wins": (w) => w.prMerged,
   "pr.ci_failed": (w) => w.prCi,
   "pr.reviewed": (w) => w.prReviewed,
@@ -278,6 +281,8 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
 export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "stage.searching", // PLA-I102-5: «Buscando…» is live only
   "task.areas_touched",
+  "initiative.one_branch", // PLA-I99-10: which branch the initiative builds on
+  "step.commits", // PLA-I99-10: a step's own commits on that branch
   "claim.workspace",
   "claim.stale",
   "claim.expiring",
