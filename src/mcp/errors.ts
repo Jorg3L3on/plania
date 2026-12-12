@@ -203,6 +203,9 @@ export const ERRORS = {
   RELEASE_BACKUP_FAILED: [409, "release/ship: Plania could not copy production before a release with migrations (detail: reason no_access | no_key | failed, output, folder); nothing was merged; the owner may publish without the copy"],
   // PLA-212: open_pr, the server opening a build's PR (src/mcp/open-pr.ts).
   OPEN_PR_REFUSED: [409, "open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base)"],
+  // PLA-I105-1: the builder's look (src/captures/look.ts).
+  LOOK_REFUSED: [409, "look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file, hint)"],
+  LOOK_FAILED: [409, "look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed"],
   OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded"],
   RELEASE_MERGE_FAILED: [409, "release/ship: a gh call failed (detail: step token | list | edit | create | merge | view, output); nothing was recorded"],
   NOT_OWNER: [409, "another session holds a live lease on this task (detail: owner, lease_until)"],

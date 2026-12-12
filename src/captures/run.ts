@@ -11,7 +11,7 @@ import type { Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { launchChrome, type BrowserPage, type LaunchBrowser } from "./chrome.js";
-import { baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, type CapturePage, type CaptureSettings, type ViewportName } from "./settings.js";
+import { baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings, type ViewportName } from "./settings.js";
 import { prune, recordStill } from "./store.js";
 import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";
@@ -149,9 +149,13 @@ export type CaptureInput = {
   // PLA-I52-3: El Probador. The delivery's own views (its muestra) instead of the project's pages, which side of
   // the pair this run is, and whether a path that is not there yet (404) is a new screen rather than an error.
   views?: ViewPage[];
-  side?: "antes" | "despues";
+  // PLA-I105-1: mira is a builder's own look at its worktree while it builds (src/captures/look.ts).
+  side?: "antes" | "despues" | "mira";
   allow_missing?: boolean;
-  viewports?: ViewportName[];
+  // Names from viewportsOf(settings): the built-in two by default; a look also asks for the project's own.
+  viewports?: string[];
+  // PLA-I105-1: the checkout had uncommitted changes when the photo was taken (a look), so it is not the commit's photo.
+  dirty?: boolean;
   actor: Actor;
   // PLA-75: extra variables for commands run in the checkout (the delivery copy's own database URL).
   env?: Record<string, string>;
@@ -191,7 +195,7 @@ class WrongPage extends Error {
   }
 }
 
-export type CaptureOutcome = { page: string; viewport: ViewportName; status: "ok" | "error"; id: string; error?: string; missing?: boolean; wrong?: boolean; not_found?: boolean; script?: boolean };
+export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; missing?: boolean; wrong?: boolean; not_found?: boolean; script?: boolean };
 export type CaptureSummary = {
   run_id: string;
   project: string;
@@ -496,15 +500,16 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   }
   let pages: ViewPage[] = input.views?.length ? input.views : input.pages?.length ? settings.pages.filter((x) => input.pages!.includes(x.key)) : settings.pages;
   if (!pages.length) throw new ToolError("INVALID_FILTER", { field: "pages", allowed: settings.pages.map((x) => x.key) });
-  const viewports = input.viewports?.length ? input.viewports : VIEWPORT_NAMES;
+  const sizes = viewportsOf(settings);
+  const viewports: string[] = input.viewports?.length ? input.viewports.filter((v) => v in sizes) : VIEWPORT_NAMES;
   const base = (input.base_url ?? baseUrl(settings)).replace(/\/$/, "");
   const commit = input.commit ?? (await gitLine(exec, input.checkout, "rev-parse HEAD"));
   const branch = input.branch ?? (await gitLine(exec, input.checkout, "branch --show-current"));
   const runId = randomUUID();
   const stills: CaptureOutcome[] = [];
 
-  const save = async (pg: CapturePage, vp: ViewportName, r: { png: Buffer; url: string } | { error: string; missing?: boolean; url?: string; notFound?: boolean; script?: boolean }) => {
-    const v = VIEWPORTS[vp];
+  const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string } | { error: string; missing?: boolean; url?: string; notFound?: boolean; script?: boolean }) => {
+    const v = sizes[vp]!;
     const common = {
       projectId: p.id,
       taskId,
@@ -518,6 +523,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
       branch,
       actor: input.actor,
       side: input.side ?? null,
+      dirty: Boolean(input.dirty),
     };
     const row =
       "png" in r
@@ -590,7 +596,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     // photo on every pass.
     const shootAll = async (list: typeof pages, sessionError: string | null) => {
       for (const vp of viewports) {
-        await browser.page.setViewport(VIEWPORTS[vp]);
+        await browser.page.setViewport(sizes[vp]!);
         for (const pg of list) {
           if (pg.session && sessionError) {
             await save(pg, vp, { error: sessionError });
