@@ -200,7 +200,8 @@ test("PLA-I96-3 check 4: closed, the card is one line; the runs and the price ar
   assert.match(out, /Lo que gastó/);
   assert.match(out, /Gastó 734 k de tokens en 2 corridas · 22 min/);
   assert.match(out, /aria-expanded="false"/);
-  assert.match(out, /Ver las corridas/);
+  // PLA-I106-2: the control names what it opens.
+  assert.match(out, /Ver el detalle/);
   assert.doesNotMatch(out, /precio de lista|Leyó al empezar/);
   // No coloured stripe on a card's edge.
   const css = readFileSync(new URL("../ui/src/gasto.css", import.meta.url), "utf8");

@@ -6,7 +6,7 @@
 // same calls as the delivery card (entrega.tsx: acts.decisions.decide, Ajuste, api.preguntar, the live copy).
 // Docs: every doc of the initiative, who wrote it, its version and its time, opening the full-page reader.
 // PasoEnSuIniciativa: the old step address (ver=paso) of a step that belongs to an initiative lands on this page.
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "react-router";
 import { api, type EntregaRead, type OrgProject, type VivoRead } from "@/lib/api";
@@ -16,6 +16,8 @@ import { words } from "@/lib/i18n";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { docsOf, fotoAt, fotosOf, miraOf, pasoOf, pasoParent, shownOf, sinFotosOf, turnoOf, type Lado, type PasoView } from "@/lib/ficha-paso";
+import { stepsOf } from "@/lib/ficha-texto";
+import { Enlazado } from "./ficha-texto";
 import { pasoKey } from "@/lib/ficha-riel";
 import type { TaskDetail } from "@/lib/types";
 import { Ajuste } from "./ajuste";
@@ -34,10 +36,14 @@ const say = () => words(FICHA_PASO_WORDS);
 
 // ---- the step page
 
-// PLA-I101-5: a card that scrolls on a phone (Listo cuando, Para probarlo) is reachable by keyboard.
-const Card = ({ title, children, className = "", scrolls = false }: { title: ReactNode; children: ReactNode; className?: string; scrolls?: boolean }) => (
-  <section className={`fs-card ${className}`} {...(scrolls && typeof title === "string" ? { tabIndex: 0, "aria-label": title } : {})}>
-    <h4 className="fi-mono fi-num fs-h">{title}</h4>
+// PLA-I106-2: no card scrolls any more (the page does), so none is a tab stop of its own. note: what sits beside the
+// caption in plain type («1 de 3 comprobados»).
+const Card = ({ title, note, children, className = "" }: { title: ReactNode; note?: ReactNode; children: ReactNode; className?: string }) => (
+  <section className={`fs-card ${className}`}>
+    <h4 className="fi-mono fi-num fs-h">
+      {title}
+      {note && <span className="fs-count">{note}</span>}
+    </h4>
     {children}
   </section>
 );
@@ -45,7 +51,7 @@ const Card = ({ title, children, className = "", scrolls = false }: { title: Rea
 const Tiempo = ({ v }: { v: PasoView }) => {
   const w = say();
   return (
-    <Card className="fs-time" title={`${w.tiempo}${v.time ? ` · ${v.time}` : ""}`}>
+    <Card className="fs-time" title={w.tiempo} note={v.time}>
       {v.bars.length ? (
         <>
           <div className="fs-bar" role="img" aria-label={v.bars.map((b) => `${b.label} ${b.text}`).join(", ")}>
@@ -126,6 +132,30 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
     );
   return (
     <>
+      <div className="fs-acts" data-paso-turno={dl ? "entrega" : "sin-entrega"}>
+        {accept && dl ? (
+          <button type="button" className={dl.hold ? "fs-b" : "fs-b amber"} disabled={busy || !!dl.hold} title={dl.hold ?? acceptWords(dl).aria} aria-label={acceptWords(dl).aria} onClick={() => acts.decisions.decide(dl, { action: accept }, "aceptar")} data-control="paso-aceptar" data-action={accept}>
+            <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+              <path d="M2.5 7.5 5.5 10.5 11.5 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            {busy && acts.decisions.busy?.key === "aceptar" ? w.aceptando : w.aceptar}
+          </button>
+        ) : (
+          // PLA-296: a question waits instead (its card is above): no «su entrega ya no está abierta».
+          !dl && !asked && <span className="fs-muted">{w.sinEntrega}</span>
+        )}
+        {dl?.actions.includes("cambios") && (
+          <button type="button" className={scriptHold ? "fs-b amber" : "fs-b"} aria-expanded={open === "cambios"} disabled={busy} onClick={() => setOpen(open === "cambios" ? null : "cambios")} data-control="paso-cambios">
+            {w.cambios}
+          </button>
+        )}
+        <button type="button" className="fs-b" aria-expanded={open === "preguntar"} onClick={() => (setSent(null), setOpen(open === "preguntar" ? null : "preguntar"))} data-control="paso-preguntar">
+          {w.preguntar}
+        </button>
+        <span className="fs-gap" />
+        {copia}
+      </div>
+      {/* PLA-I106-2: a form opens under the button that opened it. */}
       {open === "cambios" && dl && (
         // A dialog, as Resumen's: Esc inside it closes the form, never the whole ficha.
         <div
@@ -154,29 +184,6 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
           </button>
         </form>
       )}
-      <div className="fs-acts" data-paso-turno={dl ? "entrega" : "sin-entrega"}>
-        {accept && dl ? (
-          <button type="button" className={dl.hold ? "fs-b" : "fs-b amber"} disabled={busy || !!dl.hold} title={dl.hold ?? acceptWords(dl).aria} aria-label={acceptWords(dl).aria} onClick={() => acts.decisions.decide(dl, { action: accept }, "aceptar")} data-control="paso-aceptar" data-action={accept}>
-            <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
-              <path d="M2.5 7.5 5.5 10.5 11.5 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            {busy && acts.decisions.busy?.key === "aceptar" ? w.aceptando : w.aceptar}
-          </button>
-        ) : (
-          // PLA-296: a question waits instead (its card is above): no «su entrega ya no está abierta».
-          !dl && !asked && <span className="fs-muted">{w.sinEntrega}</span>
-        )}
-        {dl?.actions.includes("cambios") && (
-          <button type="button" className={scriptHold ? "fs-b amber" : "fs-b"} aria-expanded={open === "cambios"} disabled={busy} onClick={() => setOpen(open === "cambios" ? null : "cambios")} data-control="paso-cambios">
-            {w.cambios}
-          </button>
-        )}
-        <button type="button" className="fs-b" aria-expanded={open === "preguntar"} onClick={() => (setSent(null), setOpen(open === "preguntar" ? null : "preguntar"))} data-control="paso-preguntar">
-          {w.preguntar}
-        </button>
-        <span className="fs-gap" />
-        {copia}
-      </div>
       {(error || sent) && (
         <p className={`fs-note ${error || sent === "bad" ? "bad" : "ok"}`} role={error || sent === "bad" ? "alert" : "status"}>
           {error || (sent === "ok" ? w.preguntado : w.noPregunta)}
@@ -233,7 +240,9 @@ const Copia = ({ p, k, entrega, path, refetch }: { p: OrgProject; k: string; ent
   );
 };
 
-const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; foto: number | undefined; acts: FichaPageProps["acts"]; decisions: FichaPageProps["decisions"] }) => {
+// strip (PLA-I106-2): the step has no photos to show, so this is one line across the page («Sin fotos», why, and the
+// step's actions on the same row), not a box beside the text.
+const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v: PasoView; foto: number | undefined; acts: FichaPageProps["acts"]; decisions: FichaPageProps["decisions"]; strip: boolean }) => {
   const w = say();
   // A step not started has nothing to photograph: no read.
   const asks = v.icon !== "todo";
@@ -254,7 +263,7 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
   const big = mira.find((m) => m.id === grande) ?? null;
   const copia = <Copia p={p} k={v.key} entrega={r?.entrega ?? null} path={f?.path ?? null} refetch={() => void read.refetch()} />;
   return (
-    <section className="fs-card fs-fotos" aria-label={w.fotosTitle} data-fotos={fotos.length}>
+    <section className={`fs-card fs-fotos${strip ? " strip" : ""}`} aria-label={w.fotosTitle} data-fotos={fotos.length}>
       <div className="fs-fh">
         <h4 className="fs-ft">{none ? (reading ? w.fotosTitle : mira.length ? w.mira.title : w.sinFotos) : w.fotos(fotos.length)}</h4>
         {!none && (
@@ -317,8 +326,14 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
           ) : (
             why && (
               <>
-                <p className="fs-why">{why.why}</p>
-                {why.how && <p className="fs-how">{why.how}</p>}
+                <p className="fs-why">
+                  <Enlazado text={why.why} />
+                </p>
+                {why.how && (
+                  <p className="fs-how">
+                    <Enlazado text={why.how} />
+                  </p>
+                )}
                 {why.retake && v.icon === "you" && <Retake slug={p.slug} k={v.key} refetch={() => void read.refetch()} />}
               </>
             )
@@ -329,7 +344,7 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
           <ol className="fs-list" aria-label={w.fotosList}>
             {fotos.map((x, j) => (
               <li key={x.key} className="fs-lii">
-                <button type="button" className={`fs-li${j === i ? " on" : ""}`} aria-current={j === i ? "true" : undefined} onClick={() => setPicked(j)} title={x.path} data-control={`paso-foto-${x.n}`}>
+                <button type="button" className={`fs-li${j === i ? " on" : ""}`} aria-current={j === i ? "true" : undefined} onClick={() => setPicked(j)} data-control={`paso-foto-${x.n}`}>
                   <b className="fs-n">{x.n}</b>
                   <span className="fs-lt">{x.label}</span>
                 </button>
@@ -341,9 +356,7 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
               <i className="fs-dot" aria-hidden />
               <i className="fs-dot" aria-hidden />
               <i className="fs-dot" aria-hidden />
-              <span className="fs-url" title={f?.path}>
-                {f?.path}
-              </span>
+              <span className="fs-url">{f?.path}</span>
             </div>
             <div className="fs-img">{shown.src ? <img className="fs-pic" onError={hideBroken} key={shown.src} src={shown.src} alt={f ? w.photoAlt(f.label, lado === "antes" ? w.antes : w.despues) : ""} /> : <p className="fs-empty">{shown.empty}</p>}</div>
           </figure>
@@ -366,14 +379,30 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
 const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   const { p, d, riel, head, acts, decisions, hint, compact } = props;
   const w = say();
-  // The ticket's checks, the read the old step ficha uses; only needed when the plan does not say «Listo cuando».
-  const needsTask = !d.plan?.steps?.length;
-  const tq = useQuery({ queryKey: ["task", p.slug, k], queryFn: () => api.task(p.slug, k), enabled: needsTask, refetchInterval: 15_000 });
+  // The ticket's checks, the read the old step ficha uses. PLA-I106-2: always read: the step's own checks, each with
+  // its state, are what «Listo cuando» shows; the plan's paragraph stands in while they load or when there are none.
+  const known = riel.steps.some((x) => x.key === k);
+  const tq = useQuery({ queryKey: ["task", p.slug, k], queryFn: () => api.task(p.slug, k), enabled: known, refetchInterval: 15_000 });
   const t = tq.data as TaskDetail | undefined;
   // PLA-I101-5: the sample's ways to try it, when the plan gives none (the same read the photos use).
-  const pr = useProbadorRead(p.slug, k);
+  const pr = useProbadorRead(p.slug, known ? k : null);
   const v = pasoOf(d, riel, k, t ? t.checks : null, props.fmt, pr.data?.muestra?.pasos ?? null);
-  if (!v) return null;
+  // PLA-I106-2: the photos stay in view right under the page's head, whatever its height (a title of two lines).
+  const box = useRef<HTMLDivElement | null>(null);
+  const [top, setTop] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const head = box.current?.parentElement?.querySelector<HTMLElement>(":scope > .fi-ph");
+    if (!head) return;
+    const measure = () => setTop(Math.ceil(head.getBoundingClientRect().height) + 4);
+    measure();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    ro?.observe(head);
+    return () => ro?.disconnect();
+  }, [k]);
+  if (!v) return <Gone props={props} />;
+  const probar = stepsOf(v.probar);
+  // The same read Fotos makes: a step not started has nothing to photograph, and neither has one whose read is empty.
+  const strip = v.icon === "todo" || (!fotosOf(pr.data).length && !miraOf(pr.data).length);
   // PLA-301: the initiative was never started: no agent takes this step until the owner does, and he starts it here.
   const onBoard = (p.tablero?.initiatives ?? []).flatMap((i) => i.tickets).find((x) => x.key === v.key);
   const sinArranque = onBoard ? planWaits(onBoard) : null;
@@ -392,20 +421,24 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
         </div>
       )}
       {/* PLA-296: a question on this step is answered here; its delivery keeps the Turno row below. */}
-      <Aqui p={p} k={v.key} decisions={decisions} acts={acts} asksOnly />
-      <div className={`fs${compact ? " compact" : ""}`} data-paso={v.key} data-turno={v.waits ? "you" : undefined}>
+      <Aqui p={p} k={v.key} decisions={decisions} acts={acts} asksOnly frame />
+      <div className={`fs${compact ? " compact" : ""}${strip ? " nofotos" : ""}`} ref={box} style={top !== null ? ({ "--fs-top": `${top}px` } as CSSProperties) : undefined} data-paso={v.key} data-turno={v.waits ? "you" : undefined}>
         <div className="fs-left">
-          <Card className="fs-listo" scrolls title={w.listo}>
+          <Card className="fs-listo" title={w.listo} note={v.count ? w.comprobados(v.count.done, v.count.total) : null}>
             {v.listo.length === 0 ? (
-              <p className="fs-muted">{needsTask && tq.isPending ? w.readingTask : w.noListo}</p>
+              <p className="fs-muted">{tq.isPending ? w.readingTask : w.noListo}</p>
             ) : v.listo.length === 1 && v.listo[0]!.done === null ? (
-              <p className="fs-text">{v.listo[0]!.text}</p>
+              <p className="fs-text">
+                <Enlazado text={v.listo[0]!.text} />
+              </p>
             ) : (
               <ul className="fs-checks">
                 {v.listo.map((c, j) => (
                   <li key={j} className={`fs-check${c.done ? " done" : ""}${c.waived !== undefined ? " waived" : ""}`} data-waived={c.waived !== undefined ? "" : undefined}>
                     <i className="fs-tick" aria-hidden />
-                    {c.text}
+                    <span className="fs-check-t">
+                      <Enlazado text={c.text} />
+                    </span>
                     {/* PLA-I101-5: let go without proof; never the green of a done check. */}
                     {c.waived !== undefined && <span className="fs-waived">{c.waived ? w.waivedWhy(c.waived) : w.waived}</span>}
                     {c.waiting && <span className="fs-waived" data-waiting-photos>{w.waitingPhotos}</span>}
@@ -414,15 +447,48 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
               </ul>
             )}
           </Card>
-          <Card className="fs-probar" scrolls title={w.probar}>
-            <p className={v.probar ? "fs-text fs-pre" : "fs-muted"}>{v.probar ?? w.noProbar}</p>
+          <Card className="fs-probar" title={w.probar}>
+            {/* PLA-I106-2: several sentences, lines or a written numbering read as numbered steps. */}
+            {probar.length > 1 ? (
+              <ol className="fs-steps" data-pasos={probar.length}>
+                {probar.map((x, j) => (
+                  <li key={j} className="fs-step">
+                    <span className="fs-step-t">
+                      <Enlazado text={x} />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className={probar.length ? "fs-text" : "fs-muted"}>{probar.length ? <Enlazado text={probar[0]!} /> : w.noProbar}</p>
+            )}
           </Card>
-          <Tiempo v={v} />
-          {/* PLA-I96-3: what the step spent, the runs behind a click. */}
-          <GastoCard slug={p.slug} k={v.key} />
+          {/* PLA-I106-2: time and spend side by side; they stack when the column is narrow. */}
+          <div className="fs-duo">
+            <Tiempo v={v} />
+            {/* PLA-I96-3: what the step spent, the runs behind a click. */}
+            <GastoCard slug={p.slug} k={v.key} />
+          </div>
         </div>
-        <Fotos key={v.key} p={p} v={v} foto={hint.foto} acts={acts} decisions={decisions} />
+        <Fotos key={v.key} p={p} v={v} foto={hint.foto} acts={acts} decisions={decisions} strip={strip} />
       </div>
+    </>
+  );
+};
+
+/** PLA-I106-2: the open page is a step this initiative no longer has (taken out of the plan, moved, an old link):
+ *  one card that says so, with the way back. */
+const Gone = ({ props }: { props: FichaPageProps }) => {
+  const w = say();
+  return (
+    <>
+      {props.head(w.yaNoEsta, { eye: w.yaNoEstaEye })}
+      <section className="fs-card fs-gone" role="status" data-paso-ausente>
+        <p className="fs-text">{w.yaNoEstaWhy}</p>
+        <button type="button" className="fs-b" onClick={() => props.go("resumen")} data-control="paso-volver-resumen">
+          {w.volverResumen}
+        </button>
+      </section>
     </>
   );
 };

@@ -1,7 +1,9 @@
 // PLA-I94-5 (PLA-IDEA44, canvas pass 2): the initiative ficha's Historial. A switch «Lo que importa | Todo, con máquinas»
 // (Resumen's «Lo último» opens it on «Todo» with props.hint.machines), then one row per thing that happened: its time,
-// who (avatar and name), what, and a chip with its stop or step that opens that page. The list scrolls in its own box;
-// the page does not. Rows: lib/ficha-historial.ts historialOf (the idea's trail and the initiative's activity).
+// who (avatar and name), what, and a chip with its stop or step that opens that page. Rows: lib/ficha-historial.ts
+// historialOf (the idea's trail and the initiative's activity).
+// PLA-I106-3: a row's text wraps and is read whole, the list is as tall as its rows (the page scrolls) and the stage
+// docs go by their Spanish names.
 import { useState } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
@@ -42,16 +44,16 @@ export const HistorialPage = ({ d, riel, head, go, hint, fmt }: FichaPageProps) 
                   {x.person.ini}
                 </b>
                 <span className="fh-who">{x.person.name}</span>
-                <span className="fh-what" title={x.text}>
-                  {x.text}
-                </span>
+                <span className="fh-what">{x.text}</span>
                 {x.chip &&
                   (x.chip.page ? (
                     <button type="button" className="fh-chip" onClick={() => go(x.chip!.page!)} aria-label={w.goStop(x.chip.label)} data-control={`historial-ir-${x.chip.page}`}>
-                      {x.chip.label}
+                      <span className="fh-chip-in">{x.chip.label}</span>
                     </button>
                   ) : (
-                    <span className="fh-chip off">{x.chip.label}</span>
+                    <span className="fh-chip off">
+                      <span className="fh-chip-in">{x.chip.label}</span>
+                    </span>
                   ))}
               </li>
             ))}

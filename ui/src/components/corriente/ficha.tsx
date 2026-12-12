@@ -22,13 +22,16 @@ import { Decisiones, forwardOf } from "./decisiones";
 import { Images } from "./images";
 import { useRevision } from "./revision";
 import { buildWarning } from "@/lib/revision";
-import { Btn, Key, Label, Opt, ReadError, State, type StateTone } from "./parts";
+import { Btn, Key, Label, Opt, State, type StateTone } from "./parts";
+import { PARTS } from "@/lib/corriente-parts-words";
 import { STOP_IDS, rioOf, type Chan, type RioModel } from "./rio-geo";
 import { busyOf, run, useCerrar } from "./tablero";
 import { DeployBar, DeployLog } from "./deploy-card";
 import { firstStop, whoName } from "./idea";
 import { LOCALE } from "@/lib/locale";
 import { FICHA_WORDS } from "@/lib/ficha-words";
+import { poExtras, sharesPage } from "@/lib/ficha-idea";
+import { listaView } from "@/lib/ficha-paradas";
 import { ideaName } from "@/lib/nombre";
 import { stopBar } from "@/lib/ficha";
 import { CONSTRUIR_WORDS, buildFacts } from "@/lib/construir";
@@ -105,8 +108,9 @@ const focusOnOpen = (el: HTMLElement | null) => {
 };
 // PLA-90: the Diseño preview box (CSS .cor-ficha-frame-big); the frame is fitted inside it whole, so a pin's
 // percentages are of the frame itself, not of the letterbox around it.
-const PREVIEW_W = 220;
-const PREVIEW_H = 124;
+// PLA-I106-4: 360×203 in the frame (it was 220×124: the page scrolls now, so the frame he pins notes on can be read).
+const PREVIEW_W = 360;
+const PREVIEW_H = 203;
 export const fitIn = (w: number | null, h: number | null, boxW: number, boxH: number): { width: number; height: number } => {
   const fw = w && w > 0 ? w : 16;
   const fh = h && h > 0 ? h : 10;
@@ -127,9 +131,6 @@ export type FichaLinks = { doc: (id: string) => string; paso: (key: string) => s
 
 // ---- the stops
 
-/** About what the bar's two lines hold beside the answer buttons. */
-export const QUESTION_FITS = 110;
-
 const Eyebrow = ({ children, doc, links }: { children: ReactNode; doc?: { id: string; title: string } | null; links: FichaLinks }) => (
   <div className="cor-ficha-eb">
     <Label tone="violet">{children}</Label>
@@ -140,15 +141,16 @@ const Eyebrow = ({ children, doc, links }: { children: ReactNode; doc?: { id: st
     )}
   </div>
 );
+/** PLA-I106-4: a stop with nothing to show yet says so in one line, in the frame's card (it was a label, a title and a
+ *  sentence in an empty panel). */
 const Empty = ({ title, line, children }: { title: string; line: string; children?: ReactNode }) => (
-  <div className="cor-ficha-empty" data-stop-empty>
-    <Label>{say().notYet}</Label>
-    <b>{title}</b>
-    <span className="cor-text">{line}</span>
+  <p className="fp-card fi-linea" data-stop-empty>
+    <span>
+      <b>{title}.</b> {line}
+    </span>
     {children}
-  </div>
+  </p>
 );
-const eb = (s: IdeaStop, now: number, timeZone?: string, extra?: string) => [selName(s.stop), s.by ? say().delivered(whoName(s.by)) : null, s.at ? dayHm(s.at, now, timeZone) : null, extra].filter(Boolean).join(" · ");
 
 const PlanSteps = ({ titles, chans, links, keys, mando }: { titles: string[]; chans?: Chan[]; links?: FichaLinks; keys?: string[]; mando?: (key: string, title: string) => ReactNode }) => {
   // Three per column up to four columns; more steps add rows (the panel scrolls inside).
@@ -348,22 +350,53 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
   }
   const s = d.stops.find((x) => x.stop === ui.sel)!;
   if (d.kind === "initiative" && !d.stops.some((x) => x.delivered)) return <Empty title={w.notFromIdea} line={w.notFromIdeaLine} />;
-  if (s.stop === "buzon")
-    return (
-      <>
-        <Eyebrow links={links}>{d.pedido ? w.buzonMine(s.at ? dayHm(s.at, now, timeZone) : null) : w.buzonIdea(whoName(d.who))}</Eyebrow>
-        <p className="cor-ficha-quote">{w.quoted(d.text)}</p>
-        {d.pictures.length > 0 && <p className="cor-cap">{w.pictures(d.pictures.length)}</p>}
-      </>
-    );
+  // PLA-I106-4: an idea's stop draws the page the initiative draws (ficha-paradas-idea.tsx; lib/ficha-idea.ts says
+  // when). What comes back from here goes under that page: only what the page does not have. The parts he can act on
+  // (a decision to change, notes pinned on a frame, «Traer los marcos», «Despertar») and what the PO or Research wrote
+  // that the page leaves out. A stop with no delivery is one line.
+  if (s.stop === "buzon") return null;
   if (s.stop === "lista") {
     if (d.stop !== "lista" && !b) return <Empty title={w.notStarted(selName("lista"))} line={w.waits.lista!} />;
+    // PLA-82 (F-16): after «Constrúyelo» the steps no longer wait for his yes: the page says what he said yes to.
+    if (b || d.state === "valvula") return null;
+    const v = listaView(d, { construyelo: null, caminoTime: null });
     return (
       <>
-        <Eyebrow links={links}>{b ? w.listaBuilt(b.key) : d.state === "valvula" ? w.listaOrdered : w.listaWhat}</Eyebrow>
-        {/* PLA-82 (F-16): after «Constrúyelo» the steps no longer wait for his yes; they are on their way to the board. */}
-        <p className="cor-ficha-quote">{b ? w.listaBuiltQuote(b.key) : d.state === "valvula" ? w.listaOrderedQuote(d.plan_steps.length) : d.plan_steps.length ? w.listaStepsQuote(d.plan_steps.length) : w.listaPlanQuote}</p>
-        {d.plan_steps.length > 0 && <PlanSteps titles={d.plan_steps} />}
+        <section className="fp-card" data-lista="espera">
+          <h4 className="fi-mono fp-cap">{w.listaWhat}</h4>
+          <p className="fp-txt">{d.plan_steps.length ? w.listaStepsQuote(d.plan_steps.length) : w.listaPlanQuote}</p>
+        </section>
+        {(v.steps.rows.length > 0 || v.decisions.rows.length > 0) && (
+          <div className="fp-stats">
+            {v.steps.rows.length > 0 && (
+              <section className="fp-card fp-stat" data-lista="pasos" data-pasos={v.steps.rows.length}>
+                <h4 className="fi-mono fp-cap">{v.steps.cap}</h4>
+                <ol className="fp-list num">
+                  {v.steps.rows.map((x, n) => (
+                    <li key={n} className="fp-list-i">
+                      <span>{x}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+            {v.decisions.rows.length > 0 && (
+              <section className="fp-card fp-stat" data-lista="decisiones">
+                <h4 className="fi-mono fp-cap">{v.decisions.cap}</h4>
+                <ul className="fp-list">
+                  {v.decisions.rows.map((x) => (
+                    <li key={x.question} className="fp-list-i">
+                      <span>
+                        <span className="fp-list-q">{x.question}</span>
+                        {x.answer}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        )}
       </>
     );
   }
@@ -381,45 +414,39 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
       </Empty>
     );
   if (s.stop === "entendido") {
-    // PLA-82 (F-10): only what the PO wrote. «Pendiente» on four fields this stop never fills read as missing work.
-    // PLA-112 (F-5): from the PO's own doc, so Research's recommendation does not show as the PO's «Solución».
-    const po = d.ficha_po ?? d.ficha;
-    const cells = (
-      [
-        [w.cells.problema, po.problema],
-        [w.cells.solucion, po.solucion],
-        [w.cells.fuera, po.fuera],
-        [w.cells.tamano, po.tamano],
-        [w.cells.riesgos, po.riesgos],
-      ] as [string, string | null][]
-    ).filter(([, v]) => !!v?.trim());
+    // PLA-82 (F-10): only what the PO wrote. PLA-112 (F-5): from the PO's own doc, so Research's recommendation does
+    // not show as the PO's «Solución». The page above already says the problem, for whom and why now.
+    const po = poExtras(d);
+    const editable = isOpen(d) && (d.decisions?.length ?? 0) > 0;
+    if (!po.understood && !po.cells.length && !editable) return null;
     return (
       <>
-        <Eyebrow links={links} doc={s.doc}>
-          {eb(s, now, timeZone)}
-        </Eyebrow>
-        <div className="cor-ficha-split" style={cells.length ? undefined : { gridTemplateColumns: "minmax(0, 1fr)" }}>
-          <p className="cor-ficha-quote">{(d.understood_text ?? d.understood) ? (d.understood_text ?? d.understood)!.replace(/^\s*entend[ií]\s*[:：-]\s*/i, "") : w.poWroteCard}</p>
-          {cells.length > 0 && (
-            <dl className="cor-ficha-cells">
-              {cells.map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>
-                    <Md>{v!}</Md>
-                  </dd>
+        {(po.understood || po.cells.length > 0) && (
+          <section className="fp-card fi-po" data-po-ficha>
+            {po.understood && (
+              <div className="fi-po-c" data-po-celda="entendio">
+                <h4 className="fi-mono fp-cap">{w.understoodCap}</h4>
+                <p className="fp-txt">{po.understood}</p>
+              </div>
+            )}
+            {po.cells.map((c) => (
+              <div key={c.key} className="fi-po-c" data-po-celda={c.key}>
+                <h4 className="fi-mono fp-cap">{w.cells[c.key]}</h4>
+                <div className="fp-txt">
+                  <Md>{c.text}</Md>
                 </div>
-              ))}
-            </dl>
-          )}
-        </div>
-        {/* AUDIT-8: the PO's open decisions, each with its recommended option in force until he marks another. */}
-        {(d.decisions?.length ?? 0) > 0 && (
+              </div>
+            ))}
+          </section>
+        )}
+        {/* AUDIT-8: the PO's open decisions, each with its recommended option in force until he marks another. Read
+            only (closed, or already an initiative) they are the page's own cards. */}
+        {editable && (
           <Decisiones
             decisions={d.decisions!}
             dec={ui.dec}
             why={ui.why}
-            open={isOpen(d)}
+            open
             busy={acts.busy === `pedido-${d.key}:decision`}
             forward={forwardOf(d.stage)}
             onMark={(n, option) => set({ dec: { ...ui.dec, [n]: option } })}
@@ -430,95 +457,33 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
       </>
     );
   }
-  if (s.stop === "investigacion") {
-    const rec = recommended(d);
-    return (
-      <>
-        <Eyebrow links={links} doc={s.doc}>
-          {eb(s, now, timeZone)}
-        </Eyebrow>
-        {d.research.options.length > 0 ? (
-          <div className="cor-ficha-opts" style={{ gridTemplateColumns: `repeat(${Math.min(4, d.research.options.length)}, minmax(0, 1fr))` }}>
-            {d.research.options.map((o) => (
-              <div key={o.n} className={`cor-ficha-oc ${o.n === rec ? "rec" : ""}`} data-option={o.n}>
-                <State tone={o.n === rec ? "live" : undefined}>{o.n === rec ? w.recommendsOption(o.n) : w.option(o.n)}</State>
-                <b>{o.title}</b>
-                <span>{o.text}</span>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {d.research.recommendation && (
-          <div className="cor-ficha-rec">
-            <Label>{w.recommends}</Label>
-            <Md>{d.research.recommendation}</Md>
-          </div>
-        )}
-        {d.research.unknown.length > 0 && (
-          <div className="cor-ficha-rec">
-            <Label>{w.unknown}</Label>
-            <ul className="cor-md">
-              {d.research.unknown.map((u) => (
-                <li key={u}>{u}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </>
-    );
-  }
-  if (s.stop === "plan")
-    return (
-      <>
-        <Eyebrow links={links} doc={s.doc}>
-          {eb(s, now, timeZone, d.plan_steps.length ? `${w.stepsCount(d.plan_steps.length)}${d.ficha.tamano ? ` · ${d.ficha.tamano.replace(/[*_\x60#.]/g, "").toLowerCase()}` : ""}` : undefined)}
-        </Eyebrow>
-        {d.plan?.steps.length ? (
-          // AUDIT-8: a plan delivered as data says what done means and what to try for each step.
-          <ol className="cor-plan-steps" data-plan="pasos">
-            {d.plan.steps.map((x, i) => (
-              <li key={i}>
-                {x.title}
-                <span>{w.doneWhen(x.done_when)}</span>
-                <span>{w.tryIt(x.try_it)}</span>
-              </li>
-            ))}
-          </ol>
-        ) : d.plan_steps.length ? (
-          <PlanSteps titles={d.plan_steps} />
-        ) : (
-          <p className="cor-text">{w.planNoList}</p>
-        )}
-      </>
-    );
-  // Diseño: the frames in a row, the chosen one large with the notes pinned on it.
+  if (s.stop === "investigacion")
+    // The options, what Research learned and what is unknown are the page's; its own words on which one and why are not.
+    return d.research.recommendation ? (
+      <section className="fp-card" data-recomienda>
+        <h4 className="fi-mono fp-cap">{w.recommends}</h4>
+        <div className="fp-txt">
+          <Md>{d.research.recommendation}</Md>
+        </div>
+      </section>
+    ) : null;
+  if (s.stop === "plan") return null;
+  // Diseño. PLA-I88-5: a design made before Plania kept frames is not Artist's miss; it offers to bring them.
   if (!d.frames.length)
-    return (
-      <>
-        <Eyebrow links={links} doc={s.doc}>
-          {eb(s, now, timeZone)}
-        </Eyebrow>
-        {/* PLA-I88-5: a design made before Plania kept frames is not Artist's miss; it offers to bring them. */}
-        {d.frames_asked ? (
-          <p className="cor-text" data-marcos="pedidos">
-            {w.framesAsked}
-          </p>
-        ) : d.frames_old ? (
-          <>
-            <p className="cor-text" data-marcos="antiguos">
-              {w.framesOld}
-            </p>
-            <div>
-              <Btn kind="secondary" small disabled={acts.busy === `pedido-${d.key}:marcos`} onClick={() => acts.marcos(slug, d.key)} data-control="ficha-traer-marcos">
-                {w.framesBring}
-              </Btn>
-            </div>
-          </>
-        ) : (
-          <p className="cor-text">{w.noFrames}</p>
-        )}
-      </>
-    );
+    return d.frames_asked ? (
+      <p className="fp-card fi-linea" data-marcos="pedidos">
+        {w.framesAsked}
+      </p>
+    ) : d.frames_old ? (
+      <p className="fp-card fi-linea" data-marcos="antiguos">
+        <span>{w.framesOld}</span>
+        <Btn kind="secondary" small disabled={acts.busy === `pedido-${d.key}:marcos`} onClick={() => acts.marcos(slug, d.key)} data-control="ficha-traer-marcos">
+          {w.framesBring}
+        </Btn>
+      </p>
+    ) : null;
+  // The frames to pin notes on, while he can still answer the design; answered or closed, the page's frames are enough.
+  if (!(isOpen(d) && !s.answer)) return null;
   const i = Math.min(ui.frame, d.frames.length - 1);
   const f = d.frames[i]!;
   const canPin = isOpen(d) && !s.answer;
@@ -603,9 +568,8 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
         </div>,
           document.body,
         )}
-      <Eyebrow links={links} doc={s.doc}>
-        {eb(s, now, timeZone, w.frames(d.frames.length))}
-      </Eyebrow>
+      <section className="fp-card fi-pins" data-marcos-notas={d.frames.length}>
+      <h4 className="fi-mono fp-cap">{w.pinsCap}</h4>
       <div className="cor-ficha-frames">
         <div className="cor-ficha-frame-big" data-tall={previewOf(f.width, f.height, PREVIEW_W, PREVIEW_H).tall || undefined}>
           <div
@@ -634,7 +598,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
         </div>
         <div className="cor-ficha-thumbs" role="group" aria-label={w.framesLabel}>
           {d.frames.map((x, n) => (
-            <button key={x.id} type="button" className="cor-ficha-thumb" aria-pressed={n === i} onClick={() => set({ frame: n })} title={`${x.frame} · ${x.name}`} data-control="ficha-marco">
+            <button key={x.id} type="button" className="cor-ficha-thumb" aria-pressed={n === i} onClick={() => set({ frame: n })} data-control="ficha-marco">
               <img src={x.url} alt="" draggable={false} />
               <span>
                 {x.frame} · {x.name}
@@ -666,11 +630,12 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
                 <dt className="cor-label">{w.why}</dt>
                 <dd>{f.porque ?? "—"}</dd>
               </div>
-              {canPin && <dd className="cor-cap">{w.tapHint}</dd>}
+              {canPin && <dd className="fi-pins-hint">{w.tapHint}</dd>}
             </dl>
           )}
         </div>
       </div>
+      </section>
     </>
   );
 };
@@ -885,21 +850,22 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
             }}
             data-pregunta={d.question.id}
           >
-            {d.question_options.slice(0, 3).map((o) => (
-              <Btn key={o} kind="secondary" disabled={busy("answer")} onClick={() => acts.answerQuestion(p.slug, k, d.question!.id, o)} title={o}>
-                <span className="cor-ellipsis" style={{ maxWidth: 160 }}>
-                  {o}
-                </span>
+            {/* PLA-I106-4: every option, its whole label; his own words and their button stay together on the row. */}
+            {d.question_options.map((o) => (
+              <Btn key={o} kind="secondary" disabled={busy("answer")} onClick={() => acts.answerQuestion(p.slug, k, d.question!.id, o)} data-control="ficha-opcion-respuesta">
+                {o}
               </Btn>
             ))}
-            <input className="cor-input" value={ui.answer} maxLength={1000} placeholder={w.answerHere} aria-label={w.answerLabel} onChange={(e) => set({ answer: e.target.value })} />
-            <Btn kind="primary" type="submit" disabled={!ui.answer.trim() || busy("answer")} data-control="ficha-contestar">
-              {w.answer}
-            </Btn>
+            <span className="cor-ficha-free">
+              <input className="cor-input" value={ui.answer} maxLength={1000} placeholder={w.answerHere} aria-label={w.answerLabel} onChange={(e) => set({ answer: e.target.value })} />
+              <Btn kind="primary" type="submit" disabled={!ui.answer.trim() || busy("answer")} data-control="ficha-contestar">
+                {w.answer}
+              </Btn>
+            </span>
           </form>
         }
       >
-        <span className="cor-ficha-q" title={d.question.text}>
+        <span className="cor-ficha-q" data-pregunta-texto>
           {d.question.text}
         </span>
       </Bar>
@@ -946,14 +912,8 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
           {facts.assumed.length + facts.confirmed.length > 0 && (
             <span className="cor-build-fold" data-construir-decisiones={ui.decided ? "abiertas" : "cerradas"}>
               <span>{cw.fold(facts.assumed.length, facts.confirmed.length)}</span>
-              <button type="button" className="cor-inline" aria-expanded={ui.decided} aria-controls={`ficha-decisiones-${k}`} onClick={(e) => {
-                  const btn = e.currentTarget;
-                  const tx = btn.closest<HTMLElement>(".cor-ficha-ahora-tx");
-                  const opening = !ui.decided;
-                  set({ decided: opening });
-                  // Opened in a short bar, the bar scrolls (the page does not) so «Ocultar» and the list start in view.
-                  if (tx) requestAnimationFrame(() => tx.scrollTo({ top: opening ? Math.max(0, btn.getBoundingClientRect().top - tx.getBoundingClientRect().top + tx.scrollTop - 4) : 0 }));
-                }} data-control="ficha-ver-decisiones">
+              {/* PLA-I106-4: the bar grows with the list (it used to scroll inside itself); the page scrolls. */}
+              <button type="button" className="cor-inline" aria-expanded={ui.decided} aria-controls={`ficha-decisiones-${k}`} onClick={() => set({ decided: !ui.decided })} data-control="ficha-ver-decisiones">
                 {ui.decided ? cw.close : cw.open}
               </button>
             </span>
@@ -971,9 +931,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
                 <span>{cw.assumedHead(facts.assumed.length)}</span>
                 {facts.assumed.map((a) => (
                   <span key={a.n} className="cor-build-assumed-row">
-                    <span className="cor-ellipsis" title={a.line}>
-                      {a.line}
-                    </span>
+                    <span className="cor-build-line">{a.line}</span>
                     <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
                       {cw.change}
                     </button>
@@ -987,9 +945,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
                 <span>{cw.confirmedHead(facts.confirmed.length)}</span>
                 {facts.confirmed.map((a) => (
                   <span key={a.n} className="cor-build-assumed-row" data-construir-confirmada={a.n}>
-                    <span className="cor-ellipsis" title={a.line}>
-                      {a.line}
-                    </span>
+                    <span className="cor-build-line">{a.line}</span>
                     <button type="button" className="cor-inline" aria-label={cw.changeAria(a.question)} onClick={() => set({ sel: "entendido" })} data-control="ficha-cambiar-decision">
                       {cw.change}
                     </button>
@@ -1221,22 +1177,27 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
     acts.visto(p.slug, d.key, s.stop);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, s?.stop, d?.key]);
+  // PLA-I106-4: a read that failed or is still on its way is one line in the frame's card, never an empty box; the
+  // failed one offers «Reintentar» where it happened.
   if (q.isError)
     return (
-      <section className="cor-ficha error" data-ficha={k} aria-label={w.ficha}>
-        <ReadError what={w.theFicha} onRetry={() => void q.refetch()} />
-        <Btn kind="quiet" small onClick={onClose} data-control="ficha-cerrar">
+      <section className="fi-state error" data-ficha={k} aria-label={w.ficha} role="alert" data-error={w.theFicha}>
+        <p className="fi-state-t">{words(PARTS).readError(w.theFicha)}</p>
+        <button type="button" className="fi-btn" onClick={() => void q.refetch()} data-control="ficha-reintentar">
+          {words(PARTS).retry}
+        </button>
+        <button type="button" className="fi-btn" onClick={onClose} data-control="ficha-cerrar">
           {w.close}
-        </Btn>
+        </button>
       </section>
     );
   if (!d || !ui)
-    return slowRow ? (
-      <div className="cor-ficha" data-ficha={k} aria-busy="true" aria-label={w.reading}>
+    return (
+      <div className="fi-state" data-ficha={k} role="status" aria-busy="true" aria-label={w.reading}>
+        <i className="fi-state-dot" aria-hidden />
+        <p className="fi-state-t">{w.reading}…</p>
         {slowRow}
       </div>
-    ) : (
-      <div className="cor-ficha cor-skel" data-ficha={k} role="status" aria-busy="true" aria-label={w.reading} />
     );
   const m = rioOf(d);
   const you = m.front === "you";
@@ -1291,7 +1252,9 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     const at = dayHm(iso, now, timeZone);
     return at === say().today(hm(iso, timeZone)) ? hm(iso, timeZone) : at;
   });
-  const page: PageId = riel.order.includes(ui.page) ? ui.page : "resumen";
+  // PLA-I106-2: a step this initiative no longer has keeps its page, which says so (ficha-paso.tsx), instead of
+  // landing on Resumen without a word.
+  const page: PageId = riel.order.includes(ui.page) || pasoKey(ui.page) ? ui.page : "resumen";
   // A stop's page shows that stop's delivery; Resumen (until PLA-I94-2) shows where the work is.
   const go = (id: PageId, hint: PageHint = {}) => set({ page: id, hint, sub: "entrega", asking: false, text: "", ...(STOP_SET.has(id) || id === "construccion" || id === "publicado" ? { sel: id as Sel } : id === "resumen" ? { sel: selOf(d) } : {}) });
   // The old pages move the ficha with set({ sel }); in this frame that opens the stop's page.
@@ -1327,30 +1290,48 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
       return (
         <>
           {props.head(w.note)}
-          <div className="fi-legacy">
+          <div className="fi-legacy" data-parada="nota">
             <Nota d={d} ui={ui} set={set} acts={acts} slug={p.slug} />
           </div>
         </>
       );
     if (idea && page === "resumen") return <MesaPage {...props} bar={props.legacy.ahora} />;
-    // An idea's stop keeps the delivery with its answers (Me gusta, Pedir cambios, notes pinned on a frame).
-    if (idea && STOP_SET.has(page))
+    // PLA-I106-4: an idea's stop is the page the initiative draws for that stop, with the turn right under its head,
+    // and under it the idea's own parts (a decision to change, notes pinned on a frame, what the stage found).
+    if (idea && STOP_SET.has(page)) {
+      const stop = page as PedidoStop;
+      const own = (
+        <div className="fi-legacy fi-own" data-parada={page}>
+          {props.legacy.delivery}
+          {/* PLA-I102-5: what the stage found while it worked stays with its delivery. */}
+          <HallazgosDe props={props} stop={stop} />
+        </div>
+      );
+      if (sharesPage(d, stop))
+        return (
+          <>
+            <ParadaPage
+              {...props}
+              // An open idea changes its decisions in the block below; the page's read-only cards would say them twice.
+              d={stop === "entendido" && open && d.decisions?.length ? { ...d, decisions: [] } : d}
+              head={(t, extra = {}) => (
+                <>
+                  {props.head(t, extra)}
+                  {props.legacy.ahora}
+                </>
+              )}
+            />
+            {own}
+          </>
+        );
       return (
         <>
-          {props.head(r.titles[page as PedidoStop], { eye: rielEye(riel, page) })}
-          <div className="fi-legacy" data-parada={page}>
-            {d.question && open && d.question.text.length > QUESTION_FITS && (
-              <p className="cor-ficha-ask" data-pregunta-texto>
-                <Label tone="amber">{w.poAsks}</Label> {d.question.text}
-              </p>
-            )}
-            {props.legacy.delivery}
-            {/* PLA-I102-5: what the stage found while it worked stays with its delivery. */}
-            <HallazgosDe props={props} stop={page as PedidoStop} />
-          </div>
+          {props.head(r.titles[stop], { eye: rielEye(riel, page) })}
           {props.legacy.ahora}
+          {own}
         </>
       );
+    }
     if (page === "resumen") return <ResumenPage {...props} recorrido={<Tiempo {...props} />} />;
     if (STOP_SET.has(page) || page === "construccion" || page === "publicado") return <ParadaPage {...props} />;
     if (pasoKey(page)) return <PasoPage {...props} />;
@@ -1406,12 +1387,13 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           </Btn>
         </p>
       )}
-      {/* PLA-296: a question on the initiative itself is answered here, on any page (a step's on the step's page). */}
-      <AquiTira p={p} k={key} decisions={decisions} acts={acts} skip={idea && d.question && open && !d.guardada ? [`q-${d.question.id}`] : []} />
       <div className="fi-body">
         <Rail riel={riel} page={page} go={go} compact={compact} />
         <section className="fi-main" id={`ficha-panel-${key}`} data-panel={page} aria-label={title}>
           {body()}
+          {/* PLA-296: a question on the initiative itself is answered here, on any page (a step's on the step's page).
+              PLA-I106-2: its card is part of the page, drawn right under the page's head (.fi-aqui's order). */}
+          <AquiTira p={p} k={key} decisions={decisions} acts={acts} skip={idea && d.question && open && !d.guardada ? [`q-${d.question.id}`] : []} />
         </section>
       </div>
     </section>

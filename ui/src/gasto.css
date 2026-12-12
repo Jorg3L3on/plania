@@ -4,7 +4,8 @@
 .gs-card .fs-h { margin: 0; }
 .cor-pf-gasto { margin: 10px 20px 0; padding: 10px 16px; border: 1px solid var(--cor-line); border-radius: 12px; background: var(--cor-surface); }
 .gs-line { margin: 0; font-size: 13px; line-height: 1.45; color: var(--cor-text); font-variant-numeric: tabular-nums; }
-.gs-open { align-self: flex-start; padding: 2px 0; border: 0; background: none; font-size: 12.5px; color: var(--cor-violet-2, var(--cor-text)); cursor: pointer; }
+/* PLA-I106-2: a 32px target, in the frame's interface size. */
+.gs-open { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0; border: 0; background: none; font-size: 13px; color: var(--cor-violet-2, var(--cor-text)); cursor: pointer; }
 .gs-open:hover, .gs-week:hover { text-decoration: underline; }
 .gs-open:focus-visible, .gs-kv:focus-visible { outline: 2px solid var(--cor-violet-2, currentColor); outline-offset: 2px; border-radius: 4px; }
 .gs-drop { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--cor-line); }

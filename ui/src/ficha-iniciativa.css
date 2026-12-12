@@ -61,14 +61,19 @@
 .fi-became { flex: none; margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--cor-line); }
 
 /* ---- body */
-/* PLA-296: a question on the initiative itself: one line above the pages, its card floats over them. */
-.fi-aqui { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 7px 20px; border-bottom: 1px solid var(--cor-line); background: linear-gradient(90deg, rgba(255, 180, 84, 0.07), transparent 60%); }
-.fi-aqui-line { flex: 1; min-width: 0; margin: 0; line-height: 1.45; color: var(--cor-text); }
+/* PLA-296: a question on the initiative itself, on any of its pages.
+   PLA-I106-2: its card is part of the page, right under the page's head (the order below: head, question, page);
+   nothing floats over the page and nothing scrolls inside. Folded, it is one line that still says what waits. */
+.fi-main > .fi-ph { order: -2; }
+.fi-aqui { order: -1; flex: none; display: flex; flex-direction: column; gap: 8px; }
+.fi-aqui-bar { display: flex; align-items: center; gap: 12px; min-height: var(--fi-h); }
+.fi-aqui:not(.open) .fi-aqui-bar { padding: 8px 12px 8px 18px; border: 1px solid rgba(255, 180, 84, 0.4); border-radius: var(--fi-r); background: linear-gradient(90deg, rgba(255, 180, 84, 0.07), transparent 60%), var(--cor-surface); }
+.fi-aqui-line { flex: 1; min-width: 0; margin: 0; font-size: var(--fi-t-read); line-height: 1.5; color: var(--cor-text); overflow-wrap: anywhere; }
 .fi-aqui-more { color: var(--cor-muted); }
-.fi-aqui-btn { flex: none; min-height: var(--fi-h); padding: 5px 12px; border-radius: var(--fi-r-s); border: 1px solid var(--cor-line); background: transparent; color: var(--cor-text); font: inherit; font-weight: 600; cursor: pointer; }
-.fi-aqui-btn.amber { border-color: transparent; background: var(--cor-amber); color: #1a1206; }
-.fi-aqui-pop { position: absolute; top: calc(100% + 6px); left: 20px; right: 20px; z-index: 30; max-height: min(70vh, 560px); overflow: auto; border-radius: var(--fi-r); background: var(--cor-bg); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); }
-.fi-aqui-pop .cor-aqui { margin: 0; }
+.fi-aqui-btn { flex: none; display: inline-flex; align-items: center; min-height: var(--fi-h); padding: 0 12px; border-radius: var(--fi-r-s); border: 1px solid var(--cor-line); background: transparent; color: var(--cor-text); font: inherit; font-weight: 500; cursor: pointer; }
+.fi-aqui-btn:hover { background: var(--fi-hover); }
+.fi-aqui-btn.amber { min-height: var(--fi-h-lg); padding: 0 16px; border-color: transparent; background: var(--cor-amber); color: #1a1206; font-weight: 600; }
+.fi-aqui-btn.amber:hover { background: #ffc477; }
 .fi-body { flex: 1; min-height: 0; display: flex; }
 /* PLA-I106-1: the page is the one thing that scrolls. Its children never shrink, so a card is as tall as what it
    says; the page head stays in view while the rest moves under it. */
@@ -154,9 +159,6 @@
 .fi-ph .fi-chip { height: 28px; padding: 0 12px; font-size: var(--fi-t-note); }
 .fi-arrows { flex: none; display: flex; gap: 4px; }
 
-/* the interim pages (until PLA-I94-2..5) keep today's content, without its own frame */
-.fi-main .cor-ficha-ahora { flex: none; border-radius: var(--fi-r); border: 1px solid var(--cor-line); }
-
 /* ---- docs */
 .fi-docs { list-style: none; margin: 0; padding: 6px 8px; border: 1px solid var(--cor-line); border-radius: var(--fi-r); background: var(--cor-surface); }
 .fi-doc { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: var(--fi-r-s); color: var(--cor-text); text-decoration: none; }
@@ -183,8 +185,8 @@
   .fi-key { white-space: normal; overflow-wrap: anywhere; }
   .fi-kbd { display: none; }
   .fi-head .fi-btn { min-height: 44px; }
-  .fi-aqui { flex-wrap: wrap; padding: 8px 12px; }
-  .fi-aqui-pop { left: 8px; right: 8px; }
+  .fi-aqui-bar { flex-wrap: wrap; }
+  .fi-aqui-btn, .fi-aqui-btn.amber { min-height: 44px; }
   .fi-became { padding: 8px 12px; }
 
   .fi-body { flex-direction: column; }
@@ -208,9 +210,4 @@
 @media (max-width: 639px) and (prefers-reduced-motion: reduce) {
   .fi-fold-chev { transition: none; }
 }
-/* PLA-325: the «who works now» bar wraps its button under the text on a phone. */
-@media (max-width: 639px) {
-  .fi-main .cor-ficha-ahora { flex-wrap: wrap; }
-  .fi-main .cor-ficha-ahora-tx { flex: 1 1 calc(100% - 40px); }
-  .fi-main .cor-ficha-ahora-tx p { white-space: normal; }
-}
+/* PLA-I106-4: the turn bar's rules inside the frame (the card, the phone wrap) live in ficha-mesa.css. */

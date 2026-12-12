@@ -28,6 +28,9 @@ export type PasoView = {
   /** Waits on the owner: the page shows Aceptar / Pedir cambios / Preguntar. */
   waits: boolean;
   listo: ListoItem[];
+  /** PLA-I106-2: how many of the step's own checks are proved («1 de 3 comprobados»); null when «Listo cuando» is
+   *  the plan's paragraph. */
+  count: { done: number; total: number } | null;
   probar: string | null;
   time: string | null;
   bars: CronoBar[];
@@ -61,7 +64,9 @@ export function pasoOf(
   const time = c?.start ? duracion(c.ms) : null;
   const pr = b.pr;
   const eye = [r.eyebrow.paso(s.n, riel.total), pr ? r.pr(pr.number) : null, pr ? (w().prState[pr.state] ?? null) : null, time].filter(Boolean).join(" · ");
-  const listo: ListoItem[] = plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : (checks ?? []).map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const } : { text: k.text, done: k.done }));
+  // PLA-I106-2: the step's own checks come first, each with its state; the plan's paragraph only when it has none.
+  const own: ListoItem[] = (checks ?? []).map((k) => (k.waived ? { text: k.text, done: false, waived: waivedWhy(k.waived) } : k.waiting_photos && !k.done ? { text: k.text, done: false, waiting: true as const } : { text: k.text, done: k.done }));
+  const listo: ListoItem[] = own.length ? own : plan?.done_when?.trim() ? [{ text: plan.done_when.trim(), done: null }] : [];
   return {
     key,
     n: s.n,
@@ -73,6 +78,7 @@ export function pasoOf(
     pr,
     waits: s.icon === "you",
     listo,
+    count: own.length ? { done: own.filter((x) => x.done === true).length, total: own.length } : null,
     // PLA-I101-5: the plan's «Pruébalo», else the three ways to try it the delivery's sample carries.
     probar: plan?.try_it?.trim() || probarOf(pasos),
     time,
@@ -236,6 +242,11 @@ export function pasoParent(k: string, tablero: { initiatives: { key: string; tic
 // ---- Docs
 
 export type DocRow = { id: string; title: string; who: string; version: number | null; at: string | null; stop: string | null };
+/** PLA-I106-2: a stage doc by its name on screen («Investigación», «Diseño»), whatever title it was stored with
+ *  (Research, Design); any other doc keeps its own title. */
+export function docName(title: string): string {
+  return w().docNames[title.trim().toLowerCase()] ?? title;
+}
 /** Every doc of the initiative: the stops' (with their version), then any other the trail names, oldest first. */
 export function docsOf(d: Pick<IdeaDetail, "stops" | "trail">): DocRow[] {
   const r = words(FICHA_RIEL_WORDS);
@@ -244,12 +255,15 @@ export function docsOf(d: Pick<IdeaDetail, "stops" | "trail">): DocRow[] {
   for (const s of d.stops) {
     if (!s.doc || seen.has(s.doc.id)) continue;
     seen.add(s.doc.id);
-    out.push({ id: s.doc.id, title: s.doc.title, who: whoOf(s.by), version: s.doc.version, at: s.at, stop: r.stops[s.stop] });
+    // PLA-I106-2: the stop is named only when it says more than the doc's own name («Idea · Entendido», never
+    // «Investigación · Investigación»).
+    const title = docName(s.doc.title);
+    out.push({ id: s.doc.id, title, who: whoOf(s.by), version: s.doc.version, at: s.at, stop: r.stops[s.stop] === title ? null : r.stops[s.stop] });
   }
   for (const t of d.trail ?? []) {
     if (t.kind !== "doc" || !t.doc || seen.has(t.doc.id)) continue;
     seen.add(t.doc.id);
-    out.push({ id: t.doc.id, title: t.doc.title, who: whoOf(t.who), version: null, at: t.at, stop: null });
+    out.push({ id: t.doc.id, title: docName(t.doc.title), who: whoOf(t.who), version: null, at: t.at, stop: null });
   }
   return out;
 }

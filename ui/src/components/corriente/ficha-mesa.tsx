@@ -30,6 +30,11 @@ const Part = ({ part, go, props }: { part: SheetPart; go: FichaPageProps["go"]; 
           <div className="fm-io-col">
             <span className="fi-mono fm-io-t in">{t.goesIn}</span>
             <ul>{part.inout.goes.map((g, i) => <li key={i}>{g}</li>)}</ul>
+            {part.inout.more > 0 && (
+              <button type="button" className="fm-see fm-more" onClick={() => go(part.stop)} data-control="mesa-ver-mas-pasos">
+                {t.andMore(part.inout.more, stopName)} ›
+              </button>
+            )}
           </div>
         )}
         {part.inout.out && (
@@ -48,6 +53,11 @@ const Part = ({ part, go, props }: { part: SheetPart; go: FichaPageProps["go"]; 
             <img src={f.url} alt={f.name} loading="lazy" onError={hideBroken} />
           </button>
         ))}
+        {(part.framesMore ?? 0) > 0 && (
+          <button type="button" className="fm-see fm-more" onClick={() => go("diseno")} data-control="mesa-ver-mas-marcos">
+            {t.andMore(part.framesMore!, stopName)} ›
+          </button>
+        )}
       </div>,
     );
   if (part.chips && part.chips.length > 1 && part.text)
@@ -91,11 +101,11 @@ const Opciones = ({ m, props }: { m: Mesa; props: FichaPageProps }) => {
       <span className="fm-opt-l">{o.letter}</span>
       <div className="fm-opt-b">
         <div className="fm-opt-t">
-          <b title={o.title}>{o.title}</b>
+          <b className="fm-opt-name">{o.title}</b>
           {o.followed && <span className="fi-chip ok">{t.followed}</span>}
           {o.rec && !o.followed && <span className="fi-chip live">{t.recommended}</span>}
         </div>
-        {o.text && <p className="fm-opt-x" title={o.text}>{o.text}</p>}
+        {o.text && <p className="fm-opt-x">{o.text}</p>}
         {m.canPick && !o.followed && (sure === o.n ? (
           <div className="fm-sure" role="group" aria-label={t.pickSure(o.letter)}>
             <span>{t.pickSure(o.letter)}</span>
@@ -152,10 +162,12 @@ export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
   return (
     <>
       {props.head(t.title, { eye: m.byline })}
+      {/* PLA-I106-4: the turn (the PO's question, «Constrúyelo», who works now) comes before the desk. */}
+      {bar}
       <div className="fm" data-mesa={d.key}>
         <section className="fm-src" aria-label={m.quote.from}>
           <h4 className="fi-mono fm-cap">{m.quote.from}</h4>
-          <blockquote className="fm-quote" title={m.quote.text}>
+          <blockquote className="fm-quote">
             {t.quoted(m.quote.text)}
           </blockquote>
           {m.quote.pictures.length > 0 && (
@@ -167,7 +179,7 @@ export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
               ))}
             </div>
           )}
-          {m.quote.images > 0 && <span className="fi-mono fm-pics-n">{t.pictures(m.quote.images)}</span>}
+          {m.quote.images > 0 && <span className="fi-mono">{t.pictures(m.quote.images)}</span>}
           <FuentesCol props={props} />
           <button type="button" className="fm-see" onClick={() => go("buzon")} data-control="mesa-ver-pedido">
             {t.readAsked}
@@ -181,7 +193,6 @@ export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
         </article>
         <Herramientas m={m} props={props} />
       </div>
-      {bar}
     </>
   );
 };

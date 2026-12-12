@@ -101,6 +101,24 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
     else if (r.bottom > b.bottom - foot) box.scrollTop += r.bottom - (b.bottom - foot);
   }, [focusKey]);
   const label = pageLabel(riel, page, w);
+  // PLA-I106-3: «Fuentes» opens the sources themselves: the idea's desk (its Resumen) holds them in its left column
+  // (ficha-mesa-fuentes.tsx, #ficha-fuentes), so it goes there, brings the block into view and puts the focus on it.
+  const toSources = () => {
+    go("resumen");
+    const show = (tries: number) => {
+      const el = nav.current?.closest(".fi")?.querySelector<HTMLElement>("#ficha-fuentes");
+      if (!el) {
+        if (tries > 0) requestAnimationFrame(() => show(tries - 1));
+        return;
+      }
+      if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+      el.scrollIntoView({ block: "start" });
+      el.focus({ preventScroll: true });
+      // A click gives no focus ring, so the block lights up for a moment to say «here».
+      if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) el.animate?.([{ backgroundColor: "rgba(139, 92, 246, 0.18)" }, { backgroundColor: "transparent" }], { duration: 900, easing: "ease-out" });
+    };
+    requestAnimationFrame(() => show(20));
+  };
   return (
     <>
     <button type="button" className="fi-fold" aria-expanded={open} aria-controls={navId} onClick={() => setOpen((o) => !o)} data-control="ficha-paradas-fold">
@@ -196,7 +214,7 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
           <span className="fi-mono fi-num">{riel.docs}</span>
         </button>
         {riel.fuentes !== null && (
-          <button type="button" className="fi-foot-b" onClick={() => go("resumen")} title={w.fuentesTip} data-control="ficha-fuentes">
+          <button type="button" className="fi-foot-b" onClick={toSources} title={w.fuentesTip} data-control="ficha-fuentes">
             <Link2 />
             <span className="fi-foot-name">{w.fuentes}</span>
             <span className="fi-mono fi-num">{riel.fuentes}</span>

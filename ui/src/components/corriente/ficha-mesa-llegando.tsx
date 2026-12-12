@@ -23,7 +23,7 @@ const Source = ({ f }: { f: IdeaFinding }) => {
   const label = f.source ?? (url ? hostOf(url) : null);
   if (!label) return null;
   return url ? (
-    <a className="fl-src" href={url} target="_blank" rel="noreferrer noopener" title={url} data-control="llegando-fuente">
+    <a className="fl-src" href={url} target="_blank" rel="noreferrer noopener" data-control="llegando-fuente">
       {label}
     </a>
   ) : (
@@ -44,7 +44,7 @@ export const Llegando = ({ props }: { props: FichaPageProps }) => {
         {v.total > 0 && <span className="fl-n">{t.count(v.total)}</span>}
       </p>
       {v.searching && (
-        <p className="fl-buscando" title={v.searching}>
+        <p className="fl-buscando">
           <b>{t.searching}</b> {v.searching}
         </p>
       )}
@@ -52,9 +52,7 @@ export const Llegando = ({ props }: { props: FichaPageProps }) => {
         <ul className="fl-list" aria-live="polite">
           {v.shown.map((f) => (
             <li key={`${f.at}-${f.line}`} className="fl-item">
-              <span className="fl-line" title={f.line}>
-                {f.line}
-              </span>
+              <span className="fl-line">{f.line}</span>
               <Source f={f} />
             </li>
           ))}

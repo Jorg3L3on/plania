@@ -11,8 +11,9 @@ import { roleName } from "./org.js";
 export const GASTO_WORDS = defineWords({
   es: {
     title: "Lo que gastó",
-    open: "Ver las corridas",
-    close: "Ocultar las corridas",
+    // PLA-I106-2: the control names what it opens, in the owner's words.
+    open: "Ver el detalle",
+    close: "Ocultar el detalle",
     runs: (n: number) => (n === 1 ? "1 corrida" : `${n} corridas`),
     spent: (tokens: string, runs: string, time: string) => `Gastó ${tokens} de tokens en ${runs}${time ? ` · ${time}` : ""}`,
     nothing: "Todavía no gastó tokens: ninguna corrida trabajó en esto.",
@@ -37,8 +38,8 @@ export const GASTO_WORDS = defineWords({
   },
   en: {
     title: "What it spent",
-    open: "See the runs",
-    close: "Hide the runs",
+    open: "See the detail",
+    close: "Hide the detail",
     runs: (n: number) => (n === 1 ? "1 run" : `${n} runs`),
     spent: (tokens: string, runs: string, time: string) => `Spent ${tokens} tokens in ${runs}${time ? ` · ${time}` : ""}`,
     nothing: "No tokens spent yet: no run has worked on this.",

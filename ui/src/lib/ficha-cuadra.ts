@@ -70,6 +70,12 @@ export function currentAnswer(a: Pick<IdeaAssumption, "answers" | "owner">): str
   return a.owner?.answer ?? a.answers[a.answers.length - 1]?.answer ?? null;
 }
 
+/** PLA-I106-4: the options «Cambiar» offers on a decision: its number (1-based, as the server counts and as `chosen`
+ *  says) and whether it is the one in force today (that one cannot be picked again, and the screen says why). */
+export function changeChoices(decision: { options: string[]; chosen: number }): { n: number; label: string; current: boolean }[] {
+  return decision.options.map((label, i) => ({ n: i + 1, label, current: i + 1 === decision.chosen }));
+}
+
 /** A question short enough to label a point: no ¿?, cut at a word. */
 export function shortLabel(q: string, max = 24): string {
   const t = q.replace(/[¿?¡!]/g, "").replace(/\s+/g, " ").trim();
