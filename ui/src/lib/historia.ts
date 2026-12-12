@@ -20,6 +20,10 @@ export const HISTORIA_WORDS = defineWords({
     checkDone: (t: string | null) => (t ? `Se cumplió «${t}».` : "Se cumplió un punto de «Hecho cuando»."),
     checkUndone: (t: string | null) => (t ? `«${t}» dejó de contar como cumplido.` : "Un punto de «Hecho cuando» dejó de contar como cumplido."),
     checkWaived: (why: string | null) => (why ? `Un punto de «Hecho cuando» no aplica: ${why}` : "Un punto de «Hecho cuando» quedó como no aplica."),
+    // PLA-I105: the builder looks at its own work; a visual item waits for the delivery's photos.
+    lookTaken: (n: number) => (n === 1 ? "Quien construye tomó una foto de su trabajo." : `Quien construye tomó ${n} fotos de su trabajo.`),
+    lookFailed: "Quien construye no pudo abrir la app para mirar su trabajo; las fotos de la entrega lo cubren.",
+    checkWaitingPhotos: (text: string | null) => (text ? `Espera las fotos de la entrega: ${text}` : "Un punto de «Hecho cuando» espera las fotos de la entrega."),
     checkBack: "Un punto de «Hecho cuando» volvió a contar.",
     checksChanged: "Cambió la lista de «Hecho cuando».",
     result: "Se anotó una prueba.",
@@ -103,6 +107,9 @@ export const HISTORIA_WORDS = defineWords({
     checkDone: (t: string | null) => (t ? `«${t}» is met.` : "A «Done when» item is met."),
     checkUndone: (t: string | null) => (t ? `«${t}» no longer counts as met.` : "A «Done when» item no longer counts as met."),
     checkWaived: (why: string | null) => (why ? `A «Done when» item does not apply: ${why}` : "A «Done when» item was marked as not applying."),
+    lookTaken: (n: number) => (n === 1 ? "The builder took a photo of its work." : `The builder took ${n} photos of its work.`),
+    lookFailed: "The builder could not open the app to look at its work; the delivery's photos cover it.",
+    checkWaitingPhotos: (text: string | null) => (text ? `Waiting for the delivery's photos: ${text}` : "A «Done when» item waits for the delivery's photos."),
     checkBack: "A «Done when» item counts again.",
     checksChanged: "The «Done when» list changed.",
     result: "A test was recorded.",
@@ -211,6 +218,9 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
   "claim.expired": (w) => w.expired,
   "check.set": (w, p) => (p.done === false ? w.checkUndone(str(p, "text")) : w.checkDone(str(p, "text"))),
   "check.waived": (w, p) => w.checkWaived(str(p, "reason")),
+  "look.taken": (w, p) => w.lookTaken(typeof p.ok === "number" ? p.ok : 0),
+  "look.failed": (w) => w.lookFailed,
+  "check.waiting_photos": (w, p) => w.checkWaitingPhotos(str(p, "text")),
   "check.unwaived": (w) => w.checkBack,
   "check.amended": (w) => w.checksChanged,
   "result.added": (w) => w.result,
@@ -284,6 +294,7 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
 /** The machine's bookkeeping, or events that never belong to one step: never shown in a step's history. */
 export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "stage.searching", // PLA-I102-5: «Buscando…» is live only
+  "check.photos_failed", // PLA-I105-3: the photo pass's own line («probador.returned») already says it
   "task.areas_touched",
   "initiative.one_branch", // PLA-I99-10: which branch the initiative builds on
   "step.commits", // PLA-I99-10: a step's own commits on that branch

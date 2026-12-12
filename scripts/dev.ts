@@ -114,7 +114,9 @@ if (recordsGoodStart(port)) {
     }
   }, GOOD_AFTER_MS).unref();
 }
-for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => (stopAllLooks(), exitAfterDrain(sig === "SIGINT" ? 130 : 143)));
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => exitAfterDrain(sig === "SIGINT" ? 130 : 143));
+// PLA-I105-1: the builders' look copies stop with the server (reapLooks releases what is left at the next start).
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(sig, () => stopAllLooks());
 // PLA-I2-19: under the Windows service the supervisor asks over IPC (no signals on Windows).
 drainOnParentRequest();
 
