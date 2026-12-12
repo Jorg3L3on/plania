@@ -148,7 +148,7 @@ import {
 } from "./process.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
-import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
+import { REFUSAL_STOP, StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
@@ -2281,6 +2281,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   let usageKnown = true;
   let turns = reader.liveTurns;
   const stopped = input.stopReason && input.stopReason !== "timeout" ? input.stopReason : null;
+  let refused = false;
 
   if (result) {
     // PLA-I96-1: the run's own usage, never the session's running total carried over from earlier runs.
@@ -2299,6 +2300,13 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     } else if (signedOut) {
       status = "fail";
       summary = `fail: signed out (${turns} turns${sid})`;
+    } else if (result.refusal) {
+      // PLA-I103-8 (H-8): the model declined to go on (stop reason refusal). Not an ordinary failure: the same run
+      // again would be declined again, so it is recorded apart (stop reason refusal, with the category) and the
+      // failed-run sweep hands the step to the owner instead of retrying it (src/runner/failed.ts).
+      status = "fail";
+      summary = `fail: model refusal (category ${result.refusal.category ?? "none"}, ${turns} turns${sid})`;
+      refused = true;
     } else if (result.isError || result.subtype !== "success") {
       status = "fail";
       summary = `fail: ${result.subtype} (${turns} turns${sid})`;
@@ -2341,6 +2349,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // lost wake (stop reason plan_unreachable, one of the loop's CRASH_STOPS): the loop queues the step again after a
   // pause instead of counting this run as the worker's turn and handing the step to the owner.
   let stopReason = input.stopReason;
+  if (refused) stopReason = REFUSAL_STOP;
   if (status !== "stopped" && run.lane !== "consulta" && reader.planUnreachable()) {
     status = "fail";
     summary = `fail: plan server unreachable (${reader.planServer ?? "unknown"}, ${turns} turns)`;
