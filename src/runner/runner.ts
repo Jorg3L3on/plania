@@ -148,6 +148,7 @@ import {
 } from "./process.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
+import { noteSignInEnding } from "./sign-in-ending.js";
 import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
@@ -2266,6 +2267,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     // A result with turns but no modelUsage spent tokens nobody can count: unknown, which blocks.
     // PLA-I2-12: a signed-out Claude spent nothing; its missing usage must not block the next run.
     const signedOut = isSignedOut(result);
+    // PLA-I100-2: every run says when this machine's Claude sign-in ends; near the end the owner gets one card.
+    if (result.credentialExpiresAt) await noteSignInEnding(db, { expiresAt: result.credentialExpiresAt, project, machine: input.remoteWorker ?? null }, { env: deps.env ?? process.env }).catch(() => undefined);
     usageKnown = result.hasModelUsage || result.numTurns === 0 || signedOut;
     if (!usageKnown) tokens = reader.liveTokens;
     turns = result.numTurns;

@@ -38,6 +38,8 @@ export type RunResult = {
   // (confirmed on CLI 2.1.302; result holds the same JSON as a string). undefined when absent.
   structuredOutput: unknown;
   resultText: string | null;
+  /** PLA-I100-2: when this machine's Claude sign-in ends (the result event's credential_expires_at); null when absent. */
+  credentialExpiresAt?: string | null;
 };
 
 const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0);
@@ -238,6 +240,7 @@ export class StreamReader {
         hasModelUsage: usage.hasUsage,
         structuredOutput: "structured_output" in event ? event.structured_output : undefined,
         resultText: typeof event.result === "string" ? event.result : null,
+        credentialExpiresAt: str(event.credential_expires_at),
       };
     }
   }
