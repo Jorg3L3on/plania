@@ -411,6 +411,9 @@ export const checks = pgTable(
     waivedBy: jsonb("waived_by").$type<Actor>(),
     waiveReason: text("waive_reason"),
     approvalId: uuid("approval_id"),
+    // PLA-I105-3: a visual item delivered without photos waits for the photo pass (src/mcp/visual-proof.ts): it does
+    // not hold In review; the pass ticks it or opens it again.
+    waitingPhotosAt: timestamp("waiting_photos_at", { withTimezone: true }),
   },
   (t) => [unique("checks_task_n_unique").on(t.taskId, t.n)],
 );
@@ -1480,17 +1483,21 @@ export const captureStills = pgTable(
     actor: jsonb("actor").$type<Actor>().notNull(),
     takenAt: timestamp("taken_at", { withTimezone: true }).notNull().defaultNow(),
     // PLA-I52-3: a delivery's pair. side antes (sandbox) | despues (the delivery's copy); null for the Ventana's.
+    // PLA-I105-1: mira, a builder's own look at its worktree while it builds.
     side: text("side"),
     missing: boolean("missing").notNull().default(false), // antes: the path did not exist (a new screen)
+    // PLA-I105-1: a builder's look taken with uncommitted changes in its worktree: never the commit's photo.
+    dirty: boolean("dirty").notNull().default(false),
     diff: jsonb("diff").$type<import("../captures/diff.js").DiffBox | { nueva: true } | { unreadable: true }>(), // despues
   },
   (t) => [
     index("capture_stills_side_idx").on(t.taskId, t.side, t.pageKey, t.viewport, t.takenAt),
-    check("capture_stills_side_check", sql`${t.side} is null or ${t.side} in ('antes', 'despues')`),
+    check("capture_stills_side_check", sql`${t.side} is null or ${t.side} in ('antes', 'despues', 'mira')`),
     index("capture_stills_latest_idx").on(t.projectId, t.pageKey, t.viewport, t.takenAt),
     index("capture_stills_task_idx").on(t.taskId, t.takenAt),
     check("capture_stills_status_check", sql`${t.status} in ('ok', 'error')`),
-    check("capture_stills_viewport_check", sql`${t.viewport} in ('desktop', 'phone')`),
+    // PLA-I105-1: desktop, phone, or a name from the project's settings.capture.viewports.
+    check("capture_stills_viewport_check", sql`${t.viewport} ~ '^[a-z][a-z0-9-]{0,23}$'`),
     check("capture_stills_file_check", sql`(${t.status} = 'ok') = (${t.file} is not null)`),
   ],
 );

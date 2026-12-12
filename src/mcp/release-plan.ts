@@ -281,7 +281,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     .map((o) => ({ blocker_id: o.b.id, key: o.key, text: String(o.b.spec.text ?? "") }));
 
   const [checksOpen] = ids.length
-    ? await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(inArray(checks.taskId, ids), eq(checks.done, false), isNull(checks.waivedAt)))
+    ? await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(inArray(checks.taskId, ids), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt)))
     : [{ n: 0 }];
 
   // PLA-I68-6: Camino's production environment: who migrates it, its freeze window, its SQL review and approval.

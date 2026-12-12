@@ -11,6 +11,27 @@ export const VIEWPORTS = {
 } as const;
 export type ViewportName = keyof typeof VIEWPORTS;
 export const VIEWPORT_NAMES = Object.keys(VIEWPORTS) as ViewportName[];
+export type ViewportSize = { width: number; height: number; mobile: boolean; scale: number };
+
+// PLA-I105-1: sizes a project adds to the two above (a tablet held sideways, a TV). A builder's look photographs them
+// too; the photo pass and the Ventana keep the two built-in ones.
+const VIEWPORT_NAME = /^[a-z][a-z0-9-]{0,23}$/;
+const extraViewport = z
+  .object({
+    name: z.string().regex(VIEWPORT_NAME, "lowercase letters, digits and dashes"),
+    width: z.number().int().min(240).max(3840),
+    height: z.number().int().min(240).max(3840),
+    mobile: z.boolean().optional(),
+    scale: z.number().min(1).max(3).optional(),
+  })
+  .strict();
+
+/** Every size a project's screens are looked at: the built-in two, then the project's own. */
+export function viewportsOf(s: { viewports?: { name: string; width: number; height: number; mobile?: boolean; scale?: number }[] } | null | undefined): Record<string, ViewportSize> {
+  const out: Record<string, ViewportSize> = { ...VIEWPORTS };
+  for (const v of s?.viewports ?? []) if (!(v.name in VIEWPORTS)) out[v.name] = { width: v.width, height: v.height, mobile: v.mobile ?? false, scale: v.scale ?? 1 };
+  return out;
+}
 
 // A test account only: a reserved test domain (RFC 2606 / 6761), so a real person's address never fits.
 const TEST_USER = /^[a-z0-9._%+-]+@([a-z0-9-]+\.)*(example\.(com|org|net)|[a-z0-9-]+\.(test|example|invalid|localhost))$/i;
@@ -110,6 +131,8 @@ export const captureSettingsSchema = z
     // PLA-I52-1: the repo paths that count as touching the screen (a delivery there needs a muestra).
     // Default: src/captures/muestra.ts DEFAULT_UI_GLOBS. ** spans folders, * stays inside one.
     ui_globs: z.array(z.string().min(1).max(120)).min(1).max(30).optional(),
+    // PLA-I105-1: extra sizes for a builder's look (viewportsOf), e.g. {name: "tablet", width: 1180, height: 820}.
+    viewports: z.array(extraViewport).max(4).optional(),
     // PLA-75: a delivery whose branch changes the database runs on its own copy of the app's database with the
     // branch's migrations applied (<db>_entrega), never on the app's own database. env_var names the URL in the app's
     // env file; migrate_command runs in the delivery's copy with that variable pointing at the copy.
@@ -126,6 +149,11 @@ export const captureSettingsSchema = z
   })
   .strict()
   .superRefine((s, ctx) => {
+    const names = new Set<string>(VIEWPORT_NAMES);
+    (s.viewports ?? []).forEach((v, i) => {
+      if (names.has(v.name)) ctx.addIssue({ code: "custom", path: ["viewports", i, "name"], message: "duplicate viewport name (desktop and phone are built in)" });
+      names.add(v.name);
+    });
     const keys = new Set<string>();
     s.pages.forEach((p, i) => {
       if (keys.has(p.key)) ctx.addIssue({ code: "custom", path: ["pages", i, "key"], message: "duplicate page key" });

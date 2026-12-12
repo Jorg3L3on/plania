@@ -105,6 +105,7 @@ import { areasOverlap, setTask } from "../mcp/writes.js";
 import { isShared, sharedAreasOf } from "./touched.js";
 import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
+import { runEnded } from "./run-end.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
 import { consultaTools, roleTools, withoutDenied } from "./role-tools.js";
@@ -1536,6 +1537,16 @@ export const mcpConfig = (url: string, browser: McpStdio | null = null, run: str
 // PLA-I75: pinned like every connection (it was @latest and changed version unseen): the catalog's Playwright version.
 // PLANIA_BROWSER_MCP replaces the command (the first word is the program, the rest its arguments).
 export const QA_BROWSER_VERSION = catalogEntry("playwright")!.version;
+// PLA-I105-2: a builder's run gets the same browser when the project can start a copy (settings.capture), to walk the
+// copy the look tool started (states only reachable by clicking). Not for a read-only run, a trial, a sketch, a sealed
+// run (MCP servers run outside its wall) or a run on a remote worker. BUILDER_BROWSER_HOOK keeps it on this machine.
+export const BUILDER_BROWSER_HOOK = path.resolve(import.meta.dirname, "../../scripts/look-browser-hook.mjs");
+export const builderBrowser = (r: { role: string; lane: string; capture: boolean; readOnly: boolean; trial: boolean; sketch: boolean; sealed: boolean; remote: boolean }): boolean =>
+  r.role === "taller" && r.lane === "work" && r.capture && !r.readOnly && !r.trial && !r.sketch && !r.sealed && !r.remote;
+export const builderBrowserHook = (): { matcher: string; hooks: { type: "command"; command: string; timeout: number }[] } => ({
+  matcher: "^mcp__browser__.*",
+  hooks: [{ type: "command", command: `node ${JSON.stringify(BUILDER_BROWSER_HOOK)}`, timeout: 15 }],
+});
 export function browserServer(env: NodeJS.ProcessEnv): McpStdio {
   const words = (env.PLANIA_BROWSER_MCP?.trim() || `npx -y @playwright/mcp@${QA_BROWSER_VERSION} --headless --isolated`).split(/\s+/);
   return { command: words[0]!, args: words.slice(1) };
@@ -1830,9 +1841,11 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // PLA-I83-7: MCP servers run outside the Mac's sandbox, so a sealed run carries none of the seat's connections.
   // PLA-I86-3: nor does a sketch: it reaches no key.
   // PLA-I60-8: nor does a run on a remote worker (its keys would have to leave this machine).
+  // PLA-I105-2: a builder on a project Plania can start a copy of carries the built-in browser (see builderBrowser).
+  const ownBrowser = builderBrowser({ role, lane: run.lane, capture: !!project.settings?.capture, readOnly, trial: !!trial, sketch: !!sketch, sealed: !!sealedKind, remote: !!place });
   const conn = trial || sealedKind || sketch || place
     ? null
-    : await runConnections(db, ctx.agent, { project, env, readOnly, planiaDb: liveDatabaseName(env.DATABASE_URL), qaBrowser: !!qa?.browser }).catch((e: unknown) => {
+    : await runConnections(db, ctx.agent, { project, env, readOnly, planiaDb: liveDatabaseName(env.DATABASE_URL), qaBrowser: !!qa?.browser || ownBrowser }).catch((e: unknown) => {
         console.warn(`[runner] run ${run.id}: connections not read, Plania only (${e instanceof Error ? e.message : String(e)})`);
         return { servers: {}, deny: [], allow: {}, env: {}, skipped: [{ server: "*", why: "unknown" as const }] };
       });
@@ -1849,9 +1862,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // PLA-I76-2: a run that can write checks every commit, push and PR for secrets before it leaves (patterns, plus every
   // secret value Plania holds, passed as salted hashes only).
   const secretHook = readOnly ? null : deliveryHook(tmp, startBranchOf(project.settings), knownSecrets(env, appValuesOf(project)));
-  const pre = [...(secretHook ? [secretHook] : []), ...(commitHook?.PreToolUse ?? []), ...(connHook ? [connHook] : [])];
+  const pre = [...(secretHook ? [secretHook] : []), ...(commitHook?.PreToolUse ?? []), ...(connHook ? [connHook] : []), ...(ownBrowser ? [builderBrowserHook()] : [])];
   const hooks =
-    editHooks || commitHook || connHook || secretHook
+    editHooks || commitHook || connHook || secretHook || ownBrowser
       ? { ...(pre.length ? { PreToolUse: pre } : {}), ...(editHooks?.PostToolUse || commitHook?.PostToolUse ? { PostToolUse: [...(editHooks?.PostToolUse ?? []), ...(commitHook?.PostToolUse ?? [])] } : {}) }
       : undefined;
   // PLA-I2-9: a run of Plania itself also may not reach the live database or apply a migration.
@@ -1887,7 +1900,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const sealed = conn ? sealConnections(conn.servers, conn.env, { tmp, planiaMcpUrl }) : {};
   runModes.set(run.id, readOnly);
   // PLA-I86-3: a sketch reaches no Plania server either, so it cannot open a PR, finish or write to the plan.
-  writeFileSync(mcpConfigPath, JSON.stringify(trial || sketch ? { mcpServers: {} } : mcpConfig(planiaMcpUrl, qa?.browser ? browserServer(env) : null, runSession(run.id), sealed)), { mode: 0o600 });
+  writeFileSync(mcpConfigPath, JSON.stringify(trial || sketch ? { mcpServers: {} } : mcpConfig(planiaMcpUrl, qa?.browser || ownBrowser ? browserServer(env) : null, runSession(run.id), sealed)), { mode: 0o600 });
 
   // PLA-I46-12: only this role's packs, written fresh (whatever an earlier run left is cleared first).
   // AUDIT-3: by default they go in a plugin in the run's temp folder, loaded with --plugin-dir, and the worktree is
@@ -2486,6 +2499,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
   // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
   dropVerifyCredit(sessionsOf(run.id));
+  // PLA-I105-1: the copy the run looked at (its app, port and database) goes with the run.
+  await runEnded(db, sessionsOf(run.id));
   dropHeavyWaits(waitsDir(rootOf(deps, deps.env ?? process.env), run.id));
   if (status === "ok" && run.taskKey && !consultaRun) {
     const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);

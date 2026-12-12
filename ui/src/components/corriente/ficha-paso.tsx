@@ -15,7 +15,7 @@ import { acceptWords } from "@/lib/evidencia";
 import { words } from "@/lib/i18n";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { docsOf, fotoAt, fotosOf, pasoOf, pasoParent, shownOf, sinFotosOf, turnoOf, type Lado, type PasoView } from "@/lib/ficha-paso";
+import { docsOf, fotoAt, fotosOf, miraOf, pasoOf, pasoParent, shownOf, sinFotosOf, turnoOf, type Lado, type PasoView } from "@/lib/ficha-paso";
 import { pasoKey } from "@/lib/ficha-riel";
 import type { TaskDetail } from "@/lib/types";
 import { Ajuste } from "./ajuste";
@@ -248,11 +248,15 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
   const none = !fotos.length;
   const reading = asks && read.isPending;
   const why = none && !reading ? sinFotosOf(r, v, { error: read.isError }) : null;
+  // PLA-I105-4: while the delivery has no pairs, the photos the builder took of its own copy show here, named as such.
+  const mira = none && !reading ? miraOf(r) : [];
+  const [grande, setGrande] = useState<string | null>(null);
+  const big = mira.find((m) => m.id === grande) ?? null;
   const copia = <Copia p={p} k={v.key} entrega={r?.entrega ?? null} path={f?.path ?? null} refetch={() => void read.refetch()} />;
   return (
     <section className="fs-card fs-fotos" aria-label={w.fotosTitle} data-fotos={fotos.length}>
       <div className="fs-fh">
-        <h4 className="fs-ft">{none ? (reading ? w.fotosTitle : w.sinFotos) : w.fotos(fotos.length)}</h4>
+        <h4 className="fs-ft">{none ? (reading ? w.fotosTitle : mira.length ? w.mira.title : w.sinFotos) : w.fotos(fotos.length)}</h4>
         {!none && (
           <div className="fs-seg2" role="group" aria-label={w.antesDespues}>
             {(["antes", "despues"] as const).map((l) => (
@@ -263,7 +267,48 @@ const Fotos = ({ p, v, foto, acts, decisions }: { p: OrgProject; v: PasoView; fo
           </div>
         )}
       </div>
-      {none ? (
+      {none && mira.length ? (
+        <div className="fs-mira" data-mira={mira.length}>
+          <div className="fs-mira-top">
+            {why && <p className="fs-why">{why.why}</p>}
+            {why?.how && <p className="fs-how">{why.how}</p>}
+            <p className="fs-how">{w.mira.note}</p>
+            {why?.retake && v.icon === "you" && <Retake slug={p.slug} k={v.key} refetch={() => void read.refetch()} />}
+          </div>
+          {big ? (
+            <figure className="fs-shot fs-mira-big" data-mira-grande={big.id}>
+              <div className="fs-chrome">
+                <button type="button" className="fs-link" onClick={() => setGrande(null)} data-control="paso-mira-volver">
+                  {w.mira.back}
+                </button>
+                <span className="fs-url" title={big.path}>
+                  {big.path}
+                </span>
+                <span className="fs-mira-meta">{big.size}</span>
+              </div>
+              <div className="fs-img">
+                <img className="fs-pic" onError={hideBroken} key={big.src} src={big.src} alt={big.alt} />
+              </div>
+              {big.stale && <figcaption className="fs-mira-stale fs-mira-cap">{big.stale}</figcaption>}
+            </figure>
+          ) : (
+            <ul className="fs-mira-grid" aria-label={w.mira.list}>
+              {mira.map((m) => (
+                <li key={m.id} className="fs-mira-item">
+                  <button type="button" className="fs-mira-btn" onClick={() => setGrande(m.id)} aria-label={w.mira.open(m.label, m.size)} title={m.path} data-control="paso-mira-abrir">
+                    <span className="fs-mira-frame">
+                      <img className="fs-mira-thumb" loading="lazy" onError={hideBroken} src={m.src} alt="" />
+                    </span>
+                    <span className="fs-mira-label">{m.label}</span>
+                    <span className="fs-mira-meta">{m.size}</span>
+                    {m.stale && <span className="fs-mira-stale">{m.stale}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : none ? (
         <div className="fs-none" data-sin-fotos={reading ? "leyendo" : ""}>
           {reading ? (
             <p className="fs-muted" role="status">
@@ -363,6 +408,7 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
                     {c.text}
                     {/* PLA-I101-5: let go without proof; never the green of a done check. */}
                     {c.waived !== undefined && <span className="fs-waived">{c.waived ? w.waivedWhy(c.waived) : w.waived}</span>}
+                    {c.waiting && <span className="fs-waived" data-waiting-photos>{w.waitingPhotos}</span>}
                   </li>
                 ))}
               </ul>

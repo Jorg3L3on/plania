@@ -978,3 +978,28 @@
   .cor .rev-totals { gap: 16px; }
   .cor .rev-catch { flex-wrap: wrap; }
 }
+
+/* PLA-I105-4: the builder's own photos on a step's page, while the delivery has none. A grid of small photos that
+   scrolls in its own box; a click shows one large in the same place. Class-only, night surfaces. */
+.fs-mira { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.fs-mira-top { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.fs-mira-top .fs-why, .fs-mira-top .fs-how { max-width: none; }
+.fs-mira-grid { flex: 1; min-height: 0; list-style: none; margin: 0; padding: 2px; display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); grid-auto-rows: max-content; gap: 10px; overflow-y: auto; scrollbar-width: thin; align-content: start; }
+.fs-mira-item { display: block; min-width: 0; }
+.fs-mira-btn { display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 100%; padding: 6px; border: 1px solid var(--cor-line); border-radius: 10px; background: #0e0e13; text-align: left; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+.fs-mira-btn:hover { border-color: rgba(167, 139, 250, 0.45); background: #121218; }
+.fs-mira-btn:focus-visible { outline: 2px solid var(--cor-violet); outline-offset: 2px; }
+.fs-mira-frame { display: block; height: 104px; margin-bottom: 3px; border-radius: 6px; overflow: hidden; background: #14141b; }
+.fs-mira-thumb { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.fs-mira-label { min-width: 0; font-size: 12.5px; font-weight: 500; color: var(--cor-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-mira-meta { flex: none; font-size: 11.5px; color: var(--cor-muted); white-space: nowrap; }
+.fs-mira-stale { font-size: 11.5px; line-height: 1.35; color: var(--cor-amber); }
+.fs-mira-big .fs-chrome { height: 30px; gap: 8px; }
+.fs-mira-big .fs-url { margin: 0; }
+.fs-mira-cap { flex: none; padding: 5px 10px; border-top: 1px solid var(--cor-line); background: #14141b; }
+@media (max-width: 639px) {
+  .fs-mira { flex: none; }
+  .fs-mira-grid { overflow: visible; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fs-mira-btn { min-height: 44px; }
+  .fs-mira-big { min-height: 280px; }
+}

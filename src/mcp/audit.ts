@@ -74,7 +74,7 @@ export async function auditProject(db: Q, p: Project): Promise<Finding[]> {
     ? await db
         .select({ taskId: checks.taskId, n: checks.n })
         .from(checks)
-        .where(and(inArray(checks.taskId, ids), eq(checks.done, false), isNull(checks.waivedAt)))
+        .where(and(inArray(checks.taskId, ids), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt)))
     : [];
   const openOf = (t: Task) => openChecks.filter((c) => c.taskId === t.id).map((c) => c.n);
 
