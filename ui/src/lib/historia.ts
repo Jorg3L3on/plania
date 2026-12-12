@@ -28,6 +28,7 @@ export const HISTORIA_WORDS = defineWords({
     blockerOn: "Quedó esperando algo antes de seguir.",
     blockerOff: "Ya no espera nada para seguir.",
     prMerged: "Se integró el cambio.",
+    stepAccepted: "Aprobado: llega a la copia de prueba con su iniciativa.",
     prCi: "Las pruebas del cambio fallaron.",
     prReviewed: "Se revisó el cambio.",
     prDrift: "El cambio en GitHub no coincidía con el tablero; se corrigió.",
@@ -50,6 +51,14 @@ export const HISTORIA_WORDS = defineWords({
     verifyLocal: "Se corrieron sus pruebas en la máquina.",
     verifyDone: "Sus pruebas pasaron.",
     verifyFailed: "Sus pruebas fallaron.",
+    // PLA-I99-3: the initiative's close.
+    closeStarted: "Empezó la revisión final de la iniciativa completa.",
+    closePassed: "La iniciativa completa pasó su revisión final.",
+    closeFailed: "La revisión final de la iniciativa falló.",
+    // PLA-I99-12: the initiative's one pull request clashed with the start branch; one step went back to fix it.
+    landingConflict: "La iniciativa chocó con lo último que entró a la copia de prueba: un paso volvió a Taller para ponerla al día.",
+    closeReturned: "La revisión final de su iniciativa lo devolvió para corregirlo.",
+    closeError: "La revisión final no pudo terminar en esta máquina.",
     qaPassed: "QA lo revisó y pasó.",
     qaFailed: "QA lo revisó y encontró fallas.",
     prOpened: "Se abrió el cambio para revisarlo.",
@@ -102,6 +111,7 @@ export const HISTORIA_WORDS = defineWords({
     blockerOn: "It now waits for something before going on.",
     blockerOff: "It no longer waits for anything.",
     prMerged: "The change was merged.",
+    stepAccepted: "Approved: it reaches the test copy with its initiative.",
     prCi: "The change's tests failed.",
     prReviewed: "The change was reviewed.",
     prDrift: "The change on GitHub did not match the board; it was corrected.",
@@ -124,6 +134,12 @@ export const HISTORIA_WORDS = defineWords({
     verifyLocal: "Its tests ran on the machine.",
     verifyDone: "Its tests passed.",
     verifyFailed: "Its tests failed.",
+    closeStarted: "The final check of the whole initiative started.",
+    closePassed: "The whole initiative passed its final check.",
+    closeFailed: "The initiative's final check failed.",
+    landingConflict: "The initiative clashed with the latest work in the test copy: one step went back to Taller to bring it up to date.",
+    closeReturned: "Its initiative's final check sent it back to be fixed.",
+    closeError: "The final check could not finish on this machine.",
     qaPassed: "QA reviewed it and it passed.",
     qaFailed: "QA reviewed it and found problems.",
     prOpened: "The change was opened for review.",
@@ -208,6 +224,7 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
   "pr.opened": (w) => w.prOpened,
   "pr.closed": (w) => w.prClosed,
   "pr.merged": (w) => w.prMerged,
+  "step.accepted": (w) => w.stepAccepted, // PLA-I99-11
   "pr.merge_wins": (w) => w.prMerged,
   "pr.ci_failed": (w) => w.prCi,
   "pr.reviewed": (w) => w.prReviewed,
@@ -224,6 +241,12 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
   "verify.reused": (w) => w.verifyDone,
   "verify.done": (w, p) => (p.pass === false ? w.verifyFailed : w.verifyDone),
   "verify.failed": (w) => w.verifyFailed,
+  "close.started": (w) => w.closeStarted,
+  "close.passed": (w) => w.closePassed,
+  "close.failed": (w) => w.closeFailed,
+  "close.returned": (w) => w.closeReturned,
+  "close.error": (w) => w.closeError,
+  "landing.conflict": (w) => w.landingConflict,
   "probador.started": (w) => w.photos,
   "probador.pass": (w, p) => (p.ok === false ? w.photosFailed : w.photosOk),
   "probador.returned": (w) => w.photosBack,
@@ -262,6 +285,8 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
 export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "stage.searching", // PLA-I102-5: «Buscando…» is live only
   "task.areas_touched",
+  "initiative.one_branch", // PLA-I99-10: which branch the initiative builds on
+  "step.commits", // PLA-I99-10: a step's own commits on that branch
   "claim.workspace",
   "claim.stale",
   "claim.expiring",
@@ -291,6 +316,12 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "turn.healed",
   "turn.unhealed",
   "turn.refused",
+  "turn.ended_holding",
+  "qa.retry", // PLA-I99-5: the machine's own retry of a QA lane
+  "close.retry", // PLA-I99-3: the machine's own retry of an initiative's close
+  "close.checked", // PLA-I99-4: the close's checks passed; its QA run is next (close.passed says the rest)
+  "close.qa_queued",
+  "landing.held", // PLA-I99-12: the initiative's pull request could not land on this pass; the next one tries again
   "assign.limpieza",
   "agent.motor",
   "agent.parallel",

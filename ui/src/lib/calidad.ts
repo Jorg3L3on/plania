@@ -102,6 +102,8 @@ export const CALIDAD_WORDS = defineWords({
       "no result": "Terminó sin dar resultado",
       // PLA-I2-12: Claude Code signed out on this machine; the machine check page has the fix.
       "signed out": "Sin sesión de Claude en esta máquina",
+      // PLA-I103-8: the model declined to go on (a safety refusal), apart from an ordinary failure.
+      "model refusal": "El modelo se negó a seguir",
       start: "No pudo arrancar",
       "start lost": "Se perdió al arrancar",
       orphaned: "Quedó a medias al reiniciar Plania",
@@ -160,6 +162,7 @@ export const CALIDAD_WORDS = defineWords({
       timeout: "Ran out of time",
       "no result": "Ended without a result",
       "signed out": "No Claude session on this machine",
+      "model refusal": "The model declined to go on",
       start: "Couldn't start",
       "start lost": "Got lost while starting",
       orphaned: "Left half done when Plania restarted",

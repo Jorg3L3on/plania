@@ -17,7 +17,7 @@ Checks inside the run (`settings.qa`, set with `set_project`):
 
 | Key | What it does |
 |---|---|
-| `verify` | The list QA runs. The builder's prompt names it, and `finish` runs it in the ticket's workspace and refuses a failing delivery with `VERIFY_FAILED` and the last lines. |
+| `verify` | The list QA runs. The builder's prompt names it, and `finish` runs it in the ticket's workspace and refuses a failing delivery with `VERIFY_FAILED` and the last lines. PLA-I99-6: `finish` is the one full run: the builder runs only the tests next to its change and the type check before it. The time the list takes inside `finish` does not count against the run's time limit (`src/runner/verify-credit.ts`), and the call sends a progress notification every 20 seconds while it runs. |
 | `verify_on_finish: false` | Turns the run at `finish` off; the QA lane still runs the list. |
 | `after_edit: {command, timeout_seconds}` | Runs after every file edit of a builder's run, as a hook in the run's own settings file. |
 | `browser: true` | The QA run starts the test copy and walks through the change with browser tools (needs `settings.capture`). |

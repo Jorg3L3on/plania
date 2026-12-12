@@ -120,7 +120,7 @@ async function aceptar(w: World) {
 async function publicar(w: World) {
   // The sheet's own read (releasePlan) says when Publicar may ship.
   const { releasePlan } = await import("../src/mcp/release-plan.js");
-  await w.until("Publicar ready", async () => (await releasePlan(db, await m.queries.findProject(db, w.slug)))?.ship.ready === true);
+  await w.until("Publicar ready", async () => (await releasePlan(db, await m.queries.findProject(db, w.slug)))?.ship.ready === true, 40);
   const r = await w.click("publicar", `/api/projects/${w.slug}/release/ship`);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   // The host builds what was merged into main.
@@ -213,6 +213,10 @@ describe("PLA-I74-2: the happy path", () => {
         const env = await w.one(`select commit from env_states where project_id = $1 and env = 'prod'`, [w.pid]);
         assert.equal(env!.commit, main);
         // Every role ran, each as the runner started it.
+        // PLA-I99-3, PLA-I99-4: the initiative was closed as one piece, on the delivered step's branch, in that step's own
+        // folder (git refuses a second copy of a checked-out branch), and QA's one walk is on the close.
+        const closed = await w.one(`select payload from events where project_id = $1 and type = 'close.passed'`, [w.pid]);
+        assert.equal(closed?.payload?.qa?.verdict, "pass", "the initiative's close passed with QA's walk on it");
         assert.deepEqual([...new Set(w.spawned.map((r) => r.role))].sort(), ["artist", "product-owner", "qa", "research", "taller"]);
       } finally {
         w.restore();
@@ -352,7 +356,8 @@ describe("PLA-I74-3: scenario rows", () => {
       await w.until("the first Taller run over, its step back in Ready", async () => !first && (await liveRuns(w)) === 0 && (await w.task(w.stepKey!))?.status === "Ready", 8);
       const card = async () => (await w.one(`select id, question from questions where project_id = $1 and answered_at is null and question like '%devolvió sin terminar%'`, [w.pid])) as { id: string; question: string } | null;
       await w.until("the owner's card quoting what Taller said", async () => !!(await card()), 8);
-      assert.ok((await card())!.question.includes(said), (await card())!.question);
+      // The card closes the quote with its own full stop (PLA-I99-7).
+      assert.ok((await card())!.question.includes(said.replace(/\.+$/, "")), (await card())!.question);
       assert.equal(await runsOn(w, w.stepKey!), 1, "Taller is not woken again on a step it handed back");
       const heal = (await w.one(`select payload from events where project_id = $1 and type = 'turn.healed' order by id limit 1`, [w.pid]))!.payload;
       assert.deepEqual([heal.reason, heal.heal, heal.woke], ["handed_back", "none", false]);
@@ -613,17 +618,26 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  test("default review (one per module): Plania accepts the step on its photos; the owner reviews at Publicar", async () => {
+  // PLA-I99-12 (ADR 0022): the initiative is built on one branch. Plania approves the step on its photos (nothing
+  // merges), the close passes with QA's walk, and the owner is asked once about the whole; his «Se ve bien» is what
+  // puts it in the test copy.
+  test("default review (one per module): Plania accepts the step on its photos; the owner reviews the whole once and it goes in", async () => {
     await row("pnpm", { revision: "por_modulo" }, async (w) => {
       await pedir(w);
       await asiEs(w);
       await meGusta(w);
       await construir(w);
-      await w.until("the step accepted by Plania", async () => (await w.task(w.stepKey!))?.status === "Merged", 30);
+      await w.until("the step approved by Plania", async () => !!(await w.one(`select 1 as x from events where project_id = $1 and type = 'step.accepted' and payload->>'by' <> 'screen'`, [w.pid])), 30);
+      assert.equal((await w.task(w.stepKey!))?.status, "In review", "approved, not merged: it goes in with its initiative");
+      await w.until("the review of the whole on the owner's screen", async () => !!(await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid])), 12);
+      const q = (await w.one(`select id from questions where project_id = $1 and answered_at is null`, [w.pid]))!;
+      const r = await w.click("responder", `/api/projects/${w.slug}/questions/${q.id}/answer`, { answer: "Se ve bien" });
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      await w.until("the initiative in the test copy", async () => (await w.task(w.stepKey!))?.status === "Merged", 12);
       await publicar(w);
       await enProduccion(w);
-      await settled(w, ["pedir", "asi_es", "me_gusta", "construir", "publicar"]);
-      assert.ok(await w.one(`select 1 as x from events where project_id = $1 and type = 'pr.merged' and payload->>'by' = 'auto'`, [w.pid]), "the merge was Plania's");
+      await settled(w, ["pedir", "asi_es", "me_gusta", "construir", "responder", "publicar"]);
+      assert.ok(await w.one(`select 1 as x from events where project_id = $1 and type = 'pr.merged'`, [w.pid]), "the initiative's one pull request was merged after his review");
     });
   });
 });

@@ -75,6 +75,12 @@ export type LTask = {
   handedBackBy: string | null;
   // In progress, held by the lease of a runner run that is no longer live (it ended, or its lease lapsed): that agent.
   heldByEndedRun: string | null;
+  // PLA-I99-7: the seat whose runs ended holding this step without moving it, and how many did in a row since the step
+  // last changed (src/runner/held-turns.ts). Null or unset: none.
+  noProgress?: { agentId: string; turns: number } | null;
+  // PLA-I99-10 (ADR 0022): the key of the initiative whose one branch and folder this step works in; unset or null, the
+  // step's own folder.
+  workspace?: string | null;
   // In review: the newest red CI and the newest review on its PR.
   ciRedAt: number | null;
   reviewAt: number | null;
@@ -170,6 +176,13 @@ export const PLAN_UNREACHABLE = "plan_unreachable";
 export const CRASH_STOPS = new Set(["start_lost", "worker_lost", "orphaned", "crash", PLAN_UNREACHABLE]);
 // A queued run the loop itself ended because nothing wanted it (PLA-I3-5's loop in on; the simulation's today) had no turn.
 export const NOT_WANTED_STOP = "not_wanted";
+// PLA-I99-7: a run that ends holding its step without moving it (no result, no question, no new commit on its branch)
+// had a no-progress turn. After this many in a row by one seat on one step, the loop wants no more runs of that seat
+// there: the step is the owner's, with one card that quotes what the last run said. Each claim moves the step's
+// statusAt, so without this count a seat that kept ending that way was woken again without limit.
+export const NO_PROGRESS_TURNS = 2;
+/** The seat the loop no longer wakes on this step (it stalled NO_PROGRESS_TURNS times in a row), or null. */
+export const stalledBy = (t: Pick<LTask, "noProgress">): string | null => (t.noProgress && t.noProgress.turns >= NO_PROGRESS_TURNS ? t.noProgress.agentId : null);
 
 function index(state: LoopState) {
   const agents = new Map(state.agents.map((a) => [a.id, a]));
@@ -308,12 +321,14 @@ export function desired(state: LoopState): Want[] {
   for (const t of state.tasks) {
     if (t.kind === "ticket") {
       // A Ready ticket that nothing holds wants its worker, unless its plan has not started or its worker handed it back.
+      // PLA-I99-7: a seat that stalled on this step is not woken on it again until the step changes.
+      const stalled = stalledBy(t);
       if (isWorkable(t) && !t.prueba && t.parentStarted !== false) {
         const w = readyWorkerOf(state, t);
-        if (w && w.agent.id !== t.handedBackBy) want(w.agent, t.projectId, t.key, w.rule, readySince(t));
+        if (w && w.agent.id !== t.handedBackBy && w.agent.id !== stalled) want(w.agent, t.projectId, t.key, w.rule, readySince(t));
       }
       // In progress and held by a runner run that is gone: the agent that held it picks it up again.
-      if (t.status === ST.inProgress && t.heldByEndedRun) want(ix.agents.get(t.heldByEndedRun), t.projectId, t.key, "held-by-ended-run", t.statusAt);
+      if (t.status === ST.inProgress && t.heldByEndedRun && t.heldByEndedRun !== stalled) want(ix.agents.get(t.heldByEndedRun), t.projectId, t.key, "held-by-ended-run", t.statusAt);
       // In review with a red CI or a review newer than Taller's last finished run on it.
       if (t.status === ST.inReview) {
         const since = Math.max(t.ciRedAt ?? -1, t.reviewAt ?? -1);
@@ -518,7 +533,7 @@ export function diffKey(d: LoopDiff): string {
 
 export type Turn =
   | { turn: "agent"; agentId: string | null; why: "run" | "lease" }
-  | { turn: "owner"; why: "delivery" | "question" | "needs_owner" | "person" | "paused" | "plan_not_started" | "handed_back" | "blocked" | "no_worker" | "failed" }
+  | { turn: "owner"; why: "delivery" | "question" | "needs_owner" | "person" | "paused" | "plan_not_started" | "handed_back" | "blocked" | "no_worker" | "failed" | "no_progress" }
   | { turn: "waits"; on: "step" };
 
 // Tickets in these statuses are open steps: something must happen next. Backlog is the owner's list, not a step yet.
@@ -551,6 +566,8 @@ export function turnOf(state: LoopState, t: LTask): Turn | null {
   if (t.personOwned) return { turn: "owner", why: "person" };
   if (t.status === ST.inProgress) {
     if (!t.heldByEndedRun) return t.leaseLive ? { turn: "agent", agentId: null, why: "lease" } : { turn: "owner", why: "failed" };
+    // PLA-I99-7: its seat ended holding it without moving it, twice in a row: the owner's card.
+    if (stalledBy(t) === t.heldByEndedRun) return { turn: "owner", why: "no_progress" };
     // Held by a run that is gone: that agent's turn, unless it already had another run on it that ended (a card).
     return finishedSince(state, t.heldByEndedRun, t.projectId, t.key, t.statusAt) ? { turn: "owner", why: "failed" } : null;
   }
@@ -562,6 +579,8 @@ export function turnOf(state: LoopState, t: LTask): Turn | null {
   const w = readyWorkerOf(state, t);
   if (!w) return { turn: "owner", why: "no_worker" };
   if (t.handedBackBy === w.agent.id) return { turn: "owner", why: "handed_back" };
+  // PLA-I99-7: its hold lapsed after its worker stalled on it; still the owner's until the step changes.
+  if (stalledBy(t) === w.agent.id) return { turn: "owner", why: "no_progress" };
   // Its worker already had a run on it since it became workable, and it is still Ready: that run's card.
   if (finishedSince(state, w.agent.id, t.projectId, t.key, readySince(t))) return { turn: "owner", why: "failed" };
   return null;
@@ -576,13 +595,16 @@ export type LoopViolation = { rule: "one_writer" | "one_run_per_slot" | "open_st
 // lost wake and the next pass a step may be nobody's for a moment: that gap is what the loop exists to close).
 export function checkInvariants(state: LoopState, landings: readonly Landing[] = [], opts: { turns?: boolean } = {}): LoopViolation[] {
   const out: LoopViolation[] = [];
-  // At most one writer per workspace: one live work run per ticket's worktree (and per agent's scratch folder).
+  // At most one writer per workspace: one live work run per ticket's worktree (and per agent's scratch folder). PLA-I99-10:
+  // the steps of an initiative on one branch share one worktree, the initiative's.
+  const folderOf = new Map(state.tasks.filter((t) => t.workspace).map((t) => [`${t.projectId}|${t.key}`, t.workspace!]));
   const writers = new Map<string, number>();
   const slots = new Map<string, number>();
   for (const r of state.runs) {
     if ((ACTIVE_RUN as readonly string[]).includes(r.status)) slots.set(slotOf(r.agentId, r.projectId, r.workKey), (slots.get(slotOf(r.agentId, r.projectId, r.workKey)) ?? 0) + 1);
     if (!(LIVE_RUN as readonly string[]).includes(r.status) || r.lane !== "work") continue;
-    const ws = r.taskKey ? `${r.projectId}|task:${r.taskKey}` : `${r.projectId}|scratch:${r.agentId}`;
+    const ini = r.taskKey ? folderOf.get(`${r.projectId}|${r.taskKey}`) : undefined;
+    const ws = ini ? `${r.projectId}|initiative:${ini}` : r.taskKey ? `${r.projectId}|task:${r.taskKey}` : `${r.projectId}|scratch:${r.agentId}`;
     writers.set(ws, (writers.get(ws) ?? 0) + 1);
   }
   for (const [ws, n] of writers) if (n > 1) out.push({ rule: "one_writer", detail: `${ws}: ${n} live runs` });

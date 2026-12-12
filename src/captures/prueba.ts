@@ -215,16 +215,21 @@ export type PruebaDeps = {
 // «entrega» is the delivery under review (a PR branch), warm while the owner decides, at most one per project.
 // PLA-I72-1: a third kind, one copy per open initiative («iniciativa»), on its integration branch with its own port,
 // worktree and base. Several per project; they are kept in maquina_copias so a restart lists them again.
-export type Lane = "sandbox" | "entrega" | "iniciativa";
-export const idOf = (slug: string, lane: Lane, key?: string | null) => (lane === "sandbox" ? slug : lane === "entrega" ? `${slug}::entrega` : `${slug}::ini::${key}`);
+// PLA-I99-11: antes, the «before» copy of a step on its initiative's one branch: that branch at the commit where the
+// step began (photoRefsOf), so the pictures compare the step with the steps before it, not with the start branch.
+export type Lane = "sandbox" | "entrega" | "iniciativa" | "antes";
+export const idOf = (slug: string, lane: Lane, key?: string | null) => (lane === "sandbox" ? slug : lane === "entrega" ? `${slug}::entrega` : lane === "antes" ? `${slug}::antes` : `${slug}::ini::${key}`);
 /** The folder and database suffix of an initiative's copy: _ini_<key lowercased, dashes as underscores>. */
 export const iniSuffix = (key: string): `_ini_${string}` => `_ini_${key.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30)}`;
-const folderOf = (c: { lane: Lane; taskKey: string | null }) => (c.lane === "sandbox" ? "_prueba" : c.lane === "entrega" ? "_entrega" : iniSuffix(c.taskKey ?? ""));
+const folderOf = (c: { lane: Lane; taskKey: string | null }) => (c.lane === "sandbox" ? "_prueba" : c.lane === "entrega" ? "_entrega" : c.lane === "antes" ? "_antes" : iniSuffix(c.taskKey ?? ""));
 
 type Copy = {
   id: string;
   lane: Lane;
   ref: string; // the branch it runs: sandbox, or the delivery's branch
+  // PLA-I99-11: a delivery copy of a step on its initiative's one branch runs that step's own last commit (on ref),
+  // not the branch's tip, which may already hold later steps. Null: the branch's tip.
+  at?: string | null;
   taskKey: string | null; // the delivery's ticket (entrega only)
   slug: string;
   phase: Phase;
@@ -444,7 +449,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   if (!existsSync(repo)) return fail(db, c, w.noRepo(p.title, repo));
   const wt = path.join(worktreeRoot(env()), p.slug, folderOf(c));
   const ref = c.ref;
-  const what = c.lane === "sandbox" ? w.testCopy : c.lane === "entrega" ? w.deliveryCopy : w.iniCopy;
+  const what = c.lane === "sandbox" ? w.testCopy : c.lane === "entrega" || c.lane === "antes" ? w.deliveryCopy : w.iniCopy;
   if (isInside(wt, repo)) return fail(db, c, w.insideRepo);
   c.worktree = wt;
 
@@ -459,13 +464,13 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     // pass refused it, and the owner could not accept the delivery.
     const changed = changedFiles(dirty.stdout);
     if (changed.length && !isPlaniaCopy(wt, worktreeRoot(env()))) return fail(db, c, w.dirty(what));
-    if ((await g(["checkout", ...(changed.length ? ["--force"] : []), "--detach", `origin/${ref}`], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
+    if ((await g(["checkout", ...(changed.length ? ["--force"] : []), "--detach", c.at || `origin/${ref}`], wt)).code !== 0) return fail(db, c, w.noCheckout(what.toLowerCase(), ref));
     c.reset = changed;
   } else {
     mkdirSync(path.dirname(wt), { recursive: true });
     // PLA-309: a folder that vanished while git still lists it made `worktree add` refuse the same path for good.
     await pruneStaleAt(repo, wt, g);
-    const added = await g(["worktree", "add", "--detach", wt, `origin/${ref}`], repo);
+    const added = await g(["worktree", "add", "--detach", wt, c.at || `origin/${ref}`], repo);
     if (added.code !== 0) {
       // PLA-295: git's own reason, kept on the card's detail and in server.log (it was only «No se pudo crear…»).
       c.tail = tailOf(added.stderr || added.stdout);
@@ -473,7 +478,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
       return fail(db, c, w.noCreate(what.toLowerCase()));
     }
     if (deps.footprints !== false) {
-      const purpose = c.lane === "sandbox" ? w.worktreeTest(p.title, BRANCH) : c.lane === "entrega" ? w.worktreeDelivery(p.title) : w.worktreeIni(p.title, c.taskKey ?? "", ref);
+      const purpose = c.lane === "sandbox" ? w.worktreeTest(p.title, BRANCH) : c.lane === "entrega" || c.lane === "antes" ? w.worktreeDelivery(p.title) : w.worktreeIni(p.title, c.taskKey ?? "", ref);
       await registerFootprint(db, { project: p.slug, kind: "worktree", locator: wt, purpose, teardown: `git -C ${repo} worktree remove --force ${wt}` }, ctx()).catch(() => undefined);
     }
   }
@@ -534,7 +539,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
     if (!made.ok) return fail(db, c, made.error);
     if (copies.get(c.id) !== c || c.stopping) return;
   } else if (s.database) {
-    const made = await entregaDatabase(db, c, p.slug, wt, envFile, s.database, c.lane === "sandbox" ? "_prueba" : "_entrega");
+    const made = await entregaDatabase(db, c, p.slug, wt, envFile, s.database, c.lane === "sandbox" ? "_prueba" : c.lane === "antes" ? "_antes" : "_entrega");
     if (!made.ok) return fail(db, c, made.error);
     if (copies.get(c.id) !== c || c.stopping) return;
   }
@@ -586,7 +591,7 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
         project: p.slug,
         kind: "server",
         locator: `port:${port}`,
-        purpose: c.lane === "sandbox" ? w.serverTest(p.title, BRANCH) : c.lane === "entrega" ? w.serverDelivery(c.taskKey ?? "", p.title, ref) : w.serverIni(p.title, c.taskKey ?? "", ref),
+        purpose: c.lane === "sandbox" ? w.serverTest(p.title, BRANCH) : c.lane === "entrega" || c.lane === "antes" ? w.serverDelivery(c.taskKey ?? "", p.title, ref) : w.serverIni(p.title, c.taskKey ?? "", ref),
         teardown: `kill -TERM -${child.pid}`,
         details: {
           pid: child.pid,
@@ -811,26 +816,70 @@ async function atHead(c: Copy, branch: string, head?: string | null): Promise<bo
   return c.commit.startsWith(want.slice(0, 7)) || want.startsWith(c.commit.slice(0, 7));
 }
 
-export async function encenderEntrega(db: Db, slug: string, delivery: { key: string; branch: string; head?: string | null }): Promise<EntregaRead> {
+export async function encenderEntrega(db: Db, slug: string, delivery: { key: string; branch: string; head?: string | null; at?: string | null }): Promise<EntregaRead> {
   const { p, s } = await settingsOf(db, slug);
   const branch = delivery.branch.trim();
   if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(branch) || branch.startsWith("-") || branch.includes("..")) {
     throw new ToolError("INVALID_FILTER", { field: "branch", hint: "a plain branch name" });
   }
   if (branch === "main" || branch === BRANCH || branch === startBranchOf(p.settings)) throw new ToolError("INVALID_FILTER", { field: "branch", hint: `the delivery's copy runs the PR branch, never ${branch}` });
+  const at = delivery.at?.trim() || null;
+  if (at && !/^[0-9a-f]{7,40}$/i.test(at)) throw new ToolError("INVALID_FILTER", { field: "at", hint: "a commit id" });
   if (!supported("test_copy")) return { ...withStills(UNAVAILABLE), key: delivery.key, branch, commit: null, worktree: null };
   const id = idOf(slug, "entrega");
   const had = copies.get(id);
-  if (had && had.taskKey === delivery.key && had.ref === branch && had.phase !== "failed" && (await atHead(had, branch, delivery.head))) {
+  if (had && had.taskKey === delivery.key && had.ref === branch && (had.at ?? null) === at && had.phase !== "failed" && (await atHead(had, branch, at ?? delivery.head))) {
     had.seenAt = now();
     return readEntrega(had);
   }
   if (had) await stopId(db, id);
   const c = newCopy(slug, "entrega", branch, delivery.key, "starting", true);
+  c.at = at;
   copies.set(id, c);
   hook();
   inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
   return readEntrega(c);
+}
+
+// PLA-I99-11: the «before» copy of a step on its initiative's one branch, pinned at the commit where the step began.
+// One per project, like the delivery's; it never touches the owner's test copy or the initiative's own copy.
+export async function encenderAntes(db: Db, slug: string, before: { key: string; branch: string; at: string }): Promise<EntregaRead> {
+  const { p, s } = await settingsOf(db, slug);
+  const branch = before.branch.trim();
+  if (!/^[A-Za-z0-9._/-]{1,200}$/.test(branch) || branch.startsWith("-") || branch.includes("..")) throw new ToolError("INVALID_FILTER", { field: "branch", hint: "a plain branch name" });
+  const at = before.at.trim();
+  if (!/^[0-9a-f]{7,40}$/i.test(at)) throw new ToolError("INVALID_FILTER", { field: "at", hint: "a commit id" });
+  if (!supported("test_copy")) return { ...withStills(UNAVAILABLE), key: before.key, branch, commit: null, worktree: null };
+  const id = idOf(slug, "antes");
+  const had = copies.get(id);
+  if (had && had.ref === branch && had.at === at && had.phase !== "failed") {
+    had.taskKey = before.key;
+    had.seenAt = now();
+    return readEntrega(had);
+  }
+  if (had) await stopId(db, id);
+  const c = newCopy(slug, "antes", branch, before.key, "starting", true);
+  c.at = at;
+  copies.set(id, c);
+  hook();
+  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
+  return readEntrega(c);
+}
+
+export function antesRead(slug: string): EntregaRead | null {
+  const c = copies.get(idOf(slug, "antes"));
+  if (!c) return null;
+  c.seenAt = now();
+  return readEntrega(c);
+}
+
+export async function apagarAntes(db: Db, slug: string): Promise<PruebaRead> {
+  return stopId(db, idOf(slug, "antes"));
+}
+
+/** PLA-I99-11: what a command run in the «before» copy needs to reach its own database. */
+export function antesEnv(slug: string): Record<string, string> {
+  return copies.get(idOf(slug, "antes"))?.dbEnv ?? {};
 }
 
 // What El Probador shows. Reading it counts as somebody looking (the idle clock starts again).
@@ -969,7 +1018,7 @@ export function envValue(text: string, name: string): string | null {
 }
 
 /** The delivery database's URL: the app's URL with its database name + _entrega. Null for anything unexpected. */
-export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_chequeo" | "_qa" | "_ensayo" = "_entrega"): { url: string; name: string } | null {
+export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_chequeo" | "_qa" | "_cierre" | "_ensayo" = "_entrega"): { url: string; name: string } | null {
   let u: URL;
   try {
     u = new URL(base);
@@ -1041,7 +1090,7 @@ export const resetPlantillasForTests = (): void => plantillas.clear();
 export type CopyDb = { ok: true; env: Record<string, string>; name: string; drop: () => Promise<void> } | { ok: false; error: string; tail: string[] };
 export async function makeCopyDatabase(
   db: Db,
-  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_qa" | "_chequeo"; purpose: string; footprints?: boolean },
+  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_antes" | "_qa" | "_chequeo" | "_cierre"; purpose: string; footprints?: boolean },
 ): Promise<CopyDb> {
   const { slug, wt, envFile, cfg, suffix } = input;
   const w = say(PRUEBA_WORDS);
@@ -1128,7 +1177,7 @@ async function entregaDatabase(
   wt: string,
   envFile: string | null,
   cfg: { env_var: string; migrate_command: string; seed_command?: string },
-  suffix: "_entrega" | "_prueba" = "_entrega",
+  suffix: "_entrega" | "_prueba" | "_antes" = "_entrega",
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const w = say(PRUEBA_WORDS);
   const made = await makeCopyDatabase(db, { slug, wt, envFile, cfg, suffix, purpose: suffix === "_prueba" ? w.dbTest(slug) : w.dbDelivery(slug) });

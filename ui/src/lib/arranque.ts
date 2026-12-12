@@ -47,6 +47,11 @@ export const ARRANQUE_WORDS = defineWords({
         por: "No pudo preparar la copia de la base con la que trabaja el constructor",
         arregla: "Revisa que la base de la app sea local y esté encendida (Máquinas) y vuelve a intentarlo. El constructor nunca trabaja sobre la base de la app.",
       },
+      // PLA-I103-16
+      "the run's test database would be the live database": {
+        por: "La base de pruebas de esta corrida sería la base real de Plania",
+        arregla: "Plania no deja que una corrida suya toque su base real. Revisa la carpeta de trabajo de la corrida y vuelve a intentarlo.",
+      },
       "base not allowed": {
         por: "La rama de origen no está permitida",
         arregla: "El paso tiene que partir de la copia de prueba, no de la versión publicada: cámbialo en el paso.",
@@ -140,6 +145,10 @@ export const ARRANQUE_WORDS = defineWords({
       "no taller database": {
         por: "Could not prepare the database copy the builder works on",
         arregla: "Check that the app's database is local and on (Machines), then try again. The builder never works on the app's own database.",
+      },
+      "the run's test database would be the live database": {
+        por: "This run's test database would be Plania's real database",
+        arregla: "Plania never lets one of its own runs touch its real database. Check the run's working folder and try again.",
       },
       "base not allowed": {
         por: "The starting branch is not allowed",

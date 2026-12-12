@@ -9,6 +9,7 @@
 //   - the PR's base is the test copy (MERGE_BASE), so never main or a release target.
 // Accepting is the screen's own merge (thread-actions.ts), recorded as pr.merged with by: "auto" and the evidence
 // id. Anything else waits for the owner as before, and autoVerdict says why in one short sentence.
+import { oneBranchOf, stepRangeOf } from "../runner/one-branch.js";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { checks, events, projects, pullRequests, tasks, threadMessages, type Project } from "../db/schema.js";
@@ -107,7 +108,10 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
     const c = await classifyTask(db, p, t, { readSql: true });
     if (c.fixed.length > 0) return { hold: alwaysAsksLine(c), waits };
   }
-  const under = await stackHold(db, t.id);
+  // PLA-I99-11 (ADR 0022): a step of an initiative on one branch merges nothing, so no step under it goes first, and it
+  // is judged at its own last commit.
+  const one = t.parentId ? await oneBranchOf(db, t.id) : null;
+  const under = one ? null : await stackHold(db, t.id);
   if (under) return { hold: w.stackFirst(under.title), waits };
   // PLA-I52-7: with only «solo lo que no se ve» on, a delivery that changes the screen (or that finish could not
   // classify) waits for the owner.
@@ -131,7 +135,8 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-I2-5: the project's start branch, never a branch name on the screen.
   if (pr.baseBranch !== startBranchOf(p.settings)) return { hold: w.wrongBase, waits };
   // PLA-303: no pass on the latest commit only waits while one is on its way (CI running, the checks being run).
-  if (!(await passOnHead(db, t, pr.headSha, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
+  const range = one ? await stepRangeOf(db, t.id) : null;
+  if (!(await passOnHead(db, t, range?.to ?? pr.headSha, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
   return { hold: null, waits };
 }
 
@@ -226,7 +231,7 @@ export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accep
         continue;
       }
       try {
-        const res = await threadAction(db, await resolveThread(db, p.slug), { message_id: UUID.exec(d.id)![1]!, action: "fusionar" }, "auto");
+        const res = await threadAction(db, await resolveThread(db, p.slug), { message_id: UUID.exec(d.id)![1]!, action: d.actions.includes("fusionar") ? "fusionar" : "aceptar" }, "auto");
         if ("error" in res) out.held.push({ ref: d.ref, reason: res.hint });
         else if (d.ref) out.accepted.push(d.ref);
       } catch (e) {

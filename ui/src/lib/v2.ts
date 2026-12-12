@@ -102,6 +102,8 @@ export function stateText(s: DecisionState, language: Language = getLanguage()):
     case "aplazar":
       return w.postponed;
     case "aceptar":
+      // PLA-I99-11: a step of an initiative built on one branch merges nothing: it lands with its initiative.
+      if (!r.merged && str(r.lands_with)) return w.approvedLandsWith(str(r.lands_with));
       return r.already ? w.alreadyApproved : r.merged ? w.approvedCopy : w.approvedClosed;
     case "fusionar":
       return w.approvedCopy;

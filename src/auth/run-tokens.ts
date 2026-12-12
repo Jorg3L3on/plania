@@ -12,6 +12,10 @@ import { hashToken, TOKEN_PREFIX } from "./tokens.js";
 export const RUN_TOKEN_PREFIX = "run:";
 export const RUN_TOKEN_AGENT = "plania-runner";
 const RUN_SCOPES = ["read", "write"];
+// PLA-I103-4 (H-4): a question (Preguntar) run reads and answers. Its token carries read and answer, never write, so
+// the server refuses any plan write it reaches by any path (SCOPE_FORBIDDEN), whatever its tool list says.
+export type RunScope = "answer";
+const ANSWER_SCOPES = ["read", "answer"];
 const LIVE = ["starting", "running"] as const;
 
 export const runTokenName = (runId: string): string => `${RUN_TOKEN_PREFIX}${runId}`;
@@ -19,14 +23,15 @@ export const runIdOfTokenName = (name: string): string | null => (name.startsWit
 
 /** A fresh token for one run. The secret is returned once and kept nowhere but the run's environment.
  * PLA-I97-3: machine is the host the run runs on, so the token fills actor.machine: register_footprint and
- * release_footprint refused 21 run calls in a month because a run token had none. */
-export async function issueRunToken(db: Q, runId: string, machine?: string | null): Promise<string> {
+ * release_footprint refused 21 run calls in a month because a run token had none.
+ * PLA-I103-4: answerOnly is a question run's token (read and answer). */
+export async function issueRunToken(db: Q, runId: string, machine?: string | null, opts: { answerOnly?: boolean } = {}): Promise<string> {
   const secret = `${TOKEN_PREFIX}${randomBytes(30).toString("base64url")}`;
   await db.insert(agentTokens).values({
     name: runTokenName(runId),
     agent: RUN_TOKEN_AGENT,
     machine: machine?.trim() || null,
-    scopes: RUN_SCOPES,
+    scopes: opts.answerOnly ? ANSWER_SCOPES : RUN_SCOPES,
     tokenHash: hashToken(secret),
     prefix: secret.slice(0, TOKEN_PREFIX.length + 6),
     createdBy: { agent: "plania", session_id: "plania-runner" },

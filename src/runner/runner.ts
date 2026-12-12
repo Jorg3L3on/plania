@@ -24,6 +24,7 @@ import { ActivityTracker, setRunActivity } from "./activity.js";
 import {
   agentRuns,
   agentSessions,
+  checks,
   agents,
   docs,
   events,
@@ -45,16 +46,19 @@ import {
   type Project,
 } from "../db/schema.js";
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
-import { SYSTEM_ACTOR, WEB_ACTOR, writeTx, type Ctx, type Q } from "../mcp/tx.js";
+import { SYSTEM_ACTOR, WEB_ACTOR, recordEvent, writeTx, type Ctx, type Q } from "../mcp/tx.js";
 import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
-import { CONSULTA_DENY_RULES, DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
+import { CONSULTA_DENY_RULES, DENY_RULES, PO_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
-import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
+import { isSelfProject, liveDatabaseName, selfRunEnv, selfRunProblem, serverRoot } from "../self/plania-self.js";
 import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } from "./conexiones.js";
 import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
 import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
 import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
+import { closingLines, heldTurnOf, type HeldTurnInput } from "./held-turns.js";
+import { dropVerifyCredit, verifyCreditMs } from "./verify-credit.js";
+import { HELD_TURN } from "../state/no-progress.js";
 import { appEnvOf } from "../maquinas/machines.js";
 import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
 import { rolePrompt } from "./prompts.js";
@@ -97,13 +101,13 @@ import {
   type HeldCode,
   type MachineFacts,
 } from "./admission.js";
-import { areasOverlap, claim, setTask } from "../mcp/writes.js";
+import { areasOverlap, setTask } from "../mcp/writes.js";
 import { isShared, sharedAreasOf } from "./touched.js";
 import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
-import { roleTools, withoutDenied } from "./role-tools.js";
+import { consultaTools, roleTools, withoutDenied } from "./role-tools.js";
 import { SKETCH_SLOTS, capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
 // PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
 import { LOOP_CHANNEL, loopNotified, loopPass, startLoopTimer } from "./loop/act.js";
@@ -112,6 +116,7 @@ import { hostedProjects, remotePortable } from "./remote-hosting.js";
 export { projectGoal };
 import { asistenteHome } from "./threads.js";
 import { qaBriefFor } from "./qa.js";
+import { closeQaBriefFor } from "./close-qa.js";
 import {
   PROMPT_DOCS,
   ROLE_TOOLS,
@@ -143,12 +148,17 @@ import {
 } from "./process.js";
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
-import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
+import { noteSignInEnding } from "./sign-in-ending.js";
+import { envFailuresOf, raiseEnvCards, type EnvFailureKind } from "./env-failures.js";
+import { runToolDirs } from "./run-path.js";
+import { REFUSAL_STOP, StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
+import { velocidadOf } from "./velocidad.js";
+import { decideOneBranch, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
 import { cloneModules } from "../lib/clone-modules.js";
-import { SHIM as HEAVY_SHIM, heavyEnv } from "./heavy.js";
+import { SHIM as HEAVY_SHIM, dropHeavyWaits, heavyEnv, heavyWaitMs, waitsDir } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
 import { planStepFor } from "../mcp/plan-step.js";
 import { protocolText } from "../mcp/protocol.js";
@@ -160,6 +170,7 @@ import { personalize } from "../owner.js";
 import { languageLine } from "./owner-language.js";
 import { storedRunnerToken } from "../install-state.js";
 import { defineWords, say } from "../words.js";
+import { PO_ENTREGA } from "../../ui/src/lib/po-entrega-words.js";
 import { ST } from "../state/status.js";
 import { PLAN_UNREACHABLE } from "./loop/model.js";
 
@@ -205,6 +216,8 @@ export type RunnerDeps = {
   machine?: () => Promise<MachineFacts> | MachineFacts;
   // PLA-I82-25: a build's test variables (tests pass a fake project env).
   testEnv?: (project: Project, cwd: string) => Record<string, string>;
+  // PLA-I100-3: the folders appended to a run's PATH (tests pass fixed ones).
+  toolDirs?: (env: NodeJS.ProcessEnv, cwd: string) => string[];
   // PLA-I60-3: start runs through wrapper.mjs (default when spawn is not injected), and how to spawn it.
   detached?: boolean;
   spawnDetached?: DetachedSpawn;
@@ -423,7 +436,9 @@ async function preflight(db: Q, ctx: WakeContext, now: Date, deps: RunnerDeps, o
   if (task) {
     // PLA-I2-5: the project's start branch is the only base (settings.start_branch, never a protected one).
     const start = startBranchOf(project.settings);
-    const base = checkBase(ctx.taskRow?.branch ?? branchFor(task.key, await workPatternOf(db, project.id)), ctx.taskRow?.base ?? null, start);
+    // PLA-I99-10: a step of an initiative on one branch is checked on that branch.
+    const one = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
+    const base = checkBase(one?.branch ?? ctx.taskRow?.branch ?? branchFor(task.key, await workPatternOf(db, project.id)), ctx.taskRow?.base ?? null, start);
     if (!base.ok) return { ok: false, kind: "fail", summary: "fail: base not allowed" };
   }
 
@@ -885,12 +900,18 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const project = ctx.project!;
       // PLA-I60-8: read on the admission's own transaction; a second pool connection while holding ADMIT_LOCK deadlocked
       // the load test once every connection was an admitter waiting for that lock.
-      const branch = task ? ctx.taskRow?.branch?.trim() || branchFor(task.key, await workPatternOf(tx, project.id)) : null;
+      // PLA-I99-10 (ADR 0022): a builder's step of an initiative may put that initiative on one branch here, once, under
+      // ADMIT_LOCK; a step of an initiative already on one branch locks the initiative's folder and branch, so two steps of
+      // one initiative never run at once while lanes still split initiatives and standalone tickets.
+      const pattern = task ? await workPatternOf(tx, project.id) : null;
+      const one = task && ctx.taskRow?.id ? (ctx.role === "taller" ? await decideOneBranch(tx, ctx.taskRow.id, pattern) : await oneBranchOf(tx, ctx.taskRow.id)) : null;
+      const place = task ? placeOf({ key: task.key, branch: ctx.taskRow?.branch ?? null }, one, pattern) : null;
+      const branch = place?.branch ?? null;
       const trialId = trialIdOfRun(run);
       // PLA-I86-3: a sketch's own folder and branch are its lock keys, so the sketches of one idea never share them.
       const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
       const sketchRow = sketchId ? await sketchById(tx, sketchId) : null;
-      const cwd = run.lane === "consulta" ? null : sketchId ? safePath(() => sketchPathFor(root, project.slug, sketchId)) : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : task ? safePath(() => worktreePathFor(root, project.slug, task.key)) : scratchPathFor(root, project.slug, agent.slug);
+      const cwd = run.lane === "consulta" ? null : sketchId ? safePath(() => sketchPathFor(root, project.slug, sketchId)) : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : place ? safePath(() => worktreePathFor(root, project.slug, place.folderKey)) : scratchPathFor(root, project.slug, agent.slug);
       const keys = lockKeysOf({ projectId: project.id, taskKey: run.taskKey, branch: run.lane === "consulta" ? null : (sketchRow?.branch ?? branch), cwd });
       const taken = await takeLocks(tx, run.id, run.lane === "consulta" ? keys.filter((k) => !k.startsWith("task:")) : keys);
       if (!taken.ok) {
@@ -1190,6 +1211,8 @@ export function userPrompt(input: {
   references?: ReferenceLine[];
   // PLA-I73-2: the delivered step this one is stacked on (its branch is this worktree's starting point).
   stackedOn?: { key: string; title: string; branch: string } | null;
+  // PLA-I99-10 (ADR 0022): the initiative this step builds on one branch with its other steps.
+  oneBranch?: { key: string; branch: string } | null;
   // PLA-I82-11: the owner's answers to questions on this ticket, newest first.
   answers?: { question: string; answer: string }[];
   // PLA-I3-12 (PLA-I86-1): the function a function seat plays. Its run is offered only its allow-list, so the lines
@@ -1219,7 +1242,13 @@ export function userPrompt(input: {
     lines.push(
       `The owner sent your last delivery of this ticket back. Their words: «${input.changes}». Do exactly that before you call finish again; re-running the checks alone does not answer them. If what they ask is in your muestra (the views Plania shows them), fix the muestra.`,
     );
-  if (input.conflict)
+  // PLA-I99-12 (ADR 0022): on an initiative's one branch the clash is the whole initiative's, met once: this step merges
+  // the start branch in, and finish does not check the base again.
+  if (input.conflict && input.oneBranch)
+    lines.push(
+      `Plania sent this step back because the initiative's one pull request no longer merges into ${startBranch}: «${input.conflict}». This once, run git fetch origin ${startBranch} (your origin copy is stale), merge origin/${startBranch} into ${input.oneBranch.branch}, resolve every clash keeping both sides, run the checks, push, then call finish. Change nothing else: the other steps of the initiative stay as delivered.`,
+    );
+  else if (input.conflict)
     lines.push(
       `Plania sent your last delivery of this ticket back because its PR no longer merges: «${input.conflict}». First run git fetch origin ${startBranch} (your origin copy is stale), merge origin/${startBranch} into your branch, resolve every clash keeping both sides, run the checks, push, then call finish. finish refuses a branch that still clashes (BRANCH_CONFLICTS_BASE).`,
     );
@@ -1243,6 +1272,12 @@ export function userPrompt(input: {
   if (input.workspace) {
     lines.push(`Workspace: ${input.workspace.path}${input.workspace.branch ? ` on branch ${input.workspace.branch}` : ""}, base ${startBranch}.`);
   }
+  if (input.oneBranch) {
+    const o = input.oneBranch;
+    lines.push(
+      `This step is one of initiative ${o.key}'s, which is built on one branch: ${o.branch}, in this one folder, with every step of it as commits. The steps delivered before this one are already here. Commit on top of what is there; ${input.conflict ? `apart from the one merge of ${startBranch} asked above, never` : "never"} merge or rebase ${startBranch} into it, and never start a new branch.`,
+    );
+  }
   if (input.stackedOn) {
     const b = input.stackedOn;
     lines.push(
@@ -1258,7 +1293,9 @@ export function userPrompt(input: {
   }
   if (input.verify?.length && input.task && !/-IDEA\d+$/.test(input.task.key)) {
     lines.push(
-      "Checks Plania runs on your delivery. Run them in the workspace and fix what fails before you call finish; finish runs them again and refuses a delivery that fails one:",
+      // PLA-I99-6: finish is the full run. Builders ran the whole list themselves and finish ran it again (a median of
+      // 188 and 236 seconds, then 161 and 228, on the two projects with a real list).
+      "Checks Plania runs on your delivery, inside finish, once, on the commit you deliver. While you build, run only the tests next to your change and the type check; do not run this whole list yourself first. finish refuses a delivery that fails one and returns its failing lines; the time it takes does not count against this run's limit:",
       ...input.verify.map((v) => `- ${v.name}: \`${v.command}\``),
     );
   }
@@ -1370,6 +1407,22 @@ export async function freshReason(db: Db, run: AgentRun, env: NodeJS.ProcessEnv,
   if (!why) return null;
   if (mode === "ab" && parseInt(run.id.replace(/-/g, "").slice(-2), 16) % 2 === 1) return null;
   return why;
+}
+
+// PLA-I103-5 (H-5): a seat's motor can change between runs (Motores). A session's thinking blocks belong to the model
+// that wrote them: resumed on another model they are dropped, or the resume is refused. So a session is resumed only
+// on the model its last run was started with; otherwise the run starts clean with the handoff note. Not an A/B: it
+// holds whatever PLANIA_RETRY_FRESH says. No earlier run recorded on the session: nothing to compare, resume as before.
+export async function modelChangeReason(db: Db, run: AgentRun, sessionId: string, model: string | null): Promise<string | null> {
+  const [last] = await db
+    .select({ model: agentRuns.requestedModel })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.agentId, run.agentId), eq(agentRuns.projectId, run.projectId), eq(agentRuns.workKey, run.workKey), eq(agentRuns.claudeSessionId, sessionId), inArray(agentRuns.status, ["ok", "fail", "stopped"])))
+    .orderBy(desc(sql`coalesce(${agentRuns.endedAt}, ${agentRuns.queuedAt})`))
+    .limit(1);
+  if (!last) return null;
+  const name = (m: string | null) => m?.trim().toLowerCase() || null;
+  return name(last.model) === name(model) ? null : "the model changed since the earlier session";
 }
 
 export type ClaudeArgsInput = {
@@ -1566,21 +1619,25 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   let cwd: string;
   let worktree: string | null = null;
   let stacked: StackBase | null = null;
+  let oneBranch: OneBranch | null = null;
   let branch: string | null = null;
   let readCopy: { branch: string | null; commit: string | null; fallback?: string } | null = null;
   if (place) {
     // PLA-I60-8: the worker makes the copy; here only its path and what to check out. Admission sends no sketch or
     // trial to a remote worker (remote-hosting.ts).
     if (ctx.task) {
-      const wanted = ctx.taskRow?.branch?.trim() || branchFor(ctx.task.key, await workPatternOf(db, project.id));
-      stacked = ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
-      const early = !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
-      const path_ = safePath(() => worktreePathFor(root, project.slug, ctx.task!.key));
+      // PLA-I99-10: a step of an initiative on one branch works in the initiative's folder, on its branch.
+      oneBranch = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
+      const at = placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
+      const wanted = at.branch;
+      stacked = !oneBranch && ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
+      const early = !oneBranch && !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
+      const path_ = safePath(() => worktreePathFor(root, project.slug, at.folderKey));
       if (!path_) return fail("fail: bad worktree name");
       cwd = path_;
       worktree = path_;
       branch = wanted;
-      copyPlan = { op: "worktree", key: ctx.task.key, branch: wanted, base: startBranchOf(project.settings), from: stacked?.branch ?? early?.branch ?? null };
+      copyPlan = { op: "worktree", key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), from: at.from ?? stacked?.branch ?? early?.branch ?? null };
     } else if (consulta) {
       cwd = readCopyPathFor(root, project.slug);
       readCopy = { branch: startBranchOf(project.settings), commit: null };
@@ -1615,14 +1672,18 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     worktree = target;
   } else if (ctx.task) {
     const repo = repoPathOf(project.slug, project.settings, env);
-    const wanted = ctx.taskRow?.branch?.trim() || branchFor(ctx.task.key, await workPatternOf(db, project.id));
+    // PLA-I99-10 (ADR 0022): a step of an initiative on one branch works in the initiative's folder on its branch, and
+    // starts where the step before it ended; no stacking and no skeleton base (the skeleton's branch is the initiative's).
+    oneBranch = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
+    const at = placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
+    const wanted = at.branch;
     // PLA-I60-2: one git writer per repo across processes (a Postgres advisory lock), with lock errors retried.
     // PLA-I73-2: a step stacked on a delivered one starts from that step's branch.
-    stacked = ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
+    stacked = !oneBranch && ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
     // PLA-I73-6: step 1 starts from the skeleton built early on the idea's branch.
-    const early = !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
-    const from = stacked?.branch ?? early?.branch;
-    const made = await withRepoLock(db, repo, () => ensureWorktree({ repo, root, project: project.slug, key: ctx.task!.key, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)));
+    const early = !oneBranch && !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
+    const from = at.from ?? stacked?.branch ?? early?.branch;
+    const made = await withRepoLock(db, repo, () => ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)));
     if (!made.ok) {
       if (made.summary === "fail: no repo" && role !== "taller") {
         cwd = scratchPathFor(root, project.slug, ctx.agent.slug);
@@ -1641,9 +1702,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
             project: project.slug,
             kind: "worktree",
             locator: made.path,
-            purpose: `Runner worktree for ${ctx.task.key} (${ctx.agent.slug})`,
+            purpose: oneBranch ? `Runner worktree for initiative ${oneBranch.key} on ${oneBranch.branch} (${ctx.agent.slug})` : `Runner worktree for ${ctx.task.key} (${ctx.agent.slug})`,
             teardown: `git -C ${repo} worktree remove ${made.path}`,
-            task_key: ctx.task.key,
+            task_key: oneBranch?.key ?? ctx.task.key,
           },
           { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: `runner-${ctx.agent.slug}` } },
         ).catch(() => undefined);
@@ -1679,7 +1740,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     .where(and(eq(agentSessions.agentId, ctx.agent.id), eq(agentSessions.projectId, project.id), eq(agentSessions.workKey, run.workKey)))
     .limit(1);
   // PLA-I46-9: a QA run is always a fresh session, so its review has not seen anyone's earlier reasoning.
-  const qa = role === "qa" ? await qaBriefFor(db, run.id, cwd) : null;
+  // PLA-I99-4: a QA run no lane owns may be an initiative's close (its one walk of the whole).
+  const qa = role === "qa" ? ((await qaBriefFor(db, run.id, cwd)) ?? (await closeQaBriefFor(db, run.id, cwd))) : null;
   // PLA-I60-8: a session lives on the machine it ran on; a remote run's is recorded as "<worker>:<cwd>" (sessionPlace).
   const resumable = !qa && !consulta && !trial && !sketch && session && session.cwd === sessionPlace(place ? run.workerId : null, cwd) ? session.claudeSessionId : null;
   // PLA-I83-7 (Trabajo encerrado): whether this run is walled in on the Mac, and as what (src/runner/sealed.ts).
@@ -1698,7 +1760,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
-  const handoff = resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null;
+  // PLA-I103-5: nor one whose last run was on another model than this run's (a resumable run is never QA, a question
+  // or a sketch, so its model is the seat's, else the company's: the same resolveMotor answers below).
+  const switched = resumable
+    ? await modelChangeReason(db, run, resumable, resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model).catch(() => null)
+    : null;
+  const handoff = switched ?? (resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null);
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
   const resume = handoff || sealedKind ? null : resumable;
 
@@ -1789,7 +1856,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       : undefined;
   // PLA-I2-9: a run of Plania itself also may not reach the live database or apply a migration.
   const self = isSelfProject(repoPathOf(project.slug, project.settings, env), deps.serverRoot ?? serverRoot());
-  const laneRules = sketch ? [...SKETCH_DENY_RULES, ...sketchRunRules(repoPathOf(project.slug, project.settings, env))] : consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : [];
+  // PLA-334: a product owner's work run may plan but not write the app's files, commit, push or open a PR.
+  const laneRules = sketch ? [...SKETCH_DENY_RULES, ...sketchRunRules(repoPathOf(project.slug, project.settings, env))] : consulta ? CONSULTA_DENY_RULES : trial ? TRIAL_DENY_RULES : marksReq ? QA_DENY_RULES : role === "qa" || asks ? QA_DENY_RULES : role === "product-owner" ? PO_DENY_RULES : [];
   const connDeny = conn?.deny ?? [];
   // PLA-I83-7: a sealed run also carries the live-database group and the Mac wall (sandbox block + path deny rules).
   // With the setting off the file is byte for byte what it was.
@@ -1832,7 +1900,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   const kitDir = path.join(tmp, "kit");
   const kit = inWorktree ? [] : writeKitPlugin(kitDir, carried);
   // AUDIT-1: the builder is told the checks its delivery will meet.
-  const verify = role === "taller" && ctx.task ? (project.settings?.qa?.verify ?? []).map((v) => ({ name: v.name, command: v.command })) : [];
+  // PLA-I99-2: a step of an initiative names the entries finish runs for it; the close runs the ones marked close.
+  const isStep = role === "taller" && ctx.taskRow?.id ? !!(await db.select({ parentId: tasks.parentId }).from(tasks).where(eq(tasks.id, ctx.taskRow.id)).limit(1))[0]?.parentId : false;
+  const verify = role === "taller" && ctx.task ? (project.settings?.qa?.verify ?? []).filter((v) => !isStep || v.when !== "close").map((v) => ({ name: v.name, command: v.command })) : [];
 
   // PLA-I67-4: the seat's references, copied into this run's temp folder and recorded as carried. Not for a question
   // (Preguntar) or a QA review, which judge on their own.
@@ -1865,6 +1935,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     task: ctx.task ? { key: ctx.task.key, title: ctx.task.title } : null,
     workspace: { path: cwd, branch },
     stackedOn: stacked,
+    oneBranch: oneBranch ? { key: oneBranch.key, branch: oneBranch.branch } : null,
     sessionId: planiaSession,
     reason: run.reason?.trim() || null,
     packs,
@@ -1899,11 +1970,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   });
   // PLA-I3-12 (PLA-I86-1): what a function's run is offered of Plania's tools: its allow-list, and every other tool the
   // server registers named as disallowed so it is not in the run's context. The server still serves and checks every
-  // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
-  // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
+  // tool. A trial reaches no Plania server, so it is offered nothing either way.
   // PLA-I97-8: a role seat gets its role's list from kit/tools.json the same way (no list there: every tool, as before).
+  // PLA-I103-3 (H-4): a Preguntar run (consulta) gets the kit's consulta list, reads and answer_consulta, whoever's
+  // seat answers it (PLA-I86-1: the planner's function list has no answer_consulta, which that run must call).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  const listed = trial || sketch || consulta ? null : fnDef ? fnDef.tools : roleTools(role);
+  const listed = trial || sketch ? null : consulta ? consultaTools() : fnDef ? fnDef.tools : roleTools(role);
   if (listed) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {
@@ -1965,16 +2037,29 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // main checkout itself; the worktree's own env files win, and the taller database above wins over both.
   const testEnv = role === "taller" && run.lane === "work" && !trial && !readOnly && !self && !place ? (deps.testEnv ?? ((p: Project, dir: string) => buildTestEnv(p, dir)))(project, cwd) : {};
   // PLA-I73-5: Taller's heavy commands take turns through the heavy-work queue.
-  const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env) : {};
+  // PLA-I99-8: with the run's id, so the wrapper notes the time it waits for a slot (not counted against its limit).
+  const heavy = role === "taller" && run.lane === "work" && !trial && !readOnly && !place ? heavyEnv(root, env, process.platform, run.id) : {};
   // PLA-I76-1: the run's own token, revoked when it ends; never the runner's long-lived one. Connection keys are not
   // here either: sealConnections put them in one-shot key files and Plania's proxy.
+  // PLA-I103-4: a question run's token reads and answers (answer_consulta); the server refuses it any other write.
   // PLA-I86-3: a sketch gets no token (it reaches no Plania), none of the project's named variables, no test variables,
   // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
   // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with Claude Code's auto-memory off.
   const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
+  // PLA-I103-16 (H-17): a run of Plania itself starts with every database name pointing at its folder's own test
+  // database, never without one (src/self/plania-self.ts selfRunEnv). The check below still refuses a start whose
+  // variables or folder point at the live one. Not for a remote worker's run: that machine has its own Postgres.
+  const selfEnv = self && !sketch && !place ? selfRunEnv(env.DATABASE_URL, cwd, env) : null;
+  if (self && !sketch && !place && !selfEnv) {
+    rmSync(tmp, { recursive: true, force: true });
+    return fail("fail: the run's test database would be the live database");
+  }
+  // PLA-I100-3: the run's shell finds node, the project's package manager, gh and Postgres's client programs: their
+  // folders, looked for on this machine, go after what PATH has (a remote run's are looked for on its own machine).
+  const toolDirs = place ? [] : (deps.toolDirs ?? runToolDirs)(env, cwd);
   const runEnvValue = sketch
-    ? childEnv(env, memoryEnv, [])
-    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname()), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    ? childEnv(env, memoryEnv, [], toolDirs)
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, ...selfEnv, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname(), { answerOnly: !!consulta }), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings), toolDirs);
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });
@@ -2015,6 +2100,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     env: runEnvValue,
     logPath,
     timeoutMs: deps.timeoutMs ?? settings.timeoutMinutes * MINUTE,
+    // PLA-I99-6: the time the run waits inside finish while Plania runs the project's checks does not count.
+    // PLA-I99-8: nor the time its own heavy commands wait for a slot.
+    extraMs: () => verifyCreditMs(sessionsOf(run.id)) + heavyWaitMs(waitsDir(root, run.id)),
     graceMs: deps.graceMs ?? 30_000,
     kill: deps.kill ?? defaultKill,
     onStdout,
@@ -2215,6 +2303,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   let usageKnown = true;
   let turns = reader.liveTurns;
   const stopped = input.stopReason && input.stopReason !== "timeout" ? input.stopReason : null;
+  let refused = false;
 
   if (result) {
     // PLA-I96-1: the run's own usage, never the session's running total carried over from earlier runs.
@@ -2223,6 +2312,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     // A result with turns but no modelUsage spent tokens nobody can count: unknown, which blocks.
     // PLA-I2-12: a signed-out Claude spent nothing; its missing usage must not block the next run.
     const signedOut = isSignedOut(result);
+    // PLA-I100-2: every run says when this machine's Claude sign-in ends; near the end the owner gets one card.
+    if (result.credentialExpiresAt) await noteSignInEnding(db, { expiresAt: result.credentialExpiresAt, project, machine: input.remoteWorker ?? null }, { env: deps.env ?? process.env }).catch(() => undefined);
     usageKnown = result.hasModelUsage || result.numTurns === 0 || signedOut;
     if (!usageKnown) tokens = reader.liveTokens;
     turns = result.numTurns;
@@ -2233,6 +2324,13 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     } else if (signedOut) {
       status = "fail";
       summary = `fail: signed out (${turns} turns${sid})`;
+    } else if (result.refusal) {
+      // PLA-I103-8 (H-8): the model declined to go on (stop reason refusal). Not an ordinary failure: the same run
+      // again would be declined again, so it is recorded apart (stop reason refusal, with the category) and the
+      // failed-run sweep hands the step to the owner instead of retrying it (src/runner/failed.ts).
+      status = "fail";
+      summary = `fail: model refusal (category ${result.refusal.category ?? "none"}, ${turns} turns${sid})`;
+      refused = true;
     } else if (result.isError || result.subtype !== "success") {
       status = "fail";
       summary = `fail: ${result.subtype} (${turns} turns${sid})`;
@@ -2275,6 +2373,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // lost wake (stop reason plan_unreachable, one of the loop's CRASH_STOPS): the loop queues the step again after a
   // pause instead of counting this run as the worker's turn and handing the step to the owner.
   let stopReason = input.stopReason;
+  if (refused) stopReason = REFUSAL_STOP;
   if (status !== "stopped" && run.lane !== "consulta" && reader.planUnreachable()) {
     status = "fail";
     summary = `fail: plan server unreachable (${reader.planServer ?? "unknown"}, ${turns} turns)`;
@@ -2290,6 +2389,9 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   }
 
   const sessionId = result?.sessionId ?? reader.sessionId;
+  // PLA-I100-1: the failed and refused tool calls sorted by fixed rules; the agent is never asked.
+  const toolFailures = reader.toolFailures();
+  const envFailures = envFailuresOf(toolFailures);
   // PLA-I60-6: the end and the lock release in one transaction (the load test saw a finished run holding keys).
   const finished = await db.transaction(async (tx) => {
     const rows = await tx
@@ -2315,6 +2417,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
       contextTokens: reader.contextTokens,
       // PLA-I75: each mcp__ call the stream showed, ran, failed or blocked (Conexiones reads it).
       mcpCalls: mcpCallsOf(reader),
+      // PLA-I100-1: what the run tripped on that was its environment's, by kind (Máquinas reads it).
+      envFailures,
     })
     .where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["starting", "running"])))
     .returning({ id: agentRuns.id, absorbed: agentRuns.absorbed });
@@ -2325,6 +2429,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   if (finished.length === 0) return;
   // PLA-I67-4: which of the references it carried the run opened.
   await markOpened(db, run.id, reader.filesRead).catch(() => 0);
+  // PLA-I100-1: a kind that repeats in this project gets one card for whoever runs Plania, never one per occurrence.
+  if (envFailures) await raiseEnvCards(db, project, { env: deps.env ?? process.env, kinds: Object.keys(envFailures) as EnvFailureKind[], failures: toolFailures }).catch(() => undefined);
 
   // PLA-I86-3: a sketch keeps its answer and what it built; its copy stays until the owner keeps one and the round
   // discards the others (src/sketches/round.ts). Nothing else follows: it keeps no session and delivers nothing.
@@ -2375,8 +2481,16 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     summary: summary.slice(0, 500),
     taskKey: run.taskKey,
   });
-  // PLA-155: a PO that wrote code on a «Hacerlo ya» ticket cannot commit it (its deny rules) and leaves it In progress.
-  if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit).catch(() => null);
+  // PLA-155, PLA-334: a step the PO's run found needs code, or left code on, goes to Taller (handPoCodeToTaller).
+  if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit, agent).catch((e: unknown) => console.warn(`[runner] run ${run.id}: the PO's step was not handed to Taller (${e instanceof Error ? e.message : String(e)})`));
+  // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
+  // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
+  dropVerifyCredit(sessionsOf(run.id));
+  dropHeavyWaits(waitsDir(rootOf(deps, deps.env ?? process.env), run.id));
+  if (status === "ok" && run.taskKey && !consultaRun) {
+    const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);
+    await recordHeldTurn(db, { run, agent, project, cwd: input.cwd, git: deps.git ?? defaultGit, said }).catch(() => null);
+  }
   // PLA-I40-6, PLA-104, PLA-I85-1: a run that ends frees its slot; one loop pass queues what is still wanted there (a PO's
   // next request, Taller's next Ready ticket), whatever the run's status.
   await loopPass(db, new Date(), { env: deps.env ?? process.env, source: "run.ended" }).catch(() => null);
@@ -2395,28 +2509,46 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   await notifyQueue(db);
 }
 
-// PLA-155 (guided test 3): a PO run on a «Hacerlo ya» ticket wrote the code itself instead of handing it to Taller;
-// its deny rules blocked the commit, the push and the PR, and the run ended «ok» with the ticket In progress and the
-// change uncommitted in the ticket's worktree, which nobody could finish. When a PO run ends with its ticket still
-// In progress and uncommitted changes there, the ticket goes to Taller (Ready, owned by Taller, with a note); the
-// worktree is per ticket, so Taller finds the change and finishes it.
-export async function handPoCodeToTaller(db: Db, project: Project, key: string, cwd: string, git: GitFn): Promise<boolean> {
+// PLA-I99-7: a run that ended ok still holding its step leaves one turn.ended_holding event on it, with whether it moved
+// the step (src/runner/held-turns.ts). Null: it holds nothing.
+export async function recordHeldTurn(db: Db, input: HeldTurnInput): Promise<{ moved: boolean } | null> {
+  const held = await heldTurnOf(db, input);
+  if (!held) return null;
+  await recordEvent(db, input.project, sysCtx("runner.held_turn"), HELD_TURN, held.task, held.payload);
+  return { moved: held.moved };
+}
+
+// PLA-155, PLA-334: Plania checks at the end of a product owner's run what its step needs, instead of trusting the
+// prompt («you never write the app's code»). A step the run typed as code (or bug, or debt) with a scope and Done when,
+// or one where the run left changed files in its copy, is Taller's: Ready, owned by Taller, with the copy's branch when
+// it holds changes, and Taller is woken once (the loop's want for it is then met by that run). It no longer matters
+// whether the run left the step In progress, Ready or waiting on the owner: in a real run the PO asked the owner for
+// permission to push (Needs owner), the owner said yes, and no answer could make that true; the step stayed the PO's.
+const PO_HANDS_FROM = new Set<string>([ST.inProgress, ST.ready, ST.needsOwner]);
+const TALLER_CODE_TYPES = new Set(["code", "bug", "debt"]);
+export async function handPoCodeToTaller(db: Db, project: Project, key: string, cwd: string, git: GitFn, po?: { id: string }): Promise<boolean> {
   const [t] = await db
-    .select({ key: tasks.key, kind: tasks.kind, status: tasks.status, owner: tasks.owner })
+    .select({ id: tasks.id, kind: tasks.kind, status: tasks.status, owner: tasks.owner, ownerAgent: tasks.ownerAgent, workType: tasks.workType, scope: tasks.scope })
     .from(tasks)
     .where(and(eq(tasks.projectId, project.id), eq(tasks.key, key)))
     .limit(1);
-  if (!t || t.kind !== "ticket" || t.status !== ST.inProgress || !t.owner?.session_id) return false;
-  const st = await git(["status", "--porcelain"], cwd);
-  const changed = st.code === 0 ? st.stdout.split("\n").filter((l) => l.trim()).map((l) => l.slice(3)) : [];
-  if (changed.length === 0) return false;
+  if (!t || t.kind !== "ticket" || !PO_HANDS_FROM.has(t.status)) return false;
+  // Another seat's step (Taller's already, or a specialist's) is not the PO's to hand over.
+  if (po && t.ownerAgent && t.ownerAgent !== po.id) return false;
+  const st = await git(["status", "--porcelain"], cwd).catch(() => null);
+  const changed = st && st.code === 0 ? st.stdout.split("\n").filter((l) => l.trim()).map((l) => l.slice(3)) : [];
+  const [{ n: checkCount } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(eq(checks.taskId, t.id));
+  const scopedCode = !!t.workType && TALLER_CODE_TYPES.has(t.workType) && !!t.scope.trim() && checkCount > 0;
+  if (changed.length === 0 && !scopedCode) return false;
   const ref = { id: project.id, slug: project.slug };
   const taller = await serviceAgent(db, "taller", ref);
   if (!taller) return false;
-  // The run's own session gives the ticket back (In progress → Ready), as an expired runner lease does.
-  const base = sysCtx("runner.po_code");
-  await claim(db, { project: project.slug, key, action: "release" } as never, { ...base, system: false, actor: { ...t.owner, machine: hostname() } } as Ctx);
-  const [now] = await db.select({ version: tasks.version }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, key))).limit(1);
+  // Not a poller's move (system): In progress → Ready is an ordinary move, which the reaper makes for an expired lease.
+  const base = { ...sysCtx("runner.po_code"), system: false };
+  const head = changed.length ? await git(["rev-parse", "--abbrev-ref", "HEAD"], cwd).catch(() => null) : null;
+  const branch = head && head.code === 0 && head.stdout.trim() && head.stdout.trim() !== "HEAD" ? head.stdout.trim() : null;
+  const [now] = await db.select({ version: tasks.version, status: tasks.status }).from(tasks).where(eq(tasks.id, t.id)).limit(1);
+  const w = say(PO_ENTREGA);
   await setTask(
     db,
     {
@@ -2424,11 +2556,18 @@ export async function handPoCodeToTaller(db: Db, project: Project, key: string, 
       key,
       version: now!.version,
       owner_agent: taller.slug,
-      note: `El PO escribió el cambio pero no puede confirmarlo: pasa a Taller. En el worktree del ticket quedan sin confirmar: ${changed.slice(0, 8).join(", ")}${changed.length > 8 ? ", …" : ""}. Revísalo, pruébalo, confírmalo y abre el PR.`,
+      // In progress → Ready drops the lease the ended run left. The run's own session cannot release it any more: a run
+      // that has ended holds nothing (claim's heldBy), so PLA-155's release was refused and its hand-over never
+      // happened. Needs owner leaves only through the owner's answer (an agent never answers his question): the step is
+      // Taller's and his answer sends it on.
+      ...(now!.status === ST.ready || now!.status === ST.needsOwner ? {} : { status: ST.ready }),
+      ...(t.workType && TALLER_CODE_TYPES.has(t.workType) ? {} : { work_type: "code" }),
+      ...(branch ? { branch } : {}),
+      note: changed.length ? w.leftFiles(changed) : w.needsCode,
     } as never,
     base,
   );
-  await enqueueWake(db, { agent: taller, project: ref, taskKey: key, reason: "the PO left code it cannot commit", trigger: "event" });
+  if (now!.status !== ST.needsOwner) await enqueueWake(db, { agent: taller, project: ref, taskKey: key, reason: changed.length ? "the PO left code it cannot commit" : "the PO scoped it as code", trigger: "event" });
   return true;
 }
 
@@ -2609,7 +2748,7 @@ async function reattach(db: Db, run: AgentRun, deps: RunnerDeps, timeoutMs: numb
   });
   trackActivity(reader, run, project);
   const left = Math.max(60_000, timeoutMs - (Date.now() - (run.startedAt ?? run.queuedAt).getTime()));
-  const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
+  const proc = attachDetached({ pid: run.pid, logPath: run.logPath, timeoutMs: left, extraMs: () => verifyCreditMs(sessionsOf(run.id)) + heavyWaitMs(waitsDir(rootOf(deps, deps.env ?? process.env), run.id)), graceMs: deps.graceMs ?? 30_000, pollMs: deps.pollMs, onStdout: liveFlusher(db, run.id, reader, deps.liveFlushMs ?? 5_000), kill: deps.kill ?? defaultKill });
   const cwd = run.cwd ?? "";
   const entry: LiveRun = { runId: run.id, agentId: agent.id, projectId: project.id, role: run.role, proc, finished: Promise.resolve(), stopReason: run.stopRequested };
   entry.finished = proc.done
@@ -2823,25 +2962,32 @@ export async function prewarmQueued(db: Db, deps: RunnerDeps = {}, limit = 2): P
     if (made.length >= limit) break;
     const [project] = await db.select().from(projects).where(eq(projects.id, r.projectId)).limit(1);
     if (!project) continue;
-    const [t] = await db.select({ id: tasks.id, key: tasks.key, branch: tasks.branch, status: tasks.status }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, r.taskKey!))).limit(1);
+    const [t] = await db.select({ id: tasks.id, key: tasks.key, branch: tasks.branch, status: tasks.status, parentId: tasks.parentId }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, r.taskKey!))).limit(1);
     if (!t || t.status !== ST.ready) continue;
-    const target = worktreePathFor(root, project.slug, t.key);
+    // PLA-I99-10: a step of an initiative on one branch warms the initiative's folder (once: it is kept between steps).
+    // A step whose initiative is not decided yet while una_rama is on is left to admission, which decides it: a folder
+    // of its own made now would be the old shape's.
+    const one = await oneBranchOf(db, t.id);
+    if (!one && t.parentId && velocidadOf(project.settings).una_rama) continue;
+    const at = placeOf({ key: t.key, branch: t.branch }, one, await workPatternOf(db, project.id));
+    const target = worktreePathFor(root, project.slug, at.folderKey);
     if (existsSync(target)) continue;
     const repo = repoPathOf(project.slug, project.settings, env);
     if (!existsSync(repo)) continue;
     const [agent] = await db.select({ slug: agents.slug }).from(agents).where(eq(agents.id, r.agentId)).limit(1);
-    const stacked = await stackBaseOf(db, t.id);
-    const from = stacked?.branch ?? (await earlyBaseOf(db, t.id))?.branch;
-    const branch = t.branch?.trim() || branchFor(t.key, await workPatternOf(db, project.id));
+    const stacked = one ? null : await stackBaseOf(db, t.id);
+    const from = at.from ?? stacked?.branch ?? (one ? undefined : (await earlyBaseOf(db, t.id))?.branch);
+    const branch = at.branch;
     const out = await withRepoLock(db, repo, () =>
-      ensureWorktree({ repo, root, project: project.slug, key: t.key, branch, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)),
+      ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)),
     ).catch(() => null);
     if (!out?.ok || !out.created) continue;
     await cloneModules(repo, out.path).catch(() => false);
     if (deps.footprints !== false) {
+      const purpose = one ? `Runner worktree for initiative ${one.key} on ${one.branch} (${agent?.slug ?? "taller"})` : `Runner worktree for ${t.key} (${agent?.slug ?? "taller"})`;
       await registerFootprint(
         db,
-        { project: project.slug, kind: "worktree", locator: out.path, purpose: `Runner worktree for ${t.key} (${agent?.slug ?? "taller"})`, teardown: `git -C ${repo} worktree remove ${out.path}`, task_key: t.key },
+        { project: project.slug, kind: "worktree", locator: out.path, purpose, teardown: `git -C ${repo} worktree remove ${out.path}`, task_key: one?.key ?? t.key },
         { ...sysCtx("runner.worktree"), actor: { ...sysCtx("runner.worktree").actor, session_id: `runner-${agent?.slug ?? "taller"}` } },
       ).catch(() => undefined);
     }

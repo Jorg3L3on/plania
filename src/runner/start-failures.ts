@@ -12,6 +12,8 @@ export const START_FAILURES = [
   "the tool list could not be read",
   // PLA-158 (F-31): a builder run never falls back to the app's own database.
   "no taller database",
+  // PLA-I103-16: a run of Plania itself whose own test database would be the live one (runner.ts).
+  "the run's test database would be the live database",
   "base not allowed",
   "bad worktree name",
   "worktree inside the repo",
@@ -41,7 +43,8 @@ export type StartFailure = (typeof START_FAILURES)[number];
 // PLA-I2-12: "signed out" is Claude Code signed out on this machine (src/runner/signed-out.ts).
 // PLA-301: "plan server unreachable", the process started but its connection to Plania never came up (a server restart):
 // the loop retries it (CRASH_STOPS), so it is no start-up card either.
-export const AFTER_START_FAILURES = ["no result", "signed out", "orphaned", "worker lost", "pack file in the diff", "plan server unreachable"] as const;
+// PLA-I103-8: "model refusal" is a run the model declined to go on with (stop reason refusal).
+export const AFTER_START_FAILURES = ["no result", "signed out", "orphaned", "worker lost", "pack file in the diff", "plan server unreachable", "model refusal"] as const;
 
 // "fail: no prompt doc (Prompt: QA)" → "no prompt doc"; "fail: base not allowed (branch main)" → "base not allowed".
 export const failReason = (summary: string): string | null => {

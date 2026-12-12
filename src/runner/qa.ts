@@ -17,6 +17,15 @@
 // three past misses of QA on the project (the owner disagreed with it), and, with settings.qa.browser and a
 // settings.capture, how to start the test copy and walk through the change in a browser.
 // AUDIT-10: a delivery QA sends back queues one retro (src/runner/retro.ts) when settings.qa.retro is true.
+// PLA-I99-5: no lane that cannot decide anything. In three weeks 68 of 107 lanes ended as qa.error on their step: 52
+// because the delivery had left In review before the lane's turn came, 14 with no working copy, 2 on the wrong commit.
+//   - A delivery whose PR already merged or closed gets no lane, and a lane whose delivery left In review (or whose PR
+//     merged) before it started is closed without a word on the step.
+//   - On a project with no QA seat, a delivery whose finish passed the whole list on the same clean commit gets no lane:
+//     the reuse is recorded on the step (verify.reused, verify.done) and nothing runs.
+//   - A lane with no working copy, or one that cannot reach the PR's commit, is the machine's failure: it goes back to
+//     the queue and tries again LANE_RETRY_MS later (qa.retry, the machine's own log), and only after the last try does
+//     it end in error.
 import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { spawn } from "node:child_process";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
@@ -56,7 +65,7 @@ import { imageUrl } from "../captures/store.js";
 import { workPatternOf } from "../camino/store.js";
 import { addResult, type AddResultInput } from "../mcp/evidence.js";
 import { ToolError } from "../mcp/errors.js";
-import { SYSTEM_ACTOR, type Ctx } from "../mcp/tx.js";
+import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { setTask } from "../mcp/writes.js";
 import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { enqueueWake, serviceAgent } from "./events.js";
@@ -67,16 +76,19 @@ import { oneLine, queueRetro } from "./retro.js";
 import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
-import { verifyListOf } from "./build-step.js";
+import { verifyListOf, verifyScopeOf } from "./build-step.js";
 import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, sameFailures, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
+import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
+import { stepRangeOf } from "./one-branch.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
 import { laneBusy, probadorGate } from "../captures/probador.js";
 import { ST } from "../state/status.js";
+import { classifyTask } from "../asking/facts.js";
 
 // PLA-I2-10: what QA writes for the owner and for Taller (holds, lane errors, the notes sent back, the results' lines),
 // in the install's language; the Spanish is unchanged.
@@ -92,6 +104,8 @@ export const QA_WORDS = defineWords({
     copyLate: "La copia de prueba no arrancó a tiempo",
     noQa: "El proyecto ya no tiene QA",
     notInReview: (status: string) => `La entrega ya no está en revisión (${status})`,
+    // PLA-I99-5: the PR merged or closed before the lane's turn.
+    prLanded: "El PR de la entrega ya se integró o se cerró",
     companyPaused: "La compañía está en pausa",
     projectPaused: "El proyecto está en pausa",
     waitsPhotos: "Espera a que Plania termine las fotos de la entrega",
@@ -151,6 +165,7 @@ export const QA_WORDS = defineWords({
     copyLate: "The test copy did not start in time",
     noQa: "The project no longer has QA",
     notInReview: (status: string) => `The delivery is no longer in review (${status})`,
+    prLanded: "The delivery's PR already merged or closed",
     companyPaused: "The company is paused",
     projectPaused: "The project is paused",
     waitsPhotos: "Waits for Plania to finish the delivery's pictures",
@@ -226,6 +241,8 @@ export type QaDeps = {
   readLog?: (path: string) => string | null;
   // PLA-I87-23: the app's env values (its own env files on this machine), as the builder's finish verify reads them.
   appEnv?: () => Map<string, string>;
+  // PLA-I99-8: the machine's heavy-work queue, which the lane's checks wait in (the machine's by default).
+  heavyQueue?: HeavyQueue;
   runner?: RunnerDeps;
   // Where the PNGs are served, for result attachments (results take absolute links only).
   publicUrl?: string;
@@ -233,6 +250,8 @@ export type QaDeps = {
 
 const qaActor = (agent: string | null): Actor => ({ agent: agent ?? "qa", session_id: "qa-lane", machine: hostname() });
 const qaCtx = (agent: string | null, tool: string): Ctx => ({ actor: qaActor(agent), tool });
+// PLA-I99-5: the lane's own records (a reuse, a retry), written by Plania and never fenced by a lease.
+const laneCtx = (): Ctx => ({ actor: qaActor("qa"), system: true, tool: "qa.lane" });
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : "?");
 export const sameCommit = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
@@ -258,14 +277,18 @@ export const checksOnlyLane = (p: Project, env: NodeJS.ProcessEnv = process.env)
 
 export const qaTicket = (t: Pick<Task, "kind" | "workType" | "title">) => t.kind === "ticket" && QA_WORK.has(t.workType ?? "code") && !t.title.includes("[PRUEBA]");
 
-async function prHead(db: Db, t: Task): Promise<{ url: string | null; head: string | null; branch: string | null }> {
+async function prHead(db: Db, t: Task): Promise<{ url: string | null; head: string | null; branch: string | null; landed: boolean }> {
   const [pr] = await db
-    .select({ url: pullRequests.url, head: pullRequests.headSha, branch: pullRequests.headBranch })
+    .select({ url: pullRequests.url, head: pullRequests.headSha, branch: pullRequests.headBranch, state: pullRequests.state })
     .from(pullRequests)
     .where(t.prUrl ? eq(pullRequests.url, t.prUrl) : eq(pullRequests.taskId, t.id))
     .orderBy(desc(pullRequests.updatedAt))
     .limit(1);
-  return { url: pr?.url ?? t.prUrl ?? null, head: pr?.head ?? null, branch: pr?.branch ?? null };
+  // PLA-I99-12 (ADR 0022): a step of an initiative on one branch is read at its own last commit: the pull request's head
+  // is the newest step's, not this one's.
+  const range = t.parentId ? await stepRangeOf(db, t.id) : null;
+  // PLA-I99-5: landed: the PR merged or closed (the owner accepted it; the poller has not moved the ticket yet).
+  return { url: pr?.url ?? t.prUrl ?? null, head: range?.to ?? pr?.head ?? null, branch: pr?.branch ?? null, landed: !!pr && pr.state !== "open" };
 }
 
 export async function latestLane(db: Db, taskId: string): Promise<QaLane | null> {
@@ -340,7 +363,7 @@ export function parseCounts(out: string): { pass: number | null; fail: number | 
 // PLA-I76-4: QA notes reach the ticket, the screen and every agent that reads it: scrubbed before they are kept.
 // PLA-I87-23: values passed into the step's env are scrubbed too. PLA-I87-24: the first real error lines are kept when
 // the last lines are only a wrapper script's stack.
-const tailOf = (out: string, lines = 15, known: string[] = []) =>
+export const tailOf = (out: string, lines = 15, known: string[] = []) =>
   cut(
     keepErrorLines(
       scrubText(out.replace(ANSI, ""), [...known, ...knownSecrets(process.env)])
@@ -545,7 +568,7 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
   for (const l of await db.select().from(qaLanes).where(eq(qaLanes.status, "checking"))) {
     if (!checking.has(l.id)) await db.update(qaLanes).set({ status: "queued" }).where(eq(qaLanes.id, l.id));
   }
-  out.opened = await openLanes(db);
+  out.opened = await openLanes(db, deps.env ?? process.env);
   const settings = await loadSettings(db);
   const lanes = await db.select().from(qaLanes).where(inArray(qaLanes.status, [...ACTIVE])).orderBy(qaLanes.createdAt);
   for (const lane of lanes) {
@@ -556,8 +579,14 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
       await endLane(db, lane, "error", say(QA_WORDS).noQa, "open");
       continue;
     }
+    // PLA-I99-5: the delivery left In review, or its PR landed, before the lane could say anything: the lane is closed
+    // and the step hears nothing (52 of 68 lane errors in three weeks were this).
     if (t.status !== "In review") {
-      await endLane(db, lane, "error", say(QA_WORDS).notInReview(t.status), "open");
+      await endLane(db, lane, "error", say(QA_WORDS).notInReview(t.status), "open", true);
+      continue;
+    }
+    if (lane.status === "queued" && (await prHead(db, t)).landed) {
+      await endLane(db, lane, "error", say(QA_WORDS).prLanded, "open", true);
       continue;
     }
     const paused = settings.companyPaused ? say(QA_WORDS).companyPaused : p.runsPaused ? say(QA_WORDS).projectPaused : null;
@@ -572,6 +601,11 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
         out.held += Number(!!hold);
         continue;
       }
+      // PLA-I99-5: a lane the machine failed waits its turn to try again.
+      if (lane.startedAt && !(await retryDue(db, lane, now))) {
+        out.held += 1;
+        continue;
+      }
       await db.update(qaLanes).set({ status: "checking", hold: null, startedAt: now }).where(eq(qaLanes.id, lane.id));
       await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "verify.started", actor: qaActor("qa"), payload: { lane_id: lane.id } });
       qaLog(`lane start ${t.key} attempt ${lane.attempt}${lane.commit ? ` at ${short(lane.commit)}` : ""}${qa ? "" : " (checks only)"}`);
@@ -584,7 +618,9 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
       continue;
     }
     if (lane.status === "reviewing") {
-      if (!qa) {
+      // PLA-I99-4: a step of an initiative gets no agent review of its own: its initiative's close has the one QA walk.
+      // A step the always-asks rules flag (a migration that loses data, sign-in, money) is still reviewed alone.
+      if (!qa || !(await reviewsAlone(db, p, t))) {
         // PLA-I73-2: checks only, no seat to review: the checks passed, that is the verdict.
         await finalize(db, lane, p, t, null, deps, true);
         out.concluded += 1;
@@ -597,6 +633,14 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
     }
   }
   return out;
+}
+
+/** PLA-I99-4: whether this delivery gets an agent review of its own: a standalone ticket, or a step of one of the
+ *  always-asks kinds (payments, deleting data, sign-in, releases; src/asking/kinds.ts), which is reviewed alone as
+ *  before. Every other step of an initiative is walked once, with the whole, at its close (src/runner/close.ts). */
+export async function reviewsAlone(db: Db, p: Project, t: Task): Promise<boolean> {
+  if (!t.parentId) return true;
+  return (await classifyTask(db, p, t, { readSql: true })).fixed.length > 0;
 }
 
 // PLA-I87-20: whether the builder delivered the ticket again (In progress → In review) after a lane was opened. In a
@@ -612,8 +656,29 @@ export async function redeliveredSince(db: Db, taskId: string, since: Date): Pro
   return !!row;
 }
 
+// PLA-I99-5: on a project with no QA seat, finish's own passing run of the whole list on this clean commit is the
+// verification: it is recorded on the step once (verify.reused, then verify.done) and no lane opens. In three weeks all
+// 34 lanes that passed were checks only, and 16 of them only repeated what finish had recorded on the same commit, after
+// making a working copy, installing and waiting their turn. False: finish does not cover this commit; the lane runs.
+async function reuseWithoutLane(db: Db, p: Project, t: Task, head: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+  const reuse = await finishVerifyAt(db, t.id, head, verifyListOf(p, repoPathOf(p.slug, p.settings, env), undefined, verifyScopeOf(t)));
+  if (!reuse) return false;
+  const [seen] = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.taskId, t.id), eq(events.type, "verify.reused"), sql`${events.payload}->>'from_event' = ${reuse.id}`))
+    .limit(1);
+  if (seen) return true;
+  await writeTx(db, p, laneCtx(), async (_tx, emit) => {
+    await emit("verify.reused", t, { lane_id: null, commit: head, from_event: reuse.id, text: say(QA_WORDS).reused(short(head)) });
+    await emit("verify.done", t, { lane_id: null, pass: true, checks_only: true, reused: true });
+  });
+  qaLog(`${t.key} at ${short(head)}: finish's checks reused; no lane`);
+  return true;
+}
+
 // A lane for every QA delivery whose head QA has not seen.
-async function openLanes(db: Db): Promise<number> {
+async function openLanes(db: Db, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const rows = await db
     .select()
     .from(tasks)
@@ -622,14 +687,18 @@ async function openLanes(db: Db): Promise<number> {
   for (const t of rows) {
     if (!qaTicket(t)) continue;
     const [p] = await db.select().from(projects).where(eq(projects.id, t.projectId)).limit(1);
-    if (!p || (!(await qaAgentOf(db, p)) && !checksOnlyLane(p))) continue;
+    const qa = p ? await qaAgentOf(db, p) : null;
+    if (!p || (!qa && !checksOnlyLane(p))) continue;
     const pr = await prHead(db, t);
+    // PLA-I99-5: accepted already: there is nothing left for a lane to decide.
+    if (pr.landed) continue;
     const last = await latestLane(db, t.id);
     if (last && (ACTIVE as readonly string[]).includes(last.status)) continue;
     if (last) {
       const seen = pr.head ? sameCommit(pr.head, last.commit) : last.createdAt.getTime() >= (t.statusChangedAt ?? t.updatedAt).getTime();
       if (seen && !(await redeliveredSince(db, t.id, last.createdAt))) continue;
     }
+    if (!qa && pr.head && (await reuseWithoutLane(db, p, t, pr.head, env))) continue;
     const [{ returned } = { returned: 0 }] = await db
       .select({ returned: sql<number>`count(*)::int` })
       .from(qaLanes)
@@ -652,14 +721,48 @@ async function openLanes(db: Db): Promise<number> {
 // (qa.error, with the step it stopped at) and the server log. In a real run a checks-only lane wrote verify.started and
 // then nothing; the screen only said «QA no pudo terminar».
 export type LaneStep = "open" | "worktree" | "commit" | "verify" | "review" | "crash";
-async function endLane(db: Db, lane: QaLane, status: "error", hold: string, step: LaneStep): Promise<void> {
+// quiet (PLA-I99-5): the lane had nothing to decide (its delivery left In review): the row is closed with its reason and
+// the log has its line, and nothing is written on the step. extra: more fields for the qa.error event.
+async function endLane(db: Db, lane: QaLane, status: "error", hold: string, step: LaneStep, quiet = false, extra: Record<string, unknown> = {}): Promise<void> {
   const reason = cut(hold, 300);
   await db.update(qaLanes).set({ status, hold: reason, endedAt: new Date() }).where(eq(qaLanes.id, lane.id));
+  if (quiet) return qaLog(`lane closed ${lane.taskKey}: ${reason}`);
   await db
     .insert(events)
-    .values({ projectId: lane.projectId, taskId: lane.taskId, taskKey: lane.taskKey, type: "qa.error", actor: qaActor("qa"), payload: { lane_id: lane.id, step, reason, commit: lane.commit ?? null } })
+    .values({ projectId: lane.projectId, taskId: lane.taskId, taskKey: lane.taskKey, type: "qa.error", actor: qaActor("qa"), payload: { lane_id: lane.id, step, reason, commit: lane.commit ?? null, ...extra } })
     .catch(() => undefined);
   qaLog(`lane end ${lane.taskKey} error at ${step}: ${reason}`);
+}
+
+// PLA-I99-5: a lane with no working copy, or one whose working copy cannot reach the PR's commit, failed because of the
+// machine (a git lock, a fetch that did not land, a folder removed under it), never because of the delivery. It goes back
+// to the queue with its reason and tries again this long after each failure; qa.retry is the machine's log of it, kept
+// out of the step's history. After the last try it ends in error like any lane that could not finish, marked machine.
+export const LANE_RETRY_MS: readonly number[] = [2 * 60_000, 10 * 60_000, 30 * 60_000];
+const LANE_RETRY = "qa.retry";
+async function laneRetries(db: Db, lane: Pick<QaLane, "id" | "taskId">): Promise<{ n: number; last: Date | null }> {
+  const rows = await db
+    .select({ at: events.createdAt })
+    .from(events)
+    .where(and(eq(events.taskId, lane.taskId), eq(events.type, LANE_RETRY), sql`${events.payload}->>'lane_id' = ${lane.id}`))
+    .orderBy(desc(events.createdAt));
+  return { n: rows.length, last: rows[0]?.at ?? null };
+}
+/** Whether a lane that started before may start again now: at once when the machine never failed it (a server that
+ *  stopped mid-checks), else once its wait since the last failure is over. */
+async function retryDue(db: Db, lane: QaLane, now: Date): Promise<boolean> {
+  const { n, last } = await laneRetries(db, lane);
+  return !last || now.getTime() - last.getTime() >= LANE_RETRY_MS[Math.min(n, LANE_RETRY_MS.length) - 1]!;
+}
+async function machineFail(db: Db, p: Pick<Project, "id" | "slug">, lane: QaLane, hold: string, step: LaneStep): Promise<void> {
+  const { n } = await laneRetries(db, lane);
+  if (n >= LANE_RETRY_MS.length) return endLane(db, lane, "error", hold, step, false, { machine: true, tries: n + 1 });
+  const reason = cut(hold, 300);
+  await writeTx(db, p, laneCtx(), async (tx, emit) => {
+    await tx.update(qaLanes).set({ status: "queued", hold: reason }).where(eq(qaLanes.id, lane.id));
+    await emit(LANE_RETRY, { id: lane.taskId, key: lane.taskKey }, { lane_id: lane.id, step, reason, n: n + 1, machine: true, commit: lane.commit ?? null });
+  });
+  qaLog(`lane ${lane.taskKey} stopped by the machine at ${step}: ${reason}; try ${n + 2} of ${LANE_RETRY_MS.length + 1} in ${Math.round(LANE_RETRY_MS[n]! / 60_000)} min`);
 }
 // PLA-I92-2: one [qa] line per lane start and end in the server log.
 const qaLog = (line: string): void => console.log(`[qa] ${line}`);
@@ -695,23 +798,34 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const repo = repoPathOf(p.slug, p.settings, env);
   const branch = lane.branch ?? t.branch ?? branchFor(t.key, await workPatternOf(db, p.id));
   const start = startBranchOf(p.settings);
-  const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: t.key, branch, base: start }, git);
-  if (!made.ok) return endLane(db, lane, "error", say(QA_WORDS).noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree");
+  // PLA-I99-12 (ADR 0022): a step on its initiative's one branch is checked at its own last commit, in a copy of its own
+  // with no branch checked out (the branch lives in the builder's folder, where the next step may be working), and its
+  // change is its own range, from..to.
+  const range = t.parentId ? await stepRangeOf(db, t.id) : null;
+  const at = range ? (lane.commit ?? range.to) : undefined;
+  const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: t.key, branch, base: start, ...(at ? { at } : {}) }, git);
+  // PLA-I99-5: no working copy, or one that does not reach the PR's commit: the machine's failure, tried again later.
+  if (!made.ok) return machineFail(db, p, lane, say(QA_WORDS).noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree");
   const cwd = made.path;
   const rev = async () => {
     const r = await git(["rev-parse", "HEAD"], cwd);
     return r.code === 0 ? r.stdout.trim() : null;
   };
   let head = await rev();
-  if (lane.commit && !sameCommit(head, lane.commit)) {
+  if (at && !sameCommit(head, at)) {
+    // The step was delivered again: its copy moves to the new last commit (nothing is checked out by name).
+    await git(["fetch", "origin", branch], cwd);
+    await git(["checkout", "--detach", at], cwd);
+    head = await rev();
+  } else if (lane.commit && !sameCommit(head, lane.commit)) {
     // The PR moved past this checkout: catch up, fast-forward only (never rewrites anything).
     await git(["fetch", "origin", made.branch], cwd);
     await git(["merge", "--ff-only", "FETCH_HEAD"], cwd);
     head = await rev();
   }
-  if (!head) return endLane(db, lane, "error", say(QA_WORDS).noCommit, "commit");
-  if (lane.commit && !sameCommit(head, lane.commit)) return endLane(db, lane, "error", say(QA_WORDS).behindPr(short(lane.commit)), "commit");
-  const stat = await git(["diff", "--shortstat", `origin/${start}...HEAD`], cwd);
+  if (!head) return machineFail(db, p, lane, say(QA_WORDS).noCommit, "commit");
+  if (lane.commit && !sameCommit(head, lane.commit)) return machineFail(db, p, lane, say(QA_WORDS).behindPr(short(lane.commit)), "commit");
+  const stat = await git(["diff", "--shortstat", `${range?.from ?? `origin/${start}`}...HEAD`], cwd);
   const diffLines = stat.code === 0 ? [...stat.stdout.matchAll(/(\d+) (?:insertion|deletion)/g)].reduce((a, m) => a + Number(m[1]), 0) : null;
 
   const verify: QaVerifyItem[] = [];
@@ -729,8 +843,9 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   // server), and a failed step gets the same one more try when the machine was overloaded or the commit's CI is green.
   // In a real run QA failed a delivery on one unrelated test that timed out under load, with CI green on that commit.
   const ciGreen = await ciGreenAtHead(db, t, head).catch(() => false);
-  // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
-  const list = verifyListOf(p, cwd);
+  // PLA-I74-9: the owner's list plus the host's production build, read from this checkout. PLA-I99-2: a step of an
+  // initiative runs its step entries; the close runs the rest.
+  const list = verifyListOf(p, cwd, undefined, verifyScopeOf(t));
   // PLA-I92-12: finish already ran this whole list on this commit and it passed: the checks are not run a third time.
   const reuse = await finishVerifyAt(db, t.id, head, list);
   if (reuse) {
@@ -785,7 +900,9 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     return null;
   };
   // PLA-I92-12: a reused list takes no turn in the heavy lane (only installs may run).
-  const ended = reuse ? await body() : await inHeavyLane(body);
+  const ended = reuse ? await body() : await inHeavyLane(body, deps.heavyQueue);
+  // PLA-I99-5: the folder vanished under the checks: no working copy, the machine's failure like the two above.
+  if (ended && cwdGone(cwd)) return machineFail(db, p, lane, ended, "verify");
   if (ended) return endLane(db, lane, "error", ended, "verify");
   // PLA-308: an earlier lane on this same commit failed on something else, while the builder's own run and CI passed
   // it: the failures are the machine's. The failed steps count as passed (flaky, across) and the lane goes on.
@@ -1089,7 +1206,12 @@ async function returnToTaller(db: Db, lane: QaLane, p: Project, t0: Task): Promi
         sql`${threadMessages.threadId} in (select ${threads.id} from ${threads} where ${threads.projectId} = ${p.id})`,
       ),
     );
-  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "qa.returned", actor: qaActor("qa"), payload: { lane_id: lane.id, attempt: lane.attempt } });
+  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "qa.returned",
+    actor: qaActor("qa"),
+    // PLA-I104-2: QA's findings ride on the event, so the send-back is read as a correction of the seat that did the
+    // step (src/runner/lessons.ts captureFeedback, kind qa).
+    payload: { lane_id: lane.id, attempt: lane.attempt, ...(lane.notes?.trim() ? { notes: cut(lane.notes.trim(), 1200) } : {}) },
+  });
   // Moving to Ready wakes Taller on a code ticket (the event hook). Any other owner is woken here, like Pedir cambios.
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);
@@ -1220,11 +1342,13 @@ export async function qaBriefFor(db: Db, runId: string, cwd: string, deps: Pick<
         `- Stop the app before you end (the process you started; nothing left listening on ${port}) and report "walked": true. If it did not start or you could not walk it, report "walked": false and say why in the code notes: that alone is not a fail.`,
       ]
     : [];
+  // PLA-I99-12 (ADR 0022): a step on its initiative's one branch is reviewed on its own range of commits.
+  const range = t.parentId ? await stepRangeOf(db, t.id) : null;
   const lines = [
     `You are the QA reviewer for project ${p.slug} (${p.title}), woken by the Plania runner on the delivery of ${t.key}: ${t.title}.`,
     `Delivery: commit ${short(lane.commit)} on branch ${lane.branch ?? "?"}${lane.prUrl ? `, PR ${lane.prUrl}` : ""}. Workspace: ${cwd} (read-only for you).`,
     "You have not seen how it was built, on purpose. Do not read the project thread, the ticket's notes or its log before your review: judge the change on its own.",
-    `Read the ticket's scope and Done when with get_task (project ${p.slug}, key ${t.key}, fields ["title", "scope", "checks"]). Then read the change: git diff origin/${startBranchOf(p.settings)}...HEAD and the files it touches.`,
+    `Read the ticket's scope and Done when with get_task (project ${p.slug}, key ${t.key}, fields ["title", "scope", "checks"]). Then read the change: ${range ? `git diff ${range.from ?? `origin/${startBranchOf(p.settings)}`}...${range.to} and the files it touches. This step is a run of commits on its initiative's one branch: that range is the whole delivery, and commits after ${short(range.to)} in the folder belong to other steps, not to this review.` : `git diff origin/${startBranchOf(p.settings)}...HEAD and the files it touches.`}`,
     `Already run by Plania on this commit: ${verify}${lane.verify.length ? ` (tests ${tests.pass} of ${tests.total})` : ""}. Captures: ${lane.capture ? `${lane.capture.ok} taken${lane.capture.error ? `, ${lane.capture.error}` : ""}` : "none configured"}.`,
     items.length
       ? `Check list del PO (mark every item pass or fail; run the tests or read the code to check it):\n${items.map((c) => `${c.n}. ${c.text}`).join("\n")}`

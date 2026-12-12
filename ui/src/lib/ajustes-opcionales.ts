@@ -28,7 +28,7 @@ export const AJUSTES_OPCIONALES_WORDS = defineWords({
       },
       verify: {
         titulo: "Pruebas de QA",
-        que: "Los comandos que QA corre en cada entrega, como los tests. Sin ellos, QA te entrega sin probar nada.",
+        que: "Los comandos que QA corre, como los tests: en cada paso o al cerrar la iniciativa. Sin ellos, QA te entrega sin probar nada.",
         como: "Escríbelos en «Lo que QA comprueba», uno por línea.",
       },
       "context.glossary": {

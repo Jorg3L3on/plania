@@ -11,6 +11,9 @@ const verifyItem = z
     // Run with sh -c in the checkout, with the shell basics only (never Plania's env).
     command: z.string().trim().min(1).max(300),
     timeout_minutes: z.number().int().min(1).max(60).optional(),
+    // PLA-I99-2: when it runs. step (the default, also when absent): on every delivery. close: once, when an
+    // initiative's last step is delivered, on its branch (src/runner/close.ts). A standalone ticket runs both.
+    when: z.enum(["step", "close"]).optional(),
   })
   .strict();
 

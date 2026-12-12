@@ -3,6 +3,14 @@
 Notes for databases and servers set up before each release. A new install needs none of this: `pnpm plania:install`
 applies every migration. Updating a packaged install is `pnpm update:plania` (README, Updating).
 
+## Machine trouble in sight (PLA-I100)
+
+- Apply migration `0101_run_env_failures.sql` before starting the new server: every run's end writes
+  `agent_runs.env_failures`.
+- `pnpm machine:check` now lists «Programas que usan las corridas»: npm, npx, psql and createdb must be findable (beside
+  Node and beside pg_dump, or in `PLANIA_PG_BIN`). A missing one is named and counts as required.
+- Runs start with those folders appended to their PATH. Nothing to set: no machine's folders are written anywhere.
+
 ## What a run receives (PLA-I95)
 
 - Check run isolation: `pnpm machine:check` now lists «Corridas aisladas». An install made before the setting has

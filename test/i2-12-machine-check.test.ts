@@ -30,7 +30,7 @@ const AUTH: Record<Gh, ExecResult> = {
 const GONE: ExecResult = { code: null, stdout: "", stderr: "spawn ENOENT" };
 
 /** A machine with everything, minus the programs named in `missing`. */
-function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string } = {}): MachineCheckDeps & { calls: string[] } {
+function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string; noTools?: string[] } = {}): MachineCheckDeps & { calls: string[] } {
   const missing = new Set(o.missing ?? []);
   const calls: string[] = [];
   const exec: ExecFn = async (cmd, args) => {
@@ -53,6 +53,8 @@ function machine(o: { missing?: string[]; gh?: Gh; pgDump?: string } = {}): Mach
     freeDisk: async () => 120 * GB,
     totalMemory: () => 16 * GB,
     findChrome: () => "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    // PLA-I100-3: the fake machine's own disk, never this one's.
+    missingRunTools: () => (o.noTools ?? []),
   };
 }
 const byId = (items: MachineItem[]) => new Map(items.map((i) => [i.id, i]));
@@ -251,4 +253,28 @@ test("I2-12: a fix's link is split out for the page", () => {
   assert.deepEqual(fixParts("Instálala: https://cli.github.com"), { before: "Instálala: ", url: "https://cli.github.com", after: "" });
   assert.deepEqual(fixParts("Instálalo: https://x.dev/setup (o escribe su ruta)"), { before: "Instálalo: ", url: "https://x.dev/setup", after: " (o escribe su ruta)" });
   assert.deepEqual(fixParts("En una terminal corre: gh auth login"), { before: "En una terminal corre: gh auth login", url: null, after: "" });
+});
+
+test("PLA-I100-3 #2: a program a run's shell needs and this machine lacks is named, in plain words, and the install stops", async () => {
+  const one = byId(await machineCheck(machine({ noTools: ["createdb"] }))).get("run_tools")!;
+  assert.deepEqual([one.state, one.required, one.reason], ["missing", true, "absent"]);
+  assert.equal(one.name, "Programas que usan las corridas");
+  assert.equal(one.sentence, "Las corridas no encuentran createdb en esta máquina: los agentes no podrían instalar, probar ni preparar la base de datos.");
+  assert.match(one.fix!, /psql y createdb vienen con las herramientas de Postgres/);
+  const three = await machineCheck(machine({ noTools: ["npm", "npx", "psql"] }));
+  assert.match(byId(three).get("run_tools")!.sentence, /^Las corridas no encuentran npm, npx y psql en esta máquina/);
+  assert.deepEqual(blocking(three).map((i) => i.id), ["run_tools"]);
+  const gate = await installGate(machine({ noTools: ["npm", "createdb"] }));
+  assert.equal(gate.proceed, false);
+  assert.match(gate.text, /✗ Programas que usan las corridas: Las corridas no encuentran npm y createdb en esta máquina/);
+  const en = byId(await machineCheck({ ...machine({ noTools: ["npm", "createdb"] }), language: "en" })).get("run_tools")!;
+  assert.match(en.sentence, /^Runs cannot find npm and createdb on this machine/);
+  // Nothing missing: ready, with no fix.
+  const ok = byId(await machineCheck(machine())).get("run_tools")!;
+  assert.deepEqual([ok.state, ok.fix], ["ready", null]);
+  assert.equal(ok.sentence, "Las corridas encuentran node, npm, npx, psql y createdb sin que nadie les diga dónde están.");
+  // The default look is the runner's own (src/runner/run-path.ts), told the server's major and folder.
+  let asked: unknown = null;
+  await machineCheck({ ...machine(), pgProbe: async () => ({ ok: true, versionNum: 170002, binDir: "/srv/pg17/bin" }), missingRunTools: (_e, pg) => ((asked = pg), []) });
+  assert.deepEqual(asked, { major: 17, serverBinDir: "/srv/pg17/bin" });
 });

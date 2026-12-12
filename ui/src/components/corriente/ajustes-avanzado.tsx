@@ -12,7 +12,11 @@ import {
   avanzadoTexto,
   avanzadoValor,
   avanzadoWords,
+  conEntrada,
+  entradaDe,
+  ENTRADAS,
   porDefecto,
+  type Entrada,
   type ArranqueForm,
   type ArranqueRead,
   type AvanzadoRead,
@@ -70,6 +74,31 @@ export const Arranque = ({ a }: { a: AjustesRead }) => {
   );
 };
 
+// PLA-I99-12 (ADR 0022): «Velocidad al construir» leads with the one choice an owner makes there, as a select: whether an
+// initiative goes into the test copy whole at the end (settings.velocidad.una_rama) or step by step. It saves the whole
+// setting with only that part changed; the rest stays in the expert editor under it.
+const Entrada = ({ a, f }: { a: AjustesRead; f: AvanzadoRead }) => {
+  const save = useGuardar(a.slug, (value: unknown) => api.ajustesAvanzado(a.slug, { version: a.version, field: f.field, value }));
+  const w = avanzadoWords().entrada;
+  const id = "avanzado-velocidad-entrada";
+  return (
+    <div className="cor-ajustes-form" data-entrada={entradaDe(f.value) || "auto"}>
+      <label htmlFor={id}>
+        <b>{w.label}</b>
+      </label>
+      <span className="cor-text">{w.texto}</span>
+      <select id={id} className="cor-select" value={entradaDe(f.value)} disabled={save.isPending} onChange={(e) => save.mutate(conEntrada(f.value, e.target.value as Entrada))} data-campo={id}>
+        {ENTRADAS.map((o) => (
+          <option key={o || "auto"} value={o}>
+            {w.opciones[o]}
+          </option>
+        ))}
+      </select>
+      <Falla error={save.error} />
+    </div>
+  );
+};
+
 const Campo = ({ a, f }: { a: AjustesRead; f: AvanzadoRead }) => {
   const [text, setText] = useState(avanzadoTexto(f));
   const save = useGuardar(a.slug, (value: unknown) => api.ajustesAvanzado(a.slug, { version: a.version, field: f.field, value }));
@@ -99,6 +128,30 @@ const Campo = ({ a, f }: { a: AjustesRead; f: AvanzadoRead }) => {
             </option>
           ))}
         </select>
+      ) : f.field === "velocidad" ? (
+        <>
+          <Entrada a={a} f={f} />
+          <details className="cor-ajustes-experto" data-experto="velocidad">
+            <summary className="cor-cap">{aw.entrada.experto}</summary>
+            <form
+              className="cor-ajustes-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (parsed.ok) save.mutate(parsed.value);
+              }}
+            >
+              <textarea id={id} className="cor-textarea cor-mono cor-ajustes-area" rows={Math.max(3, text.split("\n").length)} value={text} onChange={(e) => setText(e.target.value)} placeholder="{ }" spellCheck={false} data-campo={id} />
+              {!parsed.ok && <p className="cor-state amber">{parsed.aviso}</p>}
+              {changed && parsed.ok && (
+                <div className="cor-acts">
+                  <Btn kind="secondary" small type="submit" disabled={save.isPending} data-control="guardar-avanzado">
+                    {save.isPending ? v.saving : v.save}
+                  </Btn>
+                </div>
+              )}
+            </form>
+          </details>
+        </>
       ) : (
         <form
           className="cor-ajustes-form"

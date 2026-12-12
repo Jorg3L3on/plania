@@ -22,7 +22,9 @@ process.env.PLANIA_EVENT_WAKES = "1";
 const { makeDb } = await import("../src/db/client.js");
 const { agentRuns, agents, docs, domainEvents, events, planReadings, projects, questions, runnerSettings, taskBlockers, tasks } = await import("../src/db/schema.js");
 const { loopPass, loopSettled, nudgeLoop } = await import("../src/runner/loop/act.js");
-const { loopMode } = await import("../src/runner/loop/model.js");
+const { loopMode, turnOf: loopTurnOf, checkInvariants } = await import("../src/runner/loop/model.js");
+const { loadLoopState } = await import("../src/runner/loop/state.js");
+const { closingLines } = await import("../src/runner/held-turns.js");
 const { runSession } = await import("../src/runner/run-session.js");
 const writes = await import("../src/mcp/writes.js");
 const runner = await import("../src/runner/runner.js");
@@ -357,6 +359,116 @@ test("a crashed run answers nothing: its want comes back on the next pass, until
   }
   // Twice: the step is the owner's (its card says the run could not start), not queued every minute.
   assert.deepEqual(await pass(), []);
+});
+
+// ---- PLA-I99-7: a seat that keeps ending without moving its step is not woken without limit.
+
+const noCommit = async (_args: string[]) => ({ code: 0, stdout: "", stderr: "" });
+// The run queued on a step starts, claims it and ends ok still holding it: what finishRun sees, and records.
+const endHolding = async (t: Task, slug: string, opts: { git?: typeof noCommit; said?: string } = {}) => {
+  const [run] = await db().select().from(agentRuns).where(and(eq(agentRuns.taskKey, t.key), eq(agentRuns.status, "queued")));
+  assert.ok(run, `a queued run on ${t.key}`);
+  const now = new Date();
+  const startedAt = new Date(now.getTime() - 1_000);
+  await db().update(agentRuns).set({ status: "ok", startedAt, endedAt: now }).where(eq(agentRuns.id, run.id));
+  await db()
+    .update(tasks)
+    .set({ status: "In progress", statusChangedAt: now, owner: { agent: slug, session_id: runSession(run.id) }, claimedAt: now, leaseUntil: new Date(now.getTime() + 20 * 60_000) } as never)
+    .where(eq(tasks.id, t.id));
+  return runner.recordHeldTurn(db(), { run: { ...run, startedAt }, agent: { id: A[slug]!, slug }, project: { id: pid, slug: "zigzag" }, cwd: "/nowhere", git: opts.git ?? noCommit, said: opts.said ?? null });
+};
+const loopTurn = async (t: Task) => {
+  const state = await loadLoopState(db(), new Date());
+  return { turn: loopTurnOf(state, state.tasks.find((x) => x.key === t.key)!), nobodys: checkInvariants(state, [], { turns: true }).filter((v) => v.detail.startsWith(`${t.key} `)) };
+};
+// Two runs of Taller in a row that claim the step and end holding it, nothing done.
+const stallTwice = async (t: Task) => {
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:ready-taller`]);
+  assert.deepEqual(await endHolding(t, "loop-taller", { said: "No pude subir el cambio." }), { moved: false });
+  // One no-progress turn: the hold comes off and the seat is woken again, as before.
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:held-by-ended-run`]);
+  assert.deepEqual(await endHolding(t, "loop-taller", { said: "Sigo sin poder subir el cambio." }), { moved: false });
+};
+
+test("PLA-I99-7: two no-progress turns in a row queue no third run, and the step is the owner's turn", async () => {
+  const t = await ticket({ statusChangedAt: minutesAgo(5) });
+  await stallTwice(t);
+  for (let i = 0; i < 3; i++) assert.deepEqual(await pass(), [], "no third run, on any later pass");
+  assert.equal((await db().select().from(agentRuns).where(eq(agentRuns.taskKey, t.key))).length, 2, "two runs in all");
+  // Still held, still In progress: the loop left it for the owner, and the turn rule says so (it is not nobody's).
+  assert.equal((await taskOf(t.id)).status, "In progress");
+  const { turn, nobodys } = await loopTurn(t);
+  assert.deepEqual(turn, { turn: "owner", why: "no_progress" });
+  assert.deepEqual(nobodys, []);
+  // Its lease lapses and the reaper sets it Ready (Plania's own move): the seat is still not woken on it.
+  await db().update(tasks).set({ status: "Ready", statusChangedAt: new Date(), owner: null, claimedAt: null, leaseUntil: null } as never).where(eq(tasks.id, t.id));
+  await event("claim.expired", { taskId: t.id, taskKey: t.key, actor: { agent: "plania", session_id: "system" }, payload: { from: "In progress", to: "Ready" } });
+  assert.deepEqual(await pass(), []);
+  assert.deepEqual((await loopTurn(t)).turn, { turn: "owner", why: "no_progress" });
+});
+
+test("PLA-I99-7: the count starts again when the owner acts or the step changes, and the seat is then woken once", async () => {
+  // The owner moves it himself (any write of his on the step counts).
+  const t = await ticket({ statusChangedAt: minutesAgo(5) });
+  await stallTwice(t);
+  assert.deepEqual(await pass(), []);
+  await db().update(tasks).set({ status: "Ready", statusChangedAt: new Date(), owner: null, claimedAt: null, leaseUntil: null } as never).where(eq(tasks.id, t.id));
+  await event("task.status", { taskId: t.id, taskKey: t.key, actor: { agent: "owner", session_id: "web", machine: "screen" }, payload: { from: "In progress", to: "Ready" } });
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:ready-taller`], "woken once");
+  assert.deepEqual(await pass(), [], "and only once");
+  // The count restarted: one more no-progress turn is the first of a new row, so the seat gets its second try.
+  await endHolding(t, "loop-taller");
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:held-by-ended-run`]);
+  await endHolding(t, "loop-taller");
+  assert.deepEqual(await pass(), [], "two in a row again: no third");
+
+  // The step changes without the owner: a question on it is answered.
+  await event("question.answered", { taskId: t.id, taskKey: t.key, actor: { agent: "asistente", session_id: runSession("00000000-0000-4000-8000-000000000001") }, payload: {} });
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:held-by-ended-run`], "woken once after the change");
+
+  // What does not change the step: the run's own writes, Plania's own moves, another run's note.
+  const u = await ticket({ statusChangedAt: minutesAgo(5) });
+  await stallTwice(u);
+  await event("usage.reported", { taskId: u.id, taskKey: u.key, actor: { agent: "plania", session_id: "system" } });
+  await event("task.updated", { taskId: u.id, taskKey: u.key, actor: { agent: "loop-po", session_id: runSession("00000000-0000-4000-8000-000000000002") } });
+  await event("task.status", { taskId: u.id, taskKey: u.key, actor: { agent: "plania", session_id: "system" }, payload: { from: "In progress", to: "Needs owner" } });
+  assert.deepEqual(await pass(), []);
+});
+
+test("PLA-I99-7: a run that ends holding its step but moved it (a commit, a result of its own) is not a no-progress turn", async () => {
+  const t = await ticket({ statusChangedAt: minutesAgo(5) });
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:ready-taller`]);
+  assert.deepEqual(await endHolding(t, "loop-taller"), { moved: false });
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:held-by-ended-run`]);
+  // A commit on its branch since the run started: it moved, and the row of no-progress turns ends.
+  const committed = async (args: string[]) => ({ code: 0, stdout: args[0] === "log" ? "0123456789abcdef0123456789abcdef01234567\n" : "", stderr: "" });
+  assert.deepEqual(await endHolding(t, "loop-taller", { git: committed }), { moved: true });
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:held-by-ended-run`]);
+  // A result of its own on the step counts too.
+  const [run] = await db().select().from(agentRuns).where(and(eq(agentRuns.taskKey, t.key), eq(agentRuns.status, "queued")));
+  await raw.query(`insert into results (task_id, kind, verdict, cite, actor) values ($1, 'verify', 'warn', 'a medias', $2::jsonb)`, [t.id, JSON.stringify({ agent: "loop-taller", session_id: runSession(run!.id) })]);
+  assert.deepEqual(await endHolding(t, "loop-taller"), { moved: true });
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:held-by-ended-run`]);
+  // Then two that did nothing, in a row: no more.
+  await endHolding(t, "loop-taller");
+  assert.deepEqual(await pass(), [`loop-taller:${t.key}:held-by-ended-run`]);
+  await endHolding(t, "loop-taller");
+  assert.deepEqual(await pass(), []);
+  // A run that delivered, asked or handed back holds nothing: nothing is recorded for it.
+  const d = await ticket({ statusChangedAt: minutesAgo(5) });
+  assert.deepEqual(await pass(), [`loop-taller:${d.key}:ready-taller`]);
+  const [dr] = await db().select().from(agentRuns).where(and(eq(agentRuns.taskKey, d.key), eq(agentRuns.status, "queued")));
+  await db().update(agentRuns).set({ status: "ok", startedAt: new Date(), endedAt: new Date() }).where(eq(agentRuns.id, dr!.id));
+  await db().update(tasks).set({ status: "In review" } as never).where(eq(tasks.id, d.id));
+  assert.equal(await runner.recordHeldTurn(db(), { run: dr!, agent: { id: A["loop-taller"]!, slug: "loop-taller" }, project: { id: pid, slug: "zigzag" }, cwd: "/nowhere", git: noCommit, said: null }), null);
+});
+
+test("PLA-I99-7: closingLines keeps the last lines of what a run said, as one plain line", () => {
+  assert.equal(closingLines(null), null);
+  assert.equal(closingLines("  \n \n"), null);
+  assert.equal(closingLines("Uno.\nDos.\n\n**Tres** con `código`.\n- Cuatro.\n"), "Dos. Tres con código. Cuatro.");
+  assert.equal(closingLines("x".repeat(900))!.length, 600);
+  assert.ok(closingLines("x".repeat(900))!.endsWith("…"));
 });
 
 test("a write through writeTx nudges a pass: the run is queued before the write returns", async () => {

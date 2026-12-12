@@ -254,6 +254,35 @@ test("I29-2 #1 / I2-13 #1 #2: the child env keeps Claude's sign-in, holds no Pla
   await runner.waitForAllRuns();
 });
 
+// PLA-334 check 1: a product owner's work run plans and never writes the app's code. Its settings refuse editing a
+// file, committing, pushing and opening a PR, and keep the plan writes it needs; Taller's run keeps editing.
+test("PLA-334 #1: a product owner work run that tries to edit a file of the app is refused by the run's wall", async () => {
+  const denyOf = (args: string[]) => (JSON.parse(readFileSync(args[args.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
+  const f = fakes();
+  await ready("micasa", "PO-WALL");
+  await wake("housi", f.deps, "PO-WALL");
+  const deny = denyOf(f.spawned[0]!.args);
+  for (const [t, c] of [["Edit", "src/app/vista.tsx"], ["Write", "src/app/nueva.tsx"], ["Bash", "git add -A"], ["Bash", "git commit -m x"], ["Bash", "git push -u origin jl/po-wall"], ["Bash", "gh pr create --title x"], ["Bash", "sed -i s/a/b/ src/app/vista.tsx"], ["mcp__plania__open_pr", null], ["mcp__plania__finish", null]] as const) {
+    assert.notEqual(deniedBy(t, c, deny), null, `${t} ${c ?? ""}`);
+  }
+  for (const [t, c] of [["mcp__plania__set_task", null], ["mcp__plania__create_task", null], ["mcp__plania__propose", null], ["Read", "src/app/vista.tsx"], ["Bash", "git status"], ["Bash", "git diff"]] as const) {
+    assert.equal(deniedBy(t, c, deny), null, `${t} ${c ?? ""} stays open to the PO`);
+  }
+  f.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+
+  // Taller's run on the same project still edits, commits and pushes.
+  const g = fakes();
+  await ready("micasa", "PO-WALL-T");
+  await wake("taller", g.deps, "PO-WALL-T");
+  const tallerDeny = denyOf(g.spawned[0]!.args);
+  for (const [t, c] of [["Edit", "src/app/vista.tsx"], ["Bash", "git commit -m x"], ["Bash", "git push -u origin jl/po-wall-t"]] as const) assert.equal(deniedBy(t, c, tallerDeny), null, `${t} ${c}`);
+  g.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
+  g.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+});
+
 // PLA-I2-9 check 3: a run of Plania itself (the project's repo is the running server's checkout) carries the rules
 // that keep it off the live database, and does not start when its folder points at that database.
 test("I2-9 #3: a run of Plania itself gets the live-database rules, and refuses to start pointed at the live database", async () => {
@@ -266,7 +295,16 @@ test("I2-9 #3: a run of Plania itself gets the live-database rules, and refuses 
   const { args, env } = f.spawned[0]!;
   const deny = (JSON.parse(readFileSync(args[args.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
   for (const cmd of ["psql plania", "pnpm db:migrate", "pnpm server:restart", "DATABASE_URL=postgres://localhost/plania pnpm dev"]) assert.notEqual(deniedBy("Bash", cmd, deny), null, cmd);
-  assert.equal(env.DATABASE_URL, undefined);
+  // PLA-I103-16: the run's environment has no route to the live database. Every name for "the database" is the run
+  // folder's own test database; nothing in it points at the live one; a dev server it starts runs no jobs.
+  const { sameDatabase, testDatabaseName } = await import("../src/self/plania-self.js");
+  const testDb = testDatabaseName(f.spawned[0]!.cwd);
+  assert.match(testDb, /^plania_test_[0-9a-f]{6}$/);
+  assert.equal(new URL(env.DATABASE_URL!).pathname, `/${testDb}`);
+  assert.equal(new URL(env.DATABASE_URL!).password, "", "no password rides in the run's environment");
+  assert.deepEqual([env.PGDATABASE, env.PGHOST, env.PGPORT, env.PLANIA_JOBS, env.PLANIA_EVENT_WAKES], [testDb, "localhost", "5432", "0", "0"]);
+  for (const [k, v] of Object.entries(env)) assert.equal(sameDatabase(v, LIVE), false, `${k} points at the live database`);
+  for (const k of ["MCP_BEARER_TOKEN", "SESSION_SECRET"]) assert.equal(env[k], undefined, k);
   f.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
   f.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
@@ -278,6 +316,8 @@ test("I2-9 #3: a run of Plania itself gets the live-database rules, and refuses 
   const otherArgs = g.spawned[0]!.args;
   const otherDeny = (JSON.parse(readFileSync(otherArgs[otherArgs.indexOf("--settings") + 1]!, "utf8")) as { permissions: { deny: string[] } }).permissions.deny;
   assert.equal(deniedBy("Bash", "pnpm db:migrate", otherDeny), null);
+  // PLA-I103-16: and no database names of Plania's choosing: another project's run is as before.
+  for (const k of ["DATABASE_URL", "PGDATABASE", "PGHOST", "PGUSER", "PLANIA_JOBS"]) assert.equal(g.spawned[0]!.env[k], undefined, k);
   g.spawned[0]!.child.write([resultEvent({ "claude-opus-5-5[1m]": OPUS })]);
   g.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();

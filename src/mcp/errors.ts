@@ -2,6 +2,7 @@
 // codes, so a new one cannot ship undocumented; the README catalog and a test are checked against this.
 export const ERRORS = {
   // 400: the request itself is wrong; retrying it unchanged fails again.
+  REVIEW_CHECK_INVALID: [400, "a check field is missing or not allowed: name 3-120, what and message 3-600, runs_on product_test | plania_step | photo, a plania_step needs a one-line command without deletes, pushes, installs or network calls, a product_test may name its test_file, timeout_s 5-1800; nothing may hold a secret (detail: field)"],
   BLOCKED_REQUIRES_NOTE: [400, "status Blocked without a note (create_task cannot block: it takes no note)"],
   BODY_REMOVED: [400, "body is gone in v2: use scope, checks, and note (the log)"],
   BLOCKER_NOT_FOUND: [400, "a blocked_by key does not exist in this project, or names the task itself"],
@@ -97,9 +98,13 @@ export const ERRORS = {
   THREAD_FORBIDDEN: [403, "thread_post or thread_read on a thread that is not yours: Asistente may use every thread, a team member its own project's, a run the thread of the project it runs for (detail: thread, agent)"],
   // PLA-I66-5: logo marks from Artist (src/brand/marks.ts).
   MARKS_FORBIDDEN: [403, "deliver_marks by an agent that is not the Artist the request woke (detail: id, agent)"],
+  // PLA-I103-4: a question run's token reads and answers; the server refuses it every other write.
+  SCOPE_FORBIDDEN: [403, "a write by a token that may only read and answer (a question run's token): no change was made (detail: tool, scope, allowed: the writes this token may call); answer with answer_consulta and end the run"],
   CONSULTA_FORBIDDEN: [403, "answer_consulta by an agent that is not the PO the question woke (detail: consulta, agent)"],
   DELEGATION_OFF: [403, "delegated answers and delegated moves are off: the kill switch on the screen is off"],
   NOT_DELEGABLE: [403, "answer_delegated only answers one human_only question that has named options. An approval_id on that call is ignored"],
+  REVIEW_CHECK_OWNER_ONLY: [403, "only the owner's screen asks for, approves, edits, postpones, turns off, turns on or retires a check («revisión»); agents only propose one (detail: check or lesson)"],
+  REVIEW_CHECK_NOT_PO: [403, "propose_check: only the project's product owner proposes a check, and only for a lesson or check of its own project"],
   LESSON_OWNER_ONLY: [403, "only the owner's screen approves, edits, rejects or retires a lesson; the reflector and agents only propose (detail: lesson)"],
   // 404: something named does not exist.
   PROPOSAL_NOT_FOUND: [404, "no seat proposal with that id in this project"],
@@ -111,6 +116,8 @@ export const ERRORS = {
   MARKS_NOT_FOUND: [404, "deliver_marks on an id that is not an open marks request of this project (detail: id)"],
   CONSULTA_NOT_FOUND: [404, "answer_consulta on an id that is not a question of this project"],
   CHECK_NOT_FOUND: [404, "no check with that n on this task"],
+  // PLA-I104: a project's checks («Revisiones», src/runner/review-checks.ts).
+  REVIEW_CHECK_NOT_FOUND: [404, "no check («revisión») with that id in this project (detail: check)"],
   UNKNOWN_BRANCH: [404, "get_context: no initiative or ticket is on that branch (detail: known)"],
   DECISION_NOT_FOUND: [404, "supersedes names no decision of this project"],
   DOC_NOT_FOUND: [404, "no doc with that id in the project, or replacing (version given) a title that does not exist"],
@@ -141,7 +148,10 @@ export const ERRORS = {
   BRANCH_IN_USE: [409, "the branch belongs to another live initiative (detail: owner_key); pass share_branch: true with a reason to share it"],
   CHECKS_OPEN: [409, "In review, Merged, Released or Done while a check is neither done nor waived (detail: open, the check numbers)"],
   // PLA-I76-2: a delivery that carries a secret never leaves.
-  SECRET_IN_DIFF: [409, "finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}], never the value): take it out of the code and the history, then call finish again"],
+  SECRET_IN_DIFF: [409, "finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}] (the first 20) and total, never the value): take it out of the code and the history, then call finish again"],
+  REVIEW_CATCH_NOT_FOUND: [404, "catch_not_useful or the screen's «No sirve»: no catch with that id in the project, or it is a pass (only something a check caught can be marked)"],
+  REVIEW_CATCH_NOT_YOURS: [403, "catch_not_useful: only the owner, or the agent whose step the check caught, may say a catch was not useful"],
+  REVIEW_CHECK_CAUGHT: [409, "finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{catch, name, message, lines}], hint): do what each message says, commit and call finish again; a false alarm is said with catch_not_useful, which lifts nothing"],
   VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
   // PLA-I92-1: a delivery whose checks could not run because its folder vanished was accepted with only a warning.
   WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],
@@ -199,6 +209,7 @@ export const ERRORS = {
   HOP_CAP: [409, "assign would pass 3 hops (detail: hops, cap). The owner stays and a limpieza inbox item is posted"],
   PING_PONG: [409, "this owner pair already assigned the other way (detail: from, to). The owner stays"],
   LESSON_CONFLICT: [409, "approving a lesson that clashes with an active one: say which stays with keep new | old (detail: lesson, text, other {id, text})"],
+  REVIEW_CHECK_STATE: [409, "the check is not in a state that action takes: approve, edit, postpone and keep-lesson take a proposal; a lesson asked to become a check must be active and flagged (detail: state, action)"],
   LESSON_STATE: [409, "the lesson is not in a state that action takes: approve, one-off and reject take a proposal, retire an active lesson (detail: state, action)"],
   SKILL_EXISTS: [409, "a live skill already has that slug (detail: slug)"],
   SKILL_IMPORT_CHANGED: [409, "the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash)"],

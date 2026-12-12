@@ -21,6 +21,7 @@ const { webCtx } = await import("../src/mcp/tx.js");
 const { pollGithubProject } = await import("../src/jobs/github.js");
 const { runHeartbeat } = await import("../src/jobs/heartbeat.js");
 const runner = await import("../src/runner/runner.js");
+const { runSession } = await import("../src/runner/run-session.js");
 const events = await import("../src/runner/events.js");
 const { setCompanyPaused, setProjectPaused } = await import("../src/runner/company.js");
 
@@ -39,8 +40,9 @@ class FakeChild extends EventEmitter {
   constructor(readonly pid: number) {
     super();
   }
-  finish(): void {
-    this.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "sess-ev", modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } })}\n`);
+  // said (PLA-I99-7): the run's final message.
+  finish(said?: string): void {
+    this.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 1, session_id: "sess-ev", ...(said ? { result: said } : {}), modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } })}\n`);
     this.stdout.end();
     setImmediate(() => this.emit("exit", 0, null));
   }
@@ -252,23 +254,82 @@ test("PLA-167: a person's own lease is never released by a note", async () => {
   assert.equal((await raw.query(`select status from tasks where key = 'EV-NOTE2'`)).rows[0].status, "In progress");
 });
 
-test("PLA-155: a PO run that leaves its ticket In progress with uncommitted code hands it to Taller, who wakes", async () => {
-  await settle();
-  await backlog("EV-PO", { status: "Ready", owner_agent: "housi" });
-  await settle();
-  await writes.claim(db, { project: "micasa", key: "EV-PO" } as never, { actor: { agent: "plania-runner", session_id: "run-0a4a01d4271a4e8f", machine: "m" } } as never);
+// PLA-155, PLA-334: git as a PO run's copy answers it: what is uncommitted, and the branch it is on.
+const poGit = (status: string, branch = "jl/ev-po") => async (args: string[]) =>
+  args[0] === "status" ? { code: 0, stdout: status, stderr: "" } : args[0] === "rev-parse" ? { code: 0, stdout: `${branch}\n`, stderr: "" } : { code: 0, stdout: "", stderr: "" };
+const micasaRow = async () => {
   const project = (await raw.query(`select * from projects where slug = 'micasa'`)).rows[0];
-  const p = { ...project, settings: project.settings, id: project.id, slug: project.slug };
-  const clean = async () => ({ code: 0, stdout: "", stderr: "" });
-  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO", "/tmp/x", clean), false, "nothing uncommitted: left alone");
-  const dirty = async () => ({ code: 0, stdout: " M src/app/foto.tsx\n?? src/app/nueva.tsx\n", stderr: "" });
-  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO", "/tmp/x", dirty), true);
-  const t = (await raw.query(`select t.status, a.slug from tasks t left join agents a on a.id = t.owner_agent where t.key = 'EV-PO'`)).rows[0];
-  assert.deepEqual([t.status, t.slug], ["Ready", "taller"]);
+  return { ...project, settings: project.settings, id: project.id, slug: project.slug };
+};
+const tallerWakesOn = async (key: string) => (await wakes()).filter((x) => x.agent === "taller" && x.task_key === key).length;
+
+test("PLA-155, PLA-334 #3: a PO run that leaves changed files hands its step to Taller with its branch, and Taller is woken once", async () => {
+  await settle();
+  await backlog("EV-PO", { status: "Ready", owner_agent: "housi", work_type: "ops" });
+  await settle();
+  // The PO's run held it and has ended (its lease is the ended run's).
+  const po = { id: await id("agents", "housi") };
+  const [ended] = (
+    await raw.query(`insert into agent_runs (agent_id, project_id, task_key, role, status, summary, queued_at, started_at, ended_at) values ($1, $2, 'EV-PO', 'product-owner', 'ok', 'ok', now(), now(), now()) returning id`, [po.id, await id("projects", "micasa")])
+  ).rows;
+  await writes.claim(db, { project: "micasa", key: "EV-PO" } as never, { actor: { agent: "Claude Code", session_id: runSession(String(ended.id)), machine: "m" } } as never);
+  const p = await micasaRow();
+  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO", "/tmp/x", poGit(""), po), false, "an ops step with nothing changed: left alone");
+  const dirty = poGit(" M src/app/foto.tsx\n?? src/app/nueva.tsx\n");
+  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO", "/tmp/x", dirty, po), true);
+  const t = (await raw.query(`select t.status, t.work_type, t.branch, a.slug from tasks t left join agents a on a.id = t.owner_agent where t.key = 'EV-PO'`)).rows[0];
+  assert.deepEqual([t.status, t.slug, t.work_type, t.branch], ["Ready", "taller", "code", "jl/ev-po"], "Taller's, typed code, on the copy's branch");
   const note = (await raw.query(`select payload from events where type = 'note' and task_key = 'EV-PO' order by id desc limit 1`)).rows[0];
+  assert.match(note.payload.text, /El PO cambió archivos de la app/);
   assert.match(note.payload.text, /src\/app\/foto\.tsx, src\/app\/nueva\.tsx/);
-  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key]), [["taller", "EV-PO"]], "Taller wakes on it");
-  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO", "/tmp/x", dirty), false, "not In progress any more: once");
+  assert.doesNotMatch(note.payload.text, /jl\/ev-po|EV-PO/, "no branch name or key on the owner's card");
+  assert.equal(await tallerWakesOn("EV-PO"), 1, "Taller wakes on it");
+  // The loop's pass after the run finds Taller's want already met: no second run.
+  const { loopPass } = await import("../src/runner/loop/act.js");
+  await loopPass(db, new Date(), { env: {}, source: "test" });
+  assert.equal(await tallerWakesOn("EV-PO"), 1, "woken once");
+  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO", "/tmp/x", dirty, po), false, "Taller's step now: once");
+});
+
+test("PLA-334 #3: a step the PO's run left waiting on the owner (it asked to be let push) is Taller's once he answers", async () => {
+  await settle();
+  await backlog("EV-PO2", { status: "Ready", owner_agent: "housi", work_type: "ops" });
+  await settle();
+  await raw.query(`update tasks set status = 'Needs owner' where key = 'EV-PO2'`);
+  const p = await micasaRow();
+  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO2", "/tmp/x", poGit(" M src/app/vista.tsx\n", "plania/ev-po2"), { id: await id("agents", "housi") }), true);
+  const t = (await raw.query(`select t.status, t.branch, a.slug from tasks t left join agents a on a.id = t.owner_agent where t.key = 'EV-PO2'`)).rows[0];
+  // Only the owner's answer moves a step out of Needs owner (no agent answers his question): it is Taller's, and his
+  // answer sends it on to Taller.
+  assert.deepEqual([t.status, t.slug, t.branch], ["Needs owner", "taller", "plania/ev-po2"]);
+  assert.equal(await tallerWakesOn("EV-PO2"), 0, "not woken while the owner's answer is pending");
+  // A step another seat owns is never the PO's to hand over.
+  await backlog("EV-PO3", { status: "Ready", owner_agent: "research", work_type: "ops" });
+  assert.equal(await runner.handPoCodeToTaller(db, p as never, "EV-PO3", "/tmp/x", poGit(" M a.ts\n"), { id: await id("agents", "housi") }), false);
+});
+
+test("PLA-334 #2: a request the PO's run types as code ends that run as a Ready code step for Taller", async () => {
+  await settle();
+  await backlog("EV-PO4", { status: "Ready", owner_agent: "housi", work_type: "ops" });
+  const queued = await wakes();
+  assert.deepEqual(queued.filter((x) => x.task_key === "EV-PO4").map((x) => x.agent), ["housi"], "the PO's step wakes the PO");
+  const f = fakes();
+  const drained = await runner.drainQueue(db, new Date(), f.deps as never);
+  assert.equal(drained.started, 1);
+  // The PO's run holds its step, finds the request needs code and types it so (scope and Done when are already there).
+  const runId = (await raw.query(`select r.id from agent_runs r join agents a on a.id = r.agent_id where a.slug = 'housi' and r.task_key = 'EV-PO4'`)).rows[0].id as string;
+  const poCtx = { actor: { agent: "Claude Code", session_id: runSession(runId) } } as never;
+  await writes.claim(db, { project: "micasa", key: "EV-PO4" } as never, poCtx);
+  const { version } = (await raw.query(`select version from tasks where key = 'EV-PO4'`)).rows[0];
+  await writes.setTask(db, { project: "micasa", key: "EV-PO4", version, work_type: "code" } as never, poCtx);
+  assert.equal(await tallerWakesOn("EV-PO4"), 0, "held by the PO's run: nobody else is woken yet");
+  f.spawned[0]!.finish();
+  await runner.waitForAllRuns();
+  const t = (await raw.query(`select t.status, t.work_type, t.owner, a.slug from tasks t left join agents a on a.id = t.owner_agent where t.key = 'EV-PO4'`)).rows[0];
+  assert.deepEqual([t.status, t.work_type, t.slug, t.owner], ["Ready", "code", "taller", null], "Ready, code, Taller's, no lease left");
+  const note = (await raw.query(`select payload from events where type = 'note' and task_key = 'EV-PO4' order by id desc limit 1`)).rows[0];
+  assert.match(note.payload.text, /necesita cambiar el código de la app/);
+  assert.equal(await tallerWakesOn("EV-PO4"), 1, "Taller woken once");
 });
 
 test("I31-1 #1b: a question answered wakes whoever asked it (a runner session, or a roster slug)", async () => {
@@ -842,6 +903,63 @@ test("PLA-16: the heartbeat tick sweeps the failed run and starts its retry in t
   assert.deepEqual(running.map((x) => [x.agent, x.task_key, x.status]), [["taller", "FR-D1", "running"]]);
   f.spawned[0]!.finish();
   await runner.waitForAllRuns();
+});
+
+// PLA-I99-7: the whole path, with the runner's own end of a run: it records the run that ends ok still holding its
+// step (turn.ended_holding, with its closing lines), and the loop pass that follows wakes the seat once more, then not
+// a third time.
+test("PLA-I99-7: a Taller run that ends holding its step, nothing done, is woken once more and then left to the owner", async () => {
+  await backlog("NP-1");
+  await toReady("NP-1");
+  const f = fakes();
+  const held = async (n: number, said: string) => {
+    const drained = await runner.drainQueue(db, new Date(), f.deps as never);
+    assert.equal(drained.started, 1, `run ${n} starts`);
+    const run = (await raw.query(`select id from agent_runs where task_key = 'NP-1' and status in ('starting', 'running')`)).rows[0];
+    // The run claims its step, then ends without a result, a question or a commit.
+    await raw.query(`update tasks set status = 'In progress', status_changed_at = now(), owner = $1::jsonb, claimed_at = now(), lease_until = now() + interval '25 minutes' where key = 'NP-1'`, [
+      JSON.stringify({ agent: "taller", session_id: runSession(run.id) }),
+    ]);
+    f.spawned[n - 1]!.finish(said);
+    await runner.waitForAllRuns();
+  };
+  await held(1, "Revisé el paso.\nNo pude subir el cambio: la orden fue denegada.");
+  let turns = (await raw.query(`select payload from events where type = 'turn.ended_holding' and task_key = 'NP-1' order by id`)).rows;
+  assert.equal(turns.length, 1);
+  assert.deepEqual([turns[0].payload.agent, turns[0].payload.moved, turns[0].payload.said], ["taller", false, "Revisé el paso. No pude subir el cambio: la orden fue denegada."]);
+  // The pass after the run freed the hold and queued Taller again.
+  assert.deepEqual((await wakes()).map((x) => [x.agent, x.task_key, x.status]), [["taller", "NP-1", "queued"]]);
+  assert.equal((await raw.query(`select status from tasks where key = 'NP-1'`)).rows[0].status, "Ready");
+
+  await held(2, "Sigo sin poder subir el cambio.");
+  turns = (await raw.query(`select payload from events where type = 'turn.ended_holding' and task_key = 'NP-1' order by id`)).rows;
+  assert.deepEqual(turns.map((t) => t.payload.moved), [false, false]);
+  // Two in a row: no third run, now or on the heartbeat's passes; the step stays held for the owner's card.
+  assert.deepEqual(await wakes(), []);
+  await runHeartbeat(db, new Date(), { runner: f.deps as never });
+  assert.deepEqual((await wakes()).filter((x) => x.task_key === "NP-1"), []);
+  assert.equal((await raw.query(`select count(*)::int as n from agent_runs where task_key = 'NP-1'`)).rows[0].n, 2);
+  assert.equal((await raw.query(`select status from tasks where key = 'NP-1'`)).rows[0].status, "In progress");
+});
+
+test("PLA-I103-8: a run the model refused is not retried: its step goes to the owner at once, with the category", async () => {
+  const { refusalCategory } = await import("../src/runner/failed.js");
+  const REFUSED = "fail: model refusal (category cyber, 3 turns, session 491bc14d)";
+  assert.equal(refusalCategory(REFUSED), "cyber");
+  assert.equal(refusalCategory("fail: model refusal (category none, 3 turns)"), null);
+  await backlog("FR-REF");
+  const run = await endedRunHolding("FR-REF", "fail", REFUSED);
+  await raw.query(`update agent_runs set stop_reason = 'refusal' where id = $1`, [run]);
+  // The first failure in a row, yet no retry: held for the owner.
+  assert.deepEqual(await sweepFailedRuns(db), { retried: 0, held: 1 });
+  const t = await ticket("FR-REF");
+  assert.deepEqual([t.status, t.owner, t.lease_until], ["Blocked", null, null]);
+  assert.match(t.blocked_note, /^Owner: El modelo de Taller se negó a seguir con este paso \(categoría: cyber\)\. Plania no lo reintenta solo/);
+  assert.deepEqual(await wakes(), [], "no run is queued on it");
+  assert.equal((await eventsOf("FR-REF", "claim.released"))[0].reason, "model refusal");
+  assert.equal((await raw.query(`select count(*) from blockers where task_id = $1 and type = 'human_action'`, [t.id])).rows[0].count, "1", "one step in the owner's inbox");
+  assert.deepEqual(await sweepFailedRuns(db), { retried: 0, held: 0 });
+  await settle();
 });
 
 test("PLA-16 #3: a runner run's lease that runs out wakes Taller on the ticket; a person's expired lease wakes nobody", async () => {

@@ -920,6 +920,38 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
     assert.equal((await taskRow(key)).probador.waiting ?? null, null);
   });
 
+  test("PLA-I99-8: a pass waits for a slot of the machine's heavy-work queue, says so, then takes the pictures and frees it", async () => {
+    const key = await delivery("Espera un turno");
+    let give!: () => void;
+    let taken = 0;
+    let freed = 0;
+    const heavyQueue = {
+      acquire: async (onWait?: () => void) => {
+        onWait?.();
+        await new Promise<void>((r) => (give = r));
+        taken++;
+        return () => {
+          freed++;
+        };
+      },
+    };
+    let started = 0;
+    const run = pass(key, {
+      qaBusy: () => false,
+      heavyQueue,
+      encenderEntrega: (async (...a: Parameters<typeof prueba.encenderEntrega>) => (started++, prueba.encenderEntrega(...a))) as never,
+    });
+    await until(async () => (await taskRow(key)).probador?.waiting === "Espera su turno: la máquina está compilando o probando otra cosa.");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(started, 0, "no copy starts before the slot");
+    give();
+    const s = await run;
+    assert.equal(s?.state, "lista");
+    assert.equal(started, 1);
+    assert.deepEqual([taken, freed], [1, 1], "one slot, given back");
+    assert.equal((await taskRow(key)).probador.waiting ?? null, null);
+  });
+
   test("the QA lane counter: a lane counts while its checks run", async () => {
     const turn = await import("../src/captures/machine-turn.js");
     turn.resetMachineTurn();
@@ -1046,5 +1078,47 @@ describe("PLA-309: Plania's own copies are put back, not refused", () => {
     } finally {
       prueba.setPruebaDeps(fakeDeps());
     }
+  });
+});
+
+// PLA-I99-11 (ADR 0022): a step on its initiative's one branch is photographed against the steps before it.
+describe("PLA-I99-11: «antes» at the commit where the step began", () => {
+  test("a later step's antes is the initiative's branch at its from commit, on its own copy; después at its to commit", async () => {
+    const one = await import("../src/runner/one-branch.js");
+    const BR = "plania/una-rama-fotos";
+    const FROM = "a".repeat(40);
+    const TO = "b".repeat(40);
+    const ini = (await writes.createTask(db, { project: "zigzag", kind: "initiative", title: "Fotos en una rama", scope: "s" } as never, ctx as never)) as Json;
+    const step = (await writes.createTask(db, { project: "zigzag", title: "Segundo paso", parent_key: ini.key, scope: "s", checks: ["ok"] } as never, ctx as never)) as Json;
+    await raw.query(`update tasks set branch = $2 where key = $1`, [ini.key, BR]);
+    await raw.query(`update tasks set muestra = $1::jsonb, branch = $2, status = 'In review' where key = $3`, [JSON.stringify(MUESTRA), BR, step.key]);
+    const ev = `insert into events (project_id, task_id, task_key, type, actor, payload) select project_id, id, key, $2, '{"agent":"t","session_id":"s"}'::jsonb, $3::jsonb from tasks where key = $1`;
+    await raw.query(ev, [ini.key, one.ONE_BRANCH_EVENT, JSON.stringify({ branch: BR })]);
+    await raw.query(ev, [step.key, one.STEP_COMMITS_EVENT, JSON.stringify({ from: FROM, to: TO, branch: BR })]);
+    upPorts.add(3002);
+    const out: Json[] = [];
+    await pass(step.key, { capture: (async (d: unknown, input: Json) => { out.push(input); return fakeCapture(d as never, input as never); }) as any });
+    const antes = out.find((x) => x.side === "antes");
+    const despues = out.find((x) => x.side === "despues");
+    assert.ok(antes && despues, "both sides were taken");
+    assert.equal(prueba.pruebaOf("zigzag"), null, "the owner's test copy was not started");
+    assert.equal(antes!.branch, BR);
+    assert.match(antes!.checkout, /_antes$/, "antes runs on its own copy");
+    assert.notEqual(antes!.base_url, despues!.base_url);
+    const adds = gitCalls.filter((c) => c[0] === "worktree" && c[1] === "add");
+    assert.ok(adds.some((c) => c[3]!.endsWith("_antes") && c[4] === FROM), JSON.stringify(adds));
+    // The delivery copy's folder may be there from an earlier pass: then it is checked out at TO instead.
+    const entregaAt = gitCalls.filter((c) => (c[0] === "worktree" && c[1] === "add" && c[3]!.endsWith("_entrega")) || (c[0] === "checkout" && c[c.length - 1]!.endsWith("_entrega")));
+    assert.ok(entregaAt.some((c) => c.includes(TO)), JSON.stringify(entregaAt));
+  });
+
+  test("a first step (no from) and an old-shape step keep the start branch's test copy as antes", async () => {
+    const key = await delivery("Paso de la forma vieja");
+    const out: Json[] = [];
+    await pass(key, { capture: (async (d: unknown, input: Json) => { out.push(input); return fakeCapture(d as never, input as never); }) as any });
+    const antes = out.find((x) => x.side === "antes");
+    assert.ok(antes);
+    assert.doesNotMatch(antes!.checkout, /_antes$/);
+    assert.equal(prueba.antesRead("zigzag"), null, "no antes copy");
   });
 });

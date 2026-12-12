@@ -17,6 +17,7 @@ import { parentsOf } from "../../state/started.js";
 import { crewOf, functionDefs, functionOf } from "../functions.js";
 import { roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
+import { noProgressOf } from "../../state/no-progress.js";
 import { ACTIVE_RUN, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
 
 const RUNNER_ADAPTER = "claude_code";
@@ -209,6 +210,10 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   const reviewOf = new Map<string, number>();
   for (const r of reviewRows) reviewOf.set(`${r.taskId}:${r.type}`, ms(r.at)!);
 
+  // 10b. PLA-I99-7: Ready and In progress tickets whose seat ended holding them without moving them, and how many times
+  // in a row (src/runner/held-turns.ts). One read for all of them.
+  const stalls = await noProgressOf(q, ticketRows.filter((t) => t.status === ST.ready || t.status === ST.inProgress).map((t) => t.id));
+
   const tasksOut: LTask[] = [];
   for (const t of ticketRows) {
     const parent = t.parent_id ? parents.get(t.parent_id) : undefined;
@@ -242,6 +247,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       unblockedAt: t.status === ST.ready ? (unblockedAtOf.get(t.id) ?? null) : null,
       handedBackBy: t.status === ST.ready ? (handedBackOf.get(t.id) ?? null) : null,
       heldByEndedRun,
+      noProgress: stalls.has(t.id) ? { agentId: stalls.get(t.id)!.agentId, turns: stalls.get(t.id)!.turns } : null,
       ciRedAt: reviewOf.get(`${t.id}:pr.ci_failed`) ?? null,
       reviewAt: reviewOf.get(`${t.id}:pr.reviewed`) ?? null,
     });

@@ -20,6 +20,7 @@
 // Acted rows stay 24 hours with their state so the screen can show the result in place. Acting twice is 409
 // ALREADY_ACTED: a message's action_state is claimed before anything is posted, a ticket must still be Ready,
 // a question still open.
+import { oneBranchOf, stepRangeOf } from "../runner/one-branch.js";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, checks, projects, pullRequests, questions, results, tasks, threadMessages, threads, type ActionState, type Actor, type Agent, type Project, type PlanQuestion, type ProposalData, type Task, type ThreadLink } from "../db/schema.js";
@@ -47,7 +48,8 @@ import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js
 import { qaGate } from "../runner/qa.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
-import { moduleReels } from "./module-review.js";
+import { photoHoldOf } from "../runner/review-run.js";
+import { moduleCloses, moduleReels, type CloseCard } from "./module-review.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -307,6 +309,9 @@ export type Decision = {
   // owner may accept without pictures; only the automatic accept waits for them (auto-accept.ts).
   photos_note?: string | null;
   photos_pending?: boolean;
+  // PLA-I99-11: a step of an initiative built on one branch: that initiative's title. Its Aceptar merges nothing: the
+  // step lands with the initiative's one PR (the card says so under the button, ui/src/lib/evidencia.ts).
+  lands_with?: string | null;
   asker: DecisionAsker | null;
   // A step that asks for lines in a file: what, where, and that Plania can do it.
   file_step: FileStep | null;
@@ -316,6 +321,8 @@ export type Decision = {
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
   // PLA-I82-13: a module review question (src/api/module-review.ts) carries every step's photos.
   reel?: ReelItem[];
+  // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings.
+  cierre?: CloseCard;
   // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
@@ -486,8 +493,12 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
   const url = prUrl ?? t?.prUrl ?? null;
   const [pr] = url || t ? await db.select({ files: pullRequests.changedFiles, head: pullRequests.headSha, branch: pullRequests.headBranch }).from(pullRequests).where(url ? eq(pullRequests.url, url) : eq(pullRequests.taskId, t!.id)).orderBy(desc(pullRequests.updatedAt)).limit(1) : [];
   const verify = await verifyingOf(db, t);
+  // PLA-I99-11 (ADR 0022): a step of an initiative on one branch is judged at its own last commit; later steps' commits
+  // on the shared pull request never make it stale.
+  const range = t?.parentId ? await stepRangeOf(db, t.id) : null;
+  const head = range?.to ?? pr?.head ?? null;
   // No CI and the pass on record is on an older commit: the owner can be asked to run the checks again (verificar).
-  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, pr?.head ?? null, pr?.branch ?? null));
+  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, head, pr?.branch ?? null));
   const who = whoWord(verify?.role);
   const w = say(DECISION_WORDS);
   const hold =
@@ -504,7 +515,7 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
             : stale
               ? w.holdNoCi
               : null;
-  return { checks, release: null, combinable: [] as number[][], recommended_reason: null, plan: null, evidence, files: pr?.files ?? null, preview_url: p?.settings.preview_url ?? null, hold, verify, stale, head: pr?.head ?? null, headBranch: pr?.branch ?? null };
+  return { checks, release: null, combinable: [] as number[][], recommended_reason: null, plan: null, evidence, files: pr?.files ?? null, preview_url: p?.settings.preview_url ?? null, hold, verify, stale, head, headBranch: pr?.branch ?? null };
 }
 
 async function ticketByKey(db: Db, projectId: string | null | undefined, key: string | null | undefined): Promise<Task | null> {
@@ -676,8 +687,14 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       if (actions.length === 0) continue;
     } else if (!["aceptar", "cambios"].includes(m.actionState.action)) continue;
     if (card) carded.add(card);
-    const pr = m.actionState ? m.links.some((l) => l.kind === "pr") || !!m.actionState.result?.merged : actions.includes("fusionar");
     const ticket = link?.kind === "ticket" ? await ticketByKey(db, projectId, link.ref) : null;
+    // PLA-I99-11: a step of an initiative on one branch.
+    const oneB = ticket?.parentId ? await oneBranchOf(db, ticket.id) : null;
+    // PLA-I99-12: its approve is «aceptar» (nothing merges), but it is still a code delivery with a pull request (the
+    // initiative's): QA, the photos and the automatic accept read it as one. Read as a plain deliverable, its photo
+    // note was lost and the automatic accept never looked at it.
+    const oneCode = !!oneB && actions.includes("aceptar") && (m.links.some((l) => l.kind === "pr") || !!ticket?.prUrl);
+    const pr = m.actionState ? m.links.some((l) => l.kind === "pr") || !!m.actionState.result?.merged : actions.includes("fusionar") || oneCode;
     const { stale, head, headBranch: _branch, ...ev } = await workEvidence(db, p ?? null, ticket, m.links.find((l) => l.kind === "pr")?.ref ?? null);
     // PLA-I46-9: a code delivery on a project with QA waits for its QA pass before it is the owner's turn.
     const qa = !m.actionState && pr ? await qaGate(db, p ?? null, ticket, head) : null;
@@ -685,9 +702,13 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-I52-3 / PLA-328: its pictures (El Probador) are shown when they exist, but never hide the card nor hold
     // Aceptar: the owner may accept without them. The automatic accept still waits for them.
     const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
+    // PLA-I104-4: an active photo check holds only the automatic accept, through the same note (never Aceptar).
+    const photoCheck = !m.actionState && pr && projectId ? await photoHoldOf(db, projectId).catch(() => null) : null;
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
-    const under = !m.actionState && pr && ticket ? await stackHold(db, ticket.id) : null;
+    // PLA-I99-11: a step of an initiative on one branch is never held for the step under it (there is nothing to merge in order).
+    const under = !m.actionState && pr && ticket && !oneB ? await stackHold(db, ticket.id) : null;
+    const landsWith = oneB ? ((await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, oneB.initiativeId)).limit(1))[0]?.title ?? oneB.key) : null;
     const stackLine = under ? say(DECISION_WORDS).holdStack(under.title, under.status === ST.inReview) : null;
     out.push({
       file_step: null,
@@ -704,8 +725,9 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       detail: firstLine(m.body, 200),
       ...ev,
       hold: ev.hold ?? qa?.hold ?? stackLine,
-      photos_note: shots?.hold ?? null,
+      photos_note: shots?.hold ?? photoCheck,
       photos_pending: !!shots?.pending,
+      ...(landsWith ? { lands_with: landsWith } : {}),
       cambio: (ticket?.cambio as Decision["cambio"]) ?? null,
       links: linksOf(m.links),
       body: m.body,
@@ -760,11 +782,13 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
   const out: Decision[] = [];
   const reels = await moduleReels(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, ReelItem[]>());
+  const closes = await moduleCloses(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, CloseCard>());
   for (const { q, key } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
     const reel = reels.get(q.id);
+    const cierre = closes.get(q.id);
     out.push({
       id: `q-${q.id}`,
       project: p.slug,
@@ -782,6 +806,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       body: q.question,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
       ...(reel ? { reel } : {}),
+      ...(cierre ? { cierre } : {}),
     });
   }
   return out;

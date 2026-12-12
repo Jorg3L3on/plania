@@ -16,12 +16,14 @@ import { turnOf, type TurnInput, type TurnOrNobody } from "./turn.js";
 import { notPersonOwned, parentNotOnHold, workable } from "./workable.js";
 import { parentsOf } from "./started.js";
 import { seatCapIn } from "../runner/admission.js";
+import { noProgressOf } from "./no-progress.js";
+import { NO_PROGRESS_TURNS } from "../runner/loop/model.js";
 
 const TALLER_WORK = new Set(["code", "bug", "debt", "ops"]);
 export const LIVE_RUN = ["starting", "running"] as const;
 
 // What the board already knows of each ticket (src/api/etapa.ts ProjectTicket), by key.
-export type BoardRow = { etapa: { etapa: string; qa: string | null; ci: string | null }; arranque: { summary: string } | null };
+export type BoardRow = { etapa: { etapa: string; qa: string | null; ci: string | null; lands_with?: string | null }; arranque: { summary: string } | null };
 
 export type ItemTurn = { key: string; id: string; title: string; status: string; statusChangedAt: Date | null; turn: TurnOrNobody; worker: Agent | null };
 
@@ -154,6 +156,9 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
     }
   }
 
+  // PLA-I99-7: steps whose seat ended runs holding them without moving them, in a row since the step last changed.
+  const stalls = await noProgressOf(db, rows.filter((r) => r.status === ST.ready || r.status === ST.inProgress).map((r) => r.id));
+
   const live = new Map<string, (typeof runs)[number]>();
   const queued = new Map<string, (typeof runs)[number]>();
   for (const r of runs) {
@@ -177,6 +182,9 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
     const tb = typedBy.get(t.id);
     const run = live.get(t.key);
     const q = queued.get(t.key);
+    // In progress: the seat that held it. Ready (its hold lapsed since): only while that seat is still the one that works it.
+    const stall = stalls.get(t.id);
+    const stalled = !!stall && stall.turns >= NO_PROGRESS_TURNS && (t.status === ST.inProgress || worker?.id === stall.agentId);
     const input: TurnInput = {
       key: t.key,
       status: t.status,
@@ -194,6 +202,7 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       orderStep: orderStepBy.get(t.id) ?? null,
       typed: tb ? { type: String(tb.type), at: typeof tb.spec?.at === "string" ? tb.spec.at : null, text: typeof tb.spec?.text === "string" ? tb.spec.text : null } : null,
       etapa: b?.etapa.etapa ?? null,
+      landsWith: b?.etapa.lands_with ?? null,
       qa: b?.etapa.qa ?? null,
       ci: b?.etapa.ci ?? null,
       worker: worker?.slug ?? null,
@@ -201,6 +210,7 @@ export async function projectTurns(db: Db, p: Pick<Project, "id" | "slug" | "run
       planNotStarted: t.status === ST.ready && !!t.parentId && parentFacts.get(t.parentId)?.started === false,
       deployFailed: failedOf.get(t.id) ?? null,
       handedBack: worker && handedBack.get(t.key)?.agent === worker.slug ? handedBack.get(t.key)! : null,
+      stalled: stalled ? { agent: stall.agent, text: stall.said } : null,
       release,
     };
     const turn = turnOf(input, now);

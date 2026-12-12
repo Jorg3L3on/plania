@@ -11,7 +11,8 @@
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
@@ -21,6 +22,7 @@ import { checksText, evidenceText, ordered, previewPart, releaseText, stateText 
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import { autoView } from "@/lib/aprobar-sola";
+import { cierreHallazgos, cierreQaLinea, cierreTiras, type CierreCard } from "@/lib/cierre";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Opt, Switch, You } from "./parts";
@@ -526,6 +528,8 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d:
                   ))}
                 </div>
               )}
+              {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
+              {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
               {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
@@ -629,3 +633,108 @@ export const PendienteRow = ({ d, p, onOpen }: { d: Decision; p: OrgProject | nu
     </Btn>
   </div>
 );
+
+/** PLA-I99-4: the module review's part from the initiative's close. One screen at 100%: the photos are one row of small
+ *  thumbnails that open large on click, and QA's findings fold behind one line, blocking ones first when open. The answer
+ *  buttons under it stay in view at 1440x800 even with 12 photos and 8 findings. */
+export function Cierre({ c }: { c: CierreCard }) {
+  const w = words(PENDIENTE_WORDS);
+  const qa = cierreQaLinea(c);
+  const hallazgos = cierreHallazgos(c);
+  const tiras = cierreTiras(c);
+  const [abierto, setAbierto] = useState(false);
+  const [grande, setGrande] = useState<number | null>(null);
+  // PLA-90's lesson: a stable ref callback, so the lightbox takes the focus when it opens and only then.
+  const enfocar = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
+  const ir = (n: number) => setGrande((n + tiras.length) % tiras.length);
+  const foto = grande === null ? null : tiras[grande];
+  return (
+    <div className="cor-cierre" data-cierre={c.photos.length}>
+      {tiras.length > 0 && (
+        <>
+          <p className="cor-cap">
+            {w.cierreFotos(tiras.length)} · {w.cierreToca}
+          </p>
+          <div className="cor-cierre-tiras">
+            {tiras.map((t, n) => (
+              <button key={t.src} type="button" className="cor-cierre-tira" data-forma={t.forma} title={t.texto} aria-label={t.texto} onClick={() => setGrande(n)} data-control="cierre-foto">
+                <img src={t.src} alt="" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {qa && (
+        <p className="cor-text cor-cierre-qa">
+          {qa}
+          {hallazgos.length > 0 && (
+            <>
+              {" · "}
+              <button type="button" className="cor-cierre-ver" aria-expanded={abierto} onClick={() => setAbierto(!abierto)} data-control="cierre-hallazgos">
+                {abierto ? w.cierreOcultar : w.cierreVer}
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {abierto && hallazgos.length > 0 && (
+        <ul className="cor-cierre-hallazgos">
+          {hallazgos.map((h, n) => (
+            <li key={n} data-bloquea={h.bloquea ? "si" : "no"}>
+              <span className="cor-cierre-etiqueta">{h.etiqueta}</span>
+              <span className="cor-cierre-donde">{h.donde}</span>
+              <span className="cor-text">{h.texto}</span>
+              {h.lugar && <code className="cor-mono cor-cap">{h.lugar}</code>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {foto &&
+        grande !== null &&
+        createPortal(
+          <div className="cor-portal">
+            <div
+              className="cor-lightbox"
+              role="dialog"
+              aria-modal="true"
+              aria-label={foto.texto}
+              tabIndex={-1}
+              ref={enfocar}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setGrande(null);
+                }
+                if (e.key === "ArrowRight") ir(grande + 1);
+                if (e.key === "ArrowLeft") ir(grande - 1);
+              }}
+              onClick={(e) => e.target === e.currentTarget && setGrande(null)}
+              data-lightbox
+            >
+              <div className="cor-lightbox-bar">
+                <b>{foto.texto}</b>
+                <span className="cor-cap">{w.cierreFotoDe(grande + 1, tiras.length)}</span>
+                {tiras.length > 1 && (
+                  <>
+                    <Btn kind="quiet" small aria-label={w.cierreAnterior} onClick={() => ir(grande - 1)}>
+                      ‹
+                    </Btn>
+                    <Btn kind="quiet" small aria-label={w.cierreSiguiente} onClick={() => ir(grande + 1)}>
+                      ›
+                    </Btn>
+                  </>
+                )}
+                <Btn kind="secondary" small onClick={() => setGrande(null)} data-control="cierre-cerrar-foto">
+                  {w.cierreCerrar}
+                </Btn>
+              </div>
+              <div className="cor-lightbox-stage cor-cierre-grande" onClick={(e) => e.target === e.currentTarget && setGrande(null)}>
+                <img src={foto.src} alt={foto.texto} />
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}

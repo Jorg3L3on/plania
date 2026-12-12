@@ -16,6 +16,8 @@
 //     latest lane fail: returned, or a first attempt (QA sends it back itself) → devuelto; a later attempt → te_toca
 //       ("revísala tú", qaGate's hold) · latest lane error → te_toca
 //     PR merged → integrado (the poller has not moved the ticket yet)
+//     PLA-I99-11: a step of an initiative built on one branch the owner accepted (its PR is the initiative's, still
+//       open) → en_revision, «llega con su iniciativa»: nobody's turn until the initiative's PR merges
 //     PR open with CI pending or failure → en_revision (ci says which)
 //     the latest delivery message for the ticket waits on the owner (no action yet) → te_toca; while El Probador
 //       still takes its pictures (PLA-52: the card is not raised yet) → en_revision
@@ -69,6 +71,8 @@ export type Etapa = {
   ci: Ci | null;
   // One sentence in Spanish when the stage needs a why (bloqueado, en_espera, devuelto, sin_dueno, te_toca…).
   reason: string | null;
+  // PLA-I99-11: on an accepted step of an initiative built on one branch, that initiative's title (src/state/turn.ts).
+  lands_with?: string | null;
   // PLA-I88-8: while a builder's run works it (construyendo, devuelto), what the run is doing now, read from its stream;
   // absent when unknown. A sub-state: the stage stays the same.
   doing?: RunActivity;
@@ -100,7 +104,9 @@ export type EtapaFacts = {
   blockedNote: string | null;
   postponed: boolean;
   // The latest delivery message that links this ticket: answered «cambios» (sent back), or still waiting (open).
-  delivery: { returned: boolean; open: boolean; at: Date } | null;
+  // PLA-I99-11: landsWith, the initiative's title when the owner accepted this step of an initiative built on one branch
+  // (nothing merged; it lands with the initiative's one PR).
+  delivery: { returned: boolean; open: boolean; at: Date; landsWith?: string | null } | null;
   // PLA-52: El Probador has not finished the delivery's pictures (probadorGate, the rule the delivery card reads).
   photos?: boolean;
   // PLA-158 (F-27): what that pass waits on (probador.waiting), so the board line says it instead of only «toma las fotos».
@@ -126,6 +132,8 @@ export const ETAPA_WORDS = defineWords({
     // PLA-303: a delivery the next sweep accepts by itself (src/api/auto-accept.ts markAlone).
     entraSola: "Entra sola a la copia de prueba: no te necesita.",
     prClosed: "El PR se cerró sin fusionar.",
+    // PLA-I99-11: an accepted step of an initiative built on one branch.
+    landsWith: "Aceptado: llega con su iniciativa.",
     returnedLapsed: "La devolvieron y nadie la está arreglando: la reserva venció.",
     nobody: "Nadie la tiene: la reserva venció y no corre ningún paso.",
     returned: "La devolvieron: espera que la arreglen.",
@@ -154,6 +162,7 @@ export const ETAPA_WORDS = defineWords({
     delivered: "Delivered: waits for you to accept it.",
     entraSola: "It goes into the test copy by itself: it does not need you.",
     prClosed: "The PR was closed without merging.",
+    landsWith: "Accepted: it lands with its initiative.",
     returnedLapsed: "It was sent back and nobody is fixing it: the hold expired.",
     nobody: "Nobody has it: the hold expired and no step is running.",
     returned: "It was sent back: waits to be fixed.",
@@ -222,6 +231,7 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
       }
       if (lane?.status === "error") return make("te_toca", { holder: { ...OWNER_AUTHOR }, since: iso(lane.endedAt) ?? at, reason: ew().qaError(lane.hold ? (lane.hold.length > 120 ? `${lane.hold.slice(0, 119).trimEnd()}…` : lane.hold) : null) });
       if (f.pr?.state === "merged") return make("integrado");
+      if (f.delivery?.landsWith) return make("en_revision", { since: iso(f.delivery.at) ?? at, reason: ew().landsWith, lands_with: f.delivery.landsWith });
       if (f.pr?.state === "open" && (ci === "pending" || ci === "failure")) {
         return make("en_revision", { reason: ci === "failure" ? ew().ciFail : ew().ciRun });
       }
@@ -498,7 +508,8 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
     const lane = laneBy.get(t.id);
     const pr = prBy.get(t.id);
     const d = deliveryBy.get(t.key);
-    const action = (d?.action_state as { action?: string } | null | undefined)?.action ?? null;
+    const actionState = d?.action_state as { action?: string; result?: { lands_with?: string } } | null | undefined;
+    const action = actionState?.action ?? null;
     const parent = t.parentId ? parentOf.get(t.parentId) : undefined;
     const facts: EtapaFacts = {
       status: t.status,
@@ -531,7 +542,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
       postponed:
         !!parent &&
         ((parent.id === here?.id && t.status === "Backlog" && t.statusChangedAt !== null) || (parent.status === "On hold" && (t.status === "Backlog" || t.status === "Ready"))),
-      delivery: d ? { returned: action === "cambios", open: !action, at: date(d.at)! } : null,
+      delivery: d ? { returned: action === "cambios", open: !action, at: date(d.at)!, landsWith: action === "aceptar" ? (actionState?.result?.lands_with ?? null) : null } : null,
       photos: !!pr && probadorGate(p, t, (pr.head_sha as string | null) ?? null).pending,
       photosWaiting: t.probador?.state === "tomando" ? (t.probador.waiting ?? null) : null,
       leadsChain: t.parentId ? 0 : (chainBy.get(t.id) ?? 0),
