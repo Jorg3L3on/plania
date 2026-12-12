@@ -899,7 +899,7 @@
 .cor .ofi-tocheck { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .cor .ofi-check-link { align-self: flex-start; padding: 0 2px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .cor .rev-split { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; min-height: 0; }
-.cor .rev-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; max-height: calc(100vh - 250px); min-height: 0; }
+.cor .rev-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; max-height: calc(100vh - 335px); min-height: 0; }
 .cor .rev-card.proposal { border-color: rgba(255, 180, 84, 0.45); }
 .cor .rev-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .cor .rev-card-head h3 { margin: 2px 0 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--cor-text); overflow-wrap: anywhere; }
