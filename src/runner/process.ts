@@ -43,8 +43,9 @@ export const defaultProbePid: ProbePid = async (pid) => /\bclaude\b/.test((await
 
 // PLA-I2-13: the child env is an allow-list (src/runner/run-env.ts): system basics, Claude Code's own variables
 // untouched, the run's own values (extra) and the names the project asks for. Nothing of Plania's own.
-export function childEnv(base: NodeJS.ProcessEnv, extra: Record<string, string> = {}, names: readonly string[] = []): NodeJS.ProcessEnv {
-  return runEnv(base, { extra, names });
+// PLA-I100-3: toolDirs are the folders of the tools a run's shell needs (src/runner/run-path.ts), appended to PATH.
+export function childEnv(base: NodeJS.ProcessEnv, extra: Record<string, string> = {}, names: readonly string[] = [], toolDirs: readonly string[] = []): NodeJS.ProcessEnv {
+  return runEnv(base, { extra, names, toolDirs });
 }
 
 export type ExitInfo = { code: number | null; signal: NodeJS.Signals | null; timedOut: boolean; stoppedBy: string | null };

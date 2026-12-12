@@ -14,6 +14,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { homedir } from "node:os";
 import path from "node:path";
 import { statfs } from "node:fs/promises";
+import { runToolDirs } from "./run-path.js";
 import { childEnv, superviseDetached, supervise, type DetachedSpawn, type KillFn, type SpawnFn, type Supervised } from "./process.js";
 import type { CheckoutPlan } from "./runner.js";
 import { PLANIA_ROOT, ROOT_MARK, TMP_MARK, type RemoteLaunch } from "./remote.js";
@@ -54,6 +55,8 @@ export type WorkerConfig = {
   command?: (name: string) => string;
   machine?: () => Promise<{ freeMb: number | null; freeDiskGb: number | null }>;
   log?: (line: string) => void;
+  /** PLA-I100-3: the folders appended to a run's PATH, looked for on this machine (tests pass fixed ones). */
+  toolDirs?: (env: NodeJS.ProcessEnv, cwd: string) => string[];
   /** Tests: the wait between finish retries (default 1 s, doubling). */
   retryMs?: number;
   /** Where this worker's own Plania checkout is (hook scripts run from it). Default: the checkout this code runs from. */
@@ -201,7 +204,7 @@ export class RemoteWorker {
     const logDir = this.cfg.logDir ?? path.join(this.cfg.root, ".logs");
     const logPath = path.join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${launch.agent}-${launch.run_id.slice(0, 8)}.jsonl`);
     mkdirSync(logDir, { recursive: true });
-    const opts = { command, args, cwd: launch.cwd, env: childEnv(env, launch.env, launch.env_names ?? []), logPath, timeoutMs: launch.timeout_ms, graceMs: GRACE_MS, kill: this.cfg.kill };
+    const opts = { command, args, cwd: launch.cwd, env: childEnv(env, launch.env, launch.env_names ?? [], (this.cfg.toolDirs ?? runToolDirs)(env, launch.cwd)), logPath, timeoutMs: launch.timeout_ms, graceMs: GRACE_MS, kill: this.cfg.kill };
     const proc = this.cfg.spawn ? supervise({ ...opts, spawn: this.cfg.spawn }) : superviseDetached({ ...opts, runId: launch.run_id, spawnDetached: this.cfg.spawnDetached });
     const entry: Running = { launch, proc, logPath, tmp, done: Promise.resolve() };
     entry.done = proc.done.then(async (exit) => {

@@ -150,6 +150,7 @@ import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
 import { noteSignInEnding } from "./sign-in-ending.js";
 import { envFailuresOf, raiseEnvCards, type EnvFailureKind } from "./env-failures.js";
+import { runToolDirs } from "./run-path.js";
 import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
@@ -215,6 +216,8 @@ export type RunnerDeps = {
   machine?: () => Promise<MachineFacts> | MachineFacts;
   // PLA-I82-25: a build's test variables (tests pass a fake project env).
   testEnv?: (project: Project, cwd: string) => Record<string, string>;
+  // PLA-I100-3: the folders appended to a run's PATH (tests pass fixed ones).
+  toolDirs?: (env: NodeJS.ProcessEnv, cwd: string) => string[];
   // PLA-I60-3: start runs through wrapper.mjs (default when spawn is not injected), and how to spawn it.
   detached?: boolean;
   spawnDetached?: DetachedSpawn;
@@ -2014,9 +2017,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
   // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with Claude Code's auto-memory off.
   const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
+  // PLA-I100-3: the run's shell finds node, the project's package manager, gh and Postgres's client programs: their
+  // folders, looked for on this machine, go after what PATH has (a remote run's are looked for on its own machine).
+  const toolDirs = place ? [] : (deps.toolDirs ?? runToolDirs)(env, cwd);
   const runEnvValue = sketch
-    ? childEnv(env, memoryEnv, [])
-    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname()), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    ? childEnv(env, memoryEnv, [], toolDirs)
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname()), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings), toolDirs);
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });
