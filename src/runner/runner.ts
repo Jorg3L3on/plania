@@ -107,7 +107,7 @@ import { PREGUNTA_MARK } from "../captures/preguntas.js";
 import { tallerDatabase } from "../captures/prueba.js";
 import { EVENT_SUMMARY, enqueueWake, serviceAgent } from "./events.js";
 import { functionDef, functionOf, functionPrompt, offeredTools, planiaToolNames } from "./functions.js";
-import { roleTools, withoutDenied } from "./role-tools.js";
+import { consultaTools, roleTools, withoutDenied } from "./role-tools.js";
 import { SKETCH_SLOTS, capacityFacts, capacityHold, agentFacts, agentHold, projectGoal } from "./hold.js";
 // PLA-I83-5: the loop in shadow (off unless PLANIA_LOOP=shadow): records loop.diff, starts nothing.
 import { LOOP_CHANNEL, loopNotified, loopPass, startLoopTimer } from "./loop/act.js";
@@ -1938,11 +1938,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   });
   // PLA-I3-12 (PLA-I86-1): what a function's run is offered of Plania's tools: its allow-list, and every other tool the
   // server registers named as disallowed so it is not in the run's context. The server still serves and checks every
-  // tool. A trial reaches no Plania server, so it is offered nothing either way. A Preguntar run (consulta) keeps the
-  // read-only lane it always had (PLA-I86-1: the planner's list has no answer_consulta, which that run must call).
+  // tool. A trial reaches no Plania server, so it is offered nothing either way.
   // PLA-I97-8: a role seat gets its role's list from kit/tools.json the same way (no list there: every tool, as before).
+  // PLA-I103-3 (H-4): a Preguntar run (consulta) gets the kit's consulta list, reads and answer_consulta, whoever's
+  // seat answers it (PLA-I86-1: the planner's function list has no answer_consulta, which that run must call).
   let offered: { allowed: string[]; disallowed: string[] } | null = null;
-  const listed = trial || sketch || consulta ? null : fnDef ? fnDef.tools : roleTools(role);
+  const listed = trial || sketch ? null : consulta ? consultaTools() : fnDef ? fnDef.tools : roleTools(role);
   if (listed) {
     const all = await planiaToolNames().catch(() => null);
     if (!all) {

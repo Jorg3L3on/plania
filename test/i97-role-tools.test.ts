@@ -12,8 +12,8 @@ import { useTestEnv } from "./helpers.js";
 useTestEnv();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const env = { PLANIA_KIT_DIR: path.join(ROOT, "kit") } as NodeJS.ProcessEnv;
-const { roleTools, roleToolLists, withoutDenied } = await import("../src/runner/role-tools.js");
-const { QA_DENY_RULES, DENY_RULES } = await import("../src/runner/deny.js");
+const { consultaTools, roleTools, roleToolLists, withoutDenied } = await import("../src/runner/role-tools.js");
+const { CONSULTA_DENY_RULES, QA_DENY_RULES, DENY_RULES } = await import("../src/runner/deny.js");
 const { offeredTools, planiaToolNames } = await import("../src/runner/functions.js");
 const { RUNNER_ROLES } = await import("../src/runner/limits.js");
 const { protocolText } = await import("../src/mcp/protocol.js");
@@ -94,6 +94,23 @@ describe("kit/tools.json (PLA-I97-8)", () => {
     const { allowed, disallowed } = offeredTools({ tools: qa }, all);
     assert.ok(disallowed.includes("mcp__plania__finish") && !allowed.includes("mcp__plania__finish"));
     assert.deepEqual(withoutDenied(["start", "finish"], []), ["start", "finish"]);
+  });
+
+  // PLA-I103-3 (H-4): a Preguntar run is read-only, so it is offered reads and answer_consulta only, whoever's seat
+  // (the product owner's, or Research's about an idea) answers it.
+  test("a consulta run is offered only read tools and answer_consulta", () => {
+    const list = consultaTools(env)!;
+    assert.ok(list, "kit/tools.json has a consulta list");
+    assert.ok(list.includes("answer_consulta"));
+    for (const t of list) assert.ok(all.includes(t), `${t} is a registered tool`);
+    for (const t of list.filter((t) => t !== "answer_consulta")) assert.match(t, /^(get|list)_/, `${t} is a read`);
+    for (const t of ["get_task", "get_doc"]) assert.ok(list.includes(t), `the idea prompt reads ${t}`);
+    // Nothing its prompt forbids and nothing that writes the plan.
+    for (const t of ["start", "claim", "set_task", "set_check", "add_result", "attach_doc", "deliver_stage", "ask", "add_decision", "comment", "thread_post", "create_task", "batch", "finish"]) assert.ok(!list.includes(t), t);
+    const { allowed, disallowed } = offeredTools({ tools: withoutDenied(list, [...DENY_RULES, ...CONSULTA_DENY_RULES]) }, all);
+    assert.ok(allowed.includes("mcp__plania__answer_consulta"), "its deny rules do not take answer_consulta away");
+    assert.deepEqual([...allowed, ...disallowed].sort(), all.map((t) => `mcp__plania__${t}`).sort());
+    assert.equal(roleToolLists(env).consulta, list);
   });
 
   test("a role's run is offered its list and every other tool is named disallowed", () => {

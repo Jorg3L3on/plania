@@ -159,6 +159,11 @@ test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy 
   assert.match(prompt, new RegExp(`answer_consulta \\{project: "micasa", id: "${out.consulta}"`));
   assert.ok(!prompt.includes("Plania first: open the ticket"), "not the ticket prompt");
   assert.ok(!child.args.includes("--resume"));
+  // PLA-I103-3: offered the reads and answer_consulta only; every other Plania tool is named disallowed.
+  const allowed = child.args[child.args.indexOf("--allowedTools") + 1]!.split(",");
+  assert.ok(allowed.includes("mcp__plania__answer_consulta") && allowed.includes("mcp__plania__get_task"), allowed.join(","));
+  for (const t of ["create_task", "set_task", "start", "thread_post", "finish"]) assert.ok(!allowed.includes(`mcp__plania__${t}`), t);
+  assert.ok(child.args[child.args.indexOf("--disallowedTools") + 1]!.split(",").includes("mcp__plania__set_task"));
   // PLA-I95-4: a question's run is told its own cap (at most 40 turns) and the minutes.
   assert.match(prompt, /\n\nYour limits: at most 40 turns and 45 minutes; this run started at \d{4}-\d\d-\d\d \d\d:\d\d UTC\./);
   assert.equal(child.args[child.args.indexOf("--max-turns") + 1], "40");
