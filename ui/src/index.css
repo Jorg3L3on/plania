@@ -27,6 +27,8 @@
 @import "./pantalla.css";
 @import "./orbitas.css";
 @import "./equipo.css";
+/* PLA-I104: Equipo › Revisiones. */
+@import "./revisiones.css";
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

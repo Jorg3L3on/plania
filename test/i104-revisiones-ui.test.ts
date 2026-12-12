@@ -1,0 +1,94 @@
+// PLA-I104: Equipo › Revisiones on the screen, rendered with react-dom/server and the pure address model. The clicks
+// and measures at 1440x800 and 390 wide run in the real-browser pass and are recorded as Plania results.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+(globalThis as { React?: unknown }).React = React;
+const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
+const lib = await load("lib/corriente.ts");
+const rev = await load("components/corriente/revisiones.tsx");
+const eq = await load("components/corriente/equipo.tsx");
+const { REVISIONES_WORDS } = await load("lib/revisiones-words.ts");
+const h = React.createElement;
+const html = (el: React.ReactElement) => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: ["/ceo"] }, el)));
+const links = { check: (id: string) => `/ceo?p=tienda&ver=revisiones:${id}`, home: "/ceo?p=tienda&ver=revisiones", lessons: "/ceo?p=tienda&t=equipo" };
+const css = readFileSync(new URL("../ui/src/revisiones.css", import.meta.url), "utf8");
+const index = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
+
+export const sampleCheck = (over: Record<string, unknown> = {}) => ({
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "Fechas con zona horaria",
+  what: "Que toda fecha que se guarda lleve su zona horaria",
+  runs_on: "plania_step",
+  command: "node scripts/fechas.mjs",
+  test_file: null,
+  message: "Guarda la fecha con su zona horaria.",
+  state: "active",
+  timeout_s: 300,
+  lesson: null,
+  seat: "taller",
+  task_key: null,
+  off_reason: null,
+  fix: null,
+  postponed: false,
+  counts: { caught: 0, passed: 0, not_useful: 0, caught_month: 0 },
+  last: [],
+  created_at: "2026-12-11T10:00:00.000Z",
+  approved_at: "2026-12-11T10:00:00.000Z",
+  ...over,
+});
+
+test("I104-1: Revisiones has its address inside Equipo, with a check open or none", () => {
+  assert.deepEqual(lib.verOf("revisiones"), { kind: "revisiones", check: null });
+  assert.deepEqual(lib.verOf("revisiones:abc"), { kind: "revisiones", check: "abc" });
+  assert.equal(lib.verParam({ kind: "revisiones", check: null }), "revisiones");
+  assert.equal(lib.verParam({ kind: "revisiones", check: "abc" }), "revisiones:abc");
+  assert.equal(lib.tabOfVer({ kind: "revisiones", check: null }), "equipo");
+  assert.ok(lib.isBuilt({ slug: "tienda", ver: { kind: "revisiones", check: null } }));
+});
+
+test("I104-1: Equipo's places put Revisiones after Equipos and before Motores", () => {
+  const out = html(h(eq.EquipoNav, { links: { equipo: "/e", motor: "/m", store: "/s", teams: "/t", checks: "/r" }, at: "checks" }));
+  const order = [...out.matchAll(/data-control="lugar-([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ["organigrama", "habilidades", "equipos", "revisiones", "motores"]);
+  assert.match(out, /aria-current="page"[^>]*data-control="lugar-revisiones"[^>]*>Revisiones</);
+});
+
+test("I104-1 #3: the empty, loading and error states say it in plain Spanish", () => {
+  const w = REVISIONES_WORDS.es;
+  const empty = html(h(rev.RevisionesBody, { checks: [], open: null, links }));
+  assert.match(empty, /data-rev-state="empty"/);
+  assert.ok(empty.includes(w.emptyTitle) && empty.includes("Todavía no hay revisiones."));
+  assert.match(empty, /lección que se repite/);
+  assert.match(empty, /data-control="ver-lecciones" href="\/ceo\?p=tienda&amp;t=equipo"/);
+  const loading = html(h(rev.RevisionesLoading));
+  assert.match(loading, /aria-busy="true"/);
+  assert.match(loading, /role="status">Leyendo las revisiones…</);
+  const err = html(h(rev.RevisionesError, { onRetry: () => {} }));
+  assert.match(err, /role="alert"/);
+  assert.ok(err.includes("No se pudieron leer las revisiones.") && err.includes("Reintentar"));
+  // No ticket keys, branch names or the word sandbox in what the owner reads.
+  for (const s of [empty, loading, err]) assert.doesNotMatch(s.replace(/<[^>]+>/g, " "), /PLA-|sandbox|jl\//i);
+  // The page itself starts loading.
+  const page = html(h(rev.RevisionesPage, { p: { slug: "tienda", title: "Tienda", team: [] }, open: null, nav: null, links }));
+  assert.match(page, /Revisiones de Tienda/);
+  assert.match(page, /data-rev-state="loading"/);
+});
+
+test("I104-1: a project with checks lists them with state and place", () => {
+  const out = html(h(rev.RevisionesBody, { checks: [sampleCheck(), sampleCheck({ id: "22222222-2222-4222-8222-222222222222", name: "Foto del carrito", runs_on: "photo", state: "off" })], open: "22222222-2222-4222-8222-222222222222", links }));
+  assert.match(out, /Fechas con zona horaria/);
+  assert.match(out, /Activa · Plania, en cada paso/);
+  assert.match(out, /Apagada · Foto de la pantalla/);
+  assert.match(out, /class="rev-chk sel"/);
+});
+
+test("I104-1: the CSS is reached from index.css and draws no left accent stripe", () => {
+  assert.match(index, /@import "\.\/revisiones\.css";/);
+  assert.doesNotMatch(css, /border-left\s*:/);
+});

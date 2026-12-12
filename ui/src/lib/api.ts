@@ -369,6 +369,8 @@ export const api = {
     request<{ agent: OrgMember; team: OrgMember[]; packs?: PackRef[] }>("POST", `/company/projects/${encodeURIComponent(slug)}/team`, { template, ...(packs?.length ? { packs } : {}), ...(motor ? { motor } : {}) }),
   // PLA-I71-3: Equipo's seat changes (only the owner's session reaches them).
   equipo: (slug: string) => request<EquipoRead>("GET", `/company/projects/${encodeURIComponent(slug)}/equipo`),
+  // PLA-I104: Equipo › Revisiones, a project's checks.
+  revisiones: (slug: string) => request<{ checks: ReviewCheckView[] }>("GET", `/company/projects/${encodeURIComponent(slug)}/revisiones`),
   // PLA-I71-6: the team catalog, adopting a team, and the whole company in a file.
   teams: () => request<{ teams: TeamView[] }>("GET", "/company/teams"),
   saveTeam: (slug: string, input: { name: string; line?: string; lessons?: boolean; references?: boolean }) => request<TeamView>("POST", `/company/projects/${encodeURIComponent(slug)}/teams/save`, input),
@@ -769,6 +771,31 @@ export type CompanyImportPreview = { company: string; items: CompanyImportItem[]
 export type CatalogHit = { id: string; name: string; source: string; skill: string; publisher: string; installs: number | null };
 export type PuestoView = { slug: string; title: string; line: string; origin: "factory" | "owner"; base: string; taken: boolean };
 export type SeatProposalView = { id: string; role: string; title: string; reason: string; proposed_by: string; state: string; at: string };
+// PLA-I104: a check («revisión») as src/runner/review-checks.ts reads it.
+export type ReviewRunsOn = "product_test" | "plania_step" | "photo";
+export type ReviewCheckState = "proposed" | "active" | "off" | "retired";
+export type ReviewCatchView = { id: string; task_key: string | null; outcome: "caught" | "passed"; detail: string | null; not_useful: { by: string; at: string } | null; at: string };
+export type ReviewCheckView = {
+  id: string;
+  name: string;
+  what: string;
+  runs_on: ReviewRunsOn;
+  command: string | null;
+  test_file: string | null;
+  message: string;
+  state: ReviewCheckState;
+  timeout_s: number;
+  lesson: { id: string; text: string; state: string } | null;
+  seat: string | null;
+  task_key: string | null;
+  off_reason: "noisy" | "owner" | null;
+  fix: { what?: string; command?: string; message?: string; note: string } | null;
+  postponed: boolean;
+  counts: { caught: number; passed: number; not_useful: number; caught_month: number };
+  last: ReviewCatchView[];
+  created_at: string;
+  approved_at: string | null;
+};
 export type EquipoRead = { puestos: PuestoView[]; proposals: SeatProposalView[] };
 // A part null clears it (the seat inherits again); the whole patch null clears both.
 export type MotorPatch = { model?: string | null; effort?: string | null };

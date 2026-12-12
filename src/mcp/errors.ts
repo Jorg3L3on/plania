@@ -111,6 +111,8 @@ export const ERRORS = {
   MARKS_NOT_FOUND: [404, "deliver_marks on an id that is not an open marks request of this project (detail: id)"],
   CONSULTA_NOT_FOUND: [404, "answer_consulta on an id that is not a question of this project"],
   CHECK_NOT_FOUND: [404, "no check with that n on this task"],
+  // PLA-I104: a project's checks («Revisiones», src/runner/review-checks.ts).
+  REVIEW_CHECK_NOT_FOUND: [404, "no check («revisión») with that id in this project (detail: check)"],
   UNKNOWN_BRANCH: [404, "get_context: no initiative or ticket is on that branch (detail: known)"],
   DECISION_NOT_FOUND: [404, "supersedes names no decision of this project"],
   DOC_NOT_FOUND: [404, "no doc with that id in the project, or replacing (version given) a title that does not exist"],
