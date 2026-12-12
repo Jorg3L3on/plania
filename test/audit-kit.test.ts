@@ -389,6 +389,50 @@ test("PLA-I96-4: a session whose last call is older than 55 minutes starts fresh
   assert.equal((await lastRun("taller")).resumed, false);
 });
 
+test("PLA-I103-5: a session is not resumed on another model than its last run's: fresh session with a handoff, whatever PLANIA_RETRY_FRESH says", async () => {
+  await ready("KIT-M");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-M");
+  assert.equal(argAfter(f.spawned[0]!.args, "--model"), null, "no motor set: no --model");
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // The same model (none named, as before): resumed.
+  await wake("taller", f.deps, "KIT-M");
+  assert.equal(argAfter(f.spawned[1]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`);
+  f.spawned[1]!.child.exit(0);
+  await runner.waitForAllRuns();
+  try {
+    // The seat's motor changes between runs (Motores). PLANIA_RETRY_FRESH=0 ("always resume") does not override it.
+    await raw.query(`update agents set motor_model = 'sonnet' where slug = 'taller'`);
+    const keep = fakes({ PLANIA_RETRY_FRESH: "0" });
+    await wake("taller", keep.deps, "KIT-M");
+    const changed = keep.spawned[0]!;
+    assert.equal(argAfter(changed.args, "--model"), "sonnet");
+    assert.equal(argAfter(changed.args, "--resume"), null, "a new session on the new model");
+    assert.match(changed.prompt, /This is a fresh session on work that was already started \(the model changed since the earlier session\)/);
+    assert.ok(changed.rolePrompt, "a fresh session gets the role prompt again");
+    changed.child.exit(0);
+    await runner.waitForAllRuns();
+    assert.equal((await lastRun("taller")).resumed, false);
+    // The next run on the same new model resumes that new session.
+    const same = fakes();
+    await wake("taller", same.deps, "KIT-M");
+    assert.equal(argAfter(same.spawned[0]!.args, "--resume"), `sess-${changed.child.pid}`);
+    same.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+    // An injected history: the session's last run is recorded on another model than the seat's now.
+    await raw.query(`update agent_runs set requested_model = 'claude-opus-5-5' where id = (select id from agent_runs order by queued_at desc limit 1)`);
+    const injected = fakes();
+    await wake("taller", injected.deps, "KIT-M");
+    assert.equal(argAfter(injected.spawned[0]!.args, "--resume"), null);
+    assert.match(injected.spawned[0]!.prompt, /\(the model changed since the earlier session\)/);
+    injected.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+  } finally {
+    await raw.query(`update agents set motor_model = null where slug = 'taller'`);
+  }
+});
+
 test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed order and cut at 200 lines", async () => {
   const micasa = await projectId("micasa");
   const actor = JSON.stringify({ agent: "test", session_id: "s" });

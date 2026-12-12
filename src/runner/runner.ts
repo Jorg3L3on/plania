@@ -1398,6 +1398,22 @@ export async function freshReason(db: Db, run: AgentRun, env: NodeJS.ProcessEnv,
   return why;
 }
 
+// PLA-I103-5 (H-5): a seat's motor can change between runs (Motores). A session's thinking blocks belong to the model
+// that wrote them: resumed on another model they are dropped, or the resume is refused. So a session is resumed only
+// on the model its last run was started with; otherwise the run starts clean with the handoff note. Not an A/B: it
+// holds whatever PLANIA_RETRY_FRESH says. No earlier run recorded on the session: nothing to compare, resume as before.
+export async function modelChangeReason(db: Db, run: AgentRun, sessionId: string, model: string | null): Promise<string | null> {
+  const [last] = await db
+    .select({ model: agentRuns.requestedModel })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.agentId, run.agentId), eq(agentRuns.projectId, run.projectId), eq(agentRuns.workKey, run.workKey), eq(agentRuns.claudeSessionId, sessionId), inArray(agentRuns.status, ["ok", "fail", "stopped"])))
+    .orderBy(desc(sql`coalesce(${agentRuns.endedAt}, ${agentRuns.queuedAt})`))
+    .limit(1);
+  if (!last) return null;
+  const name = (m: string | null) => m?.trim().toLowerCase() || null;
+  return name(last.model) === name(model) ? null : "the model changed since the earlier session";
+}
+
 export type ClaudeArgsInput = {
   prompt: string;
   settingsPath: string;
@@ -1733,7 +1749,12 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     if (problem) return fail(`fail: ${problem}`);
   }
   // AUDIT-7: a session that failed, was sent back or grew long is not resumed; the run starts clean with a handoff.
-  const handoff = resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null;
+  // PLA-I103-5: nor one whose last run was on another model than this run's (a resumable run is never QA, a question
+  // or a sketch, so its model is the seat's, else the company's: the same resolveMotor answers below).
+  const switched = resumable
+    ? await modelChangeReason(db, run, resumable, resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model).catch(() => null)
+    : null;
+  const handoff = switched ?? (resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null);
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
   const resume = handoff || sealedKind ? null : resumable;
 
