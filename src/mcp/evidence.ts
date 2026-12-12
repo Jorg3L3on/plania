@@ -7,6 +7,8 @@ import { branches, checks, results, tasks, type Project, type Task } from "../db
 import { setMetricInTx } from "./blockers.js";
 import { ToolError, findProject, requireTask, writeReply } from "./queries.js";
 import { iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
+import { isVisualCheck } from "./visual-check.js";
+import { photoProof, photoRuleApplies, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
 
 // Evidence as records. Anyone may add a result (the owner, a QA session, CI); In review needs one
 // that fits the ticket's work_type and was recorded during the current claim.
@@ -228,7 +230,9 @@ export type AddResultInput = {
 const SHA = /^[0-9a-f]{7,40}$/;
 const SCAN_SHA = /^[0-9a-f]{40}$/;
 
-export async function addResultInTx(tx: Q, emit: Emit, p: Project, input: AddResultInput, ctx: Ctx) {
+// PLA-I105-3: opts.visualFree: finish found that the delivery changes no screen, so no photo can prove its
+// visual-looking items and they tick like any other.
+export async function addResultInTx(tx: Q, emit: Emit, p: Project, input: AddResultInput, ctx: Ctx, opts: { visualFree?: boolean } = {}) {
   if (!(RESULT_KINDS as readonly string[]).includes(input.kind)) throw new ToolError("INVALID_RESULT", { field: "kind", allowed: RESULT_KINDS });
   if (!(VERDICTS as readonly string[]).includes(input.verdict)) throw new ToolError("INVALID_RESULT", { field: "verdict", allowed: VERDICTS });
   if (!input.cite.trim()) throw new ToolError("INVALID_RESULT", { field: "cite" });
@@ -289,10 +293,19 @@ export async function addResultInTx(tx: Q, emit: Emit, p: Project, input: AddRes
   // Reported metrics feed metric_gte blockers.
   for (const [name, value] of Object.entries(input.metrics ?? {})) await setMetricInTx(tx, emit, p.id, name, value, ctx.actor);
   const ticked: number[] = [];
-  for (const n of new Set(input.check_ns ?? [])) {
+  // PLA-I105-3: a builder's run ticks a visual item only with photos (src/mcp/visual-proof.ts); else it stays open.
+  const asked = [...new Set(input.check_ns ?? [])];
+  const needPhoto: number[] = [];
+  if (asked.length && !opts.visualFree && (await photoRuleApplies(tx, p, ctx)) && !(await photoProof(tx, t, { kind: input.kind, attachments: input.attachments, commit })))  {
+    const rows = await tx.select({ n: checks.n, text: checks.text, done: checks.done }).from(checks).where(and(eq(checks.taskId, t.id), inArray(checks.n, asked)));
+    needPhoto.push(...rows.filter((c) => !c.done && isVisualCheck(c.text)).map((c) => c.n));
+    if (needPhoto.length) warnings.push({ code: "VISUAL_NEEDS_PHOTO", field: "check_ns", moved: needPhoto.map(String), fix_hint: VISUAL_NEEDS_PHOTO_HINT });
+  }
+  for (const n of asked) {
+    if (needPhoto.includes(n)) continue;
     const [c] = await tx
       .update(checks)
-      .set({ done: true, doneAt: sql`now()`, doneBy: ctx.actor, evidenceId: r!.id })
+      .set({ done: true, doneAt: sql`now()`, doneBy: ctx.actor, evidenceId: r!.id, waitingPhotosAt: null })
       .where(and(eq(checks.taskId, t.id), eq(checks.n, n)))
       .returning();
     if (!c) throw new ToolError("CHECK_NOT_FOUND", { n });

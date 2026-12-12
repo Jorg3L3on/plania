@@ -126,13 +126,15 @@ const Part = ({ t, tab, links, slug }: { t: TaskDetail; tab: PasoTab; links: Pas
       <Rows>
         {t.checks.map((c) => (
           <li key={c.n}>
-            <State tone={c.done ? "ok" : undefined}>{c.done ? tw.done : c.waived ? words(WAIVER_WORDS).state : tw.missing}</State>
+            <State tone={c.done ? "ok" : undefined}>{c.done ? tw.done : c.waived ? words(WAIVER_WORDS).state : c.waiting_photos ? words(WAIVER_WORDS).waitingPhotos : tw.missing}</State>
             <span className="cor-ficha-row-t cor-pf-wrap" title={c.waived ? `${c.text} · ${waiverLine(c.waived)}` : c.text}>
               {c.text}
               {/* PLA-I74-11: who waived it and why, never a bare «No aplica». */}
               {c.waived && <span className="cor-cap" data-waived-by> · {waiverLine(c.waived)}</span>}
+              {/* PLA-I105-3: not missing: the delivery's photos close it. */}
+              {c.waiting_photos && <span className="cor-cap" data-waiting-photos> · {words(WAIVER_WORDS).waitingPhotosWhy}</span>}
             </span>
-            {!c.done && !c.waived && <Eximir slug={slug} k={t.key} n={c.n} />}
+            {!c.done && !c.waived && !c.waiting_photos && <Eximir slug={slug} k={t.key} n={c.n} />}
           </li>
         ))}
         {t.checks.length === 0 && <li className="cor-muted">{tw.noChecks}</li>}

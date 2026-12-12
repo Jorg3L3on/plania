@@ -58,6 +58,7 @@
     "taller": [
       "finish",
       "open_pr",
+      "look",
       "waive_check",
       "reserve_sequence",
       "catch_not_useful",

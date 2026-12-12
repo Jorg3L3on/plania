@@ -12,6 +12,7 @@ export const FICHA_PASO_WORDS = defineWords({
     noProbar: "El plan no dice cómo probarlo.",
     // PLA-I101-5
     waived: "Sin comprobar",
+    waitingPhotos: "Espera las fotos de la entrega",
     waivedWhy: (why: string) => `Sin comprobar: ${why}`,
     noTiempo: "Todavía no hay tiempo que medir.",
     readingTask: "Leyendo el paso…",
@@ -42,7 +43,22 @@ export const FICHA_PASO_WORDS = defineWords({
       readError: "No se pudieron leer las fotos de este paso.",
       // PLA-310: a step that changes screens but whose photos did not come out.
       missing: "Este paso cambia pantallas, pero sus fotos todavía no salieron.",
+      // PLA-I105-4: its commits touch the screen and nobody has photographed the delivery yet.
+      pending: "Este paso cambia una pantalla y sus fotos todavía no se han tomado.",
+      // PLA-I105-4: delivered without photos, and nobody can tell whether it touches the screen.
+      noPhotos: "Este paso se entregó sin fotos.",
     },
+    // PLA-I105-4: the builder's own photos, shown while the delivery has none.
+    mira: {
+      title: "Fotos de quien construye",
+      note: "Las tomó quien construye el paso, mientras lo construía. Todavía no son las fotos de la entrega.",
+      stale: "Tomada antes del último cambio",
+      list: "Las fotos de quien construye",
+      open: (label: string, size: string) => `Ver grande: ${label}, ${size}`,
+      alt: (label: string, size: string) => `${label}, ${size.toLowerCase()}, mientras se construía`,
+      back: "‹ Todas las fotos",
+    },
+    sizes: { desktop: "Escritorio", phone: "Teléfono" },
     // the owner's actions
     aceptar: "Aceptar el paso",
     aceptando: "Aceptando…",
@@ -89,6 +105,7 @@ export const FICHA_PASO_WORDS = defineWords({
     noListo: "The plan does not say when it is done.",
     noProbar: "The plan does not say how to try it.",
     waived: "Not checked",
+    waitingPhotos: "Waiting for the delivery's photos",
     waivedWhy: (why: string) => `Not checked: ${why}`,
     noTiempo: "No time to measure yet.",
     readingTask: "Reading the step…",
@@ -116,7 +133,19 @@ export const FICHA_PASO_WORDS = defineWords({
       noEvidence: "There is no record yet of how it was checked.",
       readError: "This step's photos could not be read.",
       missing: "This step changes screens, but its photos have not come out yet.",
+      pending: "This step changes a screen and its photos have not been taken yet.",
+      noPhotos: "This step was delivered without photos.",
     },
+    mira: {
+      title: "The builder's photos",
+      note: "Whoever builds the step took them while building it. They are not the delivery's photos yet.",
+      stale: "Taken before the last change",
+      list: "The builder's photos",
+      open: (label: string, size: string) => `See it large: ${label}, ${size}`,
+      alt: (label: string, size: string) => `${label}, ${size.toLowerCase()}, while it was being built`,
+      back: "‹ All the photos",
+    },
+    sizes: { desktop: "Desktop", phone: "Phone" },
     aceptar: "Accept the step",
     aceptando: "Accepting…",
     aceptado: "You accepted this step.",
