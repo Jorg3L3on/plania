@@ -107,10 +107,18 @@ export async function noteSignInEnding(
     if (!open || Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) return { action: "none" };
     const date = at.toISOString().slice(0, 10);
     // The owner's step is moot once the sign-in is renewed; an open human action would hold Done (STEP_BLOCKED).
-    await db
-      .update(blockers)
-      .set({ satisfiedAt: sql`now()`, satisfiedBy: { agent: "plania", session_id: "system" } })
+    // Through writeTx like every write: the event (blocker.resolved), the bus and the loop's wake-up.
+    const steps = await db
+      .select({ id: blockers.id })
+      .from(blockers)
       .where(and(eq(blockers.taskId, open.id), eq(blockers.type, "human_action"), sql`${blockers.satisfiedAt} is null`));
+    if (steps.length) {
+      const { writeTx } = await import("../mcp/tx.js");
+      const { resolveHumanAction } = await import("../mcp/blockers.js");
+      await writeTx(db, home, CTX, async (tx, emit) => {
+        for (const b of steps) await resolveHumanAction(tx, emit, home.id, b.id, { agent: "plania", session_id: "system" });
+      });
+    }
     // The card's check is what this reading shows: Plania records it and closes the card as done.
     const { addResult } = await import("../mcp/evidence.js");
     await addResult(db, { project: home.slug, key: open.key, kind: "verify", verdict: "pass", cite: w.renewed(date), check_ns: [1] }, CTX);
