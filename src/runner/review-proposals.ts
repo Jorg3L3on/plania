@@ -7,6 +7,7 @@
 //   Decide. Only the owner's screen approves (optionally edited), edits, postpones («Todavía no») or keeps the lesson
 //   («Que siga como lección»); any other caller is REVIEW_CHECK_OWNER_ONLY. Approving a product_test makes one normal
 //   ticket for Taller to write the test; approving a plania_step or photo check makes it active.
+//   PLA-I104-4: the owner turns an active check off (switchCheck): its lesson is active again (review-run.ts turnOff).
 /* oxlint-disable plania/write-through-writetx -- review_checks and review_requests are not tasks: no ticket event or
    loop wake-up belongs to them, and writeTx is per task. Each write is one guarded statement (state in its where);
    the step an approval makes goes through createTask, which does use writeTx. */
@@ -22,7 +23,8 @@ import { enqueueWake } from "./events.js";
 import { lessonBlocked, type Decider } from "./lessons.js";
 import { repeatsOf } from "./lesson-watch.js";
 import { roleOf } from "./limits.js";
-import { projectBySlug } from "./review-checks.js";
+import { checkRow, projectBySlug } from "./review-checks.js";
+import { turnOff } from "./review-run.js";
 
 export const REQUEST_STALE_MS = 45 * 60_000;
 export const CHECK_REASON = "[revision]";
@@ -282,5 +284,15 @@ export async function checksOfLessons(db: Db | Q, ids: string[], now: Date = new
     const r = open.find((x) => x.lessonId === id && now.getTime() - x.createdAt.getTime() < REQUEST_STALE_MS);
     out.set(id, { check: c ? { id: c.id, state: c.state, name: c.name } : null, asked: !c && !!r });
   }
+  return out;
+}
+
+// ---- PLA-I104-4: the owner turns a check off. Its lesson, retired when the check first ran, is active again.
+
+export async function switchCheck(db: Db, slug: string, id: string, action: "off", by: Decider, now: Date = new Date()): Promise<ReviewCheck> {
+  if (!by.owner) throw new ToolError("REVIEW_CHECK_OWNER_ONLY", { check: id });
+  const { c } = await checkRow(db, slug, id);
+  const out = await turnOff(db, c.id, "owner", now);
+  if (!out) throw new ToolError("REVIEW_CHECK_STATE", { state: c.state, action });
   return out;
 }

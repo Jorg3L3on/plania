@@ -48,6 +48,7 @@ import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js
 import { qaGate } from "../runner/qa.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
+import { photoHoldOf } from "../runner/review-run.js";
 import { moduleCloses, moduleReels, type CloseCard } from "./module-review.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
@@ -692,6 +693,8 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-I52-3 / PLA-328: its pictures (El Probador) are shown when they exist, but never hide the card nor hold
     // Aceptar: the owner may accept without them. The automatic accept still waits for them.
     const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
+    // PLA-I104-4: an active photo check holds only the automatic accept, through the same note (never Aceptar).
+    const photoCheck = !m.actionState && pr && projectId ? await photoHoldOf(db, projectId).catch(() => null) : null;
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
     // PLA-I99-11: a step of an initiative on one branch is never held for the step under it (there is nothing to merge in order).
@@ -712,7 +715,7 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       detail: firstLine(m.body, 200),
       ...ev,
       hold: ev.hold ?? qa?.hold ?? stackLine,
-      photos_note: shots?.hold ?? null,
+      photos_note: shots?.hold ?? photoCheck,
       photos_pending: !!shots?.pending,
       cambio: (ticket?.cambio as Decision["cambio"]) ?? null,
       links: linksOf(m.links),

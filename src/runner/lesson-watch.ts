@@ -207,7 +207,7 @@ export function budgetOf(fixed: { role: number; manner: number; skills: number; 
 
 // ---- History
 
-export type HistoryItem = { at: string; kind: "skill_new" | "skill_version" | "skill_deleted" | "lesson_proposed" | "lesson_taught" | "lesson_approved" | "lesson_retired" | "lesson_merged" | "lesson_rejected" | "lesson_once" | "lesson_repeat" | "lesson_repeat_qa" | "manner"; what: string; n?: number; by: "owner" | "plania" | "factory" };
+export type HistoryItem = { at: string; kind: "skill_new" | "skill_version" | "skill_deleted" | "lesson_proposed" | "lesson_taught" | "lesson_approved" | "lesson_retired" | "lesson_merged" | "lesson_rejected" | "lesson_once" | "lesson_repeat" | "lesson_repeat_qa" | "lesson_checked" | "lesson_back" | "manner"; what: string; n?: number; by: "owner" | "plania" | "factory" };
 
 export async function historyOf(db: Db, project: string, agent: string, limit = 12): Promise<HistoryItem[]> {
   const a = await seatOf(db, project, agent);
@@ -227,7 +227,10 @@ export async function historyOf(db: Db, project: string, agent: string, limit = 
   const ls = await db.select().from(lessons).where(eq(lessons.agentId, a.id)).orderBy(desc(lessons.updatedAt)).limit(40);
   for (const l of ls) {
     out.push({ at: l.createdAt.toISOString(), kind: l.proposedBy === "owner" ? "lesson_taught" : "lesson_proposed", what: l.text, by: l.proposedBy === "owner" ? "owner" : "plania" });
-    if (l.decidedAt && l.proposedBy !== "owner") {
+    // PLA-I104-4: retired by itself once its check ran (by plania), and back when that check went off.
+    if (l.decidedAt && l.checkId && (l.state === "retired" || l.state === "active")) {
+      out.push({ at: l.decidedAt.toISOString(), kind: l.state === "retired" ? "lesson_checked" : "lesson_back", what: l.text, by: "plania" });
+    } else if (l.decidedAt && l.proposedBy !== "owner") {
       const kind = l.mergedInto ? "lesson_merged" : ({ active: "lesson_approved", retired: "lesson_retired", rejected: "lesson_rejected", "one-off": "lesson_once", expired: null, proposed: null } as const)[l.state];
       if (kind) out.push({ at: l.decidedAt.toISOString(), kind, what: l.mergedInto ? `${l.text} → ${l.mergedInto}` : l.text, by: "owner" });
     } else if (l.decidedAt && (l.state === "retired" || l.mergedInto) && l.proposedBy === "owner") {

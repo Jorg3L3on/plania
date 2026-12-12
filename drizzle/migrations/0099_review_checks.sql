@@ -85,3 +85,8 @@ create table if not exists review_requests (
 );
 create unique index if not exists review_requests_lesson_open on review_requests (lesson_id) where state = 'open' and kind = 'proposal';
 create unique index if not exists review_requests_check_open on review_requests (check_id) where state = 'open' and kind = 'fix';
+
+-- PLA-I104-4: who a catch caught (the seat's slug, for «No sirve»), and the check a lesson retired for: the lesson
+-- retires by itself after its check's first run and becomes active again when that check goes off.
+alter table review_catches add column if not exists agent text;
+alter table lessons add column if not exists check_id uuid;

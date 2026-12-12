@@ -147,6 +147,7 @@ export const ERRORS = {
   CHECKS_OPEN: [409, "In review, Merged, Released or Done while a check is neither done nor waived (detail: open, the check numbers)"],
   // PLA-I76-2: a delivery that carries a secret never leaves.
   SECRET_IN_DIFF: [409, "finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}], never the value): take it out of the code and the history, then call finish again"],
+  REVIEW_CHECK_CAUGHT: [409, "finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{name, message, lines}], hint): do what each message says, commit and call finish again; a catch you believe is wrong is the owner's to mark, never yours to skip"],
   VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
   // PLA-I92-1: a delivery whose checks could not run because its folder vanished was accepted with only a warning.
   WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],

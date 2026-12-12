@@ -6,13 +6,15 @@
 // PLA-I104-3:
 //   POST /api/company/projects/:slug/revisiones/ask         {lesson} «Volverla revisión»: queues the PO once → {request, queued, check}
 //   POST /api/company/projects/:slug/revisiones/:id/decide  {action: approve | edit | postpone | keep-lesson, name?, what?, runs_on?, message?, command?, test_file?}
+// PLA-I104-4:
+//   POST /api/company/projects/:slug/revisiones/:id/switch  {action: off} the owner turns an active check off; its lesson returns
 // Errors: 400 REVIEW_CHECK_INVALID, 404 PROJECT_NOT_FOUND | REVIEW_CHECK_NOT_FOUND | LESSON_NOT_FOUND | AGENT_NOT_FOUND, 409 REVIEW_CHECK_STATE.
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { withDb } from "../db/client.js";
 import { ToolError } from "../mcp/errors.js";
 import { checkOf, checksOf } from "../runner/review-checks.js";
-import { askCheck, decideCheck } from "../runner/review-proposals.js";
+import { askCheck, decideCheck, switchCheck } from "../runner/review-proposals.js";
 
 export const revisionesRoutes = new Hono();
 
@@ -60,6 +62,16 @@ revisionesRoutes.post("/projects/:slug/revisiones/:id/decide", async (c) => {
   return act(c, async () => {
     const slug = c.req.param("slug");
     const row = await withDb((db) => decideCheck(db, slug, c.req.param("id"), action, OWNER, edit));
+    return c.json({ check: await withDb((db) => checkOf(db, slug, row.id)) });
+  });
+});
+
+revisionesRoutes.post("/projects/:slug/revisiones/:id/switch", async (c) => {
+  const input = await body(c, z.object({ action: z.enum(["off"]) }).strict());
+  if (input instanceof Response) return input;
+  return act(c, async () => {
+    const slug = c.req.param("slug");
+    const row = await withDb((db) => switchCheck(db, slug, c.req.param("id"), input.action, OWNER));
     return c.json({ check: await withDb((db) => checkOf(db, slug, row.id)) });
   });
 });

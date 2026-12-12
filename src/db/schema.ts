@@ -2042,6 +2042,8 @@ export const lessons = pgTable(
     // PLA-I67-5 (0072): «mantener» on a 90-day retirement proposal, and the skill a lesson was merged into.
     keptAt: timestamp("kept_at", { withTimezone: true }),
     mergedInto: text("merged_into"),
+    // PLA-I104-4: the check this lesson retired for (migration 0099); it returns when that check goes off.
+    checkId: uuid("check_id"),
     ...timestamps,
   },
   (t) => [
@@ -2619,6 +2621,7 @@ export const reviewCatches = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     taskKey: text("task_key"),
+    agent: text("agent"),
     runId: uuid("run_id"),
     outcome: text("outcome").$type<"caught" | "passed">().notNull(),
     detail: text("detail"),
