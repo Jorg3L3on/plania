@@ -921,7 +921,8 @@
 .cor .rev-card-acts .cor-btn.link { padding: 0 4px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 820px) {
   .cor .rev-split { grid-template-columns: minmax(0, 1fr); }
-  .cor .rev-card { max-height: none; }
+  /* PLA-I104-5: on a phone the open check comes first, or a tap on a row would open it below the whole list. */
+  .cor .rev-card { max-height: none; order: -1; }
   .cor .rev-where { grid-template-columns: minmax(0, 1fr); }
 }
 
