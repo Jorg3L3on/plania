@@ -88,6 +88,15 @@ export function userPluginsOf(plugins: unknown[]): string[] {
   return out.slice(0, 20);
 }
 
+/** PLA-I100-1: one tool call of a run that failed (its result was an error) or was refused by a permission rule. */
+export type ToolFailure = { tool: string; command: string | null; text: string; denied: boolean };
+const FAILURE_TEXT = 1200;
+// What a call was about, for the rules: a shell command, or the file a read or an edit named.
+const commandOf = (input: Record<string, unknown>): string | null => {
+  const v = typeof input.command === "string" ? input.command : typeof input.file_path === "string" ? input.file_path : null;
+  return v ? v.slice(0, 600) : null;
+};
+
 export class StreamReader {
   result: RunResult | null = null;
   readings: PlanWindowReading[] = [];
@@ -108,6 +117,11 @@ export class StreamReader {
   // PLA-I95-2: the account's own plugins the init event listed (names), empty when isolation kept them out.
   userPlugins: string[] = [];
   private denied = new Set<string>();
+  // PLA-I100-1: every tool call of the run by id (its name and, for a shell call, the command or the file), and the
+  // ones that failed or were refused, with the start of what the result said. src/runner/env-failures.ts sorts them by
+  // kind at the run's end; the agent is never asked.
+  private toolCalls = new Map<string, { tool: string; command: string | null }>();
+  private failed = new Map<string, ToolFailure>();
   private buffer = "";
   private messages = new Map<string, { input: number; output: number; cacheRead: number; cacheCreate: number }>();
 
@@ -137,6 +151,21 @@ export class StreamReader {
     const out: McpTally = {};
     for (const [id, c] of this.mcpCalls) addTally(out, c.server, c.tool, this.denied.has(id) || c.outcome === "blocked" ? "blocked" : c.outcome === "ok" ? "ok" : "failed");
     return out;
+  }
+
+  /** PLA-I100-1: the run's tool calls that failed or were refused, in the order the stream showed them. */
+  toolFailures(): ToolFailure[] {
+    return [...this.failed.values()];
+  }
+
+  private fail(id: string, tool: string, command: string | null, text: string, denied: boolean): void {
+    const had = this.failed.get(id);
+    if (had) {
+      had.denied = had.denied || denied;
+      if (!had.text && text) had.text = text.slice(0, FAILURE_TEXT);
+      return;
+    }
+    if (this.failed.size < 500) this.failed.set(id, { tool, command, text: text.slice(0, FAILURE_TEXT), denied });
   }
 
   /** PLA-301: the run never reached the plan server: its init said the connection was not up and no plania call was
@@ -196,6 +225,7 @@ export class StreamReader {
         if (part.name === "Read" && typeof input.file_path === "string" && this.filesRead.size < 500) this.filesRead.add(input.file_path.slice(0, 1000));
         const mcp = typeof part.name === "string" ? splitMcpName(part.name) : null;
         if (mcp && typeof part.id === "string" && this.mcpCalls.size < 5000) this.mcpCalls.set(part.id, { ...mcp, outcome: "pending" });
+        if (typeof part.id === "string" && typeof part.name === "string" && this.toolCalls.size < 5000) this.toolCalls.set(part.id, { tool: part.name, command: commandOf(input) });
         if (this.activity && event.parent_tool_use_id == null && typeof part.name === "string" && this.activity.call(typeof part.id === "string" ? part.id : null, part.name, input)) this.onActivity?.();
       }
       const id = str(message?.id);
@@ -216,9 +246,11 @@ export class StreamReader {
       for (const part of Array.isArray(message?.content) ? (message!.content as Record<string, unknown>[]) : []) {
         if (part?.type !== "tool_result" || typeof part.tool_use_id !== "string") continue;
         if (this.activity?.result(part.tool_use_id)) this.onActivity?.();
+        const text = typeof part.content === "string" ? part.content : Array.isArray(part.content) ? (part.content as { text?: unknown }[]).map((c) => (typeof c?.text === "string" ? c.text : "")).join(" ") : "";
+        const any = this.toolCalls.get(part.tool_use_id);
+        if (any && part.is_error === true) this.fail(part.tool_use_id, any.tool, any.command, text, DENIED_TEXT.test(text));
         const call = this.mcpCalls.get(part.tool_use_id);
         if (!call) continue;
-        const text = typeof part.content === "string" ? part.content : Array.isArray(part.content) ? (part.content as { text?: unknown }[]).map((c) => (typeof c?.text === "string" ? c.text : "")).join(" ") : "";
         call.outcome = part.is_error !== true ? "ok" : DENIED_TEXT.test(text) ? "blocked" : "failed";
       }
       return;
@@ -228,6 +260,7 @@ export class StreamReader {
         if (typeof d?.tool_use_id === "string") this.denied.add(d.tool_use_id);
         const name = typeof d?.tool_name === "string" ? splitMcpName(d.tool_name) : null;
         if (name && typeof d?.tool_use_id === "string" && !this.mcpCalls.has(d.tool_use_id)) this.mcpCalls.set(d.tool_use_id, { ...name, outcome: "blocked" });
+        if (typeof d?.tool_use_id === "string" && typeof d?.tool_name === "string") this.fail(d.tool_use_id, d.tool_name, this.toolCalls.get(d.tool_use_id)?.command ?? commandOf((d.tool_input ?? {}) as Record<string, unknown>), "", true);
       }
       const usage = ownModelUsage(event);
       this.result = {

@@ -149,6 +149,7 @@ import {
 import { DEFAULT_START_BRANCH, startBranchOf } from "./start-branch.js";
 import { isSignedOut } from "./signed-out.js";
 import { noteSignInEnding } from "./sign-in-ending.js";
+import { envFailuresOf, raiseEnvCards, type EnvFailureKind } from "./env-failures.js";
 import { StreamReader, parseStream, parseUsageText, type PlanWindowReading, type RunResult } from "./stream.js";
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
@@ -2336,6 +2337,9 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   }
 
   const sessionId = result?.sessionId ?? reader.sessionId;
+  // PLA-I100-1: the failed and refused tool calls sorted by fixed rules; the agent is never asked.
+  const toolFailures = reader.toolFailures();
+  const envFailures = envFailuresOf(toolFailures);
   // PLA-I60-6: the end and the lock release in one transaction (the load test saw a finished run holding keys).
   const finished = await db.transaction(async (tx) => {
     const rows = await tx
@@ -2361,6 +2365,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
       contextTokens: reader.contextTokens,
       // PLA-I75: each mcp__ call the stream showed, ran, failed or blocked (Conexiones reads it).
       mcpCalls: mcpCallsOf(reader),
+      // PLA-I100-1: what the run tripped on that was its environment's, by kind (Máquinas reads it).
+      envFailures,
     })
     .where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["starting", "running"])))
     .returning({ id: agentRuns.id, absorbed: agentRuns.absorbed });
@@ -2371,6 +2377,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   if (finished.length === 0) return;
   // PLA-I67-4: which of the references it carried the run opened.
   await markOpened(db, run.id, reader.filesRead).catch(() => 0);
+  // PLA-I100-1: a kind that repeats in this project gets one card for whoever runs Plania, never one per occurrence.
+  if (envFailures) await raiseEnvCards(db, project, { env: deps.env ?? process.env, kinds: Object.keys(envFailures) as EnvFailureKind[], failures: toolFailures }).catch(() => undefined);
 
   // PLA-I86-3: a sketch keeps its answer and what it built; its copy stays until the owner keeps one and the round
   // discards the others (src/sketches/round.ts). Nothing else follows: it keeps no session and delivers nothing.

@@ -30,6 +30,7 @@ import type { Style, StyleRead } from "@/lib/estilo";
 import type { Voice, VoiceRead } from "@/lib/voz";
 import type { Historial } from "@/lib/historial";
 import type { ArranqueRead } from "@/lib/ajustes-avanzado";
+import type { TropiezosRead } from "@/lib/tropiezos";
 import type { BaseRead, LlavesRead, MaquinasRead, PruebasRead, RecorridoRead, RowsRead, SeedResult, TableroRead, TablesRead } from "@/lib/maquinas";
 import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuarto";
 import type { PensarloRead } from "@/lib/pensarlo";
@@ -143,6 +144,8 @@ export const api = {
     request<{ prueba: PruebaRead }>("POST", `/projects/${encodeURIComponent(slug)}/captures/${act}`, {}),
   // PLA-I48: Máquinas, the floor's second level (src/api/maquinas.ts).
   maquinas: (slug: string) => request<MaquinasRead>("GET", `/projects/${encodeURIComponent(slug)}/maquinas`),
+  // PLA-I100-1: what runs tripped on that was the machine's, by kind (src/runner/env-failures.ts).
+  tropiezos: (slug: string) => request<TropiezosRead>("GET", `/projects/${encodeURIComponent(slug)}/maquinas/tropiezos`),
   reiniciar: (slug: string) => request<{ prueba: PruebaRead }>("POST", `/projects/${encodeURIComponent(slug)}/captures/reiniciar`, {}),
   bitacora: (slug: string) => request<{ lines: string[] }>("GET", `/projects/${encodeURIComponent(slug)}/maquinas/bitacora`),
   configurar: (slug: string) => request<MaquinasRead>("POST", `/projects/${encodeURIComponent(slug)}/maquinas/configurar`, {}),
