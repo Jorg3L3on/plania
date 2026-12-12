@@ -21,7 +21,7 @@ import { caseViews, emptyCases } from "./vacios.js";
 import { measuredWaits, REVISION_EVENT } from "./waits.js";
 import { qaChecking } from "./machine-turn.js";
 import { heavyQueue, type HeavyQueue } from "../runner/heavy.js";
-import { apagar, apagarEntrega, cargarDatos, copyCommandEnv, datosDe, encender, encenderEntrega, entregaEnv, entregaRead, hashDatos, pruebaEnv, pruebaInfo, pruebaOf, pruebaRead, BRANCH } from "./prueba.js";
+import { antesEnv, antesRead, apagar, apagarAntes, apagarEntrega, cargarDatos, copyCommandEnv, datosDe, encender, encenderEntrega, encenderAntes, entregaEnv, entregaRead, hashDatos, pruebaEnv, pruebaInfo, pruebaOf, pruebaRead, BRANCH, type Lane } from "./prueba.js";
 import { runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec, type ViewPage } from "./run.js";
 import { ENV_FILES, type MaquinasSettings } from "../maquinas/env.js";
 import { imageUrl, readFile } from "./store.js";
@@ -139,6 +139,7 @@ export type ProbadorDeps = {
   capture?: (db: Db, input: CaptureInput) => Promise<CaptureSummary>;
   encender?: typeof encender;
   encenderEntrega?: typeof encenderEntrega;
+  encenderAntes?: typeof encenderAntes; // PLA-I99-11
   cargarDatos?: typeof cargarDatos; // PLA-78
   apagarEntrega?: typeof apagarEntrega; // PLA-158
   waitMs?: number;
@@ -310,6 +311,17 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   const lap: string[] = [];
   const mark = (what: string) => lap.push(`${what} ${Math.round((Date.now() - clock) / 1000)}s`);
 
+  // PLA-I99-11 (ADR 0022): a step on its initiative's one branch is photographed against the steps before it: «antes»
+  // is that branch at the commit where the step began (its own copy, lane antes), «después» at its own last commit. A
+  // first step (from null) and every old-shape step keep the start branch's test copy as «antes».
+  const range = await stepRangeOf(db, t.id);
+  const { antesAt, despuesAt } = photoRefsOf(range);
+  const pinned = antesAt && range ? { key: t.key, branch: range.branch || branch, at: antesAt } : null;
+  const beforeLane: Lane = pinned ? "antes" : "sandbox";
+  const beforeOf = () => (pinned ? antesRead(slug) : pruebaOf(slug));
+  const beforeInfo = (): { worktree: string | null; branch: string | null; commit: string | null } | null => (pinned ? antesRead(slug) : pruebaInfo(slug));
+  const beforeEnv = () => (pinned ? antesEnv(slug) : pruebaEnv(slug));
+
   // Both copies, then wait until each answers (or fails).
   const startSandbox = deps.encender ?? encender;
   const startEntrega = deps.encenderEntrega ?? encenderEntrega;
@@ -317,12 +329,12 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   // the sandbox copy, Plania's own delivery copy was on that port and was photographed as «antes»: every view IGUAL,
   // and the card blamed Taller. A port one of Plania's copies holds is never outside.
   const ownPort = entregaRead(slug)?.port ?? null;
-  const outside = !pruebaOf(slug) && ownPort !== settings.port && (await pruebaRead(slug, settings)).phase === "running";
+  const outside = !pinned && !pruebaOf(slug) && ownPort !== settings.port && (await pruebaRead(slug, settings)).phase === "running";
   // PLA-78: a copy whose database carries another muestra's fake rows starts again on a fresh copy, so one
   // delivery's rows never show in another's pictures.
   const want = hashDatos(t.muestra.datos);
-  const sbDatos = datosDe(slug, "sandbox");
-  if (!outside && sbDatos && sbDatos !== want) await apagar(db, slug).catch(() => null);
+  const sbDatos = datosDe(slug, beforeLane);
+  if (!outside && sbDatos && sbDatos !== want) await (pinned ? apagarAntes(db, slug) : apagar(db, slug)).catch(() => null);
   // PLA-158 (F-27): one delivery copy per project. When it holds another delivery (the live copy the owner opened for
   // it and left open), the new delivery wins: that copy closes now and the owner can open the live view again. The
   // card says what the pass is doing meanwhile.
@@ -337,11 +349,10 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   const cases = await emptyCases(db, t);
   const enDatos = datosDe(slug, "entrega");
   if (enDatos && (enDatos !== want || cases.length)) await apagarEntrega(db, slug).catch(() => null);
-  if (!outside) await startSandbox(db, slug, { stills: false }).catch(() => null);
+  if (pinned) await (deps.encenderAntes ?? encenderAntes)(db, slug, pinned).catch(() => null);
+  else if (!outside) await startSandbox(db, slug, { stills: false }).catch(() => null);
   try {
     // PLA-I99-11: a step on its initiative's one branch is photographed at its own last commit (photoRefsOf).
-    const range = await stepRangeOf(db, t.id);
-    const { despuesAt } = photoRefsOf(range);
     await startEntrega(db, slug, { key: t.key, branch: range?.branch || branch, head: despuesAt ?? deps.forHead ?? null, ...(despuesAt ? { at: despuesAt } : {}) });
   } catch (e) {
     return failed(db, p, t, attempts, say(PROBADOR_WORDS).noStart(short(e)), deps, false, lap, true);
@@ -358,7 +369,7 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   const starting = (ph: string | undefined) => ph === "starting";
   for (;;) {
     const e = entregaRead(slug);
-    const s = outside ? "live" : pruebaOf(slug)?.phase;
+    const s = outside ? "live" : beforeOf()?.phase;
     if (settled(e?.phase) && settled(s)) break;
     if (Date.now() > cap) break;
     if (Date.now() > until && !starting(e?.phase) && !starting(s)) break;
@@ -367,7 +378,7 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   const e = entregaRead(slug);
   mark("copias");
   // PLA-309: files the app had changed in Plania's own copies, put back before they started, are named on the pass.
-  const cleaned = [...new Set([...(e?.reset ?? []), ...((outside ? null : pruebaOf(slug))?.reset ?? [])])];
+  const cleaned = [...new Set([...(e?.reset ?? []), ...((outside ? null : beforeOf())?.reset ?? [])])];
   if (cleaned.length) lap.push(say(PROBADOR_WORDS).cleaned(cleaned.join(", ").slice(0, 200)));
   // PLA-I87-12: a copy that never answered with no error of its own is Plania's (the machine was slow), not the
   // delivery's: the pass is retaken, the ticket stays In review.
@@ -379,11 +390,11 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   let vacios: CaptureSummary | null = null;
   if (cases.length) {
     const capture = deps.capture ?? runCapture;
-    const sbLive = !outside && pruebaOf(slug)?.phase === "live" && !datosDe(slug, "sandbox");
-    const info = pruebaInfo(slug);
-    const sbPort = pruebaOf(slug)?.port;
+    const sbLive = !outside && beforeOf()?.phase === "live" && !datosDe(slug, beforeLane);
+    const info = beforeInfo();
+    const sbPort = beforeOf()?.port;
     if (sbLive && sbPort)
-      await capture(db, { project: slug, checkout: info?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sbPort}`, branch: info?.branch ?? BRANCH, commit: info?.commit ?? undefined, task_key: t.key, views: caseViews(cases), side: "antes", allow_missing: true, actor: ctx().actor, env: pruebaEnv(slug) }).catch(() => null);
+      await capture(db, { project: slug, checkout: info?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sbPort}`, branch: info?.branch ?? BRANCH, commit: info?.commit ?? undefined, task_key: t.key, views: caseViews(cases), side: "antes", allow_missing: true, actor: ctx().actor, env: beforeEnv() }).catch(() => null);
     vacios = await capture(db, { project: slug, checkout: e.worktree ?? "", base_url: `http://localhost:${e.port}`, branch, commit: e.commit ?? undefined, task_key: t.key, views: caseViews(cases), side: "despues", actor: ctx().actor, env: entregaEnv(slug) }).catch(() => null);
     mark("vacios");
   }
@@ -394,8 +405,8 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
     const load = deps.cargarDatos ?? cargarDatos;
     const d = await load(slug, "entrega", t.muestra.datos);
     if (!d.ok) return failed(db, p, t, attempts, say(PROBADOR_WORDS).noDatos(d.error), deps, false, lap);
-    if (!outside && pruebaOf(slug)?.phase === "live") {
-      const a = await load(slug, "sandbox", t.muestra.datos, { bestEffort: true });
+    if (!outside && beforeOf()?.phase === "live") {
+      const a = await load(slug, beforeLane, t.muestra.datos, { bestEffort: true });
       if (!a.ok) console.log(`[probador] ${slug}/${t.key}: antes without the muestra's datos: ${a.error}`);
       else if ("partial" in a && a.partial) console.log(`[probador] ${slug}/${t.key}: antes with the statements that fit sandbox (${a.partial})`);
     }
@@ -406,7 +417,7 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   for (const sql of await earlierDatos(db, t)) {
     const load = deps.cargarDatos ?? cargarDatos;
     await load(slug, "entrega", sql, { earlier: true }).catch(() => null);
-    if (!outside && pruebaOf(slug)?.phase === "live") await load(slug, "sandbox", sql, { earlier: true }).catch(() => null);
+    if (!outside && beforeOf()?.phase === "live") await load(slug, beforeLane, sql, { earlier: true }).catch(() => null);
   }
   mark("datos");
   // PLA-I92-3: a view whose path the copy has to make (a signed link) gets it from its path_command, run in the
@@ -418,15 +429,15 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   const capture = deps.capture ?? runCapture;
   const actor = ctx().actor;
   // Antes: sandbox. A view that is not there yet is a new screen, not an error.
-  const sb = outside ? { port: settings.port, phase: "live" } : pruebaOf(slug);
+  const sb = outside ? { port: settings.port, phase: "live" } : beforeOf();
   let antesError: string | null = null;
   let antes: CaptureSummary | null = null;
-  const sbInfo = pruebaInfo(slug);
-  const antesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: sbInfo?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sb!.port}`, branch: sbInfo?.branch ?? BRANCH, commit: sbInfo?.commit ?? undefined, task_key: t.key, views: list, side: "antes", allow_missing: true, actor, env: pruebaEnv(slug) });
+  const sbInfo = beforeInfo();
+  const antesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: sbInfo?.worktree ?? e.worktree ?? "", base_url: `http://localhost:${sb!.port}`, branch: sbInfo?.branch ?? BRANCH, commit: sbInfo?.commit ?? undefined, task_key: t.key, views: list, side: "antes", allow_missing: true, actor, env: beforeEnv() });
   if (sb?.phase === "live" && sb.port) {
     // PLA-I92-3: the antes copy makes its own path where it can (its database, its code); else the delivery's.
     const sbWt = sbInfo?.worktree ?? null;
-    const own = sbWt && !outside ? await resolvePaths(t.muestra, sbWt, envFile(sbWt), pruebaEnv(slug), deps) : null;
+    const own = sbWt && !outside ? await resolvePaths(t.muestra, sbWt, envFile(sbWt), beforeEnv(), deps) : null;
     const antesViews = own?.ok ? own.views : views;
     antes = await capture(db, antesInput(antesViews)).catch((err) => ((antesError = say(PROBADOR_WORDS).before(short(err))), null));
   } else antesError = say(PROBADOR_WORDS).noBefore;

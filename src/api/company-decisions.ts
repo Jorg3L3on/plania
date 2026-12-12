@@ -308,6 +308,9 @@ export type Decision = {
   // owner may accept without pictures; only the automatic accept waits for them (auto-accept.ts).
   photos_note?: string | null;
   photos_pending?: boolean;
+  // PLA-I99-11: a step of an initiative built on one branch: that initiative's title. Its Aceptar merges nothing: the
+  // step lands with the initiative's one PR (the card says so under the button, ui/src/lib/evidencia.ts).
+  lands_with?: string | null;
   asker: DecisionAsker | null;
   // A step that asks for lines in a file: what, where, and that Plania can do it.
   file_step: FileStep | null;
@@ -695,7 +698,9 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
     // PLA-I99-11: a step of an initiative on one branch is never held for the step under it (there is nothing to merge in order).
-    const under = !m.actionState && pr && ticket && !(ticket.parentId && (await oneBranchOf(db, ticket.id))) ? await stackHold(db, ticket.id) : null;
+    const oneB = ticket?.parentId ? await oneBranchOf(db, ticket.id) : null;
+    const under = !m.actionState && pr && ticket && !oneB ? await stackHold(db, ticket.id) : null;
+    const landsWith = oneB ? ((await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, oneB.initiativeId)).limit(1))[0]?.title ?? oneB.key) : null;
     const stackLine = under ? say(DECISION_WORDS).holdStack(under.title, under.status === ST.inReview) : null;
     out.push({
       file_step: null,
@@ -714,6 +719,7 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       hold: ev.hold ?? qa?.hold ?? stackLine,
       photos_note: shots?.hold ?? null,
       photos_pending: !!shots?.pending,
+      ...(landsWith ? { lands_with: landsWith } : {}),
       cambio: (ticket?.cambio as Decision["cambio"]) ?? null,
       links: linksOf(m.links),
       body: m.body,
