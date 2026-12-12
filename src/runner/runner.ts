@@ -51,7 +51,7 @@ import { reportTokens, type ReportTokensInput } from "../mcp/usage.js";
 import { CONSULTA_DENY_RULES, DENY_RULES, PO_DENY_RULES, QA_DENY_RULES, SKETCH_DENY_RULES, TRIAL_DENY_RULES, afterEditHooks, buildKeyRules, denySettings, personalRulesFor, selfRules } from "./deny.js";
 import { addSketchCopy, sketchEnvProblem, sketchPathFor, sketchPrompt, sketchResult, sketchRunRules, type SketchAngle } from "./sketch-run.js";
 import { SKETCH_OUTPUT_MAX, setSketch, sketchById, sketchStatusOf } from "../sketches/store.js";
-import { isSelfProject, liveDatabaseName, selfRunProblem, serverRoot } from "../self/plania-self.js";
+import { isSelfProject, liveDatabaseName, selfRunEnv, selfRunProblem, serverRoot } from "../self/plania-self.js";
 import { RESERVED_SERVERS, catalogEntry, connectionHook, type McpServerConfig } from "./conexiones.js";
 import { runConnections, runModes, sealConnections } from "./conexiones-store.js";
 import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-tokens.js";
@@ -2035,9 +2035,17 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // no Taller database and no heavy queue (those three need lane work, above); it does not start if any slipped in.
   // PLA-I95-2: PLANIA_RUN_MEMORY=off starts the run with Claude Code's auto-memory off.
   const memoryEnv: Record<string, string> = autoMemoryOff(env) ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : {};
+  // PLA-I103-16 (H-17): a run of Plania itself starts with every database name pointing at its folder's own test
+  // database, never without one (src/self/plania-self.ts selfRunEnv). The check below still refuses a start whose
+  // variables or folder point at the live one. Not for a remote worker's run: that machine has its own Postgres.
+  const selfEnv = self && !sketch && !place ? selfRunEnv(env.DATABASE_URL, cwd, env) : null;
+  if (self && !sketch && !place && !selfEnv) {
+    rmSync(tmp, { recursive: true, force: true });
+    return fail("fail: the run's test database would be the live database");
+  }
   const runEnvValue = sketch
     ? childEnv(env, memoryEnv, [])
-    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname(), { answerOnly: !!consulta }), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
+    : childEnv(env, { ...memoryEnv, ...testEnv, ...tallerEnv, ...heavy, ...selfEnv, PLANIA_RUNNER_TOKEN: await issueRunToken(db, run.id, place ? null : hostname(), { answerOnly: !!consulta }), ...(env.MCP_TOOL_TIMEOUT ? {} : { MCP_TOOL_TIMEOUT: String(30 * MINUTE) }) }, projectEnvNames(project.settings));
   const sketchProblem = sketch ? sketchEnvProblem(runEnvValue, project, appValuesOf(project)) : null;
   if (sketch && sketchProblem) {
     rmSync(tmp, { recursive: true, force: true });

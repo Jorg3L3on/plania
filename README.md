@@ -353,7 +353,8 @@ itself: the restart names the last version that started.
 When a project's repo is this server's own checkout (Plania working on Plania, `src/self/plania-self.ts`): its test
 copies get a new database of their own (`<live>_prueba`, `<live>_entrega`, built from the copy's migrations), a
 rewritten env file with `PLANIA_JOBS=0`, and never the live port; its runs carry extra deny rules (no live database,
-no migrations, no restart) and do not start when their folder points at the live database. Migrations agents wrote in
+no migrations, no restart), start with every database name (`DATABASE_URL`, the `PG*` defaults) on the run folder's
+own `plania_test_*` database, and do not start when their folder points at the live database. Migrations agents wrote in
 its deliveries are listed on its Máquinas page, for you to apply with `pnpm db:migrate`.
 
 Deploy note: the service reads `~/.config/plania/github-token` itself. It does not run `gh`, and it does not read the macOS keychain, unless `PLANIA_GH_FALLBACK=1`. `pnpm server:restart` is enough after a code deploy; the plist or unit stays as it is. A group-readable token file still works and logs one line, with no token in it.
