@@ -170,6 +170,16 @@
       "request_id": "optional",
       "verbose": "optional"
     },
+    "catch_not_useful": {
+      "actor": "required",
+      "actor.agent": "optional",
+      "actor.machine": "optional",
+      "actor.model": "optional",
+      "actor.session_id": "required",
+      "catch": "required",
+      "project": "required",
+      "request_id": "optional"
+    },
     "check_in": {
       "actor": "required",
       "actor.agent": "optional",
@@ -556,6 +566,26 @@
       "steps[].work_type": "optional",
       "title": "required",
       "understood": "optional"
+    },
+    "propose_check": {
+      "actor": "required",
+      "actor.agent": "optional",
+      "actor.machine": "optional",
+      "actor.model": "optional",
+      "actor.session_id": "required",
+      "check": "optional",
+      "command": "optional",
+      "lesson": "optional",
+      "message": "optional",
+      "name": "optional",
+      "note": "optional",
+      "project": "required",
+      "request_id": "optional",
+      "runs_on": "optional",
+      "test_file": "optional",
+      "timeout_s": "optional",
+      "what": "optional",
+      "why": "optional"
     },
     "propose_seat": {
       "actor": "required",
@@ -1083,6 +1113,14 @@
     "RESERVE_NOT_ALLOWED",
     "RESOURCE_HELD",
     "RESULT_NOT_FOUND",
+    "REVIEW_CATCH_NOT_FOUND",
+    "REVIEW_CATCH_NOT_YOURS",
+    "REVIEW_CHECK_CAUGHT",
+    "REVIEW_CHECK_INVALID",
+    "REVIEW_CHECK_NOT_FOUND",
+    "REVIEW_CHECK_NOT_PO",
+    "REVIEW_CHECK_OWNER_ONLY",
+    "REVIEW_CHECK_STATE",
     "SEAT_PROPOSAL_NOT_PO",
     "SEAT_REQUIRED",
     "SEAT_TAKEN",

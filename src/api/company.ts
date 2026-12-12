@@ -97,6 +97,7 @@ import { conexionesRoutes } from "./company-conexiones.js";
 import { oficioTrialRoutes } from "./company-oficio-trials.js";
 import { oficioLessonRoutes } from "./company-oficio-lessons.js";
 import { equipoRoutes } from "./company-equipo.js";
+import { revisionesRoutes } from "./company-revisiones.js";
 import { gastoRoutes } from "./gasto.js";
 import { teamRoutes } from "./company-teams.js";
 import { defineWords, say } from "../words.js";
@@ -719,6 +720,8 @@ companyRoutes.route("/", oficioTrialRoutes);
 companyRoutes.route("/", oficioLessonRoutes);
 // PLA-I71-3: move, pause, retire and add seats; the owner decides a PO's proposal.
 companyRoutes.route("/", equipoRoutes);
+// PLA-I104: Equipo › Revisiones, a project's checks.
+companyRoutes.route("/", revisionesRoutes);
 // PLA-I96-3: what a step or an initiative spent (src/api/gasto.ts).
 companyRoutes.route("/", gastoRoutes);
 // PLA-I71-6: the team catalog and the whole company in a file.

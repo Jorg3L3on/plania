@@ -1997,7 +1997,8 @@ export type SkillTrialRow = typeof skillTrials.$inferSelect;
 // PLA-I67-3: the owner's corrections, the lessons they become, and what each run carried (migration 0069).
 // src/runner/lessons.ts reads corrections, runs the reflector and injects active lessons; only the owner approves.
 export type LessonState = "proposed" | "active" | "one-off" | "rejected" | "retired" | "expired";
-export type FeedbackKind = "changes" | "idea" | "dile";
+// PLA-I104-2: qa is a QA send-back (migration 0099). It can only suggest a repeat of an active lesson.
+export type FeedbackKind = "changes" | "idea" | "dile" | "qa";
 export const feedbackEvents = pgTable(
   "feedback_events",
   {
@@ -2044,6 +2045,8 @@ export const lessons = pgTable(
     // PLA-I67-5 (0072): «mantener» on a 90-day retirement proposal, and the skill a lesson was merged into.
     keptAt: timestamp("kept_at", { withTimezone: true }),
     mergedInto: text("merged_into"),
+    // PLA-I104-4: the check this lesson retired for (migration 0099); it returns when that check goes off.
+    checkId: uuid("check_id"),
     ...timestamps,
   },
   (t) => [
@@ -2552,3 +2555,83 @@ export const deliberationRuns = pgTable(
   (t) => [index("deliberation_runs_use_idx").on(t.deliberationId, t.seq)],
 );
 export type DeliberationRun = typeof deliberationRuns.$inferSelect;
+
+// PLA-I104 (0099): what keeps coming back becomes a check («Revisiones» on the screen). src/runner/review-checks.ts.
+// A check lives apart from the project's verify list (qa-settings, 8 entries); only the owner makes one active.
+export type ReviewRunsOn = "product_test" | "plania_step" | "photo";
+export type ReviewCheckState = "proposed" | "active" | "off" | "retired";
+export type ReviewFix = { what?: string; command?: string; message?: string; note: string };
+export const reviewChecks = pgTable(
+  "review_checks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    what: text("what").notNull(),
+    runsOn: text("runs_on").$type<ReviewRunsOn>().notNull(),
+    command: text("command"),
+    testFile: text("test_file"),
+    message: text("message").notNull(),
+    lessonId: uuid("lesson_id").references(() => lessons.id, { onDelete: "set null" }),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    state: text("state").$type<ReviewCheckState>().notNull().default("proposed"),
+    timeoutS: integer("timeout_s").notNull().default(300),
+    proposedBy: text("proposed_by").notNull().default("product-owner"),
+    taskKey: text("task_key"),
+    offReason: text("off_reason").$type<"noisy" | "owner">(),
+    fix: jsonb("fix").$type<ReviewFix>(),
+    why: text("why"),
+    postponedAt: timestamp("postponed_at", { withTimezone: true }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    firstRunAt: timestamp("first_run_at", { withTimezone: true }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("review_checks_project_idx").on(t.projectId, t.state),
+    check("review_checks_runs_on_check", sql`${t.runsOn} in ('product_test', 'plania_step', 'photo')`),
+    check("review_checks_state_check", sql`${t.state} in ('proposed', 'active', 'off', 'retired')`),
+  ],
+);
+export type ReviewCheck = typeof reviewChecks.$inferSelect;
+
+// PLA-I104-3: each time the project's PO was queued to write for a check: a proposal for a lesson or (PLA-I104-5) a
+// fix for a check that turned itself off. One open per lesson or check.
+export const reviewRequests = pgTable("review_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"proposal" | "fix">().notNull(),
+  lessonId: uuid("lesson_id").references(() => lessons.id, { onDelete: "cascade" }),
+  checkId: uuid("check_id").references(() => reviewChecks.id, { onDelete: "cascade" }),
+  state: text("state").$type<"open" | "done" | "stale">().notNull().default("open"),
+  runId: uuid("run_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+});
+
+export const reviewCatches = pgTable(
+  "review_catches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    checkId: uuid("check_id")
+      .notNull()
+      .references(() => reviewChecks.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    taskKey: text("task_key"),
+    agent: text("agent"),
+    runId: uuid("run_id"),
+    outcome: text("outcome").$type<"caught" | "passed">().notNull(),
+    detail: text("detail"),
+    notUsefulAt: timestamp("not_useful_at", { withTimezone: true }),
+    notUsefulBy: text("not_useful_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("review_catches_check_idx").on(t.checkId, t.createdAt), index("review_catches_project_idx").on(t.projectId, t.createdAt)],
+);
+export type ReviewCatch = typeof reviewCatches.$inferSelect;

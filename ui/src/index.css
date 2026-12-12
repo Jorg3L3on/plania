@@ -27,6 +27,8 @@
 @import "./pantalla.css";
 @import "./orbitas.css";
 @import "./equipo.css";
+/* PLA-I104: Equipo › Revisiones. */
+@import "./revisiones.css";
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
@@ -882,3 +884,96 @@
 .cor-cierre-grande img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .cor-cierre-etiqueta { font-size: 12px; color: var(--cor-muted); }
 .cor-cierre-hallazgos li[data-bloquea="si"] .cor-cierre-etiqueta { color: var(--cor-amber); }
+
+/* PLA-I104-2: a lesson's history in Aprendizaje (frame A1): the owner's corrections and QA's send-backs, told apart
+   by their words and a violet tone for QA. No left accent. */
+.cor .ofi-past { font-size: 13px; color: var(--cor-body); }
+.cor .ofi-past > summary { cursor: pointer; min-height: 28px; display: inline-flex; align-items: center; color: var(--cor-muted); text-decoration: underline; text-underline-offset: 3px; }
+.cor .ofi-past > summary:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; border-radius: 4px; }
+.cor .ofi-past > ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 180px; overflow-y: auto; }
+.cor .ofi-past > ul > li { display: flex; flex-direction: column; gap: 2px; }
+.cor .ofi-past-src.qa { color: #c4b5fd; }
+.cor .ofi-past-words { overflow-wrap: anywhere; }
+/* PLA-I104-3: «Volverla revisión» on a flagged lesson (frame A1) and the PO's proposal card (frame A2). The buttons
+   stay in view: only the text above them scrolls. No left accent. */
+.cor .ofi-tocheck { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.cor .ofi-check-link { align-self: flex-start; padding: 0 2px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.cor .rev-split { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; min-height: 0; }
+.cor .rev-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; max-height: calc(100vh - 250px); min-height: 0; }
+.cor .rev-card.proposal { border-color: rgba(255, 180, 84, 0.45); }
+.cor .rev-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.cor .rev-card-head h3 { margin: 2px 0 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--cor-text); overflow-wrap: anywhere; }
+.cor .rev-card-scroll { flex: 1 1 auto; min-height: 60px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+.cor .rev-card-scroll:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; border-radius: 6px; }
+.cor .rev-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cor .rev-field > p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--cor-body); overflow-wrap: anywhere; white-space: pre-line; }
+.cor .rev-field .cor-textarea, .cor .rev-field .cor-input, .cor .rev-field .cor-select { width: 100%; }
+.cor .rev-where { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cor .rev-where-opt { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--cor-line); background: transparent; color: var(--cor-body); font: inherit; font-size: 12.5px; line-height: 1.4; text-align: left; }
+.cor .rev-where-opt b { color: var(--cor-text); font-size: 13.5px; font-weight: 600; }
+.cor .rev-where-opt.on { border-color: var(--cor-violet-3); background: rgba(139, 92, 246, 0.12); }
+.cor button.rev-where-opt { cursor: pointer; min-height: 44px; }
+.cor button.rev-where-opt:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
+.cor .rev-where-tag { color: #ffb454; font-size: 11.5px; }
+.cor .rev-code { font-family: var(--cor-mono, ui-monospace, monospace); font-size: 12.5px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--cor-line); background: rgba(255, 255, 255, 0.03); color: var(--cor-text); overflow-wrap: anywhere; }
+.cor .rev-card-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--cor-line); }
+.cor .rev-card-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cor .rev-card-acts .cor-btn.link { padding: 0 4px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 820px) {
+  .cor .rev-split { grid-template-columns: minmax(0, 1fr); }
+  .cor .rev-card { max-height: none; }
+  .cor .rev-where { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* PLA-I104-5: Revisiones drawn (frames B1 and B2). The stream: work goes from the agents to the owner across one
+   grate per check. Motion moves position only (transform) and stops under reduced motion. No left accent. */
+.cor .rev-head { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.cor .rev-head-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 320px; }
+.cor .rev-totals { display: flex; gap: 22px; margin: 0; }
+.cor .rev-totals > div, .cor .rev-counts > div { display: flex; flex-direction: column-reverse; gap: 2px; }
+.cor .rev-totals dd, .cor .rev-counts dd { margin: 0; font-family: var(--cor-display, var(--cor-sans)); font-size: 24px; font-weight: 600; line-height: 1; color: var(--cor-text); font-variant-numeric: tabular-nums; }
+.cor .rev-totals dt, .cor .rev-counts dt { font-size: 12px; color: var(--cor-body); }
+.cor .rev-stream { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--cor-line); background: radial-gradient(120% 140% at 50% 40%, #0d0b16, #060608); }
+.cor .rev-end { font-size: 11px; letter-spacing: 0.08em; color: var(--cor-body); white-space: nowrap; }
+.cor .rev-end.you { color: var(--cor-text); font-weight: 600; }
+.cor .rev-more { grid-column: 1 / -1; }
+.cor .rev-band { position: relative; display: flex; justify-content: space-evenly; align-items: flex-start; gap: 8px; min-height: 104px; min-width: 0; }
+.cor .rev-band::before { content: ""; position: absolute; left: 0; right: 0; top: 36px; height: 20px; border-radius: 10px; background: linear-gradient(90deg, rgba(139, 92, 246, 0.28), rgba(139, 92, 246, 0.1)); }
+.cor .rev-flow { position: absolute; left: 0; right: 0; top: 42px; height: 8px; overflow: hidden; pointer-events: none; }
+.cor .rev-flow i { position: absolute; left: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: #c4b5fd; animation: rev-flow 9s linear infinite; }
+.cor .rev-flow i:nth-child(2) { animation-delay: -3s; }
+.cor .rev-flow i:nth-child(3) { animation-delay: -6s; }
+@keyframes rev-flow { from { transform: translateX(-12px); } to { transform: translateX(min(1100px, 100vw)); } }
+@media (prefers-reduced-motion: reduce) { .cor .rev-flow i { animation: none; transform: translateX(20px); } .cor .rev-flow i:nth-child(2) { transform: translateX(50px); } .cor .rev-flow i:nth-child(3) { transform: translateX(80px); } }
+.cor .rev-gate { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1 1 0; min-width: 44px; max-width: 190px; min-height: 44px; padding: 2px 4px 4px; border-radius: 10px; color: var(--cor-body); text-align: center; }
+.cor .rev-gate:hover { background: rgba(255, 255, 255, 0.04); }
+.cor .rev-gate:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 2px; }
+.cor .rev-gate-n { font-size: 15px; font-weight: 600; line-height: 1.2; color: var(--cor-text); font-variant-numeric: tabular-nums; }
+.cor .rev-grate.tall { width: 18px; height: 44px; }
+.cor .rev-gate-name { font-size: 12.5px; line-height: 1.3; color: var(--cor-text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.cor .rev-gate.off .rev-gate-name, .cor .rev-gate.off .rev-gate-n { color: var(--cor-body); }
+.cor .rev-gate-tag { font-size: 11.5px; line-height: 1.25; color: #ffb454; }
+.cor .rev-chk-n { margin-left: auto; flex: none; font-size: 12px; color: var(--cor-body); white-space: nowrap; }
+.cor .rev-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--cor-line); }
+.cor .rev-counts dd { font-size: 20px; }
+.cor .rev-catches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cor .rev-catch { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--cor-line); }
+.cor .rev-catch-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; }
+.cor .rev-catch-body b { font-weight: 500; color: var(--cor-text); overflow-wrap: anywhere; }
+.cor .rev-catch-line { font-family: var(--cor-mono, ui-monospace, monospace); font-size: 11.5px; color: var(--cor-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cor .rev-catch-said { flex: none; font-size: 12px; color: var(--cor-body); text-align: right; }
+.cor .rev-catch-said.no { color: #ffb454; }
+.cor .rev-catch .cor-btn { flex: none; }
+.cor .rev-card.is-off { border-color: rgba(255, 180, 84, 0.45); }
+.cor .rev-field > p.rev-strong { font-size: 15px; font-weight: 600; color: var(--cor-text); }
+.cor .rev-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--cor-body); }
+.cor .rev-fix { padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(167, 139, 250, 0.4); background: rgba(139, 92, 246, 0.08); }
+@media (max-width: 820px) {
+  .cor .rev-stream { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .cor .rev-end { justify-self: start; }
+  .cor .rev-end.you { justify-self: end; }
+  .cor .rev-gate-name, .cor .rev-gate-tag { display: none; }
+  .cor .rev-band { min-height: 76px; }
+  .cor .rev-totals { gap: 16px; }
+  .cor .rev-catch { flex-wrap: wrap; }
+}

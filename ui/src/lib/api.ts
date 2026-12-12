@@ -372,6 +372,17 @@ export const api = {
     request<{ agent: OrgMember; team: OrgMember[]; packs?: PackRef[] }>("POST", `/company/projects/${encodeURIComponent(slug)}/team`, { template, ...(packs?.length ? { packs } : {}), ...(motor ? { motor } : {}) }),
   // PLA-I71-3: Equipo's seat changes (only the owner's session reaches them).
   equipo: (slug: string) => request<EquipoRead>("GET", `/company/projects/${encodeURIComponent(slug)}/equipo`),
+  // PLA-I104: Equipo › Revisiones, a project's checks.
+  revisiones: (slug: string) => request<{ checks: ReviewCheckView[]; totals?: ReviewTotals }>("GET", `/company/projects/${encodeURIComponent(slug)}/revisiones`),
+  // PLA-I104-5: what the owner does with a check that is on or off, and «No sirve» on one catch.
+  switchCheck: (slug: string, id: string, action: ReviewSwitchAction, input: ReviewSwitchInput = {}) =>
+    request<{ check: ReviewCheckView }>("POST", `/company/projects/${encodeURIComponent(slug)}/revisiones/${encodeURIComponent(id)}/switch`, { action, ...input }),
+  catchNotUseful: (slug: string, id: string) =>
+    request<{ catch: string; already: boolean; turned_off: boolean; check: ReviewCheckView }>("POST", `/company/projects/${encodeURIComponent(slug)}/revisiones/catches/${encodeURIComponent(id)}/no-sirve`, {}),
+  // PLA-I104-3: «Volverla revisión» and the owner's decision on the PO's proposal.
+  askCheck: (slug: string, lesson: string) => request<{ request: string | null; queued: boolean; check: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/revisiones/ask`, { lesson }),
+  decideCheck: (slug: string, id: string, action: ReviewCheckAction, edit: ReviewCheckEdit = {}) =>
+    request<{ check: ReviewCheckView }>("POST", `/company/projects/${encodeURIComponent(slug)}/revisiones/${encodeURIComponent(id)}/decide`, { action, ...edit }),
   // PLA-I71-6: the team catalog, adopting a team, and the whole company in a file.
   teams: () => request<{ teams: TeamView[] }>("GET", "/company/teams"),
   saveTeam: (slug: string, input: { name: string; line?: string; lessons?: boolean; references?: boolean }) => request<TeamView>("POST", `/company/projects/${encodeURIComponent(slug)}/teams/save`, input),
@@ -772,6 +783,42 @@ export type CompanyImportPreview = { company: string; items: CompanyImportItem[]
 export type CatalogHit = { id: string; name: string; source: string; skill: string; publisher: string; installs: number | null };
 export type PuestoView = { slug: string; title: string; line: string; origin: "factory" | "owner"; base: string; taken: boolean };
 export type SeatProposalView = { id: string; role: string; title: string; reason: string; proposed_by: string; state: string; at: string };
+// PLA-I104: a check («revisión») as src/runner/review-checks.ts reads it.
+export type ReviewRunsOn = "product_test" | "plania_step" | "photo";
+export type ReviewCheckState = "proposed" | "active" | "off" | "retired";
+export type ReviewCatchView = { id: string; task_key: string | null; task_title?: string | null; outcome: "caught" | "passed"; detail: string | null; not_useful: { by: string; at: string } | null; at: string };
+// PLA-I104-5
+export type ReviewTotals = { caught_month: number; reached_you: number; off: number };
+export type ReviewSwitchAction = "off" | "on" | "fix" | "retire" | "ask-fix";
+export type ReviewSwitchInput = { with_fix?: boolean; what?: string; command?: string | null; message?: string };
+export type ReviewCheckView = {
+  id: string;
+  name: string;
+  what: string;
+  runs_on: ReviewRunsOn;
+  command: string | null;
+  test_file: string | null;
+  message: string;
+  state: ReviewCheckState;
+  timeout_s: number;
+  lesson: { id: string; text: string; state: string } | null;
+  seat: string | null;
+  task_key: string | null;
+  why?: string | null;
+  seat_role?: string | null;
+  off_reason: "noisy" | "owner" | null;
+  fix: { what?: string; command?: string; message?: string; note: string } | null;
+  fix_asked?: boolean;
+  off_at?: string | null;
+  noise?: { window: number; not_useful: number };
+  postponed: boolean;
+  counts: { caught: number; passed: number; not_useful: number; caught_month: number };
+  last: ReviewCatchView[];
+  created_at: string;
+  approved_at: string | null;
+};
+export type ReviewCheckAction = "approve" | "edit" | "postpone" | "keep-lesson";
+export type ReviewCheckEdit = { name?: string; what?: string; runs_on?: ReviewRunsOn; message?: string; command?: string | null; test_file?: string | null };
 export type EquipoRead = { puestos: PuestoView[]; proposals: SeatProposalView[] };
 // A part null clears it (the seat inherits again); the whole patch null clears both.
 export type MotorPatch = { model?: string | null; effort?: string | null };

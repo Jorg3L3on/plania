@@ -29,6 +29,7 @@ import { fichaTabOf } from "@/components/corriente/agente";
 import { TiendaPage } from "@/components/corriente/tienda";
 import { TraerPage } from "@/components/corriente/traer";
 import { AdoptarPage, CompaniaPage, EquiposPage } from "@/components/corriente/equipos";
+import { RevisionesPage } from "@/components/corriente/revisiones";
 import { Idea } from "@/components/corriente/idea";
 import { Prs, useAbiertas } from "@/components/corriente/listas";
 import type { FichaLinks } from "@/components/corriente/ficha";
@@ -277,6 +278,7 @@ export const CorrientePage = () => {
     work: linkTo({ slug, tab: "todo" }),
     store: linkTo({ slug, ver: { kind: "tienda", skill: null } }),
     teams: linkTo({ slug, ver: { kind: "equipos" } }),
+    checks: linkTo({ slug, ver: { kind: "revisiones", check: null } }),
   });
   const equiposLinks = (slug: string) => ({
     adopt: (team: string) => linkTo({ slug, ver: { kind: "adoptar", team } }),
@@ -518,6 +520,9 @@ export const CorrientePage = () => {
         />
       );
     // PLA-I71-6: the team catalog, adopting one, and the whole company in a file.
+    // PLA-I104: Equipo › Revisiones.
+    if (at.ver?.kind === "revisiones")
+      return <RevisionesPage p={p} open={at.ver.check} nav={<EquipoNav links={equipoLinks(p.slug)} at="checks" />} links={{ check: (id) => linkTo({ slug: p.slug, ver: { kind: "revisiones", check: id } }), home: linkTo({ slug: p.slug, ver: { kind: "revisiones", check: null } }), lessons: linkTo({ slug: p.slug, tab: "equipo" }) }} />;
     if (at.ver?.kind === "equipos") return <EquiposPage p={p} nav={<EquipoNav links={equipoLinks(p.slug)} at="teams" />} links={equiposLinks(p.slug)} />;
     if (at.ver?.kind === "adoptar") return <AdoptarPage p={p} team={at.ver.team} links={equiposLinks(p.slug)} onDone={() => navigate(linkTo({ slug: p.slug, tab: "equipo" }))} />;
     if (at.ver?.kind === "compania") return <CompaniaPage links={equiposLinks(p.slug)} />;

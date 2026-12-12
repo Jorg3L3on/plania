@@ -1206,7 +1206,12 @@ async function returnToTaller(db: Db, lane: QaLane, p: Project, t0: Task): Promi
         sql`${threadMessages.threadId} in (select ${threads.id} from ${threads} where ${threads.projectId} = ${p.id})`,
       ),
     );
-  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "qa.returned", actor: qaActor("qa"), payload: { lane_id: lane.id, attempt: lane.attempt } });
+  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "qa.returned",
+    actor: qaActor("qa"),
+    // PLA-I104-2: QA's findings ride on the event, so the send-back is read as a correction of the seat that did the
+    // step (src/runner/lessons.ts captureFeedback, kind qa).
+    payload: { lane_id: lane.id, attempt: lane.attempt, ...(lane.notes?.trim() ? { notes: cut(lane.notes.trim(), 1200) } : {}) },
+  });
   // Moving to Ready wakes Taller on a code ticket (the event hook). Any other owner is woken here, like Pedir cambios.
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);

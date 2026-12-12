@@ -19,9 +19,12 @@ import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { hostname } from "node:os";
 import { knownSecrets, scanDelivery } from "../lib/scan/delivery.js";
 import { beginVerify } from "../runner/verify-credit.js";
+import { countProductTests, runStepChecks } from "../runner/review-run.js";
+import { agentOfCtx } from "../runner/events.js";
+import { VERIFY_WORK } from "../runner/verify.js";
+import { hostname } from "node:os";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
@@ -118,6 +121,42 @@ function workspaceMissing(t: { key: string; branch: string | null; workspace: { 
 // PLA-I99-6: how often a finish that is running the project's checks tells its caller so.
 export const PROGRESS_MS = 20_000;
 
+// PLA-I104-4: the owner's checks («revisiones») that Plania runs on every step, after the verify list, in the same
+// folder. A catch refuses the finish with each check's message and failing lines, so the same run fixes it; a check
+// that could not start is the machine's failure and only leaves a warning. Every run of a check is a catch row.
+async function stepChecksGate(
+  db: Db,
+  p: Awaited<ReturnType<typeof findProject>>,
+  t: { id: string; key: string },
+  cwd: string,
+  ctx: Ctx,
+  deps: FinishDeps,
+  env: Record<string, string>,
+  head: string,
+): Promise<string[]> {
+  const who = await agentOfCtx(db, { actor: ctx.actor, runSession: ctx.runSession }).catch(() => null);
+  const ran = await runStepChecks(db, p, cwd, { exec: deps.exec, env, exists: deps.exists, taskKey: t.key, agent: who?.slug ?? null });
+  const caught = ran.filter((r) => r.outcome === "caught");
+  if (caught.length) {
+    await recordEvent(db, p, { actor: ctx.actor, system: true, tool: "finish.review" }, "review.caught", { id: t.id, key: t.key }, { checks: caught.map((c) => ({ id: c.id, name: c.name, message: c.message, lines: c.lines.slice(-800) })), head: head || null }).catch(() => undefined);
+    throw new ToolError("REVIEW_CHECK_CAUGHT", {
+      key: t.key,
+      caught: caught.map((c) => ({ catch: c.catch, name: c.name, message: c.message, lines: c.lines })),
+      passed: ran.filter((r) => r.outcome === "passed").map((r) => r.name),
+      hint: "Do what each message says in the workspace, commit, then call finish again. A catch that is plainly a false alarm: fix what you can and say so with catch_not_useful {catch}; the check still has to pass",
+    });
+  }
+  return ran.filter((r) => r.outcome === "machine").map((r) => `check "${r.name}" could not run on this machine (${r.why}): not counted, the delivery goes on`);
+}
+
+// The folder a step's checks run in when the project has no verify list of its own: the same conditions as verifyPlan.
+function stepFolder(t: { kind: string; workType: string | null; workspace: { worktree_path?: string | null; machine?: string | null } | null; owner: { session_id?: string } | null }, sessionId: string, exists: (p: string) => boolean): string | null {
+  if (t.kind !== "ticket" || !VERIFY_WORK.has(t.workType ?? "code") || !t.owner || t.owner.session_id !== sessionId) return null;
+  const ws = t.workspace;
+  if (!ws?.worktree_path || (ws.machine && ws.machine !== hostname()) || !exists(ws.worktree_path)) return null;
+  return ws.worktree_path;
+}
+
 // AUDIT-1: the project's checks, run in the ticket's workspace before the delivery is accepted. A failing one refuses
 // the finish with its last lines, so the builder fixes it in the same run. Nothing is written when it refuses.
 async function verifyCheck(
@@ -130,7 +169,13 @@ async function verifyCheck(
   const t = await requireTask(db, p.id, input.key);
   const plan = verifyPlan(p, t, ctx.actor.session_id, deps.exists);
   if (!plan.run && plan.missing) throw workspaceMissing(t, plan.missing, input.branch);
-  if (!plan.run) return plan.warning ? { warning: plan.warning } : {};
+  if (!plan.run) {
+    // PLA-I104-4: no verify list to run, but the owner's Plania-side checks still run when the folder is here.
+    const folder = plan.warning ? null : stepFolder(t, ctx.actor.session_id, deps.exists ?? existsSync);
+    const notes = folder ? await stepChecksGate(db, p, t, folder, ctx, deps, {}, await headOf(folder, deps.git ?? defaultGit)) : [];
+    const warning = [plan.warning, ...notes].filter(Boolean).join("; ");
+    return warning ? { warning } : {};
+  }
   // PLA-200: the app's env values for what the worktree's own env files do not set (a build needs DATABASE_URL).
   let app: Map<string, string> = new Map();
   try {
@@ -168,6 +213,9 @@ async function verifyCheck(
     credited();
   }
   const failed = ran.find((v) => !v.ok);
+  // PLA-I104-4: a check whose test lives in the product is counted from this list's outcome (never fails the finish).
+  const who = await agentOfCtx(db, { actor: ctx.actor, runSession: ctx.runSession }).catch(() => null);
+  await countProductTests(db, p, plan.cwd, ran, { taskKey: t.key, agent: who?.slug ?? null, exists: deps.exists }).catch(() => undefined);
   if (failed) {
     const gone = !!failed.missing_cwd;
     // PLA-201: the refusal is kept on the step (verify.failed, with the commit it ran on), so the screen can say why a
@@ -191,7 +239,9 @@ async function verifyCheck(
       hint: `\`${failed.command}\` fails in the workspace. Fix it there, run it until it passes, commit, then call finish again`,
     });
   }
+  const notes = await stepChecksGate(db, p, t, plan.cwd, ctx, deps, env, head);
   return {
+    ...(notes.length ? { warning: notes.join("; ") } : {}),
     // PLA-I92-12: the commit and the commands that passed, so the QA lane of the same commit can reuse this result.
     head,
     clean,
