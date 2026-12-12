@@ -32,6 +32,24 @@ export const PENDIENTE_WORDS = defineWords({
     entraSola: (why: string | null) => (why ? `Una entrega entra sola a la copia de prueba, sin pedirte nada. Solo espera esto: ${why}` : "Una entrega entra sola a la copia de prueba en unos minutos, sin pedirte nada."),
     reelNew: "NUEVA",
     reelChanged: "CAMBIÓ",
+    // PLA-I99-4: the initiative's close on the module review card.
+    cierreFotos: (n: number) => (n === 1 ? "La iniciativa completa: 1 foto" : `La iniciativa completa: ${n} fotos`),
+    cierreQa: (n: number, bloquean: number) =>
+      n === 0
+        ? "QA revisó la iniciativa completa: nada que corregir"
+        : `QA revisó la iniciativa completa: ${n === 1 ? "1 hallazgo" : `${n} hallazgos`}${bloquean === 0 ? "" : bloquean === 1 ? ", 1 hay que corregirlo" : `, ${bloquean} hay que corregirlos`}`,
+    cierreToca: "toca una para verla grande",
+    cierreVer: "Ver",
+    cierreOcultar: "Ocultar",
+    cierreFotoDe: (i: number, n: number) => `Foto ${i} de ${n}`,
+    cierreAnterior: "Foto anterior",
+    cierreSiguiente: "Foto siguiente",
+    cierreCerrar: "Cerrar",
+    cierrePaso: (title: string) => `En «${title}»`,
+    cierreGeneral: "En la iniciativa",
+    cierreBloquea: "Hay que corregirlo",
+    cierreNota: "Nota",
+    cierreMovil: "en el teléfono",
     before: "Antes",
     after: "Después",
     newScreen: "Pantalla nueva",
@@ -112,6 +130,23 @@ export const PENDIENTE_WORDS = defineWords({
     entraSola: (why: string | null) => (why ? `A delivery goes into the test copy by itself, without asking you. It only waits for this: ${why}` : "A delivery goes into the test copy by itself in a few minutes, without asking you."),
     reelNew: "NEW",
     reelChanged: "CHANGED",
+    cierreFotos: (n: number) => (n === 1 ? "The whole initiative: 1 photo" : `The whole initiative: ${n} photos`),
+    cierreQa: (n: number, blocking: number) =>
+      n === 0
+        ? "QA reviewed the whole initiative: nothing to fix"
+        : `QA reviewed the whole initiative: ${n === 1 ? "1 finding" : `${n} findings`}${blocking === 0 ? "" : `, ${blocking} must be fixed`}`,
+    cierreToca: "tap one to see it large",
+    cierreVer: "Show",
+    cierreOcultar: "Hide",
+    cierreFotoDe: (i: number, n: number) => `Photo ${i} of ${n}`,
+    cierreAnterior: "Previous photo",
+    cierreSiguiente: "Next photo",
+    cierreCerrar: "Close",
+    cierrePaso: (title: string) => `In «${title}»`,
+    cierreGeneral: "In the initiative",
+    cierreBloquea: "Must be fixed",
+    cierreNota: "Note",
+    cierreMovil: "on the phone",
     before: "Before",
     after: "After",
     newScreen: "New screen",

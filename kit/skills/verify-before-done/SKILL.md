@@ -65,6 +65,7 @@ do not repair unrelated breakage inside this ticket: `create_task` for it.
 | `CHECKS_OPEN` | Done when items still open, listed by `n` | Prove them (`check_ns`), or `waive_check` with a reason |
 | `EVIDENCE_STALE` | Your pass names a commit that is no longer the branch head | Run the checks again at the head |
 | `VERIFY_FAILED` | Plania ran the verify list in your worktree and one failed | Read the failing lines, fix, commit, call `finish` again |
+| `REVIEW_CHECK_CAUGHT` | One of the owner's own checks, run after the verify list, caught something (`caught [{name, message, lines}]`) | Do what each `message` says, commit, call `finish` again. Never skip it. A catch that is plainly a false alarm: say so with `catch_not_useful {catch}`; the check still has to pass |
 | `MUESTRA_REQUIRED` | The diff touches the screen and no `muestra` came with it | Pass `muestra {frase, vistas, pasos}`, in plain words in the owner's language |
 | `MUESTRA_PATH` | A view's `path` is a placeholder (`<id>`, `[id]`, `:id`), or answers 404 / the «not found» page on the delivery copy | Use the route's real segments and a real value (seeded in `datos`), or `path_command` for a value only the copy can make (see `pr`) |
 | `TASK_MISSING_PR_URL` | A code ticket with no pull request | Open it (see `pr`), or `no_pr_reason` |

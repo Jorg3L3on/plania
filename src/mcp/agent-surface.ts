@@ -1,4 +1,5 @@
 import { ST } from "../state/status.js";
+import { nextStepRange, oneBranchOf, pendingRange, STEP_COMMITS_EVENT } from "../runner/one-branch.js";
 import type { Db } from "../db/client.js";
 import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -18,9 +19,12 @@ import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { hostname } from "node:os";
 import { knownSecrets, scanDelivery } from "../lib/scan/delivery.js";
 import { beginVerify } from "../runner/verify-credit.js";
+import { countProductTests, runStepChecks } from "../runner/review-run.js";
+import { agentOfCtx } from "../runner/events.js";
+import { VERIFY_WORK } from "../runner/verify.js";
+import { hostname } from "node:os";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
@@ -117,6 +121,42 @@ function workspaceMissing(t: { key: string; branch: string | null; workspace: { 
 // PLA-I99-6: how often a finish that is running the project's checks tells its caller so.
 export const PROGRESS_MS = 20_000;
 
+// PLA-I104-4: the owner's checks («revisiones») that Plania runs on every step, after the verify list, in the same
+// folder. A catch refuses the finish with each check's message and failing lines, so the same run fixes it; a check
+// that could not start is the machine's failure and only leaves a warning. Every run of a check is a catch row.
+async function stepChecksGate(
+  db: Db,
+  p: Awaited<ReturnType<typeof findProject>>,
+  t: { id: string; key: string },
+  cwd: string,
+  ctx: Ctx,
+  deps: FinishDeps,
+  env: Record<string, string>,
+  head: string,
+): Promise<string[]> {
+  const who = await agentOfCtx(db, { actor: ctx.actor, runSession: ctx.runSession }).catch(() => null);
+  const ran = await runStepChecks(db, p, cwd, { exec: deps.exec, env, exists: deps.exists, taskKey: t.key, agent: who?.slug ?? null });
+  const caught = ran.filter((r) => r.outcome === "caught");
+  if (caught.length) {
+    await recordEvent(db, p, { actor: ctx.actor, system: true, tool: "finish.review" }, "review.caught", { id: t.id, key: t.key }, { checks: caught.map((c) => ({ id: c.id, name: c.name, message: c.message, lines: c.lines.slice(-800) })), head: head || null }).catch(() => undefined);
+    throw new ToolError("REVIEW_CHECK_CAUGHT", {
+      key: t.key,
+      caught: caught.map((c) => ({ catch: c.catch, name: c.name, message: c.message, lines: c.lines })),
+      passed: ran.filter((r) => r.outcome === "passed").map((r) => r.name),
+      hint: "Do what each message says in the workspace, commit, then call finish again. A catch that is plainly a false alarm: fix what you can and say so with catch_not_useful {catch}; the check still has to pass",
+    });
+  }
+  return ran.filter((r) => r.outcome === "machine").map((r) => `check "${r.name}" could not run on this machine (${r.why}): not counted, the delivery goes on`);
+}
+
+// The folder a step's checks run in when the project has no verify list of its own: the same conditions as verifyPlan.
+function stepFolder(t: { kind: string; workType: string | null; workspace: { worktree_path?: string | null; machine?: string | null } | null; owner: { session_id?: string } | null }, sessionId: string, exists: (p: string) => boolean): string | null {
+  if (t.kind !== "ticket" || !VERIFY_WORK.has(t.workType ?? "code") || !t.owner || t.owner.session_id !== sessionId) return null;
+  const ws = t.workspace;
+  if (!ws?.worktree_path || (ws.machine && ws.machine !== hostname()) || !exists(ws.worktree_path)) return null;
+  return ws.worktree_path;
+}
+
 // AUDIT-1: the project's checks, run in the ticket's workspace before the delivery is accepted. A failing one refuses
 // the finish with its last lines, so the builder fixes it in the same run. Nothing is written when it refuses.
 async function verifyCheck(
@@ -129,7 +169,13 @@ async function verifyCheck(
   const t = await requireTask(db, p.id, input.key);
   const plan = verifyPlan(p, t, ctx.actor.session_id, deps.exists);
   if (!plan.run && plan.missing) throw workspaceMissing(t, plan.missing, input.branch);
-  if (!plan.run) return plan.warning ? { warning: plan.warning } : {};
+  if (!plan.run) {
+    // PLA-I104-4: no verify list to run, but the owner's Plania-side checks still run when the folder is here.
+    const folder = plan.warning ? null : stepFolder(t, ctx.actor.session_id, deps.exists ?? existsSync);
+    const notes = folder ? await stepChecksGate(db, p, t, folder, ctx, deps, {}, await headOf(folder, deps.git ?? defaultGit)) : [];
+    const warning = [plan.warning, ...notes].filter(Boolean).join("; ");
+    return warning ? { warning } : {};
+  }
   // PLA-200: the app's env values for what the worktree's own env files do not set (a build needs DATABASE_URL).
   let app: Map<string, string> = new Map();
   try {
@@ -167,6 +213,9 @@ async function verifyCheck(
     credited();
   }
   const failed = ran.find((v) => !v.ok);
+  // PLA-I104-4: a check whose test lives in the product is counted from this list's outcome (never fails the finish).
+  const who = await agentOfCtx(db, { actor: ctx.actor, runSession: ctx.runSession }).catch(() => null);
+  await countProductTests(db, p, plan.cwd, ran, { taskKey: t.key, agent: who?.slug ?? null, exists: deps.exists }).catch(() => undefined);
   if (failed) {
     const gone = !!failed.missing_cwd;
     // PLA-201: the refusal is kept on the step (verify.failed, with the commit it ran on), so the screen can say why a
@@ -190,7 +239,9 @@ async function verifyCheck(
       hint: `\`${failed.command}\` fails in the workspace. Fix it there, run it until it passes, commit, then call finish again`,
     });
   }
+  const notes = await stepChecksGate(db, p, t, plan.cwd, ctx, deps, env, head);
   return {
+    ...(notes.length ? { warning: notes.join("; ") } : {}),
     // PLA-I92-12: the commit and the commands that passed, so the QA lane of the same commit can reuse this result.
     head,
     clean,
@@ -203,6 +254,16 @@ async function verifyCheck(
       ...(v.flaky ? { flaky: true, failing: [...new Set([...failingTests(v.first_tail ?? ""), ...failingTests(v.tail)])].slice(0, 12) } : {}),
     })),
   };
+}
+
+// PLA-I99-12 (ADR 0022): on an initiative's one branch a step answers for its own commits, not for the steps before it:
+// the range this finish records (from the branch's end so far to the commit its result names). null: any other ticket,
+// or a finish that names no commit, reads its whole branch against its base as before.
+async function ownRange(db: Db, t: { id: string; parentId: string | null }, input: FinishInput): Promise<{ from: string | null; to: string } | null> {
+  const to = input.result?.commit?.trim();
+  if (!to || !t.parentId) return null;
+  const one = await oneBranchOf(db, t.id);
+  return one ? pendingRange(db, t.id, one, to) : null;
 }
 
 // The muestra check, before the transaction (it reads git). A code delivery on a project Plania photographs
@@ -240,8 +301,9 @@ async function muestraCheck(
   }
   const repo = repoPathOf(p.slug, p.settings ?? null);
   const read = deps.changedFiles ?? ((r, b, h) => changedFiles(deps.git ?? defaultGit, r, b, h));
-  const files = await read(repo, base, branch).catch(() => null);
-  if (!files) return { muestra, warning: `muestra not checked: could not read ${base}...${branch} in ${repo}` };
+  const own = await ownRange(db, t, input);
+  const files = await read(repo, own?.from ?? base, own?.to ?? branch).catch(() => null);
+  if (!files) return { muestra, warning: `muestra not checked: could not read ${own?.from ?? base}...${own?.to ?? branch} in ${repo}` };
   const ui = uiFiles(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
   const cambio = cambioOf(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
   if (ui.length && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
@@ -319,11 +381,18 @@ async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, i
   const git = deps.git ?? bigGit;
   await git(["fetch", "--quiet", "origin", base, branch], repo).catch(() => null);
   let diff: string | null = null;
-  for (const [b, h] of [
-    [`origin/${base}`, `origin/${branch}`],
-    [base, branch],
-    [`origin/${base}`, branch],
-  ] as const) {
+  const own = await ownRange(db, t, input);
+  const pairs: (readonly [string, string])[] = own
+    ? [
+        [own.from ?? `origin/${base}`, own.to],
+        [own.from ?? base, own.to],
+      ]
+    : [
+        [`origin/${base}`, `origin/${branch}`],
+        [base, branch],
+        [`origin/${base}`, branch],
+      ];
+  for (const [b, h] of pairs) {
     const r = await git(["diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", `${b}...${h}`], repo).catch(() => null);
     if (r && r.code === 0) {
       diff = r.stdout;
@@ -344,6 +413,8 @@ async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, i
       base,
       branch,
       findings: findings.slice(0, 20),
+      // PLA-I103-7 (H-7): the list is cut at 20; total says how many there are, so a run fixes them all in one pass.
+      total: findings.length,
       hint: "Take the secret out of the code (read it from the environment at run time; keep env files in .gitignore). If an earlier commit holds it, rewrite that commit, force-push the branch, then call finish again. A fake value in a test fixture may end its line with a `gitleaks:allow` comment; a real value is never allowed. Never print or copy the value.",
     });
   }
@@ -458,6 +529,8 @@ async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProjec
   if (ctx.system) return;
   const t = await requireTask(db, p.id, input.key);
   if (t.kind !== "ticket" || (t.workType ?? "code") !== "code") return;
+  // PLA-I99-11 (ADR 0022): a step of an initiative on one branch meets the start branch once, at the close.
+  if (t.parentId && (await oneBranchOf(db, t.id))) return;
   const ws = t.workspace;
   const exists = deps.exists ?? existsSync;
   if (!ws?.worktree_path || (ws.machine && ws.machine !== hostname()) || !exists(ws.worktree_path)) return;
@@ -510,6 +583,16 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       ctx,
     );
     const changed = [...new Set(["results", ...(added.changed.includes("checks") ? ["checks"] : []), ...moved.changed])];
+    // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
+    // last delivery on it ended to the commit its result names.
+    const one = t.parentId ? await oneBranchOf(tx, t.id) : null;
+    const to = input.result?.commit?.trim();
+    // The same commit delivered again keeps the range it had.
+    const range = one && to ? await nextStepRange(tx, t.id, one, to) : null;
+    if (range) {
+      await emit(STEP_COMMITS_EVENT, { id: t.id, key: t.key }, range);
+      changed.push("commits");
+    }
     // PLA-I87-16: how long the local checks took, for the run report (src/api/run-report.ts).
     if (checked.verified?.length) {
       const list = checked.verified;

@@ -70,9 +70,9 @@ const ProposalSide = ({ p, pr, back }: { p: OrgProject; pr: SeatProposalView; ba
   );
 };
 
-export type EquipoLinks = { member: (agent: string) => string; equipo: string; motor: string; sumar: string; tab: (agent: string, t: FichaTab) => string; work: string; store?: string; teams?: string };
+export type EquipoLinks = { member: (agent: string) => string; equipo: string; motor: string; sumar: string; tab: (agent: string, t: FichaTab) => string; work: string; store?: string; teams?: string; checks?: string };
 
-export const EquipoNav = ({ links, at }: { links: { equipo: string; motor: string; store?: string; teams?: string }; at: "chart" | "motores" | "store" | "teams" }) => {
+export const EquipoNav = ({ links, at }: { links: { equipo: string; motor: string; store?: string; teams?: string; checks?: string }; at: "chart" | "motores" | "store" | "teams" | "checks" }) => {
   const w = words(ORGANIGRAMA_WORDS);
   // PLA-138: when the places scroll sideways (a phone), the current one is brought into view.
   const nav = useRef<HTMLElement>(null);
@@ -94,6 +94,12 @@ export const EquipoNav = ({ links, at }: { links: { equipo: string; motor: strin
       {links.teams && (
         <Link to={links.teams} aria-current={at === "teams" ? "page" : undefined} data-control="lugar-equipos">
           {w.teams}
+        </Link>
+      )}
+      {/* PLA-I104: Revisiones, after Equipos and before Motores. */}
+      {links.checks && (
+        <Link to={links.checks} aria-current={at === "checks" ? "page" : undefined} data-control="lugar-revisiones">
+          {w.checks}
         </Link>
       )}
       <Link to={links.motor} aria-current={at === "motores" ? "page" : undefined} data-control="lugar-motores">

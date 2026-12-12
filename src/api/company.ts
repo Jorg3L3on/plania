@@ -97,6 +97,7 @@ import { conexionesRoutes } from "./company-conexiones.js";
 import { oficioTrialRoutes } from "./company-oficio-trials.js";
 import { oficioLessonRoutes } from "./company-oficio-lessons.js";
 import { equipoRoutes } from "./company-equipo.js";
+import { revisionesRoutes } from "./company-revisiones.js";
 import { gastoRoutes } from "./gasto.js";
 import { teamRoutes } from "./company-teams.js";
 import { defineWords, say } from "../words.js";
@@ -238,7 +239,7 @@ const CodeBody = z.object({ version: Version, repo_path: z.string().max(500).opt
 const ReleaseBody = z
   .object({ version: Version, release: z.object({ from: z.string().max(100), into: z.string().max(100), env: z.string().max(40), mode: z.enum(["command", "merge"]).optional(), prod_migrations: z.enum(["deploy", "owner", "none"]).optional() }).strict().nullable() })
   .strict();
-const VerifyBody = z.object({ version: Version, commands: z.array(z.string().max(300)).max(8), no_build: z.string().trim().min(3).max(240).nullable().optional() }).strict();
+const VerifyBody = z.object({ version: Version, commands: z.array(z.string().max(300)).max(8), close: z.array(z.string().max(300)).max(8).optional(), no_build: z.string().trim().min(3).max(240).nullable().optional() }).strict();
 const ContextBody = z.object({ markdown: z.string().max(60_000), version: Version.optional() }).strict();
 // PLA-135: a library doc from Ajustes.
 const LibraryBody = z.object({ title: z.string().min(1).max(120), markdown: z.string().max(60_000), version: Version.optional() }).strict();
@@ -719,6 +720,8 @@ companyRoutes.route("/", oficioTrialRoutes);
 companyRoutes.route("/", oficioLessonRoutes);
 // PLA-I71-3: move, pause, retire and add seats; the owner decides a PO's proposal.
 companyRoutes.route("/", equipoRoutes);
+// PLA-I104: Equipo › Revisiones, a project's checks.
+companyRoutes.route("/", revisionesRoutes);
 // PLA-I96-3: what a step or an initiative spent (src/api/gasto.ts).
 companyRoutes.route("/", gastoRoutes);
 // PLA-I71-6: the team catalog and the whole company in a file.

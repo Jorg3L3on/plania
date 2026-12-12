@@ -105,7 +105,8 @@ describe("preguntar", () => {
 
   test("the answer run reads only: QA's deny rules, and a moved head is recorded", async () => {
     const src = readFileSync(new URL("../src/runner/runner.ts", import.meta.url), "utf8");
-    assert.match(src, /role === "qa" \|\| asks \? QA_DENY_RULES : \[\]/);
+    // PLA-334: the product owner's own rules come after; a question run still gets QA's.
+    assert.match(src, /role === "qa" \|\| asks \? QA_DENY_RULES : /);
     runner.markAskHead("run-1", "aaaa111");
     const same = await runner.askHeadCheck("run-1", "/tmp", async () => ({ code: 0, stdout: "aaaa111\n", stderr: "" }));
     assert.deepEqual(same, { before: "aaaa111", after: "aaaa111", moved: false });

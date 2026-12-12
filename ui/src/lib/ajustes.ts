@@ -18,7 +18,8 @@ export type Ajustes = {
   version: number;
   code: AjustesCodigo;
   release: { from: string; into: string; env: string; mode: "command" | "merge"; prod_migrations?: "deploy" | "owner" | "none" | null } | null;
-  verify: { name: string; command: string }[];
+  // PLA-I99-2: an older server sends no when: every entry runs on every step.
+  verify: { name: string; command: string; when?: "step" | "close" }[];
   // PLA-I74-9: the host's production build QA runs by default (src/runner/build-step.ts); an older server sends none.
   build?: { command: string | null; source: "vercel.json" | "vercel-build" | "build" | null; on: boolean; in_list: boolean; off_reason: string | null };
   preview_url: string | null;
@@ -33,7 +34,7 @@ export type Ajustes = {
 export const AJUSTES_WORDS = defineWords({
   es: {
     secciones: {
-      pruebas: { titulo: "Lo que QA comprueba", texto: "Un comando por línea. QA los corre en orden en cada entrega; si uno falla, la entrega vuelve a Taller." },
+      pruebas: { titulo: "Lo que QA comprueba", texto: "Un comando por línea, en orden. Los de «En cada paso» corren con cada entrega; los de «Al cerrar la iniciativa», una sola vez cuando se entrega el último paso. Si uno falla, el trabajo vuelve a Taller." },
       // PLA-132: the address and the release step are in Despliegue now.
       vista: { titulo: "Planes", texto: "Si un plan del PO espera tu «Sí, empiecen» antes de crear sus tickets. Dónde está el código, cómo se publica y la dirección de la app están en Despliegue." },
       // PLA-I86-10: the asking levels per kind of work (ui/src/components/corriente/cuando-pregunta.tsx).
@@ -77,7 +78,7 @@ export const AJUSTES_WORDS = defineWords({
   },
   en: {
     secciones: {
-      pruebas: { titulo: "What QA checks", texto: "One command per line. QA runs them in order on every delivery; if one fails, the delivery goes back to Taller." },
+      pruebas: { titulo: "What QA checks", texto: "One command per line, in order. «On every step» ones run with each delivery; «At the initiative's close» ones run once, when the last step is delivered. If one fails, the work goes back to Taller." },
       vista: { titulo: "Plans", texto: "Whether a plan from the PO waits for your «Yes, go ahead» before it makes its tickets. Where the code is, how it is released and the app's address are in Deploy." },
       pregunta: { titulo: "When I am asked", texto: "Per kind of work, when a delivery reaches you for you to accept it." },
       contexto: { titulo: "Team context", texto: "Three notes every run reads when it starts. They are made from a template and edited here." },
@@ -130,6 +131,13 @@ export const comandos = (text: string): string[] =>
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
+
+export type Cuando = "step" | "close";
+/** PLA-I99-2: when each command of the list runs, from what was saved; a new line runs on every step. */
+export const cuandoInicial = (verify: Ajustes["verify"]): Record<string, Cuando> =>
+  Object.fromEntries(verify.filter((v) => v.when === "close").map((v) => [v.command, "close" as const]));
+/** The commands of the list as typed that run at the initiative's close (what the save sends as close). */
+export const alCerrar = (cmds: string[], cuando: Record<string, Cuando>): string[] => cmds.filter((c) => cuando[c] === "close");
 
 /** Why the list cannot be saved as it is, or null. */
 export function comandosAviso(cmds: string[], language: Language = getLanguage()): string | null {

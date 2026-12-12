@@ -117,7 +117,9 @@ export type WorktreeOutcome ={ ok: true; path: string; branch: string; created: 
 
 // Creates (or reuses) <root>/<project>/<KEY> on its branch from origin/sandbox.
 export async function ensureWorktree(
-  input: { repo: string; root: string; project: string; key: string; branch: string; base?: string; from?: string },
+  // PLA-I99-12 (ADR 0022) at: a commit to stand on with no branch checked out (a detached copy). The QA lane of a step on
+  // its initiative's one branch reads the step's last commit this way: the branch itself stays in the builder's folder.
+  input: { repo: string; root: string; project: string; key: string; branch: string; base?: string; from?: string; at?: string },
   git: GitFn = defaultGit,
 ): Promise<WorktreeOutcome> {
   const start = input.base ?? ALLOWED_BASE;
@@ -138,7 +140,7 @@ export async function ensureWorktree(
     const current = head.stdout.trim();
     const check = checkBase(current, start, start);
     if (!check.ok) return check;
-    return { ok: true, path: target, branch: current, created: false };
+    return { ok: true, path: target, branch: input.at ? input.branch : current, created: false };
   }
 
   // The summary is a fixed reason code (start-failures.ts), whatever the branch is called.
@@ -150,14 +152,26 @@ export async function ensureWorktree(
   let from = `origin/${start}`;
   if (!exists && input.from && input.from !== start) {
     const got = await git(["fetch", "origin", input.from], input.repo);
-    if (got.code === 0) from = `origin/${input.from}`;
+    if (got.code === 0) {
+      from = `origin/${input.from}`;
+      // A clone that follows one branch only has no origin/<from> after the fetch (the initiative's branch, pushed by
+      // the early skeleton, was an invalid reference and the builder's run failed at «worktree add»): start from the
+      // commit the fetch just read.
+      if ((await git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${input.from}`], input.repo)).code !== 0) {
+        const read = await git(["rev-parse", "--verify", "--quiet", "FETCH_HEAD"], input.repo);
+        if (read.code === 0 && read.stdout.trim()) from = read.stdout.trim();
+      }
+    }
   }
   // PLA-I92-2: a folder that vanished while git still lists it (prunable) made `worktree add` fail at the same path,
   // and the QA lane ended with no word. That stale registration is pruned first.
   await pruneStaleAt(input.repo, target, git);
-  const args = exists
-    ? ["worktree", "add", target, input.branch]
-    : ["worktree", "add", "--no-track", target, "-b", input.branch, from];
+  if (input.at) await git(["fetch", "origin", input.branch], input.repo);
+  const args = input.at
+    ? ["worktree", "add", "--detach", target, input.at]
+    : exists
+      ? ["worktree", "add", target, input.branch]
+      : ["worktree", "add", "--no-track", target, "-b", input.branch, from];
   const added = await git(args, input.repo);
   if (added.code !== 0) return { ok: false, summary: "fail: worktree add" };
   const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], target);

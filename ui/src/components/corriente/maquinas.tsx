@@ -45,6 +45,7 @@ import {
 } from "@/lib/cuarto";
 import { CUARTO_WORDS } from "@/lib/maquinas-words";
 import { words } from "@/lib/i18n";
+import { TROPIEZO_WORDS, tropiezoLines, type TropiezosRead } from "@/lib/tropiezos";
 import { Btn, Logo, ReadError } from "./parts";
 import { Revision } from "./revision";
 
@@ -502,6 +503,7 @@ type DrawerProps = {
   left: SobrantesRead | undefined;
   llaves: LlavesRead | undefined;
   maq: MaquinasRead | undefined;
+  trop: TropiezosRead | undefined;
   busy: string | null;
   editKey: string | null;
   setEditKey: (k: string | null) => void;
@@ -510,7 +512,33 @@ type DrawerProps = {
   act: Act;
 };
 
-const MacBody = ({ slug, r, n, left, busy, onOpen, act }: DrawerProps) => {
+// PLA-I100-1: what runs tripped on that was the machine's, by kind, the largest first. Counted from what runs report.
+const Tropiezos = ({ read }: { read: TropiezosRead | undefined }) => {
+  const w = words(TROPIEZO_WORDS);
+  const t = tropiezoLines(read);
+  if (!read) return null;
+  return (
+    <Sec title={w.title} aside={w.aside(read.days)}>
+      <div className="cq-rows" data-tropiezos={t.total}>
+        {t.lines.length === 0 && <p className="cq-note cq-pad">{w.none}</p>}
+        {t.lines.map((l) => (
+          <div className="cq-row" key={l.kind} data-tropiezo={l.kind}>
+            <span className="cq-rt">
+              <b title={l.name}>{l.name}</b>
+              <span>{l.times}</span>
+            </span>
+            <span className="cq-rv">{l.count}</span>
+            {l.noted ? <Pill tone="">{w.noted}</Pill> : <span />}
+          </div>
+        ))}
+        {t.more > 0 && <p className="cq-note cq-pad">{w.more(t.more)}</p>}
+      </div>
+      {t.lines.length > 0 && <p className="cq-note">{w.note}</p>}
+    </Sec>
+  );
+};
+
+const MacBody = ({ slug, r, n, left, trop, busy, onOpen, act }: DrawerProps) => {
   const w = W();
   const m = n?.mac;
   const dFree = size(m?.disk_free ?? null);
@@ -583,6 +611,7 @@ const MacBody = ({ slug, r, n, left, busy, onOpen, act }: DrawerProps) => {
         </div>
       </Sec>
       <p className="cq-note">{w.macNote}</p>
+      <Tropiezos read={trop} />
     </>
   );
 };
@@ -1074,6 +1103,8 @@ export const Maquinas = ({ p, onPedir, focus, onFocus }: { p: OrgProject; onPedi
   const entrar = useQuery<EntrarRead>({ queryKey: ["maq-entrar", s], queryFn: () => api.entrar(s), retry: 0 });
   const llaves = useQuery<LlavesRead>({ queryKey: ["maq-llaves", s], queryFn: () => api.llaves(s), staleTime: 30_000, retry: 0 });
   const maq = useQuery<MaquinasRead>({ queryKey: ["maquinas", s], queryFn: () => api.maquinas(s), staleTime: 15_000, retry: 0 });
+  // PLA-I100-1: what runs tripped on that was the machine's (the chip, and the Mac's drawer).
+  const trop = useQuery<TropiezosRead>({ queryKey: ["maq-tropiezos", s], queryFn: () => api.tropiezos(s), staleTime: 60_000, retry: 0 });
   const r = copias.data;
   const f = useMemo(() => focusOf(focus, r?.copias ?? []), [focus, r]);
   const open = (x: Focus | null) => onFocus(x ? focusKey(x) : null);
@@ -1156,6 +1187,12 @@ export const Maquinas = ({ p, onPedir, focus, onFocus }: { p: OrgProject; onPedi
                 + {c.title}
               </button>
             ))}
+            {(trop.data?.total ?? 0) > 0 && (
+              <button type="button" className="cq-chip warn" onClick={() => open({ who: "shared", part: "mac" })} data-control="chip-tropiezos">
+                <Dot tone="warn" />
+                {words(TROPIEZO_WORDS).chip(trop.data!.total)}
+              </button>
+            )}
             {sum.leftovers > 0 && (
               <button type="button" className="cq-chip warn" onClick={() => document.getElementById("cq-sobrantes")?.scrollIntoView({ block: "center", behavior: "smooth" })} data-control="chip-sobrantes">
                 <Dot tone="warn" />
@@ -1256,7 +1293,7 @@ export const Maquinas = ({ p, onPedir, focus, onFocus }: { p: OrgProject; onPedi
 
       <Leftovers slug={s} read={sobrantes.data} busy={busy} act={act} />
 
-      {f && <Drawer slug={s} f={f} r={r} n={n} left={sobrantes.data} llaves={llaves.data} maq={maq.data} busy={busy} editKey={editKey} setEditKey={setEditKey} onOpen={open} onPedir={onPedir} act={act} />}
+      {f && <Drawer slug={s} f={f} r={r} n={n} left={sobrantes.data} llaves={llaves.data} maq={maq.data} trop={trop.data} busy={busy} editKey={editKey} setEditKey={setEditKey} onOpen={open} onPedir={onPedir} act={act} />}
     </div>
   );
 };

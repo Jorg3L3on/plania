@@ -15,6 +15,7 @@ import { agentRuns, heartbeatRuns, runLocks, runnerReservations, type ProjectRun
 import { recentStall, type Q, type WriteStall } from "../mcp/tx.js";
 import { defineWords, say } from "../words.js";
 import { velocidadOf } from "./velocidad.js";
+import { heavySlots } from "./heavy.js";
 import { revokeRunToken } from "../auth/run-tokens.js";
 
 export const ADMIT_LOCK = 7_600_017;
@@ -40,14 +41,17 @@ export const agentCapOf = (agent: { maxParallel: number | null; projectId: strin
 // PLA-I73-5 lanes: unless the owner set the project's cap by hand, a project runs settings.velocidad.carriles work runs
 // at once, and its Taller seat (no own value, no project «por agente») that many steps. Reading only settings.runner
 // reported 1 and 1 while admission let more through.
+// PLA-I99-8: never more lanes than the machine has heavy slots: on an 8 GB machine (one slot) two steps built side by
+// side, each waiting for the other's build, and runs hit their time limit. A cap set by hand in Motores still wins.
 type CapSettings = Pick<ProjectSettings, "runner" | "velocidad"> | null | undefined;
-export const effectiveLimits = (s: CapSettings): Limits => {
+export const lanesOf = (s: CapSettings, slots: number = heavySlots()): number => Math.max(1, Math.min(velocidadOf(s).carriles, slots));
+export const effectiveLimits = (s: CapSettings, slots: number = heavySlots()): Limits => {
   const lim = projectLimits(s?.runner);
-  return { ...lim, maxConcurrent: s?.runner?.max_concurrent ?? Math.max(lim.maxConcurrent, velocidadOf(s).carriles) };
+  return { ...lim, maxConcurrent: s?.runner?.max_concurrent ?? Math.max(lim.maxConcurrent, lanesOf(s, slots)) };
 };
-export const seatCapIn = (agent: { maxParallel: number | null; projectId: string | null; role: string }, s: CapSettings): number => {
+export const seatCapIn = (agent: { maxParallel: number | null; projectId: string | null; role: string }, s: CapSettings, slots: number = heavySlots()): number => {
   const own = agentCapOf(agent, projectLimits(s?.runner));
-  return agent.role === "taller" && agent.maxParallel == null && s?.runner?.max_per_agent == null ? Math.max(own, velocidadOf(s).carriles) : own;
+  return agent.role === "taller" && agent.maxParallel == null && s?.runner?.max_per_agent == null ? Math.max(own, lanesOf(s, slots)) : own;
 };
 
 // ---- plan weights (spec 6.7): est_pct_per_run is an Opus run at «Medio»; other motors scale from it.
@@ -197,8 +201,9 @@ export function capHold(
   settings: CapSettings,
   c: Pick<Counters, "byProjectLane" | "byAgent">,
   sketchSlots: number,
+  slots: number = heavySlots(),
 ): { code: "project_cap" | "agent_cap"; detail: Record<string, unknown> } | null {
-  const lim = effectiveLimits(settings);
+  const lim = effectiveLimits(settings, slots);
   if (run.lane !== "work" || agent.projectId) {
     const used = c.byProjectLane.get(`${run.projectId}:${run.lane}`) ?? 0;
     const cap = run.lane === "consulta" ? lim.consultaSlots : run.lane === "sketch" ? sketchSlots : lim.maxConcurrent;
@@ -206,7 +211,7 @@ export function capHold(
   }
   if (run.lane === "work") {
     const used = c.byAgent.get(agent.id) ?? 0;
-    const cap = seatCapIn({ maxParallel: agent.maxParallel, projectId: agent.projectId, role: run.role }, settings);
+    const cap = seatCapIn({ maxParallel: agent.maxParallel, projectId: agent.projectId, role: run.role }, settings, slots);
     if (used >= cap) return { code: "agent_cap", detail: { running: used, cap } };
   }
   return null;

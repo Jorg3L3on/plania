@@ -59,14 +59,15 @@ class FakeChild extends EventEmitter {
     this.pid = pid;
   }
   // error: the run ends with an error result (a failed run). skill: the stream shows that skill being used.
-  exit(code: number, opts: { error?: boolean; skill?: string } = {}): void {
+  // refusal (PLA-I103-8): the model declined; the result line says stop reason refusal with that category (null: none).
+  exit(code: number, opts: { error?: boolean; skill?: string; refusal?: string | null } = {}): void {
     if (opts.skill) {
       this.stdout.write(
         `${JSON.stringify({ type: "assistant", parent_tool_use_id: null, message: { id: `m-${this.pid}`, usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 900, cache_creation_input_tokens: 90 }, content: [{ type: "tool_use", name: "Skill", input: { skill: `plania:${opts.skill}` } }] } })}\n`,
       );
     }
     this.stdout.write(
-      `${JSON.stringify({ type: "result", subtype: opts.error ? "error_max_turns" : "success", is_error: !!opts.error, num_turns: 1, session_id: `sess-${this.pid}`, result: "OK", modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } })}\n`,
+      `${JSON.stringify({ type: "result", subtype: opts.error ? "error_max_turns" : "success", is_error: !!opts.error, num_turns: 1, session_id: `sess-${this.pid}`, result: "OK", modelUsage: { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }, ...(opts.refusal !== undefined ? { stop_reason: "refusal", stop_details: { type: "refusal", category: opts.refusal, explanation: "declined" } } : { stop_reason: "end_turn" }) })}\n`,
     );
     this.stdout.end();
     setImmediate(() => this.emit("exit", code, null));
@@ -387,6 +388,85 @@ test("PLA-I96-4: a session whose last call is older than 55 minutes starts fresh
   cold.spawned[0]!.child.exit(0);
   await runner.waitForAllRuns();
   assert.equal((await lastRun("taller")).resumed, false);
+});
+
+test("PLA-I103-5: a session is not resumed on another model than its last run's: fresh session with a handoff, whatever PLANIA_RETRY_FRESH says", async () => {
+  await ready("KIT-M");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-M");
+  assert.equal(argAfter(f.spawned[0]!.args, "--model"), null, "no motor set: no --model");
+  f.spawned[0]!.child.exit(0);
+  await runner.waitForAllRuns();
+  // The same model (none named, as before): resumed.
+  await wake("taller", f.deps, "KIT-M");
+  assert.equal(argAfter(f.spawned[1]!.args, "--resume"), `sess-${f.spawned[0]!.child.pid}`);
+  f.spawned[1]!.child.exit(0);
+  await runner.waitForAllRuns();
+  try {
+    // The seat's motor changes between runs (Motores). PLANIA_RETRY_FRESH=0 ("always resume") does not override it.
+    await raw.query(`update agents set motor_model = 'sonnet' where slug = 'taller'`);
+    const keep = fakes({ PLANIA_RETRY_FRESH: "0" });
+    await wake("taller", keep.deps, "KIT-M");
+    const changed = keep.spawned[0]!;
+    assert.equal(argAfter(changed.args, "--model"), "sonnet");
+    assert.equal(argAfter(changed.args, "--resume"), null, "a new session on the new model");
+    assert.match(changed.prompt, /This is a fresh session on work that was already started \(the model changed since the earlier session\)/);
+    assert.ok(changed.rolePrompt, "a fresh session gets the role prompt again");
+    changed.child.exit(0);
+    await runner.waitForAllRuns();
+    assert.equal((await lastRun("taller")).resumed, false);
+    // The next run on the same new model resumes that new session.
+    const same = fakes();
+    await wake("taller", same.deps, "KIT-M");
+    assert.equal(argAfter(same.spawned[0]!.args, "--resume"), `sess-${changed.child.pid}`);
+    same.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+    // An injected history: the session's last run is recorded on another model than the seat's now.
+    await raw.query(`update agent_runs set requested_model = 'claude-opus-5-5' where id = (select id from agent_runs order by queued_at desc limit 1)`);
+    const injected = fakes();
+    await wake("taller", injected.deps, "KIT-M");
+    assert.equal(argAfter(injected.spawned[0]!.args, "--resume"), null);
+    assert.match(injected.spawned[0]!.prompt, /\(the model changed since the earlier session\)/);
+    injected.spawned[0]!.child.exit(0);
+    await runner.waitForAllRuns();
+  } finally {
+    await raw.query(`update agents set motor_model = null where slug = 'taller'`);
+  }
+});
+
+test("PLA-I103-8: a run the model refused is recorded apart from a failure: stop reason refusal, with its category", async () => {
+  // The stream reader: the result line's stop reason and category; an older CLI's line has none and the run's own
+  // last message stands in; an ordinary end is no refusal.
+  const resultLine = (extra: Record<string, unknown>) => JSON.stringify({ type: "result", subtype: "success", is_error: false, num_turns: 3, session_id: "sess-r", result: "", modelUsage: {}, ...extra });
+  const byResult = parseStream(resultLine({ stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber", explanation: "x" } })).result!;
+  assert.deepEqual([byResult.stopReason, byResult.refusal], ["refusal", { category: "cyber" }]);
+  const lastMessage = JSON.stringify({ type: "assistant", parent_tool_use_id: null, message: { id: "m1", stop_reason: "refusal", stop_details: { type: "refusal", category: "bio" }, usage: {}, content: [] } });
+  assert.deepEqual(parseStream(`${lastMessage}\n${resultLine({})}`).result!.refusal, { category: "bio" });
+  assert.deepEqual(parseStream(resultLine({ stop_reason: "refusal" })).result!.refusal, { category: null }, "a refusal that names no category");
+  const fine = parseStream(resultLine({ stop_reason: "end_turn" })).result!;
+  assert.deepEqual([fine.stopReason, fine.refusal], ["end_turn", null]);
+  // A sub-agent's refused message is not the run's.
+  const sub = JSON.stringify({ type: "assistant", parent_tool_use_id: "toolu_1", message: { id: "m2", stop_reason: "refusal", usage: {}, content: [] } });
+  assert.equal(parseStream(`${sub}\n${resultLine({})}`).result!.refusal, null);
+
+  // The runner: fail, but marked refused (agent_runs.stop_reason) with the category in its summary.
+  await ready("KIT-REF");
+  const f = fakes();
+  await wake("taller", f.deps, "KIT-REF");
+  f.spawned[0]!.child.exit(0, { refusal: "cyber" });
+  await runner.waitForAllRuns();
+  const row = (await raw.query(`select status, stop_reason, summary from agent_runs where task_key = 'KIT-REF' order by queued_at desc limit 1`)).rows[0];
+  assert.equal(row.status, "fail");
+  assert.equal(row.stop_reason, "refusal");
+  assert.match(row.summary, /^fail: model refusal \(category cyber, 1 turns, session sess-\d+\)/);
+  // An ordinary failed run keeps no such mark.
+  await ready("KIT-REF2");
+  await wake("taller", f.deps, "KIT-REF2");
+  f.spawned[1]!.child.exit(1, { error: true });
+  await runner.waitForAllRuns();
+  const plain = (await raw.query(`select status, stop_reason, summary from agent_runs where task_key = 'KIT-REF2' order by queued_at desc limit 1`)).rows[0];
+  assert.deepEqual([plain.status, plain.stop_reason], ["fail", null]);
+  assert.match(plain.summary, /^fail: error_max_turns/);
 });
 
 test("AUDIT-9: the project's context docs ride with the role prompt, in a fixed order and cut at 200 lines", async () => {

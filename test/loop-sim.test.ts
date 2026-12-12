@@ -72,3 +72,30 @@ test("PLA-I99-7: without the count of no-progress turns the same fault wakes a s
   if (HISTORIES >= 100) assert.ok(third > 0, "no seat was ever woken a third time");
   // With the count, never (the histories above): a third run in a row that ends holding its step is a violation.
 });
+
+test("PLA-I99-10: two steps of one initiative on one branch never write at once; the check has teeth when admission locks each step's own folder", () => {
+  let clash = 0;
+  for (const seed of seeds) {
+    // With the initiative's folder and branch as the lock keys (production's placeOf), the histories above hold one_writer.
+    const r = runHistory(seed, { stepLocks: true });
+    clash += r.violations.filter((v) => v.rule === "one_writer").length;
+    assert.deepEqual(r.violations.filter((v) => v.rule !== "one_writer"), [], `seed ${seed}`);
+  }
+  if (HISTORIES >= 100) assert.ok(clash > 0, "two steps of one initiative never ran at once even with per-step locks");
+});
+
+test("PLA-I99-12: an initiative on one branch lands once, each step as it was accepted; landing it on deliveries alone breaks the level rule (the check has teeth)", () => {
+  // The histories above hold «level» with the landing rule of production (src/api/landing.ts): every step accepted, by
+  // the owner or by Plania at the project's level then. Here the one pull request lands as soon as every step is
+  // delivered, whoever accepted what.
+  let above = 0;
+  let landed = 0;
+  for (const seed of seeds) {
+    const r = runHistory(seed, { landUnaccepted: true });
+    above += r.violations.filter((v) => v.rule === "level").length;
+    assert.deepEqual(r.violations.filter((v) => v.rule !== "level"), [], `seed ${seed}`);
+    landed += runHistory(seed).counts.landings;
+  }
+  assert.ok(landed > 0, "nothing ever landed under the real rule");
+  if (HISTORIES >= 100) assert.ok(above > 0, "no step ever landed above its project's level without its accept");
+});

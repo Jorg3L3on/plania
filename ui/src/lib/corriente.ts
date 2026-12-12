@@ -114,6 +114,8 @@ export type Ver =
   | { kind: "equipos" }
   | { kind: "adoptar"; team: string }
   | { kind: "compania" }
+  // PLA-I104: Equipo › Revisiones, with one check open (null: none).
+  | { kind: "revisiones"; check: string | null }
   | { kind: "maq"; what: string }
   | { kind: "tabla"; name: string }
   // PLA-I68-2: the Camino section open (conn, codigo, commits, ci, propuestas, hist, env:<id>).
@@ -123,7 +125,7 @@ export type Ver =
  *  project's list (no ver, tab todo). */
 export type At = { view: View; slug: string | null; tab: Tab; ver: Ver | null; paso?: string };
 
-const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "maq", "tabla", "camino"] as const;
+const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino"] as const;
 
 export function verOf(raw: string | null): Ver | null {
   if (!raw) return null;
@@ -136,6 +138,7 @@ export function verOf(raw: string | null): Ver | null {
   if (kind === "sumar" || kind === "traer" || kind === "equipos" || kind === "compania") return { kind };
   if (kind === "adoptar") return ref ? { kind, team: ref } : null;
   if (kind === "tienda") return { kind, skill: ref || null };
+  if (kind === "revisiones") return { kind, check: ref || null };
   if (!ref) return null;
   if (kind === "pedido" || kind === "lienzo") return { kind: "idea", key: ref };
   if (kind === "pr") return Number.isFinite(Number(ref)) && Number(ref) > 0 ? { kind, n: Number(ref) } : null;
@@ -161,6 +164,8 @@ export function verParam(v: Ver): string {
       return `adoptar:${v.team}`;
     case "tienda":
       return v.skill ? `tienda:${v.skill}` : "tienda";
+    case "revisiones":
+      return v.check ? `revisiones:${v.check}` : "revisiones";
     case "pr":
       return `pr:${v.n}`;
     case "doc":
@@ -194,6 +199,7 @@ export function tabOfVer(v: Ver): Tab {
     case "equipos":
     case "adoptar":
     case "compania":
+    case "revisiones":
       return "equipo";
     case "maq":
     case "tabla":
@@ -364,7 +370,7 @@ export function clockLine(now: number, timeZone?: string): string {
 export const BUILT: { views: View[]; tabs: Tab[]; vers: Ver["kind"][] } = {
   views: [...VIEWS],
   tabs: [...TABS],
-  vers: ["entrega", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino"],
+  vers: ["entrega", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino"],
 };
 export function isBuilt(at: Partial<At>): boolean {
   if (!at.slug) return BUILT.views.includes(at.view ?? "corriente");

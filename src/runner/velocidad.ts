@@ -5,7 +5,9 @@ import type { ProjectSettings, VelocidadSettings } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 
 export type Velocidad = Required<VelocidadSettings>;
-export const VELOCIDAD_DEFAULT: Velocidad = { apilar: true, revision: "por_modulo", carriles: 2, esqueleto_temprano: true, verificar: true };
+// PLA-I99-12 (ADR 0022): una_rama is on by default now that an initiative's one pull request lands by itself after its
+// close (src/api/landing.ts). It only decides initiatives none of whose steps has started (src/runner/one-branch.ts).
+export const VELOCIDAD_DEFAULT: Velocidad = { apilar: true, revision: "por_modulo", carriles: 2, esqueleto_temprano: true, verificar: true, una_rama: true };
 export const MAX_CARRILES = 4;
 
 export function velocidadOf(s: Pick<ProjectSettings, "velocidad"> | null | undefined): Velocidad {
@@ -16,6 +18,7 @@ export function velocidadOf(s: Pick<ProjectSettings, "velocidad"> | null | undef
     carriles: Math.max(1, Math.min(MAX_CARRILES, Math.round(v.carriles ?? VELOCIDAD_DEFAULT.carriles))),
     esqueleto_temprano: v.esqueleto_temprano ?? VELOCIDAD_DEFAULT.esqueleto_temprano,
     verificar: v.verificar ?? VELOCIDAD_DEFAULT.verificar,
+    una_rama: v.una_rama ?? VELOCIDAD_DEFAULT.una_rama,
   };
 }
 
@@ -25,12 +28,12 @@ export function checkVelocidad(v: unknown): void {
   if (v === undefined) return;
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new ToolError("INVALID_FILTER", { field: "settings.velocidad", hint: "an object" });
   for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-    if (k === "apilar" || k === "esqueleto_temprano" || k === "verificar") {
+    if (k === "apilar" || k === "esqueleto_temprano" || k === "verificar" || k === "una_rama") {
       if (typeof x !== "boolean") throw bad(k, [true, false]);
     } else if (k === "revision") {
       if (x !== "por_paso" && x !== "por_modulo") throw bad(k, ["por_paso", "por_modulo"]);
     } else if (k === "carriles") {
       if (typeof x !== "number" || !Number.isInteger(x) || x < 1 || x > MAX_CARRILES) throw bad(k, `1 to ${MAX_CARRILES}`);
-    } else throw bad(k, ["apilar", "revision", "carriles", "esqueleto_temprano", "verificar"]);
+    } else throw bad(k, ["apilar", "revision", "carriles", "esqueleto_temprano", "verificar", "una_rama"]);
   }
 }

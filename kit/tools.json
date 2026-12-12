@@ -1,5 +1,5 @@
 {
-  "_why": "PLA-I97-8: the Plania tools a role's run is offered. 391 runs (8 Nov to 11 Dec) called 26 of the 65 tools; every other tool took room in each run's context. base is every role's (reads, the ticket's life, the thread, evidence, footprint); a role adds what its runs called and its prompt names. The server still serves and checks every tool. The consulta, trial and sketch lanes and the four functions keep their own lists. Reads that overlap: a run opens with start (its ticket, initiative, decisions, requests), so get_context, the same opening read for a session in a worktree, is not offered to runs; get_resume stays as the project's overview. deliberate is the planner's (product owner) alone: the server refuses it to any other run (DELIBERATE_FORBIDDEN). A tool a role's default skills call is on its list (kits.json), except the ops tools a run token cannot call (lease_resource, release_resource, consume). The runner drops from the list any tool the run's settings deny (the QA lane, delivery questions).",
+  "_why": "PLA-I97-8: the Plania tools a role's run is offered. 391 runs (8 Nov to 11 Dec) called 26 of the 65 tools; every other tool took room in each run's context. base is every role's (reads, the ticket's life, the thread, evidence, footprint); a role adds what its runs called and its prompt names. The server still serves and checks every tool. The trial and sketch lanes and the four functions keep their own lists. consulta is a Preguntar run's whole list, whoever's seat answers it (PLA-I103-3): the reads its prompt names and answer_consulta, nothing that writes the plan. Reads that overlap: a run opens with start (its ticket, initiative, decisions, requests), so get_context, the same opening read for a session in a worktree, is not offered to runs; get_resume stays as the project's overview. deliberate is the planner's (product owner) alone: the server refuses it to any other run (DELIBERATE_FORBIDDEN). A tool a role's default skills call is on its list (kits.json), except the ops tools a run token cannot call (lease_resource, release_resource, consume). The runner drops from the list any tool the run's settings deny (the QA lane, delivery questions).",
   "base": [
     "get_task",
     "get_doc",
@@ -26,12 +26,23 @@
     "post_finding",
     "request_connection"
   ],
+  "consulta": [
+    "get_task",
+    "get_doc",
+    "get_memory",
+    "get_project",
+    "get_resume",
+    "list_tasks",
+    "list_events",
+    "answer_consulta"
+  ],
   "roles": {
     "product-owner": [
       "create_task",
       "deliver_stage",
       "propose",
       "propose_seat",
+      "propose_check",
       "wake_agent",
       "list_agents",
       "list_goals",
@@ -49,6 +60,7 @@
       "open_pr",
       "waive_check",
       "reserve_sequence",
+      "catch_not_useful",
       "create_task",
       "add_decision",
       "get_running",

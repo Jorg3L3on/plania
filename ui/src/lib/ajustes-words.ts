@@ -8,6 +8,14 @@ export const AJUSTES_VIEW_WORDS = defineWords({
     save: "Guardar",
     qaCommands: "Comandos de QA, uno por línea",
     noCommands: "Sin comandos, QA no corre pruebas en cada entrega.",
+    // PLA-I99-2: when each command runs.
+    cuando: {
+      titulo: "Cuándo corre cada uno",
+      texto: "Lo lento puede correr una sola vez, cuando se entrega el último paso de una iniciativa. Un cambio suelto corre todos.",
+      etiqueta: (command: string) => `Cuándo corre ${command}`,
+      step: "En cada paso",
+      close: "Al cerrar la iniciativa",
+    },
     // PLA-I74-9: the production build QA runs by default.
     build: {
       on: "Construcción de producción",
@@ -38,6 +46,13 @@ export const AJUSTES_VIEW_WORDS = defineWords({
     save: "Save",
     qaCommands: "QA commands, one per line",
     noCommands: "With no commands, QA runs no tests on each delivery.",
+    cuando: {
+      titulo: "When each one runs",
+      texto: "Slow ones can run once, when an initiative's last step is delivered. A standalone change runs them all.",
+      etiqueta: (command: string) => `When ${command} runs`,
+      step: "On every step",
+      close: "At the initiative's close",
+    },
     build: {
       on: "Production build",
       onLine: "QA also runs the same command the host runs on release, before merging.",

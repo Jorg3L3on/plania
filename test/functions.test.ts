@@ -432,7 +432,9 @@ const flag = (args: string[], name: string): string[] | null => (args.includes(n
 test("I86-1 check 2: each function's run is offered exactly its allow-list; every other Plania tool is named disallowed", async () => {
   await writes.createTask(db, { project: "obra", key: "OBR-40", title: "Sin comportamientos", scope: "s", checks: ["c"], status: "Ready" } as never, webCtx);
   for (const [fn, key] of [["worker", "OBR-40"], ["planner", "OBR-40"], ["verifier", "OBR-40"], ["tender", undefined]] as const) {
-    await raw.query(`update tasks set status = 'Ready', work_type = 'code', owner = null, lease_until = null where project_id = $1 and key = 'OBR-40'`, [pid]);
+    // PLA-334: a planner runs as the product owner, whose run on a scoped code step ends handing it to Taller (and waking
+    // Taller). Its step here is research, so the run under test is the newest one.
+    await raw.query(`update tasks set status = 'Ready', work_type = $2, owner = null, owner_agent = null, lease_until = null where project_id = $1 and key = 'OBR-40'`, [pid, fn === "planner" ? "research" : "code"]);
     await endRuns();
     runner.resetRunnerForTests();
     const { deps, spawned } = runnerDeps();
@@ -518,7 +520,7 @@ test("I86-1 check 4: switched back to the ten roles, the role seats take the wor
   await endRuns();
   // A run of the ten roles starts with the role's prompt doc. PLA-I97-8: it is offered its role's list from kit/tools.json
   // (it had every tool before), every other tool named disallowed.
-  await raw.query(`update tasks set status = 'Ready', owner = null, lease_until = null where project_id = $1 and key = 'OBR-40'`, [pid]);
+  await raw.query(`update tasks set status = 'Ready', owner = null, owner_agent = null, work_type = 'code', lease_until = null where project_id = $1 and key = 'OBR-40'`, [pid]);
   runner.resetRunnerForTests();
   const { deps, spawned } = runnerDeps();
   const res = await wakeAgent(db, { agent: "taller-obra", taskKey: "OBR-40", now: new Date(), trigger: "owner" }, { runner: deps as never });

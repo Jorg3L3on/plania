@@ -148,9 +148,9 @@ after(async () => {
 
 // The full tool surface. Update with the contract.
 const TOOLS = [
-  "add_decision", "add_result", "answer", "answer_consulta", "answer_delegated", "ask", "assign", "attach_doc", "attach_frames", "audit", "batch", "check_in", "claim", "comment", "consume", "create_company_project", "create_task", "deliberate", "deliver_marks", "deliver_stage", "explain_steps", "finish",
+  "add_decision", "add_result", "answer", "answer_consulta", "answer_delegated", "ask", "assign", "attach_doc", "attach_frames", "audit", "batch", "catch_not_useful", "check_in", "claim", "comment", "consume", "create_company_project", "create_task", "deliberate", "deliver_marks", "deliver_stage", "explain_steps", "finish",
   "get_context", "get_digest", "get_doc", "get_inbox", "get_memory", "get_next", "get_project", "get_resume", "get_running", "get_task", "handoff", "lease_resource",
-  "list_agents", "list_events", "list_goals", "list_heartbeat_runs", "list_projects", "list_routine_runs", "list_tasks", "open_pr", "post_finding", "propose", "propose_seat", "record_routine_run", "register_footprint", "release_footprint", "release_resource", "report_tokens", "request_connection", "reserve_sequence", "retire_decision", "set_agent", "set_check", "set_env",
+  "list_agents", "list_events", "list_goals", "list_heartbeat_runs", "list_projects", "list_routine_runs", "list_tasks", "open_pr", "post_finding", "propose", "propose_check", "propose_seat", "record_routine_run", "register_footprint", "release_footprint", "release_resource", "report_tokens", "request_connection", "reserve_sequence", "retire_decision", "set_agent", "set_check", "set_env",
   "set_goal", "set_metric", "set_project", "set_task", "start", "thread_post", "thread_read", "usage_summary", "waive_check", "wake_agent",
 ];
 
@@ -1146,7 +1146,7 @@ describe("v2 C2: list_events", () => {
 describe("v2 C4: protocol and project text", () => {
   test("PLA-I95-1: initialize serves the short form under Claude Code's 4,096-character cut; get_memory serves the whole text", async () => {
     const short = client.getInstructions() ?? "";
-    assert.match(short, /^Plania protocol 2\.35 \(short\)\./);
+    assert.match(short, /^Plania protocol 2\.36 \(short\)\./);
     assert.ok(short.length < 4096, `${short.length} characters`);
     // The longest owner name the screen takes still fits, and so does the read-only line.
     const { instructions } = await import("../src/mcp/protocol.js");
@@ -1156,7 +1156,7 @@ describe("v2 C4: protocol and project text", () => {
     assert.match(short, /Never merge a PR/);
     const mem = await call("get_memory", { project: "zigzag", protocol: true, view: "summary" });
     const text: string = mem.protocol;
-    assert.match(text, /^Plania protocol 2\.35\./);
+    assert.match(text, /^Plania protocol 2\.36\./);
     assert.match(text, /14\. Leave the initiative current/);
     assert.match(text, /409 means the state moved/);
     assert.equal((await call("get_memory", { project: "zigzag", view: "summary" })).protocol, undefined);
@@ -1167,9 +1167,9 @@ describe("v2 C4: protocol and project text", () => {
     assert.match(text, /set_task Done once it is Merged or Released/);
     assert.match(text, /Won't do and reopening a closed task need a reason/);
     assert.match(text, /Unknown or missing data is caution, never ready/);
-    assert.equal(client.getServerVersion()?.version, "2.35.0");
+    assert.equal(client.getServerVersion()?.version, "2.36.0");
     const p = await call("get_project", { project: "zigzag" });
-    assert.equal(p.protocol_version, "2.35");
+    assert.equal(p.protocol_version, "2.36");
   });
 
   test("set_project edits body and rules with the version; rules_version follows the rules", async () => {

@@ -28,6 +28,7 @@ import { SYSTEM_ACTOR, writeTx, type Ctx, type Emit, type Q } from "../mcp/tx.js
 import { setTask } from "../mcp/writes.js";
 import { queueWake } from "./events.js";
 import { sessionsOf } from "./run-session.js";
+import { REFUSAL_STOP } from "./stream.js";
 import { canStart, type RunnerDeps } from "./runner.js";
 import { OWNER_LINE_PREFIX } from "../owner.js";
 import { defineWords, say } from "../words.js";
@@ -45,7 +46,13 @@ export const failureWords = (summary: string): string =>
     .replace(/\(\s*\)/g, "")
     .trim() || say(FAILED_WORDS).noDetail;
 
-type Held = { task_id: string; key: string; project_id: string; run_id: string; agent_id: string; summary: string } & Record<string, unknown>;
+type Held = { task_id: string; key: string; project_id: string; run_id: string; agent_id: string; summary: string; stop_reason?: string | null } & Record<string, unknown>;
+
+// PLA-I103-8: "fail: model refusal (category cyber, 3 turns, session 491bc14d)" → "cyber"; null when it names none.
+export const refusalCategory = (summary: string): string | null => {
+  const c = /\(category ([a-z][a-z0-9_-]*)/i.exec(summary)?.[1] ?? null;
+  return c && c !== "none" ? c : null;
+};
 
 // How many of this agent's finished runs on the ticket failed in a row, newest first.
 export async function failStreak(db: Q, agentId: string, projectId: string, key: string): Promise<number> {
@@ -92,9 +99,9 @@ async function retry(db: Db, p: Project, agent: Agent, row: Held): Promise<boole
   });
 }
 
-async function hold(db: Db, p: Project, agent: Agent, row: Held): Promise<boolean> {
+async function hold(db: Db, p: Project, agent: Agent, row: Held, refused = false): Promise<boolean> {
   // PLA-I85-1: freed and Blocked are two writes; the loop must not queue the agent on the Ready ticket in between.
-  const freed = await writeTx(db, p, { ...ctx(), noNudge: true }, (tx, emit) => free(tx, emit, row, "run failed twice"));
+  const freed = await writeTx(db, p, { ...ctx(), noNudge: true }, (tx, emit) => free(tx, emit, row, refused ? "model refusal" : "run failed twice"));
   if (!freed) return false;
   try {
     await setTask(
@@ -104,7 +111,7 @@ async function hold(db: Db, p: Project, agent: Agent, row: Held): Promise<boolea
         key: row.key,
         status: ST.blocked,
         version: freed.version,
-        note: `${OWNER_LINE_PREFIX} ${say(FAILED_WORDS).twice(agent.name, failureWords(row.summary))}`,
+        note: `${OWNER_LINE_PREFIX} ${refused ? say(FAILED_WORDS).refused(agent.name, refusalCategory(row.summary)) : say(FAILED_WORDS).twice(agent.name, failureWords(row.summary))}`,
       } as never,
       ctx(),
     );
@@ -122,7 +129,7 @@ async function hold(db: Db, p: Project, agent: Agent, row: Held): Promise<boolea
 // limit and stayed In progress under the dead run's lease for two hours. Both spellings are matched now.
 export async function sweepFailedRuns(db: Db): Promise<{ retried: number; held: number }> {
   const found = await db.execute<Held>(sql`
-    select t.id as task_id, t.key, t.project_id, r.id as run_id, r.agent_id, r.summary
+    select t.id as task_id, t.key, t.project_id, r.id as run_id, r.agent_id, r.summary, r.stop_reason
     from tasks t
     join agent_runs r on r.project_id = t.project_id and r.task_key = t.key and t.owner->>'session_id' in ('run-' || left(replace(r.id::text, '-', ''), 16), 'run-' || left(r.id::text, 8))
     where t.kind = 'ticket' and t.status = ${ST.inProgress} and r.status = 'fail'
@@ -135,6 +142,12 @@ export async function sweepFailedRuns(db: Db): Promise<{ retried: number; held: 
     const streak = await failStreak(db, row.agent_id, row.project_id, row.key);
     // A newer run of this agent on the ticket did not fail: the old lease is left to run out.
     if (streak === 0) continue;
+    // PLA-I103-8 (H-8): the model declined this step. The same run again would be declined again: no blind retry,
+    // the step goes to the owner at once, with the category.
+    if (row.stop_reason === REFUSAL_STOP) {
+      out.held += Number(await hold(db, p, agent, row, true));
+      continue;
+    }
     if (streak % 2 === 1) out.retried += Number(await retry(db, p, agent, row));
     else out.held += Number(await hold(db, p, agent, row));
   }
@@ -165,6 +178,8 @@ export const FAILED_WORDS = defineWords({
     // PLA-I95-4: a retry is a fresh session unless PLANIA_RETRY_FRESH=0 (freshReason in runner.ts).
     retry: (agent: string, why: string, fresh = true) => `La corrida de ${agent} terminó con error (${why}). Plania liberó el ticket y lo reintenta una vez, ${fresh ? "en una sesión nueva que lee el ticket y el trabajo ya hecho" : "en la misma sesión"}.`,
     twice: (agent: string, why: string) => `${agent} falló dos veces seguidas en este paso (${why}). Revisa qué lo detiene; cuando marques esto como hecho, lo retoma.`,
+    // PLA-I103-8: the model declined the step; it is not retried by itself.
+    refused: (agent: string, category: string | null) => `El modelo de ${agent} se negó a seguir con este paso${category ? ` (categoría: ${category})` : ""}. Plania no lo reintenta solo, porque se negaría otra vez. Revisa cómo está escrito el paso o cambia el modelo del puesto; cuando marques esto como hecho, lo retoma.`,
     stopped: { budget: ["se acabó el presupuesto semanal", "se retoma enseguida: ya no hay límite semanal"], switch: ["el proyecto o la compañía se pusieron en pausa", "se retoma al reanudar"] } as Record<string, [string, string]>,
     resumable: "queda listo para retomarse",
     stoppedNote: (agent: string, why: string, then: string) => `La corrida de ${agent} se detuvo: ${why}. Plania liberó el ticket; ${then}.`,
@@ -173,6 +188,7 @@ export const FAILED_WORDS = defineWords({
     noDetail: "no detail",
     retry: (agent: string, why: string, fresh = true) => `${agent}'s run ended with an error (${why}). Plania freed the ticket and retries it once, ${fresh ? "in a fresh session that reads the ticket and the work already done" : "in the same session"}.`,
     twice: (agent: string, why: string) => `${agent} failed twice in a row on this step (${why}). Check what stops it; when you mark this done, it picks it up again.`,
+    refused: (agent: string, category: string | null) => `${agent}'s model declined to go on with this step${category ? ` (category: ${category})` : ""}. Plania does not retry it by itself, because it would decline again. Check how the step is written or change the seat's model; when you mark this done, it picks it up again.`,
     stopped: { budget: ["the weekly budget ran out", "it picks up again right away: there is no weekly limit any more"], switch: ["the project or the company was paused", "it picks up again on resume"] } as Record<string, [string, string]>,
     resumable: "it is ready to pick up again",
     stoppedNote: (agent: string, why: string, then: string) => `${agent}'s run stopped: ${why}. Plania freed the ticket; ${then}.`,

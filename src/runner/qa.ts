@@ -76,16 +76,19 @@ import { oneLine, queueRetro } from "./retro.js";
 import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
-import { verifyListOf } from "./build-step.js";
+import { verifyListOf, verifyScopeOf } from "./build-step.js";
 import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, sameFailures, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
+import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
+import { stepRangeOf } from "./one-branch.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
 import { laneBusy, probadorGate } from "../captures/probador.js";
 import { ST } from "../state/status.js";
+import { classifyTask } from "../asking/facts.js";
 
 // PLA-I2-10: what QA writes for the owner and for Taller (holds, lane errors, the notes sent back, the results' lines),
 // in the install's language; the Spanish is unchanged.
@@ -238,6 +241,8 @@ export type QaDeps = {
   readLog?: (path: string) => string | null;
   // PLA-I87-23: the app's env values (its own env files on this machine), as the builder's finish verify reads them.
   appEnv?: () => Map<string, string>;
+  // PLA-I99-8: the machine's heavy-work queue, which the lane's checks wait in (the machine's by default).
+  heavyQueue?: HeavyQueue;
   runner?: RunnerDeps;
   // Where the PNGs are served, for result attachments (results take absolute links only).
   publicUrl?: string;
@@ -279,8 +284,11 @@ async function prHead(db: Db, t: Task): Promise<{ url: string | null; head: stri
     .where(t.prUrl ? eq(pullRequests.url, t.prUrl) : eq(pullRequests.taskId, t.id))
     .orderBy(desc(pullRequests.updatedAt))
     .limit(1);
+  // PLA-I99-12 (ADR 0022): a step of an initiative on one branch is read at its own last commit: the pull request's head
+  // is the newest step's, not this one's.
+  const range = t.parentId ? await stepRangeOf(db, t.id) : null;
   // PLA-I99-5: landed: the PR merged or closed (the owner accepted it; the poller has not moved the ticket yet).
-  return { url: pr?.url ?? t.prUrl ?? null, head: pr?.head ?? null, branch: pr?.branch ?? null, landed: !!pr && pr.state !== "open" };
+  return { url: pr?.url ?? t.prUrl ?? null, head: range?.to ?? pr?.head ?? null, branch: pr?.branch ?? null, landed: !!pr && pr.state !== "open" };
 }
 
 export async function latestLane(db: Db, taskId: string): Promise<QaLane | null> {
@@ -355,7 +363,7 @@ export function parseCounts(out: string): { pass: number | null; fail: number | 
 // PLA-I76-4: QA notes reach the ticket, the screen and every agent that reads it: scrubbed before they are kept.
 // PLA-I87-23: values passed into the step's env are scrubbed too. PLA-I87-24: the first real error lines are kept when
 // the last lines are only a wrapper script's stack.
-const tailOf = (out: string, lines = 15, known: string[] = []) =>
+export const tailOf = (out: string, lines = 15, known: string[] = []) =>
   cut(
     keepErrorLines(
       scrubText(out.replace(ANSI, ""), [...known, ...knownSecrets(process.env)])
@@ -610,7 +618,9 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
       continue;
     }
     if (lane.status === "reviewing") {
-      if (!qa) {
+      // PLA-I99-4: a step of an initiative gets no agent review of its own: its initiative's close has the one QA walk.
+      // A step the always-asks rules flag (a migration that loses data, sign-in, money) is still reviewed alone.
+      if (!qa || !(await reviewsAlone(db, p, t))) {
         // PLA-I73-2: checks only, no seat to review: the checks passed, that is the verdict.
         await finalize(db, lane, p, t, null, deps, true);
         out.concluded += 1;
@@ -623,6 +633,14 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
     }
   }
   return out;
+}
+
+/** PLA-I99-4: whether this delivery gets an agent review of its own: a standalone ticket, or a step of one of the
+ *  always-asks kinds (payments, deleting data, sign-in, releases; src/asking/kinds.ts), which is reviewed alone as
+ *  before. Every other step of an initiative is walked once, with the whole, at its close (src/runner/close.ts). */
+export async function reviewsAlone(db: Db, p: Project, t: Task): Promise<boolean> {
+  if (!t.parentId) return true;
+  return (await classifyTask(db, p, t, { readSql: true })).fixed.length > 0;
 }
 
 // PLA-I87-20: whether the builder delivered the ticket again (In progress → In review) after a lane was opened. In a
@@ -643,7 +661,7 @@ export async function redeliveredSince(db: Db, taskId: string, since: Date): Pro
 // 34 lanes that passed were checks only, and 16 of them only repeated what finish had recorded on the same commit, after
 // making a working copy, installing and waiting their turn. False: finish does not cover this commit; the lane runs.
 async function reuseWithoutLane(db: Db, p: Project, t: Task, head: string, env: NodeJS.ProcessEnv): Promise<boolean> {
-  const reuse = await finishVerifyAt(db, t.id, head, verifyListOf(p, repoPathOf(p.slug, p.settings, env)));
+  const reuse = await finishVerifyAt(db, t.id, head, verifyListOf(p, repoPathOf(p.slug, p.settings, env), undefined, verifyScopeOf(t)));
   if (!reuse) return false;
   const [seen] = await db
     .select({ id: events.id })
@@ -780,7 +798,12 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const repo = repoPathOf(p.slug, p.settings, env);
   const branch = lane.branch ?? t.branch ?? branchFor(t.key, await workPatternOf(db, p.id));
   const start = startBranchOf(p.settings);
-  const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: t.key, branch, base: start }, git);
+  // PLA-I99-12 (ADR 0022): a step on its initiative's one branch is checked at its own last commit, in a copy of its own
+  // with no branch checked out (the branch lives in the builder's folder, where the next step may be working), and its
+  // change is its own range, from..to.
+  const range = t.parentId ? await stepRangeOf(db, t.id) : null;
+  const at = range ? (lane.commit ?? range.to) : undefined;
+  const made = await ensureWorktree({ repo, root: deps.worktreeRoot ?? worktreeRoot(env), project: p.slug, key: t.key, branch, base: start, ...(at ? { at } : {}) }, git);
   // PLA-I99-5: no working copy, or one that does not reach the PR's commit: the machine's failure, tried again later.
   if (!made.ok) return machineFail(db, p, lane, say(QA_WORDS).noWorktree(made.summary.replace(/^fail:\s*/, "")), "worktree");
   const cwd = made.path;
@@ -789,7 +812,12 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     return r.code === 0 ? r.stdout.trim() : null;
   };
   let head = await rev();
-  if (lane.commit && !sameCommit(head, lane.commit)) {
+  if (at && !sameCommit(head, at)) {
+    // The step was delivered again: its copy moves to the new last commit (nothing is checked out by name).
+    await git(["fetch", "origin", branch], cwd);
+    await git(["checkout", "--detach", at], cwd);
+    head = await rev();
+  } else if (lane.commit && !sameCommit(head, lane.commit)) {
     // The PR moved past this checkout: catch up, fast-forward only (never rewrites anything).
     await git(["fetch", "origin", made.branch], cwd);
     await git(["merge", "--ff-only", "FETCH_HEAD"], cwd);
@@ -797,7 +825,7 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   }
   if (!head) return machineFail(db, p, lane, say(QA_WORDS).noCommit, "commit");
   if (lane.commit && !sameCommit(head, lane.commit)) return machineFail(db, p, lane, say(QA_WORDS).behindPr(short(lane.commit)), "commit");
-  const stat = await git(["diff", "--shortstat", `origin/${start}...HEAD`], cwd);
+  const stat = await git(["diff", "--shortstat", `${range?.from ?? `origin/${start}`}...HEAD`], cwd);
   const diffLines = stat.code === 0 ? [...stat.stdout.matchAll(/(\d+) (?:insertion|deletion)/g)].reduce((a, m) => a + Number(m[1]), 0) : null;
 
   const verify: QaVerifyItem[] = [];
@@ -815,8 +843,9 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   // server), and a failed step gets the same one more try when the machine was overloaded or the commit's CI is green.
   // In a real run QA failed a delivery on one unrelated test that timed out under load, with CI green on that commit.
   const ciGreen = await ciGreenAtHead(db, t, head).catch(() => false);
-  // PLA-I74-9: the owner's list plus the host's production build, read from this checkout.
-  const list = verifyListOf(p, cwd);
+  // PLA-I74-9: the owner's list plus the host's production build, read from this checkout. PLA-I99-2: a step of an
+  // initiative runs its step entries; the close runs the rest.
+  const list = verifyListOf(p, cwd, undefined, verifyScopeOf(t));
   // PLA-I92-12: finish already ran this whole list on this commit and it passed: the checks are not run a third time.
   const reuse = await finishVerifyAt(db, t.id, head, list);
   if (reuse) {
@@ -871,7 +900,7 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     return null;
   };
   // PLA-I92-12: a reused list takes no turn in the heavy lane (only installs may run).
-  const ended = reuse ? await body() : await inHeavyLane(body);
+  const ended = reuse ? await body() : await inHeavyLane(body, deps.heavyQueue);
   // PLA-I99-5: the folder vanished under the checks: no working copy, the machine's failure like the two above.
   if (ended && cwdGone(cwd)) return machineFail(db, p, lane, ended, "verify");
   if (ended) return endLane(db, lane, "error", ended, "verify");
@@ -1177,7 +1206,12 @@ async function returnToTaller(db: Db, lane: QaLane, p: Project, t0: Task): Promi
         sql`${threadMessages.threadId} in (select ${threads.id} from ${threads} where ${threads.projectId} = ${p.id})`,
       ),
     );
-  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "qa.returned", actor: qaActor("qa"), payload: { lane_id: lane.id, attempt: lane.attempt } });
+  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "qa.returned",
+    actor: qaActor("qa"),
+    // PLA-I104-2: QA's findings ride on the event, so the send-back is read as a correction of the seat that did the
+    // step (src/runner/lessons.ts captureFeedback, kind qa).
+    payload: { lane_id: lane.id, attempt: lane.attempt, ...(lane.notes?.trim() ? { notes: cut(lane.notes.trim(), 1200) } : {}) },
+  });
   // Moving to Ready wakes Taller on a code ticket (the event hook). Any other owner is woken here, like Pedir cambios.
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);
@@ -1308,11 +1342,13 @@ export async function qaBriefFor(db: Db, runId: string, cwd: string, deps: Pick<
         `- Stop the app before you end (the process you started; nothing left listening on ${port}) and report "walked": true. If it did not start or you could not walk it, report "walked": false and say why in the code notes: that alone is not a fail.`,
       ]
     : [];
+  // PLA-I99-12 (ADR 0022): a step on its initiative's one branch is reviewed on its own range of commits.
+  const range = t.parentId ? await stepRangeOf(db, t.id) : null;
   const lines = [
     `You are the QA reviewer for project ${p.slug} (${p.title}), woken by the Plania runner on the delivery of ${t.key}: ${t.title}.`,
     `Delivery: commit ${short(lane.commit)} on branch ${lane.branch ?? "?"}${lane.prUrl ? `, PR ${lane.prUrl}` : ""}. Workspace: ${cwd} (read-only for you).`,
     "You have not seen how it was built, on purpose. Do not read the project thread, the ticket's notes or its log before your review: judge the change on its own.",
-    `Read the ticket's scope and Done when with get_task (project ${p.slug}, key ${t.key}, fields ["title", "scope", "checks"]). Then read the change: git diff origin/${startBranchOf(p.settings)}...HEAD and the files it touches.`,
+    `Read the ticket's scope and Done when with get_task (project ${p.slug}, key ${t.key}, fields ["title", "scope", "checks"]). Then read the change: ${range ? `git diff ${range.from ?? `origin/${startBranchOf(p.settings)}`}...${range.to} and the files it touches. This step is a run of commits on its initiative's one branch: that range is the whole delivery, and commits after ${short(range.to)} in the folder belong to other steps, not to this review.` : `git diff origin/${startBranchOf(p.settings)}...HEAD and the files it touches.`}`,
     `Already run by Plania on this commit: ${verify}${lane.verify.length ? ` (tests ${tests.pass} of ${tests.total})` : ""}. Captures: ${lane.capture ? `${lane.capture.ok} taken${lane.capture.error ? `, ${lane.capture.error}` : ""}` : "none configured"}.`,
     items.length
       ? `Check list del PO (mark every item pass or fail; run the tests or read the code to check it):\n${items.map((c) => `${c.n}. ${c.text}`).join("\n")}`

@@ -145,7 +145,12 @@ test("I57-1 #1: Preguntar keeps a consulta, creates no task, and queues the PO m
 test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy of origin/sandbox, gets the question prompt and keeps no session", async () => {
   const out = await ask({ text: "¿Dónde se guarda el teléfono?", mode: "pregunta" });
   const f = fakes();
-  const d = await runner.drainQueue(db, new Date(), f.deps as never);
+  // PLA-I103-3: the question's tool list is the kit's (tests run with no kit unless they name one).
+  const noKit = process.env.PLANIA_KIT_DIR;
+  process.env.PLANIA_KIT_DIR = path.resolve(import.meta.dirname, "..", "kit");
+  const d = await runner.drainQueue(db, new Date(), f.deps as never).finally(() => {
+    process.env.PLANIA_KIT_DIR = noKit;
+  });
   assert.equal(d.started, 1, JSON.stringify((await raw.query(`select status, summary from agent_runs`)).rows));
   const child = f.spawned[0]!;
   const copy = path.join(scratch, "worktrees", "micasa", "_consulta");
@@ -159,6 +164,11 @@ test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy 
   assert.match(prompt, new RegExp(`answer_consulta \\{project: "micasa", id: "${out.consulta}"`));
   assert.ok(!prompt.includes("Plania first: open the ticket"), "not the ticket prompt");
   assert.ok(!child.args.includes("--resume"));
+  // PLA-I103-3: offered the reads and answer_consulta only; every other Plania tool is named disallowed.
+  const allowed = child.args[child.args.indexOf("--allowedTools") + 1]!.split(",");
+  assert.ok(allowed.includes("mcp__plania__answer_consulta") && allowed.includes("mcp__plania__get_task"), allowed.join(","));
+  for (const t of ["create_task", "set_task", "start", "thread_post", "finish"]) assert.ok(!allowed.includes(`mcp__plania__${t}`), t);
+  assert.ok(child.args[child.args.indexOf("--disallowedTools") + 1]!.split(",").includes("mcp__plania__set_task"));
   // PLA-I95-4: a question's run is told its own cap (at most 40 turns) and the minutes.
   assert.match(prompt, /\n\nYour limits: at most 40 turns and 45 minutes; this run started at \d{4}-\d\d-\d\d \d\d:\d\d UTC\./);
   assert.equal(child.args[child.args.indexOf("--max-turns") + 1], "40");
@@ -168,6 +178,8 @@ test("I57-1 #2 (PLA-66): the question's run is read-only, works in a fresh copy 
   // PLA-I76-1: its own token, revoked when it ends.
   assert.match(child.env.PLANIA_RUNNER_TOKEN ?? "", /^pla_/);
   const runToken = child.env.PLANIA_RUNNER_TOKEN!;
+  // PLA-I103-4: it reads and answers; the server refuses it any other write.
+  assert.deepEqual([...(await (await import("../src/auth/tokens.js")).findToken(db, runToken))!.scopes].sort(), ["answer", "read"]);
   child.finish([{ type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: path.join(copy, "src/app/page.tsx") } }, { type: "tool_use", name: "Grep", input: { pattern: "telefono" } }] } }]);
   await runner.waitForAllRuns();
   const { findToken } = await import("../src/auth/tokens.js");

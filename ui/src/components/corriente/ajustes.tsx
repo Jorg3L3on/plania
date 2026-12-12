@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
-import { ajustesError, ajustesWords, borrarBoton, comandos, comandosAviso, type Ajustes as AjustesRead } from "@/lib/ajustes";
+import { ajustesError, ajustesWords, alCerrar, borrarBoton, comandos, comandosAviso, cuandoInicial, type Ajustes as AjustesRead, type Cuando } from "@/lib/ajustes";
 import { Btn, ReadError, Switch } from "./parts";
 import { words } from "@/lib/i18n";
 import { AJUSTES_VIEW_WORDS } from "@/lib/ajustes-words";
@@ -55,9 +55,11 @@ export const Falla = ({ error }: { error: unknown }) =>
     </p>
   ) : null;
 
-const Pruebas = ({ a }: { a: AjustesRead }) => {
+export const Pruebas = ({ a }: { a: AjustesRead }) => {
   const [text, setText] = useState(a.verify.map((v) => v.command).join("\n"));
-  const save = useGuardar(a.slug, (commands: string[]) => api.ajustesPruebas(a.slug, { version: a.version, commands }));
+  // PLA-I99-2: when each command runs, chosen per line; the save sends the ones for the close.
+  const [cuando, setCuando] = useState<Record<string, Cuando>>(() => cuandoInicial(a.verify));
+  const save = useGuardar(a.slug, (commands: string[]) => api.ajustesPruebas(a.slug, { version: a.version, commands, close: alCerrar(commands, cuando) }));
   const cmds = comandos(text);
   const aviso = comandosAviso(cmds);
   const w = words(AJUSTES_VIEW_WORDS);
@@ -77,6 +79,21 @@ const Pruebas = ({ a }: { a: AjustesRead }) => {
         </label>
         {aviso && <p className="cor-state amber">{aviso}</p>}
         {!aviso && cmds.length === 0 && !a.build?.on && <p className="cor-cap">{w.noCommands}</p>}
+        {!aviso && cmds.length > 0 && (
+          <fieldset className="cor-ajustes-cuando" data-campo="cuando">
+            <legend className="cor-cap">{w.cuando.titulo}</legend>
+            <p className="cor-cap">{w.cuando.texto}</p>
+            {cmds.map((c) => (
+              <div className="cor-ajustes-cuando-fila" key={c}>
+                <code className="cor-mono">{c}</code>
+                <select className="cor-select" value={cuando[c] ?? "step"} aria-label={w.cuando.etiqueta(c)} onChange={(e) => setCuando({ ...cuando, [c]: e.target.value as Cuando })} data-cuando={c}>
+                  <option value="step">{w.cuando.step}</option>
+                  <option value="close">{w.cuando.close}</option>
+                </select>
+              </div>
+            ))}
+          </fieldset>
+        )}
         <Falla error={save.error} />
         <div className="cor-acts">
           <Btn kind="secondary" type="submit" disabled={!!aviso || save.isPending} data-control="guardar-pruebas">
