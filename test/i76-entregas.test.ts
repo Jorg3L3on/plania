@@ -62,6 +62,7 @@ before(async () => {
     ["jl/known", "src/config.ts", `const k = "${KNOWN}";\n`],
     ["jl/url", "src/db.ts", 'export const db = "postgres://app:Hunter2Real@db.internal:5432/app";\n'], // gitleaks:allow (fake fixture)
     ["jl/env", ".env.local", "X=1\n"],
+    ["jl/many", "src/many.ts", Array.from({ length: 25 }, (_, i) => `export const k${i} = "${KNOWN}";\n`).join("")],
   ] as const) {
     git("checkout", "-qb", branch);
     commitFile(file, body);
@@ -121,10 +122,18 @@ describe("I76-2: finish refuses a delivery with a secret", () => {
       const r = await call("finish", { ...P, key, result: pass(), pr_url: PR, branch });
       assert.equal(r.__error, "SECRET_IN_DIFF", branch);
       assert.ok(r.findings.some((f: Json) => f.file === file && f.rule === rule), JSON.stringify(r.findings));
+      // PLA-I103-7: total counts every finding, even past the 20 listed.
+      assert.equal(typeof r.total, "number");
+      assert.ok(r.total >= r.findings.length && r.total >= 1, JSON.stringify(r));
       const text = JSON.stringify(r);
       assert.ok(!text.includes(GH) && !text.includes(KNOWN) && !text.includes("Hunter2Real"), "no value in the error");
       assert.equal((await call("get_task", { ...P, key })).status, "In progress", "nothing was written");
     }
+    // PLA-I103-7: past 20 findings the list is cut, and total still counts them all.
+    const many = await call("finish", { ...P, key: await ticket("entrega con muchas", "jl/many"), result: pass(), pr_url: PR, branch: "jl/many" });
+    assert.equal(many.__error, "SECRET_IN_DIFF");
+    assert.equal(many.findings.length, 20);
+    assert.equal(many.total, 25);
     const key = await ticket("entrega limpia", "jl/clean");
     const ok = await call("finish", { ...P, key, result: pass(), pr_url: PR, branch: "jl/clean" });
     assert.ok(!ok.__error, JSON.stringify(ok));

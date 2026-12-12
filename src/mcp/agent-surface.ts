@@ -345,6 +345,8 @@ async function secretCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, i
       base,
       branch,
       findings: findings.slice(0, 20),
+      // PLA-I103-7 (H-7): the list is cut at 20; total says how many there are, so a run fixes them all in one pass.
+      total: findings.length,
       hint: "Take the secret out of the code (read it from the environment at run time; keep env files in .gitignore). If an earlier commit holds it, rewrite that commit, force-push the branch, then call finish again. A fake value in a test fixture may end its line with a `gitleaks:allow` comment; a real value is never allowed. Never print or copy the value.",
     });
   }
