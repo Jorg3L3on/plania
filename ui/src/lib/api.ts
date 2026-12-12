@@ -992,6 +992,8 @@ export type Decision = {
   // PLA-328: why pictures are missing; a note, never a hold on Aceptar.
   photos_note?: string | null;
   photos_pending?: boolean;
+  // PLA-I99-11: a step of an initiative built on one branch: that initiative's title (Aceptar merges nothing).
+  lands_with?: string | null;
   // PLA-I39-1: who asked (null: nobody on a team, e.g. a release).
   asker?: DecisionAsker | null;
   // A step that asks for lines in a file: Plania can commit them to the PR (aplicar).
@@ -1080,6 +1082,8 @@ export type ThreadMessage = {
   actions: ThreadAction[];
   action_state: ThreadActionState | null;
   question_id: string | null;
+  // PLA-I99-11: a step of an initiative built on one branch: that initiative's title (its Aceptar merges nothing).
+  lands_with?: string;
 };
 export type Thread = { id: string; kind: "company" | "project"; project: string | null; messages: ThreadMessage[] };
 export type ThreadPostResult = { message: ThreadMessage; created: { kind: string; key: string } | null; wake: string };

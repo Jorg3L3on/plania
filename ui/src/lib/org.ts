@@ -55,6 +55,9 @@ export const ORG_WORDS = defineWords({
     done: { aceptar: "Aprobado · cerrado", cambios: "Cambios pedidos", responder: "Respondido", fusionar: "Aprobado · en la copia de prueba" } as Record<ThreadAction, string>,
     // PLA-I99-11: a step of an initiative built on one branch, accepted: it lands with the initiative's PR.
     landsWith: (title: string) => `Aprobado · llega con «${title}»`,
+    // PLA-I99-11: the line under Aprobar on a step of an initiative built on one branch.
+    approveOnly: "Aprobar",
+    landsWithEffect: (title: string) => `Queda aprobado; llega a la copia de prueba con «${title}», cuando se integre la iniciativa completa.`,
     today: "Hoy",
     yesterday: "Ayer",
   },
@@ -95,6 +98,8 @@ export const ORG_WORDS = defineWords({
     thisDelivery: "this delivery",
     done: { aceptar: "Approved · closed", cambios: "Changes asked", responder: "Replied", fusionar: "Approved · in the test copy" },
     landsWith: (title: string) => `Approved · lands with “${title}”`,
+    approveOnly: "Approve",
+    landsWithEffect: (title: string) => `It stays approved; it reaches the test copy with “${title}”, once the whole initiative lands.`,
     today: "Today",
     yesterday: "Yesterday",
   },
@@ -198,15 +203,26 @@ export const THREAD_PAGE = 30;
 // main); aceptar is one without (the ticket goes to Done). The server offers exactly one of the two.
 /** The Spanish labels, kept for their readers; the screen reads actionLabel(). */
 export const ACTION_LABEL: Record<ThreadAction, string> = ORG_WORDS.es.action;
-export const actionLabel = (a: ThreadAction, language: Language = getLanguage()): string => words(ORG_WORDS, language).action[a] ?? a;
+export const actionLabel = (a: ThreadAction, language: Language = getLanguage(), m?: Pick<ThreadMessage, "lands_with">): string =>
+  a === "aceptar" && m?.lands_with ? words(ORG_WORDS, language).approveOnly : (words(ORG_WORDS, language).action[a] ?? a);
 // What each approve button does, in one line under the buttons.
 /** The Spanish lines, kept for their readers; the screen reads actionEffect(). */
 export const ACTION_EFFECT: Partial<Record<ThreadAction, string>> = ORG_WORDS.es.effect;
 export const actionEffect = (a: ThreadAction, language: Language = getLanguage()): string | undefined => words(ORG_WORDS, language).effect[a];
+/** The one line under a message's approve button. PLA-I99-11: a step that lands with its initiative says so. */
+export function messageEffect(m: Pick<ThreadMessage, "actions" | "lands_with">, language: Language = getLanguage()): string | undefined {
+  if (m.lands_with && m.actions.includes("aceptar")) return words(ORG_WORDS, language).landsWithEffect(m.lands_with);
+  return m.actions.map((a) => actionEffect(a, language)).find(Boolean);
+}
 // title / aria-label: what the button approves («Aprobar y pasar a prueba: Compartir la lista»).
 export function actionTitle(a: ThreadAction, m: ThreadMessage, language: Language = getLanguage()): string {
   const w = words(ORG_WORDS, language);
   if (a !== "aceptar" && a !== "fusionar") return w.action[a];
+  // PLA-I99-11: a step that lands with its initiative is approved, not closed.
+  if (a === "aceptar" && m.lands_with) {
+    const ticket = m.links.find((l) => l.kind === "ticket");
+    return `${w.approveOnly}: ${ticket?.title?.trim() || w.thisDelivery}`;
+  }
   const ticket = m.links.find((l) => l.kind === "ticket" || l.kind === "idea");
   const what = ticket?.title?.trim() || (a === "fusionar" ? w.thisDeliveryPr : w.thisDelivery);
   return `${w.action[a]}: ${what}`;

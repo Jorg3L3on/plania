@@ -181,6 +181,9 @@ export type MessageView = {
   actions: MessageAction[];
   action_state: ThreadMessage["actionState"];
   question_id: string | null;
+  // PLA-I99-11: on a delivery of a step of an initiative built on one branch, that initiative's title: its Aceptar
+  // merges nothing, so the line under the button says the step lands with it.
+  lands_with?: string;
 };
 
 export type ThreadView = { id: string; kind: "company" | "project"; project: string | null; messages: MessageView[] };
@@ -216,16 +219,35 @@ export async function actionsFor(db: Q, msg: ThreadMessage, projectId: string | 
 }
 
 export async function messageView(db: Q, msg: ThreadMessage, projectId: string | null): Promise<MessageView> {
+  const actions = await actionsFor(db, msg, projectId);
+  const landsWith = actions.includes("aceptar") ? await landsWithOf(db, msg, projectId) : null;
   return {
     id: msg.id,
     at: msg.at.toISOString(),
     author: { agent: msg.authorAgent, role: msg.authorRole },
     body: msg.body,
     links: msg.links,
-    actions: await actionsFor(db, msg, projectId),
+    actions,
     action_state: msg.actionState ?? null,
     question_id: msg.questionId ?? null,
+    ...(landsWith ? { lands_with: landsWith } : {}),
   };
+}
+
+// PLA-I99-11: the initiative a delivered step lands with, when it is built on one branch; else null.
+async function landsWithOf(db: Q, msg: ThreadMessage, projectId: string | null): Promise<string | null> {
+  const link = msg.links.find((l) => l.kind === "ticket");
+  if (!link) return null;
+  const [t] = await db
+    .select({ id: tasks.id, parentId: tasks.parentId })
+    .from(tasks)
+    .where(projectId ? and(eq(tasks.projectId, projectId), eq(tasks.key, link.ref)) : eq(tasks.key, link.ref))
+    .limit(1);
+  if (!t?.parentId) return null;
+  const one = await oneBranchOf(db, t.id);
+  if (!one) return null;
+  const [ini] = await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, one.initiativeId)).limit(1);
+  return ini?.title ?? one.key;
 }
 
 const PAGE = 200;
