@@ -263,6 +263,27 @@ describe("look", () => {
     assert.equal(ev.rows[0].payload.session_id, ctx.actor.session_id);
   });
 
+  test("sign_in sets a fresh password on the copy and answers it with the copy's address, once per copy", async () => {
+    const p = await findProject(db, "zigzag");
+    const session = { login_path: "/login", user: "normal@auditoria.test", user_field: "email", password_field: "password", password_command: "set-password {user}" };
+    await setProject(db, { project: "zigzag", version: p.version, settings: { capture: { ...SETTINGS, session } } }, ctx);
+    const calls: { command: string; stdin?: string; env?: NodeJS.ProcessEnv }[] = [];
+    const exec = async (command: string, opts: { stdin?: string; env?: NodeJS.ProcessEnv }) => (calls.push({ command, stdin: opts.stdin, env: opts.env }), { code: 0, stdout: "", stderr: "" });
+    const d = { ...deps(), exec: exec as never, password: () => "pw-de-prueba" };
+    const r = await look(db, { project: "zigzag", key, sign_in: true }, ctx, d);
+    assert.equal(r.started, true);
+    assert.match(r.base_url!, /^http:\/\/localhost:4123$/);
+    assert.deepEqual(r.sign_in, { user: "normal@auditoria.test", password: "pw-de-prueba", login_path: "/login", user_field: "email", password_field: "password" });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]!.command, "set-password normal@auditoria.test");
+    assert.equal(calls[0]!.stdin, "pw-de-prueba\npw-de-prueba\n");
+    assert.match(calls[0]!.env!.DATABASE_URL!, /_mira_/);
+    const again = await look(db, { project: "zigzag", key, sign_in: true }, ctx, d);
+    assert.equal(again.started, false);
+    assert.equal(calls.length, 1, "the password is set once per copy");
+    await endLooks(db, [ctx.actor.session_id]);
+  });
+
   test("a project with no capture settings is refused with the reason", async () => {
     const p = await findProject(db, "zigzag");
     await setProject(db, { project: "zigzag", version: p.version, settings: { capture: null } }, ctx);
