@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 type Json = Record<string, any>;
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const riel = await load("lib/ficha-riel.ts");
+const paradas = await load("lib/ficha-paradas.ts");
 const frame = await load("components/corriente/ficha-riel.tsx");
 const fichaMod = await load("components/corriente/ficha.tsx");
 const h = React.createElement;
@@ -43,6 +44,29 @@ const initiative = (steps: Json[], over: Json = {}): Json => ({
   ...over,
 });
 const fmt = (iso: string) => new Date(iso).toISOString().slice(11, 16);
+
+test("PLA-341: an accepted step of an initiative on one branch reads accepted and counts; the step being built is the one in work", () => {
+  // Accepted: its stage stays en_revision until the initiative lands.
+  assert.equal(riel.stepIcon({ etapa: "en_revision", status: "In review", accepted: true }), "ok");
+  assert.equal(riel.stepMeta({ etapa: "en_revision", status: "In review", accepted: true, pr: { number: 347 } }), "Aceptado");
+  assert.equal(riel.stepIcon({ etapa: "en_revision", status: "In review", accepted: false }), "live");
+  // Sent back after the accept, it waits on the owner again: his turn wins.
+  assert.equal(riel.stepIcon({ etapa: "te_toca", status: "In review", accepted: true }), "you");
+  assert.equal(paradas.chipOf({ etapa: "en_revision", status: "In review", accepted: true }).text, "Aceptado");
+  assert.equal(paradas.chipOf({ etapa: "en_revision", status: "In review" }).text, "En revisión");
+
+  const step = (key: string, etapa: string, status: string, accepted = false) => ({ key, title: key, status, phase: null, etapa, pr: null, accepted });
+  const d = initiative([step("A-1", "en_revision", "In review", true), step("A-2", "en_revision", "In review"), step("A-3", "construyendo", "In progress"), step("A-4", "lista", "Backlog")]);
+  const r = riel.rielOf(d, fmt);
+  assert.deepEqual(r.steps.map((s: Json) => s.icon), ["ok", "live", "live", "todo"]);
+  assert.equal(r.done, 1, "the accepted step counts in the rail and the ring");
+  assert.equal(r.steps[0].meta, "Aceptado");
+  assert.equal(riel.stepInWork(r.steps)?.key, "A-3", "the step being built, not the one waiting on its review");
+  assert.equal(paradas.obraView(d).title, "Taller construye el paso 3");
+  // Nothing is being built: the first step in review is the one in work.
+  const waiting = riel.rielOf(initiative([step("A-1", "en_revision", "In review", true), step("A-2", "en_revision", "In review")]), fmt);
+  assert.equal(riel.stepInWork(waiting.steps)?.key, "A-2");
+});
 
 test("I94-1: a step's icon follows its stage, and its status when an older server sends none", () => {
   assert.equal(riel.stepIcon({ etapa: "te_toca", status: "In review" }), "you");
