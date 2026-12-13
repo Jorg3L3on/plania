@@ -7,13 +7,15 @@
 //   oneSessionFor      is this step one of a small initiative's (settings.velocidad una_sesion, una_sesion_pasos)?
 //   continueSession    which session this step's run goes on with, or why it starts a fresh one.
 //   keepSession        at a run's end: the initiative's session is the one this run just used.
+//   sessionOnReturn    a step that comes back (its checks failed in the verification lane, PLA-I108-8) after the
+//                      session went on: which session its run resumes.
 //   continuesLine      what the resumed run is told.
 //
 // Nothing here assumes the steps go one after another. The session belongs to the initiative, and whichever step
 // starts next takes it; a step that starts while another run is still on it (steps built at the same time) gets a
 // session of its own, and so does a step that follows a session that failed, went cold, changed model or grew near its
 // context limit.
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, agentSessions, tasks, type ProjectSettings } from "../db/schema.js";
 import type { Q } from "../mcp/tx.js";
@@ -100,6 +102,51 @@ export async function continueSession(
   if (fresh) return { ...NONE, fresh };
   const [after] = last.taskKey ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, run.projectId), eq(tasks.key, last.taskKey))).limit(1) : [];
   return { resume: session.claudeSessionId, after: after ?? null, fresh: null };
+}
+
+/**
+ * PLA-I108 (join): a step that already has a session of its own comes back to its builder, most often because its
+ * checks failed in the verification lane after finish (the lane sends it back "resuming its session"). On a small
+ * initiative that session is the initiative's shared one, and by then a later step may have gone on in it. own is the
+ * session the step's own row names (the one the runner would resume).
+ *   - a run of another step is on the session right now: this run starts a fresh one (two runs never share a live
+ *     session), and fresh says why;
+ *   - the initiative's session is still the one this step used: it is resumed, later steps' turns and all;
+ *   - the initiative's session has another id by now (a later step's run left a new one): that one is resumed when it
+ *     is healthy (its last run ended well, under the context limit, still warm, on the same model), so the builder comes
+ *     back knowing what it built since; otherwise the step's own.
+ */
+export async function sessionOnReturn(
+  db: Db,
+  run: { id: string; agentId: string; projectId: string; taskKey: string | null },
+  one: OneSession,
+  input: { own: string; place: string; model: string | null; env: NodeJS.ProcessEnv; now: Date },
+): Promise<{ resume: string | null; fresh: string | null }> {
+  const [shared] = await db
+    .select()
+    .from(agentSessions)
+    .where(and(eq(agentSessions.agentId, run.agentId), eq(agentSessions.projectId, run.projectId), eq(agentSessions.workKey, one.workKey)))
+    .limit(1);
+  const here = shared && shared.cwd === input.place ? shared.claudeSessionId : null;
+  const ids = [...new Set([input.own, ...(here ? [here] : [])])];
+  const runs = await db
+    .select({ id: agentRuns.id, status: agentRuns.status, session: agentRuns.claudeSessionId, context: agentRuns.contextTokens, endedAt: agentRuns.endedAt, model: agentRuns.requestedModel })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.agentId, run.agentId), eq(agentRuns.projectId, run.projectId), inArray(agentRuns.claudeSessionId, ids)))
+    .orderBy(desc(sql`coalesce(${agentRuns.endedAt}, ${agentRuns.queuedAt})`))
+    .limit(16);
+  if (runs.some((r) => r.id !== run.id && (r.status === "starting" || r.status === "running"))) return { resume: null, fresh: "another step of the initiative is using the session" };
+  if (!here || here === input.own) return { resume: input.own, fresh: null };
+  const last = runs.find((r) => r.id !== run.id && r.session === here && ["ok", "fail", "stopped"].includes(r.status));
+  const max = Number(input.env.PLANIA_SESSION_MAX_CONTEXT) > 0 ? Number(input.env.PLANIA_SESSION_MAX_CONTEXT) : SESSION_MAX_CONTEXT;
+  const name = (m: string | null) => m?.trim().toLowerCase() || null;
+  const healthy =
+    !!last &&
+    last.status === "ok" &&
+    !(last.context != null && last.context > max) &&
+    !(last.endedAt && input.now.getTime() - last.endedAt.getTime() > SESSION_COLD_MINUTES * 60_000) &&
+    name(last.model) === name(input.model);
+  return { resume: healthy ? here : input.own, fresh: null };
 }
 
 /** At the end of a step's run: the initiative's session is the one this run used (resumed or new). */

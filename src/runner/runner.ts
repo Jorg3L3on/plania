@@ -159,7 +159,7 @@ import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens }
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
 import { afterStartFailure } from "./start-retry.js";
-import { continueSession, continuesLine, keepSession, oneSessionFor, type Continued } from "./one-session.js";
+import { continueSession, continuesLine, keepSession, oneSessionFor, sessionOnReturn, type Continued } from "./one-session.js";
 import { checkSkeleton, recordSkeletonBuilt, skeletonForStep, skeletonIdeaOf, skeletonLine, type BuiltSkeleton } from "./skeleton-step.js";
 import { velocidadOf } from "./velocidad.js";
 import { decideOneBranch, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
@@ -1811,8 +1811,17 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     const model = resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model;
     if (one) continued = await continueSession(db, run, one, { place: sessionPlace(place ? run.workerId : null, cwd), model, env, now: deps.now?.() ?? new Date() }).catch(() => null);
   }
+  // PLA-I108 (join): a step of a small initiative that comes back with a session of its own (its checks failed in the
+  // verification lane, PLA-I108-8) resumes the initiative's session as it is now, and never while another step's run is
+  // on it (sessionOnReturn in src/runner/one-session.ts).
+  let back: { resume: string | null; fresh: string | null } | null = null;
+  if (role === "taller" && resumable && !handoff && oneBranch && ctx.taskRow?.id && !sealedKind) {
+    const one = await oneSessionFor(db, ctx.taskRow.id, project.settings).catch(() => null);
+    const model = resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model;
+    if (one) back = await sessionOnReturn(db, run, one, { own: resumable, place: sessionPlace(place ? run.workerId : null, cwd), model, env, now: deps.now?.() ?? new Date() }).catch(() => null);
+  }
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
-  const resume = handoff || sealedKind ? null : (resumable ?? continued?.resume ?? null);
+  const resume = handoff || sealedKind ? null : back ? back.resume : (resumable ?? continued?.resume ?? null);
 
   const tmp = path.join(tmpDirOf(deps), run.id);
   mkdirSync(tmp, { recursive: true, mode: 0o700 });
@@ -1991,7 +2000,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     kit,
     verify,
     verifyInFinish: project.settings?.qa?.verify_on_finish === true,
-    handoff,
+    handoff: handoff ?? back?.fresh ?? null,
     fn,
     changes: ctx.task ? await ownerChangesOf(db, project.id, ctx.task.key).catch(() => null) : null,
     conflict: ctx.task ? await conflictBackOf(db, project.id, ctx.task.key).catch(() => null) : null,
