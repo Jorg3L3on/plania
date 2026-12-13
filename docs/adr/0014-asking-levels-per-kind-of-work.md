@@ -39,3 +39,24 @@ data, sign-in and releases always ask.
   touched by this decision.
 - The offer's count and the price are derived from domain events (Cimientos, PLA-I83), so changes accepted before those events
   existed are neither counted nor priced.
+
+## Amendment (PLA-I108-6): «Al final» means the product owner approves each step
+
+«Al final» changed nothing while «Solo si falla» existed beside it, and after PLA-I93-3 removed that level it was left
+as a name: the owner accepted every step and then reviewed the module too. The decision now:
+
+- **Under «Al final» the product owner approves each step and the owner approves the initiative once.** The step's
+  approval is made by Plania's server in the product owner's name (`by: "po"`) when Done-when is all checked and the
+  checks are green on the step's last commit. It is mechanical on purpose: a run per step would cost more minutes
+  than the owner's own accept did. Running checks wait; failed or missing checks never approve.
+- **The four fixed kinds and human-only questions still stop at the owner**, per step: a step is read from its own
+  commits on the initiative's branch, so one risky file holds the step that touched it and no other.
+- **The product owner's judgement is spent on two things only**, as real runs: a team question that is not
+  human-only, and a step that failed twice. What it answered is shown to the owner at the end as «Lo que asumí».
+- **One card at the end**: before and after, what was assumed, approve or ask for changes, and the way to Publicar.
+  Publicar stays the owner's own act.
+- **Never both.** Steps the owner accepted himself are not reviewed again as a module; steps that went in without
+  him are reviewed once, together.
+- **Every hold of the automatic accept is recorded on the step** and shown there.
+
+Detail: `docs/asking.md`, section «Al final».

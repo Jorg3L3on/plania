@@ -52,6 +52,7 @@ import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
 import type { FichaPageProps, PageHint } from "./ficha-page";
 import { aloneSteps, pageFromSearch } from "@/lib/ficha-paso";
+import { AL_FINAL_WORDS, previsionLines } from "@/lib/al-final";
 import { ResumenPage } from "./ficha-resumen";
 import { Tiempo } from "./ficha-tiempo";
 import { ParadaPage } from "./ficha-paradas";
@@ -367,6 +368,13 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
         <section className="fp-card" data-lista="espera">
           <h4 className="fi-mono fp-cap">{w.listaWhat}</h4>
           <p className="fp-txt">{d.plan_steps.length ? w.listaStepsQuote(d.plan_steps.length) : w.listaPlanQuote}</p>
+          {/* PLA-I108-6: and whether building it will need him before the end. */}
+          {previsionLines(d.prevision)?.lines.map((l, i) => (
+            <p key={i} className="fp-txt fp-prev" data-prevision>
+              {l}
+            </p>
+          ))}
+          {d.prevision && <p className="fi-mono fp-prev-n">{words(AL_FINAL_WORDS).esPrevision}</p>}
         </section>
         {(v.steps.rows.length > 0 || v.decisions.rows.length > 0) && (
           <div className="fp-stats">

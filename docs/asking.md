@@ -40,7 +40,7 @@ them.
 | Level | Screen | What happens |
 |---|---|---|
 | `always` | «Siempre» | The default, and what an unset kind means. The delivery flows exactly as before this step. |
-| `at_end` | «Al final» | The finished delivery reaches the owner and lands on his Aceptar. Nothing asked before the build changes. |
+| `at_end` | «Al final» | The product owner approves each step on green checks; the owner gets one card when the whole initiative is done (PLA-I108-6, below). |
 
 A third level, `on_failure` («Solo si falla»), let Plania land a change by itself on El mundo's proof. PLA-I93-3
 removed it with El mundo: a stored `on_failure` reads as `at_end`, the owner's next switch writes it back as `at_end`,
@@ -49,7 +49,7 @@ and `set_project` and the route refuse it as an unknown level.
 ### How the levels relate to the existing automatic accept
 
 Plania 1 already has three ways a delivery enters the start branch without a per-delivery Aceptar, all in
-`src/api/auto-accept.ts` and all unchanged by this step:
+`src/api/auto-accept.ts`:
 
 - `velocidad.revision: por_modulo` (the default for a project that never set it): a green delivery is accepted on the
   tick and the owner reviews the whole module once, at Publicar. A delivery that touches payments, sign-in or
@@ -57,11 +57,65 @@ Plania 1 already has three ways a delivery enters the start branch without a per
 - `auto_accept`: every green delivery from a teammate is accepted.
 - `auto_accept_invisible`: only a delivery that does not change the screen is.
 
-The levels add no way in and remove none. `always` and `at_end` do not hold back those switches: a store that has one of them set keeps exactly the behaviour it had, and a project with nothing set keeps
+`always` adds no way in and removes none, and neither level holds back those switches (`at_end` adds its own way in
+since PLA-I108-6, the section below): a store that has one of them set keeps exactly the behaviour it had, and a project with nothing set keeps
 the default `por_modulo` review. The four fixed kinds' «Siempre» is enforced on the levels' own path: the parser,
 `set_project` and the routes. It does not narrow those older switches (the `por_modulo` one already
 holds risky changes back). Folding the switches into the levels is the screen step's decision, once the owner sees both
 side by side.
+
+## «Al final»: the product owner approves each step, the owner the whole initiative (PLA-I108-6)
+
+Until this step «Al final» changed nothing: the owner accepted every step and then reviewed the module on top. Now the
+level means what its name says. The code is `src/asking/at-end.ts` (the reads), `src/asking/po-duties.ts`,
+`src/asking/assumed.ts`, and surgical changes in `src/api/auto-accept.ts`, `src/api/landing.ts` and
+`src/api/module-review.ts`.
+
+**Each step.** A delivered step whose kind is at `at_end` is approved in the product owner's name (`step.accepted` and
+`change.accepted` carry `by: "po"`; `AcceptBy` is `screen | auto | po`) when all of these hold: every Done-when item is
+checked, the checks are green on the step's last commit, the step touches no fixed kind, and no human-only question is
+open on it. This approval is mechanical: Plania's server makes it on the automatic accept's tick, with Aceptar's own
+code path. No product-owner run is started for it, so a step costs no extra run and no extra minutes. A project with
+any kind at `at_end` is swept by the automatic accept even when its older switches are off.
+
+**Green, and still running.** `stepChecks` in `src/asking/at-end.ts` is the one place that says whether a step's checks
+are `green`, `running`, `failed` or `missing`. Running checks wait (the step is looked at again on the next tick);
+failed or missing ones never approve. Whoever changes when checks run changes this function only.
+
+**A step's own files.** On an initiative's one branch the step is classified from its own commit range
+(`step.commits`), not from everything the branch adds over the start branch (`classifyTask` takes a `range`;
+`stepAsking` in `src/api/auto-accept.ts` passes it). A step that touches sign-in waits for the owner; the steps after
+it that do not touch it go on. The same reading fixes `touched` (`src/runner/touched.ts`): a step's changed files are
+counted from where the step started on the branch.
+
+**What still waits for the owner.** A step of a fixed kind (payments, deleting data, sign-in, releases), a step with a
+human-only question open, and Publicar. Nothing else in an «Al final» initiative reaches him before the end.
+
+**The product owner's other two duties** are real runs, spent only where judgement is needed:
+
+- A question the team asks on an «Al final» step that is not human-only goes to the product owner, once
+  (`routeQuestionsToPo`, on the heartbeat; event `at_end.question_to_po`). It leaves the owner's list while it is open
+  and the step shows that the product owner answers it. The answer is read by the owner at the end.
+- A step that failed twice goes to the product owner before it goes to the owner (`rescueByPo`, from
+  `src/runner/failed.ts`; event `at_end.step_to_po`), once per step: re-plan it or send it back with a note.
+
+**The end.** When every step has landed the owner gets one card: the module review, which now also carries what was
+assumed for him (`Decision.final`: «Lo que asumí», from the plan's assumptions and from the questions an agent
+answered while it was built), the one before and after of the whole initiative (`finalBeforeAfter` in
+`src/api/module-review.ts`), and «Aprobar y publicar», which answers the card and opens the release sheet. Publishing
+is never done by that click: it stays his, on the sheet.
+
+**Never both.** `landingDecision` asks for one thing: if the owner accepted every step himself on the screen
+(«Siempre»), the initiative lands with no module review on top; if any step went in without him, he gets the one
+review and no per-step accepts.
+
+**The reason is kept.** Every time the automatic accept stops on a step the reason is recorded on the step
+(`accept.held`, once per reason and delivery) and the step's read returns it (`accept_holds`, newest first); the
+step's page shows the newest one.
+
+**The prediction.** Once the plan is delivered the ficha's read carries `prevision` (`predictAsks`): either «this one
+will not need you until the end», or which steps will ask and why (a fixed kind found in the step's title, scope or
+files, or a kind he keeps at «Siempre»). It is a prediction from the plan's words; what a step really touches decides.
 
 ## Who may change a level
 
@@ -138,3 +192,9 @@ not priced.
 - `test/asking.test.ts`: on the test database, checks 1, 2, 3 and 5, a stored value no parser allows (a fixed kind
   below «Siempre», an old `on_failure`), the routes' auth and refusals. gh and git are faked.
 - `test/cuando-pregunta-ui.test.ts`: the page's words and pure helpers, and where the section is mounted.
+- `test/pla-i108-6-al-final.test.ts`: «Al final» on the test database: the product owner's approval per step and
+  nothing for the owner until the end, the one card, a fixed-kind step that waits while the others go on, a step's own
+  files, never both under «Siempre», the prediction, the recorded reasons, the product owner's other duties and the
+  four states of a step's checks. gh and git are faked.
+- `test/pla-i108-6-al-final-ui.test.ts`: the screen's words and pure helpers for the prediction, «Lo que asumí» and
+  a step's hold.

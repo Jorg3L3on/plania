@@ -981,6 +981,21 @@
   .cor .rev-catch { flex-wrap: wrap; }
 }
 
+/* PLA-I108-6: «Al final». The owner's one card («Lo que asumí»), the prediction on the ficha, a step's recorded hold. */
+.cor-asumido { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cor-asumido-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cor-asumido-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--cor-line); min-width: 0; overflow-wrap: anywhere; }
+.cor-asumido-q { font-size: 13.5px; color: var(--cor-text); }
+.cor-asumido-a { font-size: 13.5px; font-weight: 600; color: var(--cor-text); }
+.fr-prev { display: flex; flex-direction: column; gap: 4px; margin: 4px 8px 8px; padding: 8px 10px; border-radius: var(--fi-r-s); border: 1px solid var(--cor-line); min-width: 0; }
+.fr-prev[data-prevision="you"] { border-color: rgba(255, 180, 84, 0.4); }
+.fr-prev-l { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; color: var(--fi-read); overflow-wrap: anywhere; }
+.fr-prev-n, .fp-prev-n { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; opacity: 0.7; }
+.fp-prev { margin-top: 8px; }
+.fp-prev-n { margin-top: 6px; }
+.fi .fu-line.fu-espera { border-color: rgba(255, 180, 84, 0.4); }
+.fu-espera-cap { display: block; margin-bottom: 4px; opacity: 0.8; }
+
 /* PLA-I105-4: the builder's own photos on a step's page, while the delivery has none. A grid of small photos; a click
    shows one large in the same place. Class-only, night surfaces.
    PLA-I106-2: the grid grows with its photos (the page scrolls, never the box) and a photo's name wraps. */

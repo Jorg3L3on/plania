@@ -1,4 +1,5 @@
 import type { CierreCard } from "@/lib/cierre";
+import type { FinalCard, Prevision } from "./al-final";
 import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
@@ -631,6 +632,8 @@ export type IdeaDetail = OrgPedido & IdeaTools & {
   understood_text?: string | null;
   gist?: Partial<Record<PedidoStop, string | null>>;
   built?: IdeaBuilt | null;
+  // PLA-I108-6: once the plan is delivered, whether it will need the owner before the end and at which step.
+  prevision?: Prevision | null;
 };
 // PLA-I102-2..5 (PLA-IDEA46): the idea's tools on its read (src/api/idea-*.ts); an older server sends none.
 // PLA-I102-2: an assumption of the idea and the answer each stage relies on; owner: his pick in «No cuadra».
@@ -1034,6 +1037,9 @@ export type Decision = {
   reel?: ReelItem[];
   // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings (src/api/module-review.ts).
   cierre?: CierreCard;
+  // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him and how many
+  // steps the product owner approved (lib/al-final.ts).
+  final?: FinalCard;
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   sola?: { entra: boolean; motivo: string | null };
