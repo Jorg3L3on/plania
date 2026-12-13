@@ -92,6 +92,25 @@ test("I83-5 state: projects, resumedAt, runner seats, runs in the window, the co
   await raw.query(`delete from agent_runs`);
 });
 
+test("PLA-342 state: a machine start failure is marked, and stale once a later run of the agent in the project started", async () => {
+  const failed = async (summary: string, hoursAgo: number, workKey: string) => {
+    const id = await run(A.taller, "fail", hoursAgo, { taskKey: workKey.slice(5), workKey });
+    await raw.query(`update agent_runs set summary = $2, ended_at = queued_at where id = $1`, [id, summary]);
+    return id;
+  };
+  const folder = await failed("fail: worktree add", 3, "task:MIC-70");
+  const held = await failed("fail: branch in another folder", 3, "task:MIC-71");
+  const setup = await failed("fail: base not allowed (branch main)", 3, "task:MIC-72");
+  let s = await load();
+  const of = (id: string) => s.runs.find((r) => r.id === id)!;
+  assert.deepEqual([folder, held, setup].map((id) => [!!of(id).machineStart, !!of(id).staleStart]), [[true, false], [true, false], [false, false]]);
+  // Another step's run of the same agent started after them.
+  await run(A.taller, "running", 1, { taskKey: "MIC-73", workKey: "task:MIC-73" });
+  s = await load();
+  assert.deepEqual([folder, held, setup].map((id) => !!of(id).staleStart), [true, true, false]);
+  await raw.query(`delete from agent_runs`);
+});
+
 test("I83-5 state: a Ready ticket's blocker hold time, and the workable parts", async () => {
   const b = await task({ key: "MIC-B1", status: "Merged", status_changed_at: iso(1) });
   // The blocker's newest run of holding moves began when it went to In review (10 h ago), not when it merged.
