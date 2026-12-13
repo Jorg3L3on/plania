@@ -64,6 +64,9 @@
 .fi .fu-ev-row:last-child { padding-bottom: 0; }
 .fi .fu-ev-t { max-width: 96ch; font-size: var(--fi-t-read); line-height: 1.55; color: var(--fi-read); overflow-wrap: anywhere; }
 .fi .fu-ev-stale { color: var(--cor-muted); }
+/* PLA-I107-4: a result of a branch the step no longer uses: faded, with why under its text. */
+.fi .fu-ev-old .fu-pill, .fi .fu-ev-old .fu-ev-t > :not(.fu-ev-why), .fi .fu-ev-old .fu-ev-at { opacity: .62; }
+.fi .fu-ev-why { display: block; margin-top: 2px; color: var(--cor-muted); font-size: var(--fi-t-note); }
 .fi .fu-ev-at { padding-top: 4px; white-space: nowrap; }
 
 /* ---- En el tablero */

@@ -309,7 +309,7 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
         <div className={`fs fu${strip ? " nofotos" : ""}`} ref={box} style={top !== null ? ({ "--fs-top": `${top}px` } as CSSProperties) : undefined} data-paso={k} data-turno={v.waits ? "you" : undefined}>
           <div className="fs-left">
             <QuePide scope={t.scope} />
-            <ListoCard v={v} reading={false} after={checkExtra(t, p.slug, !!acts)} empty={words(TABLERO_WORDS).noChecks} />
+            <ListoCard v={v} reading={false} after={checkExtra(t, p.slug, !!acts, fmt)} empty={words(TABLERO_WORDS).noChecks} />
             <ProbarCard v={v} empty={w.noProbar} />
             {/* Time and spend side by side, as on the initiative's step page. */}
             <div className="fs-duo">

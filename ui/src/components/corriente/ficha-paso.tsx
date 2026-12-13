@@ -23,7 +23,7 @@ import type { TaskDetail } from "@/lib/types";
 import { Ajuste } from "./ajuste";
 import { Aqui } from "./aqui";
 import { isDelivery, waitingOn } from "@/lib/aqui";
-import { planWaits } from "@/lib/etapas";
+import { deliveryFor, planWaits } from "@/lib/etapas";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { PALANCA } from "@/lib/corriente-parts-words";
 import { useProbadorRead } from "./reads";
@@ -267,7 +267,7 @@ export const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v
   const shown = shownOf(f, lado);
   const none = !fotos.length;
   const reading = asks && read.isPending;
-  const why = none && !reading ? sinFotosOf(r, v, { error: read.isError }) : null;
+  const why = none && !reading ? sinFotosOf(r, v, { error: read.isError, note: deliveryFor(v.key, decisions ?? [])?.photos_note ?? null }) : null;
   // PLA-I105-4: while the delivery has no pairs, the photos the builder took of its own copy show here, named as such.
   const mira = none && !reading ? miraOf(r) : [];
   const [grande, setGrande] = useState<string | null>(null);

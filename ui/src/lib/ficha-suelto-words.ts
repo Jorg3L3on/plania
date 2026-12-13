@@ -54,6 +54,9 @@ export const FICHA_SUELTO_WORDS = defineWords({
       descartar: "Se cierra sin hacerse.",
     } as Record<string, string>,
     oTexto: "Si prefieres decirle algo, respóndele abajo.",
+    // PLA-I107-4: evidence that no longer counts, and what closed each check
+    yaNoCuenta: "Ya no cuenta: es de un intento anterior que este paso ya no usa.",
+    cerro: (cite: string, at: string | null) => `Lo cerró: ${cite}${at ? ` · ${at}` : ""}`,
     waitsTask: (title: string, status: string) => `${title} (${status})`,
     waitsDate: (when: string) => `que llegue ${when}`,
     waitsSetting: (name: string) => `un ajuste del entorno: ${name}`,
@@ -120,6 +123,8 @@ export const FICHA_SUELTO_WORDS = defineWords({
       descartar: "It closes without being done.",
     },
     oTexto: "If you'd rather tell it something, answer below.",
+    yaNoCuenta: "No longer counts: it is from an earlier attempt this step no longer uses.",
+    cerro: (cite: string, at: string | null) => `Closed by: ${cite}${at ? ` · ${at}` : ""}`,
     waitsTask: (title: string, status: string) => `${title} (${status})`,
     waitsDate: (when: string) => `${when} to arrive`,
     waitsSetting: (name: string) => `an environment setting: ${name}`,

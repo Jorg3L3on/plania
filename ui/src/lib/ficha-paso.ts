@@ -37,7 +37,13 @@ export type PasoView = {
   evidence: { kind: string; cite: string }[];
   /** PLA-303: once it went into the test copy by itself (nobody clicked Aceptar): that, with the time. */
   sola: string | null;
+  /** PLA-I107-4: delivered (In review or later), whatever colour the rail gives it: its photos are not «still to come». */
+  delivered?: boolean;
 };
+
+const DELIVERED = ["In review", "Merged", "Released", "Done"];
+/** PLA-I107-4: a status past delivery. */
+export const deliveredStatus = (status: string | null | undefined): boolean => !!status && DELIVERED.includes(status);
 
 /** The plan's step for a step of the initiative: by its phase, else by its place. */
 export function planStepOf(d: Pick<IdeaDetail, "plan">, phase: number | null, n: number): IdeaPlanStep | null {
@@ -85,6 +91,7 @@ export function pasoOf(
     bars: c ? barsOf(c.totals) : [],
     evidence: (d.built?.evidence ?? []).filter((e) => e.key === key).map((e) => ({ kind: e.kind, cite: e.cite })),
     sola: solaLine(b.sola_at ?? null, fmt),
+    delivered: deliveredStatus(b.status),
   };
 }
 
@@ -146,14 +153,17 @@ export const fotoAt = (fotos: Foto[], asked: number | undefined): number => (ask
 /** Why a step shows no photos, and how it was verified, in two short lines. retake: the owner can take them again.
  *  PLA-310: a pass that ended with an error (state lista with no photos), or a step whose muestra names views, is not
  *  «no cambia ninguna pantalla»: that line hid a failed pass behind a disabled Aceptar whose reason was only a tooltip. */
-export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas" | "toca_pantalla"> | null | undefined, p: Pick<PasoView, "icon" | "evidence">, opts: { error?: boolean } = {}): { why: string; how: string | null; retake?: boolean } {
+// PLA-I107-4: note is the delivery's own reason its photos are missing (photos_note, PLA-328), said as it is once the
+// step is delivered; a step in review counts as delivered (it said «Cuando Taller entregue…» after Taller had).
+export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas" | "toca_pantalla"> | null | undefined, p: Pick<PasoView, "icon" | "evidence" | "delivered">, opts: { error?: boolean; note?: string | null } = {}): { why: string; how: string | null; retake?: boolean } {
   const x = w().why;
   if (opts.error) return { why: x.readError, how: null };
   if (r?.state?.state === "tomando") return { why: x.taking, how: null };
   // PLA-327: a broken photo step fails the same way on every retake: say so and point at «Pedir cambios».
   const script = !!r?.state?.script && !r.state.machine;
   if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: script ? x.script : null, retake: !script };
-  const delivered = p.icon === "you" || p.icon === "ok";
+  const delivered = p.icon === "you" || p.icon === "ok" || p.delivered === true;
+  if (delivered && opts.note?.trim()) return { why: plain(opts.note.trim()), how: null };
   // PLA-I105-4: «no cambia ninguna pantalla» was said whenever there was no muestra, also of a step whose commits
   // touch screen files. Now only when that is known (toca_pantalla false). A step that touches the screen and has
   // neither photos nor a muestra says its photos are not taken yet, delivered or not.

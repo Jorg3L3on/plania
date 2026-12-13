@@ -9,7 +9,7 @@ import type { CronoBar, Tramo } from "./cronometro.js";
 import { duracion } from "./cronometro.js";
 import { columnOf, ETAPAS_WORDS, statusEtapa, statusWord, type StationId } from "./etapas.js";
 import { getLanguage, words, type Language } from "./i18n.js";
-import { probarOf, solaLine, soloAtOf, type ListoItem, type PasoView } from "./ficha-paso.js";
+import { deliveredStatus, probarOf, solaLine, soloAtOf, type ListoItem, type PasoView } from "./ficha-paso.js";
 import { stepIcon, type HeadState, type RielIcon, type RielLine } from "./ficha-riel.js";
 import { FICHA_SUELTO_WORDS } from "./ficha-suelto-words.js";
 import { prChip } from "./paso.js";
@@ -199,17 +199,38 @@ export function sueltoPaso(t: Ticket, e: Etapa | null, ahora: { tone: PasoTone; 
     bars: time?.bars ?? [],
     evidence: t.results.map((r) => ({ kind: r.kind, cite: r.cite })),
     sola: solaLine(soloAtOf(t.log), opts.fmt ?? null),
+    delivered: deliveredStatus(t.status),
   };
 }
 
 // ---- evidence
 
-export type EvidenciaRow = { id: string; verdict: "pass" | "fail" | "warn"; cite: string; at: string; stale: boolean };
-/** Every result, newest first. */
-export function evidenciaOf(results: { id: string; verdict: string; cite: string; at: string; stale_for_head?: boolean | null }[]): EvidenciaRow[] {
+// PLA-I107-4: otherBranch: the result is of a branch the step does not use any more (it moved to another one), so it
+// no longer counts; shown faded with why. Only for the screen: what may enter review is the server's rule, unchanged.
+export type EvidenciaRow = { id: string; verdict: "pass" | "fail" | "warn"; cite: string; at: string; stale: boolean; otherBranch: boolean };
+type ResultIn = { id: string; verdict: string; cite: string; at: string; stale_for_head?: boolean | null; branch?: string | null; ticked_checks?: number[] };
+/** Every result, newest first. branch: the step's own branch now. */
+export function evidenciaOf(results: ResultIn[], branch: string | null = null): EvidenciaRow[] {
   return [...results]
     .sort((a, b) => b.at.localeCompare(a.at))
-    .map((r) => ({ id: r.id, verdict: r.verdict === "pass" ? "pass" : r.verdict === "fail" ? "fail" : "warn", cite: r.cite, at: r.at, stale: !!r.stale_for_head }));
+    .map((r) => {
+      const otherBranch = !!branch && !!r.branch && r.branch !== branch;
+      return { id: r.id, verdict: r.verdict === "pass" ? "pass" : r.verdict === "fail" ? "fail" : "warn", cite: r.cite, at: r.at, stale: !otherBranch && !!r.stale_for_head, otherBranch };
+    });
+}
+
+const CITE_MAX = 90;
+/** PLA-I107-4: under each ticked check of «Listo cuando», the result that ticked it and when (the newest one, if several). */
+export function cierreOf(checks: { n: number; done: boolean }[], results: ResultIn[], fmt: ((iso: string) => string) | null, language: Language = getLanguage()): (string | null)[] {
+  const x = w(language);
+  return checks.map((c) => {
+    if (!c.done) return null;
+    const r = [...results].sort((a, b) => b.at.localeCompare(a.at)).find((r) => r.ticked_checks?.includes(c.n));
+    if (!r) return null;
+    const cite = r.cite.replace(/\s+/g, " ").trim();
+    const short = cite.length > CITE_MAX ? `${cite.slice(0, CITE_MAX - 1).trimEnd()}…` : cite;
+    return x.cerro(short, fmt ? fmt(r.at) : null);
+  });
 }
 
 // ---- what the board says

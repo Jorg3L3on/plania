@@ -12,7 +12,7 @@ import { Link } from "react-router";
 import { api, type Decision, type OrgProject, type ProjectTicket } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { FICHA_SUELTO_WORDS } from "@/lib/ficha-suelto-words";
-import { dijoLine, evidenciaOf, salidasOf, type Atasco, type TableroRow } from "@/lib/ficha-suelto";
+import { cierreOf, dijoLine, evidenciaOf, salidasOf, type Atasco, type TableroRow } from "@/lib/ficha-suelto";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { prChip } from "@/lib/paso";
 import { offLine, PENSARLO_WORDS } from "@/lib/pensarlo";
@@ -132,29 +132,39 @@ export const Eximir = ({ slug, k, n }: { slug: string; k: string; n: number }) =
 
 /** What a check adds after its text on a loose step: who waived it and why (PLA-I74-11: never a bare «No aplica»),
  *  that the delivery's photos close it (PLA-I105-3), or the owner's «eximir» while it is open. */
-export const checkExtra = (t: TaskDetail, slug: string, mayWaive: boolean) => (j: number): ReactNode => {
-  const c = t.checks[j];
-  if (!c) return null;
-  if (c.waived)
-    return (
-      <span className="fs-waived" data-waived-by>
-        {waiverLine(c.waived)}
-      </span>
-    );
-  if (c.waiting_photos && !c.done)
-    return (
-      <span className="fs-waived fu-quiet" data-waiting-photos-why>
-        {words(WAIVER_WORDS).waitingPhotosWhy}
-      </span>
-    );
-  return !c.done && mayWaive ? <Eximir slug={slug} k={t.key} n={c.n} /> : null;
+export const checkExtra = (t: TaskDetail, slug: string, mayWaive: boolean, fmt: ((iso: string) => string) | null = null) => {
+  // PLA-I107-4: a ticked check says which result ticked it and when.
+  const cierre = cierreOf(t.checks.map((c) => ({ n: c.n, done: !!c.done })), t.results, fmt);
+  return (j: number): ReactNode => {
+    const c = t.checks[j];
+    if (!c) return null;
+    if (cierre[j])
+      return (
+        <span className="fs-waived fu-quiet" data-cerro>
+          {cierre[j]}
+        </span>
+      );
+    if (c.waived)
+      return (
+        <span className="fs-waived" data-waived-by>
+          {waiverLine(c.waived)}
+        </span>
+      );
+    if (c.waiting_photos && !c.done)
+      return (
+        <span className="fs-waived fu-quiet" data-waiting-photos-why>
+          {words(WAIVER_WORDS).waitingPhotosWhy}
+        </span>
+      );
+    return !c.done && mayWaive ? <Eximir slug={slug} k={t.key} n={c.n} /> : null;
+  };
 };
 
 /** «Evidencia»: every result with its verdict, its whole text and when; the PR as a named link with its state. */
 export const Evidencia = ({ t, fmt }: { t: TaskDetail; fmt: (iso: string) => string }) => {
   const w = say();
   const tw = words(TABLERO_WORDS);
-  const rows = evidenciaOf(t.results);
+  const rows = evidenciaOf(t.results, t.branch);
   const pr = t.pr?.url ? { url: t.pr.url, number: t.pr.number ?? null, state: prChip(t.status, t.pr.state) } : null;
   return (
     <Card className="fu-ev" title={w.evidencia} note={rows.length ? w.evidenceN(rows.length) : null}>
@@ -169,11 +179,12 @@ export const Evidencia = ({ t, fmt }: { t: TaskDetail; fmt: (iso: string) => str
       {rows.length ? (
         <ul className="fu-ev-rows">
           {rows.map((r) => (
-            <li key={r.id} className="fu-ev-row" data-verdict={r.verdict}>
+            <li key={r.id} className={`fu-ev-row${r.otherBranch ? " fu-ev-old" : ""}`} data-verdict={r.verdict} data-otra-rama={r.otherBranch || undefined}>
               <span className={`fu-pill ${r.verdict === "pass" ? "ok" : r.verdict === "fail" ? "bad" : "warn"}`}>{r.verdict === "pass" ? tw.pass : r.verdict === "fail" ? tw.fail : tw.warning}</span>
               <span className="fu-ev-t">
                 <Enlazado text={r.cite} />
                 {r.stale && <span className="fu-ev-stale"> · {words(PASO_FICHA_WORDS).stale}</span>}
+                {r.otherBranch && <span className="fu-ev-why">{w.yaNoCuenta}</span>}
               </span>
               <time className="fi-mono fi-num fu-ev-at" dateTime={r.at}>
                 {fmt(r.at)}
