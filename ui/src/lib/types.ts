@@ -415,6 +415,8 @@ export type TaskDetail = Omit<TaskRow, "claimed_by" | "lease_until"> & {
   workspace: Workspace | null;
   log: LogEntry[];
   log_total: number;
+  /** The roster seat that owns it (informational: it does not take the lease). */
+  owner_agent?: { slug: string; name: string; role: string; title?: string; status?: string } | null;
   /** PLA-I107-1: the screen's read only. Its seat ended runs holding it without moving it, past the loop's limit. */
   stalled?: { agent: { slug: string; name: string; role: string | null }; turns: number; since: string | null; said: string | null } | null;
 };

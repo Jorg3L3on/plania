@@ -7,7 +7,7 @@
 import type { Etapa } from "./api.js";
 import type { CronoBar, Tramo } from "./cronometro.js";
 import { duracion } from "./cronometro.js";
-import { columnOf, statusEtapa, statusWord, type StationId } from "./etapas.js";
+import { columnOf, ETAPAS_WORDS, statusEtapa, statusWord, type StationId } from "./etapas.js";
 import { getLanguage, words, type Language } from "./i18n.js";
 import { probarOf, solaLine, soloAtOf, type ListoItem, type PasoView } from "./ficha-paso.js";
 import { stepIcon, type HeadState, type RielIcon, type RielLine } from "./ficha-riel.js";
@@ -79,6 +79,41 @@ export function recorridoOf(e: Etapa | null, tone: PasoTone, log: Move[] | null 
 /** The chip in the head: whose turn it is, in the «Ahora» label's words. */
 export function sueltoHead(ahora: { tone: PasoTone; label: string }): HeadState {
   return { tone: ahora.tone === "done" ? "ok" : ahora.tone, text: ahora.label };
+}
+
+// ---- stuck (PLA-I107-2)
+
+/** The server's read of a stuck step (src/state/stalled.ts): its seat ended runs holding it without moving it, past
+ *  the loop's limit, so the loop wakes nobody there any more. */
+export type Atasco = { agent: { slug: string; name: string; role: string | null }; turns: number; since: string | null; said: string | null };
+
+const roleWord = (role: string | null | undefined, name: string, language: Language) => (role ? (words(ETAPAS_WORDS, language).roles[role] ?? name) : name);
+/** Who, as the head says it: «El PO», «Taller». */
+const sujeto = (a: Atasco["agent"], language: Language) => (a.role === "product-owner" ? w(language).elPo : roleWord(a.role, a.name, language));
+
+/** «Ahora» for a stuck step: the opposite of «Lista para empezar. Nadie lo trabaja ahora.», which is what it said. */
+export function atoradoAhora(s: Atasco, now: number, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
+  const x = w(language);
+  const since = s.since ? Date.parse(s.since) : NaN;
+  return {
+    tone: "bad",
+    label: x.atorado,
+    text: x.atoradoText(sujeto(s.agent, language), s.turns),
+    detail: Number.isFinite(since) && now > since ? x.atoradoDetail(duracion(now - since)) : "",
+  };
+}
+
+/** The rail of a stuck step: under the station it stands at, who tried it and how many times. */
+export function atoradoStops(stops: SueltoStop[], s: Atasco, language: Language = getLanguage()): SueltoStop[] {
+  const meta = w(language).atoradoStop(roleWord(s.agent.role, s.agent.name, language), s.turns);
+  return stops.map((st) => (st.on && st.icon === "bad" ? { ...st, meta } : st));
+}
+
+/** «Quién lo tiene»: who works it now; else, for a stuck step, its seat that cannot go on; else its owner. Null: nobody. */
+export function quienLoTiene(live: string | null, owner: { name: string; role: string } | null | undefined, s: Atasco | null | undefined, language: Language = getLanguage()): string | null {
+  if (live) return live;
+  if (s) return w(language).noSigue(roleWord(s.agent.role, s.agent.name, language));
+  return owner ? roleWord(owner.role, owner.name, language) : null;
 }
 
 // ---- where the time went

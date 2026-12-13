@@ -20,7 +20,7 @@ import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FICHA_WORDS } from "@/lib/ficha-words";
 import { TABLERO_WORDS } from "@/lib/tablero-words";
-import { bloqueoLine, recorridoOf, sueltoHead, sueltoPage, sueltoPaso, tableroOf, type SueltoPage, type SueltoStop } from "@/lib/ficha-suelto";
+import { atoradoAhora, atoradoStops, bloqueoLine, quienLoTiene, recorridoOf, sueltoHead, sueltoPage, sueltoPaso, tableroOf, type SueltoPage, type SueltoStop } from "@/lib/ficha-suelto";
 import { FICHA_SUELTO_WORDS } from "@/lib/ficha-suelto-words";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { ahoraOf, etapaOf } from "@/lib/paso-ficha";
@@ -246,17 +246,20 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
   // PLA-303: a delivery that goes into the test copy by itself is not his call; one that went in says so, with the time.
   const turno = turnoOf(k, acts ? acts.decisions.withActed(decisions) : decisions);
   const soloAt = soloAtOf(t.log);
-  const now_ =
-    turno?.state === "sola" && ahora.tone === "you"
+  // PLA-I107-2: a stuck step says so, whatever the board's «Lista para empezar» says; its card stays below.
+  const now_ = t.stalled
+    ? atoradoAhora(t.stalled, now)
+    : turno?.state === "sola" && ahora.tone === "you"
       ? { ...ahora, tone: "calm" as const, label: etapaWord("en_revision"), text: words(FICHA_PASO_WORDS).entraSola(turno.d.sola?.motivo ?? null), detail: "" }
       : ahora.tone === "done" && soloAt
         ? { ...ahora, detail: solaLine(soloAt, fmt) ?? ahora.detail }
         : ahora;
   const v = sueltoPaso(t, e, now_, { now, fmt, pasos: pr.data?.muestra?.pasos ?? null });
-  const stops = recorridoOf(e, now_.tone, t.log, now, railFmt);
+  const stops0 = recorridoOf(e, now_.tone, t.log, now, railFmt);
+  const stops = t.stalled ? atoradoStops(stops0, t.stalled) : stops0;
   const head = sueltoHead(now_);
   const holderRole = e?.live && e.holder ? e.holder.role : null;
-  const holder = e?.live ? holderWord(e.holder) : null;
+  const holder = quienLoTiene(e?.live ? holderWord(e.holder) : null, t.owner_agent, t.stalled);
   const titleOf = (key: string) => [...(p.tablero?.initiatives ?? []).flatMap((i) => [i, ...i.tickets]), ...(p.tablero?.loose ?? [])].find((x) => x.key === key)?.title ?? null;
   const rows = tableroOf(t, holder, titleOf, fmt);
   const reopen = canReopen(t);
