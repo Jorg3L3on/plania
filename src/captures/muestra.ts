@@ -4,7 +4,7 @@
 // without one: MUESTRA_REQUIRED. Nobody is asked to approve what they cannot see.
 import { z } from "zod";
 import type { GitFn } from "../runner/worktree.js";
-import { LANDING, LANDING_HINT } from "./settings.js";
+import { LANDING, LANDING_HINT, ROLE, ROLE_HINT } from "./settings.js";
 
 const PATH = /^\/[^\s]*$/;
 // PLA-I97-5: the limits the schema enforces, in one place, so finish's description states the same numbers.
@@ -24,6 +24,9 @@ const vista = z
     path: z.string().regex(PATH, "a path that starts with /").max(MUESTRA_LIM.path),
     estado: z.string().trim().min(1).max(MUESTRA_LIM.estado).optional(), // the state shown, in words: «con una sucursal apagada»
     session: z.boolean().optional(), // behind the test user's login
+    // PLA-I108-4: behind the login of another test account of the project (settings.capture.session.accounts), by its
+    // role: as: "admin". The photo is taken signed in as that account.
+    as: z.string().regex(ROLE, ROLE_HINT).optional(),
     follow: z.string().min(1).max(MUESTRA_LIM.follow).optional(), // as in settings.capture.pages: go to the first matching href
     acciones: z.array(accion).max(MUESTRA_LIM.acciones).optional(),
     // PLA-I82-4 (guided test 4): a CSS selector of the part the change is in, scrolled into view before the photo. The

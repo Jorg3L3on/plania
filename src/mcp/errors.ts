@@ -77,6 +77,7 @@ export const ERRORS = {
   // PLA-158 (F-28)
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
   // PLA-I92-3
+  MUESTRA_ACCESS: [400, "finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: \"<role>\" or fix the route, look again, then finish"],
   MUESTRA_PATH: [400, "finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?)"],
   TASK_MISSING_PR_URL: [400, "Done, Merged or Released on a code ticket without pr_url: pass pr_url, or no_pr_reason when the work had no PR"],
   TEMPLATE_INVALID: [400, "create_task: a ticket without scope, or a code/ops ticket without checks (detail: missing)"],

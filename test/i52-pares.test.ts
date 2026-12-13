@@ -345,13 +345,15 @@ describe("antes y después", () => {
     assert.ok(!v.pages.some((pg: Json) => pg.key === "sucursales" || pg.key === "apagada"));
   });
 
-  test("no picture of the delivery: back to Taller with the reason; the second time the card shows with the reason", async () => {
+  // PLA-I108-4: only a failure of the code (the route errors) sends the step back, once; before, any missing photo did.
+  test("no picture of the delivery because its route errors: back to Taller with the reason; the second time the card shows with the reason", async () => {
     failDespues = true;
+    despuesError = "/panel/sucursales respondió 500";
     try {
       const key = await delivery("Pantalla rota");
       const s1 = await pass(key);
       assert.equal(s1?.state, "fallo");
-      assert.match(s1!.error!, /pidió entrar otra vez/);
+      assert.match(s1!.error!, /respondió 500/);
       const t1 = await taskRow(key);
       assert.equal(t1.status, "Ready", "returned to Taller");
       const ev = (await raw.query(`select type from events where task_key = $1`, [key])).rows.map((r: Json) => r.type);
@@ -369,26 +371,47 @@ describe("antes y después", () => {
       assert.match(g.hold!, /^Faltan fotos: /);
     } finally {
       failDespues = false;
+      despuesError = "pidió entrar otra vez";
     }
   });
 
-  test("PLA-I101-2: every view the same on a screen step goes back to Taller once, naming the views; the next goes on marked sin_foto", async () => {
+  test("PLA-I108-4: no picture because the account was not let in: a note on the delivery, the step stays In review", async () => {
+    failDespues = true;
+    try {
+      const key = await delivery("Pantalla sin permiso");
+      const s1 = await pass(key);
+      assert.equal(s1?.state, "lista");
+      assert.match(s1!.error!, /pidió entrar otra vez/);
+      const t1 = await taskRow(key);
+      assert.equal(t1.status, "In review", "never returned");
+      const ev = (await raw.query(`select type from events where task_key = $1`, [key])).rows.map((r: Json) => r.type);
+      assert.ok(!ev.includes("probador.returned"));
+      const [p] = (await raw.query(`select * from projects where slug = 'zigzag'`)).rows;
+      const g = probador.probadorGate(p, t1, null);
+      assert.equal(g.pending, false);
+      assert.match(g.hold!, /^Faltan fotos: /);
+    } finally {
+      failDespues = false;
+    }
+  });
+
+  // PLA-I108-4: a blank sample no longer sends the step back (the builder redelivered the same code): it is marked.
+  test("PLA-I101-2: every view the same on a screen step is marked sin_foto, naming the views on the pass, and never goes back", async () => {
     sameAll = true;
     try {
       const key = await delivery("Selector que no se ve");
       const s1 = await pass(key);
-      assert.equal(s1?.state, "fallo");
-      assert.match(s1!.error!, /^todas las vistas salieron iguales que antes \(«Sucursales», «Formulario apagado»\)/);
-      assert.equal(s1?.machine, false);
+      assert.equal(s1?.state, "lista");
+      assert.equal(s1?.sin_foto, true);
+      assert.equal(s1?.blanks, 1);
       const t1 = await taskRow(key);
-      assert.equal(t1.status, "Ready", "returned to Taller");
-      const back = (await raw.query(`select payload from events where task_key = $1 and type = 'probador.returned'`, [key])).rows[0];
-      assert.match(back.payload.error, /un botón sigue desactivado/, "Taller is told what to look for");
+      assert.equal(t1.status, "In review", "not returned to Taller");
       const ev = await passEvents(key);
-      assert.ok(ev.some((e) => e.type === "probador.pass" && e.payload.blank === 1 && e.payload.ok === false));
-      assert.ok((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.returned'`, [key])).rowCount === 1);
-      // Redelivered, still blank: it goes on without asking, marked for the module review.
-      await raw.query(`update tasks set status = 'In review' where key = $1`, [key]);
+      const blank = ev.find((e) => e.type === "probador.pass" && e.payload.blank === 1 && e.payload.ok === false);
+      assert.ok(blank);
+      assert.match(blank!.payload.error, /^todas las vistas salieron iguales que antes \(«Sucursales», «Formulario apagado»\)/);
+      assert.equal((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.returned'`, [key])).rowCount, 0);
+      // Photographed again, still blank: the same.
       const s2 = await pass(key);
       assert.equal(s2?.state, "lista");
       assert.equal(s2?.error, null);
@@ -398,7 +421,7 @@ describe("antes y después", () => {
       assert.equal(t2.status, "In review", "not returned a second time");
       const [p] = (await raw.query(`select * from projects where slug = 'zigzag'`)).rows;
       assert.deepEqual(probador.probadorGate(p, t2, null), { pending: false, hold: null }, "nothing holds it");
-      assert.equal((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.returned'`, [key])).rowCount, 1);
+      assert.equal((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.returned'`, [key])).rowCount, 0);
     } finally {
       sameAll = false;
     }
@@ -424,7 +447,7 @@ describe("antes y después", () => {
     try {
       const key = await delivery("Una sola verdad por pase");
       const s = await pass(key, { returnToTaller: false });
-      assert.equal(s?.state, "fallo");
+      assert.equal(s?.state, "lista");
       const ends = (await passEvents(key)).filter((e) => e.type === "probador.pass");
       assert.equal(ends.length, 1, "never ok:true and then ok:false");
       assert.equal(ends[0]!.payload.ok, false);
@@ -477,16 +500,17 @@ describe("antes y después", () => {
       }
     });
 
-    test("a copy still slow after the retake goes back with the reason; a page that showed an error is not retried", async () => {
+    // PLA-I108-4: a copy that stays slow is a note on the delivery; only a page that errors goes back.
+    test("a copy still slow after the retake leaves a note with the reason; a page that showed an error is not retried and goes back", async () => {
       slowCopy = "always";
       try {
         const key = await delivery("Copia que nunca contesta");
         const calls: Json[] = [];
         const s = await pass(key, { capture: record(calls), retryNavMs: 10 });
         assert.equal(calls.filter((c) => c.side === "despues").length, 2, "one retake first");
-        assert.equal(s?.state, "fallo");
+        assert.equal(s?.state, "lista");
         assert.match(s!.error!, /no answer after 30 s/);
-        assert.equal((await taskRow(key)).status, "Ready");
+        assert.equal((await taskRow(key)).status, "In review");
       } finally {
         slowCopy = false;
       }
@@ -576,7 +600,7 @@ describe("antes y después", () => {
     assert.ok(!ev.includes("probador.returned"), ev.join(","));
   });
 
-  test("PLA-I87-19: no picture on the delivery nor on antes is Plania's: retaken, never sent back; a failure only the delivery has still goes back", async () => {
+  test("PLA-I87-19: no picture on the delivery nor on antes is Plania's: retaken, never sent back; a sign-in failure only the delivery has is a note (PLA-I108-4)", async () => {
     failDespues = true;
     failAntes = true;
     despuesError = "La página /login no tiene los campos email y password";
@@ -590,8 +614,9 @@ describe("antes y después", () => {
       assert.ok(!ev.includes("probador.returned"), ev.join(","));
       failAntes = false;
       const only = await delivery("Solo la entrega no entra");
-      await pass(only);
-      assert.equal((await taskRow(only)).status, "Ready", "a failure the antes copy does not share goes back");
+      const s2 = await pass(only);
+      assert.equal(s2?.state, "lista", "not the machine's: no quiet retake, the note stays");
+      assert.equal((await taskRow(only)).status, "In review", "a sign-in that did not work is not the code's: it does not go back");
     } finally {
       failDespues = false;
       failAntes = false;
@@ -607,7 +632,8 @@ describe("antes y después", () => {
 
   // PLA-327: a fill whose selector matched nothing failed on both copies (the same field is on both pages), so the
   // pass read as the machine's: never sent back, retaken quietly forever, and the owner held without a way to accept.
-  test("PLA-327: a photo step that finds nothing on both copies is the delivery's: it goes back with the step and a selector hint", async () => {
+  // PLA-I108-4: it is still not the machine's (never retaken quietly), but it no longer goes back: a note stays.
+  test("PLA-327: a photo step that finds nothing on both copies is the delivery's, never the machine's: a note with the step, and the step stays", async () => {
     failDespues = true;
     failAntes = true;
     scriptStep = true;
@@ -615,13 +641,12 @@ describe("antes y después", () => {
     try {
       const key = await delivery("Un paso de la muestra no encuentra el campo");
       const s = await pass(key);
-      assert.equal(s?.state, "fallo");
+      assert.equal(s?.state, "lista");
       assert.equal(s?.machine, false, "not the machine's");
       assert.equal(s?.script, true);
-      assert.equal((await taskRow(key)).status, "Ready", "back to its builder");
-      const note = (await raw.query(`select payload from events where task_key = $1 and type = 'note' order by id desc limit 1`, [key])).rows[0]?.payload?.text ?? "";
-      assert.match(note, /no hay input\[type=text\]/);
-      assert.match(note, /selectores estables/);
+      assert.match(s!.error!, /no hay input\[type=text\]/);
+      assert.equal((await taskRow(key)).status, "In review", "not sent back to its builder");
+      assert.equal((await raw.query(`select 1 from events where task_key = $1 and type = 'probador.returned'`, [key])).rowCount, 0);
       assert.equal(probador.quietRetryDue({ ...s!, state: "lista", at: new Date(Date.now() - 3_600_000).toISOString() } as never, new Date()), false, "never retaken quietly");
     } finally {
       failDespues = false;
@@ -822,7 +847,7 @@ describe("PLA-78: the muestra's datos", () => {
     assert.deepEqual(loads(), []);
   });
 
-  test("rows that fail on the delivery's own database go back to Taller with the error; failing on Antes is fine", async () => {
+  test("rows that fail on the delivery's own database fail the pass with the error; failing on Antes is fine", async () => {
     failOn = /_prueba$/;
     const ok = await withDatos("Columna nueva", DATOS);
     execs = [];
@@ -836,7 +861,7 @@ describe("PLA-78: the muestra's datos", () => {
     failOn = /_entrega$/;
     const bad = await withDatos("SQL roto", DATOS.replace("cita", "cita2"));
     const s = await pass(bad, { returnToTaller: false });
-    assert.equal(s?.state, "fallo");
+    assert.equal(s?.state, "lista");
     assert.equal(s?.error, 'Los datos de la muestra no se cargaron: ERROR:  relation "cita" does not exist');
   });
 
@@ -1022,7 +1047,8 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
     assert.equal(t.probador.retries.n, 1);
     assert.equal(t.status, "In review");
   });
-  test("PLA-324: a quiet retake whose sample shows nothing goes back to Taller once, naming the views", async () => {
+  // PLA-I108-4: it no longer goes back; the step is marked sin_foto.
+  test("PLA-324: a quiet retake whose sample shows nothing is marked sin_foto and stays In review", async () => {
     const key = await delivery("Reintento con muestra en blanco");
     await raw.query(`update tasks set probador = $1::jsonb where key = $2`, [JSON.stringify({ state: "lista", attempts: 2, error: "La copia de la entrega se cerró al arrancar (código 0)", commit: null, at: minutesAgo(40) }), key]);
     upPorts.add(3000);
@@ -1035,13 +1061,12 @@ describe("PLA-308: a copy the machine broke is Plania's to retake", () => {
       sameAll = false;
     }
     const t = await taskRow(key);
-    assert.equal(t.status, "Ready", "back to Taller, not in by itself");
-    assert.equal(t.probador.state, "fallo");
+    assert.equal(t.status, "In review");
+    assert.equal(t.probador.state, "lista");
     assert.equal(t.probador.blanks, 1);
-    assert.notEqual(t.probador.sin_foto, true);
-    assert.match(t.probador.error, /^todas las vistas salieron iguales que antes/);
+    assert.equal(t.probador.sin_foto, true);
     const ev = (await passEvents(key)).map((e) => e.type);
-    assert.ok(ev.includes("probador.retry") && ev.includes("probador.returned"), ev.join(","));
+    assert.ok(ev.includes("probador.retry") && !ev.includes("probador.returned"), ev.join(","));
   });
 });
 

@@ -30,7 +30,7 @@ import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { appWindow, settleTree } from "./app-wrote.js";
 import { installCommand, makeCopyDatabase, pickPort, syncEnvFile } from "./prueba.js";
 import { checkoutEnv, pngHeight, runCapture, shellExec, type CaptureDeps, type Exec, type ViewPage } from "./run.js";
-import { viewportsOf, type CaptureSettings } from "./settings.js";
+import { accountOf, rolesOf, viewportsOf, type CaptureSettings } from "./settings.js";
 import { capturesDir, imageUrl, recordStill, runRows } from "./store.js";
 import { measuredWaits } from "./waits.js";
 
@@ -46,6 +46,8 @@ export type LookView = {
   label?: string;
   path: string;
   session?: boolean;
+  // PLA-I108-4: signed in as another test account of the project (settings.capture.session.accounts), by its role.
+  as?: string;
   follow?: string;
   url?: string;
   acciones?: ({ click: string } | { fill: string; value: string })[];
@@ -340,12 +342,14 @@ function viewsOf(list: LookView[], s: CaptureSettings): ViewPage[] {
     while (seen.has(key)) key = `${key.slice(0, 36)}-${i}`;
     seen.add(key);
     if (v.session && !s.session) throw refuse("bad_view", { index: i, field: "session", hint: "the project has no settings.capture.session (a test user to sign in with)" });
+    if (v.as && !accountOf(s, v.as)) throw refuse("bad_view", { index: i, field: "as", allowed: rolesOf(s), hint: "no test account by that name in settings.capture.session.accounts; the owner adds one there" });
     return {
       key,
       path: v.path,
       label: (v.label ?? v.path).slice(0, 60),
       full_page: true,
-      ...(v.session ? { session: true } : {}),
+      ...(v.session || v.as ? { session: true } : {}),
+      ...(v.as ? { as: v.as } : {}),
       ...(v.follow ? { follow: v.follow } : {}),
       ...(v.url ? { url: v.url } : {}),
       ...(v.acciones?.length ? { acciones: v.acciones } : {}),
