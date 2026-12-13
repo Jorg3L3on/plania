@@ -51,6 +51,7 @@ class FakeChild extends EventEmitter {
   }
 }
 const spawned: { cwd: string; child: FakeChild }[] = [];
+const checks = { ran: [] as string[], gate: Promise.resolve() as Promise<void> };
 let n = 71_000;
 const deps = {
   env: { HOME: scratch, PATH: "/usr/bin:/bin", PLANIA_RUNNER_TOKEN: "runner-token", PLANIA_PROMPTS_PROJECT: "tienda", CLAUDE_CODE_BIN: "/fake/bin/claude" } as NodeJS.ProcessEnv,
@@ -66,7 +67,12 @@ const deps = {
     if (args[0] === "rev-parse" && args[1] === "--verify") return { code: 1, stdout: "", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   },
-  verifyExec: async () => ({ code: 0, stdout: "", stderr: "" }),
+  // The project's checks: they wait at the gate while a test holds it, as commands that take minutes.
+  verifyExec: async (command: string) => {
+    checks.ran.push(command);
+    await checks.gate;
+    return { code: 0, stdout: "", stderr: "" };
+  },
   spawn: (_command: string, _args: string[], options: { cwd: string }) => {
     const child = new FakeChild(++n);
     spawned.push({ cwd: options.cwd, child });
@@ -162,4 +168,61 @@ test("PLA-348: with no skeleton being built, the product owner's run on an idea 
   assert.ok((await locksOf(run.id)).includes(`cwd:${worktreePathFor(wtRoot, "tienda", key)}`));
   spawned[before]!.child.exit(0);
   await settle();
+});
+
+test("PLA-348: while the skeleton's checks run in its folder, step 1 waits for them and the build order's run does not", async () => {
+  // The project has checks now: they run on the skeleton's commit once its run ends.
+  await raw.query(`update projects set settings = settings || '{"qa":{"verify":[{"name":"types","command":"tsc"}]}}'::jsonb where id = $1`, [pid]);
+  const key = await idea("TND-IDEA3");
+  const branch = "plania/tnd-idea3";
+  const project = { id: pid, slug: "tienda" };
+  const ideaFolder = worktreePathFor(wtRoot, "tienda", key);
+  await ideaEvent(key, "stage.delivered", { stage: "planning", doc_version: 1 });
+  await ideaEvent(key, EARLY_EVENT, { doc_version: 1, branch });
+  let open!: () => void;
+  checks.gate = new Promise<void>((r) => (open = r));
+  checks.ran.length = 0;
+  const first = spawned.length;
+  try {
+    const skeleton = await enqueueWake(db, { agent: await agentOf("taller-tienda"), project, taskKey: key, reason: EARLY_REASON(key, branch), trigger: "event" });
+    assert.equal(skeleton.kind, "queued", JSON.stringify(skeleton));
+    await runner.drainQueue(db, new Date(), deps as never);
+    assert.equal(spawned.length, first + 1);
+    // The skeleton's run ends; its checks start in its folder and do not end yet.
+    spawned[first]!.child.exit(0);
+    for (let i = 0; i < 300 && checks.ran.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(checks.ran, ["tsc"], "the checks are running");
+    assert.deepEqual(await locksOf(skeleton.kind === "queued" ? skeleton.runId : ""), [], "the run itself let go of everything");
+
+    // The owner says to build it: the product owner's run starts at once, in its own folder.
+    const order = await enqueueWake(db, { agent: await agentOf("po-tienda"), project, taskKey: key, reason: "the owner said to build it", trigger: "event" });
+    assert.equal(order.kind, "queued", JSON.stringify(order));
+    await runner.drainQueue(db, new Date(), deps as never);
+    assert.equal(spawned.length, first + 2, `the build order did not wait for the checks: ${JSON.stringify(await runsOf())}`);
+    assert.equal(spawned[first + 1]!.cwd, scratchPathFor(wtRoot, "tienda", "po-tienda"));
+
+    // A builder's run that needs the skeleton's folder and branch (step 1 does) waits for the checks.
+    const step = await enqueueWake(db, { agent: await agentOf("taller-tienda"), project, taskKey: key, reason: "build on the skeleton", trigger: "event" });
+    assert.equal(step.kind, "queued", JSON.stringify(step));
+    await runner.drainQueue(db, new Date(), deps as never);
+    assert.equal(spawned.length, first + 2, "nothing started in the folder being checked");
+    const held = (await raw.query(`select status, held_code, held_detail from agent_runs where id = $1`, [step.kind === "queued" ? step.runId : ""])).rows[0] as Json;
+    assert.deepEqual([held.status, held.held_code, held.held_detail?.skeleton_checks], ["queued", "lock", true]);
+    assert.ok((held.held_detail.keys as string[]).includes(`cwd:${ideaFolder}`), JSON.stringify(held.held_detail));
+    assert.equal(await runner.folderIdle(db, ideaFolder), false, "and nobody moves the folder away meanwhile");
+
+    // The checks end: the pass is kept for the skeleton's commit, and the waiting run starts.
+    open();
+    for (let i = 0; i < 300 && (await raw.query(`select 1 from events where task_key = $1 and type = 'verify.local'`, [key])).rows.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal((await raw.query(`select status from verifications where commit = $1`, [HEAD])).rows[0]?.status, "pass");
+    for (let i = 0; i < 300 && !(await runner.folderIdle(db, ideaFolder)); i++) await new Promise((r) => setTimeout(r, 10));
+    await runner.drainQueue(db, new Date(), deps as never);
+    assert.equal(spawned.length, first + 3, JSON.stringify(await runsOf()));
+    assert.equal(spawned[first + 2]!.cwd, ideaFolder);
+  } finally {
+    open();
+    checks.gate = Promise.resolve();
+    spawned.forEach((x) => x.child.exit(0));
+    await settle();
+  }
 });
