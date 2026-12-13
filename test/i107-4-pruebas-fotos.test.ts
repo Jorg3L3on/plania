@@ -58,3 +58,10 @@ test("PLA-I107-4: the loose step's view says whether it was delivered", () => {
   assert.equal(fu.sueltoPaso(t, null, { tone: "calm", label: "En revisión" }, { now: Date.now() }).delivered, true);
   assert.equal(fu.sueltoPaso({ ...t, status: "Ready" }, null, { tone: "calm", label: "Lista" }, { now: Date.now() }).delivered, false);
 });
+
+test("PLA-I107-4: «verified with» cites the current delivery's pass, never the failure of a branch the step left", () => {
+  const t = { key: "X-1", title: "t", status: "In review", branch: "rama-nueva", checks: [], log: [], pr: null, results: [...results].map((r) => ({ ...r, kind: "test" })) };
+  const v = fu.sueltoPaso(t, null, { tone: "calm", label: "En revisión" }, { now: Date.now() });
+  assert.deepEqual(v.evidence.map((e: any) => e.cite), [results[2].cite, results[1].cite]);
+  assert.match(fp.sinFotosOf(null, v).how, /finish completo/);
+});

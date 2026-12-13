@@ -46,7 +46,7 @@ export const FICHA_SUELTO_WORDS = defineWords({
     salidaLabel: "Te toca · nadie del equipo puede seguir",
     salidaQ: "¿Qué hacemos con este paso?",
     dijo: (who: string, said: string) => `Lo último que dijo ${who}: «${said}»`,
-    salida: { taller: "Pasarlo a Taller", po: "Devolverlo al PO", yo: "Lo hago yo", descartar: "Descartar" } as Record<string, string>,
+    salida: { taller: "Pasarlo a Taller", po: "Devolverlo al PO", yo: "Lo hago yo", descartar: "Descartar el paso" } as Record<string, string>,
     salidaHint: {
       taller: "Taller lo toma con lo que ya está hecho.",
       po: "El PO lo retoma con lo que dijo Taller.",
@@ -115,7 +115,7 @@ export const FICHA_SUELTO_WORDS = defineWords({
     salidaLabel: "Your turn · nobody on the team can go on",
     salidaQ: "What do we do with this step?",
     dijo: (who: string, said: string) => `The last thing ${who} said: “${said}”`,
-    salida: { taller: "Pass it to Taller", po: "Send it back to the PO", yo: "I'll do it", descartar: "Drop it" },
+    salida: { taller: "Pass it to Taller", po: "Send it back to the PO", yo: "I'll do it", descartar: "Drop the step" },
     salidaHint: {
       taller: "Taller takes it with what is already done.",
       po: "The PO picks it up with what Taller said.",

@@ -46,7 +46,7 @@ export const Salidas = ({ slug, k, s, acts }: { slug: string; k: string; s: Atas
         </div>
         <div className="cor-pend-main">
           <div className="cor-pend-text">
-            <h2 className="cor-pend-title">{w.salidaQ}</h2>
+            <h4 className="cor-pend-title">{w.salidaQ}</h4>
             {dijo && <p className="cor-text">{dijo}</p>}
             <div className="cor-acts">
               {ways.map((x, i) => (

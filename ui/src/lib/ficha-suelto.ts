@@ -164,7 +164,8 @@ type Ticket = {
   title: string;
   status: string;
   checks: { text: string; done: boolean; waived?: unknown; waiting_photos?: boolean }[];
-  results: { kind: string; cite: string }[];
+  results: { kind: string; cite: string; verdict?: string; at?: string; branch?: string | null }[];
+  branch?: string | null;
   pr?: { number: number | null; url: string; state?: string | null } | null;
   log: Move[];
   log_total?: number;
@@ -197,7 +198,11 @@ export function sueltoPaso(t: Ticket, e: Etapa | null, ahora: { tone: PasoTone; 
     probar: probarOf(opts.pasos),
     time: time?.time ?? null,
     bars: time?.bars ?? [],
-    evidence: t.results.map((r) => ({ kind: r.kind, cite: r.cite })),
+    // PLA-I107-4: what the step was verified with, newest first, passes first; never a result of a branch it left.
+    evidence: [...t.results]
+      .filter((r) => !(t.branch && r.branch && r.branch !== t.branch))
+      .sort((a, b) => Number(b.verdict === "pass") - Number(a.verdict === "pass") || (b.at ?? "").localeCompare(a.at ?? ""))
+      .map((r) => ({ kind: r.kind, cite: r.cite })),
     sola: solaLine(soloAtOf(t.log), opts.fmt ?? null),
     delivered: deliveredStatus(t.status),
   };
