@@ -12,7 +12,8 @@ export const HELD_TURN = "turn.ended_holding";
 // The agent name Plania's own jobs write as (SYSTEM_ACTOR and the loop's actor in src/mcp/tx.ts and src/runner/loop/act.ts).
 const PLANIA = "plania";
 
-export type NoProgress = { agentId: string; agent: string; turns: number; said: string | null; runId: string | null };
+// since: when the first turn of the row ended (PLA-I107-1: the step ficha says how long it has stood still).
+export type NoProgress = { agentId: string; agent: string; turns: number; said: string | null; runId: string | null; since: string | null };
 
 /**
  * For each of these tickets, the seat whose runs ended holding it without moving it, and how many did in a row since
@@ -23,8 +24,8 @@ export async function noProgressOf(db: Pick<Db, "execute">, taskIds: readonly st
   if (!taskIds.length) return out;
   const ids = sql.join(taskIds.map((id) => sql`${id}::uuid`), sql`, `);
   const rows = (
-    await db.execute<{ task_id: string; payload: Record<string, unknown> | null }>(sql`
-      select e.task_id, e.payload from ${events} e
+    await db.execute<{ task_id: string; payload: Record<string, unknown> | null; at: Date | string | null }>(sql`
+      select e.task_id, e.payload, e.created_at as at from ${events} e
       where e.type = ${HELD_TURN} and e.task_id in (${ids})
         and e.id > coalesce((
           select max(r.id) from ${events} r
@@ -47,9 +48,10 @@ export async function noProgressOf(db: Pick<Db, "execute">, taskIds: readonly st
     const said = typeof p.said === "string" && p.said.trim() ? p.said : null;
     const runId = typeof p.run_id === "string" ? p.run_id : null;
     const agent = typeof p.agent === "string" ? p.agent : "";
+    const at = r.at ? new Date(r.at).toISOString() : null;
     const cur = out.get(taskId);
     if (cur && cur.agentId === agentId) out.set(taskId, { ...cur, turns: cur.turns + 1, said, runId });
-    else out.set(taskId, { agentId, agent, turns: 1, said, runId });
+    else out.set(taskId, { agentId, agent, turns: 1, said, runId, since: at });
   }
   return out;
 }
