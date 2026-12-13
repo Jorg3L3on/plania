@@ -47,6 +47,7 @@ import { applyFileStep, fileStepOf, stepOf, type FileStep } from "./file-step.js
 import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js";
 import { qaGate } from "../runner/qa.js";
 import { verificationGate } from "../runner/verification-gate.js";
+import { verificationOf } from "../runner/verification.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
 import { photoHoldOf } from "../runner/review-run.js";
@@ -503,7 +504,9 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
   const range = t?.parentId ? await stepRangeOf(db, t.id) : null;
   const head = range?.to ?? pr?.head ?? null;
   // No CI and the pass on record is on an older commit: the owner can be asked to run the checks again (verificar).
-  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, head, pr?.branch ?? null));
+  // PLA-I108 (join): the verification lane's pass on that commit (PLA-I108-8) is a pass on the last commit, whatever
+  // commit the builder's own result names.
+  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, head, pr?.branch ?? null)) && (await verificationOf(db, t.projectId, head)).state !== "pass";
   const who = whoWord(verify?.role);
   const w = say(DECISION_WORDS);
   const hold =

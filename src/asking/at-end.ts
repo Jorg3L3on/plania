@@ -51,23 +51,34 @@ export const quickLevel = (settings: WithAsking, t: Pick<Task, "workType" | "cam
 
 export type ChecksState = "green" | "running" | "failed" | "missing";
 
+/** What the verification lane says about the step's delivered commit (commitChecks in
+ *  src/runner/verification-gate.ts). unasked: the lane is not asked for this delivery. */
+export type LaneChecks = "pass" | "running" | "failed" | "missing" | "unasked";
+
 /**
  * The one read of a step's checks the product owner's approval stands on. Built on what the delivery card already
- * reads: the newest result, and a pass on the step's last commit (passOnLastCommit: passOnHead in
- * src/api/company-decisions.ts, handed in so this module stays a leaf).
- *   running   a check run is queued or under way (the owner's or the team's run on the latest commit, CI pending):
- *             wait, never approve, and never call it a failure
- *   failed    the newest result fails
+ * reads (the newest result) and on the result of the step's delivered commit. Both reads are handed in, so this module
+ * stays a leaf.
+ *   lane              PLA-I108 (join): the verification of the step's delivered commit (PLA-I108-8). It decides where
+ *                     the lane is asked: queued or running waits, a failure or a run the machine could not make never
+ *                     approves, no result where the delivery has a list never approves, a pass is the pass on the last
+ *                     commit.
+ *   passOnLastCommit  where the lane is not asked (no list, or the project keeps its checks inside finish): a pass on
+ *                     record on the step's last commit (passOnHead in src/api/company-decisions.ts), as before.
+ *   running   a check run is queued or under way (the lane's, the owner's or the team's run on the latest commit, CI
+ *             pending): wait, never approve, and never call it a failure
+ *   failed    the commit's checks or the newest result fail
  *   missing   no result, or no pass on the last commit, and nothing on its way
  *   green     a pass on the last commit, nothing failing, nothing running
  */
-export async function stepChecks(d: Pick<Decision, "evidence" | "verify" | "checks">, passOnLastCommit: () => Promise<boolean>): Promise<ChecksState> {
-  if (d.verify || d.checks?.ci === "pending") return "running";
-  if (d.checks?.ci === "failure") return "failed";
-  if (!d.evidence) return "missing";
+export async function stepChecks(d: Pick<Decision, "evidence" | "verify" | "checks">, passOnLastCommit: () => Promise<boolean>, lane?: () => Promise<LaneChecks>): Promise<ChecksState> {
+  const l = lane ? await lane() : "unasked";
+  if (l === "running" || d.verify || d.checks?.ci === "pending") return "running";
+  if (l === "failed" || d.checks?.ci === "failure") return "failed";
+  if (l === "missing" || !d.evidence) return "missing";
   if (d.evidence.verdict === "fail" || (d.evidence.fail ?? 0) > 0) return "failed";
   if (d.evidence.verdict !== "pass") return "missing";
-  return (await passOnLastCommit()) ? "green" : "missing";
+  return l === "pass" || (await passOnLastCommit()) ? "green" : "missing";
 }
 
 /** The step's open human-only question, if any: it is the owner's, whatever the level. */

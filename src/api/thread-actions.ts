@@ -305,6 +305,10 @@ export async function mergedNow(db: Db, project: typeof projects.$inferSelect, t
 // and stays In review until its initiative's one pull request lands with every step in it (PLA-I99-12). Nothing is
 // merged, no conflict is checked, no step under it goes first and no other delivery is sent back: they share one branch.
 async function acceptStep(db: Db, msg: ThreadMessage, t: Task, one: OneBranch, by: AcceptBy): Promise<ActionDone | ActionRefusal> {
+  // PLA-I108 (join): a step is not accepted, by anyone, on a commit whose checks are still running or failed in the
+  // verification lane (the same refusal as a merge).
+  const unverified = await landingRefusal(db, t);
+  if (unverified) return refuse("CHECKS_NOT_PASSED", unverified);
   const project = await projectOf(db, t);
   const commit = (await stepRangeOf(db, t.id))?.to ?? null;
   const [ini] = await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, one.initiativeId)).limit(1);

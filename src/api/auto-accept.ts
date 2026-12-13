@@ -18,6 +18,7 @@ import { resolveThread } from "../runner/threads.js";
 import { decisionsRead, holdOnlyWaits, passOnHead, type Decision } from "./company-decisions.js";
 import { ETAPA_WORDS, type Tablero } from "./etapa.js";
 import { stackHold } from "../runner/stack.js";
+import { commitChecks } from "../runner/verification-gate.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { readAt, riesgoOf } from "./riesgo.js";
@@ -134,7 +135,7 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
     if (asking.c.fixed.length > 0) return { hold: alwaysAsksLine(asking.c), waits };
     atEnd = asking.level === "at_end";
   }
-  if (atEnd) return poVerdict(db, p, d, t, msg, { one: !!one, to: range?.to ?? null, waits });
+  if (atEnd) return poVerdict(db, p, d, t, msg, { one: !!one, to: range?.to ?? null, waits, git: deps.git });
   const under = one ? null : await stackHold(db, t.id);
   if (under) return { hold: w.stackFirst(under.title), waits };
   // PLA-I52-7: with only «solo lo que no se ve» on, a delivery that changes the screen (or that finish could not
@@ -159,7 +160,14 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-I2-5: the project's start branch, never a branch name on the screen.
   if (pr.baseBranch !== startBranchOf(p.settings)) return { hold: w.wrongBase, waits };
   // PLA-303: no pass on the latest commit only waits while one is on its way (CI running, the checks being run).
-  if (!(await passOnHead(db, t, range?.to ?? pr.headSha, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
+  // PLA-I108 (join): the delivered commit's own verification (PLA-I108-8) comes first: still running waits, failed
+  // holds, a pass is the pass on the latest commit. A commit the lane has no result for is read as before, from the
+  // pass on record (the product owner's approval, below, is stricter: no result where a list exists never approves).
+  const last = range?.to ?? pr.headSha;
+  const lane = await commitChecks(db, p, t, last, deps);
+  if (lane === "running") return { hold: null, waits: waits ?? w.noPassOnHead };
+  if (lane === "failed") return { hold: w.noPassOnHead, waits };
+  if (lane !== "pass" && !(await passOnHead(db, t, last, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
   return { hold: null, waits };
 }
 
@@ -168,8 +176,10 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
  * without the project's switches: the pull request goes to the start branch, the step's checks are green on its last
  * commit (stepChecks: checks still running wait, never approve; a failed or missing result never approves), every
  * Done-when point is checked (the card's own hold, read before this), and no human-only question is open on it.
+ * The card itself is not offered while the commit's verification runs, and holds when it failed (verificationGate in
+ * src/api/company-decisions.ts), and the accept refuses such a commit (landingRefusal in src/api/thread-actions.ts).
  */
-async function poVerdict(db: Db, p: Project, d: Decision, t: typeof tasks.$inferSelect, msg: typeof threadMessages.$inferSelect, o: { one: boolean; to: string | null; waits: string | null }): Promise<Verdict> {
+async function poVerdict(db: Db, p: Project, d: Decision, t: typeof tasks.$inferSelect, msg: typeof threadMessages.$inferSelect, o: { one: boolean; to: string | null; waits: string | null; git?: GitFn }): Promise<Verdict> {
   const w = say(AUTO_ACCEPT_WORDS);
   let waits = o.waits;
   if (await ownerQuestionOf(db, t.id)) return { hold: w.ownerQuestion, waits };
@@ -178,7 +188,10 @@ async function poVerdict(db: Db, p: Project, d: Decision, t: typeof tasks.$infer
   if (!pr) return { hold: w.noPr, waits };
   if (pr.state !== "open") return { hold: w.prClosed, waits };
   if (pr.baseBranch !== startBranchOf(p.settings)) return { hold: w.wrongBase, waits };
-  const checks = await stepChecks(d, () => passOnHead(db, t, o.to ?? pr.headSha, pr.headBranch));
+  // PLA-I108 (join): green is the verification of the step's delivered commit (commitChecks), not what the start
+  // branch had; the pass on record only where the lane is not asked.
+  const last = o.to ?? pr.headSha;
+  const checks = await stepChecks(d, () => passOnHead(db, t, last, pr.headBranch), () => commitChecks(db, p, t, last, { git: o.git }));
   if (checks === "failed") return { hold: w.checksFailed, waits };
   if (checks === "missing") return { hold: w.checksMissing, waits };
   if (checks === "running") waits ??= w.checksRunning;

@@ -7,7 +7,9 @@ import { pullRequests, type Project, type Task } from "../db/schema.js";
 import { ST } from "../state/status.js";
 import { defineWords, say } from "../words.js";
 import { stepRangeOf } from "./one-branch.js";
-import { verificationOf } from "./verification.js";
+import { askedCommands, verificationOf } from "./verification.js";
+import { VERIFY_WORK } from "./verify.js";
+import { repoPathOf, type GitFn } from "./worktree.js";
 
 export const VERIFICATION_WORDS = defineWords({
   es: {
@@ -74,4 +76,33 @@ export async function landingRefusal(db: Db, t: Pick<Task, "id" | "projectId" | 
   if (r.state === "queued" || r.state === "running") return say(VERIFICATION_WORDS).running;
   if (r.state === "fail") return say(VERIFICATION_WORDS).failed(r.failed?.name ?? "?");
   return null;
+}
+
+/** PLA-I108 (join): what the lane says about one delivered commit, for whoever approves a step without the owner (the
+ *  automatic accept, the product owner under «Al final»):
+ *    pass      the commit passed its checks
+ *    running   queued or running: wait, never approve
+ *    failed    a check failed, or the machine could not run them
+ *    missing   this delivery has a list the lane runs and the commit has no result: never approve
+ *    unasked   nobody asks the lane for this delivery (no list, or the project keeps its checks inside finish or in the
+ *              QA lane): the caller reads what it read before (a pass on record on the last commit) */
+export type CommitChecks = "pass" | "running" | "failed" | "missing" | "unasked";
+
+/** Whether finish hands this delivery's list to the lane: the same conditions as finish's own plan (verifyPlan), minus
+ *  the builder's folder, read from the project's repository. */
+export async function laneListExpected(db: Db, p: Pick<Project, "slug" | "settings">, t: Pick<Task, "id" | "parentId" | "kind" | "workType">, deps: { git?: GitFn; env?: NodeJS.ProcessEnv } = {}): Promise<boolean> {
+  if (p.settings?.qa?.verify_on_finish !== undefined) return false;
+  if (t.kind !== "ticket" || !VERIFY_WORK.has(t.workType ?? "code")) return false;
+  if (!(p.settings?.qa?.verify ?? []).length) return false;
+  const { deliveryListOf } = await import("./delivery-list.js");
+  const list = await deliveryListOf(db, p, t, repoPathOf(p.slug, p.settings, deps.env), { git: deps.git });
+  return askedCommands(list.items).length > 0;
+}
+
+export async function commitChecks(db: Db, p: Pick<Project, "id" | "slug" | "settings">, t: Pick<Task, "id" | "parentId" | "kind" | "workType">, commit: string | null, deps: { git?: GitFn; env?: NodeJS.ProcessEnv } = {}): Promise<CommitChecks> {
+  const r = commit ? await verificationOf(db, p.id, commit) : null;
+  if (r?.state === "pass") return "pass";
+  if (r?.state === "queued" || r?.state === "running") return "running";
+  if (r?.state === "fail" || r?.state === "error") return "failed";
+  return (await laneListExpected(db, p, t, deps)) ? "missing" : "unasked";
 }
