@@ -197,8 +197,8 @@ test("I94-2: Resumen rendered for a step that waits: the card, Aceptar, the ring
   assert.ok(tl.eta !== null);
   assert.match(html, new RegExp(`data-eta="${fmt(new Date(tl.eta).toISOString())}"`));
   assert.doesNotMatch(html, /old-ahora|old-delivery/);
-  // At 1280 the risk goes.
-  assert.doesNotMatch(render(detail(six(), { plan: { steps: [], risks: ["Un riesgo"], size: null } }), { compact: true }), /Riesgo:/);
+  // PLA-I106-3: the risk stays at 1280 too (the page grows; nothing is dropped to fit a height).
+  assert.match(render(detail(six(), { plan: { steps: [], risks: ["Un riesgo"], size: null } }), { compact: true }), /Riesgo:/);
   // A step that waits but whose delivery has not reached the owner: no Aceptar, the step opens instead.
   const none = render(detail(six()));
   assert.doesNotMatch(none, /Aceptar el paso/);

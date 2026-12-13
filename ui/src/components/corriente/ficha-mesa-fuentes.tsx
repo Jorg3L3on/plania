@@ -71,7 +71,7 @@ export const FuentesCol = ({ props }: { props: FichaPageProps }) => {
   const groups = groupsOf(d);
   const n = sourcesOf(d).length;
   return (
-    <section className="ff" aria-label={t.title}>
+    <section className="ff" id="ficha-fuentes" aria-label={t.title}>
       <h4 className="fm-cap ff-head">
         <span className="ff-title">{t.title}</span>
         <span className="fi-mono ff-count">{t.count(n)}</span>

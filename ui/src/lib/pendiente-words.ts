@@ -77,6 +77,8 @@ export const PENDIENTE_WORDS = defineWords({
     options: "Opciones",
     recommends: (why: string) => `Recomienda: ${why}`,
     answer: "Responder",
+    // PLA-I106-2: beside the actions, what answering sets off.
+    afterAnswer: (who: string | null) => (who ? `Al responder, ${who} sigue con el trabajo.` : "Al responder, el equipo sigue con el trabajo."),
     yourAnswer: "Tu respuesta",
     send: "Enviar",
     // PLA-197: close a proposal or a question without answering it.
@@ -174,6 +176,7 @@ export const PENDIENTE_WORDS = defineWords({
     options: "Options",
     recommends: (why: string) => `Recommends: ${why}`,
     answer: "Answer",
+    afterAnswer: (who: string | null) => (who ? `When you answer, ${who} goes on with the work.` : "When you answer, the team goes on with the work."),
     yourAnswer: "Your answer",
     send: "Send",
     dismiss: "Dismiss",

@@ -104,6 +104,8 @@ export type Ver =
   | { kind: "doc"; id: string }
   | { kind: "lienzo"; key: string }
   | { kind: "entrega"; id: string }
+  // PLA-I106-5: a question asked from Pedir (a consulta), open as a ficha over the list.
+  | { kind: "duda"; id: string }
   | { kind: "miembro"; agent: string }
   | { kind: "sumar" }
   // PLA-I71-4: Equipo's skill store, with the skill open (null: none).
@@ -125,7 +127,7 @@ export type Ver =
  *  project's list (no ver, tab todo). */
 export type At = { view: View; slug: string | null; tab: Tab; ver: Ver | null; paso?: string };
 
-const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino"] as const;
+const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "duda", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino"] as const;
 
 export function verOf(raw: string | null): Ver | null {
   if (!raw) return null;
@@ -142,7 +144,7 @@ export function verOf(raw: string | null): Ver | null {
   if (!ref) return null;
   if (kind === "pedido" || kind === "lienzo") return { kind: "idea", key: ref };
   if (kind === "pr") return Number.isFinite(Number(ref)) && Number(ref) > 0 ? { kind, n: Number(ref) } : null;
-  if (kind === "doc" || kind === "entrega") return { kind, id: ref };
+  if (kind === "doc" || kind === "entrega" || kind === "duda") return { kind, id: ref };
   // PLA-I71-2: the agent page is gone; its old address opens the chart with that agent selected.
   if (kind === "miembro" || kind === "oficio") return { kind: "miembro", agent: ref };
   if (kind === "maq") return { kind, what: ref };
@@ -170,6 +172,7 @@ export function verParam(v: Ver): string {
       return `pr:${v.n}`;
     case "doc":
     case "entrega":
+    case "duda":
       return `${v.kind}:${v.id}`;
     case "miembro":
       return `${v.kind}:${v.agent}`;
@@ -370,7 +373,7 @@ export function clockLine(now: number, timeZone?: string): string {
 export const BUILT: { views: View[]; tabs: Tab[]; vers: Ver["kind"][] } = {
   views: [...VIEWS],
   tabs: [...TABS],
-  vers: ["entrega", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino"],
+  vers: ["entrega", "duda", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino"],
 };
 export function isBuilt(at: Partial<At>): boolean {
   if (!at.slug) return BUILT.views.includes(at.view ?? "corriente");

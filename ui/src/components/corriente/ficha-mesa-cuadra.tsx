@@ -7,7 +7,7 @@ import type { IdeaAssumption } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { FICHA_CUADRA_WORDS } from "@/lib/ficha-cuadra-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { currentAnswer, disagreements, mapOf, norm } from "@/lib/ficha-cuadra";
+import { changeChoices, currentAnswer, disagreements, mapOf, norm } from "@/lib/ficha-cuadra";
 import type { CorrienteActs } from "./acts";
 import type { FichaPageProps } from "./ficha-page";
 
@@ -123,19 +123,23 @@ export const Supuestos = ({ props }: { props: FichaPageProps }) => {
         {asked.includes(a.id) && <p className="fq-picked">{t.asked}</p>}
         {can && changing && decision ? (
           <div className="fq-keep" role="group" aria-label={t.changeLead}>
-            {decision.options.map((o, i) => (
+            {/* PLA-I106-4: the option in force is the one that cannot be picked (it was the one after it: `chosen` is
+                1-based), and it says why. */}
+            {changeChoices(decision).map((o) => (
               <button
-                key={o}
+                key={o.n}
                 type="button"
                 className="fi-btn fq-choice"
-                disabled={busy || i === decision.chosen}
+                disabled={busy || o.current}
                 onClick={() => {
                   setChanging(false);
-                  acts.decision(p.slug, d.key, { decision: decision.n, option: i + 1, question: decision.question });
+                  acts.decision(p.slug, d.key, { decision: decision.n, option: o.n, question: decision.question });
                 }}
                 data-control="supuesto-opcion"
+                data-actual={o.current || undefined}
               >
-                {o}
+                {o.label}
+                {o.current && <span className="fq-now"> · {t.current}</span>}
               </button>
             ))}
             <button type="button" className="fi-btn" onClick={() => setChanging(false)} data-control="supuesto-cancelar">

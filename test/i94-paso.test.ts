@@ -172,14 +172,15 @@ test("PLA-I105-4: a step being built with looks shows them under «Fotos de quie
   assert.match(bare, /Sin fotos[\s\S]*data-sin-fotos=""[\s\S]*Este paso cambia una pantalla y sus fotos todavía no se han tomado\./);
 });
 
-test("PLA-I105-4: the looks' CSS is class-only, scrolls in its own box and draws no left stripe", () => {
+test("PLA-I105-4: the looks' CSS is class-only, grows with its photos (PLA-I106-2: no box of its own that scrolls) and draws no left stripe", () => {
   const css = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
   const mine = css.slice(css.indexOf("/* PLA-I105-4: the builder's own photos"));
   assert.ok(mine.length > 200);
   const rules = mine.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const sel of rules.match(/^[^{}@]+(?=\{)/gm) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.fs-/, one);
   assert.doesNotMatch(rules, /border-left|inset\s+\d+px\s+0\s+0\s+0/);
-  assert.match(rules, /\.fs-mira-grid \{[^}]*overflow-y: auto/);
+  assert.doesNotMatch(rules, /overflow-y: auto|text-overflow: ellipsis/, "the page scrolls, never the grid; a photo's name wraps");
+  assert.match(rules, /\.fs-mira-label \{[^}]*overflow-wrap: anywhere/);
 });
 
 test("I94-5: the old step address: a step of an initiative opens the ficha at its page; a loose one does not", () => {
@@ -219,7 +220,12 @@ test("I94-5: Historial folds machine notices unless asked; chips open the stop o
 
 test("I94-5: Docs lists the stops' docs with who and version, then any other the trail names", () => {
   const docs = paso.docsOf(initiative(steps));
-  assert.deepEqual(docs.map((x: Json) => [x.title, x.who, x.version, x.stop]), [["Idea", "PO", 1, "Entendido"], ["Research", "Research", 2, "Investigación"], ["Design", "Artist", 3, "Diseño"], ["Plan", "PO", 4, "Plan"], ["Notas", "PO", null, null]]);
+  // PLA-I106-2: a stage doc is named as its stage is on screen (stored «Research» reads «Investigación»); the stop is
+  // only named when it says more than the doc's own name.
+  assert.deepEqual(docs.map((x: Json) => [x.title, x.who, x.version, x.stop]), [["Idea", "PO", 1, "Entendido"], ["Investigación", "Research", 2, null], ["Diseño", "Artist", 3, null], ["Plan", "PO", 4, null], ["Notas", "PO", null, null]]);
+  assert.equal(paso.docName("Research"), "Investigación");
+  assert.equal(paso.docName(" design "), "Diseño");
+  assert.equal(paso.docName("Notas de la reunión"), "Notas de la reunión");
 });
 
 // ---- the pages, rendered
@@ -242,7 +248,7 @@ test("I94-5: a step with photos: the list, the large photo with its address, Ant
   assert.match(out, /Paso 2 de 4 · PR #306 · abierto · 50 min/);
   assert.match(out, /class="fi-ph-title">Paso número 2</);
   assert.match(out, /Listo cuando[\s\S]*Listo 2: aparece la tarjeta\.[\s\S]*Para probarlo[\s\S]*Abre Extras/);
-  assert.match(out, /Dónde se fue el tiempo · 50 min[\s\S]*Taller construye · 32 min/);
+  assert.match(out, /Dónde se fue el tiempo<span class="fs-count">50 min<\/span>[\s\S]*Taller construye · 32 min/);
   assert.match(out, /2 fotos de la copia de prueba/);
   assert.match(out, /data-control="paso-foto-1"[\s\S]*Quinielas[\s\S]*data-control="paso-foto-2"[\s\S]*Tarjeta/);
   assert.match(out, /aria-pressed="false"[^>]*data-control="paso-antes">Antes<[\s\S]*aria-pressed="true"[^>]*data-control="paso-despues">Después</);
@@ -286,7 +292,7 @@ test("I94-5: Historial renders its switch and rows; hint.machines opens it on «
   assert.match(lo, /data-historial="importa" data-rows="6"/);
   assert.match(lo, /8 cosas pasaron · de 08:24 a ahora/);
   assert.match(lo, /2 avisos de máquinas ocultos/);
-  assert.match(lo, /<time class="fh-time"[^>]*>10:34<\/time><b class="fh-av taller"[^>]*>T<\/b><span class="fh-who">Taller<\/span><span class="fh-what"[^>]*>Entregó el paso 2 · PR #306<\/span><button[^>]*data-control="historial-ir-paso:ABC-I9-2">Paso 2</);
+  assert.match(lo, /<time class="fh-time"[^>]*>10:34<\/time><b class="fh-av taller"[^>]*>T<\/b><span class="fh-who">Taller<\/span><span class="fh-what">Entregó el paso 2 · PR #306<\/span><button[^>]*data-control="historial-ir-paso:ABC-I9-2"><span class="fh-chip-in">Paso 2</);
   const all = render(histPage.HistorialPage, "historial", { hint: { machines: true } });
   assert.match(all, /data-historial="todo" data-rows="8"/);
   assert.match(all, /class="fh-row machine" data-machine=""/);
@@ -296,11 +302,14 @@ test("I94-5: Docs opens each doc in the full-page reader", () => {
   const out = render(pasoPage.DocsPage, "docs");
   assert.match(out, /5 docs · todos en Plania/);
   for (const id of ["doc-entendido", "doc-investigacion", "doc-diseno", "doc-plan", "doc-extra"]) assert.match(out, new RegExp(`href="/doc/${id}"`));
-  assert.match(out, /Research<\/b><span class="fh-doc-m">Investigación · Research · versión 2 · 08:29/);
+  assert.match(out, /Idea<\/b><span class="fh-doc-m">Entendido · PO · versión 1 · 08:27/);
+  assert.match(out, /Investigación<\/b><span class="fh-doc-m">Research · versión 2 · 08:29/);
+  assert.doesNotMatch(out, /fh-doc-t">(Research|Design)</, "PLA-I106-2: never the stored English title");
 });
 
 test("I94-5: the CSS is class-only, with this ticket's prefixes", () => {
   const css = readFileSync(new URL("../ui/src/ficha-paso.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.ok(!/(^|[\s,>])(span|b|i|p|li|ul|ol|a|button|img|figure|div|h4|time)\s*[{,:]/m.test(css), "no bare element selector");
-  for (const sel of css.match(/^[^{}@]+(?=\{)/gm) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.(fs|fh)/, one);
+  // PLA-I106-2: and what the frame restyles inside itself (the shared question card), always under .fi.
+  for (const sel of css.match(/^[^{}@]+(?=\{)/gm) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.(fs|fh|fi )/, one);
 });

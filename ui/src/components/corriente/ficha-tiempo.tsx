@@ -5,7 +5,7 @@
 // lib/ficha-tiempo.ts.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PageId } from "@/lib/ficha-riel";
-import { LANES, factorText, fitLabels, hmOf, labelW, placeOf, scaleOf, screenRows, subOf, ticksOf, timelineOf, totalsLine, type Lbl, type TItem, type Zoom } from "@/lib/ficha-tiempo";
+import { LANES, barLabel, laneRows, factorText, fitLabels, fitsWrapped, hmOf, labelW, placeOf, scaleOf, screenRows, subOf, ticksOf, timelineOf, totalsLine, type Lbl, type TItem, type Zoom } from "@/lib/ficha-tiempo";
 import { FICHA_TIEMPO_WORDS } from "@/lib/ficha-tiempo-words";
 import { words } from "@/lib/i18n";
 import type { FichaPageProps } from "./ficha-page";
@@ -40,6 +40,8 @@ export function Tiempo(props: FichaPageProps) {
   const placed = tl.items.map((it) => ({ it, at: placeOf(sc, it) })).filter((x): x is { it: TItem; at: { l: number; w: number } } => x.at !== null);
   // PLA-I94-6: rows by drawn extent, so bars at their minimum width never cover each other.
   const rows = useMemo(() => screenRows(placed, width), [placed, width]);
+  // PLA-I106-3: a lane whose bars stack is that many rows tall; the lines over the lanes follow where each lane starts.
+  const lr = laneRows(LANES, placed, rows);
   const hovered = placed.find((x) => x.it.id === hover) ?? null;
 
   // The axis: ticks, the idea part's label, «ahora» and «publicado», placed so none touch.
@@ -105,8 +107,8 @@ export function Tiempo(props: FichaPageProps) {
       </div>
 
       <div className="ft-lanes" role="group" aria-label={t.lanesLabel}>
-        {LANES.map((lane) => (
-          <div key={lane} className="ft-lane" data-lane={lane}>
+        {LANES.map((lane, li) => (
+          <div key={lane} className="ft-lane" data-lane={lane} data-rows={lr.rows[li]! > 1 ? lr.rows[li] : undefined}>
             <div className="ft-who">
               <b className={`ft-av ft-av-${lane}`} aria-hidden="true">
                 {t.ini[lane]}
@@ -131,11 +133,12 @@ export function Tiempo(props: FichaPageProps) {
                   };
                   if (it.kind === "mark") return <button key={it.id} {...common} className={`ft-dia${hover === it.id ? " ft-sel" : ""}`} style={{ left: pc(at.l) }} />;
                   const rw = rows.get(it.id) ?? { row: 0, rows: 1 };
-                  const wide = !!it.label && rw.rows === 1 && px(at.w) > 46;
+                  // PLA-I106-3: the label only when all of it fits the bar; never a cut word.
+                  const label = rw.rows === 1 ? barLabel(it.label, px(at.w)) : "";
                   const band = rw.rows > 1 ? { top: `calc(${(rw.row * 100) / rw.rows}% + 1px)`, bottom: "auto", height: `calc(${100 / rw.rows}% - 2px)` } : {};
                   return (
                     <button key={it.id} {...common} className={`ft-bar ft-${lane} ft-k-${it.kind}${hover === it.id ? " ft-sel" : ""}`} style={{ left: pc(at.l), width: pc(at.w), ...band }} data-row={rw.rows > 1 ? `${rw.row}/${rw.rows}` : undefined}>
-                      {wide ? it.label : null}
+                      {label || null}
                     </button>
                   );
                 })}
@@ -153,8 +156,8 @@ export function Tiempo(props: FichaPageProps) {
           )}
           {empty && <div className="ft-empty">{t.empty}</div>}
           {!empty && gap && gap.w > 0 && (
-            <div className="ft-gap" style={{ left: pc(gap.l), width: pc(gap.w) }} title={t.gap}>
-              <span className="ft-gap-t">{t.gap}</span>
+            <div className="ft-gap" style={{ left: pc(gap.l), width: pc(gap.w), top: pc(lr.tops[n - 2]!) }} title={t.gap} data-gap>
+              {fitsWrapped(t.gap, px(gap.w)) ? <span className="ft-gap-t">{t.gap}</span> : <span className="sr-only">{t.gap}</span>}
             </div>
           )}
           {hovered && (
@@ -163,7 +166,7 @@ export function Tiempo(props: FichaPageProps) {
               role="tooltip"
               style={{
                 left: pc(hovered.at.l),
-                ...(tipLane >= n - 3 ? { bottom: pc(((n - tipLane) / n) * 100) } : { top: pc(((tipLane + 1) / n) * 100) }),
+                ...(tipLane >= n - 3 ? { bottom: pc(100 - lr.tops[tipLane]!) } : { top: pc(lr.tops[tipLane + 1]!) }),
                 transform: hovered.at.l > 70 ? "translateX(-100%)" : "translateX(-12%)",
               }}
             >

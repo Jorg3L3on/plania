@@ -7,6 +7,7 @@ import { words } from "./i18n.js";
 import { FICHA_PASO_WORDS } from "./ficha-paso-words.js";
 import { FICHA_RIEL_WORDS } from "./ficha-riel-words.js";
 import type { PageId, Riel } from "./ficha-riel.js";
+import { docNamesIn } from "./ficha-docs.js";
 
 export type HistoryRow = { at: string; who: string; text: string; stop: string | null; step: string | null; pr: number | null; machine: boolean };
 
@@ -38,7 +39,8 @@ function stopOfTrail(t: PedidoTrailItem, stops: IdeaDetail["stops"] | undefined)
 
 /** Every row, newest first. With the stops, a trail item without one takes the stop its kind or its doc says. */
 export function historyOf(d: Pick<IdeaDetail, "trail" | "built"> & Partial<Pick<IdeaDetail, "stops">>): HistoryRow[] {
-  const trail: HistoryRow[] = (d.trail ?? []).map((t) => ({ at: t.at, who: t.who, text: t.text, stop: stopOfTrail(t, d.stops), step: null, pr: null, machine: isMachine(t) }));
+  // PLA-I106-3: a row that names a stage doc says it in Spanish («Escribió «Investigación».»).
+  const trail: HistoryRow[] = (d.trail ?? []).map((t) => ({ at: t.at, who: t.who, text: t.kind === "doc" || t.doc ? docNamesIn(t.text) : t.text, stop: stopOfTrail(t, d.stops), step: null, pr: null, machine: isMachine(t) }));
   const act: HistoryRow[] = (d.built?.activity ?? []).map((a: IdeaActivity) => ({ at: a.at, who: a.who, text: a.text, stop: null, step: a.step, pr: a.pr, machine: a.machine }));
   return [...trail, ...act].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }

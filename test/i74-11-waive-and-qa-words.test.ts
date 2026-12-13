@@ -131,7 +131,9 @@ describe("a waived check shows who and why (check 3)", () => {
     qc.setQueryData(["task", "zigzag", key], { key, kind: "ticket", title: "Lista", status: "Ready", version: 1, scope: "s", checks, results: [], docs: [], log: [], log_total: 0, parent_key: null, questions: [] });
     const proj = { slug: "zigzag", title: "Zigzag", team: [], orders: [], tablero: { initiatives: [], loose: [] } };
     const html = renderToStaticMarkup(h(QueryClientProvider, { client: qc }, h(MemoryRouter, null, h(pasoFicha.PasoFicha, { p: proj, k: key, now: Date.now(), links: { iniciativa: (k: string) => `/i/${k}`, entrega: () => "/e", doc: (id: string) => `/d/${id}` }, onClose: () => {} }))));
-    assert.match(html, /Eximido<\/span>[\s\S]*La lista se ve bien a 375px[\s\S]*data-waived-by[^>]*> · Eximido por ti: No hay versión móvil/);
+    // PLA-I106-5: the step's card is the ficha's «Listo cuando»: a waived check is drawn as not checked (never as
+    // done), and the line under it says who let it go and why.
+    assert.match(html, /data-waived=""[^>]*>[\s\S]*La lista se ve bien a 375px<\/span><span class="fs-waived">Sin comprobar<\/span><span class="fs-waived" data-waived-by="true">Eximido por ti: No hay versión móvil</);
     assert.ok(!/No aplica/.test(html));
   });
 });

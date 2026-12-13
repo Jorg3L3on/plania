@@ -85,17 +85,40 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
     if (!open) all[j]?.click();
   };
   const obraOn = page === "construccion";
-  // A long build keeps the open step, or else the one that waits for you, in sight inside the scrolling list.
+  // PLA-I106-1: the rail scrolls as one; the open stop (or else the step that waits for you, or the one being built)
+  // stays in sight between the pinned Resumen and the pinned foot.
   const steps = useRef<HTMLDivElement>(null);
-  const focusKey = riel.steps.find((s) => s.id === page)?.id ?? riel.steps.find((s) => s.icon === "you")?.id ?? riel.steps.find((s) => s.icon === "live")?.id ?? null;
+  const focusKey = page !== "resumen" ? page : (riel.steps.find((s) => s.icon === "you")?.id ?? riel.steps.find((s) => s.icon === "live")?.id ?? null);
   useEffect(() => {
-    const box = steps.current;
+    const box = nav.current;
     const el = focusKey ? box?.querySelector<HTMLElement>(`[data-control='ficha-parada-${focusKey}']`) : null;
-    if (!box || !el) return;
-    const top = el.offsetTop;
-    if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+    if (!box || !el || box.scrollHeight <= box.clientHeight) return;
+    const b = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const head = (box.querySelector<HTMLElement>(".fi-resumen")?.offsetHeight ?? 0) + 18;
+    const foot = (box.querySelector<HTMLElement>(".fi-foot")?.offsetHeight ?? 0) + 8;
+    if (r.top < b.top + head) box.scrollTop -= b.top + head - r.top;
+    else if (r.bottom > b.bottom - foot) box.scrollTop += r.bottom - (b.bottom - foot);
   }, [focusKey]);
   const label = pageLabel(riel, page, w);
+  // PLA-I106-3: «Fuentes» opens the sources themselves: the idea's desk (its Resumen) holds them in its left column
+  // (ficha-mesa-fuentes.tsx, #ficha-fuentes), so it goes there, brings the block into view and puts the focus on it.
+  const toSources = () => {
+    go("resumen");
+    const show = (tries: number) => {
+      const el = nav.current?.closest(".fi")?.querySelector<HTMLElement>("#ficha-fuentes");
+      if (!el) {
+        if (tries > 0) requestAnimationFrame(() => show(tries - 1));
+        return;
+      }
+      if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+      el.scrollIntoView({ block: "start" });
+      el.focus({ preventScroll: true });
+      // A click gives no focus ring, so the block lights up for a moment to say «here».
+      if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) el.animate?.([{ backgroundColor: "rgba(139, 92, 246, 0.18)" }, { backgroundColor: "transparent" }], { duration: 900, easing: "ease-out" });
+    };
+    requestAnimationFrame(() => show(20));
+  };
   return (
     <>
     <button type="button" className="fi-fold" aria-expanded={open} aria-controls={navId} onClick={() => setOpen((o) => !o)} data-control="ficha-paradas-fold">
@@ -191,7 +214,7 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
           <span className="fi-mono fi-num">{riel.docs}</span>
         </button>
         {riel.fuentes !== null && (
-          <button type="button" className="fi-foot-b" onClick={() => go("resumen")} title={w.fuentesTip} data-control="ficha-fuentes">
+          <button type="button" className="fi-foot-b" onClick={toSources} title={w.fuentesTip} data-control="ficha-fuentes">
             <Link2 />
             <span className="fi-foot-name">{w.fuentes}</span>
             <span className="fi-mono fi-num">{riel.fuentes}</span>
