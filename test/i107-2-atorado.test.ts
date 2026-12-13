@@ -16,15 +16,17 @@ const po = { agent: { slug: "po-x", name: "PO de X", role: "product-owner" }, tu
 const taller = { agent: { slug: "taller-x", name: "Taller de X", role: "taller" }, turns: 2, since: at(30), said: null };
 
 test("PLA-I107-2: the head of a stuck step says Atorado, who tried, how many times and how long it has stood still", () => {
-  const a = fu.atoradoAhora(po, NOW, "es");
+  const a = fu.atoradoAhora(po, NOW, null, "es");
   assert.equal(a.tone, "bad");
   assert.equal(a.label, "Atorado");
   assert.equal(a.text, "El PO lo intentó 24 veces y no pudo seguir.");
   assert.equal(a.detail, "Lleva 11 h 50 sin moverse.");
   assert.doesNotMatch(`${a.text} ${a.detail}`, /Nadie lo trabaja/);
-  assert.equal(fu.atoradoAhora(taller, NOW, "es").text, "Taller lo intentó 2 veces y no pudo seguir.");
-  assert.equal(fu.atoradoAhora({ ...taller, since: null }, NOW, "es").detail, "");
-  assert.equal(fu.atoradoAhora(po, NOW, "en").text, "The PO tried it 24 times and could not go on.");
+  assert.equal(fu.atoradoAhora(taller, NOW, null, "es").text, "Taller lo intentó 2 veces y no pudo seguir.");
+  assert.equal(fu.atoradoAhora({ ...taller, since: null }, NOW, null, "es").detail, "");
+  assert.equal(fu.atoradoAhora(po, NOW, null, "en").text, "The PO tried it 24 times and could not go on.");
+  // With the page's clock it says since when, in the same words as the rest of the page.
+  assert.equal(fu.atoradoAhora(po, NOW, () => "hoy 17:58", "es").detail, "Lleva 11 h 50 sin moverse, desde hoy 17:58.");
 });
 
 test("PLA-I107-2: the station it stands at turns red and says who tried it; the rest of the rail is as before", () => {
@@ -53,4 +55,19 @@ test("PLA-I107-2: the step ficha uses the stuck read for its head, its rail and 
   assert.match(view, /t\.stalled\s*\?\s*atoradoAhora\(t\.stalled/);
   assert.match(view, /atoradoStops\(stops0, t\.stalled\)/);
   assert.match(view, /quienLoTiene\(/);
+  // The head carries how long it stood still; no second box repeats it.
+  assert.match(view, /\{stuck && !t\.stalled && \(/);
+});
+
+test("PLA-I107: a step in review that nobody needs to work says it was delivered and waits, never «Nadie lo trabaja ahora»", async () => {
+  const pf = await import(new URL("../ui/src/lib/paso-ficha.ts", import.meta.url).href);
+  const e = { etapa: "en_revision", qa: null, holder: null, live: false, since: null, ci: null, reason: null };
+  const a = pf.ahoraOf(e, { status: "In review", delivery: false, now: NOW, pr: true }, "es");
+  assert.equal(a.text, "En revisión.");
+  assert.equal(a.detail, "Ya se entregó en su PR; espera la revisión.");
+  assert.equal(pf.ahoraOf(e, { status: "In review", delivery: false, now: NOW }, "es").detail, "Ya se entregó; espera la revisión.");
+  // A reason from the server still wins (CI running, photos being taken…).
+  assert.equal(pf.ahoraOf({ ...e, reason: "Corren sus pruebas." }, { status: "In review", delivery: false, now: NOW, pr: true }, "es").detail, "Corren sus pruebas.");
+  // Another stage keeps its words.
+  assert.equal(pf.ahoraOf({ ...e, etapa: "lista" }, { status: "Ready", delivery: false, now: NOW }, "es").detail, "Nadie lo trabaja ahora.");
 });

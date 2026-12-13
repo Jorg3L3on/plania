@@ -33,11 +33,25 @@ test("PLA-I107-4: Evidencia fades that result and says why, without the branch's
   assert.doesNotMatch(html.replace(/<[^>]+>/g, " "), /rama-vieja|rama-nueva/);
 });
 
+test("PLA-I107-4: a result that no longer counts goes last, even when it is the newest", () => {
+  const late = [...results, { id: "4", verdict: "fail", cite: "CI vieja", at: "2026-12-12T08:00:00Z", branch: "rama-vieja", ticked_checks: [] }];
+  assert.deepEqual(fu.evidenciaOf(late, "rama-nueva").map((r: any) => r.id), ["3", "2", "4", "1"]);
+});
+
 test("PLA-I107-4: each ticked check says which result ticked it (the newest) and when; open ones say nothing", () => {
-  const lines = fu.cierreOf([{ n: 1, done: true }, { n: 2, done: true }, { n: 3, done: false }], results, (iso: string) => iso.slice(11, 16), "es");
-  assert.deepEqual(lines, ["Lo cerró: finish completo, revisado en el navegador a 1440×800 · 07:10", "Lo cerró: finish completo, revisado en el navegador a 1440×800 · 07:10", null]);
-  const long = fu.cierreOf([{ n: 1, done: true }], [{ ...results[1], cite: "x".repeat(200) }], null, "es")[0];
-  assert.ok(long.length < 110 && long.endsWith("…"));
+  const at = (iso: string) => iso.slice(11, 16);
+  // Two results closed different checks: each check names its own.
+  const two = fu.cierreOf([{ n: 1, done: true }, { n: 2, done: true }, { n: 3, done: false }], [results[1], { ...results[2], ticked_checks: [2] }], at, "es");
+  assert.deepEqual(two, { each: ["Lo cerró: «Pruebas: 41 pasan, 0 fallan» · 07:09", "Lo cerró: «finish completo, revisado en el navegador a 1440×800» · 07:10", null], all: null });
+  // One result closed every ticked check: said once, under the list, not three times.
+  const same = fu.cierreOf([{ n: 1, done: true }, { n: 2, done: true }, { n: 3, done: false }], results, at, "es");
+  assert.deepEqual(same, { each: [null, null, null], all: "Los 2 los cerró la misma prueba: «finish completo, revisado en el navegador a 1440×800» · 07:10" });
+  // A long text is cut at a word, never in the middle of one.
+  const words = "La entrega pasó la lista completa de finish con install lint typecheck test verify build y nada más que agregar aquí";
+  const long = fu.cierreOf([{ n: 1, done: true }], [{ ...results[1], cite: words }], null, "es").each[0];
+  assert.ok(long.length < 110 && long.endsWith("…»"), long);
+  const cut = long.slice("Lo cerró: «".length, -2);
+  assert.ok(words.startsWith(cut) && words[cut.length] === " ", `cut at a word: ${cut}`);
 });
 
 test("PLA-I107-4: a step in review without photos never says «Cuando Taller entregue»; the delivery's reason wins", () => {

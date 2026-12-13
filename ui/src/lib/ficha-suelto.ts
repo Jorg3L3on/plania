@@ -92,14 +92,14 @@ const roleWord = (role: string | null | undefined, name: string, language: Langu
 const sujeto = (a: Atasco["agent"], language: Language) => (a.role === "product-owner" ? w(language).elPo : roleWord(a.role, a.name, language));
 
 /** «Ahora» for a stuck step: the opposite of «Lista para empezar. Nadie lo trabaja ahora.», which is what it said. */
-export function atoradoAhora(s: Atasco, now: number, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
+export function atoradoAhora(s: Atasco, now: number, fmt: ((iso: string) => string) | null = null, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
   const x = w(language);
   const since = s.since ? Date.parse(s.since) : NaN;
   return {
     tone: "bad",
     label: x.atorado,
     text: x.atoradoText(sujeto(s.agent, language), s.turns),
-    detail: Number.isFinite(since) && now > since ? x.atoradoDetail(duracion(now - since)) : "",
+    detail: Number.isFinite(since) && now > since ? x.atoradoDetail(duracion(now - since), fmt && s.since ? fmt(s.since) : null) : "",
   };
 }
 
@@ -217,25 +217,33 @@ type ResultIn = { id: string; verdict: string; cite: string; at: string; stale_f
 /** Every result, newest first. branch: the step's own branch now. */
 export function evidenciaOf(results: ResultIn[], branch: string | null = null): EvidenciaRow[] {
   return [...results]
-    .sort((a, b) => b.at.localeCompare(a.at))
     .map((r) => {
       const otherBranch = !!branch && !!r.branch && r.branch !== branch;
-      return { id: r.id, verdict: r.verdict === "pass" ? "pass" : r.verdict === "fail" ? "fail" : "warn", cite: r.cite, at: r.at, stale: !otherBranch && !!r.stale_for_head, otherBranch };
-    });
+      return { id: r.id, verdict: r.verdict === "pass" ? "pass" : r.verdict === "fail" ? "fail" : "warn", cite: r.cite, at: r.at, stale: !otherBranch && !!r.stale_for_head, otherBranch } as EvidenciaRow;
+    })
+    // What no longer counts goes last, whatever its time: the step's own results first.
+    .sort((a, b) => Number(a.otherBranch) - Number(b.otherBranch) || b.at.localeCompare(a.at));
 }
 
 const CITE_MAX = 90;
-/** PLA-I107-4: under each ticked check of «Listo cuando», the result that ticked it and when (the newest one, if several). */
-export function cierreOf(checks: { n: number; done: boolean }[], results: ResultIn[], fmt: ((iso: string) => string) | null, language: Language = getLanguage()): (string | null)[] {
+/** A result's text cut for one line: at a word, never mid-word. */
+const shortCite = (cite: string): string => {
+  const one = cite.replace(/\s+/g, " ").trim();
+  if (one.length <= CITE_MAX) return one;
+  const cut = one.slice(0, CITE_MAX - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > CITE_MAX * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:·-]+$/, "")}…`;
+};
+/** PLA-I107-4: under each ticked check of «Listo cuando», the result that ticked it and when (the newest one, if several).
+ *  all: when every ticked check (two or more) was closed by one result, it is said once under the list, not per check. */
+export function cierreOf(checks: { n: number; done: boolean }[], results: ResultIn[], fmt: ((iso: string) => string) | null, language: Language = getLanguage()): { each: (string | null)[]; all: string | null } {
   const x = w(language);
-  return checks.map((c) => {
-    if (!c.done) return null;
-    const r = [...results].sort((a, b) => b.at.localeCompare(a.at)).find((r) => r.ticked_checks?.includes(c.n));
-    if (!r) return null;
-    const cite = r.cite.replace(/\s+/g, " ").trim();
-    const short = cite.length > CITE_MAX ? `${cite.slice(0, CITE_MAX - 1).trimEnd()}…` : cite;
-    return x.cerro(short, fmt ? fmt(r.at) : null);
-  });
+  const newest = [...results].sort((a, b) => b.at.localeCompare(a.at));
+  const by = checks.map((c) => (c.done ? (newest.find((r) => r.ticked_checks?.includes(c.n)) ?? null) : null));
+  const ticked = by.filter((r): r is ResultIn => !!r);
+  const one = ticked.length > 1 && ticked.length === checks.filter((c) => c.done).length && ticked.every((r) => r.id === ticked[0]!.id) ? ticked[0]! : null;
+  if (one) return { each: checks.map(() => null), all: x.cerroTodos(ticked.length, shortCite(one.cite), fmt ? fmt(one.at) : null) };
+  return { each: by.map((r) => (r ? x.cerro(shortCite(r.cite), fmt ? fmt(r.at) : null) : null)), all: null };
 }
 
 // ---- what the board says

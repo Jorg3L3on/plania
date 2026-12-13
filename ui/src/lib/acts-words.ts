@@ -9,6 +9,10 @@ export const ACTS_WORDS = defineWords({
       COMPANY_PAUSED: "La compañía está detenida.",
       RUN_NOT_LIVE: "Esa corrida ya terminó.",
       NOT_READY: "Ese ya no está listo.",
+      // PLA-I107-3: a way out of a stuck step the server refused (src/api/destrabar.ts); the ficha reads again.
+      NOT_STUCK: "Este paso ya no está atorado; la ficha ya se actualizó.",
+      SALIDA_NO_APLICA: "Esa salida ya no aplica a este paso; la ficha ya se actualizó.",
+      SEAT_NOT_FOUND: "Este proyecto no tiene ese puesto en su equipo.",
     } as Record<string, string>,
     decisionRefusal: {
       NOT_COMBINABLE: "Esas opciones no van juntas.",
@@ -68,6 +72,9 @@ export const ACTS_WORDS = defineWords({
       COMPANY_PAUSED: "The company is stopped.",
       RUN_NOT_LIVE: "That run already ended.",
       NOT_READY: "That one is no longer ready.",
+      NOT_STUCK: "This step is not stuck any more; the page has been updated.",
+      SALIDA_NO_APLICA: "That way out no longer applies to this step; the page has been updated.",
+      SEAT_NOT_FOUND: "This project has no such seat on its team.",
     },
     decisionRefusal: {
       NOT_COMBINABLE: "Those options don't go together.",

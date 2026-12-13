@@ -32,12 +32,16 @@ const say = () => words(FICHA_SUELTO_WORDS);
 /** PLA-I107-3: a stuck step's card, first on its page: who could not go on, what it said last, and the ways out that
  *  move it (src/api/destrabar.ts). Each button answers the step's open card and moves the step in one write; the
  *  watchdog's card stays below for an answer in words. */
-export const Salidas = ({ slug, k, s, acts }: { slug: string; k: string; s: Atasco; acts: CorrienteActs }) => {
+/** palabras: the questions on this step, answered in words (Aqui), kept behind a quiet button inside this card so the
+ *  page asks one thing; open from the start when the address points at one of them. Without questions, onDecir opens
+ *  «Dile algo» instead. */
+export const Salidas = ({ slug, k, s, acts, palabras, onDecir }: { slug: string; k: string; s: Atasco; acts: CorrienteActs; palabras?: ReactNode; onDecir?: () => void }) => {
   const w = say();
   const dijo = dijoLine(s);
   const busy = acts.busy === `destrabar-${k}`;
   const ways = salidasOf(s.agent.role);
-  const [hint, setHint] = useState(ways[0]!);
+  const [hint, setHint] = useState<string | null>(ways[0]!);
+  const [open, setOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("decision"));
   return (
     <section className="cor-aqui" aria-label={w.salidaLabel} data-salidas={k}>
       <article className="cor-pend big" data-kind="atorado">
@@ -63,13 +67,26 @@ export const Salidas = ({ slug, k, s, acts }: { slug: string; k: string; s: Atas
                 </Btn>
               ))}
               <span className="cor-pend-hint" aria-live="polite">
-                {busy ? "…" : w.salidaHint[hint]}
+                {busy ? "…" : hint ? w.salidaHint[hint] : ""}
               </span>
             </div>
-            <p className="cor-muted">{w.oTexto}</p>
+            {(palabras || onDecir) && (
+              <button
+                type="button"
+                className="fu-palabras"
+                aria-expanded={palabras ? open : undefined}
+                onClick={() => (palabras ? setOpen(!open) : onDecir?.())}
+                onMouseEnter={() => setHint(null)}
+                onFocus={() => setHint(null)}
+                data-control="destrabar-palabras"
+              >
+                {palabras && open ? w.enPalabrasNo : w.enPalabras}
+              </button>
+            )}
           </div>
         </div>
       </article>
+      {palabras && open && <div className="fu-palabras-q">{palabras}</div>}
     </section>
   );
 };
@@ -134,7 +151,7 @@ export const Eximir = ({ slug, k, n }: { slug: string; k: string; n: number }) =
  *  that the delivery's photos close it (PLA-I105-3), or the owner's «eximir» while it is open. */
 export const checkExtra = (t: TaskDetail, slug: string, mayWaive: boolean, fmt: ((iso: string) => string) | null = null) => {
   // PLA-I107-4: a ticked check says which result ticked it and when.
-  const cierre = cierreOf(t.checks.map((c) => ({ n: c.n, done: !!c.done })), t.results, fmt);
+  const cierre = cierreOf(t.checks.map((c) => ({ n: c.n, done: !!c.done })), t.results, fmt).each;
   return (j: number): ReactNode => {
     const c = t.checks[j];
     if (!c) return null;
@@ -158,6 +175,16 @@ export const checkExtra = (t: TaskDetail, slug: string, mayWaive: boolean, fmt: 
       );
     return !c.done && mayWaive ? <Eximir slug={slug} k={t.key} n={c.n} /> : null;
   };
+};
+
+/** PLA-I107-4: under «Listo cuando», once, when one result closed every ticked check. */
+export const cierreFoot = (t: TaskDetail, fmt: ((iso: string) => string) | null): ReactNode => {
+  const all = cierreOf(t.checks.map((c) => ({ n: c.n, done: !!c.done })), t.results, fmt).all;
+  return all ? (
+    <p className="fu-cerro-all" data-cerro-todos>
+      {all}
+    </p>
+  ) : null;
 };
 
 /** «Evidencia»: every result with its verdict, its whole text and when; the PR as a named link with its state. */
