@@ -118,8 +118,11 @@ const localOf = async (key: string) => (await raw.query(`select payload from eve
 before(async () => {
   raw = await resetTestDb();
   ({ db, close: closeDb } = makeDb());
+  // PLA-I108 (join): the list runs in the builder's folder only where the project keeps its checks inside finish
+  // (PLA-I108-8 moved it out of the turn by default, to a checkout of its own that the app's rewrite cannot dirty), so
+  // that is the project these checks are about.
   await raw.query(`insert into projects (slug, title, key_prefix, runs_paused, settings) values ('tienda', 'Tienda', 'TND', true, $1::jsonb)`, [
-    JSON.stringify({ capture: { start_command: "start-app --port {port}", port: 4300, ready_path: "/", pages: [{ key: "inicio", path: "/", label: "Inicio" }] }, qa: { verify: VERIFY } }),
+    JSON.stringify({ capture: { start_command: "start-app --port {port}", port: 4300, ready_path: "/", pages: [{ key: "inicio", path: "/", label: "Inicio" }] }, qa: { verify: VERIFY, verify_on_finish: true } }),
   ]);
 });
 beforeEach(() => {
