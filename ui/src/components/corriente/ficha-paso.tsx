@@ -13,6 +13,7 @@ import { api, type EntregaRead, type OrgProject, type VivoRead } from "@/lib/api
 import { copiaControl } from "@/lib/copia-vivo";
 import { acceptWords } from "@/lib/evidencia";
 import { words } from "@/lib/i18n";
+import { arranqueAviso } from "@/lib/arranque";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { holdView } from "@/lib/al-final";
@@ -472,6 +473,7 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   // PLA-301: the initiative was never started: no agent takes this step until the owner does, and he starts it here.
   const onBoard = (p.tablero?.initiatives ?? []).flatMap((i) => i.tickets).find((x) => x.key === v.key);
   const sinArranque = onBoard ? planWaits(onBoard) : null;
+  const fallo = arranqueAviso(onBoard);
   // PLA-I108-6 (browser pass): why the automatic accept stopped on this step. It was drawn only on a loose step's page
   // (paso-ficha.tsx), and the steps the product owner approves under «Al final» are an initiative's. A wait that ended
   // (the step is accepted, landed, or goes in by itself) is no longer news.
@@ -482,6 +484,12 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
       {espera && (
         <p className="fu-line fu-espera" role="note" data-espera-sola={espera.more ? "varias" : "una"} title={espera.more ?? undefined}>
           <span className="fi-mono fu-espera-cap">{espera.cap}</span> {espera.reason} <span className="fi-mono">{espera.at}</span>
+        </p>
+      )}
+      {/* PLA-349: the step's start failed: why, and what fixes it (it was only in Historial). */}
+      {fallo && (
+        <p className="fu-line fu-espera" role="note" data-paso-arranque={v.key}>
+          <span className="fi-mono fu-espera-cap">{fallo.cap}</span> {fallo.text} {fallo.at && <span className="fi-mono">{`(${props.fmt(fallo.at)})`}</span>}
         </p>
       )}
       {sinArranque && (

@@ -115,6 +115,10 @@ export const ARRANQUE_WORDS = defineWords({
       },
     } as Record<string, ArranqueWords>,
     line: (por: string, arregla: string) => `No pudo arrancar: ${por}. ${arregla}`,
+    // PLA-349: the same reason on the initiative's ficha and on the step's page (it was only in Historial).
+    cap: "No pudo arrancar",
+    delPaso: (n: number) => `El paso ${n} no pudo arrancar`,
+    sinCausa: "Plania no guardó la causa. El detalle está en Historial.",
   },
   en: {
     fallos: {
@@ -216,6 +220,9 @@ export const ARRANQUE_WORDS = defineWords({
       },
     },
     line: (por: string, arregla: string) => `Couldn't start: ${por}. ${arregla}`,
+    cap: "Couldn't start",
+    delPaso: (n: number) => `Step ${n} couldn't start`,
+    sinCausa: "Plania did not keep the cause. The detail is in History.",
   },
 });
 
@@ -240,4 +247,29 @@ export function arranqueOf(summary: string | null | undefined, language: Languag
 export function arranqueLine(summary: string | null | undefined, language: Language = getLanguage()): string | null {
   const w = arranqueOf(summary, language);
   return w ? words(ARRANQUE_WORDS, language).line(`${w.por.charAt(0).toLowerCase()}${w.por.slice(1)}`, w.arregla) : null;
+}
+
+// ---- PLA-349: a step whose start failed says why where the owner reads the step: the initiative's ficha (Resumen)
+// and the step's page. It was written only in Historial, under «avisos de máquinas plegados».
+export type PasoArranque = { key: string; status: string; phase?: number | null; arranque?: { summary: string; at: string | null } | null };
+export type ArranqueAviso = { key: string; n: number | null; cap: string; capPaso: string | null; text: string; at: string | null };
+/** Once a step is delivered or in, an old failed start is no longer news. */
+const ARRANCO = ["In review", "Merged", "Released", "Done", "Won't do"];
+
+/** One step's notice: what happened and what fixes it. Null: its newest run did start, or the step went on. */
+export function arranqueAviso(t: PasoArranque | null | undefined, language: Language = getLanguage()): ArranqueAviso | null {
+  if (!t?.arranque || ARRANCO.includes(t.status)) return null;
+  const w = words(ARRANQUE_WORDS, language);
+  const f = arranqueOf(t.arranque.summary, language);
+  const n = t.phase ?? null;
+  return { key: t.key, n, cap: w.cap, capPaso: n === null ? null : w.delPaso(n), text: f ? `${f.por}. ${f.arregla}` : w.sinCausa, at: t.arranque.at };
+}
+
+/** The initiative's notice: its first step (in plan order) whose start failed. */
+export function arranqueAvisoDe(steps: readonly PasoArranque[], language: Language = getLanguage()): ArranqueAviso | null {
+  for (const t of [...steps].sort((a, b) => (a.phase ?? 999) - (b.phase ?? 999))) {
+    const a = arranqueAviso(t, language);
+    if (a) return a;
+  }
+  return null;
 }

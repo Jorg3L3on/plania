@@ -861,7 +861,9 @@
 /* PLA-I99-2: when each verify command runs (Ajustes, «Lo que QA comprueba»). One row per command; it wraps at 390. */
 .cor-ajustes-cuando { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .cor-ajustes-cuando-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
-.cor-ajustes-cuando-fila code { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+/* PLA-349: the command takes the row's whole width and its choice sits under it: beside a 300px select a long
+   command wrapped to three lines at 1440. */
+.cor-ajustes-cuando-fila code { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
 /* PLA-I108 (browser pass): 300px, so «En cada paso, solo lo que cambió» is read whole (230px cut it at «ca…»). */
 .cor-ajustes-cuando-fila .cor-select { flex: 0 1 300px; min-width: 0; }
 /* PLA-I108-9: how a check runs on one step when it checks only what the step changed (preset first, Modo experto below). */
@@ -1016,7 +1018,6 @@
 .cor-fotos-vista[aria-selected="true"] { border-color: var(--cor-violet-2); color: var(--cor-text); }
 .cor-fotos-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
 .cor-fotos-lado { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cor-fotos-lado figcaption { letter-spacing: 0.12em; text-transform: uppercase; }
 .cor-fotos-marco { display: block; flex: none; width: 100%; min-height: 0; aspect-ratio: 1440 / 800; padding: 0; border-radius: 10px; color: inherit; font: inherit; cursor: zoom-in; }
 .cor-fotos-marco:hover, .cor-fotos-marco:focus-visible { border-color: var(--cor-text); }
 .cor-fotos-marco .cor-noshot { padding: 10px; gap: 2px; font-size: 12.5px; overflow: hidden; }
@@ -1025,6 +1026,24 @@
 .cor-fotos-grande .cor-stage-img { overflow-y: auto; }
 @media (max-width: 560px) {
   .cor-fotos-par { grid-template-columns: minmax(0, 1fr); }
+  /* PLA-349: on a phone the large view fills the screen (it was a strip no larger than the thumbnail) and shows the
+     phone's photo; a desktop photo with no phone one is drawn wide and pans. */
+  .cor-lightbox:has(.cor-fotos-grande) { padding: 10px 10px 12px; }
+  .cor-lightbox:has(.cor-fotos-grande) .cor-lightbox-bar { flex-wrap: wrap; gap: 6px 8px; }
+  .cor-lightbox:has(.cor-fotos-grande) .cor-lightbox-bar > b { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+  .cor-lightbox:has(.cor-fotos-grande) .cor-lightbox-stage { align-items: stretch; }
+  .cor-fotos-grande { width: 100%; aspect-ratio: auto; }
+  .cor-fotos-grande[data-width="desktop"] .cor-stage-img { overflow: auto; place-items: start; }
+  .cor-fotos-grande[data-width="desktop"] .cor-stage-fit { width: 900px; }
+}
+/* PLA-349: the final card with photos is taller than the view: its options and buttons stay at the foot of the view
+   while the card scrolls under them (at 1440x800 they sat below the fold). */
+.cor-pend-pie { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; margin: 0 -20px -20px; padding: 10px 20px 14px; border-top: 1px solid var(--cor-line); border-radius: 0 0 13px 13px; background: var(--cor-surface); min-width: 0; }
+.fi .cor-aqui .cor-pend.big .cor-pend-pie { margin: 0 -20px -16px; }
+.cor-pend-pie .cor-acts { margin-top: 0; }
+/* On a phone the foot would cover a quarter of the screen and sit under the app's tab bar: the answer stays in place. */
+@media (max-width: 639px) {
+  .cor-pend-pie, .fi .cor-aqui .cor-pend.big .cor-pend-pie { position: static; margin: 0; padding: 0; border-top: 0; border-radius: 0; background: none; }
 }
 
 /* PLA-I105-4: the builder's own photos on a step's page, while the delivery has none. A grid of small photos; a click
