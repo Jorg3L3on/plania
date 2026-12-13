@@ -28,7 +28,9 @@ export const Still = ({ src, alt }: { src: string; alt: string }) => {
   );
 };
 
-export const Frame = ({ v, width, side, hi, pins = [], onPin }: { v: ParVista; width: Width; side: "antes" | "despues"; hi: boolean; pins?: Pin[]; onPin?: (x: number, y: number) => void }) => {
+// scroll (PLA-I108 browser pass): where the frame scrolls a tall photo (the final card's large view), its name, so the
+// keyboard reaches it.
+export const Frame = ({ v, width, side, hi, pins = [], onPin, scroll }: { v: ParVista; width: Width; side: "antes" | "despues"; hi: boolean; pins?: Pin[]; onPin?: (x: number, y: number) => void; scroll?: string }) => {
   const f = frameOf(v, width, side);
   if (f.kind === "nueva")
     return (
@@ -50,6 +52,7 @@ export const Frame = ({ v, width, side, hi, pins = [], onPin }: { v: ParVista; w
       className="cor-stage-img"
       data-frame="still"
       data-pinning={onPin ? "1" : undefined}
+      {...(scroll ? { tabIndex: 0, role: "group", "aria-label": scroll } : {})}
       onClick={
         onPin
           ? (e) => {

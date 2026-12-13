@@ -299,7 +299,11 @@ export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accep
       if (why) {
         out.held.push({ ref: d.ref, reason: why });
         // PLA-I108-6: why it stopped is kept on the step (it was thrown away), once per reason and delivery.
-        await holdOnStep(db, p, d, why, v.hold === null);
+        // A delivery that both waits (its checks still run) and is the owner's (a fixed kind, a missing pass) keeps
+        // the owner's reason: the wait's words were recorded as a hold that never ended, and once the checks were
+        // done the real reason was not written again (same reason, same delivery), so the step's page kept saying
+        // «Las pruebas siguen corriendo» of a step that waits for him.
+        await holdOnStep(db, p, d, v.hold ?? why, v.hold === null);
         continue;
       }
       try {

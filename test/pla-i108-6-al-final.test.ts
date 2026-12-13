@@ -290,6 +290,14 @@ test("checks 3, 4 and 7: a step that touches sign-in waits for the owner with it
   assert.match(read.accept_holds[0].at, /^\d{4}-\d\d-\d\dT/);
   assert.deepEqual(((await (await app.request(`/api/projects/tienda/tasks/${ini.steps[1]}`, { headers: owner() })).json()) as Json).accept_holds, []);
 
+  // While the shared pull request's checks run again (a later step was pushed) the held step still waits for the owner:
+  // its record keeps his reason, and the wait's words are not written over it as a hold that never ends.
+  await raw.query(`update pull_requests set ci_state = 'pending' where url = $1`, [ini.url]);
+  assert.deepEqual((await sweepAutoAccept(db)).held.map((h) => h.ref), [ini.steps[0]]);
+  await raw.query(`update pull_requests set ci_state = 'none' where url = $1`, [ini.url]);
+  await sweepAutoAccept(db);
+  assert.deepEqual(await eventsOf(ini.steps[0]!, atEnd.AT_END_EV.held), held, "one hold on record, with the owner's reason");
+
   // The owner accepts the held step himself; then the one card comes, for the two the product owner approved.
   const acted = (await actOnDecision(db, cards[0]!.id, { action: "aceptar" } as never)) as Json;
   assert.equal(acted.error, undefined, JSON.stringify(acted));

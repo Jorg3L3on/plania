@@ -163,6 +163,9 @@ export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas" 
   const script = !!r?.state?.script && !r.state.machine;
   if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: script ? x.script : null, retake: !script };
   const delivered = p.icon === "you" || p.icon === "ok" || p.delivered === true;
+  // PLA-I108-3 (browser pass): its photos come once, with its initiative. It said «sus fotos todavía no salieron» and
+  // offered a retake that takes nothing.
+  if (r?.state?.initiative) return { why: x.withInitiative, how: null };
   if (delivered && opts.note?.trim()) return { why: plain(opts.note.trim()), how: null };
   // PLA-I105-4: «no cambia ninguna pantalla» was said whenever there was no muestra, also of a step whose commits
   // touch screen files. Now only when that is known (toca_pantalla false). A step that touches the screen and has

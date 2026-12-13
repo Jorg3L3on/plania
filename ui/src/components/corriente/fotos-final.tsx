@@ -3,7 +3,7 @@
 // draws that pass here, with El Probador's own frame (par.tsx): the initiative's screens as tabs (each says nueva,
 // cambió, igual), and Antes beside Después for the one chosen. One screen at 100%: the pair is two small stages and a
 // click opens either large. Four states (lib/al-final.ts fotosView): none, tomando, lista, stale.
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FotosIniciativa } from "@/lib/api";
 import { AL_FINAL_WORDS, fotosView } from "@/lib/al-final";
@@ -22,6 +22,13 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
   const [grande, setGrande] = useState<Lado | null>(null);
   // A stable ref callback, so the large view takes the focus when it opens and only then (PLA-90's lesson).
   const enfocar = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
+  // PLA-I108 browser pass: closing the large view hands the focus back to the photo that opened it.
+  const origen = useRef<HTMLButtonElement | null>(null);
+  const cerrar = () => {
+    setGrande(null);
+    const el = origen.current;
+    requestAnimationFrame(() => el?.focus());
+  };
   if (!view) return null;
   const v = view.vistas.find((x) => x.key === (key ?? view.first)) ?? view.vistas[0];
   const lado = (side: Lado) => (side === "antes" ? p.antes : p.despues);
@@ -51,7 +58,21 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
             {(["antes", "despues"] as const).map((side) => (
               <figure key={side} className="cor-fotos-lado">
                 <figcaption className="cor-cap">{lado(side)}</figcaption>
-                <button type="button" className="cor-stage cor-fotos-marco" data-width="desktop" title={w.fotosGrande} aria-label={`${w.fotosGrande}: ${v.label}, ${lado(side)}`} onClick={() => setGrande(side)} data-control="fotos-grande" data-lado={side}>
+                {/* The name starts with what the click does and goes on with what the frame shows (its photo's alt, or
+                    its note): a name that left the visible words out failed axe (label-content-name-mismatch). */}
+                <button
+                  type="button"
+                  className="cor-stage cor-fotos-marco"
+                  data-width="desktop"
+                  title={w.fotosGrande}
+                  onClick={(e) => {
+                    origen.current = e.currentTarget;
+                    setGrande(side);
+                  }}
+                  data-control="fotos-grande"
+                  data-lado={side}
+                >
+                  <span className="sr-only">{`${w.fotosGrande}: ${v.label}, ${lado(side)}. `}</span>
                   <Frame v={v} width="desktop" side={side} hi={false} />
                 </button>
               </figure>
@@ -73,11 +94,11 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   e.stopPropagation();
-                  setGrande(null);
+                  cerrar();
                 }
                 if (e.key === "ArrowRight" || e.key === "ArrowLeft") setGrande(grande === "antes" ? "despues" : "antes");
               }}
-              onClick={(e) => e.target === e.currentTarget && setGrande(null)}
+              onClick={(e) => e.target === e.currentTarget && cerrar()}
               data-lightbox
             >
               <div className="cor-lightbox-bar">
@@ -88,13 +109,13 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
                     {lado(side)}
                   </Btn>
                 ))}
-                <Btn kind="secondary" small onClick={() => setGrande(null)} data-control="fotos-cerrar">
+                <Btn kind="secondary" small onClick={cerrar} data-control="fotos-cerrar">
                   {w.fotosCerrar}
                 </Btn>
               </div>
               <div className="cor-lightbox-stage">
                 <div className="cor-stage cor-fotos-grande" data-width="desktop">
-                  <Frame v={v} width="desktop" side={grande} hi={grande === "despues"} />
+                  <Frame v={v} width="desktop" side={grande} hi={grande === "despues"} scroll={`${v.label}, ${lado(grande)}`} />
                 </div>
               </div>
             </div>

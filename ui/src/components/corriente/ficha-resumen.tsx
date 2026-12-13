@@ -24,7 +24,7 @@ import { words } from "@/lib/i18n";
 import { seatName } from "@/lib/corriente";
 import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
 import { acceptAction, acceptedRead, acceptHolds, askedAgo, bare, chipOf, chipsOf, decisionsOf, deliveryOf, feedOf, legendOf, photosOf, ringOf, tocaOf } from "@/lib/ficha-resumen";
-import { AL_FINAL_WORDS, previsionLines } from "@/lib/al-final";
+import { AL_FINAL_WORDS, esFinal, previsionLines } from "@/lib/al-final";
 import type { FichaPageProps } from "./ficha-page";
 import { Icon } from "./ficha-riel";
 import { Ajuste } from "./ajuste";
@@ -144,6 +144,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
     publishedAt: b.published_at ? fmt(b.published_at) : null,
     justAccepted: just && !you ? { n: just.n, pr: just.pr } : null,
     live: seatName(liveWho ?? "taller"),
+    review: acts.decisions.withActed(decisions).some((x) => esFinal(x) && x.ref === b.key),
   });
   const err = dl ? acts.decisions.errors[dl.id] : "";
   const busy = !!dl && acts.decisions.busy?.id === dl.id;

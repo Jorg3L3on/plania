@@ -862,7 +862,8 @@
 .cor-ajustes-cuando { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .cor-ajustes-cuando-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
 .cor-ajustes-cuando-fila code { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
-.cor-ajustes-cuando-fila .cor-select { flex: 0 1 230px; min-width: 0; }
+/* PLA-I108 (browser pass): 300px, so «En cada paso, solo lo que cambió» is read whole (230px cut it at «ca…»). */
+.cor-ajustes-cuando-fila .cor-select { flex: 0 1 300px; min-width: 0; }
 /* PLA-I108-9: how a check runs on one step when it checks only what the step changed (preset first, Modo experto below). */
 .cor-ajustes-rapido { flex: 1 1 100%; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--cor-line); }
 .cor-ajustes-rapido .cor-select, .cor-ajustes-rapido .cor-input { flex: none; width: 100%; min-width: 0; }
@@ -996,11 +997,12 @@
 .fr-prev { display: flex; flex-direction: column; gap: 4px; margin: 4px 8px 8px; padding: 8px 10px; border-radius: var(--fi-r-s); border: 1px solid var(--cor-line); min-width: 0; }
 .fr-prev[data-prevision="you"] { border-color: rgba(255, 180, 84, 0.4); }
 .fr-prev-l { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; color: var(--fi-read); overflow-wrap: anywhere; }
-.fr-prev-n, .fp-prev-n { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; opacity: 0.7; }
+/* PLA-I108 (browser pass): the note keeps the read colour; at 0.7 its contrast on the «Lista» card failed (axe). */
+.fr-prev-n, .fp-prev-n { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; color: var(--fi-read); }
 .fp-prev { margin-top: 8px; }
 .fp-prev-n { margin-top: 6px; }
 .fi .fu-line.fu-espera { border-color: rgba(255, 180, 84, 0.4); }
-.fu-espera-cap { display: block; margin-bottom: 4px; opacity: 0.8; }
+.fu-espera-cap { display: block; margin-bottom: 4px; }
 
 /* PLA-I108 (join): the initiative's single before and after on the owner's final card. Two small stages side by side
    (Antes, Después) under the initiative's screens; a click opens one large. Night surfaces, no accent on any edge. */

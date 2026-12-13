@@ -15,6 +15,7 @@ import { acceptWords } from "@/lib/evidencia";
 import { words } from "@/lib/i18n";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
+import { holdView } from "@/lib/al-final";
 import { docsOf, fotoAt, fotosOf, miraOf, pasoOf, pasoParent, shownOf, sinFotosOf, turnoOf, type Lado, type PasoView } from "@/lib/ficha-paso";
 import { stepsOf } from "@/lib/ficha-texto";
 import { Enlazado } from "./ficha-texto";
@@ -471,9 +472,18 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   // PLA-301: the initiative was never started: no agent takes this step until the owner does, and he starts it here.
   const onBoard = (p.tablero?.initiatives ?? []).flatMap((i) => i.tickets).find((x) => x.key === v.key);
   const sinArranque = onBoard ? planWaits(onBoard) : null;
+  // PLA-I108-6 (browser pass): why the automatic accept stopped on this step. It was drawn only on a loose step's page
+  // (paso-ficha.tsx), and the steps the product owner approves under «Al final» are an initiative's. A wait that ended
+  // (the step is accepted, landed, or goes in by itself) is no longer news.
+  const espera = t ? holdView(t.accept_holds, props.fmt, ["Merged", "Released", "Done"].includes(t.status) || v.icon === "ok" || !!turnoOf(v.key, decisions)?.d.sola?.entra) : null;
   return (
     <>
       {head(v.title, { eye: v.eye, chip: v.chip.text ? v.chip : null })}
+      {espera && (
+        <p className="fu-line fu-espera" role="note" data-espera-sola={espera.more ? "varias" : "una"} title={espera.more ?? undefined}>
+          <span className="fi-mono fu-espera-cap">{espera.cap}</span> {espera.reason} <span className="fi-mono">{espera.at}</span>
+        </p>
+      )}
       {sinArranque && (
         <div className="fs-acts" data-paso-turno="sin-arranque">
           <p className="fs-muted" role="status">

@@ -793,7 +793,7 @@ export const CorrientePage = () => {
         if (hoja.kind === "borrar") return <BorrarProyecto p={hp} onClose={closeHoja} onDone={() => (navigate(linkTo({ view: "corriente" }), { replace: true }), refresh())} />;
         const release = decisions.find((d) => d.project === hp.slug && d.kind === "release" && !d.state) ?? null;
         const first = decisions.find((d) => d.project === hp.slug && pending(d) && d.kind !== "release") ?? null;
-        return <Publicar p={hp} release={release} first={first} firstTo={first ? (first.kind === "deliverable" || first.kind === "pr" ? linkTo({ slug: hp.slug, ver: { kind: "entrega", id: first.id } }) : answerHref(hp.slug, first)) : null} onClose={closeHoja} />;
+        return <Publicar p={hp} release={release} first={first} firstTo={first ? (first.kind === "deliverable" || first.kind === "pr" ? linkTo({ slug: hp.slug, ver: { kind: "entrega", id: first.id } }) : answerHref(hp.slug, first)) : null} entrando={acts.decisions.busy?.key === "aprobar-publicar"} onClose={closeHoja} />;
       })()}
     </div>
   );

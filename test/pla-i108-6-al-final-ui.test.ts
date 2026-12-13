@@ -57,6 +57,8 @@ test("check 7: a step's page shows why the automatic accept stopped, the newest 
   assert.equal(ui.holdView(wait, fmt, false)!.cap, "Por qué todavía no se aceptó solo");
   assert.equal(ui.holdView(wait, fmt, true), null, "a wait that ended is no longer news");
   assert.match(src("ui/src/components/corriente/paso-ficha.tsx"), /holdView\(t\.accept_holds/);
+  // A step of an initiative opens in its initiative's ficha (ficha-paso.tsx): the hold is drawn there too.
+  assert.match(src("ui/src/components/corriente/ficha-paso.tsx"), /holdView\(t\.accept_holds, props\.fmt/);
   assert.match(src("ui/src/components/corriente/ficha-resumen.tsx"), /previsionLines\(d\.prevision\)/);
 });
 

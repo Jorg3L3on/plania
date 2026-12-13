@@ -457,7 +457,9 @@ const MigrationHold = ({ p, code, detail, accepted, onAccepted }: { p: OrgProjec
   );
 };
 
-export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProject; release: Decision | null; first: Decision | null; firstTo: string | null; onClose: () => void }) => {
+// entrando (PLA-I108 browser pass): «Aprobar y publicar» on the owner's final card opens this sheet at once, while his
+// approval is still landing the initiative: until it has, the sheet says so instead of «Ya no hay nada por publicar».
+export const Publicar = ({ p, release, first, firstTo, entrando = false, onClose }: { p: OrgProject; release: Decision | null; first: Decision | null; firstTo: string | null; entrando?: boolean; onClose: () => void }) => {
   const w = words(HOJAS_WORDS);
   const client = useQueryClient();
   const [kept] = useState(release);
@@ -515,11 +517,18 @@ export const Publicar = ({ p, release, first, firstTo, onClose }: { p: OrgProjec
     staleTime: 0,
     gcTime: 0,
   });
+  // The approval landed: read the plan again (the recheck reads the company once more and the release shows).
+  const wasEntrando = useRef(false);
+  const refetchRecheck = recheck.refetch;
+  useEffect(() => {
+    if (wasEntrando.current && !entrando && !r) void refetchRecheck();
+    wasEntrando.current = entrando;
+  }, [entrando, r, refetchRecheck]);
   if (!r)
     return (
       <Hoja label={w.publish} title={w.publishIt(p.title)} onClose={onClose}>
-        <p className="cor-text" data-publish-empty={recheck.isFetching ? "checking" : "empty"}>
-          {recheck.isFetching ? w.recheckingPublish : w.nothingToPublish(p.title)}
+        <p className="cor-text" role="status" data-publish-empty={entrando ? "approving" : recheck.isFetching ? "checking" : "empty"}>
+          {entrando ? w.approvingFirst : recheck.isFetching ? w.recheckingPublish : w.nothingToPublish(p.title)}
         </p>
         <div className="cor-acts">
           <Btn kind="secondary" onClick={onClose}>
