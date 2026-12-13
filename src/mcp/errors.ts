@@ -77,6 +77,7 @@ export const ERRORS = {
   // PLA-158 (F-28)
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
   // PLA-I92-3
+  MUESTRA_ACCESS: [400, "finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: \"<role>\" or fix the route, look again, then finish"],
   MUESTRA_PATH: [400, "finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?)"],
   TASK_MISSING_PR_URL: [400, "Done, Merged or Released on a code ticket without pr_url: pass pr_url, or no_pr_reason when the work had no PR"],
   TEMPLATE_INVALID: [400, "create_task: a ticket without scope, or a code/ops ticket without checks (detail: missing)"],
@@ -207,7 +208,7 @@ export const ERRORS = {
   VISUAL_NEEDS_PHOTO: [409, "set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open"],
   ASK_VISUAL_UNSEEN: [409, "ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: the item waits for the photo pass, and the owner sees the photos with the delivery"],
   // PLA-I105-1: the builder's look (src/captures/look.ts).
-  LOOK_REFUSED: [409, "look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file, hint)"],
+  LOOK_REFUSED: [409, "look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | migration_failed: the worktree's migrations did not apply to the copy, hint)"],
   LOOK_FAILED: [409, "look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed"],
   OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded"],
   RELEASE_MERGE_FAILED: [409, "release/ship: a gh call failed (detail: step token | list | edit | create | merge | view, output); nothing was recorded"],

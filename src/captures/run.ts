@@ -11,7 +11,7 @@ import type { Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { launchChrome, type BrowserPage, type LaunchBrowser } from "./chrome.js";
-import { baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
+import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
 import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
 import { DEFAULT_WAITS, measuredWaits } from "./waits.js";
@@ -46,6 +46,9 @@ export const RUN_WORDS = defineWords({
     code: (code: number | null) => `código ${code}`,
     noUser: (why: string) => `No se pudo preparar el usuario de prueba: ${why}`,
     noSignIn: (why: string) => `No se pudo entrar: ${why}`,
+    // PLA-I108-4
+    noAccount: (as: string) => `El proyecto no tiene una cuenta de prueba «${as}»`,
+    noSeed: (as: string, why: string) => `No se pudo preparar la cuenta de prueba «${as}»: ${why}`,
     noPages: "El proyecto no tiene páginas para fotografiar",
     // PLA-I74-10: crashed() and wrongPage() in probador.ts read this back.
     wrongPage: (label: string, at: string, want: string) => `Foto equivocada: «${label}» salió en ${at} y debía salir en ${want}`,
@@ -73,6 +76,8 @@ export const RUN_WORDS = defineWords({
     code: (code: number | null) => `code ${code}`,
     noUser: (why: string) => `Could not prepare the test user: ${why}`,
     noSignIn: (why: string) => `Could not sign in: ${why}`,
+    noAccount: (as: string) => `The project has no test account «${as}»`,
+    noSeed: (as: string, why: string) => `Could not prepare the test account «${as}»: ${why}`,
     noPages: "The project has no pages to photograph",
     wrongPage: (label: string, at: string, want: string) => `Wrong picture: «${label}» landed on ${at} and should have been on ${want}`,
   },
@@ -136,7 +141,13 @@ export type CaptureDeps = {
   fetch?: typeof fetch;
   loginWaitMs?: number;
   formWaitMs?: number; // PLA-I74-7
+  // PLA-I108-10: browsers a caller keeps between captures of the same copy (a builder's looks). One per slot: «anon»
+  // for the pages without a session, «as:<role>» for each test account («as:» is the session's own user). A browser
+  // from here is never closed by the capture, and a slot named in signed is already signed in: no password is set and
+  // no login form is filled again.
+  kept?: KeptBrowsers;
 };
+export type KeptBrowsers = { browser(slot: string, launch: LaunchBrowser): Promise<Awaited<ReturnType<LaunchBrowser>>>; signed: Set<string> };
 
 export type CaptureInput = {
   project: string;
@@ -500,6 +511,8 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   }
   let pages: ViewPage[] = input.views?.length ? input.views : input.pages?.length ? settings.pages.filter((x) => input.pages!.includes(x.key)) : settings.pages;
   if (!pages.length) throw new ToolError("INVALID_FILTER", { field: "pages", allowed: settings.pages.map((x) => x.key) });
+  // PLA-I108-4: a view that names an account is behind that account's login.
+  pages = pages.map((pg) => (pg.as && !pg.session ? { ...pg, session: true } : pg));
   const sizes = viewportsOf(settings);
   const viewports: string[] = input.viewports?.length ? input.viewports.filter((v) => v in sizes) : VIEWPORT_NAMES;
   const base = (input.base_url ?? baseUrl(settings)).replace(/\/$/, "");
@@ -580,16 +593,23 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     }
   }
 
+  // PLA-I108-10: with kept browsers, each group of pages is shot in its own slot's browser, which stays open.
+  const kept = deps.kept ?? null;
+  const roleSlot = (role: string) => `as:${role}`;
+  const firstSlot = pages.some((x) => x.session) && Boolean(settings.session) && !pages.some((x) => !x.session) ? roleSlot([...new Set(pages.filter((x) => x.session).map((x) => x.as ?? ""))].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : 0))[0] ?? "") : "anon";
+  let slot = firstSlot;
+  const open = (name: string) => (kept ? kept.browser(name, launch) : launch());
   let opened: Awaited<ReturnType<LaunchBrowser>>;
   try {
-    opened = await launch();
+    opened = await open(firstSlot);
   } catch (e) {
     await failAll(pages, say(RUN_WORDS).noChrome(short(e)));
     return finish();
   }
   // PLA-I82-2: a retake gives every page (and the login) nav_ms to load instead of Chrome's usual 30 s.
   const navMs = input.nav_ms;
-  const browser = navMs ? { page: longerNav(opened.page, navMs), close: () => opened.close() } : opened;
+  const wrap = (b: typeof opened) => (kept ? { page: navMs ? longerNav(b.page, navMs) : b.page, close: async () => undefined } : navMs ? { page: longerNav(b.page, navMs), close: () => b.close() } : b);
+  let browser = wrap(opened);
   try {
     // PLA-311: the pages without a session are photographed signed out, before the login. They were shot in the
     // signed-in browser, and an app that sends a signed-in visitor away from its login page made «Entrar» a wrong
@@ -613,25 +633,56 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     const signsIn = pages.some((x) => x.session) && Boolean(settings.session);
     if (signsIn) await shootAll(pages.filter((x) => !x.session), null);
     // Behind the session: a fresh password on the seed's test user, then the login form. Never stored.
-    let sessionError: string | null = null;
-    if (pages.some((x) => x.session) && settings.session) {
-      const s = settings.session;
+    // PLA-I108-4: one sign-in per account the views name (the session's own test user first); each other account gets
+    // a browser of its own, so no cookie of one reaches the next.
+    const signIn = async (as: string | null): Promise<string | null> => {
+      const s = settings.session!;
+      const acct = accountOf(settings, as);
+      if (!acct) return say(RUN_WORDS).noAccount(as ?? "");
+      const lastLine = (r: { code: number | null; stdout: string; stderr: string }) => (r.stderr || r.stdout).trim().split("\n").pop()?.slice(0, 200) ?? say(RUN_WORDS).code(r.code);
+      if (acct.seed_command) {
+        const made = await exec(acct.seed_command.replaceAll("{user}", acct.user).replaceAll("{as}", acct.as ?? ""), { cwd: input.checkout, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
+        if (made.code !== 0) return say(RUN_WORDS).noSeed(acct.as ?? "", lastLine(made));
+      }
       const password = (deps.password ?? (() => randomBytes(18).toString("base64url")))();
-      const cmd = s.password_command.replaceAll("{user}", s.user);
+      const cmd = acct.password_command.replaceAll("{user}", acct.user);
       const r = await exec(cmd, { cwd: input.checkout, stdin: `${password}\n${password}\n`, timeoutMs: 120_000, env: checkoutEnv(input.env ?? {}) });
-      if (r.code !== 0) sessionError = say(RUN_WORDS).noUser((r.stderr || r.stdout).trim().split("\n").pop()?.slice(0, 200) ?? say(RUN_WORDS).code(r.code));
-      else {
-        try {
-          await browser.page.setViewport(VIEWPORTS.desktop);
-          // PLA-I74-7: the project's measured waits, unless a caller (a test) gives its own.
-          const waits = deps.loginWaitMs != null && deps.formWaitMs != null ? null : await measuredWaits(db, p.slug);
-          sessionError = await logIn(browser.page, base, s, password, deps.loginWaitMs ?? waits!.login_ms, deps.formWaitMs ?? waits!.form_ms);
-        } catch (e) {
-          sessionError = say(RUN_WORDS).noSignIn(short(e));
+      if (r.code !== 0) return say(RUN_WORDS).noUser(lastLine(r));
+      try {
+        await browser.page.setViewport(VIEWPORTS.desktop);
+        // PLA-I74-7: the project's measured waits, unless a caller (a test) gives its own.
+        const waits = deps.loginWaitMs != null && deps.formWaitMs != null ? null : await measuredWaits(db, p.slug);
+        return await logIn(browser.page, base, { ...s, user: acct.user }, password, deps.loginWaitMs ?? waits!.login_ms, deps.formWaitMs ?? waits!.form_ms);
+      } catch (e) {
+        return say(RUN_WORDS).noSignIn(short(e));
+      }
+    };
+    if (!signsIn) await shootAll(pages, null);
+    else {
+      const behind = pages.filter((x) => x.session);
+      const roles = [...new Set(behind.map((x) => x.as ?? ""))].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : 0));
+      for (const [i, role] of roles.entries()) {
+        const list = behind.filter((x) => (x.as ?? "") === role);
+        if (i > 0 || (kept && slot !== roleSlot(role))) {
+          await browser.close().catch(() => {});
+          try {
+            slot = roleSlot(role);
+            browser = wrap(await open(slot));
+          } catch (e) {
+            for (const vp of viewports) for (const pg of list) await save(pg, vp, { error: say(RUN_WORDS).noChrome(short(e)) });
+            continue;
+          }
         }
+        // PLA-I108-10: a kept browser that already signed in as this account is not signed in again. A photo that was
+        // sent back to the login says the session ended: the next capture signs in anew.
+        const had = kept?.signed.has(roleSlot(role)) ?? false;
+        const signError = had ? null : await signIn(role || null);
+        if (!signError) kept?.signed.add(roleSlot(role));
+        const before = stills.length;
+        await shootAll(list, signError);
+        if (kept && stills.slice(before).some((x) => x.status === "error")) kept.signed.delete(roleSlot(role));
       }
     }
-    await shootAll(signsIn ? pages.filter((x) => x.session) : pages, sessionError);
   } finally {
     await browser.close().catch(() => {});
   }

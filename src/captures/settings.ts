@@ -39,6 +39,9 @@ const PATH = /^\/[^\s]*$/;
 // PLA-I48-3: the same rule for code that acts on a stored user (Cómo probarla's password).
 export const isTestUser = (user: string): boolean => TEST_USER.test(user);
 const PAGE_KEY = /^[a-z0-9][a-z0-9-]{0,39}$/;
+// PLA-I108-4: the name of a second test account (a role), as a view asks for it: as: "admin".
+export const ROLE = /^[a-z][a-z0-9_-]{0,23}$/;
+export const ROLE_HINT = "a role named in settings.capture.session.accounts (lowercase letters, digits, - and _)";
 
 // PLA-I74-10: the URL a page must land on. A follow click once landed on another page and the photo was shown as the
 // delivery. A path that starts with /, no query; a segment «:name» matches any one segment, a final «*» any rest.
@@ -92,6 +95,8 @@ const page = z
     path: z.string().regex(PATH, "a path that starts with /").max(300),
     label: z.string().trim().min(1).max(60), // Spanish, shown on the floor
     session: z.boolean().optional(), // behind the login: log in with the test user first
+    // PLA-I108-4: behind the login of another test account (session.accounts): the page is opened signed in as it.
+    as: z.string().regex(ROLE, ROLE_HINT).optional(),
     // Open path, then go to the href of the first element matching this CSS selector (e.g. the first ficha in a list).
     follow: z.string().min(1).max(200).optional(),
     full_page: z.boolean().optional(), // the whole scroll height instead of the first screen
@@ -112,6 +117,23 @@ const session = z
     password_command: z.string().min(1).max(300),
     // After submitting, the page must reach a path starting with this (default: anything but login_path).
     after_login_prefix: z.string().regex(PATH).max(300).optional(),
+    // PLA-I108-4: more test accounts, one per role a screen may need (an admin panel the plain test user cannot open).
+    // A view names one with as: "<role>". seed_command runs in the copy before the sign-in and makes sure the account
+    // exists there with that role ({user} and {as} are replaced; it must be safe to run twice), so every copy has it.
+    // password_command defaults to the session's own, with this account's {user}.
+    accounts: z
+      .array(
+        z
+          .object({
+            as: z.string().regex(ROLE, "lowercase letters, digits, - and _"),
+            user: z.string().max(120).regex(TEST_USER, "a test address on a reserved domain (example.com, .test), never a real account"),
+            seed_command: z.string().min(1).max(300).optional(),
+            password_command: z.string().min(1).max(300).optional(),
+          })
+          .strict(),
+      )
+      .max(6)
+      .optional(),
   })
   .strict();
 
@@ -159,6 +181,12 @@ export const captureSettingsSchema = z
       if (keys.has(p.key)) ctx.addIssue({ code: "custom", path: ["pages", i, "key"], message: "duplicate page key" });
       keys.add(p.key);
       if (p.session && !s.session) ctx.addIssue({ code: "custom", path: ["pages", i, "session"], message: "a page behind a session needs settings.capture.session" });
+      if (p.as && !(s.session?.accounts ?? []).some((a) => a.as === p.as)) ctx.addIssue({ code: "custom", path: ["pages", i, "as"], message: "no such account in settings.capture.session.accounts" });
+    });
+    const roles = new Set<string>();
+    (s.session?.accounts ?? []).forEach((a, i) => {
+      if (roles.has(a.as)) ctx.addIssue({ code: "custom", path: ["session", "accounts", i, "as"], message: "duplicate account" });
+      roles.add(a.as);
     });
   });
 
@@ -172,6 +200,18 @@ export function parseCaptureSettings(v: unknown): { ok: true; settings: CaptureS
   const issue = r.error.issues[0]!;
   return { ok: false, field: ["settings", "capture", ...issue.path].join("."), hint: issue.message };
 }
+
+/** PLA-I108-4: the account a view signs in with: the session's own test user, or the one its `as` names. null: the
+ * project has no session, or no account by that name. */
+export type TestAccount = { as: string | null; user: string; password_command: string; seed_command: string | null };
+export function accountOf(s: Pick<CaptureSettings, "session"> | null | undefined, as?: string | null): TestAccount | null {
+  const ses = s?.session;
+  if (!ses) return null;
+  if (!as) return { as: null, user: ses.user, password_command: ses.password_command, seed_command: null };
+  const a = (ses.accounts ?? []).find((x) => x.as === as);
+  return a ? { as: a.as, user: a.user, password_command: a.password_command ?? ses.password_command, seed_command: a.seed_command ?? null } : null;
+}
+export const rolesOf = (s: Pick<CaptureSettings, "session"> | null | undefined): string[] => (s?.session?.accounts ?? []).map((a) => a.as);
 
 export function baseUrl(s: Pick<CaptureSettings, "port">): string {
   return `http://localhost:${s.port}`;

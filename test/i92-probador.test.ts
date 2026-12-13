@@ -291,7 +291,7 @@ describe("PLA-I92-3: a view's path_command", () => {
       exec: async () => ({ code: 0, stdout: "https://filmia.example.com/x\n", stderr: "" }),
       capture: (async () => ((shot = true), null)) as never,
     });
-    assert.equal(s?.state, "fallo");
+    assert.equal(s?.state, "lista"); // PLA-I108-4: a note on the delivery, not a step sent back
     assert.match(s!.error!, /No se pudo sacar la ruta de la vista «Enlace para compartir» con su comando: no imprimió una ruta que empiece con \//);
     assert.equal(shot, false, "no photo of a guessed path");
     assert.deepEqual((await passEvents(key)).map((e) => e.ok), [false]);
@@ -376,7 +376,7 @@ describe("PLA-I92-4: copy databases run the project's seed after their migration
     upPorts.add(3001);
     let shot = false;
     const s = await probador.probar(db, "zigzag", key, { pollMs: 5, waitMs: 3000, returnToTaller: false, capture: (async () => ((shot = true), null)) as never });
-    assert.equal(s?.state, "fallo");
+    assert.equal(s?.state, "lista"); // PLA-I108-4
     assert.match(s!.error!, /No se pudieron cargar los datos de prueba en la base de la copia/);
     assert.equal(shot, false);
     const events = await passEvents(key);
