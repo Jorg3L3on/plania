@@ -10,7 +10,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { projects, tasks, type Actor } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
-import { launchChrome, type BrowserPage, type LaunchBrowser } from "./chrome.js";
+import { launchChrome, type BrowserPage, type LaunchBrowser, type SavedCookie } from "./chrome.js";
 import { accountOf, baseUrl, landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, viewportsOf, type CapturePage, type CaptureSettings } from "./settings.js";
 import { prune, recordStill } from "./store.js";
 import { notFoundOf, PAGE_HEADS_SCRIPT, type PageHeads } from "./not-found.js";
@@ -46,6 +46,9 @@ export const RUN_WORDS = defineWords({
     code: (code: number | null) => `código ${code}`,
     noUser: (why: string) => `No se pudo preparar el usuario de prueba: ${why}`,
     noSignIn: (why: string) => `No se pudo entrar: ${why}`,
+    // PLA-346: src/captures/access.ts reads both back (a failure of the machine, never of the account).
+    tooMany: (user: string) => `No se pudo entrar con ${user}: la app respondió que hubo demasiados intentos de entrar (429); espera unos minutos y vuelve a mirar`,
+    signedBefore: (error: string) => `${error}. Esta cuenta ya había entrado en esta copia: es un fallo de la máquina, no de tu cambio`,
     // PLA-I108-4
     noAccount: (as: string) => `El proyecto no tiene una cuenta de prueba «${as}»`,
     noSeed: (as: string, why: string) => `No se pudo preparar la cuenta de prueba «${as}»: ${why}`,
@@ -76,6 +79,8 @@ export const RUN_WORDS = defineWords({
     code: (code: number | null) => `code ${code}`,
     noUser: (why: string) => `Could not prepare the test user: ${why}`,
     noSignIn: (why: string) => `Could not sign in: ${why}`,
+    tooMany: (user: string) => `Could not sign in as ${user}: the app answered that there were too many sign-in attempts (429); wait a few minutes and look again`,
+    signedBefore: (error: string) => `${error}. This account had signed in on this copy before: a failure of the machine, not of your change`,
     noAccount: (as: string) => `The project has no test account «${as}»`,
     noSeed: (as: string, why: string) => `Could not prepare the test account «${as}»: ${why}`,
     noPages: "The project has no pages to photograph",
@@ -147,7 +152,9 @@ export type CaptureDeps = {
   // no login form is filled again.
   kept?: KeptBrowsers;
 };
-export type KeptBrowsers = { browser(slot: string, launch: LaunchBrowser): Promise<Awaited<ReturnType<LaunchBrowser>>>; signed: Set<string> };
+// PLA-346: state is each slot's signed-in cookies, kept by the copy: a browser opened anew for the slot gets them
+// instead of a sign-in. ever names the slots that signed in on this copy at some point.
+export type KeptBrowsers = { browser(slot: string, launch: LaunchBrowser): Promise<Awaited<ReturnType<LaunchBrowser>>>; signed: Set<string>; state?: Map<string, SavedCookie[]>; ever?: Set<string> };
 
 export type CaptureInput = {
   project: string;
@@ -196,6 +203,8 @@ export function fillFallback(selector: string): string | null {
 }
 // PLA-I92-3: the view opened the app's not-found page (a 404, or a 200 that shows it): a failed photo, never a pass.
 class NotFound extends Error {}
+// PLA-346: a view behind the session landed on the login page.
+class LoginAgain extends Error {}
 // PLA-I74-10: the photo was of another page than the one the view declares.
 class WrongPage extends Error {
   constructor(
@@ -298,6 +307,8 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
     if (ready) break;
     await new Promise((r) => setTimeout(r, 250));
   }
+  // PLA-346: what the app answers to the sign-in itself; a 429 is its own throttle, said in plain words.
+  const seen = page.watch?.();
   const filled = await page.evaluate<string>(`(() => {
     const byName = (n) => document.querySelector('input[name=' + JSON.stringify(n) + ']');
     const user = byName(${JSON.stringify(s.user_field)});
@@ -314,6 +325,7 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
     pass.form.requestSubmit();
     return 'ok';
   })()`);
+  if (filled !== "ok") seen?.();
   if (filled === "missing") return say(RUN_WORDS).noFields(s.login_path, s.user_field, s.password_field);
   if (filled === "noform") return say(RUN_WORDS).noForm(s.login_path);
   const prefix = s.after_login_prefix;
@@ -326,8 +338,11 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
     } catch {
       continue; // mid-navigation
     }
-    if (at !== s.login_path && (!prefix || at.startsWith(prefix))) return null;
+    if (at !== s.login_path && (!prefix || at.startsWith(prefix))) return (seen?.(), null);
+    // Throttled: the page will not leave the login however long it is waited for.
+    if (seen?.(true).includes(429)) break;
   }
+  if (seen?.().includes(429)) return say(RUN_WORDS).tooMany(s.user);
   return say(RUN_WORDS).noLogin(s.user, s.login_path);
 }
 
@@ -343,7 +358,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     if (nav.status === 404) throw new NotFound(say(RUN_WORDS).notFound(pg.path, "404"));
     if (nav.status !== null && nav.status >= 400) throw new Error(say(RUN_WORDS).answered(pg.path, nav.status));
     const login = settings.session?.login_path;
-    if (pg.session && login && new URL(nav.url).pathname === login) throw new Error(say(RUN_WORDS).loginAgain(pg.path));
+    if (pg.session && login && new URL(nav.url).pathname === login) throw new LoginAgain(say(RUN_WORDS).loginAgain(pg.path));
   };
   // PLA-I92-3 (guided test 7): an app answers 200 with its not-found page too (Next's notFound() once streaming began);
   // its title or heading says so. On the «antes» side that is a screen not there yet, as a 404 is.
@@ -614,10 +629,14 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     // PLA-311: the pages without a session are photographed signed out, before the login. They were shot in the
     // signed-in browser, and an app that sends a signed-in visitor away from its login page made «Entrar» a wrong
     // photo on every pass.
-    const shootAll = async (list: typeof pages, sessionError: string | null) => {
+    // PLA-346: held collects the views a reused session was sent back to the login on, unsaved: the caller signs in
+    // once and takes them again.
+    const shootAll = async (list: typeof pages, sessionError: string | null, held?: { pg: ViewPage; vp: string }[], only?: { pg: ViewPage; vp: string }[]) => {
       for (const vp of viewports) {
+        if (only && !only.some((h) => h.vp === vp)) continue;
         await browser.page.setViewport(sizes[vp]!);
         for (const pg of list) {
+          if (only && !only.some((h) => h.vp === vp && h.pg === pg)) continue;
           if (pg.session && sessionError) {
             await save(pg, vp, { error: sessionError });
             continue;
@@ -625,6 +644,10 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
           try {
             await save(pg, vp, await shoot(browser.page, base, pg, settings, Boolean(input.allow_missing)));
           } catch (e) {
+            if (held && e instanceof LoginAgain) {
+              held.push({ pg, vp });
+              continue;
+            }
             await save(pg, vp, { error: short(e), missing: e instanceof Missing, ...(e instanceof WrongPage ? { url: e.at } : {}), ...(e instanceof NotFound ? { notFound: true } : {}), ...(e instanceof ScriptStep ? { script: true } : {}) });
           }
         }
@@ -675,12 +698,42 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
         }
         // PLA-I108-10: a kept browser that already signed in as this account is not signed in again. A photo that was
         // sent back to the login says the session ended: the next capture signs in anew.
-        const had = kept?.signed.has(roleSlot(role)) ?? false;
-        const signError = had ? null : await signIn(role || null);
-        if (!signError) kept?.signed.add(roleSlot(role));
-        const before = stills.length;
-        await shootAll(list, signError);
-        if (kept && stills.slice(before).some((x) => x.status === "error")) kept.signed.delete(roleSlot(role));
+        // PLA-346: nor is a browser opened anew for an account the copy holds the signed-in state of: it gets the
+        // state. Only a view that lands on the login ends a session: then one sign-in, in this same capture, and the
+        // views it was refused are taken again. Any other failed photo leaves the session as it is.
+        const name = roleSlot(role);
+        let had = kept?.signed.has(name) ?? false;
+        const saved = kept?.state?.get(name);
+        if (kept && !had && saved?.length && browser.page.restore) {
+          had = await browser.page.restore(saved).then(
+            () => true,
+            () => false,
+          );
+          if (had) kept.signed.add(name);
+        }
+        const fresh = async (): Promise<string | null> => {
+          const error = await signIn(role || null);
+          if (!kept) return error;
+          if (error) {
+            kept.signed.delete(name);
+            // A sign-in that worked on this copy before and fails now is the machine's (the app's own throttle, a
+            // server that is busy), said so for the builder and for finish (src/captures/access.ts).
+            return kept.ever?.has(name) ? say(RUN_WORDS).signedBefore(error) : error;
+          }
+          kept.signed.add(name);
+          kept.ever?.add(name);
+          const state = await browser.page.session?.().catch(() => null);
+          if (state?.length) kept.state?.set(name, state);
+          return null;
+        };
+        const signError = had ? null : await fresh();
+        const held: { pg: ViewPage; vp: string }[] = [];
+        await shootAll(list, signError, kept && had ? held : undefined);
+        if (kept && held.length) {
+          kept.signed.delete(name);
+          kept.state?.delete(name);
+          await shootAll(list, await fresh(), undefined, held);
+        }
       }
     }
   } finally {
@@ -736,6 +789,9 @@ export function longerNav(page: BrowserPage, ms: number): BrowserPage {
     evaluate: <T>(e: string) => page.evaluate<T>(e),
     screenshot: (full) => page.screenshot(full),
     ...(page.cookies ? { cookies: () => page.cookies!() } : {}),
+    ...(page.session ? { session: () => page.session!() } : {}),
+    ...(page.restore ? { restore: (c: SavedCookie[]) => page.restore!(c) } : {}),
+    ...(page.watch ? { watch: () => page.watch!() } : {}),
   };
 }
 

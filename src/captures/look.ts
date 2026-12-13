@@ -29,7 +29,7 @@ import { events, footprints, projects, tasks, type Workspace } from "../db/schem
 import { OPEN_INITIATIVE } from "../state/status.js";
 import { photosOnce } from "./once.js";
 import { migrationsMark, slotWithin } from "./look-warm.js";
-import type { Browser } from "./chrome.js";
+import type { Browser, SavedCookie } from "./chrome.js";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
 import { processCommand } from "../lib/proc-command.js";
 import { supported } from "../lib/system-support.js";
@@ -161,6 +161,11 @@ type Live = {
   // Browsers kept between looks, by slot, and the slots already signed in (KeptBrowsers, src/captures/run.ts).
   browsers: Map<string, Browser>;
   signed: Set<string>;
+  // PLA-346: each account's signed-in state (its cookies) and the accounts that signed in on this copy at some point.
+  // They outlive the browsers (closed when idle or after a failed capture) and a restart of the server in another
+  // folder of the initiative, so the account signs in once per copy; they go with the copy.
+  states: Map<string, SavedCookie[]>;
+  ever: Set<string>;
 };
 
 const looks = new Map<string, Live>();
@@ -270,6 +275,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
       // PLA-I108-10: an initiative's copy whose server is gone, or that another worktree of the initiative now asks
       // for, keeps its database: only the server starts again, in the worktree asked.
       let kept: KeptDb | null = null;
+      let accounts: KeptSession | null = null;
       if (!live || live.wt !== wt || live.exited !== null || live.pid === null) {
         // PLA-I108-10: a start waits for a heavy slot, but never without a limit behind a checks run. A look at a
         // copy that is up takes no slot.
@@ -280,10 +286,12 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
         try {
           if (live) {
             if (live.initiative && live.drop) kept = { dbEnv: live.dbEnv, drop: live.drop, migrations: live.wt === wt ? live.migrations : null };
+            // PLA-346: the initiative's copy keeps its data, so what signed in on it is still signed in.
+            if (live.initiative) accounts = { states: live.states, ever: live.ever, password: live.password };
             await stop(db, live, deps, { keepDb: !!kept });
             live = null;
           }
-          live = await appWindow(git, wt, () => start(db, { p, s, wt, session, id, holder, initiative: ini ? { id: ini.initiativeId, key: ini.key } : null, kept }, deps), wrote);
+          live = await appWindow(git, wt, () => start(db, { p, s, wt, session, id, holder, initiative: ini ? { id: ini.initiativeId, key: ini.key } : null, kept, accounts }, deps), wrote, { removeNew: true });
           started = true;
         } catch (e) {
           if (e instanceof StartError) throw await failed(db, p, t, ctx, e);
@@ -322,6 +330,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
             { ...deps.captureDeps, password: () => password, kept: keptBrowsers(live!) },
           ),
         wrote,
+        { removeNew: true },
       );
       // A capture with no photo at all may mean a browser died: the next look opens new ones.
       if (sum.ok === 0 && sum.failed > 0) await closeBrowsers(live);
@@ -441,12 +450,16 @@ async function failed(db: Db, p: typeof projects.$inferSelect, t: { id: string; 
 
 /** PLA-I108-10: a database an initiative's copy keeps while only its server starts again. */
 type KeptDb = { dbEnv: Record<string, string>; drop: () => Promise<void>; migrations: string | null };
+/** PLA-346: what an initiative's copy knows about its test accounts, kept the same way. */
+type KeptSession = { states: Live["states"]; ever: Live["ever"]; password: string | null };
 const iniHolder = (key: string) => `ini:${key}`;
 
 /** PLA-I108-10: the browsers of a copy, opened once per slot and kept until the copy stops. */
 function keptBrowsers(live: Live): NonNullable<CaptureDeps["kept"]> {
   return {
     signed: live.signed,
+    state: live.states,
+    ever: live.ever,
     browser: async (slot, launch) => {
       const had = live.browsers.get(slot);
       if (had) return had;
@@ -476,7 +489,7 @@ async function ensureMigrated(live: Live, wt: string, deps: LookDeps): Promise<{
   return { ok: true };
 }
 
-async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSettings; wt: string; session: string; id: string; holder?: string; initiative?: Live["initiative"]; kept?: KeptDb | null }, deps: LookDeps): Promise<Live> {
+async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSettings; wt: string; session: string; id: string; holder?: string; initiative?: Live["initiative"]; kept?: KeptDb | null; accounts?: KeptSession | null }, deps: LookDeps): Promise<Live> {
   const { p, s, wt, session, id } = a;
   const env = deps.env ?? process.env;
   const exec = deps.exec ?? shellExec;
@@ -512,7 +525,7 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
     throw new StartError("port", `no free port from ${s.port} up`);
   }
   const command = s.start_command.replaceAll("{port}", String(port));
-  const live: Live = { id, slug: p.slug, session, wt, port, base: `http://localhost:${port}`, pid: null, exited: null, tail: [], dbEnv, drop, command, lastUsed: (deps.now ?? Date.now)(), password: null, passwordSet: false, files: filesDir(deps, id), initiative: a.initiative ?? null, envFile, migrations, migrate: s.database ? { command: s.database.migrate_command, env_var: s.database.env_var } : null, browsers: new Map(), signed: new Set() };
+  const live: Live = { id, slug: p.slug, session, wt, port, base: `http://localhost:${port}`, pid: null, exited: null, tail: [], dbEnv, drop, command, lastUsed: (deps.now ?? Date.now)(), password: a.accounts?.password ?? null, passwordSet: false, files: filesDir(deps, id), initiative: a.initiative ?? null, envFile, migrations, migrate: s.database ? { command: s.database.migrate_command, env_var: s.database.env_var } : null, browsers: new Map(), signed: new Set(), states: a.accounts?.states ?? new Map(), ever: a.accounts?.ever ?? new Set() };
   let child: LookChild;
   try {
     child = (deps.spawn ?? defaultSpawn)(command, { cwd: wt, env: checkoutEnv({ PORT: String(port), ...dbEnv }) });
