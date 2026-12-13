@@ -141,6 +141,26 @@ test("the watchdog waits two minutes, logs the gap once (turn.healed, heal loop)
   assert.deepEqual([s.healed, s.cards], [0, 0], "the owner's turn now: nothing more");
 });
 
+test("PLA-337: a step with an open operator card is stuck on Plania, and its card says so instead of «nobody took it»", async () => {
+  const { operatorCard } = await import("../src/mcp/ask-guard.js");
+  const key = await ticket("Paso con bloqueo");
+  const p = await findProject(db, "micasa");
+  assert.ok(await operatorCard(db, p, { key, title: "Paso con bloqueo" }, "¿Me dejas reemplazar ese cambio ya subido?", ["replacing pushed work"]));
+  await heldByEndedRun(key);
+  const t0 = new Date();
+  await sweepTurns(db, t0, ON);
+  await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
+  await loopPass(db, new Date(t0.getTime() + 3 * MIN), { env: ON, source: "test" });
+  await raw.query(`delete from agent_runs where status = 'queued'`);
+  await sweepTurns(db, new Date(t0.getTime() + 4 * MIN), ON);
+  await sweepTurns(db, new Date(t0.getTime() + 7 * MIN), ON);
+  const q = (await raw.query(`select q.question from questions q join tasks t on t.id = q.task_id where t.key = $1`, [key])).rows;
+  assert.equal(q.length, 1);
+  assert.match(q[0].question, /^«Paso con bloqueo» está detenido por un problema técnico de Plania, no de tu app/);
+  assert.doesNotMatch(q[0].question, /nadie lo tomó|MIC-|[A-Z]{2,}-\d/);
+  assert.equal((await raw.query(`select payload from events where type = 'turn.unhealed' and task_key = $1`, [key])).rows[0].payload.technical, true);
+});
+
 test("PLA-264: while the plan guard holds every run, a waiting step gets no «Nadie mueve» card and stays Ready", async () => {
   const key = await ticket("Espera al plan");
   await heldByEndedRun(key);

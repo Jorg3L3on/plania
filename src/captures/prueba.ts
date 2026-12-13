@@ -1018,7 +1018,7 @@ export function envValue(text: string, name: string): string | null {
 }
 
 /** The delivery database's URL: the app's URL with its database name + _entrega. Null for anything unexpected. */
-export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_chequeo" | "_qa" | "_cierre" | "_ensayo" = "_entrega"): { url: string; name: string } | null {
+export function entregaUrl(base: string, suffix: CopySuffix | "_taller" | "_plantilla" | "_revision" | "_chequeo" | "_qa" | "_cierre" | "_ensayo" | `_mira_${string}` = "_entrega"): { url: string; name: string } | null {
   let u: URL;
   try {
     u = new URL(base);
@@ -1090,7 +1090,7 @@ export const resetPlantillasForTests = (): void => plantillas.clear();
 export type CopyDb = { ok: true; env: Record<string, string>; name: string; drop: () => Promise<void> } | { ok: false; error: string; tail: string[] };
 export async function makeCopyDatabase(
   db: Db,
-  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_antes" | "_qa" | "_chequeo" | "_cierre"; purpose: string; footprints?: boolean },
+  input: { slug: string; wt: string; envFile: string | null; cfg: { env_var: string; migrate_command: string; seed_command?: string }; suffix: "_entrega" | "_prueba" | "_antes" | "_qa" | "_chequeo" | "_cierre" | `_mira_${string}`; purpose: string; footprints?: boolean },
 ): Promise<CopyDb> {
   const { slug, wt, envFile, cfg, suffix } = input;
   const w = say(PRUEBA_WORDS);

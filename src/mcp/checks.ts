@@ -1,9 +1,11 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agentRuns, agents, checks, questions, tasks, type Actor, type Project, type Task } from "../db/schema.js";
-import { roleOf } from "../runner/limits.js";
-import { runPrefixOf } from "../runner/run-session.js";
+import { results, checks, questions, tasks, type Actor, type Project, type Task } from "../db/schema.js";
 import { LEGACY_APPROVAL_HINT } from "./delegate.js";
+import { isVisualCheck, mayWaiveVisual } from "./visual-check.js";
+import { photoProof, photoRuleApplies, VISUAL_NEEDS_PHOTO_HINT } from "./visual-proof.js";
+
+export { isVisualCheck, mayWaiveVisual };
 import { ToolError, findProject, heldBy, requireTask, writeReply } from "./queries.js";
 import { isScreenActor, iso, writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 
@@ -23,6 +25,8 @@ export async function taskChecks(db: Q, taskId: string) {
     evidence_id: c.evidenceId,
     derived_from: c.derivedFrom,
     waived: c.waivedAt ? { at: iso(c.waivedAt), by: c.waivedBy, reason: c.waiveReason, approval_id: c.approvalId } : null,
+    // PLA-I105-3: a visual item delivered without photos; Plania's photo pass ticks it or opens it again.
+    waiting_photos: !c.done && !c.waivedAt && !!c.waitingPhotosAt,
   }));
 }
 
@@ -46,7 +50,8 @@ export async function assertChecksClosed(tx: Q, t: Pick<Task, "id">): Promise<vo
   const open = await tx
     .select({ n: checks.n, text: checks.text })
     .from(checks)
-    .where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt)))
+    // PLA-I105-3: an item waiting for the photo pass does not hold the move (the pass settles it).
+    .where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt)))
     .orderBy(asc(checks.n));
   // 2.13: each open check with its text, so the caller knows what is left without another read.
   if (open.length) throw new ToolError("CHECKS_OPEN", { open: open.map((c) => c.n), checks: open, hint: "set_check done (or add_result check_ns), or waive_check with a reason" });
@@ -114,12 +119,20 @@ export async function setCheckInTx(
   const evidence = input.evidence_id && validateEvidence ? await validateEvidence(tx, t, input.evidence_id) : undefined;
   const [before] = await tx.select().from(checks).where(and(eq(checks.taskId, t.id), eq(checks.n, input.n))).limit(1);
   if (!before) throw new ToolError("CHECK_NOT_FOUND", { n: input.n });
+  // PLA-I105-3: a builder's run does not tick a visual item by hand; photos do (src/mcp/visual-proof.ts).
+  if (input.done === true && !before.done && isVisualCheck(before.text)) {
+    if (await photoRuleApplies(tx, p, ctx)) {
+      const [ev] = input.evidence_id ? await tx.select().from(results).where(and(eq(results.id, input.evidence_id), eq(results.taskId, t.id))).limit(1) : [];
+      if (!ev || ev.verdict !== "pass" || !(await photoProof(tx, t, { kind: ev.kind, attachments: ev.attachments ?? [], commit: ev.commit })))
+        throw new ToolError("VISUAL_NEEDS_PHOTO", { ns: [before.n], text: before.text, hint: VISUAL_NEEDS_PHOTO_HINT });
+    }
+  }
   const amended = input.text !== undefined && input.text.trim() && input.text !== before.text ? input.text : undefined;
   const [c] = await tx
     .update(checks)
     .set({
       ...(input.done !== undefined
-        ? { done: input.done, doneAt: input.done ? sql`now()` : null, doneBy: input.done ? ctx.actor : null }
+        ? { done: input.done, doneAt: input.done ? sql`now()` : null, doneBy: input.done ? ctx.actor : null, ...(input.done ? { waitingPhotosAt: null } : {}) }
         : {}),
       ...(input.evidence_id !== undefined ? { evidenceId: input.evidence_id } : {}),
       ...(amended !== undefined ? { text: amended } : {}),
@@ -135,30 +148,6 @@ export async function setCheckInTx(
 }
 
 export type WaiveCheckInput = { project: string; key: string; n: number; reason: string; approval_id?: string };
-
-// PLA-I74-11: a check about what the screen shows (how it looks, a still, a viewport) is waived only by the QA lane, a
-// QA seat or the owner. The builder waived its own visual checks; nobody had looked.
-const VISUAL = /\b(visual(?:es|mente)?|visually|pantallas?|screens?|capturas?|stills?|screenshots?|fotos?|se ve[n]?|verse|looks?|layout|dise[ñn]o|design|viewports?|m[óo]vil|mobile|tel[ée]fono|phone|desktop|escritorio|responsive|\d{3,4}\s?px|\d{3,4}x\d{3,4}|a11y|accesib\w*|contraste|contrast|aparece[n]?|appears?|visible[s]?|render\w*)\b/i;
-export const isVisualCheck = (text: string): boolean => VISUAL.test(text);
-
-/** Who may waive a visual check: the owner's screen (human), a server move (system), the QA lane, or a QA seat's run. */
-export async function mayWaiveVisual(tx: Q, ctx: Ctx): Promise<boolean> {
-  if (ctx.human || ctx.system) return true;
-  if (ctx.actor?.session_id === "qa-lane") return true;
-  const prefix = runPrefixOf(ctx.actor?.session_id) ?? runPrefixOf(ctx.runSession);
-  let seat: (typeof agents.$inferSelect) | undefined;
-  if (prefix) {
-    const [run] = await tx
-      .select({ agentId: agentRuns.agentId })
-      .from(agentRuns)
-      .where(sql`replace(${agentRuns.id}::text, '-', '') like ${`${prefix}%`}`)
-      .orderBy(sql`${agentRuns.queuedAt} desc`)
-      .limit(1);
-    if (run) [seat] = await tx.select().from(agents).where(eq(agents.id, run.agentId)).limit(1);
-  }
-  // Only a run proves a seat: an actor that merely calls itself qa is not one.
-  return !!seat && roleOf(seat) === "qa";
-}
 
 // PLA-320: the owner answered this ticket's question (on the screen) and the builder's reason carries that answer word
 // for word: the waive is theirs, relayed. Seen in a guided initiative: the builder asked, the owner answered «dar por
@@ -186,7 +175,7 @@ export async function waiveCheckInTx(tx: Q, emit: Emit, p: Project, input: Waive
     });
   const [c] = await tx
     .update(checks)
-    .set({ waivedAt: sql`now()`, waivedBy: ctx.actor, waiveReason: input.reason.trim(), approvalId: null })
+    .set({ waivedAt: sql`now()`, waivedBy: ctx.actor, waiveReason: input.reason.trim(), approvalId: null, waitingPhotosAt: null })
     .where(eq(checks.id, before.id))
     .returning();
   const u = await touch(tx, t);

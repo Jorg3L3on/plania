@@ -31,6 +31,7 @@ import {
 } from "./queries.js";
 import { resumeDigest } from "./resume.js";
 import { openPr } from "./open-pr.js";
+import { look } from "../captures/look.js";
 import { projectSequences, reserveSequence } from "./sequences.js";
 import { nextKeys } from "./keys.js";
 import { runBatch } from "./batch.js";
@@ -1020,6 +1021,48 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       annotations: write,
     },
     writeHandler("open_pr", (input, ctx) => openPr(db, input, ctx)),
+  );
+
+  // PLA-I105-1: the builder sees the screen it changes, while it builds, without a shell command of its own.
+  server.registerTool(
+    "look",
+    {
+      description: [
+        "See the screen you are changing: Plania starts the app from YOUR worktree (the claim's workspace.worktree_path, uncommitted edits included) on a free port with a seeded throwaway copy of the app's database, photographs each view at every size the project uses (desktop 1440x800, phone 390x844, plus settings.capture.viewports), and answers with the stills.",
+        "Each still has file (a PNG on this machine: open it with Read and look at it), image_url (a link for a result's attachments), status and error. The first call of a session starts the copy (it may take minutes); later calls reuse it and show your newer edits. The copy stops when your run ends.",
+        "Use it instead of starting the app or making a database yourself. Call it after the first working version, compare with the design and the Done when items, fix, and call it again; two or three rounds is normal.",
+        "views: [{path, label?, key?, session? (behind the login: Plania signs in with the project's test user), follow?, acciones? [{click} | {fill, value}], scroll?}] as in finish's muestra, up to 8. viewports: only these sizes (names).",
+        "sign_in: true also answers sign_in {user, password, login_path, user_field, password_field}, valid only on this copy, with base_url, for a browser that walks the copy. from_file {path, label?, viewport?, page_path?}: store a PNG your browser saved (a state reached by clicking) as a still.",
+        "dirty: true means the photos include uncommitted changes: fine while iterating; photos that prove a delivery are taken after the commit. Cite stills in a visual result: attachments their image_url, check_ns the Done when items they prove.",
+        "LOOK_REFUSED (detail reason): no_capture_settings, not_your_ticket, no_worktree, no_views, bad_view, too_many_views, unknown_viewport, bad_file. LOOK_FAILED (detail step, error, tail): the machine could not start the copy; never your change's failure: finish the step and say so.",
+      ].join(" "),
+      inputSchema: {
+        project,
+        actor,
+        request_id,
+        key,
+        views: z
+          .array(
+            z.object({
+              path: z.string().min(1).max(300),
+              key: z.string().max(40).optional(),
+              label: z.string().max(60).optional(),
+              session: z.boolean().optional(),
+              follow: z.string().min(1).max(200).optional(),
+              url: z.string().max(300).optional(),
+              acciones: z.array(z.union([z.object({ click: z.string().min(1).max(80) }), z.object({ fill: z.string().min(1).max(200), value: z.string().max(200) })])).max(6).optional(),
+              scroll: z.string().min(1).max(200).optional(),
+            }),
+          )
+          .max(8)
+          .optional(),
+        viewports: z.array(z.string().min(1).max(24)).max(6).optional(),
+        sign_in: z.boolean().optional(),
+        from_file: z.object({ path: z.string().min(1).max(500), key: z.string().max(40).optional(), label: z.string().max(60).optional(), viewport: z.string().max(24).optional(), page_path: z.string().max(300).optional() }).optional(),
+      },
+      annotations: write,
+    },
+    writeHandler("look", (input, ctx) => look(db, input as never, ctx)),
   );
 
   server.registerTool(

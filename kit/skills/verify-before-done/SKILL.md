@@ -14,6 +14,8 @@ run, at the commit you deliver, whose output you read. Anything else is a hope.
 - `get_project`: `settings.qa.verify`, the project's own list of checks (`name`, `command`). It is the
   list `finish` runs on your delivery; the run's prompt names it under «Checks Plania runs on your
   delivery».
+- `look`: stills of your own worktree's app, one per view and size, each with a file to open. The only
+  proof a visual item takes.
 - `add_result`: evidence on its own. `set_check`: tick one item. `waive_check`: an item that will not
   be done, with the reason.
 - `finish`: the full run of the verify list on the commit you deliver, then the result and the move to
@@ -33,14 +35,21 @@ run, at the commit you deliver, whose output you read. Anything else is a hope.
 4. **Run whole, once, what the list does not cover.** With no verify list at all, that is every check
    the project has. Read the end of each output: the exit code, the counts, the names of what failed.
    A long output is not a pass. Cut-off output or a timeout is not a pass.
-5. **Go through the Done when items one by one.** For each, name the output that proves it. Something
-   a person sees on a screen is proved by running the app and looking (kind `live` or `visual`), not by
-   a unit test. An item nothing proves is open: do the work, or `waive_check` with the real reason.
-6. **Call `finish`** with `result: {kind, verdict: "pass", cite, commit, command, exit_code, counts,
+5. **Go through the Done when items one by one.** For each, name the output that proves it. An item
+   nothing proves is open: do the work, or `waive_check` with the real reason.
+6. **Something a person sees on a screen is proved by looking.** After the commit, call
+   `look {key, views}`: `dirty` must be false and `commit` the one you deliver. Open each still's file
+   and check the item against it, at every size it names. Then `add_result` kind `visual`, verdict
+   `pass`, `commit`, `attachments` the stills' `image_url`, `check_ns` the items those stills prove,
+   and a `cite` that says what each still shows. A unit test or a type check never ticks a visual item
+   (`VISUAL_NEEDS_PHOTO`). Never start the app or make a database by hand to look.
+   If `look` fails (`LOOK_FAILED`), do not stop and do not ask the owner: call `finish`. The visual
+   items wait for Plania's photos of the delivery, which tick them or send the step back.
+7. **Call `finish`** with `result: {kind, verdict: "pass", cite, commit, command, exit_code, counts,
    check_ns}`, plus `pr_url`, `branch`, and `muestra` when the change touches the screen. `cite` says
    what you ran and what it showed, with the real numbers: the related tests and the type check, never
    a full run you did not make. `finish` adds its own record of the list.
-7. **On `VERIFY_FAILED`**: read the failing lines it returns, fix, commit, and call `finish` again. It
+8. **On `VERIFY_FAILED`**: read the failing lines it returns, fix, commit, and call `finish` again. It
    runs everything again: the earlier passes belonged to an older commit.
 
 ## What is not evidence
@@ -63,6 +72,7 @@ do not repair unrelated breakage inside this ticket: `create_task` for it.
 | Error | Meaning | What to do |
 |---|---|---|
 | `CHECKS_OPEN` | Done when items still open, listed by `n` | Prove them (`check_ns`), or `waive_check` with a reason |
+| `VISUAL_NEEDS_PHOTO` | Visual items are open and this run never called `look` | Call `look`, tick them with a `visual` result that carries the stills; if `look` fails, call `finish` again and they wait for Plania's photos |
 | `EVIDENCE_STALE` | Your pass names a commit that is no longer the branch head | Run the checks again at the head |
 | `VERIFY_FAILED` | Plania ran the verify list in your worktree and one failed | Read the failing lines, fix, commit, call `finish` again |
 | `REVIEW_CHECK_CAUGHT` | One of the owner's own checks, run after the verify list, caught something (`caught [{name, message, lines}]`) | Do what each `message` says, commit, call `finish` again. Never skip it. A catch that is plainly a false alarm: say so with `catch_not_useful {catch}`; the check still has to pass |
@@ -82,8 +92,9 @@ funcionar». When part of it is not verified, say which part.
 
 - Every check the project has ran whole at the commit you deliver: the verify list by `finish`, the
   rest by you, and you read the end of each output or of the refusal.
-- Every Done when item is ticked by evidence, or waived with its reason.
+- Every Done when item is ticked by evidence, or waived with its reason; a visual one by stills you
+  opened, or left waiting for Plania's photos after a `look` that failed.
 - The result's `commit` is the branch head, and its `cite` has the real counts.
 - `finish` was accepted.
 
-Origin: seed skill from the audit of 2026-11-17 (AUDIT-1, AUDIT-4). It prevents a delivery that reaches review on a pass the builder reported but never ran, so the failure is found a run later by QA and costs a second build. Changed 2026-12-11 (PLA-I99-6) from a month of deliveries: builders ran the whole list themselves (a median of 188 and 236 seconds on the two projects with a real list), `finish` ran it again (161 and 228), and 71 of 158 deliveries had run the full suite twice or more before `finish`; test commands were 30% of a delivering run's time and `finish` another 18%.
+Origin: seed skill from the audit of 2026-11-17 (AUDIT-1, AUDIT-4). It prevents a delivery that reaches review on a pass the builder reported but never ran, so the failure is found a run later by QA and costs a second build. Changed 2026-12-11 (PLA-I99-6) from a month of deliveries: builders ran the whole list themselves (a median of 188 and 236 seconds on the two projects with a real list), `finish` ran it again (161 and 228), and 71 of 158 deliveries had run the full suite twice or more before `finish`; test commands were 30% of a delivering run's time and `finish` another 18%. Changed 2026-12-12 (PLA-I105) after a build run on a screen step could not see its own work: it tried to make a database copy by hand, the machine refused, the visual items could neither be proved nor waived, and it asked the owner to accept them unmeasured. `look` gives the builder its own stills, and a visual item no longer stops a delivery.

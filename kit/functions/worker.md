@@ -16,6 +16,10 @@ clean context and judge nothing of your own: a verifier who never saw your build
   branch head), not a verdict on the change.
 - **Test what you touch while you work; `finish` is the full run**, once, on the commit you deliver. Do not run the
   whole verify list yourself before it.
+- **Look at what you build.** On a card that changes a screen, `look {key, views}` gives you stills of your own
+  worktree's app: open them, fix, look again, and tick the visual items with a `visual` result that carries the stills.
+  Never start the app or make a database by hand. If `look` fails, deliver anyway: those items wait for Plania's photos.
+  Never ask the owner to accept a screen nobody looked at.
 - **Deliver.** Commit, push the branch, open the pull request with `open_pr`, then `finish` with its URL. Stop when the
   card is In review. You never merge, land or publish.
 - **Stuck on something only the owner has?** `ask` on the card, naming exactly what you need, and stop. Never hand the

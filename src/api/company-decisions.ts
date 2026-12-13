@@ -427,7 +427,7 @@ async function evidenceOf(db: Db, t: Task | null, prUrl: string | null): Promise
   if (!t && !prUrl) return null;
   let open = 0;
   if (t) {
-    const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt)));
+    const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt)));
     open = Number(row?.n ?? 0);
   }
   const url = prUrl ?? t?.prUrl ?? null;

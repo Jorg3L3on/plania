@@ -3,6 +3,7 @@
 // not exist before as new, and boxes what changed. Only then is the delivery the owner's turn (probadorGate).
 // If no picture of the delivery can be taken, the ticket goes back to Taller with the reason; after the second
 // failure the card is raised anyway, with what Plania has and why the rest is missing. Nobody is shown a blind card.
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
@@ -11,12 +12,12 @@ import type { Db } from "../db/client.js";
 import { agentRuns, agents, captureStills, events, projects, pullRequests, tasks, threadMessages, threads, type Project, type Task } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import type { Ctx } from "../mcp/tx.js";
-import { setTask } from "../mcp/writes.js";
+import { setTask, settleWaitingPhotos } from "../mcp/writes.js";
 import { enqueueWake } from "../runner/events.js";
 import { lessonsBrokenBy } from "../runner/lesson-watch.js";
 import { supported } from "../lib/system-support.js";
 import { pngDiff, type DiffBox } from "./diff.js";
-import type { Muestra } from "./muestra.js";
+import { changedFiles, DEFAULT_UI_GLOBS, uiFiles, type Muestra } from "./muestra.js";
 import { caseViews, emptyCases } from "./vacios.js";
 import { measuredWaits, REVISION_EVENT } from "./waits.js";
 import { qaChecking } from "./machine-turn.js";
@@ -24,12 +25,13 @@ import { heavyQueue, type HeavyQueue } from "../runner/heavy.js";
 import { antesEnv, antesRead, apagar, apagarAntes, apagarEntrega, cargarDatos, copyCommandEnv, datosDe, encender, encenderEntrega, encenderAntes, entregaEnv, entregaRead, hashDatos, pruebaEnv, pruebaInfo, pruebaOf, pruebaRead, BRANCH, type Lane } from "./prueba.js";
 import { runCapture, shellExec, type CaptureInput, type CaptureSummary, type Exec, type ViewPage } from "./run.js";
 import { ENV_FILES, type MaquinasSettings } from "../maquinas/env.js";
-import { imageUrl, readFile } from "./store.js";
+import { imageUrl, readFile, recordStill } from "./store.js";
 import { preguntasOf, type QA } from "./preguntas.js";
-import { VIEWPORT_NAMES, type ViewportName } from "./settings.js";
+import { landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, type ViewportName } from "./settings.js";
 import { SISTEMA } from "../../ui/src/lib/sistema.js";
 import { defineWords, say } from "../words.js";
-import { photoRefsOf, stepRangeOf } from "../runner/one-branch.js";
+import { branchEndOf, oneBranchOf, photoRefsOf, stepRangeOf } from "../runner/one-branch.js";
+import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 
 // PLA-I2-10: why pictures are missing, the note back to Taller and the card's hold, in the install's language; the
 // Spanish is unchanged.
@@ -38,6 +40,7 @@ export const PROBADOR_WORDS = defineWords({
     planiaFailed: (why: string) => `Plania falló al tomar las fotos: ${why}`,
     cleaned: (files: string) => `limpié ${files}`,
     noBranch: "La entrega no tiene rama: no hay fotos",
+    photosProve: (n: number) => `Plania fotografió la entrega: ${n} ${n === 1 ? "foto" : "fotos"} de todas las vistas de la muestra`,
     noStart: (why: string) => `No se pudo encender la copia de la entrega: ${why}`,
     late: "La copia de la entrega no arrancó a tiempo",
     noDatos: (why: string) => `Los datos de la muestra no se cargaron: ${why}`,
@@ -76,6 +79,7 @@ export const PROBADOR_WORDS = defineWords({
     planiaFailed: (why: string) => `Plania failed while taking the pictures: ${why}`,
     cleaned: (files: string) => `cleaned ${files}`,
     noBranch: "The delivery has no branch: no pictures",
+    photosProve: (n: number) => `Plania photographed the delivery: ${n} ${n === 1 ? "picture" : "pictures"} of every view of the sample`,
     noStart: (why: string) => `Could not turn on the delivery's copy: ${why}`,
     late: "The delivery's copy did not start in time",
     noDatos: (why: string) => `The preview's data did not load: ${why}`,
@@ -444,11 +448,15 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   mark("antes");
   // Después: the delivery.
   const despuesInput = (list: ViewPage[]): CaptureInput => ({ project: slug, checkout: e.worktree ?? "", base_url: `http://localhost:${e.port}`, branch, commit: e.commit ?? undefined, task_key: t.key, views: list, side: "despues", actor, env: entregaEnv(slug) });
-  let despues: CaptureSummary | null = null;
-  try {
-    despues = await capture(db, despuesInput(views));
-  } catch (err) {
-    return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps, false, lap, antesBlind(antes, antesError, sb?.phase === "live"));
+  // PLA-I105-4: when the builder already photographed every view at both sizes, clean, at this very commit (its
+  // looks, src/captures/look.ts), those photos are the after side and the delivery is not photographed again.
+  let despues: CaptureSummary | null = await looksAsAfter(db, p, t, views, { commit: e.commit ?? null, branch, base_url: `http://localhost:${e.port}`, actor }).catch((err) => (console.log(`[probador] ${slug}/${t.key}: the builder's photos were not reused: ${short(err)}`), null));
+  if (!despues) {
+    try {
+      despues = await capture(db, despuesInput(views));
+    } catch (err) {
+      return failed(db, p, t, attempts, say(PROBADOR_WORDS).noShoot(short(err)), deps, false, lap, antesBlind(antes, antesError, sb?.phase === "live"));
+    }
   }
   mark("despues");
   // PLA-I82-2 (guided test 4): a copy that was only slow («no answer after 30 s») is not Taller's to fix. The views whose
@@ -523,6 +531,11 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
     }
   }
   await passEvent(db, t, "probador.pass", { ok: true, phases: lap, ...(error ? { partial: error.slice(0, 300) } : {}) });
+  // PLA-I105-3: every view photographed: the visual items that waited for these photos are ticked by them.
+  if (!missing.length) {
+    const ids = despues.stills.filter((x) => x.status === "ok").map((x) => x.id);
+    await settleWaitingPhotos(db, { project: slug, key: t.key, ok: true, still_ids: ids, commit: e.commit ?? null, cite: say(PROBADOR_WORDS).photosProve(ids.length) }, ctx()).catch((err) => console.log(`[probador] ${slug}/${t.key}: waiting visual items not settled: ${short(err)}`));
+  }
   return setState(db, t, { state: "lista", attempts, error, commit: e.commit ?? null, for_head: deps.forHead ?? t.probador?.for_head ?? null, ...(missing.some((x) => x.script) ? { script: true } : {}) });
 }
 
@@ -554,6 +567,62 @@ export async function resolvePaths(
     views[i] = { ...views[i]!, path: got };
   }
   return { ok: true, views };
+}
+
+/** PLA-I105-4: two commit names are the same commit: equal when both are whole, else the shorter (7 characters or
+ * more) is the start of the longer. */
+export function sameSha(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = (a ?? "").trim().toLowerCase();
+  const y = (b ?? "").trim().toLowerCase();
+  if (x.length < 7 || y.length < 7) return false;
+  return x.length === y.length ? x === y : x.length < y.length ? y.startsWith(x) : x.startsWith(y);
+}
+
+/** PLA-I105-4: the builder's own photos as the delivery's after side. Only when EVERY view of the muestra, at both
+ * sizes the pass uses, has a stored look that is the same photo the pass would take: same ticket, view key, path and
+ * size, taken with nothing uncommitted, at the commit being photographed, landed on the page the view declares. Then
+ * each is copied as a «despues» row (same file) under one new run id, and the summary a capture would return comes
+ * back. Anything else returns null and the pass photographs as always:
+ *   - a view with acciones, follow, scroll, estado or path_command (the look may not have run the same script);
+ *   - a muestra with datos, or an initiative whose earlier steps loaded rows (the look's copy never had them);
+ *   - a still with uncommitted changes, of another commit, pasted from a file (no landed address) or whose file is gone. */
+export async function looksAsAfter(
+  db: Db,
+  p: Project,
+  t: Task & { muestra: NonNullable<Task["muestra"]> },
+  views: ViewPage[],
+  a: { commit: string | null; branch: string; base_url: string; actor: Ctx["actor"] },
+): Promise<CaptureSummary | null> {
+  const commit = a.commit?.trim() ?? "";
+  if (commit.length < 7 || !views.length) return null;
+  if (t.muestra.datos?.trim()) return null;
+  if (t.muestra.vistas.some((v) => v.acciones?.length || v.follow || v.scroll || v.estado || v.path_command)) return null;
+  if (views.some((v) => v.acciones?.length || v.follow || v.scroll)) return null;
+  if ((await earlierDatos(db, t)).length) return null;
+  const looks = await db
+    .select()
+    .from(captureStills)
+    .where(and(eq(captureStills.taskId, t.id), eq(captureStills.side, "mira"), eq(captureStills.status, "ok"), eq(captureStills.dirty, false)))
+    .orderBy(desc(captureStills.takenAt));
+  const picked: { v: ViewPage; vp: ViewportName; row: (typeof looks)[number]; png: Buffer }[] = [];
+  for (const v of views) {
+    const want = landingOf(v);
+    for (const vp of VIEWPORT_NAMES) {
+      const row = looks.find((r) => r.pageKey === v.key && r.path === v.path && r.viewport === vp && r.width === VIEWPORTS[vp].width && !r.dirty && sameSha(r.commit, commit) && !!r.file && !!r.url && (!want || landsOn(want, r.url)));
+      const png = row ? readFile(p.slug, row.file!) : null;
+      if (!row || !png) return null;
+      picked.push({ v, vp, row, png });
+    }
+  }
+  const runId = randomUUID();
+  const stills: CaptureSummary["stills"] = [];
+  for (const { v, vp, row, png } of picked) {
+    // The store names a file by its content, so the copy points at the look's own file.
+    const made = await recordStill(db, p.slug, { projectId: p.id, taskId: t.id, runId, pageKey: v.key, pageLabel: v.label, path: v.path, viewport: vp, width: row.width, height: row.height, commit, branch: a.branch, actor: a.actor, side: "despues", ok: true, png, url: row.url });
+    stills.push({ page: v.key, viewport: vp, status: "ok", id: made.id });
+  }
+  console.log(`[probador] ${p.slug}/${t.key}: the after side is the builder's own ${stills.length} photos of ${commit.slice(0, 7)} (clean, every view and size); the delivery was not photographed again`);
+  return { run_id: runId, project: p.slug, task_key: t.key, commit, branch: a.branch, base_url: a.base_url, ok: stills.length, failed: 0, stills };
 }
 
 /** PLA-97: the datos of the initiative's earlier accepted steps (Merged, Released or Done), in step order; none for a
@@ -666,6 +735,8 @@ async function returnToTaller(db: Db, p: Project, t0: Task, error: string): Prom
       ),
     );
   await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "probador.returned", actor: ctx().actor, payload: { error } });
+  // PLA-I105-3: the visual items that waited for these photos are plain open items again for the builder.
+  await settleWaitingPhotos(db, { project: p.slug, key: t.key, ok: false, cite: error }, ctx()).catch(() => undefined);
   if (t.ownerAgent) {
     const [owner] = await db.select().from(agents).where(eq(agents.id, t.ownerAgent)).limit(1);
     if (owner) await enqueueWake(db, { agent: owner, project: { id: p.id, slug: p.slug }, taskKey: t.key, reason: "Plania could not photograph the delivery: read the note on the ticket" }).catch(() => undefined);
@@ -801,6 +872,9 @@ export type ParVista = {
   // PLA-76: «error» when the delivery's page showed a crash (framework overlay, 5xx) instead of the screen.
   kind: "nueva" | "cambio" | "igual" | "sin_antes" | "error";
 } & Record<ViewportName, { antes: ParSide; despues: ParSide; diff: DiffBox | null }>;
+// PLA-I105-4: a photo the builder took of its own copy while building (a look), the newest per view and size.
+// current: taken with nothing uncommitted, at the step's last commit (when that commit is known).
+export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
 export type ProbadorRead = {
   key: string;
   muestra: Muestra | null;
@@ -808,7 +882,77 @@ export type ProbadorRead = {
   vistas: ParVista[];
   entrega: ReturnType<typeof entregaRead>;
   preguntas: QA[]; // PLA-I52-6
+  // PLA-I105-4: whether the step's own commits touch the screen (the stored kind of change, else its diff read from
+  // the repo on this machine); null when nobody can tell. The step's page never says «no screen» on a guess.
+  toca_pantalla: boolean | null;
+  mira: MiraFoto[];
 };
+
+// ---- PLA-I105-4: does the step touch the screen, and where does its branch end
+
+export type ProbadorReadDeps = { git?: GitFn; env?: NodeJS.ProcessEnv; now?: () => number; timeoutMs?: number };
+type StepGit = { head: string | null; files: string[] | null };
+// One answer per (step, last known commit): a page that polls does not run git again. An answer for a known commit
+// with a diff that could be read stays; anything else (no commit recorded yet, an unreadable diff) is asked again
+// after UNSURE_MS, since the builder may have committed since.
+const stepGit = new Map<string, { v: StepGit; until: number }>();
+const UNSURE_MS = 60_000;
+const STEP_GIT_MAX = 500;
+const STEP_GIT_TIMEOUT_MS = 5_000;
+
+/** The step's last commit and the files its own commits change, read from the project's repo on this machine without
+ * the network (the refs as they are: the run's worktree shares them, and a push updates origin's). Never throws. */
+async function stepGitOf(db: Db, p: Project, t: Task, known: string | null, deps: ProbadorReadDeps): Promise<StepGit> {
+  const now = (deps.now ?? Date.now)();
+  const id = `${t.id}:${known ?? ""}`;
+  const had = stepGit.get(id);
+  if (had && had.until > now) return had.v;
+  const work = async (): Promise<StepGit> => {
+    const branch = (t.branch || t.workspace?.branch || "").trim();
+    const repo = repoPathOf(p.slug, p.settings ?? null, deps.env);
+    if (!branch || !existsSync(repo)) return { head: known, files: null };
+    const real = deps.git ?? defaultGit;
+    // changedFiles fetches first; a page read never waits on the network.
+    const git: GitFn = (args, cwd) => (args[0] === "fetch" ? Promise.resolve({ code: 0, stdout: "", stderr: "" }) : real(args, cwd));
+    const rev = async (ref: string) => {
+      const r = await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], repo).catch(() => null);
+      const sha = r && r.code === 0 ? r.stdout.trim() : "";
+      return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+    };
+    const head = known ?? (await rev(`refs/heads/${branch}`)) ?? (await rev(`refs/remotes/origin/${branch}`));
+    let base = p.settings?.release?.from ?? "main";
+    if (t.parentId) {
+      const [parent] = await db.select({ base: tasks.baseBranch }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1);
+      if (parent?.base) base = parent.base;
+    }
+    // The step's own range, as finish reads it (muestraCheck): on an initiative's one branch, from where the last
+    // delivery on it ended to this step's last commit; else the whole branch against its base.
+    const range = await stepRangeOf(db, t.id);
+    const one = range ? null : t.parentId ? await oneBranchOf(db, t.id) : null;
+    const from = range ? (range.from ?? base) : one ? ((await branchEndOf(db, one.initiativeId)) ?? base) : base;
+    const to = range ? range.to : one ? (head ?? one.branch) : branch;
+    return { head, files: await changedFiles(git, repo, from, to) };
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<StepGit>((res) => {
+    timer = setTimeout(() => res({ head: known, files: null }), deps.timeoutMs ?? STEP_GIT_TIMEOUT_MS);
+  });
+  const v = await Promise.race([work().catch((): StepGit => ({ head: known, files: null })), late]);
+  clearTimeout(timer);
+  if (stepGit.size >= STEP_GIT_MAX) stepGit.clear();
+  stepGit.set(id, { v, until: known && v.files ? Number.POSITIVE_INFINITY : now + UNSURE_MS });
+  return v;
+}
+
+/** The step's last commit as Plania's own records know it: the range finish wrote, else its open pull request's head. */
+async function knownHead(db: Db, t: Task): Promise<string | null> {
+  const to = (await stepRangeOf(db, t.id))?.to;
+  if (to) return to;
+  const [pr] = await db.select({ head: pullRequests.headSha }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), eq(pullRequests.state, "open"))).orderBy(desc(pullRequests.updatedAt)).limit(1);
+  return pr?.head ?? null;
+}
+
+const VP_ORDER = (vp: string) => (vp === "desktop" ? 0 : vp === "phone" ? 1 : 2);
 
 // PLA-76: the después page crashed (the framework's error overlay, read by run.ts, or a 5xx), as opposed to a picture
 // that did not come out for another reason (the login, a missing link).
@@ -816,10 +960,40 @@ export type ProbadorRead = {
 // still taken before a language change still counts.
 export const crashed = (error: string | null): boolean => !!error && /muestra un error: |respondió 5\d\d\b|shows an error: |answered 5\d\d\b/.test(error);
 
-export async function probadorRead(db: Db, slug: string, key: string): Promise<ProbadorRead | null> {
+export async function probadorRead(db: Db, slug: string, key: string, deps: ProbadorReadDeps = {}): Promise<ProbadorRead | null> {
   const got = await load(db, slug, key);
   if (!got) return null;
   const { t } = got;
+  // PLA-I105-4: the builder's looks, and whether the step touches the screen. Git is read only when the stored kind
+  // of change does not say, or when photos need the step's last commit and no record has it.
+  const lookRows = await db
+    .select()
+    .from(captureStills)
+    .where(and(eq(captureStills.taskId, t.id), eq(captureStills.side, "mira"), eq(captureStills.status, "ok")))
+    .orderBy(desc(captureStills.takenAt))
+    .catch(() => []);
+  let toca: boolean | null = t.cambio ? t.cambio === "se_ve" : null;
+  let head: string | null = null;
+  try {
+    head = await knownHead(db, t);
+    if (toca === null || (!head && lookRows.length)) {
+      const g = await stepGitOf(db, got.p, t, head, deps);
+      head = g.head;
+      if (toca === null && g.files) toca = uiFiles(g.files, got.p.settings?.capture?.ui_globs ?? DEFAULT_UI_GLOBS).length > 0;
+    }
+  } catch {
+    // unknown stays unknown
+  }
+  const seen = new Set<string>();
+  const mira: MiraFoto[] = lookRows
+    .filter((r) => {
+      const id = `${r.pageKey}\n${r.viewport}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .map((r) => ({ id: r.id, key: r.pageKey, label: r.pageLabel, path: r.path, viewport: r.viewport, image_url: imageUrl(slug, r.id), commit: r.commit, dirty: r.dirty, taken_at: r.takenAt.toISOString(), current: !r.dirty && (head ? sameSha(r.commit, head) : true) }))
+    .sort((a, b) => a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport) || a.viewport.localeCompare(b.viewport, "en"));
   const m = t.muestra ?? null;
   // PLA-I74-10: the empty-state cases show after the muestra's own views.
   const all = m ? [...m.vistas, ...(await emptyCases(db, t))] : [];
@@ -849,7 +1023,7 @@ export async function probadorRead(db: Db, slug: string, key: string): Promise<P
     const kind: ParVista["kind"] = crashed(per.desktop.despues.error) ? "error" : per.desktop.antes.missing || raw?.nueva ? "nueva" : !per.desktop.antes.still ? "sin_antes" : raw && "x" in raw ? "cambio" : desk?.status === "ok" ? "igual" : "sin_antes";
     return { key: v.key, label: v.label, path: v.path, estado: v.estado ?? null, kind, ...per };
   });
-  return { key: t.key, muestra: m, state: t.probador ?? null, vistas, entrega: entregaRead(slug), preguntas: await preguntasOf(db, got.p, t) };
+  return { key: t.key, muestra: m, state: t.probador ?? null, vistas, entrega: entregaRead(slug), preguntas: await preguntasOf(db, got.p, t), toca_pantalla: toca, mira };
 }
 
 // PLA-I52-7: the release card's reel. For each ticket the release ships that changed the screen, its newest

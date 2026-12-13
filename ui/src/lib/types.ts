@@ -350,6 +350,8 @@ export type Check = {
   done_by: Actor | null;
   evidence_id: string | null;
   waived: { at: string; by: Actor | null; reason: string | null; approval_id: string | null } | null;
+  /** PLA-I105-3: a visual item delivered without photos; the delivery's photos close it. */
+  waiting_photos?: boolean;
 };
 export type Result = {
   id: string;

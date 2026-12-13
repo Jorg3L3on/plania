@@ -403,7 +403,6 @@
     "plania(write-through-writetx)": 1
   },
   "src/captures/store.ts": {
-    "knip(exports)": 1,
     "plania(write-through-writetx)": 1
   },
   "src/captures/vivo.ts": {

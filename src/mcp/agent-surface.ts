@@ -15,6 +15,8 @@ import { planStepFor } from "./plan-step.js";
 import { ToolError, findProject, requireTask } from "./queries.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { recordEvent, writeTx, type Ctx } from "./tx.js";
+import { isVisualCheck } from "./visual-check.js";
+import { lookedOrTried, markWaitingPhotos, photoRuleApplies } from "./visual-proof.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
@@ -514,8 +516,11 @@ async function checksLeftOpen(db: Db, p: Awaited<ReturnType<typeof findProject>>
   const t = await requireTask(db, p.id, input.key);
   if (t.kind !== "ticket" || t.status === ST.inReview) return;
   const ticks = new Set(input.result.verdict === "pass" ? (input.result.check_ns ?? []) : []);
-  const open = (await db.select({ n: checks.n, text: checks.text }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt))).orderBy(checks.n)).filter(
-    (c) => !ticks.has(c.n),
+  // PLA-I105-3: on a builder's run, a visual item is not what stops a finish: with a muestra it waits for the photo
+  // pass (marked in the write below); without one the move to In review still refuses it there.
+  const photos = await photoRuleApplies(db, p, ctx);
+  const open = (await db.select({ n: checks.n, text: checks.text }).from(checks).where(and(eq(checks.taskId, t.id), eq(checks.done, false), isNull(checks.waivedAt), isNull(checks.waitingPhotosAt))).orderBy(checks.n)).filter(
+    (c) => !ticks.has(c.n) && !(photos && isVisualCheck(c.text)),
   );
   if (open.length) throw new ToolError("CHECKS_OPEN", { open: open.map((c) => c.n), checks: open, hint: "set_check done (or add_result check_ns), or waive_check with a reason" });
 }
@@ -573,7 +578,14 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       throw new ToolError("TASK_MISSING_PR_URL", { key: t.key, to: "In review", hint: "pass pr_url (open the PR first, with Plania: KEY in its body), or no_pr_reason when the work has none" });
     }
     const branch = input.branch?.trim() || undefined;
-    const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx);
+    // PLA-I105-3: a delivery with a muestra gets a photo pass: its visual items need photos, and the ones still open
+    // wait for that pass. Without one (no screen change) they tick like any other item.
+    const willPhoto = !!(sample.muestra || t.muestra) && (await photoRuleApplies(tx, p, ctx));
+    const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: !willPhoto });
+    const waitingPhotos = willPhoto ? await markWaitingPhotos(tx, emit, t) : [];
+    // Waiting is for a builder that looked, or tried and could not: one that never called look is told to.
+    if (waitingPhotos.length && !(await lookedOrTried(tx, t)))
+      throw new ToolError("VISUAL_NEEDS_PHOTO", { ns: waitingPhotos, hint: "call look {key, views} once before finish: with its stills, add a visual result that ticks these items; if look fails (LOOK_FAILED), call finish again and they wait for Plania's photo pass" });
     // add_result does not bump the version, so the one the caller read (or the current one) still holds.
     const moved = await setTaskInTx(
       tx,
@@ -582,7 +594,7 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       { project: p.slug, key: t.key, status: "In review", version: input.version ?? t.version, ...(branch ? { branch } : {}), ...(input.pr_url?.trim() ? { pr_url: input.pr_url.trim() } : {}) },
       ctx,
     );
-    const changed = [...new Set(["results", ...(added.changed.includes("checks") ? ["checks"] : []), ...moved.changed])];
+    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length ? ["checks"] : []), ...moved.changed])];
     // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
     // last delivery on it ended to the commit its result names.
     const one = t.parentId ? await oneBranchOf(tx, t.id) : null;
@@ -655,6 +667,6 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       initiative = { key: r.key, version: r.version, next_action: input.note.trim() };
     }
     const { changed: _c, ...rest } = final;
-    return { ...rest, changed, ...(handedTo.length ? { handed_to: handedTo } : {}), result: added.result, ...(initiative ? { initiative } : {}), ...(checked.verified ? { verified: checked.verified } : {}), ...(warnings.length ? { warnings } : {}) };
+    return { ...rest, changed, ...(handedTo.length ? { handed_to: handedTo } : {}), result: added.result, ...(initiative ? { initiative } : {}), ...(checked.verified ? { verified: checked.verified } : {}), ...(waitingPhotos.length ? { waiting_photos: waitingPhotos } : {}), ...(warnings.length ? { warnings } : {}) };
   });
 }

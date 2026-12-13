@@ -102,7 +102,8 @@ test("I94-5: photos as a numbered list with Antes / Después; a new screen says 
 });
 
 test("I94-5: no photos says why and how it was verified", () => {
-  const none = { state: null, muestra: null, vistas: [] };
+  // PLA-I105-4: «no cambia ninguna pantalla» only when the read knows it (toca_pantalla false).
+  const none = { state: null, muestra: null, vistas: [], toca_pantalla: false };
   assert.deepEqual(paso.sinFotosOf(none, { icon: "ok", evidence: [{ kind: "test", cite: "28 categorías ABC-I9-1 en sandbox" }] }), { why: "Este paso no cambia ninguna pantalla, así que no tiene fotos.", how: "Plania lo verificó así: 28 categorías en copia de prueba" });
   assert.deepEqual(paso.sinFotosOf(none, { icon: "you", evidence: [] }), { why: "Este paso no cambia ninguna pantalla, así que no tiene fotos.", how: "Plania lo verificó con sus pruebas." });
   assert.equal(paso.sinFotosOf(null, { icon: "todo", evidence: [] }).why, "Cuando Taller entregue este paso, aquí verás sus fotos antes y después.");
@@ -114,6 +115,71 @@ test("I94-5: no photos says why and how it was verified", () => {
   const withViews = { state: { state: "lista" }, muestra: { frase: "f", pasos: [], vistas: [{ key: "a", label: "A", path: "/a" }] }, vistas: [] } as never;
   assert.deepEqual(paso.sinFotosOf(withViews, { icon: "you", evidence: [] }), { why: "Este paso cambia pantallas, pero sus fotos todavía no salieron.", how: null, retake: true });
   assert.equal(paso.sinFotosOf(withViews, { icon: "ok", evidence: [] }).retake, true);
+});
+
+test("PLA-I105-4: a step that touches the screen never says it changes no screen; unknown is never a guess", () => {
+  const touches = { state: null, muestra: null, vistas: [], toca_pantalla: true };
+  const pending = "Este paso cambia una pantalla y sus fotos todavía no se han tomado.";
+  assert.deepEqual(paso.sinFotosOf(touches, { icon: "now", evidence: [] }), { why: pending, how: null }, "being built");
+  assert.deepEqual(paso.sinFotosOf(touches, { icon: "now", evidence: [{ kind: "test", cite: "pruebas en verde" }] }), { why: pending, how: null }, "with evidence it used to say «no cambia ninguna pantalla»");
+  assert.deepEqual(paso.sinFotosOf(touches, { icon: "you", evidence: [] }), { why: pending, how: null }, "delivered");
+  // A pass under way or failed, and a muestra, keep their own lines.
+  assert.equal(paso.sinFotosOf({ ...touches, state: { state: "tomando" } }, { icon: "you", evidence: [] }).why, "Plania está tomando las fotos de este paso.");
+  assert.match(paso.sinFotosOf({ ...touches, state: { state: "lista", error: "no arrancó" } }, { icon: "you", evidence: [] }).why, /No se pudieron tomar las fotos: no arrancó/);
+  assert.equal(paso.sinFotosOf({ ...touches, muestra: { frase: "f", pasos: [], vistas: [{ key: "a", label: "A", path: "/a" }] } }, { icon: "you", evidence: [] }).why, "Este paso cambia pantallas, pero sus fotos todavía no salieron.");
+  // Unknown (null, or a read without the field): not delivered keeps «cuando Taller entregue»; delivered says only the fact.
+  for (const unknown of [{ state: null, muestra: null, vistas: [], toca_pantalla: null }, { state: null, muestra: null, vistas: [] }]) {
+    assert.equal(paso.sinFotosOf(unknown, { icon: "now", evidence: [] }).why, "Cuando Taller entregue este paso, aquí verás sus fotos antes y después.");
+    assert.equal(paso.sinFotosOf(unknown, { icon: "now", evidence: [{ kind: "test", cite: "pruebas" }] }).why, "Cuando Taller entregue este paso, aquí verás sus fotos antes y después.");
+    assert.deepEqual(paso.sinFotosOf(unknown, { icon: "ok", evidence: [] }), { why: "Este paso se entregó sin fotos.", how: "Plania lo verificó con sus pruebas." });
+  }
+  // Known not to touch it: the old line, delivered or with evidence.
+  assert.equal(paso.sinFotosOf({ state: null, muestra: null, vistas: [], toca_pantalla: false }, { icon: "now", evidence: [{ kind: "test", cite: "pruebas" }] }).why, "Este paso no cambia ninguna pantalla, así que no tiene fotos.");
+});
+
+const mira = (id: string, key: string, label: string, viewport: string, current: boolean) => ({ id, key, label, path: `/${key}`, viewport, image_url: `/img/${id}.png`, commit: "5a4db0c", dirty: !current, taken_at: at(100), current });
+const MIRA = [mira("m1", "lista", "Lista", "desktop", true), mira("m2", "lista", "Lista", "phone", false), mira("m3", "alta", "Alta de cliente", "tablet-ancha", true)];
+
+test("PLA-I105-4: the builder's photos as the page shows them: the size's name, and a line when one is not current", () => {
+  assert.deepEqual(paso.miraOf({ mira: MIRA }), [
+    { id: "m1", label: "Lista", path: "/lista", size: "Escritorio", src: "/img/m1.png", stale: null, alt: "Lista, escritorio, mientras se construía" },
+    { id: "m2", label: "Lista", path: "/lista", size: "Teléfono", src: "/img/m2.png", stale: "Tomada antes del último cambio", alt: "Lista, teléfono, mientras se construía" },
+    { id: "m3", label: "Alta de cliente", path: "/alta", size: "Tablet ancha", src: "/img/m3.png", stale: null, alt: "Alta de cliente, tablet ancha, mientras se construía" },
+  ]);
+  assert.deepEqual(paso.miraOf(null), []);
+  assert.deepEqual(paso.miraOf({}), [], "a read without the field");
+  assert.equal(paso.sizeName("tv"), "Tv");
+});
+
+test("PLA-I105-4: a step being built with looks shows them under «Fotos de quien construye»; pairs, once there, replace them", () => {
+  const building = { ...PROBADOR, key: "ABC-I9-3", vistas: [], muestra: null, state: null, entrega: null, toca_pantalla: true, mira: MIRA };
+  const out = render(pasoPage.PasoPage, "paso:ABC-I9-3", { probador: building });
+  assert.match(out, /<h4 class="fs-ft">Fotos de quien construye<\/h4>/);
+  assert.doesNotMatch(out, /Sin fotos|no cambia ninguna pantalla/);
+  assert.match(out, /data-mira="3"[\s\S]*Este paso cambia una pantalla y sus fotos todavía no se han tomado\.[\s\S]*Las tomó quien construye el paso, mientras lo construía\. Todavía no son las fotos de la entrega\./);
+  assert.equal(out.match(/data-control="paso-mira-abrir"/g)?.length, 3, "one button per photo, each opens it large");
+  assert.match(out, /aria-label="Ver grande: Lista, Escritorio"[^>]*>[\s\S]*?src="\/img\/m1\.png"[\s\S]*?<span class="fs-mira-label">Lista<\/span><span class="fs-mira-meta">Escritorio<\/span><\/button>/);
+  assert.match(out, /src="\/img\/m2\.png"[\s\S]*?<span class="fs-mira-meta">Teléfono<\/span><span class="fs-mira-stale">Tomada antes del último cambio<\/span>/);
+  assert.equal(out.match(/Tomada antes del último cambio/g)?.length, 1, "only the photo that is not current says so");
+  assert.match(out, /<span class="fs-mira-meta">Tablet ancha<\/span>/);
+  assert.doesNotMatch(out, /5a4db0c|ABC-I9-3</, "no commit and no step key on screen");
+  // The delivery's pairs win: the looks are not drawn beside them.
+  const withPairs = render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: { ...PROBADOR, mira: MIRA } });
+  assert.match(withPairs, /2 fotos de la copia de prueba/);
+  assert.doesNotMatch(withPairs, /Fotos de quien construye|paso-mira-abrir/);
+  // No looks: the panel is as before.
+  const bare = render(pasoPage.PasoPage, "paso:ABC-I9-3", { probador: { ...building, mira: [] } });
+  assert.match(bare, /Sin fotos[\s\S]*data-sin-fotos=""[\s\S]*Este paso cambia una pantalla y sus fotos todavía no se han tomado\./);
+});
+
+test("PLA-I105-4: the looks' CSS is class-only, scrolls in its own box and draws no left stripe", () => {
+  const css = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
+  const mine = css.slice(css.indexOf("/* PLA-I105-4: the builder's own photos"));
+  assert.ok(mine.length > 200);
+  const rules = mine.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const sel of rules.match(/^[^{}@]+(?=\{)/gm) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.fs-/, one);
+  assert.doesNotMatch(rules, /border-left|inset\s+\d+px\s+0\s+0\s+0/);
+  assert.match(rules, /\.fs-mira-grid \{[^}]*overflow-y: auto/);
 });
 
 test("I94-5: the old step address: a step of an initiative opens the ficha at its page; a loose one does not", () => {
@@ -204,7 +270,7 @@ test("I94-5: the step's turn keeps its decision once answered: accepted or chang
 });
 
 test("I94-5: a step without photos says why; a step that does not wait has no actions", () => {
-  const empty = { ...PROBADOR, vistas: [], muestra: null, entrega: null };
+  const empty = { ...PROBADOR, vistas: [], muestra: null, entrega: null, toca_pantalla: false };
   const out = render(pasoPage.PasoPage, "paso:ABC-I9-1", { probador: empty });
   assert.match(out, /Sin fotos/);
   assert.match(out, /data-sin-fotos=""[\s\S]*Este paso no cambia ninguna pantalla[\s\S]*Plania lo verificó así: 28 categorías cargadas, pruebas en verde/);
