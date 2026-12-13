@@ -5,7 +5,7 @@
 import { words } from "@/lib/i18n";
 import type { IdeaFinding, PedidoStop } from "@/lib/api";
 import { FICHA_LLEGANDO_WORDS } from "@/lib/ficha-llegando-words";
-import { findingsOf, llegandoView, workerName } from "@/lib/ficha-llegando";
+import { aheadFailedLine, findingsOf, llegandoView, workerName } from "@/lib/ficha-llegando";
 import type { FichaPageProps } from "./ficha-page";
 
 const say = () => words(FICHA_LLEGANDO_WORDS);
@@ -31,9 +31,19 @@ const Source = ({ f }: { f: IdeaFinding }) => {
   );
 };
 
+/** PLA-350: the first step could not be built ahead: why, and that the build order still builds it. */
+const AheadFailed = ({ props }: { props: FichaPageProps }) => {
+  const line = aheadFailedLine(props.d);
+  return line ? (
+    <p className="fl-fallo" role="status" data-adelanto="fallo">
+      {line}
+    </p>
+  ) : null;
+};
+
 export const Llegando = ({ props }: { props: FichaPageProps }) => {
   const v = llegandoView(props.d);
-  if (!v) return null;
+  if (!v) return <AheadFailed props={props} />;
   const t = say();
   const head = [t.working(v.who), v.since ? t.since(props.fmt(v.since)) : null, v.usual].filter(Boolean).join(" · ");
   return (

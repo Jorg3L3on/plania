@@ -34,6 +34,7 @@ import { say } from "../words.js";
 import { defaultInstall, installFresh, markInstalled } from "./install-skip.js";
 import { inHeavySlot, type HeavyQueue } from "./heavy.js";
 import { stepRangeOf } from "./one-branch.js";
+import { kickQueue } from "./queue.js";
 import { askedCommands, requestVerification, sameSha, setVerification, type VerificationQueue, type VerificationRead } from "./verification.js";
 import { VERIFICATION_WORDS } from "./verification-hold.js";
 import { cwdGone, retryStep, tailOf, workspaceEnvExtra, type LoadFn } from "./verify.js";
@@ -72,6 +73,13 @@ const laneCtx = (tool = "verification"): Ctx => ({ actor: laneActor(), system: t
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : "?");
 const laneLog = (line: string): void => console.log(`[verify] ${line}`);
+
+// PLA-348: what follows a commit's pass, set by the server's jobs (src/jobs/index.ts): the automatic accept looks at the
+// delivery now instead of at the next heartbeat tick. A hook, because the accept lives above the runner.
+let afterPass: ((db: Db) => void) | null = null;
+export const setAfterVerificationPass = (fn: ((db: Db) => void) | null): void => {
+  afterPass = fn;
+};
 
 // One verification at a time in this server; each of its commands takes a heavy slot of the machine.
 const running = new Map<string, { job: Promise<void>; cancel: { github: boolean } }>();
@@ -145,6 +153,15 @@ export async function queueAfterFinish(db: Db, p: Pick<Project, "id" | "slug">, 
       await emit(VERIFICATION_EV.queued, t, { verification_id: read.id, commit: q.commit, checks: q.items.map((v) => v.name) });
     }).catch(() => undefined);
   }
+  // PLA-348: a commit that had already passed (a redelivery, the skeleton's commit) runs nothing: its approval is
+  // looked at now, as after a pass of the lane's own.
+  if (read.state === "pass") {
+    try {
+      afterPass?.(db);
+    } catch {
+      // The heartbeat's own sweep accepts it a tick later.
+    }
+  }
   return { state: read.state, commit: read.commit, checks: q.items.map((v) => v.name) };
 }
 
@@ -204,7 +221,12 @@ export async function sweepVerifications(db: Db, now = new Date(), deps: Verific
       const job = runVerification(db, claimed, p, cancel, deps)
         .catch((e) => machineFail(db, p, claimed, say(VERIFICATION_WORDS).crashed(e instanceof Error ? e.message.split("\n")[0]! : String(e)), "crash"))
         .catch((e) => laneLog(`${claimed.taskKey ?? short(claimed.commit)} crashed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`))
-        .finally(() => running.delete(claimed.id));
+        .finally(() => {
+          running.delete(claimed.id);
+          // PLA-348: the list's commands took memory admission counts; a run it held for the machine is looked at now
+          // that they ended, not at the next heartbeat tick (measured: two steps waited 43 s more for it).
+          kickQueue();
+        });
       running.set(claimed.id, { job, cancel });
       out.started += 1;
       laneLog(`start ${claimed.taskKey ?? ""} at ${short(claimed.commit)} (${claimed.items.length} checks)`);
@@ -246,6 +268,11 @@ async function passed(db: Db, p: Project, v: Verification, checks: VerificationC
       verification_id: v.id,
     });
   }).catch(() => undefined);
+  try {
+    afterPass?.(db);
+  } catch {
+    // The heartbeat's own sweep accepts it a tick later.
+  }
 }
 
 async function machineFail(db: Db, p: Project, v: Verification, why: string, step: string): Promise<void> {

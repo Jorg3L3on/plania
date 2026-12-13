@@ -24,7 +24,7 @@ const one = await import("../src/runner/one-branch.js");
 const { resolveThread } = await import("../src/runner/threads.js");
 const { setAskingDeps } = await import("../src/asking/facts.js");
 const atEnd = await import("../src/asking/at-end.js");
-const { AUTO_ACCEPT_WORDS, sweepAutoAccept, markAlone, clearAloneCacheForTests } = await import("../src/api/auto-accept.js");
+const { AUTO_ACCEPT_WORDS, sweepAutoAccept, kickAutoAccept, autoAcceptSettled, markAlone, clearAloneCacheForTests } = await import("../src/api/auto-accept.js");
 const { decisionsRead } = await import("../src/api/company-decisions.js");
 const { threadAction } = await import("../src/api/thread-actions.js");
 const { sweepLandings } = await import("../src/api/landing.js");
@@ -208,6 +208,52 @@ test("b: the product owner approves a step on the verification of its delivered 
   pass = await sweepAutoAccept(db);
   assert.deepEqual(pass.accepted, [second]);
   assert.deepEqual(await acceptedBy(second), ["po"]);
+});
+
+test("PLA-348: a step on one branch whose own commit passed is approved while the pull request's checks run again for a sibling; a failed run of theirs still holds", async () => {
+  const pid = await pidOf("verde");
+  const ini = await initiative("verde", "Lista de deseos", 3, 84);
+  const [a, b, c] = ini.steps as [string, string, string];
+  const task = async (key: string) => (await db.query.tasks.findFirst({ where: (x, { eq }) => eq(x.key, key) }))!;
+  const lanePass = async (key: string, commit: string) => recordVerification(db, { projectId: pid, commit, scope: "step", source: "lane", ok: true, items: LIST, checks: laneCheck(true), task: { id: (await task(key)).id, key }, branch: ini.branch });
+  // The pull request is checked at the branch's newest commit (a sibling's), and that run is still going.
+  await raw.query(`update pull_requests set ci_state = 'pending' where number = $1 and repo = 'acme/verde'`, [ini.pr]);
+
+  // Its own commit has not passed yet: it waits, as before.
+  await deliver(ini, a, sha("c"), ["src/app/deseos/page.tsx"]);
+  let pass = await sweepAutoAccept(db);
+  assert.deepEqual(pass.accepted, []);
+  const holdsBefore = (await eventsOf(a, atEnd.AT_END_EV.held)).length;
+  // Its own commit passed in the lane: approved now, not when the sibling's run ends.
+  await lanePass(a, sha("c"));
+  pass = await sweepAutoAccept(db);
+  assert.deepEqual([pass.accepted, pass.held], [[a], []]);
+  assert.deepEqual(await acceptedBy(a), ["po"]);
+  assert.equal((await eventsOf(a, atEnd.AT_END_EV.held)).length, holdsBefore, "no hold was written for a wait that was not its own");
+
+  // The rule, alone: only a step on one branch with a pass of its own skips the wait.
+  const ticket = { evidence: { verdict: "pass", kind: "test", cite: "x", pass: 3, fail: 0, at: "" }, verify: null, checks: { ci: "pending" } } as never;
+  assert.equal(await atEnd.stepChecks(ticket, async () => false, async () => "pass", { oneBranch: true }), "green");
+  assert.equal(await atEnd.stepChecks(ticket, async () => false, async () => "pass"), "running", "a pull request of its own waits for its checks");
+  assert.equal(await atEnd.stepChecks(ticket, async () => true, async () => "running", { oneBranch: true }), "running");
+  assert.equal(await atEnd.stepChecks(ticket, async () => true, async () => "unasked", { oneBranch: true }), "running", "no lane result: the pull request's checks are the only ones");
+
+  // Two sweeps asked for at once (the heartbeat's and the one a passed verification asks for) approve it once.
+  await deliver(ini, b, sha("d"), ["src/app/deseos/total.tsx"]);
+  await lanePass(b, sha("d"));
+  kickAutoAccept(db);
+  const both = await Promise.all([sweepAutoAccept(db), sweepAutoAccept(db)]);
+  await autoAcceptSettled();
+  assert.deepEqual(await acceptedBy(b), ["po"], JSON.stringify(both));
+
+  // The pull request's checks failed: that still holds a step, whatever the lane said of its commit.
+  await raw.query(`update pull_requests set ci_state = 'failure' where number = $1 and repo = 'acme/verde'`, [ini.pr]);
+  await deliver(ini, c, sha("e"), ["src/app/deseos/vacio.tsx"]);
+  await lanePass(c, sha("e"));
+  pass = await sweepAutoAccept(db);
+  assert.deepEqual(pass.accepted, []);
+  assert.equal(pass.held.length, 1);
+  assert.deepEqual(await acceptedBy(c), []);
 });
 
 test("b: where the lane is not asked (no list, or the project keeps its checks inside finish) the read is the one it was", async () => {

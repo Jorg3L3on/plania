@@ -218,13 +218,15 @@ test("check 8: «the loop queues it» only when the loop wants the step; otherwi
   await raw.query(`update tasks set status = 'Active' where key = $1`, [init]);
   await raw.query(`update tasks set status_changed_at = now() - interval '30 minutes' where key = $1`, [step1]);
   const t0 = new Date();
-  // Wanted (nothing ran on it): the log says the loop queues it, and the loop does want it.
+  // Wanted (nothing ran on it), and no pass of the loop queued it in two minutes.
+  // PLA-350: the watchdog no longer only says «the loop queues it»: it queues the step itself, and the log says so.
   await sweepTurns(db, t0, ON);
+  assert.ok(desired(await loadLoopState(db, t0)).some((w) => w.taskKey === step1));
   await sweepTurns(db, new Date(t0.getTime() + 3 * MIN), ON);
   let healed = (await raw.query(`select payload from events where type = 'turn.healed' and task_key = $1`, [step1])).rows;
   assert.equal(healed.length, 1);
-  assert.equal(healed[0].payload.skipped, "the loop queues it");
-  assert.ok(desired(await loadLoopState(db, new Date(t0.getTime() + 3 * MIN))).some((w) => w.taskKey === step1));
+  assert.deepEqual([healed[0].payload.heal, healed[0].payload.woke, healed[0].payload.skipped], ["wake", true, null]);
+  assert.deepEqual((await raw.query(`select id::text, status from agent_runs where task_key = $1`, [step1])).rows, [{ id: healed[0].payload.run_id, status: "queued" }]);
 
   // Two crashed runs since it became Ready: the loop gives up on it, so the watchdog must not say it queues it.
   const { step1: other } = await plan("construir");
