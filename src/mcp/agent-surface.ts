@@ -205,18 +205,19 @@ async function verifyCheck(
     const notes = await stepChecksGate(db, p, t, plan.cwd, ctx, deps, env, head);
     return { ...(notes.length ? { warning: notes.join("; ") } : {}), head, clean, ...(queue ? { queue } : {}) };
   }
+  // PLA-I108-5: step 1 delivered on the very commit the early skeleton ended at: the checks passed on it when the
+  // skeleton was built (src/runner/skeleton-step.ts), so they are not run a second time. Asked before the general reuse
+  // below (both read the commit's verification), so the delivery says where the pass came from.
+  if (clean && head) {
+    const { skeletonChecksAt } = await import("../runner/skeleton-step.js");
+    const built = await skeletonChecksAt(db, t.id, head, plan.items).catch(() => null);
+    if (built) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) when the skeleton was built` };
+  }
   // PLA-I101-2: a redelivery on the same clean commit (only the muestra changed, after the photos came back blank)
   // reuses the full pass this commit already had: the list took minutes and proves nothing new. Same rule as QA's reuse.
   if (clean && head) {
     const { finishVerifyAt } = await import("../runner/qa.js");
     if (await finishVerifyAt(db, t.id, head, plan.items)) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) at the previous finish` };
-  }
-  // PLA-I108-5: step 1 delivered on the very commit the early skeleton ended at: the checks passed on it when the
-  // skeleton was built (src/runner/skeleton-step.ts), so they are not run a second time.
-  if (clean && head) {
-    const { skeletonChecksAt } = await import("../runner/skeleton-step.js");
-    const built = await skeletonChecksAt(db, t.id, head, plan.items).catch(() => null);
-    if (built) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) when the skeleton was built` };
   }
   const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
   // PLA-I99-6: the list runs inside this call and may take many minutes (1,562 seconds in one real finish). That time

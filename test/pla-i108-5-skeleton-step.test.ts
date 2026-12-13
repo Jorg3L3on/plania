@@ -270,32 +270,65 @@ async function finishStep(key: string, dir: string, branch: string): Promise<{ o
   return { out, ran };
 }
 
-test("PLA-I108-5 #2: step 1's finish on the skeleton's own commit does not run the checks again; one more commit and it does", async () => {
-  const s = await skeletonInitiative(862);
+// PLA-I108 (join): the skeleton's pass is the commit's verification (src/runner/verification.ts), so the reuse holds in
+// both modes of finish.
+const setQa = (qa: Json) => raw.query(`update projects set settings = jsonb_set(settings, '{qa}', $2::jsonb) where id = $1`, [pid, JSON.stringify(qa)]);
+const verificationRows = async (commit: string) => (await raw.query(`select status, source, scope, task_key, branch from verifications where project_id = $1 and commit = $2`, [pid, commit])).rows as Json[];
+
+test("PLA-I108-5 #2: step 1's finish on the skeleton's own commit does not run the checks again; one more commit and it does (finish runs the list itself)", async () => {
+  await setQa({ verify: VERIFY, verify_on_finish: true });
+  try {
+    const s = await skeletonInitiative(862);
+    const ws = workspace();
+    assert.deepEqual(await skeletonBuiltIn(s, ws.dir), ["tsc", "pnpm test"], "once, when the skeleton was built");
+    assert.deepEqual(await verificationRows(ws.head), [{ status: "pass", source: "lane", scope: "step", task_key: s.idea, branch: s.branch }], "kept as the commit's verification");
+    const step1 = await idOf(s.steps[0]!);
+    assert.deepEqual(await skeletonChecksAt(db, step1, ws.head, VERIFY), { idea: s.idea, commit: ws.head });
+    assert.equal(await skeletonChecksAt(db, await idOf(s.steps[1]!), ws.head, VERIFY), null, "only step 1 is the skeleton");
+    assert.equal(await skeletonChecksAt(db, step1, ws.head, [...VERIFY, { name: "lint", command: "pnpm lint" }]), null, "a check the skeleton never ran is not covered");
+    const first = await finishStep(s.steps[0]!, ws.dir, s.branch);
+    assert.equal(first.out.status, "In review", JSON.stringify(first.out));
+    assert.deepEqual(first.ran, [], "no check ran a second time on the same commit");
+    assert.match(JSON.stringify(first.out), /verify list not run again: it passed on this clean commit \([0-9a-f]{7}\) when the skeleton was built/);
+
+    // The same story, but step 1 added a commit of its own: the checks run on it.
+    const t = await skeletonInitiative(863);
+    const ws2 = workspace();
+    await skeletonBuiltIn(t, ws2.dir);
+    const head2 = ws2.commit();
+    assert.equal(await skeletonChecksAt(db, await idOf(t.steps[0]!), head2, VERIFY), null);
+    const second = await finishStep(t.steps[0]!, ws2.dir, t.branch);
+    assert.equal(second.out.status, "In review", JSON.stringify(second.out));
+    assert.deepEqual(second.ran, ["tsc", "pnpm test"]);
+  } finally {
+    await setQa({ verify: VERIFY });
+  }
+});
+
+test("PLA-I108-5 #2 (join): with the checks outside the builder's turn, step 1's delivery of the skeleton's commit is answered pass and queues nothing; one more commit is queued", async () => {
+  const s = await skeletonInitiative(865);
   const ws = workspace();
-  assert.deepEqual(await skeletonBuiltIn(s, ws.dir), ["tsc", "pnpm test"], "once, when the skeleton was built");
-  const step1 = await idOf(s.steps[0]!);
-  assert.deepEqual(await skeletonChecksAt(db, step1, ws.head, VERIFY), { idea: s.idea, commit: ws.head });
-  assert.equal(await skeletonChecksAt(db, await idOf(s.steps[1]!), ws.head, VERIFY), null, "only step 1 is the skeleton");
-  assert.equal(await skeletonChecksAt(db, step1, ws.head, [...VERIFY, { name: "lint", command: "pnpm lint" }]), null, "a check the skeleton never ran is not covered");
+  assert.deepEqual(await skeletonBuiltIn(s, ws.dir), ["tsc", "pnpm test"]);
+  assert.equal((await skeletonForStep(db, await idOf(s.steps[0]!)))?.checked, true);
   const first = await finishStep(s.steps[0]!, ws.dir, s.branch);
   assert.equal(first.out.status, "In review", JSON.stringify(first.out));
-  assert.deepEqual(first.ran, [], "no check ran a second time on the same commit");
-  assert.match(JSON.stringify(first.out), /verify list not run again: it passed on this clean commit \([0-9a-f]{7}\) when the skeleton was built/);
+  assert.deepEqual(first.ran, [], "finish runs no list in this mode");
+  assert.equal(first.out.verification?.state, "pass", JSON.stringify(first.out.verification));
+  assert.deepEqual((await verificationRows(ws.head)).map((r) => r.status), ["pass"], "the skeleton's own row, not a second one");
+  assert.equal((await eventsOf(s.steps[0]!, "verification.queued")).length, 0);
 
-  // The same story, but step 1 added a commit of its own: the checks run on it.
-  const t = await skeletonInitiative(863);
+  const t = await skeletonInitiative(866);
   const ws2 = workspace();
   await skeletonBuiltIn(t, ws2.dir);
   const head2 = ws2.commit();
-  assert.equal(await skeletonChecksAt(db, await idOf(t.steps[0]!), head2, VERIFY), null);
   const second = await finishStep(t.steps[0]!, ws2.dir, t.branch);
-  assert.equal(second.out.status, "In review", JSON.stringify(second.out));
-  assert.deepEqual(second.ran, ["tsc", "pnpm test"]);
+  assert.equal(second.out.verification?.state, "queued", JSON.stringify(second.out.verification));
+  assert.deepEqual((await verificationRows(head2)).map((r) => r.status), ["queued"]);
+  await raw.query(`delete from verifications where project_id = $1`, [pid]);
 });
 
 test("PLA-I108-5 #3: the plan changed after the skeleton: step 1 is told nothing of it and its finish runs every check", async () => {
-  const s = await skeletonInitiative(864);
+  const s = await skeletonInitiative(867);
   const ws = workspace();
   await skeletonBuiltIn(s, ws.dir);
   const step1 = await idOf(s.steps[0]!);
@@ -316,7 +349,15 @@ test("PLA-I108-5 #3: the plan changed after the skeleton: step 1 is told nothing
   }
   await clearRuns();
   await raw.query(`update tasks set status = 'Ready', owner = null, owner_agent = null where key = $1`, [s.steps[0]]);
-  const done = await finishStep(s.steps[0]!, ws.dir, "plania/mic-i864");
-  assert.equal(done.out.status, "In review", JSON.stringify(done.out));
-  assert.deepEqual(done.ran, ["tsc", "pnpm test"], "built and checked in full");
+  // PLA-I108 (join): a commit's pass is the commit's, whatever plan asked for it, so «built in full» is a commit of the
+  // step's own: the list runs on it (here inside finish; outside the turn it would be queued).
+  ws.commit();
+  await setQa({ verify: VERIFY, verify_on_finish: true });
+  try {
+    const done = await finishStep(s.steps[0]!, ws.dir, "plania/mic-i867");
+    assert.equal(done.out.status, "In review", JSON.stringify(done.out));
+    assert.deepEqual(done.ran, ["tsc", "pnpm test"], "built and checked in full");
+  } finally {
+    await setQa({ verify: VERIFY });
+  }
 });

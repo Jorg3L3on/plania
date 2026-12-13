@@ -4,10 +4,14 @@
 // its finish ran the whole verify list on a commit nobody had changed.
 //
 //   recordSkeletonBuilt   at the end of the skeleton's run: where its branch ended (esqueleto.construido on the idea).
-//   checkSkeleton         then the project's checks run once on that commit, kept as the idea's verify.local.
+//   checkSkeleton         then the project's checks run once on that commit; the pass is kept as that commit's
+//                         verification (src/runner/verification.ts) and as the idea's verify.local (its history).
 //   skeletonForStep       the built skeleton behind a step 1, while the plan is the one it was built for.
 //   skeletonChecksAt      finish's question: did the checks already pass on exactly this commit when the skeleton was
-//                         built? Then the list is not run again (the seam the verify lane keyed by commit replaces).
+//                         built? Then the list is not run again. It reads the commit's verification, so it holds in
+//                         both modes: where finish hands the list to the verification lane (the default), asking for
+//                         the same commit answers pass and queues nothing; where finish runs the list itself
+//                         (settings.qa.verify_on_finish true), finish asks here first.
 //   skeletonLine          what step 1's run is told.
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -16,6 +20,7 @@ import { shellExec, type Exec } from "../captures/run.js";
 import type { Q } from "../mcp/tx.js";
 import { verifyListOf } from "./build-step.js";
 import { EARLY_EVENT, earlyBranchOfInitiative } from "./stack.js";
+import { askedCommands, recordVerification, verificationOf } from "./verification.js";
 import { runVerifyList, type VerifyItem } from "./verify.js";
 import type { GitFn } from "./worktree.js";
 
@@ -49,8 +54,8 @@ export async function skeletonForStep(db: Q, taskId: string): Promise<BuiltSkele
   const p = (built?.payload ?? {}) as { commit?: string; doc_version?: number | null; branch?: string };
   // Built for an older plan, or for another branch: not this plan's skeleton.
   if (!p.commit || (p.doc_version ?? null) !== early.docVersion || p.branch !== early.branch) return null;
-  const [passed] = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, early.ideaId), eq(events.type, "verify.local"))).orderBy(desc(events.id)).limit(1);
-  const checked = sameCommit((passed?.payload as { head?: string } | undefined)?.head ?? "", p.commit);
+  // PLA-I108 (join): the skeleton's pass is the commit's own verification, the one result everyone reads.
+  const checked = (await verificationOf(db, t.projectId, p.commit)).state === "pass";
   return { idea: early.idea, ideaId: early.ideaId, branch: early.branch, commit: p.commit, checked };
 }
 
@@ -61,9 +66,13 @@ export async function skeletonChecksAt(db: Db, taskId: string, head: string, lis
   if (!head || list.length === 0) return null;
   const sk = await skeletonForStep(db, taskId);
   if (!sk || !sameCommit(sk.commit, head)) return null;
-  // Loaded here: qa.ts imports the runner's modules.
-  const { finishVerifyAt } = await import("./qa.js");
-  return (await finishVerifyAt(db, sk.ideaId, head, list)) ? { idea: sk.idea, commit: sk.commit } : null;
+  // PLA-I108 (join): the commit's verification, with every command finish would run now, none of them flaky.
+  const asked = askedCommands(list);
+  if (!asked.length) return null;
+  const [t] = await db.select({ projectId: tasks.projectId }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+  if (!t) return null;
+  const r = await verificationOf(db, t.projectId, head, { commands: asked });
+  return r.state === "pass" && !r.checks.some((c) => c.flaky) ? { idea: sk.idea, commit: sk.commit } : null;
 }
 
 /** What step 1's run is told, so it delivers what is built instead of building it again. */
@@ -105,8 +114,9 @@ export async function recordSkeletonBuilt(db: Db, input: { project: Pick<Project
 }
 
 /** After that: the project's step checks run once on the skeleton's commit, in its folder, when the folder is clean. A
- *  full pass is kept as verify.local on the idea (the shape finish writes), which skeletonChecksAt reads. It may take
- *  minutes, so the runner calls it after the queue has moved on. True when the list passed. */
+ *  full pass is kept as the commit's verification (scope step: what step 1's delivery on the same commit asks for, in
+ *  either mode) and as verify.local on the idea (the shape finish writes, for its history). It may take minutes, so the
+ *  runner calls it after the queue has moved on. True when the list passed. */
 export async function checkSkeleton(db: Db, input: { project: Pick<Project, "id" | "slug" | "settings">; cwd: string }, end: SkeletonEnd, deps: SkeletonBuiltDeps): Promise<boolean> {
   if (!end.clean) return false;
   // The entries a step's finish runs (a step of an initiative: scope step), read from the same folder.
@@ -117,6 +127,23 @@ export async function checkSkeleton(db: Db, input: { project: Pick<Project, "id"
   // The commit must still be the folder's: a run that started in it meanwhile may have moved it.
   const head = await deps.git(["rev-parse", "HEAD"], input.cwd).catch(() => null);
   if (!head || head.code !== 0 || head.stdout.trim() !== end.commit) return false;
+  // PLA-I108 (join): one result per commit. A run the lane already has for this commit (step 1 delivered first) is left
+  // to the lane.
+  const kept = await verificationOf(db, input.project.id, end.commit);
+  if (kept.state !== "queued" && kept.state !== "running") {
+    const [early] = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, end.idea.id), eq(events.type, EARLY_EVENT))).orderBy(desc(events.id)).limit(1);
+    await recordVerification(db, {
+      projectId: input.project.id,
+      commit: end.commit,
+      scope: "step",
+      source: "lane",
+      ok: true,
+      items: list.map((v) => ({ name: v.name, command: v.command })),
+      checks: ran.map((v) => ({ name: v.name, command: v.command, ok: true, exit_code: v.exit_code, duration_s: v.duration_s, tail: "" })),
+      task: end.idea,
+      branch: (early?.payload as { branch?: string } | undefined)?.branch ?? null,
+    });
+  }
   const { recordEvent } = await import("../mcp/tx.js");
   await recordEvent(db, input.project, CTX, "verify.local", end.idea, {
     duration_s: ran.reduce((a, v) => a + v.duration_s, 0),
