@@ -6,7 +6,7 @@
 import type { IdeaBuiltStep, IdeaDecision, IdeaDetail, IdeaStop, PedidoStop } from "./api.js";
 import { TRAMOS, cronoView, duracion, type CronoBar } from "./cronometro.js";
 import { seatName } from "./corriente.js";
-import { stepIcon, type RielIcon } from "./ficha-riel.js";
+import { stepBuilding, stepIcon, stepInWork, type RielIcon } from "./ficha-riel.js";
 import { FICHA_RIEL_WORDS } from "./ficha-riel-words.js";
 import { words } from "./i18n.js";
 import { FICHA_PARADAS_WORDS } from "./ficha-paradas-words.js";
@@ -213,9 +213,10 @@ export function changedLine(c: Changed): string {
 // ---- Plan
 
 /** A step's chip, the rail's state word without its PR. */
-export function chipOf(s: Pick<IdeaBuiltStep, "etapa" | "status">): { tone: RielIcon; text: string } {
+export function chipOf(s: Pick<IdeaBuiltStep, "etapa" | "status"> & Pick<Partial<IdeaBuiltStep>, "accepted">): { tone: RielIcon; text: string } {
   const x = w().step;
   const icon = stepIcon(s);
+  if (s.accepted && icon === "ok") return { tone: "ok", text: x.ok };
   switch (s.etapa) {
     case "te_toca":
       return { tone: "you", text: x.you };
@@ -298,7 +299,7 @@ export function listaView(d: Pick<IdeaDetail, "built" | "decisions" | "plan_step
 // ---- Construcción
 
 /** PLA-I106-3: started is false for a step nobody has worked on: its card says «Sin empezar» and draws no time. */
-export type ObraCard = { n: number; key: string; title: string; icon: RielIcon; chip: { tone: RielIcon; text: string }; done: string | null; bars: CronoBar[]; started: boolean; time: string; pr: string };
+export type ObraCard = { n: number; key: string; title: string; icon: RielIcon; chip: { tone: RielIcon; text: string }; done: string | null; bars: CronoBar[]; started: boolean; time: string; pr: string; building: boolean };
 export type ObraView = { eye: string; title: string; chip: { tone: RielIcon; text: string } | null; cards: ObraCard[]; total: CronoBar[]; legend: string };
 export function obraView(d: Pick<IdeaDetail, "built" | "plan">): ObraView {
   const t = w();
@@ -315,6 +316,7 @@ export function obraView(d: Pick<IdeaDetail, "built" | "plan">): ObraView {
       key: s.key,
       title: plain(s.title),
       icon: stepIcon(s),
+      building: stepBuilding(s),
       chip: chipOf(s),
       done: str(plan[i]?.done_when),
       bars: cs?.bars ?? [],
@@ -324,7 +326,7 @@ export function obraView(d: Pick<IdeaDetail, "built" | "plan">): ObraView {
     };
   });
   const you = cards.find((x) => x.icon === "you");
-  const live = cards.find((x) => x.icon === "live");
+  const live = stepInWork(cards);
   const ok = cards.filter((x) => x.icon === "ok").length;
   const title = you ? t.obraYou(you.n) : live ? t.obraLive(live.n) : cards.length && ok === cards.length ? t.obraAll : ok ? t.obraWaits(ok, cards.length) : t.obraStart;
   const totals = b?.tiempo?.totals;
