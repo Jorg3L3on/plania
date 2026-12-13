@@ -293,6 +293,10 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
 
 /** The machine's bookkeeping, or events that never belong to one step: never shown in a step's history. */
 export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
+  // PLA-I108-1, PLA-I108-5: the machine's own retries and the skeleton marker; the step's turn and the run say it.
+  "run.start_failed",
+  "turn.start_retried",
+  "esqueleto.construido",
   "stage.searching", // PLA-I102-5: «Buscando…» is live only
   "check.photos_failed", // PLA-I105-3: the photo pass's own line («probador.returned») already says it
   "task.areas_touched",

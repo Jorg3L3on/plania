@@ -189,7 +189,7 @@ test("PLA-I108-11 #1 #2: small initiative: step 2's run goes on in the session t
     assert.equal(resumeOf(second), "sess-1", "the same session, resumed: no fresh start");
     assert.equal(second.cwd, f.spawned[0]!.cwd);
     const prompt = promptOf(second);
-    assert.match(prompt, /You built MIC-I871-1 «Paso 1» in this same session: initiative MIC-I871 is small, so it is built in one session/);
+    assert.match(prompt, /You built MIC-I871-1 "Paso 1" in this same session: initiative MIC-I871 is small, so it is built in one session/);
     assert.match(prompt, /Do not read the project, the plan or the code again\./);
     assert.equal(prompt.split("\n").filter((l) => l.startsWith("You built")).join(), continuesLine({ after: { key: "MIC-I871-1", title: "Paso 1" }, initiative: "MIC-I871", task: "MIC-I871-2" }));
     // #2: its own ticket, its own run, its own delivery.

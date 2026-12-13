@@ -163,6 +163,6 @@ export async function keepSession(db: Db, input: { agentId: string; projectId: s
 
 /** What the run that continues the session is told. */
 export function continuesLine(input: { after: { key: string; title: string } | null; initiative: string; task: string }): string {
-  const before = input.after ? `You built ${input.after.key} «${input.after.title}» in this same session` : "You built an earlier step of this initiative in this same session";
+  const before = input.after ? `You built ${input.after.key} "${input.after.title}" in this same session` : "You built an earlier step of this initiative in this same session";
   return `${before}: initiative ${input.initiative} is small, so it is built in one session, and what you read and built is still with you. Do not read the project, the plan or the code again. This run is the next step, ${input.task}: call start on it, build it on top of what is here, and deliver it as its own step, with its own commits, its own evidence (add_result) and its own Done when items, then finish. One step per run: stop when ${input.task} is In review.`;
 }
