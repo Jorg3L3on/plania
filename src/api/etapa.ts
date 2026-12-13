@@ -290,7 +290,9 @@ export const NO_TOKENS: Tokens = Object.freeze({ used: 0, cache_read: 0, cache_w
 export const addTokens = (a: Tokens, b: Tokens): Tokens => ({ used: a.used + b.used, cache_read: a.cache_read + b.cache_read, cache_write: a.cache_write + b.cache_write, runs: a.runs + b.runs });
 // PLA-I74-5: turn, whose turn the step is (src/state/turn.ts); the board's working/queued/waiting text reads it.
 // PLA-201: entrega_rota when the step's PR is open and green but its delivery was refused (src/api/entrega-rota.ts).
-export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; zonas: Zona[]; arranque: Arranque | null; tokens: Tokens; turn?: TurnOrNobody; entrega_rota?: EntregaRota };
+// PLA-343: accepted, the owner accepted this step's newest delivery on an initiative built on one branch. Kept apart
+// from the stage: while QA runs the step's tests the stage is en_qa, and the step is still accepted.
+export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; accepted?: boolean; zonas: Zona[]; arranque: Arranque | null; tokens: Tokens; turn?: TurnOrNobody; entrega_rota?: EntregaRota };
 // A completed initiative (Done), for the board's folded line: no tickets.
 export type DoneInitiative = { key: string; title: string; done_at: string | null };
 // PLA-I56-1: done counts landed tickets (Merged, Released, Done); closed only Done. can_close: every ticket is Done,
@@ -549,7 +551,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
     };
     const etapa = etapaOf(facts, now);
     const rota = rotas.get(t.id);
-    if (etapa) byTicket.set(t.key, { key: t.key, title: t.title, status: t.status, phase: t.phase ?? null, parent_key: parent?.key ?? null, etapa, zonas: zonasOf(t.areas), arranque: arranqueBy.get(t.key) ?? null, tokens: tokensBy.get(t.id) ?? NO_TOKENS, ...(rota ? { entrega_rota: rota } : {}) });
+    if (etapa) byTicket.set(t.key, { key: t.key, title: t.title, status: t.status, phase: t.phase ?? null, parent_key: parent?.key ?? null, etapa, zonas: zonasOf(t.areas), arranque: arranqueBy.get(t.key) ?? null, tokens: tokensBy.get(t.id) ?? NO_TOKENS, ...(rota ? { entrega_rota: rota } : {}), ...(t.status === ST.inReview && facts.delivery?.landsWith ? { accepted: true } : {}) });
   }
 
   // PLA-I74-5: whose turn each step is.

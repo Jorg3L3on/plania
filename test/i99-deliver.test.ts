@@ -152,6 +152,14 @@ test("PLA-I99-11 #2: accepting step 2 merges nothing, sends no step back, and st
   const { ideaDetail } = await import("../src/api/company-idea.js");
   const detail = (await ideaDetail(db, "micasa", ini.key)) as { built?: { steps: { key: string; accepted: boolean }[] } };
   assert.deepEqual(detail.built?.steps.map((s) => [s.key, s.accepted]), steps.map((s) => [s.key, s.key === key]));
+  // PLA-343: while QA runs the step's tests its stage is en_qa, and the read still says accepted.
+  const [{ id: taskId, project_id: projectId }] = (await raw.query(`select id, project_id from tasks where key = $1`, [key])).rows;
+  const lane = (await raw.query(`insert into qa_lanes (project_id, task_id, task_key, status, attempt, started_at) values ($1, $2, $3, 'checking', 1, now()) returning id`, [projectId, taskId, key])).rows[0].id;
+  const during = [...(await projectEtapas(db, p)).byTicket.values()].find((x) => x.key === key)!;
+  assert.deepEqual([during.etapa.etapa, during.accepted], ["en_qa", true]);
+  const withQa = (await ideaDetail(db, "micasa", ini.key)) as typeof detail;
+  assert.deepEqual(withQa.built?.steps.map((s) => [s.key, s.accepted]), steps.map((s) => [s.key, s.key === key]));
+  await raw.query(`delete from qa_lanes where id = $1`, [lane]);
   const turn = turnOf({ key, status: "In review", statusChangedAt: new Date(Date.now() - 24 * 3600_000), paused: false, liveRun: null, queuedRun: null, lease: null, question: false, couldNotStart: null, onHold: false, personOwned: false, workable: true, waitsOnStep: null, typed: null, etapa: "en_revision", qa: null, ci: null, worker: "taller", workerBusy: false, landsWith: "Una rama de prueba" }, new Date());
   assert.deepEqual(turn, { turn: "agent_queued", agent: "taller", reason: "waits_step", detail: "Una rama de prueba" });
 });
