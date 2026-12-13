@@ -18,7 +18,7 @@ import { resolveThread } from "../runner/threads.js";
 import { decisionsRead, holdOnlyWaits, passOnHead, type Decision } from "./company-decisions.js";
 import { ETAPA_WORDS, type Tablero } from "./etapa.js";
 import { stackHold } from "../runner/stack.js";
-import { commitChecks } from "../runner/verification-gate.js";
+import { commitChecks } from "../runner/verification-hold.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { readAt, riesgoOf } from "./riesgo.js";

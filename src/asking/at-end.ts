@@ -52,7 +52,7 @@ export const quickLevel = (settings: WithAsking, t: Pick<Task, "workType" | "cam
 export type ChecksState = "green" | "running" | "failed" | "missing";
 
 /** What the verification lane says about the step's delivered commit (commitChecks in
- *  src/runner/verification-gate.ts). unasked: the lane is not asked for this delivery. */
+ *  src/runner/verification-hold.ts). unasked: the lane is not asked for this delivery. */
 export type LaneChecks = "pass" | "running" | "failed" | "missing" | "unasked";
 
 /**

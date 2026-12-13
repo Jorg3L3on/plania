@@ -29,7 +29,7 @@ import { agentOfCtx } from "../runner/events.js";
 import { VERIFY_WORK } from "../runner/verify.js";
 import { hostname } from "node:os";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
-import { verifiesOffTurn } from "../runner/verification-gate.js";
+import { verifiesOffTurn } from "../runner/verification-hold.js";
 import type { VerificationQueue } from "../runner/verification.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.

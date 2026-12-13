@@ -46,7 +46,7 @@ import { ownerPosts } from "./threads.js";
 import { applyFileStep, fileStepOf, stepOf, type FileStep } from "./file-step.js";
 import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js";
 import { qaGate } from "../runner/qa.js";
-import { verificationGate } from "../runner/verification-gate.js";
+import { verificationGate } from "../runner/verification-hold.js";
 import { verificationOf } from "../runner/verification.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";

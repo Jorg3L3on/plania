@@ -83,7 +83,7 @@ import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { deliveryListOf } from "./delivery-list.js";
 import { installFresh, markInstalled } from "./install-skip.js";
 import { passedVerification, verificationPending } from "./verification.js";
-import { VERIFICATION_WORDS } from "./verification-gate.js";
+import { VERIFICATION_WORDS } from "./verification-hold.js";
 import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { stepRangeOf } from "./one-branch.js";

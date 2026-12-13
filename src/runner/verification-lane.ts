@@ -35,7 +35,7 @@ import { defaultInstall, installFresh, markInstalled } from "./install-skip.js";
 import { inHeavySlot, type HeavyQueue } from "./heavy.js";
 import { stepRangeOf } from "./one-branch.js";
 import { askedCommands, requestVerification, sameSha, setVerification, type VerificationQueue, type VerificationRead } from "./verification.js";
-import { VERIFICATION_WORDS } from "./verification-gate.js";
+import { VERIFICATION_WORDS } from "./verification-hold.js";
 import { cwdGone, retryStep, tailOf, workspaceEnvExtra, type LoadFn } from "./verify.js";
 import { defaultGit, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 

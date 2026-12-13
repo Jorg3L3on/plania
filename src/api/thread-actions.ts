@@ -11,7 +11,7 @@
 //   responder answers the message's question (the screen's answer, as on Solo tú).
 // Each writes action_state {action, at, result} on the message, so the buttons go away. A refusal is 409 with
 // a reason and changes nothing; a message already acted on is 409 ALREADY_ACTED.
-import { landingRefusal } from "../runner/verification-gate.js";
+import { landingRefusal } from "../runner/verification-hold.js";
 import { ST } from "../state/status.js";
 import { stackHold } from "../runner/stack.js";
 import { oneBranchOf, stepRangeOf, STEP_ACCEPTED_EVENT, type OneBranch } from "../runner/one-branch.js";

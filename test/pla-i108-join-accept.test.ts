@@ -30,7 +30,7 @@ const { threadAction } = await import("../src/api/thread-actions.js");
 const { sweepLandings } = await import("../src/api/landing.js");
 const { finalBeforeAfter } = await import("../src/api/module-review.js");
 const { recordVerification, requestVerification, setVerification, verificationOf } = await import("../src/runner/verification.js");
-const { commitChecks, VERIFICATION_WORDS } = await import("../src/runner/verification-gate.js");
+const { commitChecks, VERIFICATION_WORDS } = await import("../src/runner/verification-hold.js");
 const { INITIATIVE_PHOTOS_EVENT } = await import("../src/captures/initiative-pass.js");
 const { CLOSE_EV } = await import("../src/runner/close-ready.js");
 

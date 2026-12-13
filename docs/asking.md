@@ -83,7 +83,7 @@ are `green`, `running`, `failed` or `missing`. Running checks wait (the step is 
 failed or missing ones never approve. Whoever changes when checks run changes this function only.
 
 Since the checks run outside the builder's turn (PLA-I108-8), green is read from the verification of the step's
-delivered commit (`commitChecks` in `src/runner/verification-gate.ts`, handed to `stepChecks`): queued or running waits,
+delivered commit (`commitChecks` in `src/runner/verification-hold.ts`, handed to `stepChecks`): queued or running waits,
 a failed run or one the machine could not make never approves, no result where the delivery has a list the lane runs
 never approves, a pass is the pass on the last commit. Where the lane is not asked (a project with no verify list, or
 one that keeps its checks inside finish) the read is the pass on record on the step's last commit, as before. The card
