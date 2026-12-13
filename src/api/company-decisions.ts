@@ -49,7 +49,8 @@ import { qaGate } from "../runner/qa.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
 import { photoHoldOf } from "../runner/review-run.js";
-import { moduleCloses, moduleReels, type CloseCard } from "./module-review.js";
+import { finalBeforeAfter, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
+import { questionsWithPo } from "../asking/at-end.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -323,6 +324,9 @@ export type Decision = {
   reel?: ReelItem[];
   // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings.
   cierre?: CloseCard;
+  // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him («Lo que asumí»)
+  // and how many of its steps the product owner approved. Publicar is offered on the same card.
+  final?: FinalCard;
   // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
@@ -781,14 +785,20 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     .innerJoin(tasks, eq(tasks.id, questions.taskId))
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
   const out: Decision[] = [];
-  const reels = await moduleReels(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, ReelItem[]>());
-  const closes = await moduleCloses(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, CloseCard>());
+  // PLA-I108-6: the module review's pictures through the one read of the initiative's before/after, what was assumed
+  // for the owner's one card, and the team's questions that went to the product owner (they are not his).
+  const reviewIds = rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id);
+  const { reels, closes } = await finalBeforeAfter(db, reviewIds);
+  const finals = await finalCards(db, reviewIds).catch(() => new Map<string, FinalCard>());
+  const withPo = await questionsWithPo(db).catch(() => new Set<string>());
   for (const { q, key } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
+    if (!q.answeredAt && withPo.has(q.id)) continue;
     const reel = reels.get(q.id);
     const cierre = closes.get(q.id);
+    const final = finals.get(q.id);
     out.push({
       id: `q-${q.id}`,
       project: p.slug,
@@ -807,6 +817,7 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
       ...(reel ? { reel } : {}),
       ...(cierre ? { cierre } : {}),
+      ...(final ? { final } : {}),
     });
   }
   return out;
@@ -1244,6 +1255,9 @@ async function actOnQuestion(db: Db, id: string, qid: string, input: DecisionInp
     if (e instanceof ToolError) return refuse(e.code, say(DECISION_WORDS).answerRefused, 409, e.detail);
     throw e;
   }
+  // PLA-I108-6: a module review answered lands its initiative now, not on the next heartbeat minute, so «Publicar» on
+  // the same card finds it in the test copy.
+  await (await import("./landing.js")).landAfterReview(db, q.id);
   return after(db, id, { action: input.action, at: new Date().toISOString(), result: { answer: text } });
 }
 

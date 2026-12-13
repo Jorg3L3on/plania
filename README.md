@@ -149,7 +149,7 @@ The other settings in `.env` are optional:
 | `PLANIA_PASSWORD_HASH` | The screen's password, as the output of `pnpm hash-password`. Quote it in `.env`. Never a plain password. Wins over the one made at first start; when set, first start never opens. |
 | `MCP_READ_TOKEN` | A second token for planning sessions: read tools only. |
 | `PLANIA_CI_TOKEN` | Token for `/hooks/*` only; it cannot use `/mcp`. |
-| `PLANIA_TZ` | Time zone the screen shows times in, and the nightly backup's clock. Default: the zone chosen at first start, else `UTC`. |
+| `PLANIA_TZ` | Time zone the screen shows times in, and the nightly backup's clock. Default: the zone chosen at first start, else this machine's own zone (`UTC` only when the machine cannot say). |
 | `PLANIA_PG_BIN` | Directory of the `pg_dump` and `psql` Plania uses. Default: the one for the server's major version (Homebrew, `/usr/lib/postgresql/<N>/bin`, `/usr/pgsql-<N>/bin`), else the one on `PATH`. |
 | `PLANIA_OWNER_SECRET_FILE` | Where the owner's code lives off macOS's keychain (Linux, or a Mac without `security`). Default `~/.config/plania/owner-secret`, mode `0600`. |
 | `PLANIA_BACKUP_DIR` | Where the nightly dumps go. Default `~/plania-backups`. |
@@ -462,7 +462,7 @@ included project's product owner and the home project (both for Send to Plania);
 "Setup check" at the bottom of the brief's settings sheet (Ajustes) (`GET /api/brief/doctor`).
 
 First-run defaults (change them in the brief's Ajustes): on, 07:00, time zone `PLANIA_TZ` (else
-the zone chosen at first start, else `UTC`; the label is the city name unless you set one), language `es` (migration `0051` moved a saved `en` to `es`; English stays one setting away), owner name `PLANIA_CEO_NAME` (else "the owner"), every project included, each
+the zone chosen at first start, else the machine's own zone; the label is the city name unless you set one), language `es` (migration `0051` moved a saved `en` to `es`; English stays one setting away), owner name `PLANIA_CEO_NAME` (else "the owner"), every project included, each
 project's idea letter taken from its key prefix (X is for cross ideas), no hidden refs, facts-only fallback at 11:00.
 A project's repo is `settings.local.repo_path`, else `PLANIA_PROJECTS_ROOT/<slug>`. Its GitHub repo is
 `settings.github.repo`. Send to Plania needs a product-owner agent per project (`po-<slug>`, made by

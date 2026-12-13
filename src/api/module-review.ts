@@ -27,6 +27,8 @@ import { closeCleared } from "../runner/close-ready.js";
 import { closeShownOf } from "../runner/close-qa.js";
 import { imageUrl } from "../captures/store.js";
 import { isOneBranch } from "../runner/one-branch.js";
+import { anyAtEnd } from "../asking/levels.js";
+import type { Assumed } from "../asking/assumed.js";
 
 export const MODULE_REVIEW = "modulo.revision";
 // PLA-I99-12: the landing (src/api/landing.ts) asks the same question before it asks this review.
@@ -40,6 +42,9 @@ export const MODULE_REVIEW_WORDS = defineWords({
     // is what puts it there.
     questionOne: (title: string, n: number, onPhotos: number) =>
       `«${title}» está completo: ${n === 1 ? "su paso está aprobado" : `sus ${n} pasos están aprobados`}${onPhotos ? ` (${onPhotos === n ? "todos" : onPhotos} con sus fotos, sin pedirte el visto bueno)` : ""}. Revisa el módulo entero: con «Se ve bien» entra completo a la copia de prueba.`,
+    // PLA-I108-6: «Al final». The product owner approved the steps; this is the owner's one card for the initiative.
+    questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
+      `«${title}» está terminada: PO aprobó ${byPo === n ? (n === 1 ? "su paso" : `sus ${n} pasos`) : `${byPo} de sus ${n} pasos`} con las comprobaciones en verde, sin pedirte nada. Mira el antes y el después y lo que se asumió. ${landed ? "Ya está en la copia de prueba; publicar sigue siendo tuyo." : "Con «Se ve bien» entra completa a la copia de prueba; publicar sigue siendo tuyo."}`,
     ok: "Se ve bien",
     changes: "Quiero cambios",
     // PLA-I101-2/3: steps that went in without the owner seeing the change or with a point left unchecked.
@@ -54,6 +59,8 @@ export const MODULE_REVIEW_WORDS = defineWords({
       `«${title}» is complete in the test copy: ${n === 1 ? "its step went in" : `its ${n} steps went in`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module before publishing it.`,
     questionOne: (title: string, n: number, onPhotos: number) =>
       `«${title}» is complete: ${n === 1 ? "its step is approved" : `its ${n} steps are approved`}${onPhotos ? ` (${onPhotos === n ? "all" : onPhotos} on their photos, without asking for your go-ahead)` : ""}. Review the whole module: with «Looks good» it goes into the test copy whole.`,
+    questionFinal: (title: string, n: number, byPo: number, landed: boolean) =>
+      `«${title}» is finished: the product owner approved ${byPo === n ? (n === 1 ? "its step" : `its ${n} steps`) : `${byPo} of its ${n} steps`} on green checks, without asking you anything. Look at the before and after and at what was assumed. ${landed ? "It is already in the test copy; publishing is still yours." : "With «Looks good» it goes into the test copy whole; publishing is still yours."}`,
     ok: "Looks good",
     changes: "I want changes",
     sinFoto: (titles: string[]) => ` No photo of the change (look at them in the test copy): ${titles.map((t) => `«${t}»`).join(", ")}.`,
@@ -84,6 +91,11 @@ async function due(db: Db, p: Project): Promise<{ id: string; key: string; title
     if (await isOneBranch(db, i.id)) continue;
     // PLA-I88-19: nothing left to publish, so nothing to review before publishing.
     if (!steps.some((s) => s.status === ST.merged)) continue;
+    // PLA-I108-6: the owner approves once. He accepted every step himself on the screen: no review on top of it. And a
+    // project that reviews per step is asked only for the steps the product owner approved for him («Al final»).
+    const how = await acceptedHow(db, p.id, steps.map((s) => s.key));
+    if (how.owner === steps.length) continue;
+    if (velocidadOf(p.settings).revision !== "por_modulo" && how.po === 0) continue;
     const [seen] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, i.id), eq(events.type, MODULE_REVIEW))).limit(1);
     // PLA-I99-3: the owner is asked only after the initiative's close passed on its branch (src/runner/close.ts).
     if (!seen && (await closeCleared(db, p, i.id))) out.push({ ...i, steps });
@@ -99,6 +111,21 @@ async function onPhotos(db: Db, projectId: string, keys: string[]): Promise<numb
     .from(events)
     .where(and(eq(events.projectId, projectId), eq(events.type, "pr.merged"), inArray(events.taskKey, keys), sql`${events.payload}->>'by' = 'auto'`));
   return rows.length;
+}
+
+/** PLA-I108-6: how these steps went into the test copy, by each step's newest merge: the owner's own Aceptar on the
+ *  screen, the product owner's approval under «Al final», or anything else (a switch, a merge outside Plania). */
+async function acceptedHow(db: Db, projectId: string, keys: string[]): Promise<{ owner: number; po: number }> {
+  if (!keys.length) return { owner: 0, po: 0 };
+  const rows = await db
+    .select({ key: events.taskKey, by: sql<string | null>`${events.payload}->>'by'`, id: events.id })
+    .from(events)
+    .where(and(eq(events.projectId, projectId), eq(events.type, "pr.merged"), inArray(events.taskKey, keys)))
+    .orderBy(events.id);
+  const newest = new Map<string, string | null>();
+  for (const r of rows) if (r.key) newest.set(r.key, r.by);
+  const all = [...newest.values()];
+  return { owner: all.filter((b) => b === "screen").length, po: all.filter((b) => b === "po").length };
 }
 
 export const WITHDRAWN_MODULE_REVIEW = "Withdrawn: the module is already published or its initiative is closed";
@@ -180,12 +207,13 @@ async function qaLine(db: Db, initiativeId: string): Promise<string> {
 
 /** Asks one module review and writes its marker. round: an initiative on one branch may be reviewed again after a
  *  later delivery (PLA-I99-12); each round is its own question. */
-export async function askModuleReview(db: Db, p: Project, i: { id: string; key: string; title: string; steps: Step[] }, o: { onPhotos: number; oneBranch?: boolean; round?: string }): Promise<string | null> {
+export async function askModuleReview(db: Db, p: Project, i: { id: string; key: string; title: string; steps: Step[] }, o: { onPhotos: number; byPo?: number; oneBranch?: boolean; round?: string }): Promise<string | null> {
   const w = say(MODULE_REVIEW_WORDS);
   // Asked in the PO's name, so the owner's answer («Quiero cambios» and his words) wakes the PO on the initiative.
   const po = await serviceAgent(db, "product-owner", { id: p.id, slug: p.slug });
   const actor = po ? { agent: po.slug, session_id: "modulo-revision", machine: "plania" } : SYSTEM_ACTOR;
-  const lead = o.oneBranch ? w.questionOne(i.title, i.steps.length, o.onPhotos) : w.question(i.title, i.steps.length, o.onPhotos);
+  // PLA-I108-6: steps the product owner approved make it the owner's one card for the whole initiative.
+  const lead = o.byPo ? w.questionFinal(i.title, i.steps.length, o.byPo, !o.oneBranch) : o.oneBranch ? w.questionOne(i.title, i.steps.length, o.onPhotos) : w.question(i.title, i.steps.length, o.onPhotos);
   const r = (await ask(
     db,
     { project: p.slug, key: i.key, question: (lead + unseen(i.steps) + (await unchecked(db, i.steps)) + (await qaLine(db, i.id))).slice(0, 1900), options: [w.ok, w.changes], human_only: true, urgency: "soon" },
@@ -193,18 +221,19 @@ export async function askModuleReview(db: Db, p: Project, i: { id: string; key: 
     o.oneBranch ? { ownWords: true, again: true } : {},
   )) as { question_id?: string };
   // PLA-I98-6: through writeTx (recordEvent), so the bus and the loop hear the marker.
-  await recordEvent(db, p, { actor: SYSTEM_ACTOR, system: true, tool: "modulo.revision" }, MODULE_REVIEW, { id: i.id, key: i.key }, { question_id: r.question_id ?? null, steps: i.steps.map((s) => s.key), on_photos: o.onPhotos, ...(o.oneBranch ? { before_landing: true } : {}) });
+  await recordEvent(db, p, { actor: SYSTEM_ACTOR, system: true, tool: "modulo.revision" }, MODULE_REVIEW, { id: i.id, key: i.key }, { question_id: r.question_id ?? null, steps: i.steps.map((s) => s.key), on_photos: o.onPhotos, ...(o.byPo ? { by_po: o.byPo } : {}), ...(o.oneBranch ? { before_landing: true } : {}) });
   return r.question_id ?? null;
 }
 
 /** One pass: asks each due module's review. Returns the initiative keys asked. Never throws for one initiative. */
 export async function sweepModuleReviews(db: Db): Promise<string[]> {
   const asked: string[] = [];
-  const all = (await db.select().from(projects)).filter((p) => velocidadOf(p.settings).revision === "por_modulo");
+  const all = (await db.select().from(projects)).filter((p) => velocidadOf(p.settings).revision === "por_modulo" || anyAtEnd(p.settings));
   for (const p of all) {
     for (const i of await due(db, p)) {
       try {
-        await askModuleReview(db, p, i, { onPhotos: await onPhotos(db, p.id, i.steps.map((s) => s.key)) });
+        const keys = i.steps.map((s) => s.key);
+        await askModuleReview(db, p, i, { onPhotos: await onPhotos(db, p.id, keys), byPo: (await acceptedHow(db, p.id, keys)).po });
         asked.push(i.key);
       } catch (e) {
         console.log(`[module-review] ${p.slug}/${i.key}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
@@ -263,6 +292,43 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
       notes: shown.notes,
       qa: shown.qa,
     });
+  }
+  return out;
+}
+
+// ---- PLA-I108-6: the owner's one card for the whole initiative (src/asking/at-end.ts has the whole picture)
+
+/**
+ * The one before/after of the whole initiative, for the owner's final card, by review question id. Today it is what
+ * main has for the module review: the initiative's close (its whole photo set and QA's findings, src/runner/close.ts)
+ * and the steps' own before and after pictures (the release reel). When the pictures are taken once per initiative at
+ * its close, this is the one place to point at that single pass.
+ */
+export async function finalBeforeAfter(db: Db, questionIds: string[]): Promise<{ reels: Map<string, ReelItem[]>; closes: Map<string, CloseCard> }> {
+  const [reels, closes] = await Promise.all([
+    moduleReels(db, questionIds).catch(() => new Map<string, ReelItem[]>()),
+    moduleCloses(db, questionIds).catch(() => new Map<string, CloseCard>()),
+  ]);
+  return { reels, closes };
+}
+
+/** What the owner's one card adds to a module review: what was assumed, and how many steps the product owner approved. */
+export type FinalCard = { assumed: Assumed[]; by_po: number; steps: number };
+
+/** The final cards among these questions (module reviews), by question id. */
+export async function finalCards(db: Db, questionIds: string[]): Promise<Map<string, FinalCard>> {
+  const out = new Map<string, FinalCard>();
+  if (!questionIds.length) return out;
+  const rows = await db
+    .select({ taskId: events.taskId, taskKey: events.taskKey, projectId: events.projectId, payload: events.payload })
+    .from(events)
+    .where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' in (${sql.join(questionIds.map((id) => sql`${id}`), sql`, `)})`));
+  // Loaded here: what was assumed reads the stage data, which reaches this file (an import cycle).
+  const { assumedOf } = await import("../asking/assumed.js");
+  for (const r of rows) {
+    if (!r.taskId || !r.taskKey || !r.projectId) continue;
+    const x = r.payload as { question_id: string; by_po?: number; steps?: string[] };
+    out.set(x.question_id, { assumed: await assumedOf(db, r.projectId, { id: r.taskId, key: r.taskKey }), by_po: Number(x.by_po ?? 0), steps: x.steps?.length ?? 0 });
   }
   return out;
 }

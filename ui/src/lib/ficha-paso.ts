@@ -116,7 +116,7 @@ export function solaLine(at: string | null | undefined, fmt: ((iso: string) => s
  *  asking level); null when its newest merge was someone's click, or there is none. */
 export function soloAtOf(log: { type: string; at: string; payload: Record<string, unknown> }[] | null | undefined): string | null {
   const merged = (log ?? []).filter((e) => e.type === "pr.merged").sort((a, b) => (a.at < b.at ? 1 : -1))[0];
-  return merged && (merged.payload.by === "auto" || merged.payload.by === "level") ? merged.at : null;
+  return merged && (merged.payload.by === "auto" || merged.payload.by === "po" || merged.payload.by === "level") ? merged.at : null;
 }
 
 // ---- photos

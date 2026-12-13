@@ -419,6 +419,8 @@ export type TaskDetail = Omit<TaskRow, "claimed_by" | "lease_until"> & {
   owner_agent?: { slug: string; name: string; role: string; title?: string; status?: string } | null;
   /** PLA-I107-1: the screen's read only. Its seat ended runs holding it without moving it, past the loop's limit. */
   stalled?: { agent: { slug: string; name: string; role: string | null }; turns: number; since: string | null; said: string | null } | null;
+  // PLA-I108-6: why the automatic accept stopped on this step, each time it did, newest first.
+  accept_holds?: { at: string; reason: string; waits: boolean }[];
 };
 
 export type ProjectDetail = { slug: string; title: string; version: number; resume: Resume; tasks: TaskRow[]; decisions: Decision[] };

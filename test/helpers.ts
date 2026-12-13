@@ -34,6 +34,9 @@ export function useTestEnv(): void {
   process.env.PLANIA_CI_TOKEN = TEST_CI_TOKEN;
   process.env.SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes";
   process.env.PLANIA_JOBS = "0";
+  // PLA-I108-7: without PLANIA_TZ the server counts in the machine's zone; tests do not depend on the machine
+  // they run on. A test of the zone itself deletes this or passes its own env.
+  process.env.PLANIA_TZ ??= "UTC";
   // PLA-I60-2: admission's free-memory and disk floor reads this machine; tests that check it pass deps.machine.
   process.env.PLANIA_MACHINE_CHECK = "0";
   // PLA-I99-8: build lanes follow the machine's heavy slots (one on an 8 GB machine); tests do not depend on the

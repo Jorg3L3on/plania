@@ -51,22 +51,28 @@ const reviewsOf = async (key: string) => {
   return db.select().from(questions).where(eq(questions.taskId, t!.id));
 };
 
-test("the last step landing raises one module review, on the auto-accepted path and on the asked-per-step path alike", async () => {
+// PLA-I108-6: the owner approves once. An initiative whose steps he accepted one by one himself gets no review on top
+// (it did: four accepts and then the review of the same steps); one where any step went in without him still does.
+test("the last step landing raises one module review, on the auto-accepted path and where only some steps were his; never after he accepted every step", async () => {
   const a = await initiative("tienda", "Agenda", 3);
   const b = await initiative("tienda", "Pagos", 2);
+  const mine = await initiative("tienda", "Recibos", 2);
   for (const s of a.steps.slice(0, 2)) await land("tienda", s, "auto");
   await land("tienda", b.steps[0]!, "screen");
+  await land("tienda", mine.steps[0]!, "screen");
   assert.deepEqual(await sweepModuleReviews(db), [], "nothing until every step landed");
 
   await land("tienda", a.steps[2]!, "auto");
-  await land("tienda", b.steps[1]!, "screen");
+  await land("tienda", b.steps[1]!, "auto");
+  await land("tienda", mine.steps[1]!, "screen");
   assert.deepEqual((await sweepModuleReviews(db)).sort(), [a.i, b.i].sort());
   assert.deepEqual(await sweepModuleReviews(db), [], "one per initiative");
+  assert.equal((await reviewsOf(mine.i)).length, 0, "he accepted every step himself: not asked again");
 
   const [qa] = await reviewsOf(a.i);
   const [qb] = await reviewsOf(b.i);
   assert.match(qa!.question, /«Agenda» está completo en la copia de prueba: sus 3 pasos entraron \(todos con sus fotos, sin pedirte el visto bueno\)/);
-  assert.match(qb!.question, /«Pagos» está completo en la copia de prueba: sus 2 pasos entraron\. Revisa el módulo entero/);
+  assert.match(qb!.question, /«Pagos» está completo en la copia de prueba: sus 2 pasos entraron \(1 con sus fotos, sin pedirte el visto bueno\)\. Revisa el módulo entero/);
   assert.equal(qa!.humanOnly, true);
   assert.deepEqual(qa!.options, ["Se ve bien", "Quiero cambios"]);
   const [ev] = await db.select().from(events).where(and(eq(events.taskKey, a.i), eq(events.type, MODULE_REVIEW)));
@@ -101,7 +107,7 @@ test("an open module review is withdrawn once its initiative closes or every ste
   const closed = await initiative("tienda", "Cerrada", 1);
   const published = await initiative("tienda", "Publicada", 2);
   const pending = await initiative("tienda", "Pendiente", 2);
-  for (const x of [closed, published, pending]) for (const s of x.steps) await land("tienda", s, "screen");
+  for (const x of [closed, published, pending]) for (const s of x.steps) await land("tienda", s, "auto");
   assert.deepEqual((await sweepModuleReviews(db)).sort(), [closed.i, published.i, pending.i].sort());
 
   await raw.query("update tasks set status = 'Done' where key = any($1)", [[closed.i, ...closed.steps]]);
