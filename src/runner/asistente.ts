@@ -180,11 +180,24 @@ async function repeatedFailures(db: Db, now: Date): Promise<{ line: string; ask:
     if (list.length < 2) list.push(r);
     groups.set(key, list);
   }
+  // PLA-340: only ended runs are read above, so a step that was retaken after its second failure still looked stuck:
+  // the question moved it to Needs owner under the run that was working on it. A step has moved on when a run of that
+  // agent on it is queued, starting or running, or when it was claimed after the failure ended.
+  const live = await db
+    .select({ agentId: agentRuns.agentId, projectId: agentRuns.projectId, taskKey: agentRuns.taskKey })
+    .from(agentRuns)
+    .where(inArray(agentRuns.status, ["queued", "starting", "running"]));
+  const working = new Set(live.map((r) => `${r.agentId}|${r.projectId}|${r.taskKey ?? ""}`));
   const out: { line: string; ask: RepeatedFailure | null }[] = [];
-  for (const [, [a, b]] of groups) {
+  for (const [key, [a, b]] of groups) {
     if (!a || !b || a.status !== "fail" || b.status !== "fail") continue;
     const sig = failureSignature(a.summary);
     if (sig !== failureSignature(b.summary)) continue;
+    if (working.has(key)) continue;
+    if (a.taskKey && a.endedAt) {
+      const [t] = await db.select({ claimedAt: tasks.claimedAt }).from(tasks).where(and(eq(tasks.projectId, a.projectId), eq(tasks.key, a.taskKey))).limit(1);
+      if (t?.claimedAt && t.claimedAt.getTime() > a.endedAt.getTime()) continue;
+    }
     const where = a.taskKey ? `${a.taskKey} (${a.projectTitle || a.project})` : a.projectTitle || a.project;
     out.push({
       line: say(ASISTENTE_WORDS).failedTwice(a.agent, where, sig),
