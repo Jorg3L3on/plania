@@ -1,7 +1,7 @@
 // PLA-I3-4: the loop's pure rules: desired (each state condition that replaces a wake rule), diff and the invariants.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkInvariants, desired, diff, loopMode, NO_PROGRESS_TURNS, planPass, stalledBy, turnOf, type LoopState, type LRun, type LTask } from "../src/runner/loop/model.js";
+import { checkInvariants, desired, diff, loopMode, markStaleStarts, NO_PROGRESS_TURNS, planPass, stalledBy, turnOf, type LoopState, type LRun, type LTask } from "../src/runner/loop/model.js";
 
 function base(): LoopState {
   return {
@@ -50,6 +50,49 @@ test("PLANIA_LOOP: on unless shadow or off", () => {
   assert.equal(loopMode({ PLANIA_LOOP: "nonsense" }), "on");
   assert.equal(loopMode({ PLANIA_LOOP: " Shadow " }), "shadow");
   assert.equal(loopMode({ PLANIA_LOOP: "on" }), "on");
+});
+
+test("PLA-342: a machine start failure is no turn had once a later run of the agent in the project started", () => {
+  const failed = (over: Partial<LRun> = {}) => run({ id: "f1", status: "fail", machineStart: true, ...over });
+  const other = (over: Partial<LRun> = {}) => run({ id: "o1", taskKey: "T-2", workKey: "task:T-2", queuedAt: 300, ...over });
+  const queued = (st: LoopState) => planPass(st, 1000).runs.map((r) => r.want.taskKey);
+  const stateOf = (runs: LRun[]) => {
+    const s = base();
+    s.tasks = [ticket()];
+    markStaleStarts(runs);
+    s.runs = runs;
+    return s;
+  };
+  // Alone, the failure is the step's card: the owner's, nothing queued.
+  let s = stateOf([failed()]);
+  assert.deepEqual(rules(s), []);
+  assert.deepEqual(queued(s), []);
+  assert.deepEqual(turnOf(s, s.tasks[0]!), { turn: "owner", why: "failed" });
+  // A sibling step's run started after it (running, or ended ok): the cause is gone, the step is queued again.
+  for (const status of ["running", "ok"] as const) {
+    s = stateOf([failed(), other({ status })]);
+    assert.equal(s.runs[0]!.staleStart, true, status);
+    assert.deepEqual(rules(s), ["ready-taller:taller:T-1"], status);
+    assert.deepEqual(queued(s), ["T-1"], status);
+    assert.notDeepEqual(turnOf(s, s.tasks[0]!), { turn: "owner", why: "failed" }, status);
+  }
+  // Not proof: a run that started before the failure, one only queued or starting, another agent's, another project's.
+  for (const o of [other({ status: "ok", queuedAt: 100 }), other({ status: "queued" }), other({ status: "starting" }), other({ status: "fail" }), other({ status: "ok", agentId: "qa" }), other({ status: "ok", projectId: "p2" })]) {
+    s = stateOf([failed(), o]);
+    assert.equal(s.runs[0]!.staleStart, undefined, JSON.stringify(o));
+    assert.deepEqual(queued(s), [], JSON.stringify(o));
+  }
+  // A failure that is not a machine cause stays the owner's whatever started since.
+  s = stateOf([failed({ machineStart: false }), other({ status: "ok" })]);
+  assert.deepEqual(queued(s), []);
+  // The retry failed the same way after the sibling started: the owner's again.
+  s = stateOf([failed(), other({ status: "ok" }), failed({ id: "f2", queuedAt: 400 })]);
+  assert.deepEqual([s.runs[0]!.staleStart, s.runs[2]!.staleStart], [true, undefined]);
+  assert.deepEqual(queued(s), []);
+  // Two retries spent: a third failure leaves the step alone even when something starts later.
+  s = stateOf([failed(), failed({ id: "f2", queuedAt: 400 }), failed({ id: "f3", queuedAt: 500 }), other({ status: "ok", queuedAt: 600 })]);
+  assert.deepEqual(s.runs.map((r) => r.staleStart), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(queued(s), []);
 });
 
 test("a Ready ticket nothing holds wants its worker; held, blocked, handed back, paused or unstarted ones do not", () => {

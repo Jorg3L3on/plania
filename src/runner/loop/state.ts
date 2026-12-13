@@ -18,7 +18,8 @@ import { crewOf, functionDefs, functionOf } from "../functions.js";
 import { roleOf } from "../limits.js";
 import { runPrefixOf } from "../run-session.js";
 import { noProgressOf } from "../../state/no-progress.js";
-import { ACTIVE_RUN, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
+import { failReason } from "../start-failures.js";
+import { ACTIVE_RUN, MACHINE_START_FAILURES, markStaleStarts, type LAgent, type LProject, type LQuestion, type LRun, type LRunStatus, type LTask, type LoopState } from "./model.js";
 
 const RUNNER_ADAPTER = "claude_code";
 // Ended runs older than this cannot discharge a want any more: every trigger the state still holds is newer.
@@ -90,7 +91,9 @@ async function read(q: Db, now: Date): Promise<LoopState> {
     .from(agentRuns)
     .where(inArray(agentRuns.status, [...ACTIVE_RUN]))
     .union(q.select(runCols).from(agentRuns).where(gt(agentRuns.queuedAt, since)));
-  const runs: LRun[] = runRows.map((x) => ({ id: x.id, agentId: x.agentId, projectId: x.projectId, taskKey: x.taskKey, workKey: x.workKey, status: x.status as LRunStatus, trigger: x.trigger, lane: x.lane, queuedAt: x.queuedAt.getTime(), stopReason: x.stopReason ?? null, ...(x.status === "skipped" && x.summary === "skipped: no goal" ? { noGoal: true } : {}) }));
+  const runs: LRun[] = runRows.map((x) => ({ id: x.id, agentId: x.agentId, projectId: x.projectId, taskKey: x.taskKey, workKey: x.workKey, status: x.status as LRunStatus, trigger: x.trigger, lane: x.lane, queuedAt: x.queuedAt.getTime(), stopReason: x.stopReason ?? null, ...(x.status === "skipped" && x.summary === "skipped: no goal" ? { noGoal: true } : {}), ...(x.status === "fail" && MACHINE_START_FAILURES.has(failReason(x.summary ?? "") ?? "") ? { machineStart: true } : {}) }));
+  // PLA-342: a machine start failure a later started run proves stale is no turn had.
+  markStaleStarts(runs);
   // A runner session names its run by the first hex of the run id (src/runner/run-session.ts); the newest wins a tie.
   const byQueued = [...runs].sort((a, b) => b.queuedAt - a.queuedAt).map((run) => ({ run, hex: run.id.replace(/-/g, "") }));
   const runOfSession = (sessionId: string | null | undefined): LRun | null => {
