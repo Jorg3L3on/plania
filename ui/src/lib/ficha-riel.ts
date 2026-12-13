@@ -20,7 +20,8 @@ export type RielLine = "solid" | "dash" | "none";
 export type PageId = "resumen" | PedidoStop | "construccion" | `paso:${string}` | "publicado" | "historial" | "docs";
 
 export type RielItem = { id: PageId; name: string; meta: string | null; icon: RielIcon; line: RielLine; time: string | null; tip: string; tone: RielIcon };
-export type RielStep = RielItem & { key: string; n: number; full: string; pr: number | null };
+/** building: someone builds it right now (PLA-341), so a step that only waits on its review is not named as in work. */
+export type RielStep = RielItem & { key: string; n: number; full: string; pr: number | null; building: boolean };
 export type Riel = {
   /** PLA-I102-1: not an initiative yet (a request or an idea): Construcción and Publicado are only ahead. */
   idea: boolean;
@@ -57,18 +58,30 @@ const LIVE: EtapaId[] = ["construyendo", "devuelto", "en_qa", "en_revision"];
 const DONE_STATUS = ["Done", "Merged", "Released"];
 const LIVE_STATUS = ["In progress", "In review"];
 
+type StepState = Pick<IdeaBuiltStep, "etapa" | "status"> & Pick<Partial<IdeaBuiltStep>, "accepted">;
+
+/** PLA-341: whether someone builds the step right now (being built or sent back), not waiting on a review. */
+export const stepBuilding = (s: StepState): boolean => (s.etapa ? s.etapa === "construyendo" || s.etapa === "devuelto" : s.status === "In progress");
+
+/** The step in work among steps drawn as live: the one being built first, else the first one in review. */
+export const stepInWork = <T extends { icon: RielIcon; building: boolean }>(steps: T[]): T | null =>
+  steps.find((s) => s.icon === "live" && s.building) ?? steps.find((s) => s.icon === "live") ?? null;
+
 /** The icon of a step, from its stage (and its status when an older server sends no stage). */
-export function stepIcon(s: Pick<IdeaBuiltStep, "etapa" | "status">): RielIcon {
+export function stepIcon(s: StepState): RielIcon {
   if (s.etapa === "te_toca") return "you";
+  // PLA-341: accepted on an initiative built on one branch. Its stage stays en_revision until the initiative lands.
+  if (s.accepted) return "ok";
   if (s.etapa ? OK.includes(s.etapa) : DONE_STATUS.includes(s.status)) return "ok";
   if (s.etapa ? LIVE.includes(s.etapa) : LIVE_STATUS.includes(s.status)) return "live";
   return "todo";
 }
 
 /** The line under a step's name. */
-export function stepMeta(s: Pick<IdeaBuiltStep, "etapa" | "status" | "pr">): string {
+export function stepMeta(s: StepState & Pick<IdeaBuiltStep, "pr">): string {
   const x = w().step;
   const pr = s.pr ? ` · ${w().pr(s.pr.number)}` : "";
+  if (s.accepted && s.etapa !== "te_toca") return x.ok;
   switch (s.etapa) {
     case "te_toca":
       return `${x.you}${pr}`;
@@ -141,7 +154,7 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
     const c = crono.get(s.key);
     const time = icon === "ok" && c?.end ? fmt(c.end) : null;
     const meta = stepMeta(s);
-    return { id: `paso:${s.key}`, key: s.key, n: i + 1, name: stepName(s.title), full: s.title, meta, icon, tone: icon, line, time, tip: `${i + 1} · ${s.title} · ${meta}`, pr: s.pr?.number ?? null };
+    return { id: `paso:${s.key}`, key: s.key, n: i + 1, name: stepName(s.title), full: s.title, meta, icon, tone: icon, line, time, tip: `${i + 1} · ${s.title} · ${meta}`, pr: s.pr?.number ?? null, building: stepBuilding(s) };
   });
   // An idea's Construcción and Publicado are what comes after «Constrúyelo»: drawn, not pages yet (PLA-I102-1).
   if (b) order.push("construccion");

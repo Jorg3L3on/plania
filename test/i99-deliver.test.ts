@@ -148,6 +148,10 @@ test("PLA-I99-11 #2: accepting step 2 merges nothing, sends no step back, and st
   assert.equal(t.etapa.etapa, "en_revision");
   assert.equal(t.etapa.reason, "Aceptado: llega con su iniciativa.");
   assert.equal(t.etapa.lands_with, "Una rama de prueba");
+  // PLA-341: the ficha's read marks that step accepted, and only that one.
+  const { ideaDetail } = await import("../src/api/company-idea.js");
+  const detail = (await ideaDetail(db, "micasa", ini.key)) as { built?: { steps: { key: string; accepted: boolean }[] } };
+  assert.deepEqual(detail.built?.steps.map((s) => [s.key, s.accepted]), steps.map((s) => [s.key, s.key === key]));
   const turn = turnOf({ key, status: "In review", statusChangedAt: new Date(Date.now() - 24 * 3600_000), paused: false, liveRun: null, queuedRun: null, lease: null, question: false, couldNotStart: null, onHold: false, personOwned: false, workable: true, waitsOnStep: null, typed: null, etapa: "en_revision", qa: null, ci: null, worker: "taller", workerBusy: false, landsWith: "Una rama de prueba" }, new Date());
   assert.deepEqual(turn, { turn: "agent_queued", agent: "taller", reason: "waits_step", detail: "Una rama de prueba" });
 });
