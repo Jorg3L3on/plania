@@ -274,4 +274,32 @@ describe("shipping", () => {
     assert.equal((await inbox(db, p)).items.filter((i) => i.kind === "release").length, 0);
     assert.equal((await listEvents(db, p.id, { types: ["release.shipped"] })).events.length, 1);
   });
+
+  test("PLA-345: a step merged into the test copy after the last release is never «already merged»; the click reads GitHub again and publishes", async () => {
+    // The last release shipped sandbox at SANDBOX. A step lands in sandbox from the screen; the poller has not read it yet.
+    const made = (await createTask(db, { project: "zigzag", title: "Late step", scope: "s", work_type: "research", status: "Ready" }, ctx)) as Json;
+    await merged(made.key, 602);
+    await raw.query("update tasks set status_changed_at = now() + interval '1 minute' where key = $1", [made.key]);
+    const plan = (await releasePlan(db, await project()))!;
+    assert.equal(plan.from.head_sha, SANDBOX, "Plania still holds the old head");
+    assert.equal(plan.from_stale, true);
+    assert.equal(plan.merged, null);
+    assert.deepEqual(plan.ship, { ready: false, reason: "no_github_data" });
+
+    const { shipDeps } = await import("../src/mcp/release-ship.js");
+    let rechecked = 0;
+    shipDeps.recheck = async () => {
+      rechecked++;
+      heads = { sandbox: "5ddddddd44444444444444444444444444444444", main: "6eeeeeee55555555555555555555555555555555" };
+      await poll();
+    };
+    try {
+      const res = await ship();
+      assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+      assert.equal(rechecked, 1);
+      assert.ok(calls.some((c) => c[1] === "merge"), "the release was merged after the fresh read");
+    } finally {
+      delete shipDeps.recheck;
+    }
+  });
 });
