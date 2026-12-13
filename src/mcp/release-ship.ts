@@ -133,6 +133,8 @@ export const shipDeps: {
   sqlReview?: SqlReview;
   /** PLA-I79-9: the dump of production taken before a release with migrations (tests fake it). */
   backup?: (p: Awaited<ReturnType<typeof findProject>>, env: CaminoEnv) => Promise<DumpOut>;
+  /** PLA-345: reads GitHub again for the project, before the one retry of a release refused on an old head (tests fake it). */
+  recheck?: (db: Db, slug: string) => Promise<unknown>;
 } = {};
 
 /** PLA-I79-9: a release that adds no migration takes no copy. */
@@ -144,7 +146,7 @@ export async function shipRelease(db: Db, slug: string, ctx: Ctx, opts: { skip_b
   const p = await findProject(db, slug);
   const plan = await releasePlan(db, p);
   if (!plan) throw new ToolError("RELEASE_NOT_READY", { reason: "no_release", hint: "the project has no settings.release" });
-  if (!plan.ship.ready) throw new ToolError("RELEASE_NOT_READY", { reason: plan.ship.reason, before: plan.before.length, open_checks: plan.open_checks });
+  if (!plan.ship.ready) throw new ToolError("RELEASE_NOT_READY", { reason: plan.ship.reason, before: plan.before.length, open_checks: plan.open_checks, ...(plan.from_stale ? { from_stale: true } : {}) });
   const repo = p.settings.github!.repo;
 
   // PLA-I68-6: Camino's production environment reviews the SQL (squawk) and asks the owner to approve the exact file

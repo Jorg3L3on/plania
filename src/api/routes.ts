@@ -31,7 +31,7 @@ import { auditCounts, fixFinding, projectAudit } from "../mcp/orden.js";
 import { gatingSql } from "../mcp/owner-lines.js";
 import { etapaRow, projectEtapas, tableroOf, zonasRow } from "./etapa.js";
 import { setProject } from "../mcp/project.js";
-import { shipRelease } from "../mcp/release-ship.js";
+import { shipDeps, shipRelease } from "../mcp/release-ship.js";
 import { ToolError, findProject, findTask, taskFull } from "../mcp/queries.js";
 import { answer } from "../mcp/questions.js";
 import { nextStepLine, resumeDigest, resumeLine } from "../mcp/resume.js";
@@ -607,7 +607,16 @@ api.post("/projects/:slug/release/ship", async (c) => {
   try {
     // PLA-I79-9: skip_backup, only after the sheet said Plania could not copy production and the owner chose to go on.
     const body = (await c.req.json().catch(() => ({}))) as { skip_backup?: unknown };
-    return c.json(await withDb((db) => shipRelease(db, c.req.param("slug"), webCtx, { skip_backup: body?.skip_backup === true })));
+    const run = () => withDb((db) => shipRelease(db, c.req.param("slug"), webCtx, { skip_backup: body?.skip_backup === true }));
+    try {
+      return c.json(await run());
+    } catch (e) {
+      // PLA-345: refused only because Plania still holds an old head for the test copy (a merge from the screen the
+      // poller has not read yet): read GitHub now and try once more, instead of telling the owner it is published.
+      if (!(e instanceof ToolError) || e.code !== "RELEASE_NOT_READY" || !e.detail.from_stale) throw e;
+      await withDb((db) => (shipDeps.recheck ?? ((d, slug) => recheckGithubProject(d, slug, { fetch: (url, init) => fetch(url, init) })))(db, c.req.param("slug")));
+      return c.json(await run());
+    }
   } catch (e) {
     return errorResponse(c, e);
   }
