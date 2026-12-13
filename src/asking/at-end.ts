@@ -66,14 +66,20 @@ export type LaneChecks = "pass" | "running" | "failed" | "missing" | "unasked";
  *   passOnLastCommit  where the lane is not asked (no list, or the project keeps its checks inside finish): a pass on
  *                     record on the step's last commit (passOnHead in src/api/company-decisions.ts), as before.
  *   running   a check run is queued or under way (the lane's, the owner's or the team's run on the latest commit, CI
- *             pending): wait, never approve, and never call it a failure
+ *             pending): wait, never approve, and never call it a failure. oneBranch (PLA-348): a step of an
+ *             initiative on one branch whose own commit the lane passed does not wait for the pull request's CI
  *   failed    the commit's checks or the newest result fail
  *   missing   no result, or no pass on the last commit, and nothing on its way
  *   green     a pass on the last commit, nothing failing, nothing running
  */
-export async function stepChecks(d: Pick<Decision, "evidence" | "verify" | "checks">, passOnLastCommit: () => Promise<boolean>, lane?: () => Promise<LaneChecks>): Promise<ChecksState> {
+export async function stepChecks(d: Pick<Decision, "evidence" | "verify" | "checks">, passOnLastCommit: () => Promise<boolean>, lane?: () => Promise<LaneChecks>, o: { oneBranch?: boolean } = {}): Promise<ChecksState> {
   const l = lane ? await lane() : "unasked";
-  if (l === "running" || d.verify || d.checks?.ci === "pending") return "running";
+  // PLA-348: on an initiative's one branch the pull request's checks run on the branch's newest commit, which is
+  // rarely this step's: every sibling that joins starts them again. Measured: steps whose own commit had passed in the
+  // lane waited 4 to 7 minutes each for them. Once the lane passed the step's own commit they are not this step's wait
+  // (the initiative's landing still waits for the pull request's checks, src/api/landing.ts).
+  const ciRuns = d.checks?.ci === "pending" && !(o.oneBranch && l === "pass");
+  if (l === "running" || d.verify || ciRuns) return "running";
   if (l === "failed" || d.checks?.ci === "failure") return "failed";
   if (l === "missing" || !d.evidence) return "missing";
   if (d.evidence.verdict === "fail" || (d.evidence.fail ?? 0) > 0) return "failed";

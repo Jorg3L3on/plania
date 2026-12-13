@@ -510,6 +510,10 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
   // PLA-I108 (join): the verification lane's pass on that commit (PLA-I108-8) is a pass on the last commit, whatever
   // commit the builder's own result names.
   const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, head, pr?.branch ?? null)) && (await verificationOf(db, t.projectId, head)).state !== "pass";
+  // PLA-348: the pull request of an initiative on one branch is checked at the branch's newest commit, which every
+  // sibling's delivery moves. A step whose own last commit passed its checks (the verification lane's result) is not
+  // held while those run again for another step: its accept merges nothing, and the landing waits for them.
+  const ownPass = checks?.ci === "pending" && !!t && !!range && (await verificationOf(db, t.projectId, range.to)).state === "pass";
   const who = whoWord(verify?.role);
   const w = say(DECISION_WORDS);
   const hold =
@@ -521,7 +525,7 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
         ? w.holdChecks(checks.open)
         : failing
           ? w.holdLastFailed
-          : checks?.ci === "pending"
+          : checks?.ci === "pending" && !ownPass
             ? w.holdRunning
             : stale
               ? w.holdNoCi

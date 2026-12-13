@@ -191,7 +191,7 @@ async function poVerdict(db: Db, p: Project, d: Decision, t: typeof tasks.$infer
   // PLA-I108 (join): green is the verification of the step's delivered commit (commitChecks), not what the start
   // branch had; the pass on record only where the lane is not asked.
   const last = o.to ?? pr.headSha;
-  const checks = await stepChecks(d, () => passOnHead(db, t, last, pr.headBranch), () => commitChecks(db, p, t, last, { git: o.git }));
+  const checks = await stepChecks(d, () => passOnHead(db, t, last, pr.headBranch), () => commitChecks(db, p, t, last, { git: o.git }), { oneBranch: o.one });
   if (checks === "failed") return { hold: w.checksFailed, waits };
   if (checks === "missing") return { hold: w.checksMissing, waits };
   if (checks === "running") waits ??= w.checksRunning;
@@ -285,9 +285,47 @@ export function withPoOnBoard(slug: string, tablero: Tablero, keys: ReadonlySet<
   }
 }
 
+export type AutoAcceptSweep = { accepted: string[]; held: { ref: string | null; reason: string }[] };
+
+// PLA-348: one sweep at a time in this process. The heartbeat's sweep and the one a passed verification asks for
+// (kickAutoAccept) never read the same delivery together, so one delivery is never accepted twice.
+let sweeps: Promise<unknown> = Promise.resolve();
+let kickPending = false;
+
 // One pass over the projects with the switch on. Called from the heartbeat tick; never throws for one delivery.
-export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accepted: string[]; held: { ref: string | null; reason: string }[] }> {
-  const out = { accepted: [] as string[], held: [] as { ref: string | null; reason: string }[] };
+export function sweepAutoAccept(db: Db, now = new Date()): Promise<AutoAcceptSweep> {
+  const p = sweeps.then(
+    () => sweepOnce(db, now),
+    () => sweepOnce(db, now),
+  );
+  sweeps = p.catch(() => undefined);
+  return p;
+}
+
+/**
+ * PLA-348: a sweep now, without waiting for the heartbeat. Measured on a five-step initiative: each step's approval
+ * came 43 to 57 seconds after its checks had passed, the time left until the next tick. The verification lane calls
+ * this when a commit's checks pass (src/jobs/index.ts wires it), so a step whose checks are green is approved at once.
+ * Kicks that arrive while one waits its turn share it. Never throws.
+ */
+export function kickAutoAccept(db: Db): void {
+  if (kickPending) return;
+  kickPending = true;
+  const run = () => {
+    kickPending = false;
+    return sweepOnce(db, new Date());
+  };
+  sweeps = sweeps.then(run, run).catch((e: unknown) => console.log(`[jobs] auto-accept after a passed verification failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
+}
+
+/** Tests: resolves once every sweep asked for so far has ended.
+ * @internal */
+export const autoAcceptSettled = async (): Promise<void> => {
+  await sweeps;
+};
+
+async function sweepOnce(db: Db, now: Date): Promise<AutoAcceptSweep> {
+  const out: AutoAcceptSweep = { accepted: [], held: [] };
   if ((await loadSettings(db)).companyPaused) return out;
   const on = (await db.select().from(projects)).filter(swept);
   if (on.length === 0) return out;
