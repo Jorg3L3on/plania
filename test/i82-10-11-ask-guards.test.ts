@@ -52,9 +52,12 @@ test("the technical words of guided test 4 are caught; the owner's own kind of q
     "¿Hago el waive del check 4?",
     "¿Cambio la rama de origen del paso?",
     "El clasificador de permisos bloqueó leer el archivo: ¿doy permiso de Bash?",
+    // PLA-337: a run may never replace pushed work, whatever the owner answers.
+    "¿Me dejas reemplazar ese cambio ya subido con la descripción corregida (el código no cambia)?",
+    "Para corregirla tengo que reemplazar lo que ya está subido. ¿Me dejas?",
   ])
     assert.ok(technicalTerms(q).length > 0, q);
-  for (const q of ["¿El recibo lleva el logo de la tienda o solo el nombre?", "¿Los abonos se pueden anular después de un día?", "¿Mostramos el saldo como «Falta por pagar»?"]) assert.deepEqual(technicalTerms(q), [], q);
+  for (const q of ["¿El recibo lleva el logo de la tienda o solo el nombre?", "¿Los abonos se pueden anular después de un día?", "¿Mostramos el saldo como «Falta por pagar»?", "¿Al cambiar la foto reemplazamos la imagen ya subida o guardamos las dos?"]) assert.deepEqual(technicalTerms(q), [], q);
 });
 
 test("an agent's technical question is refused with a hint, files one operator card per stuck step, and the step does not wait on the owner", async () => {
