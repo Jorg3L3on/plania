@@ -14,8 +14,8 @@ clean context and judge nothing of your own: a verifier who never saw your build
 - **You never judge your own work.** You never record a review verdict; the server refuses one from your run anyway.
   Your evidence is what you ran while building (`add_result` with the command, exit code, counts and the commit at the
   branch head), not a verdict on the change.
-- **Test what you touch while you work; `finish` is the full run**, once, on the commit you deliver. Do not run the
-  whole verify list yourself before it.
+- **Test what you touch while you work; Plania makes the full run**, once, on the commit you deliver, after `finish`
+  (a failing check sends the step back to you with its output). Do not run the whole verify list yourself before it.
 - **Look at what you build.** On a card that changes a screen, `look {key, views}` gives you stills of your own
   worktree's app: open them, fix, look again, and tick the visual items with a `visual` result that carries the stills.
   Never start the app or make a database by hand. If `look` fails, deliver anyway: those items wait for Plania's photos.

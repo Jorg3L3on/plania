@@ -82,6 +82,19 @@ any kind at `at_end` is swept by the automatic accept even when its older switch
 are `green`, `running`, `failed` or `missing`. Running checks wait (the step is looked at again on the next tick);
 failed or missing ones never approve. Whoever changes when checks run changes this function only.
 
+Since the checks run outside the builder's turn (PLA-I108-8), green is read from the verification of the step's
+delivered commit (`commitChecks` in `src/runner/verification-gate.ts`, handed to `stepChecks`): queued or running waits,
+a failed run or one the machine could not make never approves, no result where the delivery has a list the lane runs
+never approves, a pass is the pass on the last commit. Where the lane is not asked (a project with no verify list, or
+one that keeps its checks inside finish) the read is the pass on record on the step's last commit, as before. The card
+of a commit still being checked is not offered to anyone, and the accept itself refuses such a commit
+(`landingRefusal`).
+
+**The one before and after.** An initiative on one branch is photographed once, at its close (PLA-I108-3). The owner's
+final card carries that pass (`finalBeforeAfter` in `src/api/module-review.ts` reads `initiativePhotosRead`) and draws
+it: the initiative's screens, Antes beside Después. Its states are none, tomando, lista and stale (a step was delivered
+again after the pass). A step of such an initiative carries no photo note and no photo wait of its own.
+
 **A step's own files.** On an initiative's one branch the step is classified from its own commit range
 (`step.commits`), not from everything the branch adds over the start branch (`classifyTask` takes a `range`;
 `stepAsking` in `src/api/auto-accept.ts` passes it). A step that touches sign-in waits for the owner; the steps after

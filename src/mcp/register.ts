@@ -752,9 +752,10 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "Code tickets need pr_url (TASK_MISSING_PR_URL), or no_pr_reason when the work had no PR. Put \"Plania: <KEY>\" in the PR body so the poller links it. Commit and push first: In review means committed, not merged.",
         "Every check must be done or waived: CHECKS_OPEN lists each open one with its n and text (tick them with result.check_ns, set_check, or waive_check with a reason).",
         "The result must be a pass of a kind the work_type accepts, at the branch head: EVIDENCE_STALE says the head the poller sees and the commit your pass named.",
+        "It answers in seconds: the project's checks (settings.qa.verify) are not run here. They run after it, outside your run, on a clean checkout of the delivered commit (the one result.commit names, else the workspace's HEAD), so uncommitted work is not checked. The answer carries verification {state, commit, checks}: queued, or pass when that commit already passed them. A failing check sends the step back to Ready with the failing output in its note and your session is resumed: fix, commit, finish again. Only a project that keeps its checks inside finish (settings.qa.verify_on_finish true) runs them here and refuses with VERIFY_FAILED.",
         "version: the one you read (STALE_VERSION if it moved); omit it to take the current one. note: the initiative's new next_action, when it changed.",
         "A branch that adds a numbered migration file must hold that number (reserve_sequence name 'migration'): MIGRATION_NOT_RESERVED, or MIGRATION_NUMBER_TAKEN when another ticket holds it.",
-        "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see.",
+        "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see. A view behind the login that the test account could not open at your last look of it is refused (MUESTRA_ACCESS: give the view as: \"<role>\", or fix the route, look again, then finish). A step of an initiative on one branch gets no photo pass of its own: its visual checks close with your own look photos of the delivered commit (VISUAL_NEEDS_PHOTO names the views that lack one).",
       ].join(" "),
       inputSchema: {
         project,
@@ -1109,6 +1110,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     {
       description: [
         "Record the owner's answer to a question that is not human_only (they answer those on the screen; otherwise they may tell you in chat and you record it here, quoting them).",
+        "The one answer that is your own: a product owner woken with a team question ([team question], on work the owner put at «Al final») answers it from the plan and the pinned decisions, in one or two plain sentences that start with what it chose; the owner reads it at the end, in what was assumed. Anything only the owner decides (money, production, deleting data, sign-in) is not answered: ask with human_only true.",
         "A human_only question is HUMAN_ONLY from here, including for actor agent plania-bot: it is answered on the owner's screen. The only bot path is answer_delegated, and only that agent may call it. Never forward an answer.",
         "Pass decision_text when the answer settles something worth keeping: that line goes to the decision log (tag answer). Without it no decision is written.",
         "When no question is left open the ticket returns to its previous status (In progress without a live lease returns to Ready).",
