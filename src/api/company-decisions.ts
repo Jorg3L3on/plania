@@ -713,9 +713,13 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     if (checksGate?.pending) continue;
     // PLA-I52-3 / PLA-328: its pictures (El Probador) are shown when they exist, but never hide the card nor hold
     // Aceptar: the owner may accept without them. The automatic accept still waits for them.
-    const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
+    // PLA-I108 (join): a step of an initiative on one branch has no pictures of its own to wait for or to miss: its
+    // before and after come once, with the initiative (PLA-I108-3), on the owner's final card. So it carries no photo
+    // note and no photo wait, whether or not its marker (tasks.probador.initiative) is written yet, and the automatic
+    // accept records no photo hold on it.
+    const shots = !m.actionState && pr && !oneB ? probadorGate(p ?? null, ticket, head) : null;
     // PLA-I104-4: an active photo check holds only the automatic accept, through the same note (never Aceptar).
-    const photoCheck = !m.actionState && pr && projectId ? await photoHoldOf(db, projectId).catch(() => null) : null;
+    const photoCheck = !m.actionState && pr && projectId && !oneB ? await photoHoldOf(db, projectId).catch(() => null) : null;
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
     // PLA-I99-11: a step of an initiative on one branch is never held for the step under it (there is nothing to merge in order).
