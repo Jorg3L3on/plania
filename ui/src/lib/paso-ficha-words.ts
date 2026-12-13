@@ -26,6 +26,9 @@ export const PASO_FICHA_WORDS = defineWords({
     label: { you: "Te toca", live: "Trabajando", bad: "Atorado", calm: "En el tablero", done: "Terminado" },
     seeDelivery: "Ver la entrega",
     nobody: "Nadie lo trabaja ahora.",
+    // PLA-I107: in review, delivered and nothing left for an agent: it waits, it is not abandoned.
+    delivered: "Ya se entregó; espera la revisión.",
+    deliveredPr: "Ya se entregó en su PR; espera la revisión.",
     works: (who: string) => `${who} lo trabaja ahora.`,
     worksSince: (who: string, ago: string) => `${who} lo trabaja; empezó ${ago}.`,
     youDelivery: "Su entrega te espera: mírala y apruébala o devuélvela.",
@@ -64,6 +67,8 @@ export const PASO_FICHA_WORDS = defineWords({
     label: { you: "Your turn", live: "Working", bad: "Stuck", calm: "On the board", done: "Finished" },
     seeDelivery: "See the delivery",
     nobody: "Nobody works on it now.",
+    delivered: "It was delivered; it waits for review.",
+    deliveredPr: "It was delivered in its PR; it waits for review.",
     works: (who: string) => `${who} works on it now.`,
     worksSince: (who: string, ago: string) => `${who} works on it; it started ${ago}.`,
     youDelivery: "Its delivery waits for you: look at it and approve it or send it back.",

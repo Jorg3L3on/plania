@@ -20,19 +20,19 @@ import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FICHA_WORDS } from "@/lib/ficha-words";
 import { TABLERO_WORDS } from "@/lib/tablero-words";
-import { bloqueoLine, recorridoOf, sueltoHead, sueltoPage, sueltoPaso, tableroOf, type SueltoPage, type SueltoStop } from "@/lib/ficha-suelto";
+import { atoradoAhora, atoradoStops, bloqueoLine, quienLoTiene, recorridoOf, sueltoHead, sueltoPage, sueltoPaso, tableroOf, type SueltoPage, type SueltoStop } from "@/lib/ficha-suelto";
 import { FICHA_SUELTO_WORDS } from "@/lib/ficha-suelto-words";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { ahoraOf, etapaOf } from "@/lib/paso-ficha";
 import { canReopen } from "@/lib/paso";
 import type { TaskDetail } from "@/lib/types";
-import { waitingOn, waitLine } from "@/lib/aqui";
+import { isDelivery, waitingOn, waitLine } from "@/lib/aqui";
 import type { CorrienteActs } from "./acts";
 import { Aqui } from "./aqui";
 import { dayHm } from "./ficha";
 import { Fotos, ListoCard, ProbarCard, Tiempo } from "./ficha-paso";
 import { Icon, useEscCloses } from "./ficha-riel";
-import { checkExtra, Docs, Evidencia, Historial, historiaOf, QuePide, Tablero } from "./ficha-suelto";
+import { cierreFoot, checkExtra, Docs, Evidencia, Historial, historiaOf, QuePide, Salidas, Tablero } from "./ficha-suelto";
 import { GastoCard } from "./gasto";
 import { Mando } from "./mando";
 import { useProbadorRead } from "./reads";
@@ -242,21 +242,24 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
   const delivery = deliveryFor(k, decisions);
   // PLA-297: what waits on the owner here is shown and answered here (Aqui), and the head says what it is.
   const waits = waitingOn(k, decisions);
-  const ahora = ahoraOf(e, { status: t.status, delivery: !!delivery, now, waiting: waits[0] ? waitLine(waits[0]) : null });
+  const ahora = ahoraOf(e, { status: t.status, delivery: !!delivery, now, waiting: waits[0] ? waitLine(waits[0]) : null, pr: !!t.pr_url });
   // PLA-303: a delivery that goes into the test copy by itself is not his call; one that went in says so, with the time.
   const turno = turnoOf(k, acts ? acts.decisions.withActed(decisions) : decisions);
   const soloAt = soloAtOf(t.log);
-  const now_ =
-    turno?.state === "sola" && ahora.tone === "you"
+  // PLA-I107-2: a stuck step says so, whatever the board's «Lista para empezar» says; its card stays below.
+  const now_ = t.stalled
+    ? atoradoAhora(t.stalled, now, fmt)
+    : turno?.state === "sola" && ahora.tone === "you"
       ? { ...ahora, tone: "calm" as const, label: etapaWord("en_revision"), text: words(FICHA_PASO_WORDS).entraSola(turno.d.sola?.motivo ?? null), detail: "" }
       : ahora.tone === "done" && soloAt
         ? { ...ahora, detail: solaLine(soloAt, fmt) ?? ahora.detail }
         : ahora;
   const v = sueltoPaso(t, e, now_, { now, fmt, pasos: pr.data?.muestra?.pasos ?? null });
-  const stops = recorridoOf(e, now_.tone, t.log, now, railFmt);
+  const stops0 = recorridoOf(e, now_.tone, t.log, now, railFmt);
+  const stops = t.stalled ? atoradoStops(stops0, t.stalled) : stops0;
   const head = sueltoHead(now_);
   const holderRole = e?.live && e.holder ? e.holder.role : null;
-  const holder = e?.live ? holderWord(e.holder) : null;
+  const holder = quienLoTiene(e?.live ? holderWord(e.holder) : null, t.owner_agent, t.stalled);
   const titleOf = (key: string) => [...(p.tablero?.initiatives ?? []).flatMap((i) => [i, ...i.tickets]), ...(p.tablero?.loose ?? [])].find((x) => x.key === key)?.title ?? null;
   const rows = tableroOf(t, holder, titleOf, fmt);
   const reopen = canReopen(t);
@@ -265,6 +268,7 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
   // The same read Fotos makes: a step not started has nothing to photograph, and neither has one whose read is empty.
   const strip = v.icon === "todo" || (!fotosOf(pr.data).length && !miraOf(pr.data).length);
   const stuck = now_.tone === "bad";
+  const asks = waits.some((d) => !isDelivery(d));
   const body = (): ReactNode => {
     if (page === "historial")
       return (
@@ -282,15 +286,28 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
       );
     return (
       <>
-        <Head eye={v.eye} title={now_.text} sub={stuck ? null : now_.detail || null} vecinos={vecinos} />
-        {/* A blocked step says why in one line, first. */}
-        {stuck && (
+        <Head eye={v.eye} title={now_.text} sub={stuck && !t.stalled ? null : now_.detail || null} vecinos={vecinos} />
+        {/* A blocked step says why in one line, first. A stuck one says it in its head and its card. */}
+        {stuck && !t.stalled && (
           <p className="fu-line bad" role="status" data-bloqueo>
             {e?.etapa === "bloqueado" ? bloqueoLine(e.reason, rows) : now_.detail || now_.text}
           </p>
         )}
-        {/* PLA-296: a question on this step is answered here, first on the page; its delivery keeps the row below. */}
-        <Aqui p={p} k={k} decisions={decisions} acts={acts} asksOnly frame />
+        {/* PLA-I107-3: a stuck step offers the ways out that move it, before the card that asks in words. */}
+        {/* PLA-I107-3: a stuck step offers the ways out that move it; its questions in words wait inside that card. */}
+        {t.stalled && acts ? (
+          <Salidas
+            slug={p.slug}
+            k={k}
+            s={t.stalled}
+            acts={acts}
+            palabras={asks ? <Aqui p={p} k={k} decisions={decisions} acts={acts} asksOnly frame /> : undefined}
+            onDecir={asks ? undefined : () => setSub("decir")}
+          />
+        ) : (
+          /* PLA-296: a question on this step is answered here, first on the page; its delivery keeps the row below. */
+          <Aqui p={p} k={k} decisions={decisions} acts={acts} asksOnly frame />
+        )}
         {sub === "decir" && acts && (
           <section className="fs-card fu-panel" data-panel="decir">
             <Trabajo p={p} k={k} acts={acts} />
@@ -304,7 +321,7 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
         <div className={`fs fu${strip ? " nofotos" : ""}`} ref={box} style={top !== null ? ({ "--fs-top": `${top}px` } as CSSProperties) : undefined} data-paso={k} data-turno={v.waits ? "you" : undefined}>
           <div className="fs-left">
             <QuePide scope={t.scope} />
-            <ListoCard v={v} reading={false} after={checkExtra(t, p.slug, !!acts)} empty={words(TABLERO_WORDS).noChecks} />
+            <ListoCard v={v} reading={false} after={checkExtra(t, p.slug, !!acts, fmt)} foot={cierreFoot(t, fmt)} empty={words(TABLERO_WORDS).noChecks} />
             <ProbarCard v={v} empty={w.noProbar} />
             {/* Time and spend side by side, as on the initiative's step page. */}
             <div className="fs-duo">

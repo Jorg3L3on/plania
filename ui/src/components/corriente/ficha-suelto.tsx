@@ -12,7 +12,7 @@ import { Link } from "react-router";
 import { api, type Decision, type OrgProject, type ProjectTicket } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { FICHA_SUELTO_WORDS } from "@/lib/ficha-suelto-words";
-import { evidenciaOf, type TableroRow } from "@/lib/ficha-suelto";
+import { cierreOf, dijoLine, evidenciaOf, salidasOf, type Atasco, type TableroRow } from "@/lib/ficha-suelto";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { prChip } from "@/lib/paso";
 import { offLine, PENSARLO_WORDS } from "@/lib/pensarlo";
@@ -23,10 +23,73 @@ import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
 import { Card } from "./ficha-paso";
 import { Enlazado } from "./ficha-texto";
+import { Btn, Label } from "./parts";
 import { Pensarlo } from "./pensarlo";
 import { logLine, PasoActs } from "./tablero";
 
 const say = () => words(FICHA_SUELTO_WORDS);
+
+/** PLA-I107-3: a stuck step's card, first on its page: who could not go on, what it said last, and the ways out that
+ *  move it (src/api/destrabar.ts). Each button answers the step's open card and moves the step in one write; the
+ *  watchdog's card stays below for an answer in words. */
+/** palabras: the questions on this step, answered in words (Aqui), kept behind a quiet button inside this card so the
+ *  page asks one thing; open from the start when the address points at one of them. Without questions, onDecir opens
+ *  «Dile algo» instead. */
+export const Salidas = ({ slug, k, s, acts, palabras, onDecir }: { slug: string; k: string; s: Atasco; acts: CorrienteActs; palabras?: ReactNode; onDecir?: () => void }) => {
+  const w = say();
+  const dijo = dijoLine(s);
+  const busy = acts.busy === `destrabar-${k}`;
+  const ways = salidasOf(s.agent.role);
+  const [hint, setHint] = useState<string | null>(ways[0]!);
+  const [open, setOpen] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("decision"));
+  return (
+    <section className="cor-aqui" aria-label={w.salidaLabel} data-salidas={k}>
+      <article className="cor-pend big" data-kind="atorado">
+        <div className="cor-pend-top">
+          <Label tone="amber">{w.salidaLabel}</Label>
+        </div>
+        <div className="cor-pend-main">
+          <div className="cor-pend-text">
+            <h4 className="cor-pend-title">{w.salidaQ}</h4>
+            {dijo && <p className="cor-text">{dijo}</p>}
+            <div className="cor-acts">
+              {ways.map((x, i) => (
+                <Btn
+                  key={x}
+                  kind={i === 0 ? "primary" : x === "descartar" ? "quiet" : "secondary"}
+                  disabled={busy}
+                  onClick={() => acts.destrabar(slug, k, x)}
+                  onMouseEnter={() => setHint(x)}
+                  onFocus={() => setHint(x)}
+                  data-control={`destrabar-${x}`}
+                >
+                  {w.salida[x]}
+                </Btn>
+              ))}
+              <span className="cor-pend-hint" aria-live="polite">
+                {busy ? "…" : hint ? w.salidaHint[hint] : ""}
+              </span>
+            </div>
+            {(palabras || onDecir) && (
+              <button
+                type="button"
+                className="fu-palabras"
+                aria-expanded={palabras ? open : undefined}
+                onClick={() => (palabras ? setOpen(!open) : onDecir?.())}
+                onMouseEnter={() => setHint(null)}
+                onFocus={() => setHint(null)}
+                data-control="destrabar-palabras"
+              >
+                {palabras && open ? w.enPalabrasNo : w.enPalabras}
+              </button>
+            )}
+          </div>
+        </div>
+      </article>
+      {palabras && open && <div className="fu-palabras-q">{palabras}</div>}
+    </section>
+  );
+};
 
 /** «Qué pide»: the ticket's scope in full, as markdown. */
 export const QuePide = ({ scope }: { scope: string | null | undefined }) => (
@@ -86,29 +149,49 @@ export const Eximir = ({ slug, k, n }: { slug: string; k: string; n: number }) =
 
 /** What a check adds after its text on a loose step: who waived it and why (PLA-I74-11: never a bare «No aplica»),
  *  that the delivery's photos close it (PLA-I105-3), or the owner's «eximir» while it is open. */
-export const checkExtra = (t: TaskDetail, slug: string, mayWaive: boolean) => (j: number): ReactNode => {
-  const c = t.checks[j];
-  if (!c) return null;
-  if (c.waived)
-    return (
-      <span className="fs-waived" data-waived-by>
-        {waiverLine(c.waived)}
-      </span>
-    );
-  if (c.waiting_photos && !c.done)
-    return (
-      <span className="fs-waived fu-quiet" data-waiting-photos-why>
-        {words(WAIVER_WORDS).waitingPhotosWhy}
-      </span>
-    );
-  return !c.done && mayWaive ? <Eximir slug={slug} k={t.key} n={c.n} /> : null;
+export const checkExtra = (t: TaskDetail, slug: string, mayWaive: boolean, fmt: ((iso: string) => string) | null = null) => {
+  // PLA-I107-4: a ticked check says which result ticked it and when.
+  const cierre = cierreOf(t.checks.map((c) => ({ n: c.n, done: !!c.done })), t.results, fmt).each;
+  return (j: number): ReactNode => {
+    const c = t.checks[j];
+    if (!c) return null;
+    if (cierre[j])
+      return (
+        <span className="fs-waived fu-quiet" data-cerro>
+          {cierre[j]}
+        </span>
+      );
+    if (c.waived)
+      return (
+        <span className="fs-waived" data-waived-by>
+          {waiverLine(c.waived)}
+        </span>
+      );
+    if (c.waiting_photos && !c.done)
+      return (
+        <span className="fs-waived fu-quiet" data-waiting-photos-why>
+          {words(WAIVER_WORDS).waitingPhotosWhy}
+        </span>
+      );
+    return !c.done && mayWaive ? <Eximir slug={slug} k={t.key} n={c.n} /> : null;
+  };
+};
+
+/** PLA-I107-4: under «Listo cuando», once, when one result closed every ticked check. */
+export const cierreFoot = (t: TaskDetail, fmt: ((iso: string) => string) | null): ReactNode => {
+  const all = cierreOf(t.checks.map((c) => ({ n: c.n, done: !!c.done })), t.results, fmt).all;
+  return all ? (
+    <p className="fu-cerro-all" data-cerro-todos>
+      {all}
+    </p>
+  ) : null;
 };
 
 /** «Evidencia»: every result with its verdict, its whole text and when; the PR as a named link with its state. */
 export const Evidencia = ({ t, fmt }: { t: TaskDetail; fmt: (iso: string) => string }) => {
   const w = say();
   const tw = words(TABLERO_WORDS);
-  const rows = evidenciaOf(t.results);
+  const rows = evidenciaOf(t.results, t.branch);
   const pr = t.pr?.url ? { url: t.pr.url, number: t.pr.number ?? null, state: prChip(t.status, t.pr.state) } : null;
   return (
     <Card className="fu-ev" title={w.evidencia} note={rows.length ? w.evidenceN(rows.length) : null}>
@@ -123,11 +206,12 @@ export const Evidencia = ({ t, fmt }: { t: TaskDetail; fmt: (iso: string) => str
       {rows.length ? (
         <ul className="fu-ev-rows">
           {rows.map((r) => (
-            <li key={r.id} className="fu-ev-row" data-verdict={r.verdict}>
+            <li key={r.id} className={`fu-ev-row${r.otherBranch ? " fu-ev-old" : ""}`} data-verdict={r.verdict} data-otra-rama={r.otherBranch || undefined}>
               <span className={`fu-pill ${r.verdict === "pass" ? "ok" : r.verdict === "fail" ? "bad" : "warn"}`}>{r.verdict === "pass" ? tw.pass : r.verdict === "fail" ? tw.fail : tw.warning}</span>
               <span className="fu-ev-t">
                 <Enlazado text={r.cite} />
                 {r.stale && <span className="fu-ev-stale"> · {words(PASO_FICHA_WORDS).stale}</span>}
+                {r.otherBranch && <span className="fu-ev-why">{w.yaNoCuenta}</span>}
               </span>
               <time className="fi-mono fi-num fu-ev-at" dateTime={r.at}>
                 {fmt(r.at)}

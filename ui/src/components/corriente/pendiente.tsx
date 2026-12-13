@@ -491,7 +491,14 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
       </div>
       <div className="cor-pend-main">
         <div className="cor-pend-text">
-          <h2 className="cor-pend-title">{frame ? <Enlazado text={title} /> : title}</h2>
+          {/* PLA-I107: inside a ficha the card sits under the page's h3, so its title is an h4 (axe heading-order). */}
+          {frame ? (
+            <h4 className="cor-pend-title">
+              <Enlazado text={title} />
+            </h4>
+          ) : (
+            <h2 className="cor-pend-title">{title}</h2>
+          )}
           {why && <p className="cor-text">{frame ? <Enlazado text={why} /> : why}</p>}
           {failed && (
             <p className="cor-text">
