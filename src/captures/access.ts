@@ -16,6 +16,16 @@ const CRASH = /muestra un error: |respondió 5\d\d\b|shows an error: |answered 5
 /** The account was not let in: sent back to the login, a 401 or 403, or the sign-in itself did not work. */
 const DENIED = /pidió entrar otra vez|asked to sign in again|respondió 40[13]\b|answered 40[13]\b|No se pudo entrar|Could not sign in|no tiene una cuenta de prueba|has no test account/;
 
+/** PLA-346: a sign-in that failed for the machine's reasons: the app's own throttle (429), or an account that had
+ * signed in on this same copy before (RUN_WORDS tooMany and signedBefore, in both languages). */
+const MACHINE_SIGN_IN = /demasiados intentos de entrar|too many sign-in attempts|ya había entrado en esta copia|had signed in on this copy before/;
+export const machineSignIn = (error: string | null | undefined): boolean => !!error && MACHINE_SIGN_IN.test(error);
+
+const sameCommit = (a: string, b: string): boolean => {
+  const [x, y] = [a.trim().toLowerCase(), b.trim().toLowerCase()];
+  return !!x && !!y && (x.startsWith(y) || y.startsWith(x));
+};
+
 export const accessDenied = (error: string | null | undefined): boolean => !!error && DENIED.test(error);
 
 /** A still that did not come out because of the delivery's code: its route is not there or it errors. A step of the
@@ -31,19 +41,26 @@ export type AccessIssue = { field: string; value: string; user: string; error: s
 /** finish: a view behind the login whose newest look (the builder's own photo of it) was refused to the test account.
  * Caught here, in words the builder can act on, instead of minutes later by the photo pass. null: every such view
  * came out, or nobody looked at it (the look rule says so on its own). */
-export async function viewAccessIssue(db: Db, p: Pick<Project, "settings">, taskId: string, muestra: Muestra | null): Promise<AccessIssue | null> {
+export async function viewAccessIssue(db: Db, p: Pick<Project, "settings">, taskId: string, muestra: Muestra | null, commit?: string | null): Promise<AccessIssue | null> {
   const s = p.settings?.capture;
   if (!muestra || !s?.session) return null;
   const behind = muestra.vistas.map((v, i) => ({ v, i })).filter(({ v }) => v.session || v.as);
   if (!behind.length) return null;
   const rows = await db
-    .select({ pageKey: captureStills.pageKey, path: captureStills.path, status: captureStills.status, error: captureStills.error, url: captureStills.url })
+    .select({ pageKey: captureStills.pageKey, path: captureStills.path, status: captureStills.status, error: captureStills.error, url: captureStills.url, commit: captureStills.commit, dirty: captureStills.dirty })
     .from(captureStills)
     .where(and(eq(captureStills.taskId, taskId), eq(captureStills.side, "mira")))
     .orderBy(desc(captureStills.takenAt), desc(captureStills.id));
   for (const { v, i } of behind) {
-    const last = rows.find((r) => r.pageKey === v.key || r.path === v.path);
+    const mine = rows.filter((r) => r.pageKey === v.key || r.path === v.path);
+    const last = mine[0];
     if (!last || last.status !== "error") continue;
+    // PLA-346: a sign-in the machine failed says nothing about what the account may open.
+    if (machineSignIn(last.error)) continue;
+    // PLA-346: nor does a later failed look when a good photo of this view exists at the delivered commit, taken with
+    // a clean folder (the commit of the failed look itself when the delivery names none).
+    const at = commit?.trim() || last.commit;
+    if (at && mine.some((r) => r.status === "ok" && !r.dirty && !!r.commit && sameCommit(r.commit, at))) continue;
     // A photo that landed on another page (url kept on an error row) is how an app sends away an account it does not
     // let in; the row's own words say which page.
     if (!accessDenied(last.error) && !last.url) continue;

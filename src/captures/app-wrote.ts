@@ -8,13 +8,15 @@
 //   appWindow   runs something of Plania's (the app's start, a photo pass, the check list) and afterwards puts back
 //               every tracked file that was untouched before it and changed during it. A file that appeared (untracked)
 //               goes to the worktree's local exclude file. What the app wrote is remembered by content.
+//               PLA-346: in a look's window (removeNew) a file that appeared is removed instead, so it can never be
+//               committed (a framework's generated AGENTS.md was); its content is kept like a put-back file's.
 //   settleTree  the clean test. A changed file whose content is exactly what the app wrote before (it rewrote it again
 //               outside a window, for example on a recompile) is put back; everything else is the builder's own edit
 //               and still counts as dirty.
 // Nothing here ever touches a file that was already changed when the window opened: that is the builder's work. Before a
 // file is put back its content is kept under the worktree's git folder, so nothing is lost if the guess was wrong.
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { GitFn } from "../runner/worktree.js";
 
@@ -135,21 +137,34 @@ async function exclude(git: GitFn, wt: string, rel: string): Promise<boolean> {
   }
 }
 
+/** PLA-346: removes an untracked file that appeared during a look (never a folder), keeping its content first. */
+async function removeNew(git: GitFn, wt: string, rel: string, hash: string): Promise<boolean> {
+  try {
+    const file = path.join(wt, rel);
+    if (!statSync(file).isFile()) return false;
+    await keep(git, wt, rel, hash);
+    rmSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Runs `fn` (Plania running the app in `wt`) and puts back what the app wrote meanwhile. `onWrote` hears the files,
  * also when `fn` throws. A worktree whose status cannot be read is left alone. */
-export async function appWindow<T>(git: GitFn, wt: string, fn: () => Promise<T>, onWrote?: (files: string[]) => void): Promise<T> {
+export async function appWindow<T>(git: GitFn, wt: string, fn: () => Promise<T>, onWrote?: (files: string[]) => void, opts: { removeNew?: boolean } = {}): Promise<T> {
   const before = await snapshot(git, wt);
   try {
     return await fn();
   } finally {
     if (before) {
-      const files = await restoreSince(git, wt, before).catch(() => []);
+      const files = await restoreSince(git, wt, before, opts).catch(() => []);
       if (files.length) onWrote?.(files);
     }
   }
 }
 
-async function restoreSince(git: GitFn, wt: string, before: Map<string, Entry>): Promise<string[]> {
+async function restoreSince(git: GitFn, wt: string, before: Map<string, Entry>, opts: { removeNew?: boolean } = {}): Promise<string[]> {
   const after = await snapshot(git, wt);
   if (!after) return [];
   const wrote: { path: string; hash: string }[] = [];
@@ -157,7 +172,8 @@ async function restoreSince(git: GitFn, wt: string, before: Map<string, Entry>):
     // Already changed when the window opened: the builder's own edit, whatever happened to it since.
     if (before.has(rel)) continue;
     if (now.xy === "??") {
-      if (await exclude(git, wt, rel.replace(/\/$/, ""))) wrote.push({ path: rel, hash: now.hash });
+      if (opts.removeNew && !rel.endsWith("/") && (await removeNew(git, wt, rel, now.hash))) wrote.push({ path: rel, hash: now.hash });
+      else if (await exclude(git, wt, rel.replace(/\/$/, ""))) wrote.push({ path: rel, hash: now.hash });
     } else if (await putBack(git, wt, rel, now.hash)) wrote.push({ path: rel, hash: now.hash });
   }
   await remember(git, wt, wrote);

@@ -382,7 +382,7 @@ async function muestraPathCheck(p: Awaited<ReturnType<typeof findProject>>, key:
 
 // PLA-I108-4: the checks of a muestra's signed-in views: an `as` that names no account of the project, and a view the
 // test account was refused at the builder's own last look (src/captures/access.ts).
-async function muestraAccessCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, sent: Muestra | null): Promise<void> {
+async function muestraAccessCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, sent: Muestra | null, commit?: string | null): Promise<void> {
   const capture = p.settings?.capture;
   if (!capture) return;
   const t = await requireTask(db, p.id, input.key);
@@ -393,7 +393,7 @@ async function muestraAccessCheck(db: Db, p: Awaited<ReturnType<typeof findProje
     if (v.as && !accountOf(capture, v.as)) throw new ToolError("MUESTRA_INVALID", { field: `muestra.vistas.${i}.as`, value: v.as, allowed: rolesOf(capture), hint: "no test account by that name in the project's settings.capture.session.accounts; use one of allowed, or leave as out for the project's own test user" });
   }
   const { viewAccessIssue } = await import("../captures/access.js");
-  const issue = await viewAccessIssue(db, p, t.id, muestra);
+  const issue = await viewAccessIssue(db, p, t.id, muestra, commit);
   if (issue) throw new ToolError("MUESTRA_ACCESS", issue);
 }
 
@@ -621,7 +621,8 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
   const sample = await muestraCheck(db, p, input, deps);
   await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);
   // PLA-I108-4: a view behind the login that the test account could not open at the builder's last look is said now.
-  await muestraAccessCheck(db, p, input, sample.muestra);
+  // PLA-346: the builder's photos are of its own commit (before the join), as closeWithLooks reads them.
+  await muestraAccessCheck(db, p, input, sample.muestra, join?.joined.own ?? input.result?.commit);
   const checked = await verifyCheck(db, p, input, ctx, deps);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
   const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
