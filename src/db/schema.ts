@@ -807,6 +807,11 @@ export type VelocidadSettings = {
   /** PLA-I99-10 (ADR 0022): an initiative whose first step starts while this is on is built on one branch, one worktree
    *  and one pull request; its steps are commits. Off by default until PLA-I99-12 */
   una_rama?: boolean;
+  /** PLA-I108-11: a small initiative is built in one builder session: each step's run continues the session that built
+   *  the step before it (src/runner/one-session.ts) */
+  una_sesion?: boolean;
+  /** PLA-I108-11: an initiative of up to this many steps, none of them large, is small (default 3) */
+  una_sesion_pasos?: number;
 };
 export type ProjectSettings = {
   // PLA-I60: «Agentes a la vez», «Preguntas a la vez», «Por agente» (Motores) and same-files serialization.

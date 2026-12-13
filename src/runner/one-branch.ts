@@ -12,7 +12,7 @@ import type { Q } from "../mcp/tx.js";
 import { branches, events, projects, tasks, type Workspace } from "../db/schema.js";
 import { velocidadOf } from "./velocidad.js";
 import { branchFor } from "./worktree.js";
-import { earlyBaseOf } from "./stack.js";
+import { earlyBranchOfInitiative } from "./stack.js";
 import { ST } from "../state/status.js";
 
 export const ONE_BRANCH_EVENT = "initiative.one_branch";
@@ -84,7 +84,8 @@ export async function decideOneBranch(tx: Q, stepId: string, pattern: string | n
   // with no code at all) has nothing that could land it: its initiatives keep the old shape, where Aceptar closes a step.
   if (!p?.settings?.github?.repo || p.settings.local?.no_code) return null;
   const steps = await tx.select({ branch: tasks.branch, prUrl: tasks.prUrl, workspace: tasks.workspace }).from(tasks).where(and(eq(tasks.parentId, ini.id), eq(tasks.kind, "ticket")));
-  const early = (await earlyBaseOf(tx, stepId))?.branch ?? null;
+  // PLA-I108-1: the skeleton's branch is the initiative's whichever step is admitted first, not only for step 1.
+  const early = (await earlyBranchOfInitiative(tx, { projectId: step.projectId, key: ini.key }))?.branch ?? null;
   const branch = oneBranchDecision({
     setting,
     initiative: { key: ini.key, branch: ini.branch, status: ini.status },

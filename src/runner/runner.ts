@@ -58,6 +58,8 @@ import { issueRunToken, revokeRunToken, sweepRunTokens } from "../auth/run-token
 import { deliveryHook, knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { closingLines, heldTurnOf, type HeldTurnInput } from "./held-turns.js";
 import { dropVerifyCredit, verifyCreditMs } from "./verify-credit.js";
+import { workspaceEnvExtra } from "./verify.js";
+import type { Exec } from "../captures/run.js";
 import { HELD_TURN } from "../state/no-progress.js";
 import { appEnvOf } from "../maquinas/machines.js";
 import { kitLines, kitRoot, skillVersion, writeKitPlugin, type KitWritten } from "./kit.js";
@@ -156,6 +158,9 @@ import { REFUSAL_STOP, StreamReader, parseStream, parseUsageText, type PlanWindo
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
+import { afterStartFailure } from "./start-retry.js";
+import { continueSession, continuesLine, keepSession, oneSessionFor, type Continued } from "./one-session.js";
+import { checkSkeleton, recordSkeletonBuilt, skeletonForStep, skeletonIdeaOf, skeletonLine, type BuiltSkeleton } from "./skeleton-step.js";
 import { velocidadOf } from "./velocidad.js";
 import { decideOneBranch, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
 import { cloneModules } from "../lib/clone-modules.js";
@@ -198,6 +203,8 @@ export type RunnerDeps = {
   spawn?: SpawnFn;
   kill?: KillFn;
   git?: GitFn;
+  // PLA-I108-5: runs the project's checks on the early skeleton's last commit (the shell by default). Tests set it.
+  verifyExec?: Exec;
   probePid?: ProbePid;
   // Runs the free `claude -p /usage` and returns its result text, or null.
   probeUsage?: () => Promise<string | null>;
@@ -1214,6 +1221,10 @@ export function userPrompt(input: {
   stackedOn?: { key: string; title: string; branch: string } | null;
   // PLA-I99-10 (ADR 0022): the initiative this step builds on one branch with its other steps.
   oneBranch?: { key: string; branch: string } | null;
+  // PLA-I108-5: this step is the skeleton and an earlier run already built it (src/runner/skeleton-step.ts).
+  skeleton?: Pick<BuiltSkeleton, "idea" | "branch" | "commit" | "checked"> | null;
+  // PLA-I108-11: this run goes on in the session that built the step before it (src/runner/one-session.ts).
+  continues?: { after: { key: string; title: string } | null; initiative: string } | null;
   // PLA-I82-11: the owner's answers to questions on this ticket, newest first.
   answers?: { question: string; answer: string }[];
   // PLA-I3-12 (PLA-I86-1): the function a function seat plays. Its run is offered only its allow-list, so the lines
@@ -1285,6 +1296,10 @@ export function userPrompt(input: {
       `This step is stacked on ${b.key} «${b.title}», delivered and still in review: your branch starts from ${b.branch}, so its code is already here. Build on it, do not redo it. Your PR still goes into ${startBranch}; until ${b.key} merges it also shows that step's commits, which is expected. If ${b.key} is sent back and changes, rebase onto origin/${b.branch} before you deliver.`,
     );
   }
+  // PLA-I108-11: the session already holds the project; without this line it would read it all again.
+  if (input.continues && input.task) lines.push(continuesLine({ after: input.continues.after, initiative: input.continues.initiative, task: input.task.key }));
+  // PLA-I108-5: without this line step 1's run saw only «ticket ready» and built the skeleton a second time.
+  if (input.skeleton && !input.changes && !input.conflict) lines.push(skeletonLine(input.skeleton));
   lines.push(...packLines(input.packs ?? []));
   lines.push(...kitLines(input.kit ?? []));
   if (input.handoff) {
@@ -1605,6 +1620,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // NEWPROJ-5: a run that never started writes no event, so open screens kept showing the step as about to
     // start until their next poll. Tell them now.
     bus.publish({ type: "task", project: project.slug, ...(taskKey ? { key: taskKey } : {}) });
+    // PLA-I108-1: the failure leaves an event, and a machine cause is retried by the loop (src/runner/start-retry.ts).
+    await afterStartFailure(db, { run, project: { id: project.id, slug: project.slug }, summary, env });
     return { kind: "fail", summary, taskKey, recorded: true };
   };
 
@@ -1780,8 +1797,17 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     ? await modelChangeReason(db, run, resumable, resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model).catch(() => null)
     : null;
   const handoff = switched ?? (resumable ? await freshReason(db, run, env, deps.now?.() ?? new Date()).catch(() => null) : null);
+  // PLA-I108-11: a step of a small initiative that has no session of its own yet goes on with the session that built
+  // the step before it, in the initiative's one folder (src/runner/one-session.ts). A step that was already worked on
+  // keeps its own rules above.
+  let continued: Continued | null = null;
+  if (role === "taller" && !session && oneBranch && ctx.taskRow?.id && !qa && !consulta && !trial && !sketch && !sealedKind) {
+    const one = await oneSessionFor(db, ctx.taskRow.id, project.settings).catch(() => null);
+    const model = resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model;
+    if (one) continued = await continueSession(db, run, one, { place: sessionPlace(place ? run.workerId : null, cwd), model, env, now: deps.now?.() ?? new Date() }).catch(() => null);
+  }
   // PLA-I83-7: a sealed run is never resumed: a session started unsealed must not continue sealed with what it read.
-  const resume = handoff || sealedKind ? null : resumable;
+  const resume = handoff || sealedKind ? null : (resumable ?? continued?.resume ?? null);
 
   const tmp = path.join(tmpDirOf(deps), run.id);
   mkdirSync(tmp, { recursive: true, mode: 0o700 });
@@ -1952,6 +1978,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     workspace: { path: cwd, branch },
     stackedOn: stacked,
     oneBranch: oneBranch ? { key: oneBranch.key, branch: oneBranch.branch } : null,
+    skeleton: role === "taller" && ctx.taskRow?.id ? await skeletonForStep(db, ctx.taskRow.id).catch(() => null) : null,
+    continues: continued?.resume && resume === continued.resume && oneBranch ? { after: continued.after, initiative: oneBranch.key } : null,
     sessionId: planiaSession,
     reason: run.reason?.trim() || null,
     packs,
@@ -2488,6 +2516,13 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
       });
   }
 
+  // PLA-I108-11: a builder's step of a small initiative leaves its session as the initiative's, for the next step.
+  if (sessionId && !consultaRun && run.taskKey && roleOf(agent) === "taller") {
+    const [step] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, run.taskKey))).limit(1);
+    const one = step ? await oneSessionFor(db, step.id, project.settings).catch(() => null) : null;
+    if (one) await keepSession(db, { agentId: agent.id, projectId: project.id, one, claudeSessionId: sessionId, place: sessionPlace(input.remoteWorker, input.cwd) }).catch(() => undefined);
+  }
+
   await db.insert(heartbeatRuns).values({
     agentId: agent.id,
     startedAt: run.startedAt ?? run.queuedAt,
@@ -2509,6 +2544,13 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);
     await recordHeldTurn(db, { run, agent, project, cwd: input.cwd, git: deps.git ?? defaultGit, said }).catch(() => null);
   }
+  // PLA-I108-5: the early skeleton's run leaves where its branch ended, so step 1 delivers it instead of building it
+  // again (src/runner/skeleton-step.ts).
+  const skeletonIdea = status === "ok" && !consultaRun ? skeletonIdeaOf(run.reason) : null;
+  const skeletonEnd =
+    skeletonIdea && run.taskKey === skeletonIdea
+      ? await recordSkeletonBuilt(db, { project, ideaKey: skeletonIdea, cwd: input.cwd, runId: run.id }, { git: deps.git ?? defaultGit }).catch(() => null)
+      : null;
   // PLA-I40-6, PLA-104, PLA-I85-1: a run that ends frees its slot; one loop pass queues what is still wanted there (a PO's
   // next request, Taller's next Ready ticket), whatever the run's status.
   await loopPass(db, new Date(), { env: deps.env ?? process.env, source: "run.ended" }).catch(() => null);
@@ -2525,6 +2567,11 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     }).catch(() => null);
   }
   await notifyQueue(db);
+  // PLA-I108-5: the project's checks, once, on the skeleton's commit (minutes: after the queue moved on).
+  if (skeletonEnd)
+    await checkSkeleton(db, { project, cwd: input.cwd }, skeletonEnd, { git: deps.git ?? defaultGit, exec: deps.verifyExec, env: workspaceEnvExtra(input.cwd, appValuesOf(project)) }).catch((e: unknown) => {
+      console.warn(`[runner] run ${run.id}: the skeleton's checks did not run (${e instanceof Error ? e.message : String(e)})`);
+    });
 }
 
 // PLA-I99-7: a run that ended ok still holding its step leaves one turn.ended_holding event on it, with whether it moved
