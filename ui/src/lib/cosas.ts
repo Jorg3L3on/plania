@@ -337,9 +337,13 @@ const refsOf = (d: Decision) => [d.ref, ...(d.links ?? []).filter((l) => l.kind 
 // the turn sends etapa.live alone.
 export const isWorking = (t: Pick<ProjectTicket, "etapa" | "turn">): boolean => (t.turn ? t.turn.turn === "agent_working" : t.etapa.live);
 
-export function tonoOf(t: Pick<ProjectTicket, "etapa" | "turn">, paused: boolean): TramoTono {
+// PLA-344: a step the owner accepted on an initiative built on one branch is done for the Panel's count too (it stays
+// In review until the initiative's one pull request lands), unless it waits on the owner or went back to its builder.
+const acceptedStep = (t: Pick<ProjectTicket, "etapa" | "accepted">): boolean => !!t.accepted && t.etapa.etapa !== "te_toca" && t.etapa.etapa !== "devuelto" && t.etapa.etapa !== "construyendo";
+
+export function tonoOf(t: Pick<ProjectTicket, "etapa" | "turn" | "accepted">, paused: boolean): TramoTono {
   const e = t.etapa;
-  if (DONE.has(e.etapa)) return "hecho";
+  if (DONE.has(e.etapa) || acceptedStep(t)) return "hecho";
   if (e.etapa === "te_toca") return "toca";
   if (isWorking(t) && !paused) return "vivo";
   if (QUIET.has(e.etapa)) return "quieto";
@@ -423,7 +427,8 @@ function ticketThing(
     publicado: allDone && ts.every((t) => t.etapa.etapa === "publicado" || t.etapa.etapa === "hecho"),
     at: allDone ? "publicado" : "construccion",
   };
-  const count = base.tipo === "iniciativa" ? w.of(ctx.done, ctx.total) : null;
+  // PLA-344: the server counts landed steps; accepted ones (done here) count too, so the row agrees with its thread.
+  const count = base.tipo === "iniciativa" ? w.of(Math.max(ctx.done, tramos.filter((t) => t.tono === "hecho").length), ctx.total) : null;
   const cap = (word: string) => [count, word].filter(Boolean).join(" · ").toUpperCase();
   const since = (t: ProjectTicket | null) => t?.etapa.since ?? null;
   // A loose step is its own only step: its sentence does not repeat its title.

@@ -280,3 +280,17 @@ test("PLA-194: steps that wait on the owner with no delivery say their own reaso
   assert.equal(i5.espera, "«Paso TND-9»: Falta tu llave de pagos.");
   assert.equal(i5.cap, "0 DE 1 · TE ESPERA");
 });
+
+test("PLA-344: steps accepted on a one-branch initiative count as done on the Panel, also while QA runs; not when sent back", () => {
+  const steps = [
+    tk("ACC-1", "en_revision", { status: "In review", accepted: true }),
+    tk("ACC-2", "en_qa", { status: "In review", accepted: true, phase: 2 }),
+    tk("ACC-3", "devuelto", { status: "Ready", accepted: true, phase: 3 }),
+    tk("ACC-4", "en_revision", { status: "In review", phase: 4 }),
+  ];
+  const p = project("acc", { tablero: { initiatives: [ini("ACC", steps)], loose: [], loose_done: 0, done_initiatives: [] } });
+  const c = find(cosasOf({ p, decisions: [], ficha: null }), "ACC");
+  assert.deepEqual(c.hilo.tramos.map((t: any) => t.tono === "hecho"), [true, true, false, false]);
+  assert.equal(c.hilo.publicado, false);
+  assert.match(JSON.stringify(c), /2 de 4/i);
+});
