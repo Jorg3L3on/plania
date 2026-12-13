@@ -115,7 +115,9 @@ const prOf = (msg: ThreadMessage, t: Task): string | null => msg.links.find((l) 
 
 // PLA-I40-7: who accepts. "screen" is the owner's click; "auto" is the project's switch (src/api/auto-accept.ts).
 // No MCP tool or agent route reaches this function.
-export type AcceptBy = "screen" | "auto";
+// PLA-I108-6: "po" is the product owner's approval under «Al final» (src/asking/at-end.ts): like "auto", it merges or marks
+// the step without the owner, and it is recorded as the product owner's.
+export type AcceptBy = "screen" | "auto" | "po";
 
 // PLA-I99-12: the merge itself, apart from what it is recorded on: Aceptar on a delivery's card (merge, below) and the
 // landing of an initiative's one pull request (src/api/landing.ts) make the same gh calls under the same rules: only into

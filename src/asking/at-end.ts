@@ -1,0 +1,156 @@
+// PLA-I108-6: what «Al final» means (docs/asking.md, ADR 0014 as amended). Measured on one initiative: seven owner
+// actions (build order, four accepts, the module review, publish). The owner's decision: no new control; a kind of work
+// he put at «Al final» is approved step by step by the project's product owner, and he looks once, at the end.
+//
+//   stepAsking      (src/api/auto-accept.ts) the level that holds for one step, read from the step's own files (its
+//                   commits on the initiative's one branch), so one risky file holds the step that touched it only
+//   stepChecks      «are this step's checks green»: green, running (wait, never approve), failed or missing
+//   predictAsks     when the plan is delivered: will this one need the owner before the end, and at which step
+//   acceptHoldsOf   every time the automatic accept stopped on a step, why (event accept.held, written by
+//                   holdOnStep in src/api/auto-accept.ts), for the step's page
+// Beside it: src/asking/assumed.ts («Lo que asumí»), src/asking/po-duties.ts (the product owner's other two duties:
+// the team's questions that are not human-only, and a step that failed twice), and in src/api/module-review.ts the
+// owner's one card (finalBeforeAfter, finalCards).
+//
+// The approval itself is the automatic accept's own path (src/api/auto-accept.ts), made in the product owner's name
+// (step.accepted / pr.merged with by "po") on a rule a machine can read: the step's checks are green on its last commit,
+// every Done-when point is checked, and nothing in it is the owner's (a fixed kind, an open human-only question). No
+// agent run is spent on a step that is plainly green; the product owner's run is spent where judgement is needed.
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { events, projects, questions, tasks, type Project, type ProjectSettings, type Task } from "../db/schema.js";
+import type { Decision } from "../api/company-decisions.js";
+import type { Q } from "../mcp/tx.js";
+import { velocidadOf } from "../runner/velocidad.js";
+import { ST } from "../state/status.js";
+import { classify } from "./kinds.js";
+import { anyAtEnd, storedLevel, type AskLevel, type AskingSettings, type FixedKind, type WorkKind } from "./levels.js";
+
+type WithAsking = { asking?: AskingSettings } | null | undefined;
+
+/** Who accepted a step without the owner: the product owner under «Al final». */
+export const BY_PO = "po" as const;
+
+export const AT_END_EV = {
+  // On the step: the automatic accept stopped on it, and why (once per reason and delivery).
+  held: "accept.held",
+  // On the step: one of its open questions went to the product owner (payload question_id).
+  question: "at_end.question_to_po",
+  // On the step: it failed twice and went to the product owner (once per step; the second time it is the owner's).
+  rescue: "at_end.step_to_po",
+} as const;
+
+export { anyAtEnd };
+
+/** A step's kind from what is known without reading its files (work type, and what finish read from the diff). */
+export const baseKindOf = (t: Pick<Task, "workType" | "cambio">): WorkKind => classify({ workType: t.workType, cambio: t.cambio, title: "", files: null }).base;
+
+/** The level stored for a step's base kind: a cheap first answer, before any git read. */
+export const quickLevel = (settings: WithAsking, t: Pick<Task, "workType" | "cambio">): AskLevel => storedLevel(settings, baseKindOf(t));
+
+// ---- «are this step's checks green»
+
+export type ChecksState = "green" | "running" | "failed" | "missing";
+
+/**
+ * The one read of a step's checks the product owner's approval stands on. Built on what the delivery card already
+ * reads: the newest result, and a pass on the step's last commit (passOnLastCommit: passOnHead in
+ * src/api/company-decisions.ts, handed in so this module stays a leaf).
+ *   running   a check run is queued or under way (the owner's or the team's run on the latest commit, CI pending):
+ *             wait, never approve, and never call it a failure
+ *   failed    the newest result fails
+ *   missing   no result, or no pass on the last commit, and nothing on its way
+ *   green     a pass on the last commit, nothing failing, nothing running
+ */
+export async function stepChecks(d: Pick<Decision, "evidence" | "verify" | "checks">, passOnLastCommit: () => Promise<boolean>): Promise<ChecksState> {
+  if (d.verify || d.checks?.ci === "pending") return "running";
+  if (d.checks?.ci === "failure") return "failed";
+  if (!d.evidence) return "missing";
+  if (d.evidence.verdict === "fail" || (d.evidence.fail ?? 0) > 0) return "failed";
+  if (d.evidence.verdict !== "pass") return "missing";
+  return (await passOnLastCommit()) ? "green" : "missing";
+}
+
+/** The step's open human-only question, if any: it is the owner's, whatever the level. */
+export async function ownerQuestionOf(db: Q, taskId: string): Promise<{ id: string; question: string } | null> {
+  const [q] = await db.select({ id: questions.id, question: questions.question }).from(questions).where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt), eq(questions.humanOnly, true))).limit(1);
+  return q ?? null;
+}
+
+// ---- The prediction, pure
+
+export type PlanStepFacts = { title: string; workType: string | null; cambio?: string | null; scope?: string | null; files: string[] | null };
+export type PrevisionPaso = { title: string; n: number; motivo: "fijo" | "siempre"; kinds: FixedKind[] };
+/** al_final: nothing reaches the owner before the end (po: the product owner approves the steps; otherwise they go in
+ *  under the project's own switches). pasos: these steps will ask, and why. */
+export type Prevision = { kind: "al_final"; po: boolean } | { kind: "pasos"; pasos: PrevisionPaso[]; resto: number };
+
+/**
+ * When the plan is delivered: whether the initiative will need the owner before its end. A prediction: it reads the
+ * plan's words and the files each step says it touches; the step's real files decide when it is delivered.
+ *   - a step that names a fixed kind (by its files, or by its words when it names none) will ask;
+ *   - a step of a kind at «Siempre» asks only where the project reviews every step and no switch accepts for him.
+ */
+export function predictAsks(settings: (WithAsking & Pick<ProjectSettings, "auto_accept" | "velocidad">) | null | undefined, steps: PlanStepFacts[]): Prevision | null {
+  if (!steps.length) return null;
+  const perStep = velocidadOf(settings ?? {}).revision !== "por_modulo" && !settings?.auto_accept;
+  const pasos: PrevisionPaso[] = [];
+  let po = false;
+  steps.forEach((s, i) => {
+    const c = classify({ workType: s.workType, cambio: s.cambio ?? null, title: s.title, scope: s.scope ?? null, files: s.files?.length ? s.files : null });
+    if (c.fixed.length) return void pasos.push({ title: s.title, n: i + 1, motivo: "fijo", kinds: c.fixed });
+    const level = storedLevel(settings, c.base);
+    if (level === "at_end") po = true;
+    else if (perStep) pasos.push({ title: s.title, n: i + 1, motivo: "siempre", kinds: [] });
+  });
+  return pasos.length ? { kind: "pasos", pasos, resto: steps.length - pasos.length } : { kind: "al_final", po };
+}
+
+const UNBUILT: readonly string[] = [ST.backlog, ST.ready, ST.inProgress, ST.blocked, ST.needsOwner, ST.onHold];
+
+/** The prediction for an initiative's steps that are not delivered yet (null once none is left). */
+export async function previsionOf(db: Q, p: Pick<Project, "settings">, initiativeId: string): Promise<Prevision | null> {
+  const steps = await db
+    .select({ title: tasks.title, workType: tasks.workType, cambio: tasks.cambio, scope: tasks.scope, areas: tasks.areas, status: tasks.status })
+    .from(tasks)
+    .where(and(eq(tasks.parentId, initiativeId), eq(tasks.kind, "ticket")))
+    .orderBy(tasks.phase, tasks.key);
+  const left = steps.filter((s) => UNBUILT.includes(s.status));
+  return predictAsks(p.settings, left.map((s) => ({ title: s.title, workType: s.workType, cambio: s.cambio, scope: s.scope, files: s.areas ?? null })));
+}
+
+// ---- Holds of the automatic accept, kept
+
+export type AcceptHold = { at: string; reason: string; waits: boolean };
+
+/** A step's recorded holds, newest first (at most 10). The step's page shows the newest. */
+export async function acceptHoldsOf(db: Q, taskId: string): Promise<AcceptHold[]> {
+  const rows = await db.select({ at: events.createdAt, payload: events.payload }).from(events).where(and(eq(events.taskId, taskId), eq(events.type, AT_END_EV.held))).orderBy(desc(events.id)).limit(10);
+  return rows.map((r) => {
+    const x = r.payload as { reason?: unknown; waits?: unknown };
+    return { at: new Date(r.at).toISOString(), reason: typeof x.reason === "string" ? x.reason : "", waits: x.waits === true };
+  });
+}
+
+// ---- Questions that went to the product owner (src/asking/po-duties.ts routes them)
+
+/** The ids of the open questions that went to the product owner: the owner's lists leave them out. */
+export async function questionsWithPo(db: Q): Promise<Set<string>> {
+  const rows = await db
+    .select({ payload: events.payload })
+    .from(events)
+    .innerJoin(questions, sql`${questions.id}::text = ${events.payload}->>'question_id'`)
+    .where(and(eq(events.type, AT_END_EV.question), isNull(questions.answeredAt)));
+  return new Set(rows.map((r) => String((r.payload as { question_id?: unknown }).question_id)));
+}
+
+/** The keys of the steps (per project slug) whose open questions are all with the product owner. */
+export async function stepsWithPo(db: Q): Promise<Set<string>> {
+  const routed = await questionsWithPo(db);
+  if (!routed.size) return new Set();
+  const open = await db.select({ id: questions.id, key: tasks.key, slug: projects.slug }).from(questions).innerJoin(tasks, eq(tasks.id, questions.taskId)).innerJoin(projects, eq(projects.id, tasks.projectId)).where(isNull(questions.answeredAt));
+  const out = new Set<string>();
+  const mine = new Set<string>();
+  for (const q of open) (routed.has(q.id) ? out : mine).add(`${q.slug}/${q.key}`);
+  for (const k of mine) out.delete(k);
+  return out;
+}

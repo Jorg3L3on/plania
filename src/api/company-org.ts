@@ -24,7 +24,8 @@ import { promptNote, rolePrompt, rolePrompts } from "../runner/prompts.js";
 import { TEAM_TEMPLATES, TEMPLATE_ROWS, ensureMember, isTeamTemplate, teamOf, teamSlug, type TeamTemplate } from "../runner/team.js";
 import { actionsFor, companyThread, projectThread, threadSummary } from "../runner/threads.js";
 import { companyState, type CompanyState, type RunView } from "../runner/company.js";
-import { aloneOnBoard, autoAcceptOf, markAlone, type AutoAccept } from "./auto-accept.js";
+import { aloneOnBoard, autoAcceptOf, markAlone, withPoOnBoard, type AutoAccept } from "./auto-accept.js";
+import { stepsWithPo } from "../asking/at-end.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { decisionsRead, inboxByProject, type Decision } from "./company-decisions.js";
 import { ordersOf, type Order } from "./company-orders.js";
@@ -794,6 +795,9 @@ export async function companyRead(db: Db, now = new Date(), prof?: ReadProfile):
   // PLA-303: a delivery the next sweep accepts by itself is not his decision: no Aceptar, not counted as waiting.
   await t("sola", markAlone(db, decisions, { projects: all, companyPaused: settings.companyPaused }));
   for (const c of cards) aloneOnBoard(c.slug, c.tablero, decisions);
+  // PLA-I108-6: a step whose question went to the product owner is not «te toca» either.
+  const withPo = await stepsWithPo(db).catch(() => new Set<string>());
+  if (withPo.size) for (const c of cards) withPoOnBoard(c.slug, c.tablero, withPo);
 
   // PLA-I47-7: the light read a delivery before the decisions were read. A delivery held for QA's pass (or any rule
   // that keeps it off Te toca) is not the owner's turn yet, so the floor must not say it is (it drew a dead button).

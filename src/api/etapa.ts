@@ -131,6 +131,8 @@ export const ETAPA_WORDS = defineWords({
     delivered: "Entregada: espera que la aceptes.",
     // PLA-303: a delivery the next sweep accepts by itself (src/api/auto-accept.ts markAlone).
     entraSola: "Entra sola a la copia de prueba: no te necesita.",
+    // PLA-I108-6: «Al final», a question of the team that the product owner answers.
+    poAnswers: "PO responde la pregunta del equipo: no te necesita.",
     prClosed: "El PR se cerró sin fusionar.",
     // PLA-I99-11: an accepted step of an initiative built on one branch.
     landsWith: "Aceptado: llega con su iniciativa.",
@@ -161,6 +163,7 @@ export const ETAPA_WORDS = defineWords({
     photos: "Plania is taking the delivery's pictures.",
     delivered: "Delivered: waits for you to accept it.",
     entraSola: "It goes into the test copy by itself: it does not need you.",
+    poAnswers: "The product owner answers the team's question: it does not need you.",
     prClosed: "The PR was closed without merging.",
     landsWith: "Accepted: it lands with its initiative.",
     returnedLapsed: "It was sent back and nobody is fixing it: the hold expired.",
