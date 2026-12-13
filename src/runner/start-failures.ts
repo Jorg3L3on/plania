@@ -21,6 +21,8 @@ export const START_FAILURES = [
   "worktree unreadable",
   "fetch origin/sandbox",
   "worktree add",
+  // PLA-339: the step's branch is checked out in a folder that is not Plania's to move, or that something works in.
+  "branch in another folder",
   "read copy checkout",
   "start lost",
   // PLA-I67-6: a «Probar» run whose trial row is gone before it starts (runner.ts).
