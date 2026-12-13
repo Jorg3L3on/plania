@@ -394,6 +394,29 @@ own stays in the old shape. From then on:
   as such an initiative, and with per-step locks (`stepLocks`) the check finds two writers;
 - a step waiting on a sibling counts it once it is delivered (In review), whatever `apilar` says (`blockers.ts`).
 
+### Steps built side by side (PLA-I108-12, ADR 0024)
+
+With `settings.velocidad.pasos_a_la_vez` on (the default), a builder's step of an initiative on one branch that does
+not depend on a sibling being built gets a folder and a branch of its own, so both are built at once
+(`decideStepPlace`, `src/runner/parallel-steps.ts`, in admission's transaction):
+
+- the folder is `<root>/<project>/<INITIATIVE KEY>--<STEP KEY>` and the branch `<initiative branch>--<step key>`, cut
+  from the initiative's branch as it stands; the run's lock keys are that folder and branch, so siblings do not hold
+  each other. The place is kept until the step delivers (`step.place` event on the step);
+- it needs room for more than one builder (`builderRoom`: the lanes, the seat's cap, the company's ceiling), the
+  initiative's pull request (a delivered step) and nobody's unfinished work in the initiative's folder. With one lane
+  every step is built in the initiative's folder, as before;
+- a step that takes the initiative's folder waits (`held_code` `lock`) while a sibling has unfinished work in a folder
+  of its own, so the initiative's branch never moves under a live builder;
+- `finish` joins the step onto the initiative's branch (`joinAtFinish`, `src/runner/integrate-step.ts`): the branch
+  moves forward, or gets a merge commit (first parent the branch's tip), and is pushed; one delivery per initiative at
+  a time. A clash is refused in that same `finish` (`STEP_NOT_INTEGRATED`, with the files) and the builder merges the
+  initiative's branch into its own and delivers again. The delivery recorded is the joined commit, so the verification
+  lane's quick checks run on it, and the step's range (`step.commits`) runs from the tip its join found to the joined
+  commit (`step.integrated`);
+- the `one_writer` invariant counts such a step per step; the simulation plays the same decision and also checks that
+  no builder is in the initiative's folder while a sibling is built in its own (`serialSteps` plays the rule off).
+
 ## The verification lane (PLA-I108-8)
 
 Delivering takes seconds. The order of a code delivery is now:

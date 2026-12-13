@@ -598,10 +598,24 @@ async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProjec
   });
 }
 
+// PLA-I108-12 (ADR 0024): the deliveries of one initiative's steps built in their own folders go one at a time, so each
+// join onto the initiative's branch and the range it gives are recorded in the order they were made.
 export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
+  const { deliverInTurn } = await import("../runner/integrate-step.js");
+  const step = await findProject(db, input.project).then((p) => requireTask(db, p.id, input.key)).catch(() => null);
+  return deliverInTurn(db, step, () => deliver(db, input, ctx, deps));
+}
+
+async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const p = await findProject(db, input.project);
   await checksLeftOpen(db, p, input, ctx);
   await baseConflictCheck(db, p, input, ctx, deps);
+  // PLA-I108-12 (ADR 0024): a step built in a folder of its own is joined onto its initiative's branch here, by Plania
+  // (src/runner/integrate-step.ts); a clash is refused with its files (STEP_NOT_INTEGRATED) and the builder resolves it
+  // in this same run. From here on the delivery is the joined commit, on the initiative's branch.
+  const { joinAtFinish, joinedQueue } = await import("../runner/integrate-step.js");
+  const join = ctx.system ? null : await joinAtFinish(db, p, await requireTask(db, p.id, input.key), input.result?.commit, deps);
+  if (join) input = { ...input, branch: join.one.branch, result: { ...input.result, commit: join.joined.commit, branch: join.one.branch } };
   const secrets = await secretCheck(db, p, input, deps);
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
@@ -627,7 +641,7 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     // PLA-I108-3: a step of an initiative on one branch gets no photo pass of its own: its visual items close here,
     // with the builder's own photos of the delivered commit (src/captures/once.ts), or the finish is refused.
     const onceIni = (sample.muestra || t.muestra) && p.settings?.capture ? await photosOnce(tx, t) : null;
-    const byLooks = onceIni && willPhoto ? await closeWithLooks(tx, emit, p, t, sample.muestra ?? t.muestra, input.result?.commit, ctx) : [];
+    const byLooks = onceIni && willPhoto ? await closeWithLooks(tx, emit, p, t, sample.muestra ?? t.muestra, join?.joined.own ?? input.result?.commit, ctx) : []; // PLA-I108-12: the builder's photos are of its own commit
     const waitingPhotos = willPhoto ? await markWaitingPhotos(tx, emit, t) : [];
     // Waiting is for a builder that looked, or tried and could not: one that never called look is told to.
     if (waitingPhotos.length && !(await lookedOrTried(tx, t)))
@@ -720,9 +734,12 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
   // PLA-I108-8: the delivery is recorded; its checks are asked for now and run outside this turn. The answer says so:
   // verification.state queued (or pass, when this same commit already passed them), and the step comes back with the
   // failing output if one fails.
-  if (!checked.queue) return done;
+  // PLA-I108-12: where the list still ran inside finish it ran in the step's folder; a join that made a merge commit
+  // is verified by the lane all the same.
+  const queue = checked.queue ?? (join ? await joinedQueue(db, p, join, deps).catch(() => null) : null);
+  if (!queue) return done;
   const delivered = await requireTask(db, p.id, input.key);
   const { queueAfterFinish } = await import("../runner/verification-lane.js");
-  const verification = await queueAfterFinish(db, p, { id: delivered.id, key: delivered.key }, checked.queue).catch(() => null);
+  const verification = await queueAfterFinish(db, p, { id: delivered.id, key: delivered.key }, queue).catch(() => null);
   return verification ? { ...done, verification } : done;
 }

@@ -682,7 +682,9 @@ export type LoopViolation = { rule: "one_writer" | "one_run_per_slot" | "open_st
 export function checkInvariants(state: LoopState, landings: readonly Landing[] = [], opts: { turns?: boolean } = {}): LoopViolation[] {
   const out: LoopViolation[] = [];
   // At most one writer per workspace: one live work run per ticket's worktree (and per agent's scratch folder). PLA-I99-10:
-  // the steps of an initiative on one branch share one worktree, the initiative's.
+  // the steps of an initiative on one branch share one worktree, the initiative's. PLA-I108-12 (ADR 0024): a step built
+  // beside its siblings has a worktree of its own (its workspace is unset, like a standalone ticket's), so it is counted
+  // per step; the initiative's folder still holds one writer at most.
   const folderOf = new Map(state.tasks.filter((t) => t.workspace).map((t) => [`${t.projectId}|${t.key}`, t.workspace!]));
   const writers = new Map<string, number>();
   const slots = new Map<string, number>();

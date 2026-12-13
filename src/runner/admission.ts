@@ -54,6 +54,13 @@ export const seatCapIn = (agent: { maxParallel: number | null; projectId: string
   return agent.role === "taller" && agent.maxParallel == null && s?.runner?.max_per_agent == null ? Math.max(own, lanesOf(s, slots)) : own;
 };
 
+// PLA-I108-12 (ADR 0024): how many builders of a project fit at once: its lanes (never more than the machine's heavy
+// slots, unless the owner set the caps by hand), the builder seat's own cap and the company's ceiling. One: the steps
+// of an initiative are built one at a time in its folder (src/runner/parallel-steps.ts).
+export function builderRoom(settings: CapSettings, agent: { maxParallel: number | null; projectId: string | null }, companyMax: number, slots: number = heavySlots()): number {
+  return Math.max(1, Math.min(effectiveLimits(settings, slots).maxConcurrent, seatCapIn({ ...agent, role: "taller" }, settings, slots), companyMax));
+}
+
 // ---- plan weights (spec 6.7): est_pct_per_run is an Opus run at «Medio»; other motors scale from it.
 const MODEL_FACTOR: Record<string, number> = { haiku: 0.33, sonnet: 0.66, opus: 1, fable: 1.33 };
 const EFFORT_FACTOR: Record<string, number> = { low: 0.6, medium: 1, high: 1.4, xhigh: 1.8, max: 2.4 };

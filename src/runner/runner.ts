@@ -78,6 +78,7 @@ import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
   admissionOrder,
+  builderRoom,
   capHold,
   ceilingFull,
   availableMemoryMb,
@@ -163,6 +164,7 @@ import { continueSession, continuesLine, keepSession, oneSessionFor, sessionOnRe
 import { checkSkeleton, recordSkeletonBuilt, skeletonForStep, skeletonIdeaOf, skeletonLine, type BuiltSkeleton } from "./skeleton-step.js";
 import { velocidadOf } from "./velocidad.js";
 import { decideOneBranch, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
+import { decideStepPlace, markStepPlace, ownFolderLive, ownFoldersKey, ownPlaceOf, type Place, type StepPlacing } from "./parallel-steps.js";
 import { cloneModules } from "../lib/clone-modules.js";
 import { SHIM as HEAVY_SHIM, dropHeavyWaits, heavyEnv, heavyWaitMs, waitsDir } from "./heavy.js";
 import { macWall, planiaPlaces, sealedFolderProblem, sealedKindOf, sealedSignInProblem, type SealedKind } from "./sealed.js";
@@ -913,7 +915,18 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       // one initiative never run at once while lanes still split initiatives and standalone tickets.
       const pattern = task ? await workPatternOf(tx, project.id) : null;
       const one = task && ctx.taskRow?.id ? (ctx.role === "taller" ? await decideOneBranch(tx, ctx.taskRow.id, pattern) : await oneBranchOf(tx, ctx.taskRow.id)) : null;
-      const place = task ? placeOf({ key: task.key, branch: ctx.taskRow?.branch ?? null }, one, pattern) : null;
+      // PLA-I108-12 (ADR 0024): a builder's step that does not depend on a sibling being built gets a folder and a branch
+      // of its own, so both are built at once; else it takes the initiative's, and waits while siblings' work in their
+      // own folders is still to be joined (src/runner/parallel-steps.ts).
+      const placing: StepPlacing | null =
+        one && task && ctx.taskRow?.id && ctx.role === "taller" && run.lane === "work"
+          ? await decideStepPlace(tx, { id: ctx.taskRow.id, key: task.key }, one, { settings: project.settings, room: builderRoom(project.settings, agent, settings.maxConcurrent), repoHere: !remote && existsSync(repoPathOf(project.slug, project.settings, env)) })
+          : null;
+      if (placing && !placing.place && (placing.hold || (await ownFolderLive(tx, project.id, one!)))) {
+        await hold(run, "lock", { keys: [ownFoldersKey(project.id, one!)] });
+        continue;
+      }
+      const place: Place | null = task ? (placing?.place ?? placeOf({ key: task.key, branch: ctx.taskRow?.branch ?? null }, one, pattern)) : null;
       const branch = place?.branch ?? null;
       const trialId = trialIdOfRun(run);
       // PLA-I86-3: a sketch's own folder and branch are its lock keys, so the sketches of one idea never share them.
@@ -941,6 +954,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
         await releaseLocks(tx, run.id);
         continue;
       }
+      if (placing && one && ctx.taskRow?.id && task) await markStepPlace(tx, project.id, { id: ctx.taskRow.id, key: task.key }, one, placing);
       bump(c, { projectId: run.projectId, lane: run.lane, agentId: agent.id, team, weight }, worker, now);
       if (askedIdea) asking.add(agent.id);
       startedHere += 1;
@@ -1222,7 +1236,8 @@ export function userPrompt(input: {
   // PLA-I73-2: the delivered step this one is stacked on (its branch is this worktree's starting point).
   stackedOn?: { key: string; title: string; branch: string } | null;
   // PLA-I99-10 (ADR 0022): the initiative this step builds on one branch with its other steps.
-  oneBranch?: { key: string; branch: string } | null;
+  // PLA-I108-12 own: the branch of this step's own folder, when it is built beside its siblings (ADR 0024).
+  oneBranch?: { key: string; branch: string; own?: string } | null;
   // PLA-I108-5: this step is the skeleton and an earlier run already built it (src/runner/skeleton-step.ts).
   skeleton?: Pick<BuiltSkeleton, "idea" | "branch" | "commit" | "checked"> | null;
   // PLA-I108-11: this run goes on in the session that built the step before it (src/runner/one-session.ts).
@@ -1260,7 +1275,7 @@ export function userPrompt(input: {
   // the start branch in, and finish does not check the base again.
   if (input.conflict && input.oneBranch)
     lines.push(
-      `Plania sent this step back because the initiative's one pull request no longer merges into ${startBranch}: «${input.conflict}». This once, run git fetch origin ${startBranch} (your origin copy is stale), merge origin/${startBranch} into ${input.oneBranch.branch}, resolve every clash keeping both sides, run the checks, push, then call finish. Change nothing else: the other steps of the initiative stay as delivered.`,
+      `Plania sent this step back because the initiative's one pull request no longer merges into ${startBranch}: «${input.conflict}». This once, run git fetch origin ${startBranch} (your origin copy is stale), merge origin/${startBranch} into ${input.oneBranch.own ?? input.oneBranch.branch}, resolve every clash keeping both sides, run the checks, push, then call finish. Change nothing else: the other steps of the initiative stay as delivered.`,
     );
   else if (input.conflict)
     lines.push(
@@ -1286,7 +1301,13 @@ export function userPrompt(input: {
   if (input.workspace) {
     lines.push(`Workspace: ${input.workspace.path}${input.workspace.branch ? ` on branch ${input.workspace.branch}` : ""}, base ${startBranch}.`);
   }
-  if (input.oneBranch) {
+  if (input.oneBranch?.own) {
+    // PLA-I108-12 (ADR 0024): built beside its siblings, in a folder and on a branch of its own.
+    const o = input.oneBranch;
+    lines.push(
+      `This step is one of initiative ${o.key}'s, which is built on one branch, ${o.branch}, with one pull request. Other steps of it that do not depend on yours are being built at the same time, so this step has a folder and a branch of its own: ${o.own}, cut from ${o.branch} with every step yours waits on already in it. Commit on ${o.own} only, and stay in the files your step owns: a sibling is editing its own. Never check out, push, merge into or rebase ${o.branch}, and ${input.conflict ? `apart from the one merge of ${startBranch} asked above, never` : "never"} merge or rebase ${startBranch}. When you deliver, open_pr gives back the initiative's pull request and finish joins your commits onto ${o.branch} itself and has the quick checks run on the result. If finish answers STEP_NOT_INTEGRATED with files, a sibling joined first and changed the same lines: run git merge ${o.branch} here, resolve those files keeping both changes, run the quick checks, commit, and call finish again with the new commit. If you come back to this step after it was delivered, run git merge ${o.branch} first so you build on what the initiative has now.`,
+    );
+  } else if (input.oneBranch) {
     const o = input.oneBranch;
     lines.push(
       `This step is one of initiative ${o.key}'s, which is built on one branch: ${o.branch}, in this one folder, with every step of it as commits. The steps delivered before this one are already here. Commit on top of what is there; ${input.conflict ? `apart from the one merge of ${startBranch} asked above, never` : "never"} merge or rebase ${startBranch} into it, and never start a new branch.`,
@@ -1653,6 +1674,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   let worktree: string | null = null;
   let stacked: StackBase | null = null;
   let oneBranch: OneBranch | null = null;
+  let ownFolder: Place | null = null;
   let branch: string | null = null;
   let readCopy: { branch: string | null; commit: string | null; fallback?: string } | null = null;
   if (place) {
@@ -1661,7 +1683,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     if (ctx.task) {
       // PLA-I99-10: a step of an initiative on one branch works in the initiative's folder, on its branch.
       oneBranch = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
-      const at = placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
+      const at: Place = placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
       const wanted = at.branch;
       stacked = !oneBranch && ctx.taskRow?.id ? await stackBaseOf(db, ctx.taskRow.id) : null;
       const early = !oneBranch && !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
@@ -1708,7 +1730,10 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // PLA-I99-10 (ADR 0022): a step of an initiative on one branch works in the initiative's folder on its branch, and
     // starts where the step before it ended; no stacking and no skeleton base (the skeleton's branch is the initiative's).
     oneBranch = ctx.taskRow?.id ? await oneBranchOf(db, ctx.taskRow.id) : null;
-    const at = placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
+    // PLA-I108-12 (ADR 0024): a builder's step admitted to a folder of its own (its newest step.place marker) works there,
+    // on its own branch, cut from the initiative's branch as it stands on this machine.
+    ownFolder = role === "taller" && ctx.taskRow?.id ? await ownPlaceOf(db, { id: ctx.taskRow.id, key: ctx.task.key }, oneBranch) : null;
+    const at: Place = ownFolder ?? placeOf({ key: ctx.task.key, branch: ctx.taskRow?.branch ?? null }, oneBranch, await workPatternOf(db, project.id));
     const wanted = at.branch;
     // PLA-I60-2: one git writer per repo across processes (a Postgres advisory lock), with lock errors retried.
     // PLA-I73-2: a step stacked on a delivered one starts from that step's branch.
@@ -1718,7 +1743,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     const from = at.from ?? stacked?.branch ?? early?.branch;
     // PLA-339: a live folder that holds the branch (the early skeleton's) is moved here only when nothing works in it.
     const made = await withRepoLock(db, repo, () =>
-      ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}), idle: (folder) => folderIdle(db, folder) }, carefulGit(deps.git ?? defaultGit)),
+      ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}), ...(at.own ? { fromLocal: true } : {}), idle: (folder) => folderIdle(db, folder) }, carefulGit(deps.git ?? defaultGit)),
     );
     if (!made.ok) {
       if (made.summary === "fail: no repo" && role !== "taller") {
@@ -1738,7 +1763,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
             project: project.slug,
             kind: "worktree",
             locator: made.path,
-            purpose: oneBranch ? `Runner worktree for initiative ${oneBranch.key} on ${oneBranch.branch} (${ctx.agent.slug})` : `Runner worktree for ${ctx.task.key} (${ctx.agent.slug})`,
+            purpose: ownFolder && oneBranch ? `Runner worktree for step ${ctx.task.key} of initiative ${oneBranch.key} on ${made.branch} (${ctx.agent.slug})` : oneBranch ? `Runner worktree for initiative ${oneBranch.key} on ${oneBranch.branch} (${ctx.agent.slug})` : `Runner worktree for ${ctx.task.key} (${ctx.agent.slug})`,
             teardown: `git -C ${repo} worktree remove ${made.path}`,
             task_key: oneBranch?.key ?? ctx.task.key,
           },
@@ -1806,7 +1831,9 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
   // the step before it, in the initiative's one folder (src/runner/one-session.ts). A step that was already worked on
   // keeps its own rules above.
   let continued: Continued | null = null;
-  if (role === "taller" && !session && oneBranch && ctx.taskRow?.id && !qa && !consulta && !trial && !sketch && !sealedKind) {
+  // PLA-I108-12: a step built in a folder of its own, beside its siblings, has a session of its own; the initiative's
+  // shared session stays with the steps built one after another in the initiative's folder.
+  if (role === "taller" && !session && oneBranch && !ownFolder && ctx.taskRow?.id && !qa && !consulta && !trial && !sketch && !sealedKind) {
     const one = await oneSessionFor(db, ctx.taskRow.id, project.settings).catch(() => null);
     const model = resolveMotor({ seat: { model: ctx.agent.motorModel, effort: ctx.agent.motorEffort, consultaModel: ctx.agent.consultaModel, consultaEffort: ctx.agent.consultaEffort }, company: { model: settings.defaultModel, effort: settings.defaultEffort } }).model;
     if (one) continued = await continueSession(db, run, one, { place: sessionPlace(place ? run.workerId : null, cwd), model, env, now: deps.now?.() ?? new Date() }).catch(() => null);
@@ -1991,7 +2018,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     task: ctx.task ? { key: ctx.task.key, title: ctx.task.title } : null,
     workspace: { path: cwd, branch },
     stackedOn: stacked,
-    oneBranch: oneBranch ? { key: oneBranch.key, branch: oneBranch.branch } : null,
+    oneBranch: oneBranch ? { key: oneBranch.key, branch: oneBranch.branch, ...(ownFolder ? { own: ownFolder.branch } : {}) } : null,
     skeleton: role === "taller" && ctx.taskRow?.id ? await skeletonForStep(db, ctx.taskRow.id).catch(() => null) : null,
     continues: continued?.resume && resume === continued.resume && oneBranch ? { after: continued.after, initiative: oneBranch.key } : null,
     sessionId: planiaSession,
@@ -2535,7 +2562,8 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   if (sessionId && !consultaRun && run.taskKey && roleOf(agent) === "taller") {
     const [step] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, project.id), eq(tasks.key, run.taskKey))).limit(1);
     const one = step ? await oneSessionFor(db, step.id, project.settings).catch(() => null) : null;
-    if (one) await keepSession(db, { agentId: agent.id, projectId: project.id, one, claudeSessionId: sessionId, place: sessionPlace(input.remoteWorker, input.cwd) }).catch(() => undefined);
+    // PLA-I108-12: not the session of a step built in a folder of its own (the shared one lives in the initiative's folder).
+    if (one && !(await ownPlaceOf(db, { id: step!.id, key: run.taskKey }, { key: one.initiative.key, branch: "" }).catch(() => null))) await keepSession(db, { agentId: agent.id, projectId: project.id, one, claudeSessionId: sessionId, place: sessionPlace(input.remoteWorker, input.cwd) }).catch(() => undefined);
   }
 
   await db.insert(heartbeatRuns).values({

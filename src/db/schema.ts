@@ -812,6 +812,9 @@ export type VelocidadSettings = {
   una_sesion?: boolean;
   /** PLA-I108-11: an initiative of up to this many steps, none of them large, is small (default 3) */
   una_sesion_pasos?: number;
+  /** PLA-I108-12 (ADR 0024): the steps of an initiative on one branch that do not depend on each other are built at the
+   *  same time, each in its own folder, and joined onto the initiative's branch when delivered (default on) */
+  pasos_a_la_vez?: boolean;
 };
 export type ProjectSettings = {
   // PLA-I60: «Agentes a la vez», «Preguntas a la vez», «Por agente» (Motores) and same-files serialization.

@@ -158,6 +158,8 @@ export const ERRORS = {
   WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],
   // PLA-315: a delivery sent back because its PR clashed with the base came back unchanged, still clashing.
   BRANCH_CONFLICTS_BASE: [409, "finish: the branch no longer merges into its PR's base; files clash with work accepted since (detail: base, files, hint): fetch the base, merge it into the branch, resolve, push, then call finish again"],
+  // PLA-I108-12 (ADR 0024): a step built in a folder of its own is joined onto its initiative's branch by finish.
+  STEP_NOT_INTEGRATED: [409, "finish: the step's commits could not be joined onto its initiative's branch (detail: branch, step_branch, reason, files, hint). reason conflict: a sibling step changed the same lines; merge the initiative's branch into your own in your folder, resolve the files named keeping both changes, run the quick checks, commit, then call finish again. Any other reason: call finish again, and say so in the thread if it repeats"],
   EVIDENCE_STALE: [409, "In review needs a pass recorded against the branch's current head; the passes found are for older commits (detail: head, results)"],
   QUOTA_EXCEEDED: [409, "consume would pass the daily quota (detail: limit, used, remaining)"],
   FOOTPRINT_HELD: [409, "another live session declared this footprint, or releasing one you did not declare (detail: holder, purpose)"],
