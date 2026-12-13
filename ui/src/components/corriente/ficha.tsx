@@ -762,7 +762,10 @@ const InitiativeBar = ({ p, d, b, m, decisions, acts, links }: { p: OrgProject; 
   // comes first: the work waits on it.
   const asks = (key: string) => waitingOn(key, decisions).filter((x) => !isDelivery(x));
   const you = b.steps.find((s) => asks(s.key).length > 0) ?? b.steps.find((s) => s.etapa === "te_toca");
-  const live = b.steps.find((s) => s.etapa && ["construyendo", "en_qa", "en_revision", "devuelto"].includes(s.etapa));
+  // PLA-341: the step someone builds comes before one that only waits on its review, and an accepted step of an
+  // initiative built on one branch (still en_revision until the initiative lands) is not in work.
+  const working = b.steps.filter((s) => !s.accepted && s.etapa && ["construyendo", "en_qa", "en_revision", "devuelto"].includes(s.etapa));
+  const live = working.find((s) => s.etapa === "construyendo" || s.etapa === "devuelto") ?? working[0];
   if (b.published_at)
     return (
       <Bar tone="calm" label={w.nothingPending} side={<Link className="cor-btn secondary" to={links.pedir} data-control="ficha-ajuste">{w.askTweak}</Link>}>

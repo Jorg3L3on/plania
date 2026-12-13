@@ -117,6 +117,11 @@ export type LRun = {
   stopReason?: string | null;
   // PLA-258: skipped because the project had no goal (the runner's «skipped: no goal»).
   noGoal?: boolean;
+  // PLA-342: failed before its process started, for a cause on the machine (MACHINE_START_FAILURES).
+  machineStart?: boolean;
+  // PLA-342: set by markStaleStarts on a machineStart run once a later run of the same agent in the project got past
+  // its start: the cause is gone, so this run did not have its turn and the loop queues its step again.
+  staleStart?: boolean;
 };
 
 export type LQuestion = {
@@ -236,8 +241,39 @@ function asistenteOf(state: LoopState): LAgent | null {
   return rows.find((a) => a.slug === "asistente") ?? rows[0] ?? null;
 }
 
+// PLA-342: start failures whose cause is on the machine, not in the step or the project's setup: the folder could not
+// be made or read, the branch was held elsewhere, the start branch could not be fetched. Reasons as failReason reads
+// them (src/runner/start-failures.ts).
+export const MACHINE_START_FAILURES: ReadonlySet<string> = new Set(["worktree add", "branch in another folder", "worktree unreadable", "fetch origin/sandbox", "read copy checkout"]);
+// A step is queued again by itself after such a failure at most this many times; then it is the owner's.
+export const STALE_START_RETRIES = 2;
+
+/** PLA-342: marks the machine start failures that a later started run proves stale. Two steps failed at start for the
+ *  same cause on the machine; the owner retried one, it ran, and the other stayed parked until he retried it too. A
+ *  later run of the same agent in the same project that got past its start (running, or ended ok) shows the cause is
+ *  gone. A slot with more than STALE_START_RETRIES such failures is left alone: its own problem, the owner's card. */
+export function markStaleStarts(runs: LRun[]): void {
+  const started = new Map<string, number>();
+  for (const r of runs) {
+    if (r.status !== "running" && r.status !== "ok") continue;
+    const k = `${r.agentId}|${r.projectId}`;
+    started.set(k, Math.max(started.get(k) ?? -1, r.queuedAt));
+  }
+  const bySlot = new Map<string, LRun[]>();
+  for (const r of runs) {
+    if (r.status !== "fail" || !r.machineStart) continue;
+    const k = `${r.agentId}|${r.projectId}|${r.workKey}`;
+    bySlot.set(k, [...(bySlot.get(k) ?? []), r]);
+  }
+  for (const failed of bySlot.values()) {
+    if (failed.length > STALE_START_RETRIES) continue;
+    for (const r of failed) if ((started.get(`${r.agentId}|${r.projectId}`) ?? -1) > r.queuedAt) r.staleStart = true;
+  }
+}
+
 // A run that ended having had its turn: ok, skipped, or a fail or stop that was not a crash.
 const hadItsTurn = (r: LRun): boolean =>
+  !r.staleStart &&
   r.stopReason !== NOT_WANTED_STOP && (r.status === "ok" || r.status === "skipped" || ((r.status === "fail" || r.status === "stopped") && !CRASH_STOPS.has(r.stopReason ?? "")));
 
 // The want is already answered: a run of that agent on that work, queued at or after `since`, ended having had its turn.

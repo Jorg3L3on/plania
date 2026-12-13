@@ -3,7 +3,7 @@
 // published), the steps with their chip, the owner's decisions and the latest rows of Historial with the machine
 // notices folded. Pure, tested without a browser (test/i94-resumen.test.ts).
 import type { Decision, IdeaBuilt, IdeaDetail } from "./api.js";
-import { stepIcon, type RielIcon, type RielStep } from "./ficha-riel.js";
+import { stepIcon, stepInWork, type RielIcon, type RielStep } from "./ficha-riel.js";
 import { historyOf, type HistoryRow } from "./ficha-historial.js";
 import { duracion } from "./cronometro.js";
 import { seatName } from "./corriente.js";
@@ -81,7 +81,7 @@ export function tocaOf(
 ): Toca {
   const t = w();
   const you = r.steps.find((s) => s.icon === "you") ?? null;
-  const live = r.steps.find((s) => s.icon === "live") ?? null;
+  const live = stepInWork(r.steps);
   const next = r.steps.find((s) => s.icon === "todo") ?? null;
   const said = o.justAccepted ? `${o.justAccepted.pr ? t.acceptedMerge(o.justAccepted.n) : t.accepted(o.justAccepted.n)} ` : "";
   const eta = o.eta ? t.etaBody(bare(o.eta), isClock(bare(o.eta))) : "";

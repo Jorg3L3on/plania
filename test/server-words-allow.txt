@@ -32,3 +32,4 @@ src/mcp/writes.ts | an English error hint for agents naming «Constrúyelo»
 src/runner/sketch-run.ts | PLA-I86-3: sketchPrompt is agent-only English naming the screen's «Borrador»
 src/sketches/round.ts | PLA-I86-3: keptReason is agent-only English for the planner naming the screen's «Borrador» and quoting the owner's pins
 src/captures/not-found.ts | detector data: NOT_FOUND matches an app's not-found title in both languages («Página no encontrada», «404: This page could not be found.»); no sentence the owner or an agent reads
+src/mcp/ask-guard.ts | detector data: TECHNICAL and the PLA-337 pattern match words of a question in both languages («ramas», «reemplazar los cambios»); no sentence the owner or an agent reads

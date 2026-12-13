@@ -166,6 +166,49 @@ test("I31-2 #3: the same failure twice yields exactly one ask; a different failu
   assert.equal((await raw.query(`select count(*)::int as n from questions`)).rows[0].n, 1);
 });
 
+test("PLA-340: two old failures on a step that has moved on since ask nothing", async () => {
+  const micasa = await id("projects", "micasa");
+  const taller = await id("agents", "taller");
+  const run = (key: string, status: string, minutesAgo: number, summary: string | null = "fail: worktree add") =>
+    raw.query(
+      `insert into agent_runs (agent_id, project_id, task_key, work_key, role, status, started_at, ended_at, queued_at, summary)
+       values ($1, $2, $3, $3, 'taller', $4, now() - make_interval(mins => $5), case when $4 = 'fail' then now() - make_interval(mins => $5) end, now() - make_interval(mins => $5), $6)`,
+      [taller, micasa, key, status, minutesAgo, status === "fail" ? summary : ""],
+    );
+  const before = (await raw.query(`select count(*)::int as n from questions`)).rows[0].n as number;
+  for (const [key, liveStatus] of [["AS-RUNNING", "running"], ["AS-STARTING", "starting"], ["AS-QUEUED", "queued"]] as const) {
+    await writes.createTask(db, { project: "micasa", key, title: key, scope: "s", checks: ["c"], status: "Ready" } as never, ctx);
+    await run(key, "fail", 60);
+    await run(key, "fail", 30);
+    await run(key, liveStatus, 1);
+  }
+  // Retaken by hand after the second failure: claimed, no runner run.
+  await writes.createTask(db, { project: "micasa", key: "AS-CLAIMED", title: "Retomado", scope: "s", checks: ["c"], status: "Ready" } as never, ctx);
+  await run("AS-CLAIMED", "fail", 60);
+  await run("AS-CLAIMED", "fail", 30);
+  await raw.query(`update tasks set claimed_at = now() - interval '5 minutes' where key = 'AS-CLAIMED'`);
+  // Nothing since the second failure, and a claim older than it: still asked about, once.
+  await writes.createTask(db, { project: "micasa", key: "AS-STILL", title: "Sigue igual", scope: "s", checks: ["c"], status: "Ready" } as never, ctx);
+  await run("AS-STILL", "fail", 60);
+  await run("AS-STILL", "fail", 30);
+  await raw.query(`update tasks set claimed_at = now() - interval '45 minutes' where key = 'AS-STILL'`);
+
+  const found = await asistente.findings(db, new Date());
+  const lines = found.repeated.map((r) => r.line).join("\n");
+  assert.doesNotMatch(lines, /AS-RUNNING|AS-STARTING|AS-QUEUED|AS-CLAIMED/, "a step that moved on is no finding");
+  assert.match(lines, /AS-STILL/);
+
+  const out = await tick(new Date(Date.now() + 6 * 3_600_000));
+  assert.equal(out.asks, 1);
+  for (const key of ["AS-RUNNING", "AS-STARTING", "AS-QUEUED", "AS-CLAIMED"]) {
+    assert.equal((await questionsOn(key)).length, 0, key);
+    assert.equal((await raw.query(`select status from tasks where key = $1`, [key])).rows[0].status, "Ready", `${key} keeps its status`);
+  }
+  assert.equal((await questionsOn("AS-STILL")).length, 1);
+  assert.equal((await raw.query(`select count(*)::int as n from questions`)).rows[0].n, before + 1);
+  await raw.query(`delete from agent_runs where task_key like 'AS-%' and status in ('queued', 'starting', 'running')`);
+});
+
 test("I31-2: stuck and quiet look only at running projects", async () => {
   const micasa = await id("projects", "micasa");
   await writes.createTask(db, { project: "micasa", key: "AS-STUCK", title: "Atascada", scope: "s", checks: ["c"], status: "Ready" } as never, ctx);
