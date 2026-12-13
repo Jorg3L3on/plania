@@ -21,6 +21,8 @@ import { Asistente } from "@/components/corriente/asistente";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
+import { DudaFicha } from "@/components/corriente/ficha-duda";
+import { vecinos } from "@/lib/ficha-suelto";
 import { AquiDecision, answerHref } from "@/components/corriente/aqui";
 import { PasoEnSuIniciativa } from "@/components/corriente/ficha-paso";
 import { PARTE } from "@/lib/ficha-paso";
@@ -346,6 +348,21 @@ export const CorrientePage = () => {
       ahora: ahoraLinks(p.slug, home),
     };
     if (at.ver?.kind === "idea" || at.ver?.kind === "iniciativa") return <Idea p={p} k={at.ver.key} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={() => go({ slug: p.slug, tab: home })} extra={carried(at.ver.key)} />;
+    // PLA-I106-5: a question asked from Pedir opens as a ficha over the list; its follow-up and «Pedirlo» send through
+    // the same ask as the Pedir bar.
+    if (at.ver?.kind === "duda")
+      return (
+        <DudaFicha
+          key={at.ver.id}
+          p={p}
+          id={at.ver.id}
+          now={now}
+          timeZone={timeZone}
+          onAsk={ask}
+          links={{ duda: (id) => linkTo({ slug: p.slug, tab: at.tab, ver: { kind: "duda", id } }), thing: (key) => linkTo({ slug: p.slug, tab: at.tab, ver: thingVer(key) }) }}
+          onClose={() => go({ slug: p.slug, tab: home })}
+        />
+      );
     // PLA-209: a step opens in the ficha's frame too; an initiative or an idea under this address opens in its own.
     if (at.ver?.kind === "paso") {
       const k = at.ver.key;
@@ -354,10 +371,13 @@ export const CorrientePage = () => {
       // ticket keeps this step ficha.
       // PLA-296: decision=<id> rides along, so the question opens on that page.
       const asked = new URLSearchParams(location.search).get("decision");
+      // PLA-I106-5: the loose step's arrows go to the rows before and after it in the list (the list's own order).
+      const near = vecinos(cosasOf({ p, decisions, ficha: null, companyPaused: paused }).grupos.flatMap((g) => g.cosas).filter((c) => MANDO_TIPOS.has(c.tipo)), k);
+      const rowTo = (c: { key: string; tipo: Tipo }) => linkTo({ slug: p.slug, tab: at.tab, ver: { kind: c.tipo === "suelto" ? "paso" : c.tipo === "iniciativa" ? "iniciativa" : "idea", key: c.key } });
       const inIni = (parent: string) => hrefOf({ slug: p.slug, tab: at.tab, ver: { kind: "iniciativa", key: parent }, extra: { [PARTE]: `paso:${k}`, ...(asked ? { decision: asked } : {}) } });
       return (
         <PasoEnSuIniciativa p={p} k={k} to={inIni}>
-          <PasoFicha p={p} k={k} now={now} acts={acts} decisions={decisions} links={boardLinks} onClose={close} other={() => <Idea p={p} k={k} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={close} extra={carried(k)} />} />
+          <PasoFicha p={p} k={k} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={boardLinks} onClose={close} vecinos={{ prev: near.prev ? rowTo(near.prev) : null, next: near.next ? rowTo(near.next) : null }} other={() => <Idea p={p} k={k} now={now} timeZone={timeZone} acts={acts} decisions={decisions} links={fichaLinks} onClose={close} extra={carried(k)} />} />
         </PasoEnSuIniciativa>
       );
     }
@@ -692,7 +712,7 @@ export const CorrientePage = () => {
         />
       );
     if (at.view === "pedir")
-      return <Pedir projects={listedProjects(company.projects, new URLSearchParams(location.search).get("p"))} initial={new URLSearchParams(location.search).get("p")} initialText={new URLSearchParams(location.search).get("texto")} initialQuestion={new URLSearchParams(location.search).get("pregunta")} disabled={paused} onAsk={ask} onPictures={refresh} asistenteTo={hrefOf({ view: "asistente" })} pedidosTo={(slug) => linkTo({ slug, tab: "todo" })} onResume={async (slug) => (await api.setProjectPaused(slug, false), refresh())} />;
+      return <Pedir projects={listedProjects(company.projects, new URLSearchParams(location.search).get("p"))} initial={new URLSearchParams(location.search).get("p")} initialText={new URLSearchParams(location.search).get("texto")} initialQuestion={new URLSearchParams(location.search).get("pregunta")} disabled={paused} onAsk={ask} onPictures={refresh} asistenteTo={hrefOf({ view: "asistente" })} pedidosTo={(slug) => linkTo({ slug, tab: "todo" })} dudaTo={(slug, id) => linkTo({ slug, tab: "todo", ver: { kind: "duda", id } })} onResume={async (slug) => (await api.setProjectPaused(slug, false), refresh())} />;
     if (at.view === "asistente")
       return (
         <Asistente

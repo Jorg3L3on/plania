@@ -162,8 +162,11 @@ test("PLA-I96-3 check 4: the words: one line closed, the split adds up, the pric
   assert.equal(gasto.duracion(29, "es"), "29 min");
   assert.equal(gasto.duracion(127, "es"), "2 h 7 min");
   assert.equal(gasto.duracion(0, "es"), "");
-  assert.equal(gasto.gastoLine({ total: 1_620_000, runs: 3, minutes: 29 }, "es"), "Gastó 1.6 M de tokens en 3 corridas · 29 min");
-  assert.equal(gasto.gastoLine({ total: 0, runs: 0, minutes: 0 }, "es"), "Todavía no gastó tokens: ninguna corrida trabajó en esto.");
+  assert.equal(gasto.gastoLine({ total: 1_620_000, runs: 3, minutes: 29 }, "es"), "Gastó 1.6 M de tokens en 3 intentos · 29 min");
+  assert.equal(gasto.gastoLine({ total: 0, runs: 0, minutes: 0 }, "es"), "Todavía no gastó tokens: ningún agente trabajó en esto.");
+  // PLA-I106-6: inside the ficha the spend never says «corrida» (the agent's week, on Equipo, keeps its word).
+  for (const line of [gasto.gastoLine({ total: 5, runs: 1, minutes: 1 }, "es"), gasto.gastoLine({ total: 0, runs: 0, minutes: 0 }, "es"), gasto.precioLine({ cost_usd: null }, "es"), gasto.precioLine({ cost_usd: 1, cost_partial: true }, "es"), gasto.GASTO_WORDS.es.tries(2)]) assert.doesNotMatch(line, /corrida/i, line);
+  assert.equal(gasto.gastoLine({ total: 5_000, runs: 1, minutes: 2 }, "es"), "Gastó 5 k de tokens en 1 intento · 2 min");
   assert.equal(gasto.gastoLine({ total: 2_000, runs: 1, minutes: 3 }, "en"), "Spent 2 k tokens in 1 run · 3 min");
   // read at the start = cache written; re-read = cache read + input; wrote = output; they add up to the run.
   const r = { input: 100, output: 2_000, cacheRead: 600_000, cacheCreate: 40_000 };
@@ -198,9 +201,10 @@ test("PLA-I96-3 check 4: closed, the card is one line; the runs and the price ar
   };
   const out = html(h(card.GastoCard, { slug: "mianovia", k: "MIA-I1-1" }), [["gasto", "mianovia", "MIA-I1-1"], g]);
   assert.match(out, /Lo que gastó/);
-  assert.match(out, /Gastó 734 k de tokens en 2 corridas · 22 min/);
+  assert.match(out, /Gastó 734 k de tokens en 2 intentos · 22 min/);
   assert.match(out, /aria-expanded="false"/);
-  assert.match(out, /Ver las corridas/);
+  // PLA-I106-2: the control names what it opens.
+  assert.match(out, /Ver el detalle/);
   assert.doesNotMatch(out, /precio de lista|Leyó al empezar/);
   // No coloured stripe on a card's edge.
   const css = readFileSync(new URL("../ui/src/gasto.css", import.meta.url), "utf8");

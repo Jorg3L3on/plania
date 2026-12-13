@@ -72,8 +72,9 @@ test("AUDIT-8: la ficha shows the PO's decisions on Entendido, each plan step's 
   assert.match(ent, /data-control="idea-decision-confirmar"/);
   assert.doesNotMatch(ficha(detail("entendido")), /data-decisiones/, "an idea without data looks as before");
   const plan = ficha(detail("plan", { plan: { steps: [{ title: "Ruta", done_when: "La lista abre", try_it: "Entra a /usuarios" }], risks: [], size: null } }));
-  assert.match(plan, /data-plan="pasos"[\s\S]*Listo cuando: La lista abre[\s\S]*Para probarlo: Entra a \/usuarios/);
-  assert.doesNotMatch(ficha(detail("plan")), /data-plan="pasos"/);
+  // PLA-I106-4: an idea's Plan is the page the initiative draws: each step a card with its done-when and what to try.
+  assert.match(plan, /data-plan-paso="1"[\s\S]*Listo cuando<\/span><p class="fp-txt">La lista abre[\s\S]*Para probarlo<\/span><p class="fp-txt">Entra a \/usuarios/);
+  assert.doesNotMatch(ficha(detail("plan")), /fp-step-done|fp-step-try/);
   const options = [{ n: 1 }, { n: 2 }];
   assert.equal(fichaMod.recommended({ research: { recommendation: "La opción 2", options, recommended: 1 } }), 1, "the data wins over the prose");
   assert.equal(fichaMod.recommended({ research: { recommendation: "La opción 2", options } }), 2);

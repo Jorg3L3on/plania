@@ -13,6 +13,7 @@ import { askedLine } from "@/lib/edificio";
 import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
+import { FICHA_DUDA_WORDS } from "@/lib/ficha-duda-words";
 import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
 import { Images } from "./images";
 import { Btn, Label, Logo } from "./parts";
@@ -30,7 +31,7 @@ export const consultaLine = (c: Pick<ConsultaView, "state" | "held" | "answer">)
   return c.state === "cola" ? (c.held ? w.queued(c.held) : w.arrived) : c.state === "leyendo" ? w.reading : c.state === "sin_respuesta" ? w.noAnswer : w.read(c.answer?.branch ?? null);
 };
 
-const Thread = ({ c, po, onPedirlo, onMore, busy }: { c: ConsultaView; po: string; onPedirlo: (fix: string, m: AskMode) => void; onMore: (q: string) => void; busy: boolean }) => {
+const Thread = ({ c, po, onPedirlo, onMore, busy, fichaTo }: { c: ConsultaView; po: string; onPedirlo: (fix: string, m: AskMode) => void; onMore: (q: string) => void; busy: boolean; fichaTo?: string | null }) => {
   const [trail, setTrail] = useState(false);
   const [more, setMore] = useState("");
   const w = words(PEDIR);
@@ -43,6 +44,12 @@ const Thread = ({ c, po, onPedirlo, onMore, busy }: { c: ConsultaView; po: strin
         {po} ·{" "}
         {consultaLine(c)}
       </p>
+      {/* PLA-I106-5: the question opens as a ficha too (the whole answer, what it rests on, and these same actions). */}
+      {fichaTo && (
+        <Link className="cor-thread-open" to={fichaTo} aria-label={words(FICHA_DUDA_WORDS).openAria} data-control="consulta-abrir">
+          {words(FICHA_DUDA_WORDS).open}
+        </Link>
+      )}
       {a && c.trail.length > 0 && (
         <Btn kind="link" onClick={() => setTrail((x) => !x)} data-control="consulta-rastro">
           {trail ? w.hideTrail : w.showTrail(c.trail.length)}
@@ -115,6 +122,7 @@ export const Pedir = ({
   onPictures,
   asistenteTo,
   pedidosTo,
+  dudaTo,
   onResume,
 }: {
   projects: OrgProject[];
@@ -128,6 +136,8 @@ export const Pedir = ({
   onPictures: () => void;
   asistenteTo: string;
   pedidosTo: (slug: string) => string;
+  /** PLA-I106-5: where a question opens as a ficha. */
+  dudaTo?: (slug: string, id: string) => string;
   /** PLA-I92-9: resume a paused project (the screen's own resume call) before its request goes. */
   onResume: (slug: string) => Promise<void>;
 }) => {
@@ -336,6 +346,7 @@ export const Pedir = ({
               c={current}
               po={w.poOf(p.title)}
               busy={sending}
+              fichaTo={dudaTo ? dudaTo(p.slug, current.id) : null}
               onMore={(q) => void submit({ text: q.slice(0, ASK_MAX), mode: "pregunta" })}
               onPedirlo={(fix, m) => {
                 setText(fix.slice(0, ASK_MAX));

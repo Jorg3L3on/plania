@@ -126,7 +126,7 @@ test("I102-1: the sheet fills from delivered stages and says when the rest comes
   assert.equal(mesa.waitLine({ ...idea("entendido"), status: "Cancelled" }, "plan"), "No llegó: la idea se detuvo antes.");
   // In and out from the plan and the PO's ficha.
   const planned = mesa.mesaOf(idea("lista", { plan: { steps: [{ title: "Reloj", done_when: "", try_it: "", work_type: "code" }], risks: [], size: "M" }, ficha: { problema: null, solucion: null, fuera: "Sonidos", tamano: null, riesgos: null } }));
-  assert.deepEqual(part(planned, "inout").inout, { goes: ["Reloj"], out: "Sonidos" });
+  assert.deepEqual(part(planned, "inout").inout, { goes: ["Reloj"], more: 0, out: "Sonidos" });
   assert.equal(part(planned, "inout").wait, null);
   // An agent's idea names who proposed it.
   assert.equal(mesa.mesaOf(idea("entendido", { pedido: false, who: "research" })).quote.from, "Lo propuso Research");

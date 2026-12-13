@@ -1,7 +1,8 @@
 // PLA-I94-4 (PLA-IDEA44, canvas pass 2): the initiative ficha's stop pages, as data. Each page (Buzón, Entendido,
 // Investigación, Diseño, Plan, Lista, Construcción, Publicado) reads the idea's docs and the initiative's data through
-// one function here: what it shows, which tags and notes apply, and how dense it is drawn so that no page scrolls at
-// 1440×800 or 1280×720. Pure, tested without a browser (test/i94-paradas.test.ts).
+// one function here: what it shows and which tags and notes apply. PLA-I106-3: every text comes whole (no caps, no
+// densities): the page grows and scrolls. Pure, tested without a browser (test/i94-paradas.test.ts,
+// test/i106-3-paradas.test.ts).
 import type { IdeaBuiltStep, IdeaDecision, IdeaDetail, IdeaStop, PedidoStop } from "./api.js";
 import { TRAMOS, cronoView, duracion, type CronoBar } from "./cronometro.js";
 import { seatName } from "./corriente.js";
@@ -16,7 +17,7 @@ const ORDER: PedidoStop[] = ["buzon", "entendido", "investigacion", "diseno", "p
 
 // Inline code (a backtick pair), written without a literal backtick so the words scanner reads this file right.
 const CODE = new RegExp("\\x60([^\\x60]*)\\x60", "g");
-/** Markdown written by an agent, as one plain line for a card that clamps it (bold, code, links and headings go). */
+/** Markdown written by an agent, as one plain line for a card (bold, code, links and headings go). */
 export function plain(md: string | null | undefined): string {
   return (md ?? "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -91,14 +92,23 @@ export function entendidoCells(d: Pick<IdeaDetail, "stops" | "ficha_po" | "ficha
   ];
   return cells.filter((c) => c.text);
 }
-/** The PO's decisions: none to show, read only (built, promoted or closed: as the old ficha), or changeable. */
-export type DecisionsMode = "none" | "read" | "edit";
-export function decisionsMode(d: Pick<IdeaDetail, "decisions" | "status" | "promoted_to" | "kind" | "built">): DecisionsMode {
-  if (!d.decisions?.length) return "none";
-  return d.status === "Open" && !d.promoted_to && d.kind !== "initiative" && !d.built ? "edit" : "read";
+/**
+ * PLA-I106-3: one of his decisions as the page reads it (these pages belong to a built initiative, so the decisions are
+ * read only; an open idea changes them on its own ficha, decisiones.tsx). The answer in force in full, who chose it
+ * (the PO's recommendation standing as it was assumed, or his own pick: he decided, or the option in force is not the
+ * recommended one), the PO's why and the options left out. more is the disclosure's label, null when there is neither
+ * a why nor another option.
+ */
+export type DecisionView = { n: number; question: string; answer: string; by: "po" | "you"; tag: string; why: string | null; others: { text: string; rec: boolean }[]; more: string | null };
+export function decisionView(q: IdeaDecision): DecisionView {
+  const t = w();
+  const options = q.options.map((o) => plain(o));
+  const at = options[q.chosen - 1] !== undefined ? q.chosen : q.recommended;
+  const by = q.state === "decided" || q.chosen !== q.recommended ? "you" : "po";
+  const why = str(q.why);
+  const others = options.map((text, i) => ({ text, rec: i + 1 === q.recommended })).filter((o, i) => i + 1 !== at && o.text);
+  return { n: q.n, question: plain(q.question), answer: options[at - 1] ?? "", by, tag: by === "you" ? t.chosenByYou : t.chosenByPO, why, others, more: why || others.length ? t.moreOf(!!why, others.length) : null };
 }
-/** Three or fewer decisions sit one per row, question and options side by side; more go two by two, stacked. */
-export const decisionsLayout = (n: number): "rows" | "grid" => (n > 3 ? "grid" : "rows");
 
 // ---- Investigación
 
@@ -122,8 +132,8 @@ export function followedOption(d: Pick<IdeaDetail, "research" | "stops">): numbe
 }
 export type OptionTag = { tone: "you" | "live"; label: string };
 export type OptionView = { n: number; title: string; text: string; tags: OptionTag[]; tone: "you" | "live" | null };
-export type ResearchView = { title: string; options: OptionView[]; learned: string[]; learnedMore: number; unknown: string[]; unknownMore: number; empty: boolean };
-export function researchView(d: Pick<IdeaDetail, "research" | "stops">, compact: boolean): ResearchView {
+export type ResearchView = { title: string; options: OptionView[]; learned: string[]; unknown: string[]; empty: boolean };
+export function researchView(d: Pick<IdeaDetail, "research" | "stops">): ResearchView {
   const t = w();
   const rec = recommendedOption(d);
   const done = followedOption(d);
@@ -135,30 +145,35 @@ export function researchView(d: Pick<IdeaDetail, "research" | "stops">, compact:
   });
   const learnedAll = strs(d.research.learned ?? []);
   const unknownAll = strs(d.research.unknown);
-  // What fits beside the options: five lessons and three unknowns (four and three at 1280×720); the rest in the doc.
-  const lc = compact ? 4 : 5;
-  const uc = 3;
   const recTitle = options.find((o) => o.n === rec)?.title ?? null;
   return {
     title: options.length ? t.researchTitle(options.length, recTitle ? lower(recTitle) : null) : t.researchNoOptions,
     options,
-    learned: learnedAll.slice(0, lc),
-    learnedMore: Math.max(0, learnedAll.length - lc),
-    unknown: unknownAll.slice(0, uc),
-    unknownMore: Math.max(0, unknownAll.length - uc),
+    // PLA-I106-3: every lesson and every unknown, whole.
+    learned: learnedAll,
+    unknown: unknownAll,
     empty: !options.length && !learnedAll.length && !unknownAll.length,
   };
 }
 
 // ---- Diseño
 
+// PLA-I106-3: the card's caption already says «El diseño elegido»; an approach that opens with those words (or
+// «Elegida:») does not say them twice.
+const CHOSEN_PREFIX = /^\s*(?:(?:el\s+)?dise[ñn]o\s+elegido|elegid[ao]|chosen(?:\s+design)?)\s*[:：·-]\s*/i;
 /** The approach Artist chose, one paragraph: its data, else the doc's first paragraph that is not a heading. */
 export function approachOf(d: Pick<IdeaDetail, "stops">): string | null {
   const s = stopOf(d, "diseno");
   const data = str(s?.data?.approach);
-  if (data) return data;
+  if (data) return data.replace(CHOSEN_PREFIX, "") || data;
   const para = (s?.doc?.markdown ?? "").split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !/^#/.test(p) && !/^[-*|]/.test(p));
-  return para ? plain(para) : null;
+  return para ? plain(para).replace(CHOSEN_PREFIX, "") || plain(para) : null;
+}
+/** PLA-I106-3: «Qué entra» and «Qué no entra», from the design stage's data (scope, out_of_scope). A design written by
+ *  hand has neither: both lists empty. */
+export function designScope(d: Pick<IdeaDetail, "stops">): { scope: string[]; out: string[] } {
+  const data = stopOf(d, "diseno")?.data ?? null;
+  return { scope: strs(data?.scope), out: strs(data?.out_of_scope) };
 }
 export type FramesLayout = { cols: number; shown: number; more: number; hint: boolean; rows: number };
 /** Two rows of frames at most (six across, five at 1280×720). A tile asks to tap when there is room; more frames
@@ -230,40 +245,30 @@ export function migrationOf(d: Pick<IdeaDetail, "plan">): Migration {
   const at = steps.flatMap((s, i) => ((s.files ?? []).some((f) => MIGRATION.test(f)) ? [i + 1] : []));
   return at.length ? { kind: "yes", steps: at } : { kind: "no" };
 }
-export type PlanLayout = { cols: number; clamp: 0 | 1 | 2 };
-/** One column with «Listo cuando» on two lines up to four steps, one line up to six; two columns up to twelve; then
- *  three (four past 24) with the title only (the whole step in its tooltip). */
-export function planLayout(n: number): PlanLayout {
-  if (n <= 4) return { cols: 1, clamp: 2 };
-  if (n <= 6) return { cols: 1, clamp: 1 };
-  if (n <= 12) return { cols: 2, clamp: 1 };
-  return { cols: n <= 24 ? 3 : 4, clamp: 0 };
-}
+/** PLA-I106-3: a plan step in full: its title, «Listo cuando», «Para probarlo», its state and the built step it became
+ *  (key: the page its link opens; null while the plan has no step on the board for it). */
+export type PlanStepView = { n: number; title: string; done: string | null; try: string | null; chip: { tone: RielIcon; text: string } | null; key: string | null };
 export type PlanView = {
   title: string;
-  steps: { n: number; title: string; done: string | null; chip: { tone: RielIcon; text: string } | null }[];
-  layout: PlanLayout;
+  steps: PlanStepView[];
   risks: string[];
-  risksMore: number;
   size: string;
   migration: string;
   migrates: boolean;
 };
-export function planView(d: Pick<IdeaDetail, "plan" | "plan_steps" | "ficha" | "built">, compact: boolean): PlanView {
+export function planView(d: Pick<IdeaDetail, "plan" | "plan_steps" | "ficha" | "built">): PlanView {
   const t = w();
   const built = d.built?.steps ?? [];
-  const raw = d.plan?.steps.length ? d.plan.steps.map((s) => ({ title: plain(s.title), done: str(s.done_when) })) : d.plan_steps.map((x) => ({ title: plain(x), done: null }));
-  const steps = raw.map((s, i) => ({ n: i + 1, ...s, chip: built[i] ? chipOf(built[i]!) : null }));
+  const raw = d.plan?.steps.length ? d.plan.steps.map((s) => ({ title: plain(s.title), done: str(s.done_when), try: str(s.try_it) })) : d.plan_steps.map((x) => ({ title: plain(x), done: null, try: null }));
+  const steps = raw.map((s, i) => ({ n: i + 1, ...s, chip: built[i] ? chipOf(built[i]!) : null, key: built[i]?.key ?? null }));
   const size = str(d.plan?.size ?? d.ficha?.tamano)?.replace(/[.\s]+$/, "") ?? null;
   const allRisks = d.plan?.risks?.length ? strs(d.plan.risks) : strs((d.ficha?.riesgos ?? "").split(/\n+/));
-  const rc = compact ? 4 : 6;
   const m = migrationOf(d);
   return {
-    title: steps.length ? t.planTitle(steps.length, size ? lower(size) : null) : t.planNoSteps,
+    // PLA-I106-3: the size is said once, in the side card.
+    title: steps.length ? t.planTitle(steps.length) : t.planNoSteps,
     steps,
-    layout: planLayout(steps.length),
-    risks: allRisks.slice(0, rc),
-    risksMore: Math.max(0, allRisks.length - rc),
+    risks: allRisks,
     size: t.sizeSteps(size, steps.length),
     migration: m.kind === "yes" ? t.migrates(m.steps) : m.kind === "no" ? t.noMigration : t.migrationUnknown,
     migrates: m.kind === "yes",
@@ -272,33 +277,30 @@ export function planView(d: Pick<IdeaDetail, "plan" | "plan_steps" | "ficha" | "
 
 // ---- Lista
 
-export type ListaView = { title: string; yes: string; line: string | null; stats: { label: string; value: string }[] };
-/** His yes: when he said «Constrúyelo», what it became, and three numbers (steps, the time to his yes, his decisions). */
-export function listaView(d: Pick<IdeaDetail, "built" | "decisions" | "plan_steps">, r: { construyelo: string | null; caminoTime: string | null }): ListaView {
+export type ListaView = { title: string; yes: string; line: string | null; took: string | null; steps: { cap: string; rows: string[] }; decisions: { cap: string; rows: { question: string; answer: string }[] } };
+/** His yes: when he said «Constrúyelo», what it became and how long the idea took to get there; then (PLA-I106-3) what
+ *  he said yes to: the steps by name and his decisions with their answers, not two bare counts. */
+export function listaView(d: Pick<IdeaDetail, "built" | "decisions" | "plan_steps" | "plan">, r: { construyelo: string | null; caminoTime: string | null }): ListaView {
   const t = w();
-  const n = d.built?.total ?? d.plan_steps.length;
-  const decided = d.decisions?.length ?? 0;
-  const stats = [
-    { label: t.statSteps, value: n ? String(n) : "" },
-    { label: t.statTime, value: r.caminoTime ?? "" },
-    { label: t.statDecisions, value: decided ? String(decided) : "" },
-  ].filter((s) => s.value);
-  return { title: t.listaTitle, yes: r.construyelo ? t.yesAt(r.construyelo) : t.yesNoTime, line: d.built ? t.onBoard(d.built.key, n) : null, stats };
+  const titles = d.built?.steps.length ? d.built.steps.map((s) => plain(s.title)) : d.plan?.steps.length ? d.plan.steps.map((s) => plain(s.title)) : d.plan_steps.map((x) => plain(x));
+  const n = d.built?.total ?? titles.length;
+  const decided = (d.decisions ?? []).map(decisionView).filter((x) => x.answer);
+  return {
+    title: t.listaTitle,
+    yes: r.construyelo ? t.yesAt(r.construyelo) : t.yesNoTime,
+    line: d.built ? t.onBoard(d.built.key, n) : null,
+    took: r.caminoTime ? t.tookToYes(r.caminoTime) : null,
+    steps: { cap: t.stepsN(titles.length), rows: titles },
+    decisions: { cap: t.decisionsN(decided.length), rows: decided.map((x) => ({ question: x.question, answer: x.answer })) },
+  };
 }
 
 // ---- Construcción
 
-export type ObraLayout = { cols: number; density: "full" | "mid" | "dense" };
-/** Two rows of whole cards (up to eight steps), three of cards without «Listo cuando» (up to twelve), then one line
- *  per step (five across at 1440). */
-export function obraLayout(n: number, compact: boolean): ObraLayout {
-  if (n <= 8) return { cols: 4, density: "full" };
-  if (n <= 12) return { cols: 4, density: "mid" };
-  return { cols: compact ? 4 : 5, density: "dense" };
-}
-export type ObraCard = { n: number; key: string; title: string; icon: RielIcon; chip: { tone: RielIcon; text: string }; done: string | null; bars: CronoBar[]; time: string; pr: string };
-export type ObraView = { eye: string; title: string; chip: { tone: RielIcon; text: string } | null; cards: ObraCard[]; total: CronoBar[]; legend: string; layout: ObraLayout };
-export function obraView(d: Pick<IdeaDetail, "built" | "plan">, compact: boolean): ObraView {
+/** PLA-I106-3: started is false for a step nobody has worked on: its card says «Sin empezar» and draws no time. */
+export type ObraCard = { n: number; key: string; title: string; icon: RielIcon; chip: { tone: RielIcon; text: string }; done: string | null; bars: CronoBar[]; started: boolean; time: string; pr: string };
+export type ObraView = { eye: string; title: string; chip: { tone: RielIcon; text: string } | null; cards: ObraCard[]; total: CronoBar[]; legend: string };
+export function obraView(d: Pick<IdeaDetail, "built" | "plan">): ObraView {
   const t = w();
   const b = d.built;
   const steps = b?.steps ?? [];
@@ -306,6 +308,8 @@ export function obraView(d: Pick<IdeaDetail, "built" | "plan">, compact: boolean
   const plan = d.plan?.steps ?? [];
   const cards: ObraCard[] = steps.map((s, i) => {
     const cs = c?.steps.find((x) => x.key === s.key);
+    // A step still to do whose only time is time nobody worked («nadie») has not started.
+    const started = !!cs && cs.bars.length > 0 && (stepIcon(s) !== "todo" || cs.bars.some((x) => x.tramo !== "detenido"));
     return {
       n: i + 1,
       key: s.key,
@@ -314,7 +318,8 @@ export function obraView(d: Pick<IdeaDetail, "built" | "plan">, compact: boolean
       chip: chipOf(s),
       done: str(plan[i]?.done_when),
       bars: cs?.bars ?? [],
-      time: cs && cs.bars.length ? cs.text : t.noTime,
+      started,
+      time: started && cs ? cs.text : t.noTime,
       pr: s.pr ? t.pr(s.pr.number, s.pr.state) : t.noPr,
     };
   });
@@ -332,20 +337,17 @@ export function obraView(d: Pick<IdeaDetail, "built" | "plan">, compact: boolean
     cards,
     total: c?.total ?? [],
     legend,
-    layout: obraLayout(cards.length, compact),
   };
 }
 
 // ---- Publicado
 
 export type PubRow = { n: number; key: string; title: string; icon: RielIcon; text: string };
-export type PubView = { state: "done" | "failed" | "building" | "checking" | "waiting"; title: string; line: string; icon: RielIcon; rows: PubRow[]; count: string; due: { text: string; late: boolean } | null; cols: number };
+export type PubView = { state: "done" | "failed" | "building" | "checking" | "waiting"; title: string; line: string; icon: RielIcon; rows: PubRow[]; count: string; due: { text: string; late: boolean } | null };
 const PUBLISHED = ["Released"];
-/** Columns for a list of rows: as many as it takes to keep each column under perCol rows (three at most). */
-export const listCols = (n: number, perCol: number) => Math.min(3, Math.max(1, Math.ceil(n / perCol)));
 /** What is left to publish: every step with its state toward production, the deploy and when it went out; the due
  *  date when the initiative has one (late once past and not published). today is the server's day, YYYY-MM-DD. */
-export function pubView(d: Pick<IdeaDetail, "built">, fmt: Fmt, fmtDay: (ymd: string) => string, today: string, compact: boolean): PubView {
+export function pubView(d: Pick<IdeaDetail, "built">, fmt: Fmt, fmtDay: (ymd: string) => string, today: string): PubView {
   const t = w();
   const b = d.built;
   const steps = b?.steps ?? [];
@@ -376,9 +378,5 @@ export function pubView(d: Pick<IdeaDetail, "built">, fmt: Fmt, fmtDay: (ymd: st
     rows,
     count: t.publishedN(rows.length - left, rows.length),
     due: dueOn ? { text: late ? t.overdue(fmtDay(dueOn)) : t.due(fmtDay(dueOn)), late } : null,
-    cols: listCols(rows.length, compact ? 8 : 10),
   };
 }
-
-/** A decision's options, each with whether it is the one in force and the recommended one (for the segmented control). */
-export const optionsOf = (q: IdeaDecision, marked: number) => q.options.map((o, i) => ({ n: i + 1, label: plain(o), on: marked === i + 1, rec: q.recommended === i + 1 }));

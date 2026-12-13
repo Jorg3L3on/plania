@@ -1694,7 +1694,10 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // PLA-I73-6: step 1 starts from the skeleton built early on the idea's branch.
     const early = !oneBranch && !stacked && ctx.taskRow?.id ? await earlyBaseOf(db, ctx.taskRow.id) : null;
     const from = at.from ?? stacked?.branch ?? early?.branch;
-    const made = await withRepoLock(db, repo, () => ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}) }, carefulGit(deps.git ?? defaultGit)));
+    // PLA-339: a live folder that holds the branch (the early skeleton's) is moved here only when nothing works in it.
+    const made = await withRepoLock(db, repo, () =>
+      ensureWorktree({ repo, root, project: project.slug, key: at.folderKey, branch: wanted, base: startBranchOf(project.settings), ...(from ? { from } : {}), idle: (folder) => folderIdle(db, folder) }, carefulGit(deps.git ?? defaultGit)),
+    );
     if (!made.ok) {
       if (made.summary === "fail: no repo" && role !== "taller") {
         cwd = scratchPathFor(root, project.slug, ctx.agent.slug);
@@ -1706,7 +1709,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
       branch = made.branch;
       // PLA-I73-4: a new worktree gets the checkout's modules as an instant clone when the lockfile matches.
       if (made.created) await cloneModules(repo, made.path).catch(() => false);
-      if (made.created && deps.footprints !== false) {
+      if ((made.created || made.moved) && deps.footprints !== false) {
         await registerFootprint(
           db,
           {
@@ -2891,6 +2894,19 @@ export async function folderInUse(db: Db, folder: string): Promise<boolean> {
       where r.worktree_path = ${folder} and t.status not in (${done})
     limit 1`);
   return rows.rows.length > 0;
+}
+
+// PLA-339: whether nothing runs in a folder right now, so it may be moved to another step's place: no run holds its
+// lock (`cwd:<path>`) and no run that is starting or running names it. Unlike folderInUse, an open ticket or idea the
+// folder is named after does not keep it: the early skeleton's folder belongs to an idea that stays open.
+export async function folderIdle(db: Db, folder: string): Promise<boolean> {
+  const [lock] = await db.select({ k: runLocks.lockKey }).from(runLocks).where(eq(runLocks.lockKey, `cwd:${folder}`)).limit(1);
+  if (lock) return false;
+  const rows = await db.execute<{ n: number }>(sql`
+    select 1 as n from agent_runs x
+      where (x.worktree_path = ${folder} or x.cwd = ${folder}) and x.status in ('starting', 'running')
+    limit 1`);
+  return rows.rows.length === 0;
 }
 
 // PLA-I82-31 (guided test 4): free disk fell from 35 GB to 12 GB in two hours of builds: merged tickets' worktrees stayed,

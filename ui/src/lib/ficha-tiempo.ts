@@ -262,6 +262,15 @@ export function screenRows(placed: { it: Pick<TItem, "id" | "lane" | "kind">; at
   return rowsOf(placed.map(({ it, at }) => ({ id: it.id, lane: it.lane, kind: it.kind, from: px(at.l), to: px(at.l) + Math.max(px(at.w), BAR_MIN_PX) + BAR_GAP_PX })));
 }
 
+/** PLA-I106-3: a lane is as many rows tall as its bars stack (four at most), so a stacked bar keeps a 24px hit area.
+ *  rows: each lane's row count, in order; tops: where each lane starts, in percent of the lanes' height, plus 100. */
+export function laneRows(lanes: readonly LaneId[], placed: { it: Pick<TItem, "id" | "lane" | "kind"> }[], rows: Map<string, { row: number; rows: number }>): { rows: number[]; tops: number[] } {
+  const per = lanes.map((lane) => Math.min(4, Math.max(1, ...placed.filter((x) => x.it.lane === lane && x.it.kind !== "mark").map((x) => rows.get(x.it.id)?.rows ?? 1))));
+  const total = per.reduce((a, b) => a + b, 0) || 1;
+  const tops: number[] = [0];
+  for (const r of per) tops.push(tops.at(-1)! + (r / total) * 100);
+  return { rows: per, tops };
+}
 const RANK: Record<Turn, number> = { ag: 0, pl: 1, you: 2, no: 3 };
 /** Whose turn it was between from and to: agents at work beat Plania checking, which beats the owner's turn; a time
  *  nobody covers is nobody's. Diamonds take no time. */
@@ -391,6 +400,15 @@ export function ticksOf(sc: Scale, widthPx: number, timeZone?: string): Tick[] {
 }
 /** The width of a label in Geist Mono at 10.5 px (0.6 em a character) plus its padding. */
 export const labelW = (text: string, pad = 0) => Math.ceil(text.length * 6.3) + pad;
+/** PLA-I106-3: a bar's label, only when the whole of it fits the bar as drawn (6px of padding each side); a bar too
+ *  narrow for it carries none, never half a word: its name is in its tooltip and its accessible name. */
+export const barLabel = (label: string, widthPx: number): string => (label && labelW(label, 12) <= widthPx ? label : "");
+/** PLA-I106-3: whether a line fits a hatch of this width wrapped on up to lines lines (8px of padding each side). */
+export const fitsWrapped = (text: string, widthPx: number, lines = 3): boolean => {
+  const room = widthPx - 16;
+  const longest = Math.max(0, ...text.split(/\s+/).map((x) => labelW(x)));
+  return room >= longest && labelW(text) <= room * lines * 0.85;
+};
 export type Lbl = { id: string; x: number; w: number; anchor: "center" | "end"; prio: number };
 export type Placed = { id: string; left: number; w: number };
 /** Places labels on a line of `width` px. Higher priority first. «ahora» and «publicado» (prio ≥ 3) are never dropped:
