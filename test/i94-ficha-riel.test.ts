@@ -52,6 +52,12 @@ test("PLA-341: an accepted step of an initiative on one branch reads accepted an
   assert.equal(riel.stepIcon({ etapa: "en_revision", status: "In review", accepted: false }), "live");
   // Sent back after the accept, it waits on the owner again: his turn wins.
   assert.equal(riel.stepIcon({ etapa: "te_toca", status: "In review", accepted: true }), "you");
+  // PLA-343: still accepted while QA runs its tests; not once it went back to its builder.
+  assert.equal(riel.stepIcon({ etapa: "en_qa", status: "In review", accepted: true }), "ok");
+  assert.equal(riel.stepMeta({ etapa: "en_qa", status: "In review", accepted: true, pr: null }), "Aceptado");
+  assert.equal(paradas.chipOf({ etapa: "en_qa", status: "In review", accepted: true }).text, "Aceptado");
+  assert.equal(riel.stepIcon({ etapa: "devuelto", status: "Ready", accepted: true }), "live");
+  assert.equal(riel.stepMeta({ etapa: "devuelto", status: "Ready", accepted: true, pr: null }), "Taller lo rehace");
   assert.equal(paradas.chipOf({ etapa: "en_revision", status: "In review", accepted: true }).text, "Aceptado");
   assert.equal(paradas.chipOf({ etapa: "en_revision", status: "In review" }).text, "En revisión");
 
