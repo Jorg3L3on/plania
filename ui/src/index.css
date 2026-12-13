@@ -863,6 +863,12 @@
 .cor-ajustes-cuando-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
 .cor-ajustes-cuando-fila code { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .cor-ajustes-cuando-fila .cor-select { flex: 0 1 230px; min-width: 0; }
+/* PLA-I108-9: how a check runs on one step when it checks only what the step changed (preset first, Modo experto below). */
+.cor-ajustes-rapido { flex: 1 1 100%; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--cor-line); }
+.cor-ajustes-rapido .cor-select, .cor-ajustes-rapido .cor-input { flex: none; width: 100%; min-width: 0; }
+.cor-ajustes-rapido details { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cor-ajustes-rapido summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.cor-ajustes-rapido details[open] summary { margin-bottom: 6px; }
 
 /* PLA-I99-4: the initiative's close on the module review card: its photos (the reel's grid) and QA's findings. */
 .cor-cierre { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

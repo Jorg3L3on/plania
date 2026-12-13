@@ -45,6 +45,9 @@ import { freePort, LANE_RETRY_MS, parseCounts, resultTextOf, startApp, tailOf, t
 import { existsSync, readFileSync } from "node:fs";
 import { startBranchOf } from "./start-branch.js";
 import { cwdGone, inHeavyLane, retryStep, workspaceEnvExtra } from "./verify.js";
+import { installFresh, markInstalled } from "./install-skip.js";
+import { isOneBranch } from "./one-branch.js";
+import { askedCommands, recordVerification, verificationOf } from "./verification.js";
 import { defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 
 export const CLOSE_WORDS = defineWords({
@@ -125,7 +128,7 @@ export async function sweepCloses(db: Db, now = new Date(), deps: CloseDeps = {}
       if (!p || p.runsPaused) continue;
       const repo = repoPathOf(p.slug, p.settings, env);
       const qa = await closeQaAgent(db, p);
-      if (!closeNeeded(p, repo, !!qa)) continue;
+      if (!closeNeeded(p, repo, !!qa, await isOneBranch(db, i.id))) continue;
       const steps = await stepsOf(db, i.id);
       if (!allDelivered(steps)) continue;
       const delivered = await deliveries(db, steps.map((s) => s.id));
@@ -267,16 +270,25 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   }
   const extra = workspaceEnvExtra(cwd, app);
   const known = Object.values(extra);
-  const { list, photos } = closeWork(p, cwd);
-  const checks: CloseCheck[] = [];
+  // PLA-I108-9: an initiative on one branch ran only the quick part of the list at each step: its close runs the whole
+  // list and the build once, on this final commit. That result is kept for the commit (scope full), and a whole pass
+  // the commit already has (an earlier close of the same commit) is reused instead of run again.
+  const whole = await isOneBranch(db, i.id);
+  const { list, photos } = closeWork(p, cwd, whole);
+  const kept = whole && askedCommands(list).length ? await verificationOf(db, p.id, head, { scope: "full", commands: askedCommands(list) }) : null;
+  const reused = kept?.state === "pass";
+  const checks: CloseCheck[] = reused ? kept.checks.map((c) => ({ name: c.name, command: c.command, ok: true, exit_code: c.exit_code, pass: null, fail: null, duration_s: 0, tail: "" })) : [];
   let outputs = "";
   const body = async (): Promise<string | null> => {
     for (const v of list) {
       const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
       if (isInstallStep(v)) {
+        // PLA-I108-9: the lockfile did not change since this folder's last install: nothing to install.
+        if (installFresh(cwd, v.command)) continue;
         const r = await withInstallLock(p.slug, run);
         if (r.code !== 0 && cwdGone(cwd)) return w.noFolder;
         if (r.code !== 0) return w.noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`, 15, known).split("\n").slice(-1)[0] ?? "");
+        markInstalled(cwd, v.command);
         continue;
       }
       const step = await retryStep(run, { load: deps.load, tail: (o) => tailOf(o, 15, known), okOf: (code, o) => code === 0 && (parseCounts(o).fail ?? 0) === 0 });
@@ -287,9 +299,11 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     }
     return null;
   };
-  const stopped = list.length ? await inHeavyLane(body) : null;
+  const stopped = list.length && !reused ? await inHeavyLane(body) : null;
   if (stopped) return machineFail(db, p, i, tries, stopped, "verify", head);
   const failed = checks.filter((c) => !c.ok);
+  if (whole && !reused && checks.length)
+    await recordVerification(db, { projectId: p.id, commit: head, scope: "full", source: "close", ok: failed.length === 0, items: list.map((v) => ({ name: v.name, command: v.command })), checks: checks.map((c) => ({ name: c.name, command: c.command, ok: c.ok, exit_code: c.exit_code, duration_s: c.duration_s, tail: c.ok ? "" : c.tail, ...(c.flaky ? { flaky: true } : {}) })), output: failed[0]?.tail ?? null, task: { id: i.id, key: i.key }, branch: made.branch }).catch(() => undefined);
 
   if (failed.length) {
     const names = failed.map((c) => c.name).join(", ");

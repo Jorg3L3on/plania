@@ -7,6 +7,7 @@ import { SETTLED, ST } from "../state/status.js";
 import { verifyListOf, type VerifyEntry } from "./build-step.js";
 import { repoPathOf } from "./worktree.js";
 import { serviceAgent } from "./events.js";
+import { isOneBranch } from "./one-branch.js";
 import type { Agent } from "../db/schema.js";
 
 export const CLOSE_EV = {
@@ -28,13 +29,15 @@ export const ENDED = [CLOSE_EV.passed, CLOSE_EV.failed, CLOSE_EV.error] as const
 
 export type Step = { id: string; key: string; title: string; status: string; branch: string | null; ownerAgent: string | null; version: number };
 
-/** What a close of this project does besides its events: its close entries and whether it takes the whole photo set. */
-export function closeWork(p: Pick<Project, "settings">, dir: string | null): { list: VerifyEntry[]; photos: boolean } {
-  return { list: verifyListOf(p, dir, undefined, "close"), photos: !!p.settings.capture?.pages?.length };
+/** What a close of this project does besides its events: its close entries and whether it takes the whole photo set.
+ *  PLA-I108-9 whole: the initiative builds on one branch, so its steps ran only the quick part of the list: the close
+ *  runs the whole list (every entry, whole) and the build, once, on the final commit. */
+export function closeWork(p: Pick<Project, "settings">, dir: string | null, whole = false): { list: VerifyEntry[]; photos: boolean } {
+  return { list: verifyListOf(p, dir, undefined, whole ? "all" : "close"), photos: !!p.settings.capture?.pages?.length };
 }
 /** Whether this project's initiatives are closed at all: close entries, a photo set, or a QA agent to walk it. */
-export const closeNeeded = (p: Pick<Project, "settings">, dir: string | null, qa = false): boolean => {
-  const w = closeWork(p, dir);
+export const closeNeeded = (p: Pick<Project, "settings">, dir: string | null, qa = false, whole = false): boolean => {
+  const w = closeWork(p, dir, whole);
   return w.list.length > 0 || w.photos || qa;
 };
 /** PLA-I99-4: who walks the close: the project's QA seat, or the shared one when it has none. None for a project with
@@ -79,7 +82,7 @@ export async function closeEventsSince(db: Db, initiativeId: string, since: Date
 /** PLA-I99-3: whether the owner may be asked about this initiative: no close is needed, or one passed after the last
  *  delivery of its steps. The module review reads it. */
 export async function closeCleared(db: Db, p: Pick<Project, "id" | "slug" | "settings">, initiativeId: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-  if (!closeNeeded(p, repoPathOf(p.slug, p.settings, env), !!(await closeQaAgent(db, p)))) return true;
+  if (!closeNeeded(p, repoPathOf(p.slug, p.settings, env), !!(await closeQaAgent(db, p)), await isOneBranch(db, initiativeId))) return true;
   const steps = await stepsOf(db, initiativeId);
   const last = (await deliveries(db, steps.map((s) => s.id)))[0]?.at ?? null;
   const [ended] = await closeEventsSince(db, initiativeId, last, ENDED);
