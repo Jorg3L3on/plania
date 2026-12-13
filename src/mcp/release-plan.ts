@@ -6,6 +6,7 @@ import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events,
 import type { Discovery } from "../camino/types.js";
 import { ToolError } from "./errors.js";
 import { type Q } from "./tx.js";
+import { ST } from "../state/status.js";
 
 // 2.10 (item 2, phase one): the release is computed, never typed. A project with settings.release
 // {from, into, env} (sandbox → main, deployed to prod) has one step only the owner takes: fast-forward
@@ -299,7 +300,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
   const mergedEv = fromHead ? await mergedFromScreen(db, p.id, fromHead) : null;
   // PLA-345: between a merge into `from` made from the screen and the poller's next read, `from` still shows the head
   // the last release shipped. A step merged after that release proves the head is old: unknown, never "already merged".
-  const from_stale = !!mergedEv && shipping.some((t) => t.status === "Merged" && !!t.statusChangedAt && t.statusChangedAt.getTime() > Date.parse(mergedEv.at));
+  const from_stale = !!mergedEv && shipping.some((t) => t.status === ST.merged && !!t.statusChangedAt && t.statusChangedAt.getTime() > Date.parse(mergedEv.at));
   const merged = from_stale ? null : mergedEv;
   const open_checks = checksOpen?.n ?? 0;
   const pending = !shipped && (ahead ?? 0) > 0 && shipping.length > 0;
