@@ -28,6 +28,8 @@ import { measuredWaits } from "../captures/waits.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { laneBusy } from "../captures/probador.js";
+import { initiativePass, type InitiativePass, type InitiativePassDeps } from "../captures/initiative-pass.js";
+import { isOneBranch } from "./one-branch.js";
 import { addResult } from "../mcp/evidence.js";
 import { ToolError } from "../mcp/errors.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
@@ -91,6 +93,9 @@ export const CLOSE_WORDS = defineWords({
 // queueQa and runResult (PLA-I99-4): how the close's one QA run is queued and read back; the runner's by default.
 export type CloseDeps = QaDeps & {
   wait?: boolean;
+  // PLA-I108-3: the one before-and-after pass and its «antes» copy; the real ones by default.
+  initiativePass?: typeof initiativePass;
+  before?: InitiativePassDeps["before"];
   queueQa?: (input: { qa: Agent; project: Project; key: string; now: Date }) => Promise<{ runId: string } | { held: string }>;
   runResult?: (runId: string) => Promise<{ status: string; text: string | null } | null>;
 };
@@ -305,6 +310,8 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   // 2. The whole photo set: every page, on a throwaway copy of the app's database. Photos never send anything back.
   let shot: CaptureSummary | null = null;
   let photoError: string | null = null;
+  // PLA-I108-3: the initiative's one before-and-after pass, with the views of every step (src/captures/initiative-pass.ts).
+  let pairs: InitiativePass | null = null;
   const cs = p.settings.capture;
   if (photos && cs && !supported("stills")) photoError = NO_DISPONIBLE;
   else if (photos && cs) {
@@ -313,8 +320,9 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     let started: StartedApp | null = null;
     let copy: Extract<CopyDb, { ok: true }> | null = null;
     try {
+      let envFile: string | null = null;
       if (cs.database) {
-        const envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
+        envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
         const got = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt: cwd, envFile, cfg: cs.database, suffix: "_cierre", purpose: say(PRUEBA_WORDS).dbQa(p.slug) });
         if (!got.ok) return machineFail(db, p, i, tries, w.noApp(got.error), "photos", head);
         copy = got;
@@ -323,6 +331,10 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
       started = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
       if (!started.ok) return machineFail(db, p, i, tries, w.noApp(started.error ?? "?"), "photos", head);
       shot = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: i.key, actor: closeActor(), env: dbEnv }, deps.captureDeps);
+      // PLA-I108-3: after the regression set (taken before any sample row is loaded), the steps' own views, before and
+      // after. Only for an initiative on one branch: the steps of any other were photographed one by one.
+      if (await isOneBranch(db, i.id))
+        pairs = await (deps.initiativePass ?? initiativePass)(db, p, { initiative: i, after: { base_url: base, checkout: cwd, branch: made.branch, commit: head, env: dbEnv, env_file: envFile }, start }, { capture: deps.capture ? (d, input) => deps.capture!(d, input, deps.captureDeps) : undefined, exec, before: deps.before });
     } catch (e) {
       photoError = cut(e instanceof Error ? e.message : String(e), 300);
     } finally {
@@ -341,6 +353,7 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
     checks: checks.map((c) => ({ name: c.name, command: c.command, duration_s: c.duration_s, ...(c.flaky ? { flaky: true } : {}) })),
     photos: shot ? { run_id: shot.run_id, ok: shot.ok, failed: shot.failed, still_ids: shot.stills.filter((s) => s.status === "ok").map((s) => s.id) } : null,
     photo_error: photoError,
+    ...(pairs ? { pairs: { views: pairs.views.length, ok: pairs.ok, failed: pairs.failed, nuevas: pairs.nuevas.length, before: pairs.before, error: pairs.error } } : {}),
     cite: w.passedCite(checks.length, ok, bad) + (photoError ? ` ${photoError}` : ""),
     warn: bad > 0,
     command: list.map((v) => v.command).join(" && ") || null,
@@ -359,6 +372,8 @@ type Checked = {
   checks: { name: string; command: string; duration_s: number; flaky?: boolean }[];
   photos: { run_id: string | null; ok: number; failed: number; still_ids: string[] } | null;
   photo_error: string | null;
+  // PLA-I108-3: the one before-and-after pass, in numbers; the pictures are read with initiativePhotosRead.
+  pairs?: { views: number; ok: number; failed: number; nuevas: number; before: { branch: string | null; commit: string | null } | null; error: string | null };
   cite: string;
   warn: boolean;
   command: string | null;

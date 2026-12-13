@@ -83,6 +83,7 @@ import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
 import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { stepRangeOf } from "./one-branch.js";
+import { photosOnce } from "../captures/once.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
@@ -916,7 +917,8 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const cs = p.settings.capture;
   // PLA-I2-4: no Chrome on this system: the captures are not available, said as a notice (never a failure).
   if (cs && !supported("stills")) capture = { run_id: null, ok: 0, failed: 0, still_ids: [], error: NO_DISPONIBLE };
-  else if (cs) {
+  // PLA-I108-3: a step of an initiative on one branch gets no captures of its own: the close photographs it once.
+  else if (cs && !(await photosOnce(db, t))) {
     const port = await (deps.freePort ?? freePort)();
     const base = `http://localhost:${port}`;
     let app: StartedApp | null = null;

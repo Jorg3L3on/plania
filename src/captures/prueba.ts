@@ -484,7 +484,10 @@ async function start(db: Db, c: Copy, p: typeof projects.$inferSelect, s: Captur
   }
   const head = (await g(["rev-parse", "HEAD"], wt)).stdout.trim();
   c.commit = head || null;
-  const want = (await g(["rev-parse", `origin/${ref}`], repo)).stdout.trim();
+  // PLA-I108-3: a copy pinned to a commit (c.at: «antes» where a step began, «después» at a step's last commit) is on
+  // that commit, not on the branch's tip. It was compared with the tip, so every pinned copy of a branch that had
+  // moved on failed with «not on the branch»; the fake git of the tests answered one commit for everything and hid it.
+  const want = (await g(["rev-parse", c.at ? `${c.at}^{commit}` : `origin/${ref}`], repo)).stdout.trim();
   const detached = (await g(["rev-parse", "--abbrev-ref", "HEAD"], wt)).stdout.trim();
   if (!head || head !== want || detached !== "HEAD") return fail(db, c, w.notOn(what, ref));
   if (copies.get(c.id) !== c || c.stopping) return;

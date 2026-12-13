@@ -33,6 +33,7 @@ import { codeFailure } from "./access.js";
 import { SISTEMA } from "../../ui/src/lib/sistema.js";
 import { defineWords, say } from "../words.js";
 import { branchEndOf, oneBranchOf, photoRefsOf, stepRangeOf } from "../runner/one-branch.js";
+import { onceState, photosOnce } from "./once.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 
 // PLA-I2-10: why pictures are missing, the note back to Taller and the card's hold, in the install's language; the
@@ -139,6 +140,9 @@ export type ProbadorState = {
   // PLA-327: the pass failed on a step of the delivery's own photo script (a fill, click, follow or scroll that found
   // nothing). Not the machine's: it went back to the builder, and a retake would fail the same way.
   script?: boolean;
+  // PLA-I108-3: a step whose before and after come once, with its initiative (src/captures/once.ts): no pass of its
+  // own is due, so nothing waits for one.
+  initiative?: boolean;
 };
 
 export type ProbadorDeps = {
@@ -242,6 +246,13 @@ export async function probar(db: Db, slug: string, key: string, deps: ProbadorDe
   if (running.has(id)) return null;
   // PLA-I2-4: nothing to photograph with here (probadorGate says so on the card).
   if (!supported("stills") || !supported("test_copy")) return null;
+  // PLA-I108-3: a step of an initiative on one branch gets no pass of its own: its photos come once, at the close.
+  const mine = await load(db, slug, key);
+  if (mine && (await photosOnce(db, mine.t))) {
+    if (!mine.t.muestra || !mine.p.settings.capture) return null;
+    if (mine.t.probador?.initiative) return mine.t.probador;
+    return setState(db, mine.t, onceState((await stepRangeOf(db, mine.t.id))?.to ?? null));
+  }
   running.add(id);
   try {
     // PLA-158 (F-27): a pass behind another one of the same project says so on its card instead of a bare «tomando».
@@ -644,7 +655,7 @@ export async function earlierDatos(db: Db, t: Pick<Task, "id" | "parentId" | "pr
 }
 
 // The box on each después still against the newest antes of the same view and width.
-async function markDiffs(db: Db, p: Project, t: Task, runId: string): Promise<void> {
+export async function markDiffs(db: Db, p: Pick<Project, "slug">, t: Pick<Task, "id">, runId: string): Promise<void> {
   const after = await db.select().from(captureStills).where(and(eq(captureStills.runId, runId), eq(captureStills.status, "ok")));
   for (const a of after) {
     const [b] = await db
@@ -820,6 +831,12 @@ export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps
   for (const { t, p } of rows) {
     if (!p.settings.capture) continue;
     const s = t.probador;
+    // PLA-I108-3: no pass per step of an initiative on one branch; a step delivered before this rule is marked once.
+    if (s?.initiative) continue;
+    if (await photosOnce(db, t)) {
+      await setState(db, t, onceState((await stepRangeOf(db, t.id))?.to ?? null));
+      continue;
+    }
     const [pr] = await db.select({ head: pullRequests.headSha }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), eq(pullRequests.state, "open"))).orderBy(desc(pullRequests.updatedAt)).limit(1);
     // PLA-I99-11: a step on its initiative's one branch shares the PR: its pictures follow its own last commit, so a
     // later step's delivery does not retake them.
@@ -866,6 +883,8 @@ const onScreen = (e: string) => e.replace(/copia de sandbox/g, "copia de prueba"
 export function probadorGate(p: Project | null, t: Task | null, head: string | null): ProbadorGate {
   if (!p?.settings.capture || !t?.muestra) return { pending: false, hold: null };
   const s = t.probador;
+  // PLA-I108-3: its before and after come with its initiative: nothing waits for a pass of its own.
+  if (s?.initiative) return { pending: false, hold: null };
   // PLA-I2-4: no pictures can come on a system without Chrome or a test copy, so the card never waits for them.
   // A saved error still wins: the owner reads what happened, not only what this machine lacks.
   if (!supported("stills") || !supported("test_copy")) return { pending: false, hold: s?.error ? say(PROBADOR_WORDS).missing(onScreen(s.error)) : say(PROBADOR_WORDS).unavailable(say(SISTEMA).unavailable.toLowerCase()) };

@@ -17,6 +17,7 @@ import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { recordEvent, writeTx, type Ctx } from "./tx.js";
 import { isVisualCheck } from "./visual-check.js";
 import { lookedOrTried, markWaitingPhotos, photoRuleApplies } from "./visual-proof.js";
+import { closeWithLooks, onceState, photosOnce } from "../captures/once.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
@@ -603,6 +604,10 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     // wait for that pass. Without one (no screen change) they tick like any other item.
     const willPhoto = !!(sample.muestra || t.muestra) && (await photoRuleApplies(tx, p, ctx));
     const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: !willPhoto });
+    // PLA-I108-3: a step of an initiative on one branch gets no photo pass of its own: its visual items close here,
+    // with the builder's own photos of the delivered commit (src/captures/once.ts), or the finish is refused.
+    const onceIni = (sample.muestra || t.muestra) && p.settings?.capture ? await photosOnce(tx, t) : null;
+    const byLooks = onceIni && willPhoto ? await closeWithLooks(tx, emit, p, t, sample.muestra ?? t.muestra, input.result?.commit, ctx) : [];
     const waitingPhotos = willPhoto ? await markWaitingPhotos(tx, emit, t) : [];
     // Waiting is for a builder that looked, or tried and could not: one that never called look is told to.
     if (waitingPhotos.length && !(await lookedOrTried(tx, t)))
@@ -615,7 +620,9 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       { project: p.slug, key: t.key, status: "In review", version: input.version ?? t.version, ...(branch ? { branch } : {}), ...(input.pr_url?.trim() ? { pr_url: input.pr_url.trim() } : {}) },
       ctx,
     );
-    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length ? ["checks"] : []), ...moved.changed])];
+    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length || byLooks.length ? ["checks"] : []), ...moved.changed])];
+    // PLA-I108-3: nothing waits for per-step photos of such a step (the card, the automatic accept, the QA lane).
+    if (onceIni) await tx.update(tasks).set({ probador: onceState(input.result?.commit?.trim() || null) }).where(eq(tasks.id, t.id));
     // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
     // last delivery on it ended to the commit its result names.
     const one = t.parentId ? await oneBranchOf(tx, t.id) : null;

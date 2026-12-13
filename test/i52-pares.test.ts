@@ -1107,8 +1107,10 @@ describe("PLA-309: Plania's own copies are put back, not refused", () => {
 });
 
 // PLA-I99-11 (ADR 0022): a step on its initiative's one branch is photographed against the steps before it.
-describe("PLA-I99-11: «antes» at the commit where the step began", () => {
-  test("a later step's antes is the initiative's branch at its from commit, on its own copy; después at its to commit", async () => {
+describe("PLA-I99-11: a step on its initiative's one branch", () => {
+  // PLA-I108-3: such a step is no longer photographed on its own (the initiative's close takes one before and after,
+  // test/pla-i108-3-once-per-initiative.test.ts); the pinned copies themselves are tested there with a real repository.
+  test("PLA-I108-3: a step on its initiative's one branch gets no pass of its own; it is marked and nothing waits", async () => {
     const one = await import("../src/runner/one-branch.js");
     const BR = "plania/una-rama-fotos";
     const FROM = "a".repeat(40);
@@ -1122,19 +1124,15 @@ describe("PLA-I99-11: «antes» at the commit where the step began", () => {
     await raw.query(ev, [step.key, one.STEP_COMMITS_EVENT, JSON.stringify({ from: FROM, to: TO, branch: BR })]);
     upPorts.add(3002);
     const out: Json[] = [];
-    await pass(step.key, { capture: (async (d: unknown, input: Json) => { out.push(input); return fakeCapture(d as never, input as never); }) as any });
-    const antes = out.find((x) => x.side === "antes");
-    const despues = out.find((x) => x.side === "despues");
-    assert.ok(antes && despues, "both sides were taken");
-    assert.equal(prueba.pruebaOf("zigzag"), null, "the owner's test copy was not started");
-    assert.equal(antes!.branch, BR);
-    assert.match(antes!.checkout, /_antes$/, "antes runs on its own copy");
-    assert.notEqual(antes!.base_url, despues!.base_url);
-    const adds = gitCalls.filter((c) => c[0] === "worktree" && c[1] === "add");
-    assert.ok(adds.some((c) => c[3]!.endsWith("_antes") && c[4] === FROM), JSON.stringify(adds));
-    // The delivery copy's folder may be there from an earlier pass: then it is checked out at TO instead.
-    const entregaAt = gitCalls.filter((c) => (c[0] === "worktree" && c[1] === "add" && c[3]!.endsWith("_entrega")) || (c[0] === "checkout" && c[c.length - 1]!.endsWith("_entrega")));
-    assert.ok(entregaAt.some((c) => c.includes(TO)), JSON.stringify(entregaAt));
+    const state = await pass(step.key, { capture: (async (d: unknown, input: Json) => { out.push(input); return fakeCapture(d as never, input as never); }) as any });
+    assert.equal(out.length, 0, "no photo was taken");
+    assert.equal(prueba.pruebaOf("zigzag"), null);
+    assert.equal(prueba.antesRead("zigzag"), null);
+    assert.equal(prueba.entregaRead("zigzag"), null);
+    assert.equal(state?.state, "lista");
+    assert.equal(state?.initiative, true);
+    assert.equal(state?.commit, TO);
+    assert.deepEqual(await passEvents(step.key), []);
   });
 
   test("a first step (no from) and an old-shape step keep the start branch's test copy as antes", async () => {
