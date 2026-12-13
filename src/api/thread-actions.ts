@@ -11,6 +11,7 @@
 //   responder answers the message's question (the screen's answer, as on Solo tú).
 // Each writes action_state {action, at, result} on the message, so the buttons go away. A refusal is 409 with
 // a reason and changes nothing; a message already acted on is 409 ALREADY_ACTED.
+import { landingRefusal } from "../runner/verification-gate.js";
 import { ST } from "../state/status.js";
 import { stackHold } from "../runner/stack.js";
 import { oneBranchOf, stepRangeOf, STEP_ACCEPTED_EVENT, type OneBranch } from "../runner/one-branch.js";
@@ -183,6 +184,9 @@ async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: Accep
   // without its own review. The step under it goes first.
   const under = await stackHold(db, t.id);
   if (under) return refuse("STACK_ORDER", w().stackFirst(under.title), { under: under.key });
+  // PLA-I108-8: nothing lands on a commit whose checks are still running, or failed, in the verification lane.
+  const unverified = await landingRefusal(db, t);
+  if (unverified) return refuse("CHECKS_NOT_PASSED", unverified);
   try {
     const project = await projectOf(db, t);
     const m = await mergePr(db, project, url);

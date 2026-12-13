@@ -15,6 +15,16 @@ export const AJUSTES_VIEW_WORDS = defineWords({
       etiqueta: (command: string) => `Cuándo corre ${command}`,
       step: "En cada paso",
       close: "Al cerrar la iniciativa",
+      // PLA-I108-9: on every step only what the step changed; the whole command once, at the end.
+      quick: "En cada paso, solo lo que cambió",
+      quickTexto: "En una iniciativa de varios pasos, cada paso comprueba solo los archivos que cambió. El comando completo corre una vez, con el último paso.",
+      forma: (command: string) => `Cómo comprueba ${command} solo lo que cambió`,
+      formas: { vitest: "Pruebas relacionadas (Vitest)", jest: "Pruebas relacionadas (Jest)", eslint: "Estilo de esos archivos (ESLint)", mismo: "El mismo comando, con esos archivos", otro: "Otro comando" },
+      experto: "Modo experto",
+      rapido: (command: string) => `Comando rápido de ${command}`,
+      rapidoPista: "Escribe {files} donde van los archivos que cambió el paso. Sin {files}, el comando corre tal cual.",
+      falta: "Falta el comando rápido de un comando que comprueba solo lo que cambió.",
+      largo: "Un comando rápido pasa de 300 caracteres.",
     },
     // PLA-I74-9: the production build QA runs by default.
     build: {
@@ -52,6 +62,15 @@ export const AJUSTES_VIEW_WORDS = defineWords({
       etiqueta: (command: string) => `When ${command} runs`,
       step: "On every step",
       close: "At the initiative's close",
+      quick: "On every step, only what changed",
+      quickTexto: "In an initiative of several steps, each step checks only the files it changed. The whole command runs once, with the last step.",
+      forma: (command: string) => `How ${command} checks only what changed`,
+      formas: { vitest: "Related tests (Vitest)", jest: "Related tests (Jest)", eslint: "Style of those files (ESLint)", mismo: "The same command, with those files", otro: "Another command" },
+      experto: "Expert mode",
+      rapido: (command: string) => `Quick command of ${command}`,
+      rapidoPista: "Write {files} where the files the step changed go. Without {files}, the command runs as written.",
+      falta: "A command that checks only what changed has no quick command.",
+      largo: "A quick command is longer than 300 characters.",
     },
     build: {
       on: "Production build",

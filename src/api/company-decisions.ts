@@ -46,6 +46,7 @@ import { ownerPosts } from "./threads.js";
 import { applyFileStep, fileStepOf, stepOf, type FileStep } from "./file-step.js";
 import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js";
 import { qaGate } from "../runner/qa.js";
+import { verificationGate } from "../runner/verification-gate.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
 import { photoHoldOf } from "../runner/review-run.js";
@@ -703,6 +704,10 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-I46-9: a code delivery on a project with QA waits for its QA pass before it is the owner's turn.
     const qa = !m.actionState && pr ? await qaGate(db, p ?? null, ticket, head) : null;
     if (qa?.pending) continue;
+    // PLA-I108-8: nor while the delivery's own checks still run outside the builder's turn (or failed and it is on its
+    // way back): the owner is never offered a commit that has not passed them.
+    const checksGate = !m.actionState && pr ? await verificationGate(db, p ?? null, ticket, head) : null;
+    if (checksGate?.pending) continue;
     // PLA-I52-3 / PLA-328: its pictures (El Probador) are shown when they exist, but never hide the card nor hold
     // Aceptar: the owner may accept without them. The automatic accept still waits for them.
     const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
@@ -728,7 +733,7 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       ref: link?.ref ?? null,
       detail: firstLine(m.body, 200),
       ...ev,
-      hold: ev.hold ?? qa?.hold ?? stackLine,
+      hold: ev.hold ?? qa?.hold ?? checksGate?.hold ?? stackLine,
       photos_note: shots?.hold ?? photoCheck,
       photos_pending: !!shots?.pending,
       ...(landsWith ? { lands_with: landsWith } : {}),

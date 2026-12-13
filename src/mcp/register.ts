@@ -788,6 +788,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
       await closingLine(db, ctx, { project: i.project, key: i.key, via: "finish", cite: i.result?.cite, verdict: i.result?.verdict, prUrl: i.pr_url }).catch((e) => (console.log(`[thread] closing line of ${i.project}/${i.key} failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), null));
       // PLA-I52-2/3: a delivery with a muestra warms its own copy and gets its pairs for El Probador (background).
       if (warmOn()) afterFinish(db, i.project, i.key);
+      // PLA-I108-8: the delivery's checks were queued: the lane starts now instead of at the next heartbeat.
+      if ((out as { verification?: { state?: string } }).verification?.state === "queued") (await import("../runner/verification-lane.js")).kickVerifications(db);
       return out;
     }),
   );

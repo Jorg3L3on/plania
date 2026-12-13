@@ -32,7 +32,7 @@ before(async () => {
   ({ db, close: closeDb } = makeDb());
   await seedOrg(db);
   await raw.query(`update projects set runs_paused = true`);
-  pid = (await raw.query(`update projects set settings = settings || $1::jsonb where slug = 'micasa' returning id`, [JSON.stringify({ github: { repo: REPO }, qa: { verify: [{ name: "test", command: "jest" }] } })])).rows[0].id;
+  pid = (await raw.query(`update projects set settings = settings || $1::jsonb where slug = 'micasa' returning id`, [JSON.stringify({ github: { repo: REPO }, qa: { verify: [{ name: "test", command: "jest" }], verify_on_finish: true } })])).rows[0].id;
 });
 after(async () => {
   await closeDb?.();

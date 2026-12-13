@@ -153,7 +153,7 @@ export const ERRORS = {
   REVIEW_CATCH_NOT_FOUND: [404, "catch_not_useful or the screen's «No sirve»: no catch with that id in the project, or it is a pass (only something a check caught can be marked)"],
   REVIEW_CATCH_NOT_YOURS: [403, "catch_not_useful: only the owner, or the agent whose step the check caught, may say a catch was not useful"],
   REVIEW_CHECK_CAUGHT: [409, "finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{catch, name, message, lines}], hint): do what each message says, commit and call finish again; a false alarm is said with catch_not_useful, which lifts nothing"],
-  VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
+  VERIFY_FAILED: [409, "finish, where the project keeps its checks inside finish (settings.qa.verify_on_finish true): one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again. Otherwise the checks run after finish, outside the run, and a failing one sends the step back with its output"],
   // PLA-I92-1: a delivery whose checks could not run because its folder vanished was accepted with only a warning.
   WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],
   // PLA-315: a delivery sent back because its PR clashed with the base came back unchanged, still clashing.

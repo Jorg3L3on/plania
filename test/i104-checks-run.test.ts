@@ -36,7 +36,7 @@ let n = 0;
 before(async () => {
   raw = await resetTestDb();
   ({ db, close: closeDb } = makeDb());
-  pid = (await raw.query(`insert into projects (slug, title, key_prefix, settings) values ('tienda', 'Tienda', 'TND', $1) returning id`, [JSON.stringify({ qa: { verify: [{ name: "test", command: "pnpm test" }] } })])).rows[0].id;
+  pid = (await raw.query(`insert into projects (slug, title, key_prefix, settings) values ('tienda', 'Tienda', 'TND', $1) returning id`, [JSON.stringify({ qa: { verify: [{ name: "test", command: "pnpm test" }], verify_on_finish: true } })])).rows[0].id;
   seat = (await raw.query(`insert into agents (slug, name, role, kind, capabilities, project_id, role_template, adapter) values ('taller-tienda', 'Taller', 'taller', 'bot', '{engineering}', $1, 'taller', 'claude_code') returning id`, [pid])).rows[0].id;
 });
 beforeEach(async () => {

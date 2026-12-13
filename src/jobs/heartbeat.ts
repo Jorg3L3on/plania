@@ -325,6 +325,10 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   // PLA-52: a sweep that throws is said in the log, never dropped: a silent stall hides deliveries.
   const logged = (what: string) => (e: unknown) => (console.log(`[jobs] heartbeat: ${what} failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), null);
   const qa = await sweepQa(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("qa sweep"));
+  // PLA-I108-8: the verification lane: the checks of each delivered commit, run outside the builder's turn. A run an
+  // earlier server left half-done starts over here.
+  const { sweepVerifications } = await import("../runner/verification-lane.js");
+  await sweepVerifications(db, now, { env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("verification sweep"));
   // PLA-I99-3: an initiative whose last step is in is closed once on its branch: close checks and the whole photo set.
   // Loaded here, not at the top: the close reaches the writes, which reach this file (an import cycle).
   const { sweepCloses } = await import("../runner/close.js");

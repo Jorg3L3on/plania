@@ -289,6 +289,20 @@ in `src/runner/events.ts`, the stalled-idea sweep and the watchdog's wake are go
 | `PLANIA_LOOP` | Unset or `on` (default): the loop wakes agents. `shadow`: records `loop.diff` and wakes nobody. `off`: nothing. **Only `on` wakes**: a live env file still on `shadow` or `off` from Cimientos must change before the restart ([upgrading](docs/upgrading.md#upgrading-to-plania-2-el-bucle-manda)) |
 | `PLANIA_LOOP_WAIT` | Tests only (`test/helpers.ts` sets it): a write awaits the loop pass it started |
 
+## Checks after `finish` (PLA-I108)
+
+Delivering takes seconds. `finish` runs its fast checks (open Done-when items, secrets, migration numbers, the
+muestra), records the delivery and answers; the project's verify list (`settings.qa.verify`) then runs in the
+**verification lane**, outside the builder's turn, on a clean checkout of exactly the delivered commit. There is one
+result per commit: the QA lane, the close of an initiative, a redelivery of the same commit and the landing read it
+instead of running the list again, and a green GitHub run on that commit counts when the repository's workflows run
+the same commands. A failing check sends the step back to the builder with its output; nothing lands on a commit that
+has not passed. On an initiative built on one branch each step runs the quick part of the list (a check's
+`step_command`, given the files the step changed) and the whole list and the build run once, on the final commit, at
+the close; an install is skipped while the lockfile has not changed. `settings.qa.verify_on_finish: true` keeps the
+list inside `finish`, as before. Applies migration `0103_verifications.sql`.
+[docs/loop.md](docs/loop.md#the-verification-lane-pla-i108-8), [docs/agents-kit.md](docs/agents-kit.md).
+
 ## Plania 2: El mundo (removed)
 
 El mundo (behaviours, hidden scenarios, walks and proof clips) was removed by PLA-I93, with Producto, the simulated
@@ -949,7 +963,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `STALE_VERSION` | 409 | the task (or doc) changed since you read it (detail: current_version) |
 | `STEP_BLOCKED` | 409 | an ops or research step closed straight to Done still waits on an unsatisfied blocked_by (detail: blocked_by) |
 | `TEAM_FULL` | 409 | no longer raised (PLA-I88-12): a team has no seat cap; kept so older clients still read the code |
-| `VERIFY_FAILED` | 409 | finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again |
+| `VERIFY_FAILED` | 409 | finish, where the project keeps its checks inside finish (settings.qa.verify_on_finish true): one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again. Otherwise the checks run after finish, outside the run, and a failing one sends the step back with its output |
 | `VISUAL_NEEDS_PHOTO` | 409 | set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open |
 | `WORKSPACE_MISSING` | 409 | finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again |
 <!-- errors:end -->
