@@ -189,8 +189,9 @@ async function verifyCheck(
   const head = await headOf(plan.cwd, deps.git ?? defaultGit);
   // PLA-I92-12 (review): the checks run on the worktree, not on HEAD: uncommitted edits could pass what the commit does
   // not. Clean only when git status says nothing changed (an unreadable status is not clean).
-  const status = await (deps.git ?? defaultGit)(["status", "--porcelain"], plan.cwd).catch(() => null);
-  const clean = !!status && status.code === 0 && status.stdout.trim() === "";
+  // PLA-I108-2: a file the app's own server or build rewrote while Plania ran it is put back first and is not dirt.
+  const { appWindow, settleTree } = await import("../captures/app-wrote.js");
+  const clean = (await settleTree(deps.git ?? defaultGit, plan.cwd)).clean;
   // PLA-I101-2: a redelivery on the same clean commit (only the muestra changed, after the photos came back blank)
   // reuses the full pass this commit already had: the list took minutes and proves nothing new. Same rule as QA's reuse.
   if (clean && head) {
@@ -209,7 +210,8 @@ async function verifyCheck(
     : null;
   let ran: Awaited<ReturnType<typeof runVerifyList>>;
   try {
-    ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
+    // PLA-I108-2: what the build rewrites in the builder's folder (AGENTS.md on Next.js) is put back when the list ends.
+    ran = await appWindow(deps.git ?? defaultGit, plan.cwd, () => runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists }));
   } finally {
     if (beat) clearInterval(beat);
     credited();

@@ -27,6 +27,7 @@ import { ToolError, findProject, requireTask } from "../mcp/queries.js";
 import type { Ctx } from "../mcp/tx.js";
 import { heavyQueue, inHeavySlot, type HeavyQueue } from "../runner/heavy.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
+import { appWindow, settleTree } from "./app-wrote.js";
 import { installCommand, makeCopyDatabase, pickPort, syncEnvFile } from "./prueba.js";
 import { checkoutEnv, pngHeight, runCapture, shellExec, type CaptureDeps, type Exec, type ViewPage } from "./run.js";
 import { viewportsOf, type CaptureSettings } from "./settings.js";
@@ -86,6 +87,8 @@ export type LookResult = {
   stills: LookStill[];
   sign_in?: { user: string; password: string; login_path: string; user_field: string; password_field: string };
   server_log?: string[];
+  // PLA-I108-2: files the app's own server rewrote while Plania ran it, put back (they are not the builder's change).
+  app_rewrote?: string[];
   note: string;
 };
 
@@ -224,6 +227,9 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
     const stills: LookStill[] = [];
     let live = looks.get(id) ?? null;
     let started = false;
+    // PLA-I108-2: what the app's server writes into this folder while Plania runs it is put back and named, never dirt.
+    const rewrote = new Set<string>();
+    const wrote = (files: string[]) => files.forEach((f) => rewrote.add(f));
     const needsCopy = views.length > 0 || Boolean(input.sign_in);
     if (needsCopy) {
       if (!deps.capture && !supported("stills")) throw await failed(db, p, t, ctx, new StartError("browser", "this machine has no Chrome or Chromium to take photos with"));
@@ -233,7 +239,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
       }
       if (!live) {
         try {
-          live = await inHeavySlot(() => start(db, { p, s, wt, session, id }, deps), deps.queue ?? heavyQueue());
+          live = await appWindow(git, wt, () => inHeavySlot(() => start(db, { p, s, wt, session, id }, deps), deps.queue ?? heavyQueue()), wrote);
           started = true;
         } catch (e) {
           if (e instanceof StartError) throw await failed(db, p, t, ctx, e);
@@ -243,8 +249,10 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
       live.lastUsed = now();
     }
     // The env file Plania synced is not the run's change; everything else uncommitted is.
-    const status = (await git(["status", "--porcelain"], wt).catch(() => null))?.stdout ?? "";
-    const dirty = status.split("\n").some((l) => l.trim() && !/\.env(\.|$)/.test(l.slice(3)));
+    // PLA-I108-2: nor is a file the app's own server rewrote (settleTree puts those back).
+    const tree = await settleTree(git, wt);
+    wrote(tree.restored);
+    const dirty = tree.dirty.some((f) => !/\.env(\.|$)/.test(f));
 
     if (input.from_file) stills.push(await fromFile(db, p, t, ctx, input.from_file, { wt, commit, branch, dirty, sizes, tmp: filesDir(deps, id) }));
 
@@ -252,10 +260,18 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
     let serverLog: string[] | undefined;
     if (live && views.length) {
       const password = passwordOf(live, deps);
-      const sum = await (deps.capture ?? runCapture)(
-        db,
-        { project: p.slug, checkout: wt, base_url: live.base, ...(commit ? { commit } : {}), ...(branch ? { branch } : {}), task_key: t.key, views, side: "mira", viewports: names, dirty, actor: ctx.actor, env: live.dbEnv, warm: true },
-        { ...deps.captureDeps, password: () => password },
+      const base = live.base;
+      const dbEnv = live.dbEnv;
+      const sum = await appWindow(
+        git,
+        wt,
+        () =>
+          (deps.capture ?? runCapture)(
+            db,
+            { project: p.slug, checkout: wt, base_url: base, ...(commit ? { commit } : {}), ...(branch ? { branch } : {}), task_key: t.key, views, side: "mira", viewports: names, dirty, actor: ctx.actor, env: dbEnv, warm: true },
+            { ...deps.captureDeps, password: () => password },
+          ),
+        wrote,
       );
       const signedIn = views.some((v) => v.session) && Boolean(s.session);
       if (signedIn) live.passwordSet = true;
@@ -306,6 +322,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
       stills,
       ...(signIn ? { sign_in: signIn } : {}),
       ...(serverLog?.length ? { server_log: serverLog } : {}),
+      ...(rewrote.size ? { app_rewrote: [...rewrote].sort() } : {}),
       note: dirty
         ? "Open each file with Read and compare with the design and the Done when items. These photos include uncommitted changes: they help you iterate, and only photos taken after you commit prove the delivery."
         : "Open each file with Read and compare with the design and the Done when items. Cite the still ids in a visual result (attachments: their image_url, check_ns: the items they prove).",
