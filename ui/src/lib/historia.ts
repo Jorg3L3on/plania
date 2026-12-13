@@ -298,6 +298,8 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "task.areas_touched",
   "initiative.one_branch", // PLA-I99-10: which branch the initiative builds on
   "step.commits", // PLA-I99-10: a step's own commits on that branch
+  "step.place", // PLA-I108-12: which folder the step is built in
+  "step.integrated", // PLA-I108-12: its commits joined onto the initiative's branch
   "claim.workspace",
   "claim.stale",
   "claim.expiring",

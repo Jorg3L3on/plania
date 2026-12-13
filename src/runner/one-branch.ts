@@ -149,11 +149,41 @@ export async function branchEndOf(db: Q, initiativeId: string): Promise<string |
   return ((e?.payload as { to?: string } | undefined)?.to ?? null) || null;
 }
 
+// PLA-I108-12 (ADR 0024): a step built in a folder of its own is joined onto the initiative's branch when it is
+// delivered (src/runner/integrate-step.ts), and each join leaves one `step.integrated` event on the step:
+//   {own, commit, onto, mode, branch, step_branch}: its own last commit, the commit the branch got (the merge commit, or
+//   `own` itself when the branch could simply move forward), and the branch's tip before.
+// Its range is then from the tip before its first join since its last delivery to the commit of its last join: the
+// first parent's side of the merge, so `from..to` is still exactly this step's commits (and the merge commit), and its
+// diff exactly what the step changed, whatever its siblings joined in between.
+export const STEP_INTEGRATED_EVENT = "step.integrated";
+const shaEq = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+
+/** Where the range of a step joined from its own folder starts, when `to` is the commit its newest join made.
+ *  undefined: `to` is not a join's commit (a step built in the initiative's folder). */
+export async function integratedStartOf(db: Q, stepId: string, to: string): Promise<string | null | undefined> {
+  const [last] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, stepId), eq(events.type, STEP_COMMITS_EVENT))).orderBy(desc(events.id)).limit(1);
+  const joins = await db
+    .select({ payload: events.payload })
+    .from(events)
+    .where(and(eq(events.taskId, stepId), eq(events.type, STEP_INTEGRATED_EVENT), sql`${events.id} > ${Number(last?.id ?? 0)}`))
+    .orderBy(events.id);
+  const newest = joins[joins.length - 1]?.payload as { commit?: string } | undefined;
+  if (!newest?.commit || !shaEq(newest.commit, to)) return undefined;
+  return ((joins[0]!.payload as { onto?: string | null }).onto ?? null) || null;
+}
+
+/** Where a delivery of `to` starts: the tip its join found (a step from its own folder), else the branch's end so far. */
+async function rangeStart(db: Q, stepId: string, initiativeId: string, to: string): Promise<string | null> {
+  const joined = await integratedStartOf(db, stepId, to);
+  return joined !== undefined ? joined : branchEndOf(db, initiativeId);
+}
+
 /** The range finish records for a step on one branch delivering `to`: from the branch's end so far (a re-delivery after
  *  a change asked starts on top of any later step's commits). Null when `to` is the range it already has. */
 export async function nextStepRange(db: Q, stepId: string, one: { initiativeId: string; branch: string }, to: string): Promise<StepRange | null> {
   if ((await stepRangeOf(db, stepId))?.to === to) return null;
-  return { from: await branchEndOf(db, one.initiativeId), to, branch: one.branch };
+  return { from: await rangeStart(db, stepId, one.initiativeId, to), to, branch: one.branch };
 }
 
 /** The pictures of a step on one branch: before at the commit before it (null: the start branch, as for any step), after
@@ -243,5 +273,5 @@ export async function feedbackStepOf(db: Q, task: { id: string; kind: string; pa
 export async function pendingRange(db: Q, stepId: string, one: { initiativeId: string; branch: string }, to: string): Promise<StepRange> {
   const had = await stepRangeOf(db, stepId);
   if (had?.to === to) return had;
-  return { from: await branchEndOf(db, one.initiativeId), to, branch: one.branch };
+  return { from: await rangeStart(db, stepId, one.initiativeId, to), to, branch: one.branch };
 }
