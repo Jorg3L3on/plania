@@ -197,6 +197,13 @@ async function verifyCheck(
     const { finishVerifyAt } = await import("../runner/qa.js");
     if (await finishVerifyAt(db, t.id, head, plan.items)) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) at the previous finish` };
   }
+  // PLA-I108-5: step 1 delivered on the very commit the early skeleton ended at: the checks passed on it when the
+  // skeleton was built (src/runner/skeleton-step.ts), so they are not run a second time.
+  if (clean && head) {
+    const { skeletonChecksAt } = await import("../runner/skeleton-step.js");
+    const built = await skeletonChecksAt(db, t.id, head, plan.items).catch(() => null);
+    if (built) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) when the skeleton was built` };
+  }
   const ciGreen = await ciGreenAtHead(db, t, head, input.pr_url);
   // PLA-I99-6: the list runs inside this call and may take many minutes (1,562 seconds in one real finish). That time
   // is not the run's: its clock stops counting against the run's limit (src/runner/verify-credit.ts), and the caller
