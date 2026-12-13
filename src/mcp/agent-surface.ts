@@ -17,6 +17,7 @@ import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { recordEvent, writeTx, type Ctx } from "./tx.js";
 import { isVisualCheck } from "./visual-check.js";
 import { lookedOrTried, markWaitingPhotos, photoRuleApplies } from "./visual-proof.js";
+import { closeWithLooks, onceState, photosOnce } from "../captures/once.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
@@ -28,6 +29,8 @@ import { agentOfCtx } from "../runner/events.js";
 import { VERIFY_WORK } from "../runner/verify.js";
 import { hostname } from "node:os";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
+import { verifiesOffTurn } from "../runner/verification-hold.js";
+import type { VerificationQueue } from "../runner/verification.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
 export const SURFACE_WORDS = defineWords({
@@ -167,7 +170,7 @@ async function verifyCheck(
   input: FinishInput,
   ctx: Ctx,
   deps: FinishDeps,
-): Promise<{ verified?: Verified[]; warning?: string; head?: string; clean?: boolean; commands?: string[] }> {
+): Promise<{ verified?: Verified[]; warning?: string; head?: string; clean?: boolean; commands?: string[]; queue?: VerificationQueue }> {
   const t = await requireTask(db, p.id, input.key);
   const plan = verifyPlan(p, t, ctx.actor.session_id, deps.exists);
   if (!plan.run && plan.missing) throw workspaceMissing(t, plan.missing, input.branch);
@@ -189,8 +192,27 @@ async function verifyCheck(
   const head = await headOf(plan.cwd, deps.git ?? defaultGit);
   // PLA-I92-12 (review): the checks run on the worktree, not on HEAD: uncommitted edits could pass what the commit does
   // not. Clean only when git status says nothing changed (an unreadable status is not clean).
-  const status = await (deps.git ?? defaultGit)(["status", "--porcelain"], plan.cwd).catch(() => null);
-  const clean = !!status && status.code === 0 && status.stdout.trim() === "";
+  // PLA-I108-2: a file the app's own server or build rewrote while Plania ran it is put back first and is not dirt.
+  const { appWindow, settleTree } = await import("../captures/app-wrote.js");
+  const clean = (await settleTree(deps.git ?? defaultGit, plan.cwd)).clean;
+  // PLA-I108-8: the list no longer runs here, inside the builder's turn. finish records the delivery and the
+  // verification lane runs the list on a clean checkout of the delivered commit (src/runner/verification-lane.ts); a
+  // failure sends the step back with its output. settings.qa.verify_on_finish true keeps the run here, as before.
+  // The owner's own checks (PLA-I104-4) still run now, in the folder: they are short and their catch is the same turn's.
+  if (verifiesOffTurn(p)) {
+    const { planAfterFinish } = await import("../runner/verification-lane.js");
+    const queue = await planAfterFinish(db, p, t, { cwd: plan.cwd, head, named: input.result?.commit, branch: input.branch?.trim() || t.branch || t.workspace?.branch || null, git: deps.git ?? defaultGit });
+    const notes = await stepChecksGate(db, p, t, plan.cwd, ctx, deps, env, head);
+    return { ...(notes.length ? { warning: notes.join("; ") } : {}), head, clean, ...(queue ? { queue } : {}) };
+  }
+  // PLA-I108-5: step 1 delivered on the very commit the early skeleton ended at: the checks passed on it when the
+  // skeleton was built (src/runner/skeleton-step.ts), so they are not run a second time. Asked before the general reuse
+  // below (both read the commit's verification), so the delivery says where the pass came from.
+  if (clean && head) {
+    const { skeletonChecksAt } = await import("../runner/skeleton-step.js");
+    const built = await skeletonChecksAt(db, t.id, head, plan.items).catch(() => null);
+    if (built) return { head, clean, commands: plan.items.map((v) => v.command), verified: [], warning: `verify list not run again: it passed on this clean commit (${head.slice(0, 7)}) when the skeleton was built` };
+  }
   // PLA-I101-2: a redelivery on the same clean commit (only the muestra changed, after the photos came back blank)
   // reuses the full pass this commit already had: the list took minutes and proves nothing new. Same rule as QA's reuse.
   if (clean && head) {
@@ -209,7 +231,8 @@ async function verifyCheck(
     : null;
   let ran: Awaited<ReturnType<typeof runVerifyList>>;
   try {
-    ran = await runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists });
+    // PLA-I108-2: what the build rewrites in the builder's folder (AGENTS.md on Next.js) is put back when the list ends.
+    ran = await appWindow(deps.git ?? defaultGit, plan.cwd, () => runVerifyList(plan.cwd, plan.items, deps.exec, { env, ciGreen, load: deps.load, exists: deps.exists }));
   } finally {
     if (beat) clearInterval(beat);
     credited();
@@ -355,6 +378,23 @@ async function muestraPathCheck(p: Awaited<ReturnType<typeof findProject>>, key:
     const nf = status === 404 ? "404" : html && !v.estado ? notFoundInHtml(html) : null;
     if (nf) throw new ToolError("MUESTRA_PATH", { field: `muestra.vistas.${i}.path`, value: v.path, status, hint: `${MUESTRA_NOT_FOUND_HINT} (it answered ${nf === "404" ? "404" : `${status} with "${nf}"`})` });
   }
+}
+
+// PLA-I108-4: the checks of a muestra's signed-in views: an `as` that names no account of the project, and a view the
+// test account was refused at the builder's own last look (src/captures/access.ts).
+async function muestraAccessCheck(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput, sent: Muestra | null): Promise<void> {
+  const capture = p.settings?.capture;
+  if (!capture) return;
+  const t = await requireTask(db, p.id, input.key);
+  const muestra = sent ?? t.muestra ?? null;
+  if (!muestra) return;
+  const { accountOf, rolesOf } = await import("../captures/settings.js");
+  for (const [i, v] of muestra.vistas.entries()) {
+    if (v.as && !accountOf(capture, v.as)) throw new ToolError("MUESTRA_INVALID", { field: `muestra.vistas.${i}.as`, value: v.as, allowed: rolesOf(capture), hint: "no test account by that name in the project's settings.capture.session.accounts; use one of allowed, or leave as out for the project's own test user" });
+  }
+  const { viewAccessIssue } = await import("../captures/access.js");
+  const issue = await viewAccessIssue(db, p, t.id, muestra);
+  if (issue) throw new ToolError("MUESTRA_ACCESS", issue);
 }
 
 // PLA-I76-2: git with room for a big diff (the default 1 MB buffer would read a large delivery as unreadable).
@@ -558,18 +598,34 @@ async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProjec
   });
 }
 
+// PLA-I108-12 (ADR 0024): the deliveries of one initiative's steps built in their own folders go one at a time, so each
+// join onto the initiative's branch and the range it gives are recorded in the order they were made.
 export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
+  const { deliverInTurn } = await import("../runner/integrate-step.js");
+  const step = await findProject(db, input.project).then((p) => requireTask(db, p.id, input.key)).catch(() => null);
+  return deliverInTurn(db, step, () => deliver(db, input, ctx, deps));
+}
+
+async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const p = await findProject(db, input.project);
   await checksLeftOpen(db, p, input, ctx);
   await baseConflictCheck(db, p, input, ctx, deps);
+  // PLA-I108-12 (ADR 0024): a step built in a folder of its own is joined onto its initiative's branch here, by Plania
+  // (src/runner/integrate-step.ts); a clash is refused with its files (STEP_NOT_INTEGRATED) and the builder resolves it
+  // in this same run. From here on the delivery is the joined commit, on the initiative's branch.
+  const { joinAtFinish, joinedQueue } = await import("../runner/integrate-step.js");
+  const join = ctx.system ? null : await joinAtFinish(db, p, await requireTask(db, p.id, input.key), input.result?.commit, deps);
+  if (join) input = { ...input, branch: join.one.branch, result: { ...input.result, commit: join.joined.commit, branch: join.one.branch } };
   const secrets = await secretCheck(db, p, input, deps);
   await migrationCheck(db, p, input, deps);
   const sample = await muestraCheck(db, p, input, deps);
   await muestraPathCheck(p, input.key, input.result?.commit?.trim() || null, sample.muestra, deps);
+  // PLA-I108-4: a view behind the login that the test account could not open at the builder's last look is said now.
+  await muestraAccessCheck(db, p, input, sample.muestra);
   const checked = await verifyCheck(db, p, input, ctx, deps);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
   const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
-  return writeTx(db, p, ctx, async (tx, emit) => {
+  const done = await writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
     if (t.kind !== "ticket") throw new ToolError("INVALID_TRANSITION", { from: t.status, to: "In review", hint: "finish is for tickets; an initiative closes with set_task" });
     const prUrl = input.pr_url?.trim() || t.prUrl;
@@ -582,6 +638,10 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     // wait for that pass. Without one (no screen change) they tick like any other item.
     const willPhoto = !!(sample.muestra || t.muestra) && (await photoRuleApplies(tx, p, ctx));
     const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: !willPhoto });
+    // PLA-I108-3: a step of an initiative on one branch gets no photo pass of its own: its visual items close here,
+    // with the builder's own photos of the delivered commit (src/captures/once.ts), or the finish is refused.
+    const onceIni = (sample.muestra || t.muestra) && p.settings?.capture ? await photosOnce(tx, t) : null;
+    const byLooks = onceIni && willPhoto ? await closeWithLooks(tx, emit, p, t, sample.muestra ?? t.muestra, join?.joined.own ?? input.result?.commit, ctx) : []; // PLA-I108-12: the builder's photos are of its own commit
     const waitingPhotos = willPhoto ? await markWaitingPhotos(tx, emit, t) : [];
     // Waiting is for a builder that looked, or tried and could not: one that never called look is told to.
     if (waitingPhotos.length && !(await lookedOrTried(tx, t)))
@@ -594,7 +654,9 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
       { project: p.slug, key: t.key, status: "In review", version: input.version ?? t.version, ...(branch ? { branch } : {}), ...(input.pr_url?.trim() ? { pr_url: input.pr_url.trim() } : {}) },
       ctx,
     );
-    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length ? ["checks"] : []), ...moved.changed])];
+    const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length || byLooks.length ? ["checks"] : []), ...moved.changed])];
+    // PLA-I108-3: nothing waits for per-step photos of such a step (the card, the automatic accept, the QA lane).
+    if (onceIni) await tx.update(tasks).set({ probador: onceState(input.result?.commit?.trim() || null) }).where(eq(tasks.id, t.id));
     // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
     // last delivery on it ended to the commit its result names.
     const one = t.parentId ? await oneBranchOf(tx, t.id) : null;
@@ -669,4 +731,15 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     const { changed: _c, ...rest } = final;
     return { ...rest, changed, ...(handedTo.length ? { handed_to: handedTo } : {}), result: added.result, ...(initiative ? { initiative } : {}), ...(checked.verified ? { verified: checked.verified } : {}), ...(waitingPhotos.length ? { waiting_photos: waitingPhotos } : {}), ...(warnings.length ? { warnings } : {}) };
   });
+  // PLA-I108-8: the delivery is recorded; its checks are asked for now and run outside this turn. The answer says so:
+  // verification.state queued (or pass, when this same commit already passed them), and the step comes back with the
+  // failing output if one fails.
+  // PLA-I108-12: where the list still ran inside finish it ran in the step's folder; a join that made a merge commit
+  // is verified by the lane all the same.
+  const queue = checked.queue ?? (join ? await joinedQueue(db, p, join, deps).catch(() => null) : null);
+  if (!queue) return done;
+  const delivered = await requireTask(db, p.id, input.key);
+  const { queueAfterFinish } = await import("../runner/verification-lane.js");
+  const verification = await queueAfterFinish(db, p, { id: delivered.id, key: delivered.key }, queue).catch(() => null);
+  return verification ? { ...done, verification } : done;
 }

@@ -34,6 +34,7 @@ import { refreshAfterMerge } from "../captures/prueba.js";
 import { defineWords, say } from "../words.js";
 import { askModuleReview, closeCleared, MODULE_REVIEW, MODULE_REVIEW_WORDS, withdrawReview } from "./module-review.js";
 import { CONFLICT_NOTE_KIND, mergedNow, mergePr } from "./thread-actions.js";
+import { BY_PO } from "../asking/at-end.js";
 
 export const LANDING_EV = {
   // On the initiative: its pull request could not land now, and why (once per reason and delivery).
@@ -46,10 +47,12 @@ export const LANDING_WORDS = defineWords({
   es: {
     conflictNote: (title: string, base: string) => `«${title}» choca con lo último que entró a la copia de prueba (${base}): este paso vuelve a Taller para ponerla al día, una sola vez para toda la iniciativa.`,
     stale: "Retirada: el módulo cambió después de esta revisión; te llega otra cuando esté listo.",
+    accepted: "Retirada: ya aceptaste cada paso; no hace falta revisarlo otra vez.",
   },
   en: {
     conflictNote: (title: string, base: string) => `«${title}» clashes with the latest work in the test copy (${base}): this step goes back to Taller to bring it up to date, once for the whole initiative.`,
     stale: "Withdrawn: the module changed after this review; a new one reaches you when it is ready.",
+    accepted: "Withdrawn: you already accepted every step; it does not need a second look.",
   },
 });
 
@@ -90,16 +93,23 @@ export function landingDecision(f: LandingFacts): LandingDecision {
   if (!f.pr) return { do: "wait", why: "no_pr" };
   // A red or running check is the newest step's to fix or to wait for (the poller sends it back): never landed over.
   if (f.ci === "failure" || f.ci === "pending") return { do: "wait", why: "ci" };
-  if (f.revision === "por_modulo") {
+  const byOwner = f.steps.every((s) => s.status !== ST.inReview || s.accepted?.by === "screen");
+  // PLA-I108-6: the owner approves once, never twice. He accepted every step himself: that was his look, so the
+  // module review is not asked on top of it and the landing is his (measured: four accepts and then the review of the
+  // same four steps). A review he already answered «Se ve bien» lands it too.
+  if (byOwner && f.review !== "other") return { do: "land", by: "screen" };
+  // Steps went in without him (on their photos under one review per module, or approved by the product owner under
+  // «Al final»): he is asked once, on the whole initiative.
+  if (f.revision === "por_modulo" || f.steps.some((s) => s.accepted?.by === BY_PO)) {
     if (f.review === "none") return { do: "ask" };
     if (f.review === "open") return { do: "wait", why: "review_open" };
     if (f.review === "other") return { do: "wait", why: "review_changes" };
     return { do: "land", by: "screen" };
   }
-  const byOwner = f.steps.every((s) => s.status !== ST.inReview || s.accepted?.by === "screen");
-  // The owner accepted every step himself: the landing is his. One accepted by a switch: Plania's, never when paused.
-  if (!byOwner && f.paused) return { do: "wait", why: "paused" };
-  return { do: "land", by: byOwner ? "screen" : "auto" };
+  if (byOwner) return { do: "wait", why: "review_changes" };
+  // A review per step and one accepted by a switch: Plania's landing, never when paused.
+  if (f.paused) return { do: "wait", why: "paused" };
+  return { do: "land", by: "auto" };
 }
 
 // ---- Reads
@@ -266,15 +276,29 @@ export async function sweepLandings(db: Db): Promise<Landed[]> {
           db,
           p,
           { id: ini.id, key: ini.key, title: ini.title, steps: steps.map((s) => ({ id: s.id, key: s.key, title: s.title, status: s.status, sinFoto: blind.some((b) => b.id === s.id) })) },
-          { onPhotos: waiting.filter((s) => s.accepted?.by === "auto").length, oneBranch: true, round: String(last) },
+          { onPhotos: waiting.filter((s) => s.accepted?.by === "auto").length, byPo: waiting.filter((s) => s.accepted?.by === BY_PO).length, oneBranch: true, round: String(last) },
         );
         out.push({ key: ini.key, outcome: "asked" });
         continue;
       }
-      out.push(await landInitiative(db, p, ini, steps, d.by, review.questionId));
+      const landed = await landInitiative(db, p, ini, steps, d.by, review.state === "ok" ? review.questionId : null);
+      // PLA-I108-6: a review still open when the owner's own accepts landed it asks for a second look: it is closed.
+      if (landed.outcome === "landed" && review.state === "open" && review.questionId) await withdrawReview(db, p, ini, review.questionId, say(LANDING_WORDS).accepted).catch(() => false);
+      out.push(landed);
     } catch (e) {
       console.log(`[landing] ${ini.key}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
   }
   return out;
+}
+
+/** PLA-I108-6: the owner answered a module review on the screen. Its landing does not wait for the next heartbeat
+ *  minute: the sweep runs now (level-triggered, so the minute's own pass finds nothing left to do). Never throws. */
+export async function landAfterReview(db: Db, questionId: string): Promise<void> {
+  try {
+    const [asked] = await db.select({ id: events.id }).from(events).where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' = ${questionId}`)).limit(1);
+    if (asked) await sweepLandings(db);
+  } catch (e) {
+    console.log(`[landing] after review ${questionId}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+  }
 }

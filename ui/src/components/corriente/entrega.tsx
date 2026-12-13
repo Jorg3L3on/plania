@@ -9,9 +9,10 @@ import { Link } from "react-router";
 import { api, type Decision, type Marca, type OrgProject, type ParVista, type ProbadorQA, type VivoRead } from "@/lib/api";
 import { copiaControl, ENTER_POLL_MS, openBlank, sendTab } from "@/lib/copia-vivo";
 import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
-import { firstVista, isBlind, isQuietSame, photoFailNote, photoTrouble, probadorWords, frameOf, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
+import { firstVista, isBlind, isQuietSame, photoFailNote, photoTrouble, probadorWords, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
+import { Frame, type Pin } from "./par";
 import { Btn, Label, Opt, ReadError, You } from "./parts";
 import { AutoSwitches } from "./pendiente";
 import { useProbadorRead, useQaRead } from "./reads";
@@ -21,69 +22,6 @@ import { ENTREGA_WORDS } from "@/lib/entrega-words";
 import { paradaOf, PARADA_WORDS } from "@/lib/parada";
 
 const W = probadorWords();
-
-type Pin = Marca & { n: number };
-
-/** PLA-109 (guided test PLA-86, F-37): a full-size photo takes seconds to arrive the first time; until it does the stage
- * says so instead of showing an empty dark box. Keyed by src, so switching views starts over. */
-const Still = ({ src, alt }: { src: string; alt: string }) => {
-  const [loaded, setLoaded] = useState<string | null>(null);
-  const ready = loaded === src;
-  return (
-    <>
-      <img src={src} alt={alt} decoding="async" onLoad={() => setLoaded(src)} data-loaded={ready || undefined} />
-      {!ready && (
-        <span className="cor-still-loading" role="status">
-          {W.cargando}
-        </span>
-      )}
-    </>
-  );
-};
-
-const Frame = ({ v, width, side, hi, pins = [], onPin }: { v: ParVista; width: Width; side: "antes" | "despues"; hi: boolean; pins?: Pin[]; onPin?: (x: number, y: number) => void }) => {
-  const f = frameOf(v, width, side);
-  if (f.kind === "nueva")
-    return (
-      <div className="cor-noshot" data-frame="nueva">
-        <b>{words(ENTREGA_WORDS).newScreen}</b>
-        <span className="cor-text">{W.nueva}</span>
-      </div>
-    );
-  if (f.kind === "none")
-    return (
-      <div className="cor-noshot" data-frame={f.error ? "error" : "none"}>
-        <b>{f.error ? W.conError : W.sinFoto}</b>
-        <span className="cor-text">{f.why}</span>
-      </div>
-    );
-  const box = side === "despues" && hi ? v[width].diff : null;
-  return (
-    <div
-      className="cor-stage-img"
-      data-frame="still"
-      data-pinning={onPin ? "1" : undefined}
-      onClick={
-        onPin
-          ? (e) => {
-              const img = e.currentTarget.querySelector("img")!.getBoundingClientRect();
-              onPin(Math.min(1, Math.max(0, (e.clientX - img.left) / img.width)), Math.min(1, Math.max(0, (e.clientY - img.top) / img.height)));
-            }
-          : undefined
-      }
-    >
-      <div className="cor-stage-fit">
-        <Still src={f.src} alt={f.alt} />
-        {box && <i className="cor-diffbox" aria-hidden style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` } as CSSProperties} />}
-        {pins.map((p) => (
-          <i key={p.n} className="cor-pin" style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` } as CSSProperties} aria-hidden>
-            {p.n}
-          </i>
-        ))}
-      </div>
-    </div>
-  );
-};
 
 /** The compare line: drag it, or focus its handle and use ← →. */
 const Compare = ({ v, width, hi }: { v: ParVista; width: Width; hi: boolean }) => {

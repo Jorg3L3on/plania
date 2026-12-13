@@ -34,7 +34,7 @@ before(async () => {
   ({ db, close: closeDb } = makeDb());
   await seedOrg(db);
   await raw.query(`update projects set runs_paused = true`);
-  pid = (await raw.query(`update projects set settings = settings || $1::jsonb where slug = 'micasa' returning id`, [JSON.stringify({ github: { repo: REPO }, qa: { verify: [{ name: "test", command: "jest" }] } })])).rows[0].id;
+  pid = (await raw.query(`update projects set settings = settings || $1::jsonb where slug = 'micasa' returning id`, [JSON.stringify({ github: { repo: REPO }, qa: { verify: [{ name: "test", command: "jest" }], verify_on_finish: true } })])).rows[0].id;
   // tienda keeps the default review mode (por_modulo).
   await raw.query(`insert into projects (slug, title, key_prefix, runs_paused, settings) values ('tienda','Tienda','TND', true, '{}')`);
 });

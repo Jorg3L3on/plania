@@ -46,10 +46,14 @@ import { ownerPosts } from "./threads.js";
 import { applyFileStep, fileStepOf, stepOf, type FileStep } from "./file-step.js";
 import { requestVerify, verifyingOf, whoWord, type Verifying } from "./verify.js";
 import { qaGate } from "../runner/qa.js";
+import { verificationGate } from "../runner/verification-hold.js";
+import { verificationOf } from "../runner/verification.js";
 import { stackHold } from "../runner/stack.js";
 import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
 import { photoHoldOf } from "../runner/review-run.js";
-import { moduleCloses, moduleReels, type CloseCard } from "./module-review.js";
+import { finalBeforeAfter, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
+import type { InitiativePhotosRead } from "../captures/initiative-pass.js";
+import { questionsWithPo } from "../asking/at-end.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
@@ -323,6 +327,11 @@ export type Decision = {
   reel?: ReelItem[];
   // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings.
   cierre?: CloseCard;
+  // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him («Lo que asumí»)
+  // and how many of its steps the product owner approved. Publicar is offered on the same card.
+  final?: FinalCard;
+  // PLA-I108 (join): the review of an initiative on one branch carries its single before-and-after pass (PLA-I108-3).
+  fotos?: InitiativePhotosRead;
   // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
@@ -498,7 +507,9 @@ async function workEvidence(db: Db, p: Project | null, t: Task | null, prUrl: st
   const range = t?.parentId ? await stepRangeOf(db, t.id) : null;
   const head = range?.to ?? pr?.head ?? null;
   // No CI and the pass on record is on an older commit: the owner can be asked to run the checks again (verificar).
-  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, head, pr?.branch ?? null));
+  // PLA-I108 (join): the verification lane's pass on that commit (PLA-I108-8) is a pass on the last commit, whatever
+  // commit the builder's own result names.
+  const stale = checks?.ci === "none" && !!t && !(await passOnHead(db, t, head, pr?.branch ?? null)) && (await verificationOf(db, t.projectId, head)).state !== "pass";
   const who = whoWord(verify?.role);
   const w = say(DECISION_WORDS);
   const hold =
@@ -699,11 +710,19 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // PLA-I46-9: a code delivery on a project with QA waits for its QA pass before it is the owner's turn.
     const qa = !m.actionState && pr ? await qaGate(db, p ?? null, ticket, head) : null;
     if (qa?.pending) continue;
+    // PLA-I108-8: nor while the delivery's own checks still run outside the builder's turn (or failed and it is on its
+    // way back): the owner is never offered a commit that has not passed them.
+    const checksGate = !m.actionState && pr ? await verificationGate(db, p ?? null, ticket, head) : null;
+    if (checksGate?.pending) continue;
     // PLA-I52-3 / PLA-328: its pictures (El Probador) are shown when they exist, but never hide the card nor hold
     // Aceptar: the owner may accept without them. The automatic accept still waits for them.
-    const shots = !m.actionState && pr ? probadorGate(p ?? null, ticket, head) : null;
+    // PLA-I108 (join): a step of an initiative on one branch has no pictures of its own to wait for or to miss: its
+    // before and after come once, with the initiative (PLA-I108-3), on the owner's final card. So it carries no photo
+    // note and no photo wait, whether or not its marker (tasks.probador.initiative) is written yet, and the automatic
+    // accept records no photo hold on it.
+    const shots = !m.actionState && pr && !oneB ? probadorGate(p ?? null, ticket, head) : null;
     // PLA-I104-4: an active photo check holds only the automatic accept, through the same note (never Aceptar).
-    const photoCheck = !m.actionState && pr && projectId ? await photoHoldOf(db, projectId).catch(() => null) : null;
+    const photoCheck = !m.actionState && pr && projectId && !oneB ? await photoHoldOf(db, projectId).catch(() => null) : null;
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
     // with the same reason, so the button is never offered only to be refused.
     // PLA-I99-11: a step of an initiative on one branch is never held for the step under it (there is nothing to merge in order).
@@ -724,7 +743,7 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       ref: link?.ref ?? null,
       detail: firstLine(m.body, 200),
       ...ev,
-      hold: ev.hold ?? qa?.hold ?? stackLine,
+      hold: ev.hold ?? qa?.hold ?? checksGate?.hold ?? stackLine,
       photos_note: shots?.hold ?? photoCheck,
       photos_pending: !!shots?.pending,
       ...(landsWith ? { lands_with: landsWith } : {}),
@@ -781,14 +800,20 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     .innerJoin(tasks, eq(tasks.id, questions.taskId))
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
   const out: Decision[] = [];
-  const reels = await moduleReels(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, ReelItem[]>());
-  const closes = await moduleCloses(db, rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id)).catch(() => new Map<string, CloseCard>());
+  // PLA-I108-6: the module review's pictures through the one read of the initiative's before/after, what was assumed
+  // for the owner's one card, and the team's questions that went to the product owner (they are not his).
+  const reviewIds = rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id);
+  const { reels, closes, fotos } = await finalBeforeAfter(db, reviewIds);
+  const finals = await finalCards(db, reviewIds).catch(() => new Map<string, FinalCard>());
+  const withPo = await questionsWithPo(db).catch(() => new Set<string>());
   for (const { q, key } of rows) {
     const p = slugById.get(q.projectId);
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
+    if (!q.answeredAt && withPo.has(q.id)) continue;
     const reel = reels.get(q.id);
     const cierre = closes.get(q.id);
+    const final = finals.get(q.id);
     out.push({
       id: `q-${q.id}`,
       project: p.slug,
@@ -807,6 +832,8 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
       ...(reel ? { reel } : {}),
       ...(cierre ? { cierre } : {}),
+      ...(final ? { final } : {}),
+      ...(fotos.has(q.id) ? { fotos: fotos.get(q.id) } : {}),
     });
   }
   return out;
@@ -1244,6 +1271,9 @@ async function actOnQuestion(db: Db, id: string, qid: string, input: DecisionInp
     if (e instanceof ToolError) return refuse(e.code, say(DECISION_WORDS).answerRefused, 409, e.detail);
     throw e;
   }
+  // PLA-I108-6: a module review answered lands its initiative now, not on the next heartbeat minute, so «Publicar» on
+  // the same card finds it in the test copy.
+  await (await import("./landing.js")).landAfterReview(db, q.id);
   return after(db, id, { action: input.action, at: new Date().toISOString(), result: { answer: text } });
 }
 

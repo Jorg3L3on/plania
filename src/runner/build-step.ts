@@ -13,7 +13,7 @@ export const BUILD_NAME = "build";
 const BUILD_MINUTES = 20;
 
 export type BuildStep = { name: string; command: string; timeout_minutes: number; source: "vercel.json" | "vercel-build" | "build" };
-export type VerifyEntry = { name: string; command: string; timeout_minutes?: number; when?: "step" | "close" };
+export type VerifyEntry = { name: string; command: string; timeout_minutes?: number; when?: "step" | "close"; step_command?: string };
 // PLA-I99-2: which entries a run takes. step: a step of an initiative (its close runs the rest). close: the
 // initiative's close. all: a standalone ticket, which has no close.
 export type VerifyScope = "step" | "close" | "all";

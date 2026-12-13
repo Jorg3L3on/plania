@@ -11,7 +11,8 @@ test("PLA-101 #1: the phone stage scrolls a phone-wide photo; pins sit on the im
   assert.match(css, /\.cor-stage\[data-width="phone"\] \.cor-stage-img \{ overflow-y: auto;/);
   assert.match(css, /\.cor-stage\[data-width="phone"\] \.cor-stage-fit \{ width: min\(390px, 100%\);/);
   assert.doesNotMatch(css, /max-height: 100%; margin: 0 auto; \}/);
-  const src = await readFile(new URL("../ui/src/components/corriente/entrega.tsx", import.meta.url), "utf8");
+  // PLA-I108 (join): the frame moved to par.tsx, so the owner's final card draws the same pair.
+  const src = await readFile(new URL("../ui/src/components/corriente/par.tsx", import.meta.url), "utf8");
   assert.match(src, /<div className="cor-stage-fit">/);
 });
 

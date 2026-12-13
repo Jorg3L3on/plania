@@ -16,6 +16,7 @@ import { deliveryFor, etapaWord, holderWord } from "@/lib/etapas";
 import { words } from "@/lib/i18n";
 import { LOCALE } from "@/lib/locale";
 import { fotosOf, miraOf, PARTE, solaLine, soloAtOf, turnoOf } from "@/lib/ficha-paso";
+import { holdView } from "@/lib/al-final";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FICHA_WORDS } from "@/lib/ficha-words";
@@ -268,6 +269,7 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
   // The same read Fotos makes: a step not started has nothing to photograph, and neither has one whose read is empty.
   const strip = v.icon === "todo" || (!fotosOf(pr.data).length && !miraOf(pr.data).length);
   const stuck = now_.tone === "bad";
+  const espera = holdView(t.accept_holds, fmt, ["Merged", "Released", "Done"].includes(t.status) || !!turno?.d.sola?.entra);
   const asks = waits.some((d) => !isDelivery(d));
   const body = (): ReactNode => {
     if (page === "historial")
@@ -291,6 +293,12 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
         {stuck && !t.stalled && (
           <p className="fu-line bad" role="status" data-bloqueo>
             {e?.etapa === "bloqueado" ? bloqueoLine(e.reason, rows) : now_.detail || now_.text}
+          </p>
+        )}
+        {/* PLA-I108-6: why the automatic accept stopped on this step, as it was recorded. */}
+        {espera && (
+          <p className="fu-line fu-espera" role="note" data-espera-sola={espera.more ? "varias" : "una"} title={espera.more ?? undefined}>
+            <span className="fi-mono fu-espera-cap">{espera.cap}</span> {espera.reason} <span className="fi-mono">{espera.at}</span>
           </p>
         )}
         {/* PLA-I107-3: a stuck step offers the ways out that move it, before the card that asks in words. */}

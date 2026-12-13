@@ -292,8 +292,8 @@ test("AUDIT-1: the builder's prompt names the project's checks, and its settings
   const f = fakes();
   await wake("taller", f.deps, "KIT-V");
   const taller = f.spawned[0]!;
-  // PLA-I99-6: finish is the one full run; the builder is told not to run the whole list first.
-  assert.match(taller.prompt, /do not run this whole list yourself first\. finish refuses a delivery that fails one and returns its failing lines; the time it takes does not count against this run's limit:\n- test: `pnpm test`\n- types: `pnpm tsc --noEmit`/);
+  // PLA-I99-6: the builder is told not to run the whole list first. PLA-I108-8: the list runs after finish, outside the run.
+  assert.match(taller.prompt, /do not run this whole list yourself first\. finish records the delivery and answers at once: do not wait for the checks\. They run outside your run on a clean checkout of that commit, so only committed work counts; if one fails, the step comes back to you with its failing lines:\n- test: `pnpm test`\n- types: `pnpm tsc --noEmit`/);
   const hooks = taller.settings.hooks as { PreToolUse: { matcher: string; hooks: { command: string }[] }[]; PostToolUse: unknown };
   assert.deepEqual(hooks.PostToolUse, [{ matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: "pnpm prettier --write .", timeout: 20 }] }]);
   // PLA-I76-2: every writing run also checks its commits and pushes for secrets.
@@ -554,7 +554,7 @@ test("AUDIT-1: finish runs the project's checks in the ticket's workspace and re
   const me = { actor: { agent: "taller", session_id: "s-finish" } };
   await writes.createTask(db, { project: "micasa", key: "KIT-F", title: "Finish ticket", scope: "Scope", checks: ["Done"], status: "Ready", work_type: "code" } as never, me);
   await surface.start(db, { project: "micasa", key: "KIT-F", workspace: { worktree_path: workspace, branch: "jl/kit-f" } }, me as never);
-  await setSettings({ qa: { verify: [{ name: "types", command: "tsc" }, { name: "test", command: "pnpm test" }, { name: "lint", command: "eslint ." }] } });
+  await setSettings({ qa: { verify: [{ name: "types", command: "tsc" }, { name: "test", command: "pnpm test" }, { name: "lint", command: "eslint ." }], verify_on_finish: true } });
   const input = { project: "micasa", key: "KIT-F", result: { kind: "unit", verdict: "pass", cite: "pnpm test: 3 pass", check_ns: [1] }, pr_url: "https://github.com/jorge/micasa/pull/9", branch: "jl/kit-f" };
 
   const ran: string[] = [];

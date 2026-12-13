@@ -72,6 +72,7 @@ import { briefApi } from "./brief.js";
 import { scoreboardRoutes } from "./scoreboard.js";
 import { isOwnerAgent } from "../owner.js";
 import { screenTz } from "../locale.js";
+import { acceptHoldsOf } from "../asking/at-end.js";
 import { ownerClicks } from "./clicks.js";
 
 // JSON API for the screen, behind the plania_session cookie. Separate from /mcp:
@@ -528,7 +529,8 @@ api.get("/projects/:slug/tasks/:key", async (c) => {
       const t = await findTask(db, p.id, c.req.param("key"));
       if (!t) throw new ToolError("TASK_NOT_FOUND");
       // PLA-I107-1: the screen also reads whether the step is stuck (src/state/stalled.ts); get_task does not.
-      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t) };
+      // PLA-I108-6: and why the automatic accept stopped on it, each time it did (src/asking/at-end.ts).
+      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t), accept_holds: await acceptHoldsOf(db, t.id) };
     });
     return c.json(data);
   } catch (e) {

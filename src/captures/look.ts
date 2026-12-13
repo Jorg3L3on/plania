@@ -6,6 +6,13 @@
 // local file the run opens with Read. The copy is started once per session and reused; it stops when the run ends
 // (endLooks, from the runner), after IDLE_MS unused, and when Plania stops.
 //
+// PLA-I108-10: one warm copy per initiative. A step of an initiative that builds on one branch shares its copy with
+// the other steps: the copy is the initiative's (its worktree is data, not its identity), made at the first look and
+// kept when a step's run ends, so the next step's first look starts no database and no server. A migration a step
+// adds is applied to the copy before the photo. The browsers and their sign-ins are kept between looks. The copy
+// stops when the initiative lands, or after LOOK_INI_IDLE_MS unused, and releases what it declared. The first start
+// waits for a heavy slot at most LOOK_SLOT_WAIT_MS; a look at a copy that is already up takes no slot at all.
+//
 // Nothing here is a shell command of the run, so no permission filter judges it. Nothing is written to the app's repo:
 // the app's env file is synced into the worktree as every copy does, and kept out of git through the local exclude
 // file when the repo does not already ignore it.
@@ -16,25 +23,36 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { events, footprints, projects, type Workspace } from "../db/schema.js";
+import { events, footprints, projects, tasks, type Workspace } from "../db/schema.js";
+import { OPEN_INITIATIVE } from "../state/status.js";
+import { photosOnce } from "./once.js";
+import { migrationsMark, slotWithin } from "./look-warm.js";
+import type { Browser } from "./chrome.js";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
 import { processCommand } from "../lib/proc-command.js";
 import { supported } from "../lib/system-support.js";
 import { registerFootprint, releaseFootprint } from "../mcp/footprint.js";
 import { ToolError, findProject, requireTask } from "../mcp/queries.js";
 import type { Ctx } from "../mcp/tx.js";
-import { heavyQueue, inHeavySlot, type HeavyQueue } from "../runner/heavy.js";
+import { heavyQueue, type HeavyQueue } from "../runner/heavy.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
-import { installCommand, makeCopyDatabase, pickPort, syncEnvFile } from "./prueba.js";
+import { appWindow, settleTree } from "./app-wrote.js";
+import { copyCommandEnv, installCommand, makeCopyDatabase, pickPort, syncEnvFile } from "./prueba.js";
 import { checkoutEnv, pngHeight, runCapture, shellExec, type CaptureDeps, type Exec, type ViewPage } from "./run.js";
-import { viewportsOf, type CaptureSettings } from "./settings.js";
+import { accountOf, rolesOf, viewportsOf, type CaptureSettings } from "./settings.js";
 import { capturesDir, imageUrl, recordStill, runRows } from "./store.js";
 import { measuredWaits } from "./waits.js";
 
 export const LOOK_SESSION = "plania-look";
 export const LOOK_IDLE_MS = 20 * 60_000;
+// PLA-I108-10: an initiative's copy outlives its steps' runs, so its idle limit covers the gap between two steps.
+export const LOOK_INI_IDLE_MS = 30 * 60_000;
+// PLA-I108-10: the longest a look waits for a heavy slot before its copy's first start (a checks run holds it).
+export const LOOK_SLOT_WAIT_MS = 90_000;
+// PLA-I108-10: kept browsers of a copy nobody looked at for this long are closed (the copy itself stays up).
+export const LOOK_BROWSER_IDLE_MS = 5 * 60_000;
 const TAIL = 40;
 const FILE_MAX = 10 * 1024 * 1024;
 const PATH_RE = /^\/[^\s]*$/;
@@ -45,6 +63,8 @@ export type LookView = {
   label?: string;
   path: string;
   session?: boolean;
+  // PLA-I108-4: signed in as another test account of the project (settings.capture.session.accounts), by its role.
+  as?: string;
   follow?: string;
   url?: string;
   acciones?: ({ click: string } | { fill: string; value: string })[];
@@ -86,6 +106,8 @@ export type LookResult = {
   stills: LookStill[];
   sign_in?: { user: string; password: string; login_path: string; user_field: string; password_field: string };
   server_log?: string[];
+  // PLA-I108-2: files the app's own server rewrote while Plania ran it, put back (they are not the builder's change).
+  app_rewrote?: string[];
   note: string;
 };
 
@@ -109,6 +131,8 @@ export type LookDeps = {
   pollMs?: number;
   tmp?: string;
   hooks?: boolean;
+  // PLA-I108-10: the longest a first start waits for a heavy slot (default LOOK_SLOT_WAIT_MS).
+  slotWaitMs?: number;
 };
 
 type Live = {
@@ -128,6 +152,15 @@ type Live = {
   password: string | null;
   passwordSet: boolean;
   files: string;
+  // PLA-I108-10: the initiative this copy belongs to (null: a session's own copy, gone when its run ends).
+  initiative: { id: string; key: string } | null;
+  envFile: string | null;
+  // The migration files the copy's database has seen (migrationsMark), and the migrate command that applies them.
+  migrations: string | null;
+  migrate: { command: string; env_var: string } | null;
+  // Browsers kept between looks, by slot, and the slots already signed in (KeptBrowsers, src/captures/run.ts).
+  browsers: Map<string, Browser>;
+  signed: Set<string>;
 };
 
 const looks = new Map<string, Live>();
@@ -149,7 +182,8 @@ export function resetLooks(): void {
 }
 /** The sessions that have a copy running (tests).
  * @internal */
-export const liveLooks = (): { session: string; project: string; worktree: string; port: number; base_url: string }[] => [...looks.values()].map((l) => ({ session: l.session, project: l.slug, worktree: l.wt, port: l.port, base_url: l.base }));
+export const liveLooks = (): { session: string; project: string; worktree: string; port: number; base_url: string; initiative: string | null }[] =>
+  [...looks.values()].map((l) => ({ session: l.session, project: l.slug, worktree: l.wt, port: l.port, base_url: l.base, initiative: l.initiative?.key ?? null }));
 
 const idOf = (slug: string, session: string) => `${slug}::${session}`;
 const short = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 300);
@@ -212,7 +246,10 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
   const names = input.viewports?.length ? input.viewports : Object.keys(sizes);
   const git = deps.git ?? defaultGit;
   const session = ctx.actor.session_id;
-  const id = idOf(p.slug, session);
+  // PLA-I108-10: a step of an initiative on one branch looks at the initiative's copy; anything else at its session's.
+  const ini = await photosOnce(db, t);
+  const holder = ini ? iniHolder(ini.key) : session;
+  const id = idOf(p.slug, holder);
 
   return serial(id, async () => {
     const line = async (args: string[]) => {
@@ -224,27 +261,48 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
     const stills: LookStill[] = [];
     let live = looks.get(id) ?? null;
     let started = false;
+    // PLA-I108-2: what the app's server writes into this folder while Plania runs it is put back and named, never dirt.
+    const rewrote = new Set<string>();
+    const wrote = (files: string[]) => files.forEach((f) => rewrote.add(f));
     const needsCopy = views.length > 0 || Boolean(input.sign_in);
     if (needsCopy) {
       if (!deps.capture && !supported("stills")) throw await failed(db, p, t, ctx, new StartError("browser", "this machine has no Chrome or Chromium to take photos with"));
-      if (live && (live.wt !== wt || live.exited !== null || live.pid === null)) {
-        await stop(db, live, deps);
-        live = null;
-      }
-      if (!live) {
+      // PLA-I108-10: an initiative's copy whose server is gone, or that another worktree of the initiative now asks
+      // for, keeps its database: only the server starts again, in the worktree asked.
+      let kept: KeptDb | null = null;
+      if (!live || live.wt !== wt || live.exited !== null || live.pid === null) {
+        // PLA-I108-10: a start waits for a heavy slot, but never without a limit behind a checks run. A look at a
+        // copy that is up takes no slot.
+        const slot = await slotWithin(deps.queue ?? heavyQueue(), deps.slotWaitMs ?? LOOK_SLOT_WAIT_MS);
+        if (!slot) {
+          throw refuse("machine_busy", { waited_s: Math.round((deps.slotWaitMs ?? LOOK_SLOT_WAIT_MS) / 1000), hint: "the machine is busy with another build or a checks run, so the copy was not started. Nothing is wrong with your change: keep working and call look again in a few minutes" });
+        }
         try {
-          live = await inHeavySlot(() => start(db, { p, s, wt, session, id }, deps), deps.queue ?? heavyQueue());
+          if (live) {
+            if (live.initiative && live.drop) kept = { dbEnv: live.dbEnv, drop: live.drop, migrations: live.wt === wt ? live.migrations : null };
+            await stop(db, live, deps, { keepDb: !!kept });
+            live = null;
+          }
+          live = await appWindow(git, wt, () => start(db, { p, s, wt, session, id, holder, initiative: ini ? { id: ini.initiativeId, key: ini.key } : null, kept }, deps), wrote);
           started = true;
         } catch (e) {
           if (e instanceof StartError) throw await failed(db, p, t, ctx, e);
           throw e;
+        } finally {
+          slot();
         }
       }
+      live.session = session;
       live.lastUsed = now();
+      // PLA-I108-10: a migration this step added since the copy's database was made is applied before the photo.
+      const migrated = await ensureMigrated(live, wt, deps);
+      if (migrated && !migrated.ok) throw refuse("migration_failed", { command: migrated.command, tail: migrated.tail, hint: "the copy's database could not take the migrations in your worktree. Fix the migration (it must apply on top of the ones before it), then call look again" });
     }
     // The env file Plania synced is not the run's change; everything else uncommitted is.
-    const status = (await git(["status", "--porcelain"], wt).catch(() => null))?.stdout ?? "";
-    const dirty = status.split("\n").some((l) => l.trim() && !/\.env(\.|$)/.test(l.slice(3)));
+    // PLA-I108-2: nor is a file the app's own server rewrote (settleTree puts those back).
+    const tree = await settleTree(git, wt);
+    wrote(tree.restored);
+    const dirty = tree.dirty.some((f) => !/\.env(\.|$)/.test(f));
 
     if (input.from_file) stills.push(await fromFile(db, p, t, ctx, input.from_file, { wt, commit, branch, dirty, sizes, tmp: filesDir(deps, id) }));
 
@@ -252,11 +310,21 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
     let serverLog: string[] | undefined;
     if (live && views.length) {
       const password = passwordOf(live, deps);
-      const sum = await (deps.capture ?? runCapture)(
-        db,
-        { project: p.slug, checkout: wt, base_url: live.base, ...(commit ? { commit } : {}), ...(branch ? { branch } : {}), task_key: t.key, views, side: "mira", viewports: names, dirty, actor: ctx.actor, env: live.dbEnv, warm: true },
-        { ...deps.captureDeps, password: () => password },
+      const base = live.base;
+      const dbEnv = live.dbEnv;
+      const sum = await appWindow(
+        git,
+        wt,
+        () =>
+          (deps.capture ?? runCapture)(
+            db,
+            { project: p.slug, checkout: wt, base_url: base, ...(commit ? { commit } : {}), ...(branch ? { branch } : {}), task_key: t.key, views, side: "mira", viewports: names, dirty, actor: ctx.actor, env: dbEnv, warm: true },
+            { ...deps.captureDeps, password: () => password, kept: keptBrowsers(live!) },
+          ),
+        wrote,
       );
+      // A capture with no photo at all may mean a browser died: the next look opens new ones.
+      if (sum.ok === 0 && sum.failed > 0) await closeBrowsers(live);
       const signedIn = views.some((v) => v.session) && Boolean(s.session);
       if (signedIn) live.passwordSet = true;
       const rows = await runRows(db, sum.run_id);
@@ -306,6 +374,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
       stills,
       ...(signIn ? { sign_in: signIn } : {}),
       ...(serverLog?.length ? { server_log: serverLog } : {}),
+      ...(rewrote.size ? { app_rewrote: [...rewrote].sort() } : {}),
       note: dirty
         ? "Open each file with Read and compare with the design and the Done when items. These photos include uncommitted changes: they help you iterate, and only photos taken after you commit prove the delivery."
         : "Open each file with Read and compare with the design and the Done when items. Cite the still ids in a visual result (attachments: their image_url, check_ns: the items they prove).",
@@ -323,12 +392,14 @@ function viewsOf(list: LookView[], s: CaptureSettings): ViewPage[] {
     while (seen.has(key)) key = `${key.slice(0, 36)}-${i}`;
     seen.add(key);
     if (v.session && !s.session) throw refuse("bad_view", { index: i, field: "session", hint: "the project has no settings.capture.session (a test user to sign in with)" });
+    if (v.as && !accountOf(s, v.as)) throw refuse("bad_view", { index: i, field: "as", allowed: rolesOf(s), hint: "no test account by that name in settings.capture.session.accounts; the owner adds one there" });
     return {
       key,
       path: v.path,
       label: (v.label ?? v.path).slice(0, 60),
       full_page: true,
-      ...(v.session ? { session: true } : {}),
+      ...(v.session || v.as ? { session: true } : {}),
+      ...(v.as ? { as: v.as } : {}),
       ...(v.follow ? { follow: v.follow } : {}),
       ...(v.url ? { url: v.url } : {}),
       ...(v.acciones?.length ? { acciones: v.acciones } : {}),
@@ -368,7 +439,44 @@ async function failed(db: Db, p: typeof projects.$inferSelect, t: { id: string; 
   });
 }
 
-async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSettings; wt: string; session: string; id: string }, deps: LookDeps): Promise<Live> {
+/** PLA-I108-10: a database an initiative's copy keeps while only its server starts again. */
+type KeptDb = { dbEnv: Record<string, string>; drop: () => Promise<void>; migrations: string | null };
+const iniHolder = (key: string) => `ini:${key}`;
+
+/** PLA-I108-10: the browsers of a copy, opened once per slot and kept until the copy stops. */
+function keptBrowsers(live: Live): NonNullable<CaptureDeps["kept"]> {
+  return {
+    signed: live.signed,
+    browser: async (slot, launch) => {
+      const had = live.browsers.get(slot);
+      if (had) return had;
+      const b = await launch();
+      live.browsers.set(slot, b);
+      return b;
+    },
+  };
+}
+async function closeBrowsers(live: Live): Promise<void> {
+  const open = [...live.browsers.values()];
+  live.browsers.clear();
+  live.signed.clear();
+  live.passwordSet = false;
+  for (const b of open) await b.close().catch(() => undefined);
+}
+
+/** PLA-I108-10: applies the worktree's migrations to the copy's database when its migration files changed since the
+ * database last saw them. null: nothing to do (no database of its own, or nothing new). */
+async function ensureMigrated(live: Live, wt: string, deps: LookDeps): Promise<{ ok: true } | { ok: false; command: string; tail: string[] } | null> {
+  if (!live.migrate || !Object.keys(live.dbEnv).length) return null;
+  const mark = migrationsMark(wt);
+  if (mark === live.migrations) return null;
+  const r = await (deps.exec ?? shellExec)(live.migrate.command, { cwd: wt, timeoutMs: 300_000, env: copyCommandEnv(wt, live.envFile, live.dbEnv) });
+  if (r.code !== 0) return { ok: false, command: live.migrate.command, tail: tailOf((r.stderr || r.stdout).split("\n")) };
+  live.migrations = mark;
+  return { ok: true };
+}
+
+async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSettings; wt: string; session: string; id: string; holder?: string; initiative?: Live["initiative"]; kept?: KeptDb | null }, deps: LookDeps): Promise<Live> {
   const { p, s, wt, session, id } = a;
   const env = deps.env ?? process.env;
   const exec = deps.exec ?? shellExec;
@@ -385,8 +493,15 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
   }
   let dbEnv: Record<string, string> = {};
   let drop: Live["drop"] = null;
-  if (s.database) {
-    const made = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt, envFile, cfg: s.database, suffix: lookSuffix(session), purpose: `Copy database for a builder's look at ${p.slug}`, ...(deps.footprints === false ? { footprints: false } : {}) });
+  // PLA-I108-10: the migration files as they are now: what a database made (and migrated) here has seen.
+  let migrations: string | null = s.database ? migrationsMark(wt) : null;
+  if (s.database && a.kept) {
+    // The initiative's database, kept: nothing is copied again. What it has seen is what it had seen.
+    dbEnv = a.kept.dbEnv;
+    drop = a.kept.drop;
+    migrations = a.kept.migrations;
+  } else if (s.database) {
+    const made = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt, envFile, cfg: s.database, suffix: lookSuffix(a.holder ?? session), purpose: `Copy database for a builder's look at ${p.slug}`, ...(deps.footprints === false ? { footprints: false } : {}) });
     if (!made.ok) throw new StartError("database", made.error, made.tail);
     dbEnv = made.env;
     drop = made.drop;
@@ -397,7 +512,7 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
     throw new StartError("port", `no free port from ${s.port} up`);
   }
   const command = s.start_command.replaceAll("{port}", String(port));
-  const live: Live = { id, slug: p.slug, session, wt, port, base: `http://localhost:${port}`, pid: null, exited: null, tail: [], dbEnv, drop, command, lastUsed: (deps.now ?? Date.now)(), password: null, passwordSet: false, files: filesDir(deps, id) };
+  const live: Live = { id, slug: p.slug, session, wt, port, base: `http://localhost:${port}`, pid: null, exited: null, tail: [], dbEnv, drop, command, lastUsed: (deps.now ?? Date.now)(), password: null, passwordSet: false, files: filesDir(deps, id), initiative: a.initiative ?? null, envFile, migrations, migrate: s.database ? { command: s.database.migrate_command, env_var: s.database.env_var } : null, browsers: new Map(), signed: new Set() };
   let child: LookChild;
   try {
     child = (deps.spawn ?? defaultSpawn)(command, { cwd: wt, env: checkoutEnv({ PORT: String(port), ...dbEnv }) });
@@ -527,8 +642,9 @@ async function fromFile(
   };
 }
 
-async function stop(db: Db, live: Live, deps: LookDeps = moduleDeps): Promise<void> {
+async function stop(db: Db, live: Live, deps: LookDeps = moduleDeps, opts: { keepDb?: boolean } = {}): Promise<void> {
   if (looks.get(live.id) === live) looks.delete(live.id);
+  await closeBrowsers(live);
   const kill = deps.kill ?? defaultKill;
   const pid = live.pid;
   if (pid) {
@@ -547,7 +663,8 @@ async function stop(db: Db, live: Live, deps: LookDeps = moduleDeps): Promise<vo
       }
     live.pid = null;
   }
-  await live.drop?.().catch(() => undefined);
+  // PLA-I108-10: keepDb: only the server goes; the caller starts another on the same database.
+  if (!opts.keepDb) await live.drop?.().catch(() => undefined);
   live.drop = null;
   if (deps.footprints !== false) await releaseFootprint(db, { project: live.slug, kind: "server", locator: `port:${live.port}` }, lookCtx()).catch(() => undefined);
   try {
@@ -559,28 +676,55 @@ async function stop(db: Db, live: Live, deps: LookDeps = moduleDeps): Promise<vo
 
 /** The runner calls this when a run ends: its copy, port and database go. Returns how many were stopped. */
 export async function endLooks(db: Db, sessions: readonly string[]): Promise<number> {
-  const mine = [...looks.values()].filter((l) => sessions.includes(l.session));
+  // PLA-I108-10: an initiative's copy is not the run's: it stays warm for the next step (sweepLooks stops it).
+  const mine = [...looks.values()].filter((l) => !l.initiative && sessions.includes(l.session));
   for (const l of mine) await serial(l.id, () => stop(db, l)).catch(() => undefined);
   return mine.length;
 }
 
 /** Copies nobody looked at for LOOK_IDLE_MS (a session that is not a runner's run never says it ended). */
 export async function sweepLooks(db: Db, now: number = Date.now()): Promise<number> {
-  const idle = [...looks.values()].filter((l) => now - l.lastUsed > LOOK_IDLE_MS);
-  for (const l of idle) await serial(l.id, () => stop(db, l)).catch(() => undefined);
-  return idle.length;
+  const all = [...looks.values()];
+  for (const l of all) if (l.browsers.size && now - l.lastUsed > LOOK_BROWSER_IDLE_MS) await serial(l.id, () => closeBrowsers(l)).catch(() => undefined);
+  const idle = all.filter((l) => now - l.lastUsed > (l.initiative ? LOOK_INI_IDLE_MS : LOOK_IDLE_MS));
+  // PLA-I108-10: an initiative's copy also stops once the initiative is no longer open (it landed, or was dropped).
+  const ofIni = all.filter((l) => l.initiative && !idle.includes(l));
+  const open = ofIni.length
+    ? new Set((await db.select({ id: tasks.id }).from(tasks).where(and(inArray(tasks.id, ofIni.map((l) => l.initiative!.id)), inArray(tasks.status, [...OPEN_INITIATIVE])))).map((r) => r.id))
+    : new Set<string>();
+  const over = ofIni.filter((l) => !open.has(l.initiative!.id));
+  for (const l of [...idle, ...over]) await serial(l.id, () => stop(db, l)).catch(() => undefined);
+  return idle.length + over.length;
+}
+
+/** PLA-I108-10: the initiative's warm copy for whoever photographs its branch after the builders (the close's
+ * «después»): its address and database, when it is up in that same folder, with the folder's migrations applied.
+ * null: no such copy, so the caller starts its own. Using it counts as a look (the idle clock starts again). */
+export async function warmCopyOf(db: Db, slug: string, initiativeKey: string, wt: string, deps: LookDeps = moduleDeps): Promise<{ base_url: string; env: Record<string, string>; env_file: string | null } | null> {
+  const id = idOf(slug, iniHolder(initiativeKey));
+  if (!looks.has(id)) return null;
+  return serial(id, async () => {
+    const live = looks.get(id);
+    if (!live || live.wt !== wt || live.exited !== null || live.pid === null) return null;
+    const migrated = await ensureMigrated(live, wt, deps).catch(() => ({ ok: false as const }));
+    if (migrated && !migrated.ok) return null;
+    live.lastUsed = (deps.now ?? Date.now)();
+    return { base_url: live.base, env: live.dbEnv, env_file: live.envFile };
+  });
 }
 
 /** Plania stopping: every look's process group gets SIGTERM, synchronously (reapLooks releases the rest next start). */
 export function stopAllLooks(): void {
   const kill = moduleDeps.kill ?? defaultKill;
-  for (const l of looks.values())
+  for (const l of looks.values()) {
+    for (const b of l.browsers.values()) void b.close().catch(() => undefined);
     if (l.pid)
       try {
         kill(l.pid, "SIGTERM");
       } catch {
         // gone already
       }
+  }
   looks.clear();
 }
 

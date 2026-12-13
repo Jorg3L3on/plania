@@ -81,7 +81,8 @@ export const CUANDO_WORDS = defineWords({
     levels: { always: "Siempre", at_end: "Al final" } as Record<AskLevel, string>,
     levelHelp: {
       always: "Te llega cada entrega y tú la aceptas.",
-      at_end: "Te llega la entrega ya terminada y tú la aceptas.",
+      // PLA-I108-6: what «Al final» means now.
+      at_end: "PO aprueba cada paso con las comprobaciones en verde. A ti te llega la iniciativa terminada, una sola vez.",
     } as Record<AskLevel, string>,
     fixed: "Siempre te pregunta: no se puede cambiar.",
     offer: (kind: string, level: string, n: number) => `Aceptaste ${n} entregas seguidas de «${kind}» sin pedir cambios. ¿Pasar a «${level}»?`,
@@ -148,7 +149,7 @@ export const CUANDO_WORDS = defineWords({
     levels: { always: "Always", at_end: "At the end" } as Record<AskLevel, string>,
     levelHelp: {
       always: "Every delivery reaches you and you accept it.",
-      at_end: "The finished delivery reaches you and you accept it.",
+      at_end: "The product owner approves each step on green checks. The finished initiative reaches you once.",
     } as Record<AskLevel, string>,
     fixed: "It always asks you: this cannot be changed.",
     offer: (kind: string, level: string, n: number) => `You accepted ${n} deliveries of «${kind}» in a row without asking for changes. Switch to «${level}»?`,

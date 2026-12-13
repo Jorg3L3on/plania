@@ -16,7 +16,7 @@ const { firstStart } = await import("../src/auth/first-start.js");
 const { issueSetupCode } = await import("../src/db/install.js");
 const state = await import("../src/install-state.js");
 const { resetOwnerName } = await import("../src/owner.js");
-const { screenTz, screenLocale, FALLBACK_TZ } = await import("../src/locale.js");
+const { screenTz, screenLocale, machineTz } = await import("../src/locale.js");
 const { defaultFolders } = await import("../src/folders.js");
 const { projectsRoot, worktreeRoot } = await import("../src/runner/worktree.js");
 const { progressSummary, clearProgressCache, dayInTz } = await import("../src/mcp/progress.js");
@@ -133,7 +133,7 @@ test("check 4: two projects with made-up slugs get an order, a colour and a mark
 });
 
 test("check 5: time zone and locale are read from one place", () => {
-  assert.equal(screenTz({}), FALLBACK_TZ);
+  assert.equal(screenTz({}), machineTz()); // PLA-I108-7: the machine's own zone, not UTC
   assert.equal(screenTz({ PLANIA_TZ: "Europe/Madrid" }), "Europe/Madrid");
   assert.equal(screenLocale({ PLANIA_LOCALE: "es-AR" }), "es-AR");
   assert.equal(pickLocale("es-ES"), "es-ES");

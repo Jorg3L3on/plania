@@ -862,7 +862,14 @@
 .cor-ajustes-cuando { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .cor-ajustes-cuando-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
 .cor-ajustes-cuando-fila code { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
-.cor-ajustes-cuando-fila .cor-select { flex: 0 1 230px; min-width: 0; }
+/* PLA-I108 (browser pass): 300px, so «En cada paso, solo lo que cambió» is read whole (230px cut it at «ca…»). */
+.cor-ajustes-cuando-fila .cor-select { flex: 0 1 300px; min-width: 0; }
+/* PLA-I108-9: how a check runs on one step when it checks only what the step changed (preset first, Modo experto below). */
+.cor-ajustes-rapido { flex: 1 1 100%; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--cor-line); }
+.cor-ajustes-rapido .cor-select, .cor-ajustes-rapido .cor-input { flex: none; width: 100%; min-width: 0; }
+.cor-ajustes-rapido details { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cor-ajustes-rapido summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.cor-ajustes-rapido details[open] summary { margin-bottom: 6px; }
 
 /* PLA-I99-4: the initiative's close on the module review card: its photos (the reel's grid) and QA's findings. */
 .cor-cierre { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -979,6 +986,45 @@
   .cor .rev-band { min-height: 76px; }
   .cor .rev-totals { gap: 16px; }
   .cor .rev-catch { flex-wrap: wrap; }
+}
+
+/* PLA-I108-6: «Al final». The owner's one card («Lo que asumí»), the prediction on the ficha, a step's recorded hold. */
+.cor-asumido { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cor-asumido-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cor-asumido-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--cor-line); min-width: 0; overflow-wrap: anywhere; }
+.cor-asumido-q { font-size: 13.5px; color: var(--cor-text); }
+.cor-asumido-a { font-size: 13.5px; font-weight: 600; color: var(--cor-text); }
+.fr-prev { display: flex; flex-direction: column; gap: 4px; margin: 4px 8px 8px; padding: 8px 10px; border-radius: var(--fi-r-s); border: 1px solid var(--cor-line); min-width: 0; }
+.fr-prev[data-prevision="you"] { border-color: rgba(255, 180, 84, 0.4); }
+.fr-prev-l { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; color: var(--fi-read); overflow-wrap: anywhere; }
+/* PLA-I108 (browser pass): the note keeps the read colour; at 0.7 its contrast on the «Lista» card failed (axe). */
+.fr-prev-n, .fp-prev-n { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; color: var(--fi-read); }
+.fp-prev { margin-top: 8px; }
+.fp-prev-n { margin-top: 6px; }
+.fi .fu-line.fu-espera { border-color: rgba(255, 180, 84, 0.4); }
+.fu-espera-cap { display: block; margin-bottom: 4px; }
+
+/* PLA-I108 (join): the initiative's single before and after on the owner's final card. Two small stages side by side
+   (Antes, Después) under the initiative's screens; a click opens one large. Night surfaces, no accent on any edge. */
+.cor-fotos { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cor-fotos > .cor-cap { margin: 0; }
+.cor-fotos-nota { color: var(--cor-amber); }
+.cor-fotos-vistas { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; min-width: 0; }
+.cor-fotos-vista { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--cor-line); background: transparent; color: var(--cor-body); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.cor-fotos-vista em { font-style: normal; font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-muted); }
+.cor-fotos-vista:hover, .cor-fotos-vista:focus-visible { border-color: var(--cor-text); color: var(--cor-text); }
+.cor-fotos-vista[aria-selected="true"] { border-color: var(--cor-violet-2); color: var(--cor-text); }
+.cor-fotos-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.cor-fotos-lado { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cor-fotos-lado figcaption { letter-spacing: 0.12em; text-transform: uppercase; }
+.cor-fotos-marco { display: block; flex: none; width: 100%; min-height: 0; aspect-ratio: 1440 / 800; padding: 0; border-radius: 10px; color: inherit; font: inherit; cursor: zoom-in; }
+.cor-fotos-marco:hover, .cor-fotos-marco:focus-visible { border-color: var(--cor-text); }
+.cor-fotos-marco .cor-noshot { padding: 10px; gap: 2px; font-size: 12.5px; overflow: hidden; }
+.cor-fotos-marco .cor-noshot .cor-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cor-fotos-grande { flex: none; width: min(100%, calc((100svh - 110px) * 1.8)); aspect-ratio: 1440 / 800; min-height: 0; }
+.cor-fotos-grande .cor-stage-img { overflow-y: auto; }
+@media (max-width: 560px) {
+  .cor-fotos-par { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* PLA-I105-4: the builder's own photos on a step's page, while the delivery has none. A grid of small photos; a click

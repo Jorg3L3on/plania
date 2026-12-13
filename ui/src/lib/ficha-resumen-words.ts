@@ -31,6 +31,9 @@ export const FICHA_RESUMEN_WORDS = defineWords({
     nextBody: "Nadie lo trabaja todavía; empieza en cuanto le toque.",
     allTitle: "Todos los pasos están aceptados.",
     allBody: "Falta publicarlos; Plania te avisa si algo falla.",
+    // PLA-I108 (browser pass): the owner's one review of the whole initiative is open.
+    reviewTitle: "Falta que la revises completa.",
+    reviewBody: "Sus pasos ya están aprobados. Responde la tarjeta de arriba: con tu visto bueno entra completa a la copia de prueba.",
     publishedTitle: (at: string, clock: boolean) => `Publicada ${clock ? "a las" : "el"} ${at}.`,
     publishedBody: "Todo está en producción. Si quieres un ajuste, pídelo.",
     failedTitle: "La publicación falló.",
@@ -101,6 +104,8 @@ export const FICHA_RESUMEN_WORDS = defineWords({
     nextBody: "Nobody works on it yet; it starts when its turn comes.",
     allTitle: "Every step is accepted.",
     allBody: "Publishing is left; Plania tells you if something fails.",
+    reviewTitle: "Your review of the whole of it is left.",
+    reviewBody: "Its steps are already approved. Answer the card above: with your OK it goes into the test copy whole.",
     publishedTitle: (at: string, clock: boolean) => `Published ${clock ? "at" : "on"} ${at}.`,
     publishedBody: "Everything is in production. Ask if you want a tweak.",
     failedTitle: "Publishing failed.",

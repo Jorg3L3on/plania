@@ -191,7 +191,9 @@ async function inOrder(w: World, types: string[]) {
 }
 
 // PLA-I87-18: QA starts after El Probador's pass of the same delivery.
-const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "probador.pass", "verify.started", "pr.merged", "release.merged", "release.recorded"];
+// PLA-I108-3: an initiative on one branch is photographed once, at its close (initiative.photos): its steps have no
+// pass of their own.
+const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "initiative.photos", "verify.started", "pr.merged", "release.merged", "release.recorded"];
 
 describe("PLA-I74-2: the happy path", () => {
   for (const locker of ["npm", "pnpm"] as const) {
@@ -384,49 +386,51 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  test("wrong-page photos: the sample's view lands on another page; the photo is marked wrong, said on the card, and Aceptar stays the owner's", async () => {
+  // PLA-I108-3: an initiative on one branch is photographed once, at its close, so the wrong photo is the initiative's:
+  // its step carries no photo note and no photo wait, and the pass says which page it landed on.
+  test("wrong-page photos: the sample's view lands on another page; the initiative's pass says so, the step's card carries no photo note, and Aceptar stays the owner's", async () => {
     await row("npm", {}, async (w) => {
-      // On the delivery's copy, the Clientes view ends on the login page (a session that expired mid-pass).
+      // The Clientes view ends on the login page (a session that expired mid-pass).
       w.landing = (url) => {
-        const port = m.prueba.entregaRead(w.slug)?.port;
-        return port && url.startsWith(`http://localhost:${port}/clientes`) ? `http://localhost:${port}/login` : url;
+        const u = new URL(url);
+        return u.pathname.startsWith("/clientes") ? `${u.origin}/login` : url;
       };
       await pedir(w);
       await asiEs(w);
       await meGusta(w);
       await construir(w);
-      await w.until("the photos taken", async () => (await w.task(w.stepKey!))?.probador?.state === "lista", 12);
+      await w.until("the initiative's photos taken", async () => !!(await w.one(`select 1 as x from events where project_id = $1 and type = 'initiative.photos'`, [w.pid])), 12);
       for (let i = 0; i < 2; i += 1) await w.tick();
       const card = await deliveryCard(w);
-      // PLA-328: the wrong photo is a note on the card, never a hold on the owner's Aceptar.
+      // PLA-328: a wrong photo never holds the owner's Aceptar.
       assert.ok(card, "the card is raised");
       assert.equal(card.hold, null, JSON.stringify(card));
-      assert.match(String(card.photos_note), /Foto equivocada/);
-      const probador = (await w.task(w.stepKey!))!.probador;
-      assert.equal(probador.wrong, true);
-      assert.match(probador.error, /\/login/, "the pass names the page it landed on");
+      assert.equal(card.photos_note ?? null, null, "the step of an initiative on one branch carries no photo note");
+      const pass = await w.one(`select payload from events where project_id = $1 and type = 'initiative.photos' order by id desc limit 1`, [w.pid]);
+      assert.match(String(pass!.payload.error), /Foto equivocada/);
+      assert.match(String(pass!.payload.error), /\/login/, "the pass names the page it landed on");
       assert.notEqual((await w.task(w.stepKey!))!.status, "Merged");
       assert.deepEqual(w.fakeErrors, []);
     });
   });
 
-  test("a project test fails once at finish; Taller fixes it in the same run and the request ships", async () => {
+  // PLA-I108-8: the list no longer runs inside finish. The delivery is recorded, the verification lane runs the list on
+  // the delivered commit, and the failing test sends the step back to the builder with its output.
+  test("a project test fails in the delivery's checks; the step goes back to Taller, who fixes it, and the request ships", async () => {
     await row("npm", {}, async (w) => {
-      let broke = false;
+      let builds = 0;
       w.build = (cwd) => {
-        if (broke) return;
-        broke = true;
-        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(1, 2));\n`);
-      };
-      w.fixOnRefusal = (cwd, _run, out) => {
-        if (JSON.stringify(out.error) !== '"VERIFY_FAILED"' && !/VERIFY_FAILED/.test(JSON.stringify(out))) return false;
-        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(2, 2));\n`);
-        return true;
+        builds += 1;
+        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(${builds === 1 ? 1 : 2}, 2));\n`);
       };
       await walk(w);
       await settled(w);
-      assert.equal(w.refusals.length, 1);
-      assert.match(JSON.stringify(w.refusals[0]), /VERIFY_FAILED/);
+      assert.equal(w.refusals.length, 0, "finish accepted the delivery at once");
+      const sentBack = await w.all(`select payload from events where project_id = $1 and type = 'verify.failed'`, [w.pid]);
+      assert.equal(sentBack.length, 1);
+      assert.equal((sentBack[0]!.payload as { lane?: boolean; returned?: boolean }).lane, true);
+      assert.equal((sentBack[0]!.payload as { lane?: boolean; returned?: boolean }).returned, true);
+      assert.ok(builds >= 2, "Taller ran again on the step that came back");
       const lane = await w.one(`select status, verify from qa_lanes where project_id = $1 order by created_at desc limit 1`, [w.pid]);
       assert.ok((lane!.verify as { ok: boolean }[]).every((v) => v.ok), "QA's own run of the tests passed on the fixed commit");
     });

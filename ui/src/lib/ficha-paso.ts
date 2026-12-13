@@ -116,7 +116,7 @@ export function solaLine(at: string | null | undefined, fmt: ((iso: string) => s
  *  asking level); null when its newest merge was someone's click, or there is none. */
 export function soloAtOf(log: { type: string; at: string; payload: Record<string, unknown> }[] | null | undefined): string | null {
   const merged = (log ?? []).filter((e) => e.type === "pr.merged").sort((a, b) => (a.at < b.at ? 1 : -1))[0];
-  return merged && (merged.payload.by === "auto" || merged.payload.by === "level") ? merged.at : null;
+  return merged && (merged.payload.by === "auto" || merged.payload.by === "po" || merged.payload.by === "level") ? merged.at : null;
 }
 
 // ---- photos
@@ -163,6 +163,9 @@ export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas" 
   const script = !!r?.state?.script && !r.state.machine;
   if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: script ? x.script : null, retake: !script };
   const delivered = p.icon === "you" || p.icon === "ok" || p.delivered === true;
+  // PLA-I108-3 (browser pass): its photos come once, with its initiative. It said «sus fotos todavía no salieron» and
+  // offered a retake that takes nothing.
+  if (r?.state?.initiative) return { why: x.withInitiative, how: null };
   if (delivered && opts.note?.trim()) return { why: plain(opts.note.trim()), how: null };
   // PLA-I105-4: «no cambia ninguna pantalla» was said whenever there was no muestra, also of a step whose commits
   // touch screen files. Now only when that is known (toca_pantalla false). A step that touches the screen and has

@@ -84,3 +84,9 @@ export function effectiveLevel(settings: { asking?: AskingSettings } | null | un
 export function nextLighter(level: AskLevel): AskLevel | null {
   return level === "always" ? "at_end" : null;
 }
+
+/** PLA-I108-6: the kinds the owner may set a level for (the other four are fixed at «Siempre»). */
+export const FREE_KINDS = WORK_KINDS.filter((k) => !isFixed(k));
+
+/** PLA-I108-6: whether the owner put any kind of work at «Al final»: its steps are approved by the product owner. */
+export const anyAtEnd = (settings: { asking?: AskingSettings } | null | undefined): boolean => FREE_KINDS.some((k) => storedLevel(settings, k) === "at_end");

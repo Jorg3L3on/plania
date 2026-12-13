@@ -1,8 +1,9 @@
 // PLA-I52-3: antes y después. When a delivery with a muestra lands, Plania runs sandbox (antes) and the delivery's
 // copy (después) side by side, photographs every view of the muestra at 1440 and 390 on both, marks a path that did
 // not exist before as new, and boxes what changed. Only then is the delivery the owner's turn (probadorGate).
-// If no picture of the delivery can be taken, the ticket goes back to Taller with the reason; after the second
-// failure the card is raised anyway, with what Plania has and why the rest is missing. Nobody is shown a blind card.
+// PLA-I108-4: if no picture of the delivery can be taken, the reason stays as a note on the delivery and the ticket
+// does not move; only a failure of the code (a view's route is not there or errors) sends it back to Taller, once.
+// Nobody is shown a blind card.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
@@ -28,9 +29,11 @@ import { ENV_FILES, type MaquinasSettings } from "../maquinas/env.js";
 import { imageUrl, readFile, recordStill } from "./store.js";
 import { preguntasOf, type QA } from "./preguntas.js";
 import { landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, type ViewportName } from "./settings.js";
+import { codeFailure } from "./access.js";
 import { SISTEMA } from "../../ui/src/lib/sistema.js";
 import { defineWords, say } from "../words.js";
 import { branchEndOf, oneBranchOf, photoRefsOf, stepRangeOf } from "../runner/one-branch.js";
+import { onceState, photosOnce } from "./once.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 
 // PLA-I2-10: why pictures are missing, the note back to Taller and the card's hold, in the install's language; the
@@ -137,6 +140,9 @@ export type ProbadorState = {
   // PLA-327: the pass failed on a step of the delivery's own photo script (a fill, click, follow or scroll that found
   // nothing). Not the machine's: it went back to the builder, and a retake would fail the same way.
   script?: boolean;
+  // PLA-I108-3: a step whose before and after come once, with its initiative (src/captures/once.ts): no pass of its
+  // own is due, so nothing waits for one.
+  initiative?: boolean;
 };
 
 export type ProbadorDeps = {
@@ -231,7 +237,7 @@ async function setState(db: Db, t: Task, s: Omit<ProbadorState, "at">): Promise<
 // PLA-I82-4 (guided test 4): every view is photographed whole (full_page), so a change below the first screen shows in
 // the pair and reads «cambió»; scroll brings the part it names into view first.
 export const viewsOf = (m: Muestra): ViewPage[] =>
-  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session ? { session: true } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}), ...(v.estado ? { empty_ok: true } : {}) }));
+  m.vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session || v.as ? { session: true } : {}), ...(v.as ? { as: v.as } : {}), ...(v.follow ? { follow: v.follow } : {}), ...(v.acciones ? { acciones: v.acciones } : {}), ...(v.url ? { url: v.url } : {}), ...(v.scroll ? { scroll: v.scroll } : {}), ...(v.estado ? { empty_ok: true } : {}) }));
 
 // Takes the delivery's pairs. Returns the new state, or null when there is nothing to show (no capture settings,
 // no muestra, no branch). Never throws for a picture problem: that is the state's error.
@@ -240,6 +246,13 @@ export async function probar(db: Db, slug: string, key: string, deps: ProbadorDe
   if (running.has(id)) return null;
   // PLA-I2-4: nothing to photograph with here (probadorGate says so on the card).
   if (!supported("stills") || !supported("test_copy")) return null;
+  // PLA-I108-3: a step of an initiative on one branch gets no pass of its own: its photos come once, at the close.
+  const mine = await load(db, slug, key);
+  if (mine && (await photosOnce(db, mine.t))) {
+    if (!mine.t.muestra || !mine.p.settings.capture) return null;
+    if (mine.t.probador?.initiative) return mine.t.probador;
+    return setState(db, mine.t, onceState((await stepRangeOf(db, mine.t.id))?.to ?? null));
+  }
   running.add(id);
   try {
     // PLA-158 (F-27): a pass behind another one of the same project says so on its card instead of a bare «tomando».
@@ -492,14 +505,18 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
   // PLA-I92-3 (guided test 7): a view that opened the not-found page is a failed pass with its reason, even when other
   // views came out: the owner was shown a «después» of «Página no encontrada» and it became Publicar's thumbnail.
   const lost = despues.stills.find((x) => x.not_found);
-  if (lost) return failed(db, p, t, attempts, say(PROBADOR_WORDS).notFound(lost.error ?? ""), deps, false, lap);
+  // PLA-I108-4: a route that is not there is the code's failure: the one kind that still sends the step back.
+  if (lost) return failed(db, p, t, attempts, say(PROBADOR_WORDS).notFound(lost.error ?? ""), deps, false, lap, false, null, false, true);
   if (despues.ok === 0) {
     // PLA-327: a view whose own photo script found nothing to act on names that step first; it is the delivery's
     // mistake even when «antes» failed the same way (the same field is on both pages), so it never reads as the machine.
     const scripted = despues.stills.find((x) => x.script);
     const why = scripted?.error ?? despues.stills.find((x) => x.error)?.error ?? say(PROBADOR_WORDS).noView;
     const wrongAll = despues.stills.find((x) => x.wrong);
-    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap, !wrongAll && !scripted && antesBlind(antes, antesError, sb?.phase === "live"), null, !wrongAll && !!scripted);
+    // PLA-I108-4: the step goes back only when a view's route errored (a 5xx, the framework's error page) and no step
+    // of the photo script is to blame; a selector that is not there or a page the account may not open leaves a note.
+    const broke = !wrongAll && !scripted && despues.stills.some((x) => codeFailure(x));
+    return failed(db, p, t, attempts, wrongAll ? say(PROBADOR_WORDS).wrongPage(wrongAll.error ?? "") : say(PROBADOR_WORDS).noPicture(why), deps, Boolean(wrongAll), lap, !wrongAll && !scripted && !broke && antesBlind(antes, antesError, sb?.phase === "live"), null, !wrongAll && !!scripted, broke);
   }
   const missing = despues.stills.filter((x) => x.status === "error");
   // PLA-I74-10: a wrong page says so first, and the card cannot be accepted until the delivery is photographed right.
@@ -522,11 +539,9 @@ async function photograph(db: Db, slug: string, p: Project, t: Task & { muestra:
       const blanks = (t.probador?.blanks ?? 0) + 1;
       const why = say(PROBADOR_WORDS).allSame(r.vistas.map((v) => v.label));
       const forHead = deps.forHead ?? t.probador?.for_head ?? null;
-      await passEvent(db, t, "probador.pass", { ok: false, blank: blanks, error: why.slice(0, 300), phases: lap });
-      if (blanks === 1 && (deps.blankToTaller ?? deps.returnToTaller) !== false) {
-        const st = await setState(db, t, { state: "fallo", attempts, error: why, commit: e.commit ?? null, for_head: forHead, blanks, machine: false });
-        if (await returnToTaller(db, p, t, why)) return st;
-      }
+      // PLA-I108-4: a sample that shows no change is a note on the delivery (sin_foto, listed by the module review),
+      // never a reason to send the step back: the builder redelivered the same code and nothing was gained.
+      await passEvent(db, t, "probador.pass", { ok: false, blank: blanks, error: why.slice(0, 300), phases: lap, note: true });
       return setState(db, t, { state: "lista", attempts, error: null, commit: e.commit ?? null, for_head: forHead, blanks, sin_foto: true });
     }
   }
@@ -640,7 +655,7 @@ export async function earlierDatos(db: Db, t: Pick<Task, "id" | "parentId" | "pr
 }
 
 // The box on each después still against the newest antes of the same view and width.
-async function markDiffs(db: Db, p: Project, t: Task, runId: string): Promise<void> {
+export async function markDiffs(db: Db, p: Pick<Project, "slug">, t: Pick<Task, "id">, runId: string): Promise<void> {
   const after = await db.select().from(captureStills).where(and(eq(captureStills.runId, runId), eq(captureStills.status, "ok")));
   for (const a of after) {
     const [b] = await db
@@ -674,7 +689,10 @@ export function antesBlind(antes: CaptureSummary | null, antesError: string | nu
 
 // ours (PLA-I87-12): the failure is Plania's or the machine's (its copy did not start, or never answered): the pass is
 // retaken by the sweep and the ticket is never sent back to Taller, which would rebuild a delivery that was fine.
-async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[], ours = false, detail: string | null = null, script = false): Promise<ProbadorState> {
+// PLA-I108-4: code: the failure is the delivery's code (a view's route answers not-found or errors). Only that sends
+// the step back to its builder, and only once per step; every other failure that is not the machine's leaves its
+// reason as a note on the delivery (state lista with the error) and never moves the ticket.
+async function failed(db: Db, p: Project, t: Task, attempts: number, error: string, deps: ProbadorDeps, wrong = false, phases?: string[], ours = false, detail: string | null = null, script = false, code = false): Promise<ProbadorState> {
   const n = attempts + 1;
   // PLA-308: the copy's last lines and whose failure it was, kept on the event: before, only memory had them and a
   // copy that closed while starting could not be explained afterwards.
@@ -686,13 +704,16 @@ async function failed(db: Db, p: Project, t: Task, attempts: number, error: stri
   // copy error), so server.log explains a card without opening it.
   const first = tail?.split("\n").find((l) => l.trim());
   console.log(`[probador] ${p.slug}/${t.key}: no pictures: ${error.slice(0, 200)}${first ? ` (${first.trim().slice(0, 200)})` : ""}`);
-  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}), ...extra });
+  const goesBack = code && !ours && !(await returnedForCode(db, t));
+  await passEvent(db, t, "probador.pass", { ok: false, error: error.slice(0, 300), ...(phases ? { phases } : {}), ...extra, ...(code ? { code: true } : {}), ...(!ours && !goesBack ? { note: true } : {}) });
+  // PLA-I108-4: not the machine's and not the code's (or the code's a second time): the note stays, the step does too.
+  if (!ours && !goesBack) return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}), ...extra });
   if (n >= MAX_ATTEMPTS) {
     // Second failure: the owner sees the card with what there is and why the rest is missing.
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}), ...extra });
   }
   const state = await setState(db, t, { state: "fallo", attempts: n, error, commit: null, ...extra });
-  if (!ours && deps.returnToTaller !== false && !(await returnToTaller(db, p, t, script ? `${error}. ${say(PROBADOR_WORDS).scriptHint}` : error))) {
+  if (!ours && deps.returnToTaller !== false && !(await returnToTaller(db, p, t, script ? `${error}. ${say(PROBADOR_WORDS).scriptHint}` : error, code))) {
     // PLA-52: it could not go back to Taller: the owner sees the card with the reason, never a hidden delivery.
     return setState(db, t, { state: "lista", attempts: n, error, commit: null, ...(wrong ? { wrong: true } : {}), ...(script ? { script: true } : {}) });
   }
@@ -711,7 +732,13 @@ async function deliveringSeat(db: Db, projectId: string, t: Pick<Task, "key" | "
   return r?.agentId ?? t.ownerAgent ?? null;
 }
 
-async function returnToTaller(db: Db, p: Project, t0: Task, error: string): Promise<boolean> {
+/** PLA-I108-4: whether this step already went back once for a failure of its code. */
+async function returnedForCode(db: Db, t: Pick<Task, "id">): Promise<boolean> {
+  const [row] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, t.id), eq(events.type, "probador.returned"), sql`${events.payload}->>'code' = 'true'`)).limit(1);
+  return !!row;
+}
+
+async function returnToTaller(db: Db, p: Project, t0: Task, error: string, code = false): Promise<boolean> {
   const [t] = await db.select().from(tasks).where(eq(tasks.id, t0.id)).limit(1);
   if (!t || t.status !== "In review") return true;
   // PLA-I82-26: a mistake an approved lesson of this seat came from is reported on the lesson and named in the note.
@@ -734,7 +761,7 @@ async function returnToTaller(db: Db, p: Project, t0: Task, error: string): Prom
         sql`${threadMessages.threadId} in (select ${threads.id} from ${threads} where ${threads.projectId} = ${p.id})`,
       ),
     );
-  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "probador.returned", actor: ctx().actor, payload: { error } });
+  await db.insert(events).values({ projectId: p.id, taskId: t.id, taskKey: t.key, type: "probador.returned", actor: ctx().actor, payload: { error, ...(code ? { code: true } : {}) } });
   // PLA-I105-3: the visual items that waited for these photos are plain open items again for the builder.
   await settleWaitingPhotos(db, { project: p.slug, key: t.key, ok: false, cite: error }, ctx()).catch(() => undefined);
   if (t.ownerAgent) {
@@ -804,6 +831,12 @@ export async function sweepProbador(db: Db, now = new Date(), deps: ProbadorDeps
   for (const { t, p } of rows) {
     if (!p.settings.capture) continue;
     const s = t.probador;
+    // PLA-I108-3: no pass per step of an initiative on one branch; a step delivered before this rule is marked once.
+    if (s?.initiative) continue;
+    if (await photosOnce(db, t)) {
+      await setState(db, t, onceState((await stepRangeOf(db, t.id))?.to ?? null));
+      continue;
+    }
     const [pr] = await db.select({ head: pullRequests.headSha }).from(pullRequests).where(and(eq(pullRequests.taskId, t.id), eq(pullRequests.state, "open"))).orderBy(desc(pullRequests.updatedAt)).limit(1);
     // PLA-I99-11: a step on its initiative's one branch shares the PR: its pictures follow its own last commit, so a
     // later step's delivery does not retake them.
@@ -850,6 +883,8 @@ const onScreen = (e: string) => e.replace(/copia de sandbox/g, "copia de prueba"
 export function probadorGate(p: Project | null, t: Task | null, head: string | null): ProbadorGate {
   if (!p?.settings.capture || !t?.muestra) return { pending: false, hold: null };
   const s = t.probador;
+  // PLA-I108-3: its before and after come with its initiative: nothing waits for a pass of its own.
+  if (s?.initiative) return { pending: false, hold: null };
   // PLA-I2-4: no pictures can come on a system without Chrome or a test copy, so the card never waits for them.
   // A saved error still wins: the owner reads what happened, not only what this machine lacks.
   if (!supported("stills") || !supported("test_copy")) return { pending: false, hold: s?.error ? say(PROBADOR_WORDS).missing(onScreen(s.error)) : say(PROBADOR_WORDS).unavailable(say(SISTEMA).unavailable.toLowerCase()) };

@@ -36,11 +36,12 @@ import { investigarOf, type IdeaInvestigarRead } from "./idea-investigar.js";
 import { llegandoOf, type IdeaLlegandoRead } from "./idea-llegando.js";
 import { deployCardOf, type DeployCard } from "./deploy-fix.js";
 import { runReportFor, type ReportMarks, type RunReport } from "./run-report.js";
-import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions, results, tasks, type Actor, type Task } from "../db/schema.js";
+import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions, results, tasks, type Actor, type ProjectSettings, type Task } from "../db/schema.js";
 import { projectEtapas, type EtapaId } from "./etapa.js";
 import { findProject } from "../mcp/queries.js";
 import { DECISION, DELIVERY_EVENTS, decisionStates, deliveredFor, deliveredOf, recommendationText, rewriteDecisionLine, type DecisionState, type PlanStep, type StageData } from "../mcp/stage-docs.js";
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
+import { predictAsks, previsionOf, type Prevision } from "../asking/at-end.js";
 import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js";
 import { listTaskImages } from "../pedidos/images.js";
 import { FRAMES_ASKED, FRAMES_ONLY, FRAMES_SINCE, framesOnlyReason, listFrames, type FrameView } from "../pedidos/frames.js";
@@ -247,8 +248,17 @@ export type IdeaDetail = Pedido & IdeaExtras & {
   understood_text: string | null;
   gist: Record<PedidoStop, string | null>;
   built: Built | null;
+  // PLA-I108-6: once the plan is delivered, whether this one will need the owner before its end and at which step
+  // (src/asking/at-end.ts predictAsks). A prediction; null when there is no plan yet or nothing is left to build.
+  prevision?: Prevision | null;
 };
 type Refusal = { error: string; status: 400 | 404 | 409; hint: string };
+
+/** PLA-I108-6: the project's settings, for the prediction. */
+async function projectSettingsOf(db: Db, projectId: string): Promise<{ settings: ProjectSettings }> {
+  const [p] = await db.select({ settings: projects.settings }).from(projects).where(eq(projects.id, projectId)).limit(1);
+  return { settings: p?.settings ?? {} };
+}
 
 // Which doc and stage each stop is; the stage owner wakes on an answer that sends it back.
 const STOP_DOC: Partial<Record<PedidoStop, string>> = { entendido: "Idea", investigacion: "Research", diseno: "Design", plan: "Plan" };
@@ -313,7 +323,7 @@ export async function builtOf(db: Db, slug: string, init: Task, stopMarks: Repor
     : [];
   const soloAt = (id: string) => {
     const m = merges.find((x) => x.taskId === id);
-    return m && (m.by === "auto" || m.by === "level") ? m.at.toISOString() : null;
+    return m && (m.by === "auto" || m.by === "po" || m.by === "level") ? m.at.toISOString() : null; // PLA-I108-6: or the PO's approval
   };
   const steps: BuiltStep[] = sorted.map((k) => ({ key: k.key, title: k.title, status: k.status, phase: k.phase ?? null, etapa: etapas?.byTicket.get(k.key)?.etapa.etapa ?? null, pr: prOf(k.id), sola_at: soloAt(k.id), accepted: !!etapas?.byTicket.get(k.key)?.accepted }));
   const done = sorted.filter((k) => LANDED.includes(k.status)).length;
@@ -547,6 +557,14 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
       return text || null;
     })(),
     built: promoted?.kind === "initiative" ? await builtOf(db, slug, promoted, marksOf(stops)) : null,
+    // PLA-I108-6: from the initiative's steps once it exists, else from the plan's own steps.
+    prevision: opts.lite
+      ? null
+      : promoted?.kind === "initiative"
+        ? await previsionOf(db, await projectSettingsOf(db, project.id), promoted.id)
+        : pData
+          ? predictAsks((await projectSettingsOf(db, project.id)).settings, pData.steps.map((s) => ({ title: s.title, workType: s.work_type, scope: s.done_when, files: s.files ?? null })))
+          : null,
   };
   return { ...out, gist: gistOf(out), ...(opts.lite ? {} : await extrasOf(db, slug, t)) };
 }
@@ -592,6 +610,7 @@ async function initiativeAlone(db: Db, slug: string, t: Task, withBuilt: boolean
     understood_text: null,
     gist: empty,
     built: withBuilt ? await builtOf(db, slug, t) : null,
+    prevision: withBuilt ? await previsionOf(db, await projectSettingsOf(db, t.projectId), t.id) : null,
   };
 }
 

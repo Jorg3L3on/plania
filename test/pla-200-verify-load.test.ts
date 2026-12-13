@@ -43,7 +43,7 @@ function workspace(): { dir: string; head: string } {
   return { dir, head: git("rev-parse", "HEAD") };
 }
 async function startTicket(title: string, dir: string, verify: { name: string; command: string }[]): Promise<string> {
-  await raw.query(`update projects set settings = settings || $2::jsonb where id = $1`, [pid, JSON.stringify({ github: { repo: REPO }, qa: { verify } })]);
+  await raw.query(`update projects set settings = settings || $2::jsonb where id = $1`, [pid, JSON.stringify({ github: { repo: REPO }, qa: { verify, verify_on_finish: true } })]);
   const key = ((await writes.createTask(db, { project: "micasa", title, scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, me)) as { key: string }).key;
   await surface.start(db, { project: "micasa", key, workspace: { worktree_path: dir, branch: `jl/${key.toLowerCase()}` } }, me as never);
   return key;
