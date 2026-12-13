@@ -30,6 +30,7 @@ import { trackQaChecks } from "../captures/machine-turn.js";
 import { laneBusy } from "../captures/probador.js";
 import { initiativePass, type InitiativePass, type InitiativePassDeps } from "../captures/initiative-pass.js";
 import { isOneBranch } from "./one-branch.js";
+import { warmCopyOf } from "../captures/look.js";
 import { addResult } from "../mcp/evidence.js";
 import { ToolError } from "../mcp/errors.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
@@ -96,6 +97,8 @@ export type CloseDeps = QaDeps & {
   // PLA-I108-3: the one before-and-after pass and its «antes» copy; the real ones by default.
   initiativePass?: typeof initiativePass;
   before?: InitiativePassDeps["before"];
+  // PLA-I108-10: the initiative's warm copy, when it is up (src/captures/look.ts).
+  warmCopy?: typeof warmCopyOf;
   queueQa?: (input: { qa: Agent; project: Project; key: string; now: Date }) => Promise<{ runId: string } | { held: string }>;
   runResult?: (runId: string) => Promise<{ status: string; text: string | null } | null>;
 };
@@ -315,21 +318,24 @@ async function runClose(db: Db, p: Project, i: Initiative, steps: Step[], delive
   const cs = p.settings.capture;
   if (photos && cs && !supported("stills")) photoError = NO_DISPONIBLE;
   else if (photos && cs) {
-    const port = await (deps.freePort ?? freePort)();
-    const base = `http://localhost:${port}`;
+    // PLA-I108-10: the initiative's warm copy (the one its builders looked at, in this same folder) is «después» when
+    // it is up: no second database, no second server. Otherwise the close starts its own, as before.
+    const warm = await (deps.warmCopy ?? warmCopyOf)(db, p.slug, i.key, cwd).catch(() => null);
+    const port = warm ? 0 : await (deps.freePort ?? freePort)();
+    const base = warm?.base_url ?? `http://localhost:${port}`;
     let started: StartedApp | null = null;
     let copy: Extract<CopyDb, { ok: true }> | null = null;
     try {
-      let envFile: string | null = null;
-      if (cs.database) {
+      let envFile: string | null = warm?.env_file ?? null;
+      if (cs.database && !warm) {
         envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
         const got = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt: cwd, envFile, cfg: cs.database, suffix: "_cierre", purpose: say(PRUEBA_WORDS).dbQa(p.slug) });
         if (!got.ok) return machineFail(db, p, i, tries, w.noApp(got.error), "photos", head);
         copy = got;
       }
-      const dbEnv = copy?.env ?? {};
-      started = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
-      if (!started.ok) return machineFail(db, p, i, tries, w.noApp(started.error ?? "?"), "photos", head);
+      const dbEnv = warm?.env ?? copy?.env ?? {};
+      if (!warm) started = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
+      if (started && !started.ok) return machineFail(db, p, i, tries, w.noApp(started.error ?? "?"), "photos", head);
       shot = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: i.key, actor: closeActor(), env: dbEnv }, deps.captureDeps);
       // PLA-I108-3: after the regression set (taken before any sample row is loaded), the steps' own views, before and
       // after. Only for an initiative on one branch: the steps of any other were photographed one by one.

@@ -141,7 +141,13 @@ export type CaptureDeps = {
   fetch?: typeof fetch;
   loginWaitMs?: number;
   formWaitMs?: number; // PLA-I74-7
+  // PLA-I108-10: browsers a caller keeps between captures of the same copy (a builder's looks). One per slot: «anon»
+  // for the pages without a session, «as:<role>» for each test account («as:» is the session's own user). A browser
+  // from here is never closed by the capture, and a slot named in signed is already signed in: no password is set and
+  // no login form is filled again.
+  kept?: KeptBrowsers;
 };
+export type KeptBrowsers = { browser(slot: string, launch: LaunchBrowser): Promise<Awaited<ReturnType<LaunchBrowser>>>; signed: Set<string> };
 
 export type CaptureInput = {
   project: string;
@@ -587,16 +593,22 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     }
   }
 
+  // PLA-I108-10: with kept browsers, each group of pages is shot in its own slot's browser, which stays open.
+  const kept = deps.kept ?? null;
+  const roleSlot = (role: string) => `as:${role}`;
+  const firstSlot = pages.some((x) => x.session) && Boolean(settings.session) && !pages.some((x) => !x.session) ? roleSlot([...new Set(pages.filter((x) => x.session).map((x) => x.as ?? ""))].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : 0))[0] ?? "") : "anon";
+  let slot = firstSlot;
+  const open = (name: string) => (kept ? kept.browser(name, launch) : launch());
   let opened: Awaited<ReturnType<LaunchBrowser>>;
   try {
-    opened = await launch();
+    opened = await open(firstSlot);
   } catch (e) {
     await failAll(pages, say(RUN_WORDS).noChrome(short(e)));
     return finish();
   }
   // PLA-I82-2: a retake gives every page (and the login) nav_ms to load instead of Chrome's usual 30 s.
   const navMs = input.nav_ms;
-  const wrap = (b: typeof opened) => (navMs ? { page: longerNav(b.page, navMs), close: () => b.close() } : b);
+  const wrap = (b: typeof opened) => (kept ? { page: navMs ? longerNav(b.page, navMs) : b.page, close: async () => undefined } : navMs ? { page: longerNav(b.page, navMs), close: () => b.close() } : b);
   let browser = wrap(opened);
   try {
     // PLA-311: the pages without a session are photographed signed out, before the login. They were shot in the
@@ -651,16 +663,24 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
       const roles = [...new Set(behind.map((x) => x.as ?? ""))].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : 0));
       for (const [i, role] of roles.entries()) {
         const list = behind.filter((x) => (x.as ?? "") === role);
-        if (i > 0) {
+        if (i > 0 || (kept && slot !== roleSlot(role))) {
           await browser.close().catch(() => {});
           try {
-            browser = wrap(await launch());
+            slot = roleSlot(role);
+            browser = wrap(await open(slot));
           } catch (e) {
             for (const vp of viewports) for (const pg of list) await save(pg, vp, { error: say(RUN_WORDS).noChrome(short(e)) });
             continue;
           }
         }
-        await shootAll(list, await signIn(role || null));
+        // PLA-I108-10: a kept browser that already signed in as this account is not signed in again. A photo that was
+        // sent back to the login says the session ended: the next capture signs in anew.
+        const had = kept?.signed.has(roleSlot(role)) ?? false;
+        const signError = had ? null : await signIn(role || null);
+        if (!signError) kept?.signed.add(roleSlot(role));
+        const before = stills.length;
+        await shootAll(list, signError);
+        if (kept && stills.slice(before).some((x) => x.status === "error")) kept.signed.delete(roleSlot(role));
       }
     }
   } finally {
