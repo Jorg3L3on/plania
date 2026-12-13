@@ -21,6 +21,8 @@
 // rule and the repeated-question refusal both stood in its way, and the step was left Ready with nobody's turn.
 // PLA-337: a step whose run's technical question was filed as an operator card (src/mcp/ask-guard.ts) gets a card that
 // says so: the cause was known and the owner read «it was ready and nobody took it».
+// PLA-I108-1: a step whose newest run failed at start, and an initiative with Ready steps and nothing running for two
+// minutes, are looked at too (src/jobs/turns-starts.ts): the step is queued again, with no card and no notification.
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agents, events, projects, tasks, type Project } from "../db/schema.js";
@@ -41,6 +43,7 @@ import type { Job } from "./index.js";
 import { loopTakesCare } from "../runner/loop/act.js";
 import { loadLoopState } from "../runner/loop/state.js";
 import type { LoopState } from "../runner/loop/model.js";
+import { resetStartWatchForTests, sweepFailedStarts } from "./turns-starts.js";
 
 export const NOBODY_GRACE_MS = 2 * 60_000;
 export const HEAL_WINDOW_MS = 30 * 60_000;
@@ -110,9 +113,12 @@ export const TURN_WORDS = defineWords({
 // When each step was first seen nobody's (by project and key, with the status it had then). In memory: after a restart
 // the two minutes start again, which only delays a heal.
 const firstSeen = new Map<string, number>();
-export const resetTurnWatchForTests = () => firstSeen.clear();
+export const resetTurnWatchForTests = () => {
+  firstSeen.clear();
+  resetStartWatchForTests();
+};
 
-export type TurnSweep = { projects: number; items: number; nobody: number; healed: number; cards: number; merged?: number };
+export type TurnSweep = { projects: number; items: number; nobody: number; healed: number; cards: number; merged?: number; retried?: number };
 
 // PLA-I86-11 (the new screen, docs/screen.md): the last pass, for the header's «Nada atascado · revisado hace N s»: when
 // it ran and which steps were nobody's then (project, title and the agent the step waits on, as a slug). In memory:
@@ -152,6 +158,12 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
   for (const p of all) {
     out.projects += 1;
     const etapas = await projectEtapas(db, p, now);
+    // PLA-I108-1: steps whose start failed and that nothing is trying any more, and initiatives with nothing running.
+    const retried = await sweepFailedStarts(db, p, [...etapas.byTicket.values()], now, !!planHolds).catch((e: unknown) => {
+      console.error(`[jobs] turns ${p.slug} starts: ${e instanceof Error ? e.message : String(e)}`);
+      return 0;
+    });
+    if (retried) out.retried = (out.retried ?? 0) + retried;
     for (const row of etapas.byTicket.values()) {
       if (!row.turn) continue;
       out.items += 1;

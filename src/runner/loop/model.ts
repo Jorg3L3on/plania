@@ -122,6 +122,9 @@ export type LRun = {
   // PLA-342: set by markStaleStarts on a machineStart run once a later run of the same agent in the project got past
   // its start: the cause is gone, so this run did not have its turn and the loop queues its step again.
   staleStart?: boolean;
+  // PLA-I108-1: set by markStartRetries on a machineStart run while its slot still has start retries left: the run had
+  // no turn, and the loop queues the step again after a short wait (retryNotBefore).
+  startRetry?: boolean;
 };
 
 export type LQuestion = {
@@ -266,14 +269,57 @@ export function markStaleStarts(runs: LRun[]): void {
     bySlot.set(k, [...(bySlot.get(k) ?? []), r]);
   }
   for (const failed of bySlot.values()) {
-    if (failed.length > STALE_START_RETRIES) continue;
+    // PLA-I108-1: each round is now one start and its own retries (MACHINE_START_RETRIES), so the cap counts rounds.
+    if (failed.length > STALE_START_RETRIES * (MACHINE_START_RETRIES + 1)) continue;
     for (const r of failed) if ((started.get(`${r.agentId}|${r.projectId}`) ?? -1) > r.queuedAt) r.staleStart = true;
+  }
+}
+
+// PLA-I108-1: a start that fails for a cause on the machine is tried again by itself. Measured: every step of an
+// approved initiative failed at `git worktree add`, each failure counted as the step's turn, and nothing started for 58
+// minutes. Such a failure is no turn had while its slot has retries left: the loop queues the step again after
+// MACHINE_START_BACKOFF_MS (seconds, then a minute). After MACHINE_START_RETRIES retries in a row the newest failure is
+// the step's turn: the owner's card («No pudo arrancar», with its retry). A run the owner asked for (his retry) starts
+// a new round.
+export const MACHINE_START_RETRIES = 3;
+export const MACHINE_START_BACKOFF_MS: readonly number[] = [5_000, 20_000, 60_000];
+
+/** The newest machine start failures in a row of one slot's runs (any order in, newest first out): the round still
+ *  being retried. Active runs at the head are skipped (the retry already queued); a stale failure (PLA-342), any other
+ *  ended run, or the failure of a run the owner asked for (counted) ends the round. */
+export function startFailureRound<R extends Pick<LRun, "status" | "queuedAt" | "trigger" | "machineStart" | "staleStart">>(slotRuns: readonly R[]): R[] {
+  const out: R[] = [];
+  for (const r of [...slotRuns].sort((a, b) => b.queuedAt - a.queuedAt)) {
+    if ((ACTIVE_RUN as readonly string[]).includes(r.status) && out.length === 0) continue;
+    if (r.status !== "fail" || !r.machineStart || r.staleStart) break;
+    out.push(r);
+    if (r.trigger === "owner") break;
+  }
+  return out;
+}
+
+/** PLA-I108-1: marks the machine start failures that are still being retried (startRetry). Call after markStaleStarts. */
+export function markStartRetries(runs: LRun[]): void {
+  const bySlot = new Map<string, LRun[]>();
+  for (const r of runs) {
+    const k = `${r.agentId}|${r.projectId}|${r.workKey}`;
+    bySlot.set(k, [...(bySlot.get(k) ?? []), r]);
+  }
+  for (const slot of bySlot.values()) {
+    const round = startFailureRound(slot);
+    if (round.length === 0 || round.length > MACHINE_START_RETRIES) continue;
+    for (const r of round) r.startRetry = true;
+    // An earlier round that ran out (before the owner's retry) is behind this one: it is no turn had either, or it
+    // would still answer the want this round is retrying.
+    const oldest = Math.min(...round.map((r) => r.queuedAt));
+    for (const r of slot) if (r.status === "fail" && r.machineStart && r.queuedAt < oldest) r.staleStart = true;
   }
 }
 
 // A run that ended having had its turn: ok, skipped, or a fail or stop that was not a crash.
 const hadItsTurn = (r: LRun): boolean =>
   !r.staleStart &&
+  !r.startRetry &&
   r.stopReason !== NOT_WANTED_STOP && (r.status === "ok" || r.status === "skipped" || ((r.status === "fail" || r.status === "stopped") && !CRASH_STOPS.has(r.stopReason ?? "")));
 
 // The want is already answered: a run of that agent on that work, queued at or after `since`, ended having had its turn.
@@ -538,6 +584,10 @@ export const crashedOut = (state: LoopState, want: Want): boolean => crashesOf(s
 export const CRASH_BACKOFF_MS = 60_000;
 const BACKOFF_STOPS: ReadonlySet<string> = new Set([PLAN_UNREACHABLE]);
 export function retryNotBefore(state: LoopState, want: Want, now: number): number | undefined {
+  // PLA-I108-1: a retry after a machine start failure waits a few seconds, then longer for each one before it.
+  const wk = workKeyOfWant(want.taskKey);
+  const starts = state.runs.filter((r) => r.startRetry && r.agentId === want.agentId && r.projectId === want.projectId && r.workKey === wk && r.queuedAt >= want.since).length;
+  if (starts > 0) return Math.max(want.notBefore ?? 0, now + MACHINE_START_BACKOFF_MS[Math.min(starts, MACHINE_START_BACKOFF_MS.length) - 1]!);
   const n = crashesOf(state, want, BACKOFF_STOPS);
   if (n === 0) return want.notBefore;
   return Math.max(want.notBefore ?? 0, now + CRASH_BACKOFF_MS * 2 ** (n - 1));

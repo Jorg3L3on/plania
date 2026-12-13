@@ -89,9 +89,11 @@ test("PLA-342: a machine start failure is no turn had once a later run of the ag
   s = stateOf([failed(), other({ status: "ok" }), failed({ id: "f2", queuedAt: 400 })]);
   assert.deepEqual([s.runs[0]!.staleStart, s.runs[2]!.staleStart], [true, undefined]);
   assert.deepEqual(queued(s), []);
-  // Two retries spent: a third failure leaves the step alone even when something starts later.
-  s = stateOf([failed(), failed({ id: "f2", queuedAt: 400 }), failed({ id: "f3", queuedAt: 500 }), other({ status: "ok", queuedAt: 600 })]);
-  assert.deepEqual(s.runs.map((r) => r.staleStart), [undefined, undefined, undefined, undefined]);
+  // PLA-I108-1: each of the two rounds this rule gives is itself retried a few times in seconds (markStartRetries), so
+  // the rule stops after that many failures in all: past them the step is left alone even when something starts later.
+  const spent = Array.from({ length: 9 }, (_, i) => failed({ id: `f${i}`, queuedAt: 400 + i }));
+  s = stateOf([...spent, other({ status: "ok", queuedAt: 600 })]);
+  assert.deepEqual(s.runs.map((r) => r.staleStart), Array.from({ length: 10 }, () => undefined));
   assert.deepEqual(queued(s), []);
 });
 

@@ -156,6 +156,7 @@ import { REFUSAL_STOP, StreamReader, parseStream, parseUsageText, type PlanWindo
 import { NO_COUNTS, costOf, minusEarlier, sumTokens, totalOf, type ModelTokens } from "../lib/run-tokens.js";
 import { clearPacks, packLines, packsInDiff, packsOf, writePacks } from "./packs.js";
 import { earlyBaseOf, stackBaseOf, type StackBase } from "./stack.js";
+import { afterStartFailure } from "./start-retry.js";
 import { velocidadOf } from "./velocidad.js";
 import { decideOneBranch, oneBranchOf, placeOf, type OneBranch } from "./one-branch.js";
 import { cloneModules } from "../lib/clone-modules.js";
@@ -1605,6 +1606,8 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     // NEWPROJ-5: a run that never started writes no event, so open screens kept showing the step as about to
     // start until their next poll. Tell them now.
     bus.publish({ type: "task", project: project.slug, ...(taskKey ? { key: taskKey } : {}) });
+    // PLA-I108-1: the failure leaves an event, and a machine cause is retried by the loop (src/runner/start-retry.ts).
+    await afterStartFailure(db, { run, project: { id: project.id, slug: project.slug }, summary, env });
     return { kind: "fail", summary, taskKey, recorded: true };
   };
 
