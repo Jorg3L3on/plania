@@ -57,6 +57,8 @@ export const ACTS_WORDS = defineWords({
     initiativeClosed: "Iniciativa cerrada: ya está en Hecho.",
     // PLA-201
     entregado: "Entregado: ya puedes verlo y aprobarlo.",
+    // PLA-I107-3
+    destrabado: { taller: "Listo: lo tiene Taller.", po: "Listo: volvió al PO.", yo: "Listo: queda a tu nombre.", descartar: "Descartado." } as Record<string, string>,
     childrenOpen: "Todavía no se puede cerrar: le quedan pasos abiertos.",
   },
   en: {
@@ -112,6 +114,7 @@ export const ACTS_WORDS = defineWords({
     stale: "It changed while you were looking: try again.",
     initiativeClosed: "Initiative closed: it is in Done now.",
     entregado: "Delivered: you can look at it and approve it now.",
+    destrabado: { taller: "Done: Taller has it.", po: "Done: it is back with the PO.", yo: "Done: it is yours now.", descartar: "Dropped." },
     childrenOpen: "It can't be closed yet: it still has open steps.",
   },
 });

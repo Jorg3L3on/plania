@@ -116,6 +116,18 @@ export function quienLoTiene(live: string | null, owner: { name: string; role: s
   return owner ? roleWord(owner.role, owner.name, language) : null;
 }
 
+export type Salida = "taller" | "po" | "yo" | "descartar";
+/** The ways out of a stuck step, as the server allows them (src/api/destrabar.ts salidasOf): the other seat when there
+ *  is one, then «Lo hago yo» and «Descartar». */
+export function salidasOf(role: string | null): Salida[] {
+  return [...(role === "product-owner" ? (["taller"] as const) : role === "taller" ? (["po"] as const) : []), "yo", "descartar"];
+}
+/** The quote under the card: the last thing the seat said, by role word. Null when it said nothing. */
+export function dijoLine(s: Atasco, language: Language = getLanguage()): string | null {
+  const said = s.said?.trim();
+  return said ? w(language).dijo(sujeto(s.agent, language).replace(/^(El|The) /, (m) => m.toLowerCase()), said.replace(/[.\s]+$/, "")) : null;
+}
+
 // ---- where the time went
 
 const TRAMO_OF: Record<string, Tramo> = { "In progress": "construye", "In review": "verifica", "Needs owner": "dueno", Blocked: "detenido" };

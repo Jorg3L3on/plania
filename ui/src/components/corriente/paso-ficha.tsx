@@ -32,7 +32,7 @@ import { Aqui } from "./aqui";
 import { dayHm } from "./ficha";
 import { Fotos, ListoCard, ProbarCard, Tiempo } from "./ficha-paso";
 import { Icon, useEscCloses } from "./ficha-riel";
-import { checkExtra, Docs, Evidencia, Historial, historiaOf, QuePide, Tablero } from "./ficha-suelto";
+import { checkExtra, Docs, Evidencia, Historial, historiaOf, QuePide, Salidas, Tablero } from "./ficha-suelto";
 import { GastoCard } from "./gasto";
 import { Mando } from "./mando";
 import { useProbadorRead } from "./reads";
@@ -292,6 +292,8 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
             {e?.etapa === "bloqueado" ? bloqueoLine(e.reason, rows) : now_.detail || now_.text}
           </p>
         )}
+        {/* PLA-I107-3: a stuck step offers the ways out that move it, before the card that asks in words. */}
+        {t.stalled && acts && <Salidas slug={p.slug} k={k} s={t.stalled} acts={acts} />}
         {/* PLA-296: a question on this step is answered here, first on the page; its delivery keeps the row below. */}
         <Aqui p={p} k={k} decisions={decisions} acts={acts} asksOnly frame />
         {sub === "decir" && acts && (

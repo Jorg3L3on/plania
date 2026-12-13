@@ -490,6 +490,9 @@ export const api = {
   // PLA-301: «Empezar», the owner's go on an initiative that has not started (src/api/company-empezar.ts).
   empezar: (slug: string, key: string) => request<{ key: string; status: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/iniciativas/${encodeURIComponent(key)}/empezar`),
   // PLA-201: «Entregar así» (src/api/entrega-rota.ts).
+  // PLA-I107-3: a way out of a stuck step (taller, po, yo, descartar).
+  destrabar: (slug: string, key: string, salida: "taller" | "po" | "yo" | "descartar") =>
+    request<{ moved: true; key: string; salida: string; status: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/destrabar`, { salida }),
   entregar: (slug: string, key: string) => request<{ delivered: true; key: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/entregar`),
   resumeRun: (id: string) => request<{ woke: boolean; reason: string; ticket: string | null }>("POST", `/company/runs/${encodeURIComponent(id)}/resume`),
   // PLA-I54-3: the Pedido tab (a note uses noteTask, an answer the screen's answer route).

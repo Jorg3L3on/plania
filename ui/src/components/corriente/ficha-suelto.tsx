@@ -12,7 +12,7 @@ import { Link } from "react-router";
 import { api, type Decision, type OrgProject, type ProjectTicket } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { FICHA_SUELTO_WORDS } from "@/lib/ficha-suelto-words";
-import { evidenciaOf, type TableroRow } from "@/lib/ficha-suelto";
+import { dijoLine, evidenciaOf, salidasOf, type Atasco, type TableroRow } from "@/lib/ficha-suelto";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { prChip } from "@/lib/paso";
 import { offLine, PENSARLO_WORDS } from "@/lib/pensarlo";
@@ -23,10 +23,56 @@ import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
 import { Card } from "./ficha-paso";
 import { Enlazado } from "./ficha-texto";
+import { Btn, Label } from "./parts";
 import { Pensarlo } from "./pensarlo";
 import { logLine, PasoActs } from "./tablero";
 
 const say = () => words(FICHA_SUELTO_WORDS);
+
+/** PLA-I107-3: a stuck step's card, first on its page: who could not go on, what it said last, and the ways out that
+ *  move it (src/api/destrabar.ts). Each button answers the step's open card and moves the step in one write; the
+ *  watchdog's card stays below for an answer in words. */
+export const Salidas = ({ slug, k, s, acts }: { slug: string; k: string; s: Atasco; acts: CorrienteActs }) => {
+  const w = say();
+  const dijo = dijoLine(s);
+  const busy = acts.busy === `destrabar-${k}`;
+  const ways = salidasOf(s.agent.role);
+  const [hint, setHint] = useState(ways[0]!);
+  return (
+    <section className="cor-aqui" aria-label={w.salidaLabel} data-salidas={k}>
+      <article className="cor-pend big" data-kind="atorado">
+        <div className="cor-pend-top">
+          <Label tone="amber">{w.salidaLabel}</Label>
+        </div>
+        <div className="cor-pend-main">
+          <div className="cor-pend-text">
+            <h2 className="cor-pend-title">{w.salidaQ}</h2>
+            {dijo && <p className="cor-text">{dijo}</p>}
+            <div className="cor-acts">
+              {ways.map((x, i) => (
+                <Btn
+                  key={x}
+                  kind={i === 0 ? "primary" : x === "descartar" ? "quiet" : "secondary"}
+                  disabled={busy}
+                  onClick={() => acts.destrabar(slug, k, x)}
+                  onMouseEnter={() => setHint(x)}
+                  onFocus={() => setHint(x)}
+                  data-control={`destrabar-${x}`}
+                >
+                  {w.salida[x]}
+                </Btn>
+              ))}
+              <span className="cor-pend-hint" aria-live="polite">
+                {busy ? "…" : w.salidaHint[hint]}
+              </span>
+            </div>
+            <p className="cor-muted">{w.oTexto}</p>
+          </div>
+        </div>
+      </article>
+    </section>
+  );
+};
 
 /** «Qué pide»: the ticket's scope in full, as markdown. */
 export const QuePide = ({ scope }: { scope: string | null | undefined }) => (
