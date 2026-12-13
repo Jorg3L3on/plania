@@ -75,7 +75,9 @@ export type WakeResult = {
   run: HeartbeatRunView | null;
 };
 
-export type HeartbeatDeps = SpawnDeps & { runner?: RunnerDeps };
+// PLA-I108 (join): close: what the close of an initiative reaches outside the server (the app it starts, the browser,
+// the copy of the start branch), for a caller that brings its own; the real ones otherwise.
+export type HeartbeatDeps = SpawnDeps & { runner?: RunnerDeps; close?: import("../runner/close.js").CloseDeps };
 
 const checkSlug = (slug: string): string => {
   const trimmed = slug.trim().toLowerCase();
@@ -332,7 +334,7 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   // PLA-I99-3: an initiative whose last step is in is closed once on its branch: close checks and the whole photo set.
   // Loaded here, not at the top: the close reaches the writes, which reach this file (an import cycle).
   const { sweepCloses } = await import("../runner/close.js");
-  const closes = await sweepCloses(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("close sweep"));
+  const closes = await sweepCloses(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git, ...deps?.close }).catch(logged("close sweep"));
   // PLA-I99-12 (ADR 0022): an initiative on one branch whose steps are all accepted and whose close passed is reviewed
   // once by the owner, or landed by Plania where the project reviews per step; its one pull request lands here.
   const { sweepLandings } = await import("../api/landing.js");

@@ -443,7 +443,9 @@ export async function makeWorld(m: Mods, raw: pg.Client, db: Db, scratch: string
     // The QA lane's checks next, with their fakes: the heartbeat's own sweep then only drives the review run.
     await m.qa.sweepQa(db, now, qaDeps() as never);
     await m.qa.waitForQa();
-    await m.heartbeat.runHeartbeat(db, now, { runner: deps } as never);
+    // PLA-I108 (join): the close of an initiative on one branch always runs (the whole list, the one before and after):
+    // it gets the same fakes as QA's checks (no real app, no real browser) and is waited for, so a tick is a whole close.
+    await m.heartbeat.runHeartbeat(db, now, { runner: deps, close: { ...qaDeps(), wait: true } } as never);
     await m.runner.waitForAllRuns();
     await m.probador.sweepProbador(db, now, probadorDeps() as never);
     await m.probador.waitForProbador();
