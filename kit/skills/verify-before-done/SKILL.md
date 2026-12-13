@@ -12,8 +12,8 @@ run, at the commit you deliver, whose output you read. Anything else is a hope.
 
 - `get_task`: the `checks` (Done when), each with its `n` and whether it is done.
 - `get_project`: `settings.qa.verify`, the project's own list of checks (`name`, `command`). It is the
-  list `finish` runs on your delivery; the run's prompt names it under «Checks Plania runs on your
-  delivery».
+  list Plania runs on the commit you deliver, after `finish` records it; the run's prompt names it under
+  «Checks Plania runs on your delivery».
 - `look`: stills of your own worktree's app, one per view and size, each with a file to open. The only
   proof a visual item takes.
 - `add_result`: evidence on its own. `set_check`: tick one item. `waive_check`: an item that will not

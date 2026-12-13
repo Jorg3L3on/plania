@@ -17,8 +17,10 @@ Checks inside the run (`settings.qa`, set with `set_project`):
 
 | Key | What it does |
 |---|---|
-| `verify` | The list QA runs. The builder's prompt names it, and `finish` runs it in the ticket's workspace and refuses a failing delivery with `VERIFY_FAILED` and the last lines. PLA-I99-6: `finish` is the one full run: the builder runs only the tests next to its change and the type check before it. The time the list takes inside `finish` does not count against the run's time limit (`src/runner/verify-credit.ts`), and the call sends a progress notification every 20 seconds while it runs. |
-| `verify_on_finish: false` | Turns the run at `finish` off; the QA lane still runs the list. |
+| `verify` | The project's checks. The builder's prompt names the list; the builder runs only the tests next to its change and the type check. PLA-I108-8: `finish` records the delivery and answers in seconds; the verification lane (`src/runner/verification-lane.ts`) then runs the list once on a clean checkout of the delivered commit, and that one result per commit (`src/runner/verification.ts`) is what the QA lane, the close, a redelivery of the same commit and the landing read. A failing check sends the step back to the builder with its output. |
+| `verify[].step_command` | PLA-I108-9: the quick form of a check for one step of an initiative built on one branch; `{files}` is replaced by the files the step's own commits changed (`eslint {files}`, `vitest related --run {files}`). Without it the step runs the command whole. The whole list and the build run once on the initiative's final commit, at the close. |
+| `verify_on_finish: true` | The list runs inside `finish`, in the ticket's workspace, as before PLA-I108-8: a failing delivery is refused with `VERIFY_FAILED` and the last lines, the time does not count against the run's limit (`src/runner/verify-credit.ts`), and the call sends a progress notification every 20 seconds. |
+| `verify_on_finish: false` | Nothing runs at `finish` and no verification is asked; the QA lane runs the list. |
 | `after_edit: {command, timeout_seconds}` | Runs after every file edit of a builder's run, as a hook in the run's own settings file. |
 | `browser: true` | The QA run starts the test copy and walks through the change with browser tools (needs `settings.capture`). |
 | `retro: true` | A delivery QA or the owner sent back queues one Asistente run that proposes one fix. |

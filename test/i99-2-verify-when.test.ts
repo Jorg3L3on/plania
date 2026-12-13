@@ -94,7 +94,7 @@ test("check 2: finish runs only the step entries for a step of an initiative, an
 test("Ajustes saves when per command: close names the ones at the close; a save without it keeps what each had", async () => {
   assert.deepEqual(verifyItems(["pnpm test", "pnpm e2e"], [], ["pnpm e2e"]), [{ name: "test", command: "pnpm test" }, { name: "e2e", command: "pnpm e2e", when: "close" }]);
   assert.deepEqual(verifyItems(["pnpm test", "pnpm e2e"], [{ name: "e2e", command: "pnpm e2e", when: "close" }]).map((v) => v.when ?? "step"), ["step", "close"]);
-  await raw.query(`update projects set settings = settings || $2::jsonb where slug = $1`, ["filmia", JSON.stringify({ qa: { verify: [{ name: "test", command: "pnpm test" }], no_build: { reason: "sin servicio" } } })]);
+  await raw.query(`update projects set settings = settings || $2::jsonb where slug = $1`, ["filmia", JSON.stringify({ qa: { verify: [{ name: "test", command: "pnpm test" }], no_build: { reason: "sin servicio" }, verify_on_finish: true } })]);
   const base = "/api/company/projects/filmia/settings";
   let got = (await (await app.request(base, { headers: jorge() })).json()) as Record<string, any>;
   assert.deepEqual(got.verify, [{ name: "test", command: "pnpm test", when: "step" }]);

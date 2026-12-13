@@ -37,6 +37,7 @@ export async function loadMods() {
     runner: await import("../../src/runner/runner.js"),
     heartbeat: await import("../../src/jobs/heartbeat.js"),
     qa: await import("../../src/runner/qa.js"),
+    verification: await import("../../src/runner/verification-lane.js"),
     probador: await import("../../src/captures/probador.js"),
     prueba: await import("../../src/captures/prueba.js"),
     github: await import("../../src/jobs/github.js"),
@@ -434,7 +435,12 @@ export async function makeWorld(m: Mods, raw: pg.Client, db: Db, scratch: string
     if (process.env.CANARY_DEBUG) console.log(`[canary] tick ${ticks}`, JSON.stringify(turns.at(-1) ?? null));
     const now = new Date();
     await m.actions.waitForAskWakes();
-    // The QA lane's checks first, with their fakes: the heartbeat's own sweep then only drives the review run.
+    // PLA-I108-8: the verification lane first: the delivered commit's checks, in the lane's own clean checkout, with
+    // the real shell for the fixture's tests and a fake install (no network). QA then reuses its result.
+    const laneExec = async (command: string, o: { cwd: string; env?: NodeJS.ProcessEnv }) =>
+      /\b(npm ci|(npm|pnpm|yarn) install)\b/.test(command) ? (installs.push({ command, cwd: o.cwd, by: "verificacion" }), { code: 0, stdout: "", stderr: "" }) : realExec(command, o);
+    await m.verification.sweepVerifications(db, now, { env: deps.env, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: worktrees, git: realGit, exec: laneExec, clone: async () => false, wait: true } as never);
+    // The QA lane's checks next, with their fakes: the heartbeat's own sweep then only drives the review run.
     await m.qa.sweepQa(db, now, qaDeps() as never);
     await m.qa.waitForQa();
     await m.heartbeat.runHeartbeat(db, now, { runner: deps } as never);

@@ -28,6 +28,8 @@ import { agentOfCtx } from "../runner/events.js";
 import { VERIFY_WORK } from "../runner/verify.js";
 import { hostname } from "node:os";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
+import { verifiesOffTurn } from "../runner/verification-gate.js";
+import type { VerificationQueue } from "../runner/verification.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
 export const SURFACE_WORDS = defineWords({
@@ -167,7 +169,7 @@ async function verifyCheck(
   input: FinishInput,
   ctx: Ctx,
   deps: FinishDeps,
-): Promise<{ verified?: Verified[]; warning?: string; head?: string; clean?: boolean; commands?: string[] }> {
+): Promise<{ verified?: Verified[]; warning?: string; head?: string; clean?: boolean; commands?: string[]; queue?: VerificationQueue }> {
   const t = await requireTask(db, p.id, input.key);
   const plan = verifyPlan(p, t, ctx.actor.session_id, deps.exists);
   if (!plan.run && plan.missing) throw workspaceMissing(t, plan.missing, input.branch);
@@ -191,6 +193,16 @@ async function verifyCheck(
   // not. Clean only when git status says nothing changed (an unreadable status is not clean).
   const status = await (deps.git ?? defaultGit)(["status", "--porcelain"], plan.cwd).catch(() => null);
   const clean = !!status && status.code === 0 && status.stdout.trim() === "";
+  // PLA-I108-8: the list no longer runs here, inside the builder's turn. finish records the delivery and the
+  // verification lane runs the list on a clean checkout of the delivered commit (src/runner/verification-lane.ts); a
+  // failure sends the step back with its output. settings.qa.verify_on_finish true keeps the run here, as before.
+  // The owner's own checks (PLA-I104-4) still run now, in the folder: they are short and their catch is the same turn's.
+  if (verifiesOffTurn(p)) {
+    const { planAfterFinish } = await import("../runner/verification-lane.js");
+    const queue = await planAfterFinish(db, p, t, { cwd: plan.cwd, head, named: input.result?.commit, branch: input.branch?.trim() || t.branch || t.workspace?.branch || null, git: deps.git ?? defaultGit });
+    const notes = await stepChecksGate(db, p, t, plan.cwd, ctx, deps, env, head);
+    return { ...(notes.length ? { warning: notes.join("; ") } : {}), head, clean, ...(queue ? { queue } : {}) };
+  }
   // PLA-I101-2: a redelivery on the same clean commit (only the muestra changed, after the photos came back blank)
   // reuses the full pass this commit already had: the list took minutes and proves nothing new. Same rule as QA's reuse.
   if (clean && head) {
@@ -569,7 +581,7 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
   const checked = await verifyCheck(db, p, input, ctx, deps);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
   const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
-  return writeTx(db, p, ctx, async (tx, emit) => {
+  const done = await writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
     if (t.kind !== "ticket") throw new ToolError("INVALID_TRANSITION", { from: t.status, to: "In review", hint: "finish is for tickets; an initiative closes with set_task" });
     const prUrl = input.pr_url?.trim() || t.prUrl;
@@ -669,4 +681,12 @@ export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishD
     const { changed: _c, ...rest } = final;
     return { ...rest, changed, ...(handedTo.length ? { handed_to: handedTo } : {}), result: added.result, ...(initiative ? { initiative } : {}), ...(checked.verified ? { verified: checked.verified } : {}), ...(waitingPhotos.length ? { waiting_photos: waitingPhotos } : {}), ...(warnings.length ? { warnings } : {}) };
   });
+  // PLA-I108-8: the delivery is recorded; its checks are asked for now and run outside this turn. The answer says so:
+  // verification.state queued (or pass, when this same commit already passed them), and the step comes back with the
+  // failing output if one fails.
+  if (!checked.queue) return done;
+  const delivered = await requireTask(db, p.id, input.key);
+  const { queueAfterFinish } = await import("../runner/verification-lane.js");
+  const verification = await queueAfterFinish(db, p, { id: delivered.id, key: delivered.key }, checked.queue).catch(() => null);
+  return verification ? { ...done, verification } : done;
 }

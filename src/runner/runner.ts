@@ -1202,6 +1202,8 @@ export function userPrompt(input: {
   kit?: KitWritten[];
   // AUDIT-1: the project's checks (settings.qa.verify), named so the builder runs them before it delivers.
   verify?: { name: string; command: string }[];
+  // PLA-I108-8: the project keeps the list inside finish (settings.qa.verify_on_finish true), as before.
+  verifyInFinish?: boolean;
   // AUDIT-7: a fresh session on work that was already started, and why.
   handoff?: string | null;
   // PLA-71: what the owner asked to change when he sent this delivery back (his words), newest first.
@@ -1296,7 +1298,10 @@ export function userPrompt(input: {
     lines.push(
       // PLA-I99-6: finish is the full run. Builders ran the whole list themselves and finish ran it again (a median of
       // 188 and 236 seconds, then 161 and 228, on the two projects with a real list).
-      "Checks Plania runs on your delivery, inside finish, once, on the commit you deliver. While you build, run only the tests next to your change and the type check; do not run this whole list yourself first. finish refuses a delivery that fails one and returns its failing lines; the time it takes does not count against this run's limit:",
+      // PLA-I108-8: by default the list runs after finish, outside the run, on a clean checkout of the delivered commit.
+      input.verifyInFinish
+        ? "Checks Plania runs on your delivery, inside finish, once, on the commit you deliver. While you build, run only the tests next to your change and the type check; do not run this whole list yourself first. finish refuses a delivery that fails one and returns its failing lines; the time it takes does not count against this run's limit:"
+        : "Checks Plania runs on your delivery, once, on the commit you deliver, after finish. While you build, run only the tests next to your change and the type check; do not run this whole list yourself first. finish records the delivery and answers at once: do not wait for the checks. They run outside your run on a clean checkout of that commit, so only committed work counts; if one fails, the step comes back to you with its failing lines:",
       ...input.verify.map((v) => `- ${v.name}: \`${v.command}\``),
     );
   }
@@ -1957,6 +1962,7 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     packs,
     kit,
     verify,
+    verifyInFinish: project.settings?.qa?.verify_on_finish === true,
     handoff,
     fn,
     changes: ctx.task ? await ownerChangesOf(db, project.id, ctx.task.key).catch(() => null) : null,

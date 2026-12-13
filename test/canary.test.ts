@@ -410,23 +410,23 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  test("a project test fails once at finish; Taller fixes it in the same run and the request ships", async () => {
+  // PLA-I108-8: the list no longer runs inside finish. The delivery is recorded, the verification lane runs the list on
+  // the delivered commit, and the failing test sends the step back to the builder with its output.
+  test("a project test fails in the delivery's checks; the step goes back to Taller, who fixes it, and the request ships", async () => {
     await row("npm", {}, async (w) => {
-      let broke = false;
+      let builds = 0;
       w.build = (cwd) => {
-        if (broke) return;
-        broke = true;
-        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(1, 2));\n`);
-      };
-      w.fixOnRefusal = (cwd, _run, out) => {
-        if (JSON.stringify(out.error) !== '"VERIFY_FAILED"' && !/VERIFY_FAILED/.test(JSON.stringify(out))) return false;
-        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(2, 2));\n`);
-        return true;
+        builds += 1;
+        writeFileSync(path.join(cwd, "test", "lista.test.mjs"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("la lista", () => assert.equal(${builds === 1 ? 1 : 2}, 2));\n`);
       };
       await walk(w);
       await settled(w);
-      assert.equal(w.refusals.length, 1);
-      assert.match(JSON.stringify(w.refusals[0]), /VERIFY_FAILED/);
+      assert.equal(w.refusals.length, 0, "finish accepted the delivery at once");
+      const sentBack = await w.all(`select payload from events where project_id = $1 and type = 'verify.failed'`, [w.pid]);
+      assert.equal(sentBack.length, 1);
+      assert.equal((sentBack[0]!.payload as { lane?: boolean; returned?: boolean }).lane, true);
+      assert.equal((sentBack[0]!.payload as { lane?: boolean; returned?: boolean }).returned, true);
+      assert.ok(builds >= 2, "Taller ran again on the step that came back");
       const lane = await w.one(`select status, verify from qa_lanes where project_id = $1 order by created_at desc limit 1`, [w.pid]);
       assert.ok((lane!.verify as { ok: boolean }[]).every((v) => v.ok), "QA's own run of the tests passed on the fixed commit");
     });
