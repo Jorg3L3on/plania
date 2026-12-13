@@ -6,6 +6,7 @@ import { PROD_MIGRATIONS, camino, blockers, branches, checks, envStates, events,
 import type { Discovery } from "../camino/types.js";
 import { ToolError } from "./errors.js";
 import { type Q } from "./tx.js";
+import { ST } from "../state/status.js";
 
 // 2.10 (item 2, phase one): the release is computed, never typed. A project with settings.release
 // {from, into, env} (sandbox → main, deployed to prod) has one step only the owner takes: fast-forward
@@ -126,6 +127,9 @@ export type ReleasePlan = {
   // this from head (the poller has not seen it land yet), and whether Lanzar may run now.
   mode: "command" | "merge";
   merged: { sha: string; pr_url: string; at: string } | null;
+  // PLA-345: a step merged into `from` after the last release from the head Plania still holds for it: that head is
+  // old (the poller has not read the merge yet), so nothing about it says this release is done.
+  from_stale: boolean;
   ship: { ready: boolean; reason: ShipBlock | null };
   // PLA-I68-1: who migrates production (settings.release.prod_migrations, else Camino's production environment).
   prod_migrations: ProdMigrations | null;
@@ -293,7 +297,11 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
   // who migrates; the older settings.release.prod_migrations only answers while Camino has said nothing.
   const prodMig = (cam?.config?.envs ? prodMigrationsFromEnv(prodEnv) : null) ?? r.prod_migrations ?? null;
   const mode = r.mode ?? "command";
-  const merged = fromHead ? await mergedFromScreen(db, p.id, fromHead) : null;
+  const mergedEv = fromHead ? await mergedFromScreen(db, p.id, fromHead) : null;
+  // PLA-345: between a merge into `from` made from the screen and the poller's next read, `from` still shows the head
+  // the last release shipped. A step merged after that release proves the head is old: unknown, never "already merged".
+  const from_stale = !!mergedEv && shipping.some((t) => t.status === ST.merged && !!t.statusChangedAt && t.statusChangedAt.getTime() > Date.parse(mergedEv.at));
+  const merged = from_stale ? null : mergedEv;
   const open_checks = checksOpen?.n ?? 0;
   const pending = !shipped && (ahead ?? 0) > 0 && shipping.length > 0;
   const migration_files = shipped ? [] : (fresh?.migration_files ?? []);
@@ -301,6 +309,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     mode !== "merge" ? "mode_command"
     : !p.settings.github?.repo ? "no_repo"
     : merged ? "merged"
+    : from_stale ? "no_github_data"
     // PLA-03: no compare for these heads (no token, a failed call) is unknown, not "nothing ahead".
     : !shipped && ahead === null ? "no_github_data"
     : !pending ? "nothing_to_ship"
@@ -333,6 +342,7 @@ export async function releasePlan(db: Q, p: Project): Promise<ReleasePlan | null
     into_rule,
     mode,
     merged,
+    from_stale,
     ship: { ready: reason === null, reason },
     prod_migrations: prodMig ?? null,
     prod_env: prodEnv

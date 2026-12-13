@@ -908,7 +908,7 @@ export type Turn =
   | { turn: "nobody"; why: string; agent: string | null };
 // PLA-201: entrega_rota when the step's PR is open and green but its delivery was refused (check: the local check that failed).
 export type EntregaRota = { check: string; line: string | null; at: string; pr: string };
-export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; zonas?: Zona[]; arranque?: { summary: string; at: string | null } | null; tokens?: Tokens; turn?: Turn; entrega_rota?: EntregaRota };
+export type ProjectTicket = { key: string; title: string; status: string; phase: number | null; parent_key: string | null; etapa: Etapa; accepted?: boolean; zonas?: Zona[]; arranque?: { summary: string; at: string | null } | null; tokens?: Tokens; turn?: Turn; entrega_rota?: EntregaRota };
 export type DoneInitiative = { key: string; title: string; done_at: string | null };
 // PLA-I56-1: done counts landed tickets (Merged, Released, Done); closed only Done; can_close when every ticket is Done.
 // An older server sends none of the three (then landed counts as closed, and there is no Cerrar).

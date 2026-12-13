@@ -70,8 +70,9 @@ export const stepInWork = <T extends { icon: RielIcon; building: boolean }>(step
 /** The icon of a step, from its stage (and its status when an older server sends no stage). */
 export function stepIcon(s: StepState): RielIcon {
   if (s.etapa === "te_toca") return "you";
-  // PLA-341: accepted on an initiative built on one branch. Its stage stays en_revision until the initiative lands.
-  if (s.accepted) return "ok";
+  // PLA-341: accepted on an initiative built on one branch. It stays In review until the initiative lands. PLA-343:
+  // also while QA runs its tests (en_qa); a step sent back to its builder is no longer accepted.
+  if (s.accepted && s.etapa !== "devuelto" && s.etapa !== "construyendo") return "ok";
   if (s.etapa ? OK.includes(s.etapa) : DONE_STATUS.includes(s.status)) return "ok";
   if (s.etapa ? LIVE.includes(s.etapa) : LIVE_STATUS.includes(s.status)) return "live";
   return "todo";
@@ -81,7 +82,7 @@ export function stepIcon(s: StepState): RielIcon {
 export function stepMeta(s: StepState & Pick<IdeaBuiltStep, "pr">): string {
   const x = w().step;
   const pr = s.pr ? ` · ${w().pr(s.pr.number)}` : "";
-  if (s.accepted && s.etapa !== "te_toca") return x.ok;
+  if (s.accepted && stepIcon(s) === "ok") return x.ok;
   switch (s.etapa) {
     case "te_toca":
       return `${x.you}${pr}`;
