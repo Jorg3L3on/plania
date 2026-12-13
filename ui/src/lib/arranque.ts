@@ -80,6 +80,10 @@ export const ARRANQUE_WORDS = defineWords({
         por: "No pudo crear la carpeta de trabajo",
         arregla: "Revisa el repositorio en la máquina (espacio en disco, carpetas que ya existen) y vuelve a intentarlo.",
       },
+      "branch in another folder": {
+        por: "La rama de este paso está abierta en otra carpeta de la máquina",
+        arregla: "Cierra lo que esté usando esa rama en la máquina (otra carpeta del repositorio) y vuelve a intentarlo.",
+      },
       "read copy checkout": {
         por: "No pudo poner al día la copia de lectura",
         arregla: "Revisa el repositorio en la máquina y vuelve a intentarlo.",
@@ -177,6 +181,10 @@ export const ARRANQUE_WORDS = defineWords({
       "worktree add": {
         por: "It couldn't make the working folder",
         arregla: "Check the repository on the machine (disk space, folders that already exist) and try again.",
+      },
+      "branch in another folder": {
+        por: "This step's branch is open in another folder on the machine",
+        arregla: "Close whatever is using that branch on the machine (another folder of the repository) and try again.",
       },
       "read copy checkout": {
         por: "It couldn't bring the reading copy up to date",

@@ -113,13 +113,16 @@ export function initiativeBaseAllowed(base: string, start: string, roles: Roles)
   return runnerOk && prOk;
 }
 
-export type WorktreeOutcome ={ ok: true; path: string; branch: string; created: boolean } | { ok: false; summary: string };
+// moved (PLA-339): the folder already existed under another name and was moved here with everything in it.
+export type WorktreeOutcome = { ok: true; path: string; branch: string; created: boolean; moved?: boolean } | { ok: false; summary: string };
 
 // Creates (or reuses) <root>/<project>/<KEY> on its branch from origin/sandbox.
 export async function ensureWorktree(
   // PLA-I99-12 (ADR 0022) at: a commit to stand on with no branch checked out (a detached copy). The QA lane of a step on
   // its initiative's one branch reads the step's last commit this way: the branch itself stays in the builder's folder.
-  input: { repo: string; root: string; project: string; key: string; branch: string; base?: string; from?: string; at?: string },
+  // PLA-339 idle: asked before a live folder that holds the wanted branch is moved to this step's place; without it
+  // (or when it says no) that folder is never touched.
+  input: { repo: string; root: string; project: string; key: string; branch: string; base?: string; from?: string; at?: string; idle?: (folder: string) => Promise<boolean> },
   git: GitFn = defaultGit,
 ): Promise<WorktreeOutcome> {
   const start = input.base ?? ALLOWED_BASE;
@@ -165,7 +168,30 @@ export async function ensureWorktree(
   }
   // PLA-I92-2: a folder that vanished while git still lists it (prunable) made `worktree add` fail at the same path,
   // and the QA lane ended with no word. That stale registration is pruned first.
-  await pruneStaleAt(input.repo, target, git);
+  // PLA-339: git also refuses a branch that another folder has checked out («'<branch>' is already used by worktree
+  // at ...»). The early skeleton is built in the idea's folder on the idea's branch, and an initiative on one branch
+  // takes that branch in its own folder, so every step of it failed here; once the idea's folder vanished from disk the
+  // stale registration kept the branch for good. A holder that is gone is pruned; a live one inside this project's
+  // folders, with nothing running in it, is moved to this step's place (its modules and all); any other is said so.
+  const listed = await git(["worktree", "list", "--porcelain"], input.repo).catch(() => null);
+  const porcelain = listed?.code === 0 ? listed.stdout : "";
+  let holder = input.at ? null : branchHolderOf(porcelain, input.branch);
+  if (holder && samePlace(holder.path, target)) holder = null;
+  const holderGone = !!holder && (holder.prunable || !existsSync(holder.path));
+  if (prunableAt(porcelain, target) || holderGone) await git(["worktree", "prune"], input.repo).catch(() => null);
+  if (holder && !holderGone) {
+    const ours = placesOf(path.dirname(target)).some((dir) => isInside(holder.path, dir) && path.resolve(holder.path) !== dir);
+    if (!ours || !(await input.idle?.(holder.path))) return { ok: false, summary: "fail: branch in another folder" };
+    const moved = await git(["worktree", "move", holder.path, target], input.repo);
+    if (moved.code !== 0) {
+      console.log(`[runner] git worktree move ${holder.path} ${target} failed: ${firstLine(moved.stderr) || `exit ${moved.code}`}`);
+      return { ok: false, summary: "fail: branch in another folder" };
+    }
+    const at = await git(["rev-parse", "--abbrev-ref", "HEAD"], target);
+    const stands = checkBase(at.stdout.trim(), start, start);
+    if (!stands.ok) return stands;
+    return { ok: true, path: target, branch: input.branch, created: false, moved: true };
+  }
   if (input.at) await git(["fetch", "origin", input.branch], input.repo);
   const args = input.at
     ? ["worktree", "add", "--detach", target, input.at]
@@ -173,11 +199,43 @@ export async function ensureWorktree(
       ? ["worktree", "add", target, input.branch]
       : ["worktree", "add", "--no-track", target, "-b", input.branch, from];
   const added = await git(args, input.repo);
-  if (added.code !== 0) return { ok: false, summary: "fail: worktree add" };
+  if (added.code !== 0) {
+    // PLA-339: git's own reason goes to the server log; the summary stays a fixed code.
+    console.log(`[runner] git worktree add ${target} failed: ${firstLine(added.stderr) || `exit ${added.code}`}`);
+    return { ok: false, summary: "fail: worktree add" };
+  }
   const head = await git(["rev-parse", "--abbrev-ref", "HEAD"], target);
   const check = checkBase(head.stdout.trim(), start, start);
   if (!check.ok) return check;
   return { ok: true, path: target, branch: input.branch, created: true };
+}
+
+const firstLine = (text: string): string => (text.split("\n").find((l) => l.trim()) ?? "").trim().slice(0, 300);
+
+// git prints resolved paths (/private/var for /var on macOS): a folder as written and as resolved.
+function placesOf(folder: string): string[] {
+  const out = [path.resolve(folder)];
+  try {
+    const real = realpathSync(folder);
+    if (real !== out[0]) out.push(real);
+  } catch {
+    // the folder is gone
+  }
+  return out;
+}
+const samePlace = (a: string, b: string): boolean =>
+  placesOf(path.dirname(b)).some((dir) => path.join(dir, path.basename(b)) === path.resolve(a));
+
+/** PLA-339: the worktree that has `branch` checked out, from `git worktree list --porcelain`, and whether its folder
+ *  is gone (prunable). The repo's own checkout counts: it is the first block. null: no folder holds the branch. */
+export function branchHolderOf(porcelain: string, branch: string): { path: string; prunable: boolean } | null {
+  for (const block of porcelain.split(/\n\s*\n/)) {
+    const lines = block.split("\n").map((l) => l.trim());
+    const at = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
+    if (!at || !lines.includes(`branch refs/heads/${branch}`)) continue;
+    return { path: at, prunable: lines.some((l) => l === "prunable" || l.startsWith("prunable ")) };
+  }
+  return null;
 }
 
 /** PLA-I92-2: whether git lists `target` as a prunable worktree (its folder is gone), from `git worktree list --porcelain`.
