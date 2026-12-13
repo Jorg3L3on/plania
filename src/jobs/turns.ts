@@ -23,18 +23,22 @@
 // says so: the cause was known and the owner read «it was ready and nobody took it».
 // PLA-I108-1: a step whose newest run failed at start, and an initiative with Ready steps and nothing running for two
 // minutes, are looked at too (src/jobs/turns-starts.ts): the step is queued again, with no card and no notification.
+// PLA-350: a Ready step no run was ever queued for (turn «nobody», not_woken) is queued by the watchdog itself once
+// its two minutes are up, whatever the loop says of it: seen live, a Ready step of a running initiative sat with no
+// run and nothing asked for one. Once per time the step is Ready; after that the card is the owner's, as before.
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { agents, events, projects, tasks, type Project } from "../db/schema.js";
+import { agentRuns, agents, events, projects, tasks, type Project } from "../db/schema.js";
 import { projectEtapas } from "../api/etapa.js";
 import { arregloDePaso } from "../api/deploy-fix.js";
 import { ask } from "../mcp/questions.js";
 import { hasOpenOperatorCard } from "../mcp/ask-guard.js";
 import { readDeployTruth, releasesByBranch } from "./deploy-truth.js";
 import { ST } from "../state/status.js";
-import { SYSTEM_ACTOR } from "../mcp/tx.js";
+import { recordEvent, SYSTEM_ACTOR } from "../mcp/tx.js";
 import { ToolError } from "../mcp/errors.js";
-import { eventWakesEnabled } from "../runner/events.js";
+import { enqueueWake, eventWakesEnabled } from "../runner/events.js";
+import { notifyQueue } from "../runner/queue.js";
 import { followMergeNow, type GithubDeps } from "./github.js";
 import { lastReading, loadSettings, planView } from "../runner/limits.js";
 import type { Nobody } from "../state/turn.js";
@@ -186,6 +190,28 @@ export async function sweepTurns(db: Db, now = new Date(), env: NodeJS.ProcessEn
   return out;
 }
 
+export const UNWOKEN_REASON = "ticket ready (nothing had queued it)";
+
+/** PLA-350: one run for the worker of a Ready step that has had none since it became Ready. Null when a run was
+ *  queued for it at some point (the loop's retries and the card are its path), the seat is gone or nothing was queued. */
+async function wakeUnwoken(db: Db, p: Pick<Project, "id" | "slug">, taskId: string, key: string, agentSlug: string | null, now: Date): Promise<{ runId: string; agent: string } | null> {
+  if (!agentSlug) return null;
+  const [t] = await db.select({ status: tasks.status, since: tasks.statusChangedAt, owner: tasks.owner }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+  if (!t || t.status !== ST.ready || t.owner) return null;
+  const [had] = await db
+    .select({ id: agentRuns.id })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.projectId, p.id), eq(agentRuns.taskKey, key), t.since ? gte(agentRuns.queuedAt, t.since) : undefined))
+    .limit(1);
+  if (had) return null;
+  const [agent] = await db.select().from(agents).where(eq(agents.slug, agentSlug)).limit(1);
+  if (!agent) return null;
+  const out = await enqueueWake(db, { agent, project: { id: p.id, slug: p.slug }, taskKey: key, reason: UNWOKEN_REASON, now, trigger: "event" });
+  if (out.kind !== "queued") return null;
+  await notifyQueue(db).catch(() => undefined);
+  return { runId: out.runId, agent: out.agent };
+}
+
 async function healOrCard(
   db: Db,
   p: Project,
@@ -235,6 +261,18 @@ async function healOrCard(
   const waits = loopWants && turn.why !== "no_progress";
   if (!healed) {
     const fix = turn.heal.kind === "deploy_fix" ? await arregloDePaso(db, p.slug, key, { system: true }) : null;
+    // PLA-350: a Ready step nothing ever queued is queued here, now that its wait is over.
+    const woken =
+      turn.why === "not_woken" && turn.heal.kind === "wake"
+        ? await wakeUnwoken(db, p, t.id, t.key, turn.agent, now).catch((e: unknown) => {
+            console.error(`[jobs] turns ${p.slug} ${key}: ${e instanceof Error ? e.message : String(e)}`);
+            return null;
+          })
+        : null;
+    if (woken) {
+      await recordEvent(db, p, { actor: SYSTEM_ACTOR, system: true, tool: "turn.watchdog" }, "turn.healed", { id: t.id, key: t.key }, { reason: turn.why, heal: "wake", agent: woken.agent, released: false, woke: true, run_id: woken.runId, skipped: null, loop_wanted: loopWants });
+      return "healed";
+    }
     await db.insert(events).values({
       projectId: p.id,
       taskId: t.id,

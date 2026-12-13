@@ -19,6 +19,10 @@ export const FICHA_LLEGANDO_WORDS = defineWords({
     more: (n: number) => `y ${n} más`,
     kept: "Lo que fue encontrando",
     by: (who: string, at: string) => `${who} · ${at}`,
+    // PLA-350: the first step could not be built ahead of the build order.
+    aheadFailed: (why: string, tries: number) =>
+      `No se pudo adelantar el primer paso: ${why}. ${tries > 1 ? `Plania lo intentó ${tries} veces y ya no lo intenta más. ` : ""}No se pierde nada: el equipo lo construye cuando digas «Constrúyelo».`,
+    aheadFailedWhy: "algo falló mientras preparaba el trabajo",
   },
   en: {
     label: "Arriving",
@@ -36,5 +40,8 @@ export const FICHA_LLEGANDO_WORDS = defineWords({
     more: (n: number) => `and ${n} more`,
     kept: "What it found along the way",
     by: (who: string, at: string) => `${who} · ${at}`,
+    aheadFailed: (why: string, tries: number) =>
+      `The first step could not be built ahead: ${why}. ${tries > 1 ? `Plania tried ${tries} times and has stopped trying. ` : ""}Nothing is lost: the team builds it when you say “Build it”.`,
+    aheadFailedWhy: "something failed while the work was being prepared",
   },
 });

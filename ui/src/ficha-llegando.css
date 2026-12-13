@@ -27,3 +27,5 @@ a.fl-src:hover { text-decoration: underline; }
 .fl-kept-item:last-child { padding-bottom: 0; }
 .fl-kept-line { margin: 0; max-width: var(--fi-measure); font-size: var(--fi-t-read); line-height: 1.55; color: var(--fi-read); overflow-wrap: anywhere; }
 .fl-kept-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 2px; font-size: var(--fi-t-cap); color: var(--fi-cap); }
+/* PLA-350: the first step could not be built ahead. */
+.fl-fallo { margin: 0 0 10px; font-size: var(--fi-t-ui); line-height: 1.5; color: var(--fi-cap); overflow-wrap: anywhere; }
