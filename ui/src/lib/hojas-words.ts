@@ -85,6 +85,8 @@ export const HOJAS_WORDS = defineWords({
     nothingToPublish: (title: string) => `Ya no hay nada por publicar en ${title}.`,
     // PLA-160: while the sheet asks GitHub again.
     recheckingPublish: "Revisando si hay cambios nuevos…",
+    // PLA-I108 (browser pass): «Aprobar y publicar» opened this sheet while the approval is still going in.
+    approvingFirst: "Tu visto bueno está entrando a la copia de prueba. En cuanto entre, aquí aparece lo que se publica.",
     whatUsersSee: (title: string) => `Lo que verá quien usa ${title}`,
     changesGo: (n: number, from: string, into: string, ahead: number | null) =>
       `${n === 1 ? "1 cambio terminado pasa" : `${n} cambios terminados pasan`} de la copia de prueba a la versión principal (${from} → ${into}${ahead != null ? `, ${ahead} commits` : ""}).`,
@@ -204,6 +206,7 @@ export const HOJAS_WORDS = defineWords({
     publishIt: (title: string) => `Release ${title}`,
     nothingToPublish: (title: string) => `Nothing left to release in ${title}.`,
     recheckingPublish: "Checking for new changes…",
+    approvingFirst: "Your approval is going into the test copy. As soon as it is in, what gets released shows here.",
     whatUsersSee: (title: string) => `What people who use ${title} will see`,
     changesGo: (n: number, from: string, into: string, ahead: number | null) =>
       `${n === 1 ? "1 finished change moves" : `${n} finished changes move`} from the test copy to the main version (${from} → ${into}${ahead != null ? `, ${ahead} commits` : ""}).`,

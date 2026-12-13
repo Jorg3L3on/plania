@@ -77,7 +77,8 @@ export type Toca = {
 export function tocaOf(
   r: { steps: RielStep[] },
   b: Pick<IdeaBuilt, "published_at" | "can_close" | "deploy">,
-  o: { dl?: Decision | null; asked?: Decision | null; since?: string | null; eta?: string | null; publishedAt?: string | null; justAccepted?: { n: number; pr: boolean } | null; live?: string } = {},
+  // review (PLA-I108 browser pass): the owner's one card for the whole initiative is open on this page.
+  o: { dl?: Decision | null; asked?: Decision | null; since?: string | null; eta?: string | null; publishedAt?: string | null; justAccepted?: { n: number; pr: boolean } | null; live?: string; review?: boolean } = {},
 ): Toca {
   const t = w();
   const you = r.steps.find((s) => s.icon === "you") ?? null;
@@ -102,6 +103,9 @@ export function tocaOf(
       waits: true,
     };
   if (b.can_close) return { kind: "close", step: null, eye: t.eyeClose, title: t.closeTitle, body: t.closeBody, waits: true };
+  // PLA-I108 (browser pass): every step is accepted and the initiative's one review waits on him. The card said «Nada
+  // te espera · Falta publicarlos» right under the card that asks him.
+  if (o.review && !b.published_at) return { kind: "all", step: null, eye: t.eyeYou, title: t.reviewTitle, body: t.reviewBody, waits: true };
   if (b.published_at) return { kind: "published", step: null, eye: t.eyeNone, title: t.publishedTitle(pub, isClock(pub)), body: t.publishedBody, waits: false };
   if (live) return { kind: "live", step: live, eye: t.eyeNone, title: t.liveTitle(o.live ?? "Taller", live.n, live.full), body: `${said}${t.liveBody(live.n)}${eta}`, waits: false };
   if (next) return { kind: "next", step: next, eye: t.eyeNone, title: t.nextTitle(next.n, next.full), body: `${said}${t.nextBody}${eta}`.trim(), waits: false };

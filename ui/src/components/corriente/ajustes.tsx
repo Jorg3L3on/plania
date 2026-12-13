@@ -12,7 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { ApiError, api } from "@/lib/api";
-import { ajustesError, ajustesWords, alCerrar, borrarBoton, comandos, comandosAviso, cuandoInicial, type Ajustes as AjustesRead, type Cuando } from "@/lib/ajustes";
+import { FORMAS_RAPIDAS, ajustesError, ajustesWords, alCerrar, borrarBoton, comandos, comandosAviso, cuandoInicial, formaDe, formaRapida, formaSugerida, rapidoAviso, rapidoInicial, soloLoCambiado, type Ajustes as AjustesRead, type Cuando, type FormaRapida } from "@/lib/ajustes";
 import { Btn, ReadError, Switch } from "./parts";
 import { words } from "@/lib/i18n";
 import { AJUSTES_VIEW_WORDS } from "@/lib/ajustes-words";
@@ -59,10 +59,17 @@ export const Pruebas = ({ a }: { a: AjustesRead }) => {
   const [text, setText] = useState(a.verify.map((v) => v.command).join("\n"));
   // PLA-I99-2: when each command runs, chosen per line; the save sends the ones for the close.
   const [cuando, setCuando] = useState<Record<string, Cuando>>(() => cuandoInicial(a.verify));
-  const save = useGuardar(a.slug, (commands: string[]) => api.ajustesPruebas(a.slug, { version: a.version, commands, close: alCerrar(commands, cuando) }));
+  // PLA-I108-9: the quick command of each line that checks only what a step changed (a preset, or typed in Modo experto).
+  const [rapido, setRapido] = useState<Record<string, string>>(() => rapidoInicial(a.verify));
+  const save = useGuardar(a.slug, (commands: string[]) => api.ajustesPruebas(a.slug, { version: a.version, commands, close: alCerrar(commands, cuando), quick: soloLoCambiado(commands, cuando, rapido) }));
   const cmds = comandos(text);
-  const aviso = comandosAviso(cmds);
   const w = words(AJUSTES_VIEW_WORDS);
+  const falta = rapidoAviso(cmds, cuando, rapido);
+  const aviso = comandosAviso(cmds) ?? (falta ? w.cuando[falta] : null);
+  const elegir = (c: string, v: Cuando) => {
+    setCuando({ ...cuando, [c]: v });
+    if (v === "quick" && !rapido[c]?.trim()) setRapido({ ...rapido, [c]: formaRapida(formaSugerida(c), c) });
+  };
   const S = ajustesWords().secciones;
   return (
     <Seccion id="pruebas" titulo={S.pruebas.titulo} texto={S.pruebas.texto}>
@@ -79,17 +86,42 @@ export const Pruebas = ({ a }: { a: AjustesRead }) => {
         </label>
         {aviso && <p className="cor-state amber">{aviso}</p>}
         {!aviso && cmds.length === 0 && !a.build?.on && <p className="cor-cap">{w.noCommands}</p>}
-        {!aviso && cmds.length > 0 && (
+        {!comandosAviso(cmds) && cmds.length > 0 && (
           <fieldset className="cor-ajustes-cuando" data-campo="cuando">
             <legend className="cor-cap">{w.cuando.titulo}</legend>
             <p className="cor-cap">{w.cuando.texto}</p>
             {cmds.map((c) => (
               <div className="cor-ajustes-cuando-fila" key={c}>
                 <code className="cor-mono">{c}</code>
-                <select className="cor-select" value={cuando[c] ?? "step"} aria-label={w.cuando.etiqueta(c)} onChange={(e) => setCuando({ ...cuando, [c]: e.target.value as Cuando })} data-cuando={c}>
+                <select className="cor-select" value={cuando[c] ?? "step"} aria-label={w.cuando.etiqueta(c)} onChange={(e) => elegir(c, e.target.value as Cuando)} data-cuando={c}>
                   <option value="step">{w.cuando.step}</option>
+                  <option value="quick">{w.cuando.quick}</option>
                   <option value="close">{w.cuando.close}</option>
                 </select>
+                {cuando[c] === "quick" && (
+                  <div className="cor-ajustes-rapido" data-rapido={c}>
+                    <p className="cor-cap">{w.cuando.quickTexto}</p>
+                    <select
+                      className="cor-select"
+                      value={formaDe(c, rapido[c] ?? "")}
+                      aria-label={w.cuando.forma(c)}
+                      onChange={(e) => e.target.value !== "otro" && setRapido({ ...rapido, [c]: formaRapida(e.target.value as FormaRapida, c) })}
+                      data-forma={c}
+                    >
+                      {FORMAS_RAPIDAS.map((f) => (
+                        <option key={f} value={f}>
+                          {w.cuando.formas[f]}
+                        </option>
+                      ))}
+                      {formaDe(c, rapido[c] ?? "") === "otro" && <option value="otro">{w.cuando.formas.otro}</option>}
+                    </select>
+                    <details className="cor-ajustes-experto" data-experto={`rapido-${c}`} {...(formaDe(c, rapido[c] ?? "") === "otro" ? { open: true } : {})}>
+                      <summary className="cor-cap">{w.cuando.experto}</summary>
+                      <input className="cor-input cor-mono" value={rapido[c] ?? ""} aria-label={w.cuando.rapido(c)} onChange={(e) => setRapido({ ...rapido, [c]: e.target.value })} spellCheck={false} data-campo={`rapido-${c}`} />
+                      <p className="cor-cap">{w.cuando.rapidoPista}</p>
+                    </details>
+                  </div>
+                )}
               </div>
             ))}
           </fieldset>

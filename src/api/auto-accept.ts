@@ -18,16 +18,21 @@ import { resolveThread } from "../runner/threads.js";
 import { decisionsRead, holdOnlyWaits, passOnHead, type Decision } from "./company-decisions.js";
 import { ETAPA_WORDS, type Tablero } from "./etapa.js";
 import { stackHold } from "../runner/stack.js";
+import { commitChecks } from "../runner/verification-hold.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { readAt, riesgoOf } from "./riesgo.js";
 import { startBranchOf } from "../runner/start-branch.js";
 import { threadAction } from "./thread-actions.js";
 import { defineWords, say } from "../words.js";
-import { classifyTask } from "../asking/facts.js";
 import { readScreen } from "../screen/setting.js";
 import { ownerSaidSo } from "../mcp/checks.js";
-import { isScreenActor } from "../mcp/tx.js";
+import { AT_END_EV, anyAtEnd, BY_PO, ownerQuestionOf, quickLevel, stepChecks } from "../asking/at-end.js";
+import { classifyTask, type CommitRange } from "../asking/facts.js";
+import type { Classification } from "../asking/kinds.js";
+import { effectiveLevel, type AskLevel } from "../asking/levels.js";
+import { SYSTEM_ACTOR, isScreenActor, recordEvent, type Q } from "../mcp/tx.js";
+import type { AcceptBy } from "./thread-actions.js";
 
 // PLA-I2-10: why a delivery was not accepted by itself, in the install's language; the Spanish is unchanged.
 export const AUTO_ACCEPT_WORDS = defineWords({
@@ -50,6 +55,11 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     alwaysAsksWhy: (kinds: string, why: string) => `${kinds}: siempre te pregunta, la decides tú.${why ? ` Por ${why}.` : ""}`,
     kinds: { payments: "Toca pagos", deleting_data: "Toca datos guardados", sign_in: "Toca el inicio de sesión", releases: "Cambia cómo se publica" } as Record<string, string>,
     byWords: "lo que dice el paso",
+    // PLA-I108-6: «Al final», the product owner's approval and what it waits on.
+    ownerQuestion: "Tiene una pregunta que solo tú respondes.",
+    checksRunning: "Las comprobaciones siguen corriendo: PO lo aprueba cuando pasen.",
+    checksFailed: "Las comprobaciones fallan: PO no lo aprueba así.",
+    checksMissing: "Falta una comprobación que pase en el último commit: PO no lo aprueba sin ella.",
   },
   en: {
     notAPr: "Only a delivery with a PR is accepted by itself.",
@@ -69,6 +79,10 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     alwaysAsksWhy: (kinds: string, why: string) => `${kinds}: it always asks you, you decide it.${why ? ` Because of ${why}.` : ""}`,
     kinds: { payments: "Touches payments", deleting_data: "Touches stored data", sign_in: "Touches sign-in", releases: "Changes how it ships" } as Record<string, string>,
     byWords: "what the step says",
+    ownerQuestion: "It has a question only you answer.",
+    checksRunning: "The checks are still running: the product owner approves it when they pass.",
+    checksFailed: "The checks fail: the product owner does not approve it like this.",
+    checksMissing: "A passing check on the latest commit is missing: the product owner does not approve it without one.",
   },
 });
 
@@ -84,7 +98,10 @@ export async function autoVerdict(db: Db, p: Project, d: Decision, deps: { git?:
 // PLA-303: the same rules, read once, telling apart what only waits (CI still running, the checks being run on the
 // latest commit: it lifts by itself) from what holds it for the owner. hold null: it goes in by itself, now (waits
 // null) or once what it waits on is done. autoVerdict's answer is waits ?? hold: a wait is always met before a hold.
-async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn }): Promise<{ hold: string | null; waits: string | null }> {
+// PLA-I108-6: by, who accepts it when nothing holds it: the project's switch ("auto"), or the product owner under
+// «Al final» ("po").
+type Verdict = { hold: string | null; waits: string | null; by?: AcceptBy };
+async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn }): Promise<Verdict> {
   const w = say(AUTO_ACCEPT_WORDS);
   const held = (hold: string) => ({ hold, waits: null });
   let waits: string | null = null;
@@ -104,13 +121,21 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-I86-11: with the new screen on, a change of one of the four fixed kinds (payments, deleting data, sign-in,
   // releases; src/asking/kinds.ts) is never accepted by itself: it waits in «Siempre me pregunta». With the switch off
   // this check is skipped and the automatic accept is exactly as before.
-  if ((await readScreen(db)) === "nueva") {
-    const c = await classifyTask(db, p, t, { readSql: true });
-    if (c.fixed.length > 0) return { hold: alwaysAsksLine(c), waits };
-  }
   // PLA-I99-11 (ADR 0022): a step of an initiative on one branch merges nothing, so no step under it goes first, and it
   // is judged at its own last commit.
   const one = t.parentId ? await oneBranchOf(db, t.id) : null;
+  const range = one ? await stepRangeOf(db, t.id) : null;
+  // PLA-I108-6: a kind the owner put at «Al final» is approved by the product owner, whatever the project's older
+  // switches say; a fixed kind in the step still waits for him. The step is read from its own commits (range), so a
+  // risky file in an earlier step of the same branch does not hold this one.
+  const atEndStored = quickLevel(p.settings, t) === "at_end";
+  let atEnd = false;
+  if (atEndStored || (await readScreen(db)) === "nueva") {
+    const asking = await stepAsking(db, p, t, range);
+    if (asking.c.fixed.length > 0) return { hold: alwaysAsksLine(asking.c), waits };
+    atEnd = asking.level === "at_end";
+  }
+  if (atEnd) return poVerdict(db, p, d, t, msg, { one: !!one, to: range?.to ?? null, waits, git: deps.git });
   const under = one ? null : await stackHold(db, t.id);
   if (under) return { hold: w.stackFirst(under.title), waits };
   // PLA-I52-7: with only «solo lo que no se ve» on, a delivery that changes the screen (or that finish could not
@@ -135,9 +160,42 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-I2-5: the project's start branch, never a branch name on the screen.
   if (pr.baseBranch !== startBranchOf(p.settings)) return { hold: w.wrongBase, waits };
   // PLA-303: no pass on the latest commit only waits while one is on its way (CI running, the checks being run).
-  const range = one ? await stepRangeOf(db, t.id) : null;
-  if (!(await passOnHead(db, t, range?.to ?? pr.headSha, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
+  // PLA-I108 (join): the delivered commit's own verification (PLA-I108-8) comes first: still running waits, failed
+  // holds, a pass is the pass on the latest commit. A commit the lane has no result for is read as before, from the
+  // pass on record (the product owner's approval, below, is stricter: no result where a list exists never approves).
+  const last = range?.to ?? pr.headSha;
+  const lane = await commitChecks(db, p, t, last, deps);
+  if (lane === "running") return { hold: null, waits: waits ?? w.noPassOnHead };
+  if (lane === "failed") return { hold: w.noPassOnHead, waits };
+  if (lane !== "pass" && !(await passOnHead(db, t, last, pr.headBranch))) return d.verify || d.checks?.ci === "pending" ? { hold: null, waits: waits ?? w.noPassOnHead } : { hold: w.noPassOnHead, waits };
   return { hold: null, waits };
+}
+
+/**
+ * PLA-I108-6: the product owner's approval of one step under «Al final». The same facts the automatic accept reads,
+ * without the project's switches: the pull request goes to the start branch, the step's checks are green on its last
+ * commit (stepChecks: checks still running wait, never approve; a failed or missing result never approves), every
+ * Done-when point is checked (the card's own hold, read before this), and no human-only question is open on it.
+ * The card itself is not offered while the commit's verification runs, and holds when it failed (verificationGate in
+ * src/api/company-decisions.ts), and the accept refuses such a commit (landingRefusal in src/api/thread-actions.ts).
+ */
+async function poVerdict(db: Db, p: Project, d: Decision, t: typeof tasks.$inferSelect, msg: typeof threadMessages.$inferSelect, o: { one: boolean; to: string | null; waits: string | null; git?: GitFn }): Promise<Verdict> {
+  const w = say(AUTO_ACCEPT_WORDS);
+  let waits = o.waits;
+  if (await ownerQuestionOf(db, t.id)) return { hold: w.ownerQuestion, waits };
+  const url = msg.links.find((l) => l.kind === "pr")?.ref ?? t.prUrl;
+  const [pr] = url ? await db.select().from(pullRequests).where(eq(pullRequests.url, url)).orderBy(desc(pullRequests.updatedAt)).limit(1) : [];
+  if (!pr) return { hold: w.noPr, waits };
+  if (pr.state !== "open") return { hold: w.prClosed, waits };
+  if (pr.baseBranch !== startBranchOf(p.settings)) return { hold: w.wrongBase, waits };
+  // PLA-I108 (join): green is the verification of the step's delivered commit (commitChecks), not what the start
+  // branch had; the pass on record only where the lane is not asked.
+  const last = o.to ?? pr.headSha;
+  const checks = await stepChecks(d, () => passOnHead(db, t, last, pr.headBranch), () => commitChecks(db, p, t, last, { git: o.git }));
+  if (checks === "failed") return { hold: w.checksFailed, waits };
+  if (checks === "missing") return { hold: w.checksMissing, waits };
+  if (checks === "running") waits ??= w.checksRunning;
+  return { hold: null, waits, by: BY_PO };
 }
 
 /** PLA-I101-3: the waived checks of a ticket the owner did not waive himself: not on the screen, and the reason does not
@@ -169,7 +227,8 @@ export async function autoAcceptOf(db: Db, p: Project, decisions: Decision[]): P
 }
 
 /** Whether the sweep looks at a project at all: one of its accept-by-itself rules is on and its runs are not paused. */
-const swept = (p: Project) => (p.settings.auto_accept || p.settings.auto_accept_invisible || velocidadOf(p.settings).revision === "por_modulo") && !p.runsPaused;
+// PLA-I108-6: and a project with a kind of work at «Al final», whose steps the product owner approves.
+const swept = (p: Project) => (p.settings.auto_accept || p.settings.auto_accept_invisible || velocidadOf(p.settings).revision === "por_modulo" || anyAtEnd(p.settings)) && !p.runsPaused;
 
 /** PLA-303: a delivery the next sweep accepts by itself is not the owner's decision. On the screen's reads (never the
  *  sweep's own), each open delivery of a swept project gets `sola`: one that goes in by itself (now, or once CI or the
@@ -190,7 +249,7 @@ export async function markAlone(db: Db, decisions: Decision[], opts: { projects?
   for (const [k, c] of aloneCache) if (now - c.at > ALONE_TTL_MS) aloneCache.delete(k);
   for (const p of all.filter(swept)) {
     for (const d of open.filter((x) => x.project === p.slug)) {
-      const k = JSON.stringify([d.id, p.settings.auto_accept ?? null, p.settings.velocidad ?? null, d.hold ?? null, d.checks?.ci ?? null, d.evidence?.verdict ?? null, d.at, d.verify?.state ?? null]);
+      const k = JSON.stringify([d.id, p.settings.auto_accept ?? null, p.settings.velocidad ?? null, p.settings.asking ?? null, d.hold ?? null, d.checks?.ci ?? null, d.evidence?.verdict ?? null, d.at, d.verify?.state ?? null]);
       const hit = opts.git ? undefined : aloneCache.get(k);
       const v = hit ? hit.v : await verdictOf(db, p, d, { git: opts.git });
       if (!hit && !opts.git) aloneCache.set(k, { at: now, v });
@@ -216,6 +275,16 @@ export function aloneOnBoard(slug: string, tablero: Tablero, decisions: readonly
   }
 }
 
+/** PLA-I108-6: a step that waits on a question the product owner answers («Al final») is not the owner's turn: it reads
+ *  «en espera» and says who has it. keys: "<slug>/<step key>" (stepsWithPo in src/asking/at-end.ts). */
+export function withPoOnBoard(slug: string, tablero: Tablero, keys: ReadonlySet<string>): void {
+  for (const t of [...tablero.initiatives.flatMap((i) => i.tickets), ...tablero.loose]) {
+    if (!keys.has(`${slug}/${t.key}`) || t.etapa.etapa !== "te_toca") continue;
+    t.etapa = { ...t.etapa, etapa: "en_espera", holder: null, reason: say(ETAPA_WORDS).poAnswers };
+    if (t.turn?.turn === "owner") t.turn = { turn: "agent_queued", agent: null, reason: "run_queued", detail: null };
+  }
+}
+
 // One pass over the projects with the switch on. Called from the heartbeat tick; never throws for one delivery.
 export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accepted: string[]; held: { ref: string | null; reason: string }[] }> {
   const out = { accepted: [] as string[], held: [] as { ref: string | null; reason: string }[] };
@@ -225,13 +294,20 @@ export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accep
   const decisions = await decisionsRead(db, now);
   for (const p of on) {
     for (const d of decisions.filter((x) => x.project === p.slug && x.kind === "pr" && pending(x))) {
-      const why = await autoVerdict(db, p, d);
+      const v = await verdictOf(db, p, d, {});
+      const why = v.waits ?? v.hold;
       if (why) {
         out.held.push({ ref: d.ref, reason: why });
+        // PLA-I108-6: why it stopped is kept on the step (it was thrown away), once per reason and delivery.
+        // A delivery that both waits (its checks still run) and is the owner's (a fixed kind, a missing pass) keeps
+        // the owner's reason: the wait's words were recorded as a hold that never ended, and once the checks were
+        // done the real reason was not written again (same reason, same delivery), so the step's page kept saying
+        // «Las pruebas siguen corriendo» of a step that waits for him.
+        await holdOnStep(db, p, d, v.hold ?? why, v.hold === null);
         continue;
       }
       try {
-        const res = await threadAction(db, await resolveThread(db, p.slug), { message_id: UUID.exec(d.id)![1]!, action: d.actions.includes("fusionar") ? "fusionar" : "aceptar" }, "auto");
+        const res = await threadAction(db, await resolveThread(db, p.slug), { message_id: UUID.exec(d.id)![1]!, action: d.actions.includes("fusionar") ? "fusionar" : "aceptar" }, v.by ?? "auto");
         if ("error" in res) out.held.push({ ref: d.ref, reason: res.hint });
         else if (d.ref) out.accepted.push(d.ref);
       } catch (e) {
@@ -240,6 +316,30 @@ export async function sweepAutoAccept(db: Db, now = new Date()): Promise<{ accep
     }
   }
   return out;
+}
+
+/** PLA-I108-6: why the automatic accept stopped goes on the delivery's step (accept.held; acceptHoldsOf in
+ *  src/asking/at-end.ts reads it for the step's page). Once per step, reason and delivery (the write's request id).
+ *  Never throws: a missed record never stops the sweep. */
+async function holdOnStep(db: Db, p: Project, d: Decision, why: string, waits: boolean): Promise<void> {
+  if (!d.ref) return;
+  const [t] = await db.select({ id: tasks.id, key: tasks.key }).from(tasks).where(and(eq(tasks.projectId, p.id), eq(tasks.key, d.ref))).limit(1).catch(() => []);
+  if (!t) return;
+  const reason = why.slice(0, 500);
+  await recordEvent(db, p, { actor: SYSTEM_ACTOR, system: true, tool: "auto.accept", noNudge: true, requestId: `accept-held:${t.id}:${d.id}:${reason}`.slice(0, 480) }, AT_END_EV.held, t, { reason, waits }).catch(() => undefined);
+}
+
+export type StepAsking = { level: AskLevel; c: Classification };
+
+/**
+ * PLA-I108-6: the level that holds for a delivered step. Its files are its own: on an initiative's one branch, the
+ * step's commit range (step.commits), not everything the branch adds over the start branch. range undefined: read it
+ * from the store; null: the whole branch, as before.
+ */
+export async function stepAsking(db: Q, p: Pick<Project, "slug" | "settings">, t: typeof tasks.$inferSelect, range?: CommitRange | null): Promise<StepAsking> {
+  const own = range === undefined ? (t.parentId && (await oneBranchOf(db, t.id)) ? await stepRangeOf(db, t.id) : null) : range;
+  const c = await classifyTask(db, p, t, { readSql: true, range: own });
+  return { level: effectiveLevel(p.settings, c).level, c };
 }
 
 // PLA-I73-3: every file a delivery touched, from the runner's task.areas_touched events.

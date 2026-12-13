@@ -60,7 +60,7 @@ const SAYS_DECIDE = new Set([PASO_FICHA_WORDS.es.serverDecide, PASO_FICHA_WORDS.
 
 /** «Ahora»: one label and one sentence on where the step stands and whose turn it is. waiting: the sentence of what
  *  waits on the owner on this step (lib/aqui.ts waitLine), the same one the initiative's bar points to. */
-export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: boolean; now: number; waiting?: string | null; planWaits?: boolean }, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
+export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: boolean; now: number; waiting?: string | null; planWaits?: boolean; pr?: boolean }, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
   const w = words(PASO_FICHA_WORDS, language);
   // PLA-301: its initiative waits for the owner's go: the owner's turn, whatever the board's «Lista» says.
   if (opts.planWaits && opts.status !== "Won't do") return { tone: "you", label: w.label.you, text: w.planWaits, detail: "" };
@@ -83,6 +83,6 @@ export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: bool
       return { tone, label, text: e.since ? w.worksSince(who, ago(e.since, opts.now, language)) : w.works(who), detail: stage };
     }
     default:
-      return { tone, label, text: `${stage}.`, detail: e.etapa === "en_qa" ? w.queued : reason || w.nobody };
+      return { tone, label, text: `${stage}.`, detail: e.etapa === "en_qa" ? w.queued : reason || (e.etapa === "en_revision" ? (opts.pr ? w.deliveredPr : w.delivered) : w.nobody) };
   }
 }

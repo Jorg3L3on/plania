@@ -42,6 +42,7 @@
 //   PLA-I67-3: …/team/:agent/lessons[/:id[/decide]]: lessons, the teach bar's rule, the owner's verdicts
 //        (src/api/company-oficio-lessons.ts); a proposal also shows in Te toca as kind leccion (id l-<uuid>)
 //   PUT  /api/company/motores  {project, seats?, company?}  PLA-I59-2: the Motores console's save (src/api/company-motores.ts)
+import { destrabar, SALIDAS } from "./destrabar.js";
 import { entregarPr } from "./entrega-rota.js";
 import { pedirArreglo } from "./deploy-fix.js";
 import { caminoRoutes } from "./company-camino.js";
@@ -239,7 +240,7 @@ const CodeBody = z.object({ version: Version, repo_path: z.string().max(500).opt
 const ReleaseBody = z
   .object({ version: Version, release: z.object({ from: z.string().max(100), into: z.string().max(100), env: z.string().max(40), mode: z.enum(["command", "merge"]).optional(), prod_migrations: z.enum(["deploy", "owner", "none"]).optional() }).strict().nullable() })
   .strict();
-const VerifyBody = z.object({ version: Version, commands: z.array(z.string().max(300)).max(8), close: z.array(z.string().max(300)).max(8).optional(), no_build: z.string().trim().min(3).max(240).nullable().optional() }).strict();
+const VerifyBody = z.object({ version: Version, commands: z.array(z.string().max(300)).max(8), close: z.array(z.string().max(300)).max(8).optional(), quick: z.record(z.string().max(300), z.string().max(300)).optional(), no_build: z.string().trim().min(3).max(240).nullable().optional() }).strict();
 const ContextBody = z.object({ markdown: z.string().max(60_000), version: Version.optional() }).strict();
 // PLA-135: a library doc from Ajustes.
 const LibraryBody = z.object({ title: z.string().min(1).max(120), markdown: z.string().max(60_000), version: Version.optional() }).strict();
@@ -682,6 +683,12 @@ const send = (c: Context, out: object) => {
 companyRoutes.post("/runs/:id/stop", async (c) => send(c, await withDb((db) => stopOneRun(db, c.req.param("id")))));
 // PLA-201: «Entregar así», for a step whose PR is green but whose delivery was refused (src/api/entrega-rota.ts).
 companyRoutes.post("/projects/:slug/tasks/:key/entregar", async (c) => send(c, await withDb((db) => entregarPr(db, c.req.param("slug"), c.req.param("key")))));
+// PLA-I107-3: the ways out of a stuck step (src/api/destrabar.ts).
+companyRoutes.post("/projects/:slug/tasks/:key/destrabar", async (c) => {
+  const input = await body(c, z.object({ salida: z.enum(SALIDAS) }).strict());
+  if (input instanceof Response) return input;
+  return send(c, await withDb((db) => destrabar(db, c.req.param("slug"), c.req.param("key"), input.salida)));
+});
 companyRoutes.post("/runs/:id/resume", async (c) => send(c, await withDb((db) => resumeRun(db, c.req.param("id")))));
 companyRoutes.post("/projects/:slug/tasks/:key/note", async (c) => {
   const input = await body(c, z.object({ text: z.string().trim().min(2).max(1000) }).strict());

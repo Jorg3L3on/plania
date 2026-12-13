@@ -122,7 +122,9 @@ export async function ensureWorktree(
   // its initiative's one branch reads the step's last commit this way: the branch itself stays in the builder's folder.
   // PLA-339 idle: asked before a live folder that holds the wanted branch is moved to this step's place; without it
   // (or when it says no) that folder is never touched.
-  input: { repo: string; root: string; project: string; key: string; branch: string; base?: string; from?: string; at?: string; idle?: (folder: string) => Promise<boolean> },
+  // PLA-I108-12 (ADR 0024) fromLocal: cut from this machine's own `from` branch when it has one (a step's own folder
+  // starts at the initiative's branch as Plania last joined it here), else from origin's as before.
+  input: { repo: string; root: string; project: string; key: string; branch: string; base?: string; from?: string; fromLocal?: boolean; at?: string; idle?: (folder: string) => Promise<boolean> },
   git: GitFn = defaultGit,
 ): Promise<WorktreeOutcome> {
   const start = input.base ?? ALLOWED_BASE;
@@ -166,6 +168,7 @@ export async function ensureWorktree(
       }
     }
   }
+  if (!exists && input.fromLocal && input.from && (await git(["rev-parse", "--verify", "--quiet", `refs/heads/${input.from}^{commit}`], input.repo)).code === 0) from = input.from;
   // PLA-I92-2: a folder that vanished while git still lists it (prunable) made `worktree add` fail at the same path,
   // and the QA lane ended with no word. That stale registration is pruned first.
   // PLA-339: git also refuses a branch that another folder has checked out («'<branch>' is already used by worktree

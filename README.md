@@ -149,7 +149,7 @@ The other settings in `.env` are optional:
 | `PLANIA_PASSWORD_HASH` | The screen's password, as the output of `pnpm hash-password`. Quote it in `.env`. Never a plain password. Wins over the one made at first start; when set, first start never opens. |
 | `MCP_READ_TOKEN` | A second token for planning sessions: read tools only. |
 | `PLANIA_CI_TOKEN` | Token for `/hooks/*` only; it cannot use `/mcp`. |
-| `PLANIA_TZ` | Time zone the screen shows times in, and the nightly backup's clock. Default: the zone chosen at first start, else `UTC`. |
+| `PLANIA_TZ` | Time zone the screen shows times in, and the nightly backup's clock. Default: the zone chosen at first start, else this machine's own zone (`UTC` only when the machine cannot say). |
 | `PLANIA_PG_BIN` | Directory of the `pg_dump` and `psql` Plania uses. Default: the one for the server's major version (Homebrew, `/usr/lib/postgresql/<N>/bin`, `/usr/pgsql-<N>/bin`), else the one on `PATH`. |
 | `PLANIA_OWNER_SECRET_FILE` | Where the owner's code lives off macOS's keychain (Linux, or a Mac without `security`). Default `~/.config/plania/owner-secret`, mode `0600`. |
 | `PLANIA_BACKUP_DIR` | Where the nightly dumps go. Default `~/plania-backups`. |
@@ -288,6 +288,20 @@ in `src/runner/events.ts`, the stalled-idea sweep and the watchdog's wake are go
 |---|---|
 | `PLANIA_LOOP` | Unset or `on` (default): the loop wakes agents. `shadow`: records `loop.diff` and wakes nobody. `off`: nothing. **Only `on` wakes**: a live env file still on `shadow` or `off` from Cimientos must change before the restart ([upgrading](docs/upgrading.md#upgrading-to-plania-2-el-bucle-manda)) |
 | `PLANIA_LOOP_WAIT` | Tests only (`test/helpers.ts` sets it): a write awaits the loop pass it started |
+
+## Checks after `finish` (PLA-I108)
+
+Delivering takes seconds. `finish` runs its fast checks (open Done-when items, secrets, migration numbers, the
+muestra), records the delivery and answers; the project's verify list (`settings.qa.verify`) then runs in the
+**verification lane**, outside the builder's turn, on a clean checkout of exactly the delivered commit. There is one
+result per commit: the QA lane, the close of an initiative, a redelivery of the same commit and the landing read it
+instead of running the list again, and a green GitHub run on that commit counts when the repository's workflows run
+the same commands. A failing check sends the step back to the builder with its output; nothing lands on a commit that
+has not passed. On an initiative built on one branch each step runs the quick part of the list (a check's
+`step_command`, given the files the step changed) and the whole list and the build run once, on the final commit, at
+the close; an install is skipped while the lockfile has not changed. `settings.qa.verify_on_finish: true` keeps the
+list inside `finish`, as before. Applies migration `0103_verifications.sql`.
+[docs/loop.md](docs/loop.md#the-verification-lane-pla-i108-8), [docs/agents-kit.md](docs/agents-kit.md).
 
 ## Plania 2: El mundo (removed)
 
@@ -462,7 +476,7 @@ included project's product owner and the home project (both for Send to Plania);
 "Setup check" at the bottom of the brief's settings sheet (Ajustes) (`GET /api/brief/doctor`).
 
 First-run defaults (change them in the brief's Ajustes): on, 07:00, time zone `PLANIA_TZ` (else
-the zone chosen at first start, else `UTC`; the label is the city name unless you set one), language `es` (migration `0051` moved a saved `en` to `es`; English stays one setting away), owner name `PLANIA_CEO_NAME` (else "the owner"), every project included, each
+the zone chosen at first start, else the machine's own zone; the label is the city name unless you set one), language `es` (migration `0051` moved a saved `en` to `es`; English stays one setting away), owner name `PLANIA_CEO_NAME` (else "the owner"), every project included, each
 project's idea letter taken from its key prefix (X is for cross ideas), no hidden refs, facts-only fallback at 11:00.
 A project's repo is `settings.local.repo_path`, else `PLANIA_PROJECTS_ROOT/<slug>`. Its GitHub repo is
 `settings.github.repo`. Send to Plania needs a product-owner agent per project (`po-<slug>`, made by
@@ -776,6 +790,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `LESSON_NOT_ALLOWED` | 400 | a lesson would hold a secret or personal data, or relax a test, review or check (detail: reason secret | relaxes_checks) |
 | `MANAGER_NOT_ON_TEAM` | 400 | a seat can report only to the owner or to a seat of the same project's team |
 | `MARKS_INVALID` | 400 | deliver_marks: no mark was usable after cleaning and checking (detail: reasons) |
+| `MUESTRA_ACCESS` | 400 | finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: "<role>" or fix the route, look again, then finish |
 | `MUESTRA_INVALID` | 400 | finish: muestra does not fit its shape (detail: field, hint) |
 | `MUESTRA_PATH` | 400 | finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?) |
 | `MUESTRA_REQUIRED` | 400 | finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos} (detail: ui_files, hint) |
@@ -914,7 +929,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `LESSON_CONFLICT` | 409 | approving a lesson that clashes with an active one: say which stays with keep new | old (detail: lesson, text, other {id, text}) |
 | `LESSON_STATE` | 409 | the lesson is not in a state that action takes: approve, one-off and reject take a proposal, retire an active lesson (detail: state, action) |
 | `LOOK_FAILED` | 409 | look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed |
-| `LOOK_REFUSED` | 409 | look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file, hint) |
+| `LOOK_REFUSED` | 409 | look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | migration_failed: the worktree's migrations did not apply to the copy, hint) |
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
 | `MIGRATION_NOT_RESERVED` | 409 | finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again |
 | `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again |
@@ -947,8 +962,9 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `STAGE_REQUIREMENTS_MISSING` | 409 | moving an idea forward without that stage's doc or its headings (detail: doc, missing) |
 | `STALE_VERSION` | 409 | the task (or doc) changed since you read it (detail: current_version) |
 | `STEP_BLOCKED` | 409 | an ops or research step closed straight to Done still waits on an unsatisfied blocked_by (detail: blocked_by) |
+| `STEP_NOT_INTEGRATED` | 409 | finish: the step's commits could not be joined onto its initiative's branch (detail: branch, step_branch, reason, files, hint). reason conflict: a sibling step changed the same lines; merge the initiative's branch into your own in your folder, resolve the files named keeping both changes, run the quick checks, commit, then call finish again. Any other reason: call finish again, and say so in the thread if it repeats |
 | `TEAM_FULL` | 409 | no longer raised (PLA-I88-12): a team has no seat cap; kept so older clients still read the code |
-| `VERIFY_FAILED` | 409 | finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again |
+| `VERIFY_FAILED` | 409 | finish, where the project keeps its checks inside finish (settings.qa.verify_on_finish true): one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again. Otherwise the checks run after finish, outside the run, and a failing one sends the step back with its output |
 | `VISUAL_NEEDS_PHOTO` | 409 | set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open |
 | `WORKSPACE_MISSING` | 409 | finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again |
 <!-- errors:end -->
@@ -1115,7 +1131,7 @@ Advanced settings, which can be left alone:
 | `release_target` | prod | Only matters with more than one deploy target; prod fits a project with one. |
 | `release_on` | env with Vercel or a recorded commit, else branch | Plania picks it from what the project has; set it only when the guess is wrong. |
 | `auto_done` | on | On is what a new owner wants; off keeps every closing by hand. |
-| `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on, una_rama on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
+| `velocidad` | apilar on, revision por_modulo, carriles 2, esqueleto_temprano on, verificar on, una_rama on, una_sesion on, una_sesion_pasos 3, pasos_a_la_vez on | PLA-I73: measured on guided test 3, most of a module's time was waiting between steps. |
 | `sealed` | off | PLA-I83-7: the Mac wall around each run. |
 | `crew` | roles: the ten roles, every run as before | Projects work as before on the ten roles; switch one product at a time. |
 | `branch_pattern` | none: any branch name | The runner already names its branches; a pattern only binds outside clients. |

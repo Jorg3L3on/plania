@@ -163,6 +163,7 @@ const ALLOWED: Record<string, string> = {
   "src/captures/not-found.ts|encontr": "PLA-I92-3: tells an app's not-found page by its title, words in both languages; finds no ticket or note",
   "src/captures/probador.ts|no arranc": "PLA-I101-4: tells a machine failure from an error saved before PLA-308, words in both languages; finds no ticket or note",
   "src/captures/not-found.ts|no existe": "PLA-I92-3: the same not-found title words («la página no existe»); finds no ticket or note",
+  "src/captures/access.ts|respondi": "PLA-I108-4: tells a crashed or refused view from a photo run's own error words, both languages; finds no ticket or note",
   "src/mcp/ask-guard.ts|reemplaz": "PLA-337: tells a question that asks the owner to rewrite pushed commits, words in both languages; finds no ticket or note",
 };
 

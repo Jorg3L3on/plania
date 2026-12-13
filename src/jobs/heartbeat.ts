@@ -75,7 +75,9 @@ export type WakeResult = {
   run: HeartbeatRunView | null;
 };
 
-export type HeartbeatDeps = SpawnDeps & { runner?: RunnerDeps };
+// PLA-I108 (join): close: what the close of an initiative reaches outside the server (the app it starts, the browser,
+// the copy of the start branch), for a caller that brings its own; the real ones otherwise.
+export type HeartbeatDeps = SpawnDeps & { runner?: RunnerDeps; close?: import("../runner/close.js").CloseDeps };
 
 const checkSlug = (slug: string): string => {
   const trimmed = slug.trim().toLowerCase();
@@ -310,6 +312,9 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   const held = await requeueHeld(db, now, deps?.runner);
   // PLA-I40-7: deliveries whose tests pass are accepted into the test copy where the project's switch is on.
   const auto = await sweepAutoAccept(db, now).catch((e) => (console.log(`[jobs] heartbeat: auto-accept failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), { accepted: [] as string[], held: [] }));
+  // PLA-I108-6: under «Al final» the team's questions that are not human-only go to the product owner.
+  const { routeQuestionsToPo } = await import("../asking/po-duties.js");
+  await routeQuestionsToPo(db).catch((e) => console.log(`[jobs] heartbeat: questions to the product owner failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-I82-13: a por_modulo initiative whose steps all landed asks the owner for its one module review.
   // PLA-I88-20: a question on a task already closed leaves Te toca.
   // PLA-I88-22: an idea whose result was dropped before the drop cascaded is dropped too.
@@ -322,10 +327,14 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   // PLA-52: a sweep that throws is said in the log, never dropped: a silent stall hides deliveries.
   const logged = (what: string) => (e: unknown) => (console.log(`[jobs] heartbeat: ${what} failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), null);
   const qa = await sweepQa(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("qa sweep"));
+  // PLA-I108-8: the verification lane: the checks of each delivered commit, run outside the builder's turn. A run an
+  // earlier server left half-done starts over here.
+  const { sweepVerifications } = await import("../runner/verification-lane.js");
+  await sweepVerifications(db, now, { env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("verification sweep"));
   // PLA-I99-3: an initiative whose last step is in is closed once on its branch: close checks and the whole photo set.
   // Loaded here, not at the top: the close reaches the writes, which reach this file (an import cycle).
   const { sweepCloses } = await import("../runner/close.js");
-  const closes = await sweepCloses(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git }).catch(logged("close sweep"));
+  const closes = await sweepCloses(db, now, { runner: deps?.runner, env: deps?.runner?.env, worktreeRoot: deps?.runner?.worktreeRoot, git: deps?.runner?.git, ...deps?.close }).catch(logged("close sweep"));
   // PLA-I99-12 (ADR 0022): an initiative on one branch whose steps are all accepted and whose close passed is reviewed
   // once by the owner, or landed by Plania where the project reviews per step; its one pull request lands here.
   const { sweepLandings } = await import("../api/landing.js");

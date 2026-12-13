@@ -131,6 +131,13 @@ test("I94-2: Te toca when nothing waits: who builds, what is next, published, cl
   const failed = built([st(1, "integrado", "Merged")], { deploy: { state: "error", sha: null, url: null, probe_url: null, log: null, at: at(1), fix_key: null } });
   assert.equal(lib.tocaOf(rielOf(detail(failed)), failed).kind, "failed");
   assert.equal(lib.tocaOf(rielOf(detail(built([]))), built([])).kind, "empty");
+  // PLA-I108 (browser pass): every step accepted and the owner's one review of the initiative open on the page: it
+  // waits on him (it said «Nada te espera · Falta publicarlos» under the card that asks him).
+  const all = built([st(1, "integrado", "Merged"), st(2, "integrado", "Merged")]);
+  assert.deepEqual([lib.tocaOf(rielOf(detail(all)), all).eye, lib.tocaOf(rielOf(detail(all)), all).waits], ["Nada te espera", false]);
+  const review = lib.tocaOf(rielOf(detail(all)), all, { review: true });
+  assert.deepEqual([review.kind, review.eye, review.waits, review.title], ["all", "Te toca", true, "Falta que la revises completa."]);
+  assert.equal(lib.tocaOf(rielOf(detail(pub)), pub, { publishedAt: "hoy 11:20", review: true }).kind, "published");
 });
 
 test("I94-2: right after an accept the read has that step accepted, so the card, the ring and the rail move together", () => {

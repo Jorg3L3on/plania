@@ -217,7 +217,8 @@ test("PLA-I93-3: a level stored past every parser: a fixed kind reads as «Siemp
   const { readFileSync } = await import("node:fs");
   const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
   assert.doesNotMatch(src("jobs/heartbeat.ts"), /sweepLevels|asking\/land/);
-  assert.match(src("api/thread-actions.ts"), /export type AcceptBy = "screen" \| "auto";/);
+  // PLA-I108-6: and the product owner's approval under «Al final», which the server makes on the automatic accept's path.
+  assert.match(src("api/thread-actions.ts"), /export type AcceptBy = "screen" \| "auto" \| "po";/);
   assert.equal(merges.length, 0);
   assert.equal(await status(d.key), "In review");
   // The owner's own Aceptar merges it.

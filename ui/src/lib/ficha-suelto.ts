@@ -7,9 +7,9 @@
 import type { Etapa } from "./api.js";
 import type { CronoBar, Tramo } from "./cronometro.js";
 import { duracion } from "./cronometro.js";
-import { columnOf, statusEtapa, statusWord, type StationId } from "./etapas.js";
+import { columnOf, ETAPAS_WORDS, statusEtapa, statusWord, type StationId } from "./etapas.js";
 import { getLanguage, words, type Language } from "./i18n.js";
-import { probarOf, solaLine, soloAtOf, type ListoItem, type PasoView } from "./ficha-paso.js";
+import { deliveredStatus, probarOf, solaLine, soloAtOf, type ListoItem, type PasoView } from "./ficha-paso.js";
 import { stepIcon, type HeadState, type RielIcon, type RielLine } from "./ficha-riel.js";
 import { FICHA_SUELTO_WORDS } from "./ficha-suelto-words.js";
 import { prChip } from "./paso.js";
@@ -81,6 +81,53 @@ export function sueltoHead(ahora: { tone: PasoTone; label: string }): HeadState 
   return { tone: ahora.tone === "done" ? "ok" : ahora.tone, text: ahora.label };
 }
 
+// ---- stuck (PLA-I107-2)
+
+/** The server's read of a stuck step (src/state/stalled.ts): its seat ended runs holding it without moving it, past
+ *  the loop's limit, so the loop wakes nobody there any more. */
+export type Atasco = { agent: { slug: string; name: string; role: string | null }; turns: number; since: string | null; said: string | null };
+
+const roleWord = (role: string | null | undefined, name: string, language: Language) => (role ? (words(ETAPAS_WORDS, language).roles[role] ?? name) : name);
+/** Who, as the head says it: «El PO», «Taller». */
+const sujeto = (a: Atasco["agent"], language: Language) => (a.role === "product-owner" ? w(language).elPo : roleWord(a.role, a.name, language));
+
+/** «Ahora» for a stuck step: the opposite of «Lista para empezar. Nadie lo trabaja ahora.», which is what it said. */
+export function atoradoAhora(s: Atasco, now: number, fmt: ((iso: string) => string) | null = null, language: Language = getLanguage()): { tone: PasoTone; label: string; text: string; detail: string } {
+  const x = w(language);
+  const since = s.since ? Date.parse(s.since) : NaN;
+  return {
+    tone: "bad",
+    label: x.atorado,
+    text: x.atoradoText(sujeto(s.agent, language), s.turns),
+    detail: Number.isFinite(since) && now > since ? x.atoradoDetail(duracion(now - since), fmt && s.since ? fmt(s.since) : null) : "",
+  };
+}
+
+/** The rail of a stuck step: under the station it stands at, who tried it and how many times. */
+export function atoradoStops(stops: SueltoStop[], s: Atasco, language: Language = getLanguage()): SueltoStop[] {
+  const meta = w(language).atoradoStop(roleWord(s.agent.role, s.agent.name, language), s.turns);
+  return stops.map((st) => (st.on && st.icon === "bad" ? { ...st, meta } : st));
+}
+
+/** «Quién lo tiene»: who works it now; else, for a stuck step, its seat that cannot go on; else its owner. Null: nobody. */
+export function quienLoTiene(live: string | null, owner: { name: string; role: string } | null | undefined, s: Atasco | null | undefined, language: Language = getLanguage()): string | null {
+  if (live) return live;
+  if (s) return w(language).noSigue(roleWord(s.agent.role, s.agent.name, language));
+  return owner ? roleWord(owner.role, owner.name, language) : null;
+}
+
+export type Salida = "taller" | "po" | "yo" | "descartar";
+/** The ways out of a stuck step, as the server allows them (src/api/destrabar.ts salidasOf): the other seat when there
+ *  is one, then «Lo hago yo» and «Descartar». */
+export function salidasOf(role: string | null): Salida[] {
+  return [...(role === "product-owner" ? (["taller"] as const) : role === "taller" ? (["po"] as const) : []), "yo", "descartar"];
+}
+/** The quote under the card: the last thing the seat said, by role word. Null when it said nothing. */
+export function dijoLine(s: Atasco, language: Language = getLanguage()): string | null {
+  const said = s.said?.trim();
+  return said ? w(language).dijo(sujeto(s.agent, language).replace(/^(El|The) /, (m) => m.toLowerCase()), said.replace(/[.\s]+$/, "")) : null;
+}
+
 // ---- where the time went
 
 const TRAMO_OF: Record<string, Tramo> = { "In progress": "construye", "In review": "verifica", "Needs owner": "dueno", Blocked: "detenido" };
@@ -117,7 +164,8 @@ type Ticket = {
   title: string;
   status: string;
   checks: { text: string; done: boolean; waived?: unknown; waiting_photos?: boolean }[];
-  results: { kind: string; cite: string }[];
+  results: { kind: string; cite: string; verdict?: string; at?: string; branch?: string | null }[];
+  branch?: string | null;
   pr?: { number: number | null; url: string; state?: string | null } | null;
   log: Move[];
   log_total?: number;
@@ -150,19 +198,52 @@ export function sueltoPaso(t: Ticket, e: Etapa | null, ahora: { tone: PasoTone; 
     probar: probarOf(opts.pasos),
     time: time?.time ?? null,
     bars: time?.bars ?? [],
-    evidence: t.results.map((r) => ({ kind: r.kind, cite: r.cite })),
+    // PLA-I107-4: what the step was verified with, newest first, passes first; never a result of a branch it left.
+    evidence: [...t.results]
+      .filter((r) => !(t.branch && r.branch && r.branch !== t.branch))
+      .sort((a, b) => Number(b.verdict === "pass") - Number(a.verdict === "pass") || (b.at ?? "").localeCompare(a.at ?? ""))
+      .map((r) => ({ kind: r.kind, cite: r.cite })),
     sola: solaLine(soloAtOf(t.log), opts.fmt ?? null),
+    delivered: deliveredStatus(t.status),
   };
 }
 
 // ---- evidence
 
-export type EvidenciaRow = { id: string; verdict: "pass" | "fail" | "warn"; cite: string; at: string; stale: boolean };
-/** Every result, newest first. */
-export function evidenciaOf(results: { id: string; verdict: string; cite: string; at: string; stale_for_head?: boolean | null }[]): EvidenciaRow[] {
+// PLA-I107-4: otherBranch: the result is of a branch the step does not use any more (it moved to another one), so it
+// no longer counts; shown faded with why. Only for the screen: what may enter review is the server's rule, unchanged.
+export type EvidenciaRow = { id: string; verdict: "pass" | "fail" | "warn"; cite: string; at: string; stale: boolean; otherBranch: boolean };
+type ResultIn = { id: string; verdict: string; cite: string; at: string; stale_for_head?: boolean | null; branch?: string | null; ticked_checks?: number[] };
+/** Every result, newest first. branch: the step's own branch now. */
+export function evidenciaOf(results: ResultIn[], branch: string | null = null): EvidenciaRow[] {
   return [...results]
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .map((r) => ({ id: r.id, verdict: r.verdict === "pass" ? "pass" : r.verdict === "fail" ? "fail" : "warn", cite: r.cite, at: r.at, stale: !!r.stale_for_head }));
+    .map((r) => {
+      const otherBranch = !!branch && !!r.branch && r.branch !== branch;
+      return { id: r.id, verdict: r.verdict === "pass" ? "pass" : r.verdict === "fail" ? "fail" : "warn", cite: r.cite, at: r.at, stale: !otherBranch && !!r.stale_for_head, otherBranch } as EvidenciaRow;
+    })
+    // What no longer counts goes last, whatever its time: the step's own results first.
+    .sort((a, b) => Number(a.otherBranch) - Number(b.otherBranch) || b.at.localeCompare(a.at));
+}
+
+const CITE_MAX = 90;
+/** A result's text cut for one line: at a word, never mid-word. */
+const shortCite = (cite: string): string => {
+  const one = cite.replace(/\s+/g, " ").trim();
+  if (one.length <= CITE_MAX) return one;
+  const cut = one.slice(0, CITE_MAX - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > CITE_MAX * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:·-]+$/, "")}…`;
+};
+/** PLA-I107-4: under each ticked check of «Listo cuando», the result that ticked it and when (the newest one, if several).
+ *  all: when every ticked check (two or more) was closed by one result, it is said once under the list, not per check. */
+export function cierreOf(checks: { n: number; done: boolean }[], results: ResultIn[], fmt: ((iso: string) => string) | null, language: Language = getLanguage()): { each: (string | null)[]; all: string | null } {
+  const x = w(language);
+  const newest = [...results].sort((a, b) => b.at.localeCompare(a.at));
+  const by = checks.map((c) => (c.done ? (newest.find((r) => r.ticked_checks?.includes(c.n)) ?? null) : null));
+  const ticked = by.filter((r): r is ResultIn => !!r);
+  const one = ticked.length > 1 && ticked.length === checks.filter((c) => c.done).length && ticked.every((r) => r.id === ticked[0]!.id) ? ticked[0]! : null;
+  if (one) return { each: checks.map(() => null), all: x.cerroTodos(ticked.length, shortCite(one.cite), fmt ? fmt(one.at) : null) };
+  return { each: by.map((r) => (r ? x.cerro(shortCite(r.cite), fmt ? fmt(r.at) : null) : null)), all: null };
 }
 
 // ---- what the board says

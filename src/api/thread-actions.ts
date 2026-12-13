@@ -11,6 +11,7 @@
 //   responder answers the message's question (the screen's answer, as on Solo tú).
 // Each writes action_state {action, at, result} on the message, so the buttons go away. A refusal is 409 with
 // a reason and changes nothing; a message already acted on is 409 ALREADY_ACTED.
+import { landingRefusal } from "../runner/verification-hold.js";
 import { ST } from "../state/status.js";
 import { stackHold } from "../runner/stack.js";
 import { oneBranchOf, stepRangeOf, STEP_ACCEPTED_EVENT, type OneBranch } from "../runner/one-branch.js";
@@ -115,7 +116,9 @@ const prOf = (msg: ThreadMessage, t: Task): string | null => msg.links.find((l) 
 
 // PLA-I40-7: who accepts. "screen" is the owner's click; "auto" is the project's switch (src/api/auto-accept.ts).
 // No MCP tool or agent route reaches this function.
-export type AcceptBy = "screen" | "auto";
+// PLA-I108-6: "po" is the product owner's approval under «Al final» (src/asking/at-end.ts): like "auto", it merges or marks
+// the step without the owner, and it is recorded as the product owner's.
+export type AcceptBy = "screen" | "auto" | "po";
 
 // PLA-I99-12: the merge itself, apart from what it is recorded on: Aceptar on a delivery's card (merge, below) and the
 // landing of an initiative's one pull request (src/api/landing.ts) make the same gh calls under the same rules: only into
@@ -181,6 +184,9 @@ async function merge(db: Db, msg: ThreadMessage, t: Task, url: string, by: Accep
   // without its own review. The step under it goes first.
   const under = await stackHold(db, t.id);
   if (under) return refuse("STACK_ORDER", w().stackFirst(under.title), { under: under.key });
+  // PLA-I108-8: nothing lands on a commit whose checks are still running, or failed, in the verification lane.
+  const unverified = await landingRefusal(db, t);
+  if (unverified) return refuse("CHECKS_NOT_PASSED", unverified);
   try {
     const project = await projectOf(db, t);
     const m = await mergePr(db, project, url);
@@ -299,6 +305,10 @@ export async function mergedNow(db: Db, project: typeof projects.$inferSelect, t
 // and stays In review until its initiative's one pull request lands with every step in it (PLA-I99-12). Nothing is
 // merged, no conflict is checked, no step under it goes first and no other delivery is sent back: they share one branch.
 async function acceptStep(db: Db, msg: ThreadMessage, t: Task, one: OneBranch, by: AcceptBy): Promise<ActionDone | ActionRefusal> {
+  // PLA-I108 (join): a step is not accepted, by anyone, on a commit whose checks are still running or failed in the
+  // verification lane (the same refusal as a merge).
+  const unverified = await landingRefusal(db, t);
+  if (unverified) return refuse("CHECKS_NOT_PASSED", unverified);
   const project = await projectOf(db, t);
   const commit = (await stepRangeOf(db, t.id))?.to ?? null;
   const [ini] = await db.select({ title: tasks.title }).from(tasks).where(eq(tasks.id, one.initiativeId)).limit(1);

@@ -135,8 +135,10 @@ Everything heavy waits there for a slot:
 
 - a builder run's own `npm`, `npx`, `pnpm` and `yarn` test, type-check and build commands (the wrapper on its `PATH`,
   `src/runner/heavy-shim.mjs`);
-- the verify list inside `finish` and the QA lane's checks (`inHeavyLane`, `src/runner/verify.ts`), after the one
-  in-process lane that keeps two lists from running together;
+- the verification lane (PLA-I108-8, `src/runner/verification-lane.ts`): one verification at a time, and a slot **per
+  command**, released between two commands, so a builder's look or a photo pass never waits behind a whole list;
+- the verify list inside `finish` (only with `verify_on_finish: true`), the QA lane's checks and the close's
+  (`inHeavyLane`, `src/runner/verify.ts`), after the one in-process lane that keeps two lists from running together;
 - a photo pass, from its copies' start to its last picture (`src/captures/probador.ts`), taken after its wait for QA
   so the two never hold each other; its card says it waits.
 
@@ -392,6 +394,65 @@ own stays in the old shape. From then on:
   as such an initiative, and with per-step locks (`stepLocks`) the check finds two writers;
 - a step waiting on a sibling counts it once it is delivered (In review), whatever `apilar` says (`blockers.ts`).
 
+### Steps built side by side (PLA-I108-12, ADR 0024)
+
+With `settings.velocidad.pasos_a_la_vez` on (the default), a builder's step of an initiative on one branch that does
+not depend on a sibling being built gets a folder and a branch of its own, so both are built at once
+(`decideStepPlace`, `src/runner/parallel-steps.ts`, in admission's transaction):
+
+- the folder is `<root>/<project>/<INITIATIVE KEY>--<STEP KEY>` and the branch `<initiative branch>--<step key>`, cut
+  from the initiative's branch as it stands; the run's lock keys are that folder and branch, so siblings do not hold
+  each other. The place is kept until the step delivers (`step.place` event on the step);
+- it needs room for more than one builder (`builderRoom`: the lanes, the seat's cap, the company's ceiling), the
+  initiative's pull request (a delivered step) and nobody's unfinished work in the initiative's folder. With one lane
+  every step is built in the initiative's folder, as before;
+- a step that takes the initiative's folder waits (`held_code` `lock`) while a sibling has unfinished work in a folder
+  of its own, so the initiative's branch never moves under a live builder;
+- `finish` joins the step onto the initiative's branch (`joinAtFinish`, `src/runner/integrate-step.ts`): the branch
+  moves forward, or gets a merge commit (first parent the branch's tip), and is pushed; one delivery per initiative at
+  a time. A clash is refused in that same `finish` (`STEP_NOT_INTEGRATED`, with the files) and the builder merges the
+  initiative's branch into its own and delivers again. The delivery recorded is the joined commit, so the verification
+  lane's quick checks run on it, and the step's range (`step.commits`) runs from the tip its join found to the joined
+  commit (`step.integrated`);
+- the `one_writer` invariant counts such a step per step; the simulation plays the same decision and also checks that
+  no builder is in the initiative's folder while a sibling is built in its own (`serialSteps` plays the rule off).
+
+## The verification lane (PLA-I108-8)
+
+Delivering takes seconds. The order of a code delivery is now:
+
+1. `finish` runs its fast checks (open Done-when items, a clash with the base, secrets, migration numbers, the
+   muestra, the owner's own «revisiones»), records the delivery (In review) and answers with
+   `verification: {state, commit}`. The next step of the chain starts.
+2. The heartbeat's `sweepVerifications` (and a kick right after the `finish` call) runs the delivery's list in the
+   lane's own folder, `<worktrees>/<project>/_verificacion`, checked out clean at exactly the delivered commit. The
+   builder's worktree is never used: the next step may already be writing in it.
+3. The result is stored once per project, commit and scope (table `verifications`, migration 0103) and read with
+   `verificationOf(db, projectId, commit, { scope?, commands? })`: `none | queued | running | pass | fail | error`.
+   The QA lane waits for it and reuses it (`finishVerifyAt`), a redelivery of the same commit runs nothing, the
+   delivery's card stays hidden while it is queued or running (`verificationGate`) and the merge refuses
+   (`landingRefusal`, `CHECKS_NOT_PASSED`): nothing lands on a commit that has not passed.
+4. **Latest wins**: a newer commit of the same branch replaces a run still queued; the older commit reads the newer
+   one's result.
+5. **GitHub**: when the repository's workflows (`.github/workflows/*.yml`) run every command of the list (the same
+   command text, install steps aside), a green run on that commit is the result: the local run is skipped, or stopped
+   before its next command. While GitHub is still running on the commit a queued run waits up to ten minutes for it.
+6. **A failing check** sends the step back (In review → Ready) with a note that names the check, its command and its
+   last lines (`verify.failed`, `lane: true`). The builder's session is resumed: nothing failed in its run and QA did
+   not send it back.
+7. **The machine's failures** (no repository, no checkout, a failed install, a vanished folder) retry 2, 10 and 30
+   minutes later (`verification.retry`), then end as `error` with their reason; the card then says so.
+8. **A restart**: a row left `running` by an earlier server goes back to `queued` at the next sweep.
+
+`settings.qa.verify_on_finish: true` keeps the list inside `finish`, exactly as before; `false` asks nothing at
+`finish` and leaves the list to the QA lane.
+
+PLA-I108-9: the install is skipped when the lockfile did not change since the folder's last install (a mark inside
+`node_modules`, `src/runner/install-skip.ts`), in this lane, the QA lane and the close; a new lane folder borrows the
+project checkout's `node_modules` as a clone instead of installing. A step of an initiative on one branch runs the
+quick part of the list (`step_command`, `src/runner/delivery-list.ts`); the whole list and the build run once, at the
+close.
+
 ## The close of an initiative (PLA-I99-3)
 
 The close is not a want: it starts no agent run (PLA-I99-4 adds the one QA run it queues), so the loop does not model
@@ -402,7 +463,9 @@ it. The heartbeat's `sweepCloses` (`src/runner/close.ts`) runs it once per deliv
   close ended (`close.passed`, `close.failed`, `close.error`) after the last time any step moved into In review.
 - **Where**: a working copy of the initiative's integration branch, else of the branch of the step delivered last.
 - **What**: the `close` entries in the heavy lane, then every page of the photo set on a `_cierre` copy of the app's
-  database; one result on the initiative.
+  database; one result on the initiative. PLA-I108-9: on an initiative built on one branch the close runs the **whole
+  list and the build** once, on the final commit (its steps ran only the quick part), stores that result for the
+  commit (scope `full`) and reuses it when it is already there.
 - **Failing entry**: the step whose commits touched the files the failing lines name (a tie or none: the step delivered
   last) goes back to Ready with the output, and nobody is asked. Its next delivery makes the close due again.
 - **Machine failure**: `close.retry` (hidden from the history), tried again 2, 10 and 30 minutes later

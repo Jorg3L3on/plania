@@ -293,11 +293,17 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
 
 /** The machine's bookkeeping, or events that never belong to one step: never shown in a step's history. */
 export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
+  // PLA-I108-1, PLA-I108-5: the machine's own retries and the skeleton marker; the step's turn and the run say it.
+  "run.start_failed",
+  "turn.start_retried",
+  "esqueleto.construido",
   "stage.searching", // PLA-I102-5: «Buscando…» is live only
   "check.photos_failed", // PLA-I105-3: the photo pass's own line («probador.returned») already says it
   "task.areas_touched",
   "initiative.one_branch", // PLA-I99-10: which branch the initiative builds on
   "step.commits", // PLA-I99-10: a step's own commits on that branch
+  "step.place", // PLA-I108-12: which folder the step is built in
+  "step.integrated", // PLA-I108-12: its commits joined onto the initiative's branch
   "claim.workspace",
   "claim.stale",
   "claim.expiring",
@@ -331,6 +337,7 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "qa.retry", // PLA-I99-5: the machine's own retry of a QA lane
   "close.retry", // PLA-I99-3: the machine's own retry of an initiative's close
   "close.checked", // PLA-I99-4: the close's checks passed; its QA run is next (close.passed says the rest)
+  "initiative.photos", // PLA-I108-3: the close's one before-and-after pass, in numbers (close.passed says the rest)
   "close.qa_queued",
   "landing.held", // PLA-I99-12: the initiative's pull request could not land on this pass; the next one tries again
   "assign.limpieza",

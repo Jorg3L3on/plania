@@ -77,6 +77,7 @@ export const ERRORS = {
   // PLA-158 (F-28)
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
   // PLA-I92-3
+  MUESTRA_ACCESS: [400, "finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: \"<role>\" or fix the route, look again, then finish"],
   MUESTRA_PATH: [400, "finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?)"],
   TASK_MISSING_PR_URL: [400, "Done, Merged or Released on a code ticket without pr_url: pass pr_url, or no_pr_reason when the work had no PR"],
   TEMPLATE_INVALID: [400, "create_task: a ticket without scope, or a code/ops ticket without checks (detail: missing)"],
@@ -152,11 +153,13 @@ export const ERRORS = {
   REVIEW_CATCH_NOT_FOUND: [404, "catch_not_useful or the screen's «No sirve»: no catch with that id in the project, or it is a pass (only something a check caught can be marked)"],
   REVIEW_CATCH_NOT_YOURS: [403, "catch_not_useful: only the owner, or the agent whose step the check caught, may say a catch was not useful"],
   REVIEW_CHECK_CAUGHT: [409, "finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{catch, name, message, lines}], hint): do what each message says, commit and call finish again; a false alarm is said with catch_not_useful, which lifts nothing"],
-  VERIFY_FAILED: [409, "finish: one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again"],
+  VERIFY_FAILED: [409, "finish, where the project keeps its checks inside finish (settings.qa.verify_on_finish true): one of the project's checks (settings.qa.verify) fails in the ticket's workspace (detail: failed {name, command, exit_code, tail}, hint): fix it there and call finish again. Otherwise the checks run after finish, outside the run, and a failing one sends the step back with its output"],
   // PLA-I92-1: a delivery whose checks could not run because its folder vanished was accepted with only a warning.
   WORKSPACE_MISSING: [409, "finish: the ticket's workspace folder is registered on this machine but gone, so its checks cannot run (detail: path, branch, hint): re-create it from the pushed branch and call finish again"],
   // PLA-315: a delivery sent back because its PR clashed with the base came back unchanged, still clashing.
   BRANCH_CONFLICTS_BASE: [409, "finish: the branch no longer merges into its PR's base; files clash with work accepted since (detail: base, files, hint): fetch the base, merge it into the branch, resolve, push, then call finish again"],
+  // PLA-I108-12 (ADR 0024): a step built in a folder of its own is joined onto its initiative's branch by finish.
+  STEP_NOT_INTEGRATED: [409, "finish: the step's commits could not be joined onto its initiative's branch (detail: branch, step_branch, reason, files, hint). reason conflict: a sibling step changed the same lines; merge the initiative's branch into your own in your folder, resolve the files named keeping both changes, run the quick checks, commit, then call finish again. Any other reason: call finish again, and say so in the thread if it repeats"],
   EVIDENCE_STALE: [409, "In review needs a pass recorded against the branch's current head; the passes found are for older commits (detail: head, results)"],
   QUOTA_EXCEEDED: [409, "consume would pass the daily quota (detail: limit, used, remaining)"],
   FOOTPRINT_HELD: [409, "another live session declared this footprint, or releasing one you did not declare (detail: holder, purpose)"],
@@ -207,7 +210,7 @@ export const ERRORS = {
   VISUAL_NEEDS_PHOTO: [409, "set_check: a builder's run cannot tick a visual item by hand on a project Plania photographs (detail: ns, text); prove it with look and a visual result that carries the stills. finish: visual items are open and the run never called look (detail: ns); call look once, and if it fails, finish again: with a muestra the items wait for the photo pass. add_result says the same as a warning and leaves the item open"],
   ASK_VISUAL_UNSEEN: [409, "ask: a builder's run asked the owner to accept a visual item nobody looked at (detail: ns); use look, or call finish: the item waits for the photo pass, and the owner sees the photos with the delivery"],
   // PLA-I105-1: the builder's look (src/captures/look.ts).
-  LOOK_REFUSED: [409, "look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file, hint)"],
+  LOOK_REFUSED: [409, "look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | migration_failed: the worktree's migrations did not apply to the copy, hint)"],
   LOOK_FAILED: [409, "look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed"],
   OPEN_PR_FAILED: [409, "open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded"],
   RELEASE_MERGE_FAILED: [409, "release/ship: a gh call failed (detail: step token | list | edit | create | merge | view, output); nothing was recorded"],

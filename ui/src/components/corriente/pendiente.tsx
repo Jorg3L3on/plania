@@ -13,7 +13,7 @@
 // Answered: the card says what was done, in place.
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { Enlazado } from "./ficha-texto";
@@ -24,6 +24,8 @@ import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import { autoView } from "@/lib/aprobar-sola";
 import { cierreHallazgos, cierreQaLinea, cierreTiras, type CierreCard } from "@/lib/cierre";
+import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, type FinalCard } from "@/lib/al-final";
+import { FotosFinal } from "./fotos-final";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Opt, Switch, You } from "./parts";
@@ -250,7 +252,8 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
 
 /** Options to pick (a proposal or a question): the recommended one chosen; Responder sends it. */
 // hint (PLA-I106-2): inside the ficha's frame, a line beside the actions saying what answering sets off.
-const Options = ({ d, acts, hint = null }: { d: Decision; acts: CorrienteActs; hint?: string | null }) => {
+const Options = ({ d, acts, hint = null, publicar = null }: { d: Decision; acts: CorrienteActs; hint?: string | null; publicar?: string | null }) => {
+  const navigate = useNavigate();
   const options = ordered(d);
   const [pick, setPick] = useState<number | null>(options.find((o) => o.recommended)?.n ?? options[0]?.n ?? null);
   const [own, setOwn] = useState(false);
@@ -276,6 +279,22 @@ const Options = ({ d, acts, hint = null }: { d: Decision; acts: CorrienteActs; h
         {options.length > 0 && d.actions.includes("elegir") && (
           <Btn kind="primary" disabled={busy || pick === null} onClick={() => pick !== null && acts.decisions.decide(d, { action: "elegir", option: pick }, `elegir-${pick}`)} data-action="elegir">
             {busy ? "…" : w.answer}
+          </Btn>
+        )}
+        {/* PLA-I108-6: the owner's one card for an initiative: approving and publishing sit together, and publishing is
+            still his (the release sheet opens for him to confirm; nothing is published by this click). */}
+        {publicar && esFinal(d) && d.actions.includes("elegir") && options.some((o) => o.n === OK_OPTION) && (
+          <Btn
+            kind="secondary"
+            disabled={busy}
+            title={words(AL_FINAL_WORDS).aprobarPublicarHint}
+            onClick={() => {
+              acts.decisions.decide(d, { action: "elegir", option: OK_OPTION }, "aprobar-publicar");
+              void navigate(publicar);
+            }}
+            data-action="aprobar-publicar"
+          >
+            {words(AL_FINAL_WORDS).aprobarPublicar}
           </Btn>
         )}
         {(d.combinable ?? []).map((set) => (
@@ -491,7 +510,14 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
       </div>
       <div className="cor-pend-main">
         <div className="cor-pend-text">
-          <h2 className="cor-pend-title">{frame ? <Enlazado text={title} /> : title}</h2>
+          {/* PLA-I107: inside a ficha the card sits under the page's h3, so its title is an h4 (axe heading-order). */}
+          {frame ? (
+            <h4 className="cor-pend-title">
+              <Enlazado text={title} />
+            </h4>
+          ) : (
+            <h2 className="cor-pend-title">{title}</h2>
+          )}
           {why && <p className="cor-text">{frame ? <Enlazado text={why} /> : why}</p>}
           {failed && (
             <p className="cor-text">
@@ -537,9 +563,13 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
                   ))}
                 </div>
               )}
+              {/* PLA-I108 (join): an initiative on one branch has one before and after of the whole of it. */}
+              {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} />}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
               {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
-              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} />}
+              {/* PLA-I108-6: and what was decided for him while it was built. */}
+              {d.kind === "question" && d.final && <Asumido f={d.final} />}
+              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} publicar={d.final ? links.publicar(d) : null} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
                 <>
@@ -642,6 +672,43 @@ export const PendienteRow = ({ d, p, onOpen }: { d: Decision; p: OrgProject | nu
     </Btn>
   </div>
 );
+
+/** PLA-I108-6: «Lo que asumí» on the owner's one card: each open decision the product owner (or the plan) closed for
+ *  him, the question and the answer taken. Shown only when something was assumed for him or the product owner approved
+ *  steps; folded behind a click past three, so the card stays one screen. */
+const Asumido = ({ f }: { f: FinalCard }) => {
+  const [todo, setTodo] = useState(false);
+  const w = words(AL_FINAL_WORDS);
+  const rows = asumidoRows(f);
+  if (!rows.length && !f.by_po) return null;
+  const shown = todo ? rows : rows.slice(0, 3);
+  return (
+    <section className="cor-asumido" aria-label={w.asumidoCap} data-asumido={rows.length}>
+      <Label>{w.asumidoCap}</Label>
+      {rows.length === 0 ? (
+        <p className="cor-cap">{w.asumidoNada}</p>
+      ) : (
+        <>
+          <p className="cor-cap">{w.asumidoWho}</p>
+          <ul className="cor-asumido-list">
+            {shown.map((r, i) => (
+              <li key={i}>
+                <span className="cor-cap">{r.where}</span>
+                <span className="cor-asumido-q">{r.question}</span>
+                <span className="cor-asumido-a">{r.answer}</span>
+              </li>
+            ))}
+          </ul>
+          {rows.length > 3 && (
+            <button type="button" className="cor-cierre-ver" aria-expanded={todo} onClick={() => setTodo(!todo)} data-control="asumido-ver">
+              {todo ? words(PENDIENTE_WORDS).cierreOcultar : `${words(PENDIENTE_WORDS).cierreVer} (${rows.length})`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+};
 
 /** PLA-I99-4: the module review's part from the initiative's close. One screen at 100%: the photos are one row of small
  *  thumbnails that open large on click, and QA's findings fold behind one line, blocking ones first when open. The answer

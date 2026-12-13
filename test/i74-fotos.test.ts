@@ -225,13 +225,15 @@ describe("a wrong photo holds «Aceptar»", () => {
     assert.equal((await taskRow(key)).status, "In review", "nothing moved");
   });
 
-  test("every después photo wrong: back to Taller with the reason, and the second time the card holds", async () => {
+  // PLA-I108-4: a photo on the wrong page is not the code's failure: the card holds at once, nothing goes back.
+  test("every después photo wrong: the card holds with the reason", async () => {
     const { key } = await delivery("Todo en otra página", { ...MUESTRA, vistas: [MUESTRA.vistas[0]] });
     const order: Order = [];
     const deps = { capture: captureWith(order, new Set(["ficha"])) as any, cargarDatos: (async () => ({ ok: true })) as any, pollMs: 5, waitMs: 3000, returnToTaller: false };
     let s = await probador.probar(db, "zigzag", key, deps);
-    assert.equal(s?.state, "fallo");
+    assert.equal(s?.state, "lista");
     assert.match(s!.error!, /Foto equivocada/);
+    assert.equal(s?.wrong, true);
     s = await probador.probar(db, "zigzag", key, deps);
     assert.equal(s?.state, "lista");
     assert.equal(s?.wrong, true);

@@ -807,6 +807,14 @@ export type VelocidadSettings = {
   /** PLA-I99-10 (ADR 0022): an initiative whose first step starts while this is on is built on one branch, one worktree
    *  and one pull request; its steps are commits. Off by default until PLA-I99-12 */
   una_rama?: boolean;
+  /** PLA-I108-11: a small initiative is built in one builder session: each step's run continues the session that built
+   *  the step before it (src/runner/one-session.ts) */
+  una_sesion?: boolean;
+  /** PLA-I108-11: an initiative of up to this many steps, none of them large, is small (default 3) */
+  una_sesion_pasos?: number;
+  /** PLA-I108-12 (ADR 0024): the steps of an initiative on one branch that do not depend on each other are built at the
+   *  same time, each in its own folder, and joined onto the initiative's branch when delivered (default on) */
+  pasos_a_la_vez?: boolean;
 };
 export type ProjectSettings = {
   // PLA-I60: «Agentes a la vez», «Preguntas a la vez», «Por agente» (Motores) and same-files serialization.
@@ -1637,6 +1645,49 @@ export const qaLanes = pgTable(
   ],
 );
 export type QaLane = typeof qaLanes.$inferSelect;
+
+// PLA-I108-8: the verification lane's one result per project, commit and scope (src/runner/verification.ts).
+// Migration 0103.
+export const VERIFICATION_STATUSES = ["queued", "running", "pass", "fail", "error", "replaced"] as const;
+export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+export type VerificationScope = "step" | "full";
+export type VerificationItem = { name: string; command: string; timeout_minutes?: number };
+export type VerificationCheck = { name: string; command: string; ok: boolean; exit_code: number | null; duration_s: number; tail: string; attempts?: number; flaky?: boolean; skipped?: boolean };
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    commit: text("commit").notNull(),
+    scope: text("scope").$type<VerificationScope>().notNull().default("step"),
+    status: text("status").$type<VerificationStatus>().notNull().default("queued"),
+    source: text("source").$type<"lane" | "github" | "close" | null>(),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    taskKey: text("task_key"),
+    branch: text("branch"),
+    rangeFrom: text("range_from"),
+    items: jsonb("items").$type<VerificationItem[]>().notNull().default([]),
+    checks: jsonb("checks").$type<VerificationCheck[]>().notNull().default([]),
+    output: text("output"),
+    hold: text("hold"),
+    tries: integer("tries").notNull().default(0),
+    replacedBy: text("replaced_by"),
+    retryAt: timestamp("retry_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("verifications_commit_idx").on(t.projectId, t.commit, t.scope),
+    index("verifications_status_idx").on(t.status),
+    index("verifications_task_idx").on(t.taskId, t.createdAt),
+    check("verifications_scope_check", sql`${t.scope} in ('step', 'full')`),
+    check("verifications_status_check", sql`${t.status} in ('queued', 'running', 'pass', 'fail', 'error', 'replaced')`),
+  ],
+);
+export type Verification = typeof verifications.$inferSelect;
 
 // PLA-I41-1: the Morning brief (spec "Spec: Morning brief" §7.2). A brief per run (several a day are fine; the page
 // shows the newest), the runs that made them, Send to Plania requests, the owner's checks, and one settings row.

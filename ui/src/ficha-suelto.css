@@ -64,7 +64,24 @@
 .fi .fu-ev-row:last-child { padding-bottom: 0; }
 .fi .fu-ev-t { max-width: 96ch; font-size: var(--fi-t-read); line-height: 1.55; color: var(--fi-read); overflow-wrap: anywhere; }
 .fi .fu-ev-stale { color: var(--cor-muted); }
+/* PLA-I107-4: a result of a branch the step no longer uses: faded, with why under its text. */
+.fi .fu-ev-old .fu-pill, .fi .fu-ev-old .fu-ev-t > :not(.fu-ev-why), .fi .fu-ev-old .fu-ev-at { opacity: .62; }
+.fi .fu-ev-why { display: block; margin-top: 2px; color: var(--cor-muted); font-size: var(--fi-t-note); }
 .fi .fu-ev-at { padding-top: 4px; white-space: nowrap; }
+
+/* ---- PLA-I107: the stuck step's card; its questions in words open inside it */
+.fi .fu-palabras { align-self: flex-start; min-height: var(--fi-h); margin-top: 4px; padding: 0; color: var(--fi-soft); font-size: var(--fi-t-note); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--cor-line); }
+.fi .fu-palabras:hover { color: var(--cor-text); text-decoration-color: currentColor; }
+.fi .fu-palabras-q { margin-top: 12px; }
+@media (max-width: 639px) {
+  /* The hint takes its own row on a phone; it keeps two lines' room so a tap never moves the button under the finger
+     (a touch sets the hint first, and a row that grew or shrank moved the next button before the tap landed). */
+  .fi [data-salidas] .cor-pend-hint { min-height: calc(2 * 1.4em); }
+  /* Two buttons share a row, the quiet one takes the next, all lined up. */
+  .fi [data-salidas] .cor-acts > .cor-btn { flex: 1 1 calc(50% - 4px); }
+}
+/* «Listo cuando»: one line under the list when one result closed every check */
+.fi .fu-cerro-all { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--cor-line); color: var(--cor-muted); font-size: var(--fi-t-note); line-height: 1.45; }
 
 /* ---- En el tablero */
 .fi .fu-rows { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 24px; }

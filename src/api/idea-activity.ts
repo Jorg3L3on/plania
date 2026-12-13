@@ -25,6 +25,7 @@ export const ACTIVITY_WORDS = defineWords({
     youAccepted: (s: string) => `Aceptaste ${s}`,
     accepted: (s: string) => `Se aceptó ${s}`,
     acceptedAlone: (s: string) => `${cap(s)} se aceptó solo, con las pruebas en verde`,
+    acceptedByPo: (s: string) => `PO aprobó ${s}, con las comprobaciones en verde`,
     youChanges: (s: string) => `Pediste cambios en ${s}`,
     waitsYou: (s: string) => `${cap(s)} te espera`,
     blocked: (s: string) => `${cap(s)} se detuvo`,
@@ -75,6 +76,7 @@ export const ACTIVITY_WORDS = defineWords({
     youAccepted: (s: string) => `You accepted ${s}`,
     accepted: (s: string) => `${cap(s)} was accepted`,
     acceptedAlone: (s: string) => `${cap(s)} was accepted by itself, tests green`,
+    acceptedByPo: (s: string) => `The product owner approved ${s}, checks green`,
     youChanges: (s: string) => `You asked for changes in ${s}`,
     waitsYou: (s: string) => `${cap(s)} waits for you`,
     blocked: (s: string) => `${cap(s)} stopped`,
@@ -171,6 +173,7 @@ export function lineOf(e: LineIn): LineOut {
     case "pr.merged": {
       const by = str(p.by);
       if (by === "screen" || e.owner) return out(w.youAccepted(s), false, pr);
+      if (by === "po") return out(w.acceptedByPo(s), false, pr); // PLA-I108-6
       if (by === "auto" || by === "level") return out(w.acceptedAlone(s), false, pr);
       return out(w.accepted(s), true, pr);
     }

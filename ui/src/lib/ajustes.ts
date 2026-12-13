@@ -19,7 +19,8 @@ export type Ajustes = {
   code: AjustesCodigo;
   release: { from: string; into: string; env: string; mode: "command" | "merge"; prod_migrations?: "deploy" | "owner" | "none" | null } | null;
   // PLA-I99-2: an older server sends no when: every entry runs on every step.
-  verify: { name: string; command: string; when?: "step" | "close" }[];
+  // PLA-I108-9 step_command: the quick form one step of a several-step initiative runs ({files}: what it changed).
+  verify: { name: string; command: string; when?: "step" | "close"; step_command?: string }[];
   // PLA-I74-9: the host's production build QA runs by default (src/runner/build-step.ts); an older server sends none.
   build?: { command: string | null; source: "vercel.json" | "vercel-build" | "build" | null; on: boolean; in_list: boolean; off_reason: string | null };
   preview_url: string | null;
@@ -132,10 +133,36 @@ export const comandos = (text: string): string[] =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-export type Cuando = "step" | "close";
+// PLA-I108-9 quick: on every step, but only what the step changed (the whole command runs once, at the end).
+export type Cuando = "step" | "quick" | "close";
 /** PLA-I99-2: when each command of the list runs, from what was saved; a new line runs on every step. */
 export const cuandoInicial = (verify: Ajustes["verify"]): Record<string, Cuando> =>
-  Object.fromEntries(verify.filter((v) => v.when === "close").map((v) => [v.command, "close" as const]));
+  Object.fromEntries(verify.flatMap((v): [string, Cuando][] => (v.when === "close" ? [[v.command, "close"]] : v.step_command ? [[v.command, "quick"]] : [])));
+
+// PLA-I108-9: the quick forms offered before «Modo experto». {files} is where the step's changed files go.
+export type FormaRapida = "vitest" | "jest" | "eslint" | "mismo";
+export const FORMAS_RAPIDAS: FormaRapida[] = ["vitest", "jest", "eslint", "mismo"];
+/** How this command's project runs a tool: through pnpm, yarn or npx. */
+const correCon = (command: string): string => (/^\s*pnpm\b/.test(command) ? "pnpm exec" : /^\s*yarn\b/.test(command) ? "yarn" : "npx");
+/** The quick command a preset stands for, for this line of the list. */
+export function formaRapida(forma: FormaRapida, command: string): string {
+  if (forma === "vitest") return `${correCon(command)} vitest related --run {files}`;
+  if (forma === "jest") return `${correCon(command)} jest --findRelatedTests {files}`;
+  if (forma === "eslint") return `${correCon(command)} eslint {files}`;
+  return `${command.trim()} {files}`;
+}
+/** The preset a line starts with when «solo lo que cambió» is chosen: the tool its command names, else the same command. */
+export const formaSugerida = (command: string): FormaRapida => (/\bvitest\b/.test(command) ? "vitest" : /\bjest\b/.test(command) ? "jest" : /\b(eslint|lint)\b/.test(command) ? "eslint" : "mismo");
+/** Which preset a saved quick command is, or "otro" (written in «Modo experto»). */
+export const formaDe = (command: string, quick: string): FormaRapida | "otro" => FORMAS_RAPIDAS.find((f) => formaRapida(f, command) === quick.trim()) ?? "otro";
+/** The quick commands as saved, per line of the list. */
+export const rapidoInicial = (verify: Ajustes["verify"]): Record<string, string> => Object.fromEntries(verify.filter((v) => v.when !== "close" && v.step_command).map((v) => [v.command, v.step_command!]));
+/** What the save sends as quick: the quick command of every line that checks only what changed. */
+export const soloLoCambiado = (cmds: string[], cuando: Record<string, Cuando>, rapido: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(cmds.filter((c) => cuando[c] === "quick" && rapido[c]?.trim()).map((c) => [c, rapido[c]!.trim()]));
+/** Why a quick command cannot be saved, or null: it has to say where the files go. */
+export const rapidoAviso = (cmds: string[], cuando: Record<string, Cuando>, rapido: Record<string, string>): "falta" | "largo" | null =>
+  cmds.some((c) => cuando[c] === "quick" && !rapido[c]?.trim()) ? "falta" : cmds.some((c) => cuando[c] === "quick" && (rapido[c]?.length ?? 0) > 300) ? "largo" : null;
 /** The commands of the list as typed that run at the initiative's close (what the save sends as close). */
 export const alCerrar = (cmds: string[], cuando: Record<string, Cuando>): string[] => cmds.filter((c) => cuando[c] === "close");
 

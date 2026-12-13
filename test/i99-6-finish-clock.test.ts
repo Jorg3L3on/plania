@@ -71,7 +71,7 @@ before(async () => {
   await seedOrg(db);
   await raw.query(`update projects set runs_paused = true`);
   pid = (await raw.query(`select id from projects where slug = 'micasa'`)).rows[0].id;
-  await raw.query(`update projects set settings = settings || $2::jsonb where id = $1`, [pid, JSON.stringify({ qa: { verify: [{ name: "test", command: "pnpm test" }] } })]);
+  await raw.query(`update projects set settings = settings || $2::jsonb where id = $1`, [pid, JSON.stringify({ qa: { verify: [{ name: "test", command: "pnpm test" }], verify_on_finish: true } })]);
 });
 after(async () => {
   await closeDb?.();

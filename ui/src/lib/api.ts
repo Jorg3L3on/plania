@@ -1,4 +1,5 @@
 import type { CierreCard } from "@/lib/cierre";
+import type { FinalCard, Prevision } from "./al-final";
 import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
 import type { Oficio } from "./oficio";
@@ -356,7 +357,7 @@ export const api = {
   crearRama: (slug: string) => request<{ state: "done" | "already" | "failed"; code: string | null }>("POST", `/company/projects/${encodeURIComponent(slug)}/settings/code/rama`, {}),
   ajustesLanzamiento: (slug: string, input: { version: number; release: { from: string; into: string; env: string; mode?: "merge"; prod_migrations?: "deploy" | "owner" | "none" } | null }) =>
     request<Ajustes>("PUT", `/company/projects/${encodeURIComponent(slug)}/settings/release`, input),
-  ajustesPruebas: (slug: string, input: { version: number; commands: string[]; close?: string[]; no_build?: string | null }) => request<Ajustes>("PUT", `/company/projects/${encodeURIComponent(slug)}/settings/verify`, input),
+  ajustesPruebas: (slug: string, input: { version: number; commands: string[]; close?: string[]; quick?: Record<string, string>; no_build?: string | null }) => request<Ajustes>("PUT", `/company/projects/${encodeURIComponent(slug)}/settings/verify`, input),
   ajustesContexto: (slug: string, id: AjustesContextoId, input: { markdown: string; version?: number }) =>
     request<Ajustes>("PUT", `/company/projects/${encodeURIComponent(slug)}/settings/context/${id}`, input),
   // PLA-I2-6: how the app starts, and one «Avanzado» field.
@@ -490,6 +491,9 @@ export const api = {
   // PLA-301: «Empezar», the owner's go on an initiative that has not started (src/api/company-empezar.ts).
   empezar: (slug: string, key: string) => request<{ key: string; status: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/iniciativas/${encodeURIComponent(key)}/empezar`),
   // PLA-201: «Entregar así» (src/api/entrega-rota.ts).
+  // PLA-I107-3: a way out of a stuck step (taller, po, yo, descartar).
+  destrabar: (slug: string, key: string, salida: "taller" | "po" | "yo" | "descartar") =>
+    request<{ moved: true; key: string; salida: string; status: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/destrabar`, { salida }),
   entregar: (slug: string, key: string) => request<{ delivered: true; key: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/entregar`),
   resumeRun: (id: string) => request<{ woke: boolean; reason: string; ticket: string | null }>("POST", `/company/runs/${encodeURIComponent(id)}/resume`),
   // PLA-I54-3: the Pedido tab (a note uses noteTask, an answer the screen's answer route).
@@ -628,6 +632,8 @@ export type IdeaDetail = OrgPedido & IdeaTools & {
   understood_text?: string | null;
   gist?: Partial<Record<PedidoStop, string | null>>;
   built?: IdeaBuilt | null;
+  // PLA-I108-6: once the plan is delivered, whether it will need the owner before the end and at which step.
+  prevision?: Prevision | null;
 };
 // PLA-I102-2..5 (PLA-IDEA46): the idea's tools on its read (src/api/idea-*.ts); an older server sends none.
 // PLA-I102-2: an assumption of the idea and the answer each stage relies on; owner: his pick in «No cuadra».
@@ -996,12 +1002,14 @@ export type MuestraVista = { key: string; label: string; path: string; estado?: 
 export type Muestra = { frase: string; vistas: MuestraVista[]; pasos: string[] };
 // PLA-158 (F-27): waiting says what a pass in «tomando» waits on, in the owner's words (null while it works).
 // PLA-308: detail (the copy's last lines when it failed) and machine (the failure was the machine's, not the change's).
-export type ProbadorState = { state: "tomando" | "lista" | "fallo"; attempts: number; error: string | null; commit: string | null; at: string; waiting?: string | null; detail?: string | null; machine?: boolean; script?: boolean };
+export type ProbadorState = { state: "tomando" | "lista" | "fallo"; attempts: number; error: string | null; commit: string | null; at: string; waiting?: string | null; detail?: string | null; machine?: boolean; script?: boolean; /** PLA-I108-3: its before and after come once, with its initiative. */ initiative?: boolean };
 export type ParShot = { id: string; image_url: string; width: number; height: number | null; taken_at: string } | null;
 export type ParSide = { still: ParShot; error: string | null; missing: boolean };
 export type DiffBox = { x: number; y: number; w: number; h: number; ratio: number };
 export type ParWidth = { antes: ParSide; despues: ParSide; diff: DiffBox | null };
 export type ParVista = { key: string; label: string; path: string; estado: string | null; kind: "nueva" | "cambio" | "igual" | "sin_antes" | "error"; desktop: ParWidth; phone: ParWidth };
+// PLA-I108-3: an initiative's one before-and-after pass. steps: the steps that asked for each view.
+export type FotosIniciativa = { key: string; state: "none" | "tomando" | "lista"; commit: string | null; branch: string | null; before: { branch: string | null; commit: string | null } | null; error: string | null; at: string | null; vistas: (ParVista & { steps: string[] })[]; nuevas: (ParVista & { steps: string[] })[]; stale: boolean };
 export type EntregaRead = { phase: "starting" | "capturing" | "live" | "failed" | "off" | "running" | "unavailable"; port: number | null; url: string | null; error: string | null; key: string | null; branch: string | null; commit: string | null };
 export type VivoRead = { url: string | null; local_url: string | null; tailnet: boolean; signed_in: boolean; user: string | null; error: string | null; hint: string | null };
 export type ProbadorQA = { id: string; text: string; at: string; answer: { text: string; at: string; by: string } | null };
@@ -1031,6 +1039,12 @@ export type Decision = {
   reel?: ReelItem[];
   // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings (src/api/module-review.ts).
   cierre?: CierreCard;
+  // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him and how many
+  // steps the product owner approved (lib/al-final.ts).
+  final?: FinalCard;
+  // PLA-I108 (join): the review of an initiative on one branch carries its single before-and-after pass
+  // (src/captures/initiative-pass.ts initiativePhotosRead).
+  fotos?: FotosIniciativa;
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   sola?: { entra: boolean; motivo: string | null };

@@ -76,13 +76,18 @@ import { oneLine, queueRetro } from "./retro.js";
 import { canStart, type RunnerDeps } from "./runner.js";
 import { velocidadOf } from "./velocidad.js";
 import { startBranchOf } from "./start-branch.js";
-import { verifyListOf, verifyScopeOf } from "./build-step.js";
+import { verifyListOf } from "./build-step.js";
 import { ciGreenAtHead, cwdGone, inHeavyLane, keepErrorLines, retryStep, sameFailures, workspaceEnvExtra, type VerifyItem } from "./verify.js";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { isInstallStep, withInstallLock } from "../captures/install-lock.js";
+import { deliveryListOf } from "./delivery-list.js";
+import { installFresh, markInstalled } from "./install-skip.js";
+import { passedVerification, verificationPending } from "./verification.js";
+import { VERIFICATION_WORDS } from "./verification-hold.js";
 import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { stepRangeOf } from "./one-branch.js";
+import { photosOnce } from "../captures/once.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
@@ -595,7 +600,9 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
       // pass in flight, or this delivery's pictures not taken yet). In a real run they overlapped: the loaded machine
       // timed out the login form on both of the Probador's copies and QA reported a false fail.
       const photos = !paused && ((deps.probadorBusy ?? laneBusy)(p.slug) || probadorGate(p, t, null).pending) ? say(QA_WORDS).waitsPhotos : null;
-      const hold = paused ?? photos;
+      // PLA-I108-8: nor while the verification lane still runs this commit's checks (their result is reused).
+      const checks = !paused && !photos && (await verificationPending(db, p.id, lane.commit)) ? say(VERIFICATION_WORDS).running : null;
+      const hold = paused ?? photos ?? checks;
       if (hold || checking.size > 0) {
         if (hold && lane.hold !== hold) await db.update(qaLanes).set({ hold }).where(eq(qaLanes.id, lane.id));
         out.held += Number(!!hold);
@@ -661,7 +668,8 @@ export async function redeliveredSince(db: Db, taskId: string, since: Date): Pro
 // 34 lanes that passed were checks only, and 16 of them only repeated what finish had recorded on the same commit, after
 // making a working copy, installing and waiting their turn. False: finish does not cover this commit; the lane runs.
 async function reuseWithoutLane(db: Db, p: Project, t: Task, head: string, env: NodeJS.ProcessEnv): Promise<boolean> {
-  const reuse = await finishVerifyAt(db, t.id, head, verifyListOf(p, repoPathOf(p.slug, p.settings, env), undefined, verifyScopeOf(t)));
+  // PLA-I108-9: the list this delivery runs (a step on one branch runs the quick part).
+  const reuse = await finishVerifyAt(db, t.id, head, (await deliveryListOf(db, p, t, repoPathOf(p.slug, p.settings, env))).items);
   if (!reuse) return false;
   const [seen] = await db
     .select({ id: events.id })
@@ -692,6 +700,8 @@ async function openLanes(db: Db, env: NodeJS.ProcessEnv = process.env): Promise<
     const pr = await prHead(db, t);
     // PLA-I99-5: accepted already: there is nothing left for a lane to decide.
     if (pr.landed) continue;
+    // PLA-I108-8: the commit's verification is still to come: the lane waits for its result instead of running the list.
+    if (pr.head && (await verificationPending(db, p.id, pr.head))) continue;
     const last = await latestLane(db, t.id);
     if (last && (ACTIVE as readonly string[]).includes(last.status)) continue;
     if (last) {
@@ -772,6 +782,9 @@ const qaLog = (line: string): void => console.log(`[qa] ${line}`);
 // verify, or a list that changed since: null, and the lane runs the list as before.
 export async function finishVerifyAt(db: Db, taskId: string, head: string, list: VerifyItem[]): Promise<{ id: string } | null> {
   if (!head || list.length === 0) return null;
+  // PLA-I108-8: the commit's own result (the verification lane's, the close's, a green GitHub run), whoever asked for it.
+  const kept = await passedVerification(db, taskId, head, list);
+  if (kept) return kept;
   const [row] = await db
     .select({ id: events.id, payload: events.payload })
     .from(events)
@@ -845,7 +858,8 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const ciGreen = await ciGreenAtHead(db, t, head).catch(() => false);
   // PLA-I74-9: the owner's list plus the host's production build, read from this checkout. PLA-I99-2: a step of an
   // initiative runs its step entries; the close runs the rest.
-  const list = verifyListOf(p, cwd, undefined, verifyScopeOf(t));
+  // PLA-I108-9: a step of an initiative on one branch runs the quick part (src/runner/delivery-list.ts).
+  const list = (await deliveryListOf(db, p, t, cwd, { git })).items;
   // PLA-I92-12: finish already ran this whole list on this commit and it passed: the checks are not run a third time.
   const reuse = await finishVerifyAt(db, t.id, head, list);
   if (reuse) {
@@ -860,10 +874,16 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
       const install = isInstallStep(v);
       const run = () => exec(v.command, { cwd, timeoutMs: (v.timeout_minutes ?? 15) * 60_000, env: checkoutEnv(extra) });
       if (install) {
+        // PLA-I108-9: the lockfile did not change since this folder's last install: nothing to install.
+        if (installFresh(cwd, v.command)) {
+          verify.push({ name: v.name, command: v.command, exit_code: 0, ok: true, pass: null, fail: null, duration_s: 0, tail: "skipped: the lockfile did not change since the last install" });
+          continue;
+        }
         const started = Date.now();
         const r = await withInstallLock(p.slug, run);
         if (r.code !== 0 && cwdGone(cwd)) return say(QA_WORDS).noFolder;
         if (r.code !== 0) return say(QA_WORDS).noInstall(v.command, tailOf(`${r.stdout}\n${r.stderr}`, 15, known).split("\n").slice(-1)[0] ?? "");
+        markInstalled(cwd, v.command);
         const output = `${r.stdout}\n${r.stderr}`;
         const counts = parseCounts(output);
         verify.push({ name: v.name, command: v.command, exit_code: r.code, ok: true, pass: counts.pass, fail: counts.fail, duration_s: Math.round((Date.now() - started) / 1000), tail: tailOf(output, 15, known) });
@@ -916,7 +936,8 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
   const cs = p.settings.capture;
   // PLA-I2-4: no Chrome on this system: the captures are not available, said as a notice (never a failure).
   if (cs && !supported("stills")) capture = { run_id: null, ok: 0, failed: 0, still_ids: [], error: NO_DISPONIBLE };
-  else if (cs) {
+  // PLA-I108-3: a step of an initiative on one branch gets no captures of its own: the close photographs it once.
+  else if (cs && !(await photosOnce(db, t))) {
     const port = await (deps.freePort ?? freePort)();
     const base = `http://localhost:${port}`;
     let app: StartedApp | null = null;
@@ -1265,7 +1286,7 @@ export async function qaMisses(db: Db, projectId: string, limit = MISSES_MAX): P
     const result = (state?.result ?? {}) as { ticket?: unknown; text?: unknown; by?: unknown };
     // QA's own return and an automatic accept (the switch, or a level's landing, PLA-I86-10) are not the owner's word;
     // nor is Plania's return of a conflicting PR (PLA-I82-27).
-    if (!state || typeof result.ticket !== "string" || result.by === "qa" || result.by === "auto" || result.by === "level" || result.by === "plania") continue;
+    if (!state || typeof result.ticket !== "string" || result.by === "qa" || result.by === "auto" || result.by === "po" || result.by === "level" || result.by === "plania") continue;
     const at = Date.parse(state.at);
     // The pass the owner had in front of him: the ticket's last one that had ended by then.
     const lane = lanes.find((l) => l.taskKey === result.ticket && !!l.endedAt && l.endedAt.getTime() <= at);

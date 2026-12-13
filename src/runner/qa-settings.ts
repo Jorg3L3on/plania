@@ -14,6 +14,10 @@ const verifyItem = z
     // PLA-I99-2: when it runs. step (the default, also when absent): on every delivery. close: once, when an
     // initiative's last step is delivered, on its branch (src/runner/close.ts). A standalone ticket runs both.
     when: z.enum(["step", "close"]).optional(),
+    // PLA-I108-9: the quick form of this check for one step of an initiative on one branch: {files} is replaced by the
+    // files the step's own commits changed (lint of those files, the tests related to them). Absent: the step runs the
+    // command whole. The whole command always runs once on the initiative's final commit (src/runner/delivery-list.ts).
+    step_command: z.string().trim().min(1).max(300).optional(),
   })
   .strict();
 

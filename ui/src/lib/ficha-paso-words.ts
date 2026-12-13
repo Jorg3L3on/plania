@@ -54,6 +54,8 @@ export const FICHA_PASO_WORDS = defineWords({
       pending: "Este paso cambia una pantalla y sus fotos todavía no se han tomado.",
       // PLA-I105-4: delivered without photos, and nobody can tell whether it touches the screen.
       noPhotos: "Este paso se entregó sin fotos.",
+      // PLA-I108-3 (browser pass): a step of an initiative on one branch is photographed with the whole initiative.
+      withInitiative: "El antes y el después de este paso se toman una sola vez, con la iniciativa completa: los ves al final, en su tarjeta.",
     },
     // PLA-I105-4: the builder's own photos, shown while the delivery has none.
     mira: {
@@ -153,6 +155,7 @@ export const FICHA_PASO_WORDS = defineWords({
       missing: "This step changes screens, but its photos have not come out yet.",
       pending: "This step changes a screen and its photos have not been taken yet.",
       noPhotos: "This step was delivered without photos.",
+      withInitiative: "This step's before and after are taken once, with the whole initiative: you see them at the end, on its card.",
     },
     mira: {
       title: "The builder's photos",

@@ -14,6 +14,12 @@ with checks that say when it is done, split so one worker can deliver it in one 
   it goes to the worker: say what must be true when it is done, never how to write it.
 - **Split the work.** A card one worker cannot deliver in one run is split with `create_task` into steps, each with its
   own checks, in the order they must land. Keep the scope of a card to what its checks say.
+- **A file or a seam per step.** Steps that do not need each other are built at the same time, each in its own copy,
+  and joined afterwards. So the first step (the skeleton) lays out one file or one seam for every later step: the empty
+  screen, module or function each one will fill, in its own file, and for anything shared (a route table, a menu, an
+  index of exports, a seed file) one marked place or one small file per step, wired up by the skeleton. Each later
+  step's checks name only what it owns. Two steps that must both edit the same file are not independent: say which
+  one waits for the other (`blocked_by`), or move that edit into the skeleton.
 - **Options to the owner.** When there is more than one sensible way, put the options with `propose`. When only the
   owner can decide, `ask` in plain words about the app, and stop: never guess an answer to a question only they can
   answer.

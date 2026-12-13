@@ -4,6 +4,7 @@ import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
+import { stalledOf } from "../state/stalled.js";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { verifyPassword } from "../auth/password.js";
@@ -71,6 +72,7 @@ import { briefApi } from "./brief.js";
 import { scoreboardRoutes } from "./scoreboard.js";
 import { isOwnerAgent } from "../owner.js";
 import { screenTz } from "../locale.js";
+import { acceptHoldsOf } from "../asking/at-end.js";
 import { ownerClicks } from "./clicks.js";
 
 // JSON API for the screen, behind the plania_session cookie. Separate from /mcp:
@@ -526,7 +528,9 @@ api.get("/projects/:slug/tasks/:key", async (c) => {
       const p = await findProject(db, c.req.param("slug"));
       const t = await findTask(db, p.id, c.req.param("key"));
       if (!t) throw new ToolError("TASK_NOT_FOUND");
-      return taskFull(db, t, { log: true });
+      // PLA-I107-1: the screen also reads whether the step is stuck (src/state/stalled.ts); get_task does not.
+      // PLA-I108-6: and why the automatic accept stopped on it, each time it did (src/asking/at-end.ts).
+      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t), accept_holds: await acceptHoldsOf(db, t.id) };
     });
     return c.json(data);
   } catch (e) {

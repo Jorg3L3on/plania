@@ -34,9 +34,9 @@ export async function touchedFiles(db: Q, taskId: string): Promise<string[] | nu
  * the step under it, or a merge of the base brought in; seen in a guided initiative, every step of six waited in
  * «siempre te pregunta» for the first step's migration and the second's sign-in file. Null when git cannot answer.
  */
-export async function deliveryFiles(git: GitFn, repo: string, base: string, branch: string): Promise<string[] | null> {
+export async function deliveryFiles(git: GitFn, repo: string, base: string, branch: string, range?: CommitRange | null): Promise<string[] | null> {
   await git(["fetch", "--quiet", "origin", base, branch], repo).catch(() => null);
-  const r = await git(["diff", "--name-only", `origin/${base}...origin/${branch}`], repo).catch(() => null);
+  const r = await git(["diff", "--name-only", ...diffSpec(base, branch, range)], repo).catch(() => null);
   if (!r || r.code !== 0) return null;
   const files = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
   return files.length ? files : null;
@@ -47,8 +47,8 @@ export async function deliveryFiles(git: GitFn, repo: string, base: string, bran
  * rows is found without a SQL file. Null when git cannot answer. Capped: a huge diff is read up to MAX_DIFF characters.
  */
 const MAX_DIFF = 2_000_000;
-export async function deliveryAdded(git: GitFn, repo: string, base: string, branch: string): Promise<Map<string, string[]> | null> {
-  const r = await git(["diff", "--no-color", "--unified=0", `origin/${base}...origin/${branch}`], repo).catch(() => null);
+export async function deliveryAdded(git: GitFn, repo: string, base: string, branch: string, range?: CommitRange | null): Promise<Map<string, string[]> | null> {
+  const r = await git(["diff", "--no-color", "--unified=0", ...diffSpec(base, branch, range)], repo).catch(() => null);
   if (!r || r.code !== 0) return null;
   return addedLines(r.stdout.slice(0, MAX_DIFF));
 }
@@ -72,16 +72,35 @@ export function addedLines(diff: string): Map<string, string[]> {
   return out;
 }
 
-export async function classifyTask(db: Q, p: Pick<Project, "slug" | "settings">, t: Task, opts: { readSql?: boolean; base?: string } = {}): Promise<Classification> {
+/** PLA-I108-6: a step's own commits on its initiative's one branch (step.commits, src/runner/one-branch.ts). */
+export type CommitRange = { from: string | null; to: string };
+
+/**
+ * PLA-I108-6: on an initiative's one branch every step shares the branch, so «what the branch adds over the base» is
+ * the sum of every step so far: one sign-in file in step 1 held steps 2, 3 and 4, which never touched it. With the
+ * step's own range the diff is from where the step started (its `from`, or the base for the first step) to its last
+ * commit. Without a range the reads are as before.
+ */
+const diffSpec = (base: string, branch: string, range?: CommitRange | null): string[] => (range ? (range.from ? [range.from, range.to] : [`origin/${base}...${range.to}`]) : [`origin/${base}...origin/${branch}`]);
+
+export async function classifyTask(db: Q, p: Pick<Project, "slug" | "settings">, t: Task, opts: { readSql?: boolean; base?: string; range?: CommitRange | null } = {}): Promise<Classification> {
   const branch = t.branch ?? (t.workspace as { branch?: string } | null)?.branch ?? null;
   const repo = repoPathOf(p.slug, p.settings);
   const base = opts.base ?? startBranchOf(p.settings);
-  const own = opts.readSql && branch ? await deliveryFiles(askingGit(), repo, base, branch) : null;
-  const added = own && branch ? await deliveryAdded(askingGit(), repo, base, branch) : null;
+  const range = opts.range ?? null;
+  const at = branch ?? (range ? base : null);
+  const own = opts.readSql && at ? await deliveryFiles(askingGit(), repo, base, at, range) : null;
+  const added = own && at ? await deliveryAdded(askingGit(), repo, base, at, range) : null;
   const files = own ?? (await touchedFiles(db, t.id));
   const texts = new Map<string, string | null>();
-  if (opts.readSql && files && branch) {
-    const read = readAt(askingGit(), repo, branch);
+  if (opts.readSql && files && at) {
+    // A step on one branch is read at its own last commit: a later step may have changed the file again.
+    const git = askingGit();
+    const atCommit = async (file: string): Promise<string | null> => {
+      const r = await git(["show", `${range!.to}:${file}`], repo).catch(() => null);
+      return r && r.code === 0 ? r.stdout : null;
+    };
+    const read = range ? atCommit : readAt(git, repo, at);
     for (const f of files.filter((x) => /\.sql$/i.test(x))) texts.set(f.replace(/\\/g, "/"), await read(f));
   }
   return classify({ workType: t.workType, cambio: t.cambio, title: t.title, scope: t.scope, files, added, sqlText: (f) => texts.get(f) ?? null });
