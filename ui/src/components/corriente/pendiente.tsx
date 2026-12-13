@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
+import { Enlazado } from "./ficha-texto";
 import { acceptWords, evidenciaWords } from "@/lib/evidencia";
 import { frameOf, hasShots } from "@/lib/probador";
 import { checksText, evidenceText, ordered, previewPart, releaseText, stateText } from "@/lib/v2";
@@ -248,7 +249,8 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
 };
 
 /** Options to pick (a proposal or a question): the recommended one chosen; Responder sends it. */
-const Options = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
+// hint (PLA-I106-2): inside the ficha's frame, a line beside the actions saying what answering sets off.
+const Options = ({ d, acts, hint = null }: { d: Decision; acts: CorrienteActs; hint?: string | null }) => {
   const options = ordered(d);
   const [pick, setPick] = useState<number | null>(options.find((o) => o.recommended)?.n ?? options[0]?.n ?? null);
   const [own, setOwn] = useState(false);
@@ -308,6 +310,11 @@ const Options = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
           >
             {w.dismiss}
           </Btn>
+        )}
+        {hint && (
+          <span className="cor-pend-hint" data-al-responder>
+            {hint}
+          </span>
         )}
       </div>
       {dismissing && (
@@ -449,7 +456,9 @@ const FileBox = ({ d, acts }: { d: Decision & { file_step: NonNullable<Decision[
 };
 
 // PLA-296: here, the card inside its own project (a ficha, the project's decision view): no project chip.
-export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d: Decision; p: OrgProject | null; acts: CorrienteActs; links: PendLinks; big?: boolean; here?: boolean }) => {
+// PLA-I106-2: frame, the card inside the ficha's frame (.fi): an address in the question is a named link and the
+// actions say what answering sets off. Everywhere else the card is as it was.
+export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame = false }: { d: Decision; p: OrgProject | null; acts: CorrienteActs; links: PendLinks; big?: boolean; here?: boolean; frame?: boolean }) => {
   const [ajuste, setAjuste] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
@@ -482,8 +491,8 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d:
       </div>
       <div className="cor-pend-main">
         <div className="cor-pend-text">
-          <h2 className="cor-pend-title">{title}</h2>
-          {why && <p className="cor-text">{why}</p>}
+          <h2 className="cor-pend-title">{frame ? <Enlazado text={title} /> : title}</h2>
+          {why && <p className="cor-text">{frame ? <Enlazado text={why} /> : why}</p>}
           {failed && (
             <p className="cor-text">
               <span className="cor-state bad">{d.hold}</span> {w.retryHint}
@@ -530,7 +539,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false }: { d:
               )}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
               {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
-              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} />}
+              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
                 <>

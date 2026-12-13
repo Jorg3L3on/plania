@@ -10,7 +10,9 @@
 // an answer that is not an accept puts the read back and reads it again; a refusal also says why in a toast. There is no «Deshacer» after accepting a
 // step: the server cannot take back an accepted delivery (the only undo the old ficha had is an idea stop's «me
 // gusta», which does not apply here).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// PLA-I106-3: every text on the page reads whole (the question, the step names, his decisions, the risk, the feed);
+// the rows are as tall as what they hold and the page scrolls, so no panel scrolls inside.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { timelineOf } from "@/lib/ficha-tiempo";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -29,6 +31,7 @@ import { useProbadorRead, useQaRead } from "./reads";
 import { useCerrar } from "./tablero";
 import { hideBroken } from "./ficha-page";
 import { TokensRow } from "./gasto";
+import { Enlazado } from "./ficha-texto";
 import { isDelivery, waitingOn } from "@/lib/aqui";
 
 const say = () => words(FICHA_RESUMEN_WORDS);
@@ -153,18 +156,11 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
   const ago = askedAgo(d, now);
 
   // ---- panels
-  const risk = !compact ? (d.plan?.risks?.[0] ?? null) : null;
-  const decs = decisionsOf(d).slice(0, compact || risk ? 3 : 4);
-  const feed = feedOf(d, compact ? 3 : 4);
+  // PLA-I106-3: the first risk and every decision, at any size; the page grows with them.
+  const risk = d.plan?.risks?.[0] ?? null;
+  const decs = decisionsOf(d);
+  const feed = feedOf(d, 4);
   const hasEntendido = riel.order.includes("entendido");
-  // The steps' list scrolls inside its panel; it opens on the step that waits, or the one being built.
-  const list = useRef<HTMLDivElement>(null);
-  const focus = (you ?? liveStep ?? riel.steps.find((s) => s.icon === "todo"))?.key ?? null;
-  useEffect(() => {
-    const box = list.current;
-    const el = focus ? box?.querySelector<HTMLElement>(`[data-paso='${focus}']`) : null;
-    if (box && el) box.scrollTop = Math.max(0, el.offsetTop - el.offsetHeight);
-  }, [focus]);
 
   return (
     <div className="fr" data-resumen={toca.kind}>
@@ -181,15 +177,20 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
                 </span>
               ))}
             </div>
-            <h2 className={`fr-toca-title${compact ? " one" : ""}`} title={toca.title}>
-              {toca.title}
-            </h2>
-            <p className={`fr-toca-body${compact ? " one" : ""}`} title={asked ? asked.title : toca.body}>
-              {toca.body}
+            <h2 className="fr-toca-title">{toca.title}</h2>
+            {/* PLA-I106-6: an address inside any text an agent wrote is a named link («PR #345 ↗»), never the raw URL. */}
+            <p className="fr-toca-body">
+              <Enlazado text={toca.body} />
             </p>
             {err && (
               <p className="fr-err" role="alert">
                 {err}
+              </p>
+            )}
+            {/* PLA-I106-3: why Aceptar is off is written beside it, not only in a tooltip. */}
+            {toca.kind === "you" && dl?.hold && !asked && (
+              <p className="fr-hold" id="resumen-espera" data-espera-por>
+                {dl.hold}
               </p>
             )}
             <div className="fr-flex" />
@@ -203,7 +204,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               {toca.kind === "you" && you && !asked && (
                 <>
                   {dl && (
-                    <button type="button" className="fr-btn amber" disabled={busy || !!dl.hold} title={dl.hold ?? undefined} aria-label={acceptWords(dl).aria} onClick={accept} data-control="resumen-aceptar">
+                    <button type="button" className="fr-btn amber" disabled={busy || !!dl.hold} aria-label={acceptWords(dl).aria} aria-describedby={dl.hold ? "resumen-espera" : undefined} onClick={accept} data-control="resumen-aceptar">
                       <CheckMark />
                       {w.acceptStep(you.n)}
                     </button>
@@ -325,7 +326,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
 
       <div className="fr-tl">{recorrido}</div>
 
-      <div className="fr-row3">
+      <div className={`fr-row3${riel.steps.length > 8 ? " many" : ""}`}>
         <section className="fr-panel fr-steps" aria-label={w.building}>
           <div className="fr-head fr-head-pad">
             <h2 className="fr-h3">{w.building}</h2>
@@ -334,11 +335,11 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               {w.toObra}
             </button>
           </div>
-          <div className="fr-steps-list" ref={list}>
+          <div className="fr-steps-list">
             {riel.steps.map((s) => {
               const c = chipOf(s.icon);
               return (
-                <button key={s.key} type="button" className="fr-step" title={`${s.n} · ${s.full}`} onClick={() => go(s.id)} data-paso={s.key} data-tone={c.tone}>
+                <button key={s.key} type="button" className="fr-step" onClick={() => go(s.id)} data-paso={s.key} data-tone={c.tone}>
                   <span className="fr-ic-box">
                     <Icon icon={s.icon} />
                   </span>
@@ -363,18 +364,23 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
           </div>
           {decs.length === 0 && <p className="fr-muted">{w.noDecisions}</p>}
           {decs.map((x, i) => (
-            <div key={i} className="fr-dec" title={`${x.a} · ${x.b}`}>
+            <div key={i} className="fr-dec">
               <i className="fr-dia" aria-hidden />
               <span className="fr-dec-t">
-                <span className="fr-dec-a">{x.a}</span> <span className="fr-dec-b">{x.b}</span>
+                <span className="fr-dec-a">
+                  <Enlazado text={x.a} />
+                </span>{" "}
+                <span className="fr-dec-b">
+                  <Enlazado text={x.b} />
+                </span>
               </span>
             </div>
           ))}
           {risk && (
-            <div className="fr-risk" title={risk}>
+            <div className="fr-risk">
               <Warn />
               <span className="fr-risk-t">
-                <span className="fr-risk-k">{w.risk}</span> {risk}
+                <span className="fr-risk-k">{w.risk}</span> <Enlazado text={risk} />
               </span>
             </div>
           )}
@@ -394,8 +400,8 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               <span className={`fi-av ${r.avatar.cls} fr-av`} title={r.avatar.name}>
                 {r.avatar.ini}
               </span>
-              <span className="fr-feed-t" title={r.text}>
-                {r.text}
+              <span className="fr-feed-t">
+                <Enlazado text={r.text} />
               </span>
               <time className="fi-ri-time" dateTime={r.at}>
                 {fmt(r.at)}
@@ -403,12 +409,12 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             </div>
           ))}
           {feed.machines > 0 && (
-            <p className="fr-folded">
-              {w.machines(feed.machines)} ·{" "}
-              <button type="button" className="fr-link small" onClick={() => go("historial", { machines: true })} data-control="resumen-maquinas">
-                {w.seeThem}
+            <div className="fr-folded">
+              <span>{w.machines(feed.machines)}</span>
+              <button type="button" className="fr-link" onClick={() => go("historial", { machines: true })} data-control="resumen-maquinas">
+                {w.seeThem} ›
               </button>
-            </p>
+            </div>
           )}
         </section>
       </div>

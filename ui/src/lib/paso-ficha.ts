@@ -10,8 +10,6 @@ import { ago } from "./time";
 /** you: waits on the owner (amber); live: someone works it (violet); bad: stuck; calm: nobody does; done: finished. */
 export type PasoTone = "you" | "live" | "bad" | "calm" | "done";
 export type StationCell = { id: StationId; name: string; who: string; state: "done" | "here" | "todo" };
-export type PasoTab = "hecho" | "evidencia" | "pr" | "historia" | "pide";
-export const PASO_TABS: PasoTab[] = ["pide", "hecho", "evidencia", "pr", "historia"];
 
 const LIVE: ReadonlySet<EtapaId> = new Set(["construyendo", "en_qa", "en_revision", "devuelto"]);
 
@@ -87,18 +85,4 @@ export function ahoraOf(e: Etapa | null, opts: { status?: string; delivery: bool
     default:
       return { tone, label, text: `${stage}.`, detail: e.etapa === "en_qa" ? w.queued : reason || w.nobody };
   }
-}
-
-/** The part that opens first: the evidence when a delivery waits to be looked at, else what it must do. */
-export function firstTab(e: Etapa | null, t: { checks: unknown[]; results: unknown[] }): PasoTab {
-  if (e && (e.etapa === "te_toca" || e.etapa === "en_revision") && t.results.length > 0) return "evidencia";
-  if (t.checks.length > 0) return "hecho";
-  return "pide";
-}
-
-/** «Paso 2 de 3 de MIC-I15»: the step's place in its initiative, from the board. */
-export function placeOf(key: string, parent: { tickets: { key: string }[] } | null): { n: number; total: number } | null {
-  if (!parent) return null;
-  const i = parent.tickets.findIndex((t) => t.key === key);
-  return i < 0 ? null : { n: i + 1, total: parent.tickets.length };
 }

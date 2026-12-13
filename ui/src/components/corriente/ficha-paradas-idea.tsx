@@ -1,35 +1,19 @@
 // PLA-I94-4 (PLA-IDEA44, canvas pass 2): the idea's six stops as pages of the initiative ficha. Buzón (his words, who
-// asked, what the PO understood and what came next), Entendido (Problema, Para quién, Por qué ahora and his decisions
-// as segmented controls), Investigación (what Research learned, what is unknown, the options with «Se hizo» and
-// «Recomendó»), Diseño (the chosen approach, Artist's frames opening large, «Cambió en el camino»), Plan (the steps
-// with «Listo cuando», risks, size and migration) and Lista (his yes and three numbers). Data: lib/ficha-paradas.ts.
+// asked, what the PO understood and what came next), Entendido (Problema, Para quién, Por qué ahora and his
+// decisions), Investigación (what Research learned, what is unknown, the options with «Se hizo» and «Recomendó»),
+// Diseño (the chosen approach, what goes in and what does not, Artist's frames opening large, «Cambió en el camino»),
+// Plan (the steps with «Listo cuando» and «Para probarlo», risks, size and migration) and Lista (his yes, the steps
+// and his decisions). Data: lib/ficha-paradas.ts.
+// PLA-I106-3: every text reads whole. No clamp, no tooltip standing in for the text, no card with its own scroll: a
+// page that does not fit grows, and the ficha's one scroll moves it.
+import { Enlazado } from "./ficha-texto";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import type { IdeaDecision, IdeaDetail, IdeaFrame, PedidoStop } from "@/lib/api";
+import type { IdeaFrame, PedidoStop } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
-import { words } from "@/lib/i18n";
-import { DECISIONES_WORDS } from "@/lib/decisiones-words";
-import {
-  approachOf,
-  buzonView,
-  changedLine,
-  changedOnTheWay,
-  decisionsLayout,
-  decisionsMode,
-  entendidoCells,
-  framesLayout,
-  listaView,
-  optionsOf,
-  plain,
-  planView,
-  researchView,
-  stopEye,
-  stopOf,
-} from "@/lib/ficha-paradas";
+import { approachOf, buzonView, changedLine, changedOnTheWay, decisionView, designScope, entendidoCells, framesLayout, listaView, plain, planView, researchView, stopEye, stopOf } from "@/lib/ficha-paradas";
 import type { FichaPageProps } from "./ficha-page";
-import { decisionWords, forwardOf } from "./decisiones";
-import { Btn } from "./parts";
-import { Clamp, Empty, docLink, say } from "./ficha-paradas-parts";
+import { Empty, docLink, say } from "./ficha-paradas-parts";
 import { hideBroken } from "./ficha-page";
 
 /** The head of an idea stop's page, and the one line when the stop has not delivered yet. */
@@ -47,7 +31,7 @@ const notDelivered = (props: FichaPageProps, stop: PedidoStop, title: string) =>
 // ---- Buzón
 
 export const BuzonPage = (props: FichaPageProps) => {
-  const { d, riel, compact } = props;
+  const { d, riel } = props;
   const t = say();
   const title = d.pedido ? t.buzonTitle : t.buzonTitleAgent(seatName(d.who));
   const none = notDelivered(props, "buzon", title);
@@ -62,7 +46,7 @@ export const BuzonPage = (props: FichaPageProps) => {
             {v.ini}
           </b>
           <div className="fp-quote-t">
-            <Clamp className="fp-quote-text" lines={compact ? 3 : 4} text={t.quote(v.quote)} />
+            <p className="fp-quote-text"><Enlazado text={t.quote(v.quote)} /></p>
             <div className="fp-chips">
               {v.chips.map((c) => (
                 <span key={c.text} className={`fi-chip${c.tone === "done" ? " done" : ""}`}>
@@ -78,13 +62,13 @@ export const BuzonPage = (props: FichaPageProps) => {
             {v.understood && (
               <section className="fp-card">
                 <h4 className="fi-mono fp-cap">{t.understood}</h4>
-                <Clamp className="fp-txt" lines={compact ? 4 : 5} text={v.understood} />
+                <p className="fp-txt"><Enlazado text={v.understood} /></p>
               </section>
             )}
             {v.after && (
               <section className="fp-card">
                 <h4 className="fi-mono fp-cap">{t.afterwards}</h4>
-                <Clamp className="fp-txt" lines={compact ? 4 : 5} text={v.after} />
+                <p className="fp-txt"><Enlazado text={v.after} /></p>
               </section>
             )}
           </div>
@@ -96,107 +80,100 @@ export const BuzonPage = (props: FichaPageProps) => {
 
 // ---- Entendido
 
-/** His decisions as segmented controls. Read only once it is built (as the old ficha: only an open idea changes them);
- *  open, marking another option shows what happens and sends it back with his note, exactly as Decisiones does. */
-const Decisions = ({ d, acts, slug, compact }: { d: IdeaDetail; acts: FichaPageProps["acts"]; slug: string; compact: boolean }) => {
+const Check = () => (
+  <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M2.5 6.2 5 8.6l4.5-5" />
+  </svg>
+);
+
+/** PLA-I106-3: his decisions, read (the initiative is built with them). Each one: the question, the answer in force
+ *  whole, who chose it, and behind a disclosure the PO's why and the options left out. */
+const Decisions = ({ d }: { d: FichaPageProps["d"] }) => {
   const t = say();
-  const mode = decisionsMode(d);
-  const [dec, setDec] = useState<Record<number, number>>({});
-  const [why, setWhy] = useState<Record<number, string>>({});
-  // A sent change shows on the next read: what he marked and typed clears then.
-  const trail = d.trail.length;
-  useEffect(() => {
-    setDec({});
-    setWhy({});
-  }, [trail]);
-  if (mode === "none") return null;
-  const list = d.decisions!;
-  const edit = mode === "edit";
-  const busy = acts.busy === `pedido-${d.key}:decision`;
-  const forward = forwardOf(d.stage);
-  const dw = words(DECISIONES_WORDS);
-  const one = (q: IdeaDecision) => {
-    const marked = dec[q.n] ?? q.chosen;
-    const line = decisionWords(q, marked, forward);
-    const send = () => acts.decision(slug, d.key, { decision: q.n, option: marked, question: q.question, ...(line.act === "change" && why[q.n]?.trim() ? { text: why[q.n]!.trim() } : {}) });
-    return (
-      <div key={q.n} className="fp-card fp-dec" data-decision={q.n} data-state={q.state}>
-        <Clamp className="fp-dec-q" lines={compact || list.length > 3 ? 1 : 2} text={plain(q.question)} />
-        <div className="fp-seg" role="radiogroup" aria-label={plain(q.question)} aria-readonly={!edit || undefined}>
-          {optionsOf(q, marked).map((o) => (
-            <button
-              key={o.n}
-              type="button"
-              role="radio"
-              aria-checked={o.on}
-              className={`fp-seg-b${o.on ? " on" : ""}`}
-              disabled={!edit || busy}
-              title={o.rec ? `${o.label} · ${t.recommendedTag}` : o.label}
-              onClick={() => setDec({ ...dec, [q.n]: o.n })}
-              data-option={o.n}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-        {edit && line.act === "change" && (
-          <form
-            className="fp-dec-change"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!busy) send();
-            }}
-          >
-            <span className="fp-dec-line">{line.line}</span>
-            <input className="cor-input fp-dec-why" maxLength={1000} value={why[q.n] ?? ""} aria-label={dw.whyLabel} placeholder={dw.whyPlaceholder} onChange={(e) => setWhy({ ...why, [q.n]: e.target.value })} />
-            <Btn kind="primary" small type="submit" disabled={busy} data-control="idea-decision-cambiar">
-              {line.label}
-            </Btn>
-          </form>
-        )}
-      </div>
-    );
-  };
+  const list = (d.decisions ?? []).map(decisionView);
+  if (!list.length) return null;
   return (
-    <section className="fp-decs" data-decisiones={list.length} data-modo={mode} aria-label={t.decisionsN(list.length)}>
+    <section className="fp-decs" data-decisiones={list.length} data-modo="read" aria-label={t.decisionsN(list.length)}>
       <div className="fp-decs-h">
         <h4 className="fp-h">{t.decisionsN(list.length)}</h4>
-        <span className="fp-muted">{edit ? t.decisionsEdit : t.decisionsRead}</span>
+        <span className="fp-muted">{t.decisionsRead}</span>
       </div>
-      <div className={`fp-decs-list ${decisionsLayout(list.length)}`}>{list.map(one)}</div>
+      <div className="fp-decs-list">
+        {list.map((q) => (
+          <div key={q.n} className="fp-card fp-dec" data-decision={q.n} data-eligio={q.by}>
+            <h5 className="fp-dec-q"><Enlazado text={q.question} /></h5>
+            <div className="fp-ans">
+              <i className="fp-ans-ic" aria-hidden>
+                <Check />
+              </i>
+              <span className="fp-ans-t"><Enlazado text={q.answer} /></span>
+              <span className={`fp-tag${q.by === "you" ? " you" : ""}`}>{q.tag}</span>
+            </div>
+            {q.more && (
+              <details className="fp-more" data-control="ficha-decision-mas">
+                <summary className="fp-more-s">{q.more}</summary>
+                <div className="fp-more-b">
+                  {q.why && (
+                    <div>
+                      <span className="fi-mono fp-cap">{t.whyPO}</span>
+                      <p className="fp-why"><Enlazado text={q.why} /></p>
+                    </div>
+                  )}
+                  {q.others.length > 0 && (
+                    <div>
+                      <span className="fi-mono fp-cap">{t.othersN(q.others.length)}</span>
+                      <ul className="fp-others">
+                        {q.others.map((o) => (
+                          <li key={o.text} className="fp-other">
+                            <span>
+                              <Enlazado text={o.text} />
+                              {o.rec && q.by === "you" && <span className="fp-other-rec"> · {t.poRecommended}</span>}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </details>
+            )}
+          </div>
+        ))}
+      </div>
     </section>
   );
 };
 
 export const EntendidoPage = (props: FichaPageProps) => {
-  const { d, compact, acts, p } = props;
+  const { d } = props;
   const t = say();
   const none = notDelivered(props, "entendido", t.entendidoTitle);
   if (none) return none;
   const cells = entendidoCells(d);
   const quote = cells.length ? null : buzonView(d, null).understood;
   const nDec = d.decisions?.length ?? 0;
+  const left = cells.length > 0 || !!quote;
   return (
     <>
       {stopHead(props, "entendido", t.entendidoTitle)}
-      <div className="fp-body" data-parada="entendido">
+      <div className={`fp-body${left && nDec ? " fp-ent" : ""}`} data-parada="entendido">
         {cells.length > 0 && (
-          <div className="fp-cells" style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
+          <div className="fp-card fp-cells">
             {cells.map((c) => (
-              <section key={c.key} className="fp-card fp-cell" data-cell={c.key}>
+              <section key={c.key} className="fp-cell" data-cell={c.key}>
                 <h4 className="fi-mono fp-cap">{c.label}</h4>
-                <Clamp className="fp-txt" lines={compact || nDec > 3 ? 2 : 3} text={c.text} />
+                <p className="fp-txt"><Enlazado text={c.text} /></p>
               </section>
             ))}
           </div>
         )}
         {quote && (
           <section className="fp-card">
-            <Clamp className="fp-txt" lines={3} text={quote} />
+            <p className="fp-txt"><Enlazado text={quote} /></p>
           </section>
         )}
-        <Decisions d={d} acts={acts} slug={p.slug} compact={compact} />
-        {!cells.length && !quote && !nDec && <Empty>{t.nothing}</Empty>}
+        <Decisions d={d} />
+        {!left && !nDec && <Empty>{t.nothing}</Empty>}
       </div>
     </>
   );
@@ -205,9 +182,9 @@ export const EntendidoPage = (props: FichaPageProps) => {
 // ---- Investigación
 
 export const InvestigacionPage = (props: FichaPageProps) => {
-  const { d, compact } = props;
+  const { d } = props;
   const t = say();
-  const v = researchView(d, compact);
+  const v = researchView(d);
   const none = notDelivered(props, "investigacion", v.title);
   if (none) return none;
   const side = v.learned.length > 0 || v.unknown.length > 0;
@@ -218,39 +195,37 @@ export const InvestigacionPage = (props: FichaPageProps) => {
         {v.empty ? (
           <Empty>{t.noResearch}</Empty>
         ) : (
-          <div className="fp-res">
+          <div className={`fp-res${side && v.options.length ? "" : " one"}`}>
             {side && (
               <section className="fp-card fp-learn">
                 {v.learned.length > 0 && (
-                  <>
+                  <div className="fp-learn-g">
                     <h4 className="fp-h">{t.learned}</h4>
                     <ul className="fp-dots">
                       {v.learned.map((x) => (
                         <li key={x} className="fp-dot">
-                          <Clamp lines={2} text={x} />
+                          <Enlazado text={x} />
                         </li>
                       ))}
                     </ul>
-                    {v.learnedMore > 0 && <span className="fp-more">{t.moreInDoc(v.learnedMore)}</span>}
-                  </>
+                  </div>
                 )}
                 {v.unknown.length > 0 && (
-                  <>
+                  <div className="fp-learn-g">
                     <h4 className="fp-h">{t.unknown}</h4>
                     <ul className="fp-dots grey">
                       {v.unknown.map((x) => (
                         <li key={x} className="fp-dot">
-                          <Clamp lines={2} text={x} />
+                          <Enlazado text={x} />
                         </li>
                       ))}
                     </ul>
-                    {v.unknownMore > 0 && <span className="fp-more">{t.moreInDoc(v.unknownMore)}</span>}
-                  </>
+                  </div>
                 )}
               </section>
             )}
             {v.options.length > 0 && (
-              <div className="fp-opts" style={{ gridTemplateColumns: `repeat(${side ? Math.min(2, v.options.length) : Math.min(4, v.options.length)}, minmax(0, 1fr))` }}>
+              <div className="fp-opts">
                 {v.options.map((o) => (
                   <section key={o.n} className={`fp-card fp-opt${o.tone ? ` ${o.tone}` : ""}`} data-option={o.n} data-tags={o.tags.map((x) => x.label).join(",") || undefined}>
                     <div className="fp-opt-h">
@@ -261,8 +236,8 @@ export const InvestigacionPage = (props: FichaPageProps) => {
                         </span>
                       ))}
                     </div>
-                    <Clamp className="fp-opt-t" lines={2} text={o.title} />
-                    <Clamp className="fp-txt" lines={compact ? 3 : 4} text={o.text} />
+                    <h5 className="fp-opt-t">{o.title}</h5>
+                    {o.text && <p className="fp-txt"><Enlazado text={o.text} /></p>}
                   </section>
                 ))}
               </div>
@@ -359,6 +334,7 @@ export const DisenoPage = (props: FichaPageProps) => {
   const none = notDelivered(props, "diseno", title);
   if (none) return none;
   const approach = approachOf(d);
+  const io = designScope(d);
   const lay = framesLayout(n, compact);
   const changed = changedOnTheWay(d);
   return (
@@ -367,26 +343,59 @@ export const DisenoPage = (props: FichaPageProps) => {
       <div className="fp-body" data-parada="diseno">
         {approach && (
           <section className="fp-card fp-approach">
-            <Clamp className="fp-txt" lines={2} text={`${t.chosen} ${approach}`} />
+            <h4 className="fi-mono fp-cap">{t.chosenCap}</h4>
+            <p className="fp-txt"><Enlazado text={approach} /></p>
           </section>
         )}
-        {n > 0 ? (
-          <div className="fp-frames" style={{ gridTemplateColumns: `repeat(${lay.cols}, minmax(0, 1fr))` }} data-marcos={n}>
-            {d.frames.slice(0, lay.shown).map((f, i) => (
-              <button key={f.id} type="button" className="fp-frame" onClick={() => setOpen(i)} title={f.hace ? `${f.name} · ${plain(f.hace)}` : f.name} data-control="ficha-marco" data-frame={f.frame}>
-                <span className="fp-frame-img">
-                  <img className="fp-frame-pic" src={f.url} alt="" loading="lazy" draggable={false} onError={hideBroken} />
-                </span>
-                <span className="fp-frame-name">{f.name}</span>
-              </button>
-            ))}
-            {lay.more > 0 && (
-              <button type="button" className="fp-frame fp-frame-more" onClick={() => setOpen(lay.shown)} data-control="ficha-marcos-mas">
-                {t.more(lay.more)}
-              </button>
+        {/* PLA-I106-3: what the design takes on and what it leaves out, from the stage's own data. */}
+        {(io.scope.length > 0 || io.out.length > 0) && (
+          <div className="fp-io" data-alcance>
+            {io.scope.length > 0 && (
+              <section className="fp-card" data-entra={io.scope.length}>
+                <h4 className="fi-mono fp-cap">{t.scopeIn}</h4>
+                <ul className="fp-io-l">
+                  {io.scope.map((x) => (
+                    <li key={x} className="fp-io-i">
+                      <Enlazado text={x} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
-            {lay.hint && <span className="fp-frame fp-frame-hint">{t.tapHint}</span>}
+            {io.out.length > 0 && (
+              <section className="fp-card" data-no-entra={io.out.length}>
+                <h4 className="fi-mono fp-cap">{t.scopeOut}</h4>
+                <ul className="fp-io-l out">
+                  {io.out.map((x) => (
+                    <li key={x} className="fp-io-i">
+                      <Enlazado text={x} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
+        )}
+        {n > 0 ? (
+          <>
+            <div className="fp-frames" data-marcos={n}>
+              {d.frames.slice(0, lay.shown).map((f, i) => (
+                <button key={f.id} type="button" className="fp-frame" onClick={() => setOpen(i)} aria-label={t.frameNamed(f.frame, f.name)} data-control="ficha-marco" data-frame={f.frame}>
+                  <span className="fp-frame-img">
+                    <img className="fp-frame-pic" src={f.url} alt="" loading="lazy" draggable={false} onError={hideBroken} />
+                  </span>
+                  <span className="fp-frame-name">{f.name}</span>
+                </button>
+              ))}
+              {lay.more > 0 && (
+                <button type="button" className="fp-frame fp-frame-more" onClick={() => setOpen(lay.shown)} data-control="ficha-marcos-mas">
+                  {t.more(lay.more)}
+                </button>
+              )}
+            </div>
+            {/* PLA-I106-3: the hint is a line under the frames, not a tile that looks like one more frame. */}
+            {lay.hint && <p className="fp-hint">{t.tapHint}</p>}
+          </>
         ) : (
           <Empty>{t.noFrames}</Empty>
         )}
@@ -395,7 +404,9 @@ export const DisenoPage = (props: FichaPageProps) => {
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="fp-changed-ic">
               <path d="M2 4h8l-2-2M12 10H4l2 2" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
-            <Clamp lines={2} text={`${t.changed} ${changedLine(changed)}`} />
+            <span>
+              {t.changed} {changedLine(changed)}
+            </span>
           </p>
         )}
       </div>
@@ -407,13 +418,12 @@ export const DisenoPage = (props: FichaPageProps) => {
 // ---- Plan
 
 export const PlanPage = (props: FichaPageProps) => {
-  const { d, compact } = props;
+  const { d, go } = props;
   const t = say();
-  const v = planView(d, compact);
+  const v = planView(d);
   const none = notDelivered(props, "plan", v.title);
   if (none) return none;
   const version = stopOf(d, "plan")?.doc?.version ?? null;
-  const L = v.layout;
   return (
     <>
       {stopHead(props, "plan", v.title, version && version > 1 ? t.version(version) : null)}
@@ -422,21 +432,35 @@ export const PlanPage = (props: FichaPageProps) => {
           <Empty>{t.noPlan}</Empty>
         ) : (
           <div className="fp-plan">
-            <ol className={`fp-steps c${L.cols}${L.clamp ? "" : " tight"}`} style={{ gridTemplateColumns: `repeat(${L.cols}, minmax(0, 1fr))` }} data-pasos={v.steps.length}>
+            <ol className="fp-steps" data-pasos={v.steps.length}>
               {v.steps.map((s) => (
-                <li key={s.n} className="fp-card fp-step" title={s.done ? `${s.title}\n${t.doneWhen} ${s.done}` : s.title}>
+                <li key={s.n} className="fp-card fp-step" data-plan-paso={s.n}>
                   <b className="fp-num fi-num" aria-hidden>
                     {s.n}
                   </b>
-                  <span className="fp-step-t">
-                    <span className="fp-step-title">{s.title}</span>
-                    {L.clamp > 0 && s.done && (
-                      <span className={`fp-clamp fp-l${L.clamp} fp-step-done`}>
-                        <span className="fp-muted">{t.doneWhen}</span> {s.done}
-                      </span>
+                  <div className="fp-step-t">
+                    <div className="fp-step-h">
+                      <h4 className="fp-step-title">{s.title}</h4>
+                      {s.chip && <span className={`fi-chip ${s.chip.tone}`}>{s.chip.text}</span>}
+                    </div>
+                    {s.done && (
+                      <div className="fp-step-done">
+                        <span className="fi-mono fp-cap">{t.doneWhen}</span>
+                        <p className="fp-txt"><Enlazado text={s.done} /></p>
+                      </div>
                     )}
-                  </span>
-                  {s.chip && L.cols < 3 && <span className={`fi-chip ${s.chip.tone}`}>{s.chip.text}</span>}
+                    {s.try && (
+                      <div className="fp-step-try">
+                        <span className="fi-mono fp-cap">{t.tryIt}</span>
+                        <p className="fp-txt"><Enlazado text={s.try} /></p>
+                      </div>
+                    )}
+                    {s.key && (
+                      <button type="button" className="fp-go" onClick={() => go(`paso:${s.key}`)} data-control="ficha-plan-paso" data-step={s.key}>
+                        {t.seeStep(s.n)} ›
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ol>
@@ -446,21 +470,20 @@ export const PlanPage = (props: FichaPageProps) => {
                 <ul className="fp-dots red">
                   {v.risks.map((x) => (
                     <li key={x} className="fp-dot">
-                      <Clamp lines={2} text={x} />
+                      <Enlazado text={x} />
                     </li>
                   ))}
                 </ul>
               ) : (
                 <span className="fp-muted">{t.noRisks}</span>
               )}
-              {v.risksMore > 0 && <span className="fp-more">{t.moreInDoc(v.risksMore)}</span>}
               <i className="fp-rule" aria-hidden />
               <div className="fp-kv">
-                <span>{t.size}</span>
+                <span className="fp-kv-k">{t.size}</span>
                 <b className="fp-kv-v">{v.size}</b>
               </div>
               <div className="fp-kv" data-migra={v.migrates || undefined}>
-                <span>{t.migration}</span>
+                <span className="fp-kv-k">{t.migration}</span>
                 <b className="fp-kv-v">{v.migration}</b>
               </div>
             </section>
@@ -489,17 +512,39 @@ export const ListaPage = (props: FichaPageProps) => {
           </svg>
           <div className="fp-yes-t">
             <div className="fp-yes-title">{v.yes}</div>
-            {v.line && <div className="fp-txt">{v.line}</div>}
+            {(v.line || v.took) && <p className="fp-txt"><Enlazado text={[v.line, v.took].filter(Boolean).join(" ")} /></p>}
           </div>
         </section>
-        {v.stats.length > 0 && (
-          <div className="fp-stats" style={{ gridTemplateColumns: `repeat(${v.stats.length}, minmax(0, 1fr))` }}>
-            {v.stats.map((s) => (
-              <section key={s.label} className="fp-card fp-stat">
-                <h4 className="fi-mono fp-cap">{s.label}</h4>
-                <div className="fp-stat-v fi-num">{s.value}</div>
+        {/* PLA-I106-3: what he said yes to, by name: the steps and his decisions with their answers. */}
+        {(v.steps.rows.length > 0 || v.decisions.rows.length > 0) && (
+          <div className="fp-stats">
+            {v.steps.rows.length > 0 && (
+              <section className="fp-card fp-stat" data-lista="pasos">
+                <h4 className="fi-mono fp-cap">{v.steps.cap}</h4>
+                <ol className="fp-list num">
+                  {v.steps.rows.map((x, i) => (
+                    <li key={i} className="fp-list-i">
+                      <span><Enlazado text={x} /></span>
+                    </li>
+                  ))}
+                </ol>
               </section>
-            ))}
+            )}
+            {v.decisions.rows.length > 0 && (
+              <section className="fp-card fp-stat" data-lista="decisiones">
+                <h4 className="fi-mono fp-cap">{v.decisions.cap}</h4>
+                <ul className="fp-list">
+                  {v.decisions.rows.map((x) => (
+                    <li key={x.question} className="fp-list-i">
+                      <span>
+                        <span className="fp-list-q"><Enlazado text={x.question} /></span>
+                        <Enlazado text={x.answer} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
         )}
       </div>

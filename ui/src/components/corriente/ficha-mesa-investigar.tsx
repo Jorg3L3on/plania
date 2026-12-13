@@ -1,6 +1,6 @@
 // PLA-I102-4 (PLA-IDEA46): the «Investigar» tab, on the idea's desk (ficha-mesa.tsx). He writes a question (or taps one
 // of Research's unknowns) and Research answers it in a short read-only run; the idea's stage does not move. The history
-// shows each question with its state, the answer (clamped, whole on expand) and its sources. Data: lib/ficha-investigar.ts.
+// shows each question with its state, the whole answer (PLA-I106-4: it used to be clamped behind «ver todo») and its sources. Data: lib/ficha-investigar.ts.
 import { useState } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_INVESTIGAR_WORDS } from "@/lib/ficha-investigar-words";
@@ -12,9 +12,7 @@ const say = () => words(FICHA_INVESTIGAR_WORDS);
 
 const Row = ({ c, props, busy }: { c: IdeaConsulta; props: FichaPageProps; busy: boolean }) => {
   const t = say();
-  const [open, setOpen] = useState(false);
   const { acts, p, d, fmt } = props;
-  const long = (c.answer?.length ?? 0) > 180;
   return (
     <li className={`fq-row ${c.state}`} data-consulta={c.id}>
       <div className="fq-q">
@@ -35,14 +33,7 @@ const Row = ({ c, props, busy }: { c: IdeaConsulta; props: FichaPageProps; busy:
       )}
       {c.state === "answered" && c.answer && (
         <>
-          <p className={`fq-a${open ? " open" : ""}`} title={open ? undefined : c.answer}>
-            {c.answer}
-          </p>
-          {long && (
-            <button type="button" className="fq-more" aria-expanded={open} onClick={() => setOpen(!open)} data-control="investigar-ver-todo">
-              {open ? t.less : t.more}
-            </button>
-          )}
+          <p className="fq-a">{c.answer}</p>
           {c.sources.length > 0 && (
             <ul className="fq-src" aria-label={t.sources}>
               {c.sources.map((s, i) => {
@@ -51,7 +42,7 @@ const Row = ({ c, props, busy }: { c: IdeaConsulta; props: FichaPageProps; busy:
                   <li key={i}>
                     <span className="fi-mono fq-src-n">{i + 1}</span>
                     {url ? (
-                      <a href={url} target="_blank" rel="noreferrer noopener" title={url}>
+                      <a href={url} target="_blank" rel="noreferrer noopener">
                         {s.line}
                       </a>
                     ) : (

@@ -78,7 +78,8 @@ test("PLA-112 F-5: the PO's ficha comes from its Idea doc only; Research's recom
   assert.equal(fichaOf(docs.filter((d) => d.title.toLowerCase() === "idea")).solucion, null);
   const api = await readFile(new URL("../src/api/company-idea.ts", import.meta.url), "utf8");
   assert.match(api, /ficha_po: fichaOf\(list\.filter\(\(x\) => x\.title\.toLowerCase\(\) === "idea"\)\)/);
-  const ui = await readFile(new URL("../ui/src/components/corriente/ficha.tsx", import.meta.url), "utf8");
+  // PLA-I106-4: the idea's Entendido reads it in ui/src/lib/ficha-idea.ts (test/i106-4-idea.test.ts runs it).
+  const ui = await readFile(new URL("../ui/src/lib/ficha-idea.ts", import.meta.url), "utf8");
   assert.match(ui, /const po = d\.ficha_po \?\? d\.ficha;/);
 });
 

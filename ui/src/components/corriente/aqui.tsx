@@ -28,7 +28,8 @@ export const answerHref = (slug: string, d: Decision, tab?: Tab): string => {
   return hrefOf({ slug, ...(tab ? { tab } : {}), ver: at.ver, extra: at.extra });
 };
 
-export const Aqui = ({ p, k, decisions, acts, skip = [], asksOnly = false }: { p: OrgProject; k: string; decisions: Decision[]; acts?: CorrienteActs; skip?: string[]; asksOnly?: boolean }) => {
+// frame (PLA-I106-2): the card sits inside the ficha's frame, where a question reads whole with its links named.
+export const Aqui = ({ p, k, decisions, acts, skip = [], asksOnly = false, frame = false }: { p: OrgProject; k: string; decisions: Decision[]; acts?: CorrienteActs; skip?: string[]; asksOnly?: boolean; frame?: boolean }) => {
   const w = words(AQUI_WORDS);
   const list = waitingOn(k, decisions).filter((d) => !skip.includes(d.id) && !(asksOnly && isDelivery(d)));
   const focus = new URLSearchParams(useLocation().search).get("decision");
@@ -47,51 +48,46 @@ export const Aqui = ({ p, k, decisions, acts, skip = [], asksOnly = false }: { p
       {list.length > 1 && <Label tone="amber">{w.waitsHere(list.length)}</Label>}
       {list.map((d) => (
         <div key={d.id} data-aqui={d.id} data-focus={d.id === focus || undefined}>
-          <Pendiente d={d} p={p} acts={acts} links={hereLinks(p.slug)} big here />
+          <Pendiente d={d} p={p} acts={acts} links={hereLinks(p.slug)} big here frame={frame} />
         </div>
       ))}
     </section>
   );
 };
 
-/** The initiative ficha's frame has fixed rows, so a question on the initiative itself is one line above its pages;
- *  «Responder» opens the full card over the page (nothing below moves). decision=<id> opens it at once. */
+/** A question on the initiative itself, on any of its pages. PLA-I106-2: its card is part of the page (the first
+ *  thing under the page's head), open from the start: the whole question and its whole options, nothing floating over
+ *  the page and nothing scrolling inside. «Ocultar» folds it to one line that still says what waits; «Responder»
+ *  opens it again. decision=<id> opens it too. */
 export const AquiTira = ({ p, k, decisions, acts, skip = [] }: { p: OrgProject; k: string; decisions: Decision[]; acts: CorrienteActs; skip?: string[] }) => {
   const w = words(AQUI_WORDS);
   // PLA-I102-1: an idea's own PO question is asked in its bar, so it is not shown twice.
   const list = waitingOn(k, decisions).filter((d) => !isDelivery(d) && !skip.includes(d.id));
   const focus = new URLSearchParams(useLocation().search).get("decision");
-  const [open, setOpen] = useState(() => list.some((d) => d.id === focus));
-  // Esc closes this card, never the whole ficha (useEscCloses skips a handled key), wherever the focus is.
+  const [open, setOpen] = useState(true);
+  const asked = list.some((d) => d.id === focus);
   useEffect(() => {
-    if (!open) return;
-    const on = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      setOpen(false);
-    };
-    window.addEventListener("keydown", on, true);
-    return () => window.removeEventListener("keydown", on, true);
-  }, [open]);
+    if (asked) setOpen(true);
+  }, [asked]);
   if (list.length === 0) return null;
   return (
-    <div className="fi-aqui" data-aqui-tira={k}>
-      <p className="fi-aqui-line" title={list[0]!.title}>
-        <Label tone="amber">{w.waitsHere(list.length)}</Label> {waitLine(list[0]!)}
-        {list.length > 1 && <span className="fi-aqui-more"> {w.more(list.length - 1)}</span>}
-      </p>
-      <button type="button" className={`fi-aqui-btn${open ? "" : " amber"}`} aria-expanded={open} onClick={() => setOpen((x) => !x)} data-control="ficha-aqui-responder">
-        {open ? w.hide : w.answer}
-      </button>
-      {open && (
-        <div
-          className="fi-aqui-pop"
-          role="dialog"
-          aria-label={w.waitsHere(list.length)}
-        >
-          <Aqui p={p} k={k} decisions={decisions} acts={acts} asksOnly />
-        </div>
-      )}
+    <div className={`fi-aqui${open ? " open" : ""}`} data-aqui-tira={k}>
+      <div className="fi-aqui-bar">
+        <p className="fi-aqui-line">
+          <Label tone="amber">{w.waitsHere(list.length)}</Label>
+          {!open && (
+            <>
+              {" "}
+              {waitLine(list[0]!)}
+              {list.length > 1 && <span className="fi-aqui-more"> {w.more(list.length - 1)}</span>}
+            </>
+          )}
+        </p>
+        <button type="button" className={`fi-aqui-btn${open ? "" : " amber"}`} aria-expanded={open} onClick={() => setOpen((x) => !x)} data-control="ficha-aqui-responder">
+          {open ? w.hide : w.answer}
+        </button>
+      </div>
+      {open && <Aqui p={p} k={k} decisions={decisions} acts={acts} skip={skip} asksOnly frame />}
     </div>
   );
 };

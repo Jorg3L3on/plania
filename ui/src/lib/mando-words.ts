@@ -84,6 +84,9 @@ export const MANDO_WORDS = defineWords({
     send: "Enviar",
     reading: "Leyendo…",
     readFailed: "No se pudo leer. Cierra y vuelve a abrir.",
+    // PLA-I106-6: the menu's own read, with «Reintentar» beside it.
+    readFailedHere: "No se pudo leer.",
+    retry: "Reintentar",
     // Toasts.
     discarded: (key: string, steps: number) => (steps ? `${key} descartada, con ${steps} ${steps === 1 ? "paso" : "pasos"}.` : `${key} descartada.`),
     reopened: (key: string) => `${key} reabierta.`,
@@ -238,6 +241,8 @@ export const MANDO_WORDS = defineWords({
     send: "Send",
     reading: "Reading…",
     readFailed: "Could not read it. Close and open again.",
+    readFailedHere: "Could not read it.",
+    retry: "Retry",
     discarded: (key: string, steps: number) => (steps ? `${key} discarded, with ${steps} ${steps === 1 ? "step" : "steps"}.` : `${key} discarded.`),
     reopened: (key: string) => `${key} reopened.`,
     moved: (key: string, to: string) => `${key} → ${to}`,

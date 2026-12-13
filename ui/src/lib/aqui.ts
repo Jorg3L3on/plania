@@ -111,9 +111,10 @@ const clip = (s: string, n = 90) => {
 };
 
 /** The one sentence a bar says about what waits: the same for the initiative's bar and the step's. */
-export function waitLine(d: Pick<Decision, "kind" | "title" | "asker">, language: Language = getLanguage()): string {
+export function waitLine(d: Pick<Decision, "kind" | "title" | "asker">, language: Language = getLanguage(), whole = false): string {
   const w = words(AQUI_WORDS, language);
-  const t = clip(d.title);
+  // PLA-I106-3: whole, the title is not shortened (Resumen's «Te toca» reads the question in full).
+  const t = whole ? clip(d.title, Infinity) : clip(d.title);
   if (d.kind === "question") return w.asks(whoOf(d, language), t);
   if (d.kind === "proposal") return w.proposes(whoOf(d, language), t);
   if (d.kind === "plan") return w.plan(t);

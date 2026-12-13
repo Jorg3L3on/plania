@@ -88,8 +88,10 @@ export function tocaOf(
   const pub = bare(o.publishedAt ?? "");
   if (b.deploy?.state === "error") return { kind: "failed", step: null, eye: t.eyeFailed, title: t.failedTitle, body: t.failedBody, waits: true };
   // PLA-296: the step waits on a question, not a delivery: the card names the question; it is answered on this page.
+  // PLA-I106-3: the question is written whole (no «…» after 90 characters): its full text is the call's body, its
+  // title a shortened copy (pendiente.tsx reads it the same way).
   if (you && !o.dl && o.asked)
-    return { kind: "you", step: you, eye: o.since ? `${t.eyeYou} · ${t.since(bare(o.since))}` : t.eyeYou, title: stepWaitLine(you.n, you.full, o.asked, false), body: waitLine(o.asked), waits: true };
+    return { kind: "you", step: you, eye: o.since ? `${t.eyeYou} · ${t.since(bare(o.since))}` : t.eyeYou, title: stepWaitLine(you.n, you.full, o.asked, false), body: waitLine(o.asked.kind === "question" && o.asked.body?.trim() ? { ...o.asked, title: o.asked.body.trim() } : o.asked, undefined, true), waits: true };
   if (you)
     return {
       kind: "you",

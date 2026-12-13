@@ -28,8 +28,11 @@ export type SheetPart = {
   wait: string | null;
   lead?: string | null;
   chips?: OptionChip[];
-  inout?: { goes: string[]; out: string | null };
+  /** PLA-I106-4: more says how many of the plan's steps the sheet leaves for the Plan page (it lists the first four). */
+  inout?: { goes: string[]; more: number; out: string | null };
   frames?: IdeaFrame[];
+  /** PLA-I106-4: the frames the sheet leaves for the Diseño page (it shows the first three). */
+  framesMore?: number;
 };
 /** The tools, in the canvas's order; each later ticket's own (PLA-I102-2..4). */
 export type ToolId = "supuestos" | "investigar" | "opciones" | "nocuadra";
@@ -109,12 +112,12 @@ export function mesaOf(d: IdeaDetail): Mesa {
   const out = str(d.ficha?.fuera);
   const planned = !!stopOf(d, "plan")?.delivered;
   const hasInout = goes.length > 0 || !!out;
-  sheet.push({ key: "inout", stop: "plan", label: t.parts.inout, text: null, inout: hasInout ? { goes: goes.slice(0, 4), out } : undefined, wait: hasInout && (planned || out) ? null : waitLine(d, "plan") });
+  sheet.push({ key: "inout", stop: "plan", label: t.parts.inout, text: null, inout: hasInout ? { goes: goes.slice(0, 4), more: Math.max(0, goes.length - 4), out } : undefined, wait: hasInout && (planned || out) ? null : waitLine(d, "plan") });
 
   // Cómo se verá: Diseño's approach and Artist's frames.
   const look = stopOf(d, "diseno")?.delivered ? approachOf(d) : null;
   const frames = d.frames ?? [];
-  sheet.push({ key: "look", stop: "diseno", label: t.parts.look, text: look, frames: frames.slice(0, 3), wait: look || frames.length ? null : waitLine(d, "diseno") });
+  sheet.push({ key: "look", stop: "diseno", label: t.parts.look, text: look, frames: frames.slice(0, 3), framesMore: Math.max(0, frames.length - 3), wait: look || frames.length ? null : waitLine(d, "diseno") });
 
   return {
     quote: { text: (d.text || d.title).trim(), owner, from: owner ? t.asked : t.proposed(seatName(d.who)), pictures, images: pictures.length || d.images || 0 },

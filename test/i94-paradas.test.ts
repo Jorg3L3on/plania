@@ -135,13 +135,13 @@ test("I94-4: Entendido shows Problema, Para quién, Por qué ahora from the idea
 });
 
 test("I94-4: Investigación shows what it learned, what is unknown and the options; the title names the recommendation", () => {
-  const v = L.researchView(detail(), false);
+  const v = L.researchView(detail());
   assert.equal(v.title, "4 opciones; recomendó opción de prueba 2");
   assert.deepEqual(v.learned, ["Nominaciones oficiales", "28 categorías"]);
   assert.deepEqual(v.unknown, ["Si la hora de cierre está fijada"]);
-  // More than fits goes to the doc: five lessons at 1440, four at 1280; three unknowns.
+  // PLA-I106-3: every lesson and every unknown is on the page, however many.
   const many = { ...detail(), research: { ...detail().research, learned: ["a", "b", "c", "d", "e", "f", "g"], unknown: ["1", "2", "3", "4"] } };
-  assert.deepEqual([L.researchView(many, false).learnedMore, L.researchView(many, true).learnedMore, L.researchView(many, true).unknownMore], [2, 3, 1]);
+  assert.deepEqual([L.researchView(many).learned.length, L.researchView(many).unknown.length], [7, 4]);
   const html = render(detail(), "investigacion");
   assert.match(html, /Lo que aprendió[\s\S]*Lo que todavía no se sabe[\s\S]*data-option="1"/);
   // Nothing at all: one line, no empty boxes.
@@ -157,10 +157,12 @@ test("I94-4: Diseño shows the chosen approach and the frames, which open large"
   // A design written by hand: its first paragraph that is not a heading.
   assert.equal(L.approachOf(withStop(detail(), "diseno", { doc: { id: "x", title: "Design", version: 1, markdown: "## Enfoque\n\nElegida **A**: una sola boleta.\n\n- uno" } })), "Elegida A: una sola boleta.");
   const html = render(d, "diseno");
-  assert.match(html, /Elegida: Una sola quiniela con selector/);
+  // PLA-I106-3: the caption says it once («El diseño elegido»); the text carries no «Elegida:» in front.
+  assert.match(html, /El diseño elegido<\/h4><p class="fp-txt">Una sola quiniela con selector</);
+  assert.ok(!/Elegida:/.test(html));
   assert.equal((html.match(/data-control="ficha-marco"/g) ?? []).length, 3);
   assert.match(html, /src="\/f\/0"/);
-  assert.match(html, /Toca un marco para verlo grande/);
+  assert.match(html, /<p class="fp-hint">Toca un marco para verlo grande/);
   assert.match(html, /3 marcos de Artist/);
 });
 
@@ -175,18 +177,18 @@ test("I94-4: the frames take two rows at most; more end in a «+N más» tile", 
 
 test("I94-4: Plan shows the steps with «Listo cuando», their state, the risks, the size and whether it migrates", () => {
   const d = detail();
-  const v = L.planView(d, false);
-  assert.equal(v.title, "4 pasos, tamaño M");
+  const v = L.planView(d);
+  assert.equal(v.title, "4 pasos en orden, uno tras otro");
   assert.deepEqual(v.steps.map((s: Json) => [s.n, s.done, s.chip?.text]), [[1, "Listo 1", "Aceptado"], [2, "Listo 2", "Te espera"], [3, "Listo 3", "Por hacer"], [4, "Listo 4", "Por hacer"]]);
   assert.deepEqual(v.risks, ["Que un nominado esté mal escrito"]);
   assert.equal(v.size, "M · 4 pasos");
   assert.equal(v.migration, "No prevista");
   const html = render(d, "plan");
   assert.match(html, /data-eye="Plan · el PO entregó · 08:36 · 4 min · versión 4"/);
-  assert.match(html, /Listo cuando:<\/span> Listo 2/);
+  assert.match(html, /data-plan-paso="2"[\s\S]*?Listo cuando<\/span><p class="fp-txt">Listo 2<\/p>/);
   assert.match(html, /Riesgos[\s\S]*Tamaño[\s\S]*M · 4 pasos[\s\S]*Migración[\s\S]*No prevista/);
   // A plan written by hand: the titles only, the ficha's risks and size.
-  const hand = L.planView({ ...d, plan: null }, false);
+  const hand = L.planView({ ...d, plan: null });
   assert.deepEqual([hand.steps[0].done, hand.risks, hand.size, hand.migration], [null, ["Que un nominado esté mal escrito."], "M · 4 pasos", "No se sabe"]);
 });
 
@@ -199,70 +201,81 @@ test("I94-4: a plan migrates when a step's files are under a migrations folder, 
   assert.deepEqual(L.migrationOf({ plan: null }), { kind: "unknown" });
 });
 
-test("I94-4: Lista shows his yes with its time and three numbers", () => {
-  const d = { ...detail(), decisions: [{ n: 1 }, { n: 2 }] };
+test("I94-4: Lista shows his yes with its time, the steps and his decisions", () => {
+  const dec = (n: number, chosen: number) => ({ n, question: `¿Pregunta ${n}?`, options: ["Una", "Otra"], recommended: 1, why: "", state: "assumed", chosen, at: null });
+  const d = { ...detail(), decisions: [dec(1, 1), dec(2, 2)] };
   const r = riel.rielOf(d, fmt);
   const v = L.listaView(d, r);
   assert.equal(v.yes, "Dijiste «Constrúyelo» 08:47");
   assert.equal(v.line, "Subió al tablero como APP-I9 con 4 pasos.");
-  assert.deepEqual(v.stats.map((s: Json) => [s.label, s.value]), [["Pasos", "4"], ["De la idea a tu sí", "23 min"], ["Tus decisiones", "2"]]);
-  // No «Constrúyelo» on record and no decisions: his yes without a time and only the numbers it has.
+  // PLA-I106-3: lists, not three numbers: the steps by name and each decision with its answer.
+  assert.equal(v.took, "De la idea a tu sí pasaron 23 min.");
+  assert.deepEqual([v.steps.cap, v.steps.rows.length], ["Los 4 pasos", 4]);
+  assert.deepEqual([v.decisions.cap, v.decisions.rows], ["Tus 2 decisiones", [{ question: "¿Pregunta 1?", answer: "Una" }, { question: "¿Pregunta 2?", answer: "Otra" }]]);
+  // No «Constrúyelo» on record and no decisions: his yes without a time, and no decisions card.
   const bare = L.listaView({ ...d, decisions: [] }, { construyelo: null, caminoTime: null });
-  assert.deepEqual([v.title, bare.title, bare.yes], ["Lista para construir", "Lista para construir", "Le diste el sí para construirla"]);
-  assert.deepEqual(bare.stats.map((s: Json) => s.label), ["Pasos"]);
-  assert.match(render(d, "lista"), /Dijiste «Constrúyelo» 08:47[\s\S]*De la idea a tu sí/);
+  assert.deepEqual([v.title, bare.title, bare.yes, bare.took, bare.decisions.rows.length], ["Lista para construir", "Lista para construir", "Le diste el sí para construirla", null, 0]);
+  const html = render(d, "lista");
+  assert.match(html, /Dijiste «Constrúyelo» 08:47[\s\S]*De la idea a tu sí pasaron 23 min\./);
+  assert.match(html, /data-lista="pasos"[\s\S]*data-lista="decisiones"[\s\S]*¿Pregunta 2\?[\s\S]*Otra/);
+  assert.ok(!/data-lista="decisiones"/.test(render({ ...d, decisions: [] }, "lista")));
 });
 
 test("I94-4: Construcción: a card per step with its icon, «Listo cuando», where its time went and its PR", () => {
   const d = detail();
-  const v = L.obraView(d, false);
+  const v = L.obraView(d);
   assert.equal(v.title, "El paso 2 te espera");
   assert.equal(v.chip.text, "Te espera");
   assert.equal(v.eye, "Construcción · 1 de 4 · 1 h 48 hasta ahora");
   assert.deepEqual(v.cards.map((c: Json) => [c.icon, c.chip.text, c.done, c.time, c.pr]), [
     ["ok", "Aceptado", "Listo 1", "50 min", "PR #301 · fusionado"],
     ["you", "Te espera", "Listo 2", "50 min", "PR #306 · abierto"],
-    ["todo", "Por hacer", "Listo 3", "aún no empieza", "Sin PR todavía"],
-    ["todo", "Por hacer", "Listo 4", "aún no empieza", "Sin PR todavía"],
+    ["todo", "Por hacer", "Listo 3", "Sin empezar", "Sin PR todavía"],
+    ["todo", "Por hacer", "Listo 4", "Sin empezar", "Sin PR todavía"],
   ]);
+  // PLA-I106-3: a step not started draws no time bar.
+  assert.deepEqual(v.cards.map((c: Json) => c.started), [true, true, false, false]);
   assert.deepEqual(v.cards[0].bars.map((b: Json) => b.tramo), ["construye", "verifica", "dueno"]);
   assert.equal(v.legend, "Taller 1 h 04 · rehecho 8 min · Plania 22 min · tú 10 min · nadie 4 min");
   const html = render(d, "construccion");
   assert.match(html, /data-step="APP-I9-2" data-icon="you"[\s\S]*?<i class="fi-core">/);
   assert.match(html, /Dónde se fue el tiempo/);
   // Building: Taller's step leads; nothing started: «Aún no empieza».
-  assert.equal(L.obraView(detail([st(1, "hecho", "Done"), st(2, "construyendo")]), false).title, "Taller construye el paso 2");
-  assert.equal(L.obraView(detail([st(1, "despues", "Backlog")], { built: { ...detail().built, steps: [st(1, "despues", "Backlog")], tiempo: undefined } }), false).title, "Aún no empieza");
+  assert.equal(L.obraView(detail([st(1, "hecho", "Done"), st(2, "construyendo")])).title, "Taller construye el paso 2");
+  assert.equal(L.obraView(detail([st(1, "despues", "Backlog")], { built: { ...detail().built, steps: [st(1, "despues", "Backlog")], tiempo: undefined } })).title, "Aún no empieza");
 });
 
-test("I94-4: Construcción gets denser with more steps so the page never scrolls", () => {
-  assert.deepEqual(L.obraLayout(4, false), { cols: 4, density: "full" });
-  assert.deepEqual(L.obraLayout(8, true), { cols: 4, density: "full" });
-  assert.deepEqual(L.obraLayout(9, false), { cols: 4, density: "mid" });
-  assert.deepEqual(L.obraLayout(20, false), { cols: 5, density: "dense" });
-  assert.deepEqual(L.obraLayout(20, true), { cols: 4, density: "dense" });
-  assert.deepEqual([L.planLayout(4), L.planLayout(6), L.planLayout(9), L.planLayout(20), L.planLayout(30)], [{ cols: 1, clamp: 2 }, { cols: 1, clamp: 1 }, { cols: 2, clamp: 1 }, { cols: 3, clamp: 0 }, { cols: 4, clamp: 0 }]);
+test("I94-4: Construcción lists every step whole, however many: one kind of card and no time bar before a step starts", () => {
+  // PLA-I106-3: no density by count (the page scrolls): twenty steps render twenty cards of the same kind.
+  const steps = Array.from({ length: 20 }, (_, i) => st(i + 1, i === 0 ? "hecho" : "despues", i === 0 ? "Done" : "Backlog"));
+  const d = detail(steps, { built: { ...detail().built, steps, tiempo: undefined } });
+  const html = render(d, "construccion");
+  assert.equal((html.match(/data-control="ficha-paso-tarjeta"/g) ?? []).length, 20);
+  assert.equal((html.match(/class="fp-card fp-sc (ok|todo)"/g) ?? []).length, 20);
+  assert.equal((html.match(/Sin empezar/g) ?? []).length, L.obraView(d).cards.filter((c: Json) => !c.started).length);
+  assert.equal((html.match(/class="fp-bar/g) ?? []).length, L.obraView(d).cards.filter((c: Json) => c.started).length);
+  assert.ok(!/data-density|data-cols/.test(html));
 });
 
 test("I94-4: Publicado shows what is left to publish, the deploy, when it went out and the due date", () => {
   const fmtDay = (ymd: string) => ymd.slice(5);
   const steps = [st(1, "publicado", "Released", 30), st(2, "integrado", "Merged", 31), st(3, "te_toca", "In review", 32), st(4, "despues", "Backlog")];
   const d = detail(steps, { built: { ...detail().built, steps, due_on: "2026-12-05" } });
-  const v = L.pubView(d, fmt, fmtDay, "2026-12-07", false);
+  const v = L.pubView(d, fmt, fmtDay, "2026-12-07");
   assert.equal(v.title, "Falta publicar 3 pasos");
   assert.deepEqual(v.rows.map((r: Json) => [r.icon, r.text]), [["ok", "Publicado"], ["todo", "Aceptado; sale en la próxima publicación"], ["you", "Te espera"], ["todo", "Por hacer"]]);
   assert.deepEqual(v.due, { text: "Venció el 12-05", late: true });
   assert.equal(v.count, "1 de 4 publicados");
   // The deploy failed: accepted steps wait on it, amber.
-  const failed = L.pubView({ built: { ...d.built, deploy: { state: "error" } } }, fmt, fmtDay, "2026-12-01", false);
+  const failed = L.pubView({ built: { ...d.built, deploy: { state: "error" } } }, fmt, fmtDay, "2026-12-01");
   assert.deepEqual([failed.state, failed.title, failed.rows[1].icon, failed.rows[1].text, failed.due.late], ["failed", "La publicación falló", "you", "Aceptado; la publicación falló", false]);
   // Published: every row is, and a due date already past does not read late.
-  const pub = L.pubView({ built: { ...d.built, published_at: at(300) } }, fmt, fmtDay, "2026-12-07", false);
+  const pub = L.pubView({ built: { ...d.built, published_at: at(300) } }, fmt, fmtDay, "2026-12-07");
   assert.deepEqual([pub.state, pub.title, pub.rows.every((r: Json) => r.icon === "ok"), pub.due.late], ["done", "Publicada", true, false]);
   assert.match(pub.line, /^Publicada 13:24\. Sus 4 pasos están en producción\.$/);
-  // No due date: none shown; twenty steps: two columns at 1440, three at 1280.
-  assert.equal(L.pubView(detail(), fmt, fmtDay, "2026-12-07", false).due, null);
-  assert.deepEqual([L.listCols(20, 10), L.listCols(20, 8), L.listCols(9, 10)], [2, 3, 1]);
+  // No due date: none shown. PLA-I106-3: every step is a row of the one card, none behind a «+N más».
+  assert.equal(L.pubView(detail(), fmt, fmtDay, "2026-12-07").due, null);
+  assert.equal(v.rows.length, 4);
   const html = render(d, "publicado");
   assert.match(html, /data-publicado="waiting"/);
   assert.match(html, /data-control="ficha-publicado-paso" data-icon="ok"/);
@@ -279,7 +292,7 @@ test("I94-4: an initiative that never was an idea has Construcción and Publicad
 // ---- (2) option tags, «Cambió en el camino» and the decision controls only when they apply
 
 test("I94-4: «Recomendó» only on a named recommendation, «Se hizo» only on the option the work is known to follow", () => {
-  const tags = (d: Json) => L.researchView(d, false).options.map((o: Json) => o.tags.map((t: Json) => t.label).join("+"));
+  const tags = (d: Json) => L.researchView(d).options.map((o: Json) => o.tags.map((t: Json) => t.label).join("+"));
   // Recommended by data; nothing says what was followed.
   assert.deepEqual(tags(detail()), ["", "Recomendó", "", ""]);
   // A recommendation in words only, and one that names no option.
@@ -320,40 +333,22 @@ test("I94-4: «Cambió en el camino» only when the plan was written after a cha
   assert.ok(!/data-cambio/.test(render(d, "diseno")));
 });
 
-test("I94-4: the decisions show only when there are some, read only once it is built, changeable on an open idea", () => {
+test("I94-4: the decisions show only when there are some, and read whole: the answer, who chose it and the rest behind a disclosure", () => {
   const dec = [
     { n: 1, question: "¿Una o dos quinielas?", options: ["Una sola", "Dos"], recommended: 1, why: "Más simple", state: "assumed", chosen: 1, at: null },
     { n: 2, question: "¿Cuándo se publica?", options: ["Al revisarla", "En una fecha fija"], recommended: 1, why: "", state: "decided", chosen: 2, at: at(4) },
   ];
-  assert.equal(L.decisionsMode(detail()), "none");
-  assert.equal(L.decisionsMode({ ...detail(), decisions: dec }), "read");
-  assert.equal(L.decisionsMode({ ...detail(), decisions: dec, promoted_to: null, kind: "idea", built: null }), "edit");
-  assert.equal(L.decisionsMode({ ...detail(), decisions: dec, promoted_to: null, kind: "idea", built: null, status: "Done" }), "read");
-  assert.deepEqual([L.decisionsLayout(3), L.decisionsLayout(4)], ["rows", "grid"]);
-  // Built: the chosen option is marked, every control disabled, no send form.
+  // PLA-I106-3: no disabled switch: the chosen answer in full, a tag for who chose it, the why and the other options
+  // in a details. (A stop page only renders for a built initiative; an open idea's decisions are on its desk.)
   const read = render({ ...detail(), decisions: dec }, "entendido");
   assert.match(read, /Tus 2 decisiones[\s\S]*aquí solo se leen/);
-  assert.match(read, /role="radio" aria-checked="true" class="fp-seg-b on" disabled=""[^>]*data-option="1">Una sola/);
-  assert.match(read, /aria-checked="true" class="fp-seg-b on" disabled=""[^>]*data-option="2">En una fecha fija/);
-  assert.ok(!/idea-decision-cambiar/.test(read));
+  assert.match(read, /data-modo="read"/);
+  assert.match(read, /data-decision="1" data-eligio="po"[\s\S]*?¿Una o dos quinielas\?[\s\S]*?class="fp-ans-t">Una sola<[\s\S]*?Recomendada por el PO/);
+  assert.match(read, /data-decision="2" data-eligio="you"[\s\S]*?class="fp-ans-t">En una fecha fija<[\s\S]*?La elegiste tú/);
+  assert.match(read, /<details class="fp-more" data-control="ficha-decision-mas"><summary class="fp-more-s">Por qué, y la otra opción<\/summary>[\s\S]*?Más simple[\s\S]*?Dos/);
+  assert.ok(!/role="radio"|disabled=""|idea-decision-cambiar/.test(read));
   // No decisions: no section at all.
   assert.ok(!/data-decisiones/.test(render(detail(), "entendido")));
-  // An open idea (as the old ficha allows): the controls are live.
-  const open = render({ ...detail(), decisions: dec, promoted_to: null, kind: "idea", built: { ...detail().built } }, "entendido");
-  assert.match(open, /data-modo="read"/, "a built initiative stays read only even if its idea row is still open");
-});
-
-test("I94-4: an open idea's decision sends back with his note through the same act as the old ficha", () => {
-  // The control is the same flow as Decisiones (decisiones.tsx): decisionWords says what a change does.
-  const sent: Json[] = [];
-  const dec = [{ n: 1, question: "¿Una o dos?", options: ["Una", "Dos"], recommended: 1, why: "", state: "assumed", chosen: 1, at: null }];
-  const d = { ...detail(), decisions: dec, promoted_to: null, kind: "idea", built: null };
-  assert.equal(L.decisionsMode(d), "edit");
-  const html = render(d, "entendido", false, { acts: { busy: null, decision: (...a: unknown[]) => sent.push(a as Json) } });
-  assert.match(html, /data-modo="edit"/);
-  assert.match(html, /Tocar otra opción la regresa al PO con tu nota/);
-  assert.match(html, /role="radio" aria-checked="true" class="fp-seg-b on"[^>]*data-option="1">Una/);
-  assert.match(html, /role="radio" aria-checked="false" class="fp-seg-b"[^>]*data-option="2">Dos/);
 });
 
 // ---- text and style rules
