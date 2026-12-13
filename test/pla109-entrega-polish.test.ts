@@ -16,7 +16,8 @@ test("PLA-109 F-36: the side and size groups sit in a wrapping row, not an inlin
 });
 
 test("PLA-109 F-37: a still says it is loading until its image arrives", async () => {
-  const entrega = await src("components/corriente/entrega.tsx");
+  // PLA-I108 (join): the frame and its still moved to par.tsx, so the owner's final card draws the same pair.
+  const entrega = await src("components/corriente/par.tsx");
   assert.match(entrega, /<Still src=\{f\.src\} alt=\{f\.alt\} \/>/);
   assert.match(entrega, /onLoad=\{\(\) => setLoaded\(src\)\}/);
   assert.match(await src("lib/probador.ts"), /cargando: "Cargando la foto…",/);

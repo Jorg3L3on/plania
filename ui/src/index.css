@@ -1002,6 +1002,29 @@
 .fi .fu-line.fu-espera { border-color: rgba(255, 180, 84, 0.4); }
 .fu-espera-cap { display: block; margin-bottom: 4px; opacity: 0.8; }
 
+/* PLA-I108 (join): the initiative's single before and after on the owner's final card. Two small stages side by side
+   (Antes, Después) under the initiative's screens; a click opens one large. Night surfaces, no accent on any edge. */
+.cor-fotos { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cor-fotos > .cor-cap { margin: 0; }
+.cor-fotos-nota { color: var(--cor-amber); }
+.cor-fotos-vistas { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; min-width: 0; }
+.cor-fotos-vista { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--cor-line); background: transparent; color: var(--cor-body); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.cor-fotos-vista em { font-style: normal; font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-muted); }
+.cor-fotos-vista:hover, .cor-fotos-vista:focus-visible { border-color: var(--cor-text); color: var(--cor-text); }
+.cor-fotos-vista[aria-selected="true"] { border-color: var(--cor-violet-2); color: var(--cor-text); }
+.cor-fotos-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; }
+.cor-fotos-lado { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cor-fotos-lado figcaption { letter-spacing: 0.12em; text-transform: uppercase; }
+.cor-fotos-marco { display: block; flex: none; width: 100%; min-height: 0; aspect-ratio: 1440 / 800; padding: 0; border-radius: 10px; color: inherit; font: inherit; cursor: zoom-in; }
+.cor-fotos-marco:hover, .cor-fotos-marco:focus-visible { border-color: var(--cor-text); }
+.cor-fotos-marco .cor-noshot { padding: 10px; gap: 2px; font-size: 12.5px; overflow: hidden; }
+.cor-fotos-marco .cor-noshot .cor-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cor-fotos-grande { flex: none; width: min(100%, calc((100svh - 110px) * 1.8)); aspect-ratio: 1440 / 800; min-height: 0; }
+.cor-fotos-grande .cor-stage-img { overflow-y: auto; }
+@media (max-width: 560px) {
+  .cor-fotos-par { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* PLA-I105-4: the builder's own photos on a step's page, while the delivery has none. A grid of small photos; a click
    shows one large in the same place. Class-only, night surfaces.
    PLA-I106-2: the grid grows with its photos (the page scrolls, never the box) and a photo's name wraps. */

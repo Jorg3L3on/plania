@@ -25,6 +25,7 @@ import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import { autoView } from "@/lib/aprobar-sola";
 import { cierreHallazgos, cierreQaLinea, cierreTiras, type CierreCard } from "@/lib/cierre";
 import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, type FinalCard } from "@/lib/al-final";
+import { FotosFinal } from "./fotos-final";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Opt, Switch, You } from "./parts";
@@ -562,6 +563,8 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
                   ))}
                 </div>
               )}
+              {/* PLA-I108 (join): an initiative on one branch has one before and after of the whole of it. */}
+              {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} />}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
               {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
               {/* PLA-I108-6: and what was decided for him while it was built. */}

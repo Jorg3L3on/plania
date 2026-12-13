@@ -29,6 +29,7 @@ import { imageUrl } from "../captures/store.js";
 import { isOneBranch } from "../runner/one-branch.js";
 import { anyAtEnd } from "../asking/levels.js";
 import type { Assumed } from "../asking/assumed.js";
+import type { InitiativePhotosRead } from "../captures/initiative-pass.js";
 
 export const MODULE_REVIEW = "modulo.revision";
 // PLA-I99-12: the landing (src/api/landing.ts) asks the same question before it asks this review.
@@ -299,17 +300,39 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
 // ---- PLA-I108-6: the owner's one card for the whole initiative (src/asking/at-end.ts has the whole picture)
 
 /**
- * The one before/after of the whole initiative, for the owner's final card, by review question id. Today it is what
- * main has for the module review: the initiative's close (its whole photo set and QA's findings, src/runner/close.ts)
- * and the steps' own before and after pictures (the release reel). When the pictures are taken once per initiative at
- * its close, this is the one place to point at that single pass.
+ * The one before/after of the whole initiative, for the owner's final card, by review question id.
+ * PLA-I108 (join): an initiative on one branch is photographed once, at its close (PLA-I108-3,
+ * src/captures/initiative-pass.ts): fotos is that single pass and its state (none, tomando, lista; stale when a step was
+ * delivered again after it), and such an initiative has no reel (its steps are not photographed one by one). Its close's
+ * own part (the project's pages at the final commit and QA's findings) stays in closes. An initiative of the older
+ * shape keeps what it had: the steps' own before and after pictures (the release reel) and its close.
  */
-export async function finalBeforeAfter(db: Db, questionIds: string[]): Promise<{ reels: Map<string, ReelItem[]>; closes: Map<string, CloseCard> }> {
+export async function finalBeforeAfter(db: Db, questionIds: string[]): Promise<{ reels: Map<string, ReelItem[]>; closes: Map<string, CloseCard>; fotos: Map<string, InitiativePhotosRead> }> {
+  const fotos = await initiativeFotos(db, questionIds).catch(() => new Map<string, InitiativePhotosRead>());
   const [reels, closes] = await Promise.all([
-    moduleReels(db, questionIds).catch(() => new Map<string, ReelItem[]>()),
+    moduleReels(db, questionIds.filter((id) => !fotos.has(id))).catch(() => new Map<string, ReelItem[]>()),
     moduleCloses(db, questionIds).catch(() => new Map<string, CloseCard>()),
   ]);
-  return { reels, closes };
+  return { reels, closes, fotos };
+}
+
+/** The one-branch initiatives among these review questions, each with its single before-and-after pass. */
+async function initiativeFotos(db: Db, questionIds: string[]): Promise<Map<string, InitiativePhotosRead>> {
+  const out = new Map<string, InitiativePhotosRead>();
+  if (!questionIds.length) return out;
+  const rows = await db
+    .select({ taskId: events.taskId, taskKey: events.taskKey, payload: events.payload, slug: projects.slug })
+    .from(events)
+    .innerJoin(projects, eq(projects.id, events.projectId))
+    .where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' in (${sql.join(questionIds.map((id) => sql`${id}`), sql`, `)})`));
+  // Loaded here: the photo pass reaches the write path, which reaches this file (an import cycle).
+  const { initiativePhotosRead } = await import("../captures/initiative-pass.js");
+  for (const r of rows) {
+    if (!r.taskId || !r.taskKey || !(await isOneBranch(db, r.taskId))) continue;
+    const read = await initiativePhotosRead(db, r.slug, r.taskKey);
+    if (read) out.set((r.payload as { question_id: string }).question_id, read);
+  }
+  return out;
 }
 
 /** What the owner's one card adds to a module review: what was assumed, and how many steps the product owner approved. */

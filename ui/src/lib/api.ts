@@ -1008,6 +1008,8 @@ export type ParSide = { still: ParShot; error: string | null; missing: boolean }
 export type DiffBox = { x: number; y: number; w: number; h: number; ratio: number };
 export type ParWidth = { antes: ParSide; despues: ParSide; diff: DiffBox | null };
 export type ParVista = { key: string; label: string; path: string; estado: string | null; kind: "nueva" | "cambio" | "igual" | "sin_antes" | "error"; desktop: ParWidth; phone: ParWidth };
+// PLA-I108-3: an initiative's one before-and-after pass. steps: the steps that asked for each view.
+export type FotosIniciativa = { key: string; state: "none" | "tomando" | "lista"; commit: string | null; branch: string | null; before: { branch: string | null; commit: string | null } | null; error: string | null; at: string | null; vistas: (ParVista & { steps: string[] })[]; nuevas: (ParVista & { steps: string[] })[]; stale: boolean };
 export type EntregaRead = { phase: "starting" | "capturing" | "live" | "failed" | "off" | "running" | "unavailable"; port: number | null; url: string | null; error: string | null; key: string | null; branch: string | null; commit: string | null };
 export type VivoRead = { url: string | null; local_url: string | null; tailnet: boolean; signed_in: boolean; user: string | null; error: string | null; hint: string | null };
 export type ProbadorQA = { id: string; text: string; at: string; answer: { text: string; at: string; by: string } | null };
@@ -1040,6 +1042,9 @@ export type Decision = {
   // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him and how many
   // steps the product owner approved (lib/al-final.ts).
   final?: FinalCard;
+  // PLA-I108 (join): the review of an initiative on one branch carries its single before-and-after pass
+  // (src/captures/initiative-pass.ts initiativePhotosRead).
+  fotos?: FotosIniciativa;
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   sola?: { entra: boolean; motivo: string | null };
