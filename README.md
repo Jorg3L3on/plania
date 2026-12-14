@@ -792,6 +792,8 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MARKS_INVALID` | 400 | deliver_marks: no mark was usable after cleaning and checking (detail: reasons) |
 | `MUESTRA_ACCESS` | 400 | finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: "<role>" or fix the route, look again, then finish |
 | `MUESTRA_INVALID` | 400 | finish: muestra does not fit its shape (detail: field, hint) |
+| `MUESTRA_NOT_EXPECTED` | 400 | finish: the plan marks this step se_ve false (nothing changes on a screen), so it delivers no muestra and no photos; leave muestra out (detail: key, hint) |
+| `MUESTRA_PART_REQUIRED` | 400 | finish: a muestra view names no part (scroll: the CSS selector of the section the change is in; a new page names its main element), so the owner's photo could not frame the change (detail: views, hint) |
 | `MUESTRA_PATH` | 400 | finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?) |
 | `MUESTRA_REQUIRED` | 400 | finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos} (detail: ui_files, hint) |
 | `MUESTRA_SELECTOR` | 400 | finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint) |
@@ -896,6 +898,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `CAMINO_NO_GITHUB` | 409 | camino: the change needs GitHub and the project has no repository or no token (detail: repo, token) |
 | `CAMINO_RULE_BLOCKS` | 409 | Aceptar or Publicar: the branch's rule in Camino requires checks that are not green on this PR, on a repo where GitHub cannot enforce it (detail: base, checks) |
 | `CAMINO_SQL_REVIEW` | 409 | Publicar: squawk found errors in a migration the release carries, and the production environment asks for the SQL review (detail: files [{path, issues}]) |
+| `CHANGE_PHOTOS_MISSING` | 409 | finish: a muestra view has no good photo of the delivered commit at a project size: call look {key, views} with every view (with its scroll) after your last commit, with nothing uncommitted, then finish again (detail: missing [{key, path, sizes}], commit, hint) |
 | `CHECKS_OPEN` | 409 | In review, Merged, Released or Done while a check is neither done nor waived (detail: open, the check numbers) |
 | `CLAIM_FENCED` | 409 | your lease on this ticket was lost and another session holds it now, so this write was refused and nothing was written (detail: owner, lease_until, fence, your_fence): read the ticket again before doing anything else on it |
 | `CLAIM_HELD` | 409 | another session holds a live lease (detail: owner, lease_until, workspace) |
@@ -929,7 +932,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `LESSON_CONFLICT` | 409 | approving a lesson that clashes with an active one: say which stays with keep new | old (detail: lesson, text, other {id, text}) |
 | `LESSON_STATE` | 409 | the lesson is not in a state that action takes: approve, one-off and reject take a proposal, retire an active lesson (detail: state, action) |
 | `LOOK_FAILED` | 409 | look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed |
-| `LOOK_REFUSED` | 409 | look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | migration_failed: the worktree's migrations did not apply to the copy, hint) |
+| `LOOK_REFUSED` | 409 | look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | datos_failed: the datos did not load into the copy's database | migration_failed: the worktree's migrations did not apply to the copy, hint) |
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
 | `MIGRATION_NOT_RESERVED` | 409 | finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again |
 | `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again |
@@ -939,6 +942,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `OPEN_PR_FAILED` | 409 | open_pr: a gh call failed (detail: step list | compare | create, output; compare also names base and head); nothing was recorded |
 | `OPEN_PR_REFUSED` | 409 | open_pr: the server will not open this PR (detail: reason no_title | no_repo | not_your_ticket | protected_head | protected_base | branch_of_other_ticket | not_pushed | not_ahead, head, base) |
 | `PEDIDO_SIN_ORDEN` | 409 | an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab |
+| `PHOTO_PART_MISSING` | 409 | finish: the photo of a muestra view did not find its part (scroll matched nothing on the page): fix the selector or the page, look again, then finish (detail: missing [{key, path, scroll, sizes}], hint) |
 | `PING_PONG` | 409 | this owner pair already assigned the other way (detail: from, to). The owner stays |
 | `PRODUCT_OWNER_TEMPLATE_BROKEN` | 409 | create_company_project: the product owner's template on this server has no Playbook section or is empty (detail: reason missing_playbook or empty); reinstall or fix the kit, nothing was created |
 | `PROPOSAL_DECIDED` | 409 | the seat proposal was already accepted or declined |

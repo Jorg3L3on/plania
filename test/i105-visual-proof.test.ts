@@ -11,7 +11,7 @@ import { resetTestDb, useTestEnv } from "./helpers.js";
 useTestEnv();
 process.env.PLANIA_CAPTURES_DIR = mkdtempSync(path.join(tmpdir(), "plania-vp-store-"));
 const { makeDb } = await import("../src/db/client.js");
-const { createTask, claim, settleWaitingPhotos } = await import("../src/mcp/writes.js");
+const { createTask, claim } = await import("../src/mcp/writes.js");
 const { setProject } = await import("../src/mcp/project.js");
 const { findProject } = await import("../src/mcp/queries.js");
 const { addResult } = await import("../src/mcp/evidence.js");
@@ -21,7 +21,6 @@ const { finish } = await import("../src/mcp/agent-surface.js");
 const { recordStill, imageUrl } = await import("../src/captures/store.js");
 const { stillIdsOf } = await import("../src/mcp/visual-proof.js");
 const { webCtx } = await import("../src/mcp/tx.js");
-const systemCtx = () => ({ actor: { agent: "plania", session_id: "system", machine: "ci" }, system: true, tool: "probador" });
 const { runSession } = await import("../src/runner/run-session.js");
 const { ERRORS } = await import("../src/mcp/errors.js");
 const { PROTOCOL_VERSION, protocolText } = await import("../src/mcp/protocol.js");
@@ -30,7 +29,7 @@ type Json = Record<string, any>;
 const P = "zigzag";
 const PR = "https://github.com/acme/zigzag/pull/9";
 const COMMIT = "abc1234def5678900000000000000000000000aa";
-const MUESTRA = { frase: "La lista ya muestra el botón nuevo.", vistas: [{ key: "lista", label: "Lista", path: "/lista" }], pasos: ["Abre la lista", "Mira el botón nuevo", "Tócalo"] };
+const MUESTRA = { frase: "La lista ya muestra el botón nuevo.", vistas: [{ key: "lista", label: "Lista", path: "/lista", scroll: "#boton" }], pasos: ["Abre la lista", "Mira el botón nuevo", "Tócalo"] };
 const CAPTURE = { start_command: "start-app --port {port}", port: 4100, ready_path: "/", pages: [{ key: "inicio", path: "/", label: "Inicio" }] };
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]);
 
@@ -50,10 +49,11 @@ async function ticket(ctx = builder): Promise<string> {
   await claim(db, { project: P, key: t.key, action: "claim" } as never, ctx);
   return t.key;
 }
-async function still(key: string, o: { dirty?: boolean; commit?: string; side?: "mira" | "despues" } = {}): Promise<string> {
+async function still(key: string, o: { dirty?: boolean; commit?: string; side?: "mira"; viewport?: string; part?: { x: number; y: number; w: number; h: number } | null } = {}): Promise<string> {
   const p = await findProject(db, P);
   const [{ id }] = (await raw.query("select id from tasks where key = $1", [key])).rows;
-  const row = await recordStill(db, P, { projectId: p.id, taskId: id, runId: randomUUID(), pageKey: "lista", pageLabel: "Lista", path: "/lista", viewport: "phone", width: 375, height: 812, commit: o.commit ?? COMMIT, branch: "b", actor: builder.actor, side: o.side ?? "mira", dirty: o.dirty ?? false, ok: true, png, url: null });
+  const vp = o.viewport ?? "phone";
+  const row = await recordStill(db, P, { projectId: p.id, taskId: id, runId: randomUUID(), pageKey: "lista", pageLabel: "Lista", path: "/lista", viewport: vp, width: vp === "phone" ? 375 : 1440, height: 812, commit: o.commit ?? COMMIT, branch: "b", actor: builder.actor, side: o.side ?? "mira", dirty: o.dirty ?? false, ok: true, png, url: null, part: o.part === undefined ? { x: 0, y: 600, w: 375, h: 120 } : o.part });
   return row.id;
 }
 const link = (id: string) => `http://127.0.0.1:3737${imageUrl(P, id)}`;
@@ -131,41 +131,65 @@ describe("a visual item is ticked by photos", () => {
   });
 });
 
-describe("a delivery never stops on a visual item", () => {
-  test("a run that never looked is told to; after a look that failed, finish reaches In review with the visual item waiting for photos", async () => {
+// PLA-I109-2: «Fotos del cambio». A screen delivery is shown with its builder's own photos, framed on the part that
+// changed; no pass runs after finish, so the photos must exist when finish is called.
+describe("a screen delivery brings its photos of the change", () => {
+  test("no photo, or one at a single size, is refused with the views and sizes; a look that failed does not wait for a pass any more", async () => {
     const key = await ticket();
-    assert.equal(await code(deliver(key)), "VISUAL_NEEDS_PHOTO");
+    const e = await deliver(key).catch((x) => x as Json);
+    assert.equal(e.code, "CHANGE_PHOTOS_MISSING");
+    assert.deepEqual(e.detail.missing, [{ key: "lista", path: "/lista", sizes: ["desktop", "phone"] }]);
+    await lookFailed(key);
+    assert.equal(await code(deliver(key)), "CHANGE_PHOTOS_MISSING");
+    await still(key, { viewport: "phone" });
+    const one = await deliver(key).catch((x) => x as Json);
+    assert.deepEqual(one.detail.missing, [{ key: "lista", path: "/lista", sizes: ["desktop"] }]);
     assert.equal(await statusOf(key), "In progress");
     assert.deepEqual((await checksOf(key)).map((c) => [c.done, c.waiting]), [[false, false], [false, false]], "the refused finish wrote nothing");
-    await lookFailed(key);
+  });
+
+  test("photos of the delivered commit at both sizes, each with its part, tick the visual item at finish; nothing waits", async () => {
+    const key = await ticket();
+    await still(key, { viewport: "desktop" });
+    await still(key, { viewport: "phone" });
     const r = await deliver(key);
     assert.equal(r.status, "In review");
-    assert.deepEqual(r.waiting_photos, [1]);
-    assert.deepEqual(await checksOf(key), [{ n: 1, done: false, waiting: true, proven: false }, { n: 2, done: true, waiting: false, proven: true }]);
+    assert.deepEqual(await checksOf(key), [{ n: 1, done: true, waiting: false, proven: true }, { n: 2, done: true, waiting: false, proven: true }]);
+    const { rows } = await raw.query("select probador from tasks where key = $1", [key]);
+    assert.equal(rows[0].probador.initiative, true, "no pass is due after finish");
   });
 
-  test("a clean photo pass ticks the waiting items with a visual result that carries its photos", async () => {
+  test("a photo over uncommitted changes or of another commit does not count; a photo that did not find its part is refused", async () => {
     const key = await ticket();
-    await lookFailed(key);
-    await deliver(key);
-    const id = await still(key, { side: "despues" });
-    const s = await settleWaitingPhotos(db, { project: P, key, ok: true, still_ids: [id], commit: COMMIT, cite: "Plania fotografió la entrega: 1 foto" }, systemCtx());
-    assert.deepEqual(s, { ticked: [1], reopened: [] });
-    assert.deepEqual((await checksOf(key))[0], { n: 1, done: true, waiting: false, proven: true });
-    const { rows } = await raw.query("select kind, verdict, attachments from results where id = (select evidence_id from checks where n = 1 and task_id = (select id from tasks where key = $1))", [key]);
-    assert.equal(rows[0].kind, "visual");
-    assert.equal(rows[0].verdict, "pass");
-    assert.deepEqual(stillIdsOf(rows[0].attachments), [id]);
-    assert.deepEqual(await settleWaitingPhotos(db, { project: P, key, ok: true, still_ids: [id], cite: "x" }, systemCtx()), { ticked: [], reopened: [] });
+    await still(key, { viewport: "desktop", dirty: true });
+    await still(key, { viewport: "phone", commit: "ffff000" });
+    assert.equal(await code(deliver(key)), "CHANGE_PHOTOS_MISSING");
+    await still(key, { viewport: "desktop", part: null });
+    await still(key, { viewport: "phone" });
+    const e = await deliver(key).catch((x) => x as Json);
+    assert.equal(e.code, "PHOTO_PART_MISSING");
+    assert.deepEqual(e.detail.missing, [{ key: "lista", path: "/lista", scroll: "#boton", sizes: ["desktop"] }]);
   });
 
-  test("a failed photo pass opens them again, and the next delivery waits again", async () => {
+  test("a view with no part is refused before any photo is read; a #anchor in the path names the part too", async () => {
     const key = await ticket();
-    await lookFailed(key);
-    await deliver(key);
-    const s = await settleWaitingPhotos(db, { project: P, key, ok: false, cite: "ninguna vista salió" }, systemCtx());
-    assert.deepEqual(s, { ticked: [], reopened: [1] });
-    assert.deepEqual((await checksOf(key))[0], { n: 1, done: false, waiting: false, proven: false });
+    const e = await deliver(key, { muestra: { ...MUESTRA, vistas: [{ key: "lista", label: "Lista", path: "/lista" }] } }).catch((x) => x as Json);
+    assert.equal(e.code, "MUESTRA_PART_REQUIRED");
+    assert.deepEqual(e.detail.views, ["lista"]);
+    await still(key, { viewport: "desktop" });
+    await still(key, { viewport: "phone" });
+    const r = await deliver(key, { muestra: { ...MUESTRA, vistas: [{ key: "lista", label: "Lista", path: "/lista#boton" }] } });
+    assert.equal(r.status, "In review");
+  });
+
+  test("a step the plan marks se_ve false sends no muestra (refused if it does) and finishes with no photo; its visual item ticks like any other", async () => {
+    const key = await ticket();
+    await raw.query("update tasks set se_ve = false where key = $1", [key]);
+    const e = await deliver(key).catch((x) => x as Json);
+    assert.equal(e.code, "MUESTRA_NOT_EXPECTED");
+    const r = await deliver(key, { muestra: undefined });
+    assert.equal(r.status, "In review");
+    assert.deepEqual((await checksOf(key)).map((c) => [c.done, c.waiting]), [[true, false], [true, false]]);
   });
 
   test("with no muestra (no screen change) the items tick like any other; a non-visual item left open still refuses", async () => {
@@ -191,9 +215,9 @@ describe("never a question in place of photos", () => {
   });
 
   test("the protocol says it, with its new version", () => {
-    assert.equal(PROTOCOL_VERSION, "2.38");
+    assert.equal(PROTOCOL_VERSION, "2.39");
     const text = protocolText();
-    assert.match(text, /look \{key, views\}/);
+    assert.match(text, /look \{key, views/);
     assert.match(text, /VISUAL_NEEDS_PHOTO/);
     assert.match(text, /ASK_VISUAL_UNSEEN/);
   });

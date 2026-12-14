@@ -59,15 +59,14 @@ import {
   type QaVerifyItem,
   type Task,
 } from "../db/schema.js";
-import { runCapture, checkoutEnv, shellExec, type CaptureDeps, type CaptureInput, type CaptureSummary, type Exec } from "../captures/run.js";
-import { makeCopyDatabase, PRUEBA_WORDS, syncEnvFile, type CopyDb } from "../captures/prueba.js";
+import { checkoutEnv, shellExec, type CaptureDeps, type CaptureInput, type CaptureSummary, type Exec } from "../captures/run.js";
+import { makeCopyDatabase } from "../captures/prueba.js";
 import { imageUrl } from "../captures/store.js";
 import { workPatternOf } from "../camino/store.js";
 import { addResult, type AddResultInput } from "../mcp/evidence.js";
 import { ToolError } from "../mcp/errors.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { setTask } from "../mcp/writes.js";
-import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { enqueueWake, serviceAgent } from "./events.js";
 import { loadSettings } from "./limits.js";
 import { judgeRefusal } from "./judge.js";
@@ -87,11 +86,8 @@ import { VERIFICATION_WORDS } from "./verification-hold.js";
 import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { stepRangeOf } from "./one-branch.js";
-import { photosOnce } from "../captures/once.js";
-import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
+import { branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
-import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
-import { laneBusy, probadorGate } from "../captures/probador.js";
 import { ST } from "../state/status.js";
 import { classifyTask } from "../asking/facts.js";
 
@@ -155,7 +151,6 @@ export const QA_WORDS = defineWords({
     checklist: (ok: number, total: number) => `check list ${ok} de ${total}`,
     noChecklist: "sin check list",
     capturesN: (n: number) => `${n} capturas`,
-    noCaptures: "sin capturas",
     returned: (commit: string, attempt: number, notes: string) => `QA devolvió la entrega (${commit}), intento ${attempt}:\n${notes}`,
     couldNotReturn: (why: string) => `No se pudo devolver a Taller (${why})`,
   },
@@ -211,7 +206,6 @@ export const QA_WORDS = defineWords({
     checklist: (ok: number, total: number) => `check list ${ok} of ${total}`,
     noChecklist: "no check list",
     capturesN: (n: number) => `${n} stills`,
-    noCaptures: "no stills",
     returned: (commit: string, attempt: number, notes: string) => `QA sent the delivery back (${commit}), attempt ${attempt}:\n${notes}`,
     couldNotReturn: (why: string) => `Could not send it back to Taller (${why})`,
   },
@@ -239,8 +233,6 @@ export type QaDeps = {
   // PLA-191: the photo pass's throwaway database (El Probador's own copy maker by default).
   copyDatabase?: typeof makeCopyDatabase;
   freePort?: () => Promise<number>;
-  // PLA-I87-18: whether El Probador has a pass in flight for the project (its lane by default).
-  probadorBusy?: (slug: string) => boolean;
   // PLA-I87-27: the machine's load per core, for the one more try (os.loadavg by default).
   load?: () => number;
   readLog?: (path: string) => string | null;
@@ -596,13 +588,11 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
     }
     const paused = settings.companyPaused ? say(QA_WORDS).companyPaused : p.runsPaused ? say(QA_WORDS).projectPaused : null;
     if (lane.status === "queued") {
-      // PLA-I87-18: QA's tests and photos never run while El Probador photographs a delivery of the same project (its
-      // pass in flight, or this delivery's pictures not taken yet). In a real run they overlapped: the loaded machine
-      // timed out the login form on both of the Probador's copies and QA reported a false fail.
-      const photos = !paused && ((deps.probadorBusy ?? laneBusy)(p.slug) || probadorGate(p, t, null).pending) ? say(QA_WORDS).waitsPhotos : null;
-      // PLA-I108-8: nor while the verification lane still runs this commit's checks (their result is reused).
-      const checks = !paused && !photos && (await verificationPending(db, p.id, lane.commit)) ? say(VERIFICATION_WORDS).running : null;
-      const hold = paused ?? photos ?? checks;
+      // PLA-I109-2: no photo pass runs after a delivery any more (its photos are the builder's, taken before finish), so
+      // nothing here waits for one.
+      // PLA-I108-8: QA waits while the verification lane still runs this commit's checks (their result is reused).
+      const checks = !paused && (await verificationPending(db, p.id, lane.commit)) ? say(VERIFICATION_WORDS).running : null;
+      const hold = paused ?? checks;
       if (hold || checking.size > 0) {
         if (hold && lane.hold !== hold) await db.update(qaLanes).set({ hold }).where(eq(qaLanes.id, lane.id));
         out.held += Number(!!hold);
@@ -932,37 +922,9 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     qaLog(`lane ${t.key} at ${short(head)}: failures differ from an earlier attempt on the same commit; counted as flaky`);
   }
 
-  let capture: QaCapture | null = null;
-  const cs = p.settings.capture;
-  // PLA-I2-4: no Chrome on this system: the captures are not available, said as a notice (never a failure).
-  if (cs && !supported("stills")) capture = { run_id: null, ok: 0, failed: 0, still_ids: [], error: NO_DISPONIBLE };
-  // PLA-I108-3: a step of an initiative on one branch gets no captures of its own: the close photographs it once.
-  else if (cs && !(await photosOnce(db, t))) {
-    const port = await (deps.freePort ?? freePort)();
-    const base = `http://localhost:${port}`;
-    let app: StartedApp | null = null;
-    let copy: Extract<CopyDb, { ok: true }> | null = null;
-    try {
-      // PLA-191: the app and the test-user command need a database. Like El Probador, the photos run on a throwaway
-      // copy of the app's own (never the app's), migrated to this branch, dropped when the photos end.
-      if (cs.database) {
-        const envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
-        const got = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt: cwd, envFile, cfg: cs.database, suffix: "_qa", purpose: say(PRUEBA_WORDS).dbQa(p.slug) });
-        if (!got.ok) throw new Error(got.error);
-        copy = got;
-      }
-      const dbEnv = copy?.env ?? {};
-      app = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
-      const sum = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: t.key, actor: qaActor("qa"), env: dbEnv }, deps.captureDeps);
-      const firstError = sum.stills.find((x) => x.error)?.error ?? null;
-      capture = { run_id: sum.run_id, ok: sum.ok, failed: sum.failed, still_ids: sum.stills.filter((x) => x.status === "ok").map((x) => x.id), error: app.ok ? firstError : (app.error ?? firstError) };
-    } catch (e) {
-      capture = { run_id: null, ok: 0, failed: 0, still_ids: [], error: cut(e instanceof Error ? e.message : String(e), 300) };
-    } finally {
-      await app?.stop().catch(() => undefined);
-      await copy?.drop().catch(() => undefined);
-    }
-  }
+  // PLA-I109-4: the lane takes no photos of the project's pages any more; the builder's photos of its change are the
+  // step's (src/captures/once.ts requireChangePhotos).
+  const capture: QaCapture | null = null;
 
   const model = modelFor(s, diffLines);
   const failed = verify.some((v) => !v.ok);
@@ -1077,7 +1039,8 @@ export function qaSummary(
     reviewLine,
     ...(r.review?.walked ? [w.walked] : []),
     r.checklist.total ? w.checklist(r.checklist.ok, r.checklist.total) : w.noChecklist,
-    r.captures !== null ? w.capturesN(r.captures) : w.noCaptures,
+    // PLA-I109-4: QA takes no photos any more (the builder's are the delivery's): an old lane's count only.
+    ...(r.captures ? [w.capturesN(r.captures)] : []),
   ].join(" · ");
 }
 

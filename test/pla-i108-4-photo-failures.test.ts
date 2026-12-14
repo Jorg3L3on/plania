@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { after, before, beforeEach, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import type pg from "pg";
 import { resetTestDb, useTestEnv } from "./helpers.js";
 
@@ -17,21 +17,18 @@ useTestEnv();
 const TMP = mkdtempSync(path.join(tmpdir(), "plania-i108-4-"));
 process.env.PLANIA_CAPTURES_DIR = path.join(TMP, "captures");
 process.env.PLANIA_PROJECTS_ROOT = TMP;
-const WT_ROOT = path.join(TMP, "worktrees");
 const REPO = path.join(TMP, "repo");
 const { makeDb } = await import("../src/db/client.js");
 const writes = await import("../src/mcp/writes.js");
 const surface = await import("../src/mcp/agent-surface.js");
-const probador = await import("../src/captures/probador.js");
 const prueba = await import("../src/captures/prueba.js");
 const store = await import("../src/captures/store.js");
 const { runCapture } = await import("../src/captures/run.js");
 const { parseCaptureSettings, accountOf } = await import("../src/captures/settings.js");
 const { parseMuestra } = await import("../src/captures/muestra.js");
-const { codeFailure, accessDenied, viewAccessIssue } = await import("../src/captures/access.js");
+const { accessDenied, viewAccessIssue } = await import("../src/captures/access.js");
 type Browser = import("../src/captures/chrome.js").Browser;
 type Exec = import("../src/captures/run.js").Exec;
-type Deps = import("../src/captures/prueba.js").PruebaDeps;
 type Json = Record<string, any>;
 
 const ctx = { actor: { agent: "taller", session_id: "s-i108-4", machine: "ci" } };
@@ -92,7 +89,6 @@ async function delivery(title: string, muestra: Json = MUESTRA): Promise<{ key: 
   return { key: t.key, id: (await raw.query(`select id from tasks where key = $1`, [t.key])).rows[0].id };
 }
 const taskRow = async (key: string) => (await raw.query(`select * from tasks where key = $1`, [key])).rows[0];
-const returned = async (key: string) => (await raw.query(`select payload from events where task_key = $1 and type = 'probador.returned' order by id`, [key])).rows.map((r) => r.payload as Json);
 
 describe("PLA-I108-4 #2: a view asks for an account with another role", () => {
   test("the settings take named accounts, and a page or a view may only name one that exists", () => {
@@ -161,9 +157,11 @@ describe("PLA-I108-4 #2: a view asks for an account with another role", () => {
       };
     };
     const fetchOk = (async () => new Response("ok", { status: 200 })) as unknown as typeof fetch;
-    const views = probador.viewsOf(parseMuestra(MUESTRA).ok ? (MUESTRA as never) : (null as never));
+    assert.ok(parseMuestra(MUESTRA).ok);
+    // A view as look and the builder's photos take it: whole page, signed in, as the account it names.
+    const views = (MUESTRA as { vistas: { key: string; label: string; path: string; session?: boolean; as?: string }[] }).vistas.map((v) => ({ key: v.key, label: v.label, path: v.path, full_page: true, ...(v.session || v.as ? { session: true } : {}), ...(v.as ? { as: v.as } : {}) }));
     assert.deepEqual(views.map((v) => [v.key, v.session, v.as]), [["pedidos", true, "admin"], ["cuenta", true, undefined]]);
-    const sum = await runCapture(db, { project: "tienda", checkout: TMP, base_url: BASE, commit: "c0ffee1234567890c0ffee1234567890c0ffee12", branch: "plania/x", task_key: key, views, side: "despues", actor: ctx.actor }, { launch, exec, fetch: fetchOk, loginWaitMs: 600, formWaitMs: 50 });
+    const sum = await runCapture(db, { project: "tienda", checkout: TMP, base_url: BASE, commit: "c0ffee1234567890c0ffee1234567890c0ffee12", branch: "plania/x", task_key: key, views, side: "mira", actor: ctx.actor }, { launch, exec, fetch: fetchOk, loginWaitMs: 600, formWaitMs: 50 });
     assert.equal(sum.failed, 0, JSON.stringify(sum.stills));
     assert.equal(sum.ok, 4);
     assert.deepEqual(execs, ["set-password persona@example.com", "seed-account admin@example.com --role admin", "set-password admin@example.com"], "the account is seeded on the copy before its sign-in");
@@ -176,124 +174,12 @@ describe("PLA-I108-4 #2: a view asks for an account with another role", () => {
     assert.equal(denied.ok, 0);
     assert.match(denied.stills[0]!.error!, /respondió 403/);
     assert.equal(accessDenied(denied.stills[0]!.error), true);
-    assert.equal(codeFailure(denied.stills[0]!), false);
   });
 });
 
 // ---- the photo pass: fake copies (the harness of i52-pares), a capture that fails the después side as told
-const fakeGit = async (args: string[]) => {
-  if (args[0] === "worktree" && args[1] === "add") mkdirSync(args[3]!, { recursive: true });
-  if (args[0] === "rev-parse" && args[1] === "--abbrev-ref") return { code: 0, stdout: "HEAD\n", stderr: "" };
-  if (args[0] === "rev-parse") return { code: 0, stdout: "5a4db0c5a4db0c5a4db0c5a4db0c5a4db0c5a4db\n", stderr: "" };
-  return { code: 0, stdout: "", stderr: "" };
-};
-let nextPid = 7000;
-const fakeDeps = (): Deps => ({
-  git: fakeGit,
-  spawn: ((command: string, { cwd, env }: { cwd: string; env: NodeJS.ProcessEnv }) => ({ pid: nextPid++, command, cwd, env, stdout: { on: () => undefined }, stderr: { on: () => undefined }, once: () => undefined })) as never,
-  kill: () => undefined,
-  alive: () => false,
-  exec: async () => ({ code: 0, stdout: "", stderr: "" }),
-  up: async () => true,
-  portBusy: async () => false,
-  capture: (async (_db: unknown, input: Json) => ({ run_id: "r", project: input.project, task_key: null, commit: null, branch: null, base_url: input.base_url, ok: 0, failed: 0, stills: [] })) as never,
-  env: { ...process.env, PLANIA_WORKTREES_ROOT: WT_ROOT },
-  pollMs: 5,
-  readyMs: 2_000,
-  stopGraceMs: 10,
-  sweep: false,
-  signals: false,
-});
-type Fail = { error: string; script?: boolean; not_found?: boolean } | null;
-let failDespues: Fail = null;
-const fakeCapture = async (d: typeof db, input: Json) => {
-  const [p] = (await raw.query(`select id from projects where slug = $1`, [input.project])).rows;
-  const [t] = (await raw.query(`select id from tasks where key = $1`, [input.task_key])).rows;
-  const runId = crypto.randomUUID();
-  const stills: Json[] = [];
-  for (const vp of ["desktop", "phone"] as const) {
-    for (const v of input.views) {
-      const base = { projectId: p.id, taskId: t.id, runId, pageKey: v.key, pageLabel: v.label, path: v.path, viewport: vp, width: vp === "desktop" ? 1440 : 390, height: 100, commit: input.commit ?? null, branch: input.branch, actor: input.actor, side: input.side };
-      const fail = input.side === "despues" ? failDespues : null;
-      const row = fail ? await store.recordStill(d, input.project, { ...base, ok: false, error: fail.error, url: null }) : await store.recordStill(d, input.project, { ...base, ok: true, png: png(vp === "desktop" ? 1440 : 780, input.side === "despues" ? 900 : 800), url: null });
-      stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id, error: row.error ?? undefined, ...(fail?.script ? { script: true } : {}), ...(fail?.not_found ? { not_found: true } : {}) });
-    }
-  }
-  const ok = stills.filter((s) => s.status === "ok").length;
-  return { run_id: runId, project: input.project, task_key: input.task_key, commit: null, branch: input.branch, base_url: input.base_url, ok, failed: stills.length - ok, stills } as never;
-};
-const pass = (key: string) => probador.probar(db, "tienda", key, { capture: fakeCapture as never, pollMs: 5, waitMs: 3000, qaBusy: () => false, heavyQueue: { acquire: async () => () => undefined } });
 const project = async () => (await raw.query(`select * from projects where slug = 'tienda'`)).rows[0];
 
-describe("PLA-I108-4 #1 and #4: whose failure a missing photo is", () => {
-  beforeEach(async () => {
-    prueba.resetPrueba();
-    prueba.setPruebaDeps(fakeDeps());
-    failDespues = null;
-    await raw.query(`update footprints set released_at = now() where released_at is null`);
-  });
-
-  for (const [what, fail] of [
-    ["a selector that is not there", { error: "En /admin/pedidos no encontré «Ver el día»", script: true }],
-    ["a page the account may not open", { error: "/admin/pedidos respondió 403" }],
-    ["a sign-in that did not work", { error: "No se pudo entrar con persona@example.com (seguía en /entrar)" }],
-  ] as const) {
-    test(`#1: a pass that fails on ${what} leaves a note and does not move the step`, async () => {
-      const { key } = await delivery(`Sin foto: ${what}`);
-      failDespues = fail;
-      const s = await pass(key);
-      assert.equal(s?.state, "lista", "the card shows, with its note");
-      assert.ok(s!.error!.includes(fail.error), s!.error!);
-      assert.equal(s?.machine, false, "not a failure the machine retakes");
-      const t = await taskRow(key);
-      assert.equal(t.status, "In review", "the step did not move");
-      assert.deepEqual(await returned(key), [], "nothing went back to the builder");
-      assert.equal((await raw.query(`select count(*)::int as n from agent_runs where task_key = $1`, [key])).rows[0].n, 0, "nobody was woken");
-      const gate = probador.probadorGate(await project(), t, null);
-      assert.equal(gate.pending, false);
-      assert.match(gate.hold!, /^Faltan fotos: /, "the note is on the delivery");
-      const ends = (await raw.query(`select payload from events where task_key = $1 and type = 'probador.pass'`, [key])).rows.map((r) => r.payload as Json);
-      assert.deepEqual(ends.map((e) => [e.ok, e.note]), [[false, true]]);
-      // A second pass that fails the same way changes nothing either.
-      await pass(key);
-      assert.equal((await taskRow(key)).status, "In review");
-      assert.deepEqual(await returned(key), []);
-    });
-  }
-
-  test("#4: a view whose route is not there is the code's failure: the step goes back once, and only once", async () => {
-    const { key } = await delivery("Ruta que no existe");
-    failDespues = { error: "/admin/pedidos muestra la página de «no encontrada» (404): esa ruta no existe en la copia", not_found: true };
-    const s1 = await pass(key);
-    assert.equal(s1?.state, "fallo");
-    const t1 = await taskRow(key);
-    assert.equal(t1.status, "Ready", "back to its builder");
-    const back = await returned(key);
-    assert.equal(back.length, 1);
-    assert.equal(back[0]!.code, true);
-    assert.match(back[0]!.error, /página no encontrada/);
-    const note = (await raw.query(`select payload from events where task_key = $1 and type = 'note' order by id desc limit 1`, [key])).rows[0]?.payload?.text ?? "";
-    assert.match(note, /Plania no pudo fotografiar la entrega/);
-    // Delivered again with the same failure: a note this time, the step stays.
-    await raw.query(`update tasks set status = 'In review', probador = null where key = $1`, [key]);
-    const s2 = await pass(key);
-    assert.equal(s2?.state, "lista");
-    assert.equal((await taskRow(key)).status, "In review", "not a second time");
-    assert.equal((await returned(key)).length, 1);
-  });
-
-  test("#4: a route that answers a server error is the code's too; a wrong landing or a missing permission is not", () => {
-    assert.equal(codeFailure({ status: "error", error: "/admin/pedidos respondió 500" }), true);
-    assert.equal(codeFailure({ status: "error", error: "/admin/pedidos muestra un error: Unhandled Runtime Error" }), true);
-    assert.equal(codeFailure({ status: "error", error: "x", not_found: true }), true);
-    assert.equal(codeFailure({ status: "error", error: "/admin/pedidos respondió 403" }), false);
-    assert.equal(codeFailure({ status: "error", error: "/admin/pedidos pidió entrar otra vez" }), false);
-    assert.equal(codeFailure({ status: "error", error: "Foto equivocada: «Pedidos» salió en / y debía salir en /admin/pedidos", wrong: true }), false);
-    assert.equal(codeFailure({ status: "error", error: "En /x no hay #campo", script: true }), false);
-    assert.equal(codeFailure({ status: "error", error: "/nueva no existe todavía", missing: true }), false);
-    assert.equal(codeFailure({ status: "ok" }), false);
-  });
-});
 
 describe("PLA-I108-4 #3: finish says so when the test account could not open a signed-in view", () => {
   const look = async (taskId: string, pid: string, v: { key: string; path: string }, r: { ok: true } | { ok: false; error: string; url?: string }) =>

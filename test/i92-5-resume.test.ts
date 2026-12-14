@@ -317,8 +317,8 @@ test("PLA-I92-5 #3: no early skeleton for an old idea the owner has not touched 
   const ctx = { actor: { agent: "i925-po", session_id: "i92-5", machine: "test" } } as never;
   const planData = {
     steps: [
-      { title: "El esqueleto del catálogo", done_when: "Las tablas del catálogo existen y las pantallas vacías abren sin error", try_it: "Abre el panel y la ruta del catálogo y mira las pantallas vacías", esqueleto: true, effort: "high" },
-      { title: "La novia hojea el catálogo", done_when: "La novia ve la revista con fotos grandes desde el enlace de su cita", try_it: "Abre el enlace de una cita de prueba y recorre la revista", depends_on: [0], files: ["src/app/catalogo/**"] },
+      { title: "El esqueleto del catálogo", done_when: "Las tablas del catálogo existen y las pantallas vacías abren sin error", try_it: "Abre el panel y la ruta del catálogo y mira las pantallas vacías", se_ve: false, esqueleto: true, effort: "high" },
+      { title: "La novia hojea el catálogo", done_when: "La novia ve la revista con fotos grandes desde el enlace de su cita", try_it: "Abre el enlace de una cita de prueba y recorre la revista", se_ve: false, depends_on: [0], files: ["src/app/catalogo/**"] },
     ],
     risks: ["Las fotos pueden pesar"],
   };

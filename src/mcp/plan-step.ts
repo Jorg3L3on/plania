@@ -62,11 +62,13 @@ export async function linkPlanSteps(tx: Q, emit: Emit, projectId: string, initia
 
 /** The blocked_by keys and areas a new step gets from its plan when the PO gave none: the tickets of the steps it
  * depends on (already filed, by phase) and the files it touches. */
-export async function planDefaults(db: Q, projectId: string, parent: { id: string; key: string }, phase: number): Promise<{ blockers: string[]; areas: string[] } | null> {
+export async function planDefaults(db: Q, projectId: string, parent: { id: string; key: string }, phase: number): Promise<{ blockers: string[]; areas: string[]; se_ve?: boolean } | null> {
   const steps = await planOfInitiative(db, projectId, parent.key);
   const step = steps?.[phase - 1];
-  if (!step || !steps!.some((s) => s.depends_on || s.files || s.esqueleto)) return null;
+  if (!step) return null;
+  // PLA-I109-2: the plan's mark travels to the ticket.
+  if (!steps!.some((s) => s.depends_on || s.files || s.esqueleto)) return typeof step.se_ve === "boolean" ? { blockers: [], areas: [], se_ve: step.se_ve } : null;
   const siblings = await db.select({ key: tasks.key, phase: tasks.phase }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.parentId, parent.id)));
   const blockers = (step.depends_on ?? []).flatMap((i) => siblings.filter((s) => s.phase === i + 1).map((s) => s.key));
-  return { blockers, areas: step.files ?? [] };
+  return { blockers, areas: step.files ?? [], ...(typeof step.se_ve === "boolean" ? { se_ve: step.se_ve } : {}) };
 }

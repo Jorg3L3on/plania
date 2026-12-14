@@ -3,7 +3,7 @@
 // done and how to try it (the plan's step, else the ticket's checks), where its time went, its Probador photos as a
 // numbered list with Antes / Después, and, when it has none, why and how it was verified. Pure, tested without a
 // browser (test/i94-paso.test.ts).
-import type { Decision, IdeaDetail, IdeaPlanStep, ParVista, ProbadorRead, ProjectTicket } from "./api.js";
+import type { Decision, IdeaDetail, IdeaPlanStep, ProbadorRead, ProjectTicket } from "./api.js";
 import { barsOf, duracion, type CronoBar } from "./cronometro.js";
 import { seatName } from "./corriente.js";
 import { words } from "./i18n.js";
@@ -121,86 +121,28 @@ export function soloAtOf(log: { type: string; at: string; payload: Record<string
 
 // ---- photos
 
-export type Lado = "antes" | "despues";
-export type Foto = { n: number; key: string; label: string; path: string; antes: string | null; despues: string | null; nueva: boolean; kind: ParVista["kind"] };
-
-/** The step's photos (the desktop stills), one per screen it touched, numbered from 1. */
-export function fotosOf(r: Pick<ProbadorRead, "vistas"> | null | undefined): Foto[] {
-  return (r?.vistas ?? [])
-    .filter((v) => v.desktop.despues.still || v.desktop.antes.still)
-    .map((v, i) => ({
-      n: i + 1,
-      key: v.key,
-      label: v.label,
-      path: v.path,
-      antes: v.desktop.antes.still?.image_url ?? null,
-      despues: v.desktop.despues.still?.image_url ?? null,
-      nueva: v.kind === "nueva" || v.kind === "sin_antes" || !v.desktop.antes.still,
-      kind: v.kind,
-    }));
-}
-
-/** What the large photo shows on one side: the still, or why there is none. */
-export function shownOf(f: Foto | null, lado: Lado): { src: string | null; empty: string | null } {
-  if (!f) return { src: null, empty: null };
-  if (lado === "antes") return f.antes ? { src: f.antes, empty: null } : { src: null, empty: f.nueva ? w().noExistia : w().noAntes };
-  return f.despues ? { src: f.despues, empty: null } : { src: null, empty: w().noDespues };
-}
-
-/** The photo a page opens at: the asked one (props.hint.foto, from 0) when it exists, else the first. */
-export const fotoAt = (fotos: Foto[], asked: number | undefined): number => (asked !== undefined && asked >= 0 && asked < fotos.length ? asked : 0);
-
-/** Why a step shows no photos, and how it was verified, in two short lines. retake: the owner can take them again.
- *  PLA-310: a pass that ended with an error (state lista with no photos), or a step whose muestra names views, is not
- *  «no cambia ninguna pantalla»: that line hid a failed pass behind a disabled Aceptar whose reason was only a tooltip. */
-// PLA-I107-4: note is the delivery's own reason its photos are missing (photos_note, PLA-328), said as it is once the
-// step is delivered; a step in review counts as delivered (it said «Cuando Taller entregue…» after Taller had).
-export function sinFotosOf(r: Pick<ProbadorRead, "state" | "muestra" | "vistas" | "toca_pantalla"> | null | undefined, p: Pick<PasoView, "icon" | "evidence" | "delivered">, opts: { error?: boolean; note?: string | null } = {}): { why: string; how: string | null; retake?: boolean } {
+/** Why a step shows no photos, and how it was verified, in two short lines.
+ * PLA-I107-4: note is the delivery's own reason its photos are missing (photos_note, PLA-328), said as it is once the
+ * step is delivered; a step in review counts as delivered.
+ * PLA-I109-3: the photos are the builder's, taken before finish; nothing takes them after, so there is no «taking»,
+ * no failed pass and no retake to offer. */
+export function sinFotosOf(r: Pick<ProbadorRead, "muestra" | "toca_pantalla"> | null | undefined, p: Pick<PasoView, "icon" | "evidence" | "delivered">, opts: { error?: boolean; note?: string | null } = {}): { why: string; how: string | null } {
   const x = w().why;
   if (opts.error) return { why: x.readError, how: null };
-  if (r?.state?.state === "tomando") return { why: x.taking, how: null };
-  // PLA-327: a broken photo step fails the same way on every retake: say so and point at «Pedir cambios».
-  const script = !!r?.state?.script && !r.state.machine;
-  if (r?.state?.state === "fallo") return { why: x.failed(plain(r.state.error ?? "")), how: script ? x.script : null, retake: !script };
   const delivered = p.icon === "you" || p.icon === "ok" || p.delivered === true;
-  // PLA-I108-3 (browser pass): its photos come once, with its initiative. It said «sus fotos todavía no salieron» and
-  // offered a retake that takes nothing.
-  if (r?.state?.initiative) return { why: x.withInitiative, how: null };
   if (delivered && opts.note?.trim()) return { why: plain(opts.note.trim()), how: null };
-  // PLA-I105-4: «no cambia ninguna pantalla» was said whenever there was no muestra, also of a step whose commits
-  // touch screen files. Now only when that is known (toca_pantalla false). A step that touches the screen and has
-  // neither photos nor a muestra says its photos are not taken yet, delivered or not.
+  // PLA-I105-4: «no cambia ninguna pantalla» only when that is known (toca_pantalla false).
   const touches = r?.toca_pantalla ?? null;
   const sample = !!r?.muestra?.vistas?.length;
-  if (touches === true && !sample && !r?.state?.error) return { why: x.pending, how: null };
+  if (touches === true && !sample) return { why: x.pending, how: null };
   if (!delivered && !p.evidence.length) return { why: x.notYet, how: null };
-  if (r?.state?.error) return { why: x.failed(plain(r.state.error)), how: script ? x.script : null, retake: delivered && !script };
-  if (sample) return { why: x.missing, how: null, retake: delivered };
+  if (sample) return { why: x.missing, how: null };
   // Nobody can tell whether it touches the screen: before delivery the photos may still come; after, only the fact.
   if (touches === null && !delivered) return { why: x.notYet, how: null };
   const cite = p.evidence.find((e) => e.cite.trim())?.cite.trim() ?? null;
   return { why: touches === false ? x.noScreen : x.noPhotos, how: cite ? x.verifiedWith(plain(cite)) : delivered ? x.verifiedTests : x.noEvidence };
 }
 
-// ---- PLA-I105-4: the builder's own photos
-
-export type MiraView = { id: string; label: string; path: string; size: string; src: string; stale: string | null; alt: string };
-/** The name of a photo's size: «Escritorio», «Teléfono», or the project's own name with a capital. */
-export function sizeName(viewport: string): string {
-  const s = w().sizes;
-  if (viewport === "desktop") return s.desktop;
-  if (viewport === "phone") return s.phone;
-  const name = viewport.replace(/-/g, " ").trim();
-  return name ? name.charAt(0).toUpperCase() + name.slice(1) : s.desktop;
-}
-/** The photos the builder took while building, for the step's page while the delivery has no pairs: each with its
- *  size's name and, when it is not of the step's last commit (or had unsaved changes), a line saying so. */
-export function miraOf(r: Pick<ProbadorRead, "mira"> | null | undefined): MiraView[] {
-  return (r?.mira ?? []).map((m) => {
-    const size = sizeName(m.viewport);
-    return { id: m.id, label: m.label, path: m.path, size, src: m.image_url, stale: m.current ? null : w().mira.stale, alt: w().mira.alt(m.label, size) };
-  });
-}
 /** A server's line on screen: no ticket keys, branches or the word for the test copy's box. */
 const plain = (s: string) =>
   s

@@ -17,8 +17,6 @@ export function trackQaChecks<T>(slug: string, work: Promise<T>): Promise<T> {
   return work.finally(done);
 }
 
-export const qaChecking = (slug: string): boolean => (checking.get(slug) ?? 0) > 0;
-
 /** Tests: forget every lane counted. */
 export function resetMachineTurn(): void {
   checking.clear();

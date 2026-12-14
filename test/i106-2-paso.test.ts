@@ -49,11 +49,9 @@ const CHECKS = [
   { n: 2, text: "El nombre cabe en dos líneas (ver https://example.test/pull/306)", done: false },
   { n: 3, text: "Funciona sin conexión", done: false, waived: { reason: "no hay modo sin conexión todavía" } },
 ];
-const still = (id: string) => ({ id, image_url: `/img/${id}.png`, width: 1440, height: 900, taken_at: at(120) });
-const side = (s: Json | null) => ({ still: s, error: null, missing: !s });
-const vista = (key: string, label: string, path: string) => ({ key, label, path, estado: null, kind: "cambio", desktop: { antes: side(still(`${key}a`)), despues: side(still(`${key}d`)), diff: null }, phone: { antes: side(null), despues: side(null), diff: null } });
 const NONE = { key: "ABC-I9-2", muestra: null, state: null, vistas: [], entrega: null, preguntas: [], toca_pantalla: false };
-const WITH = { ...NONE, muestra: { frase: "x", vistas: [], pasos: [] }, vistas: [vista("q", "Quinielas del mundial, con el nombre completo de cada grupo", "/extras/quinielas")] };
+// PLA-I109-3: a step's photos are its builder's look photos, one per page and size.
+const WITH = { ...NONE, mira: [{ id: "q1", key: "extras/quinielas", label: "Quinielas del mundial, con el nombre completo de cada grupo", path: "/extras/quinielas", viewport: "desktop", image_url: "/img/q1.png", commit: "5a4db0c", dirty: false, taken_at: at(120), current: true, part: null, width: 1440, height: 900 }] };
 
 const acts = new Proxy({ busy: null, decisions: { busy: null, errors: {}, decide: () => undefined, withActed: (d: Json[]) => d } } as Json, { get: (t, k: string) => (k in t ? t[k] : () => undefined) });
 const proj: Json = { slug: "demo", title: "Demo", team: [], orders: [], next_first: null, tablero: { initiatives: [], loose: [], loose_done: 0 } };
@@ -128,13 +126,14 @@ test("PLA-I106-2: no photos is one line with the step's actions, and time sits b
   assert.doesNotMatch(todo, /paso-aceptar|paso-preguntar/);
 });
 
-test("PLA-I106-2: with photos the text and the photos sit side by side; labels and the address are whole", () => {
+test("PLA-I106-2: with photos the text and the photos sit side by side (PLA-I109-3: the photos are the change's gallery)", () => {
   const out = render("paso:ABC-I9-2", { probador: WITH, decisions: [delivery] });
   assert.match(out, /<div class="fs" /);
   assert.match(out, /<section class="fs-card fs-fotos"[^>]*data-fotos="1">/);
-  assert.match(out, /<span class="fs-lt">Quinielas del mundial, con el nombre completo de cada grupo<\/span>/);
-  assert.match(out, /<span class="fs-url">\/extras\/quinielas<\/span>/);
-  assert.match(out, /data-control="paso-antes"[\s\S]*data-control="paso-despues"[\s\S]*data-control="paso-aceptar"/);
+  assert.match(out, /<section class="fc compact" aria-label="Fotos del cambio" data-fotos-cambio="1">/);
+  assert.match(out, /src="\/img\/q1\.png"/);
+  assert.match(out, /data-control="fotos-grande"[\s\S]*data-control="paso-aceptar"/, "the photo, then the owner's actions");
+  assert.doesNotMatch(out, /paso-antes|paso-despues/);
   const css = src("ficha-paso.css");
   const fs = css.slice(css.indexOf("/* ---- the step page"), css.indexOf("/* ---- Historial"));
   assert.doesNotMatch(fs, /overflow-y: auto|overflow: auto|text-overflow: ellipsis|-webkit-line-clamp/, "nothing on the step page scrolls in a box or is cut");

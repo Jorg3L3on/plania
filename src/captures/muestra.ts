@@ -64,7 +64,6 @@ export const muestraSchema = z
   });
 
 export type Muestra = z.infer<typeof muestraSchema>;
-export type MuestraVista = Muestra["vistas"][number];
 
 // What counts as touching the screen when settings.capture.ui_globs does not say. Tests never count.
 export const DEFAULT_UI_GLOBS = ["src/app/**", "src/components/**", "src/pages/**", "app/**", "components/**", "pages/**", "ui/src/**", "**/*.css", "**/*.tsx", "**/*.jsx", "**/*.vue", "**/*.svelte"];

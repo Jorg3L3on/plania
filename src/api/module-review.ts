@@ -14,22 +14,20 @@
 //   kept Te toca's count at 7 when one thing waited.
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { captureStills, events, projects, questions, tasks, type Project } from "../db/schema.js";
+import { events, projects, questions, tasks, type Project } from "../db/schema.js";
 import { LANDED, OPEN_INITIATIVE, ST, TERMINAL } from "../state/status.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { serviceAgent } from "../runner/events.js";
 import { ask } from "../mcp/questions.js";
 import { SYSTEM_ACTOR, recordEvent, writeTx, type Ctx } from "../mcp/tx.js";
-import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
 import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-ready.js";
 import { closeShownOf } from "../runner/close-qa.js";
-import { imageUrl } from "../captures/store.js";
 import { isOneBranch } from "../runner/one-branch.js";
 import { anyAtEnd } from "../asking/levels.js";
 import type { Assumed } from "../asking/assumed.js";
-import type { InitiativePhotosRead } from "../captures/initiative-pass.js";
+import { fotosDelCambio, type FotosDelCambio } from "../captures/fotos-cambio.js";
 
 export const MODULE_REVIEW = "modulo.revision";
 // PLA-I99-12: the landing (src/api/landing.ts) asks the same question before it asks this review.
@@ -244,27 +242,8 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
   return asked;
 }
 
-/** The module review questions among these, with every step's photos: question id → reel. */
-export async function moduleReels(db: Db, questionIds: string[]): Promise<Map<string, ReelItem[]>> {
-  const out = new Map<string, ReelItem[]>();
-  if (!questionIds.length) return out;
-  const rows = await db
-    .select({ projectId: events.projectId, payload: events.payload, slug: projects.slug })
-    .from(events)
-    .innerJoin(projects, eq(projects.id, events.projectId))
-    .where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' in (${sql.join(questionIds.map((id) => sql`${id}`), sql`, `)})`));
-  for (const r of rows) {
-    const payload = r.payload as { question_id: string; steps?: string[] };
-    const keys = payload.steps ?? [];
-    const titled = keys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, r.projectId!), inArray(tasks.key, keys))) : [];
-    const ordered = keys.map((k) => titled.find((t) => t.key === k)).filter((t): t is { key: string; title: string } => !!t);
-    out.set(payload.question_id, await releaseReel(db, r.projectId!, r.slug, ordered));
-  }
-  return out;
-}
-
-/** PLA-I99-4: what the module review card shows from the initiative's close: the whole photo set (desktop first, at most
- *  12) and QA's findings, each with the title of the step it names. */
+/** PLA-I99-4: what the module review card shows from the initiative's close: QA's findings, each with the title of the
+ *  step it names. PLA-I109-2: photos stays empty (the regression set is not shown). */
 export type CloseCard = {
   photos: { label: string; path: string; viewport: string; image_url: string }[];
   findings: { step: string | null; step_title: string | null; what: string; where: string; blocks: boolean }[];
@@ -282,13 +261,12 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
   for (const r of rows) {
     if (!r.taskId) continue;
     const shown = await closeShownOf(db, r.taskId);
-    if (!shown || (!shown.still_ids.length && !shown.qa)) continue;
-    const stills = shown.still_ids.length ? await db.select().from(captureStills).where(inArray(captureStills.id, shown.still_ids)) : [];
-    stills.sort((a, b) => Number(a.viewport !== "desktop") - Number(b.viewport !== "desktop") || shown.still_ids.indexOf(a.id) - shown.still_ids.indexOf(b.id));
+    // PLA-I109-2: the close's own pages are no longer shown (no regression gallery): what QA found is.
+    if (!shown?.qa) continue;
     const keys = [...new Set(shown.findings.map((f) => f.step).filter((k): k is string => !!k))];
     const titled = keys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, r.projectId!), inArray(tasks.key, keys))) : [];
     out.set((r.payload as { question_id: string }).question_id, {
-      photos: stills.slice(0, 12).map((s) => ({ label: s.pageLabel, path: s.path, viewport: s.viewport, image_url: imageUrl(r.slug, s.id) })),
+      photos: [],
       findings: shown.findings.map((f) => ({ ...f, step_title: titled.find((t) => t.key === f.step)?.title ?? null })),
       notes: shown.notes,
       qa: shown.qa,
@@ -300,37 +278,29 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
 // ---- PLA-I108-6: the owner's one card for the whole initiative (src/asking/at-end.ts has the whole picture)
 
 /**
- * The one before/after of the whole initiative, for the owner's final card, by review question id.
- * PLA-I108 (join): an initiative on one branch is photographed once, at its close (PLA-I108-3,
- * src/captures/initiative-pass.ts): fotos is that single pass and its state (none, tomando, lista; stale when a step was
- * delivered again after it), and such an initiative has no reel (its steps are not photographed one by one). Its close's
- * own part (the project's pages at the final commit and QA's findings) stays in closes. An initiative of the older
- * shape keeps what it had: the steps' own before and after pictures (the release reel) and its close.
+ * PLA-I109-2: «Fotos del cambio» for the owner's final card, by review question id: every step of the initiative in
+ * order, with its builder's own photos of the change (framed on the part that changed), and the steps that change no
+ * screen said as such (src/captures/fotos-cambio.ts), and the close's findings. No before, no pass after the close, no
+ * regression gallery.
  */
-export async function finalBeforeAfter(db: Db, questionIds: string[]): Promise<{ reels: Map<string, ReelItem[]>; closes: Map<string, CloseCard>; fotos: Map<string, InitiativePhotosRead> }> {
-  const fotos = await initiativeFotos(db, questionIds).catch(() => new Map<string, InitiativePhotosRead>());
-  const [reels, closes] = await Promise.all([
-    moduleReels(db, questionIds.filter((id) => !fotos.has(id))).catch(() => new Map<string, ReelItem[]>()),
-    moduleCloses(db, questionIds).catch(() => new Map<string, CloseCard>()),
-  ]);
-  return { reels, closes, fotos };
+export async function finalFotos(db: Db, questionIds: string[]): Promise<{ closes: Map<string, CloseCard>; fotos: Map<string, FotosDelCambio> }> {
+  const [fotos, closes] = await Promise.all([initiativeFotos(db, questionIds).catch(() => new Map<string, FotosDelCambio>()), moduleCloses(db, questionIds).catch(() => new Map<string, CloseCard>())]);
+  return { closes, fotos };
 }
 
-/** The one-branch initiatives among these review questions, each with its single before-and-after pass. */
-async function initiativeFotos(db: Db, questionIds: string[]): Promise<Map<string, InitiativePhotosRead>> {
-  const out = new Map<string, InitiativePhotosRead>();
+/** The initiatives of these review questions, each with its photos of the change. */
+async function initiativeFotos(db: Db, questionIds: string[]): Promise<Map<string, FotosDelCambio>> {
+  const out = new Map<string, FotosDelCambio>();
   if (!questionIds.length) return out;
   const rows = await db
-    .select({ taskId: events.taskId, taskKey: events.taskKey, payload: events.payload, slug: projects.slug })
+    .select({ taskKey: events.taskKey, payload: events.payload, slug: projects.slug })
     .from(events)
     .innerJoin(projects, eq(projects.id, events.projectId))
     .where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' in (${sql.join(questionIds.map((id) => sql`${id}`), sql`, `)})`));
-  // Loaded here: the photo pass reaches the write path, which reaches this file (an import cycle).
-  const { initiativePhotosRead } = await import("../captures/initiative-pass.js");
   for (const r of rows) {
-    if (!r.taskId || !r.taskKey || !(await isOneBranch(db, r.taskId))) continue;
-    const read = await initiativePhotosRead(db, r.slug, r.taskKey);
-    if (read) out.set((r.payload as { question_id: string }).question_id, read);
+    if (!r.taskKey) continue;
+    const read = await fotosDelCambio(db, r.slug, r.taskKey);
+    if (read?.pasos.length) out.set((r.payload as { question_id: string }).question_id, read);
   }
   return out;
 }

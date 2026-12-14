@@ -11,24 +11,24 @@
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { Enlazado } from "./ficha-texto";
 import { acceptWords, evidenciaWords } from "@/lib/evidencia";
-import { frameOf, hasShots } from "@/lib/probador";
+import { hasShots, shotOf } from "@/lib/probador";
+import { FotoMini } from "./fotos-cambio";
 import { checksText, evidenceText, ordered, previewPart, releaseText, stateText } from "@/lib/v2";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import { autoView } from "@/lib/aprobar-sola";
-import { cierreHallazgos, cierreQaLinea, cierreTiras, type CierreCard } from "@/lib/cierre";
+import { cierreHallazgos, cierreQaLinea, type CierreCard } from "@/lib/cierre";
 import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, pieFijo, type FinalCard } from "@/lib/al-final";
 import { FotosFinal } from "./fotos-final";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
-import { Btn, Label, Logo, Opt, Switch, You } from "./parts";
+import { Btn, Label, Logo, Switch, You } from "./parts";
 import { useProbadorRead } from "./reads";
 
 export type PendLinks = { entrega: (d: Decision) => string; publicar: (d: Decision) => string; project: (slug: string) => string };
@@ -79,33 +79,17 @@ export const AutoSwitches = ({ p, acts, compact, said }: { p: OrgProject; acts: 
   );
 };
 
-/** Two stills of the delivery (the first view's antes and después), or the frames saying there are none yet; a click
- *  opens the Entrega. */
+/** PLA-I109-3: the builder's photo of the change (its first view, at desktop width, framed on the part that changed);
+ *  a click opens the Entrega. No photo, nothing drawn: the evidence line says why. */
 export const Shots = ({ p, d, to }: { p: OrgProject; d: Decision; to: string }) => {
   const read = useProbadorRead(p.slug, d.ref);
-  const v = read.data?.vistas[0];
-  const w = words(PENDIENTE_WORDS);
-  const one = (side: "antes" | "despues") => {
-    const f = v ? frameOf(v, "desktop", side) : null;
-    const word = side === "antes" ? w.before : w.after;
-    if (f?.kind === "still")
-      return (
-        <span className="cor-shot" data-shot={side}>
-          <img src={f.src} alt={f.alt} loading="lazy" decoding="async" />
-          <b>{word}</b>
-        </span>
-      );
-    return (
-      <span className="cor-shot empty" data-shot={side}>
-        {f?.kind === "nueva" ? w.newScreen : read.data?.state?.state === "tomando" ? w.takingShot : w.noShot(word.toLowerCase())}
-      </span>
-    );
-  };
-  if (read.isPending || !read.data?.muestra) return null;
+  const f = shotOf(read.data);
+  if (!f) return null;
   return (
-    <Link className="cor-pend-shots" to={to} data-shots aria-label={w.shotsAria(d.ref ?? d.title)}>
-      {one("antes")}
-      {one("despues")}
+    <Link className="cor-pend-shots" to={to} data-shots aria-label={words(PENDIENTE_WORDS).shotsAria(d.ref ?? d.title)}>
+      <span className="cor-shot" data-shot="cambio">
+        <FotoMini f={f} />
+      </span>
     </Link>
   );
 };
@@ -490,7 +474,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
   const delivery = isDelivery(d);
-  // PLA-274: the same read as the card's two stills (Shots, same query key), so the evidence line knows whether the
+  // PLA-274: the same read as the card's photo (Shots, same query key), so the evidence line knows whether the
   // card shows photos. Only the big card draws them.
   const shots = useProbadorRead(p?.slug ?? "", big && delivery && p ? d.ref : null);
   const preview = previewPart(d, big && delivery && !!p && hasShots(shots.data));
@@ -561,18 +545,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}
-              {/* PLA-I82-13: a module review shows every step's photos before its options. */}
-              {d.kind === "question" && !!d.reel?.length && (
-                <div className="cor-reel" data-module-reel={d.reel.length}>
-                  {d.reel.map((x) => (
-                    <figure key={`${x.key}-${x.label}`}>
-                      <img src={x.image_url} alt={`${x.title}: ${x.label}`} loading="lazy" />
-                      <figcaption className="cor-cap">{`${x.kind === "nueva" ? words(PENDIENTE_WORDS).reelNew : words(PENDIENTE_WORDS).reelChanged} · ${x.title}`}</figcaption>
-                    </figure>
-                  ))}
-                </div>
-              )}
-              {/* PLA-I108 (join): an initiative on one branch has one before and after of the whole of it. */}
+              {/* PLA-I109-3: a module review shows every step's photos of the change before its options. */}
               {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} />}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
               {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
@@ -726,29 +699,10 @@ export function Cierre({ c }: { c: CierreCard }) {
   const w = words(PENDIENTE_WORDS);
   const qa = cierreQaLinea(c);
   const hallazgos = cierreHallazgos(c);
-  const tiras = cierreTiras(c);
   const [abierto, setAbierto] = useState(false);
-  const [grande, setGrande] = useState<number | null>(null);
-  // PLA-90's lesson: a stable ref callback, so the lightbox takes the focus when it opens and only then.
-  const enfocar = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
-  const ir = (n: number) => setGrande((n + tiras.length) % tiras.length);
-  const foto = grande === null ? null : tiras[grande];
   return (
-    <div className="cor-cierre" data-cierre={c.photos.length}>
-      {tiras.length > 0 && (
-        <>
-          <p className="cor-cap">
-            {w.cierreFotos(tiras.length)} · {w.cierreToca}
-          </p>
-          <div className="cor-cierre-tiras">
-            {tiras.map((t, n) => (
-              <button key={t.src} type="button" className="cor-cierre-tira" data-forma={t.forma} title={t.texto} aria-label={t.texto} onClick={() => setGrande(n)} data-control="cierre-foto">
-                <img src={t.src} alt="" loading="lazy" />
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+    // PLA-I109-3: no regression gallery: the close card says what QA found; the photos are the change's own (FotosFinal).
+    <div className="cor-cierre">
       {qa && (
         <p className="cor-text cor-cierre-qa">
           {qa}
@@ -774,52 +728,6 @@ export function Cierre({ c }: { c: CierreCard }) {
           ))}
         </ul>
       )}
-      {foto &&
-        grande !== null &&
-        createPortal(
-          <div className="cor-portal">
-            <div
-              className="cor-lightbox"
-              role="dialog"
-              aria-modal="true"
-              aria-label={foto.texto}
-              tabIndex={-1}
-              ref={enfocar}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setGrande(null);
-                }
-                if (e.key === "ArrowRight") ir(grande + 1);
-                if (e.key === "ArrowLeft") ir(grande - 1);
-              }}
-              onClick={(e) => e.target === e.currentTarget && setGrande(null)}
-              data-lightbox
-            >
-              <div className="cor-lightbox-bar">
-                <b>{foto.texto}</b>
-                <span className="cor-cap">{w.cierreFotoDe(grande + 1, tiras.length)}</span>
-                {tiras.length > 1 && (
-                  <>
-                    <Btn kind="quiet" small aria-label={w.cierreAnterior} onClick={() => ir(grande - 1)}>
-                      ‹
-                    </Btn>
-                    <Btn kind="quiet" small aria-label={w.cierreSiguiente} onClick={() => ir(grande + 1)}>
-                      ›
-                    </Btn>
-                  </>
-                )}
-                <Btn kind="secondary" small onClick={() => setGrande(null)} data-control="cierre-cerrar-foto">
-                  {w.cierreCerrar}
-                </Btn>
-              </div>
-              <div className="cor-lightbox-stage cor-cierre-grande" onClick={(e) => e.target === e.currentTarget && setGrande(null)}>
-                <img src={foto.src} alt={foto.texto} />
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
     </div>
   );
 }

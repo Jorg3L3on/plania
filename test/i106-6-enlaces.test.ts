@@ -20,10 +20,9 @@ test("I106-6: no prose element of the ficha prints its text bare", () => {
   for (const f of ["ficha-paradas-idea.tsx", "ficha-mesa.tsx", "ficha-resumen.tsx", "ficha-historial.tsx"]) assert.match(read(f), /import \{ Enlazado \} from "\.\/ficha-texto"/, f);
 });
 
-test("I106-6: a failed retake, test-copy start and spend read say so in place, with «Reintentar»", () => {
+test("I106-6: a failed test-copy start and spend read say so in place, with «Reintentar»", () => {
   const paso = read("ficha-paso.tsx");
-  assert.doesNotMatch(paso, /probadorTomar\([^)]*\)\.catch\(\(\) => null\)/, "the retake's failure is not swallowed");
-  assert.match(paso, /probadorTomar\(slug, k\)\.catch\(\(e: unknown\) => setFallo\(falloText\(e, w\.tomarFallo\)\)\)/);
+  assert.doesNotMatch(paso, /probadorTomar/, "PLA-I109-4: no retake: nothing photographs a step after finish");
   assert.match(paso, /catch \(e\) \{[\s\S]{0,160}setFallo\(falloText\(e, w\.copiaFallo\)\)/);
   assert.match(paso, /<Fallo text=\{fallo\} onRetry=\{\(\) => void on\(\)\} control="paso-copia" \/>/);
   const fallo = read("ficha-fallo.tsx");
@@ -50,7 +49,7 @@ test("I106-6: the words for all of it exist in both languages, in plain Spanish"
   const { pathToFileURL } = await import("node:url");
   const lib = (f: string) => import(pathToFileURL(path.resolve(DIR, "../../lib", f)).href);
   const paso = (await lib("ficha-paso-words.ts")).FICHA_PASO_WORDS;
-  for (const k of ["copiaFallo", "tomarFallo", "reintentar", "reintentando"]) assert.ok(paso.es[k] && paso.en[k], k);
+  for (const k of ["copiaFallo", "reintentar", "reintentando"]) assert.ok(paso.es[k] && paso.en[k], k);
   assert.equal(paso.es.reintentar, "Reintentar");
   const gasto = (await lib("gasto.ts")).GASTO_WORDS;
   assert.equal(gasto.es.readFailed, "No se pudo leer lo que gastó.");

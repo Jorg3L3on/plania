@@ -63,7 +63,7 @@ test("I62-1: words, counts and the clock", () => {
 test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three lights, the logo", () => {
   const out = html(h(piezas.Piezas));
   assert.match(out, /class="cor-btn primary"[^>]*>Aceptar</);
-  assert.match(out, /class="cor-btn secondary"[^>]*>Ver antes y después</);
+  assert.match(out, /class="cor-btn secondary"[^>]*>Ver las fotos</);
   assert.match(out, /class="cor-btn quiet"[^>]*>Pedir ajuste</);
   assert.match(out, /aria-pressed="true" class="cor-opt"/);
   for (const c of ["cor-dot", "cor-agent", "cor-you", "cor-flowline", "cor-logo"]) assert.match(out, new RegExp(`class="([^"]* )?${c}[ "]`), c);
@@ -278,7 +278,7 @@ test("I62-4: every kind draws /ceo's actions with one white button", () => {
   const del = card({ ...decision("d", "filmia", "deliverable", "FIL-35"), auto: 1 });
   one(del.out);
   assert.match(del.out, /data-action="aceptar"[^>]*>Aceptar</);
-  assert.match(del.out, /href="\/e\/d"[^>]*>Ver antes y después/);
+  assert.match(del.out, /href="\/e\/d"[^>]*>Ver las fotos/);
   assert.match(del.out, /Pedir ajuste/);
   assert.match(del.out, /Aprobar sola si las pruebas pasan · apagado/);
   assert.match(del.out, /Solo lo que no se ve · apagado/);

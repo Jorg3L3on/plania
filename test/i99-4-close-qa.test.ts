@@ -225,7 +225,7 @@ test("the QA run is told the goal, each step's Done when and the photo files; pa
   assert.equal(closeQa.parseCloseReport("no block", i.steps), null);
 });
 
-test("check 3: the module review card carries the photo set and the findings, said in plain Spanish", async () => {
+test("check 3: the module review card carries the findings, said in plain Spanish", async () => {
   const i = await initiative(1);
   const p = await findProject(db, "zigzag");
   const id = await idOf(i.key);
@@ -249,20 +249,17 @@ test("check 3: the module review card carries the photo set and the findings, sa
   const qid = "33333333-3333-4333-8333-333333333333";
   await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload) values ($1, $2, $3, 'modulo.revision', '{"agent":"plania"}', $4)`, [p.id, id, i.key, JSON.stringify({ question_id: qid, steps: i.steps })]);
   const card = (await moduleCloses(db, [qid])).get(qid)!;
-  assert.deepEqual(card.photos.map((x) => [x.label, x.viewport]), [["Inicio", "desktop"], ["Agenda", "phone"]], "desktop first");
-  assert.match(card.photos[0]!.image_url, /^\/api\/projects\/zigzag\/captures\/.+\.png$/);
+  assert.deepEqual(card.photos, [], "PLA-I109-4: the close shows the owner no photos of the project's pages");
   assert.equal(card.findings[0]!.step_title, "Paso 1 de la agenda " + n);
   const h = cierre.cierreHallazgos(card, "es");
   assert.deepEqual(h[0], { donde: `En «Paso 1 de la agenda ${n}»`, texto: "El título se corta en el teléfono", lugar: "Agenda, foto del teléfono", bloquea: false, etiqueta: "Nota" });
-  assert.equal(cierre.cierreFoto(card.photos[1]!, "es"), "Agenda · en el teléfono");
   assert.equal(cierre.cierreQaLinea(card, "es"), "QA revisó la iniciativa completa: 1 hallazgo");
   assert.equal(cierre.cierreQaLinea({ qa: false, findings: [] }, "es"), null);
   assert.deepEqual(cierre.cierreHallazgos({ findings: [{ step: null, step_title: null, what: "a", where: "", blocks: false }, { step: null, step_title: null, what: "b", where: "", blocks: true }] }, "es").map((x) => [x.texto, x.etiqueta, x.donde]), [["b", "Hay que corregirlo", "En la iniciativa"], ["a", "Nota", "En la iniciativa"]]);
   const html = renderToStaticMarkup(React.createElement(pendiente.Cierre, { c: card }));
-  assert.match(html, /La iniciativa completa: 2 fotos/);
   assert.match(html, /QA revisó la iniciativa completa: 1 hallazgo/);
   assert.doesNotMatch(html, /En «Paso 1 de la agenda \d+»/, "the findings fold behind «Ver»");
-  assert.equal((html.match(/<img /g) ?? []).length, 2);
+  assert.equal((html.match(/<img /g) ?? []).length, 0, "PLA-I109-4: no photos of the project's pages");
   assert.doesNotMatch(html, /ZIG-|PLA-|sandbox/i, "no keys or branch words on the screen");
 });
 

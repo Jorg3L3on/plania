@@ -16,8 +16,8 @@ import { ToolError, findProject, requireTask } from "./queries.js";
 import { MIGRATION_SEQUENCE, migrationNumberOf } from "./sequences.js";
 import { recordEvent, writeTx, type Ctx } from "./tx.js";
 import { isVisualCheck } from "./visual-check.js";
-import { lookedOrTried, markWaitingPhotos, photoRuleApplies } from "./visual-proof.js";
-import { closeWithLooks, onceState, photosOnce } from "../captures/once.js";
+import { photoRuleApplies } from "./visual-proof.js";
+import { closeWithLooks, onceState, requireChangePhotos } from "../captures/once.js";
 import { claim, closeOrderIfLanded, setTaskInTx } from "./writes.js";
 import { defineWords, say } from "../words.js";
 import { execFile } from "node:child_process";
@@ -299,7 +299,7 @@ async function muestraCheck(
   p: Awaited<ReturnType<typeof findProject>>,
   input: FinishInput,
   deps: FinishDeps,
-): Promise<{ muestra: Muestra | null; cambio?: Cambio; warning?: string }> {
+): Promise<{ muestra: Muestra | null; cambio?: Cambio; warning?: string; seVe?: boolean | null }> {
   let muestra: Muestra | null = null;
   if (input.muestra !== undefined && input.muestra !== null) {
     const parsed = parseMuestra(input.muestra);
@@ -310,13 +310,17 @@ async function muestraCheck(
     muestra = parsed.muestra;
   }
   const t = await requireTask(db, p.id, input.key);
+  const plan = await planStepFor(db, t).catch(() => null);
+  // PLA-I109-2: the plan's mark decides whether this step shows something on a screen, not the files it touches.
+  const seVe = typeof t.seVe === "boolean" ? t.seVe : typeof plan?.se_ve === "boolean" ? plan.se_ve : null;
+  if (seVe === false && muestra) throw new ToolError("MUESTRA_NOT_EXPECTED", { key: t.key, hint: "the plan says this step changes nothing on a screen: finish without muestra; its visual items tick with any passing result" });
   // PLA-I73-3: no muestra passed and none stored: the plan's «Pruébalo» for this step is the muestra.
-  if (!muestra && !t.muestra) {
-    const planned = (await planStepFor(db, t))?.muestra ?? null;
+  if (!muestra && !t.muestra && seVe !== false) {
+    const planned = plan?.muestra ?? null;
     if (planned && !muestraSelectorIssue(planned)) muestra = planned;
   }
   const capture = p.settings?.capture;
-  if (!capture || t.kind !== "ticket" || (t.workType ?? "code") !== "code") return { muestra };
+  if (!capture || t.kind !== "ticket" || (t.workType ?? "code") !== "code") return { muestra, seVe };
   const branch = input.branch?.trim() || t.branch || t.workspace?.branch;
   if (!branch) return { muestra, warning: "muestra not checked: no branch on the ticket or in this call" };
   let base = p.settings?.release?.from ?? "main";
@@ -330,9 +334,15 @@ async function muestraCheck(
   const files = await read(repo, own?.from ?? base, own?.to ?? branch).catch(() => null);
   if (!files) return { muestra, warning: `muestra not checked: could not read ${own?.from ?? base}...${own?.to ?? branch} in ${repo}` };
   const ui = uiFiles(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
-  const cambio = cambioOf(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
-  if (ui.length && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
-  return { muestra, cambio };
+  let cambio = cambioOf(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
+  // PLA-I109-2: a step the plan marks se_ve false needs no muestra and no photo even when it touches screen files; the
+  // kind of change is then read as behaviour (as an idea the owner says has no screen, src/sketches/round.ts).
+  if (seVe === false) {
+    if (cambio === "se_ve") cambio = "se_comporta";
+    return { muestra: null, cambio, seVe, ...(ui.length ? { warning: `the plan marks this step se_ve false but it touches screen files (${ui.slice(0, 6).join(", ")}): no photos are taken; if the owner will see a change, say so in the step's result` } : {}) };
+  }
+  if ((ui.length || seVe === true) && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
+  return { muestra, cambio, seVe };
 }
 
 // PLA-I92-3 (guided test 7): both deliveries of a run were photographed on the app's «Página no encontrada»: one
@@ -565,6 +575,17 @@ async function checksLeftOpen(db: Db, p: Awaited<ReturnType<typeof findProject>>
   if (open.length) throw new ToolError("CHECKS_OPEN", { open: open.map((c) => c.n), checks: open, hint: "set_check done (or add_result check_ns), or waive_check with a reason" });
 }
 
+// PLA-I109-2: every view of a screen delivery names the part the change is in (scroll, or a #anchor in its path), so
+// the owner's photo frames it instead of the page's top. Checked after the muestra's shape, selectors and paths.
+function muestraPartCheck(muestra: Muestra | null | undefined): void {
+  const partless = (muestra?.vistas ?? []).filter((v) => !v.scroll && !/#[^/!]/.test(v.path));
+  if (partless.length)
+    throw new ToolError("MUESTRA_PART_REQUIRED", {
+      views: partless.map((v) => v.key),
+      hint: `give every view scroll: the CSS selector of the section or element the change is in (a new page names its main element, e.g. main), then look again so the photo records it. Views without one: ${partless.map((v) => v.key).join(", ")}`,
+    });
+}
+
 // PLA-315: a delivery that no longer merges into its PR's base is refused before anything slow runs. Seen in a guided
 // initiative: a step went back to Taller because its PR clashed with a step accepted after it; the next run read
 // origin without fetching, saw nothing to do and called finish on the same commit, so the owner got the same clashing
@@ -623,6 +644,7 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
   // PLA-I108-4: a view behind the login that the test account could not open at the builder's last look is said now.
   // PLA-346: the builder's photos are of its own commit (before the join), as closeWithLooks reads them.
   await muestraAccessCheck(db, p, input, sample.muestra, join?.joined.own ?? input.result?.commit);
+  if (p.settings?.capture && sample.seVe !== false) muestraPartCheck(sample.muestra);
   const checked = await verifyCheck(db, p, input, ctx, deps);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
   const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
@@ -635,18 +657,16 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
       throw new ToolError("TASK_MISSING_PR_URL", { key: t.key, to: "In review", hint: "pass pr_url (open the PR first, with Plania: KEY in its body), or no_pr_reason when the work has none" });
     }
     const branch = input.branch?.trim() || undefined;
-    // PLA-I105-3: a delivery with a muestra gets a photo pass: its visual items need photos, and the ones still open
-    // wait for that pass. Without one (no screen change) they tick like any other item.
-    const willPhoto = !!(sample.muestra || t.muestra) && (await photoRuleApplies(tx, p, ctx));
+    // PLA-I109-2: «Fotos del cambio». A screen delivery (a muestra, unless the plan marks the step se_ve false) is shown
+    // with its builder's own photos of the delivered commit, framed on the part that changed: no pass after finish.
+    // They must exist now, at every size, each having found its part; its visual items close with them.
+    const photoMuestra = sample.seVe === false ? null : (sample.muestra ?? t.muestra);
+    const willPhoto = !!photoMuestra && (await photoRuleApplies(tx, p, ctx));
+    const own = join?.joined.own ?? input.result?.commit; // PLA-I108-12: the builder's photos are of its own commit
+    if (willPhoto && !ctx.system) await requireChangePhotos(tx, t.id, photoMuestra, own);
     const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: !willPhoto });
-    // PLA-I108-3: a step of an initiative on one branch gets no photo pass of its own: its visual items close here,
-    // with the builder's own photos of the delivered commit (src/captures/once.ts), or the finish is refused.
-    const onceIni = (sample.muestra || t.muestra) && p.settings?.capture ? await photosOnce(tx, t) : null;
-    const byLooks = onceIni && willPhoto ? await closeWithLooks(tx, emit, p, t, sample.muestra ?? t.muestra, join?.joined.own ?? input.result?.commit, ctx) : []; // PLA-I108-12: the builder's photos are of its own commit
-    const waitingPhotos = willPhoto ? await markWaitingPhotos(tx, emit, t) : [];
-    // Waiting is for a builder that looked, or tried and could not: one that never called look is told to.
-    if (waitingPhotos.length && !(await lookedOrTried(tx, t)))
-      throw new ToolError("VISUAL_NEEDS_PHOTO", { ns: waitingPhotos, hint: "call look {key, views} once before finish: with its stills, add a visual result that ticks these items; if look fails (LOOK_FAILED), call finish again and they wait for Plania's photo pass" });
+    const byLooks = willPhoto ? await closeWithLooks(tx, emit, p, t, photoMuestra, own, ctx) : [];
+    const waitingPhotos: number[] = [];
     // add_result does not bump the version, so the one the caller read (or the current one) still holds.
     const moved = await setTaskInTx(
       tx,
@@ -656,8 +676,8 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
       ctx,
     );
     const changed = [...new Set(["results", ...(added.changed.includes("checks") || waitingPhotos.length || byLooks.length ? ["checks"] : []), ...moved.changed])];
-    // PLA-I108-3: nothing waits for per-step photos of such a step (the card, the automatic accept, the QA lane).
-    if (onceIni) await tx.update(tasks).set({ probador: onceState(input.result?.commit?.trim() || null) }).where(eq(tasks.id, t.id));
+    // PLA-I109-2: nothing waits for photos after finish (the card, the automatic accept, the QA lane).
+    if (willPhoto) await tx.update(tasks).set({ probador: onceState(input.result?.commit?.trim() || null) }).where(eq(tasks.id, t.id));
     // PLA-I99-11 (ADR 0022): a step of an initiative on one branch records its own commits on that branch: from where the
     // last delivery on it ended to the commit its result names.
     const one = t.parentId ? await oneBranchOf(tx, t.id) : null;

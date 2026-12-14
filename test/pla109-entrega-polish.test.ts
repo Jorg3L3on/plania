@@ -8,20 +8,11 @@ import { test } from "node:test";
 
 const src = (f: string) => readFile(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
 
-test("PLA-109 F-36: the side and size groups sit in a wrapping row, not an inline flex that overflows", async () => {
-  const entrega = await src("components/corriente/entrega.tsx");
-  assert.match(entrega, /<span className="cor-entrega-modes">/);
-  assert.doesNotMatch(entrega, /style=\{\{ display: "flex", gap: 10 \}\}/);
-  assert.match(await src("corriente.css"), /\.cor-entrega-modes \{ display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; \}/);
-});
-
-test("PLA-109 F-37: a still says it is loading until its image arrives", async () => {
-  // PLA-I108 (join): the frame and its still moved to par.tsx, so the owner's final card draws the same pair.
-  const entrega = await src("components/corriente/par.tsx");
-  assert.match(entrega, /<Still src=\{f\.src\} alt=\{f\.alt\} \/>/);
-  assert.match(entrega, /onLoad=\{\(\) => setLoaded\(src\)\}/);
-  assert.match(await src("lib/probador.ts"), /cargando: "Cargando la foto…",/);
-  assert.match(await src("corriente.css"), /\.cor-stage-fit:has\(> \.cor-still-loading\) \{ min-height: 240px; \}/);
+test("PLA-109 F-37: a still says it is loading until its image arrives (PLA-I109: in the change's gallery)", async () => {
+  const fotos = await src("components/corriente/fotos-cambio.tsx");
+  assert.match(fotos, /onLoad=\{\(\) => setLoaded\(src\)\}/);
+  assert.match(fotos, /<span className="fc-loading" role="status">/);
+  assert.match(await src("lib/fotos-cambio.ts"), /cargando: "Cargando la foto…",/);
 });
 
 test("PLA-109 F-41: the header's three-letter names, without accents, switched by a container query", async () => {

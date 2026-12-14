@@ -45,7 +45,7 @@ commit log: the diff already shows those.
 **Evidencia, antes y después.** What you ran and what it showed, from this run, at the head commit.
 - Checks: each command with its counts.
 - A bug: the command that failed before the fix and passes now.
-- A screen change: what it looked like before and after, at desktop and at phone width.
+- A screen change: your `look` photos of the head commit at desktop and at phone width, framed on the part that changed (the muestra view's `scroll`).
 - What you did **not** verify, said plainly.
 
 **Riesgo de la mezcla.** Bajo, medio or alto, and why. Name what applies: a migration, a change to
@@ -86,22 +86,22 @@ appointment and its history, seed that state in `datos` and open it with `path` 
 Walk each view's `acciones` yourself before `finish`, as a person would, on your own running copy:
 does every click land on a button that is enabled at that moment, and does the screen then show the
 change? A button stays disabled until the step before it is done (a name typed is not a name added:
-press «Agregar» first). A click on a disabled control fails the view, and a pass whose every view looks
-the same as before comes back to you once (PLA-I101-2: a «Siguiente» disabled until «Agregar» was
+press «Agregar» first). A click on a disabled control fails the view, and photos of an untouched screen show
+the owner nothing (PLA-I101-2: a «Siguiente» disabled until «Agregar» was
 pressed left every photo of one module on its empty setup screen, and the owner was asked to approve
 pictures of nothing).
 
 Point each `fill`, `click`, `follow` and `scroll` at something that is surely there: an `#id`, a
 `[name=…]`, a `[data-…]` attribute, or a button's visible text. `input[type=text]` only matches an
 input whose markup says `type="text"`; a plain `<input>` with no type is a text box all the same and
-is missed (PLA-327: a group-setup name field had no `type`, every photo pass stopped on its first
+is missed (PLA-327: a group-setup name field had no `type`, every photo stopped on its first
 `fill`, and the step waited hours for an owner who could not accept it). A step that finds nothing
 comes back to you with the step it stopped on.
 
-Every view is photographed as a whole page, so a change low on a long page shows. When the change is
-in one part of the page, name it in `scroll` (a plain CSS selector, such as `#pagos`) instead of a
-`#anchor` in `path` (PLA-I82-4: a block below the first screen read «igual» and the owner accepted
-blind). A view that opens a record from a list uses `follow`; its photo may land anywhere under its
+Every view is photographed as a whole page and shown to the owner framed on the part you name in
+`scroll` (a plain CSS selector, such as `#pagos`, or a `#anchor` in `path`). It is required: a view
+without it is `MUESTRA_PART_REQUIRED`, and a selector your photo did not find is `PHOTO_PART_MISSING`
+(PLA-I109: photos of the top of a page showed nothing of a change further down). A view that opens a record from a list uses `follow`; its photo may land anywhere under its
 path, so leave `url` out unless it must be one exact page (PLA-I82-3).
 
 Every `path` is opened exactly as written, on a copy of the app at your branch. A placeholder such as
@@ -114,20 +114,10 @@ not-found page is a failed photo and the delivery comes back.
 When the path needs a value:
 
 - **A record or token you can seed:** put the row in `datos` with an id or token derived from the ticket
-  key, and write that literal value in `path` (`/invitacion/mic-12-token`).
-- **A value only the app can make** (a signed share link, a token computed from a secret in the app's env
-  file): give the view `path_command`, a shell command Plania runs in the delivery copy's checkout, with the
-  app's env file and the copy's own database, before the photos. It prints the path on its last line of
-  output. Keep `path` as the fixed part the owner reads. For example:
-
-  ```json
-  { "key": "compartir", "label": "Enlace para compartir", "path": "/compartir/titulo/",
-    "path_command": "npx tsx scripts/share-link.ts --title mic-12-titulo" }
-  ```
-
-  The command must work on a fresh copy with only `datos` loaded, print nothing after the path, and finish
-  within a minute. A command that fails, or prints something that is not a path starting with `/`, fails
-  the photo pass with its reason.
+  key, and write that literal value in `path` (`/invitacion/mic-12-token`). Give the same `datos` to
+  `look`: its copy loads them before your photos (`datos_failed` says why they did not load).
+- **A value only the app can make** (a signed share link): `path_command` is no longer run. Give a
+  page your `look` can open with seeded rows, or say in the result that the view needs that link.
 
 In a step of an initiative, the rows of its earlier accepted steps are loaded after yours, statement
 by statement, skipping what yours already made (PLA-97). Seed only what this step needs.

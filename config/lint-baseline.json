@@ -123,7 +123,7 @@
     "typescript(no-base-to-string)": 1
   },
   "src/api/etapa.ts": {
-    "import(no-cycle)": 7,
+    "import(no-cycle)": 6,
     "typescript(no-base-to-string)": 13
   },
   "src/api/file-step.ts": {
@@ -145,7 +145,7 @@
     "knip(exports)": 1
   },
   "src/api/module-review.ts": {
-    "import(no-cycle)": 4
+    "import(no-cycle)": 3
   },
   "src/api/project-settings.ts": {
     "knip(exports)": 1,
@@ -384,10 +384,7 @@
     "plania(write-through-writetx)": 2
   },
   "src/captures/probador.ts": {
-    "import(no-cycle)": 2,
-    "knip(exports)": 1,
-    "plania(write-through-writetx)": 6,
-    "unicorn(no-useless-spread)": 1
+    "import(no-cycle)": 1
   },
   "src/captures/prueba.ts": {
     "eslint(no-control-regex)": 1,
@@ -451,7 +448,7 @@
   },
   "src/jobs/heartbeat.ts": {
     "eslint(no-unused-vars)": 1,
-    "import(no-cycle)": 13,
+    "import(no-cycle)": 12,
     "plania(write-through-writetx)": 4
   },
   "src/jobs/machine/collect.ts": {
@@ -748,7 +745,6 @@
     "plania(server-dates)": 1
   },
   "src/mcp/writes.ts": {
-    "eslint(no-unused-vars)": 1,
     "import(no-cycle)": 15,
     "plania(server-dates)": 6
   },
@@ -832,7 +828,7 @@
     "knip(exports)": 2
   },
   "src/runner/lesson-watch.ts": {
-    "plania(write-through-writetx)": 6
+    "plania(write-through-writetx)": 5
   },
   "src/runner/lessons.ts": {
     "eslint(no-restricted-imports)": 1,
@@ -886,8 +882,7 @@
   },
   "src/runner/qa.ts": {
     "eslint(no-control-regex)": 1,
-    "eslint(no-unused-vars)": 1,
-    "import(no-cycle)": 8,
+    "import(no-cycle)": 7,
     "knip(exports)": 3,
     "plania(write-through-writetx)": 24,
     "unicorn(no-useless-fallback-in-spread)": 1,
@@ -1050,7 +1045,6 @@
     "unicorn(no-useless-spread)": 1
   },
   "test/canary/harness.ts": {
-    "eslint(no-unused-vars)": 1,
     "typescript(no-misused-promises)": 1,
     "typescript(no-misused-spread)": 1
   },
@@ -1148,7 +1142,7 @@
     "typescript(no-misused-promises)": 1
   },
   "test/i46-qa.test.ts": {
-    "typescript(no-meaningless-void-operator)": 2
+    "typescript(no-meaningless-void-operator)": 1
   },
   "test/i46-ventana-ui.test.ts": {
     "eslint(no-unused-vars)": 7
@@ -1172,13 +1166,8 @@
   "test/i52-entrega.test.ts": {
     "eslint(no-unused-vars)": 2
   },
-  "test/i52-pares.test.ts": {
-    "eslint(no-unused-vars)": 3,
-    "eslint(prefer-const)": 1,
-    "typescript(require-array-sort-compare)": 1
-  },
   "test/i52-probador-ui.test.ts": {
-    "eslint(no-unused-vars)": 13
+    "eslint(no-unused-vars)": 9
   },
   "test/i53-ahora-ui.test.ts": {
     "eslint(no-unused-vars)": 9
@@ -1247,9 +1236,6 @@
   },
   "test/i72-copias.test.ts": {
     "typescript(require-array-sort-compare)": 1
-  },
-  "test/i74-fotos.test.ts": {
-    "eslint(prefer-const)": 1
   },
   "test/i74-revision.test.ts": {
     "typescript(no-meaningless-void-operator)": 1
@@ -1456,9 +1442,6 @@
   },
   "ui/src/components/corriente/oficio-refs.tsx": {
     "knip(exports)": 3
-  },
-  "ui/src/components/corriente/pendiente.tsx": {
-    "eslint(no-unused-vars)": 1
   },
   "ui/src/components/corriente/plomeria.tsx": {
     "unicorn(no-useless-spread)": 1
@@ -1761,7 +1744,6 @@
     "knip(exports)": 3
   },
   "ui/src/lib/probador.ts": {
-    "knip(exports)": 3,
     "typescript(no-meaningless-void-operator)": 1
   },
   "ui/src/lib/progress.ts": {

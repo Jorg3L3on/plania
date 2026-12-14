@@ -1,7 +1,6 @@
-import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import {
-  checks,
   IDEA_STATUSES,
   INITIATIVE_STATUSES,
   PRIORITIES,
@@ -304,12 +303,15 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
   warnings.push(...assigned.warnings);
   // PLA-I73-5: a step of a plan that names its dependencies and files gets them when the PO filed none.
   let planAreas: string[] | null = null;
-  if (kind === "ticket" && parent && input.phase && !input.blocked_by?.length) {
+  let planSeVe: boolean | null = null;
+  if (kind === "ticket" && parent && input.phase) {
     const d = await planDefaults(tx, p.id, parent, input.phase);
-    if (d) {
+    if (d && !input.blocked_by?.length) {
       blockedBy.keys.push(...d.blockers.filter((k) => !blockedBy.keys.includes(k)));
       if (!input.areas?.length && d.areas.length) planAreas = d.areas;
     }
+    // PLA-I109-2: the plan's mark of whether the owner sees a change on a screen.
+    if (typeof d?.se_ve === "boolean") planSeVe = d.se_ve;
   }
   const blockerIds = await resolveTaskBlockers(tx, p.id, blockedBy.keys, assigned.key);
   const common = {
@@ -353,6 +355,7 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
           introducedBy: input.introduced_by ?? null,
           regression: input.regression ?? null,
           costNote: input.cost_note ?? null,
+          seVe: planSeVe,
         };
   let t: Task;
   try {
@@ -1136,48 +1139,4 @@ export async function claim(db: Db, input: ClaimInput, ctx: Ctx) {
   }
   const p = await findProject(db, input.project);
   return writeTx(db, p, ctx, (tx, emit) => claimInTx(tx, emit, p, input, ctx));
-}
-
-// PLA-I105-3: what the photo pass does to the visual items that waited for it (the rules are in visual-proof.ts). It
-// lives here because the photo pass already reaches this module; a module of its own would be one more import cycle.
-export type SettleInput = { project: string; key: string; ok: boolean; still_ids?: string[]; commit?: string | null; cite: string; public_url?: string };
-/** After a photo pass. ok: the waiting items are ticked by one visual result that carries the pass's stills. Not ok
- * (the step goes back to the builder): they are plain open items again. Nothing waiting: nothing written. */
-export async function settleWaitingPhotos(db: Db, input: SettleInput, ctx: Ctx): Promise<{ ticked: number[]; reopened: number[] }> {
-  const p = await findProject(db, input.project);
-  const t0 = await requireTask(db, p.id, input.key);
-  const any = await db.select({ id: checks.id }).from(checks).where(and(eq(checks.taskId, t0.id), sql`${checks.waitingPhotosAt} is not null`, eq(checks.done, false), isNull(checks.waivedAt))).limit(1);
-  if (!any.length) return { ticked: [], reopened: [] };
-  return writeTx(db, p, ctx, async (tx, emit) => {
-    const t = await requireTask(tx, p.id, input.key);
-    const waiting = await tx.select().from(checks).where(and(eq(checks.taskId, t.id), sql`${checks.waitingPhotosAt} is not null`, eq(checks.done, false), isNull(checks.waivedAt))).orderBy(checks.n);
-    if (!waiting.length) return { ticked: [], reopened: [] };
-    if (!input.ok) {
-      for (const c of waiting) {
-        await tx.update(checks).set({ waitingPhotosAt: null }).where(eq(checks.id, c.id));
-        await emit("check.photos_failed", t, { n: c.n, text: c.text });
-      }
-      return { ticked: [], reopened: waiting.map((c) => c.n) };
-    }
-    const base = (input.public_url ?? process.env.PLANIA_PUBLIC_URL ?? "http://127.0.0.1:3737").replace(/\/$/, "");
-    const [r] = await tx
-      .insert(results)
-      .values({
-        taskId: t.id,
-        kind: "visual",
-        verdict: "pass",
-        cite: input.cite.slice(0, 2_000),
-        commit: input.commit?.trim().toLowerCase() || null,
-        branch: t.branch ?? null,
-        attachments: (input.still_ids ?? []).slice(0, 24).map((id) => `${base}/api/projects/${p.slug}/captures/${id}.png`),
-        actor: ctx.actor,
-      })
-      .returning();
-    for (const c of waiting) {
-      await tx.update(checks).set({ done: true, doneAt: sql`now()`, doneBy: ctx.actor, evidenceId: r!.id, waitingPhotosAt: null }).where(eq(checks.id, c.id));
-      await emit("check.set", t, { n: c.n, text: c.text, done: true, evidence_id: r!.id, source: "photo_pass" });
-    }
-    await emit("result.added", t, { result_id: r!.id, kind: "visual", verdict: "pass", cite: r!.cite, checks: waiting.map((c) => c.n) });
-    return { ticked: waiting.map((c) => c.n), reopened: [] };
-  });
 }

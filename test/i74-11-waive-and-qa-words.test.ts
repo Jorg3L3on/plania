@@ -101,7 +101,7 @@ describe("QA words from the result (check 2)", () => {
   });
   test("fail: failed tests say so", () => {
     const s = qaSummary({ ...base, pass: false, attempt: 2, verify: [bad("test"), ok("build")], review: null, checksOnly: false }, "es");
-    assert.equal(s, "QA falla (intento 2) · pruebas 12 de 14 · sin revisión (fallaron las pruebas) · sin check list · sin capturas");
+    assert.equal(s, "QA falla (intento 2) · pruebas 12 de 14 · sin revisión (fallaron las pruebas) · sin check list");
   });
   test("skipped: no tests and no review are said as such; checks with no counts are counted as checks", () => {
     assert.match(qaSummary({ ...base, pass: true, verify: [], review: null, checksOnly: false }, "es"), /· sin pruebas · sin revisión ·/);

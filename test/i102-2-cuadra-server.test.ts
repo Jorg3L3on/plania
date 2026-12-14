@@ -64,7 +64,7 @@ const RESEARCH = (assumptions: Json[]) => ({
 });
 const DESIGN = (assumptions: Json[]) => ({ approach: "Un anillo bajo el bote que se vacía con los segundos.", scope: ["Anillo bajo el bote"], out_of_scope: ["Reloj en solitario"], assumptions });
 const PLAN = (assumptions: Json[]) => ({
-  steps: [{ title: "Anillo del reloj", done_when: "El anillo aparece bajo el bote y se vacía en diez segundos.", try_it: "Abre una partida en grupo y mira el anillo bajo el bote." }],
+  steps: [{ title: "Anillo del reloj", done_when: "El anillo aparece bajo el bote y se vacía en diez segundos.", try_it: "Abre una partida en grupo y mira el anillo bajo el bote.", se_ve: false }],
   risks: ["El tic puede molestar."],
   assumptions,
 });

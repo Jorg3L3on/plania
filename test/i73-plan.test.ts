@@ -9,7 +9,7 @@ const { checkStageData } = await import("../src/mcp/stage-docs.js");
 const { riesgoOf } = await import("../src/api/riesgo.js");
 const { velocidadOf, checkVelocidad } = await import("../src/runner/velocidad.js");
 
-const step = (over: Record<string, unknown> = {}) => ({ title: "La boutique agrega vestidos", done_when: "En «Vestidos» se crea un vestido con fotos y se ve en la lista", try_it: "Entra al panel, agrega un vestido con 3 fotos y míralo en la lista", ...over });
+const step = (over: Record<string, unknown> = {}) => ({ title: "La boutique agrega vestidos", done_when: "En «Vestidos» se crea un vestido con fotos y se ve en la lista", try_it: "Entra al panel, agrega un vestido con 3 fotos y míralo en la lista", se_ve: !!over.muestra, ...over });
 const muestra = { frase: "La boutique sube sus vestidos.", vistas: [{ key: "lista", label: "Lista", path: "/panel/vestidos", session: true }], pasos: ["Abre la lista", "Agrega uno", "Edítalo"] };
 
 test("I73-5 #1: a plan keeps the skeleton flag, dependencies, files, effort and a valid muestra", () => {
