@@ -42,6 +42,9 @@ export const FICHA_RIEL_WORDS = defineWords({
     docs: "Docs",
     // a stop's line in its tooltip
     deliveredBy: (name: string, who: string, at: string) => `${name} · ${who} · ${at}`,
+    // PLA-351: a stop sent back with his changes, and a later stop that will be redone after it
+    redoing: (name: string, at: string | null) => (at ? `${name} · se rehace con los cambios que pediste a las ${at}` : `${name} · se rehace`),
+    redo: (name: string, at: string | null) => (at ? `${name} · por rehacer: lo entregado a las ${at} se rehace después de tus cambios` : `${name} · por rehacer después de tus cambios`),
     you: "Tú",
     // a step's state line
     step: {
@@ -137,6 +140,8 @@ export const FICHA_RIEL_WORDS = defineWords({
     historial: "History",
     docs: "Docs",
     deliveredBy: (name: string, who: string, at: string) => `${name} · ${who} · ${at}`,
+    redoing: (name: string, at: string | null) => (at ? `${name} · being redone with the changes you asked for at ${at}` : `${name} · being redone`),
+    redo: (name: string, at: string | null) => (at ? `${name} · to redo: what was delivered at ${at} is redone after your changes` : `${name} · to redo after your changes`),
     you: "You",
     step: {
       you: "Waits for you",
