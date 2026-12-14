@@ -1018,7 +1018,7 @@ export type EntregaRead = { phase: "starting" | "capturing" | "live" | "failed" 
 export type VivoRead = { url: string | null; local_url: string | null; tailnet: boolean; signed_in: boolean; user: string | null; error: string | null; hint: string | null };
 export type ProbadorQA = { id: string; text: string; at: string; answer: { text: string; at: string; by: string } | null };
 // PLA-I105-4: a photo the builder took of its own copy while building; current: clean and of the step's last commit.
-export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
+export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; width: number | null; height: number | null; part: { x: number; y: number; w: number; h: number } | null; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
 // toca_pantalla: whether the step's own commits touch the screen; null (or absent): nobody can tell.
 export type ProbadorRead = { key: string; muestra: Muestra | null; state: ProbadorState | null; vistas: ParVista[]; entrega: EntregaRead | null; preguntas?: ProbadorQA[]; toca_pantalla?: boolean | null; mira?: MiraFoto[] };
 export type DecisionState = { action: string; at: string; result: Record<string, unknown> };

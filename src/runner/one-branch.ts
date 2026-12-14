@@ -173,6 +173,18 @@ export async function integratedStartOf(db: Q, stepId: string, to: string): Prom
   return ((joins[0]!.payload as { onto?: string | null }).onto ?? null) || null;
 }
 
+/** PLA-I109-1: the step's own last commit behind `head`, when `head` is the commit a join made on the initiative's
+ *  branch (a merge commit, or its own commit moved forward); null when no join made `head`. A look photo of the step's
+ *  own commit is current for that head: the merge adds the siblings' work, not this step's. */
+export async function ownCommitOf(db: Q, stepId: string, head: string): Promise<string | null> {
+  const joins = await db.select({ payload: events.payload }).from(events).where(and(eq(events.taskId, stepId), eq(events.type, STEP_INTEGRATED_EVENT))).orderBy(desc(events.id)).limit(20);
+  for (const j of joins) {
+    const p = j.payload as { own?: string; commit?: string } | null;
+    if (p?.commit && p.own && shaEq(p.commit, head)) return p.own;
+  }
+  return null;
+}
+
 /** Where a delivery of `to` starts: the tip its join found (a step from its own folder), else the branch's end so far. */
 async function rangeStart(db: Q, stepId: string, initiativeId: string, to: string): Promise<string | null> {
   const joined = await integratedStartOf(db, stepId, to);

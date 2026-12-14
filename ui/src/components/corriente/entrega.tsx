@@ -13,6 +13,7 @@ import { firstVista, isBlind, isQuietSame, photoFailNote, photoTrouble, probador
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Frame, type Pin } from "./par";
+import { FotosCambio } from "./fotos-cambio";
 import { Btn, Label, Opt, ReadError, You } from "./parts";
 import { AutoSwitches } from "./pendiente";
 import { useProbadorRead, useQaRead } from "./reads";
@@ -254,6 +255,8 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const liveUrl = control.kind === "link" ? control.href : null;
   const pr = (d.links ?? []).find((l) => l.kind === "pr")?.ref ?? ev.pr;
 
+  const hasPair = !!r && r.vistas.some((x) => x.desktop.despues.still || x.phone.despues.still || x.desktop.antes.still || x.phone.antes.still);
+  const lookOnly = !read.isPending && !read.isError && !hasPair && (r?.mira?.length ?? 0) > 0;
   const stage = () => {
     if (read.isPending) return <div className="cor-skel" style={{ position: "absolute", inset: 0 }} role="status" aria-busy="true" aria-label={w.readingPhotos} />;
     if (read.isError) return <ReadError what={w.thePhotos} onRetry={() => void read.refetch()} />;
@@ -284,6 +287,9 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
           </ul>
         </div>
       );
+    // PLA-I109-1: a step with no before/after pair (a one-branch step is photographed once, at the close) shows the
+    // photos the builder took of its delivered commit, never a blank frame.
+    if (!hasPair && (r?.mira?.length ?? 0) > 0) return null;
     if (!r || !r.muestra || !v)
       return (
         <div className="cor-noshot" data-stage="sin-fotos">
@@ -379,6 +385,11 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             {state}
           </p>
         )}
+        {lookOnly && r?.mira ? (
+          <div className="cor-entrega-fotos" data-stage="fotos-del-cambio">
+            <FotosCambio fotos={r.mira} />
+          </div>
+        ) : (
         <div className="cor-stage" data-width={width} data-side={shownSide} data-pinning={pinning || undefined}>
           {stage()}
           {pinning && (
@@ -387,6 +398,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             </span>
           )}
         </div>
+        )}
         <div className="cor-entrega-foot">
           <Opt on={hi} onClick={() => setHi((x) => !x)} data-control="resaltar">
             {W.resaltar}

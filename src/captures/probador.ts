@@ -32,7 +32,7 @@ import { landingOf, landsOn, VIEWPORT_NAMES, VIEWPORTS, type ViewportName } from
 import { codeFailure } from "./access.js";
 import { SISTEMA } from "../../ui/src/lib/sistema.js";
 import { defineWords, say } from "../words.js";
-import { branchEndOf, oneBranchOf, photoRefsOf, stepRangeOf } from "../runner/one-branch.js";
+import { branchEndOf, oneBranchOf, ownCommitOf, photoRefsOf, stepRangeOf } from "../runner/one-branch.js";
 import { onceState, photosOnce } from "./once.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 
@@ -909,7 +909,7 @@ export type ParVista = {
 } & Record<ViewportName, { antes: ParSide; despues: ParSide; diff: DiffBox | null }>;
 // PLA-I105-4: a photo the builder took of its own copy while building (a look), the newest per view and size.
 // current: taken with nothing uncommitted, at the step's last commit (when that commit is known).
-export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
+export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; width: number | null; height: number | null; part: { x: number; y: number; w: number; h: number } | null; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
 export type ProbadorRead = {
   key: string;
   muestra: Muestra | null;
@@ -1019,6 +1019,10 @@ export async function probadorRead(db: Db, slug: string, key: string, deps: Prob
   } catch {
     // unknown stays unknown
   }
+  // PLA-I109-1: after a join the step's head is the commit the join made on the initiative's branch; a clean look of
+  // the step's own commit is current for it.
+  const own = head ? await ownCommitOf(db, t.id, head).catch(() => null) : null;
+  const isCurrent = (commit: string | null) => !head || sameSha(commit, head) || (!!own && sameSha(commit, own));
   const seen = new Set<string>();
   const mira: MiraFoto[] = lookRows
     .filter((r) => {
@@ -1027,7 +1031,7 @@ export async function probadorRead(db: Db, slug: string, key: string, deps: Prob
       seen.add(id);
       return true;
     })
-    .map((r) => ({ id: r.id, key: r.pageKey, label: r.pageLabel, path: r.path, viewport: r.viewport, image_url: imageUrl(slug, r.id), commit: r.commit, dirty: r.dirty, taken_at: r.takenAt.toISOString(), current: !r.dirty && (head ? sameSha(r.commit, head) : true) }))
+    .map((r) => ({ id: r.id, key: r.pageKey, label: r.pageLabel, path: r.path, viewport: r.viewport, image_url: imageUrl(slug, r.id), width: r.width, height: r.height, part: null, commit: r.commit, dirty: r.dirty, taken_at: r.takenAt.toISOString(), current: !r.dirty && isCurrent(r.commit) }))
     .sort((a, b) => a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport) || a.viewport.localeCompare(b.viewport, "en"));
   const m = t.muestra ?? null;
   // PLA-I74-10: the empty-state cases show after the muestra's own views.
