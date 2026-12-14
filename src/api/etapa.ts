@@ -50,6 +50,7 @@ import { entregasRotas, type EntregaRota } from "./entrega-rota.js";
 import { waitsOnSteps } from "../mcp/order-steps.js";
 import { runActivity, type RunActivity } from "../runner/activity.js";
 import { runTokensSql } from "../lib/run-tokens.js";
+import { verificationGate } from "../runner/verification-hold.js";
 
 export const ETAPAS = ["despues", "lista", "en_espera", "pospuesto", "bloqueado", "construyendo", "devuelto", "sin_dueno", "en_qa", "en_revision", "te_toca", "integrado", "publicado", "hecho"] as const;
 export type EtapaId = (typeof ETAPAS)[number];
@@ -110,6 +111,8 @@ export type EtapaFacts = {
   photos?: boolean;
   // PLA-158 (F-27): what that pass waits on (probador.waiting), so the board line says it instead of only «toma las fotos».
   photosWaiting?: string | null;
+  // The delivery's own checks still run on its commit (verificationGate, the rule that keeps its card hidden meanwhile).
+  checks?: boolean;
   // PLA-I82-7: how many loose steps wait on this one in Backlog, never moved (they follow once it lands).
   leadsChain?: number;
 };
@@ -127,6 +130,7 @@ export const ETAPA_WORDS = defineWords({
     ciFail: "Las pruebas del PR fallan.",
     ciRun: "Las pruebas del PR corren.",
     photos: "Plania toma las fotos de la entrega.",
+    checks: "Plania corre las pruebas de la entrega.",
     delivered: "Entregada: espera que la aceptes.",
     // PLA-303: a delivery the next sweep accepts by itself (src/api/auto-accept.ts markAlone).
     entraSola: "Entra sola a la copia de prueba: no te necesita.",
@@ -160,6 +164,7 @@ export const ETAPA_WORDS = defineWords({
     ciFail: "The PR's tests fail.",
     ciRun: "The PR's tests are running.",
     photos: "Plania is taking the delivery's pictures.",
+    checks: "Plania is running the delivery's checks.",
     delivered: "Delivered: waits for you to accept it.",
     entraSola: "It goes into the test copy by itself: it does not need you.",
     poAnswers: "The product owner answers the team's question: it does not need you.",
@@ -239,6 +244,8 @@ export function etapaOf(f: EtapaFacts, now: Date): Etapa | null {
       }
       // PLA-52: no card is raised before the pictures exist, so it is not the owner's turn yet either.
       if (f.delivery?.open && f.photos) return make("en_revision", { since: iso(f.delivery.at) ?? at, reason: f.photosWaiting ? `${ew().photos} ${f.photosWaiting}` : ew().photos });
+      // Its card stays hidden while the delivery's own checks run (company-decisions.ts, PLA-I108-8): not the owner's turn yet.
+      if (f.delivery?.open && f.checks) return make("en_revision", { since: iso(f.delivery.at) ?? at, reason: ew().checks });
       if (f.delivery?.open) return make("te_toca", { holder: { ...OWNER_AUTHOR }, since: iso(f.delivery.at) ?? at, reason: ew().delivered });
       return make("en_revision", { reason: f.pr?.state === "closed" ? ew().prClosed : null });
     }
@@ -550,6 +557,7 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
       // PLA-I109-2: no photo pass runs after a delivery, so nothing on the board waits for one.
       photos: false,
       photosWaiting: t.probador?.state === "tomando" ? (t.probador.waiting ?? null) : null,
+      checks: t.status === ST.inReview && !!d && !action ? (await verificationGate(db, p, t, pr ? ((pr.head_sha as string | null) ?? null) : null).catch(() => null))?.pending === true : false,
       leadsChain: t.parentId ? 0 : (chainBy.get(t.id) ?? 0),
     };
     const etapa = etapaOf(facts, now);
