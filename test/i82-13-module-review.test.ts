@@ -78,10 +78,10 @@ test("the last step landing raises one module review, on the auto-accepted path 
   const [ev] = await db.select().from(events).where(and(eq(events.taskKey, a.i), eq(events.type, MODULE_REVIEW)));
   assert.deepEqual((ev!.payload as { steps: string[] }).steps, a.steps);
 
-  // Te toca's card for it is a question that carries the steps' photos (none taken in this test).
+  // Te toca's card for it is a question that carries the steps' photos of the change (PLA-I109-3).
   const rows = (await decisionsRead(db)).filter((d) => d.kind === "question" && (d.ref === a.i || d.ref === b.i));
   assert.equal(rows.length, 2);
-  for (const r of rows) assert.ok(Array.isArray(r.reel), "the card carries the reel");
+  for (const r of rows) assert.equal("reel" in r, false, "no reel: the photos of the change instead");
   // The initiative stays where it was: the question waits in the inbox, nothing moved.
   assert.equal((await db.select({ s: tasks.status }).from(tasks).where(eq(tasks.key, a.i)))[0]!.s, "Active");
 });

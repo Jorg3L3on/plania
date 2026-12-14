@@ -1,7 +1,6 @@
-// PLA-I62-4: a delivery's review (board B4), El Probador redrawn. The views it touched as tabs (each says nueva,
-// cambió, igual), Antes / Después / Comparar (a line to drag, also with the arrow keys), Escritorio / Teléfono,
-// Resaltar cambios (the box around what changed), pins on a picture (Señalar algo) that go with Pedir ajuste, a
-// question for Taller, and behind Más: Señalar algo, Pruébala en vivo (its own copy), Volver a tomar las fotos.
+// PLA-I62-4: a delivery's review (board B4). PLA-I109-3: the builder's photos of the change, framed on the part that
+// changed (FotosCambio), pins on a picture (Señalar algo) that go with Pedir ajuste, a question for Taller, and behind
+// Más: Señalar algo and Pruébala en vivo (its own copy).
 // Right: the decision (Aceptar, Pedir ajuste), «Se aprueba sola» and why it did not, the evidence (what changes,
 // tests, the separate review with its PR, what is published) and the pins. The calls are /ceo's.
 import { useEffect, useRef, useState } from "react";
@@ -450,25 +449,6 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
           </section>
         )}
       </aside>
-    </div>
-  );
-};
-
-// PLA-82 (F-26): «Volver a tomar las fotos» takes the card off the floor until the new pictures exist, and the open
-// card jumped to «Esta entrega ya no espera tu decisión». While its pictures are being taken it says so instead
-// (no buttons: nothing to accept until they exist); otherwise the old words stay.
-export const EntregaRetomando = ({ p, d, onBack }: { p: OrgProject; d: Decision; onBack: () => void }) => {
-  const w = words(ENTREGA_WORDS);
-  const read = useProbadorRead(p.slug, d.ref);
-  const tomando = read.data?.state?.state === "tomando" || read.isPending;
-  return (
-    <div className="cor-empty" data-entrega-retomando={tomando ? "tomando" : "fuera"}>
-      <p className="cor-text" role="status">
-        {tomando ? w.retaking(d.ref ?? null) : w.gone}
-      </p>
-      <Btn kind="secondary" onClick={onBack}>
-        {w.backToList}
-      </Btn>
     </div>
   );
 };

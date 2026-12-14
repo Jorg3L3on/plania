@@ -34,7 +34,7 @@ const { passOnHead } = await import("../src/api/company-decisions.js");
 const { sweepAutoAccept, markAlone, clearAloneCacheForTests, stepAsking } = await import("../src/api/auto-accept.js");
 const { decisionsRead, actOnDecision } = await import("../src/api/company-decisions.js");
 const { landingDecision, sweepLandings } = await import("../src/api/landing.js");
-const { MODULE_REVIEW_WORDS, sweepModuleReviews, finalBeforeAfter } = await import("../src/api/module-review.js");
+const { MODULE_REVIEW_WORDS, sweepModuleReviews, finalFotos } = await import("../src/api/module-review.js");
 const { ideaDetail } = await import("../src/api/company-idea.js");
 
 type Json = Record<string, any>;
@@ -235,10 +235,9 @@ test("check 2: the one card carries what was assumed and the two answers; «Se v
     by_po: 2,
     steps: 2,
   });
-  // The before/after goes through the one read (today: the module review's pictures; none were taken in this test).
+  // The photos of the change and the close go through the one read (no close ran in this test).
   const qid = String(card.id).replace(/^q-/, "");
-  const ba = await finalBeforeAfter(db, [qid]);
-  assert.deepEqual([ba.reels.get(qid)?.length ?? 0, ba.closes.get(qid) ?? null], [0, null]);
+  assert.equal((await finalFotos(db, [qid])).closes.get(qid) ?? null, null);
 
   // His «Se ve bien» on the card lands it in the same request: the steps are in the test copy when the card answers.
   const done = (await actOnDecision(db, card.id, { action: "elegir", option: [1] } as never)) as Json;

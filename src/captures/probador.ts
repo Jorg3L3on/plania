@@ -206,7 +206,7 @@ export async function probadorRead(db: Db, slug: string, key: string, deps: Prob
 // PLA-I52-7: the release card's reel. PLA-I109-2: for each ticket the release ships that changes the screen, its
 // builder's newest clean photo of the change at desktop width, with the part that changed, so publishing to production
 // also shows what users will see. A ticket that changes no screen has no picture.
-export type ReelItem = { key: string; title: string; label: string; kind: "nueva" | "cambio"; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
+export type ReelItem = { key: string; title: string; label: string; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
 export async function releaseReel(db: Db, projectId: string, slug: string, tickets: { key: string; title: string }[]): Promise<ReelItem[]> {
   const out: ReelItem[] = [];
   for (const tk of tickets.slice(0, 20)) {
@@ -220,7 +220,7 @@ export async function releaseReel(db: Db, projectId: string, slug: string, ticke
     for (const v of t.muestra.vistas) {
       const d = rows.find((r) => r.pageKey === v.key || r.path === v.path);
       if (!d) continue;
-      out.push({ key: tk.key, title: tk.title, label: v.label, kind: "cambio", image_url: imageUrl(slug, d.id), part: d.part ?? null, width: d.width, height: d.height });
+      out.push({ key: tk.key, title: tk.title, label: v.label, image_url: imageUrl(slug, d.id), part: d.part ?? null, width: d.width, height: d.height });
       break;
     }
   }

@@ -134,3 +134,30 @@ describe("PLA-I109: the gallery frames the part that changed", () => {
     assert.equal(fc.captionOf(pages[0]!.fotos[1]!), "Dos");
   });
 });
+
+describe("PLA-I109 browser pass: the release card and a photo still loading", () => {
+  test("the release card's reel is framed on the part that changed, like every other photo of the change", async () => {
+    const f = fc.reelFoto({ key: "TND-4", label: "Agenda", image_url: "/x.png", part: { x: 0, y: 2300, w: 1440, h: 220 }, width: 1440, height: 3200 });
+    assert.equal(f.viewport, "desktop");
+    assert.equal(f.current, true, "never marked as an old photo");
+    const v = fc.ventanaOf(f);
+    assert.equal(v.whole, false);
+    assert.ok(v.y0 > 1800 && v.y1 <= 3200, "the window is around the part, not the page's top");
+    const hojas = (await import("node:fs")).readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8");
+    assert.match(hojas, /<FotoMini f=\{reelFoto\(x\)\} \/>/);
+    const css = (await import("node:fs")).readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
+    assert.doesNotMatch(css, /\.cor-reel img \{[^}]*object-position: top/, "the old crop of the page's top is gone");
+  });
+
+  test("a framed photo carries its own size, so it loads even though its box starts above the frame", async () => {
+    // Without width and height the image has no height until it loads, the framing margin puts its empty box above the
+    // frame, and a lazy image out of view never starts: the delivery review stayed on «Cargando la foto…».
+    const React = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    (globalThis as { React?: unknown }).React = React;
+    const { FotoMini } = (await import(new URL("../ui/src/components/corriente/fotos-cambio.tsx", import.meta.url).href)) as { FotoMini: (p: { f: unknown }) => React.ReactElement };
+    const html = renderToStaticMarkup(React.createElement(FotoMini, { f: fc.reelFoto({ key: "TND-4", label: "Agenda", image_url: "/x.png", part: { x: 0, y: 2300, w: 1440, h: 220 }, width: 1440, height: 3200 }) }));
+    assert.match(html, /<img [^>]*width="1440"[^>]*height="3200"/);
+    assert.match(html, /margin-top:-/);
+  });
+});

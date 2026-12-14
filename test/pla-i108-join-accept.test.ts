@@ -29,7 +29,7 @@ const { AUTO_ACCEPT_WORDS, sweepAutoAccept, kickAutoAccept, autoAcceptSettled, m
 const { decisionsRead } = await import("../src/api/company-decisions.js");
 const { threadAction } = await import("../src/api/thread-actions.js");
 const { sweepLandings } = await import("../src/api/landing.js");
-const { finalBeforeAfter } = await import("../src/api/module-review.js");
+const { finalFotos } = await import("../src/api/module-review.js");
 const { recordVerification, requestVerification, setVerification, verificationOf } = await import("../src/runner/verification.js");
 const { commitChecks, VERIFICATION_WORDS } = await import("../src/runner/verification-hold.js");
 
@@ -313,9 +313,8 @@ test("c: the owner's final card of an initiative carries each step's photos of t
       [ini.steps[1], false, []],
     ],
   );
-  assert.equal(first.reel ?? null, null, "no reel of step pictures");
-  const ba = await finalBeforeAfter(db, [qid]);
-  assert.equal(ba.reels.size, 0);
+  assert.equal("reel" in first, false, "no reel of step pictures");
+  assert.ok((await finalFotos(db, [qid])).fotos.has(qid), "the photos of the change instead");
 });
 
 // PLA-I109-3: the card draws «Fotos del cambio» (one gallery) before the answer; a step with no screen is one line.

@@ -51,7 +51,7 @@ import { verificationOf } from "../runner/verification.js";
 import { stackHold } from "../runner/stack.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { photoHoldOf } from "../runner/review-run.js";
-import { finalBeforeAfter, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
+import { finalFotos, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
 import type { FotosDelCambio } from "../captures/fotos-cambio.js";
 import { questionsWithPo } from "../asking/at-end.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
@@ -323,8 +323,6 @@ export type Decision = {
   verify: Verifying | null;
   // PLA-I52-7: the kind of change a delivery is (from its diff at finish), so the card shapes its proof.
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
-  // PLA-I82-13: a module review question (src/api/module-review.ts) carries every step's photos.
-  reel?: ReelItem[];
   // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings.
   cierre?: CloseCard;
   // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him («Lo que asumí»)
@@ -804,10 +802,10 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     .innerJoin(tasks, eq(tasks.id, questions.taskId))
     .where(or(isNull(questions.answeredAt), gt(questions.answeredAt, since)));
   const out: Decision[] = [];
-  // PLA-I108-6: the module review's pictures through the one read of the initiative's before/after, what was assumed
-  // for the owner's one card, and the team's questions that went to the product owner (they are not his).
+  // PLA-I108-6: the module review's photos of the change and its close (PLA-I109-3), what was assumed for the owner's
+  // one card, and the team's questions that went to the product owner (they are not his).
   const reviewIds = rows.filter((r) => r.q.humanOnly && !r.q.answeredAt).map((r) => r.q.id);
-  const { reels, closes, fotos } = await finalBeforeAfter(db, reviewIds);
+  const { closes, fotos } = await finalFotos(db, reviewIds);
   const finals = await finalCards(db, reviewIds).catch(() => new Map<string, FinalCard>());
   const withPo = await questionsWithPo(db).catch(() => new Set<string>());
   for (const { q, key } of rows) {
@@ -815,7 +813,6 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
     if (!p) continue;
     if (!q.answeredAt && (companyPaused || p.runsPaused) && !q.humanOnly) continue;
     if (!q.answeredAt && withPo.has(q.id)) continue;
-    const reel = reels.get(q.id);
     const cierre = closes.get(q.id);
     const final = finals.get(q.id);
     out.push({
@@ -834,7 +831,6 @@ async function questionRows(db: Db, since: Date, slugById: Map<string, Project>,
       // PLA-297: the whole question (title is its first 200 characters), so a card can show it all.
       body: q.question,
       asker: asAsker(await agentOfActor(db, q.askedBy as Actor)),
-      ...(reel ? { reel } : {}),
       ...(cierre ? { cierre } : {}),
       ...(final ? { final } : {}),
       ...(fotos.has(q.id) ? { fotos: fotos.get(q.id) } : {}),

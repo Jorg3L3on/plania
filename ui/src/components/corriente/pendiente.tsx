@@ -545,18 +545,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
           ) : (
             <>
               {d.kind === "plan" && d.plan && <PlanBox d={d} acts={acts} />}
-              {/* PLA-I82-13: a module review shows every step's photos before its options. */}
-              {d.kind === "question" && !!d.reel?.length && (
-                <div className="cor-reel" data-module-reel={d.reel.length}>
-                  {d.reel.map((x) => (
-                    <figure key={`${x.key}-${x.label}`}>
-                      <img src={x.image_url} alt={`${x.title}: ${x.label}`} loading="lazy" />
-                      <figcaption className="cor-cap">{`${x.kind === "nueva" ? words(PENDIENTE_WORDS).reelNew : words(PENDIENTE_WORDS).reelChanged} · ${x.title}`}</figcaption>
-                    </figure>
-                  ))}
-                </div>
-              )}
-              {/* PLA-I108 (join): an initiative on one branch has one before and after of the whole of it. */}
+              {/* PLA-I109-3: a module review shows every step's photos of the change before its options. */}
               {d.kind === "question" && d.fotos && <FotosFinal f={d.fotos} />}
               {/* PLA-I99-4: and the initiative's close: the whole photo set and what QA found. */}
               {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}

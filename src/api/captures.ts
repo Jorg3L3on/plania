@@ -12,8 +12,6 @@
 //   POST /api/projects/:slug/entrega/encender      {key}: start the copy of that delivery (its ticket's branch)
 //   POST /api/projects/:slug/entrega/apagar        turn it off
 // PLA-I74-6: «Revisar proyecto» (src/captures/revision.ts):
-// PLA-I108-3: an initiative's one before-and-after pass (src/captures/initiative-pass.ts):
-//   GET  /api/projects/:slug/iniciativa/:key/fotos its state and its pairs
 //   GET  /api/projects/:slug/revision              the last check-up, the one running, the measured waits
 //   POST /api/projects/:slug/revision              start one (202), or say one is already running
 import { Hono, type Context } from "hono";

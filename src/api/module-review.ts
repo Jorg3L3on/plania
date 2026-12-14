@@ -281,12 +281,12 @@ export async function moduleCloses(db: Db, questionIds: string[]): Promise<Map<s
 /**
  * PLA-I109-2: «Fotos del cambio» for the owner's final card, by review question id: every step of the initiative in
  * order, with its builder's own photos of the change (framed on the part that changed), and the steps that change no
- * screen said as such (src/captures/fotos-cambio.ts). No before, no pass after the close, no regression gallery: reels
- * is always empty and kept only for the card's shape.
+ * screen said as such (src/captures/fotos-cambio.ts), and the close's findings. No before, no pass after the close, no
+ * regression gallery.
  */
-export async function finalBeforeAfter(db: Db, questionIds: string[]): Promise<{ reels: Map<string, ReelItem[]>; closes: Map<string, CloseCard>; fotos: Map<string, FotosDelCambio> }> {
+export async function finalFotos(db: Db, questionIds: string[]): Promise<{ closes: Map<string, CloseCard>; fotos: Map<string, FotosDelCambio> }> {
   const [fotos, closes] = await Promise.all([initiativeFotos(db, questionIds).catch(() => new Map<string, FotosDelCambio>()), moduleCloses(db, questionIds).catch(() => new Map<string, CloseCard>())]);
-  return { reels: new Map(), closes, fotos };
+  return { closes, fotos };
 }
 
 /** The initiatives of these review questions, each with its photos of the change. */

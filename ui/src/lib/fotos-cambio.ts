@@ -140,6 +140,9 @@ export const sizeWord = (width: Width, language: Language = getLanguage()): stri
 export const altOf = (f: Foto, language: Language = getLanguage()): string => fotosCambioWords(language).alt(f.label, sizeWord(widthOf(f.viewport), language));
 export const staleOf = (f: Foto, language: Language = getLanguage()): string | null => (f.current ? null : fotosCambioWords(language).stale);
 
+/** PLA-I109-3: a release card's reel item as a photo of the change (desktop, current), so it is framed on its part. */
+export const reelFoto = (x: { key: string; label: string; image_url: string; part?: Parte | null; width?: number | null; height?: number | null }): Foto => ({ id: `${x.key}-${x.label}`, key: x.key, label: x.label, path: "", viewport: "desktop", image_url: x.image_url, width: x.width ?? null, height: x.height ?? null, part: x.part ?? null, current: true });
+
 /** PLA-I109-3: an initiative's steps as the server sends them (module review «fotos»). */
 export type PasoCambio = { key: string; title: string; frase: string | null; se_ve: boolean | null; fotos: Omit<Foto, "current" | "step">[] };
 export type FotosDelCambio = { key: string; pasos: PasoCambio[] };

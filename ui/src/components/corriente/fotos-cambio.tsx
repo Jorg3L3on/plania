@@ -11,11 +11,13 @@ import { altOf, captionOf, fotosAt, fotosCambioWords, paginasOf, puntoEnFoto, sc
 /** A pin on a photo: the page (vista), the size, where on the whole photo (fractions), and its number. */
 export type FotoPin = { vista: string; width: Width; x: number; y: number; n: number };
 
-const Img = ({ src, alt, style }: { src: string; alt: string; style?: CSSProperties }) => {
+// The photo's own size on the element: without it the image has no height until it loads, the margin that frames the
+// part puts its empty box above the frame and out of view, and a lazy image there never starts loading.
+const Img = ({ src, alt, style, width, height }: { src: string; alt: string; style?: CSSProperties; width?: number | null; height?: number | null }) => {
   const [loaded, setLoaded] = useState<string | null>(null);
   return (
     <>
-      <img src={src} alt={alt} decoding="async" loading="lazy" style={style} onLoad={() => setLoaded(src)} data-loaded={loaded === src || undefined} />
+      <img src={src} alt={alt} decoding="async" loading="lazy" style={style} {...(width && height ? { width, height } : {})} onLoad={() => setLoaded(src)} data-loaded={loaded === src || undefined} />
       {loaded !== src && (
         <span className="fc-loading" role="status">
           {fotosCambioWords().cargando}
@@ -50,7 +52,7 @@ const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: n
           : undefined
       }
     >
-      <Img src={f.image_url} alt={altOf(f)} style={img} />
+      <Img src={f.image_url} alt={altOf(f)} style={img} width={f.width} height={f.height} />
       {v.outline && <i className="fc-parte" aria-hidden style={{ left: `${v.outline.x * 100}%`, top: `${v.outline.y * 100}%`, width: `${v.outline.w * 100}%`, height: `${v.outline.h * 100}%` }} />}
       {pins.map((p) => {
         const y = v.whole || !H ? p.y : (p.y * H - v.y0) / tall;
@@ -200,7 +202,15 @@ export function FotosCambio({ fotos, pins = [], onPin, vista, compact }: { fotos
                   {caption && <span className="fc-frase">{caption}</span>}
                   {stale && <span className="fc-stale">{stale}</span>}
                   {onPin && (
-                    <Btn kind="quiet" small onClick={() => setGrande(f)} data-control="fotos-grande">
+                    <Btn
+                      kind="quiet"
+                      small
+                      onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+                        origen.current = e.currentTarget;
+                        setGrande(f);
+                      }}
+                      data-control="fotos-grande"
+                    >
                       {w.grande}
                     </Btn>
                   )}

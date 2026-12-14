@@ -982,7 +982,8 @@ export type DecisionPlan = {
 export type DecisionEvidence = { verdict: string; kind: string; cite: string; pass: number | null; fail: number | null; at: string };
 export type DecisionLink = { kind: "doc" | "pr" | "ticket" | "idea"; ref: string; title: string };
 export type DecisionChecks = { open: number; ci: "pending" | "success" | "failure" | "none" | null };
-export type ReelItem = { key: string; title: string; label: string; kind: "nueva" | "cambio"; image_url: string };
+// PLA-I109-2: the builder's newest clean desktop photo of a ticket's change, with the part that changed.
+export type ReelItem = { key: string; title: string; label: string; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
 export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean; deploy_host?: { provider: string; project: string | null; url: string | null } | null; deploy_host_unread?: { provider: string; project: string | null; url: string | null } | null; extra?: { title: string; reviewed: boolean }[] };
 export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar";
 // PLA-I46-9/10: GET /api/projects/:slug/qa/:key (src/runner/qa.ts qaEvidence).
@@ -1031,8 +1032,6 @@ export type Decision = {
   checks?: DecisionChecks | null;
   release?: DecisionRelease | null;
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
-  // PLA-I82-13: a module review carries every step's photos.
-  reel?: ReelItem[];
   // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings (src/api/module-review.ts).
   cierre?: CierreCard;
   // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him and how many
