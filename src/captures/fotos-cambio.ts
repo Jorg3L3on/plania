@@ -8,6 +8,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { captureStills, projects, tasks, type Task } from "../db/schema.js";
+import { ST } from "../state/status.js";
 import { imageUrl } from "./store.js";
 
 export type Part = { x: number; y: number; w: number; h: number };
@@ -76,7 +77,7 @@ export async function fotosDelCambio(db: Db, slug: string, key: string): Promise
   const steps = await db
     .select()
     .from(tasks)
-    .where(and(eq(tasks.parentId, ini.id), eq(tasks.kind, "ticket"), inArray(tasks.status, ["In review", "Merged", "Released", "Done"])))
+    .where(and(eq(tasks.parentId, ini.id), eq(tasks.kind, "ticket"), inArray(tasks.status, [ST.inReview, ST.merged, ST.released, ST.done])))
     .orderBy(asc(tasks.phase), asc(tasks.createdAt));
   const pasos: PasoCambio[] = [];
   for (const s of steps) {

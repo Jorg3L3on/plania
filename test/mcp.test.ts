@@ -1146,7 +1146,7 @@ describe("v2 C2: list_events", () => {
 describe("v2 C4: protocol and project text", () => {
   test("PLA-I95-1: initialize serves the short form under Claude Code's 4,096-character cut; get_memory serves the whole text", async () => {
     const short = client.getInstructions() ?? "";
-    assert.match(short, /^Plania protocol 2\.38 \(short\)\./);
+    assert.match(short, /^Plania protocol 2\.39 \(short\)\./);
     assert.ok(short.length < 4096, `${short.length} characters`);
     // The longest owner name the screen takes still fits, and so does the read-only line.
     const { instructions } = await import("../src/mcp/protocol.js");
@@ -1156,7 +1156,7 @@ describe("v2 C4: protocol and project text", () => {
     assert.match(short, /Never merge a PR/);
     const mem = await call("get_memory", { project: "zigzag", protocol: true, view: "summary" });
     const text: string = mem.protocol;
-    assert.match(text, /^Plania protocol 2\.38\./);
+    assert.match(text, /^Plania protocol 2\.39\./);
     assert.match(text, /14\. Leave the initiative current/);
     assert.match(text, /409 means the state moved/);
     assert.equal((await call("get_memory", { project: "zigzag", view: "summary" })).protocol, undefined);
