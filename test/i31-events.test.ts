@@ -1210,8 +1210,8 @@ const { deliverStage } = await import("../src/mcp/stage-docs.js");
 const { resolveMotor } = await import("../src/runner/motor.js");
 const planData = (esqueleto: boolean) => ({
   steps: [
-    { title: "El esqueleto del catálogo", done_when: "Las tablas del catálogo existen y las pantallas vacías abren sin error", try_it: "Abre el panel y la ruta del catálogo y mira las pantallas vacías", ...(esqueleto ? { esqueleto: true, effort: "high" } : {}) },
-    { title: "La novia hojea el catálogo", done_when: "La novia ve la revista con fotos grandes desde el enlace de su cita", try_it: "Abre el enlace de una cita de prueba y recorre la revista", depends_on: [0], files: ["src/app/catalogo/**"] },
+    { title: "El esqueleto del catálogo", done_when: "Las tablas del catálogo existen y las pantallas vacías abren sin error", try_it: "Abre el panel y la ruta del catálogo y mira las pantallas vacías", se_ve: false, ...(esqueleto ? { esqueleto: true, effort: "high" } : {}) },
+    { title: "La novia hojea el catálogo", done_when: "La novia ve la revista con fotos grandes desde el enlace de su cita", try_it: "Abre el enlace de una cita de prueba y recorre la revista", se_ve: false, depends_on: [0], files: ["src/app/catalogo/**"] },
   ],
   risks: ["Las fotos pueden pesar"],
 });

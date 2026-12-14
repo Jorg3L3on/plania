@@ -102,7 +102,7 @@ export const PANTALLA_WORDS = defineWords({
     // PLA-271: the proof on a delivery card, the same photos and test copy Compañía's card shows
     antes: "Antes",
     despues: "Después",
-    seeBeforeAfter: "Ver antes y después",
+    seePhotos: "Ver las fotos del cambio",
     tryLive: "Pruébala en vivo",
     takingPhotos: "Tomando las fotos…",
     tests: (pass: number, fail: number) => `${pass} ${pass === 1 ? "pasa" : "pasan"} · ${fail} ${fail === 1 ? "falla" : "fallan"}`,
@@ -233,7 +233,7 @@ export const PANTALLA_WORDS = defineWords({
     tagDeliveryReleases: "changes how it is published",
     antes: "Before",
     despues: "After",
-    seeBeforeAfter: "See before and after",
+    seePhotos: "See the pictures of the change",
     tryLive: "Try it live",
     takingPhotos: "Taking the photos…",
     tests: (pass: number, fail: number) => `${pass} ${pass === 1 ? "passes" : "pass"} · ${fail} ${fail === 1 ? "fails" : "fail"}`,

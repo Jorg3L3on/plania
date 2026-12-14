@@ -15,7 +15,7 @@ import { PARTS } from "@/lib/corriente-parts-words";
 import { deliveryFor, etapaWord, holderWord } from "@/lib/etapas";
 import { words } from "@/lib/i18n";
 import { LOCALE } from "@/lib/locale";
-import { fotosOf, miraOf, PARTE, solaLine, soloAtOf, turnoOf } from "@/lib/ficha-paso";
+import { PARTE, solaLine, soloAtOf, turnoOf } from "@/lib/ficha-paso";
 import { holdView } from "@/lib/al-final";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
@@ -267,7 +267,7 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
   const historia = historiaOf(t.log).length;
   const docs = t.docs.length + (t.pr?.url ? 1 : 0);
   // The same read Fotos makes: a step not started has nothing to photograph, and neither has one whose read is empty.
-  const strip = v.icon === "todo" || (!fotosOf(pr.data).length && !miraOf(pr.data).length);
+  const strip = v.icon === "todo" || !pr.data?.mira?.length; // PLA-I109-3
   const stuck = now_.tone === "bad";
   const espera = holdView(t.accept_holds, fmt, ["Merged", "Released", "Done"].includes(t.status) || !!turno?.d.sola?.entra);
   const asks = waits.some((d) => !isDelivery(d));

@@ -40,6 +40,9 @@ export const FOTOS_CAMBIO_WORDS = defineWords({
     noSize: (size: string) => `Sin foto en ${size.toLowerCase()}.`,
     whole: "La página entera; la parte que cambió va marcada.",
     count: (n: number) => (n === 1 ? "1 foto" : `${n} fotos`),
+    sinPantalla: "Sin cambios en pantalla",
+    sinPantallaPaso: (title: string) => `«${title}» no cambia ninguna pantalla: no hay foto que mirar.`,
+    sinFotos: "Este paso cambia la pantalla pero no trae fotos.",
   },
   en: {
     title: "Pictures of the change",
@@ -55,6 +58,9 @@ export const FOTOS_CAMBIO_WORDS = defineWords({
     noSize: (size: string) => `No picture on ${size.toLowerCase()}.`,
     whole: "The whole page; the part that changed is marked.",
     count: (n: number) => (n === 1 ? "1 picture" : `${n} pictures`),
+    sinPantalla: "No change on a screen",
+    sinPantallaPaso: (title: string) => `«${title}» changes no screen: there is no picture to look at.`,
+    sinFotos: "This step changes the screen but brings no pictures.",
   },
 });
 export const fotosCambioWords = (language: Language = getLanguage()) => words(FOTOS_CAMBIO_WORDS, language);
@@ -133,3 +139,16 @@ export const captionOf = (f: Foto): string | null => f.step?.frase?.trim() || f.
 export const sizeWord = (width: Width, language: Language = getLanguage()): string => (width === "phone" ? fotosCambioWords(language).phone : fotosCambioWords(language).desktop);
 export const altOf = (f: Foto, language: Language = getLanguage()): string => fotosCambioWords(language).alt(f.label, sizeWord(widthOf(f.viewport), language));
 export const staleOf = (f: Foto, language: Language = getLanguage()): string | null => (f.current ? null : fotosCambioWords(language).stale);
+
+/** PLA-I109-3: an initiative's steps as the server sends them (module review «fotos»). */
+export type PasoCambio = { key: string; title: string; frase: string | null; se_ve: boolean | null; fotos: Omit<Foto, "current" | "step">[] };
+export type FotosDelCambio = { key: string; pasos: PasoCambio[] };
+
+/** The initiative's one gallery: every step's photos, each carrying its step, in step order; and the steps that change
+ * no screen, each said in one line (no photo frame). Null when there is nothing to show at all. */
+export function fotosDeIniciativa(f: FotosDelCambio | null | undefined): { fotos: Foto[]; sinPantalla: { key: string; title: string }[] } | null {
+  if (!f?.pasos.length) return null;
+  const fotos: Foto[] = f.pasos.flatMap((p) => (p.se_ve === false ? [] : p.fotos.map((x) => ({ ...x, current: true, step: { key: p.key, title: p.title, frase: p.frase } }))));
+  const sinPantalla = f.pasos.filter((p) => p.se_ve === false).map((p) => ({ key: p.key, title: p.title }));
+  return fotos.length || sinPantalla.length ? { fotos, sinPantalla } : null;
+}

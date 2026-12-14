@@ -78,6 +78,11 @@ export const ERRORS = {
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
   // PLA-I92-3
   MUESTRA_ACCESS: [400, "finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: \"<role>\" or fix the route, look again, then finish"],
+  // PLA-I109-2: «Fotos del cambio». The owner sees the part of the page that changed, from the builder's own photos.
+  MUESTRA_PART_REQUIRED: [400, "finish: a muestra view names no part (scroll: the CSS selector of the section the change is in; a new page names its main element), so the owner's photo could not frame the change (detail: views, hint)"],
+  MUESTRA_NOT_EXPECTED: [400, "finish: the plan marks this step se_ve false (nothing changes on a screen), so it delivers no muestra and no photos; leave muestra out (detail: key, hint)"],
+  CHANGE_PHOTOS_MISSING: [409, "finish: a muestra view has no good photo of the delivered commit at a project size: call look {key, views} with every view (with its scroll) after your last commit, with nothing uncommitted, then finish again (detail: missing [{key, path, sizes}], commit, hint)"],
+  PHOTO_PART_MISSING: [409, "finish: the photo of a muestra view did not find its part (scroll matched nothing on the page): fix the selector or the page, look again, then finish (detail: missing [{key, path, scroll, sizes}], hint)"],
   MUESTRA_PATH: [400, "finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?)"],
   TASK_MISSING_PR_URL: [400, "Done, Merged or Released on a code ticket without pr_url: pass pr_url, or no_pr_reason when the work had no PR"],
   TEMPLATE_INVALID: [400, "create_task: a ticket without scope, or a code/ops ticket without checks (detail: missing)"],

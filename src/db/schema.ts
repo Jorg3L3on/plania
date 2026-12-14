@@ -237,6 +237,10 @@ export const tasks = pgTable(
     // PLA-I52-6: what the owner asked about the delivery (answers live in the project thread).
     // PLA-I52-7: the kind of change finish read from the diff: se_ve | se_comporta | no_se_ve. Null when unknown.
     cambio: text("cambio"),
+    // PLA-I109-2 (migration 0104): the plan's mark: does the owner see something change on a screen after this step.
+    // true: the delivery carries a muestra and the builder's photos of the part that changed; false: no photos even
+    // when it touches screen files; null: no plan said (a standalone ticket keeps the screen-files rule).
+    seVe: boolean("se_ve"),
     preguntas: jsonb("preguntas").$type<{ id: string; text: string; at: string }[]>().notNull().default(sql`'[]'::jsonb`),
   },
   (t) => [
@@ -1496,6 +1500,8 @@ export const captureStills = pgTable(
     missing: boolean("missing").notNull().default(false), // antes: the path did not exist (a new screen)
     // PLA-I105-1: a builder's look taken with uncommitted changes in its worktree: never the commit's photo.
     dirty: boolean("dirty").notNull().default(false),
+    // PLA-I109-2 (migration 0104): where the part the change is in sits on the whole-page photo, in CSS pixels.
+    part: jsonb("part").$type<{ x: number; y: number; w: number; h: number }>(),
     diff: jsonb("diff").$type<import("../captures/diff.js").DiffBox | { nueva: true } | { unreadable: true }>(), // despues
   },
   (t) => [

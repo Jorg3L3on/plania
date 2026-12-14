@@ -49,10 +49,10 @@ import { qaGate } from "../runner/qa.js";
 import { verificationGate } from "../runner/verification-hold.js";
 import { verificationOf } from "../runner/verification.js";
 import { stackHold } from "../runner/stack.js";
-import { probadorGate, releaseReel, type ReelItem } from "../captures/probador.js";
+import { releaseReel, type ReelItem } from "../captures/probador.js";
 import { photoHoldOf } from "../runner/review-run.js";
 import { finalBeforeAfter, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
-import type { InitiativePhotosRead } from "../captures/initiative-pass.js";
+import type { FotosDelCambio } from "../captures/fotos-cambio.js";
 import { questionsWithPo } from "../asking/at-end.js";
 import { cleanMarcas, marcasText } from "../captures/preguntas.js";
 import { ownerEs } from "../owner.js";
@@ -331,7 +331,7 @@ export type Decision = {
   // and how many of its steps the product owner approved. Publicar is offered on the same card.
   final?: FinalCard;
   // PLA-I108 (join): the review of an initiative on one branch carries its single before-and-after pass (PLA-I108-3).
-  fotos?: InitiativePhotosRead;
+  fotos?: FotosDelCambio; // PLA-I109-2: the initiative's photos of the change
   // PLA-303: a delivery under the project's accept-by-itself rules, set by the screen's reads only (markAlone in
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
@@ -724,7 +724,6 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
     // before and after come once, with the initiative (PLA-I108-3), on the owner's final card. So it carries no photo
     // note and no photo wait, whether or not its marker (tasks.probador.initiative) is written yet, and the automatic
     // accept records no photo hold on it.
-    const shots = !m.actionState && pr && !oneB ? probadorGate(p ?? null, ticket, head) : null;
     // PLA-I104-4: an active photo check holds only the automatic accept, through the same note (never Aceptar).
     const photoCheck = !m.actionState && pr && projectId && !oneB ? await photoHoldOf(db, projectId).catch(() => null) : null;
     // PLA-326: Aceptar refuses a step whose blocker has not landed (STACK_ORDER, thread-actions.ts); the card holds
@@ -748,8 +747,9 @@ async function messageRows(db: Db, since: Date, slugById: Map<string, Project>, 
       detail: firstLine(m.body, 200),
       ...ev,
       hold: ev.hold ?? qa?.hold ?? checksGate?.hold ?? stackLine,
-      photos_note: shots?.hold ?? photoCheck,
-      photos_pending: !!shots?.pending,
+      // PLA-I109-2: a delivery's photos are its builder's, taken before finish: nothing waits for a pass after it.
+      photos_note: photoCheck,
+      photos_pending: false,
       ...(landsWith ? { lands_with: landsWith } : {}),
       cambio: (ticket?.cambio as Decision["cambio"]) ?? null,
       links: linksOf(m.links),

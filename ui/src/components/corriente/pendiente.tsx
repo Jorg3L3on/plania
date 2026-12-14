@@ -11,8 +11,7 @@
 //   paso tuyo                  Hecho and Aplazar; a file step adds its lines to the PR (aplicar) or Ya lo hice yo.
 //   publicar                   Publicar (the release sheet).
 // Answered: the card says what was done, in place.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
@@ -23,12 +22,12 @@ import { checksText, evidenceText, ordered, previewPart, releaseText, stateText 
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import { autoView } from "@/lib/aprobar-sola";
-import { cierreHallazgos, cierreQaLinea, cierreTiras, type CierreCard } from "@/lib/cierre";
+import { cierreHallazgos, cierreQaLinea, type CierreCard } from "@/lib/cierre";
 import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, pieFijo, type FinalCard } from "@/lib/al-final";
 import { FotosFinal } from "./fotos-final";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
-import { Btn, Label, Logo, Opt, Switch, You } from "./parts";
+import { Btn, Label, Logo, Switch, You } from "./parts";
 import { useProbadorRead } from "./reads";
 
 export type PendLinks = { entrega: (d: Decision) => string; publicar: (d: Decision) => string; project: (slug: string) => string };
@@ -726,29 +725,10 @@ export function Cierre({ c }: { c: CierreCard }) {
   const w = words(PENDIENTE_WORDS);
   const qa = cierreQaLinea(c);
   const hallazgos = cierreHallazgos(c);
-  const tiras = cierreTiras(c);
   const [abierto, setAbierto] = useState(false);
-  const [grande, setGrande] = useState<number | null>(null);
-  // PLA-90's lesson: a stable ref callback, so the lightbox takes the focus when it opens and only then.
-  const enfocar = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
-  const ir = (n: number) => setGrande((n + tiras.length) % tiras.length);
-  const foto = grande === null ? null : tiras[grande];
   return (
-    <div className="cor-cierre" data-cierre={c.photos.length}>
-      {tiras.length > 0 && (
-        <>
-          <p className="cor-cap">
-            {w.cierreFotos(tiras.length)} · {w.cierreToca}
-          </p>
-          <div className="cor-cierre-tiras">
-            {tiras.map((t, n) => (
-              <button key={t.src} type="button" className="cor-cierre-tira" data-forma={t.forma} title={t.texto} aria-label={t.texto} onClick={() => setGrande(n)} data-control="cierre-foto">
-                <img src={t.src} alt="" loading="lazy" />
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+    // PLA-I109-3: no regression gallery: the close card says what QA found; the photos are the change's own (FotosFinal).
+    <div className="cor-cierre">
       {qa && (
         <p className="cor-text cor-cierre-qa">
           {qa}
@@ -774,52 +754,6 @@ export function Cierre({ c }: { c: CierreCard }) {
           ))}
         </ul>
       )}
-      {foto &&
-        grande !== null &&
-        createPortal(
-          <div className="cor-portal">
-            <div
-              className="cor-lightbox"
-              role="dialog"
-              aria-modal="true"
-              aria-label={foto.texto}
-              tabIndex={-1}
-              ref={enfocar}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setGrande(null);
-                }
-                if (e.key === "ArrowRight") ir(grande + 1);
-                if (e.key === "ArrowLeft") ir(grande - 1);
-              }}
-              onClick={(e) => e.target === e.currentTarget && setGrande(null)}
-              data-lightbox
-            >
-              <div className="cor-lightbox-bar">
-                <b>{foto.texto}</b>
-                <span className="cor-cap">{w.cierreFotoDe(grande + 1, tiras.length)}</span>
-                {tiras.length > 1 && (
-                  <>
-                    <Btn kind="quiet" small aria-label={w.cierreAnterior} onClick={() => ir(grande - 1)}>
-                      ‹
-                    </Btn>
-                    <Btn kind="quiet" small aria-label={w.cierreSiguiente} onClick={() => ir(grande + 1)}>
-                      ›
-                    </Btn>
-                  </>
-                )}
-                <Btn kind="secondary" small onClick={() => setGrande(null)} data-control="cierre-cerrar-foto">
-                  {w.cierreCerrar}
-                </Btn>
-              </div>
-              <div className="cor-lightbox-stage cor-cierre-grande" onClick={(e) => e.target === e.currentTarget && setGrande(null)}>
-                <img src={foto.src} alt={foto.texto} />
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
     </div>
   );
 }

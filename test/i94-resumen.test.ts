@@ -175,7 +175,10 @@ test("I94-2: Lo último keeps the newest rows that are not machine notices and c
   assert.deepEqual(lib.decisionsOf({ decisions: [{ n: 1, question: "cuántas", options: ["Una", "Dos"], recommended: 1, why: "", state: "decided", chosen: 2, at: null }] }), [{ a: "Dos", b: "cuántas" }]);
   assert.deepEqual(lib.chipOf("live"), { tone: "live", label: "Construyendo" });
   assert.equal(lib.askedAgo(d, T0 + 76 * 60_000), "Pedido hace 2 h 16");
-  assert.equal(lib.photosOf({ vistas: [{ label: "A", desktop: { despues: { still: { image_url: "/a.png" } } } }, { label: "B", desktop: { despues: { still: null } } }, { label: "C", desktop: { despues: { still: { image_url: "/c.png" } } } }, { label: "D", desktop: { despues: { still: { image_url: "/d.png" } } } }] }).strip.map((p: Json) => [p.i, p.label]).join(), "0,A,2,C");
+  // PLA-I109-3: the strip shows the step's photos of the change at desktop width (two at most).
+  const ph = lib.photosOf({ mira: [{ label: "A", viewport: "desktop" }, { label: "A", viewport: "phone" }, { label: "C", viewport: "desktop" }, { label: "D", viewport: "desktop" }] });
+  assert.equal(ph.strip.map((p: Json) => [p.i, p.label]).join(), "0,A,1,C");
+  assert.equal(ph.all, 3);
 });
 
 // ---- the page, rendered

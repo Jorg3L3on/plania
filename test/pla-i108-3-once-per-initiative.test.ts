@@ -31,7 +31,6 @@ const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { makeDb } = await import("../src/db/client.js");
 const { createTask, claim } = await import("../src/mcp/writes.js");
-const { finish } = await import("../src/mcp/agent-surface.js");
 const probador = await import("../src/captures/probador.js");
 const prueba = await import("../src/captures/prueba.js");
 const store = await import("../src/captures/store.js");
@@ -44,7 +43,6 @@ type Json = Record<string, any>;
 
 const P = "tienda";
 const BR = "plania/tnd-i1";
-const PR = "https://github.com/acme/tienda/pull/4";
 const COMMIT = "abc1234def5678900000000000000000000000aa";
 const CAPTURE = { start_command: "start-app --port {port}", port: 4300, ready_path: "/", pages: [{ key: "inicio", path: "/", label: "Inicio" }] };
 const MUESTRA = { frase: "La tienda muestra los pedidos del día.", vistas: [{ key: "pedidos", label: "Pedidos", path: "/pedidos" }], pasos: ["Abre pedidos", "Mira la lista", "Abre uno"] };
@@ -131,17 +129,6 @@ async function look(key: string, o: { ok?: boolean; dirty?: boolean; commit?: st
   await ev(key, "look.taken", { ok: o.ok === false ? 0 : 1, failed: o.ok === false ? 1 : 0 });
   return row.id;
 }
-const deliver = (key: string, extra: Json = {}) =>
-  finish(db, { project: P, key, result: { kind: "unit", verdict: "pass", cite: "pnpm test: 3 pass", commit: COMMIT, check_ns: [1, 2] }, pr_url: PR, muestra: MUESTRA, ...extra } as never, builder as never, { deliveryCopy: () => null }) as Promise<Json>;
-async function refusal(p: Promise<unknown>): Promise<{ code: string; detail: Json } | null> {
-  try {
-    await p;
-    return null;
-  } catch (e) {
-    return { code: (e as { code?: string }).code ?? String(e), detail: ((e as { detail?: Json }).detail ?? {}) as Json };
-  }
-}
-
 // Fake processes for the copies; git is the real one unless a test says otherwise.
 let spawned: { command: string; cwd: string }[] = [];
 let nextPid = 9100;
@@ -288,56 +275,9 @@ describe("PLA-I108-3 #1: a step of a one-branch initiative gets no photo pass of
   });
 });
 
-describe("PLA-I108-3 #2: the step's visual items close with the builder's own photos", () => {
-  test("a clean photo of every view at the delivered commit ticks them at finish; no item waits for a pass", async () => {
-    const key = await step(await initiative("Fotos del constructor"));
-    const id = await look(key);
-    const r = await deliver(key);
-    assert.equal(r.status ?? (await taskRow(key)).status, "In review");
-    assert.deepEqual(await checksOf(key), [
-      { n: 1, done: true, waiting: false, proven: true },
-      { n: 2, done: true, waiting: false, proven: true },
-    ]);
-    const [res] = (await raw.query("select kind, verdict, attachments, commit from results where task_id = $1 and kind = 'visual'", [await idOf(key)])).rows;
-    assert.equal(res.verdict, "pass");
-    assert.ok((res.attachments as string[]).some((a) => a.includes(id)), "the result carries the builder's still");
-    const row = await taskRow(key);
-    assert.equal(row.probador.initiative, true);
-    assert.equal(probador.probadorGate((await projectRow()) as never, row as never, COMMIT).pending, false, "the automatic accept does not wait for per-step photos");
-  });
-
-  test("a look whose photos all failed does not close them: the finish is refused and names the view", async () => {
-    const key = await step(await initiative("Fotos que fallaron"));
-    await look(key, { ok: false });
-    const out = await refusal(deliver(key));
-    assert.equal(out?.code, "VISUAL_NEEDS_PHOTO");
-    assert.deepEqual(out?.detail.views, ["/pedidos"]);
-    assert.equal((await taskRow(key)).status, "In progress");
-    assert.equal((await checksOf(key))[0]!.done, false);
-  });
-
-  test("a photo over uncommitted changes, or of an earlier commit, is not the delivered commit's photo", async () => {
-    const dirty = await step(await initiative("Foto sucia"));
-    await look(dirty, { dirty: true });
-    assert.equal((await refusal(deliver(dirty)))?.code, "VISUAL_NEEDS_PHOTO");
-    const old = await step(await initiative("Foto vieja"));
-    await look(old, { commit: "ffff111aaaa2222" });
-    assert.equal((await refusal(deliver(old)))?.code, "VISUAL_NEEDS_PHOTO");
-    // The same step, once it looks at the commit it delivers.
-    await look(old);
-    assert.equal(await refusal(deliver(old)), null);
-    assert.equal((await checksOf(old))[0]!.done, true);
-  });
-
-  test("a builder that never looked is told to; one whose look failed on the machine delivers and the items wait for the initiative's pass", async () => {
-    const never = await step(await initiative("Sin mirar"));
-    assert.equal((await refusal(deliver(never)))?.code, "VISUAL_NEEDS_PHOTO");
-    const broken = await step(await initiative("La máquina no pudo"));
-    await ev(broken, "look.failed", { step: "database", error: "no se pudo crear la base" });
-    assert.equal(await refusal(deliver(broken)), null);
-    assert.deepEqual((await checksOf(broken))[0], { n: 1, done: false, waiting: true, proven: false });
-  });
-
+// PLA-I109-2: the finish rule for a step's photos (both sizes, the part found, no pass after finish) is tested in
+// test/i105-visual-proof.test.ts («a screen delivery brings its photos of the change»).
+describe("PLA-I108-3 #2: the builder's own photos of a step", () => {
   test("stepLookProof says which views have a good photo", async () => {
     const key = await step(await initiative("Dos vistas"));
     await look(key);

@@ -170,20 +170,11 @@ test("PLA-I82-30: a photo that did not come out shows first, with «Volver a tom
   const todo = { ...r, vistas: [igual], state: { ...r.state, error: null } };
   assert.equal(pb.photoTrouble(todo), null);
   assert.equal(pb.isBlind(todo), true, "every photo came out the same: still a blind sample");
-  // The card: the failure leads, above the stage, with the retake beside it (not only under «Más»).
+  // PLA-I109-3: the delivery card no longer draws a before and after, a retake or a blind sample: it shows the
+  // builder's photos of the change (test/i109-1-fotos-entrega.test.ts).
   const entrega = readFileSync(new URL("../ui/src/components/corriente/entrega.tsx", import.meta.url), "utf8");
-  const lead = entrega.indexOf("data-photo-fail");
-  const stage = entrega.indexOf('className="cor-stage"');
-  const retake = entrega.indexOf('data-control="tomar-aqui"');
-  assert.ok(lead > 0 && lead < stage, "the failure is said before the photos");
-  assert.ok(retake > lead && retake < stage, "the retake sits beside it");
-  assert.match(entrega, /const blind = isBlind\(r, d\.cambio\);/);
-  // PLA-318: a step that says it changes no screen is not a blind sample when its views come out the same.
-  assert.equal(pb.isBlind(todo, "no_se_ve"), false);
-  assert.equal(pb.isQuietSame(todo, "no_se_ve"), true);
-  assert.equal(pb.isBlind(todo, "se_ve"), true);
-  assert.equal(pb.isQuietSame(todo, "se_ve"), false);
-  assert.match(entrega, /data-muestra-quieta/);
+  assert.match(entrega, /<FotosCambio fotos=\{fotos\} pins=\{pinsHere\} onPin=\{pinning \? addPin : undefined\} \/>/);
+  assert.doesNotMatch(entrega, /data-photo-fail|tomar-aqui|isBlind|data-muestra-quieta|Frame/);
 });
 
 

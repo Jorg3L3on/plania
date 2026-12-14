@@ -227,7 +227,7 @@ describe("PLA-I105-4: the builder's photos are on the step's read before finish"
       ],
     );
     const one = r.mira[1]!;
-    assert.deepEqual(Object.keys(one).sort(), ["commit", "current", "dirty", "id", "image_url", "key", "label", "path", "taken_at", "viewport"]);
+    assert.deepEqual(Object.keys(one).sort(), ["commit", "current", "dirty", "height", "id", "image_url", "key", "label", "part", "path", "taken_at", "viewport", "width"]);
     assert.equal(one.image_url, `/api/projects/zigzag/captures/${fresh.id}.png`);
     assert.equal(one.commit, HEAD);
     assert.equal(one.label, "Lista");

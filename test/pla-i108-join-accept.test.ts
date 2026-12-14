@@ -12,7 +12,8 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import type pg from "pg";
 import { resetTestDb, useOwnerCode, useTestEnv } from "./helpers.js";
-import * as ui from "../ui/src/lib/al-final.js";
+import { seedLooks } from "./look-photos.js";
+import * as fotosCambio from "../ui/src/lib/fotos-cambio.js";
 import { setLanguageForTests as setLanguage } from "../ui/src/lib/i18n.js";
 
 useTestEnv();
@@ -31,8 +32,6 @@ const { sweepLandings } = await import("../src/api/landing.js");
 const { finalBeforeAfter } = await import("../src/api/module-review.js");
 const { recordVerification, requestVerification, setVerification, verificationOf } = await import("../src/runner/verification.js");
 const { commitChecks, VERIFICATION_WORDS } = await import("../src/runner/verification-hold.js");
-const { INITIATIVE_PHOTOS_EVENT } = await import("../src/captures/initiative-pass.js");
-const { CLOSE_EV } = await import("../src/runner/close-ready.js");
 
 type Json = Record<string, any>;
 let raw: pg.Client;
@@ -291,7 +290,9 @@ test("d: a step of an initiative on one branch records no photo hold, with or wi
   await raw.query(`delete from review_checks where project_id = $1`, [pid]);
 });
 
-test("c: the owner's final card of an initiative on one branch carries its single before and after, in each of its states", async () => {
+// PLA-I109-2: the final card carries «Fotos del cambio»: each step's own photos, framed on the part that changed, and
+// one line for a step that changes no screen. No pass, no states, no reel of step pictures.
+test("c: the owner's final card of an initiative carries each step's photos of the change and names the steps with no screen", async () => {
   const ini = await initiative("fotos", "Portada nueva", 2, 83);
   await deliver(ini, ini.steps[0]!, sha("a"), ["src/app/page.tsx"]);
   await deliver(ini, ini.steps[1]!, sha("b"), ["src/app/hero.tsx"]);
@@ -301,69 +302,38 @@ test("c: the owner's final card of an initiative on one branch carries its singl
   const first = await card();
   assert.ok(first?.final, "the owner's one card");
   const qid = String(first.id).replace(/^q-/, "");
-
-  // none: no pass and none on its way. The card says so instead of drawing an empty pair; no reel of step pictures.
-  assert.deepEqual([first.fotos?.state, first.fotos?.vistas, first.reel ?? null], ["none", [], null]);
-  let ba = await finalBeforeAfter(db, [qid]);
-  assert.deepEqual([ba.fotos.get(qid)?.key, ba.reels.has(qid)], [ini.i, false]);
-
-  // tomando: the close is running.
-  await ev(ini.i, CLOSE_EV.started, {});
-  assert.equal((await card()).fotos.state, "tomando");
-
-  // lista: the one pass, with the initiative's views and the steps that asked for each.
-  const views = [
-    { key: "portada", label: "Portada", path: "/", estado: null, steps: [ini.steps[0], ini.steps[1]] },
-    { key: "precios", label: "Precios", path: "/precios", estado: null, steps: [ini.steps[1]] },
-  ];
-  await ev(ini.i, INITIATIVE_PHOTOS_EVENT, { commit: sha("b"), branch: ini.branch, before: { branch: "sandbox", commit: sha("0") }, views, ok: 4, failed: 0, nuevas: ["precios"], still_ids: [], error: null, run_ids: { antes: null, despues: null } });
-  const lista = (await card()).fotos as Json;
-  assert.deepEqual([lista.state, lista.stale, lista.commit, lista.vistas.map((v: Json) => v.key)], ["lista", false, sha("b"), ["portada", "precios"]]);
-  assert.deepEqual(lista.vistas[1].steps, [ini.steps[1]]);
-  assert.ok(lista.vistas[0].desktop && lista.vistas[0].phone, "El Probador's pair shape: both sides at each size");
-
-  // stale: a step was delivered again after the pass.
-  await raw.query(`insert into events (project_id, task_id, task_key, type, actor, payload, created_at) select project_id, id, key, 'task.status', '{"agent":"taller-fotos","session_id":"s"}'::jsonb, '{"from":"Ready","to":"In review"}'::jsonb, now() + interval '1 minute' from tasks where key = $1`, [ini.steps[1]]);
-  ba = await finalBeforeAfter(db, [qid]);
-  assert.deepEqual([ba.fotos.get(qid)?.state, ba.fotos.get(qid)?.stale], ["lista", true]);
+  await raw.query("update tasks set se_ve = false where key = $1", [ini.steps[1]]);
+  await seedLooks(db, "fotos", ini.steps[0]!, [{ key: "portada", label: "Portada", path: "/" }], sha("a"));
+  const f = (await card()).fotos as Json;
+  assert.equal(f.key, ini.i);
+  assert.deepEqual(
+    f.pasos.map((p: Json) => [p.key, p.se_ve, p.fotos.map((x: Json) => [x.key, x.viewport, !!x.part])]),
+    [
+      [ini.steps[0], true, [["portada", "desktop", true], ["portada", "phone", true]]],
+      [ini.steps[1], false, []],
+    ],
+  );
+  assert.equal(first.reel ?? null, null, "no reel of step pictures");
+  const ba = await finalBeforeAfter(db, [qid]);
+  assert.equal(ba.reels.size, 0);
 });
 
-test("c: the screen draws the one before and after: its four states in plain Spanish, on the card, above the answer", () => {
+// PLA-I109-3: the card draws «Fotos del cambio» (one gallery) before the answer; a step with no screen is one line.
+test("c: the screen draws the initiative's photos of the change as one gallery, and one line per step with no screen", () => {
   setLanguage("es");
-  const vista = (key: string, kind: ui.FotosVista["kind"]) => ({ key, label: key, kind });
-  assert.equal(ui.fotosView(null), null, "a card of another kind of initiative draws what it drew");
-  assert.deepEqual(ui.fotosView({ state: "none", stale: false, error: null, vistas: [] }), { state: "none", line: "Esta iniciativa no tiene fotos del antes y el después: ningún paso dijo qué pantalla mostrar.", note: null, vistas: [], first: null });
-  const tomando = ui.fotosView({ state: "tomando", stale: false, error: null, vistas: [] })!;
-  assert.equal(tomando.state, "tomando");
-  assert.match(tomando.line, /^Plania está tomando las fotos/);
-  const set = [vista("inicio", "igual"), vista("carrito", "cambio"), vista("deseos", "nueva")];
-  const lista = ui.fotosView({ state: "lista", stale: false, error: null, vistas: set })!;
-  assert.deepEqual([lista.state, lista.line, lista.note, lista.first], ["lista", "3 pantallas de la iniciativa completa: 1 nueva, 1 cambió.", null, "deseos"]);
-  assert.equal(ui.fotosView({ state: "lista", stale: false, error: null, vistas: [vista("inicio", "igual")] })!.line, "1 pantalla de la iniciativa completa.");
-  assert.equal(ui.fotosView({ state: "lista", stale: false, error: "timeout", vistas: set })!.note, "Alguna foto no salió. Lo demás está completo.");
-  const stale = ui.fotosView({ state: "lista", stale: true, error: null, vistas: set })!;
-  assert.deepEqual([stale.state, stale.note], ["stale", "Estas fotos son de antes del último cambio. Plania las vuelve a tomar cuando termine de comprobarlo."]);
-  const again = ui.fotosView({ state: "tomando", stale: true, error: null, vistas: set })!;
-  assert.deepEqual([again.state, again.note], ["stale", "Estas fotos son de antes del último cambio. Plania está tomando las nuevas."]);
-  // Nothing of the machine in the owner's words.
-  const said = Object.values(ui.AL_FINAL_WORDS.es).filter((v): v is string => typeof v === "string").join(" ");
-  assert.doesNotMatch(said, /sandbox|gate|commit|\bPR\b|rama/i);
-  setLanguage("en");
-  assert.match(ui.fotosView({ state: "tomando", stale: false, error: null, vistas: [] })!.line, /^Plania is taking the before and after pictures/);
-  setLanguage("es");
-
+  const f = { key: "X-I1", pasos: [
+    { key: "X-I1-1", title: "Portada", frase: "La portada muestra la saga.", se_ve: true, fotos: [{ id: "a", key: "portada", label: "Portada", path: "/", viewport: "desktop", image_url: "/a.png", width: 1440, height: 2000, part: { x: 0, y: 1200, w: 1440, h: 300 } }] },
+    { key: "X-I1-2", title: "Reglas del cobro", frase: null, se_ve: false, fotos: [] },
+  ] };
+  const view = fotosCambio.fotosDeIniciativa(f)!;
+  assert.deepEqual(view.fotos.map((x) => [x.id, x.step?.key, x.current]), [["a", "X-I1-1", true]]);
+  assert.deepEqual(view.sinPantalla, [{ key: "X-I1-2", title: "Reglas del cobro" }]);
+  assert.equal(fotosCambio.fotosDeIniciativa({ key: "X", pasos: [] }), null, "nothing to show: no section");
+  assert.equal(fotosCambio.fotosCambioWords("es").sinPantallaPaso("Reglas del cobro"), "«Reglas del cobro» no cambia ninguna pantalla: no hay foto que mirar.");
   const card = src("ui/src/components/corriente/pendiente.tsx");
   assert.match(card, /\{d\.kind === "question" && d\.fotos && <FotosFinal f=\{d\.fotos\} \/>\}/);
   assert.ok(card.indexOf("<FotosFinal") < card.indexOf("<Options d={d}"), "the pictures come before the answer");
   const fotos = src("ui/src/components/corriente/fotos-final.tsx");
-  // El Probador's own frame, both sides.
-  assert.match(fotos, /import \{ Frame \} from "\.\/par";/);
-  assert.match(fotos, /<Frame v=\{v\} width="desktop" side=\{side\} hi=\{false\} \/>/);
-  assert.match(fotos, /data-fotos=\{view\.state\}/);
-  assert.match(src("ui/src/components/corriente/entrega.tsx"), /import \{ Frame, type Pin \} from "\.\/par";/);
-  // The CSS is in index.css, above the block that has to stay last, and no card gets a stripe on its left edge.
-  const css = src("ui/src/index.css");
-  const mine = css.slice(css.indexOf("/* PLA-I108 (join): the initiative's single before and after"), css.indexOf("/* PLA-I105-4: the builder's own photos"));
-  assert.match(mine, /\.cor-fotos-par \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-  assert.doesNotMatch(mine, /border-left/);
+  assert.match(fotos, /<FotosCambio fotos=\{view\.fotos\} compact \/>/);
+  assert.doesNotMatch(fotos, /antes|Frame/);
 });

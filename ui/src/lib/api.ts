@@ -1048,7 +1048,7 @@ export type Decision = {
   final?: FinalCard;
   // PLA-I108 (join): the review of an initiative on one branch carries its single before-and-after pass
   // (src/captures/initiative-pass.ts initiativePhotosRead).
-  fotos?: FotosIniciativa;
+  fotos?: import("./fotos-cambio").FotosDelCambio; // PLA-I109-3: the initiative's photos of the change
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   sola?: { entra: boolean; motivo: string | null };
@@ -1073,7 +1073,8 @@ export type Decision = {
   verify?: { state: "queued" | "running"; since: string; role: string | null } | null;
 };
 export type DecisionAsker = { agent: string; role: string };
-export type Marca = { vista: string; side: "antes" | "despues"; width: "desktop" | "phone"; x: number; y: number; note: string };
+// PLA-I109-3: a pin on a photo of the change (there is no before any more).
+export type Marca = { vista: string; width: "desktop" | "phone"; x: number; y: number; note: string };
 export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };

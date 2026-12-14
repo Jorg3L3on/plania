@@ -64,6 +64,9 @@ const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: n
   );
 };
 
+/** PLA-I109-3: a small preview of one photo, framed on its part (the summary's strip, Te toca's card). */
+export const FotoMini = ({ f }: { f: Foto }) => <Recorte f={f} pins={[]} />;
+
 /** The large view: the whole page, scrolled to the part, the part outlined. */
 const Grande = ({ f, pins, onClose }: { f: Foto; pins: FotoPin[]; onClose: () => void }) => {
   const w = fotosCambioWords();

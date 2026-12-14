@@ -151,23 +151,15 @@ test("PLA-I105-4: the builder's photos as the page shows them: the size's name, 
   assert.equal(paso.sizeName("tv"), "Tv");
 });
 
-test("PLA-I105-4: a step being built with looks shows them under «Fotos de quien construye»; pairs, once there, replace them", () => {
+// PLA-I109-3: the step's photos are its builder's photos of the change, in the one gallery (fotos-cambio.tsx).
+test("PLA-I109-3: a step's photos of the change show as one gallery, a tab per page; with none, «Sin fotos» says why", () => {
   const building = { ...PROBADOR, key: "ABC-I9-3", vistas: [], muestra: null, state: null, entrega: null, toca_pantalla: true, mira: MIRA };
   const out = render(pasoPage.PasoPage, "paso:ABC-I9-3", { probador: building });
-  assert.match(out, /<h4 class="fs-ft">Fotos de quien construye<\/h4>/);
-  assert.doesNotMatch(out, /Sin fotos|no cambia ninguna pantalla/);
-  assert.match(out, /data-mira="3"[\s\S]*Este paso cambia una pantalla y sus fotos todavía no se han tomado\.[\s\S]*Las tomó quien construye el paso, mientras lo construía\. Todavía no son las fotos de la entrega\./);
-  assert.equal(out.match(/data-control="paso-mira-abrir"/g)?.length, 3, "one button per photo, each opens it large");
-  assert.match(out, /aria-label="Ver grande: Lista, Escritorio"[^>]*>[\s\S]*?src="\/img\/m1\.png"[\s\S]*?<span class="fs-mira-label">Lista<\/span><span class="fs-mira-meta">Escritorio<\/span><\/button>/);
-  assert.match(out, /src="\/img\/m2\.png"[\s\S]*?<span class="fs-mira-meta">Teléfono<\/span><span class="fs-mira-stale">Tomada antes del último cambio<\/span>/);
-  assert.equal(out.match(/Tomada antes del último cambio/g)?.length, 1, "only the photo that is not current says so");
-  assert.match(out, /<span class="fs-mira-meta">Tablet ancha<\/span>/);
-  assert.doesNotMatch(out, /5a4db0c|ABC-I9-3</, "no commit and no step key on screen");
-  // The delivery's pairs win: the looks are not drawn beside them.
-  const withPairs = render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: { ...PROBADOR, mira: MIRA } });
-  assert.match(withPairs, /2 fotos de la copia de prueba/);
-  assert.doesNotMatch(withPairs, /Fotos de quien construye|paso-mira-abrir/);
-  // No looks: the panel is as before.
+  assert.match(out, /<h4 class="fs-ft">Fotos del cambio<\/h4>/);
+  assert.match(out, /data-fotos-cambio="3"/);
+  assert.match(out, /role="tab"[^>]*data-vista="lista">Lista<[\s\S]*data-vista="alta">Alta de cliente</);
+  assert.match(out, /src="\/img\/m1\.png"/);
+  assert.doesNotMatch(out, /Antes|Después|paso-mira-abrir|5a4db0c|ABC-I9-3</, "no before, no commit, no step key");
   const bare = render(pasoPage.PasoPage, "paso:ABC-I9-3", { probador: { ...building, mira: [] } });
   assert.match(bare, /Sin fotos[\s\S]*data-sin-fotos=""[\s\S]*Este paso cambia una pantalla y sus fotos todavía no se han tomado\./);
 });
@@ -243,23 +235,20 @@ function render(Page: any, page: string, o: { hint?: Json; probador?: Json | nul
   return renderToStaticMarkup(h(QueryClientProvider, { client: qc }, h(MemoryRouter, null, h(Page, props))));
 }
 
-test("I94-5: a step with photos: the list, the large photo with its address, Antes / Después; the owner's actions", () => {
-  const out = render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: PROBADOR, decisions: [delivery] });
+test("I94-5: a step with photos: the gallery of the change and the owner's actions", () => {
+  const fotos = { ...PROBADOR, mira: [mira("d1", "extras/quinielas", "Quinielas", "desktop", true), mira("d2", "extras/quinielas/globos", "Tarjeta", "desktop", true)] };
+  const out = render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: fotos, decisions: [delivery] });
   assert.match(out, /Paso 2 de 4 · PR #306 · abierto · 50 min/);
   assert.match(out, /class="fi-ph-title">Paso número 2</);
   assert.match(out, /Listo cuando[\s\S]*Listo 2: aparece la tarjeta\.[\s\S]*Para probarlo[\s\S]*Abre Extras/);
   assert.match(out, /Dónde se fue el tiempo<span class="fs-count">50 min<\/span>[\s\S]*Taller construye · 32 min/);
-  assert.match(out, /2 fotos de la copia de prueba/);
-  assert.match(out, /data-control="paso-foto-1"[\s\S]*Quinielas[\s\S]*data-control="paso-foto-2"[\s\S]*Tarjeta/);
-  assert.match(out, /aria-pressed="false"[^>]*data-control="paso-antes">Antes<[\s\S]*aria-pressed="true"[^>]*data-control="paso-despues">Después</);
-  assert.match(out, /data-foto="1" data-lado="despues"[\s\S]*\/extras\/quinielas<[\s\S]*src="\/img\/d1\.png"/);
+  assert.match(out, /Fotos del cambio[\s\S]*data-vista="extras\/quinielas">Quinielas<[\s\S]*Tarjeta/);
+  assert.match(out, /src="\/img\/d1\.png"/);
   assert.match(out, /data-control="paso-aceptar" data-action="aceptar"[\s\S]*Aceptar el paso/);
   assert.match(out, /data-control="paso-cambios">Pedir cambios/);
   assert.match(out, /data-control="paso-preguntar">Preguntar/);
   assert.match(out, /href="http:\/\/127\.0\.0\.1:4100\/extras\/quinielas"[^>]*data-control="paso-copia">Abrir la copia de prueba ↗/);
-  assert.doesNotMatch(out, /ABC-I9-2</, "no step key on screen");
-  // Opened at a photo (hint.foto).
-  assert.match(render(pasoPage.PasoPage, "paso:ABC-I9-2", { probador: PROBADOR, hint: { foto: 1 } }), /data-foto="2" data-lado="despues"/);
+  assert.doesNotMatch(out, /ABC-I9-2<|data-lado|paso-antes/, "no step key, no before");
 });
 
 test("I94-5: the step's turn keeps its decision once answered: accepted or changes asked, never «sin entrega»", () => {

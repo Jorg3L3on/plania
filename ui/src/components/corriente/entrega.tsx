@@ -4,17 +4,16 @@
 // question for Taller, and behind Más: Señalar algo, Pruébala en vivo (its own copy), Volver a tomar las fotos.
 // Right: the decision (Aceptar, Pedir ajuste), «Se aprueba sola» and why it did not, the evidence (what changes,
 // tests, the separate review with its PR, what is published) and the pins. The calls are /ceo's.
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, type Decision, type Marca, type OrgProject, type ParVista, type ProbadorQA, type VivoRead } from "@/lib/api";
+import { api, type Decision, type Marca, type OrgProject, type ProbadorQA, type VivoRead } from "@/lib/api";
 import { copiaControl, ENTER_POLL_MS, openBlank, sendTab } from "@/lib/copia-vivo";
 import { acceptWords, evidenceView, MARK_MAX } from "@/lib/evidencia";
-import { firstVista, isBlind, isQuietSame, photoFailNote, photoTrouble, probadorWords, sideFor, siAceptas, stateLine, tabWord, tomandoLine, type Side, type Width } from "@/lib/probador";
+import { probadorWords, siAceptas } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
-import { Frame, type Pin } from "./par";
 import { FotosCambio } from "./fotos-cambio";
-import { Btn, Label, Opt, ReadError, You } from "./parts";
+import { Btn, Label, ReadError, You } from "./parts";
 import { AutoSwitches } from "./pendiente";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useQuery } from "@tanstack/react-query";
@@ -23,53 +22,6 @@ import { ENTREGA_WORDS } from "@/lib/entrega-words";
 import { paradaOf, PARADA_WORDS } from "@/lib/parada";
 
 const W = probadorWords();
-
-/** The compare line: drag it, or focus its handle and use ← →. */
-const Compare = ({ v, width, hi }: { v: ParVista; width: Width; hi: boolean }) => {
-  const [line, setLine] = useState(50);
-  const box = useRef<HTMLDivElement>(null);
-  const drag = (e: ReactPointerEvent) => {
-    const b = box.current?.getBoundingClientRect();
-    if (!b) return;
-    setLine(Math.min(98, Math.max(2, ((e.clientX - b.left) / b.width) * 100)));
-  };
-  return (
-    <div
-      ref={box}
-      style={{ position: "absolute", inset: 0, "--line": `${line}%` } as CSSProperties}
-      onPointerMove={(e) => e.buttons === 1 && drag(e)}
-      onPointerDown={(e) => {
-        if ((e.target as HTMLElement).closest("button")) (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-        drag(e);
-      }}
-      data-compare={Math.round(line)}
-    >
-      <Frame v={v} width={width} side="antes" hi={false} />
-      <div className="cor-cmp-after">
-        <Frame v={v} width={width} side="despues" hi={hi} />
-      </div>
-      <i className="cor-cmp-line" aria-hidden />
-      <button
-        type="button"
-        className="cor-cmp-handle"
-        role="slider"
-        aria-label={words(ENTREGA_WORDS).compareLine}
-        aria-valuemin={2}
-        aria-valuemax={98}
-        aria-valuenow={Math.round(line)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") setLine((x) => Math.max(2, x - 5));
-          if (e.key === "ArrowRight") setLine((x) => Math.min(98, x + 5));
-        }}
-        data-control="linea"
-      >
-        ‹›
-      </button>
-      <span className="cor-cap l">{W.antes}</span>
-      <span className="cor-cap r">{W.despues}</span>
-    </div>
-  );
-};
 
 export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts: CorrienteActs; back: string }) => {
   const w = words(ENTREGA_WORDS);
@@ -80,20 +32,14 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const imgs = useQuery({ queryKey: ["probador-imagenes", p.slug, d.ref], queryFn: () => api.probadorImagenes(p.slug, d.ref!), enabled: !!d.ref, staleTime: 30_000 });
   const files = imgs.data?.files ?? [];
   const imgUrl = (lado: "antes" | "despues", path: string) => `/api/projects/${encodeURIComponent(p.slug)}/probador/${encodeURIComponent(d.ref!)}/imagen?lado=${lado}&path=${encodeURIComponent(path)}`;
-  const blind = isBlind(r, d.cambio);
-  const quiet = isQuietSame(r, d.cambio);
   // PLA-79: a held delivery (missing photos, a red check…) looked acceptable: a white «Aceptar» that did nothing. The
   // hold now leads like a blind sample: «Pedir ajuste» first, the reason said as a reason.
   const held = !!d.hold;
   // PLA-I101-5
   const parada = paradaOf(d);
   const pw = words(PARADA_WORDS);
-  const [key, setKey] = useState<string | null>(null);
-  const v = r?.vistas.find((x) => x.key === key) ?? r?.vistas.find((x) => x.key === (r ? firstVista(r) : null)) ?? r?.vistas[0];
-  const [side, setSide] = useState<Side | null>(null);
-  const shownSide: Side = side ?? sideFor(v);
-  const [width, setWidth] = useState<Width>("desktop");
-  const [hi, setHi] = useState(true);
+  // PLA-I109-3: «Fotos del cambio»: the builder's own photos of the delivered commit, framed on the part that changed.
+  const fotos = r?.mira ?? [];
   const [pins, setPins] = useState<Marca[]>([]);
   const [pinning, setPinning] = useState(false);
   const [more, setMore] = useState(false);
@@ -103,7 +49,6 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const [asking, setAsking] = useState(false);
   const [live, setLive] = useState(r?.entrega ?? null);
   const [starting, setStarting] = useState(false);
-  const [retaking, setRetaking] = useState(false);
   const [vivo, setVivo] = useState<VivoRead | null>(null);
   // PLA-274: when «Pruébala en vivo» was asked (null: not yet) and the clock that ends «Entrando…».
   const [askedAt, setAskedAt] = useState<number | null>(null);
@@ -144,23 +89,9 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const accept = d.actions.find((a) => a === "fusionar" || a === "aceptar");
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
-  const state = r ? stateLine(r) : null;
-  // PLA-I82-30 (guided test 4): a photo that did not come out leads the card, with the retake beside it.
-  const trouble = photoTrouble(r);
-  const failNote = photoFailNote(r);
-  const canRetake = !!d.ref && r?.state?.state !== "tomando";
-  const retake = async () => {
-    setMore(false);
-    setRetaking(true);
-    await api.probadorTomar(p.slug, d.ref!).catch(() => null);
-    void read.refetch();
-  };
-  const single = shownSide !== "comparar";
-  const slide = !!v && v[width].antes.still !== null && v[width].despues.still !== null;
-  const pinsHere: Pin[] = pins.map((m, i) => ({ ...m, n: i + 1 })).filter((m) => v && m.vista === v.key && m.width === width && m.side === shownSide);
-  const addPin = (x: number, y: number) => {
-    if (!v || !single) return;
-    setPins((l) => [...l, { vista: v.key, side: shownSide as "antes" | "despues", width, x, y, note: "" }]);
+  const pinsHere = pins.map((m, i) => ({ vista: m.vista, width: m.width, x: m.x, y: m.y, n: i + 1 }));
+  const addPin = (pin: { vista: string; width: "desktop" | "phone"; x: number; y: number }) => {
+    setPins((l) => [...l, { ...pin, note: "" }]);
     setPinning(false);
   };
   const qas = [...(r?.preguntas ?? []), ...asked.filter((a) => !(r?.preguntas ?? []).some((q) => q.id === a.id))];
@@ -212,7 +143,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
       tabRef.current = null;
     }
   };
-  const path = v?.path ?? null;
+  const path = fotos[0]?.path ?? null;
   const control = copiaControl({ live, vivo, path, askedAt, now });
   const opening = control.kind === "entering";
   useEffect(() => {
@@ -255,12 +186,10 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
   const liveUrl = control.kind === "link" ? control.href : null;
   const pr = (d.links ?? []).find((l) => l.kind === "pr")?.ref ?? ev.pr;
 
-  const hasPair = !!r && r.vistas.some((x) => x.desktop.despues.still || x.phone.despues.still || x.desktop.antes.still || x.phone.antes.still);
-  const lookOnly = !read.isPending && !read.isError && !hasPair && (r?.mira?.length ?? 0) > 0;
   const stage = () => {
     if (read.isPending) return <div className="cor-skel" style={{ position: "absolute", inset: 0 }} role="status" aria-busy="true" aria-label={w.readingPhotos} />;
     if (read.isError) return <ReadError what={w.thePhotos} onRetry={() => void read.refetch()} />;
-    if ((!r || !r.muestra || !v) && files.length > 0)
+    if (!fotos.length && files.length > 0)
       return (
         <div className="cor-imgs" data-stage="imagenes">
           <div className="cor-imgs-h">
@@ -287,32 +216,14 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
           </ul>
         </div>
       );
-    // PLA-I109-1: a step with no before/after pair (a one-branch step is photographed once, at the close) shows the
-    // photos the builder took of its delivered commit, never a blank frame.
-    if (!hasPair && (r?.mira?.length ?? 0) > 0) return null;
-    if (!r || !r.muestra || !v)
-      return (
-        <div className="cor-noshot" data-stage="sin-fotos">
-          <b>{r?.state?.state === "tomando" ? w.takingPhotos : w.noPhotos}</b>
-          <span className="cor-text">{r?.state?.state === "tomando" ? tomandoLine(r, w.photosSoon) : (state ?? (d.cambio === "no_se_ve" ? w.judgeNoScreen : w.judgeOrAsk))}</span>
-        </div>
-      );
-    if (shownSide === "comparar")
-      return slide ? (
-        <Compare v={v} width={width} hi={hi} />
-      ) : (
-        <div className="cor-pair">
-          <div>
-            <span className="cor-cap l">{W.antes}</span>
-            <Frame v={v} width={width} side="antes" hi={false} />
-          </div>
-          <div>
-            <span className="cor-cap l">{W.despues}</span>
-            <Frame v={v} width={width} side="despues" hi={hi} />
-          </div>
-        </div>
-      );
-    return <Frame v={v} width={width} side={shownSide} hi={hi} pins={pinsHere} onPin={pinning ? addPin : undefined} />;
+    if (fotos.length) return <FotosCambio fotos={fotos} pins={pinsHere} onPin={pinning ? addPin : undefined} />;
+    // PLA-I109-3: a step that changes no screen says so in one line; there is no photo frame to show.
+    return (
+      <div className="cor-noshot" data-stage="sin-fotos">
+        <b>{w.noPhotos}</b>
+        <span className="cor-text">{d.cambio === "no_se_ve" || r?.toca_pantalla === false ? w.judgeNoScreen : w.judgeOrAsk}</span>
+      </div>
+    );
   };
 
   return (
@@ -331,78 +242,15 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             {d.title}
           </h2>
         </div>
-        {r && r.vistas.length > 0 && v && (
-          <div className="cor-entrega-bar">
-            <div className="cor-tabs" role="tablist" aria-label={w.views}>
-              {r.vistas.map((x) => (
-                <button key={x.key} type="button" role="tab" aria-selected={x.key === v.key} className="cor-tab" onClick={() => (setKey(x.key), setSide(null))} data-vista={x.key}>
-                  {x.label}
-                  <em>{tabWord(x)}</em>
-                </button>
-              ))}
-            </div>
-            <span className="cor-entrega-modes">
-              <span className="cor-segbox" role="group" aria-label={w.side}>
-                {(["antes", "despues", "comparar"] as const).map((s) => (
-                  <Opt key={s} on={shownSide === s} onClick={() => setSide(s)} data-side={s}>
-                    {W[s]}
-                  </Opt>
-                ))}
-              </span>
-              <span className="cor-segbox" role="group" aria-label={w.size}>
-                {(["desktop", "phone"] as const).map((x) => (
-                  <Opt key={x} on={width === x} onClick={() => setWidth(x)} data-width={x}>
-                    {W[x]}
-                  </Opt>
-                ))}
-              </span>
-            </span>
-          </div>
-        )}
-        {trouble && r?.muestra ? (
-          <div className="cor-photo-fail" role="alert" data-photo-fail={r.state?.state}>
-            <span className="cor-state bad">{trouble}</span>
-            {canRetake && !failNote.script && (
-              <Btn kind="primary" small disabled={retaking} onClick={() => void retake()} data-control="tomar-aqui">
-                {retaking ? w.taking : W.tomar}
-              </Btn>
-            )}
-            {failNote.machine && <span className="cor-photo-machine">{failNote.machine}</span>}
-            {failNote.script && (
-              <span className="cor-photo-machine" data-photo-script>
-                {failNote.script}
-              </span>
-            )}
-            {failNote.detail && (
-              <details className="cor-photo-detail">
-                <summary data-control="ver-detalle-fotos">{W.verDetalle}</summary>
-                <pre>{failNote.detail}</pre>
-              </details>
-            )}
-          </div>
-        ) : state && r?.muestra && (
-          <p className={`cor-cap ${r.state?.state === "fallo" ? "cor-state bad" : ""}`} role="status" data-photo-state={r.state?.state}>
-            {state}
-          </p>
-        )}
-        {lookOnly && r?.mira ? (
-          <div className="cor-entrega-fotos" data-stage="fotos-del-cambio">
-            <FotosCambio fotos={r.mira} />
-          </div>
-        ) : (
-        <div className="cor-stage" data-width={width} data-side={shownSide} data-pinning={pinning || undefined}>
-          {stage()}
+        <div className="cor-entrega-fotos" data-stage={fotos.length ? "fotos-del-cambio" : undefined} data-pinning={pinning || undefined}>
           {pinning && (
-            <span className="cor-cap r" role="status">
+            <p className="cor-cap" role="status">
               {w.tapPoint}
-            </span>
+            </p>
           )}
+          {stage()}
         </div>
-        )}
         <div className="cor-entrega-foot">
-          <Opt on={hi} onClick={() => setHi((x) => !x)} data-control="resaltar">
-            {W.resaltar}
-          </Opt>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -420,8 +268,8 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
             </Btn>
             {more && (
               <div className="cor-menu-list" role="menu">
-                <Btn kind="quiet" role="menuitem" disabled={!single || !v} onClick={() => (setPinning((x) => !x), setMore(false))} data-control="senalar">
-                  {pinning ? w.stopPointing : single ? w.point : w.pointPick}
+                <Btn kind="quiet" role="menuitem" disabled={!fotos.length} onClick={() => (setPinning((x) => !x), setMore(false))} data-control="senalar">
+                  {pinning ? w.stopPointing : w.point}
                 </Btn>
                 {liveUrl ? (
                   <a className="cor-btn quiet" role="menuitem" href={liveUrl} target="_blank" rel="noopener noreferrer" data-control="vivo">
@@ -434,11 +282,6 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
                 ) : (
                   <Btn kind="quiet" role="menuitem" onClick={() => (setMore(false), void encender())} disabled={starting || !d.ref || live?.phase === "starting"} data-control="encender">
                     {starting || live?.phase === "starting" ? W.encendiendo : `${W.vivo}: ${W.encender.toLowerCase()}`}
-                  </Btn>
-                )}
-                {canRetake && (
-                  <Btn kind="quiet" role="menuitem" disabled={retaking} onClick={() => void retake()} data-control="tomar">
-                    {retaking ? w.taking : W.tomar}
                   </Btn>
                 )}
               </div>
@@ -508,24 +351,14 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
               <p className="cor-text">{siAceptas(null, null)[0]} {w.changesHint}</p>
               {/* PLA-70: every view came back the same, so the card shows nothing of the change (MIA-I9-1 showed the
                   list for «Ficha de una clienta»). Say so, and make asking for another sample the main move. */}
-              {blind && (
-                <p className="cor-hold" data-muestra-ciega>
-                  {w.blind}
-                </p>
-              )}
-              {quiet && (
-                <p className="cor-text" data-muestra-quieta>
-                  {w.quietSame}
-                </p>
-              )}
               <div className="cor-acts">
                 {accept && (
-                  <Btn kind={blind || held ? "secondary" : "primary"} disabled={busy || !!d.hold} title={d.hold ?? acceptWords(d).aria} aria-label={acceptWords(d).aria} onClick={() => acts.decisions.decide(d, { action: accept }, "aceptar")} data-action={accept}>
+                  <Btn kind={held ? "secondary" : "primary"} disabled={busy || !!d.hold} title={d.hold ?? acceptWords(d).aria} aria-label={acceptWords(d).aria} onClick={() => acts.decisions.decide(d, { action: accept }, "aceptar")} data-action={accept}>
                     {busy && acts.decisions.busy?.key === "aceptar" ? "…" : w.accept}
                   </Btn>
                 )}
                 {d.actions.includes("cambios") && (
-                  <Btn kind={blind || held ? "primary" : "secondary"} aria-expanded={ajuste} onClick={() => setAjuste((x) => !x)} disabled={busy} data-action="cambios">
+                  <Btn kind={held ? "primary" : "secondary"} aria-expanded={ajuste} onClick={() => setAjuste((x) => !x)} disabled={busy} data-action="cambios">
                     {w.askChange}
                   </Btn>
                 )}

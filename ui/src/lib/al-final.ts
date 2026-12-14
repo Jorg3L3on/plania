@@ -125,7 +125,9 @@ export const esFinal = (d: { kind: string; final?: FinalCard | null; state?: unk
 
 /** PLA-349: the final card with photos is taller than the view (at 1440x800 its answer sat below the fold): its
  *  options and buttons stay at the foot of the view. A card without photos is short and keeps them in place. */
-export const pieFijo = (d: { kind: string; final?: FinalCard | null; state?: unknown; fotos?: { vistas?: readonly unknown[] } | null }): boolean => esFinal(d) && !!d.fotos?.vistas?.length;
+// PLA-I109-3: photos of the change from any step.
+export const pieFijo = (d: { kind: string; final?: FinalCard | null; state?: unknown; fotos?: { pasos?: readonly { fotos?: readonly unknown[] }[] } | null }): boolean =>
+  esFinal(d) && !!d.fotos?.pasos?.some((p) => !!p.fotos?.length);
 
 type LadoFoto = { still?: object | null };
 /** PLA-349: which photo «Ver grande» opens. On a phone the desktop photo, fitted to the screen, was no larger than

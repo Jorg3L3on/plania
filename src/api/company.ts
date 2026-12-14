@@ -373,9 +373,10 @@ const DecisionBody = z
     action: z.enum(["elegir", "responder", "hecho", "aplazar", "aceptar", "fusionar", "cambios", "empezar", "cambiar", "cancelar", "despues", "aplicar", "verificar", "aprobar", "once", "rechazar", "descartar"]), // PLA-I67-3: a lesson
     option: z.union([z.number().int().min(1).max(20), z.array(z.number().int().min(1).max(20)).min(1).max(5)]).optional(),
     text: z.string().trim().min(1).max(2000).optional(),
-    // PLA-I52-6, Devolver a Taller from El Probador: the pins the owner put on the pictures.
+    // PLA-I52-6, Devolver a Taller: the pins the owner put on the pictures. PLA-I109-3: on the photos of the change
+    // (side is accepted from an open screen of the old version and ignored).
     marcas: z
-      .array(z.object({ vista: z.string().max(40), side: z.enum(["antes", "despues"]), width: z.enum(["desktop", "phone"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1), note: z.string().max(600) }).strict())
+      .array(z.object({ vista: z.string().max(40), side: z.enum(["antes", "despues"]).optional(), width: z.enum(["desktop", "phone"]), x: z.number().min(0).max(1), y: z.number().min(0).max(1), note: z.string().max(600) }).strict())
       .max(12)
       .optional(),
     // aplicar: the file and the lines the owner reviewed (a file step).

@@ -248,6 +248,8 @@ export async function probar(db: Db, slug: string, key: string, deps: ProbadorDe
   if (!supported("stills") || !supported("test_copy")) return null;
   // PLA-I108-3: a step of an initiative on one branch gets no pass of its own: its photos come once, at the close.
   const mine = await load(db, slug, key);
+  // PLA-I109-2: a delivery finished with its builder's own photos of the change carries no pass at all.
+  if (mine?.t.probador?.initiative) return mine.t.probador;
   if (mine && (await photosOnce(db, mine.t))) {
     if (!mine.t.muestra || !mine.p.settings.capture) return null;
     if (mine.t.probador?.initiative) return mine.t.probador;
@@ -1031,7 +1033,7 @@ export async function probadorRead(db: Db, slug: string, key: string, deps: Prob
       seen.add(id);
       return true;
     })
-    .map((r) => ({ id: r.id, key: r.pageKey, label: r.pageLabel, path: r.path, viewport: r.viewport, image_url: imageUrl(slug, r.id), width: r.width, height: r.height, part: null, commit: r.commit, dirty: r.dirty, taken_at: r.takenAt.toISOString(), current: !r.dirty && isCurrent(r.commit) }))
+    .map((r) => ({ id: r.id, key: r.pageKey, label: r.pageLabel, path: r.path, viewport: r.viewport, image_url: imageUrl(slug, r.id), width: r.width, height: r.height, part: r.part ?? null, commit: r.commit, dirty: r.dirty, taken_at: r.takenAt.toISOString(), current: !r.dirty && isCurrent(r.commit) }))
     .sort((a, b) => a.key.localeCompare(b.key, "en") || VP_ORDER(a.viewport) - VP_ORDER(b.viewport) || a.viewport.localeCompare(b.viewport, "en"));
   const m = t.muestra ?? null;
   // PLA-I74-10: the empty-state cases show after the muestra's own views.
@@ -1065,27 +1067,24 @@ export async function probadorRead(db: Db, slug: string, key: string, deps: Prob
   return { key: t.key, muestra: m, state: t.probador ?? null, vistas, entrega: entregaRead(slug), preguntas: await preguntasOf(db, got.p, t), toca_pantalla: toca, mira };
 }
 
-// PLA-I52-7: the release card's reel. For each ticket the release ships that changed the screen, its newest
-// después picture (desktop) and how it changed, so publishing to production also shows what users will see.
-export type ReelItem = { key: string; title: string; label: string; kind: "nueva" | "cambio"; image_url: string };
+// PLA-I52-7: the release card's reel. PLA-I109-2: for each ticket the release ships that changes the screen, its
+// builder's newest clean photo of the change at desktop width, with the part that changed, so publishing to production
+// also shows what users will see. A ticket that changes no screen has no picture.
+export type ReelItem = { key: string; title: string; label: string; kind: "nueva" | "cambio"; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
 export async function releaseReel(db: Db, projectId: string, slug: string, tickets: { key: string; title: string }[]): Promise<ReelItem[]> {
   const out: ReelItem[] = [];
   for (const tk of tickets.slice(0, 20)) {
-    const [t] = await db.select({ id: tasks.id, cambio: tasks.cambio, muestra: tasks.muestra }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.key, tk.key))).limit(1);
-    if (!t?.muestra || t.cambio === "no_se_ve") continue;
+    const [t] = await db.select({ id: tasks.id, cambio: tasks.cambio, muestra: tasks.muestra, seVe: tasks.seVe }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.key, tk.key))).limit(1);
+    if (!t?.muestra || t.seVe === false || t.cambio === "no_se_ve") continue;
     const rows = await db
       .select()
       .from(captureStills)
-      .where(and(eq(captureStills.taskId, t.id), eq(captureStills.viewport, "desktop"), inArray(captureStills.side, ["antes", "despues"])))
+      .where(and(eq(captureStills.taskId, t.id), eq(captureStills.viewport, "desktop"), eq(captureStills.side, "mira"), eq(captureStills.status, "ok"), eq(captureStills.dirty, false)))
       .orderBy(desc(captureStills.takenAt));
     for (const v of t.muestra.vistas) {
-      const d = rows.find((r) => r.pageKey === v.key && r.side === "despues" && r.status === "ok");
+      const d = rows.find((r) => r.pageKey === v.key || r.path === v.path);
       if (!d) continue;
-      const a = rows.find((r) => r.pageKey === v.key && r.side === "antes");
-      const diff = d.diff as Record<string, unknown> | null;
-      const kind = a?.missing || diff?.nueva ? "nueva" : diff && "x" in diff ? "cambio" : null;
-      if (!kind) continue;
-      out.push({ key: tk.key, title: tk.title, label: v.label, kind, image_url: imageUrl(slug, d.id) });
+      out.push({ key: tk.key, title: tk.title, label: v.label, kind: "cambio", image_url: imageUrl(slug, d.id), part: d.part ?? null, width: d.width, height: d.height });
       break;
     }
   }

@@ -27,8 +27,8 @@ const pass = () => ({ kind: "unit", verdict: "pass", cite: "pnpm test: 3 pass", 
 const MUESTRA = {
   frase: "Las asesoras ya pueden crear y apagar sucursales desde el panel.",
   vistas: [
-    { key: "sucursales", label: "Sucursales", path: "/panel/sucursales", session: true },
-    { key: "apagada", label: "Formulario apagado", path: "/registro/satelite", estado: "con Satélite apagada" },
+    { key: "sucursales", label: "Sucursales", path: "/panel/sucursales", session: true, scroll: "main" },
+    { key: "apagada", label: "Formulario apagado", path: "/registro/satelite", estado: "con Satélite apagada", scroll: "main" },
   ],
   pasos: ["Abre Sucursales desde el encabezado", "Crea «Coyoacán»", "Apaga Satélite y abre su enlace"],
 };
@@ -115,7 +115,7 @@ describe("what counts as the screen", () => {
     assert.equal(!two.ok && two.field, "muestra.pasos");
     const dup = parseMuestra({ ...MUESTRA, vistas: [MUESTRA.vistas[0], MUESTRA.vistas[0]] });
     assert.equal(!dup.ok && dup.field, "muestra.vistas.1.key");
-    const badPath = parseMuestra({ ...MUESTRA, vistas: [{ key: "x", label: "X", path: "panel" }] });
+    const badPath = parseMuestra({ ...MUESTRA, vistas: [{ key: "x", label: "X", path: "panel", scroll: "main" }] });
     assert.equal(!badPath.ok && badPath.field, "muestra.vistas.0.path");
   });
 });
@@ -198,13 +198,13 @@ describe("finish and the muestra", () => {
     };
     const copy = (k: string) => () => ({ key: k, phase: "live", port: 3999, commit: "abc1234" });
     const fetchFake = (async (url: string) => page(url)) as unknown as typeof fetch;
-    const m404 = { ...MUESTRA, vistas: [{ key: "peli", label: "Peli", path: "/titulos/tmdb/pelicula/603" }, { key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603" }] };
+    const m404 = { ...MUESTRA, vistas: [{ key: "peli", label: "Peli", path: "/titulos/tmdb/pelicula/603", scroll: "main" }, { key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603", scroll: "main" }] };
     await assert.rejects(
       surface.finish(db, { ...P, key, result: { ...pass(), commit: "abc1234" }, pr_url: PR, muestra: m404 }, { actor: A } as never, { deliveryCopy: copy(key), fetch: fetchFake }),
       (e: any) => e.code === "MUESTRA_PATH" && e.detail.field === "muestra.vistas.1.path" && e.detail.status === 404 && /pelicula\/603/.test(e.detail.hint),
     );
     assert.deepEqual(asked.map((u) => new URL(u).pathname), ["/titulos/tmdb/pelicula/603", "/titulos/tmdb/movie/603"]);
-    const m200 = { ...MUESTRA, vistas: [{ key: "serie", label: "Serie", path: "/titulos/tmdb/serie/1" }] };
+    const m200 = { ...MUESTRA, vistas: [{ key: "serie", label: "Serie", path: "/titulos/tmdb/serie/1", scroll: "main" }] };
     await assert.rejects(
       surface.finish(db, { ...P, key, result: { ...pass(), commit: "abc1234" }, pr_url: PR, muestra: m200 }, { actor: A } as never, { deliveryCopy: copy(key), fetch: fetchFake }),
       (e: any) => e.code === "MUESTRA_PATH" && e.detail.status === 200 && /not found/.test(e.detail.hint),
@@ -212,7 +212,7 @@ describe("finish and the muestra", () => {
     // A view whose path a command makes is not asked as written.
     asked.length = 0;
     const other = await ticket("Ficha con enlace", "jl/ui");
-    const cmd = { ...MUESTRA, vistas: [{ key: "compartir", label: "Compartir", path: "/titulos/tmdb/movie/603", path_command: "node scripts/link.js" }] };
+    const cmd = { ...MUESTRA, vistas: [{ key: "compartir", label: "Compartir", path: "/titulos/tmdb/movie/603", path_command: "node scripts/link.js", scroll: "main" }] };
     const ok = await surface.finish(db, { ...P, key: other, result: { ...pass(), commit: "abc1234" }, pr_url: PR, branch: "jl/ui", muestra: cmd }, { actor: A, session_id: A.session_id } as never, { deliveryCopy: copy(other), fetch: fetchFake });
     assert.equal((ok as any).status, "In review");
     assert.deepEqual(asked, []);
@@ -222,7 +222,7 @@ describe("finish and the muestra", () => {
     const { db } = makeDb();
     let asked = 0;
     const fetchFake = (async () => (asked++, new Response("", { status: 404 }))) as unknown as typeof fetch;
-    const m = { ...MUESTRA, vistas: [{ key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603" }] };
+    const m = { ...MUESTRA, vistas: [{ key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603", scroll: "main" }] };
     for (const [title, copy] of [
       ["Copia de otra entrega", (k: string) => ({ key: `${k}-otra`, phase: "live", port: 3999, commit: null })],
       ["Copia apagada", (k: string) => ({ key: k, phase: "starting", port: 3999, commit: null })],
@@ -242,19 +242,19 @@ describe("finish and the muestra", () => {
     const fetchFake = (async () => (asked++, new Response("", { status: 404 }))) as unknown as typeof fetch;
     const datos = "insert into titulos (id) values (603);";
     const copy = (k: string, loaded: string | null) => () => ({ key: k, phase: "live", port: 3999, commit: "abc1234", datos: loaded });
-    const nuevo = { ...MUESTRA, datos, vistas: [{ key: "nuevo", label: "Nuevo", path: "/titulos/603" }] };
+    const nuevo = { ...MUESTRA, datos, vistas: [{ key: "nuevo", label: "Nuevo", path: "/titulos/603", scroll: "main" }] };
     // (a) re-finish on the same commit with new datos: the copy still holds the old rows.
     const a = await ticket("Datos nuevos", "jl/ui");
     const ra = await surface.finish(db, { ...P, key: a, result: { ...pass(), commit: "abc1234" }, pr_url: PR, branch: "jl/ui", muestra: nuevo }, { actor: A } as never, { deliveryCopy: copy(a, hashDatos("insert into titulos (id) values (1);")), fetch: fetchFake });
     assert.equal((ra as any).status, "In review", "new datos: not probed");
     // (b) a view behind the test user's login is not asked.
     const b = await ticket("Vista con sesión", "jl/ui");
-    const sesion = { ...MUESTRA, vistas: [{ key: "panel", label: "Panel", path: "/panel/privado", session: true }] };
+    const sesion = { ...MUESTRA, vistas: [{ key: "panel", label: "Panel", path: "/panel/privado", session: true, scroll: "main" }] };
     const rb = await surface.finish(db, { ...P, key: b, result: { ...pass(), commit: "abc1234" }, pr_url: PR, branch: "jl/ui", muestra: sesion }, { actor: A } as never, { deliveryCopy: copy(b, null), fetch: fetchFake });
     assert.equal((rb as any).status, "In review", "session view: not probed");
     // (c) no commit in the result: the copy's commit cannot be matched.
     const c = await ticket("Sin commit", "jl/ui");
-    const plain = { ...MUESTRA, vistas: [{ key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603" }] };
+    const plain = { ...MUESTRA, vistas: [{ key: "mal", label: "Mal", path: "/titulos/tmdb/movie/603", scroll: "main" }] };
     const rc = await surface.finish(db, { ...P, key: c, result: pass(), pr_url: PR, branch: "jl/ui", muestra: plain }, { actor: A } as never, { deliveryCopy: copy(c, null), fetch: fetchFake });
     assert.equal((rc as any).status, "In review", "no commit: not probed");
     assert.equal(asked, 0);
@@ -267,7 +267,7 @@ describe("finish and the muestra", () => {
     // The placeholder refusal stays on with no commit and no copy.
     const e = await ticket("Marcador", "jl/ui");
     await assert.rejects(
-      surface.finish(db, { ...P, key: e, result: pass(), pr_url: PR, branch: "jl/ui", muestra: { ...plain, vistas: [{ key: "x", label: "X", path: "/titulos/[id]" }] } }, { actor: A } as never, { deliveryCopy: () => null }),
+      surface.finish(db, { ...P, key: e, result: pass(), pr_url: PR, branch: "jl/ui", muestra: { ...plain, vistas: [{ key: "x", label: "X", path: "/titulos/[id]", scroll: "main" }] } }, { actor: A } as never, { deliveryCopy: () => null }),
       (err: any) => err.code === "MUESTRA_PATH",
     );
   });

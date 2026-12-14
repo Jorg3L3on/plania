@@ -69,11 +69,11 @@ test("«Ver grande»: the desktop photo on a wide screen, the phone's on a phone
 
 test("the final card keeps its answer at the foot of the view only when it carries photos", () => {
   const final = { assumed: [], by_po: 3, steps: 3 };
-  assert.equal(pieFijo({ kind: "question", final, fotos: { vistas: [{}] } }), true);
-  assert.equal(pieFijo({ kind: "question", final, fotos: { vistas: [] } }), false);
+  assert.equal(pieFijo({ kind: "question", final, fotos: { pasos: [{ fotos: [{}] }] } }), true);
+  assert.equal(pieFijo({ kind: "question", final, fotos: { pasos: [{ fotos: [] }] } }), false);
   assert.equal(pieFijo({ kind: "question", final, fotos: null }), false);
-  assert.equal(pieFijo({ kind: "question", final: null, fotos: { vistas: [{}] } }), false);
-  assert.equal(pieFijo({ kind: "question", final, state: { action: "elegir" }, fotos: { vistas: [{}] } }), false);
+  assert.equal(pieFijo({ kind: "question", final: null, fotos: { pasos: [{ fotos: [{}] }] } }), false);
+  assert.equal(pieFijo({ kind: "question", final, state: { action: "elegir" }, fotos: { pasos: [{ fotos: [{}] }] } }), false);
 });
 
 test("a new screen's frame says «Pantalla nueva» once", () => {
@@ -87,7 +87,8 @@ test("a new screen's frame says «Pantalla nueva» once", () => {
 test("the screen's source: the card's title is an h3 in a ficha, the photo captions use the small label, the command has the row", () => {
   const read = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");
   assert.doesNotMatch(read("components/corriente/pendiente.tsx"), /<h4 className="cor-pend-title"/);
-  assert.match(read("components/corriente/fotos-final.tsx"), /<figcaption className="cor-label">/);
+  // PLA-I109-3: the final card's photos are the gallery of the change, under the small label.
+  assert.match(read("components/corriente/fotos-final.tsx"), /<Label>\{w\.title\}<\/Label>/);
   const css = read("index.css");
   assert.match(css, /\.cor-ajustes-cuando-fila code \{ flex: 1 1 100%;/);
   assert.match(css, /\.cor-pend-pie \{ position: sticky; bottom: 0;/);

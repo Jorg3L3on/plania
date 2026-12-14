@@ -347,7 +347,7 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
 }
 
 // Opens one page (and its follow), checks it is the page and not an error or the login, and takes the still.
-export async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings, allowMissing = false): Promise<{ png: Buffer; url: string }> {
+export async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings, allowMissing = false): Promise<{ png: Buffer; url: string; part?: Part | null }> {
   // PLA-I82-4 (guided test 4): a #anchor in the path is not navigated to (a view with one timed out): the page opens
   // without it and the element is scrolled to before the photo. A hash route («#/x», «#!/x») is kept.
   const [bare, anchor] = splitAnchor(pg.path);
@@ -451,8 +451,32 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
     }
     throw new WrongPage(say(RUN_WORDS).wrongPage(pg.label, shown, want), at);
   }
-  return { png: await page.screenshot(Boolean(pg.full_page)), url: at || nav.url };
+  // PLA-I109-2: where the part the change is in sits on the page, measured now (after the actions and the scroll), in
+  // CSS pixels from the document's top, so the owner's review frames that part on the whole-page photo.
+  const part = target ? await page.evaluate<Part | null>(partScript(target, !pg.scroll)).catch(() => null) : null;
+  return { png: await page.screenshot(Boolean(pg.full_page)), url: at || nav.url, part: validPart(part) };
 }
+
+/** PLA-I109-2: the part of the page a change is in, in CSS pixels of the whole page. */
+export type Part = { x: number; y: number; w: number; h: number };
+const validPart = (p: unknown): Part | null => {
+  if (!p || typeof p !== "object") return null;
+  const { x, y, w, h } = p as Record<string, unknown>;
+  if (![x, y, w, h].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  if ((w as number) < 1 || (h as number) < 1) return null;
+  return { x: Math.max(0, Math.round(x as number)), y: Math.max(0, Math.round(y as number)), w: Math.round(w as number), h: Math.round(h as number) };
+};
+
+/** PLA-I109-2: the box of the element the change is in (as scrollScript finds it), relative to the document's top. */
+export const partScript = (target: string, byId: boolean): string => `(() => { /* __planiaPart */
+  const raw = ${JSON.stringify(target)};
+  let el = null;
+  if (${byId}) el = document.getElementById(decodeURIComponent(raw.slice(1))) || document.getElementsByName(decodeURIComponent(raw.slice(1)))[0] || null;
+  else { try { el = document.querySelector(raw); } catch { el = null; } }
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height };
+})()`;
 
 // PLA-I52-5: sign the test user in on a running copy and return the session cookies, for El Probador's live copy.
 // A fresh password every time (never kept), the same login as the stills. Throws with the reason in the install's language.
@@ -536,7 +560,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   const runId = randomUUID();
   const stills: CaptureOutcome[] = [];
 
-  const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string } | { error: string; missing?: boolean; url?: string; notFound?: boolean; script?: boolean }) => {
+  const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string; part?: Part | null } | { error: string; missing?: boolean; url?: string; notFound?: boolean; script?: boolean }) => {
     const v = sizes[vp]!;
     const common = {
       projectId: p.id,
@@ -555,7 +579,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
     };
     const row =
       "png" in r
-        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url })
+        ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null })
         : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null, missing: Boolean(r.missing) });
     stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...(row.missing ? { missing: true } : {}), ...("error" in r && r.url ? { wrong: true } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}) });
   };

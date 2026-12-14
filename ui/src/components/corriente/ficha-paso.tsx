@@ -17,7 +17,9 @@ import { arranqueAviso } from "@/lib/arranque";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { holdView } from "@/lib/al-final";
-import { docsOf, fotoAt, fotosOf, miraOf, pasoOf, pasoParent, shownOf, sinFotosOf, turnoOf, type Lado, type PasoView } from "@/lib/ficha-paso";
+import { docsOf, pasoOf, pasoParent, sinFotosOf, turnoOf, type PasoView } from "@/lib/ficha-paso";
+import { fotosCambioWords } from "@/lib/fotos-cambio";
+import { FotosCambio } from "./fotos-cambio";
 import { stepsOf } from "@/lib/ficha-texto";
 import { Enlazado } from "./ficha-texto";
 import { pasoKey } from "@/lib/ficha-riel";
@@ -32,7 +34,6 @@ import { useProbadorRead } from "./reads";
 import { photoFailNote } from "@/lib/probador";
 import { GastoCard } from "./gasto";
 import type { FichaPageProps } from "./ficha-page";
-import { hideBroken } from "./ficha-page";
 import { Fallo, falloText } from "./ficha-fallo";
 
 const say = () => words(FICHA_PASO_WORDS);
@@ -255,82 +256,28 @@ const Copia = ({ p, k, entrega, path, refetch }: { p: OrgProject; k: string; ent
 
 // strip (PLA-I106-2): the step has no photos to show, so this is one line across the page («Sin fotos», why, and the
 // step's actions on the same row), not a box beside the text.
-export const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v: PasoView; foto: number | undefined; acts: FichaPageProps["acts"]; decisions: FichaPageProps["decisions"]; strip: boolean }) => {
+export const Fotos = ({ p, v, acts, decisions, strip }: { p: OrgProject; v: PasoView; foto?: number | undefined; acts: FichaPageProps["acts"]; decisions: FichaPageProps["decisions"]; strip: boolean }) => {
   const w = say();
   // A step not started has nothing to photograph: no read.
   const asks = v.icon !== "todo";
   const read = useProbadorRead(p.slug, asks ? v.key : null);
   const r = read.data;
-  const fotos = fotosOf(r);
-  const [picked, setPicked] = useState<number | null>(null);
-  const [lado, setLado] = useState<Lado>("despues");
-  const i = picked !== null && picked < fotos.length ? picked : fotoAt(fotos, foto);
-  const f = fotos[i] ?? null;
-  const shown = shownOf(f, lado);
-  const none = !fotos.length;
+  // PLA-I109-3: «Fotos del cambio»: the builder's own photos of the delivered commit, framed on the part that changed.
+  const mira = r?.mira ?? [];
+  const none = !mira.length;
   const reading = asks && read.isPending;
   const why = none && !reading ? sinFotosOf(r, v, { error: read.isError, note: deliveryFor(v.key, decisions ?? [])?.photos_note ?? null }) : null;
-  // PLA-I105-4: while the delivery has no pairs, the photos the builder took of its own copy show here, named as such.
-  const mira = none && !reading ? miraOf(r) : [];
-  const [grande, setGrande] = useState<string | null>(null);
-  const big = mira.find((m) => m.id === grande) ?? null;
-  const copia = <Copia p={p} k={v.key} entrega={r?.entrega ?? null} path={f?.path ?? null} refetch={() => void read.refetch()} />;
+  const copia = <Copia p={p} k={v.key} entrega={r?.entrega ?? null} path={mira[0]?.path ?? null} refetch={() => void read.refetch()} />;
   return (
-    <section className={`fs-card fs-fotos${strip ? " strip" : ""}`} aria-label={w.fotosTitle} data-fotos={fotos.length}>
+    <section className={`fs-card fs-fotos${strip ? " strip" : ""}`} aria-label={w.fotosTitle} data-fotos={mira.length}>
       <div className="fs-fh">
-        <h4 className="fs-ft">{none ? (reading ? w.fotosTitle : mira.length ? w.mira.title : w.sinFotos) : w.fotos(fotos.length)}</h4>
-        {!none && (
-          <div className="fs-seg2" role="group" aria-label={w.antesDespues}>
-            {(["antes", "despues"] as const).map((l) => (
-              <button key={l} type="button" className={`fs-sb${lado === l ? " on" : ""}`} aria-pressed={lado === l} onClick={() => setLado(l)} data-control={`paso-${l}`}>
-                {l === "antes" ? w.antes : w.despues}
-              </button>
-            ))}
-          </div>
-        )}
+        <h4 className="fs-ft">{reading ? w.fotosTitle : none ? w.sinFotos : fotosCambioWords().title}</h4>
       </div>
-      {none && mira.length ? (
-        <div className="fs-mira" data-mira={mira.length}>
-          <div className="fs-mira-top">
-            {why && <p className="fs-why"><Enlazado text={why.why} /></p>}
-            {why?.how && <p className="fs-how"><Enlazado text={why.how} /></p>}
-            <p className="fs-how">{w.mira.note}</p>
-            {why?.retake && v.icon === "you" && <Retake slug={p.slug} k={v.key} refetch={() => void read.refetch()} />}
-          </div>
-          {big ? (
-            <figure className="fs-shot fs-mira-big" data-mira-grande={big.id}>
-              <div className="fs-chrome">
-                <button type="button" className="fs-link" onClick={() => setGrande(null)} data-control="paso-mira-volver">
-                  {w.mira.back}
-                </button>
-                <span className="fs-url" title={big.path}>
-                  {big.path}
-                </span>
-                <span className="fs-mira-meta">{big.size}</span>
-              </div>
-              <div className="fs-img">
-                <img className="fs-pic" onError={hideBroken} key={big.src} src={big.src} alt={big.alt} />
-              </div>
-              {big.stale && <figcaption className="fs-mira-stale fs-mira-cap">{big.stale}</figcaption>}
-            </figure>
-          ) : (
-            <ul className="fs-mira-grid" aria-label={w.mira.list}>
-              {mira.map((m) => (
-                <li key={m.id} className="fs-mira-item">
-                  <button type="button" className="fs-mira-btn" onClick={() => setGrande(m.id)} aria-label={w.mira.open(m.label, m.size)} title={m.path} data-control="paso-mira-abrir">
-                    <span className="fs-mira-frame">
-                      <img className="fs-mira-thumb" loading="lazy" onError={hideBroken} src={m.src} alt="" />
-                    </span>
-                    <span className="fs-mira-label">{m.label}</span>
-                    <span className="fs-mira-meta">{m.size}</span>
-                    {m.stale && <span className="fs-mira-stale">{m.stale}</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+      {!none ? (
+        <div className="fs-cambio" data-fotos-cambio={mira.length}>
+          <FotosCambio fotos={mira} compact />
         </div>
-      ) : none ? (
+      ) : (
         <div className="fs-none" data-sin-fotos={reading ? "leyendo" : ""}>
           {reading ? (
             <p className="fs-muted" role="status">
@@ -347,32 +294,9 @@ export const Fotos = ({ p, v, foto, acts, decisions, strip }: { p: OrgProject; v
                     <Enlazado text={why.how} />
                   </p>
                 )}
-                {why.retake && v.icon === "you" && <Retake slug={p.slug} k={v.key} refetch={() => void read.refetch()} />}
               </>
             )
           )}
-        </div>
-      ) : (
-        <div className="fs-view">
-          <ol className="fs-list" aria-label={w.fotosList}>
-            {fotos.map((x, j) => (
-              <li key={x.key} className="fs-lii">
-                <button type="button" className={`fs-li${j === i ? " on" : ""}`} aria-current={j === i ? "true" : undefined} onClick={() => setPicked(j)} data-control={`paso-foto-${x.n}`}>
-                  <b className="fs-n">{x.n}</b>
-                  <span className="fs-lt">{x.label}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <figure className={`fs-shot ${lado}`} data-foto={f?.n} data-lado={lado}>
-            <div className="fs-chrome">
-              <i className="fs-dot" aria-hidden />
-              <i className="fs-dot" aria-hidden />
-              <i className="fs-dot" aria-hidden />
-              <span className="fs-url">{f?.path}</span>
-            </div>
-            <div className="fs-img">{shown.src ? <img className="fs-pic" onError={hideBroken} key={shown.src} src={shown.src} alt={f ? w.photoAlt(f.label, lado === "antes" ? w.antes : w.despues) : ""} /> : <p className="fs-empty">{shown.empty}</p>}</div>
-          </figure>
         </div>
       )}
       {/* PLA-303: a step going in by itself is no longer «te toca» on the rail; its line still shows here. */}
@@ -469,7 +393,7 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
   }, [k]);
   if (!v) return <Gone props={props} />;
   // The same read Fotos makes: a step not started has nothing to photograph, and neither has one whose read is empty.
-  const strip = v.icon === "todo" || (!fotosOf(pr.data).length && !miraOf(pr.data).length);
+  const strip = v.icon === "todo" || !pr.data?.mira?.length;
   // PLA-301: the initiative was never started: no agent takes this step until the owner does, and he starts it here.
   const onBoard = (p.tablero?.initiatives ?? []).flatMap((i) => i.tickets).find((x) => x.key === v.key);
   const sinArranque = onBoard ? planWaits(onBoard) : null;
@@ -588,23 +512,3 @@ export const PasoEnSuIniciativa = ({ p, k, to, children }: { p: OrgProject; k: s
   return <>{children}</>;
 };
 
-/** PLA-310: «Volver a tomar las fotos» on the step itself, as the delivery card has it. */
-function Retake({ slug, k, refetch }: { slug: string; k: string; refetch: () => void }) {
-  const w = say();
-  const [busy, setBusy] = useState(false);
-  const [fallo, setFallo] = useState<string | null>(null);
-  const go = async () => {
-    setBusy(true);
-    setFallo(null);
-    // PLA-I106-6: a retake that did not start is said here, with «Reintentar».
-    await api.probadorTomar(slug, k).catch((e: unknown) => setFallo(falloText(e, w.tomarFallo)));
-    refetch();
-    setBusy(false);
-  };
-  if (fallo) return <Fallo text={fallo} onRetry={() => void go()} busy={busy} control="paso-tomar" />;
-  return (
-    <button type="button" className="fs-b" disabled={busy} onClick={() => void go()} data-control="paso-tomar">
-      {busy ? w.tomando : w.tomar}
-    </button>
-  );
-}

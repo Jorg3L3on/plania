@@ -91,7 +91,6 @@ import { photosOnce } from "../captures/once.js";
 import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
 import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
-import { laneBusy, probadorGate } from "../captures/probador.js";
 import { ST } from "../state/status.js";
 import { classifyTask } from "../asking/facts.js";
 
@@ -596,13 +595,11 @@ export async function sweepQa(db: Db, now = new Date(), deps: QaDeps = {}): Prom
     }
     const paused = settings.companyPaused ? say(QA_WORDS).companyPaused : p.runsPaused ? say(QA_WORDS).projectPaused : null;
     if (lane.status === "queued") {
-      // PLA-I87-18: QA's tests and photos never run while El Probador photographs a delivery of the same project (its
-      // pass in flight, or this delivery's pictures not taken yet). In a real run they overlapped: the loaded machine
-      // timed out the login form on both of the Probador's copies and QA reported a false fail.
-      const photos = !paused && ((deps.probadorBusy ?? laneBusy)(p.slug) || probadorGate(p, t, null).pending) ? say(QA_WORDS).waitsPhotos : null;
-      // PLA-I108-8: nor while the verification lane still runs this commit's checks (their result is reused).
-      const checks = !paused && !photos && (await verificationPending(db, p.id, lane.commit)) ? say(VERIFICATION_WORDS).running : null;
-      const hold = paused ?? photos ?? checks;
+      // PLA-I109-2: no photo pass runs after a delivery any more (its photos are the builder's, taken before finish), so
+      // nothing here waits for one.
+      // PLA-I108-8: QA waits while the verification lane still runs this commit's checks (their result is reused).
+      const checks = !paused && (await verificationPending(db, p.id, lane.commit)) ? say(VERIFICATION_WORDS).running : null;
+      const hold = paused ?? checks;
       if (hold || checking.size > 0) {
         if (hold && lane.hold !== hold) await db.update(qaLanes).set({ hold }).where(eq(qaLanes.id, lane.id));
         out.held += Number(!!hold);

@@ -304,12 +304,15 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
   warnings.push(...assigned.warnings);
   // PLA-I73-5: a step of a plan that names its dependencies and files gets them when the PO filed none.
   let planAreas: string[] | null = null;
-  if (kind === "ticket" && parent && input.phase && !input.blocked_by?.length) {
+  let planSeVe: boolean | null = null;
+  if (kind === "ticket" && parent && input.phase) {
     const d = await planDefaults(tx, p.id, parent, input.phase);
-    if (d) {
+    if (d && !input.blocked_by?.length) {
       blockedBy.keys.push(...d.blockers.filter((k) => !blockedBy.keys.includes(k)));
       if (!input.areas?.length && d.areas.length) planAreas = d.areas;
     }
+    // PLA-I109-2: the plan's mark of whether the owner sees a change on a screen.
+    if (typeof d?.se_ve === "boolean") planSeVe = d.se_ve;
   }
   const blockerIds = await resolveTaskBlockers(tx, p.id, blockedBy.keys, assigned.key);
   const common = {
@@ -353,6 +356,7 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
           introducedBy: input.introduced_by ?? null,
           regression: input.regression ?? null,
           costNote: input.cost_note ?? null,
+          seVe: planSeVe,
         };
   let t: Task;
   try {
