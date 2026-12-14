@@ -387,15 +387,19 @@ async function touchedFiles(db: Db, taskId: string): Promise<string[]> {
 }
 
 /** PLA-317: the hold names the kinds that fired and the first file (or the step's words) behind each. */
-export function alwaysAsksLine(c: { fixed: readonly string[]; reasons: string[] }): string {
+// PLA-352: when code made the kind, the line that did is quoted after the file.
+export function alwaysAsksLine(c: { fixed: readonly string[]; reasons: string[]; matched?: Partial<Record<string, string>> }): string {
   const w = say(AUTO_ACCEPT_WORDS);
   const kinds = c.fixed.map((k) => w.kinds[k] ?? k);
   const why = c.fixed
-    .map((k) => c.reasons.find((r) => r.startsWith(`${k}:`)))
-    .filter((r): r is string => !!r)
-    .map((r) => {
+    .map((k) => [k, c.reasons.find((r) => r.startsWith(`${k}:`))] as const)
+    .filter((x): x is readonly [string, string] => !!x[1])
+    .map(([k, r]) => {
       const rest = r.slice(r.indexOf(":") + 1);
-      return rest === "words" || rest.startsWith("work_type") ? w.byWords : rest.replace(/^(file|sql|unread|migration|code):/, "");
+      if (rest === "words" || rest.startsWith("work_type")) return w.byWords;
+      const where = rest.replace(/^(file|sql|unread|migration|code):/, "");
+      const line = rest.startsWith("code:") ? c.matched?.[k] : undefined;
+      return line ? `${where} («${line}»)` : where;
     });
   const list = (xs: string[]) => xs.join(", ");
   return w.alwaysAsksWhy(list(kinds), list([...new Set(why)]));

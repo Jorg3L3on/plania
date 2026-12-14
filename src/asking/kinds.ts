@@ -38,6 +38,8 @@ export type Classification = {
   fixed: FixedKind[];
   unsure: string | null; // why the kind is not sure ("files_unknown"), else null
   reasons: string[]; // what made each fixed kind, for the record ("payments:file:src/pay.ts")
+  // PLA-352: the first added line that made a kind, when code did (the hold quotes it so the owner sees why).
+  matched?: Partial<Record<FixedKind, string>>;
 };
 
 const CODE = new Set(["code", "bug", "debt"]);
@@ -117,13 +119,68 @@ export function classify(f: ChangeFacts): Classification {
     } else if (MIGRATION_DIR.test(p) && MIGRATION_CODE.test(p)) add("deleting_data", `migration:${p}`);
   }
   // PLA-I101-1: code that deletes rows without a SQL file of its own.
+  const matched: Partial<Record<FixedKind, string>> = {};
   for (const [file, lines] of f.added ?? []) {
     const p = file.replace(/\\/g, "/");
     if (SQL_FILE.test(p) || TEST_FILE.test(p)) continue;
-    if (lines.some((l) => !COMMENT_LINE.test(l) && DELETE_CODE.some((re) => re.test(l)))) add("deleting_data", `code:${p}`);
+    const line = deletingLine(lines);
+    if (line == null) continue;
+    add("deleting_data", `code:${p}`);
+    matched.deleting_data ??= quoteOf(line);
   }
   // A code change with nothing recorded about its files: what it touched is not known, so it is not sure.
   const unsure = code && files.length === 0 ? "files_unknown" : null;
   const fixed = (["payments", "deleting_data", "sign_in", "releases"] as const).filter((k) => hit.has(k));
-  return { kind: fixed[0] ?? base, base, fixed, unsure, reasons: [...new Set(reasons)] };
+  return { kind: fixed[0] ?? base, base, fixed, unsure, reasons: [...new Set(reasons)], ...(Object.keys(matched).length ? { matched } : {}) };
+}
+
+/** The first added line that deletes or rewrites rows, or null. PLA-352: a raw `delete from` pinned to one row of the
+ *  signed-in owner (ownRowDelete) is not one. */
+function deletingLine(lines: string[]): string | null {
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (COMMENT_LINE.test(l) || !DELETE_CODE.some((re) => re.test(l))) continue;
+    if (ownRowDelete(lines, i)) continue;
+    return l;
+  }
+  return null;
+}
+
+const quoteOf = (line: string) => {
+  const t = line.trim().replace(/\s+/g, " ");
+  return t.length > 100 ? `${t.slice(0, 99)}…` : t;
+};
+
+// PLA-352: a value the code passes in (template, positional, named), never a column or a literal list.
+const PARAM = String.raw`(\$\{[^}]+\}|\$\d+|\?|:\w+|@\w+)`;
+const ID_PINNED = new RegExp(String.raw`(^|[\s.(])["\x60]?id["\x60]?\s*=\s*${PARAM}`, "i");
+const OWNER_PINNED = new RegExp(String.raw`(^|[\s.(])["\x60]?(user_?id|owner_?id|account_?id)["\x60]?\s*=\s*${PARAM}`, "i");
+const RAW_DELETE = /\bdelete\s+from\s+("[^"]+"|\x60[^\x60]+\x60|[\w.]+)(\s+(as\s+)?\w+)?\s+where\s+([\s\S]*)$/i;
+
+/**
+ * PLA-352: a raw `delete from <table> where …` whose top-level where pins one row by its id AND to its owner (both
+ * compared with a value the code passes in), with no top-level `or`. Seen: undoing a «save for later» toggle removed
+ * the empty row the toggle had made, and the step was held as «Toca datos guardados» under «Al final». Read across the
+ * added lines from the match to the end of the statement (the quote that opened it, or a semicolon), at most
+ * 30 lines. Subqueries in parentheses are dropped before the check, so a join inside one never counts as the pin.
+ * Anything else (no where, a broad where, an id without an owner, an ORM delete, an update) still counts.
+ */
+function ownRowDelete(lines: string[], i: number): boolean {
+  const first = lines[i]!;
+  const start = first.search(/\bdelete\s+from\b/i);
+  if (start < 0) return false;
+  // The statement ends at the quote that opened it on this line (a template literal when none: it opened above).
+  const opener = [...first.slice(0, start)].reverse().find((ch) => ch === '"' || ch === "'" || ch === "\x60") ?? "\x60";
+  let text = [first.slice(start), ...lines.slice(i + 1, i + 30)].join("\n");
+  const end = [opener, ";"].map((ch) => text.indexOf(ch)).filter((n) => n >= 0);
+  if (end.length) text = text.slice(0, Math.min(...end));
+  const m = RAW_DELETE.exec(text);
+  if (!m) return false;
+  let where = m[4]!;
+  for (let prev = ""; prev !== where; ) {
+    prev = where;
+    where = where.replace(/\([^()]*\)/g, " ");
+  }
+  if (/\bor\b/i.test(where)) return false;
+  return ID_PINNED.test(where) && OWNER_PINNED.test(where);
 }
