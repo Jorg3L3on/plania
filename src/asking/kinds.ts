@@ -170,7 +170,9 @@ function ownRowDelete(lines: string[], i: number): boolean {
   const start = first.search(/\bdelete\s+from\b/i);
   if (start < 0) return false;
   // The statement ends at the quote that opened it on this line (a template literal when none: it opened above).
-  const opener = [...first.slice(0, start)].reverse().find((ch) => ch === '"' || ch === "'" || ch === "\x60") ?? "\x60";
+  const before = first.slice(0, start);
+  const quoteAt = Math.max(before.lastIndexOf('"'), before.lastIndexOf("'"), before.lastIndexOf("\x60"));
+  const opener = quoteAt >= 0 ? before[quoteAt]! : "\x60";
   let text = [first.slice(start), ...lines.slice(i + 1, i + 30)].join("\n");
   const end = [opener, ";"].map((ch) => text.indexOf(ch)).filter((n) => n >= 0);
   if (end.length) text = text.slice(0, Math.min(...end));
