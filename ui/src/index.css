@@ -1014,7 +1014,3 @@
 @media (max-width: 639px) {
   .cor-pend-pie, .fi .cor-aqui .cor-pend.big .cor-pend-pie { position: static; margin: 0; padding: 0; border-top: 0; border-radius: 0; background: none; }
 }
-
-/* PLA-I105-4: the builder's own photos on a step's page, while the delivery has none. A grid of small photos; a click
-   shows one large in the same place. Class-only, night surfaces.
-   PLA-I106-2: the grid grows with its photos (the page scrolls, never the box) and a photo's name wraps. */

@@ -1142,7 +1142,7 @@
     "typescript(no-misused-promises)": 1
   },
   "test/i46-qa.test.ts": {
-    "typescript(no-meaningless-void-operator)": 2
+    "typescript(no-meaningless-void-operator)": 1
   },
   "test/i46-ventana-ui.test.ts": {
     "eslint(no-unused-vars)": 7

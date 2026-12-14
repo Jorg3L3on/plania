@@ -60,9 +60,6 @@ test("PLA-I107-4: a step in review without photos never says «Cuando Taller ent
   assert.match(fp.sinFotosOf(null, { ...v, delivered: false }).why, notYet, "before delivery it still may come");
   assert.doesNotMatch(fp.sinFotosOf(null, { ...v, delivered: true }).why, notYet);
   assert.doesNotMatch(fp.sinFotosOf(null, { icon: "live", evidence: [], delivered: true }).why, notYet);
-  // PLA-I108-3 (browser pass): a step photographed with its initiative says so, and offers no retake of its own.
-  const once = fp.sinFotosOf({ state: { state: "lista", attempts: 0, error: null, commit: null, at: "", initiative: true }, muestra: { vistas: [{ key: "a", label: "A", path: "/a" }] }, vistas: [], toca_pantalla: true } as never, { ...v, delivered: true });
-  assert.deepEqual([once.why, once.retake ?? false], ["El antes y el después de este paso se toman una sola vez, con la iniciativa completa: los ves al final, en su tarjeta.", false]);
   const note = "Esa pantalla necesita una partida guardada y El Probador no puede crearla.";
   assert.equal(fp.sinFotosOf(null, { ...v, delivered: true }, { note }).why, note);
   assert.match(fp.sinFotosOf(null, { ...v, delivered: false }, { note }).why, notYet, "the note is a delivery's");

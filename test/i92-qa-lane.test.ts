@@ -45,8 +45,7 @@ const git = async (args: string[]) => {
 let onExec: (command: string, cwd: string) => { code: number | null; stdout: string; stderr: string } = () => ({ code: 0, stdout: "", stderr: "" });
 const execCalls: string[] = [];
 const exec = async (command: string, opts: { cwd: string }) => (execCalls.push(command), onExec(command, opts.cwd));
-let photosBusy = false;
-const qaDeps = () => ({ exec, git, env: { HOME: scratch, PATH: "/usr/bin:/bin" }, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: ROOT, freePort: async () => 4455, probadorBusy: () => photosBusy }) as never;
+const qaDeps = () => ({ exec, git, env: { HOME: scratch, PATH: "/usr/bin:/bin" }, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: ROOT, freePort: async () => 4455 }) as never;
 const zid = async () => (await raw.query(`select id from projects where slug = 'zigzag'`)).rows[0].id as string;
 const lane = async (key: string) => (await raw.query(`select * from qa_lanes where task_key = $1 order by created_at desc limit 1`, [key])).rows[0];
 const eventsOf = async (key: string, type: string) => (await raw.query(`select payload from events where task_key = $1 and type = $2 order by id`, [key, type])).rows.map((r) => r.payload as Json);
@@ -101,7 +100,6 @@ beforeEach(async () => {
   await raw.query(`update qa_lanes set status = 'error', hold = 'closed between tests', ended_at = now() where status in ('queued', 'checking', 'reviewing')`);
   execCalls.length = 0;
   onExec = () => ({ code: 0, stdout: "", stderr: "" });
-  photosBusy = false;
 });
 after(async () => {
   await qa.waitForQa();
@@ -212,15 +210,15 @@ test("PLA-I99-5 #1: no lane opens for a delivery whose PR already merged, and a 
   assert.equal(await lane(merged), undefined, "no lane");
   assert.deepEqual(execCalls, []);
 
-  // A lane waits its turn behind the delivery's photos; meanwhile the delivery is accepted and merged.
-  photosBusy = true;
+  // A lane waits its turn (the project is paused); meanwhile the delivery is accepted and merged.
+  await raw.query(`update projects set runs_paused = true where slug = 'zigzag'`);
   const left = await deliver("Entrega que se integra mientras espera", SHA1);
   const landed = await deliver("Entrega con el PR integrado mientras espera", SHA1);
   await tick();
   assert.deepEqual([(await lane(left)).status, (await lane(landed)).status], ["queued", "queued"]);
   await raw.query(`update tasks set status = 'Merged', status_changed_at = now() where key = $1`, [left]);
   await raw.query(`update pull_requests set state = 'merged', merged_at = now() where task_id = (select id from tasks where key = $1)`, [landed]);
-  photosBusy = false;
+  await raw.query(`update projects set runs_paused = false where slug = 'zigzag'`);
   await tick();
   const [a, b] = [await lane(left), await lane(landed)];
   assert.deepEqual([a.status, a.hold], ["error", "La entrega ya no está en revisión (Merged)"]);

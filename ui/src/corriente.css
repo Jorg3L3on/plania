@@ -3241,6 +3241,36 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 }
 .cor-aqui-next { margin: 4px 0 0; }
 
+/* PLA-I109: «Fotos del cambio» (components/corriente/fotos-cambio.tsx). Each thumbnail is the window of the whole-page
+   photo around the part that changed, never the page's top; the part is outlined. */
+.fc { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fc-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; min-width: 0; }
+.fc-tabs { min-width: 0; }
+/* A page's name can be longer than a phone's row: it wraps inside its tab instead of running off the edge. */
+.fc-tabs .cor-tab { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; padding-block: 6px; }
+.fc-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; min-width: 0; }
+.fc-list[data-width="phone"] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), min(100%, 390px))); }
+.fc.compact .fc-list { grid-template-columns: minmax(0, 1fr); }
+.fc-foto { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.fc-marco { display: block; width: 100%; padding: 0; border-radius: 12px; border: 1px solid var(--cor-line); background: var(--cor-surface); overflow: hidden; color: inherit; font: inherit; cursor: zoom-in; }
+button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-text); }
+.fc-marco[data-pinning] { cursor: crosshair; }
+.fc-recorte { position: relative; width: 100%; overflow: hidden; }
+.fc-recorte[data-whole] { max-height: 70svh; }
+.fc-recorte img { display: block; width: 100%; height: auto; }
+.fc-loading { position: absolute; inset: 0; display: grid; place-content: center; min-height: 120px; color: var(--cor-muted); font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
+.fc-parte { position: absolute; z-index: 3; border: 2px solid var(--cor-violet-2); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(5, 5, 7, 0.28); pointer-events: none; }
+.fc-pie { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; line-height: 1.4; color: var(--cor-body); min-width: 0; }
+.fc-frase { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.fc-stale { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-amber); }
+.fc-grande .cor-lightbox-bar > b { min-width: 0; overflow-wrap: anywhere; }
+.fc-grande-scroll { flex: 1; min-height: 0; overflow: auto; border-radius: 12px; outline: none; }
+.fc-grande-fit { position: relative; width: min(100%, 1200px); margin: 0 auto; }
+.fc-grande-scroll[data-width="phone"] .fc-grande-fit { width: min(100%, 420px); }
+.fc-grande-fit img { display: block; width: 100%; height: auto; }
+.fc-grande-fit .fc-parte { box-shadow: none; }
+.cor-entrega-fotos { flex: 1; min-height: 240px; overflow: auto; }
+
 /* ---- PLA-I3-7 «La página del proyecto en el teléfono». Everything that changes the layout lives in the 639 px rule
    below; above it these pieces are not drawn (the steps control, the Pedir chip, the send arrow, the pulse's line). */
 /* An initiative's steps as one control on its card: the segments, «3 de 8», a chevron (components/corriente/tramos.tsx). */
@@ -3366,33 +3396,3 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
   .cor-paso:hover i:not([class]), .cor-paso.on i:not([class]) { background: rgba(255, 255, 255, 0.2); }
   .cor-lado-sg:not(.open):hover i { height: 8px; }
 }
-
-/* PLA-I109: «Fotos del cambio» (components/corriente/fotos-cambio.tsx). Each thumbnail is the window of the whole-page
-   photo around the part that changed, never the page's top; the part is outlined. */
-.fc { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.fc-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; min-width: 0; }
-.fc-tabs { min-width: 0; }
-/* A page's name can be longer than a phone's row: it wraps inside its tab instead of running off the edge. */
-.fc-tabs .cor-tab { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; padding-block: 6px; }
-.fc-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 12px; min-width: 0; }
-.fc-list[data-width="phone"] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), min(100%, 390px))); }
-.fc.compact .fc-list { grid-template-columns: minmax(0, 1fr); }
-.fc-foto { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.fc-marco { display: block; width: 100%; padding: 0; border-radius: 12px; border: 1px solid var(--cor-line); background: var(--cor-surface); overflow: hidden; color: inherit; font: inherit; cursor: zoom-in; }
-button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-text); }
-.fc-marco[data-pinning] { cursor: crosshair; }
-.fc-recorte { position: relative; width: 100%; overflow: hidden; }
-.fc-recorte[data-whole] { max-height: 70svh; }
-.fc-recorte img { display: block; width: 100%; height: auto; }
-.fc-loading { position: absolute; inset: 0; display: grid; place-content: center; min-height: 120px; color: var(--cor-muted); font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
-.fc-parte { position: absolute; z-index: 3; border: 2px solid var(--cor-violet-2); border-radius: 6px; box-shadow: 0 0 0 9999px rgba(5, 5, 7, 0.28); pointer-events: none; }
-.fc-pie { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; line-height: 1.4; color: var(--cor-body); min-width: 0; }
-.fc-frase { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.fc-stale { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-amber); }
-.fc-grande .cor-lightbox-bar > b { min-width: 0; overflow-wrap: anywhere; }
-.fc-grande-scroll { flex: 1; min-height: 0; overflow: auto; border-radius: 12px; outline: none; }
-.fc-grande-fit { position: relative; width: min(100%, 1200px); margin: 0 auto; }
-.fc-grande-scroll[data-width="phone"] .fc-grande-fit { width: min(100%, 420px); }
-.fc-grande-fit img { display: block; width: 100%; height: auto; }
-.fc-grande-fit .fc-parte { box-shadow: none; }
-.cor-entrega-fotos { flex: 1; min-height: 240px; overflow: auto; }

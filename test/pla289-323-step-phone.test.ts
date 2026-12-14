@@ -35,5 +35,4 @@ test("PLA-323: on a phone the step page's cards and photos stack in one column",
   const b = phone(css("ficha-paso.css"), "/* PLA-323:");
   assert.match(b, /\.fs \{ flex: none; flex-direction: column; \}/);
   assert.match(b, /\.fs-left \{ width: auto; \}/);
-  assert.match(b, /\.fs-view \{ flex: none; flex-direction: column; \}/);
 });

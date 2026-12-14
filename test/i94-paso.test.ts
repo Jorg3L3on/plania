@@ -137,15 +137,15 @@ test("PLA-I109-3: a step's photos of the change show as one gallery, a tab per p
   assert.match(bare, /Sin fotos[\s\S]*data-sin-fotos=""[\s\S]*Este paso cambia una pantalla y sus fotos todavía no se han tomado\./);
 });
 
-test("PLA-I105-4: the looks' CSS is class-only, grows with its photos (PLA-I106-2: no box of its own that scrolls) and draws no left stripe", () => {
-  const css = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
-  const mine = css.slice(css.indexOf("/* PLA-I105-4: the builder's own photos"));
+test("PLA-I109-3 (was PLA-I105-4): the gallery's CSS is class-only, grows with its photos, wraps its names and draws no left stripe", () => {
+  const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
+  const mine = css.slice(css.indexOf("/* PLA-I109: «Fotos del cambio»"), css.indexOf(".cor-entrega-fotos {"));
   assert.ok(mine.length > 200);
   const rules = mine.replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const sel of rules.match(/^[^{}@]+(?=\{)/gm) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^\.fs-/, one);
+  for (const sel of rules.match(/^[^{}@]+(?=\{)/gm) ?? []) for (const one of sel.split(",")) assert.match(one.trim(), /^[a-z]*\.fc(-|\b)/, one);
   assert.doesNotMatch(rules, /border-left|inset\s+\d+px\s+0\s+0\s+0/);
-  assert.doesNotMatch(rules, /overflow-y: auto|text-overflow: ellipsis/, "the page scrolls, never the grid; a photo's name wraps");
-  assert.match(rules, /\.fs-mira-label \{[^}]*overflow-wrap: anywhere/);
+  assert.doesNotMatch(rules, /overflow-y: auto|text-overflow: ellipsis/, "the page scrolls, never the gallery; a page's name wraps");
+  assert.match(rules, /\.fc-tabs \.cor-tab \{[^}]*overflow-wrap: anywhere/);
 });
 
 test("I94-5: the old step address: a step of an initiative opens the ficha at its page; a loose one does not", () => {

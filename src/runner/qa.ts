@@ -151,7 +151,6 @@ export const QA_WORDS = defineWords({
     checklist: (ok: number, total: number) => `check list ${ok} de ${total}`,
     noChecklist: "sin check list",
     capturesN: (n: number) => `${n} capturas`,
-    noCaptures: "sin capturas",
     returned: (commit: string, attempt: number, notes: string) => `QA devolvió la entrega (${commit}), intento ${attempt}:\n${notes}`,
     couldNotReturn: (why: string) => `No se pudo devolver a Taller (${why})`,
   },
@@ -207,7 +206,6 @@ export const QA_WORDS = defineWords({
     checklist: (ok: number, total: number) => `check list ${ok} of ${total}`,
     noChecklist: "no check list",
     capturesN: (n: number) => `${n} stills`,
-    noCaptures: "no stills",
     returned: (commit: string, attempt: number, notes: string) => `QA sent the delivery back (${commit}), attempt ${attempt}:\n${notes}`,
     couldNotReturn: (why: string) => `Could not send it back to Taller (${why})`,
   },
@@ -1041,7 +1039,8 @@ export function qaSummary(
     reviewLine,
     ...(r.review?.walked ? [w.walked] : []),
     r.checklist.total ? w.checklist(r.checklist.ok, r.checklist.total) : w.noChecklist,
-    r.captures !== null ? w.capturesN(r.captures) : w.noCaptures,
+    // PLA-I109-4: QA takes no photos any more (the builder's are the delivery's): an old lane's count only.
+    ...(r.captures ? [w.capturesN(r.captures)] : []),
   ].join(" · ");
 }
 
