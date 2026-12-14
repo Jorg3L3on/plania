@@ -109,7 +109,9 @@ export const api = {
   // PLA-I36-11: publishing carries the owner's code.
   shipRelease: (slug: string, opts: { skip_backup?: boolean } = {}) => request<ShipResult>("POST", `/projects/${encodeURIComponent(slug)}/release/ship`, opts),
   // PLA-160: one throttled GitHub poll of the project, before the Publicar sheet says there is nothing to publish.
-  releaseRecheck: (slug: string) => request<{ checked: boolean }>("POST", `/projects/${encodeURIComponent(slug)}/release/recheck`, {}),
+  // PLA-347: after_approval asks for a read of GitHub of its own; behind says merged steps are not in the plan yet.
+  releaseRecheck: (slug: string, afterApproval = false) =>
+    request<{ checked: boolean; behind?: boolean }>("POST", `/projects/${encodeURIComponent(slug)}/release/recheck`, afterApproval ? { after_approval: true } : {}),
   resolveBlocker: (slug: string, id: string, note?: string) =>
     request<{ key: string }>("POST", `/projects/${encodeURIComponent(slug)}/blockers/${encodeURIComponent(id)}/resolve`, note ? { note } : undefined),
   // Screen only. The bot cannot read or flip this.
@@ -663,6 +665,8 @@ export type IdeaTools = {
   usual_ms?: Partial<Record<PedidoStop, number>>;
   // PLA-I102-5: when the run working on it now started (null when none runs).
   working_since?: string | null;
+  // PLA-350: the first step could not be built ahead (its run could not start and nothing is trying any more).
+  skeleton_failed?: { summary: string; tries: number; at: string } | null;
 };
 // PLA-I65-1: the initiative the idea became (src/api/company-idea.ts builtOf).
 // PLA-303: sola_at, when it went into the test copy by itself (nobody clicked Aceptar).

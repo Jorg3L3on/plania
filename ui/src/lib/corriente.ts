@@ -129,9 +129,23 @@ export type At = { view: View; slug: string | null; tab: Tab; ver: Ver | null; p
 
 const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "duda", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino"] as const;
 
+/** PLA-349: what a bare key opens: an idea (…-IDEA7), an initiative (…-I12) or a step (…-I12-3, …-45). Null when the
+ *  text is not a key. */
+export function verOfKey(key: string): Ver | null {
+  if (/^[a-z][a-z0-9]*-IDEA\d+$/i.test(key)) return { kind: "idea", key };
+  if (/^[a-z][a-z0-9]*-I\d+$/i.test(key)) return { kind: "iniciativa", key };
+  if (/^[a-z][a-z0-9]*-(I\d+-)?\d+$/i.test(key)) return { kind: "paso", key };
+  return null;
+}
+
 export function verOf(raw: string | null): Ver | null {
   if (!raw) return null;
   const i = raw.indexOf(":");
+  // PLA-349: an address typed or pasted with the key alone (ver=APP-I12) opened nothing; it is that key's ficha.
+  if (i < 0) {
+    const bare = verOfKey(raw.trim());
+    if (bare) return bare;
+  }
   const kind = (i < 0 ? raw : raw.slice(0, i)) as Ver["kind"] | "oficio";
   const ref = i < 0 ? "" : raw.slice(i + 1);
   if (!(VER_KINDS as readonly string[]).includes(kind)) return null;

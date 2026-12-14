@@ -297,6 +297,7 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "run.start_failed",
   "turn.start_retried",
   "esqueleto.construido",
+  "esqueleto.reintento",
   "stage.searching", // PLA-I102-5: «Buscando…» is live only
   "check.photos_failed", // PLA-I105-3: the photo pass's own line («probador.returned») already says it
   "task.areas_touched",

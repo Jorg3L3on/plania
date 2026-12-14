@@ -120,3 +120,27 @@ test("PLA-160 #5: a project with no GitHub repo is not polled; an unknown projec
   assert.equal(calls, 0);
   await assert.rejects(gh.recheckGithubProject(db, "no-such-project", deps), /PROJECT_NOT_FOUND/);
 });
+
+// PLA-347: the recheck made after the owner's approval gets a read of its own inside the 15 s window.
+test("PLA-347: after an approval the recheck polls again inside the window, but not twice in a row", async () => {
+  const gh = await import("../src/jobs/github.js");
+  gh.resetRechecksForTests();
+  await raw.query(`update projects set settings = settings || jsonb_build_object('github', jsonb_build_object('repo', 'acme/micasa')) where slug = 'micasa'`);
+  let calls = 0;
+  const deps = { fetch: async () => (calls++, { status: 200, headers: { get: () => null }, json: async () => [] }), env: { GITHUB_TOKEN: "ghp_test" } } as never;
+  const t0 = 2_000_000;
+  // The sheet opened: one poll (before the merge).
+  assert.equal((await gh.recheckRelease(db, "micasa", deps, { nowMs: t0 })).checked, true);
+  const first = calls;
+  // 6 s later the approval is in: a plain recheck is answered from the old poll; one after the approval reads again.
+  assert.equal((await gh.recheckRelease(db, "micasa", deps, { nowMs: t0 + 6_000 })).checked, false);
+  assert.equal(calls, first);
+  const out = await gh.recheckRelease(db, "micasa", deps, { nowMs: t0 + 6_000, afterApproval: true });
+  assert.equal(out.checked, true);
+  assert.equal(typeof out.behind, "boolean");
+  assert.ok(calls > first, "it asked GitHub again");
+  const second = calls;
+  assert.equal((await gh.recheckRelease(db, "micasa", deps, { nowMs: t0 + 6_000 + gh.AFTER_APPROVAL_MS - 1, afterApproval: true })).checked, false);
+  assert.equal(calls, second, "not two polls in a row");
+  assert.equal((await gh.recheckRelease(db, "micasa", deps, { nowMs: t0 + 6_000 + gh.AFTER_APPROVAL_MS, afterApproval: true })).checked, true);
+});

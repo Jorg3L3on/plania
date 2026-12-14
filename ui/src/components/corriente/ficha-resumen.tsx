@@ -21,6 +21,7 @@ import { ApiError, type Decision, type DecisionResult, type IdeaDetail } from "@
 import { ACTS_WORDS, decisionRefusalText } from "@/lib/acts-words";
 import { evidenceView, acceptWords } from "@/lib/evidencia";
 import { words } from "@/lib/i18n";
+import { arranqueAvisoDe } from "@/lib/arranque";
 import { seatName } from "@/lib/corriente";
 import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
 import { acceptAction, acceptedRead, acceptHolds, askedAgo, bare, chipOf, chipsOf, decisionsOf, deliveryOf, feedOf, legendOf, photosOf, ringOf, tocaOf } from "@/lib/ficha-resumen";
@@ -164,6 +165,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
   const decs = decisionsOf(d);
   const feed = feedOf(d, 4);
   const hasEntendido = riel.order.includes("entendido");
+  const fallo = arranqueAvisoDe((p.tablero?.initiatives ?? []).find((i) => i.key === b.key)?.tickets ?? []);
 
   return (
     <div className="fr" data-resumen={toca.kind}>
@@ -185,6 +187,12 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             <p className="fr-toca-body">
               <Enlazado text={toca.body} />
             </p>
+            {/* PLA-349: a step's start failed: the card says which and why (it was only in Historial). */}
+            {fallo && (
+              <p className="fr-hold" role="note" data-resumen-arranque={fallo.key}>
+                <strong>{fallo.capPaso ?? fallo.cap}:</strong> {fallo.text}
+              </p>
+            )}
             {err && (
               <p className="fr-err" role="alert">
                 {err}

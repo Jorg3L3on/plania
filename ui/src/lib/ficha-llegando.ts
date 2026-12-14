@@ -7,6 +7,7 @@ import { stopSeat } from "./ficha-riel.js";
 import { FICHA_LLEGANDO_WORDS } from "./ficha-llegando-words.js";
 import { words } from "./i18n.js";
 import { consultaFindings } from "./ficha-investigar.js";
+import { arranqueOf } from "./arranque.js";
 
 const w = () => words(FICHA_LLEGANDO_WORDS);
 /** At most this many findings show in the live block; the rest are counted. */
@@ -82,4 +83,13 @@ export function llegandoView(d: Pick<IdeaDetail, "findings" | "stop" | "state" |
     more: Math.max(0, all.length - SHOWN),
     total: all.length,
   };
+}
+
+/** PLA-350: the line an open idea shows when its first step could not be built ahead and nothing is trying any more:
+ *  what happened, in the start failures' own words (lib/arranque.ts), and that nothing is lost. Null otherwise. */
+export function aheadFailedLine(d: Pick<IdeaDetail, "skeleton_failed" | "status" | "promoted_to">): string | null {
+  const f = d.skeleton_failed;
+  if (!f || d.status !== "Open" || d.promoted_to) return null;
+  const por = arranqueOf(f.summary)?.por;
+  return w().aheadFailed(por ? `${por.charAt(0).toLowerCase()}${por.slice(1)}` : w().aheadFailedWhy, f.tries);
 }

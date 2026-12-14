@@ -90,6 +90,14 @@ one that keeps its checks inside finish) the read is the pass on record on the s
 of a commit still being checked is not offered to anyone, and the accept itself refuses such a commit
 (`landingRefusal`).
 
+**No wait that is not the step's (PLA-348).** Measured on a five-step initiative, the approval came 4 to 8 minutes after
+a step's checks had passed. Two causes, both removed. The pull request of an initiative on one branch is checked at the
+branch's newest commit, so each sibling's delivery set its checks to pending again and every waiting step waited with
+it: a step on one branch whose own commit the lane passed no longer waits for them (`stepChecks` with `oneBranch`, and
+`workEvidence` writes no «siguen corriendo» hold for it). A failed run of the pull request's checks still holds, and
+the landing still waits for them. And the approval only ran on the heartbeat's tick, up to a minute later: the lane now
+asks for a sweep when a commit passes (`kickAutoAccept`, wired in `src/jobs/index.ts`); sweeps run one at a time.
+
 **The one before and after.** An initiative on one branch is photographed once, at its close (PLA-I108-3). The owner's
 final card carries that pass (`finalBeforeAfter` in `src/api/module-review.ts` reads `initiativePhotosRead`) and draws
 it: the initiative's screens, Antes beside Después. Its states are none, tomando, lista and stale (a step was delivered

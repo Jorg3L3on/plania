@@ -17,6 +17,8 @@ import { enqueueWake } from "./events.js";
 import { MACHINE_START_BACKOFF_MS, MACHINE_START_FAILURES, MACHINE_START_RETRIES, startFailureRound, type LRunStatus } from "./loop/model.js";
 import { kickQueue, notifyQueue } from "./queue.js";
 import { failReason } from "./start-failures.js";
+import { skeletonIdeaOf } from "./skeleton-step.js";
+import { ST } from "../state/status.js";
 
 export const START_FAILED_EVENT = "run.start_failed";
 const ACTOR = { agent: "plania", session_id: "plania-runner" };
@@ -61,6 +63,16 @@ export async function afterStartFailure(db: Db, input: { run: AgentRun; project:
       { run_id: run.id, agent: a?.slug ?? null, reason: failReason(summary), machine, ...(machine ? { attempt: round.attempt, retry: round.retry, retry_in_ms: round.waitMs } : {}) },
     );
     if (!machine) return;
+    // PLA-350: the early skeleton's run is no want of the loop (Plania queues it once, when the plan arrives:
+    // src/mcp/stage-docs.ts), so no pass queued its retry and a start that failed left the idea with no skeleton.
+    // It is queued again here, within the same limits and waits as a step's.
+    const ideaKey = run.taskKey && skeletonIdeaOf(run.reason) === run.taskKey ? run.taskKey : null;
+    if (ideaKey && round.retry && t && (await skeletonStillWanted(db, t.id))) {
+      const [agent] = await db.select().from(agents).where(eq(agents.id, run.agentId)).limit(1);
+      const at = new Date();
+      const out = agent ? await enqueueWake(db, { agent, project, taskKey: ideaKey, reason: run.reason ?? "", now: at, trigger: "event", notBefore: new Date(at.getTime() + (round.waitMs ?? 0)) }) : null;
+      if (out?.kind === "queued") await recordEvent(db, project, { actor: ACTOR, system: true, tool: "runner.start" }, SKELETON_RETRY_EVENT, { id: t.id, key: ideaKey }, { run_id: out.runId, after: run.id, attempt: round.attempt, retry_in_ms: round.waitMs });
+    }
     // The pass queues the retry (with its wait) while the round has tries left; the same pass a run's end asks for.
     const { loopPass } = await import("./loop/act.js");
     await loopPass(db, new Date(), { env: input.env, source: "run.ended" }).catch(() => null);
@@ -73,6 +85,15 @@ export async function afterStartFailure(db: Db, input: { run: AgentRun; project:
   } catch (e) {
     console.warn(`[runner] run ${run.id}: the failed start was not followed up (${e instanceof Error ? e.message : String(e)})`);
   }
+}
+
+export const SKELETON_RETRY_EVENT = "esqueleto.reintento";
+
+/** PLA-350: the idea still waits for its skeleton: open, and not yet an initiative (after the build order step 1
+ *  builds it, src/runner/skeleton-step.ts). */
+async function skeletonStillWanted(db: Db, ideaId: string): Promise<boolean> {
+  const [i] = await db.select({ kind: tasks.kind, status: tasks.status, promotedTo: tasks.promotedTo }).from(tasks).where(eq(tasks.id, ideaId)).limit(1);
+  return !!i && i.kind === "idea" && i.status === ST.open && !i.promotedTo;
 }
 
 export const WATCHDOG_RETRY_REASON = "retry after a failed start";

@@ -199,6 +199,39 @@ test("PLA-I108-8 #2: the list runs once per commit, on a clean checkout of the d
   assert.equal((await rows()).length, 1);
 });
 
+test("PLA-348: a commit that passes tells the accept at once, and the end of the list's commands kicks the queue (nobody waits for the next tick)", async () => {
+  const { setQueueKick } = await import("../src/runner/queue.js");
+  let told = 0;
+  let kicks = 0;
+  lane.setAfterVerificationPass(() => {
+    told += 1;
+  });
+  setQueueKick(() => {
+    kicks += 1;
+  });
+  try {
+    const t = await started("Paso que avisa");
+    await surface.finish(db, finishInput(t.key, t.head, t.branch) as never, me as never, finishDeps());
+    assert.equal(told, 0, "nothing passed yet");
+    await sweep();
+    assert.equal((await store.verificationOf(db, pid, t.head)).state, "pass");
+    assert.equal(told, 1, "the pass was announced once");
+    assert.ok(kicks >= 1, "the queue was looked at when the commands ended");
+    // A failing list announces no pass, and still frees the machine for the queue.
+    const bad = await started("Paso que falla");
+    onExec = (command) => ({ code: command === "pnpm test" ? 1 : 0, stdout: "", stderr: "1 failing" });
+    await surface.finish(db, finishInput(bad.key, bad.head, bad.branch) as never, me as never, finishDeps());
+    const before = kicks;
+    await sweep();
+    assert.equal((await store.verificationOf(db, pid, bad.head)).state, "fail");
+    assert.equal(told, 1);
+    assert.ok(kicks > before);
+  } finally {
+    lane.setAfterVerificationPass(null);
+    setQueueKick(() => {});
+  }
+});
+
 test("PLA-I108-8 #2: a newer commit of the same branch replaces a queued run, and the older commit reads the newer one's result", async () => {
   const ws = workspace("plania/varios");
   const a = ws.head;

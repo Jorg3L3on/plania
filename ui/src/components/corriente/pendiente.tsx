@@ -24,7 +24,7 @@ import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
 import { autoView } from "@/lib/aprobar-sola";
 import { cierreHallazgos, cierreQaLinea, cierreTiras, type CierreCard } from "@/lib/cierre";
-import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, type FinalCard } from "@/lib/al-final";
+import { AL_FINAL_WORDS, OK_OPTION, asumidoRows, esFinal, pieFijo, type FinalCard } from "@/lib/al-final";
 import { FotosFinal } from "./fotos-final";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
@@ -252,7 +252,8 @@ const PlanBox = ({ d, acts }: { d: Decision; acts: CorrienteActs }) => {
 
 /** Options to pick (a proposal or a question): the recommended one chosen; Responder sends it. */
 // hint (PLA-I106-2): inside the ficha's frame, a line beside the actions saying what answering sets off.
-const Options = ({ d, acts, hint = null, publicar = null }: { d: Decision; acts: CorrienteActs; hint?: string | null; publicar?: string | null }) => {
+// pie (PLA-349): on the final card with photos the answer stays at the foot of the view while the card scrolls.
+const Options = ({ d, acts, hint = null, publicar = null, pie = false }: { d: Decision; acts: CorrienteActs; hint?: string | null; publicar?: string | null; pie?: boolean }) => {
   const navigate = useNavigate();
   const options = ordered(d);
   const [pick, setPick] = useState<number | null>(options.find((o) => o.recommended)?.n ?? options[0]?.n ?? null);
@@ -262,7 +263,7 @@ const Options = ({ d, acts, hint = null, publicar = null }: { d: Decision; acts:
   const [dismissing, setDismissing] = useState(false);
   const busy = acts.decisions.busy?.id === d.id;
   const w = words(PENDIENTE_WORDS);
-  return (
+  const body = (
     <>
       {options.length > 0 && (
         <div className="cor-opts" role="radiogroup" aria-label={w.options} data-options={options.length}>
@@ -373,6 +374,13 @@ const Options = ({ d, acts, hint = null, publicar = null }: { d: Decision; acts:
         </form>
       )}
     </>
+  );
+  return pie ? (
+    <div className="cor-pend-pie" data-pie>
+      {body}
+    </div>
+  ) : (
+    body
   );
 };
 
@@ -510,11 +518,12 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
       </div>
       <div className="cor-pend-main">
         <div className="cor-pend-text">
-          {/* PLA-I107: inside a ficha the card sits under the page's h3, so its title is an h4 (axe heading-order). */}
+          {/* PLA-I107: inside a ficha the card sits under the page's headings, never beside the page's own title.
+              PLA-349: an h3, not an h4: on Resumen the page's headings are h2 and an h4 skipped a level (axe). */}
           {frame ? (
-            <h4 className="cor-pend-title">
+            <h3 className="cor-pend-title">
               <Enlazado text={title} />
-            </h4>
+            </h3>
           ) : (
             <h2 className="cor-pend-title">{title}</h2>
           )}
@@ -569,7 +578,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
               {d.kind === "question" && d.cierre && <Cierre c={d.cierre} />}
               {/* PLA-I108-6: and what was decided for him while it was built. */}
               {d.kind === "question" && d.final && <Asumido f={d.final} />}
-              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} publicar={d.final ? links.publicar(d) : null} />}
+              {(d.kind === "proposal" || d.kind === "question") && <Options d={d} acts={acts} hint={frame ? w.afterAnswer(d.asker ? seatName(d.asker.role) : null) : null} publicar={d.final ? links.publicar(d) : null} pie={pieFijo(d)} />}
               {fileStep && <FileBox d={fileStep} acts={acts} />}
               {delivery && (
                 <>

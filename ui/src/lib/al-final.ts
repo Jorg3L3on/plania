@@ -123,6 +123,19 @@ export function fotosView<V extends FotosVista>(f: FotosFinal<V> | null | undefi
 /** Whether a card is the owner's one card for an initiative (a module review): it offers Publicar beside the answer. */
 export const esFinal = (d: { kind: string; final?: FinalCard | null; state?: unknown }): boolean => d.kind === "question" && !!d.final && !d.state;
 
+/** PLA-349: the final card with photos is taller than the view (at 1440x800 its answer sat below the fold): its
+ *  options and buttons stay at the foot of the view. A card without photos is short and keeps them in place. */
+export const pieFijo = (d: { kind: string; final?: FinalCard | null; state?: unknown; fotos?: { vistas?: readonly unknown[] } | null }): boolean => esFinal(d) && !!d.fotos?.vistas?.length;
+
+type LadoFoto = { still?: object | null };
+/** PLA-349: which photo «Ver grande» opens. On a phone the desktop photo, fitted to the screen, was no larger than
+ *  the thumbnail: there it opens the phone's photo of that side (taken at the phone's width, so it reads at its real
+ *  size); the desktop one only where the phone's did not come out. */
+export function anchoGrande(v: { desktop: Record<"antes" | "despues", LadoFoto>; phone: Record<"antes" | "despues", LadoFoto> }, side: "antes" | "despues", narrow: boolean): "desktop" | "phone" {
+  if (!narrow) return "desktop";
+  return v.phone[side].still || !v.desktop[side].still ? "phone" : "desktop";
+}
+
 /** The index (1-based) of «Se ve bien» among a module review's options: the first one, as the server asks it. */
 export const OK_OPTION = 1;
 

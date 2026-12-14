@@ -87,6 +87,11 @@ export const HOJAS_WORDS = defineWords({
     recheckingPublish: "Revisando si hay cambios nuevos…",
     // PLA-I108 (browser pass): «Aprobar y publicar» opened this sheet while the approval is still going in.
     approvingFirst: "Tu visto bueno está entrando a la copia de prueba. En cuanto entre, aquí aparece lo que se publica.",
+    // PLA-347: the approval is in and the sheet keeps asking until the merged steps show.
+    waitingMerged: "Tu visto bueno ya entró. Plania está leyendo los cambios en GitHub; aparecen aquí solos, sin recargar.",
+    waitingBehind: "Hay cambios aprobados que todavía no llegan aquí. Plania los está leyendo en GitHub.",
+    lateMerged: "Los cambios aprobados todavía no aparecen: GitHub tardó más de minuto y medio en mostrarlos. No se perdió nada; revisa otra vez en un momento.",
+    lookAgain: "Revisar otra vez",
     whatUsersSee: (title: string) => `Lo que verá quien usa ${title}`,
     changesGo: (n: number, from: string, into: string, ahead: number | null) =>
       `${n === 1 ? "1 cambio terminado pasa" : `${n} cambios terminados pasan`} de la copia de prueba a la versión principal (${from} → ${into}${ahead != null ? `, ${ahead} commits` : ""}).`,
@@ -207,6 +212,10 @@ export const HOJAS_WORDS = defineWords({
     nothingToPublish: (title: string) => `Nothing left to release in ${title}.`,
     recheckingPublish: "Checking for new changes…",
     approvingFirst: "Your approval is going into the test copy. As soon as it is in, what gets released shows here.",
+    waitingMerged: "Your approval is in. Plania is reading the changes on GitHub; they show here by themselves, no reload.",
+    waitingBehind: "There are approved changes that have not reached this sheet yet. Plania is reading them on GitHub.",
+    lateMerged: "The approved changes still do not show: GitHub took more than a minute and a half. Nothing was lost; check again in a moment.",
+    lookAgain: "Check again",
     whatUsersSee: (title: string) => `What people who use ${title} will see`,
     changesGo: (n: number, from: string, into: string, ahead: number | null) =>
       `${n === 1 ? "1 finished change moves" : `${n} finished changes move`} from the test copy to the main version (${from} → ${into}${ahead != null ? `, ${ahead} commits` : ""}).`,

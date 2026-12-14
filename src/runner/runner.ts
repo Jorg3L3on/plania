@@ -73,7 +73,7 @@ import { fixedWords, lessonRoomOf } from "./lesson-watch.js";
 import { consultaById, consultaPrompt, ideaConsultaPrompt, ideaKeyOfReason } from "../pedidos/consultas.js";
 import { marksPrompt, marksRequestOfRun } from "../brand/marks.js";
 import { uploadDir } from "../brand/upload.js";
-import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, notifyQueue, setQueueKick, sketchIdOfRun, workKeyOf } from "./queue.js";
+import { ACTIVE_STATUSES, LIVE_STATUSES, QUEUE_CHANNEL, activeRunOn, consultaIdOfRun, insertRun, kickQueue, notifyQueue, setQueueKick, sketchIdOfRun, workKeyOf } from "./queue.js";
 import { runSession, sessionsOf } from "./run-session.js";
 import {
   ADMIT_LOCK,
@@ -316,7 +316,24 @@ export async function waitForAllRuns(): Promise<void> {
   await Promise.all([...live.values()].map((run) => run.finished));
 }
 
+// PLA-348: the folder and branch the early skeleton's checks are running on (lock key → when the mark lapses). The
+// skeleton's run has ended and let go of its locks, and the checks take minutes in its folder: since the build order
+// no longer waits for the skeleton, step 1 could be admitted meanwhile and take that folder from under the commands,
+// and a pass could be kept for a tree step 1 was already editing. Admission holds a run that needs one of these keys
+// until the checks end. In memory: the checks run in this process and end with it. The deadline is for a path that
+// throws before the mark is taken off.
+const skeletonChecks = new Map<string, number>();
+const SKELETON_CHECKS_MAX_MS = 30 * MINUTE;
+function checksRunOn(key: string, now = Date.now()): boolean {
+  const until = skeletonChecks.get(key);
+  if (until == null) return false;
+  if (until > now) return true;
+  skeletonChecks.delete(key);
+  return false;
+}
+
 export function resetRunnerForTests(): void {
+  skeletonChecks.clear();
   live.clear();
   reservation = null;
   lastProbeAt = 0;
@@ -932,8 +949,23 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       // PLA-I86-3: a sketch's own folder and branch are its lock keys, so the sketches of one idea never share them.
       const sketchId = run.lane === "sketch" ? sketchIdOfRun(run) : null;
       const sketchRow = sketchId ? await sketchById(tx, sketchId) : null;
-      const cwd = run.lane === "consulta" ? null : sketchId ? safePath(() => sketchPathFor(root, project.slug, sketchId)) : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : place ? safePath(() => worktreePathFor(root, project.slug, place.folderKey)) : scratchPathFor(root, project.slug, agent.slug);
-      const keys = lockKeysOf({ projectId: project.id, taskKey: run.taskKey, branch: run.lane === "consulta" ? null : (sketchRow?.branch ?? branch), cwd });
+      // PLA-348: the product owner's run on an idea whose early skeleton is being built does not wait for it. Both took
+      // the idea's folder, branch and key, so the owner's «Constrúyelo» waited for the whole skeleton (measured: 117 s
+      // with nothing to show). The product owner writes the plan, never the app's files: it works in its scratch folder
+      // meanwhile and takes that folder alone. Step 1 still waits for the skeleton: its branch is the skeleton's.
+      // The same while the skeleton's checks still run in that folder (skeletonChecks): the build order does not wait
+      // for them either.
+      const ownFolder = place ? safePath(() => worktreePathFor(root, project.slug, place.folderKey)) : null;
+      const beside =
+        !remote && !!place && ctx.role === "product-owner" && run.lane === "work" && !!run.taskKey && !sketchId && !trialId && ((await skeletonLiveOn(tx, project.id, run.taskKey, run.id)) || (!!ownFolder && checksRunOn(`cwd:${ownFolder}`)));
+      const cwd = run.lane === "consulta" ? null : sketchId ? safePath(() => sketchPathFor(root, project.slug, sketchId)) : trialId ? safePath(() => trialPathFor(root, project.slug, trialId)) : place && !beside ? safePath(() => worktreePathFor(root, project.slug, place.folderKey)) : scratchPathFor(root, project.slug, agent.slug);
+      const keys = beside ? lockKeysOf({ projectId: project.id, taskKey: null, branch: null, cwd }) : lockKeysOf({ projectId: project.id, taskKey: run.taskKey, branch: run.lane === "consulta" ? null : (sketchRow?.branch ?? branch), cwd });
+      // PLA-348: a run that needs the folder or the branch the skeleton's checks are running on waits for them.
+      const checking = keys.filter((k) => checksRunOn(k));
+      if (checking.length) {
+        await hold(run, "lock", { keys: checking, skeleton_checks: true });
+        continue;
+      }
       const taken = await takeLocks(tx, run.id, run.lane === "consulta" ? keys.filter((k) => !k.startsWith("task:")) : keys);
       if (!taken.ok) {
         await hold(run, "lock", { keys: taken.held });
@@ -989,6 +1021,22 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
     }),
   );
   return result;
+}
+
+/** PLA-348: whether the early skeleton of this idea is being built right now by another run (stage-docs.ts
+ *  EARLY_REASON names the idea in the run's reason). */
+async function skeletonLiveOn(tx: Q, projectId: string, taskKey: string, selfId: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: agentRuns.id, reason: agentRuns.reason })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.projectId, projectId), eq(agentRuns.taskKey, taskKey), inArray(agentRuns.status, [...LIVE_STATUSES])));
+  return rows.some((r) => r.id !== selfId && skeletonIdeaOf(r.reason) === taskKey);
+}
+
+/** PLA-348: admission started this run beside the idea's early skeleton: the lock it holds is its scratch folder's. */
+async function admittedInScratch(db: Db, runId: string, scratch: string): Promise<boolean> {
+  const [row] = await db.select({ k: runLocks.lockKey }).from(runLocks).where(and(eq(runLocks.runId, runId), eq(runLocks.lockKey, `cwd:${scratch}`))).limit(1);
+  return !!row;
 }
 
 async function withRepoLock<T>(db: Db, repo: string, fn: () => Promise<T>): Promise<T> {
@@ -1725,6 +1773,11 @@ async function start(db: Db, run: AgentRun, ctx: WakeContext, deps: RunnerDeps, 
     if (!made.ok) return fail(made.summary);
     cwd = target;
     worktree = target;
+  } else if (ctx.task && role === "product-owner" && (await admittedInScratch(db, run.id, scratchPathFor(root, project.slug, ctx.agent.slug)))) {
+    // PLA-348: admitted beside the idea's early skeleton, which is being built in the idea's folder: the plan is
+    // written from the product owner's own folder.
+    cwd = scratchPathFor(root, project.slug, ctx.agent.slug);
+    mkdirSync(cwd, { recursive: true });
   } else if (ctx.task) {
     const repo = repoPathOf(project.slug, project.settings, env);
     // PLA-I99-10 (ADR 0022): a step of an initiative on one branch works in the initiative's folder on its branch, and
@@ -2478,6 +2531,23 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   // PLA-I100-1: the failed and refused tool calls sorted by fixed rules; the agent is never asked.
   const toolFailures = reader.toolFailures();
   const envFailures = envFailuresOf(toolFailures);
+  // PLA-I108-5: the early skeleton's run leaves where its branch ended, so step 1 delivers it instead of building it
+  // again (src/runner/skeleton-step.ts).
+  // PLA-348: written before the run lets go of the branch. The build order no longer waits for the skeleton, so step 1
+  // may already be queued behind this run's locks: it must find the skeleton recorded the moment it can start.
+  const skeletonIdea = status === "ok" && !consultaRun ? skeletonIdeaOf(run.reason) : null;
+  const stillLive = skeletonIdea && run.taskKey === skeletonIdea ? (await db.select({ id: agentRuns.id }).from(agentRuns).where(and(eq(agentRuns.id, run.id), inArray(agentRuns.status, ["starting", "running"]))).limit(1)).length > 0 : false;
+  const skeletonEnd = stillLive ? await recordSkeletonBuilt(db, { project, ideaKey: skeletonIdea!, cwd: input.cwd, runId: run.id }, { git: deps.git ?? defaultGit }).catch(() => null) : null;
+  // PLA-348: its checks run in this folder after the run lets go of it: marked before the release, so no admission
+  // pass sees the folder and the branch free in between (skeletonChecks).
+  const checkKeys = skeletonEnd?.clean ? (await db.select({ k: runLocks.lockKey }).from(runLocks).where(eq(runLocks.runId, run.id)).catch(() => [])).map((r) => r.k).filter((k) => k.startsWith("cwd:") || k.startsWith("branch:")) : [];
+  for (const k of checkKeys) skeletonChecks.set(k, Date.now() + SKELETON_CHECKS_MAX_MS);
+  const checksDone = () => {
+    if (!checkKeys.length) return;
+    for (const k of checkKeys) skeletonChecks.delete(k);
+    checkKeys.length = 0;
+    kickQueue();
+  };
   // PLA-I60-6: the end and the lock release in one transaction (the load test saw a finished run holding keys).
   const finished = await db.transaction(async (tx) => {
     const rows = await tx
@@ -2512,7 +2582,7 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     return rows;
   });
   // PLA-I60-3: finishing is idempotent: a run another path already finished writes nothing more.
-  if (finished.length === 0) return;
+  if (finished.length === 0) return checksDone();
   // PLA-I67-4: which of the references it carried the run opened.
   await markOpened(db, run.id, reader.filesRead).catch(() => 0);
   // PLA-I100-1: a kind that repeats in this project gets one card for whoever runs Plania, never one per occurrence.
@@ -2587,13 +2657,6 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
     const said = closingLines(result?.resultText ? scrubText(result.resultText, knownSecrets(deps.env ?? process.env, appValuesOf(project))) : null);
     await recordHeldTurn(db, { run, agent, project, cwd: input.cwd, git: deps.git ?? defaultGit, said }).catch(() => null);
   }
-  // PLA-I108-5: the early skeleton's run leaves where its branch ended, so step 1 delivers it instead of building it
-  // again (src/runner/skeleton-step.ts).
-  const skeletonIdea = status === "ok" && !consultaRun ? skeletonIdeaOf(run.reason) : null;
-  const skeletonEnd =
-    skeletonIdea && run.taskKey === skeletonIdea
-      ? await recordSkeletonBuilt(db, { project, ideaKey: skeletonIdea, cwd: input.cwd, runId: run.id }, { git: deps.git ?? defaultGit }).catch(() => null)
-      : null;
   // PLA-I40-6, PLA-104, PLA-I85-1: a run that ends frees its slot; one loop pass queues what is still wanted there (a PO's
   // next request, Taller's next Ready ticket), whatever the run's status.
   await loopPass(db, new Date(), { env: deps.env ?? process.env, source: "run.ended" }).catch(() => null);
@@ -2612,9 +2675,12 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   await notifyQueue(db);
   // PLA-I108-5: the project's checks, once, on the skeleton's commit (minutes: after the queue moved on).
   if (skeletonEnd)
-    await checkSkeleton(db, { project, cwd: input.cwd }, skeletonEnd, { git: deps.git ?? defaultGit, exec: deps.verifyExec, env: workspaceEnvExtra(input.cwd, appValuesOf(project)) }).catch((e: unknown) => {
-      console.warn(`[runner] run ${run.id}: the skeleton's checks did not run (${e instanceof Error ? e.message : String(e)})`);
-    });
+    await checkSkeleton(db, { project, cwd: input.cwd }, skeletonEnd, { git: deps.git ?? defaultGit, exec: deps.verifyExec, env: workspaceEnvExtra(input.cwd, appValuesOf(project)) })
+      .catch((e: unknown) => {
+        console.warn(`[runner] run ${run.id}: the skeleton's checks did not run (${e instanceof Error ? e.message : String(e)})`);
+      })
+      // PLA-348: the folder and the branch are free now: whoever waited for them is looked at.
+      .finally(checksDone);
 }
 
 // PLA-I99-7: a run that ended ok still holding its step leaves one turn.ended_holding event on it, with whether it moved
@@ -2990,6 +3056,8 @@ export async function folderInUse(db: Db, folder: string): Promise<boolean> {
 // lock (`cwd:<path>`) and no run that is starting or running names it. Unlike folderInUse, an open ticket or idea the
 // folder is named after does not keep it: the early skeleton's folder belongs to an idea that stays open.
 export async function folderIdle(db: Db, folder: string): Promise<boolean> {
+  // PLA-348: the early skeleton's checks are running in it.
+  if (checksRunOn(`cwd:${folder}`)) return false;
   const [lock] = await db.select({ k: runLocks.lockKey }).from(runLocks).where(eq(runLocks.lockKey, `cwd:${folder}`)).limit(1);
   if (lock) return false;
   const rows = await db.execute<{ n: number }>(sql`

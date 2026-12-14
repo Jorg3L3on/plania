@@ -10,7 +10,7 @@ import { DRIFT_STATUSES } from "../mcp/audit.js";
 import { touchBranch } from "../mcp/branches.js";
 import { addResult } from "../mcp/evidence.js";
 import { findProject, findTask, prRowOf } from "../mcp/queries.js";
-import { compareChanges, compareKey, migrationFiles, releaseCompareOf, releasePlan, type ReleaseCompare } from "../mcp/release-plan.js";
+import { compareChanges, compareKey, migrationFiles, releaseBehind, releaseCompareOf, releasePlan, type ReleaseCompare } from "../mcp/release-plan.js";
 import { recordRelease } from "../mcp/releases.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { setEnv } from "../mcp/env.js";
@@ -1015,13 +1015,22 @@ export function resetRechecksForTests(): void {
   rechecks.clear();
 }
 
-export async function recheckGithubProject(db: Db, slug: string, deps: GithubDeps, nowMs = Date.now()): Promise<{ checked: boolean }> {
+export async function recheckGithubProject(db: Db, slug: string, deps: GithubDeps, nowMs = Date.now(), minGapMs = RECHECK_MS): Promise<{ checked: boolean }> {
   const p = await findProject(db, slug);
   if (!p.settings.github?.repo) return { checked: false };
   const last = rechecks.get(p.id);
-  if (last && nowMs - last.at < RECHECK_MS) {
+  if (last && nowMs - last.at < minGapMs) {
     await last.run;
     return { checked: false };
+  }
+  // A poll still running started before this ask: let it end, then read again (two polls of one project never overlap).
+  if (last) {
+    await last.run;
+    const now = rechecks.get(p.id);
+    if (now && now !== last) {
+      await now.run;
+      return { checked: false };
+    }
   }
   const run = pollGithubProject(db, p, deps).then(
     () => undefined,
@@ -1030,6 +1039,18 @@ export async function recheckGithubProject(db: Db, slug: string, deps: GithubDep
   rechecks.set(p.id, { at: nowMs, run });
   await run;
   return { checked: true };
+}
+
+// PLA-347: the sheet's recheck right after the owner's approval. The approval merges on GitHub, and the sheet's
+// first recheck (made when it opened, before the merge) had used the 15 s window: the one made after the merge waited
+// for that old poll and read nothing new, so the sheet settled on «nada por publicar» with five changes merged.
+// `after_approval` asks for a poll of its own (at most one per AFTER_APPROVAL_MS), and the answer says whether the
+// plan is still behind what was merged, so the sheet keeps asking instead of saying there is nothing.
+export const AFTER_APPROVAL_MS = 3_000;
+export async function recheckRelease(db: Db, slug: string, deps: GithubDeps, opts: { afterApproval?: boolean; nowMs?: number } = {}): Promise<{ checked: boolean; behind: boolean }> {
+  const { checked } = await recheckGithubProject(db, slug, deps, opts.nowMs ?? Date.now(), opts.afterApproval ? AFTER_APPROVAL_MS : RECHECK_MS);
+  const p = await findProject(db, slug);
+  return { checked, behind: releaseBehind(await releasePlan(db, p)) };
 }
 
 export const githubJob: Job = {

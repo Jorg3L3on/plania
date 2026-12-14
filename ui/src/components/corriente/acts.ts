@@ -44,6 +44,8 @@ export function useCorrienteActs() {
   const [acted, setActed] = useState<Record<string, Decision>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<DecisionBusy>(null);
+  // PLA-347: the last decision that went in, and when: the Publicar sheet waits for what that approval merged.
+  const [landed, setLanded] = useState<{ id: string; key: string; at: number } | null>(null);
   // Cambiar algo hands the order's words back, per project.
   const [prefill, setPrefill] = useState<Record<string, string>>({});
   const act = useMutation({
@@ -54,6 +56,7 @@ export function useCorrienteActs() {
     },
     onSuccess: (r, v) => {
       if (v.input.action === "verificar") return refresh();
+      setLanded({ id: v.d.id, key: v.key, at: Date.now() });
       setActed((a) => ({ ...a, [v.d.id]: r.decision ?? { ...v.d, state: r.state, actions: [] } }));
       if (v.input.action === "cambiar" && v.d.project && typeof r.state?.result?.text === "string") setPrefill((x) => ({ ...x, [v.d.project!]: r.state.result.text as string }));
       refresh();
@@ -107,7 +110,7 @@ export function useCorrienteActs() {
 
   return {
     refresh,
-    decisions: { decide, withActed, busy, errors, prefill, setPrefill },
+    decisions: { decide, withActed, busy, landed, errors, prefill, setPrefill },
     busy: quick,
     failed,
     stopRun: (id: string) => run(`stop-${id}`, () => api.stopRun(id)),
