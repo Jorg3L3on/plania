@@ -10,12 +10,16 @@
 //   usual_ms      per stop, the median time from reaching the stage to delivering it, over the project's last 20
 //                 deliveries of that stage (a stop with fewer than 3 such deliveries is left out)
 //   working_since when the run working on it now started (null when none runs)
+//   skeleton_failed (PLA-350) the early skeleton's run could not start and nothing is trying any more: the failed
+//                 run's summary, how many starts were tried and when the last one failed; else null
 import { ST } from "../state/status.js";
 import { Hono } from "hono";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { agentRuns, events, tasks, type Actor, type Task } from "../db/schema.js";
 import { DELIVERED } from "../mcp/stage-docs.js";
+import { skeletonIdeaOf } from "../runner/skeleton-step.js";
+import { failReason } from "../runner/start-failures.js";
 import { whoOf } from "./company-pedido.js";
 import type { PedidoStop } from "./company-pedidos.js";
 
@@ -36,7 +40,29 @@ export type IdeaLlegandoRead = {
   searching?: IdeaSearching | null;
   usual_ms?: Partial<Record<PedidoStop, number>>;
   working_since?: string | null;
+  skeleton_failed?: { summary: string; tries: number; at: string } | null;
 };
+
+/** PLA-350: the idea's early skeleton could not start and its retries ran out (src/runner/start-retry.ts): the newest
+ *  of its runs is a failed start and none waits or runs. Null once the idea is built or closed. */
+export async function skeletonFailedOf(db: Db, t: Pick<Task, "projectId" | "key" | "kind" | "status" | "promotedTo">): Promise<IdeaLlegandoRead["skeleton_failed"]> {
+  if (t.kind !== "idea" || t.status !== ST.open || t.promotedTo) return null;
+  const rows = await db
+    .select({ status: agentRuns.status, summary: agentRuns.summary, reason: agentRuns.reason, at: agentRuns.endedAt, queuedAt: agentRuns.queuedAt })
+    .from(agentRuns)
+    .where(and(eq(agentRuns.projectId, t.projectId), eq(agentRuns.taskKey, t.key)))
+    .orderBy(desc(agentRuns.queuedAt))
+    .limit(12);
+  const own = rows.filter((r) => skeletonIdeaOf(r.reason) === t.key);
+  const last = own[0];
+  if (!last || last.status !== "fail" || !failReason(last.summary ?? "")) return null;
+  let tries = 0;
+  for (const r of own) {
+    if (r.status !== "fail") break;
+    tries += 1;
+  }
+  return { summary: last.summary ?? "", tries, at: (last.at ?? last.queuedAt).toISOString() };
+}
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const isStop = (v: unknown): v is PedidoStop => typeof v === "string" && Object.values(FINDING_STOP).includes(v as PedidoStop);
@@ -81,7 +107,7 @@ export async function llegandoOf(db: Db, _slug: string, t: Task): Promise<IdeaLl
     const line = s ? str((s.payload as { line?: unknown }).line) : null;
     if (s && line && (!lastDelivery || s.at > lastDelivery)) searching = { stop, line, at: s.at.toISOString() };
   }
-  return { findings, searching, usual_ms: await usualOf(db, t.projectId), working_since: working && run ? (run.startedAt ?? run.queuedAt).toISOString() : null };
+  return { findings, searching, usual_ms: await usualOf(db, t.projectId), working_since: working && run ? (run.startedAt ?? run.queuedAt).toISOString() : null, skeleton_failed: await skeletonFailedOf(db, t) };
 }
 
 export type Delivery = { taskId: string; stage: string; at: Date };

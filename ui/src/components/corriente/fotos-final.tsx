@@ -6,7 +6,7 @@
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FotosIniciativa } from "@/lib/api";
-import { AL_FINAL_WORDS, fotosView } from "@/lib/al-final";
+import { AL_FINAL_WORDS, anchoGrande, fotosView } from "@/lib/al-final";
 import { words } from "@/lib/i18n";
 import { probadorWords, tabWord } from "@/lib/probador";
 import { Frame } from "./par";
@@ -20,6 +20,7 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
   const view = fotosView(f);
   const [key, setKey] = useState<string | null>(null);
   const [grande, setGrande] = useState<Lado | null>(null);
+  const [estrecho, setEstrecho] = useState(false);
   // A stable ref callback, so the large view takes the focus when it opens and only then (PLA-90's lesson).
   const enfocar = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
   // PLA-I108 browser pass: closing the large view hands the focus back to the photo that opened it.
@@ -32,6 +33,8 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
   if (!view) return null;
   const v = view.vistas.find((x) => x.key === (key ?? view.first)) ?? view.vistas[0];
   const lado = (side: Lado) => (side === "antes" ? p.antes : p.despues);
+  // PLA-349: on a phone «Ver grande» opens the phone's photo, at its real size.
+  const ancho = grande ? anchoGrande(v ?? { desktop: { antes: {}, despues: {} }, phone: { antes: {}, despues: {} } }, grande, estrecho) : "desktop";
   return (
     <section className="cor-fotos" aria-label={w.fotosCap} data-fotos={view.state} aria-busy={view.state === "tomando" || undefined}>
       <Label>{w.fotosCap}</Label>
@@ -57,7 +60,8 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
           <div className="cor-fotos-par" data-kind={v.kind}>
             {(["antes", "despues"] as const).map((side) => (
               <figure key={side} className="cor-fotos-lado">
-                <figcaption className="cor-cap">{lado(side)}</figcaption>
+                {/* PLA-349: the small label the rest of the card uses (it read as plain text). */}
+                <figcaption className="cor-label">{lado(side)}</figcaption>
                 {/* The name starts with what the click does and goes on with what the frame shows (its photo's alt, or
                     its note): a name that left the visible words out failed axe (label-content-name-mismatch). */}
                 <button
@@ -67,6 +71,7 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
                   title={w.fotosGrande}
                   onClick={(e) => {
                     origen.current = e.currentTarget;
+                    setEstrecho(window.matchMedia("(max-width: 560px)").matches);
                     setGrande(side);
                   }}
                   data-control="fotos-grande"
@@ -114,8 +119,8 @@ export function FotosFinal({ f }: { f: FotosIniciativa }) {
                 </Btn>
               </div>
               <div className="cor-lightbox-stage">
-                <div className="cor-stage cor-fotos-grande" data-width="desktop">
-                  <Frame v={v} width="desktop" side={grande} hi={grande === "despues"} scroll={`${v.label}, ${lado(grande)}`} />
+                <div className="cor-stage cor-fotos-grande" data-width={ancho}>
+                  <Frame v={v} width={ancho} side={grande} hi={grande === "despues"} scroll={`${v.label}, ${lado(grande)}`} />
                 </div>
               </div>
             </div>

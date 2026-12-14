@@ -28,7 +28,8 @@ export const PROBADOR_ALL = defineWords({
       tomar: "Volver a tomar las fotos",
       verDetalle: "Ver detalle", // PLA-308
       abrir: "Abrir el probador",
-      nueva: "Pantalla nueva: en la copia de prueba esta dirección no existe.",
+      // PLA-349: the frame's heading already says «Pantalla nueva»; this line only says why there is no before.
+      nueva: "En la copia de prueba esta dirección no existe.",
       sinFoto: "Sin foto",
       conError: "La página dio error",
       sinFotoTab: "sin foto",
@@ -69,7 +70,7 @@ export const PROBADOR_ALL = defineWords({
       tomar: "Take the pictures again",
       verDetalle: "See detail",
       abrir: "Open El Probador",
-      nueva: "New screen: this address does not exist on the test copy.",
+      nueva: "This address does not exist on the test copy.",
       sinFoto: "No picture",
       conError: "The page showed an error",
       sinFotoTab: "no picture",

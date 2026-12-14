@@ -11,6 +11,7 @@
 //                   first) and the ship call's progress, result and refusal words (POST …/release/ship).
 //   Meta            the goal and its date (the goal routes /ceo's dialog uses).
 // Esc and Cancelar close; focus starts inside and returns where it was.
+import { publishWait } from "@/lib/publicar-espera";
 import { deployAfterLine, deploySentence, elapsedClock, migrationLine, noDeploy, prodFixLink, prodWaits, productionHas, publicarWords, publishRows } from "@/lib/publicar";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -459,7 +460,7 @@ const MigrationHold = ({ p, code, detail, accepted, onAccepted }: { p: OrgProjec
 
 // entrando (PLA-I108 browser pass): «Aprobar y publicar» on the owner's final card opens this sheet at once, while his
 // approval is still landing the initiative: until it has, the sheet says so instead of «Ya no hay nada por publicar».
-export const Publicar = ({ p, release, first, firstTo, entrando = false, onClose }: { p: OrgProject; release: Decision | null; first: Decision | null; firstTo: string | null; entrando?: boolean; onClose: () => void }) => {
+export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobadoAt = null, onClose }: { p: OrgProject; release: Decision | null; first: Decision | null; firstTo: string | null; entrando?: boolean; aprobadoAt?: number | null; onClose: () => void }) => {
   const w = words(HOJAS_WORDS);
   const client = useQueryClient();
   const [kept] = useState(release);
@@ -505,38 +506,72 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, onClose
     return () => window.clearInterval(id);
   }, [host, mergeSha, live]);
   // PLA-160 (F-35): an empty sheet asks GitHub once more (the server throttles it), then reads the plan again.
-  const recheck = useQuery({
-    queryKey: ["release-recheck", p.slug],
-    queryFn: async () => {
-      const out = await api.releaseRecheck(p.slug);
-      await client.invalidateQueries({ queryKey: ["company"] });
-      return out;
-    },
-    enabled: !r,
-    retry: false,
-    staleTime: 0,
-    gcTime: 0,
-  });
-  // The approval landed: read the plan again (the recheck reads the company once more and the release shows).
-  const wasEntrando = useRef(false);
-  const refetchRecheck = recheck.refetch;
+  // PLA-347: and after the owner's approval it keeps asking until the merged steps show, or says why they do not
+  // (lib/publicar-espera.ts decides; this only keeps the clock and makes the calls).
+  const [opened] = useState(() => Date.now());
+  const [again, setAgain] = useState<number | null>(null);
+  const [ask, setAsk] = useState<{ lastAskAt: number | null; asking: boolean; behind: boolean; cleanReads: number }>({ lastAskAt: null, asking: false, behind: false, cleanReads: 0 });
+  const [tick, setTick] = useState(() => Date.now());
+  // An approval older than this sheet is not the one it waits for.
+  const approvedAt = aprobadoAt !== null && aprobadoAt >= opened ? aprobadoAt : null;
+  const wait = publishWait({ hasPlan: !!r, approving: entrando, approvedAt, behind: ask.behind, since: again ?? opened, lastAskAt: ask.lastAskAt, cleanReads: ask.cleanReads, asking: ask.asking, now: tick });
+  const { askInMs, afterApproval } = wait;
+  const slug = p.slug;
   useEffect(() => {
-    if (wasEntrando.current && !entrando && !r) void refetchRecheck();
-    wasEntrando.current = entrando;
-  }, [entrando, r, refetchRecheck]);
-  if (!r)
+    if (askInMs === null) return;
+    const id = window.setTimeout(() => {
+      const at = Date.now();
+      setAsk((a) => ({ ...a, lastAskAt: at, asking: true }));
+      api
+        .releaseRecheck(slug, afterApproval)
+        .then(async (out) => {
+          await client.invalidateQueries({ queryKey: ["company"] });
+          return out;
+        })
+        .then(
+          (out) => setAsk((a) => ({ lastAskAt: at, asking: false, behind: !!out.behind, cleanReads: afterApproval && out.checked && !out.behind ? a.cleanReads + 1 : a.cleanReads })),
+          () => setAsk((a) => ({ ...a, asking: false })),
+        )
+        .finally(() => setTick(Date.now()));
+    }, askInMs);
+    return () => window.clearTimeout(id);
+  }, [askInMs, afterApproval, slug, client, ask.lastAskAt]);
+  // The limit passes with no ask pending: the clock still has to move for the sheet to say so.
+  const waiting = wait.state === "checking";
+  useEffect(() => {
+    if (!waiting) return;
+    const id = window.setInterval(() => setTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [waiting]);
+  if (!r) {
+    const said = wait.state === "approving" ? w.approvingFirst : wait.state === "late" ? w.lateMerged : wait.state === "empty" ? w.nothingToPublish(p.title) : approvedAt !== null ? w.waitingMerged : ask.behind ? w.waitingBehind : w.recheckingPublish;
     return (
       <Hoja label={w.publish} title={w.publishIt(p.title)} onClose={onClose}>
-        <p className="cor-text" role="status" data-publish-empty={entrando ? "approving" : recheck.isFetching ? "checking" : "empty"}>
-          {entrando ? w.approvingFirst : recheck.isFetching ? w.recheckingPublish : w.nothingToPublish(p.title)}
+        <p className="cor-text" role="status" data-publish-empty={wait.state}>
+          {said}
         </p>
         <div className="cor-acts">
+          {wait.state === "late" && (
+            <Btn
+              kind="primary"
+              onClick={() => {
+                const now = Date.now();
+                setAgain(now);
+                setTick(now);
+                setAsk((a) => ({ ...a, lastAskAt: null }));
+              }}
+              data-control="publicar-revisar"
+            >
+              {w.lookAgain}
+            </Btn>
+          )}
           <Btn kind="secondary" onClick={onClose}>
             {w.close}
           </Btn>
         </div>
       </Hoja>
     );
+  }
   // PLA-272: every change that ships counts and shows, the ones no ticket here says included (marked, and confirmed).
   const rows = publishRows(r);
   const n = rows.n;

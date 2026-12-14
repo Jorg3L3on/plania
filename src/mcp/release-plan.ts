@@ -415,3 +415,12 @@ export const releaseUnknown = (plan: ReleasePlan | null): plan is ReleasePlan =>
 /** The plan waits on the owner: `from` is ahead and carries tickets. Once the owner published this `from` head (merged),
  * it no longer waits, even before the poller's next compare catches up; a new commit on `from` clears merged. */
 export const releasePending = (plan: ReleasePlan | null): plan is ReleasePlan => !!plan && !plan.merged && !plan.shipped && (plan.ahead ?? 0) > 0 && plan.tickets.length > 0;
+
+/** PLA-347: steps are merged into `from` and the plan does not offer them yet, because what Plania holds about GitHub
+ * is older than the merge (the head of `from` it knows is the one the last release shipped, or equals `into`). Not
+ * "nothing to publish": the next read of GitHub brings them. False once the owner published this very head. */
+export function releaseBehind(plan: ReleasePlan | null): boolean {
+  if (!plan || !plan.tickets.some((t) => t.status === ST.merged)) return false;
+  const offered: boolean = releasePending(plan) || releaseUnknown(plan);
+  return !offered && (plan.from_stale || !plan.merged);
+}

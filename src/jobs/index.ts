@@ -37,12 +37,19 @@ import { startAdmissionLoop } from "../runner/runner.js";
 import { makeDb } from "../db/client.js";
 import { setMergeReader } from "../mcp/writes.js";
 import { onWakesOn, wakesOn } from "../install-state.js";
+import { kickAutoAccept } from "../api/auto-accept.js";
+import { setAfterVerificationPass } from "../runner/verification-lane.js";
 
 export function startJobs(opts: { every?: Partial<Record<string, number>>; log?: (line: string) => void } = {}): () => void {
   const log = opts.log ?? ((line: string) => console.log(line));
   // PLA-I87-3: set_task asks GitHub whether an In review step's PR merged, with the poller's own reader.
   // An agent's set_task waits on it, so it gives up after 8 s (GitHub unreadable: the usual rule answers).
   setMergeReader({ fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(8_000) }) });
+  // PLA-348: a commit whose checks just passed is looked at by the automatic accept at once (with wakes on, as the
+  // heartbeat's own sweep), not at the next tick.
+  setAfterVerificationPass((db) => {
+    if (wakesOn()) kickAutoAccept(db);
+  });
   const timers: NodeJS.Timeout[] = [];
   const schedule = (job: Job) => {
     const interval = opts.every?.[job.name] ?? job.intervalMs;
@@ -76,6 +83,7 @@ export function startJobs(opts: { every?: Partial<Record<string, number>>; log?:
         log("[jobs] wakes on: heartbeat started");
       });
   return () => {
+    setAfterVerificationPass(null);
     timers.forEach((t) => clearInterval(t));
     stopAdmission();
     stopListening();

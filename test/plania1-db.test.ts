@@ -263,7 +263,7 @@ test("PLA-I85-2: the loop writes its rows on main's data: a run it queued, run.w
       [pid, minutesAgo(5), JSON.stringify({ agent: "taller-workia", session_id: runSession(run) }), new Date(Date.now() + 25 * 60_000)],
     );
 
-    // The watchdog sees the held step as nobody's and, two minutes on, logs it as the loop's: it wakes nobody.
+    // The watchdog sees the held step as nobody's and, two minutes on, logs it as the loop's: it wakes nobody for it.
     const t0 = new Date();
     await sweepTurns(db, t0, ON);
     await sweepTurns(db, new Date(t0.getTime() + 3 * 60_000), ON);
@@ -271,9 +271,14 @@ test("PLA-I85-2: the loop writes its rows on main's data: a run it queued, run.w
     assert.equal(healed.length, 1);
     assert.deepEqual([healed[0].payload.heal, healed[0].payload.woke, healed[0].payload.skipped], ["loop", false, "the loop queues it"]);
 
+    // PLA-350: WRK-L1 is Ready, the loop wants a run on it and none was queued in those minutes: the watchdog queued it,
+    // through the loop's own write (the loop's seat, rule and hand-over). The pass below adds no second run for it.
+    const l1 = (await raw.query(`select payload from events where type = 'turn.healed' and task_key = 'WRK-L1'`)).rows;
+    assert.deepEqual(l1.map((r) => [r.payload.heal, r.payload.woke, r.payload.agent, r.payload.rule]), [["wake", true, "taller-workia", "po-scoped-code"]]);
+
     const pass = await loopPass(db, new Date(), { env: ON, source: "test" });
     const queued = pass.queued.map((q) => `${q.agent}:${q.taskKey}:${q.rule}`);
-    assert.ok(queued.includes("taller-workia:WRK-L1:po-scoped-code"), queued.join(", "));
+    assert.ok(!queued.some((q) => q.includes(":WRK-L1:")), queued.join(", "));
     assert.ok(queued.includes("taller-workia:WRK-L2:held-by-ended-run"), queued.join(", "));
 
     const runs = (await raw.query(`select task_key, trigger, reason from agent_runs where status = 'queued' and task_key in ('WRK-L1', 'WRK-L2') order by task_key`)).rows;
@@ -294,7 +299,7 @@ test("PLA-I85-2: the loop writes its rows on main's data: a run it queued, run.w
     assert.deepEqual(
       woke.map((r) => [r.task_key, r.payload.from_event, r.payload.rule, r.payload.source]),
       [
-        ["WRK-L1", "loop", "po-scoped-code", "test"],
+        ["WRK-L1", "loop", "po-scoped-code", "watchdog"],
         ["WRK-L2", "loop", "held-by-ended-run", "test"],
       ],
     );

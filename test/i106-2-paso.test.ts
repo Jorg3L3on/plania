@@ -159,7 +159,7 @@ test("PLA-I106-2: a question inside the frame: a named link, whole options, what
   const html = (el: React.ReactElement, at = "/") => renderToStaticMarkup(h(QueryClientProvider, { client: new QueryClient() }, h(MemoryRouter, { initialEntries: [at] }, el)));
   const pl = { entrega: () => "/e", publicar: () => "/p", project: () => "/x" };
   const inFrame = html(h(pend.Pendiente, { d: question(), p: proj, acts, links: pl, big: true, here: true, frame: true }));
-  assert.match(inFrame, /<h4 class="cor-pend-title">Los cambios ya están subidos \(<a class="cor-inline fi-link" href="https:\/\/example\.test\/pr\/306" target="_blank" rel="noreferrer" data-enlace="pr">PR #306 ↗<\/a>\), pero no pude medirlos\. ¿Aceptas las fotos de la muestra como prueba\?<\/h4>/);
+  assert.match(inFrame, /<h3 class="cor-pend-title">Los cambios ya están subidos \(<a class="cor-inline fi-link" href="https:\/\/example\.test\/pr\/306" target="_blank" rel="noreferrer" data-enlace="pr">PR #306 ↗<\/a>\), pero no pude medirlos\. ¿Aceptas las fotos de la muestra como prueba\?<\/h3>/);
   assert.doesNotMatch(inFrame, />[^<]*https?:\/\/[^<]*</, "no raw address");
   assert.match(inFrame, /data-option="1"[^>]*>Acepto las fotos de la muestra como prueba<small>sugerida<\/small><\/button>/);
   assert.match(inFrame, /data-action="descartar"[\s\S]*<span class="cor-pend-hint" data-al-responder="true">Al responder, Taller sigue con el trabajo\.<\/span>/);

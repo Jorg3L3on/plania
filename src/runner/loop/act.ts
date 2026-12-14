@@ -24,9 +24,9 @@
 // first-start install, or PLANIA_EVENT_WAKES=1, the same switch the wake table had, so a dev instance with jobs off
 // queues nothing nobody drains). shadow records loop.diff and queues nothing (shadow.ts); off does nothing.
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { agents, events, tasks } from "../../db/schema.js";
+import { agentRuns, agents, events, tasks } from "../../db/schema.js";
 import { bus, type PlaniaEvent } from "../../events.js";
 import { WRITE_LOCK } from "../../mcp/tx.js";
 import { ST } from "../../state/status.js";
@@ -69,7 +69,7 @@ export const nudges = (types: Iterable<string>): boolean => {
   return false;
 };
 
-export type LoopSource = "admission" | "timer" | "write" | "run.ended" | "notify" | "test";
+export type LoopSource = "admission" | "timer" | "write" | "run.ended" | "notify" | "watchdog" | "test";
 export type LoopQueued = { runId: string; agent: string; role: string; taskKey: string | null; rule: RuleId; reason: string };
 export type LoopPass = { mode: LoopMode; acted: boolean; missing: number; queued: LoopQueued[] };
 
@@ -157,6 +157,16 @@ async function queueWant(db: Db, state: LoopState, { want, trigger }: PlannedRun
           await tx.insert(events).values({ projectId: ref.id, taskId: t.id, taskKey: t.key, type: "task.assigned", actor: { agent: "plania", session_id: "system" }, payload: { from_agent: from?.slug ?? null, to_agent: agent.slug, reason: "scoped by the PO as code" } });
         }
       }
+      // PLA-350: a Ready step never gets a second queued run. The same seat's is refused by the slot's index below;
+      // another seat's (queued by any other path) makes this want wait until that run has left the queue.
+      if (want.taskKey && READY_RULES.has(want.rule)) {
+        const [other] = await tx
+          .select({ id: agentRuns.id })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.projectId, want.projectId), eq(agentRuns.taskKey, want.taskKey), eq(agentRuns.status, "queued"), ne(agentRuns.agentId, agent.id), ne(agentRuns.lane, "consulta")))
+          .limit(1);
+        if (other) throw new Skip();
+      }
       // PLA-I92-5: the owner's own request is queued as his (admission takes it first); a resume's leftover waits a little.
       const notBefore = want.notBefore != null && want.notBefore > at.getTime() ? new Date(want.notBefore) : null;
       // PLA-I98-9: the trigger is planPass's (model.ts), the one the loop's simulation plays.
@@ -218,6 +228,32 @@ export async function loopPass(db: Db, now: Date, opts: { env?: NodeJS.ProcessEn
     }
     for (const c of changes.values()) bus.publish(c);
     return { mode, acted: true, missing: plan.missing, queued };
+  };
+  const p = chain.then(run, run);
+  chain = p.catch(() => undefined);
+  return p;
+}
+
+/**
+ * PLA-350: the turn watchdog's wake of one step, through the loop's own write: the run the loop wants on that step
+ * now (its seat, its rule, its hand-over, its reason), queued by queueWant in the passes' own order, so the watchdog
+ * and a pass can never both queue it. Null when the loop is not on, wants no run on the step, or the run is already
+ * there. Seen in a test of the joined branch: a watchdog that queued by itself chose the step's owner where the loop
+ * chose Taller, and the step had two queued runs.
+ */
+export async function queueStepNow(db: Db, now: Date, opts: { projectId: string; taskKey: string; env?: NodeJS.ProcessEnv }): Promise<LoopQueued | null> {
+  const env = opts.env ?? process.env;
+  if (loopMode(env) !== "on" || !wakesOn(env)) return null;
+  const run = async (): Promise<LoopQueued | null> => {
+    const state = await loadLoopState(db, now);
+    for (const planned of planPass(state, now.getTime()).runs) {
+      if (planned.want.projectId !== opts.projectId || planned.want.taskKey !== opts.taskKey) continue;
+      const q = await queueWant(db, state, planned, "watchdog");
+      if (!q) continue;
+      bus.publish({ type: "task", project: state.projects.find((p) => p.id === opts.projectId)?.slug ?? "", key: opts.taskKey });
+      return q;
+    }
+    return null;
   };
   const p = chain.then(run, run);
   chain = p.catch(() => undefined);
