@@ -36,7 +36,6 @@ import { agentRuns, agents, blockers, envStates, pullRequests, qaLanes, taskAlia
 import { SETTLED_STATUSES, typedBlockerOpen } from "../mcp/blockers.js";
 import { roleOf } from "../runner/limits.js";
 import { qaAgentOf, qaTicket, redeliveredSince, sameCommit } from "../runner/qa.js";
-import { probadorGate } from "../captures/probador.js";
 import { OWNER_AUTHOR } from "../runner/threads.js";
 import { byKey } from "./company-plan.js";
 import { zonasOf, type Zona } from "./zonas.js";
@@ -548,7 +547,8 @@ export async function projectEtapas(db: Db, p: Project, now = new Date()): Promi
         !!parent &&
         ((parent.id === here?.id && t.status === "Backlog" && t.statusChangedAt !== null) || (parent.status === "On hold" && (t.status === "Backlog" || t.status === "Ready"))),
       delivery: d ? { returned: action === "cambios", open: !action, at: date(d.at)!, landsWith: action === "aceptar" ? (actionState?.result?.lands_with ?? null) : null } : null,
-      photos: !!pr && probadorGate(p, t, (pr.head_sha as string | null) ?? null).pending,
+      // PLA-I109-2: no photo pass runs after a delivery, so nothing on the board waits for one.
+      photos: false,
       photosWaiting: t.probador?.state === "tomando" ? (t.probador.waiting ?? null) : null,
       leadsChain: t.parentId ? 0 : (chainBy.get(t.id) ?? 0),
     };

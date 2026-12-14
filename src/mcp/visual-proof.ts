@@ -12,10 +12,10 @@
 //   - the photo pass settles them: a clean pass ticks them with a visual result of its stills; a pass that sends the
 //     step back leaves them open again (settleWaitingPhotos).
 // The owner, the QA lane, a QA seat and the server itself keep their own rules (mayWaiveVisual).
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { captureStills, checks, events, type Project, type Task } from "../db/schema.js";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { captureStills, checks, type Project, type Task } from "../db/schema.js";
 import { isRunSession } from "../runner/run-session.js";
-import type { Ctx, Emit, Q } from "./tx.js";
+import type { Ctx, Q } from "./tx.js";
 import { isVisualCheck, mayWaiveVisual } from "./visual-check.js";
 
 const STILL_LINK = /\/captures\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.png(?:[?#].*)?$/i;
@@ -52,22 +52,6 @@ export async function photoProof(tx: Q, t: Pick<Task, "id">, r: { kind: string; 
 
 const openVisual = async (tx: Q, taskId: string) =>
   (await tx.select().from(checks).where(and(eq(checks.taskId, taskId), eq(checks.done, false), isNull(checks.waivedAt))).orderBy(checks.n)).filter((c) => isVisualCheck(c.text));
-
-/** finish: the visual items still open wait for the photo pass. Returns their numbers. */
-export async function markWaitingPhotos(tx: Q, emit: Emit, t: Pick<Task, "id" | "key">): Promise<number[]> {
-  const open = (await openVisual(tx, t.id)).filter((c) => !c.waitingPhotosAt);
-  for (const c of open) {
-    await tx.update(checks).set({ waitingPhotosAt: sql`now()` }).where(eq(checks.id, c.id));
-    await emit("check.waiting_photos", t, { n: c.n, text: c.text });
-  }
-  return open.map((c) => c.n);
-}
-
-/** Whether this ticket's builder ever looked, or tried and could not (the look tool's own events). */
-export async function lookedOrTried(tx: Q, t: Pick<Task, "id">): Promise<boolean> {
-  const [e] = await tx.select({ id: events.id }).from(events).where(and(eq(events.taskId, t.id), inArray(events.type, ["look.taken", "look.failed"]))).limit(1);
-  return !!e;
-}
 
 // A builder asking the owner to accept a visual item nobody looked at. The words that give it away, in the two
 // languages runs write in: it could not look, or it offers something "as proof" / "to be taken as good".

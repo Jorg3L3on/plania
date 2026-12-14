@@ -10,7 +10,7 @@
 //                   holdOnStep in src/api/auto-accept.ts), for the step's page
 // Beside it: src/asking/assumed.ts («Lo que asumí»), src/asking/po-duties.ts (the product owner's other two duties:
 // the team's questions that are not human-only, and a step that failed twice), and in src/api/module-review.ts the
-// owner's one card (finalBeforeAfter, finalCards).
+// owner's one card (finalFotos, finalCards).
 //
 // The approval itself is the automatic accept's own path (src/api/auto-accept.ts), made in the product owner's name
 // (step.accepted / pr.merged with by "po") on a rule a machine can read: the step's checks are green on its last commit,

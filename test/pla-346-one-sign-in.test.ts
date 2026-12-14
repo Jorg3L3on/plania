@@ -27,7 +27,7 @@ const { createTask, claim } = await import("../src/mcp/writes.js");
 const { look, resetLooks, setLookDeps, sweepLooks, LOOK_BROWSER_IDLE_MS } = await import("../src/captures/look.js");
 const { appWindow, resetAppWrote } = await import("../src/captures/app-wrote.js");
 const { RUN_WORDS } = await import("../src/captures/run.js");
-const { machineSignIn, accessDenied, codeFailure } = await import("../src/captures/access.js");
+const { machineSignIn, accessDenied } = await import("../src/captures/access.js");
 const { say } = await import("../src/words.js");
 const { defaultGit } = await import("../src/runner/worktree.js");
 const { ONE_BRANCH_EVENT } = await import("../src/runner/one-branch.js");
@@ -300,7 +300,6 @@ describe("PLA-346 #5: the app answers 429 to the sign-in", () => {
       assert.match(e, /ya había entrado en esta copia: es un fallo de la máquina/);
       assert.equal(machineSignIn(e), true);
       assert.equal(accessDenied(e), true, "never the code's failure");
-      assert.equal(codeFailure({ status: "error", error: e }), false);
     }
     assert.equal(seen.submits, 1, "a throttled sign-in is not sent a second time");
     // The app lets in again: the next look signs in once and everything comes out.

@@ -104,7 +104,7 @@ const DESIGN = {
 const PLAN = {
   steps: [
     { title: "Plantilla del mensaje", done_when: "La plantilla aparece aprobada en el panel de mensajes.", try_it: "Abre Ajustes, entra a Mensajes y lee la plantilla del recordatorio.", work_type: "ops" },
-    { title: "Envío la víspera", done_when: "Una cita de mañana recibe el WhatsApp a las 18:00 de hoy.", try_it: "Crea una cita para mañana con tu número y espera el mensaje a las 18:00." },
+    { title: "Envío la víspera", done_when: "Una cita de mañana recibe el WhatsApp a las 18:00 de hoy.", try_it: "Crea una cita para mañana con tu número y espera el mensaje a las 18:00.", se_ve: false },
   ],
   risks: ["Meta puede tardar en aprobar la plantilla."],
   size: "Mediano: una semana.",
@@ -201,8 +201,16 @@ test("planning: every step has an observable done_when and a try_it; 1 to 6 step
     checkStageData("planning", { steps: [{ ...PLAN.steps[0], done_when: "Funciona." }, { title: PLAN.steps[1]!.title, done_when: PLAN.steps[1]!.done_when }], risks: PLAN.risks }),
   );
   assert.equal(no.code, "STAGE_REQUIREMENTS_MISSING");
-  assert.deepEqual(no.missing, ["steps[0].done_when", "steps[1].try_it"]);
+  assert.deepEqual(no.missing, ["steps[0].done_when", "steps[1].try_it", "steps[1].se_ve"]);
   assert.match(no.fix["steps[0].done_when"], /see or check/);
+  // PLA-I109-2: a code step says whether the owner sees a change on a screen; true needs its muestra, false refuses one.
+  const MU = { frase: "La lista muestra el aviso.", vistas: [{ key: "citas", label: "Citas", path: "/citas", scroll: "#aviso" }], pasos: ["Abre Citas", "Mira el aviso", "Ciérralo"] };
+  const seen = checkStageData("planning", { ...PLAN, steps: [PLAN.steps[0], { ...PLAN.steps[1], se_ve: true, muestra: MU }] });
+  assert.equal(seen.steps[1]!.se_ve, true);
+  assert.equal(seen.steps[0]!.se_ve, undefined, "an ops step carries no mark");
+  assert.deepEqual(refused(() => checkStageData("planning", { ...PLAN, steps: [PLAN.steps[0], { ...PLAN.steps[1], se_ve: true }] })).missing, ["steps[1].muestra"]);
+  const both = refused(() => checkStageData("planning", { ...PLAN, steps: [PLAN.steps[0], { ...PLAN.steps[1], se_ve: false, muestra: MU }] }));
+  assert.deepEqual([both.code, both.field], ["INVALID_FILTER", "steps[1].muestra"]);
   assert.deepEqual(refused(() => checkStageData("planning", { steps: [], risks: [] })).missing, ["steps", "risks"]);
   const seven = refused(() => checkStageData("planning", { ...PLAN, steps: Array.from({ length: 7 }, () => PLAN.steps[0]) }));
   assert.deepEqual([seven.code, seven.field], ["INVALID_FILTER", "steps"]);
@@ -369,7 +377,7 @@ test("the idea read carries the data of each stop, the decisions as assumed and 
   assert.deepEqual(d.research.unknown, RESEARCH.unknowns);
   assert.deepEqual(d.research.learned, RESEARCH.learned);
   assert.deepEqual(d.plan_steps, ["Plantilla del mensaje", "Envío la víspera"]);
-  assert.deepEqual(d.plan.steps[1], { title: "Envío la víspera", done_when: PLAN.steps[1]!.done_when, try_it: PLAN.steps[1]!.try_it, work_type: "code" });
+  assert.deepEqual(d.plan.steps[1], { title: "Envío la víspera", done_when: PLAN.steps[1]!.done_when, try_it: PLAN.steps[1]!.try_it, work_type: "code", se_ve: false });
   assert.deepEqual([d.plan.risks, d.plan.size], [PLAN.risks, "Mediano: una semana."]);
   assert.equal(d.ficha.tamano, "Mediano: una semana.");
   assert.equal(d.ficha.fuera, "- Confirmar la cita desde el mensaje\n- Avisos por correo");
@@ -487,6 +495,6 @@ test("each stage owner is told to deliver with deliver_stage, and the protocol n
   assert.match(STAGE_REASON.idea, /^pedido del dueño para darle forma/);
   assert.match(STAGE_REASON.research, /^idea stage research/);
   assert.equal(STAGE_REASON.ready, "");
-  assert.equal(PROTOCOL_VERSION, "2.38");
+  assert.equal(PROTOCOL_VERSION, "2.39");
   assert.match(instructions(false), /deliver_stage/);
 });

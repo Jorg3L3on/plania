@@ -17,7 +17,6 @@ import { ST } from "../state/status.js";
 import { workable } from "../state/workable.js";
 import { iso } from "../mcp/tx.js";
 import type { Job } from "./index.js";
-import { sweepProbador } from "../captures/probador.js";
 import { isTenderSeat, wakeTender } from "../runner/tender/index.js"; // PLA-I86-8
 
 // PLA-I26: on each agent's cadence, pick Ready work and wake them through their adapter.
@@ -339,8 +338,6 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   // once by the owner, or landed by Plania where the project reviews per step; its one pull request lands here.
   const { sweepLandings } = await import("../api/landing.js");
   await sweepLandings(db).catch(logged("landing sweep"));
-  // PLA-52: El Probador's pictures an earlier server left half-taken (or that never started) are taken again.
-  const fotos = await sweepProbador(db, now).catch(logged("probador sweep"));
   // PLA-I57-1: a question whose PO was busy gets queued again now that it may be free.
   await retryConsultas(db, now).catch(() => 0);
   // PLA-I60-4's stage sweep (sweepStalledIdeas) is gone (PLA-I85-1): the loop's idea-stage rule wants the stage's owner
@@ -377,8 +374,6 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
     qa_started: qa?.started ?? 0,
     qa_concluded: qa?.concluded ?? 0,
     closes_started: closes?.started ?? 0,
-    fotos_restarted: fotos?.restarted ?? 0,
-    fotos_opened: fotos?.opened ?? 0,
     areas_touched: touched?.grown ?? 0,
     reserved: 0,
   };

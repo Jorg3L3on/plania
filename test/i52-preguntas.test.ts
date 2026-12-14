@@ -15,7 +15,7 @@ process.env.PLANIA_CAPTURES_DIR = TMP;
 const { makeDb } = await import("../src/db/client.js");
 const writes = await import("../src/mcp/writes.js");
 const store = await import("../src/captures/store.js");
-const { encodePng, decodePng } = await import("../src/captures/diff.js");
+const { encodePng, decodePng } = await import("../src/captures/png.js");
 const decisions = await import("../src/api/company-decisions.js");
 const pq = await import("../src/captures/preguntas.js");
 const probador = await import("../src/captures/probador.js");
@@ -41,7 +41,7 @@ before(async () => {
   const [p] = (await raw.query(`select id from projects where slug = 'zigzag'`)).rows;
   const [tr] = (await raw.query(`select id from tasks where key = $1`, [key])).rows;
   for (const [vp, w, h] of [["desktop", 1280, 800], ["phone", 390, 844]] as const) {
-    await store.recordStill(db, "zigzag", { projectId: p.id, taskId: tr.id, runId: crypto.randomUUID(), pageKey: "sucursales", pageLabel: "Sucursales", path: "/panel/sucursales", viewport: vp, width: w, height: h, commit: null, branch: null, actor: ctx.actor, side: "despues", ok: true, png: solid(w, h), url: null });
+    await store.recordStill(db, "zigzag", { projectId: p.id, taskId: tr.id, runId: crypto.randomUUID(), pageKey: "sucursales", pageLabel: "Sucursales", path: "/panel/sucursales", viewport: vp, width: w, height: h, commit: null, branch: null, actor: ctx.actor, side: "mira", dirty: false, ok: true, png: solid(w, h), url: null });
   }
   const { thread } = await resolveThread(db, "zigzag");
   const [m] = (await raw.query(`insert into thread_messages (thread_id, author_agent, author_role, body, links) values ($1, 'taller-zigzag', 'taller', 'Listo', $2::jsonb) returning id`, [thread.id, JSON.stringify([{ kind: "ticket", ref: key, title: "Pantalla" }, { kind: "pr", ref: "https://github.com/x/zigzag/pull/3", title: "PR" }])])).rows;
@@ -58,8 +58,8 @@ describe("señalar", () => {
       action: "cambios",
       text: "No se ve bien: el botón",
       marcas: [
-        { vista: "sucursales", side: "despues", width: "desktop", x: 0.5, y: 0.2, note: "Este botón muy pegado" },
-        { vista: "sucursales", side: "despues", width: "phone", x: 0.9, y: 0.95, note: "Se corta" },
+        { vista: "sucursales", width: "desktop", x: 0.5, y: 0.2, note: "Este botón muy pegado" },
+        { vista: "sucursales", width: "phone", x: 0.9, y: 0.95, note: "Se corta" },
       ],
     })) as Json;
     assert.ok(!out.error, JSON.stringify(out));
@@ -69,7 +69,7 @@ describe("señalar", () => {
       ?? (await raw.query(`select payload::text as p from events where task_key = $1 order by id desc`, [key])).rows.map((r: Json) => r.p).join("\n");
     assert.match(String(note), /No se ve bien: el botón/);
     assert.match(String(note), /Marcas en El Probador/);
-    assert.match(String(note), /1\. Sucursales \(\/panel\/sucursales\), después, escritorio, 50% desde la izquierda, 20% desde arriba: Este botón muy pegado/);
+    assert.match(String(note), /1\. Sucursales \(\/panel\/sucursales\), escritorio, 50% desde la izquierda, 20% desde arriba: Este botón muy pegado/);
     assert.match(String(note), /2\. Sucursales .*teléfono.*: Se corta/);
     const crops = (await raw.query(`select page_key, width, height, file from capture_stills where page_key like 'marca-%' order by page_key`)).rows;
     assert.deepEqual(crops.map((c: Json) => c.page_key), ["marca-1-sucursales", "marca-2-sucursales"]);
@@ -81,7 +81,7 @@ describe("señalar", () => {
 
   test("pins are cleaned: unknown views, out-of-range spots and extra fields are dropped or clamped", () => {
     const m = pq.cleanMarcas([{ vista: "Bad Key!", x: 0.1, y: 0.1 }, { vista: "ok", x: 4, y: -1, side: "x", width: "tv", note: " a  b " }, "nope"]);
-    assert.deepEqual(m, [{ vista: "ok", side: "despues", width: "desktop", x: 1, y: 0, note: "a b" }]);
+    assert.deepEqual(m, [{ vista: "ok", width: "desktop", x: 1, y: 0, note: "a b" }], "PLA-I109-3: a pin carries no side: there is only the builder's photo");
   });
 });
 

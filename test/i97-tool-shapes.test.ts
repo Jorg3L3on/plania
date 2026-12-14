@@ -43,7 +43,7 @@ const RESEARCH = {
   unknowns: [],
 };
 const DESIGN = { approach: "Un recordatorio la víspera.", scope: ["Mensaje la víspera"], out_of_scope: ["Avisos por correo"] };
-const STEP = { title: "Envío la víspera", done_when: "Una cita de mañana recibe el WhatsApp a las 18:00 de hoy.", try_it: "Crea una cita para mañana con tu número y espera el mensaje." };
+const STEP = { title: "Envío la víspera", done_when: "Una cita de mañana recibe el WhatsApp a las 18:00 de hoy.", try_it: "Crea una cita para mañana con tu número y espera el mensaje.", se_ve: false };
 const PLAN = { steps: [STEP], risks: ["Meta puede tardar en aprobar la plantilla."] };
 const MUESTRA = { frase: "La recepción ve las citas de mañana.", vistas: [{ label: "Citas de mañana", path: "/citas" }], pasos: ["Abre Citas", "Mira mañana", "Cambia de día"] };
 
@@ -63,12 +63,12 @@ describe("deliver_stage takes the shapes runs send (PLA-I97-2)", () => {
   });
 
   test("4. a step's muestra with a view that has no key: the key comes from its label", () => {
-    const out = deliver("planning", { ...PLAN, steps: [{ ...STEP, muestra: MUESTRA }] }) as Json;
+    const out = deliver("planning", { ...PLAN, steps: [{ ...STEP, se_ve: true, muestra: MUESTRA }] }) as Json;
     assert.equal(out.steps[0].muestra.vistas[0].key, "citas-de-manana");
   });
 
   test("5. a step's muestra sent as a JSON string", () => {
-    const out = deliver("planning", { ...PLAN, steps: [{ ...STEP, muestra: JSON.stringify(MUESTRA) }] }) as Json;
+    const out = deliver("planning", { ...PLAN, steps: [{ ...STEP, se_ve: true, muestra: JSON.stringify(MUESTRA) }] }) as Json;
     assert.equal(out.steps[0].muestra.frase, MUESTRA.frase);
   });
 

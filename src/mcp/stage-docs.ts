@@ -79,6 +79,10 @@ export type PlanStep = {
   effort?: "low" | "medium" | "high";
   // PLA-I73-3: «Pruébalo» as the views El Probador will photograph, written with the plan; Taller delivers to it.
   muestra?: Muestra;
+  // PLA-I109-2: does the owner see something change on a screen after this step. true: the step carries a muestra and
+  // delivers the builder's photos of the part that changed; false: no muestra and no photos, even when it touches
+  // screen files. Required on code, bug and debt steps; ops and research steps show nothing on a screen.
+  se_ve?: boolean;
 };
 export type PlanningData = { steps: PlanStep[]; risks: string[]; size: string | null; assumptions?: StageAssumption[] };
 export type StageDataMap = { idea: IdeaData; research: ResearchData; design: DesignData; planning: PlanningData };
@@ -87,6 +91,7 @@ export type StageData = StageDataMap[DeliverStage];
 export const MAX_DECISIONS = 6;
 export const MAX_STEPS = 6;
 const STEP_TYPES = ["code", "ops", "research", "bug", "debt"];
+const CODE_STEPS = ["code", "bug", "debt"];
 
 export const isDeliverStage = (s: string): s is DeliverStage => (DELIVER_STAGES as readonly string[]).includes(s);
 
@@ -145,6 +150,7 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
               files: z.array(text(200)).max(12).optional(),
               effort: z.enum(["low", "medium", "high"]).optional(),
               muestra: z.unknown().optional(),
+              se_ve: z.boolean().optional(),
             })
             .strict(),
         )
@@ -167,7 +173,7 @@ const SHAPE_HINT: Record<DeliverStage, string> = {
   idea: "data is {title, problem, who, why_now, decisions: [{question, options: [2 to 4 short labels], recommended: 0-based index, why, importance?: low|high, evidence?: low|high}]} with 0 to 6 decisions; title is a short name (8 words at most)",
   research: `data is {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option: 0-based index, why}, unknowns: [..], ${ASSUMPTIONS_HINT}, ${SOURCES_HINT}}`,
   design: `data is {approach, scope: [..], out_of_scope: [at least one thing], ${ASSUMPTIONS_HINT}, ${SOURCES_HINT}}`,
-  planning: `data is {steps: [{title, done_when, try_it, work_type?, esqueleto?, depends_on?: [earlier 0-based indexes], files?: [globs], effort?: low|medium|high, muestra?}] (1 to 6), risks: [..], size?, ${ASSUMPTIONS_HINT}}`,
+  planning: `data is {steps: [{title, done_when, try_it, work_type?, se_ve (code, bug and debt steps: does the owner see something change on a screen), esqueleto?, depends_on?: [earlier 0-based indexes], files?: [globs], effort?: low|medium|high, muestra? (required when se_ve is true, absent when false)}] (1 to 6), risks: [..], size?, ${ASSUMPTIONS_HINT}}`,
 };
 
 // ---- Content.
@@ -205,6 +211,8 @@ const HINTS = {
   done: "state what someone can see or check once it lands, e.g. «the list shows the three filters» or «POST /x returns 200 with the row»; not «it works» and not the title again",
   try: "say what someone can try once this step lands: where to go and what to do there, in a sentence",
   out: "name at least one thing this idea will not do; «nothing» is not an answer",
+  seVe: "true when the owner sees something change on a screen after this step, false when it changes logic, data or rules, or adds parts that show nothing yet",
+  seVeMuestra: "a step with se_ve true carries its muestra {frase, vistas, pasos}: every view names its part (scroll, the CSS selector of the section that changes)",
 };
 
 type Missing = { field: string; hint: string };
@@ -346,6 +354,16 @@ function checkPlanning(raw: Partial<PlanningData>, miss: (field: string, hint: s
       const m = parseMuestra(s.muestra);
       if (!m.ok) throw malformed("planning", `${at}.${m.field}`, m.hint);
       step.muestra = m.muestra;
+    }
+    // PLA-I109-2: the plan says, step by step, whether the owner sees a change on a screen; that mark (not the files a
+    // step touches) decides whether it delivers photos.
+    if (CODE_STEPS.includes(work_type)) {
+      if (s.se_ve === undefined) miss(`${at}.se_ve`, HINTS.seVe);
+      else {
+        step.se_ve = s.se_ve;
+        if (s.se_ve && !step.muestra) miss(`${at}.muestra`, HINTS.seVeMuestra);
+        if (!s.se_ve && step.muestra) throw malformed("planning", `${at}.muestra`, "a step with se_ve false shows nothing on a screen: leave muestra out");
+      }
     }
     return step;
   });
@@ -678,7 +696,7 @@ export const registerStageTools = (
         "stage idea: data {title, problem, who, why_now, decisions}. title: the idea's short name in the owner's plain words and language (8 words at most, no keys); it renames the idea (his own words are kept). decisions are the open questions you would otherwise ask (0 to 6): each {question, options (2 to 4 short labels), recommended (0-based index), why}. Nothing waits: your recommended option is assumed, the owner can change it on their screen, and a change sends the idea back to you with his note. Mark each decision importance (low|high: how much the idea depends on it) and evidence (low|high: whether anything backs it).",
         "stage research: data {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option (0-based index), why}, unknowns: [..] (may be empty)}.",
         "stage design: data {approach, scope: [..], out_of_scope: [at least one thing it will not do]}.",
-        `stage planning: data {steps (1 to ${MAX_STEPS}): [{title, done_when, try_it, work_type code|ops|research|bug|debt, esqueleto? (first step only: the module's tables, names, sample data and empty screens), depends_on? (earlier steps, 0-based), files? (globs it touches), effort? low|medium|high, muestra? (its «Pruébalo» as finish's muestra)}], risks: [..], size (optional, one line)}. Steps that depend only on the skeleton and share no files run at the same time; the ticket of each step gets its blocked_by and areas from the plan when the PO files none, and its muestra at finish when Taller passes none. done_when states something a person can see or check; try_it says what someone can try once that step lands.`,
+        `stage planning: data {steps (1 to ${MAX_STEPS}): [{title, done_when, try_it, work_type code|ops|research|bug|debt, esqueleto? (first step only: the module's tables, names, sample data and empty screens), depends_on? (earlier steps, 0-based), files? (globs it touches), effort? low|medium|high, se_ve (code, bug and debt steps, required: true when the owner sees something change on a screen after this step, false for logic, data, rules or a skeleton that shows nothing new), muestra? (its «Pruébalo» as finish's muestra: required when se_ve is true, every view with scroll, the CSS selector of the part that changes; absent when false)}], risks: [..], size (optional, one line)}. Steps that depend only on the skeleton and share no files run at the same time; the ticket of each step gets its blocked_by and areas from the plan when the PO files none, and its muestra at finish when Taller passes none. done_when states something a person can see or check; try_it says what someone can try once that step lands.`,
         `research, design and planning also take assumptions (optional, at most ${MAX_ASSUMPTIONS}): [{question, answer, decision?}], each assumption your stage relies on and the answer you take; decision is the 1-based number of the idea stage's decision it restates (a number the idea lacks is ASSUMPTION_DECISION_UNKNOWN). Restate every idea decision your stage relies on with the answer you actually use; when you change one, say the new answer here: the owner's screen shows where the stages disagree.`,
         `research and design also take sources (optional, at most ${MAX_SOURCES}): [{kind pedido|app|web|diseno, line (what it is and says, one line), url? (http or https), secondhand? (true when the page only reports what someone else said), parts? (problem|who|proposal|inout|look: the parts of the idea it supports)}]; the owner sees them numbered beside the idea.`,
         `Limits in characters: problem ${LIM.problem}, who and why_now ${LIM.who}; learned and unknowns items ${LIM.learned} (12 at most), option text and recommendation why ${LIM.option}; approach ${LIM.approach}; scope, out_of_scope and risks items ${LIM.item} (12 at most); done_when and try_it ${LIM.done_when}. Over a limit is INVALID_FILTER {field, max, sent, fix}: shorten that field and send again; detail goes in a doc, not in the stage.`,

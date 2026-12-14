@@ -46,44 +46,23 @@ test("PLA-270: a delivery card carries its test counts, in plain words", () => {
   assert.doesNotMatch(s.listoCard(card, "es").title, KEYISH);
 });
 
-const shot = (url: string) => ({ id: url, image_url: url, width: 1440, height: 900, taken_at: "2026-12-05T10:00:00Z" });
-const side = (url: string | null) => ({ still: url ? shot(url) : null, error: null, missing: false });
-const vista = (key: string, kind: string, antes: string | null, despues: string | null) => ({
-  key,
-  label: "Entrar al panel",
-  path: "/login",
-  estado: null,
-  kind,
-  desktop: { antes: side(antes), despues: side(despues), diff: null },
-  phone: { antes: side(null), despues: side(null), diff: null },
-});
+// PLA-I109-3: the card shows the first photo of the change (desktop first), framed on the part that changed.
+const foto = (id: string, viewport: string) => ({ id, key: "login", label: "Entrar al panel", path: "/login", viewport, image_url: `/${id}.png`, width: 1440, height: 2000, part: { x: 0, y: 900, w: 1440, h: 200 }, current: true });
+const LIVE = { phase: "live", port: 4100, url: "http://copia.local:4100", error: null, key: null, branch: null, commit: null };
 
-test("PLA-271: the card shows the before and after photos when they exist, with «Ver antes y después» and the live copy", () => {
-  const read = { vistas: [vista("home", "igual", "/a0.png", "/d0.png"), vista("login", "cambio", "/a1.png", "/d1.png")], state: { state: "lista", attempts: 1, error: null, commit: null, at: "" }, entrega: { phase: "live", port: 4100, url: "http://copia.local:4100", error: null, key: null, branch: null, commit: null } };
-  const v = prueba.deliveryProof(read, "es");
-  assert.equal(v.pair.despues.src, "/d1.png", "the changed view first");
-  assert.equal(v.pair.antes.src, "/a1.png");
-  assert.deepEqual([v.pair.antesLabel, v.pair.despuesLabel], ["Antes", "Después"]);
-  assert.equal(v.see, "Ver antes y después");
+test("PLA-271: the card shows the photo of the change when there is one, with «Ver las fotos del cambio» and the live copy", () => {
+  const v = prueba.deliveryProof({ mira: [foto("p", "phone"), foto("d", "desktop")], entrega: LIVE }, "es");
+  assert.equal(v.foto.id, "d", "the desktop photo first");
+  assert.equal(v.label, "Entrar al panel");
+  assert.equal(v.see, "Ver las fotos del cambio");
   assert.deepEqual(v.live, { url: "http://copia.local:4100", label: "Pruébala en vivo" });
-  assert.equal(v.taking, null);
+  assert.equal(prueba.deliveryProof({ mira: [foto("p", "phone")], entrega: null }, "en").see, "See the pictures of the change");
 });
 
-test("PLA-271: with no photos the card still offers the live copy; while photos are taken it says so; nothing otherwise", () => {
-  const live = { vistas: [], state: null, entrega: { phase: "live", port: 4100, url: "http://copia.local:4100", error: null, key: null, branch: null, commit: null } };
-  const a = prueba.deliveryProof(live, "es");
-  assert.equal(a.pair, null);
-  assert.equal(a.see, null);
-  assert.equal(a.live.label, "Pruébala en vivo");
-  const taking = prueba.deliveryProof({ vistas: [], state: { state: "tomando", attempts: 1, error: null, commit: null, at: "" }, entrega: null }, "es");
-  assert.equal(taking.taking, "Tomando las fotos…");
-  assert.equal(taking.live, null);
-  const off = prueba.deliveryProof({ vistas: [], state: null, entrega: { phase: "starting", port: null, url: "http://x", error: null, key: null, branch: null, commit: null } }, "es");
-  assert.deepEqual(off, { pair: null, taking: null, see: null, live: null }, "a copy still starting is not offered");
-  assert.deepEqual(prueba.deliveryProof(null, "es"), { pair: null, taking: null, see: null, live: null });
-  // A new screen has no before photo: only the after one.
-  const nueva = prueba.deliveryProof({ vistas: [{ ...vista("alta", "nueva", null, "/d2.png"), desktop: { antes: { still: null, error: null, missing: true }, despues: side("/d2.png"), diff: null } }], state: null, entrega: null }, "en");
-  assert.equal(nueva.pair.antes, null);
-  assert.equal(nueva.pair.despuesLabel, "After");
-  assert.equal(nueva.see, "See before and after");
+test("PLA-271: with no photos the card still offers the live copy; nothing otherwise", () => {
+  const a = prueba.deliveryProof({ mira: [], entrega: LIVE }, "es");
+  assert.deepEqual([a.foto, a.see, a.live.label], [null, null, "Pruébala en vivo"]);
+  const off = prueba.deliveryProof({ mira: [], entrega: { ...LIVE, phase: "starting" } }, "es");
+  assert.deepEqual(off, { foto: null, label: null, see: null, live: null }, "a copy still starting is not offered");
+  assert.deepEqual(prueba.deliveryProof(null, "es"), { foto: null, label: null, see: null, live: null });
 });

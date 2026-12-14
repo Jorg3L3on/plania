@@ -31,9 +31,9 @@ import { Icon } from "./ficha-riel";
 import { Ajuste } from "./ajuste";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useCerrar } from "./tablero";
-import { hideBroken } from "./ficha-page";
 import { TokensRow } from "./gasto";
 import { Enlazado } from "./ficha-texto";
+import { FotoMini } from "./fotos-cambio";
 import { isDelivery, waitingOn } from "@/lib/aqui";
 
 const say = () => words(FICHA_RESUMEN_WORDS);
@@ -268,7 +268,9 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               <div className="fr-thumbs">
                 {photos.strip.map((ph) => (
                   <button key={ph.i} type="button" className="fr-thumb" title={w.photoTitle(ph.label)} aria-label={w.photoTitle(ph.label)} onClick={() => go(`paso:${stripKey}`, { foto: ph.i })} data-control={`resumen-foto-${ph.i}`}>
-                    <img className="fr-thumb-img" src={ph.url} alt="" loading="lazy" onError={hideBroken} />
+                    <span className="fr-thumb-img">
+                      <FotoMini f={ph} />
+                    </span>
                     <span className="fr-thumb-cap">{ph.label}</span>
                   </button>
                 ))}

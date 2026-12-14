@@ -101,8 +101,6 @@ export const HOJAS_WORDS = defineWords({
     unreviewedMark: "Sin revisar en Plania",
     unreviewedOk: (k: number) => (k === 1 ? "Lo vi: publicar también el cambio sin revisar" : `Lo vi: publicar también los ${k} cambios sin revisar`),
     andMore: (n: number) => `y ${n} más`,
-    reelNew: "NUEVA",
-    reelChanged: "CAMBIÓ",
     // PLA-I78-6: open security alerts warn and ask; they never block.
     alertsWarn: (critical: number, high: number) => `El repo tiene alertas de seguridad abiertas: ${critical} ${critical === 1 ? "crítica" : "críticas"} y ${high} ${high === 1 ? "alta" : "altas"}. Publicar no las arregla.`,
     alertsSee: "Ver las alertas en GitHub",
@@ -224,8 +222,6 @@ export const HOJAS_WORDS = defineWords({
     unreviewedMark: "Not reviewed in Plania",
     unreviewedOk: (k: number) => (k === 1 ? "I saw it: publish the unreviewed change too" : `I saw them: publish the ${k} unreviewed changes too`),
     andMore: (n: number) => `and ${n} more`,
-    reelNew: "NEW",
-    reelChanged: "CHANGED",
     alertsWarn: (critical: number, high: number) => `The repo has open security alerts: ${critical} critical and ${high} high. Publishing does not fix them.`,
     alertsSee: "See the alerts on GitHub",
     alertsOk: "I saw it: publish anyway",

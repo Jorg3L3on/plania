@@ -13,7 +13,6 @@ const writes = await import("../src/mcp/writes.js");
 const qa = await import("../src/runner/qa.js");
 const { evidenceRow, failuresHold } = await import("../src/api/company-decisions.js");
 // The screen's pure part, loaded by URL so the server's type-check does not take in the screen's files.
-const { photoFailNote } = (await import(new URL("../ui/src/lib/probador.ts", import.meta.url).href)) as { photoFailNote: (r: unknown, language: "es" | "en") => { machine: string | null; detail: string | null } };
 type Item = import("../src/db/schema.js").QaVerifyItem;
 
 let raw: pg.Client;
@@ -85,15 +84,3 @@ test("PLA-308: flaky across lanes needs CI green, the builder's own pass on the 
   assert.equal(await qa.flakyAcrossLanes(db, cur2, row2, HEAD, now, true), false, "a different failure on another commit does not count");
 });
 
-test("PLA-308: the card says it was the machine and keeps the copy's last lines behind Ver detalle", () => {
-  const state = (over: Record<string, unknown>) => ({ state: { state: "lista", attempts: 2, error: "La copia de la entrega se cerró al arrancar (código 0)", commit: null, at: "", ...over } }) as never;
-  assert.deepEqual(photoFailNote(state({ machine: true, detail: "Error: falló el arranque\n" }), "es"), {
-    machine: "Fue la máquina, no el cambio. Plania vuelve a intentarlo sola cuando la máquina esté tranquila.",
-    detail: "Error: falló el arranque",
-    script: null,
-  });
-  assert.deepEqual(photoFailNote(state({ detail: "   " }), "es"), { machine: null, detail: null, script: null }, "the delivery's own failure, no lines");
-  assert.deepEqual(photoFailNote(state({ state: "tomando", machine: true }), "es"), { machine: null, detail: null, script: null }, "nothing while it works");
-  assert.deepEqual(photoFailNote(state({ error: null, machine: true }), "es"), { machine: null, detail: null, script: null }, "nothing when nothing failed");
-  assert.match(photoFailNote(state({ machine: true }), "en").machine!, /^It was the machine/);
-});

@@ -106,12 +106,12 @@ export async function findLeftovers(db: Db, p: ProjectRow): Promise<Sobrante[]> 
       present = [];
     }
     const entregaOn = !!copyRuntime(idOf(p.slug, "entrega"));
-    const antesOn = !!copyRuntime(idOf(p.slug, "antes")); // PLA-I99-11
     for (const d of present) {
       if (keep.has(d.name) || !registered.has(d.name)) continue;
       if (!d.name.startsWith(`${app}_`)) continue;
       if (d.name === `${app}_entrega` || d.name === `${app}_antes`) {
-        if (d.name === `${app}_entrega` ? entregaOn : antesOn) continue;
+        // PLA-I109-4: no «before» copy runs any more; one an older server left is always a leftover.
+        if (d.name === `${app}_entrega` && entregaOn) continue;
         out.push({ id: `base:${d.name}`, kind: "base", name: d.name, initiative: null, size_bytes: d.size, mem_bytes: null, port: null });
         continue;
       }

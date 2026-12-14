@@ -106,7 +106,9 @@ const browser = async (): Promise<Browser> => {
   };
 };
 const exec: NonNullable<LookDeps["exec"]> = async (command, opts) => {
-  seen.log.push(`exec ${command} [${opts.env?.DATABASE_URL ?? ""}]`);
+  seen.log.push(`exec ${command} [${opts.env?.PLANIA_COPY_URL ?? opts.env?.DATABASE_URL ?? ""}]`);
+  if (command.startsWith("psql ")) seen.log.push(`sql ${opts.stdin ?? ""}`);
+  if (command.startsWith("psql ") && /broken/.test(opts.stdin ?? "")) return { code: 3, stdout: "", stderr: 'psql:<stdin>:1: ERROR:  relation "broken" does not exist\n' };
   const set = /^set-password (\S+)$/.exec(command);
   if (set) passwords.set(set[1]!, (opts.stdin ?? "").split("\n")[0]!);
   if (command === "migrate-app" && !migrateOk) return { code: 1, stdout: "", stderr: 'error: column "total" of relation "pedidos" already exists\n' };
@@ -386,6 +388,30 @@ describe("PLA-I108-10 #3: a step's new migration reaches the copy before the pho
     // Fixed: the next look applies it and photographs.
     migrateOk = true;
     assert.equal((await look(db, { project: P, key, views: [{ path: "/" }] }, runA)).ok, 2);
+  });
+});
+
+describe("PLA-I109: look loads the muestra's datos into the copy's own database", () => {
+  test("loaded once, before the photos, in one transaction; a broken one is the builder's to fix", async () => {
+    const dir = worktree();
+    made.push(dir);
+    const i = await initiative("Citas de hoy");
+    const key = await claimed(runA, i.key, dir);
+    await look(db, { project: P, key, views: [{ path: "/" }] }, runA);
+    reset();
+    const datos = "insert into citas (id) values ('tnd-9-cita');";
+    assert.equal((await look(db, { project: P, key, views: [{ path: "/" }], datos }, runA)).ok, 2);
+    const url = `postgres://localhost:5432/app${lookSuffix(`ini:${i.key}`)}`;
+    assert.deepEqual(seen.log, [`exec psql "$PLANIA_COPY_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -f - [${url}]`, `sql ${datos}`, "photo /@1440", "photo /@390"], "the copy's database, never the app's, before the photos");
+    reset();
+    await look(db, { project: P, key, views: [{ path: "/" }], datos }, runA);
+    assert.deepEqual(seen.log, ["photo /@1440", "photo /@390"], "the same datos are not loaded twice");
+    reset();
+    const out = await refusal(look(db, { project: P, key, views: [{ path: "/" }], datos: "insert into broken values (1);" }, runA));
+    assert.equal(out?.code, "LOOK_REFUSED");
+    assert.equal(out?.reason, "datos_failed");
+    assert.equal(out?.error, 'ERROR:  relation "broken" does not exist');
+    assert.equal(seen.log.filter((l) => l.startsWith("photo")).length, 0, "no photo of a state the rows did not make");
   });
 });
 

@@ -12,7 +12,6 @@ import type { Muestra } from "./muestra.js";
 import { accountOf, rolesOf } from "./settings.js";
 
 /** The page crashed: the framework's error page or a 5xx (RUN_WORDS crash and answered, in both languages). */
-const CRASH = /muestra un error: |respondió 5\d\d\b|shows an error: |answered 5\d\d\b/;
 /** The account was not let in: sent back to the login, a 401 or 403, or the sign-in itself did not work. */
 const DENIED = /pidió entrar otra vez|asked to sign in again|respondió 40[13]\b|answered 40[13]\b|No se pudo entrar|Could not sign in|no tiene una cuenta de prueba|has no test account/;
 
@@ -27,14 +26,6 @@ const sameCommit = (a: string, b: string): boolean => {
 };
 
 export const accessDenied = (error: string | null | undefined): boolean => !!error && DENIED.test(error);
-
-/** A still that did not come out because of the delivery's code: its route is not there or it errors. A step of the
- * photo script that found nothing, a page the account may not open and a wrong landing are not. */
-export function codeFailure(still: { status: string; error?: string | null; not_found?: boolean; script?: boolean; wrong?: boolean; missing?: boolean }): boolean {
-  if (still.status !== "error" || still.script || still.wrong || still.missing) return false;
-  if (accessDenied(still.error)) return false;
-  return !!still.not_found || CRASH.test(still.error ?? "");
-}
 
 export type AccessIssue = { field: string; value: string; user: string; error: string; roles: string[]; hint: string };
 

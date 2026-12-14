@@ -122,10 +122,10 @@ export function chipsOf(ev: { tests: { ok: boolean | null }; review: { ok: boole
   return out;
 }
 
-export type Photo = { i: number; url: string; label: string };
 /** The step's photos (El Probador's «después» at desktop width), the first two for the strip, and how many in all. */
-export function photosOf(read: { vistas: { label: string; desktop: { despues: { still: { image_url: string } | null } } }[] } | null | undefined): { all: number; strip: Photo[] } {
-  const all = (read?.vistas ?? []).map((v, i) => ({ i, url: v.desktop.despues.still?.image_url ?? "", label: v.label })).filter((p) => p.url);
+// PLA-I109-3: the step's photos of the change at desktop width (the builder's own, framed on the part that changed).
+export function photosOf<F extends { viewport: string; label: string }>(read: { mira?: readonly F[] | null } | null | undefined): { all: number; strip: (F & { i: number })[] } {
+  const all = (read?.mira ?? []).filter((f) => f.viewport === "desktop").map((f, i) => ({ ...f, i }));
   return { all: all.length, strip: all.slice(0, 2) };
 }
 

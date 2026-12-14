@@ -39,7 +39,7 @@ import type { Ctx } from "../mcp/tx.js";
 import { heavyQueue, type HeavyQueue } from "../runner/heavy.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { appWindow, settleTree } from "./app-wrote.js";
-import { copyCommandEnv, installCommand, makeCopyDatabase, pickPort, syncEnvFile } from "./prueba.js";
+import { copyCommandEnv, installCommand, makeCopyDatabase, pgPathFor, pickPort, syncEnvFile } from "./prueba.js";
 import { checkoutEnv, pngHeight, runCapture, shellExec, type CaptureDeps, type Exec, type ViewPage } from "./run.js";
 import { accountOf, rolesOf, viewportsOf, type CaptureSettings } from "./settings.js";
 import { capturesDir, imageUrl, recordStill, runRows } from "./store.js";
@@ -77,6 +77,9 @@ export type LookInput = {
   viewports?: string[];
   // PLA-I105-2: the copy's test sign-in for a browser that walks it (a fresh password on the copy's own database).
   sign_in?: boolean;
+  // PLA-I109: the muestra's datos (SQL of fake rows), loaded once into the copy's own database before the photos, so
+  // the builder's photos (the ones the owner sees) show the state the muestra names.
+  datos?: string;
   // PLA-I105-2: a screenshot the run's browser saved (a state reached by clicking), stored as a still.
   from_file?: { path: string; key?: string; label?: string; viewport?: string; page_path?: string };
 };
@@ -166,6 +169,8 @@ type Live = {
   // folder of the initiative, so the account signs in once per copy; they go with the copy.
   states: Map<string, SavedCookie[]>;
   ever: Set<string>;
+  // PLA-I109: the datos (hashes) already loaded into the copy's database; they go with the database.
+  datos: Set<string>;
 };
 
 const looks = new Map<string, Live>();
@@ -285,7 +290,7 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
         }
         try {
           if (live) {
-            if (live.initiative && live.drop) kept = { dbEnv: live.dbEnv, drop: live.drop, migrations: live.wt === wt ? live.migrations : null };
+            if (live.initiative && live.drop) kept = { dbEnv: live.dbEnv, drop: live.drop, migrations: live.wt === wt ? live.migrations : null, datos: live.datos };
             // PLA-346: the initiative's copy keeps its data, so what signed in on it is still signed in.
             if (live.initiative) accounts = { states: live.states, ever: live.ever, password: live.password };
             await stop(db, live, deps, { keepDb: !!kept });
@@ -305,6 +310,10 @@ export async function look(db: Db, input: LookInput, ctx: Ctx, callDeps: LookDep
       // PLA-I108-10: a migration this step added since the copy's database was made is applied before the photo.
       const migrated = await ensureMigrated(live, wt, deps);
       if (migrated && !migrated.ok) throw refuse("migration_failed", { command: migrated.command, tail: migrated.tail, hint: "the copy's database could not take the migrations in your worktree. Fix the migration (it must apply on top of the ones before it), then call look again" });
+      if (input.datos?.trim()) {
+        const loaded = await loadDatos(live, wt, input.datos, deps);
+        if (!loaded.ok) throw refuse("datos_failed", { error: loaded.error, hint: "the datos did not load into the copy's database (one transaction, nothing kept). Fix the SQL against the schema in your worktree, then call look again" });
+      }
     }
     // The env file Plania synced is not the run's change; everything else uncommitted is.
     // PLA-I108-2: nor is a file the app's own server rewrote (settleTree puts those back).
@@ -449,7 +458,7 @@ async function failed(db: Db, p: typeof projects.$inferSelect, t: { id: string; 
 }
 
 /** PLA-I108-10: a database an initiative's copy keeps while only its server starts again. */
-type KeptDb = { dbEnv: Record<string, string>; drop: () => Promise<void>; migrations: string | null };
+type KeptDb = { dbEnv: Record<string, string>; drop: () => Promise<void>; migrations: string | null; datos: Set<string> };
 /** PLA-346: what an initiative's copy knows about its test accounts, kept the same way. */
 type KeptSession = { states: Live["states"]; ever: Live["ever"]; password: string | null };
 const iniHolder = (key: string) => `ini:${key}`;
@@ -479,6 +488,29 @@ async function closeBrowsers(live: Live): Promise<void> {
 
 /** PLA-I108-10: applies the worktree's migrations to the copy's database when its migration files changed since the
  * database last saw them. null: nothing to do (no database of its own, or nothing new). */
+/** PLA-I109: loads a muestra's datos into the copy's own database, in one transaction, once per text. A copy with no
+ * database of its own never gets them: the app's database is never written. */
+async function loadDatos(live: Live, wt: string, datos: string, deps: LookDeps): Promise<{ ok: true } | { ok: false; error: string }> {
+  const hash = createHash("sha256").update(datos).digest("hex").slice(0, 16);
+  if (live.datos.has(hash)) return { ok: true };
+  const url = live.migrate ? live.dbEnv[live.migrate.env_var] : undefined;
+  if (!url) return { ok: false, error: "the copy has no database of its own (settings.capture.database)" };
+  const r = await (deps.exec ?? shellExec)(`psql "$PLANIA_COPY_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -f -`, {
+    cwd: wt,
+    stdin: datos,
+    timeoutMs: 60_000,
+    // The psql that matches the copy server's major (a test's injected exec needs none).
+    env: checkoutEnv({ PLANIA_COPY_URL: url, ...(deps.exec ? {} : { PATH: await pgPathFor(url) }) }),
+  });
+  if (r.code !== 0) {
+    const out = r.stderr || r.stdout;
+    const line = out.split("\n").map((l) => l.trim()).find((l) => /ERROR/.test(l)) ?? out.trim().split("\n")[0] ?? `exit ${r.code}`;
+    return { ok: false, error: line.replace(/^psql:[^:]*:\d+:\s*/, "").slice(0, 200) };
+  }
+  live.datos.add(hash);
+  return { ok: true };
+}
+
 async function ensureMigrated(live: Live, wt: string, deps: LookDeps): Promise<{ ok: true } | { ok: false; command: string; tail: string[] } | null> {
   if (!live.migrate || !Object.keys(live.dbEnv).length) return null;
   const mark = migrationsMark(wt);
@@ -525,7 +557,7 @@ async function start(db: Db, a: { p: typeof projects.$inferSelect; s: CaptureSet
     throw new StartError("port", `no free port from ${s.port} up`);
   }
   const command = s.start_command.replaceAll("{port}", String(port));
-  const live: Live = { id, slug: p.slug, session, wt, port, base: `http://localhost:${port}`, pid: null, exited: null, tail: [], dbEnv, drop, command, lastUsed: (deps.now ?? Date.now)(), password: a.accounts?.password ?? null, passwordSet: false, files: filesDir(deps, id), initiative: a.initiative ?? null, envFile, migrations, migrate: s.database ? { command: s.database.migrate_command, env_var: s.database.env_var } : null, browsers: new Map(), signed: new Set(), states: a.accounts?.states ?? new Map(), ever: a.accounts?.ever ?? new Set() };
+  const live: Live = { id, slug: p.slug, session, wt, port, base: `http://localhost:${port}`, pid: null, exited: null, tail: [], dbEnv, drop, command, lastUsed: (deps.now ?? Date.now)(), password: a.accounts?.password ?? null, passwordSet: false, files: filesDir(deps, id), initiative: a.initiative ?? null, envFile, migrations, migrate: s.database ? { command: s.database.migrate_command, env_var: s.database.env_var } : null, browsers: new Map(), signed: new Set(), states: a.accounts?.states ?? new Map(), ever: a.accounts?.ever ?? new Set(), datos: a.kept?.datos ?? new Set() };
   let child: LookChild;
   try {
     child = (deps.spawn ?? defaultSpawn)(command, { cwd: wt, env: checkoutEnv({ PORT: String(port), ...dbEnv }) });

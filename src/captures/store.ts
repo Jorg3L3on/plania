@@ -59,10 +59,10 @@ export type StillInput = {
   commit: string | null;
   branch: string | null;
   actor: Actor;
-  side?: "antes" | "despues" | "mira" | null; // PLA-I52-3: a delivery's pair; PLA-I105-1: mira, a builder's look
+  side?: "mira" | null; // PLA-I105-1: mira, a builder's look (PLA-I109-4: no before/after pairs any more)
   missing?: boolean;
   dirty?: boolean; // PLA-I105-1
-} & ({ ok: true; png: Buffer; url: string | null } | { ok: false; error: string; url: string | null });
+} & ({ ok: true; png: Buffer; url: string | null; part?: { x: number; y: number; w: number; h: number } | null } | { ok: false; error: string; url: string | null });
 
 export async function recordStill(db: Db, slug: string, s: StillInput): Promise<CaptureStill> {
   const file = s.ok ? putFile(slug, s.png) : null;
@@ -89,6 +89,7 @@ export async function recordStill(db: Db, slug: string, s: StillInput): Promise<
       side: s.side ?? null,
       missing: Boolean(s.missing),
       dirty: Boolean(s.dirty),
+      part: s.ok ? (s.part ?? null) : null,
     })
     .returning();
   return row!;

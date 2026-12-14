@@ -29,6 +29,7 @@ import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { deliveryProof } from "@/lib/pantalla-prueba";
 import { useProbadorRead } from "@/components/corriente/reads";
 import { Btn, BtnLink } from "@/components/corriente/parts";
+import { FotoMini } from "@/components/corriente/fotos-cambio";
 import { ProjectMark } from "@/components/plania-mark";
 
 type Narrow<K extends CardFacts["kind"]> = Extract<CardFacts, { kind: K }>;
@@ -183,37 +184,25 @@ const Acts = ({ id, acts, extra }: { id: string; acts: { action: "aceptar" | "fu
   );
 };
 
-/** PLA-271 (guided test): the delivery's photos (before and after), its test copy and its test counts, from the same
+/** PLA-271 (guided test): the delivery's photo of the change (PLA-I109-3), its test copy and its test counts, from the same
  *  reads Compañía's card uses. The card showed only Aceptar and Pedir cambios. */
 const Prueba = ({ c, tests }: { c: Narrow<"listo"> | Narrow<"siempre">; tests: string | null }) => {
   const probador = useProbadorRead(c.project, c.key);
   const v = deliveryProof(probador.data);
-  if (!v.pair && !v.taking && !v.live && !tests) return null;
+  if (!v.foto && !v.live && !tests) return null;
   return (
     <div className="pan-prueba" data-prueba>
-      {v.pair && (
-        <figure className="pan-pair" data-pair>
-          {[
-            { side: "antes", label: v.pair.antesLabel, photo: v.pair.antes },
-            { side: "despues", label: v.pair.despuesLabel, photo: v.pair.despues },
-          ].map((x) =>
-            x.photo ? (
-              <span key={x.side} className="pan-shot" data-side={x.side}>
-                <img src={x.photo.src} alt={x.photo.alt} loading="lazy" decoding="async" />
-                <span className="pan-shot-cap">{x.label}</span>
-              </span>
-            ) : null,
-          )}
+      {v.foto && (
+        <figure className="pan-pair" data-foto-cambio>
+          <span className="pan-shot">
+            <FotoMini f={v.foto} />
+            {v.label && <span className="pan-shot-cap">{v.label}</span>}
+          </span>
         </figure>
-      )}
-      {v.taking && (
-        <p className="pan-muted small" role="status">
-          {v.taking}
-        </p>
       )}
       <div className="pan-prueba-links">
         {v.see && (
-          <BtnLink kind="secondary" className="small" to={linkTo({ slug: c.project, ver: { kind: "entrega", id: c.id } })} data-control="antes-despues">
+          <BtnLink kind="secondary" className="small" to={linkTo({ slug: c.project, ver: { kind: "entrega", id: c.id } })} data-control="fotos-cambio">
             {v.see}
           </BtnLink>
         )}

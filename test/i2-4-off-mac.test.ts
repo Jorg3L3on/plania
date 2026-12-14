@@ -34,7 +34,6 @@ const { pgDumpFor } = await import("../src/jobs/backup.js");
 const { commandPath } = await import("../src/jobs/machine/run.js");
 const { toolPath } = await import("../src/captures/run.js");
 const support = await import("../src/lib/system-support.js");
-const { probadorGate } = await import("../src/captures/probador.js");
 const { resetPrueba } = await import("../src/captures/prueba.js");
 // The screen's pure logic, imported the way other tests do (the server's type-check does not cover ui/).
 type View = { state: string; title?: string | null; button?: unknown; caption?: string; word?: string; server: { lever: unknown } };
@@ -388,13 +387,6 @@ describe("parts this system cannot run say so (check 7)", () => {
       assert.notEqual(r2.phase, "unavailable");
       assert.equal(r2.stills, "unavailable");
 
-      // El Probador: the card shows at once with a plain note, not a wait for pictures that cannot come.
-      const p = (await raw.query(`select * from projects where slug = 'micasa'`)).rows[0];
-      const gate = probadorGate({ settings: p.settings } as never, { muestra: { vistas: [] }, probador: null } as never, null);
-      assert.deepEqual(gate, { pending: false, hold: `Fotos: ${NO_DISPONIBLE.toLowerCase()}` });
-      // A saved error still wins over what this machine lacks: the owner reads what happened.
-      const saved = probadorGate({ settings: p.settings } as never, { muestra: { vistas: [] }, probador: { state: "lista", commit: null, error: "Sin antes: la copia de prueba no arrancó" } } as never, null);
-      assert.deepEqual(saved, { pending: false, hold: "Faltan fotos: Sin antes: la copia de prueba no arrancó" });
     } finally {
       support.useSystemSupport(null);
       resetPrueba();

@@ -184,7 +184,7 @@
 .fi .fi-slow { margin: 0; padding: 6px var(--fi-pad) 0; color: var(--cor-muted, #9a9aa6); }
 
 /* PLA-I94-6: a missing image keeps its tile, never the broken-image icon. */
-.fi .fp-frame-pic[data-broken], .fi .fp-lb-img[data-broken], .fi .fr-thumb-img[data-broken], .fi .fs-pic[data-broken] { visibility: hidden; }
+.fi .fp-frame-pic[data-broken], .fi .fp-lb-img[data-broken], .fi .fr-thumb-img[data-broken] { visibility: hidden; }
 
 /* ---- PLA-325: a phone. The rail folds behind one full-width button that names the open page; the page below takes the
    whole width and scrolls with the screen; the header wraps to two lines instead of overlapping. Above 640px nothing

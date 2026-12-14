@@ -40,8 +40,9 @@ const MUNDO = ["0082_world.sql", "0084_world_checks.sql", "0086_walks.sql", "008
 const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_night_missions.sql", "0090_sketches.sql", "0091_owner_screen.sql", "0092_deliberations.sql", "0093_simulated_users.sql"];
 // Migrations added after Plania 2 (PLA-264's warning window, PLA-I87-1's request-id index, PLA-I60-8's remote workers): pending on main's data too.
 // PLA-I93-5: 0097 drops El mundo's tables and the removed parts' own. PLA-I96-2: 0098 adds agent_runs.cost_usd.
-// PLA-I100-1: 0101 adds agent_runs.env_failures.
-const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql", "0097_drop_world.sql", "0098_run_cost.sql", "0099_review_checks.sql", "0101_run_env_failures.sql", "0102_look_stills.sql", "0103_verifications.sql"];
+// PLA-I100-1: 0101 adds agent_runs.env_failures. PLA-I109: 0104 adds capture_stills.part, 0105 drops the old
+// before-and-after stills and their diff column.
+const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql", "0097_drop_world.sql", "0098_run_cost.sql", "0099_review_checks.sql", "0101_run_env_failures.sql", "0102_look_stills.sql", "0103_verifications.sql", "0104_fotos_del_cambio.sql", "0105_fotos_viejas.sql"];
 const PENDING = [...MUNDO, ...RESTO, ...LATER].sort();
 // PLA-I86-9: El resto's tables (Plania 2 D), empty on main's data until its parts write.
 const RESTO_TABLES = ["sketch_rounds", "sketches", "what_happens", "deliberations", "deliberation_runs"];
@@ -73,12 +74,15 @@ async function digests(c: pg.Client, columns: Map<string, string[]>): Promise<Ma
   }
   return out;
 }
+// Columns a later migration drops on purpose, left out of «nothing main wrote changes». PLA-I109-5: 0105 drops the
+// before-and-after box (capture_stills.diff); the fixture has no capture_stills rows, so no row is lost either.
+const DROPPED_COLUMNS: Record<string, string[]> = { capture_stills: ["diff"] };
 async function mainColumns(c: pg.Client): Promise<Map<string, string[]>> {
   const { rows } = await c.query(
     `select table_name as t, array_agg(column_name::text order by ordinal_position) as cols from information_schema.columns
      where table_schema = 'public' and table_name <> 'plania_migrations' group by table_name order by table_name`,
   );
-  return new Map(rows.map((r) => [r.t as string, r.cols as string[]]));
+  return new Map(rows.map((r) => [r.t as string, (r.cols as string[]).filter((c) => !DROPPED_COLUMNS[r.t]?.includes(c))]));
 }
 let columns: Map<string, string[]>;
 

@@ -4,7 +4,6 @@ import { defineWords } from "./i18n.js";
 export const ENTREGA_WORDS = defineWords({
   es: {
     newScreen: "Pantalla nueva",
-    compareLine: "Línea entre antes y después",
     liveFailed: "No se pudo abrir la copia en vivo",
     readingPhotos: "Leyendo las fotos",
     thePhotos: "las fotos de la entrega",
@@ -63,13 +62,11 @@ export const ENTREGA_WORDS = defineWords({
     yourQuestions: "Tus preguntas a Taller",
     questions: "Preguntas a Taller",
     received: "Taller la recibió. Te responde aquí.",
-    retaking: (ref: string | null) => `Tomando las fotos de ${ref ?? "la entrega"} otra vez… La tarjeta vuelve en cuanto estén.`,
     gone: "Esta entrega ya no espera tu decisión.",
     backToList: "Volver a la lista",
   },
   en: {
     newScreen: "New screen",
-    compareLine: "Line between before and after",
     liveFailed: "The live copy could not be opened",
     readingPhotos: "Reading the photos",
     thePhotos: "the delivery's photos",
@@ -127,7 +124,6 @@ export const ENTREGA_WORDS = defineWords({
     yourQuestions: "Your questions to Taller",
     questions: "Questions to Taller",
     received: "Taller got it. It answers here.",
-    retaking: (ref: string | null) => `Taking the photos of ${ref ?? "the delivery"} again… The card comes back as soon as they're ready.`,
     gone: "This delivery no longer waits on your decision.",
     backToList: "Back to the list",
   },

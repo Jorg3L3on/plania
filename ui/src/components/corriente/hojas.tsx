@@ -34,6 +34,8 @@ import { pausaDe, pausasWords } from "@/lib/pausas";
 import { githubAvisoWords } from "@/lib/github-aviso";
 import { CopyCommand } from "@/components/copy-command";
 import { Btn, Key, Label, You } from "./parts";
+import { FotoMini } from "./fotos-cambio";
+import { reelFoto } from "@/lib/fotos-cambio";
 
 // NEWPROJ-6: the readiness list's way to the project's Ajustes door (opening it closes the sheet).
 const AjustesLink = ({ slug }: { slug: string }) => (
@@ -643,10 +645,11 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobad
       )}
       {!!r.reel?.length && (
         <div className="cor-reel" data-publish-reel={r.reel.length}>
+          {/* PLA-I109-3: each ticket's photo framed on the part that changed, never the page's top. */}
           {r.reel.slice(0, 3).map((x) => (
             <figure key={x.key}>
-              <img src={x.image_url} alt={`${x.title}: ${x.label}`} loading="lazy" />
-              <figcaption className="cor-cap">{`${x.kind === "nueva" ? w.reelNew : w.reelChanged} · ${x.label}`}</figcaption>
+              <FotoMini f={reelFoto(x)} />
+              <figcaption className="cor-cap">{`${x.title} · ${x.label}`}</figcaption>
             </figure>
           ))}
         </div>

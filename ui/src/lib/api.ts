@@ -191,7 +191,6 @@ export const api = {
   probador: (slug: string, key: string) => request<ProbadorRead>("GET", `/projects/${encodeURIComponent(slug)}/probador/${encodeURIComponent(key)}`),
   // PLA-127: the images a delivery changes, before and after.
   probadorImagenes: (slug: string, key: string) => request<{ files: { path: string; estado: "nueva" | "cambio" | "borrada" }[] }>("GET", `/projects/${encodeURIComponent(slug)}/probador/${encodeURIComponent(key)}/imagenes`),
-  probadorTomar: (slug: string, key: string) => request<{ ok: true }>("POST", `/projects/${encodeURIComponent(slug)}/probador/${encodeURIComponent(key)}/tomar`, {}),
   preguntar: (slug: string, key: string, text: string) => request<{ id: string; wake: string }>("POST", `/projects/${encodeURIComponent(slug)}/probador/${encodeURIComponent(key)}/preguntar`, { text }),
   vivo: (slug: string) => request<{ vivo: VivoRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/vivo`, {}),
   // PLA-274: whether the signed-in copy already answers (null: not yet), read while «Entrando…» waits.
@@ -983,7 +982,8 @@ export type DecisionPlan = {
 export type DecisionEvidence = { verdict: string; kind: string; cite: string; pass: number | null; fail: number | null; at: string };
 export type DecisionLink = { kind: "doc" | "pr" | "ticket" | "idea"; ref: string; title: string };
 export type DecisionChecks = { open: number; ci: "pending" | "success" | "failure" | "none" | null };
-export type ReelItem = { key: string; title: string; label: string; kind: "nueva" | "cambio"; image_url: string };
+// PLA-I109-2: the builder's newest clean desktop photo of a ticket's change, with the part that changed.
+export type ReelItem = { key: string; title: string; label: string; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
 export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean; deploy_host?: { provider: string; project: string | null; url: string | null } | null; deploy_host_unread?: { provider: string; project: string | null; url: string | null } | null; extra?: { title: string; reviewed: boolean }[] };
 export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar";
 // PLA-I46-9/10: GET /api/projects/:slug/qa/:key (src/runner/qa.ts qaEvidence).
@@ -1007,20 +1007,13 @@ export type Muestra = { frase: string; vistas: MuestraVista[]; pasos: string[] }
 // PLA-158 (F-27): waiting says what a pass in «tomando» waits on, in the owner's words (null while it works).
 // PLA-308: detail (the copy's last lines when it failed) and machine (the failure was the machine's, not the change's).
 export type ProbadorState = { state: "tomando" | "lista" | "fallo"; attempts: number; error: string | null; commit: string | null; at: string; waiting?: string | null; detail?: string | null; machine?: boolean; script?: boolean; /** PLA-I108-3: its before and after come once, with its initiative. */ initiative?: boolean };
-export type ParShot = { id: string; image_url: string; width: number; height: number | null; taken_at: string } | null;
-export type ParSide = { still: ParShot; error: string | null; missing: boolean };
-export type DiffBox = { x: number; y: number; w: number; h: number; ratio: number };
-export type ParWidth = { antes: ParSide; despues: ParSide; diff: DiffBox | null };
-export type ParVista = { key: string; label: string; path: string; estado: string | null; kind: "nueva" | "cambio" | "igual" | "sin_antes" | "error"; desktop: ParWidth; phone: ParWidth };
-// PLA-I108-3: an initiative's one before-and-after pass. steps: the steps that asked for each view.
-export type FotosIniciativa = { key: string; state: "none" | "tomando" | "lista"; commit: string | null; branch: string | null; before: { branch: string | null; commit: string | null } | null; error: string | null; at: string | null; vistas: (ParVista & { steps: string[] })[]; nuevas: (ParVista & { steps: string[] })[]; stale: boolean };
 export type EntregaRead = { phase: "starting" | "capturing" | "live" | "failed" | "off" | "running" | "unavailable"; port: number | null; url: string | null; error: string | null; key: string | null; branch: string | null; commit: string | null };
 export type VivoRead = { url: string | null; local_url: string | null; tailnet: boolean; signed_in: boolean; user: string | null; error: string | null; hint: string | null };
 export type ProbadorQA = { id: string; text: string; at: string; answer: { text: string; at: string; by: string } | null };
 // PLA-I105-4: a photo the builder took of its own copy while building; current: clean and of the step's last commit.
-export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
+export type MiraFoto = { id: string; key: string; label: string; path: string; viewport: string; image_url: string; width: number | null; height: number | null; part: { x: number; y: number; w: number; h: number } | null; commit: string | null; dirty: boolean; taken_at: string; current: boolean };
 // toca_pantalla: whether the step's own commits touch the screen; null (or absent): nobody can tell.
-export type ProbadorRead = { key: string; muestra: Muestra | null; state: ProbadorState | null; vistas: ParVista[]; entrega: EntregaRead | null; preguntas?: ProbadorQA[]; toca_pantalla?: boolean | null; mira?: MiraFoto[] };
+export type ProbadorRead = { key: string; muestra: Muestra | null; state: ProbadorState | null; entrega: EntregaRead | null; preguntas?: ProbadorQA[]; toca_pantalla?: boolean | null; mira?: MiraFoto[] };
 export type DecisionState = { action: string; at: string; result: Record<string, unknown> };
 export type Decision = {
   id: string;
@@ -1039,16 +1032,12 @@ export type Decision = {
   checks?: DecisionChecks | null;
   release?: DecisionRelease | null;
   cambio?: "se_ve" | "se_comporta" | "no_se_ve" | null;
-  // PLA-I82-13: a module review carries every step's photos.
-  reel?: ReelItem[];
   // PLA-I99-4: and its initiative's close: the whole photo set and QA's findings (src/api/module-review.ts).
   cierre?: CierreCard;
   // PLA-I108-6: a module review is the owner's one card for the initiative: what was assumed for him and how many
   // steps the product owner approved (lib/al-final.ts).
   final?: FinalCard;
-  // PLA-I108 (join): the review of an initiative on one branch carries its single before-and-after pass
-  // (src/captures/initiative-pass.ts initiativePhotosRead).
-  fotos?: FotosIniciativa;
+  fotos?: import("./fotos-cambio").FotosDelCambio; // PLA-I109-3: the initiative's photos of the change
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
   sola?: { entra: boolean; motivo: string | null };
@@ -1073,7 +1062,8 @@ export type Decision = {
   verify?: { state: "queued" | "running"; since: string; role: string | null } | null;
 };
 export type DecisionAsker = { agent: string; role: string };
-export type Marca = { vista: string; side: "antes" | "despues"; width: "desktop" | "phone"; x: number; y: number; note: string };
+// PLA-I109-3: a pin on a photo of the change (there is no before any more).
+export type Marca = { vista: string; width: "desktop" | "phone"; x: number; y: number; note: string };
 export type DecisionInput = { action: DecisionAction; option?: number | number[]; text?: string; path?: string; lines?: string; answers?: number[]; checklist?: string[]; marcas?: Marca[]; shape?: "ticket" | "extend" | "initiative"; parent?: string };
 export type DecisionResult = { ok: boolean; state: DecisionState; decision: Decision | null; created?: { kind: string; key: string } | null; wake?: string };
 export type OrgPlumbing = { spend: number; running: number; paused: boolean };
