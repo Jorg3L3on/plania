@@ -17,7 +17,8 @@ import type { Decision, OrgProject } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { Enlazado } from "./ficha-texto";
 import { acceptWords, evidenciaWords } from "@/lib/evidencia";
-import { frameOf, hasShots } from "@/lib/probador";
+import { hasShots, shotOf } from "@/lib/probador";
+import { FotoMini } from "./fotos-cambio";
 import { checksText, evidenceText, ordered, previewPart, releaseText, stateText } from "@/lib/v2";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { PENDIENTE_WORDS } from "@/lib/pendiente-words";
@@ -78,33 +79,17 @@ export const AutoSwitches = ({ p, acts, compact, said }: { p: OrgProject; acts: 
   );
 };
 
-/** Two stills of the delivery (the first view's antes and después), or the frames saying there are none yet; a click
- *  opens the Entrega. */
+/** PLA-I109-3: the builder's photo of the change (its first view, at desktop width, framed on the part that changed);
+ *  a click opens the Entrega. No photo, nothing drawn: the evidence line says why. */
 export const Shots = ({ p, d, to }: { p: OrgProject; d: Decision; to: string }) => {
   const read = useProbadorRead(p.slug, d.ref);
-  const v = read.data?.vistas[0];
-  const w = words(PENDIENTE_WORDS);
-  const one = (side: "antes" | "despues") => {
-    const f = v ? frameOf(v, "desktop", side) : null;
-    const word = side === "antes" ? w.before : w.after;
-    if (f?.kind === "still")
-      return (
-        <span className="cor-shot" data-shot={side}>
-          <img src={f.src} alt={f.alt} loading="lazy" decoding="async" />
-          <b>{word}</b>
-        </span>
-      );
-    return (
-      <span className="cor-shot empty" data-shot={side}>
-        {f?.kind === "nueva" ? w.newScreen : read.data?.state?.state === "tomando" ? w.takingShot : w.noShot(word.toLowerCase())}
-      </span>
-    );
-  };
-  if (read.isPending || !read.data?.muestra) return null;
+  const f = shotOf(read.data);
+  if (!f) return null;
   return (
-    <Link className="cor-pend-shots" to={to} data-shots aria-label={w.shotsAria(d.ref ?? d.title)}>
-      {one("antes")}
-      {one("despues")}
+    <Link className="cor-pend-shots" to={to} data-shots aria-label={words(PENDIENTE_WORDS).shotsAria(d.ref ?? d.title)}>
+      <span className="cor-shot" data-shot="cambio">
+        <FotoMini f={f} />
+      </span>
     </Link>
   );
 };
@@ -489,7 +474,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
   const busy = acts.decisions.busy?.id === d.id;
   const error = acts.decisions.errors[d.id];
   const delivery = isDelivery(d);
-  // PLA-274: the same read as the card's two stills (Shots, same query key), so the evidence line knows whether the
+  // PLA-274: the same read as the card's photo (Shots, same query key), so the evidence line knows whether the
   // card shows photos. Only the big card draws them.
   const shots = useProbadorRead(p?.slug ?? "", big && delivery && p ? d.ref : null);
   const preview = previewPart(d, big && delivery && !!p && hasShots(shots.data));

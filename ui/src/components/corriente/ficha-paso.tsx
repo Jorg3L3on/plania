@@ -31,7 +31,6 @@ import { deliveryFor, planWaits } from "@/lib/etapas";
 import { PASO_FICHA_WORDS } from "@/lib/paso-ficha-words";
 import { PALANCA } from "@/lib/corriente-parts-words";
 import { useProbadorRead } from "./reads";
-import { photoFailNote } from "@/lib/probador";
 import { GastoCard } from "./gasto";
 import type { FichaPageProps } from "./ficha-page";
 import { Fallo, falloText } from "./ficha-fallo";
@@ -89,10 +88,6 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
   // The decision with its state, open or just answered (withActed), so the page never says «sin entrega» right after.
   const turno = turnoOf(v.key, acts.decisions.withActed(decisions));
   const dl = turno?.d ?? null;
-  // PLA-327: a step held by a broken photo step leads with «Pedir cambios» (a retake fails the same way). The read is
-  // the photos' own, already cached by the page.
-  const photos = useProbadorRead(p.slug, dl ? v.key : null);
-  const scriptHold = !!dl?.photos_note && !!photoFailNote(photos.data).script;
   const accept = dl?.actions.find((a): a is "fusionar" | "aceptar" => a === "fusionar" || a === "aceptar");
   const asked = waitingOn(v.key, decisions).some((x) => !isDelivery(x));
   const busy = !!dl && acts.decisions.busy?.id === dl.id;
@@ -155,7 +150,7 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
           !dl && !asked && <span className="fs-muted">{w.sinEntrega}</span>
         )}
         {dl?.actions.includes("cambios") && (
-          <button type="button" className={scriptHold ? "fs-b amber" : "fs-b"} aria-expanded={open === "cambios"} disabled={busy} onClick={() => setOpen(open === "cambios" ? null : "cambios")} data-control="paso-cambios">
+          <button type="button" className="fs-b" aria-expanded={open === "cambios"} disabled={busy} onClick={() => setOpen(open === "cambios" ? null : "cambios")} data-control="paso-cambios">
             {w.cambios}
           </button>
         )}

@@ -1502,7 +1502,7 @@ export const captureStills = pgTable(
     dirty: boolean("dirty").notNull().default(false),
     // PLA-I109-2 (migration 0104): where the part the change is in sits on the whole-page photo, in CSS pixels.
     part: jsonb("part").$type<{ x: number; y: number; w: number; h: number }>(),
-    diff: jsonb("diff").$type<import("../captures/diff.js").DiffBox | { nueva: true } | { unreadable: true }>(), // despues
+    diff: jsonb("diff"), // PLA-I52-3: the old after side's box; dropped by PLA-I109-5
   },
   (t) => [
     index("capture_stills_side_idx").on(t.taskId, t.side, t.pageKey, t.viewport, t.takenAt),

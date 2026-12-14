@@ -59,15 +59,14 @@ import {
   type QaVerifyItem,
   type Task,
 } from "../db/schema.js";
-import { runCapture, checkoutEnv, shellExec, type CaptureDeps, type CaptureInput, type CaptureSummary, type Exec } from "../captures/run.js";
-import { makeCopyDatabase, PRUEBA_WORDS, syncEnvFile, type CopyDb } from "../captures/prueba.js";
+import { checkoutEnv, shellExec, type CaptureDeps, type CaptureInput, type CaptureSummary, type Exec } from "../captures/run.js";
+import { makeCopyDatabase } from "../captures/prueba.js";
 import { imageUrl } from "../captures/store.js";
 import { workPatternOf } from "../camino/store.js";
 import { addResult, type AddResultInput } from "../mcp/evidence.js";
 import { ToolError } from "../mcp/errors.js";
 import { SYSTEM_ACTOR, writeTx, type Ctx } from "../mcp/tx.js";
 import { setTask } from "../mcp/writes.js";
-import { NO_DISPONIBLE, supported } from "../lib/system-support.js";
 import { enqueueWake, serviceAgent } from "./events.js";
 import { loadSettings } from "./limits.js";
 import { judgeRefusal } from "./judge.js";
@@ -87,10 +86,8 @@ import { VERIFICATION_WORDS } from "./verification-hold.js";
 import type { HeavyQueue } from "./heavy.js";
 import { trackQaChecks } from "../captures/machine-turn.js";
 import { stepRangeOf } from "./one-branch.js";
-import { photosOnce } from "../captures/once.js";
-import { ALLOWED_BASE, branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
+import { branchFor, defaultGit, ensureWorktree, repoPathOf, worktreeRoot, type GitFn } from "./worktree.js";
 import { defineWords, say } from "../words.js";
-import { measuredWaits } from "../captures/waits.js"; // PLA-I74-7
 import { ST } from "../state/status.js";
 import { classifyTask } from "../asking/facts.js";
 
@@ -238,8 +235,6 @@ export type QaDeps = {
   // PLA-191: the photo pass's throwaway database (El Probador's own copy maker by default).
   copyDatabase?: typeof makeCopyDatabase;
   freePort?: () => Promise<number>;
-  // PLA-I87-18: whether El Probador has a pass in flight for the project (its lane by default).
-  probadorBusy?: (slug: string) => boolean;
   // PLA-I87-27: the machine's load per core, for the one more try (os.loadavg by default).
   load?: () => number;
   readLog?: (path: string) => string | null;
@@ -929,37 +924,9 @@ async function runChecks(db: Db, lane: QaLane, p: Project, t: Task, deps: QaDeps
     qaLog(`lane ${t.key} at ${short(head)}: failures differ from an earlier attempt on the same commit; counted as flaky`);
   }
 
-  let capture: QaCapture | null = null;
-  const cs = p.settings.capture;
-  // PLA-I2-4: no Chrome on this system: the captures are not available, said as a notice (never a failure).
-  if (cs && !supported("stills")) capture = { run_id: null, ok: 0, failed: 0, still_ids: [], error: NO_DISPONIBLE };
-  // PLA-I108-3: a step of an initiative on one branch gets no captures of its own: the close photographs it once.
-  else if (cs && !(await photosOnce(db, t))) {
-    const port = await (deps.freePort ?? freePort)();
-    const base = `http://localhost:${port}`;
-    let app: StartedApp | null = null;
-    let copy: Extract<CopyDb, { ok: true }> | null = null;
-    try {
-      // PLA-191: the app and the test-user command need a database. Like El Probador, the photos run on a throwaway
-      // copy of the app's own (never the app's), migrated to this branch, dropped when the photos end.
-      if (cs.database) {
-        const envFile = syncEnvFile(repo, cwd, p.settings.maquinas);
-        const got = await (deps.copyDatabase ?? makeCopyDatabase)(db, { slug: p.slug, wt: cwd, envFile, cfg: cs.database, suffix: "_qa", purpose: say(PRUEBA_WORDS).dbQa(p.slug) });
-        if (!got.ok) throw new Error(got.error);
-        copy = got;
-      }
-      const dbEnv = copy?.env ?? {};
-      app = await (deps.startApp ?? startApp)({ cwd, command: cs.start_command.replaceAll("{port}", String(port)), url: base + (cs.ready_path ?? "/"), port, timeoutMs: (await measuredWaits(db, p.slug)).qa_start_ms, env: dbEnv });
-      const sum = await (deps.capture ?? runCapture)(db, { project: p.slug, checkout: cwd, base_url: base, commit: head, branch: made.branch, task_key: t.key, actor: qaActor("qa"), env: dbEnv }, deps.captureDeps);
-      const firstError = sum.stills.find((x) => x.error)?.error ?? null;
-      capture = { run_id: sum.run_id, ok: sum.ok, failed: sum.failed, still_ids: sum.stills.filter((x) => x.status === "ok").map((x) => x.id), error: app.ok ? firstError : (app.error ?? firstError) };
-    } catch (e) {
-      capture = { run_id: null, ok: 0, failed: 0, still_ids: [], error: cut(e instanceof Error ? e.message : String(e), 300) };
-    } finally {
-      await app?.stop().catch(() => undefined);
-      await copy?.drop().catch(() => undefined);
-    }
-  }
+  // PLA-I109-4: the lane takes no photos of the project's pages any more; the builder's photos of its change are the
+  // step's (src/captures/once.ts requireChangePhotos).
+  const capture: QaCapture | null = null;
 
   const model = modelFor(s, diffLines);
   const failed = verify.some((v) => !v.ok);

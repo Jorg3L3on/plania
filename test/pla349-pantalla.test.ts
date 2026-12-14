@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { atOf, verOf, verOfKey } from "../ui/src/lib/corriente.js";
 import { arranqueAviso, arranqueAvisoDe } from "../ui/src/lib/arranque.js";
-import { anchoGrande, pieFijo } from "../ui/src/lib/al-final.js";
+import { pieFijo } from "../ui/src/lib/al-final.js";
 
 test("a bare key in ver opens its ficha: idea, initiative, step", () => {
   assert.deepEqual(verOf("APP-IDEA7"), { kind: "idea", key: "APP-IDEA7" });
@@ -55,17 +55,6 @@ test("the initiative's notice is its first step, in plan order, whose start fail
   assert.equal(arranqueAvisoDe([]), null);
 });
 
-test("«Ver grande»: the desktop photo on a wide screen, the phone's on a phone", () => {
-  const still = { still: { id: "s" } };
-  const none = { still: null };
-  const both = { desktop: { antes: still, despues: still }, phone: { antes: still, despues: still } };
-  assert.equal(anchoGrande(both, "despues", false), "desktop");
-  assert.equal(anchoGrande(both, "despues", true), "phone");
-  // The phone's photo did not come out: the desktop one, which the large view lets him pan.
-  assert.equal(anchoGrande({ desktop: { antes: still, despues: still }, phone: { antes: still, despues: none } }, "despues", true), "desktop");
-  // A new screen has no before at either width: the note is the same.
-  assert.equal(anchoGrande({ desktop: { antes: none, despues: still }, phone: { antes: none, despues: still } }, "antes", true), "phone");
-});
 
 test("the final card keeps its answer at the foot of the view only when it carries photos", () => {
   const final = { assumed: [], by_po: 3, steps: 3 };
@@ -76,13 +65,6 @@ test("the final card keeps its answer at the foot of the view only when it carri
   assert.equal(pieFijo({ kind: "question", final, state: { action: "elegir" }, fotos: { pasos: [{ fotos: [{}] }] } }), false);
 });
 
-test("a new screen's frame says «Pantalla nueva» once", () => {
-  // Read as text: lib/probador.ts imports the screen's types ("@/"), which this side does not resolve.
-  const src = readFileSync(new URL("../ui/src/lib/probador.ts", import.meta.url), "utf8");
-  const lines = src.split("\n").filter((l) => /^\s+nueva: "/.test(l));
-  assert.equal(lines.length, 2, "one per language");
-  for (const l of lines) assert.doesNotMatch(l, /pantalla nueva|new screen/i);
-});
 
 test("the screen's source: the card's title is an h3 in a ficha, the photo captions use the small label, the command has the row", () => {
   const read = (f: string) => readFileSync(new URL(`../ui/src/${f}`, import.meta.url), "utf8");

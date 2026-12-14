@@ -92,11 +92,6 @@ async function building(title: string): Promise<string> {
   await raw.query(`update tasks set branch = $1, status = 'In progress' where key = $2`, [`jl/${t.key.toLowerCase()}`, t.key]);
   return t.key;
 }
-async function delivery(title: string, muestra: Json): Promise<string> {
-  const t = await writes.createTask(db, { project: "zigzag", title, scope: "s", checks: ["ok"] } as never, ctx as never);
-  await raw.query(`update tasks set muestra = $1::jsonb, branch = $2, status = 'In review' where key = $3`, [JSON.stringify(muestra), `jl/${t.key.toLowerCase()}`, t.key]);
-  return t.key;
-}
 const WIDTH: Record<string, number> = { desktop: 1440, phone: 390, tablet: 1180 };
 /** A look's still, as look.ts stores it (side mira). */
 async function lookStill(key: string, o: { view: string; label?: string; path: string; viewport?: string; commit?: string | null; dirty?: boolean; url?: string | null; tag?: string }) {
@@ -194,7 +189,7 @@ describe("PLA-I105-4: a step that touches the screen never says it changes no sc
     const unknown = await building("Sin repositorio que leer");
     const r = (await probador.probadorRead(db, "zigzag", unknown, { git: stepGit(null).git }))!;
     assert.equal(r.toca_pantalla, null);
-    assert.equal(paso.sinFotosOf(r, { icon: "now", evidence: [{ kind: "test", cite: "pruebas" }] }).why, "Cuando Taller entregue este paso, aquí verás sus fotos antes y después.", "unknown and not delivered: the photos may still come");
+    assert.equal(paso.sinFotosOf(r, { icon: "now", evidence: [{ kind: "test", cite: "pruebas" }] }).why, "Cuando Taller entregue este paso, aquí verás las fotos del cambio.", "unknown and not delivered: the photos may still come");
     assert.equal(paso.sinFotosOf(r, { icon: "ok", evidence: [] }).why, "Este paso se entregó sin fotos.", "unknown and delivered: only the fact");
     const thrown = await building("Git que revienta");
     const boom = async () => {
@@ -232,19 +227,15 @@ describe("PLA-I105-4: the builder's photos are on the step's read before finish"
     assert.equal(one.commit, HEAD);
     assert.equal(one.label, "Lista");
     assert.equal(one.path, "/panel");
-    assert.deepEqual(r.vistas, [], "they are not the delivery's pairs");
-    // The page: each named as taken while building, with its size; a stale one says so.
-    const shown = paso.miraOf(r);
-    assert.deepEqual(shown.map((m: Json) => [m.label, m.size, m.stale]), [["Alta", "Escritorio", null], ["Lista", "Escritorio", null], ["Lista", "Teléfono", "Tomada antes del último cambio"], ["Lista", "Tablet", "Tomada antes del último cambio"]]);
-    assert.match(shown[0].alt, /mientras se construía/);
+    // Each with whether it is of the step's last commit: the gallery says so on an old one (lib/fotos-cambio.ts staleOf).
+    assert.deepEqual(r.mira.map((m: Json) => [m.label, m.viewport, m.current]), [["Alta", "desktop", true], ["Lista", "desktop", true], ["Lista", "phone", false], ["Lista", "tablet", false]]);
   });
 
-  test("an error still, another ticket's look and the delivery's own pairs are not listed", async () => {
+  test("an error still and another ticket's look are not listed", async () => {
     const key = await building("Con una foto fallida");
     const other = await building("Otro paso");
     const t = await ids(key);
     await store.recordStill(db, "zigzag", { projectId: t.project_id, taskId: t.id, runId: crypto.randomUUID(), pageKey: "rota", pageLabel: "Rota", path: "/rota", viewport: "desktop", width: 1440, height: null, commit: HEAD, branch: "jl/x", actor: builder, side: "mira", ok: false, error: "no salió", url: null });
-    await store.recordStill(db, "zigzag", { projectId: t.project_id, taskId: t.id, runId: crypto.randomUUID(), pageKey: "par", pageLabel: "Par", path: "/par", viewport: "desktop", width: 1440, height: 10, commit: HEAD, branch: "jl/x", actor: builder, side: "despues", ok: true, png: Buffer.from("par"), url: null });
     await lookStill(other, { view: "ajena", path: "/ajena" });
     const r = (await probador.probadorRead(db, "zigzag", key, { git: stepGit([]).git }))!;
     assert.deepEqual(r.mira, []);
@@ -253,75 +244,7 @@ describe("PLA-I105-4: the builder's photos are on the step's read before finish"
 
 // ---------------------------------------------------------------- done-when 3 and 4
 
-const MUESTRA = { frase: "La lista tiene filtros.", vistas: [{ key: "lista", label: "Lista", path: "/panel" }, { key: "alta", label: "Alta", path: "/panel/alta" }], pasos: ["a", "b", "c"] };
-/** The pass's camera: every call is kept; each side's stills are stored as a real capture stores them. */
-function camera() {
-  const calls: { side: string; views: string[] }[] = [];
-  const capture = async (d: typeof db, input: Json) => {
-    calls.push({ side: input.side, views: input.views.map((v: Json) => v.key) });
-    const t = await ids(input.task_key);
-    const runId = crypto.randomUUID();
-    const stills: Json[] = [];
-    for (const vp of ["desktop", "phone"] as const)
-      for (const v of input.views) {
-        const row = await store.recordStill(d, "zigzag", { projectId: t.project_id, taskId: t.id, runId, pageKey: v.key, pageLabel: v.label, path: v.path, viewport: vp, width: WIDTH[vp]!, height: 10, commit: input.commit ?? null, branch: input.branch, actor: input.actor, side: input.side, ok: true, png: Buffer.from(`${input.side}-${v.key}-${vp}`), url: `${input.base_url}${v.path}` });
-        stills.push({ page: v.key, viewport: vp, status: row.status, id: row.id });
-      }
-    return { run_id: runId, project: "zigzag", task_key: input.task_key, commit: input.commit ?? null, branch: input.branch, base_url: input.base_url, ok: stills.length, failed: 0, stills } as never;
-  };
-  return { capture, calls };
-}
-const afterRows = async (key: string) => (await raw.query(`select c.page_key, c.viewport, c.file, c.bytes, c.url, c.width, c.height, c.run_id, c.commit, c.dirty, c.actor, c.page_label from capture_stills c join tasks t on t.id = c.task_id where t.key = $1 and c.side = 'despues' order by c.page_key, c.viewport`, [key])).rows as Json[];
-const pass = (key: string, cam: ReturnType<typeof camera>) => {
-  upPorts.add(3000);
-  upPorts.add(3001);
-  return probador.probar(db, "zigzag", key, { capture: cam.capture as never, cargarDatos: (async () => ({ ok: true })) as never, pollMs: 5, waitMs: 3000, returnToTaller: false });
-};
-async function looksOfEveryView(key: string, over: (view: string, vp: string) => Json = () => ({})) {
-  const made: Json[] = [];
-  for (const v of MUESTRA.vistas) for (const vp of ["desktop", "phone"]) made.push(await lookStill(key, { view: v.key, label: `${v.label} (mira)`, path: v.path, viewport: vp, ...over(v.key, vp) }));
-  return made;
-}
-
-describe("PLA-I105-4: the photo pass takes the builder's photos as its after side", () => {
-  test("every view and size has a clean still of the delivered commit: no after capture, and «despues» rows of the same files", async () => {
-    const key = await delivery("Lista con filtros", MUESTRA);
-    const looks = await looksOfEveryView(key);
-    const cam = camera();
-    const logged: string[] = [];
-    const log = console.log;
-    console.log = (...a: unknown[]) => void logged.push(a.join(" "));
-    let s;
-    try {
-      s = await pass(key, cam);
-    } finally {
-      console.log = log;
-    }
-    assert.equal(s?.state, "lista", JSON.stringify(s));
-    assert.deepEqual(cam.calls.map((c) => c.side), ["antes"], "the delivery was not photographed again");
-    const rows = await afterRows(key);
-    assert.equal(rows.length, 4);
-    const byLook = new Map(looks.map((l) => [`${l.pageKey}/${l.viewport}`, l]));
-    for (const r of rows) {
-      const l = byLook.get(`${r.page_key}/${r.viewport}`)!;
-      assert.equal(r.file, l.file, "the same file");
-      assert.equal(r.bytes, l.bytes);
-      assert.equal(r.url, l.url);
-      assert.equal(r.width, l.width);
-      assert.equal(r.height, l.height);
-      assert.equal(r.commit, HEAD);
-      assert.equal(r.dirty, false);
-      assert.equal(r.actor.session_id, "plania-probador", "the pass's actor");
-      assert.doesNotMatch(r.page_label, /mira/, "the muestra's own label");
-    }
-    assert.equal(new Set(rows.map((r) => r.run_id)).size, 1, "one new run id shared by the copies");
-    assert.ok(!looks.some((l) => l.runId === rows[0]!.run_id));
-    assert.equal(logged.filter((l) => /the after side is the builder's own 4 photos of 5a4db0c/.test(l)).length, 1, "one line says so");
-    // Everything downstream reads them as any pair.
-    const read = (await probador.probadorRead(db, "zigzag", key))!;
-    assert.deepEqual(read.vistas.map((v) => [v.key, !!v.desktop.antes.still, !!v.desktop.despues.still, !!v.phone.despues.still]), [["lista", true, true, true], ["alta", true, true, true]]);
-    assert.equal(read.state?.commit, HEAD);
-  });
+describe("PLA-I105-4: a look's commit and the delivered one", () => {
 
   test("a short commit on the still is the same commit by its prefix; seven characters at least", () => {
     assert.equal(probador.sameSha(HEAD, HEAD), true);
@@ -333,44 +256,8 @@ describe("PLA-I105-4: the photo pass takes the builder's photos as its after sid
     assert.equal(probador.sameSha(null, HEAD), false);
   });
 
-  const normal = async (title: string, over: (view: string, vp: string) => Json, muestra: Json = MUESTRA, prepare?: (key: string) => Promise<void>) => {
-    const key = await delivery(title, muestra);
-    const looks = await looksOfEveryView(key, over);
-    await prepare?.(key);
-    const cam = camera();
-    const s = await pass(key, cam);
-    assert.equal(s?.state, "lista", JSON.stringify(s));
-    assert.deepEqual(cam.calls.map((c) => c.side), ["antes", "despues"], `${title}: photographed as always`);
-    const rows = await afterRows(key);
-    assert.equal(rows.length, 4);
-    const lookFiles = new Set(looks.map((l) => l.file));
-    assert.ok(rows.every((r) => !lookFiles.has(r.file)), `${title}: no look is the after side`);
-  };
 
-  test("one still taken with uncommitted changes: everything is photographed, and no look is used", async () => {
-    await normal("Una foto sucia", (view, vp) => (view === "alta" && vp === "phone" ? { dirty: true } : {}));
-  });
 
-  test("one still of an older commit: everything is photographed, and no look is used", async () => {
-    await normal("Una foto vieja", (view, vp) => (view === "lista" && vp === "desktop" ? { commit: OLDER } : {}));
-  });
 
-  test("a view or a size missing, another path, a pasted screenshot or a look that landed elsewhere: photographed as always", async () => {
-    const key = await delivery("Falta el teléfono", MUESTRA);
-    for (const v of MUESTRA.vistas) await lookStill(key, { view: v.key, path: v.path });
-    const cam = camera();
-    await pass(key, cam);
-    assert.deepEqual(cam.calls.map((c) => c.side), ["antes", "despues"]);
-    await normal("Otra ruta", (view) => (view === "alta" ? { path: "/panel/alta/2" } : {}));
-    await normal("Pegada desde un archivo", (view) => (view === "alta" ? { url: null } : {}));
-    await normal("Cayó en el login", (view) => (view === "alta" ? { url: "http://localhost:4100/login" } : {}));
-  });
 
-  test("a view with a script or a state, or a muestra with rows of its own: the look may not show the same thing, so it is photographed", async () => {
-    const withView = (extra: Json) => ({ ...MUESTRA, vistas: [MUESTRA.vistas[0], { ...MUESTRA.vistas[1], ...extra }] });
-    await normal("Con acciones", () => ({}), withView({ acciones: [{ click: "Guardar" }] }));
-    await normal("Con scroll", () => ({}), withView({ scroll: "#abajo" }));
-    await normal("Con estado", () => ({}), withView({ estado: "sin resultados" }));
-    await normal("Con datos", () => ({}), { ...MUESTRA, datos: "select 1" });
-  });
 });

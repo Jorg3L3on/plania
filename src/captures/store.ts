@@ -59,7 +59,7 @@ export type StillInput = {
   commit: string | null;
   branch: string | null;
   actor: Actor;
-  side?: "antes" | "despues" | "mira" | null; // PLA-I52-3: a delivery's pair; PLA-I105-1: mira, a builder's look
+  side?: "mira" | null; // PLA-I105-1: mira, a builder's look (PLA-I109-4: no before/after pairs any more)
   missing?: boolean;
   dirty?: boolean; // PLA-I105-1
 } & ({ ok: true; png: Buffer; url: string | null; part?: { x: number; y: number; w: number; h: number } | null } | { ok: false; error: string; url: string | null });

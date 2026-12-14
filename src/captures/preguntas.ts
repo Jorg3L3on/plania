@@ -14,7 +14,7 @@ import type { Db } from "../db/client.js";
 import { agents, captureStills, projects, tasks, threadMessages, threads, type Project, type Task } from "../db/schema.js";
 import { ToolError } from "../mcp/errors.js";
 import { enqueueWake } from "../runner/events.js";
-import { cropRaster, decodePng, encodePng } from "./diff.js";
+import { cropRaster, decodePng, encodePng } from "./png.js";
 import { capturesDir, imageUrl, putFile, readFile } from "./store.js";
 
 // PLA-I109-3: a pin sits on a photo of the change (the builder's own look, side 'mira'); there is no before.

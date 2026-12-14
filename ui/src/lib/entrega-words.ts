@@ -4,7 +4,6 @@ import { defineWords } from "./i18n.js";
 export const ENTREGA_WORDS = defineWords({
   es: {
     newScreen: "Pantalla nueva",
-    compareLine: "Línea entre antes y después",
     liveFailed: "No se pudo abrir la copia en vivo",
     readingPhotos: "Leyendo las fotos",
     thePhotos: "las fotos de la entrega",
@@ -69,7 +68,6 @@ export const ENTREGA_WORDS = defineWords({
   },
   en: {
     newScreen: "New screen",
-    compareLine: "Line between before and after",
     liveFailed: "The live copy could not be opened",
     readingPhotos: "Reading the photos",
     thePhotos: "the delivery's photos",

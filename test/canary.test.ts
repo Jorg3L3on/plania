@@ -47,7 +47,6 @@ before(async () => {
 after(async () => {
   await m.runner.waitForAllRuns();
   await m.qa.waitForQa();
-  await m.probador.waitForProbador();
   m.prueba.resetPrueba();
   await closeDb?.();
   await raw.end();
@@ -190,10 +189,9 @@ async function inOrder(w: World, types: string[]) {
   }
 }
 
-// PLA-I87-18: QA starts after El Probador's pass of the same delivery.
-// PLA-I108-3: an initiative on one branch is photographed once, at its close (initiative.photos): its steps have no
-// pass of their own.
-const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "initiative.photos", "verify.started", "pr.merged", "release.merged", "release.recorded"];
+// PLA-I109-4: no photo pass at all: the builder's own photos, taken before finish, are the step's (no
+// initiative.photos, no probador.pass).
+const KEY_EVENTS = ["task.created", "wake.queued", "stage.delivered", "idea.respuesta", "stage.delivered", "stage.delivered", "idea.respuesta", "stage.delivered", "pedido.construir", "claim.acquired", "task.status", "pr.opened", "verify.started", "pr.merged", "release.merged", "release.recorded"];
 
 describe("PLA-I74-2: the happy path", () => {
   for (const locker of ["npm", "pnpm"] as const) {
@@ -204,8 +202,9 @@ describe("PLA-I74-2: the happy path", () => {
         if (process.env.CANARY_DEBUG) console.log(JSON.stringify({ turns: w.turns, installs: w.installs.map((i) => i.command), servers: w.servers.length, shots: w.shots.length, roles: w.spawned.map((r) => `${r.role}:${r.key}`), events: (await w.all(`select type from events where project_id = $1 order by id`, [w.pid])).map((r) => r.type) }, null, 1));
         await settled(w);
         await inOrder(w, KEY_EVENTS);
-        // The test copies and the check-up installed with the lockfile's own tool, never the other one.
-        assert.ok(w.installs.some((i) => i.by === "copia"), "the delivery copy installed its packages");
+        // The check-up installed with the lockfile's own tool, never the other one. PLA-I109-4: no delivery copy starts
+        // after finish (the photos are the builder's), so nothing installs there unless the owner tries it live.
+        assert.ok(!w.installs.some((i) => i.by === "copia"), "no delivery copy after finish");
         assert.ok(w.installs.some((i) => i.by === "revision"), "the setup check-up installed its packages");
         assert.deepEqual([...new Set(w.installs.map((i) => i.command))], [w.fx.installCommand]);
         // Ready means rehearsed: the setup check-up passed, so «Constrúyelo» showed no warning.
@@ -386,33 +385,6 @@ describe("PLA-I74-3: scenario rows", () => {
     });
   });
 
-  // PLA-I108-3: an initiative on one branch is photographed once, at its close, so the wrong photo is the initiative's:
-  // its step carries no photo note and no photo wait, and the pass says which page it landed on.
-  test("wrong-page photos: the sample's view lands on another page; the initiative's pass says so, the step's card carries no photo note, and Aceptar stays the owner's", async () => {
-    await row("npm", {}, async (w) => {
-      // The Clientes view ends on the login page (a session that expired mid-pass).
-      w.landing = (url) => {
-        const u = new URL(url);
-        return u.pathname.startsWith("/clientes") ? `${u.origin}/login` : url;
-      };
-      await pedir(w);
-      await asiEs(w);
-      await meGusta(w);
-      await construir(w);
-      await w.until("the initiative's photos taken", async () => !!(await w.one(`select 1 as x from events where project_id = $1 and type = 'initiative.photos'`, [w.pid])), 12);
-      for (let i = 0; i < 2; i += 1) await w.tick();
-      const card = await deliveryCard(w);
-      // PLA-328: a wrong photo never holds the owner's Aceptar.
-      assert.ok(card, "the card is raised");
-      assert.equal(card.hold, null, JSON.stringify(card));
-      assert.equal(card.photos_note ?? null, null, "the step of an initiative on one branch carries no photo note");
-      const pass = await w.one(`select payload from events where project_id = $1 and type = 'initiative.photos' order by id desc limit 1`, [w.pid]);
-      assert.match(String(pass!.payload.error), /Foto equivocada/);
-      assert.match(String(pass!.payload.error), /\/login/, "the pass names the page it landed on");
-      assert.notEqual((await w.task(w.stepKey!))!.status, "Merged");
-      assert.deepEqual(w.fakeErrors, []);
-    });
-  });
 
   // PLA-I108-8: the list no longer runs inside finish. The delivery is recorded, the verification lane runs the list on
   // the delivered commit, and the failing test sends the step back to the builder with its output.

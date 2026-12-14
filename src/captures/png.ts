@@ -1,9 +1,8 @@
-// PLA-I52-3: what changed between two stills. A small PNG reader (8-bit RGB/RGBA, not interlaced: what Chrome
-// writes) and the box around the pixels that differ, in fractions of the image, so the card can draw it at any size.
+// A small PNG reader and writer (8-bit RGB/RGBA, not interlaced: what Chrome writes), for the crop of an owner's pin
+// (PLA-I52-6). PLA-I109-4: the before-and-after box that used it first is gone with the pass.
 import { deflateSync, inflateSync } from "node:zlib";
 
 export type Raster = { width: number; height: number; channels: 3 | 4; data: Buffer };
-export type DiffBox = { x: number; y: number; w: number; h: number; ratio: number } | null;
 
 export function decodePng(png: Buffer): Raster | null {
   if (png.length < 33 || png.readUInt32BE(0) !== 0x89504e47) return null;
@@ -56,47 +55,6 @@ export function decodePng(png: Buffer): Raster | null {
     }
   }
   return { width, height, channels, data: out };
-}
-
-// The box around every pixel whose color moved more than `tolerance` (0-255, any channel), over the area both
-// images share. A taller or wider image counts its extra part as changed. null when nothing changed.
-export function diffBox(a: Raster, b: Raster, tolerance = 24, step = 2): DiffBox {
-  const W = Math.max(a.width, b.width);
-  const H = Math.max(a.height, b.height);
-  let x0 = W;
-  let y0 = H;
-  let x1 = -1;
-  let y1 = -1;
-  let n = 0;
-  let seen = 0;
-  for (let y = 0; y < H; y += step) {
-    for (let x = 0; x < W; x += step) {
-      seen++;
-      let diff = false;
-      if (x >= a.width || y >= a.height || x >= b.width || y >= b.height) diff = true;
-      else {
-        const ia = (y * a.width + x) * a.channels;
-        const ib = (y * b.width + x) * b.channels;
-        for (let ch = 0; ch < 3; ch++) if (Math.abs(a.data[ia + ch]! - b.data[ib + ch]!) > tolerance) diff = true;
-      }
-      if (!diff) continue;
-      n++;
-      if (x < x0) x0 = x;
-      if (y < y0) y0 = y;
-      if (x > x1) x1 = x;
-      if (y > y1) y1 = y;
-    }
-  }
-  if (x1 < 0) return null;
-  const r = (v: number) => Math.round(v * 10000) / 10000;
-  return { x: r(x0 / W), y: r(y0 / H), w: r((x1 - x0 + step) / W), h: r((y1 - y0 + step) / H), ratio: r(n / seen) };
-}
-
-export function pngDiff(before: Buffer, after: Buffer): DiffBox | "unreadable" {
-  const a = decodePng(before);
-  const b = decodePng(after);
-  if (!a || !b) return "unreadable";
-  return diffBox(a, b);
 }
 
 // PLA-I52-6: a piece of a still (a pin's crop), written back as PNG (RGB, filter 0).

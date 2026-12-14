@@ -49,7 +49,7 @@ async function ticket(ctx = builder): Promise<string> {
   await claim(db, { project: P, key: t.key, action: "claim" } as never, ctx);
   return t.key;
 }
-async function still(key: string, o: { dirty?: boolean; commit?: string; side?: "mira" | "despues"; viewport?: string; part?: { x: number; y: number; w: number; h: number } | null } = {}): Promise<string> {
+async function still(key: string, o: { dirty?: boolean; commit?: string; side?: "mira"; viewport?: string; part?: { x: number; y: number; w: number; h: number } | null } = {}): Promise<string> {
   const p = await findProject(db, P);
   const [{ id }] = (await raw.query("select id from tasks where key = $1", [key])).rows;
   const vp = o.viewport ?? "phone";

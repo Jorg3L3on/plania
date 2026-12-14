@@ -77,7 +77,7 @@ describe("PLA-I109-1: the delivery review shows the builder's photos", () => {
     await event(s, one.STEP_INTEGRATED_EVENT, { own: OWN, commit: MERGE, onto: OLD, mode: "merge", branch: "jl/i109" });
     await event(s, one.STEP_COMMITS_EVENT, { from: OLD, to: MERGE, branch: "jl/i109" });
     const r = (await probador.probadorRead(db, "zigzag", s.key, { git: noGit }))!;
-    assert.equal(r.vistas.length, 0, "no before/after pair");
+    assert.equal("vistas" in r, false, "no before/after pairs any more");
     const byId = Object.fromEntries(r.mira!.map((m) => [`${m.key}/${m.viewport}`, m]));
     assert.equal(byId["inicio/desktop"]!.current, true);
     assert.equal(byId["inicio/phone"]!.current, true);

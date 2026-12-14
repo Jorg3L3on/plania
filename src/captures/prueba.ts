@@ -844,47 +844,6 @@ export async function encenderEntrega(db: Db, slug: string, delivery: { key: str
   return readEntrega(c);
 }
 
-// PLA-I99-11: the «before» copy of a step on its initiative's one branch, pinned at the commit where the step began.
-// One per project, like the delivery's; it never touches the owner's test copy or the initiative's own copy.
-export async function encenderAntes(db: Db, slug: string, before: { key: string; branch: string; at: string }): Promise<EntregaRead> {
-  const { p, s } = await settingsOf(db, slug);
-  const branch = before.branch.trim();
-  if (!/^[A-Za-z0-9._/-]{1,200}$/.test(branch) || branch.startsWith("-") || branch.includes("..")) throw new ToolError("INVALID_FILTER", { field: "branch", hint: "a plain branch name" });
-  const at = before.at.trim();
-  if (!/^[0-9a-f]{7,40}$/i.test(at)) throw new ToolError("INVALID_FILTER", { field: "at", hint: "a commit id" });
-  if (!supported("test_copy")) return { ...withStills(UNAVAILABLE), key: before.key, branch, commit: null, worktree: null };
-  const id = idOf(slug, "antes");
-  const had = copies.get(id);
-  if (had && had.ref === branch && had.at === at && had.phase !== "failed") {
-    had.taskKey = before.key;
-    had.seenAt = now();
-    return readEntrega(had);
-  }
-  if (had) await stopId(db, id);
-  const c = newCopy(slug, "antes", branch, before.key, "starting", true);
-  c.at = at;
-  copies.set(id, c);
-  hook();
-  inBackground(start(db, c, p, s).catch((e) => fail(db, c, say(PRUEBA_WORDS).noStart(short(e)), true)));
-  return readEntrega(c);
-}
-
-export function antesRead(slug: string): EntregaRead | null {
-  const c = copies.get(idOf(slug, "antes"));
-  if (!c) return null;
-  c.seenAt = now();
-  return readEntrega(c);
-}
-
-export async function apagarAntes(db: Db, slug: string): Promise<PruebaRead> {
-  return stopId(db, idOf(slug, "antes"));
-}
-
-/** PLA-I99-11: what a command run in the «before» copy needs to reach its own database. */
-export function antesEnv(slug: string): Record<string, string> {
-  return copies.get(idOf(slug, "antes"))?.dbEnv ?? {};
-}
-
 // What El Probador shows. Reading it counts as somebody looking (the idle clock starts again).
 export function entregaRead(slug: string): EntregaRead | null {
   const c = copies.get(idOf(slug, "entrega"));
@@ -1196,11 +1155,6 @@ async function entregaDatabase(
 /** PLA-75: what a command run in the delivery copy needs to reach its own database (empty when it has none). */
 export function entregaEnv(slug: string): Record<string, string> {
   return copies.get(idOf(slug, "entrega"))?.dbEnv ?? {};
-}
-
-/** PLA-77: the same for the sandbox copy (Antes, Encenderla). */
-export function pruebaEnv(slug: string): Record<string, string> {
-  return copies.get(idOf(slug, "sandbox"))?.dbEnv ?? {};
 }
 
 // ---- PLA-78: the muestra's fake rows

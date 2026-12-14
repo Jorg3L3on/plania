@@ -8,10 +8,6 @@ export type Prevision = { kind: "al_final"; po: boolean } | { kind: "pasos"; pas
 export type Asumido = { question: string; answer: string; step: string | null; from: "plan" | "build" };
 export type FinalCard = { assumed: Asumido[]; by_po: number; steps: number };
 export type AcceptHold = { at: string; reason: string; waits: boolean };
-// PLA-I108 (join): the initiative's single before-and-after pass (src/captures/initiative-pass.ts initiativePhotosRead),
-// as much of it as the card's shaping reads. The views themselves are El Probador's pairs (lib/api.ts ParVista).
-export type FotosVista = { key: string; label: string; kind: "nueva" | "cambio" | "igual" | "sin_antes" | "error" };
-export type FotosFinal<V extends FotosVista = FotosVista> = { state: "none" | "tomando" | "lista"; stale: boolean; error: string | null; vistas: V[] };
 
 export const AL_FINAL_WORDS = defineWords({
   es: {
@@ -34,17 +30,6 @@ export const AL_FINAL_WORDS = defineWords({
     aprobarPublicar: "Aprobar y publicar",
     aprobarPublicarHint: "Publicar sigue siendo tuyo: se abre para que lo confirmes.",
     // The one before and after of the whole initiative, on the same card.
-    fotosCap: "Antes y después",
-    fotosResumen: (n: number, nuevas: number, cambian: number) =>
-      `${n === 1 ? "1 pantalla de la iniciativa completa" : `${n} pantallas de la iniciativa completa`}${nuevas || cambian ? `: ${[nuevas ? (nuevas === 1 ? "1 nueva" : `${nuevas} nuevas`) : "", cambian ? (cambian === 1 ? "1 cambió" : `${cambian} cambiaron`) : ""].filter(Boolean).join(", ")}` : ""}.`,
-    fotosTomando: "Plania está tomando las fotos del antes y el después. Aparecen aquí en cuanto estén.",
-    fotosNinguna: "Esta iniciativa no tiene fotos del antes y el después: ningún paso dijo qué pantalla mostrar.",
-    fotosViejas: "Estas fotos son de antes del último cambio. Plania las vuelve a tomar cuando termine de comprobarlo.",
-    fotosViejasTomando: "Estas fotos son de antes del último cambio. Plania está tomando las nuevas.",
-    fotosFallo: "Alguna foto no salió. Lo demás está completo.",
-    fotosVistas: "Pantallas de la iniciativa",
-    fotosGrande: "Ver grande",
-    fotosCerrar: "Cerrar",
     // A step's holds.
     holdCap: "Por qué no se aceptó solo",
     holdWaits: "Por qué todavía no se aceptó solo",
@@ -68,17 +53,6 @@ export const AL_FINAL_WORDS = defineWords({
     asumidoNada: "Nothing had to be assumed: no decision was left open.",
     aprobarPublicar: "Approve and publish",
     aprobarPublicarHint: "Publishing is still yours: it opens for you to confirm.",
-    fotosCap: "Before and after",
-    fotosResumen: (n: number, nuevas: number, cambian: number) =>
-      `${n === 1 ? "1 screen of the whole initiative" : `${n} screens of the whole initiative`}${nuevas || cambian ? `: ${[nuevas ? `${nuevas} new` : "", cambian ? `${cambian} changed` : ""].filter(Boolean).join(", ")}` : ""}.`,
-    fotosTomando: "Plania is taking the before and after pictures. They show here as soon as they are ready.",
-    fotosNinguna: "This initiative has no before and after pictures: no step said which screen to show.",
-    fotosViejas: "These pictures are from before the last change. Plania takes them again once it has checked it.",
-    fotosViejasTomando: "These pictures are from before the last change. Plania is taking the new ones.",
-    fotosFallo: "A picture did not come out. The rest is complete.",
-    fotosVistas: "The initiative's screens",
-    fotosGrande: "See it large",
-    fotosCerrar: "Close",
     holdCap: "Why it was not accepted by itself",
     holdWaits: "Why it has not been accepted by itself yet",
     holdAt: (at: string) => `(${at})`,
@@ -102,24 +76,6 @@ export function asumidoRows(f: FinalCard | null | undefined): { where: string; q
   return (f?.assumed ?? []).map((a) => ({ where: a.from === "plan" || !a.step ? w().asumidoPlan : w().asumidoPaso(a.step), question: a.question, answer: a.answer }));
 }
 
-/**
- * PLA-I108 (join): the initiative's single before and after as the owner's final card draws it. One of four states:
- *   none     no pass and none on its way: one line, no pictures
- *   tomando  the close is taking them and there is nothing to show yet: «Plania está tomando las fotos»
- *   lista    the pairs, opening on a new screen, else on the first that changed
- *   stale    the pairs of an older commit (a step was delivered again): shown, with a line that says so
- * null: the card is not of an initiative photographed once (it draws what it drew before).
- */
-export function fotosView<V extends FotosVista>(f: FotosFinal<V> | null | undefined): { state: "none" | "tomando" | "lista" | "stale"; line: string; note: string | null; vistas: V[]; first: string | null } | null {
-  if (!f) return null;
-  const vistas = f.vistas ?? [];
-  if (!vistas.length) return f.state === "tomando" ? { state: "tomando", line: w().fotosTomando, note: null, vistas, first: null } : { state: "none", line: w().fotosNinguna, note: null, vistas, first: null };
-  const first = (vistas.find((v) => v.kind === "nueva") ?? vistas.find((v) => v.kind === "cambio") ?? vistas[0]!).key;
-  const line = w().fotosResumen(vistas.length, vistas.filter((v) => v.kind === "nueva").length, vistas.filter((v) => v.kind === "cambio").length);
-  const old = f.stale || f.state === "tomando";
-  return { state: old ? "stale" : "lista", line, note: old ? (f.state === "tomando" ? w().fotosViejasTomando : w().fotosViejas) : f.error ? w().fotosFallo : null, vistas, first };
-}
-
 /** Whether a card is the owner's one card for an initiative (a module review): it offers Publicar beside the answer. */
 export const esFinal = (d: { kind: string; final?: FinalCard | null; state?: unknown }): boolean => d.kind === "question" && !!d.final && !d.state;
 
@@ -128,15 +84,6 @@ export const esFinal = (d: { kind: string; final?: FinalCard | null; state?: unk
 // PLA-I109-3: photos of the change from any step.
 export const pieFijo = (d: { kind: string; final?: FinalCard | null; state?: unknown; fotos?: { pasos?: readonly { fotos?: readonly unknown[] }[] } | null }): boolean =>
   esFinal(d) && !!d.fotos?.pasos?.some((p) => !!p.fotos?.length);
-
-type LadoFoto = { still?: object | null };
-/** PLA-349: which photo «Ver grande» opens. On a phone the desktop photo, fitted to the screen, was no larger than
- *  the thumbnail: there it opens the phone's photo of that side (taken at the phone's width, so it reads at its real
- *  size); the desktop one only where the phone's did not come out. */
-export function anchoGrande(v: { desktop: Record<"antes" | "despues", LadoFoto>; phone: Record<"antes" | "despues", LadoFoto> }, side: "antes" | "despues", narrow: boolean): "desktop" | "phone" {
-  if (!narrow) return "desktop";
-  return v.phone[side].still || !v.desktop[side].still ? "phone" : "desktop";
-}
 
 /** The index (1-based) of «Se ve bien» among a module review's options: the first one, as the server asks it. */
 export const OK_OPTION = 1;

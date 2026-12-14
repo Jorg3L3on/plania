@@ -20,7 +20,7 @@ import { velocidadOf } from "../runner/velocidad.js";
 import { serviceAgent } from "../runner/events.js";
 import { ask } from "../mcp/questions.js";
 import { SYSTEM_ACTOR, recordEvent, writeTx, type Ctx } from "../mcp/tx.js";
-import { releaseReel, type ReelItem } from "../captures/probador.js";
+import { type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
 import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-ready.js";
@@ -241,25 +241,6 @@ export async function sweepModuleReviews(db: Db): Promise<string[]> {
     }
   }
   return asked;
-}
-
-/** The module review questions among these, with every step's photos: question id → reel. */
-export async function moduleReels(db: Db, questionIds: string[]): Promise<Map<string, ReelItem[]>> {
-  const out = new Map<string, ReelItem[]>();
-  if (!questionIds.length) return out;
-  const rows = await db
-    .select({ projectId: events.projectId, payload: events.payload, slug: projects.slug })
-    .from(events)
-    .innerJoin(projects, eq(projects.id, events.projectId))
-    .where(and(eq(events.type, MODULE_REVIEW), sql`${events.payload}->>'question_id' in (${sql.join(questionIds.map((id) => sql`${id}`), sql`, `)})`));
-  for (const r of rows) {
-    const payload = r.payload as { question_id: string; steps?: string[] };
-    const keys = payload.steps ?? [];
-    const titled = keys.length ? await db.select({ key: tasks.key, title: tasks.title }).from(tasks).where(and(eq(tasks.projectId, r.projectId!), inArray(tasks.key, keys))) : [];
-    const ordered = keys.map((k) => titled.find((t) => t.key === k)).filter((t): t is { key: string; title: string } => !!t);
-    out.set(payload.question_id, await releaseReel(db, r.projectId!, r.slug, ordered));
-  }
-  return out;
 }
 
 /** PLA-I99-4: what the module review card shows from the initiative's close: QA's findings, each with the title of the

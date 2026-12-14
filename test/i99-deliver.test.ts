@@ -179,12 +179,6 @@ test("PLA-I99-11 #3: a change asked on step 2 after step 3 was delivered gives a
   assert.equal(await one.branchEndOf(db, await idOf(ini.key)), C.c2b);
 });
 
-test("PLA-I99-11 #4: a step is photographed at its own last commit; an old-shape step keeps its branch's head", async () => {
-  const r = await one.stepRangeOf(db, await idOf(steps[2]!.key));
-  assert.deepEqual(one.photoRefsOf(r), { antesAt: C.c2, despuesAt: C.c3 });
-  assert.deepEqual(one.photoRefsOf(await one.stepRangeOf(db, await idOf(steps[0]!.key))), { antesAt: null, despuesAt: C.c1 });
-  assert.deepEqual(one.photoRefsOf(null), { antesAt: null, despuesAt: null });
-});
 
 test("PLA-I99-11 #4: the board rule and the screen's words for an accepted step", async () => {
   const facts = {

@@ -122,7 +122,6 @@ export function chipsOf(ev: { tests: { ok: boolean | null }; review: { ok: boole
   return out;
 }
 
-export type Photo = { i: number; url: string; label: string };
 /** The step's photos (El Probador's «después» at desktop width), the first two for the strip, and how many in all. */
 // PLA-I109-3: the step's photos of the change at desktop width (the builder's own, framed on the part that changed).
 export function photosOf<F extends { viewport: string; label: string }>(read: { mira?: readonly F[] | null } | null | undefined): { all: number; strip: (F & { i: number })[] } {

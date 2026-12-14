@@ -10,7 +10,6 @@
 // GitHub and host HTTP APIs (GithubDeps.fetch, VercelDeps.fetch). No network, no real claude, test database only.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -49,7 +48,7 @@ export async function loadMods() {
     turns: await import("../../src/jobs/turns.js"),
     capture: await import("../../src/captures/run.js"),
     revision: await import("../../src/captures/revision.js"),
-    diff: await import("../../src/captures/diff.js"),
+    diff: await import("../../src/captures/png.js"),
     etapa: await import("../../src/api/etapa.js"),
   };
 }
@@ -429,7 +428,6 @@ export async function makeWorld(m: Mods, raw: pg.Client, db: Db, scratch: string
   let ticks = 0;
   const born = Date.now();
   const qaDeps = () => ({ runner: deps, env: deps.env, appEnv: () => new Map<string, string>(), load: () => 0, worktreeRoot: worktrees, git: realGit, exec: realExec, startApp: async () => ({ ok: true, error: null, stop: async () => undefined }), capture, freePort: async () => 4900 + n, publicUrl: "http://localhost:3738" });
-  const probadorDeps = () => ({ force: true, settleMs: 0, orphanMs: 60_000, capture, pollMs: 5 });
   async function tick(): Promise<void> {
     ticks += 1;
     if (process.env.CANARY_DEBUG) console.log(`[canary] tick ${ticks}`, JSON.stringify(turns.at(-1) ?? null));
@@ -447,8 +445,6 @@ export async function makeWorld(m: Mods, raw: pg.Client, db: Db, scratch: string
     // it gets the same fakes as QA's checks (no real app, no real browser) and is waited for, so a tick is a whole close.
     await m.heartbeat.runHeartbeat(db, now, { runner: deps, close: { ...qaDeps(), wait: true } } as never);
     await m.runner.waitForAllRuns();
-    await m.probador.sweepProbador(db, now, probadorDeps() as never);
-    await m.probador.waitForProbador();
     const p = await m.queries.findProject(db, slug);
     await m.github.pollGithubProject(db, p, { fetch: net as never, env: { GITHUB_TOKEN: "canary-token" }, now });
     await m.vercel.pollVercelProject(db, p, { fetch: net as never, env: opts.host === "none" ? {} : { VERCEL_TOKEN: "canary-token" }, now });

@@ -198,12 +198,6 @@ export async function nextStepRange(db: Q, stepId: string, one: { initiativeId: 
   return { from: await rangeStart(db, stepId, one.initiativeId, to), to, branch: one.branch };
 }
 
-/** The pictures of a step on one branch: before at the commit before it (null: the start branch, as for any step), after
- *  at its last commit. Old-shape steps (no range) keep the start branch and their branch head. */
-export function photoRefsOf(range: StepRange | null): { antesAt: string | null; despuesAt: string | null } {
-  return range ? { antesAt: range.from, despuesAt: range.to } : { antesAt: null, despuesAt: null };
-}
-
 // PLA-I99-12 (ADR 0022): what the landing of an initiative's one pull request reads.
 export type LandStep = { id: string; key: string; title: string; status: string; ownerAgent: string | null; version: number; prUrl: string | null; to: string | null; deliveredAt: Date | null; accepted: { commit: string | null; by: string } | null };
 
