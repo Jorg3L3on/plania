@@ -28,12 +28,12 @@ const { agents, tasks } = await import("../src/db/schema.js");
 const writes = await import("../src/mcp/writes.js");
 const runner = await import("../src/runner/runner.js");
 const { enqueueWake } = await import("../src/runner/events.js");
-const { loopSettled } = await import("../src/runner/loop/act.js");
+const { loopPass, loopSettled } = await import("../src/runner/loop/act.js");
 const { MACHINE_START_BACKOFF_MS, MACHINE_START_RETRIES } = await import("../src/runner/loop/model.js");
 const { EARLY_REASON } = await import("../src/mcp/stage-docs.js");
 const { EARLY_EVENT } = await import("../src/runner/stack.js");
 const { SKELETON_RETRY_EVENT, START_FAILED_EVENT } = await import("../src/runner/start-retry.js");
-const { NOBODY_GRACE_MS, UNWOKEN_REASON, sweepTurns, resetTurnWatchForTests } = await import("../src/jobs/turns.js");
+const { NOBODY_GRACE_MS, sweepTurns, resetTurnWatchForTests } = await import("../src/jobs/turns.js");
 const { skeletonFailedOf } = await import("../src/api/idea-llegando.js");
 const { worktreePathFor } = await import("../src/runner/worktree.js");
 
@@ -165,9 +165,14 @@ test("PLA-350 #1: a Ready step of a running initiative that no run was ever queu
   s = await sweepTurns(db, new Date(t0 + NOBODY_GRACE_MS + 1_000), ON);
   assert.deepEqual([s.healed, s.cards], [1, 0]);
   const runs = await runsOf(step);
-  assert.deepEqual(runs.map((r) => [r.status, r.reason]), [["queued", UNWOKEN_REASON]]);
+  assert.deepEqual(runs.map((r) => [r.status, r.reason]), [["queued", "ticket ready"]], "the loop's own run, by the loop's own write");
   const [healed] = await eventsOf(step, "turn.healed");
-  assert.deepEqual({ reason: healed?.reason, heal: healed?.heal, woke: healed?.woke, run_id: healed?.run_id, agent: healed?.agent }, { reason: "not_woken", heal: "wake", woke: true, run_id: runs[0]!.id, agent: "taller-tienda" });
+  assert.deepEqual({ reason: healed?.reason, heal: healed?.heal, woke: healed?.woke, run_id: healed?.run_id, agent: healed?.agent, rule: healed?.rule }, { reason: "not_woken", heal: "wake", woke: true, run_id: runs[0]!.id, agent: "taller-tienda", rule: "ready-taller" });
+  assert.deepEqual((await eventsOf(step, "wake.queued")).filter((e) => e.run_id === runs[0]!.id).map((e) => [e.from_event, e.source]), [["loop", "watchdog"]]);
+  // The watchdog first, then a pass of the loop: still one run.
+  const pass = await loopPass(db, new Date(), { env: ON, source: "test" });
+  assert.deepEqual(pass.queued.filter((q) => q.taskKey === step), []);
+  assert.equal((await runsOf(step)).length, 1, "the loop added no second run");
   // The next passes add nothing: its run waits in the queue, then starts.
   s = await sweepTurns(db, new Date(t0 + NOBODY_GRACE_MS + 61_000), ON);
   assert.equal((await runsOf(step)).length, 1);
@@ -176,6 +181,72 @@ test("PLA-350 #1: a Ready step of a running initiative that no run was ever queu
   assert.equal(spawned.length, 1, JSON.stringify(await runsOf(step)));
   assert.equal(spawned[0]!.cwd, worktreePathFor(wtRoot, "tienda", ini), "in its initiative's folder");
   assert.equal((await raw.query(`select count(*)::int as n from questions`)).rows[0].n, 0, "nothing was asked of the owner");
+});
+
+// A Ready code step the product owner holds and already ran on before it became Ready: the turn names the product
+// owner, the loop hands it to the builder. Whoever asks first, the step has one queued run, the builder's.
+async function poScopedStep(title: string): Promise<string> {
+  const step = ((await writes.createTask(db, { project: "tienda", title, scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, ctx)) as Json).key as string;
+  await loopSettled();
+  await raw.query(`delete from agent_runs`);
+  await raw.query(`update tasks set status_changed_at = now() - interval '1 minute', owner_agent = (select id from agents where slug = 'po-tienda') where key = $1`, [step]);
+  await raw.query(
+    `insert into agent_runs (agent_id, project_id, role, status, task_key, work_key, trigger, queued_at, started_at, ended_at)
+     select id, project_id, 'product-owner', 'ok', $1, 'task:' || $1, 'event', now() - interval '10 minutes', now() - interval '10 minutes', now() - interval '9 minutes' from agents where slug = 'po-tienda'`,
+    [step],
+  );
+  return step;
+}
+const queuedOn = async (key: string) => (await raw.query(`select a.slug from agent_runs r join agents a on a.id = r.agent_id where r.task_key = $1 and r.status = 'queued' order by r.queued_at`, [key])).rows.map((r) => r.slug as string);
+
+test("PLA-350: one queued run per Ready step, the watchdog first and then the loop", async () => {
+  const step = await poScopedStep("Paso del PO, vigía primero");
+  const t0 = Date.now();
+  await sweepTurns(db, new Date(t0), ON);
+  await sweepTurns(db, new Date(t0 + NOBODY_GRACE_MS + 1_000), ON);
+  assert.deepEqual(await queuedOn(step), ["taller-tienda"], "the watchdog queued the run the loop wants, for the loop's seat");
+  const [healed] = await eventsOf(step, "turn.healed");
+  assert.deepEqual([healed?.heal, healed?.woke, healed?.agent, healed?.rule], ["wake", true, "taller-tienda", "po-scoped-code"]);
+  const pass = await loopPass(db, new Date(), { env: ON, source: "test" });
+  assert.deepEqual(pass.queued.filter((q) => q.taskKey === step), []);
+  assert.deepEqual(await queuedOn(step), ["taller-tienda"], "one run, not two");
+});
+
+test("PLA-350: one queued run per Ready step, the loop first and then the watchdog", async () => {
+  const step = await poScopedStep("Paso del PO, ciclo primero");
+  const t0 = Date.now();
+  await sweepTurns(db, new Date(t0), ON);
+  const pass = await loopPass(db, new Date(), { env: ON, source: "test" });
+  assert.deepEqual(pass.queued.filter((q) => q.taskKey === step).map((q) => [q.agent, q.rule]), [["taller-tienda", "po-scoped-code"]]);
+  const s = await sweepTurns(db, new Date(t0 + NOBODY_GRACE_MS + 1_000), ON);
+  assert.deepEqual([s.healed, s.cards], [0, 0]);
+  assert.deepEqual(await queuedOn(step), ["taller-tienda"], "the watchdog added nothing");
+  assert.deepEqual(await eventsOf(step, "turn.healed"), []);
+});
+
+test("PLA-350: a run another path queued for another seat: the loop's want for the Ready step waits, and the watchdog adds nothing", async () => {
+  const step = await poScopedStep("Paso con otra corrida en cola");
+  const { agents: agentsT } = await import("../src/db/schema.js");
+  const po = (await db.select().from(agentsT).where(eq(agentsT.slug, "po-tienda")))[0]!;
+  const other = await enqueueWake(db, { agent: po, project: project(), taskKey: step, reason: "queued by another path", trigger: "event" });
+  assert.equal(other.kind, "queued", JSON.stringify(other));
+  const pass = await loopPass(db, new Date(), { env: ON, source: "test" });
+  assert.deepEqual(pass.queued.filter((q) => q.taskKey === step), [], "no second queued run for the step");
+  const t0 = Date.now();
+  await sweepTurns(db, new Date(t0), ON);
+  await sweepTurns(db, new Date(t0 + NOBODY_GRACE_MS + 1_000), ON);
+  assert.deepEqual(await queuedOn(step), ["po-tienda"]);
+});
+
+test("PLA-350: a test ticket, which the loop wants no run on, is never queued by the watchdog", async () => {
+  const step = ((await writes.createTask(db, { project: "tienda", title: "[PRUEBA] Paso de prueba", scope: "s", checks: ["c"], status: "Ready", work_type: "code" } as never, ctx)) as Json).key as string;
+  await loopSettled();
+  await raw.query(`delete from agent_runs`);
+  await raw.query(`update tasks set status_changed_at = now() - interval '10 minutes' where key = $1`, [step]);
+  const t0 = Date.now();
+  await sweepTurns(db, new Date(t0), ON);
+  await sweepTurns(db, new Date(t0 + NOBODY_GRACE_MS + 1_000), ON);
+  assert.deepEqual(await runsOf(step), []);
 });
 
 test("PLA-350 #1: a Ready step that had its run since it became Ready is not queued by the watchdog (its card is the owner's, as before)", async () => {
