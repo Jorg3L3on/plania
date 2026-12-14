@@ -12,8 +12,9 @@ import { historyOf } from "./ficha-historial.js";
 const w = () => words(FICHA_RIEL_WORDS);
 
 export const RIEL_STOPS: PedidoStop[] = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"];
-/** done: a stop of the idea delivered; ok: a step accepted; you: waits for the owner; live: someone works it. */
-export type RielIcon = "done" | "ok" | "you" | "live" | "todo";
+/** done: a stop of the idea delivered; ok: a step accepted; you: waits for the owner; live: someone works it; redo: a
+ *  stop of the idea delivered before he sent an earlier one back, so it is redone (PLA-351). */
+export type RielIcon = "done" | "ok" | "you" | "live" | "redo" | "todo";
 /** How the line under an icon goes down to the next one: solid for what is behind, dashed for what is ahead. */
 export type RielLine = "solid" | "dash" | "none";
 /** A page of the ficha: resumen, a stop of the idea, construccion, paso:<key>, publicado, historial, docs. */
@@ -115,6 +116,32 @@ const who = (by: string | null) => (!by ? "" : by === "owner" ? w().you : seatNa
 
 type Fmt = (iso: string) => string;
 
+type Stop = IdeaDetail["stops"][number];
+const CHANGE = ["cambios", "opcion", "corregir"];
+/** PLA-351: his change request on a stop, newer than its delivery (the server only sends one that is), or null. */
+const changeOf = (s: Stop) => (s.answer && CHANGE.includes(s.answer.verdict) && (!s.at || s.answer.at >= s.at) ? s.answer : null);
+const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
+
+/**
+ * The icon of one stop of the idea. Built, the stops are history (done or not). Not built yet:
+ *   - the stop it is at waits for him (you) or someone works it (live);
+ *   - PLA-351: a delivered stop he sent back with changes (cambios, an option, «Corregir») is live again while it is
+ *     where the idea is, and to redo while the idea is before it; so is a delivered stop at the idea that is older
+ *     than an earlier stop's new delivery (Artist delivered Diseño again; Plan is next, on its old delivery);
+ *   - a delivered stop ahead of the idea (state todo) is to redo: the idea went back before it;
+ *   - otherwise a delivered stop is done and the rest is to do. An idea never sent back draws as before.
+ */
+function stopIcon(s: Stop, i: number, all: Stop[], state: IdeaDetail["state"], built: boolean): RielIcon {
+  if (built) return s.delivered ? "done" : "todo";
+  const waitsYou = s.state === "here" && (state === "espera" || (s.stop === "lista" && state === "quieta"));
+  if (waitsYou) return "you";
+  if (!s.delivered) return s.state === "here" ? "live" : "todo";
+  if (s.state === "todo") return "redo";
+  const stale = all.slice(0, i).some((p) => p.delivered && p.stop !== "buzon" && ms(p.at) > ms(s.at));
+  if (changeOf(s) || (s.state === "here" && stale)) return s.state === "here" ? "live" : "redo";
+  return "done";
+}
+
 /** The rail of an initiative's ficha. fmt writes a time (HH:MM, or a day and a time when it is not today). */
 export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" | "state" | "stop" | "sources">, fmt: Fmt): Riel {
   const t = w();
@@ -127,15 +154,21 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
   const ordered = [...(d.trail ?? [])].reverse().find((x) => x.kind === "construir")?.at ?? null;
   // Built, «Lista» is his yes: done at the time he said «Constrúyelo», even when no delivery is on record for it.
   const shown = (alone ? [] : d.stops).map((s) => (b && s.stop === "lista" && !s.delivered ? { ...s, delivered: true, by: "owner", at: ordered ?? s.at } : s));
+  const stopIcons = shown.map((s, i) => stopIcon(s, i, shown, d.state, !!b));
   const camino: RielItem[] = shown.map((s, i) => {
     const name = !b && s.stop === "buzon" ? t.asked : t.stops[s.stop];
-    const here = !b && s.state === "here" && !s.delivered;
-    const waitsYou = !b && s.state === "here" && (d.state === "espera" || (s.stop === "lista" && d.state === "quieta"));
-    const icon: RielIcon = s.delivered && !waitsYou ? "done" : waitsYou ? "you" : here ? "live" : "todo";
+    const icon = stopIcons[i]!;
     const by = who(s.by) || "—";
     const at = s.at ? fmt(s.at) : null;
     const next = shown[i + 1];
-    const line: RielLine = !next ? "none" : icon === "done" && next.delivered ? "solid" : "dash";
+    const nextIcon = stopIcons[i + 1];
+    const line: RielLine = !next ? "none" : icon === "done" && next.delivered && nextIcon !== "redo" && nextIcon !== "live" ? "solid" : "dash";
+    // PLA-351: a stop being redone carries the time he asked for it, a stop to redo none (no check, no old time).
+    if (icon === "live" && s.delivered) {
+      const asked = changeOf(s) ? fmt(changeOf(s)!.at) : null;
+      return { id: s.stop, name, meta: null, icon, tone: icon, line, time: asked, tip: t.redoing(name, asked) };
+    }
+    if (icon === "redo") return { id: s.stop, name, meta: null, icon, tone: icon, line, time: null, tip: t.redo(name, at) };
     return { id: s.stop, name, meta: null, icon, tone: icon, line, time: s.delivered && at ? at : null, tip: s.delivered && at ? t.deliveredBy(name, by, at) : name };
   });
   for (const c of camino) order.push(c.id);

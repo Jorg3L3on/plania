@@ -17,12 +17,18 @@ const Check = () => (
   </svg>
 );
 
-/** The icon of a stop: a filled check, a ring with a check, a pulsing amber core, a spinner, or an empty ring. */
+/** The icon of a stop: a filled check, a ring with a check, a pulsing amber core, a spinner, a ring with a turning
+ *  arrow (to redo, PLA-351), or an empty ring. */
 export const Icon = ({ icon }: { icon: RielIcon }) => (
   <i className={`fi-ic ${icon}`} aria-hidden>
     {(icon === "done" || icon === "ok") && <Check />}
     {icon === "you" && <i className="fi-core" />}
     {icon === "live" && <i className="fi-spin" />}
+    {icon === "redo" && (
+      <svg className="fi-redo" viewBox="0 0 10 10" aria-hidden>
+        <path d="M7.6 3.6A3 3 0 1 0 8 5.6M7.8 1.8v2h-2" />
+      </svg>
+    )}
   </i>
 );
 
