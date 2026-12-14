@@ -20,7 +20,6 @@ import { velocidadOf } from "../runner/velocidad.js";
 import { serviceAgent } from "../runner/events.js";
 import { ask } from "../mcp/questions.js";
 import { SYSTEM_ACTOR, recordEvent, writeTx, type Ctx } from "../mcp/tx.js";
-import { type ReelItem } from "../captures/probador.js";
 import { defineWords, say } from "../words.js";
 import { agentWaivers } from "./auto-accept.js";
 import { closeCleared } from "../runner/close-ready.js";
