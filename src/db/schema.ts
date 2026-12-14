@@ -1502,11 +1502,10 @@ export const captureStills = pgTable(
     dirty: boolean("dirty").notNull().default(false),
     // PLA-I109-2 (migration 0104): where the part the change is in sits on the whole-page photo, in CSS pixels.
     part: jsonb("part").$type<{ x: number; y: number; w: number; h: number }>(),
-    diff: jsonb("diff"), // PLA-I52-3: the old after side's box; dropped by PLA-I109-5
   },
   (t) => [
     index("capture_stills_side_idx").on(t.taskId, t.side, t.pageKey, t.viewport, t.takenAt),
-    check("capture_stills_side_check", sql`${t.side} is null or ${t.side} in ('antes', 'despues', 'mira')`),
+    check("capture_stills_side_check", sql`${t.side} is null or ${t.side} = 'mira'`),
     index("capture_stills_latest_idx").on(t.projectId, t.pageKey, t.viewport, t.takenAt),
     index("capture_stills_task_idx").on(t.taskId, t.takenAt),
     check("capture_stills_status_check", sql`${t.status} in ('ok', 'error')`),

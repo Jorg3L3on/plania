@@ -215,9 +215,9 @@ describe("never a question in place of photos", () => {
   });
 
   test("the protocol says it, with its new version", () => {
-    assert.equal(PROTOCOL_VERSION, "2.38");
+    assert.equal(PROTOCOL_VERSION, "2.39");
     const text = protocolText();
-    assert.match(text, /look \{key, views\}/);
+    assert.match(text, /look \{key, views/);
     assert.match(text, /VISUAL_NEEDS_PHOTO/);
     assert.match(text, /ASK_VISUAL_UNSEEN/);
   });
