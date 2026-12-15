@@ -8,7 +8,7 @@ import { scanLine } from "../lib/scan/patterns.js";
 export const CUT = "…";
 
 // Any URL (a scheme and a host, or a bare www. host). Only https://github.com/... survives cleaning.
-const URL_RE = /\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s<>"'`)\]}]+/gi;
+const URL_RE = /\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s<>\x22\x27\x60)\]}]+/gi;
 const GITHUB_URL = /^https:\/\/github\.com(?:[/?#]|$)/i;
 // The scanner's digit run (src/lib/scan/patterns.ts), to cut a card or CLABE as written.
 const DIGIT_RUN = /(?<![\dA-Za-z])\d(?:[ -]?\d){12,18}(?![\dA-Za-z])/g;
@@ -29,7 +29,7 @@ export function cleanText(text: string, max: number, known: string[] = []): stri
   // A card or CLABE is found with its spaces and dashes taken out: cut the run as it was written.
   const digits = new Set(found.filter((f) => f.kind === "card" || f.kind === "clabe").map((f) => f.value));
   if (digits.size) t = t.replace(DIGIT_RUN, (m) => (digits.has(m.replace(/[ -]/g, "")) ? CUT : m));
-  // Hidden values read as a cut on Light: «(oculto)» is Plania's own word for the same thing.
+  // Hidden values read as a cut on Light: «(oculto)» is the word Plania uses for the same thing.
   t = t.split(HIDDEN).join(CUT);
   t = t.replace(/\s+/g, " ").trim();
   return cut(t, max);

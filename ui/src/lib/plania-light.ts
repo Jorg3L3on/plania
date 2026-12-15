@@ -41,31 +41,48 @@ export const PLANIA_LIGHT_WORDS = defineWords({
   },
 });
 
-/** The fields the scanner stopped, said plainly: «el título de una idea», not a JSON path. */
-const FIELD_ES: [RegExp, string][] = [
-  [/\.ideas\[\d+\]\.title$/, "el título de una idea"],
-  [/\.initiatives\[\d+\]\.title$/, "el título de una iniciativa"],
-  [/\.initiatives\[\d+\]\.next_action$/, "lo siguiente de una iniciativa"],
-  [/\.te_toca\.items\[\d+\]\.title$/, "algo de lo que te toca"],
-  [/\.running\[\d+\]\./, "el nombre de un agente"],
-  [/^projects\[\d+\]\.title$/, "el nombre de un proyecto"],
-  [/^projects\[\d+\]\.headline$/, "la línea de un proyecto"],
-  [/^activity\[\d+\]/, "una línea de lo que pasó"],
-  [/^headline\./, "el titular de inicio"],
+/** The fields the scanner stopped, said plainly (an idea's title, not a JSON path). */
+const FIELDS: [RegExp, FieldName][] = [
+  [/\.ideas\[\d+\]\.title$/, "ideaTitle"],
+  [/\.initiatives\[\d+\]\.title$/, "initiativeTitle"],
+  [/\.initiatives\[\d+\]\.next_action$/, "initiativeNext"],
+  [/\.te_toca\.items\[\d+\]\.title$/, "teToca"],
+  [/\.running\[\d+\]\./, "agent"],
+  [/^projects\[\d+\]\.title$/, "projectTitle"],
+  [/^projects\[\d+\]\.headline$/, "projectHeadline"],
+  [/^activity\[\d+\]/, "activity"],
+  [/^headline\./, "headline"],
 ];
-const FIELD_EN: [RegExp, string][] = [
-  [/\.ideas\[\d+\]\.title$/, "an idea's title"],
-  [/\.initiatives\[\d+\]\.title$/, "an initiative's title"],
-  [/\.initiatives\[\d+\]\.next_action$/, "an initiative's next step"],
-  [/\.te_toca\.items\[\d+\]\.title$/, "something that is your turn"],
-  [/\.running\[\d+\]\./, "an agent's name"],
-  [/^projects\[\d+\]\.title$/, "a project's name"],
-  [/^projects\[\d+\]\.headline$/, "a project's line"],
-  [/^activity\[\d+\]/, "a line of what happened"],
-  [/^headline\./, "the home headline"],
-];
+type FieldName = keyof typeof FIELD_WORDS.es;
+const FIELD_WORDS = defineWords({
+  es: {
+    ideaTitle: "el título de una idea",
+    initiativeTitle: "el título de una iniciativa",
+    initiativeNext: "lo siguiente de una iniciativa",
+    teToca: "algo de lo que te toca",
+    agent: "el nombre de un agente",
+    projectTitle: "el nombre de un proyecto",
+    projectHeadline: "la línea de un proyecto",
+    activity: "una línea de lo que pasó",
+    headline: "el titular de inicio",
+    other: "un texto",
+  },
+  en: {
+    ideaTitle: "an idea's title",
+    initiativeTitle: "an initiative's title",
+    initiativeNext: "an initiative's next step",
+    teToca: "something that is your turn",
+    agent: "an agent's name",
+    projectTitle: "a project's name",
+    projectHeadline: "a project's line",
+    activity: "a line of what happened",
+    headline: "the home headline",
+    other: "a text",
+  },
+});
 export function fieldWords(field: string, language: Language = getLanguage()): string {
-  return ((language === "en" ? FIELD_EN : FIELD_ES).find(([re]) => re.test(field))?.[1] ?? (language === "en" ? "a text" : "un texto"));
+  const name = FIELDS.find(([re]) => re.test(field))?.[1] ?? "other";
+  return words(FIELD_WORDS, language)[name];
 }
 
 /** The line, or null when Light was never set up (nothing to say). */
