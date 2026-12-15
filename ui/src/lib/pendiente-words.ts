@@ -14,7 +14,11 @@ export const PENDIENTE_WORDS = defineWords({
       fileStep: "Paso tuyo · archivo",
       step: "Paso tuyo",
       lesson: (who: string | null) => `Lección nueva · ${who ?? "el equipo"}`,
+      light: "Llegó de Plania Light",
     },
+    // Plania Light: an idea the owner left on Light. Nothing happens until he taps.
+    lightShape: "Darle forma",
+    lightDrop: "Descartar",
     // PLA-I67-3: a lesson proposed from the owner's correction.
     lessonApprove: "Aprobar",
     lessonOnce: "Fue solo esa vez",
@@ -107,7 +111,10 @@ export const PENDIENTE_WORDS = defineWords({
       fileStep: "Your step · file",
       step: "Your step",
       lesson: (who: string | null) => `New lesson · ${who ?? "the team"}`,
+      light: "From Plania Light",
     },
+    lightShape: "Shape it",
+    lightDrop: "Drop",
     lessonApprove: "Approve",
     lessonOnce: "Only that once",
     lessonReject: "Not a lesson",

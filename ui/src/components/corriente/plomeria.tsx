@@ -22,6 +22,7 @@ import { NOVEDADES, versionLine } from "@/lib/version";
 import { ACTUALIZAR, pendingKit } from "@/lib/actualizar";
 import { Btn, BtnLink, Key, Label, Switch } from "./parts";
 import { LIMITS_LINK, LIMITS_PATH } from "@/lib/limites";
+import { PLANIA_LIGHT_WORDS, lightLine } from "@/lib/plania-light";
 import { LanguageSwitch } from "@/components/language-sync";
 import { LOCALE } from "@/lib/locale";
 import { LimitesCorrida } from "./limites-corrida";
@@ -413,6 +414,12 @@ export const Plomeria = ({ plumbing, inventory, onInventory, macLine }: { plumbi
           {inventory ? w.hideRunning : w.showRunning}
         </Btn>
         <ReleaseLine />
+        {/* Plania Light: whether the read-only copy goes out, and what stopped the last send. */}
+        {lightLine(plumbing.light ?? null) && (
+          <span className="cor-text" data-light={plumbing.light?.blocked.length ? "blocked" : plumbing.light?.error ? "failed" : "ok"}>
+            <b>{words(PLANIA_LIGHT_WORDS).title}</b> · {lightLine(plumbing.light ?? null)}
+          </span>
+        )}
         {/* PLA-I2-10: one language for the screen and the brief. */}
         <LanguageSwitch />
         {/* PLA-I2-7: the page of limits. */}

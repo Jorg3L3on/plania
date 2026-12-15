@@ -53,7 +53,8 @@
     "replay": "tsx --env-file=.env scripts/replay.ts",
     "replay:capture": "tsx --env-file=.env scripts/replay-capture.ts",
     "kit-trial": "tsx scripts/kit-trial.ts",
-    "kit:compare": "tsx scripts/kit-compare.ts"
+    "kit:compare": "tsx scripts/kit-compare.ts",
+    "light:preview": "tsx --env-file-if-exists=.env scripts/light-preview.ts"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",

@@ -16,6 +16,7 @@ import { skillUpstreamJob } from "./skill-upstream.js";
 import { copiasJob } from "./copias.js";
 import { revisionJob } from "./revision.js";
 import { turnsJob } from "./turns.js";
+import { lightSyncFromEnv } from "./light-sync.js";
 
 // Background jobs for the local server (2.1). Each job runs on its own interval with the shared pool,
 // skips a tick while the previous one is still running, and writes through the normal tool
@@ -72,6 +73,9 @@ export function startJobs(opts: { every?: Partial<Record<string, number>>; log?:
   };
   const jobs = jobsToStart();
   for (const job of jobs) schedule(job);
+  // Plania Light (src/jobs/light-sync.ts): off unless PLANIA_LIGHT_URL and PLANIA_LIGHT_SECRET are set. It follows the
+  // bus (a 15 s window after a change, a heartbeat every 5 minutes) instead of a fixed interval.
+  const light = lightSyncFromEnv(withDb, log);
   // PLA-I60-2: queued runs are admitted a moment after they are queued, not only on the heartbeat tick.
   let stopAdmission = jobs.some((j) => j.name === "heartbeat") ? startAdmissionLoop(makeDb().db, {}, log) : () => {};
   // PLA-I2-2: first start turns wakes on while the server runs; the heartbeat joins then, with no restart.
@@ -84,6 +88,7 @@ export function startJobs(opts: { every?: Partial<Record<string, number>>; log?:
       });
   return () => {
     setAfterVerificationPass(null);
+    light?.stop();
     timers.forEach((t) => clearInterval(t));
     stopAdmission();
     stopListening();

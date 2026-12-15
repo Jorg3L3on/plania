@@ -1,4 +1,5 @@
 import type { CierreCard } from "@/lib/cierre";
+import type { LightStatusView } from "@/lib/plania-light";
 import type { FinalCard, Prevision } from "./al-final";
 import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
@@ -985,7 +986,7 @@ export type DecisionChecks = { open: number; ci: "pending" | "success" | "failur
 // PLA-I109-2: the builder's newest clean desktop photo of a ticket's change, with the part that changed.
 export type ReelItem = { key: string; title: string; label: string; image_url: string; part?: { x: number; y: number; w: number; h: number } | null; width?: number | null; height?: number | null };
 export type DecisionRelease = { from: string; into: string; env: string; ahead: number | null; tickets: { key: string; title: string }[]; open_checks: number; before: number; reel?: ReelItem[]; migrations?: string[]; migrate?: "auto" | "manual" | null; prod_migrations?: "deploy" | "owner" | "none" | null; prod_fix?: { env: string; name: string; missing: "provider" | null }; alerts?: { critical: number; high: number; url: string }; by_branch?: boolean; deploy_host?: { provider: string; project: string | null; url: string | null } | null; deploy_host_unread?: { provider: string; project: string | null; url: string | null } | null; extra?: { title: string; reviewed: boolean }[] };
-export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar";
+export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma";
 // PLA-I46-9/10: GET /api/projects/:slug/qa/:key (src/runner/qa.ts qaEvidence).
 export type QaState = "off" | "none" | "waiting" | "checking" | "reviewing" | "pass" | "fail" | "returned" | "error";
 export type QaAxisRead = { verdict: "pass" | "fail"; notes: string };
@@ -1163,6 +1164,8 @@ export type MachinePlumbing = {
   viewer?: { can_edit_limits: boolean };
   // PLA-I92-6: slow writes lately, and whether admission holds new runs for swap or memory pressure.
   load?: MachineLoadView;
+  // Plania Light (src/light/status.ts): null or absent when it was never set up.
+  light?: LightStatusView | null;
 };
 export type MachineWithPlumbing = Machine & { plumbing?: MachinePlumbing };
 

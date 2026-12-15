@@ -32,7 +32,7 @@ const ALLOW: Record<string, number> = {
   "src/api/cronometro.ts": 13,
   "src/api/etapa.ts": 28,
   "src/api/guia.ts": 1,
-  "src/api/routes.ts": 14,
+  "src/api/routes.ts": 5,
   "src/api/scoreboard.ts": 4,
   "src/api/team.ts": 2,
   "src/api/thread-actions.ts": 12,

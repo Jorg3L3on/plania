@@ -68,7 +68,7 @@ import { listConsultas } from "../pedidos/consultas.js";
 import { repoSetupRoutes } from "./repo-setup.js";
 import { CONTEXT_DOC_IDS, putContextDoc, putLibraryDoc, setAdvanced, setCapture, setCodeLocation, setReleaseStep, setVerifyList, settingsRead, type ContextDocId } from "./project-settings.js";
 import { AVANZADO_FIELDS } from "./settings-avanzado.js";
-import { askMode, askPo, pickNext, resendRequest, setProjectOptions, startTeammateNow, wakePo } from "./company-actions.js";
+import { askMode, askPo, pickNext, resendRequest, setProjectOptions, shapeLightIdea, startTeammateNow, wakePo } from "./company-actions.js";
 import { noteForAgent, resumeRun, stopOneRun } from "./company-runs.js";
 import { cancelOrder } from "./company-orders.js";
 import { construirPedido, descartarPedido, guardarPedido, pedidoDetail, restaurarPedido } from "./company-pedido.js";
@@ -102,6 +102,7 @@ import { revisionesRoutes } from "./company-revisiones.js";
 import { gastoRoutes } from "./gasto.js";
 import { teamRoutes } from "./company-teams.js";
 import { defineWords, say } from "../words.js";
+import { LIGHT_IDEA_PREFIX, actOnLightIdea } from "../light/ideas.js";
 
 // PLA-I2-10: the company routes' own refusals in the install's language; the Spanish is unchanged.
 export const COMPANY_ROUTE_WORDS = defineWords({
@@ -370,7 +371,7 @@ companyRoutes.get("/projects/:slug/hecho", async (c) => {
 // PLA-I35-1 (src/api/company-decisions.ts): act on one Te toca row.
 const DecisionBody = z
   .object({
-    action: z.enum(["elegir", "responder", "hecho", "aplazar", "aceptar", "fusionar", "cambios", "empezar", "cambiar", "cancelar", "despues", "aplicar", "verificar", "aprobar", "once", "rechazar", "descartar"]), // PLA-I67-3: a lesson
+    action: z.enum(["elegir", "responder", "hecho", "aplazar", "aceptar", "fusionar", "cambios", "empezar", "cambiar", "cancelar", "despues", "aplicar", "verificar", "aprobar", "once", "rechazar", "descartar", "forma"]), // PLA-I67-3: a lesson. Plania Light: forma, «Darle forma»
     option: z.union([z.number().int().min(1).max(20), z.array(z.number().int().min(1).max(20)).min(1).max(5)]).optional(),
     text: z.string().trim().min(1).max(2000).optional(),
     // PLA-I52-6, Devolver a Taller: the pins the owner put on the pictures. PLA-I109-3: on the photos of the change
@@ -397,7 +398,9 @@ companyRoutes.post("/decisions/:id", async (c) => {
   const input = await body(c, DecisionBody);
   if (input instanceof Response) return input;
   try {
-    const out = await withDb((db) => actOnDecision(db, c.req.param("id"), input));
+    const id = c.req.param("id");
+    // Plania Light: an idea left on Light (src/light/ideas.ts), shaped only on this tap.
+    const out = id.startsWith(LIGHT_IDEA_PREFIX) ? await withDb((db) => actOnLightIdea(db, id.slice(LIGHT_IDEA_PREFIX.length), input.action, shapeLightIdea)) : await withDb((db) => actOnDecision(db, id, input));
     if ("error" in out) {
       const { status, ...rest } = out;
       return c.json(rest, status);
