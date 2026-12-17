@@ -19,6 +19,7 @@ import { barState, peerTitle, switcherMenu, teEspera, todoCount } from "@/lib/ba
 import { words } from "@/lib/i18n";
 import { Logo } from "./parts";
 import { MarcaCount } from "./marca";
+import { MapaCount } from "./mapa";
 import { AjustesCount } from "./ajustes-opcionales";
 import { marcaWords } from "@/lib/marca";
 
@@ -153,6 +154,7 @@ export const ProjectBar = ({
             {tabName(t)}
             {t === "todo" && todo && <span className="n">{todo}</span>}
             {t === "equipo" && team && <span className="n">{team}</span>}
+            {t === "mapa" && <MapaCount slug={slug} />}
             {t === "marca" && <MarcaCount slug={slug} />}
             {t === "camino" && <CaminoCount slug={slug} />}
             {t === "ajustes" && <AjustesCount slug={slug} />}

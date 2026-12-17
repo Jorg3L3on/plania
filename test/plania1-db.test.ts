@@ -42,7 +42,7 @@ const RESTO = ["0083_agent_run_function.sql", "0088_level_landings.sql", "0089_n
 // PLA-I93-5: 0097 drops El mundo's tables and the removed parts' own. PLA-I96-2: 0098 adds agent_runs.cost_usd.
 // PLA-I100-1: 0101 adds agent_runs.env_failures. PLA-I109: 0104 adds capture_stills.part, 0105 drops the old
 // before-and-after stills and their diff column.
-const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql", "0097_drop_world.sql", "0098_run_cost.sql", "0099_review_checks.sql", "0101_run_env_failures.sql", "0102_look_stills.sql", "0103_verifications.sql", "0104_fotos_del_cambio.sql", "0105_fotos_viejas.sql"];
+const LATER = ["0094_plan_reading_warning_window.sql", "0095_write_requests_created_at.sql", "0096_remote_workers.sql", "0097_drop_world.sql", "0098_run_cost.sql", "0099_review_checks.sql", "0101_run_env_failures.sql", "0102_look_stills.sql", "0103_verifications.sql", "0104_fotos_del_cambio.sql", "0105_fotos_viejas.sql", "0106_app_map.sql"];
 const PENDING = [...MUNDO, ...RESTO, ...LATER].sort();
 // PLA-I86-9: El resto's tables (Plania 2 D), empty on main's data until its parts write.
 const RESTO_TABLES = ["sketch_rounds", "sketches", "what_happens", "deliberations", "deliberation_runs"];

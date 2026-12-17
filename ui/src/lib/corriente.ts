@@ -23,12 +23,13 @@ export type View = (typeof VIEWS)[number];
 // from its ficha over Todo; the project's own docs live in Ajustes («Docs del proyecto»).
 // PLA-I81-1: Panel, the project drawn as a circuit, is the entry; the list (todo) is one door to its right. An address
 // with no t is the Panel, unless it names a thing (ver) or a step beside the list (paso): those stay on the list.
-export const TABS = ["panel", "todo", "hecho", "equipo", "motores", "maquinas", "marca", "camino", "ajustes"] as const;
+// PLA-I110-1: Mapa, how the project's app is built (its screens and parts, read from the code), between Todo and Equipo.
+export const TABS = ["panel", "todo", "hecho", "mapa", "equipo", "motores", "maquinas", "marca", "camino", "ajustes"] as const;
 export type Tab = (typeof TABS)[number];
-export const DOORS = ["equipo", "maquinas", "marca", "camino", "ajustes"] as const;
+export const DOORS = ["mapa", "equipo", "maquinas", "marca", "camino", "ajustes"] as const;
 export const CORRIENTE_LIB_WORDS = defineWords({
   es: {
-    tab: { panel: "Panel", todo: "Todo", hecho: "Hecho", equipo: "Equipo", motores: "Motores", maquinas: "Máquinas", marca: "Marca", camino: "Despliegue", ajustes: "Ajustes" } as Record<Tab, string>,
+    tab: { panel: "Panel", todo: "Todo", hecho: "Hecho", mapa: "Mapa", equipo: "Equipo", motores: "Motores", maquinas: "Máquinas", marca: "Marca", camino: "Despliegue", ajustes: "Ajustes" } as Record<Tab, string>,
     // The ask box's three modes (the same words as the building's).
     modes: {
       forma: { name: "Darle forma", line: "El PO evalúa y aclara la idea. El desarrollo inicia con «Constrúyelo»." },
@@ -57,7 +58,7 @@ export const CORRIENTE_LIB_WORDS = defineWords({
     oneFem: "Una",
   },
   en: {
-    tab: { panel: "Panel", todo: "All", hecho: "Done", equipo: "Team", motores: "Engines", maquinas: "Machines", marca: "Brand", camino: "Deploy", ajustes: "Settings" },
+    tab: { panel: "Panel", todo: "All", hecho: "Done", mapa: "Map", equipo: "Team", motores: "Engines", maquinas: "Machines", marca: "Brand", camino: "Deploy", ajustes: "Settings" },
     modes: {
       forma: { name: "Shape it", line: "It comes in as an idea. The PO understands it, asks and moves it forward. Nobody writes code until you say “Build it”." },
       ya: { name: "Do it now", line: "A small, clear change. It goes straight to the board." },

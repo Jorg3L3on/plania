@@ -26,6 +26,7 @@ import type { GuiaRead } from "@/lib/primera-entrega";
 import type { LimitsPage } from "@/lib/limites";
 import type { Ajustes, AjustesContextoId } from "@/lib/ajustes";
 import type { LogoRef } from "@/lib/logos";
+import type { MapaRead } from "@/lib/mapa";
 import type { MarcaRead, MarksRequest, PixelTests, Plan, Staged, Surface, VersionRef } from "@/lib/marca";
 import type { Style, StyleRead } from "@/lib/estilo";
 import type { Voice, VoiceRead } from "@/lib/voz";
@@ -253,6 +254,8 @@ export const api = {
   // PLA-I66-1: every project logo (src/brand/logos.ts).
   logos: () => request<{ logos: Record<string, LogoRef> }>("GET", "/company/logos"),
   // PLA-I66-2: the Marca door (src/brand/marca.ts); fresh reads the repo again now.
+  // PLA-I110-1: the Mapa door, the app map as last read from the project's code.
+  mapa: (slug: string) => request<MapaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/mapa`),
   marca: (slug: string, fresh = false) => request<MarcaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/marca${fresh ? "?fresh=1" : ""}`),
   // PLA-I66-3: the owner's own logo (src/api/marca.ts).
   marcaUpload: async (slug: string, file: File): Promise<Staged> => {

@@ -1,0 +1,17 @@
+/* PLA-I110-1: the Mapa door (components/corriente/mapa.tsx). This step: the head, the empty states and the parts listed
+   by where they sit; the drawing is PLA-I110-3. */
+.mpa { padding: 22px 28px 40px; color: var(--cor-text); max-width: 1180px; }
+.mpa-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+.mpa-head h1 { margin: 0; font-size: 17px; font-weight: 600; }
+.mpa-sub { margin: 0; font-size: 13px; color: var(--cor-muted); display: flex; gap: 12px; align-items: baseline; }
+.mpa-mono { font-family: var(--cor-mono); font-size: 11.5px; color: var(--cor-muted); }
+.mpa-eye { font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--cor-muted); }
+.mpa-empty { max-width: 560px; margin: 64px auto 0; padding: 28px 30px; border: 1px solid var(--cor-line); border-radius: 14px; background: var(--cor-surface); }
+.mpa-empty h2 { margin: 10px 0 8px; font-size: 18px; font-weight: 600; }
+.mpa-empty p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--cor-body); }
+.mpa-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.mpa-place { padding: 16px 18px; border: 1px solid var(--cor-line); border-radius: 12px; background: var(--cor-surface); }
+.mpa-place ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.mpa-place li { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.mpa-place li b { font-weight: 500; color: var(--cor-text); }
+.mpa-place li span { color: var(--cor-muted); font-size: 13px; }

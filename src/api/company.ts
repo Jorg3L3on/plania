@@ -102,6 +102,7 @@ import { revisionesRoutes } from "./company-revisiones.js";
 import { gastoRoutes } from "./gasto.js";
 import { teamRoutes } from "./company-teams.js";
 import { defineWords, say } from "../words.js";
+import { mapRead } from "../screen/map/store.js";
 
 // PLA-I2-10: the company routes' own refusals in the install's language; the Spanish is unchanged.
 export const COMPANY_ROUTE_WORDS = defineWords({
@@ -170,6 +171,12 @@ companyRoutes.get("/projects/:slug/logo", async (c) => {
 // and a file of the repo the read showed, for the cards. ?fresh=1 reads the repo again now.
 companyRoutes.get("/projects/:slug/marca", async (c) => {
   const r = await withDb((db) => marcaRead(db, c.req.param("slug"), { fresh: c.req.query("fresh") === "1" }));
+  return r ? c.json(r) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+});
+
+// PLA-I110-1: the Mapa door's read, the project's app map as last read from its code (read null until then).
+companyRoutes.get("/projects/:slug/mapa", async (c) => {
+  const r = await withDb((db) => mapRead(db, c.req.param("slug")));
   return r ? c.json(r) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
 });
 
