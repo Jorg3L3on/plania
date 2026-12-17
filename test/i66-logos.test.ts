@@ -250,6 +250,36 @@ describe("the refresh keeps the original in Plania", () => {
     assert.equal(r.logo?.source, "upload");
   });
 
+  test("a stored file that went missing comes back from the repo, even on the same commit", async () => {
+    const rp = repo();
+    const first = await logos.scanProjectLogo(db, project, { git: fakeGit(rp) });
+    const p = path.join(STORE, "_marca", "tienda", first.logo!.file);
+    rmSync(p);
+    assert.equal((await logos.logosRead(db)).tienda, undefined);
+    const r = await logos.scanProjectLogo(db, project, { git: fakeGit(rp) });
+    assert.equal(r.status, "same");
+    assert.equal(r.logo?.version, 1);
+    assert.ok(existsSync(p));
+    assert.equal((await logos.logosRead(db)).tienda?.v, 1);
+  });
+
+  test("a chosen mark whose file went missing comes back from the same file in the repo", async () => {
+    const rp = repo();
+    const bytes = rp.commits[C1]!["public/brand/icon.svg"]!;
+    const file = logos.putLogoFile("tienda", bytes, "image/svg+xml");
+    rmSync(path.join(STORE, "_marca", "tienda", file));
+    await logos.addLogoVersion(db, project, { file, mime: "image/svg+xml", bytes: bytes.length, variant: "icon", source: "artist", sourcePath: "mark-a", colors: [], chosen: true, actor: { agent: "owner", session_id: "s" } });
+    assert.equal((await logos.scanProjectLogo(db, project, { git: fakeGit(rp) })).status, "kept");
+    assert.ok(existsSync(path.join(STORE, "_marca", "tienda", file)));
+    assert.equal((await logos.logosRead(db)).tienda?.source, "artist");
+  });
+
+  test("a missing file that cannot be restored is left out, so the project keeps its letter", async () => {
+    await logos.addLogoVersion(db, project, { file: `${"b".repeat(64)}.png`, mime: "image/png", bytes: 10, variant: "icon", source: "upload", sourcePath: "mio.png", colors: [], chosen: true, actor: { agent: "owner", session_id: "s" } });
+    assert.equal((await logos.scanProjectLogo(db, project, { git: fakeGit(repo()) })).status, "kept");
+    assert.equal((await logos.logosRead(db)).tienda, undefined);
+  });
+
   test("refreshLogos looks at a project at most once a minute", async () => {
     let now = 1_000_000;
     const g = fakeGit(repo());
