@@ -38,7 +38,7 @@ import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuart
 import type { PensarloRead } from "@/lib/pensarlo";
 
 const copiaQ = (copia?: string) => (copia ? `?copia=${encodeURIComponent(copia)}` : "");
-import type { AgentToken, Digest, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
+import type { AgentToken, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -219,8 +219,6 @@ export const api = {
   assignTask: (project: string, key: string, toAgent: string) =>
     request<{ key: string; owner_agent: string }>("POST", "/dashboard/assign", { project, key, to_agent: toAgent }),
   // 2.12 Hoy: the digest since this device's cursor; "Visto" moves the server's bookmark too.
-  digest: (since?: number) => request<Digest>("GET", since === undefined ? "/digest" : `/digest?since=${since}`),
-  digestSeen: (cursor: number) => request<{ cursor: number }>("POST", "/digest/seen", { cursor }),
   // 2.12 push: the VAPID key to subscribe with, and this device's subscription.
   pushPublicKey: () => request<{ public_key: string }>("GET", "/push/public-key"),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => request<{ id: string }>("POST", "/push/subscribe", sub),
