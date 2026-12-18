@@ -24,6 +24,7 @@ export const Icon = ({ icon }: { icon: RielIcon }) => (
     {(icon === "done" || icon === "ok") && <Check />}
     {icon === "you" && <i className="fi-core" />}
     {icon === "live" && <i className="fi-spin" />}
+    {icon === "skip" && <i className="fi-skip" />}
     {icon === "redo" && (
       <svg className="fi-redo" viewBox="0 0 10 10" aria-hidden>
         <path d="M7.6 3.6A3 3 0 1 0 8 5.6M7.8 1.8v2h-2" />
@@ -33,7 +34,7 @@ export const Icon = ({ icon }: { icon: RielIcon }) => (
 );
 
 const Item = ({ it, on, go, two }: { it: RielItem | RielStep; on: boolean; go: (id: PageId) => void; two: boolean }) => (
-  <button type="button" className={`fi-ri${two ? " two" : ""}${on ? " on" : ""}`} aria-current={on ? "page" : undefined} title={it.tip} onClick={() => go(it.id)} data-control={`ficha-parada-${it.id}`} data-icon={it.icon}>
+  <button type="button" className={`fi-ri${two ? " two" : ""}${on ? " on" : ""}${it.icon === "skip" ? " skip" : ""}`} aria-current={on ? "page" : undefined} title={it.tip} onClick={() => go(it.id)} data-control={`ficha-parada-${it.id}`} data-icon={it.icon}>
     <i className={`fi-ln ${it.line}`} aria-hidden />
     <Icon icon={it.icon} />
     <span className="fi-ri-txt">
@@ -159,7 +160,7 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
             {riel.caminoTime && <span className="fi-mono fi-num">{riel.caminoTime}</span>}
           </div>
           {riel.camino.map((it) => (
-            <Item key={it.id} it={it} on={page === it.id} go={go} two={false} />
+            <Item key={it.id} it={it} on={page === it.id} go={go} two={it.icon === "skip"} />
           ))}
           {riel.construyelo && (
             <div className="fi-yes" title={w.construyeloTip} data-construyelo>

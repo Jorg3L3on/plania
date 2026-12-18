@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { alcanceOf } from "../captures/codigo-real.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
@@ -530,7 +531,8 @@ api.get("/projects/:slug/tasks/:key", async (c) => {
       if (!t) throw new ToolError("TASK_NOT_FOUND");
       // PLA-I107-1: the screen also reads whether the step is stuck (src/state/stalled.ts); get_task does not.
       // PLA-I108-6: and why the automatic accept stopped on it, each time it did (src/asking/at-end.ts).
-      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t), accept_holds: await acceptHoldsOf(db, t.id) };
+      // PLA-I111-4: «Lo que alcanza», the app's parts the step's diff reaches, once a finish read it through the map.
+      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t), accept_holds: await acceptHoldsOf(db, t.id), alcance: await alcanceOf(db, p.id, t) };
     });
     return c.json(data);
   } catch (e) {

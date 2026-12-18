@@ -222,6 +222,9 @@ export const tasks = pgTable(
     stage: text("stage"),
     // Key of the initiative or standalone ticket an idea became. Null until it is promoted.
     promotedTo: text("promoted_to"),
+    // PLA-I111-1 (migration 0107): ideas only. The stages this idea goes through, in order (src/mcp/ideas.ts routeOf).
+    // Null: the full path. A stage left out is skipped with an event stage.skipped {stage, why, by}.
+    route: text("route").array(),
     // PLA-I21: informational owner. It does not hold the lease (owner / lease_until do).
     ownerAgent: uuid("owner_agent").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     // PLA-I22: initiatives only. The goal this initiative serves; tickets inherit it through the parent.

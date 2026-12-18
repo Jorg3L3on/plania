@@ -141,6 +141,8 @@ const ALLOWED: Record<string, string> = {
   "src/api/company-pedido.ts|Constrúyelo": "fallback: «Constrúyelo» notes written before the note's kind field",
   "src/api/company-pedido.ts|pide cambios en": "fallback: answer notes written before the note's kind field",
   "src/api/company-pedido.ts|Descartada por": "fallback: discard notes written before the note's kind field",
+  "src/mcp/route.ts|pantallas?": "PLA-I111-2: detector data: SCREEN_WORDS reads an idea's own words for screen terms in both languages; it finds no ticket or note",
+  "src/mcp/route.ts|correos?": "PLA-I111-2: detector data: BEHAVIOUR_WORDS reads an idea's own words for mail, export and job terms in both languages; it finds no ticket or note",
   "src/api/understood.ts|entend": "marker word the PO is told to write, read in both languages (Entendí / Understood)",
   "src/captures/preguntas.ts|Respuesta": "marker word the run is told to write, read in both languages (Respuesta / Answer)",
   "src/mcp/proposals.ts|Planea": "marker word of a leg order, read in both languages (Planea / Plan)",

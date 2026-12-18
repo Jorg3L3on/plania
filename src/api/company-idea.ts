@@ -39,7 +39,8 @@ import { runReportFor, type ReportMarks, type RunReport } from "./run-report.js"
 import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions, results, tasks, type Actor, type ProjectSettings, type Task } from "../db/schema.js";
 import { projectEtapas, type EtapaId } from "./etapa.js";
 import { findProject } from "../mcp/queries.js";
-import { DECISION, DELIVERY_EVENTS, decisionStates, deliveredFor, deliveredOf, recommendationText, rewriteDecisionLine, type DecisionState, type PlanStep, type StageData } from "../mcp/stage-docs.js";
+import { ROUTE_ADDED, STAGE_SKIPPED, keptOf, routeOf, routeWith, skipsOf } from "../mcp/ideas.js";
+import { DECISION, DELIVERY_EVENTS, cambioOfStep, decisionStates, deliveredFor, deliveredOf, recommendationText, rewriteDecisionLine, type DecisionState, type PlanStep, type StageData } from "../mcp/stage-docs.js";
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { predictAsks, previsionOf, type Prevision } from "../asking/at-end.js";
 import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js";
@@ -84,6 +85,13 @@ export const COMPANY_IDEA_WORDS = defineWords({
     emptyAnswer: "Di qué cambiarías: una frase o una nota en un marco.",
     undoLike: "Solo se deshace un «me gusta».",
     answeredReason: (stop: string) => `${Owner()} respondió en ${stop}: rehaz la etapa con su nota`,
+    // PLA-I111-2: «Pedir diseño», «Pedir investigación» and «No hace falta» on the idea's route.
+    routeAskedReason: (stage: string) => `${Owner()} pidió ${stage} para esta idea aunque su ruta no la tenía: entrega la etapa y sigue la ruta`,
+    routeAskedWhy: "Lo pediste tú.",
+    routeDroppedWhy: "Dijiste que no hace falta.",
+    routeOnIt: "Esa parada ya está en la ruta de la idea.",
+    routeOffIt: "Esa parada ya no está en la ruta de la idea.",
+    routeReached: "La idea ya llegó a esa parada: no se puede quitar.",
     decided: (label: string, question: string, was: string) => `${Owner()} decidió (desde Compañía) «${label}» en «${question}», en lugar de «${was}».`,
     confirmed: (label: string, question: string) => `${Owner()} confirmó (desde Compañía) «${label}» en «${question}».`,
     nothingChanges: "Nada cambia: sigue con lo que asumiste.",
@@ -127,6 +135,12 @@ export const COMPANY_IDEA_WORDS = defineWords({
     emptyAnswer: "Say what you would change: a sentence or a note on a frame.",
     undoLike: "Only a «like» can be undone.",
     answeredReason: (stop: string) => `${OwnerEn()} answered on ${stop}: redo the stage with their note`,
+    routeAskedReason: (stage: string) => `${OwnerEn()} asked for ${stage} on this idea although its route left it out: deliver the stage and follow the route`,
+    routeAskedWhy: "You asked for it.",
+    routeDroppedWhy: "You said it is not needed.",
+    routeOnIt: "That stop is already on the idea's route.",
+    routeOffIt: "That stop is no longer on the idea's route.",
+    routeReached: "The idea already reached that stop: it cannot be removed.",
     decided: (label: string, question: string, was: string) => `${OwnerEn()} decided (from Compañía) «${label}» on «${question}», instead of «${was}».`,
     confirmed: (label: string, question: string) => `${OwnerEn()} confirmed (from Compañía) «${label}» on «${question}».`,
     nothingChanges: "Nothing changes: go on with what you assumed.",
@@ -161,6 +175,8 @@ export type IdeaStop = {
   answer: IdeaAnswer | null;
   // AUDIT-8: what the stage delivered as data (deliver_stage); null when its doc was written by hand.
   data: StageData | null;
+  // PLA-I111-1: the idea's route leaves this stop out: why (null when no reason was written), who decided and when.
+  skipped?: { why: string | null; by: string | null; at: string | null } | null;
 };
 // AUDIT-8: one of the PO's decisions. recommended and chosen are option numbers (1-based); chosen is the one in
 // force: the recommended one while it is assumed, his pick once decided.
@@ -172,7 +188,8 @@ export type IdeaOption = { n: number; title: string; text: string };
 // accept, not the stage, so it holds while QA runs the step's tests.
 // PLA-303: sola_at, when its PR went into the test copy by itself (pr.merged by the switch or the asking level), not
 // by the owner's Aceptar; null otherwise.
-export type BuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at: string | null; accepted: boolean };
+// PLA-I111-5: internal, the step changes nothing the owner sees (finish read it no_se_ve).
+export type BuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at: string | null; accepted: boolean; internal: boolean };
 export type Built = {
   key: string;
   title: string;
@@ -262,6 +279,8 @@ async function projectSettingsOf(db: Db, projectId: string): Promise<{ settings:
 
 // Which doc and stage each stop is; the stage owner wakes on an answer that sends it back.
 const STOP_DOC: Partial<Record<PedidoStop, string>> = { entendido: "Idea", investigacion: "Research", diseno: "Design", plan: "Plan" };
+// PLA-I111-1: a skipped stop as the screen reads it; a stop on the route sends no skipped at all.
+const skipOf = (x: { why: string | null; by: string | null; at: Date | null } | undefined) => (x ? { skipped: { why: x.why, by: x.by, at: x.at ? x.at.toISOString() : null } } : {});
 const STOP_STAGE: Record<PedidoStop, string> = { buzon: "idea", entendido: "idea", investigacion: "research", diseno: "design", plan: "planning", lista: "ready" };
 const STAGE_ORDER = ["idea", "research", "design", "planning", "ready"];
 const STAGE_ROLE: Record<string, "product-owner" | "research" | "artist"> = { idea: "product-owner", research: "research", design: "artist", planning: "product-owner", ready: "product-owner" };
@@ -325,7 +344,7 @@ export async function builtOf(db: Db, slug: string, init: Task, stopMarks: Repor
     const m = merges.find((x) => x.taskId === id);
     return m && (m.by === "auto" || m.by === "po" || m.by === "level") ? m.at.toISOString() : null; // PLA-I108-6: or the PO's approval
   };
-  const steps: BuiltStep[] = sorted.map((k) => ({ key: k.key, title: k.title, status: k.status, phase: k.phase ?? null, etapa: etapas?.byTicket.get(k.key)?.etapa.etapa ?? null, pr: prOf(k.id), sola_at: soloAt(k.id), accepted: !!etapas?.byTicket.get(k.key)?.accepted }));
+  const steps: BuiltStep[] = sorted.map((k) => ({ key: k.key, title: k.title, status: k.status, phase: k.phase ?? null, etapa: etapas?.byTicket.get(k.key)?.etapa.etapa ?? null, pr: prOf(k.id), sola_at: soloAt(k.id), accepted: !!etapas?.byTicket.get(k.key)?.accepted, internal: k.cambio === "no_se_ve" }));
   const done = sorted.filter((k) => LANDED.includes(k.status)).length;
   const closed = sorted.filter((k) => k.status === "Done").length;
   const landedAt = (k: Task) => (k.resolvedAt ?? k.statusChangedAt ?? k.updatedAt)?.getTime() ?? 0;
@@ -439,7 +458,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
   const evs = await db
     .select({ type: events.type, payload: events.payload, actor: events.actor, at: events.createdAt })
     .from(events)
-    .where(and(eq(events.taskId, t.id), inArray(events.type, [VISTO, RESPUESTA, "frames.attached", FRAMES_ASKED, "task.created", "note", ...DELIVERY_EVENTS])))
+    .where(and(eq(events.taskId, t.id), inArray(events.type, [VISTO, RESPUESTA, "frames.attached", FRAMES_ASKED, "task.created", "note", STAGE_SKIPPED, ...DELIVERY_EVENTS])))
     .orderBy(events.id);
   // AUDIT-8: the stages delivered as data, and what he decided on the PO's questions.
   const stageData = deliveredOf(evs);
@@ -461,6 +480,8 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
   const cache = new Map<string, string>();
   const here = PEDIDO_STOPS.indexOf(base.stop);
   const stops: IdeaStop[] = [];
+  // PLA-I111-1: the stops its route leaves out, each with the reason its stage.skipped event gave.
+  const skips = new Map(skipsOf(t.route, evs).map((x) => [x.stage as string, x]));
   for (const [i, stop] of PEDIDO_STOPS.entries()) {
     const d = STOP_DOC[stop] ? docOf(STOP_DOC[stop]!) : null;
     let at: Date | null = d?.updatedAt ?? null;
@@ -502,6 +523,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
       seen,
       answer,
       data: STOP_DOC[stop] ? (stageData.stages[STOP_STAGE[stop] as keyof typeof stageData.stages] ?? null) : null,
+      ...skipOf(skips.get(STOP_STAGE[stop])),
     });
   }
   const research = docOf("Research")?.markdown ?? "";
@@ -563,7 +585,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
       : promoted?.kind === "initiative"
         ? await previsionOf(db, await projectSettingsOf(db, project.id), promoted.id)
         : pData
-          ? predictAsks((await projectSettingsOf(db, project.id)).settings, pData.steps.map((s) => ({ title: s.title, workType: s.work_type, scope: s.done_when, files: s.files ?? null })))
+          ? predictAsks((await projectSettingsOf(db, project.id)).settings, pData.steps.map((s) => ({ title: s.title, workType: s.work_type, cambio: cambioOfStep(s) ?? null, scope: s.done_when, files: s.files ?? null })))
           : null,
   };
   return { ...out, gist: gistOf(out), ...(opts.lite ? {} : await extrasOf(db, slug, t)) };
@@ -707,6 +729,42 @@ async function sendBack(db: Db, tx: Q, emit: Emit, p: Awaited<ReturnType<typeof 
   const agent = role === "product-owner" ? ((await projectPo(db, p)) ?? (await serviceAgent(tx, role, p))) : await serviceAgent(tx, role, p);
   const w = await queueWake(tx, p, ref, { agent, taskKey: t.key, reason }, fromEvent);
   return { stage: back ? target : t.stage, wake: w.kind === "queued" ? "queued" : "busy" };
+}
+
+// ---- PLA-I111-2: the owner changes the idea's route on the rail.
+// «Pedir diseño» / «Pedir investigación» (needed true) put a stop the route left out back on it; an idea already past
+// it goes back to it, and the loop wakes that stage's owner (Artist for Design). «No hace falta» (needed false) takes
+// a stop the idea has not reached off the route, with a stage.skipped event in his words. Both are logged.
+export type RutaInput = { stage: "research" | "design"; needed: boolean; text?: string };
+export async function ideaRuta(db: Db, slug: string, key: string, input: RutaInput): Promise<{ key: string; stage: string | null; route: string[]; wake: "queued" | "busy" | "off" | "none" } | Refusal> {
+  const found = await anyIdea(db, slug, key);
+  if ("error" in found) return found;
+  const { t } = found;
+  const no = writable(t);
+  if (no) return no;
+  const kept = keptOf(t.route);
+  const on = kept.includes(input.stage);
+  if (input.needed && on) return { error: "ALREADY_ON_ROUTE", status: 409, hint: iw().routeOnIt };
+  if (!input.needed && !on) return { error: "NOT_ON_ROUTE", status: 409, hint: iw().routeOffIt };
+  if (!input.needed && STAGE_ORDER.indexOf(t.stage ?? "idea") >= STAGE_ORDER.indexOf(input.stage)) return { error: "STOP_REACHED", status: 409, hint: iw().routeReached };
+  const p = await findProject(db, slug);
+  const ref = { id: t.id, key: t.key };
+  const route = routeWith(input.needed ? [...kept, input.stage] : kept.filter((s) => s !== input.stage));
+  const words = input.text?.trim().slice(0, 400) || null;
+  return writeTx(db, p, { ...webCtx, tool: "company.idea" }, async (tx, emit) => {
+    await tx.update(tasks).set({ route, version: sql`${tasks.version} + 1`, updatedAt: sql`now()` }).where(eq(tasks.id, t.id));
+    if (!input.needed) {
+      await emit(STAGE_SKIPPED, ref, { stage: input.stage, why: words ?? iw().routeDroppedWhy, by: "owner" });
+      return { key, stage: t.stage, route: routeOf(route), wake: "none" as const };
+    }
+    await emit(ROUTE_ADDED, ref, { stage: input.stage, why: words ?? iw().routeAskedWhy, by: "owner" });
+    // Past that stop: back to it (Research or Artist is woken by the loop's stage rule); before it, it comes on the way.
+    if (STAGE_ORDER.indexOf(t.stage ?? "idea") > STAGE_ORDER.indexOf(input.stage)) {
+      const back = await sendBack(db, tx, emit, p, t, input.stage, iw().routeAskedReason(iw().stage[input.stage] ?? input.stage), ROUTE_ADDED);
+      return { key, ...back, stage: back.stage, route: routeOf(route) };
+    }
+    return { key, stage: t.stage, route: routeOf(route), wake: "none" as const };
+  });
 }
 
 // ---- AUDIT-8: the owner's pick on one of the PO's decisions.

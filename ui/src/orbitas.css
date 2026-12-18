@@ -288,3 +288,6 @@
   .ob-cam, .ob-cam .ob-sys, .ob-view, .ob-drawer, .ob-drawer[data-open], .ob-pill, .ob-zoom { transition: none !important; }
   .ob-howto, .ob-gl.peek, .ob-dbody, .ob-tl li { animation: none !important; }
 }
+/* PLA-I111-6: «Ruta acertada N de M»; when Design is the default, why, in one line under it. */
+.ob-ruta { display: flex; flex-direction: column; gap: 4px; }
+.ob-ruta-why { color: var(--cor-amber); font-size: 12.5px; }

@@ -34,7 +34,7 @@ import { refreshAfterMerge } from "../captures/prueba.js";
 import { defineWords, say } from "../words.js";
 import { askModuleReview, closeCleared, MODULE_REVIEW, MODULE_REVIEW_WORDS, withdrawReview } from "./module-review.js";
 import { CONFLICT_NOTE_KIND, mergedNow, mergePr } from "./thread-actions.js";
-import { BY_PO } from "../asking/at-end.js";
+import { BY_PO, mismatchedOf, ownerLooks } from "../asking/at-end.js";
 
 export const LANDING_EV = {
   // On the initiative: its pull request could not land now, and why (once per reason and delivery).
@@ -79,6 +79,8 @@ export type LandingFacts = {
   review: "none" | "open" | "ok" | "other";
   // The project's or the company's runs are paused.
   paused: boolean;
+  // PLA-I111-5: no step has anything for the owner to look at (all no_se_ve, no route mismatch): no module review.
+  nothingToSee?: boolean;
 };
 export type LandingDecision =
   | { do: "wait"; why: "steps" | "close" | "no_pr" | "ci" | "review_open" | "review_changes" | "paused" }
@@ -101,6 +103,8 @@ export function landingDecision(f: LandingFacts): LandingDecision {
   // Steps went in without him (on their photos under one review per module, or approved by the product owner under
   // «Al final»): he is asked once, on the whole initiative.
   if (f.revision === "por_modulo" || f.steps.some((s) => s.accepted?.by === BY_PO)) {
+    // PLA-I111-5: only internal steps, landed on green checks: no review card, Plania lands it (never when paused).
+    if (f.review === "none" && f.nothingToSee) return f.paused ? { do: "wait", why: "paused" } : { do: "land", by: "auto" };
     if (f.review === "none") return { do: "ask" };
     if (f.review === "open") return { do: "wait", why: "review_open" };
     if (f.review === "other") return { do: "wait", why: "review_changes" };
@@ -133,6 +137,12 @@ async function reviewOf(db: Db, ini: Ini, steps: LandStep[]): Promise<{ state: L
   if (!current) return { state: "none", questionId: null, stale };
   if (!current.answeredAt) return { state: "open", questionId: current.id, stale };
   return { state: OK_ANSWERS.includes(String(current.answer ?? "").trim()) ? "ok" : "other", questionId: current.id, stale };
+}
+
+/** PLA-I111-5: every step is internal and none carries a route mismatch. */
+async function nothingToSeeOf(db: Db, steps: LandStep[]): Promise<boolean> {
+  const mis = await mismatchedOf(db, steps.map((s) => s.id));
+  return steps.length > 0 && !ownerLooks(steps.map((s) => ({ cambio: s.cambio, mismatch: mis.has(s.id) })));
 }
 
 const prUrlOf = (ini: Ini, steps: LandStep[]): string | null => [ini.prUrl, ...steps.map((s) => s.prUrl)].find((u): u is string => !!u && PR.test(u)) ?? null;
@@ -258,6 +268,7 @@ export async function sweepLandings(db: Db): Promise<Landed[]> {
         revision: velocidadOf(p.settings).revision,
         review: review.state,
         paused: !!p.runsPaused || !!companyPaused,
+        nothingToSee: await nothingToSeeOf(db, steps),
       });
       if (d.do === "wait") {
         out.push({ key: ini.key, outcome: "waits", detail: d.why });

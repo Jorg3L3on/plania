@@ -56,6 +56,7 @@ import { AL_FINAL_WORDS, previsionLines } from "@/lib/al-final";
 import { ResumenPage } from "./ficha-resumen";
 import { Tiempo } from "./ficha-tiempo";
 import { ParadaPage } from "./ficha-paradas";
+import { RutaBoton } from "./ficha-paradas-salto";
 import { DocsPage, PasoPage } from "./ficha-paso";
 import { HistorialPage } from "./ficha-historial";
 
@@ -1320,6 +1321,8 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     if (idea && page === "resumen") return <MesaPage {...props} bar={props.legacy.ahora} />;
     // PLA-I106-4: an idea's stop is the page the initiative draws for that stop, with the turn right under its head,
     // and under it the idea's own parts (a decision to change, notes pinned on a frame, what the stage found).
+    // PLA-I111-1: a stop the idea's route leaves out has nothing delivered: its page says why it was not needed.
+    if (STOP_SET.has(page) && d.stops.find((s) => s.stop === page)?.skipped) return <ParadaPage {...props} />;
     if (idea && STOP_SET.has(page)) {
       const stop = page as PedidoStop;
       const own = (
@@ -1327,6 +1330,8 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           {props.legacy.delivery}
           {/* PLA-I102-5: what the stage found while it worked stays with its delivery. */}
           <HallazgosDe props={props} stop={stop} />
+          {/* PLA-I111-2: «No hace falta» on a stop of the route the idea has not reached. */}
+          <RutaBoton {...props} stop={stop} />
         </div>
       );
       if (sharesPage(d, stop))

@@ -37,3 +37,4 @@ src/mcp/protocol.ts | PLA-I108-6: the protocol is agent-only English naming the 
 src/api/auto-accept.ts | PLA-352: «…» only quotes the matched line of code inside the hold's file list; no sentence
 src/asking/kinds.ts | PLA-352: detector data: RAW_DELETE's character class (\x60…) reads as accented text to the detector; no sentence
 src/screen/map/sample.ts | PLA-I110-1: a sample app's part and piece names («Administración», «Tarjeta de producto») are fixture data, shown only on demo projects
+src/mcp/route.ts | PLA-I111-2: detector data: SCREEN_WORDS and BEHAVIOUR_WORDS match an idea's words in both languages; «…» only quotes the matched word or an example inside agent-only English hints

@@ -1146,7 +1146,7 @@ describe("v2 C2: list_events", () => {
 describe("v2 C4: protocol and project text", () => {
   test("PLA-I95-1: initialize serves the short form under Claude Code's 4,096-character cut; get_memory serves the whole text", async () => {
     const short = client.getInstructions() ?? "";
-    assert.match(short, /^Plania protocol 2\.39 \(short\)\./);
+    assert.match(short, /^Plania protocol 2\.40 \(short\)\./);
     assert.ok(short.length < 4096, `${short.length} characters`);
     // The longest owner name the screen takes still fits, and so does the read-only line.
     const { instructions } = await import("../src/mcp/protocol.js");
@@ -1156,7 +1156,7 @@ describe("v2 C4: protocol and project text", () => {
     assert.match(short, /Never merge a PR/);
     const mem = await call("get_memory", { project: "zigzag", protocol: true, view: "summary" });
     const text: string = mem.protocol;
-    assert.match(text, /^Plania protocol 2\.39\./);
+    assert.match(text, /^Plania protocol 2\.40\./);
     assert.match(text, /14\. Leave the initiative current/);
     assert.match(text, /409 means the state moved/);
     assert.equal((await call("get_memory", { project: "zigzag", view: "summary" })).protocol, undefined);
@@ -1167,9 +1167,9 @@ describe("v2 C4: protocol and project text", () => {
     assert.match(text, /set_task Done once it is Merged or Released/);
     assert.match(text, /Won't do and reopening a closed task need a reason/);
     assert.match(text, /Unknown or missing data is caution, never ready/);
-    assert.equal(client.getServerVersion()?.version, "2.39.0");
+    assert.equal(client.getServerVersion()?.version, "2.40.0");
     const p = await call("get_project", { project: "zigzag" });
-    assert.equal(p.protocol_version, "2.39");
+    assert.equal(p.protocol_version, "2.40");
   });
 
   test("set_project edits body and rules with the version; rules_version follows the rules", async () => {
