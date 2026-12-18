@@ -19,8 +19,12 @@ export type MapaFotos = {
   total: number;
   taken: number;
   failed: number;
-  /** Screens whose address has a value Plania never saw: the owner types one. */
+  /** Screens whose address has a value and no real address was found: no page Plania opened links to one. */
   needExample: string[];
+  /** PLA-I115-1: screens whose address Plania is still looking for, by opening the pages that lead there. */
+  searching?: string[];
+  /** PLA-I115-3: Plania asked the project for test data for the needExample screens (a ticket is open for it). */
+  datosPedidos?: boolean;
   failedRoutes: string[];
   /** PLA-I114-7: screens that only lead to another page (not failures). */
   redirected?: number;

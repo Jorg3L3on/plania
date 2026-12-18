@@ -12,7 +12,7 @@ import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaFotos, type MapaRead } from "@/lib/mapa";
-import { fotosLine, mainScreen, mapaDoorWords, mapaFacts, missingRoutes, namesUpTo, needsValue, partView, pedirFromScreen, photoTour, screenName, screenView, tourStep, type MapaFotoGrande, type MapaMap } from "@/lib/mapa-door";
+import { fotosLine, mainScreen, mapaDoorWords, mapaFacts, missingRoutes, namesUpTo, partView, pedirFromScreen, photoTour, screenFotoLine, screenName, screenView, tourStep, type MapaFotoGrande, type MapaMap } from "@/lib/mapa-door";
 import { mapaLayout, type MapaLayout, type MapaNode } from "@/lib/mapa-layout";
 import type { PedirAqui } from "@/lib/pedir-aqui";
 
@@ -557,18 +557,17 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref, onPedirAqui }: { 
 
 /**
  * PLA-I114-4: «Tomar fotos». On the map and on a part: the screens without a photo (missing). On a screen (route): that
- * one, again if it has a photo; a screen with a value in its address takes an example address the owner types. The
- * pass goes on in the background on the test copy; its line shows here and the map fills in as it reads again.
+ * one, again if it has a photo. The pass goes on in the background on the test copy; its line shows here and the map
+ * fills in as it reads again. PLA-I115-3: a screen with a value in its address asks nothing of the owner: Plania finds
+ * the address itself, and when no link leads there the line says so and that Plania asked for test data.
  */
 function TomarFotos({ slug, fotos, missing, route, has = false, fallo = null }: { slug: string; fotos: MapaFotos | null; missing?: string[]; route?: string; has?: boolean; fallo?: string | null }) {
   const d = mapaDoorWords();
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [path, setPath] = useState("");
   const taking = fotos?.state === "taking";
-  const ejemplo = !!route && !has && needsValue(route);
-  const run = async (ask: { routes?: string[]; route?: string; path?: string }) => {
+  const run = async (ask: { routes?: string[]; route?: string }) => {
     setBusy(true);
     setError(null);
     try {
@@ -576,41 +575,25 @@ function TomarFotos({ slug, fotos, missing, route, has = false, fallo = null }: 
       client.setQueryData<MapaRead>(["mapa", slug], (old) => (old ? { ...old, fotos: r.fotos } : old));
     } catch (e) {
       const code = e instanceof ApiError ? e.code : null;
-      setError(code === "PHOTOS_RUNNING" ? d.fotosRunning : code === "PATH_NOT_ROUTE" ? d.ejemploBad : d.tomarError);
+      setError(code === "PHOTOS_RUNNING" ? d.fotosRunning : d.tomarError);
     } finally {
       setBusy(false);
     }
   };
   // PLA-I114-7: a screen's own failure is kept with its stills, so it is told after a restart too.
-  const line = route && fallo && !taking ? d.fotoFalloPor(fallo) : fotosLine(fotos);
+  const own = route ? screenFotoLine(fotos, route) : null;
+  const line = own ?? (route && fallo && !taking ? d.fotoFalloPor(fallo) : fotosLine(fotos));
   // On a screen only its own news; on the map and a part, the pass's line.
-  const mine = !route || taking || !!fallo || fotos?.needExample.includes(route) || fotos?.failedRoutes.includes(route);
+  const mine = !route || !!own || taking || !!fallo || fotos?.failedRoutes.includes(route);
   if (!route && !missing?.length && !line) return null;
   return (
     <div className="mp-tomar" data-mapa-fotos={fotos?.state ?? "none"}>
       {line && mine && (
         <p className="mp-p" role="status" data-fotos-line>
-          {route && !taking && !fallo && fotos?.failedRoutes.includes(route) ? (fotos.failedWhy?.[route] ? d.fotoFalloPor(fotos.failedWhy[route]) : d.fotoFallo) : line}
+          {route && !own && !taking && !fallo && fotos?.failedRoutes.includes(route) ? (fotos.failedWhy?.[route] ? d.fotoFalloPor(fotos.failedWhy[route]) : d.fotoFallo) : line}
         </p>
       )}
-      {ejemplo ? (
-        <form
-          className="mp-ejemplo"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (path.trim()) void run({ route, path: path.trim() });
-          }}
-        >
-          <label className="mp-eye" htmlFor="mapa-ejemplo">
-            {d.ejemploLabel}
-          </label>
-          <p className="mp-p">{d.ejemploHint(route)}</p>
-          <input id="mapa-ejemplo" className="mp-in" value={path} onChange={(e) => setPath(e.target.value)} placeholder={route.replace(/\[([^\]]+)\]/g, "1")} spellCheck={false} autoComplete="off" />
-          <button type="submit" className="mp-b" disabled={busy || taking || !path.trim()} data-control="tomar-ejemplo">
-            {taking ? d.tomandoCorto : d.tomarUna}
-          </button>
-        </form>
-      ) : route ? (
+      {route ? (
         <button type="button" className="mp-b" onClick={() => void run({ route })} disabled={busy || taking} data-control="tomar-una">
           {taking ? d.tomandoCorto : has ? d.tomarOtra : d.tomarUna}
         </button>

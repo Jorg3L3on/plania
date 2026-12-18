@@ -273,7 +273,9 @@ test("checks 3, 4 and 7: a step that touches sign-in waits for the owner with it
   // Check 3: the held step is the owner's, and says why; the initiative does not land without it.
   const cards = (await ownerCards("tienda")).filter((d) => d.ref === ini.steps[0]);
   assert.equal(cards.length, 1);
-  assert.deepEqual(cards[0]!.sola, { entra: false, motivo: "Toca el inicio de sesión: siempre te pregunta, la decides tú. Por src/auth/login.ts." });
+  // PLA-359: the hold now carries the owner's question too: the kind's sentence, with the rule behind «Ver el código».
+  const motivo = "Toca el inicio de sesión: siempre te pregunta, la decides tú. Por src/auth/login.ts.";
+  assert.deepEqual(cards[0]!.sola, { entra: false, motivo, pregunta: { pregunta: "Este cambio toca cómo se entra a la app. Revisa que nadie quede fuera ni entre quien no debe antes de aceptar.", si_falla: null, detalle: motivo, propia: false } });
   assert.ok(cards[0]!.actions.includes("aceptar"));
   assert.deepEqual((await sweepLandings(db)).filter((o) => o.key === ini.i), []);
 
@@ -467,4 +469,86 @@ test("the read of a step's checks: running waits, failed and missing never appro
   assert.equal(await atEnd.stepChecks(ev("pass"), onHead), "missing", "a pass that is not on the step's last commit");
   await result(ini, ini.steps[0]!, sha("e"), "pass");
   assert.equal(await atEnd.stepChecks(ev("pass"), onHead), "green");
+});
+
+// PLA-362: what a real project showed. Taller's question blocks its step and goes to the product owner, which hides
+// it from the owner; the product owner's run ends without answering it. Both steps sat in Needs owner with nothing on
+// the owner's screen.
+const { ask: askQuestion } = await import("../src/mcp/questions.js");
+const { runSession } = await import("../src/runner/run-session.js");
+const teamAsks = async (key: string, question: string) => {
+  const id = (await raw.query(
+    `insert into questions (project_id, task_id, question, options, blocks, human_only, asked_by, status_before) select project_id, id, $2, '{}', array[key], false, $3::jsonb, 'In progress' from tasks where key = $1 returning id`,
+    [key, question, JSON.stringify({ agent: "plania-runner", session_id: "run-0123456789abcdef" })],
+  )).rows[0].id as string;
+  await raw.query(`update tasks set status = 'Needs owner' where key = $1`, [key]);
+  return id;
+};
+/** The product owner's run the routing queued for a step, ended (status ok). */
+const poRunEnds = async (key: string) => {
+  const run = (await raw.query(`select r.id from agent_runs r join agents a on a.id = r.agent_id where r.task_key = $1 and a.slug = 'po-tienda' order by r.queued_at desc limit 1`, [key])).rows[0].id as string;
+  await raw.query(`update agent_runs set status = 'ok', started_at = now() - interval '1 minute', ended_at = now() where id = $1`, [run]);
+  return run;
+};
+
+test("PLA-362 checks 1 and 3: a team question the product owner's run ended without answering goes back to the owner, once, with an event saying why", async () => {
+  const ini = await initiative("tienda", "Borrador de listas", 1, 120);
+  const step = ini.steps[0]!;
+  const q = await teamAsks(step, "La copia de prueba responde error en todas las pantallas. ¿Puedes reiniciarla?");
+  assert.ok((await duties.routeQuestionsToPo(db)).includes(q));
+  assert.ok(!(await ownerCards("tienda")).some((d) => d.id === `q-${q}`), "with the product owner: hidden from the owner");
+  assert.ok((await atEnd.stepsWithPo(db)).has(`tienda/${step}`));
+
+  // Its run is still queued: it may yet answer.
+  assert.ok(!(await duties.returnUnansweredToOwner(db)).includes(q));
+
+  // The run ends with no answer: the question is the owner's again.
+  const run = await poRunEnds(step);
+  assert.ok((await duties.returnUnansweredToOwner(db)).includes(q));
+  assert.deepEqual(await duties.returnUnansweredToOwner(db), [], "once per question");
+  assert.deepEqual(await eventsOf(step, atEnd.AT_END_EV.back), [{ question_id: q, agent: "po-tienda", run_id: run, why: "the product owner's run ended without answering it" }]);
+  assert.ok((await ownerCards("tienda")).some((d) => d.id === `q-${q}`), "in the owner's list again");
+  assert.ok(!(await atEnd.stepsWithPo(db)).has(`tienda/${step}`), "the step is «te toca» again, not «en espera»");
+  assert.ok(!(await duties.routeQuestionsToPo(db)).includes(q), "never routed to the product owner again");
+  assert.equal(await statusOf(step), "Needs owner");
+
+  // The owner answers it on the screen: the step goes on.
+  await answer(db, { project: "tienda", question_id: q, answer: "Ya la reinicié." }, webCtx);
+  assert.equal(await statusOf(step), "Ready");
+});
+
+test("PLA-362 check 2: the owner's answer to the product owner's own question also answers the team's question it stood in for, and the step leaves Needs owner", async () => {
+  const ini = await initiative("tienda", "Recién llegó", 1, 121);
+  const step = ini.steps[0]!;
+  const team = await teamAsks(step, "La revisión final falla por la base de pruebas compartida. ¿Autorizas borrarla y recrearla?");
+  assert.ok((await duties.routeQuestionsToPo(db)).includes(team));
+  const run = (await raw.query(`select r.id from agent_runs r join agents a on a.id = r.agent_id where r.task_key = $1 and a.slug = 'po-tienda'`, [step])).rows[0].id as string;
+
+  // The product owner's run asks the owner instead of answering (human-only, blocking nothing), as the real one did.
+  const poCtx = { actor: { agent: "plania-runner", session_id: runSession(run) } };
+  await raw.query(`update agent_runs set status = 'running', started_at = now() where id = $1`, [run]);
+  const his = ((await askQuestion(db, { project: "tienda", key: step, question: "¿Autorizas borrar la base de pruebas local y crearla de nuevo?", options: ["Sí", "No"], human_only: true }, poCtx)) as Json).question_id as string;
+  assert.equal(await statusOf(step), "Needs owner");
+
+  // The owner answers the product owner's question: the team's question is answered with his words, and the step moves.
+  await answer(db, { project: "tienda", question_id: his, answer: "Continúa sin esas pruebas de base de datos." }, webCtx);
+  const row = (await raw.query(`select answer, answered_by from questions where id = $1`, [team])).rows[0];
+  assert.match(row.answer, /^Continúa sin esas pruebas de base de datos\./);
+  assert.match(row.answer, /pregunta del PO/);
+  assert.equal(row.answered_by.agent, webCtx.actor.agent, "the owner's answer");
+  assert.deepEqual((await eventsOf(step, "question.answered")).map((e) => [e.question_id, e.via_question_id ?? null]), [[his, null], [team, his]]);
+  assert.notEqual(await statusOf(step), "Needs owner");
+  assert.ok(!(await atEnd.stepsWithPo(db)).has(`tienda/${step}`));
+});
+
+test("PLA-362 check 2: an answer to a question that is not the product owner's leaves the team's routed question alone", async () => {
+  const ini = await initiative("tienda", "Avisos por correo", 1, 122);
+  const step = ini.steps[0]!;
+  const team = await teamAsks(step, "¿Los avisos salen a las nueve o al mediodía?");
+  assert.ok((await duties.routeQuestionsToPo(db)).includes(team));
+  // Taller asks the owner something else on the same step (human-only).
+  const other = ((await askQuestion(db, { project: "tienda", key: step, question: "¿Pagamos el plan de correos?", human_only: true }, { actor: { agent: "plania-runner", session_id: "run-0123456789abcdef" } })) as Json).question_id as string;
+  await answer(db, { project: "tienda", question_id: other, answer: "No, el gratuito." }, webCtx);
+  assert.equal((await raw.query(`select answered_at from questions where id = $1`, [team])).rows[0].answered_at, null);
+  assert.equal(await statusOf(step), "Needs owner");
 });

@@ -28,6 +28,7 @@ export const PENDIENTE_WORDS = defineWords({
     // PLA-I82-13: one review per module.
     // PLA-303: said as one rule: which steps go in alone, which wait for him, and what the switch adds under it.
     moduloHint: "Revisión por módulo: los pasos con las pruebas en verde entran solos a la copia de prueba, con sus fotos, sin pedirte el visto bueno. Te esperan los que tocan datos, acceso o pagos y los que cambian la pantalla sin fotos. Al terminar el módulo te llega una sola revisión con todas las fotos y lo que quedó sin comprobar.",
+    moduloHow: "Cómo funciona la revisión por módulo",
     autoAcceptModulo: "Aprobar sola también lo que toca datos, acceso o pagos, o no trae fotos",
     entraSola: (why: string | null) => (why ? `Una entrega entra sola a la copia de prueba, sin pedirte nada. Solo espera esto: ${why}` : "Una entrega entra sola a la copia de prueba en unos minutos, sin pedirte nada."),
     // PLA-I99-4: the initiative's close on the module review card.
@@ -118,6 +119,7 @@ export const PENDIENTE_WORDS = defineWords({
     notAccepted: (why: string) => `It wasn't accepted by itself: ${why}`,
     autoHint: "It only reaches the test copy. Publishing is still yours.",
     moduloHint: "Review per module: steps whose tests pass go into the test copy by themselves, with their photos, without asking for your go-ahead. Those touching data, login or payments and those that change the screen without photos wait for you. When the module is done you get one review with all the photos and what was left unchecked.",
+    moduloHow: "How review per module works",
     autoAcceptModulo: "Also accept by itself what touches data, login or payments, or has no photos",
     entraSola: (why: string | null) => (why ? `A delivery goes into the test copy by itself, without asking you. It only waits for this: ${why}` : "A delivery goes into the test copy by itself in a few minutes, without asking you."),
     cierreQa: (n: number, blocking: number) =>

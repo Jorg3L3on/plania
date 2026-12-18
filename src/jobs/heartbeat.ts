@@ -312,8 +312,10 @@ export const runHeartbeat = async (db: Db, now = new Date(), deps?: HeartbeatDep
   // PLA-I40-7: deliveries whose tests pass are accepted into the test copy where the project's switch is on.
   const auto = await sweepAutoAccept(db, now).catch((e) => (console.log(`[jobs] heartbeat: auto-accept failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`), { accepted: [] as string[], held: [] }));
   // PLA-I108-6: under «Al final» the team's questions that are not human-only go to the product owner.
-  const { routeQuestionsToPo } = await import("../asking/po-duties.js");
+  const { routeQuestionsToPo, returnUnansweredToOwner } = await import("../asking/po-duties.js");
   await routeQuestionsToPo(db).catch((e) => console.log(`[jobs] heartbeat: questions to the product owner failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
+  // PLA-362: one the product owner's run ended without answering is the owner's again.
+  await returnUnansweredToOwner(db).catch((e) => console.log(`[jobs] heartbeat: questions back to the owner failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`));
   // PLA-I82-13: a por_modulo initiative whose steps all landed asks the owner for its one module review.
   // PLA-I88-20: a question on a task already closed leaves Te toca.
   // PLA-I88-22: an idea whose result was dropped before the drop cascaded is dropped too.

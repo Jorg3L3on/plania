@@ -74,6 +74,8 @@ export const ERRORS = {
   RESERVED_ACTOR: [400, "actor.agent is owner: only the screen writes as the owner"],
   MUESTRA_REQUIRED: [400, "finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos}. Where the app map was read, the screens the diff reaches decide: a step planned to show nothing that reaches one needs it too (detail: ui_files, screens, planned when the plan missed, views when none opens a reached screen, hint)"],
   MUESTRA_INVALID: [400, "finish: muestra does not fit its shape (detail: field, hint)"],
+  // PLA-359: the owner reads it in place of the rule and the code that held the delivery.
+  OWNER_QUESTION_INVALID: [400, "finish: pregunta does not fit its shape, or one of its sentences reads as code (a call, a path, backticks, SQL); write what changes for a person and the worst case in plain words (detail: fields, hint)"],
   // PLA-158 (F-28)
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
   // PLA-I92-3
