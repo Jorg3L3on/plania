@@ -184,7 +184,8 @@ export type CaptureInput = {
 // PLA-I82-4: scroll, a CSS selector of the part to bring into view before the photo.
 // PLA-I92-3 (review): empty_ok: the view shows a state on purpose (a muestra view with estado, an empty-state still),
 // so a 200 page is never read as the not-found page; a 404 status still is.
-export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean };
+// PLA-I114-5: not_found_heading: a short first heading that says not-found also fails the photo (the Mapa's photos).
+export type ViewPage = CapturePage & { acciones?: ({ click: string } | { fill: string; value: string })[]; scroll?: string; empty_ok?: boolean; not_found_heading?: boolean };
 // PLA-327: a step of the delivery's own photo script (follow, acciones, scroll) found nothing to act on. That is the
 // muestra's mistake, not the machine's: probador.ts sends it back to the builder even when «antes» failed the same way.
 class ScriptStep extends Error {}
@@ -359,7 +360,7 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   // its title or heading says so.
   const lost = async () => {
     if (pg.empty_ok) return;
-    const nf = notFoundOf(await page.evaluate<PageHeads>(PAGE_HEADS_SCRIPT).catch(() => null));
+    const nf = notFoundOf(await page.evaluate<PageHeads>(PAGE_HEADS_SCRIPT).catch(() => null), { heading: !!pg.not_found_heading });
     if (!nf) return;
     throw new NotFound(say(RUN_WORDS).notFound(pg.path, nf));
   };

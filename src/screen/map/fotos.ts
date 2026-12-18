@@ -11,6 +11,8 @@ import { hostname } from "node:os";
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import { captureStills, projects } from "../../db/schema.js";
+import { rolesOf, type CaptureSettings } from "../../captures/settings.js";
+import { defineWords, say } from "../../words.js";
 import { runCapture, type CaptureInput, type CaptureSummary, type ViewPage } from "../../captures/run.js";
 import { encender, liveCopyOf, pruebaOf } from "../../captures/prueba.js";
 import { routePattern } from "./photos.js";
@@ -50,11 +52,35 @@ export function resolvePaths(routes: string[], seen: string[], allRoutes: string
   return out;
 }
 
-/** A view per screen: key and label from the route, so the stills say which screen they are. */
-export const viewOf = (route: string, path: string): ViewPage => ({
-  key: `mapa-${route.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "inicio"}`.slice(0, 40),
-  label: route.slice(0, 60),
-  path,
+/** PLA-I114-5: the screens a visitor opens signed out (sign in, sign up, the auth callback, a forgotten password). */
+const SIGN_IN = /^(login|log-in|signin|sign-in|signup|sign-up|entrar|ingresar|acceder|registro|registrarse|register|oauth|auth|callback|olvide|forgot|reset|recuperar)$/i;
+export const signedOut = (route: string): boolean => route.split("/").filter(Boolean).filter((x) => !/^\(.*\)$/.test(x)).some((x) => SIGN_IN.test(x));
+
+/**
+ * A view per screen: key and label from the route, so the stills say which screen they are. PLA-I114-5: signed in
+ * like the project's own pages (the test user; the account of a role when the route starts with it, /admin → admin),
+ * signed out on the sign-in screens, and a not-found heading fails the photo.
+ */
+export const viewOf = (route: string, path: string, capture?: Pick<CaptureSettings, "session"> | null): ViewPage => {
+  const v: ViewPage = {
+    key: `mapa-${route.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "inicio"}`.slice(0, 40),
+    label: route.slice(0, 60),
+    path,
+  };
+  if (capture?.session && !signedOut(route)) {
+    v.session = true;
+    const first = route.split("/").filter(Boolean).find((x) => !/^\(.*\)$/.test(x))?.toLowerCase();
+    const role = rolesOf(capture).find((r) => r === first);
+    if (role) v.as = role;
+  }
+  v.not_found_heading = true;
+  return v;
+};
+
+// What a failed pass says on the Mapa (MapaFotos.error).
+const FOTOS_WORDS = defineWords({
+  es: { noStart: "La copia de prueba no arrancó.", tooSlow: "La copia de prueba tardó demasiado en arrancar." },
+  en: { noStart: "The test copy did not start.", tooSlow: "The test copy took too long to start." },
 });
 
 export type FotosDeps = {
@@ -122,13 +148,13 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   else wanted = all.filter((r) => !m.read!.photos?.[r]);
   if (!wanted.length) return { ok: false, error: "NOTHING_TO_TAKE" };
 
-  const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.slug, slug)).limit(1);
+  const [p] = await db.select({ id: projects.id, settings: projects.settings }).from(projects).where(eq(projects.slug, slug)).limit(1);
   const rows = await db.execute<{ path: string; url: string | null }>(sql`
     select distinct path, url from ${captureStills} where ${captureStills.projectId} = ${p!.id} and ${captureStills.status} = 'ok'`);
   const seen = [...new Set(rows.rows.flatMap((r) => [pathOf(r.path), pathOf(r.url)]).filter((x): x is string => !!x))];
   const paths = resolvePaths(wanted, seen, all);
   for (const [r, path] of typed) paths.set(r, path);
-  const shots = wanted.flatMap((r) => (paths.get(r) ? [{ route: r, view: viewOf(r, paths.get(r)!) }] : []));
+  const shots = wanted.flatMap((r) => (paths.get(r) ? [{ route: r, view: viewOf(r, paths.get(r)!, p!.settings.capture) }] : []));
   const views = shots.map((x) => x.view);
   const needExample = wanted.filter((r) => !paths.get(r));
   const now = deps.now ?? Date.now;
@@ -160,12 +186,12 @@ async function shoot(db: Db, slug: string, shots: { route: string; view: ViewPag
     const until = now() + (deps.startMs ?? 6 * 60_000);
     let ph: { phase: string; error: string | null } | null = r;
     while (!copy && now() < until) {
-      if (ph?.phase === "failed" || ph?.phase === "unavailable") throw new Error(ph.error ?? "La copia de prueba no arrancó.");
+      if (ph?.phase === "failed" || ph?.phase === "unavailable") throw new Error(ph.error ?? say(FOTOS_WORDS).noStart);
       await sleep(2000);
       copy = live(slug);
       ph = phase(slug);
     }
-    if (!copy) throw new Error("La copia de prueba tardó demasiado en arrancar.");
+    if (!copy) throw new Error(say(FOTOS_WORDS).tooSlow);
   }
   const out = await (deps.capture ?? runCapture)(db, { project: slug, checkout: copy.checkout, base_url: copy.base_url, branch: copy.branch, env: copy.env, views, viewports: ["desktop"], actor: ACTOR });
   const bad = new Set(out.stills.filter((x) => x.status !== "ok").map((x) => x.page));

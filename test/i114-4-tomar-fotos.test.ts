@@ -25,7 +25,7 @@ test("I114-4: a fixed route is its own address; a route with a value takes a see
   assert.equal(got.get("/producto/nuevo"), "/producto/nuevo");
   assert.equal(got.get("/producto/[id]/opiniones"), "/producto/42/opiniones");
   assert.equal(F.resolvePaths(["/listas/[id]"], []).get("/listas/[id]"), null);
-  assert.deepEqual(F.viewOf("/producto/[id]", "/producto/42"), { key: "mapa-producto-id", label: "/producto/[id]", path: "/producto/42" });
+  assert.deepEqual(F.viewOf("/producto/[id]", "/producto/42"), { key: "mapa-producto-id", label: "/producto/[id]", path: "/producto/42", not_found_heading: true });
   assert.equal(F.viewOf("/", "/").key, "mapa-inicio");
 });
 
@@ -112,7 +112,7 @@ describe("I114-4: a photo pass", () => {
     const r = await F.takeMapPhotos(handle.db, "tienda", { route: "/producto/[id]/opiniones", path: "http://localhost:3000/producto/9/opiniones?x=1" });
     assert.ok(r.ok);
     await F.fotosSettled("tienda");
-    assert.deepEqual(asked[0]!.views, [{ key: "mapa-producto-id-opiniones", label: "/producto/[id]/opiniones", path: "/producto/9/opiniones" }]);
+    assert.deepEqual(asked[0]!.views, [{ key: "mapa-producto-id-opiniones", label: "/producto/[id]/opiniones", path: "/producto/9/opiniones", not_found_heading: true }]);
     assert.equal(F.fotosOf("tienda")!.state, "done");
   });
 
@@ -168,4 +168,31 @@ test("I114-4: the door's words and helpers", () => {
   assert.match(ui, /data-control="tomar-una"/);
   assert.match(ui, /data-control="tomar-ejemplo"/);
   assert.match(ui, /fotos\?\.state === "taking" \? 4000 : 120_000/);
+});
+
+// ---- PLA-I114-5: signed in like the project's own pages; a not-found heading is no photo
+const NF = await import("../src/captures/not-found.js");
+
+test("I114-5: views sign in with the test user, as a role under its segment, and signed out on sign-in screens", () => {
+  const capture = { session: { user: "prueba@example.com", password_command: "echo x", accounts: [{ as: "admin", user: "admin@example.com" }] } } as never;
+  const v = (r: string) => F.viewOf(r, r, capture);
+  assert.equal(v("/para-ti").session, true);
+  assert.equal(v("/para-ti").as, undefined);
+  assert.equal(v("/admin").as, "admin");
+  assert.equal(v("/admin/quinielas/1").as, "admin");
+  assert.equal(v("/(app)/admin").as, "admin", "route groups are skipped");
+  assert.equal(v("/administrar").as, undefined, "a whole segment only");
+  for (const r of ["/login", "/entrar", "/registro", "/auth/callback", "/oauth", "/olvide"]) assert.equal(v(r).session, undefined, r);
+  assert.equal(F.viewOf("/para-ti", "/para-ti", null).session, undefined, "no test session: signed out");
+  assert.equal(v("/para-ti").not_found_heading, true);
+});
+
+test("I114-5: a short not-found first heading fails a map photo; plain captures still read only the title", () => {
+  const filmia = { title: "Filmia", heads: "Página no encontrada\nTrama de cartelera" };
+  assert.equal(NF.notFoundOf(filmia), null, "the title-only reading is unchanged");
+  assert.equal(NF.notFoundOf(filmia, { heading: true }), "Página no encontrada");
+  assert.equal(NF.notFoundOf({ title: "Filmia", heads: "Tus listas\nNo se encontró la película" }, { heading: true }), null, "only the first heading");
+  assert.equal(NF.notFoundOf({ title: "Filmia", heads: "No se encontraron películas" }, { heading: true }), null, "an empty state is a real page");
+  const run = readFileSync(new URL("../src/captures/run.ts", import.meta.url), "utf8");
+  assert.match(run, /notFoundOf\(await page\.evaluate<PageHeads>\(PAGE_HEADS_SCRIPT\)\.catch\(\(\) => null\), \{ heading: !!pg\.not_found_heading \}\)/);
 });
