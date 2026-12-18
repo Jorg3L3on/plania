@@ -76,7 +76,7 @@ describe("I114-4: a photo pass", () => {
       capture: async (_db, input) => {
         asked.push(input);
         await held;
-        return { run_id: "r", project: "tienda", task_key: null, commit: null, branch: "main", base_url: copy.base_url, ok: 6, failed: 1, stills: input.views!.map((v) => ({ page: v.key, viewport: "desktop", status: v.path === "/admin" ? "error" : "ok", id: v.key })) };
+        return { run_id: "r", project: "tienda", task_key: null, commit: null, branch: "main", base_url: copy.base_url, ok: 6, failed: 1, stills: input.views!.map((v) => ({ page: v.key, viewport: "desktop", status: v.path === "/admin" ? "error" : "ok", id: v.key, ...(v.path === "/admin" ? { error: "Foto equivocada: «/admin» salió en /login" } : {}) })) };
       },
     });
     const r = await F.takeMapPhotos(handle.db, "tienda");
@@ -100,6 +100,11 @@ describe("I114-4: a photo pass", () => {
     assert.equal(done.taken, 6);
     assert.equal(done.failed, 1);
     assert.deepEqual(done.failedRoutes, ["/admin"]);
+    // PLA-I114-6: and why, for the screen's panel.
+    assert.deepEqual(done.failedWhy, { "/admin": "Foto equivocada: «/admin» salió en /login" });
+    assert.equal(D.mapaDoorWords("es").fotoFalloPor(done.failedWhy!["/admin"]!), "La última vez la foto no salió: Foto equivocada: «/admin» salió en /login");
+    const door = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
+    assert.match(door, /d\.fotoFalloPor\(fotos\.failedWhy\[route\]\)/);
     assert.equal(D.fotosLine(done, "es"), "6 fotos nuevas; 1 no salió. 1 pantalla necesita una dirección de ejemplo: ábrela y escribe una.");
   });
 

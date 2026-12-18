@@ -22,6 +22,8 @@ export type MapaFotos = {
   /** Screens whose address has a value Plania never saw: the owner types one. */
   needExample: string[];
   failedRoutes: string[];
+  /** PLA-I114-6: why each failed screen's photo did not come out, as the capture said it. */
+  failedWhy?: Record<string, string>;
   error: string | null;
   startedAt: string;
   endedAt: string | null;

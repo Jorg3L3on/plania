@@ -121,6 +121,7 @@ export const MAPA_DOOR_WORDS = defineWords({
     ejemploHint: (route: string) => `Esta pantalla lleva un dato en su dirección (${route}). Escribe una dirección real para fotografiarla, como una que abras en la app.`,
     ejemploBad: "Esa dirección no es de esta pantalla.",
     fotoFallo: "La última vez la foto no salió.",
+    fotoFalloPor: (why: string) => `La última vez la foto no salió: ${why}`,
   },
   en: {
     noPhoto: "no photo yet",
@@ -225,6 +226,7 @@ export const MAPA_DOOR_WORDS = defineWords({
     ejemploHint: (route: string) => `This screen has a value in its address (${route}). Type a real address to photograph it, like one you open in the app.`,
     ejemploBad: "That address is not this screen's.",
     fotoFallo: "Last time the photo failed.",
+    fotoFalloPor: (why: string) => `Last time the photo failed: ${why}`,
   },
 });
 
