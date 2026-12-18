@@ -104,6 +104,8 @@ import { teamRoutes } from "./company-teams.js";
 import { defineWords, say } from "../words.js";
 import { mapRead } from "../screen/map/store.js";
 import { rereadMap } from "../screen/map/project.js";
+import { nameParts, PART_NAME_MAX } from "../screen/map/names.js";
+import { webCtx } from "../mcp/tx.js";
 
 // PLA-I2-10: the company routes' own refusals in the install's language; the Spanish is unchanged.
 export const COMPANY_ROUTE_WORDS = defineWords({
@@ -189,6 +191,24 @@ companyRoutes.post("/projects/:slug/mapa/leer", async (c) => {
   if (!r) return c.json({ error: "PROJECT_NOT_FOUND" }, 404);
   if (r.status === "no_repo") return c.json({ error: "MAP_NO_REPO" }, 409);
   return c.json(await withDb((db) => mapRead(db, slug)));
+});
+
+// PLA-I110-5: «Renombrar partes»: the owner's names for parts of the map, {names: [{part, name}]}; name null gives a part
+// back the reader's name. A new read keeps them. Answers the map. 400 MAP_PART_UNKNOWN | MAP_PART_NAME,
+// 409 MAP_NOT_READ.
+const PartNames = z
+  .object({ names: z.array(z.object({ part: z.string().min(1).max(120), name: z.string().max(PART_NAME_MAX * 2).nullable() }).strict()).min(1).max(60) })
+  .strict();
+companyRoutes.post("/projects/:slug/mapa/partes", async (c) => {
+  const b = await body(c, PartNames);
+  if (b instanceof Response) return b;
+  const slug = c.req.param("slug");
+  try {
+    await withDb((db) => nameParts(db, slug, b.names, "owner", { ...webCtx, tool: "company.mapa.partes" }));
+    return c.json(await withDb((db) => mapRead(db, slug)));
+  } catch (e) {
+    return fail(c, e);
+  }
 });
 
 companyRoutes.get("/projects/:slug/marca/file", async (c) => {

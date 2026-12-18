@@ -40,7 +40,7 @@ beforeEach(async () => {
 describe("migration 0106", () => {
   test("creates the map tables and runs twice without error", async () => {
     const { rows } = await raw.query("select table_name from information_schema.tables where table_name like 'app_map%' order by 1");
-    assert.deepEqual(rows.map((r) => r.table_name), ["app_map_links", "app_map_parts", "app_map_pieces", "app_map_screens", "app_maps"]);
+    assert.deepEqual(rows.map((r) => r.table_name), ["app_map_links", "app_map_part_names", "app_map_parts", "app_map_pieces", "app_map_screens", "app_maps"]);
     const sql = readFileSync(path.resolve(import.meta.dirname, "../drizzle/migrations/0106_app_map.sql"), "utf8");
     await raw.query(sql);
     await raw.query(sql);
@@ -61,7 +61,7 @@ describe("the map in the database", () => {
     assert.equal(r.read?.readAt, "2026-01-02T03:04:05.000Z");
     assert.equal(r.read?.screens.length, SAMPLE_MAP.screens!.length);
     assert.equal(r.read?.links.length, SAMPLE_MAP.links!.length);
-    assert.deepEqual(r.read?.parts.find((p) => p.key === "producto"), { key: "producto", name: "Producto", place: "abre", menuOrder: null, screens: 2 });
+    assert.deepEqual(r.read?.parts.find((p) => p.key === "producto"), { key: "producto", name: "Producto", nameBy: "reader", place: "abre", menuOrder: null, screens: 2 });
     assert.deepEqual(r.read?.parts.filter((p) => p.place === "barra").map((p) => p.key), ["buscar", "cesta", "cuenta"]);
     assert.deepEqual(r.read?.screens.find((s) => s.route === "/cesta")?.files, ["src/app/cesta/page.tsx", "src/components/cabecera.tsx", "src/lib/precio.ts"]);
     assert.equal(r.read?.pieces.find((p) => p.name === "Cabecera")?.routes.length, 7);

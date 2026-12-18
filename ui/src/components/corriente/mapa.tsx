@@ -60,8 +60,8 @@ function Parts({ r }: { r: MapaRead }) {
             <span className="mpa-eye">{w.place[place]}</span>
             <ul>
               {here.map((x) => (
-                <li key={x.key} data-part={x.key}>
-                  <b>{x.name}</b>
+                <li key={x.key} data-part={x.key} data-name-by={x.nameBy}>
+                  <b title={x.nameBy === "po" ? w.proposed : undefined}>{x.name}</b>
                   <span>{w.screens(x.screens)}</span>
                 </li>
               ))}

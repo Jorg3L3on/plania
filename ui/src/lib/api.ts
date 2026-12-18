@@ -258,6 +258,8 @@ export const api = {
   mapa: (slug: string) => request<MapaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/mapa`),
   // PLA-I110-2: «Leer otra vez»: the start branch read now; answers the new map (409 MAP_NO_REPO with no repo).
   mapaLeer: (slug: string) => request<MapaRead>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/leer`),
+  // PLA-I110-5: «Renombrar partes»: the owner's names (name null gives a part back the reader's name).
+  mapaRenombrar: (slug: string, names: { part: string; name: string | null }[]) => request<MapaRead>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/partes`, { names }),
   marca: (slug: string, fresh = false) => request<MarcaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/marca${fresh ? "?fresh=1" : ""}`),
   // PLA-I66-3: the owner's own logo (src/api/marca.ts).
   marcaUpload: async (slug: string, file: File): Promise<Staged> => {

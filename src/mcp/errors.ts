@@ -275,6 +275,10 @@ export const ERRORS = {
   ASSUMPTION_DECISION_UNKNOWN: [400, "deliver_stage: an assumption names a decision number the idea stage did not deliver (detail: stage, field, decisions: how many it has); nothing was stored"],
   // PLA-I98-2: tools throw only ToolError; the product owner's template (kit) is read when a company project is made.
   PRODUCT_OWNER_TEMPLATE_BROKEN: [409, "create_company_project: the product owner's template on this server has no Playbook section or is empty (detail: reason missing_playbook or empty); reinstall or fix the kit, nothing was created"],
+  // PLA-I110-5: the app map's part names (name_map_parts, «Renombrar partes»).
+  MAP_NOT_READ: [409, "app_map or name_map_parts: the project's app map has not been read from its code yet; it is read on the next merge into the start branch"],
+  MAP_PART_UNKNOWN: [400, "name_map_parts: a part key the project's current map does not have; nothing was named (detail: part, parts)"],
+  MAP_PART_NAME: [400, "name_map_parts: a name is empty or longer than the limit, or null from an agent (only the owner gives a part back its read name); nothing was named (detail: part, max)"],
 } as const satisfies Record<string, readonly [400 | 403 | 404 | 409, string]>;
 
 export type ErrorCode = keyof typeof ERRORS;

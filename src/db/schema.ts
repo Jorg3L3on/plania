@@ -2784,3 +2784,21 @@ export const appMapPieces = pgTable(
   (t) => [primaryKey({ columns: [t.mapId, t.file] })],
 );
 export type AppMapPiece = typeof appMapPieces.$inferSelect;
+
+// PLA-I110-5: a part's name, proposed by the product owner (po) or chosen by the owner (owner), kept per project and
+// part key so it survives every new read of the map (migration 0108). The owner's name is never replaced by a proposal.
+export const APP_MAP_NAME_BY = ["po", "owner"] as const;
+export type AppMapNameBy = (typeof APP_MAP_NAME_BY)[number];
+export const appMapPartNames = pgTable(
+  "app_map_part_names",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    partKey: text("part_key").notNull(),
+    name: text("name").notNull(),
+    nameBy: text("name_by").$type<AppMapNameBy>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.partKey] }), check("app_map_part_names_by_check", sql`${t.nameBy} in ('po', 'owner')`)],
+);

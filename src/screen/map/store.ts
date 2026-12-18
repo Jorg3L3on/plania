@@ -4,7 +4,7 @@
 import { asc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import type { MapaRead } from "../../../ui/src/lib/mapa.js";
-import { appMapLinks, appMapParts, appMapPieces, appMapScreens, appMaps, projects, type AppMapPlace, type AppMapStatus } from "../../db/schema.js";
+import { appMapLinks, appMapPartNames, appMapParts, appMapPieces, appMapScreens, appMaps, projects, type AppMapPlace, type AppMapStatus } from "../../db/schema.js";
 
 export type MapPart = { key: string; name: string; place: AppMapPlace; menuOrder: number | null };
 export type MapScreen = { route: string; file: string; part: string; files: string[] };
@@ -64,12 +64,15 @@ export async function mapRead(db: Db, slug: string): Promise<MapView | null> {
   if (!p) return null;
   const [m] = await db.select().from(appMaps).where(eq(appMaps.projectId, p.id)).limit(1);
   if (!m) return { slug, read: null };
-  const [parts, screens, links, pieces] = await Promise.all([
+  const [parts, screens, links, pieces, names] = await Promise.all([
     db.select().from(appMapParts).where(eq(appMapParts.mapId, m.id)).orderBy(asc(appMapParts.menuOrder), asc(appMapParts.key)),
     db.select().from(appMapScreens).where(eq(appMapScreens.mapId, m.id)).orderBy(asc(appMapScreens.route)),
     db.select().from(appMapLinks).where(eq(appMapLinks.mapId, m.id)).orderBy(asc(appMapLinks.fromRoute), asc(appMapLinks.toRoute)),
     db.select().from(appMapPieces).where(eq(appMapPieces.mapId, m.id)).orderBy(asc(appMapPieces.file)),
+    // PLA-I110-5: the names the PO proposed and the owner chose outlive the read; the reader's name is the fallback.
+    db.select().from(appMapPartNames).where(eq(appMapPartNames.projectId, p.id)),
   ]);
+  const named = new Map(names.map((n) => [n.partKey, n]));
   const count = new Map<string, number>();
   for (const s of screens) count.set(s.partKey, (count.get(s.partKey) ?? 0) + 1);
   return {
@@ -81,7 +84,7 @@ export async function mapRead(db: Db, slug: string): Promise<MapView | null> {
       home: m.homeRoute,
       error: m.error,
       readAt: m.readAt.toISOString(),
-      parts: parts.map((x) => ({ key: x.key, name: x.name, place: x.place, menuOrder: x.menuOrder, screens: count.get(x.key) ?? 0 })),
+      parts: parts.map((x) => ({ key: x.key, name: named.get(x.key)?.name ?? x.name, nameBy: named.get(x.key)?.nameBy ?? "reader", place: x.place, menuOrder: x.menuOrder, screens: count.get(x.key) ?? 0 })),
       screens: screens.map((s) => ({ route: s.route, file: s.file, part: s.partKey, files: s.files })),
       links: links.map((l) => ({ from: l.fromRoute, to: l.toRoute })),
       pieces: pieces.map((x) => ({ file: x.file, name: x.name, routes: x.routes })),

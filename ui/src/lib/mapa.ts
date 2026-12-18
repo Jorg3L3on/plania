@@ -5,7 +5,9 @@ import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 export type MapaPlace = "inicio" | "barra" | "abre" | "fuera" | "pocos";
 export type MapaStatus = "ok" | "sin_pantallas" | "error";
-export type MapaPart = { key: string; name: string; place: MapaPlace; menuOrder: number | null; screens: number };
+/** Who gave a part its name: the reader (from its route), the product owner (a proposal) or the owner (PLA-I110-5). */
+export type MapaNameBy = "reader" | "po" | "owner";
+export type MapaPart = { key: string; name: string; nameBy: MapaNameBy; place: MapaPlace; menuOrder: number | null; screens: number };
 export type MapaScreen = { route: string; file: string; part: string; files: string[] };
 export type MapaRead = {
   slug: string;
@@ -38,6 +40,9 @@ export const MAPA_WORDS = defineWords({
     screens: (n: number) => `${n} ${n === 1 ? "pantalla" : "pantallas"}`,
     place: { inicio: "La pantalla de inicio", barra: "En la barra de la app", abre: "Se abre desde la barra", fuera: "Llega desde fuera", pocos: "Para pocos" } as Record<MapaPlace, string>,
     reread: "Leer otra vez",
+    rename: "Renombrar partes",
+    proposed: "Propuesto por el equipo",
+    nameLimit: (max: number) => `Hasta ${max} letras`,
     rereading: "Leyendo el código…",
     noRepo: "Este proyecto no tiene un repositorio que Plania pueda leer.",
   },
@@ -55,6 +60,9 @@ export const MAPA_WORDS = defineWords({
     screens: (n: number) => `${n} ${n === 1 ? "screen" : "screens"}`,
     place: { inicio: "The home page", barra: "On the app's menu bar", abre: "Opened from the menu bar", fuera: "Arrives from outside", pocos: "For a few" },
     reread: "Read again",
+    rename: "Rename parts",
+    proposed: "Proposed by the team",
+    nameLimit: (max: number) => `Up to ${max} characters`,
     rereading: "Reading the code…",
     noRepo: "This project has no repository Plania can read.",
   },

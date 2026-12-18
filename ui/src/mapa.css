@@ -15,3 +15,5 @@
 .mpa-place li { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .mpa-place li b { font-weight: 500; color: var(--cor-text); }
 .mpa-place li span { color: var(--cor-muted); font-size: 13px; }
+/* PLA-I110-5: a name the team proposed and the owner has not confirmed yet reads as a proposal. */
+.mpa-place li[data-name-by="po"] b { font-style: italic; color: var(--cor-body); }
