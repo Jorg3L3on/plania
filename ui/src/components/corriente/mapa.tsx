@@ -11,12 +11,14 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
-import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaRead } from "@/lib/mapa";
-import { mainScreen, mapaDoorWords, mapaFacts, namesUpTo, partView, pedirFromScreen, photoTour, screenName, screenView, tourStep, type MapaFotoGrande, type MapaMap } from "@/lib/mapa-door";
+import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaFotos, type MapaRead } from "@/lib/mapa";
+import { fotosLine, mainScreen, mapaDoorWords, mapaFacts, missingRoutes, namesUpTo, needsValue, partView, pedirFromScreen, photoTour, screenName, screenView, tourStep, type MapaFotoGrande, type MapaMap } from "@/lib/mapa-door";
 import { mapaLayout, type MapaLayout, type MapaNode } from "@/lib/mapa-layout";
 import type { PedirAqui } from "@/lib/pedir-aqui";
 
-export const useMapa = (slug: string) => useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: 120_000 });
+// PLA-I114-4: while photos are being taken the map is read every few seconds, so it fills in as they land.
+export const useMapa = (slug: string) =>
+  useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: (q) => (q.state.data?.fotos?.state === "taking" ? 4000 : 120_000) });
 
 export type MapaOpen = { kind: "parte"; key: string } | { kind: "pantalla"; route: string } | null;
 // PLA-I114-3: onPedirAqui opens the project's Pedir with the screen's card; without it, «Pedir un cambio aquí» is the
@@ -163,7 +165,7 @@ function Dibujo({ p, r, map, hrefOf }: { p: { slug: string; title: string }; r: 
           {layout && <Field layout={layout} map={map} hrefOf={hrefOf} />}
         </div>
       </div>
-      <Lado p={p} map={map} hrefOf={hrefOf} />
+      <Lado p={p} map={map} fotos={r.fotos ?? null} hrefOf={hrefOf} />
     </div>
   );
 }
@@ -232,7 +234,7 @@ function Part({ n, map, to }: { n: MapaNode; map: MapaMap; to: string }) {
 
 type SideMode = "facts" | "sin" | "renombrar";
 
-function Lado({ p, map, hrefOf }: { p: { slug: string; title: string }; map: MapaMap } & Pick<Hrefs, "hrefOf">) {
+function Lado({ p, map, fotos, hrefOf }: { p: { slug: string; title: string }; map: MapaMap; fotos: MapaFotos | null } & Pick<Hrefs, "hrefOf">) {
   const d = mapaDoorWords();
   const f = useMemo(() => mapaFacts(map), [map]);
   const [mode, setMode] = useState<SideMode>("facts");
@@ -301,7 +303,12 @@ function Lado({ p, map, hrefOf }: { p: { slug: string; title: string }; map: Map
             )}
           </p>
         </div>
+        <div className="mp-f" data-fact="fotos">
+          <span className="mp-eye">{d.photos}</span>
+          <p>{d.photosLine(map.screens.length - missingRoutes(map).length, map.screens.length)}</p>
+        </div>
       </div>
+      <TomarFotos slug={p.slug} fotos={fotos} missing={missingRoutes(map)} />
       <div className="mp-acts">
         {f.biggest && (
           <Link className="mp-b pri" to={hrefOf({ kind: "parte", key: f.biggest.part.key })} data-control="abrir-grande">
@@ -498,7 +505,7 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref, onPedirAqui }: { 
         </div>
       </div>
       {sv ? (
-        <Pantalla v={sv} map={map} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} onPedirAqui={onPedirAqui} />
+        <Pantalla slug={p.slug} fotos={r.fotos ?? null} v={sv} map={map} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} onPedirAqui={onPedirAqui} />
       ) : (
         <aside className="mp-side" data-side="parte">
           <div>
@@ -521,6 +528,7 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref, onPedirAqui }: { 
               <p>{d.photosLine(v.photos, v.part.screens)}</p>
             </div>
           </div>
+          <TomarFotos slug={p.slug} fotos={r.fotos ?? null} missing={missingRoutes(map, partKey)} />
           <div className="mp-acts">
             {v.main && (
               <Link className="mp-b pri" to={hrefOf({ kind: "pantalla", route: v.main.route })} data-control="abrir-pantalla">
@@ -537,6 +545,81 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref, onPedirAqui }: { 
   );
 }
 
+/**
+ * PLA-I114-4: «Tomar fotos». On the map and on a part: the screens without a photo (missing). On a screen (route): that
+ * one, again if it has a photo; a screen with a value in its address takes an example address the owner types. The
+ * pass goes on in the background on the test copy; its line shows here and the map fills in as it reads again.
+ */
+function TomarFotos({ slug, fotos, missing, route, has = false }: { slug: string; fotos: MapaFotos | null; missing?: string[]; route?: string; has?: boolean }) {
+  const d = mapaDoorWords();
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [path, setPath] = useState("");
+  const taking = fotos?.state === "taking";
+  const ejemplo = !!route && !has && needsValue(route);
+  const run = async (ask: { routes?: string[]; route?: string; path?: string }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.mapaFotos(slug, ask);
+      client.setQueryData<MapaRead>(["mapa", slug], (old) => (old ? { ...old, fotos: r.fotos } : old));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : null;
+      setError(code === "PHOTOS_RUNNING" ? d.fotosRunning : code === "PATH_NOT_ROUTE" ? d.ejemploBad : d.tomarError);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const line = fotosLine(fotos);
+  // On a screen only its own news; on the map and a part, the pass's line.
+  const mine = !route || taking || fotos?.needExample.includes(route) || fotos?.failedRoutes.includes(route);
+  if (!route && !missing?.length && !line) return null;
+  return (
+    <div className="mp-tomar" data-mapa-fotos={fotos?.state ?? "none"}>
+      {line && mine && (
+        <p className="mp-p" role="status" data-fotos-line>
+          {route && !taking && fotos?.failedRoutes.includes(route) ? d.fotoFallo : line}
+        </p>
+      )}
+      {ejemplo ? (
+        <form
+          className="mp-ejemplo"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (path.trim()) void run({ route, path: path.trim() });
+          }}
+        >
+          <label className="mp-eye" htmlFor="mapa-ejemplo">
+            {d.ejemploLabel}
+          </label>
+          <p className="mp-p">{d.ejemploHint(route)}</p>
+          <input id="mapa-ejemplo" className="mp-in" value={path} onChange={(e) => setPath(e.target.value)} placeholder={route.replace(/\[([^\]]+)\]/g, "1")} spellCheck={false} autoComplete="off" />
+          <button type="submit" className="mp-b" disabled={busy || taking || !path.trim()} data-control="tomar-ejemplo">
+            {taking ? d.tomandoCorto : d.tomarUna}
+          </button>
+        </form>
+      ) : route ? (
+        <button type="button" className="mp-b" onClick={() => void run({ route })} disabled={busy || taking} data-control="tomar-una">
+          {taking ? d.tomandoCorto : has ? d.tomarOtra : d.tomarUna}
+        </button>
+      ) : missing?.length ? (
+        <>
+          <button type="button" className="mp-b" onClick={() => void run({ routes: missing })} disabled={busy || taking} data-control="tomar-faltan">
+            {taking ? d.tomandoCorto : d.tomarFaltan(missing.length)}
+          </button>
+          {!fotos && <p className="mp-cap">{d.tomarHint}</p>}
+        </>
+      ) : null}
+      {error && (
+        <p className="mp-p" role="alert" data-fotos-error>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** PLA-I114-3: the screen as Pedir's card shows it. */
 export const pedirAquiOf = (v: NonNullable<ReturnType<typeof screenView>>): PedirAqui => ({
   route: v.screen.route,
@@ -546,7 +629,7 @@ export const pedirAquiOf = (v: NonNullable<ReturnType<typeof screenView>>): Pedi
   photo: v.photo?.url ?? null,
 });
 
-function Pantalla({ v, map, partTo, pedirHref, hrefOf, onPedirAqui }: { v: NonNullable<ReturnType<typeof screenView>>; map: MapaMap; partTo: string } & Hrefs) {
+function Pantalla({ slug, fotos, v, map, partTo, pedirHref, hrefOf, onPedirAqui }: { slug: string; fotos: MapaFotos | null; v: NonNullable<ReturnType<typeof screenView>>; map: MapaMap; partTo: string } & Hrefs) {
   const d = mapaDoorWords();
   const [files, setFiles] = useState(false);
   const [grande, setGrande] = useState(false);
@@ -569,6 +652,7 @@ function Pantalla({ v, map, partTo, pedirHref, hrefOf, onPedirAqui }: { v: NonNu
       ) : (
         <div className="mp-photo none">{d.noPhoto}</div>
       )}
+      <TomarFotos slug={slug} fotos={fotos} route={v.screen.route} has={!!v.photo} />
       {grande && (
         <FotoGrande
           {...photoTour(map, v.screen.route, Date.now())}
