@@ -103,6 +103,7 @@ import { gastoRoutes } from "./gasto.js";
 import { teamRoutes } from "./company-teams.js";
 import { defineWords, say } from "../words.js";
 import { mapRead } from "../screen/map/store.js";
+import { rereadMap } from "../screen/map/project.js";
 
 // PLA-I2-10: the company routes' own refusals in the install's language; the Spanish is unchanged.
 export const COMPANY_ROUTE_WORDS = defineWords({
@@ -178,6 +179,16 @@ companyRoutes.get("/projects/:slug/marca", async (c) => {
 companyRoutes.get("/projects/:slug/mapa", async (c) => {
   const r = await withDb((db) => mapRead(db, c.req.param("slug")));
   return r ? c.json(r) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+});
+
+// PLA-I110-2: «Leer otra vez»: the start branch fetched and read now, even at the same commit; answers the new map.
+// 409 MAP_NO_REPO when the project has no repo Plania can read.
+companyRoutes.post("/projects/:slug/mapa/leer", async (c) => {
+  const slug = c.req.param("slug");
+  const r = await withDb((db) => rereadMap(db, slug));
+  if (!r) return c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+  if (r.status === "no_repo") return c.json({ error: "MAP_NO_REPO" }, 409);
+  return c.json(await withDb((db) => mapRead(db, slug)));
 });
 
 companyRoutes.get("/projects/:slug/marca/file", async (c) => {
