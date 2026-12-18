@@ -1,11 +1,12 @@
 // PLA-I108-6: the product owner's other two duties under «Al final» (src/asking/at-end.ts has the whole picture): the
 // team's questions that are not human-only, and a step that failed twice. Loaded where they are called (the heartbeat,
 // src/runner/failed.ts), never at the top of a module the runner's events reach.
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { events, projects, questions, tasks, type Actor, type Project } from "../db/schema.js";
+import { agentRuns, agents, events, projects, questions, tasks, type Actor, type Project } from "../db/schema.js";
 import { SYSTEM_ACTOR, recordEvent } from "../mcp/tx.js";
 import { enqueueWake, serviceAgent } from "../runner/events.js";
+import { ACTIVE_STATUSES } from "../runner/queue.js";
 import { AT_END_EV, quickLevel } from "./at-end.js";
 import { anyAtEnd } from "./levels.js";
 
@@ -49,6 +50,68 @@ export async function routeQuestionsToPo(db: Db): Promise<string[]> {
     }
   }
   return routed;
+}
+
+/**
+ * PLA-362: a question that went to the product owner is hidden from the owner (questionsWithPo) and holds its step in
+ * Needs owner, which only an answer opens. Seen in a real project: the product owner's run ended without answering it (once by
+ * asking the owner a new question instead, once with no answer at all), routing is once per question, and both steps
+ * sat in Needs owner with nothing on the owner's screen. Once a run of the product owner it went to has ended on that
+ * step after it went, the question is the owner's again: it shows in his list and the step is «te toca». One event per
+ * question (AT_END_EV.back) says why. projectId: only that project's (the end of one run); none: every project
+ * (the heartbeat, which also catches runs that ended before this existed).
+ */
+export async function returnUnansweredToOwner(db: Db, o: { projectId?: string; taskKey?: string } = {}): Promise<string[]> {
+  const back: string[] = [];
+  const rows = await db
+    .select({ q: questions, t: tasks, routedAt: events.createdAt, payload: events.payload })
+    .from(events)
+    .innerJoin(questions, sql`${questions.id}::text = ${events.payload}->>'question_id'`)
+    .innerJoin(tasks, eq(tasks.id, questions.taskId))
+    .where(
+      and(
+        eq(events.type, AT_END_EV.question),
+        isNull(questions.answeredAt),
+        o.projectId ? eq(questions.projectId, o.projectId) : undefined,
+        o.taskKey ? eq(tasks.key, o.taskKey) : undefined,
+        sql`not exists (select 1 from ${events} b where b.type = ${AT_END_EV.back} and b.payload->>'question_id' = ${questions.id}::text)`,
+      ),
+    );
+  for (const { q, t, routedAt, payload } of rows) {
+    try {
+      const slug = typeof payload.agent === "string" ? payload.agent : null;
+      if (!slug) continue;
+      // A run of that product owner on this step, ended after the question went to it. A run still queued or live
+      // may yet answer it.
+      const [ended] = await db
+        .select({ id: agentRuns.id, status: agentRuns.status })
+        .from(agentRuns)
+        .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+        .where(and(eq(agents.slug, slug), eq(agentRuns.projectId, q.projectId), eq(agentRuns.taskKey, t.key), sql`${agentRuns.endedAt} > ${routedAt}`))
+        .orderBy(desc(agentRuns.endedAt))
+        .limit(1);
+      if (!ended) continue;
+      const [live] = await db
+        .select({ id: agentRuns.id })
+        .from(agentRuns)
+        .innerJoin(agents, eq(agents.id, agentRuns.agentId))
+        .where(and(eq(agents.slug, slug), eq(agentRuns.projectId, q.projectId), eq(agentRuns.taskKey, t.key), inArray(agentRuns.status, [...ACTIVE_STATUSES])))
+        .limit(1);
+      if (live) continue;
+      const [p] = await db.select({ id: projects.id, slug: projects.slug }).from(projects).where(eq(projects.id, q.projectId)).limit(1);
+      if (!p) continue;
+      await recordEvent(db, p, { actor: SYSTEM_ACTOR, system: true, tool: "asking.at_end", requestId: `at-end-back:${q.id}` }, AT_END_EV.back, { id: t.id, key: t.key }, {
+        question_id: q.id,
+        agent: slug,
+        run_id: ended.id,
+        why: "the product owner's run ended without answering it",
+      });
+      back.push(q.id);
+    } catch (e) {
+      console.log(`[at-end] question ${q.id} back to the owner: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  return back;
 }
 
 /**
