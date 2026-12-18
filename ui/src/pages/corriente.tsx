@@ -59,6 +59,7 @@ import { thingVer } from "@/lib/docs-proyecto";
 import { Camino } from "@/components/corriente/camino";
 import { Ajustes } from "@/components/corriente/ajustes";
 import { Marca } from "@/components/corriente/marca";
+import { Mapa } from "@/components/corriente/mapa";
 import { cosasOf } from "@/lib/cosas";
 import { teamWord } from "@/lib/barra";
 import { nowLine } from "@/lib/edificio";
@@ -643,6 +644,17 @@ export const CorrientePage = () => {
     if (at.tab === "ajustes") return <Ajustes p={p} borrarTo={hojaHref("borrar", p.slug)} docTo={(id) => linkTo({ slug: p.slug, tab: "ajustes", ver: { kind: "doc", id } })} />;
     // PLA-I66-2: the project's logo, its six faces and the repo's icon files.
     if (at.tab === "marca") return <Marca p={p} />;
+    // PLA-I110-1: how the project's app is built, read from its code.
+    // PLA-I110-4: a part or a screen open is in the address (ver=parte:<key>, ver=pantalla:<route>).
+    if (at.tab === "mapa")
+      return (
+        <Mapa
+          p={p}
+          open={at.ver?.kind === "parte" || at.ver?.kind === "pantalla" ? at.ver : null}
+          hrefOf={(ver) => linkTo({ slug: p.slug, tab: "mapa", ver })}
+          pedirHref={(texto) => hrefOf({ view: "pedir", extra: { p: p.slug, texto } })}
+        />
+      );
     // PLA-I68-2: Camino, how the project's code reaches people.
     if (at.tab === "camino")
       return (

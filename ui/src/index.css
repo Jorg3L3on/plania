@@ -31,6 +31,7 @@
 @import "./equipo.css";
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
+@import "./mapa.css"; /* PLA-I110-1 */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

@@ -2701,3 +2701,107 @@ export const reviewCatches = pgTable(
   (t) => [index("review_catches_check_idx").on(t.checkId, t.createdAt), index("review_catches_project_idx").on(t.projectId, t.createdAt)],
 );
 export type ReviewCatch = typeof reviewCatches.$inferSelect;
+
+// PLA-I110-1 (migration 0106): «El mapa de la app». A project's map, read from its code without running the app
+// (PLA-I110-2): its screens, the parts they group into, the links between screens, the pieces several screens share
+// and each screen's files. One current map per project; a new read replaces the old one whole.
+//   status  ok | sin_pantallas (the code has no screens Plania can read) | error (the read failed: error says why)
+//   place   where a part sits on the Mapa door (PLA-I110-3): inicio (the home page, at the centre), barra (a tab of the
+//           app's own menu bar, on the ring), abre (opened from a tab, beside it), fuera (arrives from outside: sign-in,
+//           a shared link) or pocos (used by few, such as administration)
+export const APP_MAP_STATUSES = ["ok", "sin_pantallas", "error"] as const;
+export type AppMapStatus = (typeof APP_MAP_STATUSES)[number];
+export const APP_MAP_PLACES = ["inicio", "barra", "abre", "fuera", "pocos"] as const;
+export type AppMapPlace = (typeof APP_MAP_PLACES)[number];
+export const appMaps = pgTable(
+  "app_maps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    status: text("status").$type<AppMapStatus>().notNull(),
+    framework: text("framework"), // next-app | react-router, null when none was found
+    commit: text("commit"), // the start branch's commit the read was taken from
+    homeRoute: text("home_route"),
+    error: text("error"),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("app_maps_project_idx").on(t.projectId), check("app_maps_status_check", sql`${t.status} in ('ok', 'sin_pantallas', 'error')`)],
+);
+export type AppMap = typeof appMaps.$inferSelect;
+
+export const appMapParts = pgTable(
+  "app_map_parts",
+  {
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => appMaps.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    place: text("place").$type<AppMapPlace>().notNull(),
+    menuOrder: integer("menu_order"), // its position in the app's menu bar, for place barra
+  },
+  (t) => [primaryKey({ columns: [t.mapId, t.key] }), check("app_map_parts_place_check", sql`${t.place} in ('inicio', 'barra', 'abre', 'fuera', 'pocos')`)],
+);
+export type AppMapPart = typeof appMapParts.$inferSelect;
+
+export const appMapScreens = pgTable(
+  "app_map_screens",
+  {
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => appMaps.id, { onDelete: "cascade" }),
+    route: text("route").notNull(), // the address as the app declares it, e.g. /listas/[id]
+    file: text("file").notNull(), // the file that declares it
+    partKey: text("part_key").notNull(),
+    files: text("files").array().notNull().default(sql`'{}'`), // every file the screen imports, itself included
+  },
+  (t) => [primaryKey({ columns: [t.mapId, t.route] }), index("app_map_screens_files_idx").using("gin", t.files)],
+);
+export type AppMapScreen = typeof appMapScreens.$inferSelect;
+
+export const appMapLinks = pgTable(
+  "app_map_links",
+  {
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => appMaps.id, { onDelete: "cascade" }),
+    fromRoute: text("from_route").notNull(),
+    toRoute: text("to_route").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.mapId, t.fromRoute, t.toRoute] })],
+);
+export type AppMapLink = typeof appMapLinks.$inferSelect;
+
+export const appMapPieces = pgTable(
+  "app_map_pieces",
+  {
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => appMaps.id, { onDelete: "cascade" }),
+    file: text("file").notNull(),
+    name: text("name").notNull(),
+    routes: text("routes").array().notNull().default(sql`'{}'`), // the screens that use it
+  },
+  (t) => [primaryKey({ columns: [t.mapId, t.file] })],
+);
+export type AppMapPiece = typeof appMapPieces.$inferSelect;
+
+// PLA-I110-5: a part's name, proposed by the product owner (po) or chosen by the owner (owner), kept per project and
+// part key so it survives every new read of the map (migration 0108). The owner's name is never replaced by a proposal.
+export const APP_MAP_NAME_BY = ["po", "owner"] as const;
+export type AppMapNameBy = (typeof APP_MAP_NAME_BY)[number];
+export const appMapPartNames = pgTable(
+  "app_map_part_names",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    partKey: text("part_key").notNull(),
+    name: text("name").notNull(),
+    nameBy: text("name_by").$type<AppMapNameBy>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.partKey] }), check("app_map_part_names_by_check", sql`${t.nameBy} in ('po', 'owner')`)],
+);

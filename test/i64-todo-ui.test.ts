@@ -42,8 +42,8 @@ test("I64-2/7, PLA-I81-1: the Panel is the project's entry; t=todo opens the lis
   assert.equal(lib.searchOf({ slug: "filmia", tab: "todo", ver: { kind: "idea", key: "FIL-IDEA1" } }), "?proyecto=filmia&ver=idea%3AFIL-IDEA1");
   // PLA-I66-2: Marca joins the doors, before Ajustes.
   // PLA-I68-2: Camino, before Ajustes. PLA-135: Archivo is gone.
-  assert.deepEqual([...lib.TABS], ["panel", "todo", "hecho", "equipo", "motores", "maquinas", "marca", "camino", "ajustes"]);
-  assert.deepEqual([...lib.DOORS], ["equipo", "maquinas", "marca", "camino", "ajustes"]);
+  assert.deepEqual([...lib.TABS], ["panel", "todo", "hecho", "mapa", "equipo", "motores", "maquinas", "marca", "camino", "ajustes"]);
+  assert.deepEqual([...lib.DOORS], ["mapa", "equipo", "maquinas", "marca", "camino", "ajustes"]);
 });
 
 test("I64-7 #2: every old address lands on its new place", () => {
