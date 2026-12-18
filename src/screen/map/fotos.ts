@@ -158,7 +158,7 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   const views = shots.map((x) => x.view);
   const needExample = wanted.filter((r) => !paths.get(r));
   const now = deps.now ?? Date.now;
-  const pass: MapaFotos = { state: views.length ? "taking" : "done", asked: wanted.length, total: views.length, taken: 0, failed: 0, needExample, error: null, startedAt: new Date(now()).toISOString(), endedAt: views.length ? null : new Date(now()).toISOString(), failedRoutes: [] };
+  const pass: MapaFotos = { state: views.length ? "taking" : "done", asked: wanted.length, total: views.length, taken: 0, failed: 0, needExample, error: null, startedAt: new Date(now()).toISOString(), endedAt: views.length ? null : new Date(now()).toISOString(), failedRoutes: [], failedWhy: {} };
   passes.set(slug, pass);
   if (views.length) {
     const work = shoot(db, slug, shots, pass).catch((e) => {
@@ -198,6 +198,9 @@ async function shoot(db: Db, slug: string, shots: { route: string; view: ViewPag
   pass.taken = views.length - bad.size;
   pass.failed = bad.size;
   pass.failedRoutes = shots.filter((x) => bad.has(x.view.key)).map((x) => x.route);
+  // PLA-I114-6: each failed screen's reason, as the capture gave it, so the Mapa can say why.
+  const why = new Map(out.stills.filter((x) => x.status !== "ok").map((x) => [x.page, x.error ?? ""]));
+  pass.failedWhy = Object.fromEntries(shots.filter((x) => bad.has(x.view.key)).map((x) => [x.route, (why.get(x.view.key) ?? "").slice(0, 300)]));
   pass.state = "done";
   pass.endedAt = new Date(now()).toISOString();
 }

@@ -579,7 +579,7 @@ function TomarFotos({ slug, fotos, missing, route, has = false }: { slug: string
     <div className="mp-tomar" data-mapa-fotos={fotos?.state ?? "none"}>
       {line && mine && (
         <p className="mp-p" role="status" data-fotos-line>
-          {route && !taking && fotos?.failedRoutes.includes(route) ? d.fotoFallo : line}
+          {route && !taking && fotos?.failedRoutes.includes(route) ? (fotos.failedWhy?.[route] ? d.fotoFalloPor(fotos.failedWhy[route]) : d.fotoFallo) : line}
         </p>
       )}
       {ejemplo ? (
