@@ -92,6 +92,17 @@ export const PEDIR = defineWords({
     pausedPlaceholder: "En pausa: reanuda el proyecto para pedir algo nuevo.",
     howShort: "Cómo",
     seeAnswer: "Ver la respuesta",
+    // PLA-I112-1: the floating Pedir in a project (pedir-flota.tsx) and the panel layout of the Pedir form.
+    flota: (title: string) => `Pedir a ${title}`,
+    flotaDraft: "Borrador",
+    flotaDraftAria: (title: string) => `Pedir a ${title}: tienes un borrador`,
+    close: "Cerrar",
+    closeKeeps: "Cerrar (lo escrito se guarda)",
+    tabNew: "Nuevo",
+    tabPast: "Lo pedido",
+    backToPast: "Lo pedido",
+    seeAllInTodo: "Ver todo en Todo",
+    pastEmpty: "Aún no le has preguntado nada a este proyecto. Lo que preguntes queda aquí con su respuesta.",
   },
   en: {
     next: {
@@ -173,5 +184,15 @@ export const PEDIR = defineWords({
     pausedPlaceholder: "Paused: resume the project to ask for something new.",
     howShort: "How",
     seeAnswer: "See the answer",
+    flota: (title: string) => `Ask ${title}`,
+    flotaDraft: "Draft",
+    flotaDraftAria: (title: string) => `Ask ${title}: you have a draft`,
+    close: "Close",
+    closeKeeps: "Close (what you wrote is kept)",
+    tabNew: "New",
+    tabPast: "Asked",
+    backToPast: "Asked",
+    seeAllInTodo: "See everything in Todo",
+    pastEmpty: "You have not asked this project anything yet. What you ask stays here with its answer.",
   },
 });

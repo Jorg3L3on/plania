@@ -45,6 +45,7 @@ import type { PendLinks } from "@/components/corriente/pendiente";
 import { Head } from "@/components/corriente/header";
 import { Btn, NotYet, ReadError } from "@/components/corriente/parts";
 import { PedirBar } from "@/components/corriente/pedir-bar";
+import { PedirFlota } from "@/components/corriente/pedir-flota";
 import { Piezas } from "@/components/corriente/piezas";
 import { ProjectBar } from "@/components/corriente/strip";
 import { Stream, type StreamLinks } from "@/components/corriente/stream";
@@ -411,9 +412,6 @@ export const CorrientePage = () => {
           }}
           actOf={(c, primary) => <Palanca p={p} c={c} primary={primary} acts={acts} decisions={decisions} links={panelLinks} onFijar={(x) => openHoja("meta", x.slug)} />}
           mandoOf={(c) => (MANDO_TIPOS.has(c.tipo) ? <Mando slug={p.slug} k={c.key} title={c.title} href={panelOpen(c)} acts={acts} /> : null)}
-          bottom={(cosas) => (
-            <PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused && !cosas.grupos[0]?.cosas.length} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />
-          )}
         />
       );
     }
@@ -487,9 +485,6 @@ export const CorrientePage = () => {
           mandoOf={(c) => (MANDO_TIPOS.has(c.tipo) ? <Mando slug={p.slug} k={c.key} title={c.title} href={todoLinks.open(c)} acts={acts} /> : null)}
           barra={(chosen, clear, keep) => <MandoBarra slug={p.slug} acts={acts} items={chosen.map((c) => ({ key: c.key, title: c.title, kind: c.tipo === "iniciativa" ? "initiative" : c.tipo === "suelto" ? "ticket" : "idea" }))} onClear={clear} onLeft={keep} />}
           actOf={(c, cosas) => <Palanca p={p} c={c} primary={!p.paused && c.grupo === "toca" && cosas.grupos[0]?.cosas[0]?.key === c.key} acts={acts} decisions={decisions} links={palancaLinks} onFijar={(x) => openHoja("meta", x.slug)} />}
-          bottom={(cosas) => (
-            <PedirBar projects={company ? listed : [p]} fixed={p} primary={!p.paused && !cosas.grupos[0]?.cosas.length} disabled={paused} onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />
-          )}
           plan={
             !p.paused && !paused && !(p.route && p.route.legs.length > 0) ? (
               <Btn kind="secondary" onClick={() => acts.plan(p.slug, PLAN_ASK)} disabled={acts.busy === `${p.slug}:plan`} data-control="planear">
@@ -675,6 +670,17 @@ export const CorrientePage = () => {
       return (
         <div className="cor-project" data-project={project.slug}>
           <div className="cor-pbody">{projectBody(project)}</div>
+          {/* PLA-I112-1: Pedir floats at the bottom right of every tab and opens a panel; nothing leaves the project. */}
+          <PedirFlota
+            key={project.slug}
+            p={project}
+            disabled={paused}
+            onAsk={ask}
+            onPictures={refresh}
+            onResume={async (slug) => (await api.setProjectPaused(slug, false), refresh())}
+            pedidosTo={(slug) => linkTo({ slug, tab: "todo" })}
+            dudaTo={(slug, id) => linkTo({ slug, tab: "todo", ver: { kind: "duda", id } })}
+          />
         </div>
       );
     }

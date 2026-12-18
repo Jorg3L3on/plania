@@ -4,6 +4,8 @@
 // thread once asked (what the PO read, its short answer, why, where it saw it, «Pedirlo» with its fix).
 // The calls are the building's: POST /company/projects/:slug/ask, the pictures after (uploadPedidoImages), and
 // GET /company/projects/:slug/consultas (read again every few seconds while one is being answered).
+// PLA-I112-1: `panel` lays the same form out for the floating Pedir in a project (pedir-flota.tsx): no picker or
+// heading, tabs Nuevo / Lo pedido, and a question's thread in place of the form, so nothing leaves the project.
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -124,6 +126,8 @@ export const Pedir = ({
   pedidosTo,
   dudaTo,
   onResume,
+  panel,
+  onDraft,
 }: {
   projects: OrgProject[];
   initial: string | null;
@@ -140,6 +144,10 @@ export const Pedir = ({
   dudaTo?: (slug: string, id: string) => string;
   /** PLA-I92-9: resume a paused project (the screen's own resume call) before its request goes. */
   onResume: (slug: string) => Promise<void>;
+  /** PLA-I112-1: the floating panel's layout (one project, no picker, tabs). */
+  panel?: boolean;
+  /** PLA-I112-1: whether words or pictures wait in the box (the floating button marks a draft). */
+  onDraft?: (has: boolean) => void;
 }) => {
   const w = words(PEDIR);
   const pw = pedirPickerWords();
@@ -158,6 +166,9 @@ export const Pedir = ({
   const [fromAnswer, setFromAnswer] = useState<string | null>(null);
   const [openQ, setOpenQ] = useState<string | null>(initialQuestion ?? null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [tab, setTab] = useState<"nuevo" | "pasado">("nuevo");
+  const hasDraft = !!text.trim() || files.length > 0;
+  useEffect(() => onDraft?.(hasDraft), [hasDraft, onDraft]);
   const consultas = useQuery({
     queryKey: ["consultas", slug],
     queryFn: () => api.consultas(slug),
@@ -227,8 +238,7 @@ export const Pedir = ({
     }
   };
   const can = !!p && !!text.trim() && !sending && !disabled;
-  return (
-    <div className="cor-pedirpage" data-pedir-page={slug}>
+  const formEl = (
       <form
         className="cor-pedir-form"
         onSubmit={(e) => {
@@ -236,10 +246,13 @@ export const Pedir = ({
           void submit({ text: text.trim().slice(0, ASK_MAX), mode });
         }}
       >
+        {!panel && (
         <div>
           <Label>{w.pedir}</Label>
           <h1 className="cor-pedir-h">{w.heading}</h1>
         </div>
+        )}
+        {!panel && (
         <div>
           <Label as="p" id="pedir-para">
             {w.para}
@@ -259,6 +272,12 @@ export const Pedir = ({
             </p>
           )}
         </div>
+        )}
+        {panel && held && p && (
+          <p className="cor-cap" data-pedir-paused={p.slug}>
+            {pw.pausedNote(p.title)}
+          </p>
+        )}
         <div className="cor-pedir-box">
           <label className="cor-label" htmlFor="pedir-texto">
             {w.yourRequest}
@@ -290,7 +309,7 @@ export const Pedir = ({
           )}
         </div>
         {fromAnswer && mode !== "pregunta" && <p className="cor-cap">{w.carriesAnswer}</p>}
-        <div>
+        <div className="cor-pedir-how">
           <Label as="p" id="pedir-como">
             {w.how}
           </Label>
@@ -306,7 +325,27 @@ export const Pedir = ({
               </button>
             ))}
           </div>
+          {panel && (
+            <p className="cor-text cor-pedir-modeline" data-pedir-modeline={mode}>
+              {MODES.find((m) => m.id === mode)!.line} <span className="cor-key">→ {w.where[mode].toUpperCase()}</span>
+            </p>
+          )}
         </div>
+        {panel && (
+          <section className="cor-pedir-next" aria-label={w.whatNext}>
+            <Label as="h2">{w.whatNext}</Label>
+            <ol className="cor-next">
+              {w.next[mode].map(([b, t], i) => (
+                <li key={i}>
+                  <span className="cor-key">{i + 1}</span>
+                  <span>
+                    <b>{b}</b> {t}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
         <div className="cor-acts">
           <Btn kind="primary" type="submit" disabled={!can} data-pedir-send>
             {sending ? w.sending : resumesOnSend(held, mode) ? pw.resumeAndAsk : mode === "pregunta" ? w.ask : w.pedir}
@@ -333,6 +372,84 @@ export const Pedir = ({
           </span>
         </div>
       </form>
+  );
+  // PLA-I112-1: the floating panel. A question's thread takes the panel's place; «Lo pedido» lists the past questions.
+  const openThread = (c: ConsultaView) => (
+    <Thread
+      c={c}
+      po={w.poOf(p?.title ?? "")}
+      busy={sending}
+      fichaTo={dudaTo && p ? dudaTo(p.slug, c.id) : null}
+      onMore={(q) => void submit({ text: q.slice(0, ASK_MAX), mode: "pregunta" })}
+      onPedirlo={(fix, m) => {
+        setText(fix.slice(0, ASK_MAX));
+        setMode(m);
+        setFromAnswer(c.id);
+        setOpenQ(null);
+        setTab("nuevo");
+        setTimeout(() => area.current?.focus(), 0);
+      }}
+    />
+  );
+  if (panel)
+    return (
+      <div className="cor-pedirpage panel" data-pedir-page={slug} data-pedir-panel>
+        {current && p ? (
+          <div className="cor-pedir-paneltread" data-pedir-thread={current.id}>
+            <Btn kind="link" onClick={() => (setOpenQ(null), setTab("pasado"))} data-control="pedir-volver">
+              ← {w.backToPast}
+            </Btn>
+            {openThread(current)}
+          </div>
+        ) : (
+          <>
+            <div className="cor-pedir-tabs" role="tablist" aria-label={w.pedir}>
+              <button type="button" role="tab" id="pedir-tab-nuevo" aria-selected={tab === "nuevo"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => setTab("nuevo")} data-pedir-tab="nuevo">
+                {w.tabNew}
+              </button>
+              <button type="button" role="tab" id="pedir-tab-pasado" aria-selected={tab === "pasado"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => setTab("pasado")} data-pedir-tab="pasado">
+                {w.tabPast}
+                {list.length > 0 && <span className="cor-cap">{list.length}</span>}
+              </button>
+            </div>
+            <div id="pedir-tabpanel" role="tabpanel" aria-labelledby={`pedir-tab-${tab}`} className="cor-pedir-tabpanel">
+              {tab === "nuevo" ? (
+                formEl
+              ) : (
+                <section aria-label={w.past} data-anteriores={list.length}>
+                  {list.length ? (
+                    <ul className="cor-brief">
+                      {list.slice(0, 20).map((c) => (
+                        <li key={c.id}>
+                          <button type="button" className="cor-row cor-pedir-pastrow" onClick={() => setOpenQ(c.id)} data-consulta-open={c.id}>
+                            <span className="cor-ellipsis">{c.text}</span>
+                            <span className={`cor-state ${pendingQ(c) ? "live" : ""}`}>{c.state === "cola" ? w.stateQueued : c.state === "leyendo" ? w.stateReading : c.answer ? w.stateAnswered : w.stateNoAnswer}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : consultas.isPending ? (
+                    <p className="cor-text" data-anteriores-cargando>
+                      {w.loadingPast}
+                    </p>
+                  ) : (
+                    <p className="cor-text">{w.pastEmpty}</p>
+                  )}
+                  {p && (
+                    <Link className="cor-btn link" to={pedidosTo(p.slug)} data-control="pedir-ver-todo">
+                      {w.seeAllInTodo}
+                    </Link>
+                  )}
+                </section>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  return (
+    <div className="cor-pedirpage" data-pedir-page={slug}>
+      {formEl}
       <aside className="cor-pedir-side">
         {current && p ? (
           <>
