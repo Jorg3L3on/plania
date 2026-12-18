@@ -12,6 +12,7 @@ import type { AskResult, OrgProject } from "@/lib/api";
 import { slashFocuses, type AskInput } from "@/lib/corriente";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
+import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Pedir } from "./pedir";
 import { Logo } from "./parts";
 
@@ -42,6 +43,8 @@ export const PedirFlota = ({
   onResume,
   pedidosTo,
   dudaTo,
+  aqui = null,
+  onAqui,
 }: {
   p: OrgProject;
   /** PLA-I114-1: the floating button (and `/`) only where it covers nothing: a project's Panel and Todo. */
@@ -54,6 +57,10 @@ export const PedirFlota = ({
   onResume: (slug: string) => Promise<void>;
   pedidosTo: (slug: string) => string;
   dudaTo: (slug: string, id: string) => string;
+  /** PLA-I114-3: a screen of the Mapa asked about («Pedir un cambio aquí»): the panel opens on the left with its card. */
+  aqui?: PedirAqui | null;
+  /** PLA-I114-3: the card is done with (closed, removed or sent). */
+  onAqui?: (a: PedirAqui | null) => void;
 }) => {
   const w = words(PEDIR);
   const [open, setOpen] = useState(false);
@@ -61,6 +68,21 @@ export const PedirFlota = ({
   const fabRef = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLElement>(null);
   const location = useLocation();
+  // PLA-I114-3: closing the panel also lets go of the screen it was opened for.
+  const close = () => {
+    setOpen(false);
+    onAqui?.(null);
+  };
+  // It stays on the left until it closes, even once the card is sent or removed.
+  const [izq, setIzq] = useState(false);
+  useEffect(() => {
+    if (!aqui) return;
+    setOpen(true);
+    setIzq(true);
+  }, [aqui]);
+  useEffect(() => {
+    if (!open) setIzq(false);
+  }, [open]);
 
   // `/` opens the panel from anywhere in the project.
   useEffect(() => {
@@ -86,6 +108,7 @@ export const PedirFlota = ({
       if (e.key === "Escape") {
         e.stopPropagation();
         setOpen(false);
+        onAqui?.(null);
         return;
       }
       if (e.key === "Tab" && panel) {
@@ -111,10 +134,11 @@ export const PedirFlota = ({
     if (shown.current === where) return;
     shown.current = where;
     setOpen(false);
+    onAqui?.(null);
   }, [where]);
 
   const onBack = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) setOpen(false);
+    if (e.target === e.currentTarget) close();
   };
 
   return (
@@ -132,14 +156,14 @@ export const PedirFlota = ({
         </button>
       )}
       {portal(
-      <div className="cor-portal cor-flota-back" hidden={!open} onMouseDown={onBack} data-pedir-flota-back>
+      <div className={`cor-portal cor-flota-back${izq ? " izq" : ""}`} hidden={!open} onMouseDown={onBack} data-pedir-flota-back>
         <section ref={box} className="cor-flota-panel" role={open ? "dialog" : undefined} aria-modal={open ? true : undefined} aria-labelledby="pedir-flota-t">
           <header className="cor-flota-head">
             <Logo slug={p.slug} title={p.title} size="sm" />
             <h2 id="pedir-flota-t" className="cor-flota-h">
               {w.flota(p.title)}
             </h2>
-            <button type="button" className="cor-flota-x" aria-label={w.closeKeeps} title={w.closeKeeps} onClick={() => setOpen(false)} data-control="pedir-flota-cerrar">
+            <button type="button" className="cor-flota-x" aria-label={w.closeKeeps} title={w.closeKeeps} onClick={close} data-control="pedir-flota-cerrar">
               <X />
             </button>
           </header>
@@ -155,6 +179,9 @@ export const PedirFlota = ({
             onResume={onResume}
             onDraft={setDraft}
             panel
+            aqui={aqui}
+            onQuitar={() => onAqui?.(null)}
+            onSent={() => onAqui?.(null)}
           />
         </section>
       </div>,

@@ -70,7 +70,7 @@ test("I114-2: the big view steps through the part's photographed screens, in the
     "only the part's own screens with a photo",
   );
   assert.equal(t.at, 1);
-  assert.equal(t.list[0].url, "/api/projects/tienda/captures/1.png");
+  assert.equal(t.list[0]!.url, "/api/projects/tienda/captures/1.png");
   assert.equal(D.tourStep(1, 2, 1), 0, "past the end wraps to the first");
   assert.equal(D.tourStep(0, 2, -1), 1, "before the first wraps to the last");
   assert.equal(D.tourStep(0, 0, 1), 0);
@@ -88,4 +88,52 @@ test("I114-2: the big view's words, and the screen panel's photo is a button tha
   assert.match(src, /<button ref=\{photoBtn\} type="button" className="mp-photo" onClick=\{\(\) => setGrande\(true\)\}/);
   assert.match(src, /e\.key === "Escape"[\s\S]{0,80}onClose\(\)/);
   assert.match(src, /e\.key === "ArrowRight" \|\| e\.key === "ArrowLeft"/);
+});
+
+// ---- 3: «Pedir un cambio aquí» opens Pedir with the screen's card
+const A = await load("lib/pedir-aqui.ts");
+const pedir = await load("components/corriente/pedir.tsx");
+const inicio = { route: "/", name: "Inicio", part: "Inicio", where: "La pantalla de inicio", photo: "/api/projects/filmia/captures/1.png" };
+
+test("I114-3: the request names the screen in a closing line and stays within the limit", () => {
+  assert.equal(A.pedirAquiText(inicio, "  El botón se ve pequeño  ", "es"), "El botón se ve pequeño\n\n— Pantalla «Inicio» (parte Inicio, dirección /).");
+  assert.equal(A.pedirAquiText(null, "  Hola ", "es"), "Hola", "without a screen the words go as typed");
+  const long = A.pedirAquiText(inicio, "x".repeat(5000), "es");
+  assert.equal(long.length <= lib.ASK_MAX, true);
+  assert.match(long, /— Pantalla «Inicio»/, "the screen's line is never cut");
+  assert.equal(A.pedirAquiText(inicio, "hi", "en"), "hi\n\n— Screen «Inicio» (part Inicio, address /).");
+  assert.equal(A.pedirAquiFileName({ ...inicio, name: "Ficha de película" }, "image/png", "es"), "pantalla-ficha-de-pelicula.png");
+  assert.equal(A.pedirAquiFileName(inicio, "image/jpeg", "es"), "pantalla-inicio.jpg");
+});
+
+test("I114-3: Pedir shows the screen's card with its photo, part and address, an empty box and «Quitar»", () => {
+  const out = html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "", pedidosTo: () => "/t", onResume: async () => {}, panel: true, aqui: inicio, onQuitar: () => {} }));
+  assert.match(out, /data-pedir-aqui="\/"/);
+  assert.match(out, /<img alt="" src="\/api\/projects\/filmia\/captures\/1\.png"\/>/);
+  assert.match(out, /<b>Inicio<\/b><span>Parte Inicio · La pantalla de inicio<\/span><code>\/<\/code>/);
+  assert.match(out, /La foto de esta pantalla va con el pedido\./);
+  assert.match(out, /data-control="pedir-aqui-quitar"/);
+  assert.match(out, /placeholder="¿Qué quieres cambiar en Inicio\?"/);
+  assert.match(out, /<textarea id="pedir-texto"[^>]*><\/textarea>/, "the box starts empty");
+  // No photo yet: said, and nothing to attach.
+  assert.match(html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "", pedidosTo: () => "/t", onResume: async () => {}, panel: true, aqui: { ...inicio, photo: null } })), /Esta pantalla aún no tiene foto\./);
+  // Without a screen, no card.
+  assert.ok(!html(h(pedir.Pedir, { projects: [project()], initial: "filmia", onAsk: async () => ({ ok: true }), onPictures: () => {}, asistenteTo: "", pedidosTo: () => "/t", onResume: async () => {}, panel: true })).includes("data-pedir-aqui"));
+});
+
+test("I114-3: the Mapa opens the project's floating Pedir on the left instead of the Pedir page", () => {
+  const mapaSrc = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
+  assert.match(mapaSrc, /onClick=\{\(\) => onPedirAqui\(pedirAquiOf\(v\)\)\} data-control="pedir-aqui"/);
+  assert.match(pageSrc, /onPedirAqui=\{setAqui\}/);
+  const at = pageSrc.indexOf("<PedirFlota");
+  assert.match(pageSrc.slice(at, at + 300), /aqui=\{aqui\}\s+onAqui=\{setAqui\}/);
+  const flotaSrc = readFileSync(new URL("../ui/src/components/corriente/pedir-flota.tsx", import.meta.url), "utf8");
+  assert.match(flotaSrc, /cor-flota-back\$\{izq \? " izq" : ""\}/);
+  const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
+  assert.match(css, /\.cor-flota-back\.izq \.cor-flota-panel \{ right: auto; left: 16px; \}/);
+  // The request goes with the screen's line and photo, and the card is let go once it went.
+  const pedirSrc = readFileSync(new URL("../ui/src/components/corriente/pedir.tsx", import.meta.url), "utf8");
+  assert.match(pedirSrc, /text: pedirAquiText\(about, withAnswer\.text\)/);
+  assert.match(pedirSrc, /const pictures = shot \? \[shot, \.\.\.sentFiles\] : sentFiles;/);
+  assert.match(pedirSrc, /if \(about\) onSent\?\.\(\);/);
 });

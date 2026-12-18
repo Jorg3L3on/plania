@@ -14,13 +14,16 @@ import { api, ApiError } from "@/lib/api";
 import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaRead } from "@/lib/mapa";
 import { mainScreen, mapaDoorWords, mapaFacts, namesUpTo, partView, pedirFromScreen, photoTour, screenName, screenView, tourStep, type MapaFotoGrande, type MapaMap } from "@/lib/mapa-door";
 import { mapaLayout, type MapaLayout, type MapaNode } from "@/lib/mapa-layout";
+import type { PedirAqui } from "@/lib/pedir-aqui";
 
 export const useMapa = (slug: string) => useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: 120_000 });
 
 export type MapaOpen = { kind: "parte"; key: string } | { kind: "pantalla"; route: string } | null;
-type Hrefs = { hrefOf: (ver: Exclude<MapaOpen, null> | null) => string; pedirHref: (texto: string) => string };
+// PLA-I114-3: onPedirAqui opens the project's Pedir with the screen's card; without it, «Pedir un cambio aquí» is the
+// old link to the Pedir page with the screen named in the box.
+type Hrefs = { hrefOf: (ver: Exclude<MapaOpen, null> | null) => string; pedirHref: (texto: string) => string; onPedirAqui?: (a: PedirAqui) => void };
 
-export function Mapa({ p, open = null, hrefOf, pedirHref }: { p: { slug: string; title: string }; open?: MapaOpen } & Hrefs) {
+export function Mapa({ p, open = null, hrefOf, pedirHref, onPedirAqui }: { p: { slug: string; title: string }; open?: MapaOpen } & Hrefs) {
   const w = mapaWords();
   const q = useMapa(p.slug);
   if (!q.data) return <div className="mpa" data-mapa={p.slug} aria-busy={q.isLoading || undefined} />;
@@ -30,7 +33,7 @@ export function Mapa({ p, open = null, hrefOf, pedirHref }: { p: { slug: string;
     const map = r.read;
     const route = open?.kind === "pantalla" && map.screens.some((s) => s.route === open.route) ? open.route : null;
     const partKey = route ? map.screens.find((s) => s.route === route)!.part : open?.kind === "parte" && map.parts.some((x) => x.key === open.key) ? open.key : null;
-    if (partKey) return <Parte p={p} r={r} map={map} partKey={partKey} route={route} hrefOf={hrefOf} pedirHref={pedirHref} />;
+    if (partKey) return <Parte p={p} r={r} map={map} partKey={partKey} route={route} hrefOf={hrefOf} pedirHref={pedirHref} onPedirAqui={onPedirAqui} />;
     return <Dibujo p={p} r={r} map={map} hrefOf={hrefOf} pedirHref={pedirHref} />;
   }
   const head = mapaHead(r);
@@ -386,7 +389,7 @@ function Renombrar({ p, map, onClose }: { p: { slug: string }; map: MapaMap; onC
 
 // ---- a part open, and a screen in it (PLA-I110-4)
 
-function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: string; title: string }; r: MapaRead; map: MapaMap; partKey: string; route: string | null } & Hrefs) {
+function Parte({ p, r, map, partKey, route, hrefOf, pedirHref, onPedirAqui }: { p: { slug: string; title: string }; r: MapaRead; map: MapaMap; partKey: string; route: string | null } & Hrefs) {
   const d = mapaDoorWords();
   const v = useMemo(() => partView(map, partKey), [map, partKey]);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -495,7 +498,7 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: st
         </div>
       </div>
       {sv ? (
-        <Pantalla v={sv} map={map} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} />
+        <Pantalla v={sv} map={map} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} onPedirAqui={onPedirAqui} />
       ) : (
         <aside className="mp-side" data-side="parte">
           <div>
@@ -534,7 +537,16 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: st
   );
 }
 
-function Pantalla({ v, map, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<typeof screenView>>; map: MapaMap; partTo: string } & Hrefs) {
+/** PLA-I114-3: the screen as Pedir's card shows it. */
+export const pedirAquiOf = (v: NonNullable<ReturnType<typeof screenView>>): PedirAqui => ({
+  route: v.screen.route,
+  name: v.name,
+  part: v.part.name,
+  where: mapaWords().place[v.part.place],
+  photo: v.photo?.url ?? null,
+});
+
+function Pantalla({ v, map, partTo, pedirHref, hrefOf, onPedirAqui }: { v: NonNullable<ReturnType<typeof screenView>>; map: MapaMap; partTo: string } & Hrefs) {
   const d = mapaDoorWords();
   const [files, setFiles] = useState(false);
   const [grande, setGrande] = useState(false);
@@ -618,9 +630,15 @@ function Pantalla({ v, map, partTo, pedirHref, hrefOf }: { v: NonNullable<Return
         </>
       )}
       <div className="mp-acts">
-        <Link className="mp-b pri" to={pedirHref(pedirFromScreen(v.screen.route))} data-control="pedir-aqui">
-          {d.pedir}
-        </Link>
+        {onPedirAqui ? (
+          <button type="button" className="mp-b pri" onClick={() => onPedirAqui(pedirAquiOf(v))} data-control="pedir-aqui">
+            {d.pedir}
+          </button>
+        ) : (
+          <Link className="mp-b pri" to={pedirHref(pedirFromScreen(v.screen.route))} data-control="pedir-aqui">
+            {d.pedir}
+          </Link>
+        )}
         <button type="button" className="mp-b" onClick={() => setFiles((x) => !x)} data-control="sus-archivos" aria-pressed={files}>
           {files ? d.hideFiles : d.itsFiles}
         </button>
