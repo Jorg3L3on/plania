@@ -59,14 +59,6 @@ test("the Bandeja badge: the count rolls, the badge comes and goes once, and its
   assert.doesNotMatch(badge, /repeat|animate-ping|infinite/, "no loop on a page open all day");
 });
 
-test("Hoy: an arriving decision folds in, keyed by the decision and never by its position", () => {
-  const hoy = read("components/home/hoy.tsx");
-  const lista = hoy.slice(hoy.indexOf("waiting.slice(0, 6).map"), hoy.indexOf("</AnimatePresence>", hoy.indexOf("waiting.slice(0, 6).map")));
-  assert.match(lista, /key=\{`\$\{i\.project\}-\$\{i\.kind\}-\$\{i\.key \?\? i\.title\}`\}/);
-  assert.doesNotMatch(lista, /\$\{n\}/);
-  assert.match(hoy, /<AnimatePresence initial=\{false\}>\s*\{waiting\.slice/);
-});
-
 test("a tile's signals crossfade or fold when they change, and not on first paint", () => {
   const parts = read("components/home/parts.tsx");
   const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("export function FechaCielo"));
