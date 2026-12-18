@@ -149,11 +149,11 @@ function deletingLine(lines: string[], fresh: ReadonlySet<string> = new Set()): 
 }
 
 // PLA-359: a table the same change creates holds nobody's data yet, so deleting its rows loses nothing. Seen: saving a
-// Filmia list replaced its titles (db.delete(filmiaListItems)) on a table the step's own migration created, and the
-// owner was asked about «datos guardados» that did not exist. Only a CREATE TABLE the diff adds counts (a schema line
+// list replaced its titles (db.delete(listItems)) on a table the step's own migration created, and the owner was
+// asked about «datos guardados» that did not exist. Only a CREATE TABLE the diff adds counts (a schema line
 // alone may be a table moved in the file); the ORM's name for it is read from the added schema line that names it
-// (pgTable("filmia_list_items") as filmiaListItems), and names compare without case, quotes or underscores, so
-// filmia_list_items, filmiaListItems and Prisma's FilmiaListItems meet.
+// (pgTable("list_items") as listItems), and names compare without case, quotes or underscores, so list_items,
+// listItems and Prisma's ListItems meet.
 const tableName = (s: string) => (s.split(".").pop() ?? s).replace(/[^a-z0-9]/gi, "").toLowerCase();
 const CREATE_TABLE = /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?((?:["\x60]?\w+["\x60]?\.)?["\x60]?\w+["\x60]?)/gi;
 const ORM_TABLE = /\b(?:const|let|var)\s+(\w+)\s*=\s*\w*[tT]able\s*\(\s*["'\x60](\w+)["'\x60]/g;

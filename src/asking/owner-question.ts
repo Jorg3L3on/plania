@@ -41,7 +41,7 @@ export const OWNER_QUESTION_WORDS = defineWords({
     } as Record<FixedKind, string>,
     ask: "¿Te parece bien?",
     missing:
-      "this delivery counts as payments, deleting data, sign-in or releases, so it waits for the owner, and finish got no pregunta: the owner sees a generic sentence. Next time pass pregunta {cambia, si_falla} in plain Spanish",
+      "this delivery counts as payments, deleting data, sign-in or releases, so it waits for the owner, and finish got no pregunta: the owner sees a generic sentence. Next time pass pregunta {cambia, si_falla} in plain words, in the owner's language",
   },
   en: {
     fallback: {
@@ -52,7 +52,7 @@ export const OWNER_QUESTION_WORDS = defineWords({
     } as Record<FixedKind, string>,
     ask: "Does that look right?",
     missing:
-      "this delivery counts as payments, deleting data, sign-in or releases, so it waits for the owner, and finish got no pregunta: the owner sees a generic sentence. Next time pass pregunta {cambia, si_falla} in plain Spanish",
+      "this delivery counts as payments, deleting data, sign-in or releases, so it waits for the owner, and finish got no pregunta: the owner sees a generic sentence. Next time pass pregunta {cambia, si_falla} in plain words, in the owner's language",
   },
 });
 

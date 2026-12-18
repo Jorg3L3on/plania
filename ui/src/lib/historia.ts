@@ -307,6 +307,8 @@ export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
   "stage.skipped",
   // PLA-I111-4: the screens a finish read the diff to reach; «Lo que alcanza» draws them.
   "step.reach",
+  // PLA-359: the builder's question for the owner; the decision box shows it.
+  "task.owner_question",
   // PLA-I108-1, PLA-I108-5: the machine's own retries and the skeleton marker; the step's turn and the run say it.
   "run.start_failed",
   "turn.start_retried",
