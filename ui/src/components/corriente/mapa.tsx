@@ -3,14 +3,15 @@
 // PLA-I110-3: the read map drawn by the owner's rule (lib/mapa-layout.ts): the home page at the centre, the menu bar's
 // tabs on a ring, each other part next to the tab that opens it most, outside and few-use parts in the corners; beside
 // it a card with the bar, the biggest part, the most repeated pieces and the screens with no way in.
-// A part or a screen open in the address (ver=parte:<key>, ver=pantalla:<route>) is PLA-I110-4.
+// PLA-I110-4: a part open (ver=parte:<key>) shows its groups, ways in and shared pieces; a screen open
+// (ver=pantalla:<route>) its photo, address, files, ways in and out, what it shares and «Pedir un cambio aquí».
 // The door never shows a change, step or initiative. Words: lib/mapa.ts and lib/mapa-door.ts.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaRead } from "@/lib/mapa";
-import { mainScreen, mapaDoorWords, mapaFacts, screenName, type MapaMap } from "@/lib/mapa-door";
+import { mainScreen, mapaDoorWords, mapaFacts, namesUpTo, partView, pedirFromScreen, screenName, screenView, type MapaMap } from "@/lib/mapa-door";
 import { mapaLayout, type MapaLayout, type MapaNode } from "@/lib/mapa-layout";
 
 export const useMapa = (slug: string) => useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: 120_000 });
@@ -18,7 +19,7 @@ export const useMapa = (slug: string) => useQuery({ queryKey: ["mapa", slug], qu
 export type MapaOpen = { kind: "parte"; key: string } | { kind: "pantalla"; route: string } | null;
 type Hrefs = { hrefOf: (ver: Exclude<MapaOpen, null> | null) => string; pedirHref: (texto: string) => string };
 
-export function Mapa({ p, hrefOf, pedirHref }: { p: { slug: string; title: string }; open?: MapaOpen } & Hrefs) {
+export function Mapa({ p, open = null, hrefOf, pedirHref }: { p: { slug: string; title: string }; open?: MapaOpen } & Hrefs) {
   const w = mapaWords();
   const q = useMapa(p.slug);
   if (!q.data) return <div className="mpa" data-mapa={p.slug} aria-busy={q.isLoading || undefined} />;
@@ -26,7 +27,9 @@ export function Mapa({ p, hrefOf, pedirHref }: { p: { slug: string; title: strin
   const state = mapaState(r);
   if (state === "map" && r.read) {
     const map = r.read;
-    // A part or a screen open (open) is PLA-I110-4; until then the address keeps it and the drawing shows.
+    const route = open?.kind === "pantalla" && map.screens.some((s) => s.route === open.route) ? open.route : null;
+    const partKey = route ? map.screens.find((s) => s.route === route)!.part : open?.kind === "parte" && map.parts.some((x) => x.key === open.key) ? open.key : null;
+    if (partKey) return <Parte p={p} r={r} map={map} partKey={partKey} route={route} hrefOf={hrefOf} pedirHref={pedirHref} />;
     return <Dibujo p={p} r={r} map={map} hrefOf={hrefOf} pedirHref={pedirHref} />;
   }
   const head = mapaHead(r);
@@ -341,6 +344,233 @@ function Renombrar({ p, map, onClose }: { p: { slug: string }; map: MapaMap; onC
           </button>
         </div>
       </form>
+    </aside>
+  );
+}
+
+// ---- a part open, and a screen in it (PLA-I110-4)
+
+function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: string; title: string }; r: MapaRead; map: MapaMap; partKey: string; route: string | null } & Hrefs) {
+  const d = mapaDoorWords();
+  const v = useMemo(() => partView(map, partKey), [map, partKey]);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [paths, setPaths] = useState<string[]>([]);
+  // The curves from the main screen's card to each group, drawn once the cards have their places.
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const draw = () => {
+      const base = el.getBoundingClientRect();
+      const hub = el.querySelector("[data-hub]")?.getBoundingClientRect();
+      if (!hub) return setPaths([]);
+      const x0 = hub.right - base.left;
+      const y0 = hub.top + hub.height / 2 - base.top + el.scrollTop;
+      setPaths(
+        [...el.querySelectorAll("[data-group]")].map((g) => {
+          const b = g.getBoundingClientRect();
+          const x1 = b.left - base.left;
+          const y1 = b.top + Math.min(22, b.height / 2) - base.top + el.scrollTop;
+          const mx = (x0 + x1) / 2;
+          return `M${x0.toFixed(1)} ${y0.toFixed(1)} C ${mx.toFixed(1)} ${y0.toFixed(1)}, ${mx.toFixed(1)} ${y1.toFixed(1)}, ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+        }),
+      );
+    };
+    draw();
+    const ro = new ResizeObserver(draw);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [v, route]);
+  // The open screen's row stays in view when the part's list is longer than the stage.
+  useLayoutEffect(() => {
+    if (route) stageRef.current?.querySelector(".mp-s.on")?.scrollIntoView({ block: "nearest" });
+  }, [route]);
+  if (!v) return null;
+  const sv = route ? screenView(map, route, Date.now()) : null;
+  const partTo = hrefOf({ kind: "parte", key: partKey });
+  return (
+    <div className="mpa mp" data-mapa={p.slug} data-state="map" data-parte={partKey}>
+      <div className="mp-stage">
+        <Head p={p} r={r} crumb={{ to: hrefOf(null), part: v.part.name }}>
+          <span>{d.partHead(v.part.screens, v.groups.length)}</span>
+        </Head>
+        <div className="mp-pfield" ref={stageRef}>
+          <svg className="mp-plines" aria-hidden="true">
+            {paths.map((path, i) => (
+              <path key={i} d={path} />
+            ))}
+          </svg>
+          <div className="mp-pleft">
+            <div className="mp-hub" data-hub>
+              <div className="mp-eye">{d.hubEye}</div>
+              <b>{v.part.name}</b>
+              {v.main && <code>{v.main.route}</code>}
+            </div>
+            <p className="mp-from" data-from>
+              <span className="mp-eye">{d.comeFrom}</span>
+              {d.comeFromLine(namesUpTo(v.from, 4))}
+            </p>
+            {v.outside.length > 0 && (
+              <p className="mp-from" data-outside>
+                <span className="mp-eye">{d.fromOutside}</span>
+                {d.outsideLine(namesUpTo(v.outside.map((s) => screenName(s.route)), 3))}
+              </p>
+            )}
+          </div>
+          <div className="mp-groups">
+            {v.groups.map((g) => (
+              <section key={g.key || "_rest"} className="mp-g" data-group={g.key || "rest"}>
+                <h3>
+                  {g.name}
+                  <em>{g.screens.length}</em>
+                </h3>
+                {g.screens.map((s) => {
+                  const photo = map.photos?.[s.route];
+                  const out = v.outside.some((x) => x.route === s.route);
+                  return (
+                    <Link key={s.route} className={`mp-s${s.route === route ? " on" : ""}`} to={hrefOf({ kind: "pantalla", route: s.route })} data-screen={s.route} aria-current={s.route === route ? "true" : undefined}>
+                      <span className={`mp-th${photo ? "" : " none"}`}>{photo && <img alt="" src={photo.url} loading="lazy" />}</span>
+                      <span className="mp-sn">
+                        {screenName(s.route)}
+                        {out && <em className="mp-out">{d.outChip}</em>}
+                      </span>
+                      <code>{s.route}</code>
+                    </Link>
+                  );
+                })}
+              </section>
+            ))}
+            <section className="mp-share" data-shares>
+              <h3 className="mp-eye">{d.shares}</h3>
+              {v.pieces.length ? (
+                <>
+                  {v.pieces.slice(0, 5).map((x) => (
+                    <div key={x.file} className="mp-pc" title={x.file}>
+                      <b>{x.name}</b>
+                      <span>{d.shareN(x.n)}</span>
+                    </div>
+                  ))}
+                  <p className="mp-how">{d.shareHow}</p>
+                </>
+              ) : (
+                <p className="mp-how">{d.noShares}</p>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+      {sv ? (
+        <Pantalla v={sv} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} />
+      ) : (
+        <aside className="mp-side" data-side="parte">
+          <div>
+            <div className="mp-eye">{d.partEye(v.part.name)}</div>
+            <h2 className="mp-h">{d.partTitle(v.part.screens, v.groups.length)}</h2>
+          </div>
+          {v.main && <p className="mp-p">{d.partLine(v.main.route)}</p>}
+          <div className="mp-sep" />
+          <div className="mp-facts">
+            <div className="mp-f" data-fact="desde">
+              <span className="mp-eye">{d.comeFrom}</span>
+              <p>{d.comeFromLine(v.from)}</p>
+            </div>
+            <div className="mp-f" data-fact="fuera">
+              <span className="mp-eye">{d.fromOutside}</span>
+              <p>{d.outsideLine(namesUpTo(v.outside.map((s) => screenName(s.route)), 4))}</p>
+            </div>
+            <div className="mp-f" data-fact="fotos">
+              <span className="mp-eye">{d.photos}</span>
+              <p>{d.photosLine(v.photos, v.part.screens)}</p>
+            </div>
+          </div>
+          <div className="mp-acts">
+            {v.main && (
+              <Link className="mp-b pri" to={hrefOf({ kind: "pantalla", route: v.main.route })} data-control="abrir-pantalla">
+                {d.openScreen(screenName(v.main.route))}
+              </Link>
+            )}
+            <Link className="mp-b" to={hrefOf(null)} data-control="volver-mapa">
+              {d.backMap}
+            </Link>
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}
+
+function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<typeof screenView>>; partTo: string } & Hrefs) {
+  const d = mapaDoorWords();
+  const [files, setFiles] = useState(false);
+  const names = (xs: { route: string }[]) => namesUpTo(xs.map((s) => screenName(s.route)), 4).join(", ");
+  return (
+    <aside className="mp-side" data-side="pantalla" data-route={v.screen.route}>
+      <div>
+        <div className="mp-eye">{d.screenEye(v.part.name)}</div>
+        <h2 className="mp-h">{v.name}</h2>
+      </div>
+      <div className={`mp-photo${v.photo ? "" : " none"}`}>{v.photo ? <img alt="" src={v.photo.url} /> : d.noPhoto}</div>
+      {files ? (
+        <ul className="mp-files" data-files>
+          {v.screen.files.map((f) => (
+            <li key={f}>
+              <code>{f}</code>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <>
+          <div className="mp-rows">
+            <div className="mp-row">
+              <span>{d.address}</span>
+              <code>{v.screen.route}</code>
+            </div>
+            <div className="mp-row">
+              <span>{d.madeOf}</span>
+              <em>{d.filesLine(v.screen.files.length, v.own)}</em>
+            </div>
+            <div className="mp-row">
+              <span>{d.lastPhoto}</span>
+              <em>{v.photo ? v.photo.ago : d.noPhoto}</em>
+            </div>
+          </div>
+          <div className="mp-sep" />
+          <div className="mp-facts">
+            <div className="mp-f" data-fact="desde">
+              <span className="mp-eye">{d.arriveFrom}</span>
+              <p>
+                {v.from.length
+                  ? v.from.slice(0, 4).map((s, i) => (
+                      <span key={s.route}>
+                        {i > 0 && ", "}
+                        <Link to={hrefOf({ kind: "pantalla", route: s.route })}>{screenName(s.route)}</Link>
+                      </span>
+                    ))
+                  : d.nothingIn}
+                {v.from.length > 4 && `, ${d.andMore(v.from.length - 4)}`}
+              </p>
+            </div>
+            <div className="mp-f" data-fact="lleva">
+              <span className="mp-eye">{d.leadsTo}</span>
+              <p>{v.to.length ? names(v.to) : d.nothingOut}</p>
+            </div>
+            <div className="mp-f" data-fact="comparte">
+              <span className="mp-eye">{d.sharesWith}</span>
+              <p>{v.shares.length ? v.shares.slice(0, 3).map((x) => d.shareLine(x.name, x.others)).join(" · ") : d.nothingShared}</p>
+            </div>
+          </div>
+        </>
+      )}
+      <div className="mp-acts">
+        <Link className="mp-b pri" to={pedirHref(pedirFromScreen(v.screen.route))} data-control="pedir-aqui">
+          {d.pedir}
+        </Link>
+        <button type="button" className="mp-b" onClick={() => setFiles((x) => !x)} data-control="sus-archivos" aria-pressed={files}>
+          {files ? d.hideFiles : d.itsFiles}
+        </button>
+        <Link className="mp-b" to={partTo} data-control="volver-parte">
+          {d.backPart(v.part.name)}
+        </Link>
+      </div>
     </aside>
   );
 }

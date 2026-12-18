@@ -93,3 +93,43 @@
   .mp-b { min-height: 32px; }
   .mp-acts { gap: 6px; }
 }
+
+/* PLA-I110-4: a part open: its main screen on the left, its groups in columns, the pieces they share; a screen open
+   keeps the part and shows the screen in the side card. */
+.mp-pfield { position: relative; flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; padding: 14px 28px 20px; align-items: start; }
+.mp-plines { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mp-plines path { fill: none; stroke: rgba(167, 139, 250, 0.34); stroke-width: 1.4px; }
+.mp-pleft { display: flex; flex-direction: column; gap: 14px; padding-top: 40px; }
+.mp-hub { box-sizing: border-box; padding: 16px 18px; border-radius: 16px; border: 1.5px solid rgba(167, 139, 250, 0.45); background: radial-gradient(circle at 30% 20%, #1b1530, #0b0914 80%); display: flex; flex-direction: column; gap: 4px; }
+.mp-hub b { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
+.mp-hub code { font-family: var(--cor-mono); font-size: 11.5px; color: #a9a9b6; word-break: break-all; }
+.mp-from { margin: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; line-height: 1.45; color: var(--cor-body); }
+.mp-groups { position: relative; columns: 2 260px; column-gap: 16px; }
+.mp-g, .mp-share { break-inside: avoid; margin: 0 0 16px; box-sizing: border-box; padding: 12px 12px 10px; border-radius: 14px; border: 1px solid var(--cor-line-strong); background: var(--cor-surface); display: flex; flex-direction: column; gap: 3px; }
+.mp-g h3 { margin: 0 2px 4px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.mp-g h3 em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--cor-muted); }
+.mp-s { display: grid; grid-template-columns: 46px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 4px; border-radius: 8px; color: inherit; text-decoration: none; }
+.mp-s:hover { background: rgba(255, 255, 255, 0.04); }
+.mp-s.on { background: rgba(124, 92, 255, 0.12); box-shadow: inset 0 0 0 1.5px rgba(244, 240, 255, 0.75); }
+.mp-s:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 1px; }
+.mp-th { grid-row: 1 / 3; width: 46px; height: 26px; box-sizing: border-box; border-radius: 5px; overflow: hidden; border: 1px solid var(--cor-line-strong); }
+.mp-th.none { border-style: dashed; }
+.mp-th img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.mp-sn { font-size: 13px; font-weight: 500; line-height: 1.25; }
+.mp-s code { font-family: var(--cor-mono); font-size: 11px; color: var(--cor-muted); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-out { font-style: normal; font-size: 11px; font-weight: 400; color: var(--cor-muted); border: 1px dashed rgba(255, 255, 255, 0.24); border-radius: 999px; padding: 0 6px; margin-left: 6px; white-space: nowrap; }
+.mp-share { border-color: rgba(167, 139, 250, 0.25); background: rgba(124, 92, 255, 0.05); gap: 7px; padding: 12px 14px; }
+.mp-share h3 { margin: 0 0 2px; font-weight: 400; }
+.mp-pc { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.mp-pc b { font-weight: 500; }
+.mp-pc span { color: var(--cor-muted); white-space: nowrap; }
+.mp-how { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--cor-muted); }
+.mp-photo { flex: none; width: 100%; aspect-ratio: 1440 / 800; max-height: 21vh; box-sizing: border-box; border-radius: 10px; overflow: hidden; border: 1px solid var(--cor-line-strong); }
+.mp-photo img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.mp-photo.none { border-style: dashed; display: flex; align-items: center; justify-content: center; font-size: 12.5px; color: var(--cor-muted); aspect-ratio: auto; height: 64px; }
+.mp-rows { display: flex; flex-direction: column; gap: 7px; }
+.mp-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 13px; color: var(--cor-muted); }
+.mp-row em { font-style: normal; color: var(--cor-body); font-size: 12.5px; }
+.mp-row code { font-family: var(--cor-mono); font-size: 11.5px; color: var(--cor-text); word-break: break-all; }
+.mp-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; }
+.mp-files code { font-family: var(--cor-mono); font-size: 11.5px; color: var(--cor-body); word-break: break-all; }

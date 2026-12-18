@@ -3,6 +3,7 @@
 // part opened (its groups, its ways in, its shared pieces) and a screen opened (its address, files, ways in and out,
 // what it shares, «Pedir un cambio aquí»). The door shows how the app is built, never a change, step or initiative.
 // Where the parts sit is lib/mapa-layout.ts.
+import { ago } from "./compania.js";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { MapaPart, MapaRead, MapaScreen } from "./mapa.js";
 
@@ -55,7 +56,7 @@ export const MAPA_DOOR_WORDS = defineWords({
     outsideLine: (names: string[]) => (names.length ? `Sin enlace que lleve: ${listEs(names)}. Se llega por un enlace que alguien manda o un aviso.` : "Todas sus pantallas tienen un camino dentro de la app."),
     photos: "Fotos",
     photosLine: (withPhoto: number, total: number) =>
-      withPhoto === 0 ? "Ninguna pantalla tiene foto todavía" : withPhoto === total ? "Todas sus pantallas tienen foto" : `${plural(withPhoto, "pantalla tiene", "pantallas tienen")} foto; las otras ${total - withPhoto} todavía no`,
+      withPhoto === 0 ? "Ninguna pantalla tiene foto todavía" : withPhoto === total ? "Todas sus pantallas tienen foto" : `${plural(withPhoto, "pantalla tiene", "pantallas tienen")} foto; ${total - withPhoto === 1 ? "la otra" : `las otras ${total - withPhoto}`} todavía no`,
     shares: "Piezas que comparten",
     shareN: (n: number) => plural(n, "pantalla", "pantallas"),
     shareHow: "Cambiar una de estas cambia todas esas pantallas a la vez.",
@@ -78,7 +79,7 @@ export const MAPA_DOOR_WORDS = defineWords({
     nothingIn: "Ningún enlace lleva aquí",
     nothingOut: "No enlaza a otra pantalla",
     nothingShared: "Ninguna pieza compartida",
-    andMore: (n: number) => `y ${n} más`,
+    andMore: (n: number) => `${n} más`,
     pedir: "Pedir un cambio aquí",
     pedirText: (name: string, route: string) => `En la pantalla «${name}» (${route}): `,
     itsFiles: "Sus archivos",
@@ -158,7 +159,7 @@ export const MAPA_DOOR_WORDS = defineWords({
     nothingIn: "No link leads here",
     nothingOut: "Links to no other screen",
     nothingShared: "No shared piece",
-    andMore: (n: number) => `and ${n} more`,
+    andMore: (n: number) => `${n} more`,
     pedir: "Ask for a change here",
     pedirText: (name: string, route: string) => `On the screen “${name}” (${route}): `,
     itsFiles: "Its files",
@@ -286,4 +287,126 @@ export function mapaFacts(map: MapaMap): MapaFacts {
     .slice(0, 2)
     .map((p) => ({ name: p.name, n: p.routes.length }));
   return { bar, biggest: big && big.screens > 0 ? { part: big, from: linksInto(map, big.key).map((x) => x.part.name) } : null, pieces, sin: sinCamino(map) };
+}
+
+// ---- a part opened (PLA-I110-4)
+
+export type MapaGroup = { key: string; name: string; screens: MapaScreen[]; rest: boolean };
+
+const humanize = (seg: string) => {
+  const t = seg.replace(/[-_]+/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+
+/** A part's screens in groups by the start of their address: under the part's common start, the screens that share the
+ *  next word make a group (two or more); the main screen and the ones alone gather in one more group. */
+export function partGroups(map: MapaMap, part: string, language: Language = getLanguage()): MapaGroup[] {
+  const w = mapaDoorWords(language);
+  const own = map.screens.filter((s) => s.part === part);
+  if (!own.length) return [];
+  // The part's start: the first word most of its screens begin with (e.g. /cuenta for /cuenta, /cuenta/pedidos).
+  const firsts = new Map<string, number>();
+  for (const s of own) {
+    const f = segs(s.route)[0] ?? "";
+    firsts.set(f, (firsts.get(f) ?? 0) + 1);
+  }
+  const top = [...firsts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+  const keyOf = (s: MapaScreen): string => {
+    const x = segs(s.route);
+    if (x[0] !== top) return x[0] ?? "";
+    return x[1] && !dynamic(x[1]) ? x[1] : "";
+  };
+  const by = new Map<string, MapaScreen[]>();
+  for (const s of own) by.set(keyOf(s), [...(by.get(keyOf(s)) ?? []), s]);
+  const groups: MapaGroup[] = [];
+  const rest: MapaScreen[] = [];
+  for (const [k, screens] of by) {
+    if (k && screens.length > 1) groups.push({ key: k, name: humanize(k), screens, rest: false });
+    else rest.push(...screens);
+  }
+  groups.sort((a, b) => b.screens.length - a.screens.length || a.key.localeCompare(b.key));
+  if (rest.length) groups.push({ key: "", name: groups.length ? w.othersGroup : w.ownGroup, screens: rest.sort((a, b) => a.route.localeCompare(b.route)), rest: true });
+  return groups;
+}
+
+/** The pieces two or more of a part's screens share, with how many of its screens use each; most first. */
+export function partPieces(map: MapaMap, part: string): { name: string; file: string; n: number }[] {
+  const own = new Set(map.screens.filter((s) => s.part === part).map((s) => s.route));
+  return map.pieces
+    .map((p) => ({ name: p.name, file: p.file, n: p.routes.filter((r) => own.has(r)).length }))
+    .filter((p) => p.n > 1)
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+}
+
+export type MapaPartView = {
+  part: MapaPart;
+  main: MapaScreen | null;
+  groups: MapaGroup[];
+  from: string[];
+  outside: MapaScreen[];
+  pieces: { name: string; file: string; n: number }[];
+  photos: number;
+};
+
+/** A part opened: its groups, the parts it is reached from, its screens with no way in, its shared pieces. */
+export function partView(map: MapaMap, key: string, language: Language = getLanguage()): MapaPartView | null {
+  const part = map.parts.find((p) => p.key === key);
+  if (!part) return null;
+  const sin = new Set(sinCamino(map).map((s) => s.route));
+  const own = map.screens.filter((s) => s.part === key);
+  return {
+    part,
+    main: mainScreen(map, key),
+    groups: partGroups(map, key, language),
+    from: linksInto(map, key).map((x) => x.part.name),
+    outside: own.filter((s) => sin.has(s.route)),
+    pieces: partPieces(map, key),
+    photos: own.filter((s) => map.photos?.[s.route]).length,
+  };
+}
+
+// ---- a screen opened (PLA-I110-4)
+
+export type MapaScreenView = {
+  screen: MapaScreen;
+  part: MapaPart;
+  name: string;
+  own: number;
+  from: MapaScreen[];
+  to: MapaScreen[];
+  shares: { name: string; others: number }[];
+  photo: { url: string; ago: string } | null;
+};
+
+/** A screen opened: its files (and how many no other screen uses), the screens that lead to it and those it leads to,
+ *  the pieces it shares and with how many other screens, its latest photo. */
+export function screenView(map: MapaMap, route: string, now: number, language: Language = getLanguage()): MapaScreenView | null {
+  const screen = map.screens.find((s) => s.route === route);
+  const part = screen && map.parts.find((p) => p.key === screen.part);
+  if (!screen || !part) return null;
+  const elsewhere = new Set(map.screens.filter((s) => s.route !== route).flatMap((s) => s.files));
+  const at = (r: string) => map.screens.find((s) => s.route === r);
+  const uniq = (xs: (MapaScreen | undefined)[]) => [...new Map(xs.filter((x): x is MapaScreen => Boolean(x)).map((s) => [s.route, s])).values()];
+  const photo = map.photos?.[route];
+  return {
+    screen,
+    part,
+    name: screenName(route, language),
+    own: screen.files.filter((f) => !elsewhere.has(f)).length,
+    from: uniq(map.links.filter((l) => l.to === route && l.from !== route).map((l) => at(l.from))),
+    to: uniq(map.links.filter((l) => l.from === route && l.to !== route).map((l) => at(l.to))),
+    shares: map.pieces
+      .filter((p) => p.routes.includes(route) && p.routes.length > 1)
+      .sort((a, b) => b.routes.length - a.routes.length || a.name.localeCompare(b.name))
+      .map((p) => ({ name: p.name, others: p.routes.length - 1 })),
+    photo: photo ? { url: photo.url, ago: ago(photo.takenAt, now, language) } : null,
+  };
+}
+
+/** The text Pedir opens with when asked from a screen: the screen named by its name and address. */
+export const pedirFromScreen = (route: string, language: Language = getLanguage()): string => mapaDoorWords(language).pedirText(screenName(route, language), route);
+
+/** A list of names cut to n, with «y 3 más». */
+export function namesUpTo(names: string[], n: number, language: Language = getLanguage()): string[] {
+  return names.length <= n ? names : [...names.slice(0, n), mapaDoorWords(language).andMore(names.length - n)];
 }
