@@ -796,10 +796,10 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `MARKS_INVALID` | 400 | deliver_marks: no mark was usable after cleaning and checking (detail: reasons) |
 | `MUESTRA_ACCESS` | 400 | finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: "<role>" or fix the route, look again, then finish |
 | `MUESTRA_INVALID` | 400 | finish: muestra does not fit its shape (detail: field, hint) |
-| `MUESTRA_NOT_EXPECTED` | 400 | finish: the plan marks this step se_ve false (nothing changes on a screen), so it delivers no muestra and no photos; leave muestra out (detail: key, hint) |
+| `MUESTRA_NOT_EXPECTED` | 400 | finish: the plan marks this step se_ve false (nothing changes on a screen) and, where the app map was read, its diff reaches no screen, so it delivers no muestra and no photos; leave muestra out (detail: key, hint) |
 | `MUESTRA_PART_REQUIRED` | 400 | finish: a muestra view names no part (scroll: the CSS selector of the section the change is in; a new page names its main element), so the owner's photo could not frame the change (detail: views, hint) |
 | `MUESTRA_PATH` | 400 | finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?) |
-| `MUESTRA_REQUIRED` | 400 | finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos} (detail: ui_files, hint) |
+| `MUESTRA_REQUIRED` | 400 | finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos}. Where the app map was read, the screens the diff reaches decide: a step planned to show nothing that reaches one needs it too (detail: ui_files, screens, planned when the plan missed, views when none opens a reached screen, hint) |
 | `MUESTRA_SELECTOR` | 400 | finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint) |
 | `OWNER_QUESTION_TECHNICAL` | 400 | ask: the question names a command, an env variable, a branch or a check number; the owner is not a programmer. A technical blocker goes to whoever runs Plania (detail: terms, operator_card, hint) |
 | `PARENT_MUST_BE_INITIATIVE` | 400 | parent_key names a ticket |

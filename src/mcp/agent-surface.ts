@@ -4,7 +4,7 @@ import type { Db } from "../db/client.js";
 import { agents, checks, events, pullRequests, sequenceReservations, tasks, type Workspace } from "../db/schema.js";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { roleOf } from "../runner/limits.js";
-import { cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, MUESTRA_NOT_FOUND_HINT, muestraPlaceholderIssue, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
+import { behaviourOf, cambioOf, changedFiles, DEFAULT_UI_GLOBS, MUESTRA_HINT, MUESTRA_NOT_FOUND_HINT, muestraPlaceholderIssue, muestraSelectorIssue, parseMuestra, uiFiles, type Cambio, type Muestra } from "../captures/muestra.js";
 import { notFoundInHtml } from "../captures/not-found.js";
 import { defaultGit, repoPathOf, type GitFn } from "../runner/worktree.js";
 import { MISSING_CWD_TEXT, ciGreenAtHead, failingTests, runVerifyList, verifyPlan, workspaceEnvExtra, type LoadFn } from "../runner/verify.js";
@@ -31,7 +31,10 @@ import { hostname } from "node:os";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { verifiesOffTurn } from "../runner/verification-hold.js";
 import type { VerificationQueue } from "../runner/verification.js";
-import { recordRouteMismatch } from "./route-record.js";
+import { recordPlanMismatch, recordRouteMismatch } from "./route-record.js";
+import { cambioOfStep } from "./stage-docs.js";
+import { igualViews, mapKnown, reconcile, STEP_REACH, viewsOnScreens, type ReachRecord } from "../captures/codigo-real.js";
+import { screensReached } from "../screen/map/reach.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
 export const SURFACE_WORDS = defineWords({
@@ -300,7 +303,7 @@ async function muestraCheck(
   p: Awaited<ReturnType<typeof findProject>>,
   input: FinishInput,
   deps: FinishDeps,
-): Promise<{ muestra: Muestra | null; cambio?: Cambio; warning?: string; seVe?: boolean | null; screen?: boolean }> {
+): Promise<MuestraSample> {
   let muestra: Muestra | null = null;
   if (input.muestra !== undefined && input.muestra !== null) {
     const parsed = parseMuestra(input.muestra);
@@ -312,18 +315,27 @@ async function muestraCheck(
   }
   const t = await requireTask(db, p.id, input.key);
   const plan = await planStepFor(db, t).catch(() => null);
+  // PLA-I111-4: what the plan predicted, from its step (cambio, or the older se_ve), else the mark the ticket carries.
+  const planned: Cambio | null = cambioOfStep(plan) ?? (t.seVe === true ? "se_ve" : t.seVe === false ? "no_se_ve" : null);
   // PLA-I109-2: the plan's mark decides whether this step shows something on a screen, not the files it touches.
   const seVe = typeof t.seVe === "boolean" ? t.seVe : typeof plan?.se_ve === "boolean" ? plan.se_ve : null;
-  if (seVe === false && muestra) throw new ToolError("MUESTRA_NOT_EXPECTED", { key: t.key, hint: "the plan says this step changes nothing on a screen: finish without muestra; its visual items tick with any passing result" });
-  // PLA-I73-3: no muestra passed and none stored: the plan's «Pruébalo» for this step is the muestra.
-  if (!muestra && !t.muestra && seVe !== false) {
-    const planned = plan?.muestra ?? null;
-    if (planned && !muestraSelectorIssue(planned)) muestra = planned;
-  }
+  const plannedMuestra = plan?.muestra && !muestraSelectorIssue(plan.muestra) ? plan.muestra : null;
+  // The older rule, where the diff does not decide: a se_ve false step sends no muestra; otherwise the plan's «Pruébalo»
+  // for this step is the muestra when none was passed or stored (PLA-I73-3).
+  const byPlan = () => {
+    if (seVe === false && muestra) throw new ToolError("MUESTRA_NOT_EXPECTED", { key: t.key, hint: "the plan says this step changes nothing on a screen: finish without muestra; its visual items tick with any passing result" });
+    if (!muestra && !t.muestra && seVe !== false && plannedMuestra) muestra = plannedMuestra;
+  };
   const capture = p.settings?.capture;
-  if (!capture || t.kind !== "ticket" || (t.workType ?? "code") !== "code") return { muestra, seVe };
+  if (!capture || t.kind !== "ticket" || (t.workType ?? "code") !== "code") {
+    byPlan();
+    return { muestra, seVe };
+  }
   const branch = input.branch?.trim() || t.branch || t.workspace?.branch;
-  if (!branch) return { muestra, warning: "muestra not checked: no branch on the ticket or in this call" };
+  if (!branch) {
+    byPlan();
+    return { muestra, warning: "muestra not checked: no branch on the ticket or in this call" };
+  }
   let base = p.settings?.release?.from ?? "main";
   if (t.parentId) {
     const [parent] = await db.select({ base: tasks.baseBranch }).from(tasks).where(eq(tasks.id, t.parentId)).limit(1);
@@ -333,9 +345,16 @@ async function muestraCheck(
   const read = deps.changedFiles ?? ((r, b, h) => changedFiles(deps.git ?? defaultGit, r, b, h));
   const own = await ownRange(db, t, input);
   const files = await read(repo, own?.from ?? base, own?.to ?? branch).catch(() => null);
-  if (!files) return { muestra, warning: `muestra not checked: could not read ${own?.from ?? base}...${own?.to ?? branch} in ${repo}` };
-  const ui = uiFiles(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
-  let cambio = cambioOf(files, capture.ui_globs ?? DEFAULT_UI_GLOBS);
+  if (!files) {
+    byPlan();
+    // PLA-I111-4: a diff that cannot be read stays unknown (cambio null), so the step asks.
+    return { muestra, unknown: true, warning: `muestra not checked: could not read ${own?.from ?? base}...${own?.to ?? branch} in ${repo}` };
+  }
+  const globs = capture.ui_globs ?? DEFAULT_UI_GLOBS;
+  if (await mapKnown(db, p.id)) return byMap(db, p, t, { muestra, planned, plannedMuestra, files, base, branch });
+  byPlan();
+  const ui = uiFiles(files, globs);
+  let cambio = cambioOf(files, globs);
   // PLA-I109-2: a step the plan marks se_ve false needs no muestra and no photo even when it touches screen files; the
   // kind of change is then read as behaviour (as an idea the owner says has no screen, src/sketches/round.ts).
   if (seVe === false) {
@@ -345,6 +364,57 @@ async function muestraCheck(
   if ((ui.length || seVe === true) && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
   // PLA-I111-6: screen, the diff touched screen files (what decides a route mismatch).
   return { muestra, cambio, seVe, screen: ui.length > 0 };
+}
+
+type MuestraSample = {
+  muestra: Muestra | null;
+  cambio?: Cambio;
+  warning?: string;
+  seVe?: boolean | null;
+  screen?: boolean;
+  /** PLA-I111-4: the diff could not be read: the step's kind of change is unknown. */
+  unknown?: boolean;
+  /** PLA-I111-4: the app map decided (byMap): the reach to record, and whether the plan missed. */
+  mapped?: { planned: Cambio | null; files: string[]; screens: string[]; mismatch: boolean; dropped_views: string[] };
+};
+
+// PLA-I111-4: on a project whose app map was read, the diff decides. The screens it reaches are the screens whose files
+// hold a changed file; the 3x3 matrix (reconcile) says whether a muestra is required, refused or dropped. Only the
+// muestra's views that open a reached screen are photographed; a planned muestra is never copied onto a step whose
+// diff reaches no screen; a step planned to show nothing that reaches a screen needs one (MUESTRA_REQUIRED, naming the
+// prediction), and the miss is recorded at finish (route.mismatch on the step and its initiative).
+async function byMap(
+  db: Db,
+  p: Awaited<ReturnType<typeof findProject>>,
+  t: Awaited<ReturnType<typeof requireTask>>,
+  a: { muestra: Muestra | null; planned: Cambio | null; plannedMuestra: Muestra | null; files: string[]; base: string; branch: string },
+): Promise<MuestraSample> {
+  const reached = await screensReached(db, p.id, a.files);
+  const screens = reached.map((r) => r.route);
+  const real: Cambio = screens.length ? "se_ve" : behaviourOf(a.files);
+  const r = reconcile(a.planned, real);
+  const mapped = { planned: a.planned, files: a.files.slice(0, 400), screens, mismatch: r.mismatch, dropped_views: [] as string[] };
+  if (r.muestra === "refused" && a.muestra)
+    throw new ToolError("MUESTRA_NOT_EXPECTED", { key: t.key, hint: "the plan says this step changes nothing on a screen and its diff reaches no screen of the app map: finish without muestra" });
+  if (r.muestra !== "required") {
+    const set = a.muestra ?? t.muestra;
+    return { muestra: null, cambio: real, seVe: false, screen: false, mapped, ...(set ? { warning: `the diff reaches no screen of the app map: the muestra is set aside and no photos are taken` } : {}) };
+  }
+  const given = a.muestra ?? t.muestra ?? a.plannedMuestra;
+  const hint = (why: string) => `${why} Screens it reaches: ${screens.slice(0, 8).join(", ")}. ${MUESTRA_HINT}`;
+  const detail = { key: t.key, base: a.base, branch: a.branch, ui_files: [...new Set(reached.flatMap((x) => x.files))].slice(0, 12), screens: screens.slice(0, 12), ...(r.mismatch ? { planned: a.planned } : {}) };
+  if (!given) throw new ToolError("MUESTRA_REQUIRED", { ...detail, hint: hint(r.mismatch ? `The plan said ${a.planned}, but the diff reaches screens: the owner sees them.` : "The diff reaches screens.") });
+  const cut = viewsOnScreens(given, screens);
+  if (!cut.muestra) throw new ToolError("MUESTRA_REQUIRED", { ...detail, views: given.vistas.map((v) => v.path), hint: hint("No view of the muestra opens a screen the diff reaches: give views of those screens.") });
+  mapped.dropped_views = cut.dropped;
+  return {
+    muestra: cut.muestra,
+    cambio: real,
+    seVe: true,
+    screen: true,
+    mapped,
+    ...(cut.dropped.length ? { warning: `views on screens the diff does not reach are not photographed: ${cut.dropped.join(", ")}` } : {}),
+  };
 }
 
 // PLA-I92-3 (guided test 7): both deliveries of a run were photographed on the app's «Página no encontrada»: one
@@ -662,10 +732,26 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
     // PLA-I109-2: «Fotos del cambio». A screen delivery (a muestra, unless the plan marks the step se_ve false) is shown
     // with its builder's own photos of the delivered commit, framed on the part that changed: no pass after finish.
     // They must exist now, at every size, each having found its part; its visual items close with them.
-    const photoMuestra = sample.seVe === false ? null : (sample.muestra ?? t.muestra);
-    const willPhoto = !!photoMuestra && (await photoRuleApplies(tx, p, ctx));
+    // PLA-I111-4: where the app map decided, only the views of the screens the diff reaches (sample.muestra) count.
+    let photoMuestra = sample.seVe === false ? null : sample.mapped ? sample.muestra : (sample.muestra ?? t.muestra);
+    let willPhoto = !!photoMuestra && (await photoRuleApplies(tx, p, ctx));
     const own = join?.joined.own ?? input.result?.commit; // PLA-I108-12: the builder's photos are of its own commit
-    if (willPhoto && !ctx.system) await requireChangePhotos(tx, t.id, photoMuestra, own);
+    if (willPhoto && !ctx.system) await requireChangePhotos(tx, t.id, photoMuestra!, own);
+    // PLA-I111-4: every reached screen came back «igual» (the same image as before the change): the change shows
+    // nothing, so the step is internal and its photos are dropped (no muestra, no photos for its visual items).
+    let internal = false;
+    let igual: string[] = [];
+    if (sample.mapped && photoMuestra) {
+      const same = await igualViews(tx, p.id, t.id, photoMuestra, own);
+      igual = same.same;
+      if (same.all) {
+        internal = true;
+        photoMuestra = null;
+        willPhoto = false;
+      }
+    }
+    const finalMuestra = internal ? null : sample.muestra;
+    const finalCambio = internal && sample.mapped ? behaviourOf(sample.mapped.files) : sample.cambio;
     const added = await addResultInTx(tx, emit, p, { ...input.result, project: p.slug, key: t.key, branch: input.result.branch ?? branch }, ctx, { visualFree: !willPhoto });
     const byLooks = willPhoto ? await closeWithLooks(tx, emit, p, t, photoMuestra, own, ctx) : [];
     const waitingPhotos: number[] = [];
@@ -706,13 +792,28 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
     for (const v of checked.verified ?? []) {
       if (v.flaky) await emit("note", { id: t.id, key: t.key }, { text: say(SURFACE_WORDS).flaky(v.name, (v.failing ?? []).slice(0, 6).join(", ")), kind: "verify_flaky" });
     }
-    if (sample.cambio) await tx.update(tasks).set({ cambio: sample.cambio }).where(eq(tasks.id, t.id));
+    if (finalCambio) await tx.update(tasks).set({ cambio: finalCambio }).where(eq(tasks.id, t.id));
+    // PLA-I111-4: a diff that could not be read leaves the kind of change unknown, so the step asks.
+    else if (sample.unknown) await tx.update(tasks).set({ cambio: null }).where(eq(tasks.id, t.id));
     // PLA-I111-6: the idea's route left Design out and this step's code changed a screen: the route missed.
-    if (sample.screen) await recordRouteMismatch(tx, emit, t);
-    if (sample.muestra) {
-      await tx.update(tasks).set({ muestra: sample.muestra }).where(eq(tasks.id, t.id));
+    if (sample.screen && !internal) await recordRouteMismatch(tx, emit, t);
+    if (sample.mapped) {
+      const m = sample.mapped;
+      // The mark the screen reads (seVeOf, El Probador) follows what the diff showed, not the prediction.
+      await tx.update(tasks).set({ seVe: !internal && finalCambio === "se_ve" }).where(eq(tasks.id, t.id));
+      const record: ReachRecord = { planned: m.planned, real: finalCambio!, files: m.files, screens: m.screens, igual, internal, dropped_views: m.dropped_views };
+      await emit(STEP_REACH, { id: t.id, key: t.key }, record);
+      // A step planned to show nothing on a screen that does: the owner sees it, and the miss is recorded.
+      if (m.mismatch && !internal) await recordPlanMismatch(tx, emit, t, { planned: m.planned, screens: m.screens });
+    }
+    if (finalMuestra) {
+      await tx.update(tasks).set({ muestra: finalMuestra }).where(eq(tasks.id, t.id));
       changed.push("muestra");
-      await emit("task.muestra", { id: t.id, key: t.key }, { vistas: sample.muestra.vistas.map((v) => v.key) });
+      await emit("task.muestra", { id: t.id, key: t.key }, { vistas: finalMuestra.vistas.map((v) => v.key) });
+    } else if (sample.mapped && t.muestra) {
+      // A muestra stored by an earlier finish no longer describes this delivery.
+      await tx.update(tasks).set({ muestra: null }).where(eq(tasks.id, t.id));
+      changed.push("muestra");
     }
     if (noPr && !prUrl) {
       changed.push("no_pr");

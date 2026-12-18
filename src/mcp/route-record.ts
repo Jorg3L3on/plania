@@ -1,6 +1,7 @@
 // PLA-I111-6: whether the routes were right. route.decided is written on the idea when its idea stage is delivered
 // (stage-docs.ts); route.mismatch on a step at finish when its idea's route left Design out and the step's own diff
-// touched screen files. Over a project's last ROUTE_WINDOW decided ideas, the Panel says «ruta acertada N de M»; with
+// touched screen files (PLA-I111-4: the screens the app map says it reaches, when the map was read; else the UI
+// file globs). Over a project's last ROUTE_WINDOW decided ideas, the Panel says «ruta acertada N de M»; with
 // more than ROUTE_MISS_LIMIT of them missed, Design is the default of the next proposals (proposeRoute's
 // designByDefault), and the owner sees why in one line.
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -26,9 +27,35 @@ export async function recordRouteMismatch(tx: Q, emit: Emit, step: { id: string;
     .orderBy(desc(tasks.updatedAt))
     .limit(1);
   if (!idea?.route?.length || idea.route.includes("design")) return false;
-  const [seen] = await tx.select({ id: events.id }).from(events).where(and(eq(events.taskId, step.id), eq(events.type, ROUTE_MISMATCH))).limit(1);
+  const [seen] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.taskId, step.id), eq(events.type, ROUTE_MISMATCH), sql`coalesce(${events.payload}->>'kind', '') <> 'plan'`))
+    .limit(1);
   if (seen) return false;
   await emit(ROUTE_MISMATCH, { id: step.id, key: step.key }, { idea: idea.key, stage: "design", route: idea.route });
+  return true;
+}
+
+/**
+ * PLA-I111-4: the plan said a step shows nothing on a screen (no_se_ve, or a behaviour) and its diff, read through the
+ * app map, reaches screens. Recorded once a step, on the step and on its initiative (kind plan, with the prediction and
+ * the screens); the owner sees the step (src/asking/at-end.ts mismatchedOf). It carries no idea, so it never counts
+ * against the idea's route (routeScores).
+ */
+export async function recordPlanMismatch(tx: Q, emit: Emit, step: { id: string; key: string; parentId: string | null }, what: { planned: string | null; screens: string[] }): Promise<boolean> {
+  const [seen] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.taskId, step.id), eq(events.type, ROUTE_MISMATCH), sql`${events.payload}->>'kind' = 'plan'`))
+    .limit(1);
+  if (seen) return false;
+  const payload = { kind: "plan", planned: what.planned, real: "se_ve", screens: what.screens.slice(0, 12) };
+  await emit(ROUTE_MISMATCH, { id: step.id, key: step.key }, payload);
+  if (step.parentId) {
+    const [parent] = await tx.select({ id: tasks.id, key: tasks.key }).from(tasks).where(eq(tasks.id, step.parentId)).limit(1);
+    if (parent) await emit(ROUTE_MISMATCH, parent, { ...payload, step: step.key });
+  }
   return true;
 }
 

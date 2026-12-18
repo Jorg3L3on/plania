@@ -72,7 +72,7 @@ export const ERRORS = {
   WAIVE_VISUAL_FORBIDDEN: [403, "waive_check: a visual check (how the screen looks, a still, a viewport) is waived only by the QA lane or the owner (detail: n, text); prove it with a visual result, or quote the owner's answer on this ticket word for word in the reason; otherwise ask once and stop, do not retry"],
   PARENT_MUST_BE_INITIATIVE: [400, "parent_key names a ticket"],
   RESERVED_ACTOR: [400, "actor.agent is owner: only the screen writes as the owner"],
-  MUESTRA_REQUIRED: [400, "finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos} (detail: ui_files, hint)"],
+  MUESTRA_REQUIRED: [400, "finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos}. Where the app map was read, the screens the diff reaches decide: a step planned to show nothing that reaches one needs it too (detail: ui_files, screens, planned when the plan missed, views when none opens a reached screen, hint)"],
   MUESTRA_INVALID: [400, "finish: muestra does not fit its shape (detail: field, hint)"],
   // PLA-158 (F-28)
   MUESTRA_SELECTOR: [400, "finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint)"],
@@ -80,7 +80,7 @@ export const ERRORS = {
   MUESTRA_ACCESS: [400, "finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: \"<role>\" or fix the route, look again, then finish"],
   // PLA-I109-2: «Fotos del cambio». The owner sees the part of the page that changed, from the builder's own photos.
   MUESTRA_PART_REQUIRED: [400, "finish: a muestra view names no part (scroll: the CSS selector of the section the change is in; a new page names its main element), so the owner's photo could not frame the change (detail: views, hint)"],
-  MUESTRA_NOT_EXPECTED: [400, "finish: the plan marks this step se_ve false (nothing changes on a screen), so it delivers no muestra and no photos; leave muestra out (detail: key, hint)"],
+  MUESTRA_NOT_EXPECTED: [400, "finish: the plan marks this step se_ve false (nothing changes on a screen) and, where the app map was read, its diff reaches no screen, so it delivers no muestra and no photos; leave muestra out (detail: key, hint)"],
   CHANGE_PHOTOS_MISSING: [409, "finish: a muestra view has no good photo of the delivered commit at a project size: call look {key, views} with every view (with its scroll) after your last commit, with nothing uncommitted, then finish again (detail: missing [{key, path, sizes}], commit, hint)"],
   PHOTO_PART_MISSING: [409, "finish: the photo of a muestra view did not find its part (scroll matched nothing on the page): fix the selector or the page, look again, then finish (detail: missing [{key, path, scroll, sizes}], hint)"],
   MUESTRA_PATH: [400, "finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?)"],
