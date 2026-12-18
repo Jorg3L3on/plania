@@ -5,8 +5,11 @@
 // ordinary capture_stills (side null, desktop), so mapPhotos (photos.ts) shows them with nothing else to change.
 //
 // A route is a pattern; a photo needs a real address. A fixed route is its own address (route groups dropped). A route
-// with a value (/listas/[id]) takes a real address seen in an earlier still of the project; when none was ever seen it
-// is left out and named in needExample, so the screen can ask the owner for one, which comes back as `path`.
+// with a value (/listas/[id]) takes a real address seen in an earlier still of the project. PLA-I115-1: when none was
+// ever seen, Plania looks for one itself: it photographs the pages that lead there (the map's links, then the route's
+// parent), takes the first link on them that fits the route, and photographs that, in rounds, so /[ceremonia]/boleta
+// uses the ceremony found the round before. Only a route no page led to stays in needExample. An address typed for
+// one screen (`path`) is kept for agents.
 import { hostname } from "node:os";
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
@@ -122,9 +125,42 @@ export function resetFotos(): void {
 export type TakeAsk = { routes?: string[]; route?: string; path?: string };
 export type TakeAnswer = { ok: true; fotos: MapaFotos } | { ok: false; error: "PROJECT_NOT_FOUND" | "MAP_NOT_READ" | "PHOTOS_RUNNING" | "NOTHING_TO_TAKE" | "PATH_NOT_ROUTE"; fotos?: MapaFotos | null };
 
+/** PLA-I115-1: how many rounds a pass may take to follow links (a value route behind another one). */
+const MAX_ROUNDS = 4;
+
 /**
- * Starts a pass: route + path (an address the owner typed for one screen), routes (these screens, photo or not), or
- * nothing (every screen without a photo). Answers at once; the pass goes on in the background.
+ * PLA-I115-1: the screens to open to find a real address for a route with a value: those whose links point at it (the
+ * map's), then its nearest ancestor that is a screen (/quinielas for /quinielas/[ceremonia]). Never the route itself.
+ */
+export function sourcesOf(route: string, all: string[], links: { from: string; to: string }[]): string[] {
+  const known = new Set(all);
+  const out = links.filter((l) => l.to === route && l.from !== route && known.has(l.from)).map((l) => l.from);
+  const segs = route.split("/").filter(Boolean);
+  for (let n = segs.length - 1; n >= 0; n--) {
+    const up = n ? `/${segs.slice(0, n).join("/")}` : "/";
+    if (known.has(up)) {
+      out.push(up);
+      break;
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** PLA-I115-1: the first link that fits the route and is not another screen's fixed address. */
+export function addressFrom(route: string, links: Iterable<string>, fixed: Set<string>): string | null {
+  const re = routePattern(route);
+  for (const l of links) {
+    const p = l.length > 1 ? l.replace(/\/+$/, "") : l;
+    if (re.test(p) && !fixed.has(p)) return p;
+  }
+  return null;
+}
+
+type Shot = { route: string; view: ViewPage; counts: boolean };
+
+/**
+ * Starts a pass: route + path (an address typed for one screen), routes (these screens, photo or not), or nothing
+ * (every screen without a photo). Answers at once; the pass goes on in the background.
  */
 export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Promise<TakeAnswer> {
   const had = passes.get(slug);
@@ -133,6 +169,7 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   if (!m) return { ok: false, error: "PROJECT_NOT_FOUND" };
   if (!m.read || m.read.status !== "ok") return { ok: false, error: "MAP_NOT_READ" };
   const all = m.read.screens.map((s) => s.route);
+  const links = m.read.links ?? [];
   const known = new Set(all);
   let wanted: string[];
   const typed = new Map<string, string>();
@@ -153,16 +190,29 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   const rows = await db.execute<{ path: string; url: string | null }>(sql`
     select distinct path, url from ${captureStills} where ${captureStills.projectId} = ${p!.id} and ${captureStills.status} = 'ok'`);
   const seen = [...new Set(rows.rows.flatMap((r) => [pathOf(r.path), pathOf(r.url)]).filter((x): x is string => !!x))];
-  const paths = resolvePaths(wanted, seen, all);
+  // Every screen's address as far as known now: the sources of a search may be screens that already have a photo.
+  const paths = resolvePaths(all, seen, all);
   for (const [r, path] of typed) paths.set(r, path);
-  const shots = wanted.flatMap((r) => (paths.get(r) ? [{ route: r, view: viewOf(r, paths.get(r)!, p!.settings.capture) }] : []));
-  const views = shots.map((x) => x.view);
-  const needExample = wanted.filter((r) => !paths.get(r));
+  const capture = p!.settings.capture;
+  const shots: Shot[] = wanted.flatMap((r) => (paths.get(r) ? [{ route: r, view: viewOf(r, paths.get(r)!, capture), counts: true }] : []));
+  // PLA-I115-1: a value route with no address is searched for when some page may lead there, else it needs one.
+  const missing = wanted.filter((r) => !paths.get(r));
+  // A source helps when its address is known, or when it is itself searched for in this pass (a chain).
+  const visited = new Set<string>();
+  const reachable = (r: string): boolean => {
+    if (visited.has(r)) return false;
+    visited.add(r);
+    const ok = sourcesOf(r, all, links).some((s) => !!paths.get(s) || (missing.includes(s) && reachable(s)));
+    visited.delete(r);
+    return ok;
+  };
+  const searching = missing.filter((r) => reachable(r));
+  const needExample = missing.filter((r) => !searching.includes(r));
   const now = deps.now ?? Date.now;
-  const pass: MapaFotos = { state: views.length ? "taking" : "done", asked: wanted.length, total: views.length, taken: 0, failed: 0, needExample, error: null, startedAt: new Date(now()).toISOString(), endedAt: views.length ? null : new Date(now()).toISOString(), failedRoutes: [], failedWhy: {}, redirected: 0 };
+  const pass: MapaFotos = { state: shots.length || searching.length ? "taking" : "done", asked: wanted.length, total: shots.length, taken: 0, failed: 0, needExample, searching, error: null, startedAt: new Date(now()).toISOString(), endedAt: shots.length || searching.length ? null : new Date(now()).toISOString(), failedRoutes: [], failedWhy: {}, redirected: 0 };
   passes.set(slug, pass);
-  if (views.length) {
-    const work = shoot(db, slug, shots, pass).catch((e) => {
+  if (pass.state === "taking") {
+    const work = shoot(db, slug, { shots, searching, paths, all, links, capture }, pass).catch((e) => {
       pass.state = "failed";
       pass.error = e instanceof Error ? e.message.split("\n")[0]!.slice(0, 300) : String(e);
       pass.endedAt = new Date(now()).toISOString();
@@ -174,8 +224,9 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
 
 const ACTOR = { agent: "plania", session_id: "mapa-fotos", machine: hostname() };
 
-async function shoot(db: Db, slug: string, shots: { route: string; view: ViewPage }[], pass: MapaFotos): Promise<void> {
-  const views = shots.map((x) => x.view);
+type Plan = { shots: Shot[]; searching: string[]; paths: Map<string, string | null>; all: string[]; links: { from: string; to: string }[]; capture: CaptureSettings | null | undefined };
+
+async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise<void> {
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const live = deps.live ?? liveCopyOf;
@@ -194,20 +245,71 @@ async function shoot(db: Db, slug: string, shots: { route: string; view: ViewPag
     }
     if (!copy) throw new Error(say(FOTOS_WORDS).tooSlow);
   }
-  const out = await (deps.capture ?? runCapture)(db, { project: slug, checkout: copy.checkout, base_url: copy.base_url, branch: copy.branch, env: copy.env, views, viewports: ["desktop"], actor: ACTOR });
-  // PLA-I114-7: a photo that landed on another page (not a sign-in screen) is a screen that only leads there.
-  const leads = (x: (typeof out.stills)[number]) => {
-    const to = x.wrong && x.url ? pathOf(x.url) : null;
-    return !!to && !isSignIn(to);
+  const { paths, all, links, capture } = plan;
+  const fixed = new Set(all.map(fixedPath).filter((x): x is string => x !== null));
+  const pending = new Set(plan.searching);
+  const opened = new Set<string>(); // routes photographed in this pass
+  const found: string[] = []; // links seen on this pass's good photos
+  // Pages to open only for their links: the sources of what is still pending, at a known address, not opened yet.
+  const sourceShots = (): Shot[] => {
+    const out = new Map<string, Shot>();
+    for (const r of pending)
+      for (const s of sourcesOf(r, all, links)) {
+        const at = paths.get(s);
+        if (at && !opened.has(s) && !out.has(s)) out.set(s, { route: s, view: viewOf(s, at, capture), counts: false });
+      }
+    return [...out.values()];
   };
-  pass.redirected = out.stills.filter((x) => x.status !== "ok" && leads(x)).length;
-  const bad = new Set(out.stills.filter((x) => x.status !== "ok" && !leads(x)).map((x) => x.page));
-  pass.taken = views.length - bad.size - pass.redirected;
-  pass.failed = bad.size;
-  pass.failedRoutes = shots.filter((x) => bad.has(x.view.key)).map((x) => x.route);
-  // PLA-I114-6: each failed screen's reason, as the capture gave it, so the Mapa can say why.
-  const why = new Map(out.stills.filter((x) => x.status !== "ok").map((x) => [x.page, x.error ?? ""]));
-  pass.failedWhy = Object.fromEntries(shots.filter((x) => bad.has(x.view.key)).map((x) => [x.route, (why.get(x.view.key) ?? "").slice(0, 300)]));
+  let round: Shot[] = [...plan.shots];
+  const taking = new Set(round.map((x) => x.route));
+  round.push(...sourceShots().filter((x) => !taking.has(x.route)));
+  let failedRoutes: string[] = [];
+  for (let n = 0; n < MAX_ROUNDS && round.length; n++) {
+    for (const x of round) opened.add(x.route);
+    const views = round.map((x) => x.view);
+    const out = await (deps.capture ?? runCapture)(db, { project: slug, checkout: copy.checkout, base_url: copy.base_url, branch: copy.branch, env: copy.env, views, viewports: ["desktop"], actor: ACTOR });
+    const byKey = new Map(out.stills.map((x) => [x.page, x]));
+    for (const x of out.stills) if (x.status === "ok") found.push(...(x.links ?? []));
+    // Only the screens the pass was asked for count; a page opened for its links is not one of them.
+    const counted = round.filter((x) => x.counts);
+    // PLA-I114-7: a photo that landed on another page (not a sign-in screen) is a screen that only leads there.
+    const leads = (x: (typeof out.stills)[number]) => {
+      const to = x.wrong && x.url ? pathOf(x.url) : null;
+      return !!to && !isSignIn(to);
+    };
+    let redirected = 0;
+    for (const x of counted) {
+      const got = byKey.get(x.view.key);
+      if (!got) continue;
+      if (got.status === "ok") pass.taken++;
+      else if (leads(got)) redirected++;
+      else {
+        pass.failed++;
+        failedRoutes.push(x.route);
+        // PLA-I114-6: each failed screen's reason, as the capture gave it, so the Mapa can say why.
+        pass.failedWhy![x.route] = (got.error ?? "").slice(0, 300);
+      }
+    }
+    pass.redirected = (pass.redirected ?? 0) + redirected;
+    pass.failedRoutes = failedRoutes;
+    // What the links found: the next round photographs those screens, then opens the sources still pending.
+    const next: Shot[] = [];
+    for (const r of [...pending]) {
+      const at = addressFrom(r, found, fixed);
+      if (!at) continue;
+      paths.set(r, at);
+      pending.delete(r);
+      next.push({ route: r, view: viewOf(r, at, capture), counts: true });
+    }
+    pass.total += next.length;
+    pass.searching = [...pending];
+    const nextRoutes = new Set(next.map((x) => x.route));
+    round = [...next, ...sourceShots().filter((x) => !nextRoutes.has(x.route))];
+  }
+  failedRoutes = [...new Set(failedRoutes)];
+  pass.failedRoutes = failedRoutes;
+  pass.needExample = [...pass.needExample, ...pending];
+  pass.searching = [];
   pass.state = "done";
   pass.endedAt = new Date(now()).toISOString();
 }

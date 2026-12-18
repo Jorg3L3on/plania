@@ -82,7 +82,9 @@ describe("I114-4: a photo pass", () => {
     const r = await F.takeMapPhotos(handle.db, "tienda");
     assert.ok(r.ok);
     assert.equal(r.fotos.state, "taking");
-    assert.deepEqual(r.fotos.needExample, ["/producto/[id]/opiniones"]);
+    // PLA-I115-1: no address seen for opiniones, but /producto/42 leads there: searched for, not asked of the owner.
+    assert.deepEqual(r.fotos.needExample, []);
+    assert.deepEqual(r.fotos.searching, ["/producto/[id]/opiniones"]);
     assert.equal(r.fotos.asked, 8);
     assert.equal(r.fotos.total, 7);
     // One pass at a time.
@@ -97,6 +99,8 @@ describe("I114-4: a photo pass", () => {
     assert.deepEqual(asked[0]!.views!.map((v) => v.path).sort(), ["/admin", "/buscar", "/cesta", "/cuenta", "/cuenta/pedidos", "/entrar", "/producto/42"]);
     const done = F.fotosOf("tienda")!;
     assert.equal(done.state, "done");
+    // No page linked to a real opiniones address: it ends needing one, not as a failed photo.
+    assert.deepEqual(done.needExample, ["/producto/[id]/opiniones"]);
     assert.equal(done.taken, 6);
     assert.equal(done.failed, 1);
     assert.deepEqual(done.failedRoutes, ["/admin"]);
@@ -280,7 +284,7 @@ test("I114-7: a pass counts screens that lead elsewhere apart from failures", as
   assert.equal(w.fotosDone(0, 0, 1), "1 pantalla solo lleva a otra.");
   assert.equal(w.fotosDone(0, 2, 0), "2 fotos no salieron.");
   const src = readFileSync(new URL("../src/screen/map/fotos.ts", import.meta.url), "utf8");
-  assert.match(src, /pass\.redirected = out\.stills\.filter\(\(x\) => x\.status !== "ok" && leads\(x\)\)\.length;/);
+  assert.match(src, /else if \(leads\(got\)\) redirected\+\+;/);
   const ui = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
   assert.match(ui, /data-control="lleva-a"/);
   assert.match(ui, /d\.photosLine\(Object\.keys\(map\.photos \?\? \{\}\)\.length, map\.screens\.length - Object\.keys\(map\.redirects \?\? \{\}\)\.length\)/);

@@ -213,7 +213,8 @@ class WrongPage extends Error {
 }
 
 // PLA-I114-7: url: where a wrong photo landed.
-export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; url?: string; not_found?: boolean; script?: boolean };
+// PLA-I115-1: links: the paths a good photo's page links to.
+export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; url?: string; not_found?: boolean; script?: boolean; links?: string[] };
 export type CaptureSummary = {
   run_id: string;
   project: string;
@@ -345,7 +346,7 @@ async function logInOnce(page: BrowserPage, base: string, s: NonNullable<Capture
 }
 
 // Opens one page (and its follow), checks it is the page and not an error or the login, and takes the still.
-export async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings): Promise<{ png: Buffer; url: string; part?: Part | null }> {
+export async function shoot(page: BrowserPage, base: string, pg: ViewPage, settings: CaptureSettings): Promise<{ png: Buffer; url: string; part?: Part | null; links?: string[] }> {
   // PLA-I82-4 (guided test 4): a #anchor in the path is not navigated to (a view with one timed out): the page opens
   // without it and the element is scrolled to before the photo. A hash route («#/x», «#!/x») is kept.
   const [bare, anchor] = splitAnchor(pg.path);
@@ -450,8 +451,15 @@ export async function shoot(page: BrowserPage, base: string, pg: ViewPage, setti
   // PLA-I109-2: where the part the change is in sits on the page, measured now (after the actions and the scroll), in
   // CSS pixels from the document's top, so the owner's review frames that part on the whole-page photo.
   const part = target ? await page.evaluate<Part | null>(partScript(target, !pg.scroll)).catch(() => null) : null;
-  return { png: await page.screenshot(Boolean(pg.full_page)), url: at || nav.url, part: validPart(part) };
+  // PLA-I115-1: the addresses this page links to, on its own site, so a Mapa pass can find a real address for a screen
+  // whose route has a value (/quinielas/[ceremonia]) from a page that leads there.
+  const links = await page.evaluate<string[]>(LINKS_SCRIPT).catch(() => []);
+  return { png: await page.screenshot(Boolean(pg.full_page)), url: at || nav.url, part: validPart(part), links: Array.isArray(links) ? links.slice(0, MAX_LINKS) : [] };
 }
+
+/** PLA-I115-1: the paths of the page's links on its own origin, without repeats. */
+const MAX_LINKS = 400;
+const LINKS_SCRIPT = `(() => { const seen = new Set(); for (const a of document.querySelectorAll('a[href]')) { try { const u = new URL(a.href, location.href); if (u.origin === location.origin) seen.add(u.pathname); } catch {} } return [...seen]; })()`;
 
 /** PLA-I109-2: the part of the page a change is in, in CSS pixels of the whole page. */
 export type Part = { x: number; y: number; w: number; h: number };
@@ -556,7 +564,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
   const runId = randomUUID();
   const stills: CaptureOutcome[] = [];
 
-  const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string; part?: Part | null } | { error: string; url?: string; notFound?: boolean; script?: boolean }) => {
+  const save = async (pg: CapturePage, vp: string, r: { png: Buffer; url: string; part?: Part | null; links?: string[] } | { error: string; url?: string; notFound?: boolean; script?: boolean }) => {
     const v = sizes[vp]!;
     const common = {
       projectId: p.id,
@@ -577,7 +585,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
       "png" in r
         ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null })
         : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null });
-    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true, url: r.url } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}) });
+    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true, url: r.url } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}), ...("png" in r && r.links?.length ? { links: r.links } : {}) });
   };
   const failAll = async (list: CapturePage[], error: string) => {
     for (const vp of viewports) for (const pg of list) await save(pg, vp, { error });
