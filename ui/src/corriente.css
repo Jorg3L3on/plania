@@ -3270,7 +3270,9 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 .fc-grande-scroll[data-width="phone"] .fc-grande-fit { width: min(100%, 420px); }
 .fc-grande-fit img { display: block; width: 100%; height: auto; }
 .fc-grande-fit .fc-parte { box-shadow: none; }
-.cor-entrega-fotos { flex: 1; min-height: 240px; overflow: auto; }
+/* PLA-364: the box «Esta entrega no tiene fotos» (.cor-noshot) and the pins are absolute; without a positioned stage
+   they spread over the whole page and covered «Tu decisión», so its Aceptar took no click. */
+.cor-entrega-fotos { position: relative; flex: 1; min-height: 240px; overflow: auto; }
 
 /* PLA-I112-1: the floating Pedir of a project (pedir-flota.tsx). The bottom bar is gone; a white pill at the bottom
    right opens a side panel (a sheet from the bottom on a phone) holding the Pedir form in its panel layout. */
