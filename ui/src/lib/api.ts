@@ -675,7 +675,7 @@ export type IdeaTools = {
 };
 // PLA-I65-1: the initiative the idea became (src/api/company-idea.ts builtOf).
 // PLA-303: sola_at, when it went into the test copy by itself (nobody clicked Aceptar).
-export type IdeaBuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at?: string | null; /** PLA-341: accepted on an initiative built on one branch; it lands with the initiative. An older server sends none. */ accepted?: boolean };
+export type IdeaBuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at?: string | null; /** PLA-341: accepted on an initiative built on one branch; it lands with the initiative. An older server sends none. */ accepted?: boolean; /** PLA-I111-5: changes nothing he sees. */ internal?: boolean };
 export type IdeaBuilt = {
   key: string;
   title: string;

@@ -22,6 +22,8 @@ export const AL_FINAL_WORDS = defineWords({
     pasoPrueba: (n: number, title: string) => `El paso ${n}, «${title}», te va a pedir que lo aceptes: no tiene pantalla, se comprueba con su prueba.`,
     resto: (n: number) => (n === 1 ? "El otro paso sigue sin ti." : `Los otros ${n} pasos siguen sin ti.`),
     esPrevision: "Es una previsión: lo decide lo que cada paso toque de verdad.",
+    // PLA-I111-5: internal steps that went in by themselves, in the initiative's summary.
+    internos: (n: number) => (n === 1 ? "1 paso interno entró solo: no cambia nada que veas y sus comprobaciones pasaron." : `${n} pasos internos entraron solos: no cambian nada que veas y sus comprobaciones pasaron.`),
     kinds: { payments: "toca pagos", deleting_data: "toca datos guardados", sign_in: "toca el inicio de sesión", releases: "cambia cómo se publica" } as Record<string, string>,
     kindsJoin: " y ",
     // The owner's one card.
@@ -49,6 +51,7 @@ export const AL_FINAL_WORDS = defineWords({
     pasoPrueba: (n: number, title: string) => `Step ${n}, «${title}», will ask you to accept it: it has no screen, it is checked with its test.`,
     resto: (n: number) => (n === 1 ? "The other step goes on without you." : `The other ${n} steps go on without you.`),
     esPrevision: "It is a prediction: what each step really touches decides.",
+    internos: (n: number) => (n === 1 ? "1 internal step went in by itself: it changes nothing you see and its checks passed." : `${n} internal steps went in by themselves: they change nothing you see and their checks passed.`),
     kinds: { payments: "it touches payments", deleting_data: "it touches stored data", sign_in: "it touches sign-in", releases: "it changes how it ships" } as Record<string, string>,
     kindsJoin: " and ",
     asumidoCap: "What I assumed",
@@ -75,6 +78,12 @@ export function previsionLines(p: Prevision | null | undefined): { tone: "calm" 
   const lines = p.pasos.map((s) => (s.motivo === "fijo" ? w().pasoFijo(s.n, s.title, s.kinds.map((k) => w().kinds[k] ?? k).join(w().kindsJoin)) : siempre(s)));
   if (p.resto > 0) lines.push(w().resto(p.resto));
   return { tone: "you", lines, note: w().esPrevision };
+}
+
+/** PLA-I111-5: the summary's line for internal steps that went in without him; null when none did. */
+export function internosLine(steps: readonly { internal?: boolean; sola_at?: string | null }[] | null | undefined): string | null {
+  const n = (steps ?? []).filter((s) => s.internal && s.sola_at).length;
+  return n ? w().internos(n) : null;
 }
 
 /** «Lo que asumí» as rows: where each was decided, the question and the answer taken. */

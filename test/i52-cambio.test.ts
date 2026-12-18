@@ -61,7 +61,7 @@ describe("«solo lo que no se ve»", () => {
     const d: Json = { id: `m-${m.id}`, kind: "pr", asker: { agent: "taller-filmia", role: "taller" }, hold: null, evidence: { verdict: "pass", fail: 0 } };
     assert.equal(await autoVerdict(db, { ...p, settings: p.settings, runsPaused: p.runs_paused }, d as never), "Cambia lo que se ve: revísala tú.");
     await raw.query(`update tasks set cambio = null where key = $1`, [t.key]);
-    assert.equal(await autoVerdict(db, { ...p, settings: p.settings } as never, d as never), "No se sabe si cambia la pantalla: revísala tú.");
+    assert.equal(await autoVerdict(db, { ...p, settings: p.settings } as never, d as never), "No se sabe si cambia la pantalla: el paso no lo dijo y no se pudo leer qué archivos tocó. Revísala tú.");
     await raw.query(`update tasks set cambio = 'no_se_ve' where key = $1`, [t.key]);
     assert.equal(await autoVerdict(db, { ...p, settings: p.settings } as never, d as never), "Todavía no se lee el PR.", "past the kind check, the usual rules apply");
     const all = { ...p, settings: { ...p.settings, auto_accept: true } };

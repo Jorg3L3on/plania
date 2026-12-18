@@ -25,7 +25,7 @@ import { arranqueAvisoDe } from "@/lib/arranque";
 import { seatName } from "@/lib/corriente";
 import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
 import { acceptAction, acceptedRead, acceptHolds, askedAgo, bare, chipOf, chipsOf, decisionsOf, deliveryOf, feedOf, legendOf, photosOf, ringOf, tocaOf } from "@/lib/ficha-resumen";
-import { AL_FINAL_WORDS, esFinal, previsionLines } from "@/lib/al-final";
+import { AL_FINAL_WORDS, esFinal, internosLine, previsionLines } from "@/lib/al-final";
 import type { FichaPageProps } from "./ficha-page";
 import { Icon } from "./ficha-riel";
 import { Ajuste } from "./ajuste";
@@ -162,6 +162,7 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
   // PLA-I106-3: the first risk and every decision, at any size; the page grows with them.
   const risk = d.plan?.risks?.[0] ?? null;
   const prevision = previsionLines(d.prevision);
+  const internos = internosLine(b.steps);
   const decs = decisionsOf(d);
   const feed = feedOf(d, 4);
   const hasEntendido = riel.order.includes("entendido");
@@ -358,6 +359,12 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
               ))}
               <p className="fr-prev-n">{prevision.note}</p>
             </div>
+          )}
+          {/* PLA-I111-5: internal steps that went in on green checks, counted once. */}
+          {internos && (
+            <p className="fr-prev-l fr-internos" data-internos>
+              {internos}
+            </p>
           )}
           <div className="fr-steps-list">
             {riel.steps.map((s) => {

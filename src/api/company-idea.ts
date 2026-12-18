@@ -188,7 +188,8 @@ export type IdeaOption = { n: number; title: string; text: string };
 // accept, not the stage, so it holds while QA runs the step's tests.
 // PLA-303: sola_at, when its PR went into the test copy by itself (pr.merged by the switch or the asking level), not
 // by the owner's Aceptar; null otherwise.
-export type BuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at: string | null; accepted: boolean };
+// PLA-I111-5: internal, the step changes nothing the owner sees (finish read it no_se_ve).
+export type BuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at: string | null; accepted: boolean; internal: boolean };
 export type Built = {
   key: string;
   title: string;
@@ -343,7 +344,7 @@ export async function builtOf(db: Db, slug: string, init: Task, stopMarks: Repor
     const m = merges.find((x) => x.taskId === id);
     return m && (m.by === "auto" || m.by === "po" || m.by === "level") ? m.at.toISOString() : null; // PLA-I108-6: or the PO's approval
   };
-  const steps: BuiltStep[] = sorted.map((k) => ({ key: k.key, title: k.title, status: k.status, phase: k.phase ?? null, etapa: etapas?.byTicket.get(k.key)?.etapa.etapa ?? null, pr: prOf(k.id), sola_at: soloAt(k.id), accepted: !!etapas?.byTicket.get(k.key)?.accepted }));
+  const steps: BuiltStep[] = sorted.map((k) => ({ key: k.key, title: k.title, status: k.status, phase: k.phase ?? null, etapa: etapas?.byTicket.get(k.key)?.etapa.etapa ?? null, pr: prOf(k.id), sola_at: soloAt(k.id), accepted: !!etapas?.byTicket.get(k.key)?.accepted, internal: k.cambio === "no_se_ve" }));
   const done = sorted.filter((k) => LANDED.includes(k.status)).length;
   const closed = sorted.filter((k) => k.status === "Done").length;
   const landedAt = (k: Task) => (k.resolvedAt ?? k.statusChangedAt ?? k.updatedAt)?.getTime() ?? 0;

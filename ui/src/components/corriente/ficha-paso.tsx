@@ -34,6 +34,7 @@ import { useProbadorRead } from "./reads";
 import { GastoCard } from "./gasto";
 import type { FichaPageProps } from "./ficha-page";
 import { Fallo, falloText } from "./ficha-fallo";
+import { LoQueAlcanza } from "./lo-que-alcanza";
 
 const say = () => words(FICHA_PASO_WORDS);
 
@@ -428,6 +429,8 @@ const Paso = ({ props, k }: { props: FichaPageProps; k: string }) => {
         <div className="fs-left">
           <ListoCard v={v} reading={tq.isPending} />
           <ProbarCard v={v} />
+          {/* PLA-I111-5: the parts of the app the step reaches, once the step's read carries the map (PLA-I111-4). */}
+          <LoQueAlcanza alcance={t?.alcance} />
           {/* PLA-I106-2: time and spend side by side; they stack when the column is narrow. */}
           <div className="fs-duo">
             <Tiempo v={v} />

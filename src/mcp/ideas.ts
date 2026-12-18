@@ -60,6 +60,8 @@ export const STAGE_SKIPPED = "stage.skipped";
 // stage decided, with the server's proposal beside it (route.decided {touches, proposed, route, by}).
 export const ROUTE_ADDED = "route.added";
 export const ROUTE_DECIDED = "route.decided";
+// PLA-I111-6: on a step, at finish: its idea's route left Design out and the step changed a screen after all.
+export const ROUTE_MISMATCH = "route.mismatch";
 export type StageSkip = { stage: OptionalStage; why: string | null; by: string | null; at: Date | null };
 
 /** The skipped stages of a route with the latest stage.skipped event's reason for each (why null when none was written). */

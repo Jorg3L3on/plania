@@ -192,7 +192,8 @@ test("PLA-I73-3: one review per module accepts a green riskless delivery and hol
   const out = await sweepAutoAccept(db);
   assert.deepEqual(out.accepted, [ok.key]);
   assert.equal(out.held.length, 1);
-  assert.match(out.held[0]!.reason, /acceso o las sesiones/);
+  // PLA-I111-5: sign-in is a fixed kind, said as such on every screen now.
+  assert.match(out.held[0]!.reason, /inicio de sesión: siempre te pregunta/);
   assert.equal(await status(risky.key), "In review");
 });
 

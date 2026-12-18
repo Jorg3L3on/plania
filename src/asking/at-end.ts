@@ -16,13 +16,14 @@
 // (step.accepted / pr.merged with by "po") on a rule a machine can read: the step's checks are green on its last commit,
 // every Done-when point is checked, and nothing in it is the owner's (a fixed kind, an open human-only question). No
 // agent run is spent on a step that is plainly green; the product owner's run is spent where judgement is needed.
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { events, projects, questions, tasks, type Project, type ProjectSettings, type Task } from "../db/schema.js";
 import type { Decision } from "../api/company-decisions.js";
 import type { Q } from "../mcp/tx.js";
 import { velocidadOf } from "../runner/velocidad.js";
 import { ST } from "../state/status.js";
 import { classify } from "./kinds.js";
+import { ROUTE_MISMATCH } from "../mcp/ideas.js";
 import { anyAtEnd, storedLevel, type AskLevel, type AskingSettings, type FixedKind, type WorkKind } from "./levels.js";
 
 type WithAsking = { asking?: AskingSettings } | null | undefined;
@@ -91,6 +92,21 @@ export async function stepChecks(d: Pick<Decision, "evidence" | "verify" | "chec
 export async function ownerQuestionOf(db: Q, taskId: string): Promise<{ id: string; question: string } | null> {
   const [q] = await db.select({ id: questions.id, question: questions.question }).from(questions).where(and(eq(questions.taskId, taskId), isNull(questions.answeredAt), eq(questions.humanOnly, true))).limit(1);
   return q ?? null;
+}
+
+// ---- PLA-I111-5: whether a finished initiative needs the owner's look at all, pure
+
+/** A step the owner would look at: anything but no_se_ve (a screen, a behaviour, or a step finish could not read), or
+ *  a step whose idea's route turned out wrong (route.mismatch, PLA-I111-6). An initiative of only internal steps that
+ *  went in on green checks gets no module review and no photo pass. The four fixed kinds never reach this: a step of
+ *  one of them is never accepted without the owner (auto-accept.ts). */
+export const ownerLooks = (steps: readonly { cambio?: string | null; mismatch?: boolean }[]): boolean => steps.some((s) => s.cambio !== "no_se_ve" || !!s.mismatch);
+
+/** The steps of these ids that carry a route.mismatch event (PLA-I111-6). */
+export async function mismatchedOf(db: Q, ids: readonly string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await db.selectDistinct({ id: events.taskId }).from(events).where(and(inArray(events.taskId, [...ids]), eq(events.type, ROUTE_MISMATCH)));
+  return new Set(rows.map((r) => r.id).filter((x): x is string => !!x));
 }
 
 // ---- The prediction, pure
