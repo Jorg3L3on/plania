@@ -216,6 +216,12 @@ function Part({ n, map, to }: { n: MapaNode; map: MapaMap; to: string }) {
         <span className={`mp-tile${photo ? "" : " none"}`} style={{ width: n.tile.w, height: n.tile.h }}>
           {photo ? (
             <img alt="" src={photo} loading="lazy" />
+          ) : main && map.redirects?.[main.route] ? (
+            // PLA-I114-7: a part whose main screen only leads elsewhere says where.
+            <>
+              {d.llevaTile}
+              <code>{map.redirects[main.route]}</code>
+            </>
           ) : (
             <>
               {d.noPhoto}
@@ -305,7 +311,10 @@ function Lado({ p, map, fotos, hrefOf }: { p: { slug: string; title: string }; m
         </div>
         <div className="mp-f" data-fact="fotos">
           <span className="mp-eye">{d.photos}</span>
-          <p>{d.photosLine(map.screens.length - missingRoutes(map).length, map.screens.length)}</p>
+          <p>
+            {d.photosLine(Object.keys(map.photos ?? {}).length, map.screens.length)}
+            {Object.keys(map.redirects ?? {}).length > 0 && ` ${d.llevanLine(Object.keys(map.redirects ?? {}).length)}`}
+          </p>
         </div>
       </div>
       <TomarFotos slug={p.slug} fotos={fotos} missing={missingRoutes(map)} />
@@ -550,7 +559,7 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref, onPedirAqui }: { 
  * one, again if it has a photo; a screen with a value in its address takes an example address the owner types. The
  * pass goes on in the background on the test copy; its line shows here and the map fills in as it reads again.
  */
-function TomarFotos({ slug, fotos, missing, route, has = false }: { slug: string; fotos: MapaFotos | null; missing?: string[]; route?: string; has?: boolean }) {
+function TomarFotos({ slug, fotos, missing, route, has = false, fallo = null }: { slug: string; fotos: MapaFotos | null; missing?: string[]; route?: string; has?: boolean; fallo?: string | null }) {
   const d = mapaDoorWords();
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -571,15 +580,16 @@ function TomarFotos({ slug, fotos, missing, route, has = false }: { slug: string
       setBusy(false);
     }
   };
-  const line = fotosLine(fotos);
+  // PLA-I114-7: a screen's own failure is kept with its stills, so it is told after a restart too.
+  const line = route && fallo && !taking ? d.fotoFalloPor(fallo) : fotosLine(fotos);
   // On a screen only its own news; on the map and a part, the pass's line.
-  const mine = !route || taking || fotos?.needExample.includes(route) || fotos?.failedRoutes.includes(route);
+  const mine = !route || taking || !!fallo || fotos?.needExample.includes(route) || fotos?.failedRoutes.includes(route);
   if (!route && !missing?.length && !line) return null;
   return (
     <div className="mp-tomar" data-mapa-fotos={fotos?.state ?? "none"}>
       {line && mine && (
         <p className="mp-p" role="status" data-fotos-line>
-          {route && !taking && fotos?.failedRoutes.includes(route) ? (fotos.failedWhy?.[route] ? d.fotoFalloPor(fotos.failedWhy[route]) : d.fotoFallo) : line}
+          {route && !taking && !fallo && fotos?.failedRoutes.includes(route) ? (fotos.failedWhy?.[route] ? d.fotoFalloPor(fotos.failedWhy[route]) : d.fotoFallo) : line}
         </p>
       )}
       {ejemplo ? (
@@ -649,10 +659,25 @@ function Pantalla({ slug, fotos, v, map, partTo, pedirHref, hrefOf, onPedirAqui 
             {d.verGrande}
           </span>
         </button>
+      ) : v.leads ? (
+        // PLA-I114-7: a screen that only leads elsewhere shows where, with that screen's photo.
+        <div className="mp-leads" data-leads={v.leads.path}>
+          <span className="mp-eye">{d.llevaEye}</span>
+          {v.leads.screen ? (
+            <Link to={hrefOf({ kind: "pantalla", route: v.leads.screen.route })} className="mp-leads-to" data-control="lleva-a">
+              {v.leads.photo ? <img alt="" src={v.leads.photo} /> : <span className="mp-photo none">{d.noPhoto}</span>}
+              <span>
+                {d.llevaA} <b>{v.leads.name}</b> <code>{v.leads.path}</code>
+              </span>
+            </Link>
+          ) : (
+            <p className="mp-p">{d.llevaFuera(v.leads.path)}</p>
+          )}
+        </div>
       ) : (
         <div className="mp-photo none">{d.noPhoto}</div>
       )}
-      <TomarFotos slug={slug} fotos={fotos} route={v.screen.route} has={!!v.photo} />
+      <TomarFotos slug={slug} fotos={fotos} route={v.screen.route} has={!!v.photo || !!v.leads} fallo={v.fallo} />
       {grande && (
         <FotoGrande
           {...photoTour(map, v.screen.route, Date.now())}

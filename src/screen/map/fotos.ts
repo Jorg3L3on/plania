@@ -15,7 +15,7 @@ import { rolesOf, type CaptureSettings } from "../../captures/settings.js";
 import { defineWords, say } from "../../words.js";
 import { runCapture, type CaptureInput, type CaptureSummary, type ViewPage } from "../../captures/run.js";
 import { encender, liveCopyOf, pruebaOf } from "../../captures/prueba.js";
-import { routePattern } from "./photos.js";
+import { isSignIn, routePattern } from "./photos.js";
 import { mapRead } from "./store.js";
 import type { MapaFotos } from "../../../ui/src/lib/mapa.js";
 
@@ -145,7 +145,8 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
     }
     wanted = [ask.route];
   } else if (ask.routes?.length) wanted = ask.routes.filter((r) => known.has(r));
-  else wanted = all.filter((r) => !m.read!.photos?.[r]);
+  // PLA-I114-7: a screen that only leads elsewhere has nothing of its own to photograph.
+  else wanted = all.filter((r) => !m.read!.photos?.[r] && !m.read!.redirects?.[r]);
   if (!wanted.length) return { ok: false, error: "NOTHING_TO_TAKE" };
 
   const [p] = await db.select({ id: projects.id, settings: projects.settings }).from(projects).where(eq(projects.slug, slug)).limit(1);
@@ -158,7 +159,7 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   const views = shots.map((x) => x.view);
   const needExample = wanted.filter((r) => !paths.get(r));
   const now = deps.now ?? Date.now;
-  const pass: MapaFotos = { state: views.length ? "taking" : "done", asked: wanted.length, total: views.length, taken: 0, failed: 0, needExample, error: null, startedAt: new Date(now()).toISOString(), endedAt: views.length ? null : new Date(now()).toISOString(), failedRoutes: [], failedWhy: {} };
+  const pass: MapaFotos = { state: views.length ? "taking" : "done", asked: wanted.length, total: views.length, taken: 0, failed: 0, needExample, error: null, startedAt: new Date(now()).toISOString(), endedAt: views.length ? null : new Date(now()).toISOString(), failedRoutes: [], failedWhy: {}, redirected: 0 };
   passes.set(slug, pass);
   if (views.length) {
     const work = shoot(db, slug, shots, pass).catch((e) => {
@@ -194,8 +195,14 @@ async function shoot(db: Db, slug: string, shots: { route: string; view: ViewPag
     if (!copy) throw new Error(say(FOTOS_WORDS).tooSlow);
   }
   const out = await (deps.capture ?? runCapture)(db, { project: slug, checkout: copy.checkout, base_url: copy.base_url, branch: copy.branch, env: copy.env, views, viewports: ["desktop"], actor: ACTOR });
-  const bad = new Set(out.stills.filter((x) => x.status !== "ok").map((x) => x.page));
-  pass.taken = views.length - bad.size;
+  // PLA-I114-7: a photo that landed on another page (not a sign-in screen) is a screen that only leads there.
+  const leads = (x: (typeof out.stills)[number]) => {
+    const to = x.wrong && x.url ? pathOf(x.url) : null;
+    return !!to && !isSignIn(to);
+  };
+  pass.redirected = out.stills.filter((x) => x.status !== "ok" && leads(x)).length;
+  const bad = new Set(out.stills.filter((x) => x.status !== "ok" && !leads(x)).map((x) => x.page));
+  pass.taken = views.length - bad.size - pass.redirected;
   pass.failed = bad.size;
   pass.failedRoutes = shots.filter((x) => bad.has(x.view.key)).map((x) => x.route);
   // PLA-I114-6: each failed screen's reason, as the capture gave it, so the Mapa can say why.
