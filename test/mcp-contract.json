@@ -97,6 +97,11 @@
       "request_id": "optional",
       "verbose": "optional"
     },
+    "app_map": {
+      "files": "optional",
+      "project": "required",
+      "screen": "optional"
+    },
     "ask": {
       "actor": "required",
       "actor.agent": "optional",
@@ -525,6 +530,18 @@
       "views[].scroll": "optional",
       "views[].session": "optional",
       "views[].url": "optional"
+    },
+    "name_map_parts": {
+      "actor": "required",
+      "actor.agent": "optional",
+      "actor.machine": "optional",
+      "actor.model": "optional",
+      "actor.session_id": "required",
+      "names": "required",
+      "names[].name": "required",
+      "names[].part": "required",
+      "project": "required",
+      "request_id": "optional"
     },
     "open_pr": {
       "actor": "required",
@@ -1086,6 +1103,9 @@
     "LOOK_REFUSED",
     "MANAGER_LOOP",
     "MANAGER_NOT_ON_TEAM",
+    "MAP_NOT_READ",
+    "MAP_PART_NAME",
+    "MAP_PART_UNKNOWN",
     "MARKS_FORBIDDEN",
     "MARKS_INVALID",
     "MARKS_NOT_FOUND",

@@ -117,7 +117,8 @@ describe("kit/tools.json (PLA-I97-8)", () => {
     for (const role of RUNNER_ROLES) {
       const { allowed, disallowed } = offeredTools({ tools: roleTools(role, env)! }, all);
       assert.deepEqual([...allowed, ...disallowed].sort(), all.map((t) => `mcp__plania__${t}`).sort(), role);
-      assert.ok(allowed.length <= 40, `${role}: ${allowed.length} of ${all.length}`);
+      // PLA-I110-5: 42, for the product owner's app_map and name_map_parts (it names the app's parts); it was at 40.
+      assert.ok(allowed.length <= 42, `${role}: ${allowed.length} of ${all.length}`);
     }
   });
 

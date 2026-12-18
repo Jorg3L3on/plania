@@ -77,6 +77,7 @@ import { registerProposalTools } from "./proposals.js";
 import { registerStageTools } from "./stage-docs.js";
 // PLA-I102-5: post_finding, a running idea stage's findings as it goes.
 import { registerFindingTools } from "./findings.js";
+import { registerAppMapTools } from "./app-map.js";
 import { finish, start, type FinishDeps } from "./agent-surface.js";
 import { MUESTRA_LIM, muestraSchema } from "../captures/muestra.js";
 import { projectReleases } from "./releases.js";
@@ -1446,6 +1447,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   registerStageTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // PLA-I102-5: post_finding, what a running idea stage finds as it goes (src/mcp/findings.ts).
   registerFindingTools(server, { db, identity, writeCtx, actor, request_id, run, write });
+  // PLA-I110-5: app_map, the app map for agents, and name_map_parts, the PO's proposed part names (src/mcp/app-map.ts).
+  registerAppMapTools(server, { db, identity, writeCtx, actor, request_id, run, readOnly, write });
 
   return server;
 }

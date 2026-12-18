@@ -53,7 +53,9 @@
       "waive_check",
       "get_running",
       "explain_steps",
-      "deliberate"
+      "deliberate",
+      "app_map",
+      "name_map_parts"
     ],
     "taller": [
       "finish",
