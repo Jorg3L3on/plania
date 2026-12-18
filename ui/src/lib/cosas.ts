@@ -14,7 +14,7 @@ import { ideaName } from "./nombre";
 import { seatName } from "./corriente";
 import { LOCALE } from "./locale";
 import { arranqueLine } from "./arranque";
-import { prodWaits, publicarWords } from "./publicar";
+import { prodWaits, publicarWords, publishLine } from "./publicar";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 // ---- words
@@ -93,6 +93,8 @@ export const COSAS_WORDS = defineWords({
     prListo: "PR listo",
     missingStep: (t: string, why: string) => `Falta ${t}. ${why}`,
     stepsDone: "Sus pasos están hechos: espera publicarse.",
+    // PLA-I116-1: every step published, some still held (a check, a question): it closes by itself once they close.
+    publishedWaits: "Ya está publicada: se cierra sola cuando sus pasos queden comprobados.",
     noStepsYet: "Sin pasos todavía.",
     done: "Hecha",
     noSteps: "Sin pasos",
@@ -181,6 +183,7 @@ export const COSAS_WORDS = defineWords({
     prListo: "PR ready",
     missingStep: (t: string, why: string) => `Still to do: ${t}. ${why}`,
     stepsDone: "Its steps are done: it waits to be published.",
+    publishedWaits: "Already published: it closes by itself once its steps are checked.",
     noStepsYet: "No steps yet.",
     done: "Done",
     noSteps: "No steps",
@@ -528,7 +531,7 @@ function ticketThing(
     return out("quieto", espera, etapaWord(q.etapa.etapa, language), quietLever(q), since(q));
   }
   // Every step landed but the initiative is not closed (it waits to be published or closed by Plania).
-  return out("fila", allDone ? w.stepsDone : w.noStepsYet, allDone ? w.done : w.noSteps, null, null);
+  return out("fila", allDone ? (hilo.publicado ? w.publishedWaits : w.stepsDone) : w.noStepsYet, allDone ? w.done : w.noSteps, null, null);
 }
 
 /** An idea not promoted yet: a pedido (origin owner) or the team's idea. */
@@ -567,6 +570,9 @@ function ideaThing(i: { key: string; title: string; origin: string | null; stop:
   return { ...base, grupo: "quieto", hilo: hilo("quieto", "cerrada"), espera, cap: stopName.toUpperCase(), palanca: paused ? null : { kind: "despertar", key: i.key }, since: i.at };
 }
 
+
+/** PLA-I116-1: every step landed and nothing else holds it: the last branch of ticketThing (it waits to be published). */
+export const landedOnly = (c: Cosa): boolean => c.grupo === "fila" && c.hilo.tramos.length > 0 && c.hilo.tramos.every((t) => t.tono === "hecho");
 
 // Te toca: the row carrying the server's move first (it gets the screen's white button and matches the sentence),
 // then the longest waiting.
@@ -629,10 +635,12 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
 
   // Open initiatives and loose steps from the board.
   const board = p.tablero;
+  // PLA-I116-1: the release waiting to be published, and the steps it ships.
+  const release = decisions.find((d) => d.project === p.slug && d.kind === "release" && d.state === null);
+  const shipping = new Set((release?.release?.tickets ?? []).map((t) => t.key));
   for (const ini of board?.initiatives ?? []) {
     const idea = promoted.get(ini.key) ?? null;
-    out.push(
-      ticketThing({ key: ini.key, tipo: "iniciativa", title: ini.title, idea_key: idea, ideaDone: !!idea, tokens: ini.tokens ?? null }, ini.tickets, {
+    const c = ticketThing({ key: ini.key, tipo: "iniciativa", title: ini.title, idea_key: idea, ideaDone: !!idea, tokens: ini.tokens ?? null }, ini.tickets, {
         p,
         paused,
         mine,
@@ -642,8 +650,13 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
         total: ini.total,
         w,
         language,
-      }),
+      },
     );
+    // PLA-I116-1: an initiative whose steps have all landed and ride in the release is part of Publicar, not a thing of
+    // its own: it showed twice (inside «N cambios listos para publicar» and as «listo · en fila»), while a landed loose
+    // step showed once. Finished work lives in one place, and leaves the map once it is published and closed.
+    if (landedOnly(c) && ini.tickets.some((t) => shipping.has(t.key))) continue;
+    out.push(c);
   }
   for (const t of board?.loose ?? []) {
     if (DONE.has(t.etapa.etapa)) continue;
@@ -693,7 +706,6 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
   }
 
   // Publicar lo aceptado: one row while a release waits.
-  const release = decisions.find((d) => d.project === p.slug && d.kind === "release" && d.state === null);
   // PLA-I68-1: a release with migrations and nobody named to migrate production waits; its lever is the setting.
   const waits = !!release && prodWaits(release.release);
   const pw = publicarWords();
@@ -705,7 +717,8 @@ export function cosasOf({ p, decisions, ficha, companyPaused = false }: CosasInp
       title: waits ? pw.waitTitle : release.title || w.publishTitle(p.title),
       grupo: "toca",
       hilo: { idea: null, ideaTono: null, valvula: "abierta", tramos: [], publicado: false, at: "publicado" },
-      espera: waits ? pw.waitWhy : (release.detail ?? w.acceptedWaits),
+      // PLA-I116-2: the initiatives it ships by name, the ones folded into it above.
+      espera: waits ? pw.waitWhy : (publishLine(release.release ?? { tickets: [] }, board?.initiatives ?? [], language) ?? release.detail ?? w.acceptedWaits),
       cap: w.tipos.publicar,
       palanca: waits ? { kind: "camino", sec: "resumen", label: pw.setIt } : { kind: "publicar" },
       decisions: [release.id],
