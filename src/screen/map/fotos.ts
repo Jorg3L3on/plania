@@ -354,7 +354,7 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
     pass.failedRoutes = failedRoutes;
     // What the links found: the next round photographs those screens, then opens the sources still pending.
     const next: Shot[] = [];
-    for (const r of [...pending]) {
+    for (const r of pending) {
       const at = addressFrom(r, found, fixed);
       if (!at) continue;
       paths.set(r, at);

@@ -163,8 +163,6 @@ describe("I114-4: a photo pass", () => {
 });
 
 test("I114-4: the door's words and helpers", () => {
-  assert.equal(D.needsValue("/producto/[id]"), true);
-  assert.equal(D.needsValue("/cesta"), false);
   assert.equal(D.fotosLine(null), null);
   const base = { asked: 3, total: 3, taken: 0, failed: 0, needExample: [], failedRoutes: [], error: null, startedAt: "", endedAt: null };
   assert.equal(D.fotosLine({ ...base, state: "taking" }, "es"), "Tomando 3 fotos en la copia de prueba… Puedes seguir usando Plania; el mapa se llena solo.");

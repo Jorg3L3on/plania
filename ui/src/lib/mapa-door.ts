@@ -533,9 +533,6 @@ export function screenAt(map: MapaMap, path: string): MapaScreen | null {
   return fixed ?? map.screens.find((s) => re(s.route).test(path)) ?? null;
 }
 
-/** A route with a value in its address (/listas/[id]): it needs a real address to be photographed. */
-export const needsValue = (route: string): boolean => route.split("/").some((s) => /^\[.*\]$/.test(s) || s.startsWith(":") || s === "*");
-
 /** What the last pass says, in one line; null while none ran. */
 export function fotosLine(f: MapaFotos | null | undefined, language: Language = getLanguage()): string | null {
   if (!f) return null;
