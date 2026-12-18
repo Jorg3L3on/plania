@@ -19,10 +19,16 @@ const NOT_FOUND = [
 ];
 
 /** The not-found line a page shows (its title or heading, short), or null when it looks like a real page. */
-export function notFoundOf(t: PageHeads | null | undefined): string | null {
+export function notFoundOf(t: PageHeads | null | undefined, opts: { heading?: boolean } = {}): string | null {
   if (!t) return null;
   const line = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
   if (t.next404) return "404";
+  // PLA-I114-5: a map photo (heading: true) also reads the page's first heading, when short. Filmia's /admin, opened
+  // by an account without the role, answered «Página no encontrada» under its usual title and became the photo.
+  if (opts.heading) {
+    const first = (t.heads ?? "").split("\n").map((x) => x.trim()).find(Boolean) ?? "";
+    if (first && first.length <= 60 && NOT_FOUND.some((re) => re.test(first))) return line(first);
+  }
   // PLA-I92-3 (review): the title decides. A heading alone is often a real empty state («No se encontraron
   // películas»), so it only counts (as the clearer line) when the title says not-found too.
   const notFound = (s: string) => NOT_FOUND.some((re) => re.test(s));
