@@ -158,6 +158,8 @@ export const MANDO_WORDS = defineWords({
       BLOCKER_NOT_FOUND: "No se encontró eso, o es el mismo paso.",
       PARENT_MUST_BE_INITIATIVE: "Solo se mueve a una iniciativa.",
       INVALID_BODY: "Revisa lo que escribiste.",
+      // PLA-288: Descartar on an idea goes through the request route; a 404 there had no words and showed «No se pudo».
+      PEDIDO_NOT_FOUND: "No se encontró esa idea. Vuelve a cargar la lista.",
     } as Record<string, string>,
   },
   en: {
@@ -311,6 +313,7 @@ export const MANDO_WORDS = defineWords({
       BLOCKER_NOT_FOUND: "Not found, or it is the same step.",
       PARENT_MUST_BE_INITIATIVE: "A step only moves to an initiative.",
       INVALID_BODY: "Check what you wrote.",
+      PEDIDO_NOT_FOUND: "That idea was not found. Reload the list.",
     } as Record<string, string>,
   },
 });

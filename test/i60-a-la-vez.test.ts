@@ -295,6 +295,81 @@ test("I60-2 #1: a full project waits (project_cap) while another project starts;
   await finishAll(f);
 });
 
+// PLA-292: a question waited up to 14 minutes on the memory floor while a work run was live on the worker. A question
+// skips the floor now (owner's call, 2026-12-17); the hard limits still hold it, and a run keeps what held it.
+const liveHere = async (agent: string, project: string, key: string) =>
+  raw.query(
+    `insert into agent_runs (agent_id, project_id, role, status, summary, task_key, work_key, trigger, started_at, worker_id) values ($1, $2, 'taller', 'running', 'running', $3, 'task:' || $3, 'event', now() - interval '10 minutes', 'test:main')`,
+    [await id("agents", agent), await projectId(project), key],
+  );
+const heldDetailOf = async (runId: string) => (await raw.query(`select held_detail from agent_runs where id = $1`, [runId])).rows[0].held_detail as Record<string, unknown> | null;
+// The question's seat needs its prompt doc, as a real project has.
+const poPrompt = async () =>
+  raw.query(`insert into docs (project_id, title, markdown, actor) select $1, 'Prompt: Product owner', '# PO', $2 where not exists (select 1 from docs where project_id = $1 and title = 'Prompt: Product owner')`, [await projectId("micasa"), JSON.stringify({ agent: "test", session_id: "s" })]);
+// Under the 1500 MB floor once one more run takes its share: no work run fits, by the floor alone.
+const tight = { freeMb: 1700, freeDiskGb: 999, runMb: 600 };
+
+test("PLA-292 #1: with the project's work cap full and the memory floor short, a question starts on the kick; work waits (machine)", async () => {
+  await t2Reset();
+  await poPrompt();
+  await setRunner("micasa", { max_concurrent: 1 });
+  await liveHere("taller-micasa", "micasa", await ticketIn("micasa", "Uno"));
+  const work = await queueRun("taller-workia", "workia", await ticketIn("workia", "Dos"));
+  const question = await queueRun("po-micasa", "micasa", null, "consulta");
+  // Round-robin puts workia's work run ahead of micasa's question: the floor hold of a work run must not stop the
+  // question behind it.
+  await raw.query(`insert into machine_state (key, value) values ('runner.rr', '{"project":"micasa"}') on conflict (key) do update set value = excluded.value`);
+  const f = fakes();
+  f.deps.machine = () => tight;
+  const r = await runner.drainQueue(db, new Date(), f.deps as never);
+  assert.equal(r.started, 1);
+  assert.equal((await statusOf(question)).status, "running");
+  assert.deepEqual(await statusOf(work), { status: "queued", held_code: "machine" });
+  await finishAll(f);
+});
+
+test("PLA-292 #2: a question still waits on the hard limits: an overloaded machine, the disk floor, the worker's capacity", async () => {
+  for (const [label, machine, env] of [
+    ["overload", { freeMb: 1700, freeDiskGb: 999, runMb: 600, pressure: "critical" as const }, {}],
+    ["disk", { freeMb: 99_999, freeDiskGb: 1 }, {}],
+    ["capacity", { freeMb: 99_999, freeDiskGb: 999 }, { PLANIA_WORKER_MAX_RUNS: "1" }],
+  ] as const) {
+    await t2Reset();
+  await poPrompt();
+    await poPrompt();
+    await liveHere("taller-micasa", "micasa", await ticketIn("micasa", `Vivo ${label}`));
+    const question = await queueRun("po-micasa", "micasa", null, "consulta");
+    const f = fakes();
+    f.deps.machine = () => machine;
+    Object.assign(f.deps.env, env);
+    const r = await runner.drainQueue(db, new Date(), f.deps as never);
+    assert.equal(r.started, 0, label);
+    assert.deepEqual(await statusOf(question), { status: "queued", held_code: "machine" }, label);
+    await finishAll(f);
+  }
+});
+
+test("PLA-292 #3: a run that waited keeps what held it once it has started", async () => {
+  await t2Reset();
+  await poPrompt();
+  await liveHere("taller-micasa", "micasa", await ticketIn("micasa", "Vivo"));
+  const question = await queueRun("po-micasa", "micasa", null, "consulta");
+  const f = fakes();
+  f.deps.machine = () => ({ freeMb: 99_999, freeDiskGb: 1 });
+  await runner.drainQueue(db, new Date(), f.deps as never);
+  assert.equal((await statusOf(question)).held_code, "machine");
+  f.deps.machine = () => ({ freeMb: 99_999, freeDiskGb: 999 });
+  const r = await runner.drainQueue(db, new Date(), f.deps as never);
+  assert.equal(r.started, 1);
+  assert.deepEqual(await statusOf(question), { status: "running", held_code: "machine" });
+  assert.equal((await heldDetailOf(question))?.free_disk_gb, 1);
+  // A run that never waited has none.
+  const fresh = await queueRun("taller-workia", "workia", await ticketIn("workia", "Nuevo"));
+  await runner.drainQueue(db, new Date(), f.deps as never);
+  assert.deepEqual(await statusOf(fresh), { status: "running", held_code: null });
+  await finishAll(f);
+});
+
 test("I60-2 #2: per-agent cap: the agent's next run waits (agent_cap) while another agent of the project starts", async () => {
   await t2Reset();
   await setRunner("micasa", { max_concurrent: 5, max_per_agent: 2 });
