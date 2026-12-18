@@ -635,16 +635,18 @@ export async function canStart(db: Db, agent: Agent, projectId: string, taskKey:
 // the projects that worker hosts and can run there (remotePortable), counts that worker's capacity and the memory it
 // reported, and starts nothing here: the admitted rows come back in `admitted` for the worker to launch.
 export type RemoteAdmit = { id: string; capacity: number; projectIds: string[]; machine: MachineFacts };
-// again (PLA-291): a follow-up pass of one drain, after a pass that reached its start cap; the loop already ran.
+// again (PLA-291): a follow-up pass of one admit, after a pass that reached its start cap; the loop already ran.
 export type AdmitOptions = { only?: string; skipRest?: boolean; pastGuard?: boolean; remote?: RemoteAdmit; again?: boolean };
 export type AdmitResult = {
-  // How long the admission transaction held ADMIT_LOCK (the load test's number).
+  // How long the admission transaction held ADMIT_LOCK (the load test's number); with several passes, the longest.
   txMs?: number;
-  // How long it waited for another admitter to let go of the lock.
+  // How long it waited for another admitter to let go of the lock, all passes together.
   waitMs?: number;
+  // PLA-291: how many transactions this admit took (one per ADMIT_BATCH starts).
+  passes?: number;
   started: number;
   dropped: number;
-  // PLA-291: the pass stopped at its start cap (ADMIT_BATCH) with runs it had not read yet: admit again.
+  // PLA-291: the pass stopped at its start cap (ADMIT_BATCH) with runs it had not read yet: admit runs another.
   more?: boolean;
   outcomes: Map<string, { kind: "started"; outcome: WakeOutcome } | { kind: "held"; code: HeldCode; summary: string } | { kind: "ended"; status: "skipped" | "fail"; summary: string }>;
   // PLA-I60-8: with opts.remote, the runs admitted for that worker (status starting, its worker id, locks taken).
@@ -666,9 +668,9 @@ const HOLD_SUMMARY: Record<HeldCode, string> = {
 
 // PLA-291: how many runs one admission transaction starts. Each start reads and writes about fifteen rows under
 // ADMIT_LOCK; a pass that started 70 runs held the lock for most of a second while every other admitter waited. A pass
-// that reaches the cap commits and says so (more), and drainQueue admits again at once, so a burst still starts in
-// one drain, in short transactions. «Que empiece ya» (only) and a remote worker's admit are not capped: the first
-// starts one run, the second as many as the worker asked for.
+// that reaches the cap commits and says so (more), and admit runs another at once, so one admit still starts the whole
+// burst, in short transactions. «Que empiece ya» (only) and a remote worker's admit are not capped: the first starts
+// one run, the second as many as the worker asked for.
 export const ADMIT_BATCH = 3;
 const admitBatchOf = (env: NodeJS.ProcessEnv): number => {
   const n = Number(env.PLANIA_ADMIT_BATCH);
@@ -687,6 +689,24 @@ async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): P
 }
 
 export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: AdmitOptions = {}): Promise<AdmitResult> {
+  // PLA-291: passes of at most ADMIT_BATCH starts each, until one does not reach the cap. Only the first runs the loop.
+  const result = await admitPass(db, now, deps, opts);
+  result.passes = 1;
+  for (let pass = 1; result.more && pass < 1000; pass++) {
+    const r = await admitPass(db, new Date(), deps, { ...opts, again: true });
+    result.started += r.started;
+    result.dropped += r.dropped;
+    for (const [id, o] of r.outcomes) result.outcomes.set(id, o);
+    if (r.admitted) result.admitted = [...(result.admitted ?? []), ...r.admitted];
+    result.txMs = Math.max(result.txMs ?? 0, r.txMs ?? 0);
+    result.waitMs = (result.waitMs ?? 0) + (r.waitMs ?? 0);
+    result.more = r.more;
+    result.passes += 1;
+  }
+  return result;
+}
+
+async function admitPass(db: Db, now: Date, deps: RunnerDeps, opts: AdmitOptions): Promise<AdmitResult> {
   const env = deps.env ?? process.env;
   const result: AdmitResult = { started: 0, dropped: 0, outcomes: new Map() };
   // PLA-202: a reservation taken or released in this process is in runner_reservations before the counters read it.
@@ -1197,16 +1217,8 @@ export function startAdmissionLoop(db: Db, deps: RunnerDeps = {}, log: (line: st
 // Queued runs, through admission. Kept under its old name for the heartbeat job and the tests.
 export async function drainQueue(db: Db, now: Date, deps: RunnerDeps = {}): Promise<{ started: number; dropped: number }> {
   return serial(async () => {
-    // PLA-291: a pass that reached its start cap is followed by another, each in its own short transaction.
-    let started = 0;
-    let dropped = 0;
-    for (let pass = 0; pass < 1000; pass++) {
-      const r = pass === 0 ? await admit(db, now, deps) : await admit(db, new Date(), deps, { again: true });
-      started += r.started;
-      dropped += r.dropped;
-      if (!r.more) break;
-    }
-    return { started, dropped };
+    const r = await admit(db, now, deps);
+    return { started: r.started, dropped: r.dropped };
   });
 }
 

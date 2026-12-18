@@ -370,7 +370,7 @@ test("PLA-292 #3: a run that waited keeps what held it once it has started", asy
   await finishAll(f);
 });
 
-test("PLA-291: one admission starts at most its batch and says there is more; drainQueue starts them all, each pass short", async () => {
+test("PLA-291: one admit starts every run in passes of its batch, each pass its own transaction; drainQueue the same", async () => {
   await t2Reset();
   await poPrompt();
   await setRunner("micasa", { max_concurrent: 5, max_per_agent: 5 });
@@ -383,9 +383,8 @@ test("PLA-291: one admission starts at most its batch and says there is more; dr
   const f = fakes();
   Object.assign(f.deps.env, { PLANIA_ADMIT_BATCH: "2" });
   const first = await runner.admit(db, new Date(), f.deps as never);
-  assert.deepEqual([first.started, first.more], [2, true]);
-  const second = await runner.admit(db, new Date(), f.deps as never, { again: true });
-  assert.deepEqual([second.started, second.more ?? false], [1, false]);
+  assert.deepEqual([first.started, first.passes, first.more ?? false], [3, 2, false]);
+  for (const id of runs) assert.equal((await statusOf(id)).status, "running");
   await finishAll(f);
   // The same three from one drain: two passes, every run started.
   await t2Reset();
@@ -401,7 +400,6 @@ test("PLA-291: one admission starts at most its batch and says there is more; dr
   Object.assign(g.deps.env, { PLANIA_ADMIT_BATCH: "2" });
   assert.equal((await runner.drainQueue(db, new Date(), g.deps as never)).started, 3);
   for (const id of again) assert.equal((await statusOf(id)).status, "running");
-  assert.equal(runs.length, 3);
   await finishAll(g);
 });
 
