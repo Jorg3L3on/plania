@@ -581,6 +581,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `usage_summary` | Totals of reported tokens per agent, project and week (input, output, cache_read, cache_create). |
 | `list_heartbeat_runs` | Recent heartbeat runs: agent, status, adapter, summary and task key, newest first. |
 | `thread_read` | Read a thread's messages, oldest first (the last 200, or only those after `after`: an ISO time or a message id). |
+| `app_map` | The project's app map, as Plania last read it from the start branch's code without running the app (re-read on every merge into it). |
 
 | Write | |
 |---|---|
@@ -633,6 +634,7 @@ Unknown or missing data is caution, never ready. `details.dirty` null, a live cl
 | `propose` | Post a proposal as data in your project's thread; the owner decides it in Te toca. |
 | `deliver_stage` | Deliver an idea's stage as data. |
 | `post_finding` | While you work an idea's stage (idea, research, design or planning), tell the owner what you find as you go: his screen shows it live, and the stop keeps it with its delivery. |
+| `name_map_parts` | Propose names for the parts of the project's app map, in the owner's words and language: what he calls that part of his app (two or three words), never a route, a file or a key. |
 <!-- mcp-tools:end -->
 
 Rules every write follows:
@@ -789,13 +791,15 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `INVALID_WORK_TYPE` | 400 | work_type is not code, ops, research, decision-needed, bug or debt |
 | `LESSON_NOT_ALLOWED` | 400 | a lesson would hold a secret or personal data, or relax a test, review or check (detail: reason secret | relaxes_checks) |
 | `MANAGER_NOT_ON_TEAM` | 400 | a seat can report only to the owner or to a seat of the same project's team |
+| `MAP_PART_NAME` | 400 | name_map_parts: a name is empty or longer than the limit, or null from an agent (only the owner gives a part back its read name); nothing was named (detail: part, max) |
+| `MAP_PART_UNKNOWN` | 400 | name_map_parts: a part key the project's current map does not have; nothing was named (detail: part, parts) |
 | `MARKS_INVALID` | 400 | deliver_marks: no mark was usable after cleaning and checking (detail: reasons) |
 | `MUESTRA_ACCESS` | 400 | finish: a muestra view behind the login was refused to the test account at your last look of it (detail: field, value, user, error, roles, hint); give the view as: "<role>" or fix the route, look again, then finish |
 | `MUESTRA_INVALID` | 400 | finish: muestra does not fit its shape (detail: field, hint) |
-| `MUESTRA_NOT_EXPECTED` | 400 | finish: the plan marks this step se_ve false (nothing changes on a screen), so it delivers no muestra and no photos; leave muestra out (detail: key, hint) |
+| `MUESTRA_NOT_EXPECTED` | 400 | finish: the plan marks this step se_ve false (nothing changes on a screen) and, where the app map was read, its diff reaches no screen, so it delivers no muestra and no photos; leave muestra out (detail: key, hint) |
 | `MUESTRA_PART_REQUIRED` | 400 | finish: a muestra view names no part (scroll: the CSS selector of the section the change is in; a new page names its main element), so the owner's photo could not frame the change (detail: views, hint) |
 | `MUESTRA_PATH` | 400 | finish: a muestra view's path is a placeholder (<id>, [id], :id, {id}) or answers 404 on the running delivery copy (detail: field, value, hint, status?) |
-| `MUESTRA_REQUIRED` | 400 | finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos} (detail: ui_files, hint) |
+| `MUESTRA_REQUIRED` | 400 | finish: the delivery changes the screen on a project Plania photographs; pass muestra {frase, vistas, pasos}. Where the app map was read, the screens the diff reaches decide: a step planned to show nothing that reaches one needs it too (detail: ui_files, screens, planned when the plan missed, views when none opens a reached screen, hint) |
 | `MUESTRA_SELECTOR` | 400 | finish: a muestra follow, click or fill is not a selector the browser reads, e.g. Playwright's :has-text( or >> (detail: field, value, hint) |
 | `OWNER_QUESTION_TECHNICAL` | 400 | ask: the question names a command, an env variable, a branch or a check number; the owner is not a programmer. A technical blocker goes to whoever runs Plania (detail: terms, operator_card, hint) |
 | `PARENT_MUST_BE_INITIATIVE` | 400 | parent_key names a ticket |
@@ -934,6 +938,7 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `LOOK_FAILED` | 409 | look: the machine could not start or photograph the copy of your worktree (detail: step browser | env_file | install | database | port | start, error, tail); it is not your change's failure: do not start the app or make a database by hand, finish the step and say the look failed |
 | `LOOK_REFUSED` | 409 | look: nothing to photograph for this call (detail: reason no_capture_settings: the project has no settings.capture | not_your_ticket | no_worktree | no_views | bad_view | too_many_views | unknown_viewport | bad_file | machine_busy: the copy was not started in time behind other heavy work, look again in a few minutes | datos_failed: the datos did not load into the copy's database | migration_failed: the worktree's migrations did not apply to the copy, hint) |
 | `MANAGER_LOOP` | 409 | the new manager reports, directly or not, to the seat being moved (detail: chain) |
+| `MAP_NOT_READ` | 409 | app_map or name_map_parts: the project's app map has not been read from its code yet; it is read on the next merge into the start branch |
 | `MIGRATION_NOT_RESERVED` | 409 | finish: the branch adds a migration whose number this ticket has not reserved (detail: files, numbers, hint): reserve it with reserve_sequence name 'migration' (value: the number), or renumber the file to the one it gives, then call finish again |
 | `MIGRATION_NUMBER_TAKEN` | 409 | finish: the branch adds a migration whose number another ticket holds (detail: files, held_by, hint): reserve a new number with reserve_sequence name 'migration', rename the file, then call finish again |
 | `NO_RESEARCH_SEAT` | 409 | a question to Research on an idea of a project with no Research seat to answer it |
@@ -957,12 +962,14 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `RESOURCE_HELD` | 409 | another session holds the resource (detail: holder, lease_until, purpose) |
 | `REVIEW_CHECK_CAUGHT` | 409 | finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{catch, name, message, lines}], hint): do what each message says, commit and call finish again; a false alarm is said with catch_not_useful, which lifts nothing |
 | `REVIEW_CHECK_STATE` | 409 | the check is not in a state that action takes: approve, edit, postpone and keep-lesson take a proposal; a lesson asked to become a check must be active and flagged (detail: state, action) |
+| `ROUTE_CONTRADICTS` | 409 | deliver_stage idea: the route skips a stage the idea needs (Design on an idea that touches a screen, or one Plania reads as one without a reason naming the code you read), or the idea already sits on the stage it would skip (detail: field, proposed, hint) |
 | `SEAT_REQUIRED` | 409 | the product owner cannot be retired: every project keeps one |
 | `SEAT_TAKEN` | 409 | that role already has a seat on this team, or a role of the owner's own with that name exists |
 | `SECRET_IN_DIFF` | 409 | finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}] (the first 20) and total, never the value): take it out of the code and the history, then call finish again |
 | `SEQUENCE_TAKEN` | 409 | the requested sequence value is held by another live ticket |
 | `SKILL_EXISTS` | 409 | a live skill already has that slug (detail: slug) |
 | `SKILL_IMPORT_CHANGED` | 409 | the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash) |
+| `STAGE_NOT_IN_ROUTE` | 409 | set_task stage: the idea's route leaves that stage out; move it to the next stage on its route (detail: from, to, route, next) |
 | `STAGE_REQUIREMENTS_MISSING` | 409 | moving an idea forward without that stage's doc or its headings (detail: doc, missing) |
 | `STALE_VERSION` | 409 | the task (or doc) changed since you read it (detail: current_version) |
 | `STEP_BLOCKED` | 409 | an ops or research step closed straight to Done still waits on an unsatisfied blocked_by (detail: blocked_by) |

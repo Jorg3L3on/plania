@@ -199,7 +199,8 @@ export async function nextStepRange(db: Q, stepId: string, one: { initiativeId: 
 }
 
 // PLA-I99-12 (ADR 0022): what the landing of an initiative's one pull request reads.
-export type LandStep = { id: string; key: string; title: string; status: string; ownerAgent: string | null; version: number; prUrl: string | null; to: string | null; deliveredAt: Date | null; accepted: { commit: string | null; by: string } | null };
+// PLA-I111-5: cambio, what finish read the step to be (no_se_ve: nothing to look at).
+export type LandStep = { id: string; key: string; title: string; status: string; ownerAgent: string | null; version: number; prUrl: string | null; cambio: string | null; to: string | null; deliveredAt: Date | null; accepted: { commit: string | null; by: string } | null };
 
 /** Whether an initiative carries the one-branch marker. */
 export async function isOneBranch(db: Q, initiativeId: string): Promise<boolean> {
@@ -212,7 +213,7 @@ export async function isOneBranch(db: Q, initiativeId: string): Promise<boolean>
  *  commits is not accepted until it is accepted again. */
 export async function landStepsOf(db: Q, initiativeId: string): Promise<LandStep[]> {
   const rows = await db
-    .select({ id: tasks.id, key: tasks.key, title: tasks.title, status: tasks.status, ownerAgent: tasks.ownerAgent, version: tasks.version, prUrl: tasks.prUrl })
+    .select({ id: tasks.id, key: tasks.key, title: tasks.title, status: tasks.status, ownerAgent: tasks.ownerAgent, version: tasks.version, prUrl: tasks.prUrl, cambio: tasks.cambio })
     .from(tasks)
     .where(and(eq(tasks.parentId, initiativeId), eq(tasks.kind, "ticket"), ne(tasks.status, ST.wontDo)))
     .orderBy(tasks.phase, tasks.key);

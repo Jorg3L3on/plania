@@ -201,7 +201,8 @@ test("planning: every step has an observable done_when and a try_it; 1 to 6 step
     checkStageData("planning", { steps: [{ ...PLAN.steps[0], done_when: "Funciona." }, { title: PLAN.steps[1]!.title, done_when: PLAN.steps[1]!.done_when }], risks: PLAN.risks }),
   );
   assert.equal(no.code, "STAGE_REQUIREMENTS_MISSING");
-  assert.deepEqual(no.missing, ["steps[0].done_when", "steps[1].try_it", "steps[1].se_ve"]);
+  // PLA-I111-3: the mark is now cambio (se_ve | se_comporta | no_se_ve); se_ve true/false is still read.
+  assert.deepEqual(no.missing, ["steps[0].done_when", "steps[1].try_it", "steps[1].cambio"]);
   assert.match(no.fix["steps[0].done_when"], /see or check/);
   // PLA-I109-2: a code step says whether the owner sees a change on a screen; true needs its muestra, false refuses one.
   const MU = { frase: "La lista muestra el aviso.", vistas: [{ key: "citas", label: "Citas", path: "/citas", scroll: "#aviso" }], pasos: ["Abre Citas", "Mira el aviso", "Ciérralo"] };
@@ -377,7 +378,7 @@ test("the idea read carries the data of each stop, the decisions as assumed and 
   assert.deepEqual(d.research.unknown, RESEARCH.unknowns);
   assert.deepEqual(d.research.learned, RESEARCH.learned);
   assert.deepEqual(d.plan_steps, ["Plantilla del mensaje", "Envío la víspera"]);
-  assert.deepEqual(d.plan.steps[1], { title: "Envío la víspera", done_when: PLAN.steps[1]!.done_when, try_it: PLAN.steps[1]!.try_it, work_type: "code", se_ve: false });
+  assert.deepEqual(d.plan.steps[1], { title: "Envío la víspera", done_when: PLAN.steps[1]!.done_when, try_it: PLAN.steps[1]!.try_it, work_type: "code", se_ve: false, cambio: "no_se_ve" });
   assert.deepEqual([d.plan.risks, d.plan.size], [PLAN.risks, "Mediano: una semana."]);
   assert.equal(d.ficha.tamano, "Mediano: una semana.");
   assert.equal(d.ficha.fuera, "- Confirmar la cita desde el mensaje\n- Avisos por correo");
@@ -495,6 +496,6 @@ test("each stage owner is told to deliver with deliver_stage, and the protocol n
   assert.match(STAGE_REASON.idea, /^pedido del dueño para darle forma/);
   assert.match(STAGE_REASON.research, /^idea stage research/);
   assert.equal(STAGE_REASON.ready, "");
-  assert.equal(PROTOCOL_VERSION, "2.39");
+  assert.equal(PROTOCOL_VERSION, "2.40");
   assert.match(instructions(false), /deliver_stage/);
 });

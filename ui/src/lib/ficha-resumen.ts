@@ -13,8 +13,8 @@ import { stepWaitLine, waitLine } from "./aqui.js";
 
 const w = () => words(FICHA_RESUMEN_WORDS);
 export type StepTone = "ok" | "you" | "live" | "todo";
-/** A step's icon is one of four tones here (the idea's «done» and «redo», PLA-351, never reach a step). */
-export const toneOf = (icon: RielIcon): StepTone => (icon === "done" ? "ok" : icon === "redo" ? "todo" : icon);
+/** A step's icon is one of four tones here (the idea's «done», «redo» (PLA-351) and «skip» (PLA-I111-1) never reach a step). */
+export const toneOf = (icon: RielIcon): StepTone => (icon === "done" ? "ok" : icon === "redo" || icon === "skip" ? "todo" : icon);
 
 // ---- Avance: the ring
 

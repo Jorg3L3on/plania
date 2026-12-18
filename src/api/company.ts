@@ -77,7 +77,7 @@ import { ideaCuadraRoutes } from "./idea-cuadra.js";
 import { ideaFuentesRoutes } from "./idea-fuentes.js";
 import { ideaInvestigarRoutes } from "./idea-investigar.js";
 import { ideaLlegandoRoutes } from "./idea-llegando.js";
-import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuesta, ideaVisto } from "./company-idea.js";
+import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuesta, ideaRuta, ideaVisto } from "./company-idea.js";
 import { frameBytes } from "../pedidos/frames.js";
 import { promptDoc } from "./company-extra.js";
 import { fichaRead, hechoRead, projectDocRead, pulsoRead } from "./company-ficha.js";
@@ -102,6 +102,10 @@ import { revisionesRoutes } from "./company-revisiones.js";
 import { gastoRoutes } from "./gasto.js";
 import { teamRoutes } from "./company-teams.js";
 import { defineWords, say } from "../words.js";
+import { mapRead } from "../screen/map/store.js";
+import { rereadMap } from "../screen/map/project.js";
+import { nameParts, PART_NAME_MAX } from "../screen/map/names.js";
+import { webCtx } from "../mcp/tx.js";
 
 // PLA-I2-10: the company routes' own refusals in the install's language; the Spanish is unchanged.
 export const COMPANY_ROUTE_WORDS = defineWords({
@@ -171,6 +175,40 @@ companyRoutes.get("/projects/:slug/logo", async (c) => {
 companyRoutes.get("/projects/:slug/marca", async (c) => {
   const r = await withDb((db) => marcaRead(db, c.req.param("slug"), { fresh: c.req.query("fresh") === "1" }));
   return r ? c.json(r) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+});
+
+// PLA-I110-1: the Mapa door's read, the project's app map as last read from its code (read null until then).
+companyRoutes.get("/projects/:slug/mapa", async (c) => {
+  const r = await withDb((db) => mapRead(db, c.req.param("slug")));
+  return r ? c.json(r) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+});
+
+// PLA-I110-2: «Leer otra vez»: the start branch fetched and read now, even at the same commit; answers the new map.
+// 409 MAP_NO_REPO when the project has no repo Plania can read.
+companyRoutes.post("/projects/:slug/mapa/leer", async (c) => {
+  const slug = c.req.param("slug");
+  const r = await withDb((db) => rereadMap(db, slug));
+  if (!r) return c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+  if (r.status === "no_repo") return c.json({ error: "MAP_NO_REPO" }, 409);
+  return c.json(await withDb((db) => mapRead(db, slug)));
+});
+
+// PLA-I110-5: «Renombrar partes»: the owner's names for parts of the map, {names: [{part, name}]}; name null gives a part
+// back the reader's name. A new read keeps them. Answers the map. 400 MAP_PART_UNKNOWN | MAP_PART_NAME,
+// 409 MAP_NOT_READ.
+const PartNames = z
+  .object({ names: z.array(z.object({ part: z.string().min(1).max(120), name: z.string().max(PART_NAME_MAX * 2).nullable() }).strict()).min(1).max(60) })
+  .strict();
+companyRoutes.post("/projects/:slug/mapa/partes", async (c) => {
+  const b = await body(c, PartNames);
+  if (b instanceof Response) return b;
+  const slug = c.req.param("slug");
+  try {
+    await withDb((db) => nameParts(db, slug, b.names, "owner", { ...webCtx, tool: "company.mapa.partes" }));
+    return c.json(await withDb((db) => mapRead(db, slug)));
+  } catch (e) {
+    return fail(c, e);
+  }
 });
 
 companyRoutes.get("/projects/:slug/marca/file", async (c) => {
@@ -774,6 +812,13 @@ companyRoutes.post("/projects/:slug/ideas/:key/respuesta", async (c) => {
 });
 // PLA-I74-8: «Pedir arreglo» on a failed production deploy.
 companyRoutes.post("/projects/:slug/initiatives/:key/arreglo", async (c) => send(c, await withDb((db) => pedirArreglo(db, c.req.param("slug"), c.req.param("key")))));
+// PLA-I111-2: «Pedir diseño», «Pedir investigación» and «No hace falta» on the idea's route.
+const Ruta = z.object({ stage: z.enum(["research", "design"]), needed: z.boolean(), text: z.string().trim().max(400).optional() }).strict();
+companyRoutes.post("/projects/:slug/ideas/:key/ruta", async (c) => {
+  const input = await body(c, Ruta);
+  if (input instanceof Response) return input;
+  return send(c, await withDb((db) => ideaRuta(db, c.req.param("slug"), c.req.param("key"), input)));
+});
 companyRoutes.post("/projects/:slug/ideas/:key/despertar", async (c) => send(c, await withDb((db) => ideaDespertar(db, c.req.param("slug"), c.req.param("key")))));
 // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
 companyRoutes.post("/projects/:slug/ideas/:key/marcos", async (c) => send(c, await withDb((db) => ideaMarcos(db, c.req.param("slug"), c.req.param("key")))));

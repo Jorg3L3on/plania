@@ -304,6 +304,7 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
   // PLA-I73-5: a step of a plan that names its dependencies and files gets them when the PO filed none.
   let planAreas: string[] | null = null;
   let planSeVe: boolean | null = null;
+  let planCambio: string | null = null;
   if (kind === "ticket" && parent && input.phase) {
     const d = await planDefaults(tx, p.id, parent, input.phase);
     if (d && !input.blocked_by?.length) {
@@ -312,6 +313,8 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
     }
     // PLA-I109-2: the plan's mark of whether the owner sees a change on a screen.
     if (typeof d?.se_ve === "boolean") planSeVe = d.se_ve;
+    // PLA-I111-3: the plan's kind of change, so the prediction and the accept read it before finish reads the diff.
+    if (d?.cambio) planCambio = d.cambio;
   }
   const blockerIds = await resolveTaskBlockers(tx, p.id, blockedBy.keys, assigned.key);
   const common = {
@@ -356,6 +359,7 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
           regression: input.regression ?? null,
           costNote: input.cost_note ?? null,
           seVe: planSeVe,
+          ...(planCambio ? { cambio: planCambio } : {}),
         };
   let t: Task;
   try {
@@ -672,7 +676,8 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   if (input.stage !== undefined) {
     if (t.kind !== "idea") throw new ToolError("FIELD_NOT_ALLOWED", { field: "stage", kind: t.kind });
     if (t.status === "Done" || t.status === "Won't do") throw new ToolError("IDEA_CLOSED", { status: t.status });
-    const step = assertStageMove(t.stage, input.stage, input.note);
+    // PLA-I111-2: the move follows the idea's route; a step back to a stage it left out puts that stage back on it.
+    const step = assertStageMove(t.stage, input.stage, input.note, t.route);
     if (step !== "same" && !ctx.human && !ctx.system) {
       // Loaded here: the runner's modules import this one.
       const [{ agentOfCtx }, { roleOf }] = await Promise.all([import("../runner/events.js"), import("../runner/limits.js")]);
@@ -687,6 +692,11 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
       if (late) throw new ToolError("IDEA_OWNER_NEWER", { stage: t.stage, since: late.since, words: late.words, hint: "the owner wrote after your run started: read his words, deliver the stage again from the next run, then move it" });
     }
     if (step !== "same") patch.stage = input.stage;
+    if (step === "add") {
+      const { routeWith, keptOf, ROUTE_ADDED } = await import("./ideas.js");
+      patch.route = routeWith([...keptOf(t.route), input.stage as "research" | "design"]);
+      await emit(ROUTE_ADDED, { id: t.id, key: t.key }, { stage: input.stage, why: input.note?.trim() ?? null });
+    }
   }
   if (input.promoted_to !== undefined) {
     if (t.kind !== "idea") throw new ToolError("FIELD_NOT_ALLOWED", { field: "promoted_to", kind: t.kind });

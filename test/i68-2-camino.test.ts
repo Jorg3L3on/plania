@@ -465,7 +465,7 @@ describe("Propuestas leave Archivo", () => {
 
   test("a PR address opens in Camino; the door sits before Ajustes (PLA-135: Archivo is gone)", () => {
     assert.equal((barra as Record<string, unknown>).archivoCount, undefined);
-    assert.deepEqual([...corr.DOORS], ["equipo", "maquinas", "marca", "camino", "ajustes"]);
+    assert.deepEqual([...corr.DOORS], ["mapa", "equipo", "maquinas", "marca", "camino", "ajustes"]);
     assert.equal(corr.tabOfVer({ kind: "pr", n: 3 }), "camino");
     assert.deepEqual(corr.verOf("camino:conn"), { kind: "camino", sec: "conn" });
     assert.equal(corr.verParam({ kind: "camino", sec: "env:prod" }), "camino:env:prod");

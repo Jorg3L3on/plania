@@ -84,9 +84,15 @@ export function globToRegex(glob: string): RegExp {
   return new RegExp(`^${re}$`);
 }
 
+// PLA-I111-4: files that run only on the server, whatever their extension: an API route (app/api/…, pages/api/…, a
+// Next route handler route.ts), a *.server.* module, anything under a server/ folder, the middleware. They never draw
+// a screen, so they are not se_ve; a mail or export among them is still a behaviour.
+export const SERVER_ONLY = [/(^|\/)api\//, /(^|\/)route\.[cm]?[jt]sx?$/, /\.server\.[cm]?[jt]sx?$/, /(^|\/)server\//, /(^|\/)middleware\.[cm]?[jt]s$/];
+export const serverOnly = (f: string): boolean => SERVER_ONLY.some((n) => n.test(f));
+
 export function uiFiles(files: string[], globs: readonly string[] = DEFAULT_UI_GLOBS): string[] {
   const res = globs.map(globToRegex);
-  return files.filter((f) => !NOT_UI.some((n) => n.test(f)) && res.some((r) => r.test(f)));
+  return files.filter((f) => !NOT_UI.some((n) => n.test(f)) && !serverOnly(f) && res.some((r) => r.test(f)));
 }
 
 // The files a branch changes against its base, read from the project's repo on this machine. It fetches both first
@@ -110,8 +116,11 @@ export type Cambio = "se_ve" | "se_comporta" | "no_se_ve";
 const BEHAVIOR = /(^|[/._-])(mail|mailer|email|correo|aviso|notif|export|exportar|excel|xlsx|csv|pdf|webhook|cron|job|jobs|sms|whatsapp)([/._-]|s?\.|$)/i;
 export function cambioOf(files: string[], globs: readonly string[] = DEFAULT_UI_GLOBS): Cambio {
   if (uiFiles(files, globs).length) return "se_ve";
-  if (files.some((f) => !NOT_UI.some((n) => n.test(f)) && BEHAVIOR.test(f))) return "se_comporta";
-  return "no_se_ve";
+  return behaviourOf(files);
+}
+/** PLA-I111-4: the kind of a change that draws no screen: a behaviour (mail, export, job…) or nothing to see. */
+export function behaviourOf(files: string[]): Exclude<Cambio, "se_ve"> {
+  return files.some((f) => !NOT_UI.some((n) => n.test(f)) && BEHAVIOR.test(f)) ? "se_comporta" : "no_se_ve";
 }
 
 // PLA-I97-5: follow is the href prefix of the link to open (it starts with /) or a plain CSS selector. A full URL

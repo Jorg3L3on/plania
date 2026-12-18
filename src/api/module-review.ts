@@ -26,6 +26,7 @@ import { closeCleared } from "../runner/close-ready.js";
 import { closeShownOf } from "../runner/close-qa.js";
 import { isOneBranch } from "../runner/one-branch.js";
 import { anyAtEnd } from "../asking/levels.js";
+import { mismatchedOf, ownerLooks } from "../asking/at-end.js";
 import type { Assumed } from "../asking/assumed.js";
 import { fotosDelCambio, type FotosDelCambio } from "../captures/fotos-cambio.js";
 
@@ -69,7 +70,7 @@ export const MODULE_REVIEW_WORDS = defineWords({
   },
 });
 
-type Step = { id?: string; key: string; title: string; status: string; sinFoto?: boolean };
+type Step = { id?: string; key: string; title: string; status: string; sinFoto?: boolean; cambio?: string | null };
 
 /** The open initiatives of a por_modulo project whose steps have all landed and that have no module review yet. */
 async function due(db: Db, p: Project): Promise<{ id: string; key: string; title: string; steps: Step[] }[]> {
@@ -80,7 +81,7 @@ async function due(db: Db, p: Project): Promise<{ id: string; key: string; title
   const out: { id: string; key: string; title: string; steps: Step[] }[] = [];
   for (const i of inits) {
     const steps = await db
-      .select({ id: tasks.id, key: tasks.key, title: tasks.title, status: tasks.status, sinFoto: sql<boolean>`coalesce((${tasks.probador}->>'sin_foto')::boolean, false)` })
+      .select({ id: tasks.id, key: tasks.key, title: tasks.title, status: tasks.status, cambio: tasks.cambio, sinFoto: sql<boolean>`coalesce((${tasks.probador}->>'sin_foto')::boolean, false)` })
       .from(tasks)
       .where(and(eq(tasks.parentId, i.id), eq(tasks.kind, "ticket"), sql`${tasks.status} <> ${ST.wontDo}`))
       .orderBy(tasks.phase, tasks.key);
@@ -95,6 +96,9 @@ async function due(db: Db, p: Project): Promise<{ id: string; key: string; title
     const how = await acceptedHow(db, p.id, steps.map((s) => s.key));
     if (how.owner === steps.length) continue;
     if (velocidadOf(p.settings).revision !== "por_modulo" && how.po === 0) continue;
+    // PLA-I111-5: only internal steps, in on green checks, and no route mismatch: nothing for him to look at.
+    const mis = await mismatchedOf(db, steps.map((s) => s.id));
+    if (!ownerLooks(steps.map((s) => ({ cambio: s.cambio, mismatch: mis.has(s.id) })))) continue;
     const [seen] = await db.select({ id: events.id }).from(events).where(and(eq(events.taskId, i.id), eq(events.type, MODULE_REVIEW))).limit(1);
     // PLA-I99-3: the owner is asked only after the initiative's close passed on its branch (src/runner/close.ts).
     if (!seen && (await closeCleared(db, p, i.id))) out.push({ ...i, steps });

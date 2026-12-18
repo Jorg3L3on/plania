@@ -386,6 +386,8 @@ export type WhyLink = {
 
 // The get_task shape.
 export type TaskDetail = Omit<TaskRow, "claimed_by" | "lease_until"> & {
+  /** PLA-I111-5: the app's parts the step reaches, from the map (PLA-I111-4); absent until the server sends it. */
+  alcance?: import("./lo-que-alcanza.js").Alcance | null;
   /** Set by a status change: strings, or FOOTPRINT_LIVE for something still running on the machine. */
   warnings?: (string | { code: string; kind?: string; locator?: string; teardown?: string })[];
   aliases: string[];

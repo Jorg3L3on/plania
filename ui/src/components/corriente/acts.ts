@@ -156,6 +156,12 @@ export function useCorrienteActs() {
         await api.ideaMarcos(slug, key);
         void client.invalidateQueries({ queryKey: ["idea", slug, key] });
       }),
+    // PLA-I111-2: a stop put back on the idea's route, or taken off it.
+    ruta: (slug: string, key: string, stage: "research" | "design", needed: boolean) =>
+      run(`pedido-${key}:ruta-${stage}`, async () => {
+        await api.ideaRuta(slug, key, { stage, needed });
+        void client.invalidateQueries({ queryKey: ["idea", slug, key] });
+      }),
     despertar: (slug: string, key: string) =>
       run(`pedido-${key}:despertar`, async () => {
         await api.ideaDespertar(slug, key);

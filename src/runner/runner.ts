@@ -762,8 +762,10 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       const moved = run.heldCode !== code || (code === "areas" && JSON.stringify(run.heldDetail ?? {}) !== JSON.stringify(detail));
       if (moved) await tx.update(agentRuns).set({ heldCode: code, heldDetail: detail }).where(eq(agentRuns.id, run.id));
     };
-    const holdRest = async (from: number, code: HeldCode, detail: Record<string, unknown>, lane?: string) => {
-      const rest = ordered.slice(from).filter((q) => (!lane || q.run.lane === lane) && !result.outcomes.has(q.run.id));
+    // lane: only that lane's runs, or a test (PLA-292: every lane but the question one).
+    const holdRest = async (from: number, code: HeldCode, detail: Record<string, unknown>, lane?: string | ((lane: string) => boolean)) => {
+      const inLane = (l: string) => (lane === undefined ? true : typeof lane === "string" ? l === lane : lane(l));
+      const rest = ordered.slice(from).filter((q) => inLane(q.run.lane) && !result.outcomes.has(q.run.id));
       for (const q of rest) result.outcomes.set(q.run.id, { kind: "held", code, summary: HOLD_SUMMARY[code] });
       // PLA-I92-6: a machine hold that turns into an overload one (or back) is written too: the screen says which.
       const ids = rest.filter((q) => q.run.heldCode !== code || (code === "machine" && (q.run.heldDetail as { overload?: string } | null)?.overload !== detail.overload)).map((q) => q.run.id);
@@ -902,9 +904,21 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
       // PLA-I82-1 follow-up (owner's call, 2026-12-01): with a run live, one more starts only if, after it and the
       // ones this pass already started take their measured share, the floor is still free.
-      if (onWorker >= capacity || (onWorker > 0 && (!memoryRoom(machine, minFreeMb, startedHere) || machine.freeDiskGb < settings.minFreeDiskGb))) {
-        await holdRest(n, "machine", { free_mb: Math.round(machine.freeMb), run_mb: Math.round(runShareMb(machine)), free_disk_gb: Math.round(machine.freeDiskGb), running: onWorker, capacity });
-        break;
+      // PLA-292 (owner's call, 2026-12-17): a question skips the memory floor. It waited for a work run to end, up to
+      // 14 minutes, where the target is 10 seconds. It still stops at the worker's capacity, the disk floor and an
+      // overloaded machine (above). A work or sketch run short of the floor holds the rest of those lanes only, so a
+      // question further down the order (another project's, by round-robin) is still read.
+      const floorShort = onWorker > 0 && !memoryRoom(machine, minFreeMb, startedHere);
+      const diskShort = onWorker > 0 && machine.freeDiskGb < settings.minFreeDiskGb;
+      if (onWorker >= capacity || diskShort || (floorShort && run.lane !== "consulta")) {
+        const detail = { free_mb: Math.round(machine.freeMb), run_mb: Math.round(runShareMb(machine)), free_disk_gb: Math.round(machine.freeDiskGb), running: onWorker, capacity };
+        if (onWorker >= capacity || diskShort) {
+          await holdRest(n, "machine", detail);
+          break;
+        }
+        await holdRest(n, "machine", detail, (lane) => lane !== "consulta");
+        for (const lane of new Set(ordered.slice(n).map((x) => x.run.lane))) if (lane !== "consulta") stopped.add(lane);
+        continue;
       }
       if (c.startsLastMinute >= settings.maxStartsPerMinute) {
         await holdRest(n, "start_rate", { per_minute: settings.maxStartsPerMinute });
@@ -979,7 +993,9 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
       const [updated] = await tx
         .update(agentRuns)
-        .set({ status: "starting", workerId: worker, leaseUntil: new Date(now.getTime() + 2 * MINUTE), startedAt: now, heldCode: null, heldDetail: null, planWeight: weight })
+        // PLA-292: held_code and held_detail stay: what held the run last is still on its row once it has started, so a
+        // slow start can be explained afterwards. Only queued runs' held_code is read on screen.
+        .set({ status: "starting", workerId: worker, leaseUntil: new Date(now.getTime() + 2 * MINUTE), startedAt: now, planWeight: weight })
         .where(and(eq(agentRuns.id, run.id), eq(agentRuns.status, "queued")))
         .returning();
       if (!updated) {

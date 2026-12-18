@@ -23,6 +23,9 @@ export const HISTORIA_WORDS = defineWords({
     // PLA-I105: the builder looks at its own work; a visual item waits for the delivery's photos.
     lookTaken: (n: number) => (n === 1 ? "Quien construye tomó una foto de su trabajo." : `Quien construye tomó ${n} fotos de su trabajo.`),
     lookFailed: "Quien construye no pudo abrir la app para mirar su trabajo; las fotos de la entrega lo cubren.",
+    // PLA-I111-4, PLA-I111-6: the plan or the idea's route guessed wrong, and the code changed a screen anyway.
+    predictionMissed: "La predicción falló: el plan decía que no se vería y el cambio llega a una pantalla. Te toca mirarlo.",
+    routeMissed: "La ruta se saltó el diseño y el paso acabó cambiando una pantalla.",
     checkWaitingPhotos: (text: string | null) => (text ? `Espera las fotos de la entrega: ${text}` : "Un punto de «Hecho cuando» espera las fotos de la entrega."),
     checkBack: "Un punto de «Hecho cuando» volvió a contar.",
     checksChanged: "Cambió la lista de «Hecho cuando».",
@@ -109,6 +112,8 @@ export const HISTORIA_WORDS = defineWords({
     checkWaived: (why: string | null) => (why ? `A «Done when» item does not apply: ${why}` : "A «Done when» item was marked as not applying."),
     lookTaken: (n: number) => (n === 1 ? "The builder took a photo of its work." : `The builder took ${n} photos of its work.`),
     lookFailed: "The builder could not open the app to look at its work; the delivery's photos cover it.",
+    predictionMissed: "The prediction missed: the plan said nothing would show, and the change reaches a screen. It is yours to look at.",
+    routeMissed: "The route skipped design and the step ended up changing a screen.",
     checkWaitingPhotos: (text: string | null) => (text ? `Waiting for the delivery's photos: ${text}` : "A «Done when» item waits for the delivery's photos."),
     checkBack: "A «Done when» item counts again.",
     checksChanged: "The «Done when» list changed.",
@@ -220,6 +225,7 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
   "check.waived": (w, p) => w.checkWaived(str(p, "reason")),
   "look.taken": (w, p) => w.lookTaken(typeof p.ok === "number" ? p.ok : 0),
   "look.failed": (w) => w.lookFailed,
+  "route.mismatch": (w, p) => (p.kind === "plan" ? w.predictionMissed : w.routeMissed),
   "check.waiting_photos": (w, p) => w.checkWaitingPhotos(str(p, "text")),
   "check.unwaived": (w) => w.checkBack,
   "check.amended": (w) => w.checksChanged,
@@ -293,6 +299,14 @@ export const HISTORIA_LINES: Record<string, (w: W, p: P) => string | null> = {
 
 /** The machine's bookkeeping, or events that never belong to one step: never shown in a step's history. */
 export const HISTORIA_HIDDEN: ReadonlySet<string> = new Set([
+  // PLA-I110-5: the team named a project's map parts; a project event, never a step's.
+  "map.parts_named",
+  // PLA-I111: an idea's route and its skipped stops are drawn on the idea's rail, with their reasons.
+  "route.added",
+  "route.decided",
+  "stage.skipped",
+  // PLA-I111-4: the screens a finish read the diff to reach; «Lo que alcanza» draws them.
+  "step.reach",
   // PLA-I108-1, PLA-I108-5: the machine's own retries and the skeleton marker; the step's turn and the run say it.
   "run.start_failed",
   "turn.start_retried",

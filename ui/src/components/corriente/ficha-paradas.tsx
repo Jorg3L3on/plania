@@ -5,8 +5,13 @@
 import type { FichaPageProps } from "./ficha-page";
 import { BuzonPage, DisenoPage, EntendidoPage, InvestigacionPage, ListaPage, PlanPage } from "./ficha-paradas-idea";
 import { ObraPage, PublicadoPage } from "./ficha-paradas-obra";
+import { SaltoPage } from "./ficha-paradas-salto";
+import { stopOf } from "@/lib/ficha-paradas";
+import type { PedidoStop } from "@/lib/api";
 
 export const ParadaPage = (props: FichaPageProps) => {
+  // PLA-I111-1: a stop the idea's route leaves out draws its reason, not an empty delivery.
+  if (stopOf(props.d, props.page as PedidoStop)?.skipped) return <SaltoPage {...props} stop={props.page as PedidoStop} />;
   switch (props.page) {
     case "buzon":
       return <BuzonPage {...props} />;

@@ -22,7 +22,8 @@ import type { Db } from "../db/client.js";
 import { agentRuns, docs, events, tasks, type ProjectSettings } from "../db/schema.js";
 import { docSummary, putDoc } from "./docs.js";
 import { ToolError } from "./errors.js";
-import { STAGES, STAGE_DOCS, type Stage } from "./ideas.js";
+import { ROUTE_DECIDED, STAGE_DOCS, STAGE_SKIPPED, nextOnRoute, routeOf, skippedOf } from "./ideas.js";
+import { TOUCHES, decideRoute, proposeRoute, type RouteDecision, type RouteInput, type Touches } from "./route.js";
 import { findProject, requireTask } from "./queries.js";
 import { writeTx, type Ctx, type Emit, type Q } from "./tx.js";
 import { isOwnerAgent, ownerEs, ownerName } from "../owner.js";
@@ -59,7 +60,8 @@ export const isWebUrl = (s: string): boolean => {
   }
 };
 // PLA-I92-10 (F-7): title is the idea's short name, in the owner's language; absent keeps the title it has.
-export type IdeaData = { problem: string; who: string; why_now: string; decisions: StageDecision[]; title?: string };
+// PLA-I111-2: touches and route: what the idea touches and the stops it needs (src/mcp/route.ts). Absent: the full path.
+export type IdeaData = { problem: string; who: string; why_now: string; decisions: StageDecision[]; title?: string; touches?: Touches; route?: RouteInput };
 /** PLA-I92-10: an idea's name: at most this many characters and words. */
 export const IDEA_TITLE_MAX = 80;
 export const IDEA_TITLE_WORDS = 8;
@@ -83,7 +85,19 @@ export type PlanStep = {
   // delivers the builder's photos of the part that changed; false: no muestra and no photos, even when it touches
   // screen files. Required on code, bug and debt steps; ops and research steps show nothing on a screen.
   se_ve?: boolean;
+  // PLA-I111-3: what kind of change the step is, extending se_ve with a third kind. se_ve: the owner sees a screen
+  // change (muestra required); se_comporta: the app does something new with no screen of its own, a mail, an export,
+  // a nightly job (prueba, the plain-words way to check it, required; muestra optional); no_se_ve: logic, data, rules
+  // (no muestra). Legacy plans send only se_ve: true reads as se_ve, false as no_se_ve. se_ve is still stored:
+  // true for se_ve, false for no_se_ve, absent for se_comporta.
+  cambio?: PlanCambio;
+  prueba?: string;
 };
+export const PLAN_CAMBIOS = ["se_ve", "se_comporta", "no_se_ve"] as const;
+export type PlanCambio = (typeof PLAN_CAMBIOS)[number];
+/** PLA-I111-3: a plan step's kind of change, from cambio or the older se_ve mark (undefined when neither is set). */
+export const cambioOfStep = (s: Pick<PlanStep, "cambio" | "se_ve"> | null | undefined): PlanCambio | undefined =>
+  s?.cambio ?? (s?.se_ve === true ? "se_ve" : s?.se_ve === false ? "no_se_ve" : undefined);
 export type PlanningData = { steps: PlanStep[]; risks: string[]; size: string | null; assumptions?: StageAssumption[] };
 export type StageDataMap = { idea: IdeaData; research: ResearchData; design: DesignData; planning: PlanningData };
 export type StageData = StageDataMap[DeliverStage];
@@ -104,6 +118,8 @@ const list = (max: number, item = 400) => z.array(text(item)).max(max);
 // PLA-I102-2: the assumptions a later stage relies on.
 const assumptionsShape = z.array(z.object({ question: text(300).optional(), answer: text(300).optional(), decision: z.number().int().min(1).max(MAX_DECISIONS).optional() }).strict()).max(MAX_ASSUMPTIONS).optional();
 const markShape = z.enum(["low", "high"]).optional();
+// PLA-I111-2: one optional stop of the route: needed, and why (required when it is skipped).
+const routeChoiceShape = z.object({ needed: z.boolean(), why: text(400).optional() }).strict().optional();
 // PLA-I102-3: research's and design's sources.
 const sourcesShape = z
   .array(z.object({ kind: z.enum(SOURCE_KINDS), line: text(200).optional(), url: text(500).optional(), secondhand: z.boolean().optional(), parts: z.array(z.enum(SOURCE_PARTS)).max(SOURCE_PARTS.length).optional() }).strict())
@@ -119,6 +135,12 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
       decisions: z
         .array(z.object({ question: text(300).optional(), options: list(4, 120).optional(), recommended: z.number().int().min(0).max(3).optional(), why: text(400).optional(), importance: markShape, evidence: markShape }).strict())
         .max(MAX_DECISIONS)
+        .optional(),
+      // PLA-I111-2
+      touches: z.enum(TOUCHES).optional(),
+      route: z
+        .object({ research: routeChoiceShape, design: routeChoiceShape })
+        .strict()
         .optional(),
     })
     .strict(),
@@ -151,6 +173,8 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
               effort: z.enum(["low", "medium", "high"]).optional(),
               muestra: z.unknown().optional(),
               se_ve: z.boolean().optional(),
+              cambio: z.enum(PLAN_CAMBIOS).optional(),
+              prueba: text(300).optional(),
             })
             .strict(),
         )
@@ -170,10 +194,10 @@ export const STAGE_SHAPES: Readonly<Record<DeliverStage, z.ZodType>> = SHAPES;
 const ASSUMPTIONS_HINT = `assumptions?: [{question, answer, decision?: 1-based number of the idea's decision it is}] (at most ${MAX_ASSUMPTIONS})`;
 const SOURCES_HINT = `sources?: [{kind: pedido|app|web|diseno, line, url? (http or https), secondhand?: true when the page reports what someone else said, parts?: [problem|who|proposal|inout|look]}] (at most ${MAX_SOURCES})`;
 const SHAPE_HINT: Record<DeliverStage, string> = {
-  idea: "data is {title, problem, who, why_now, decisions: [{question, options: [2 to 4 short labels], recommended: 0-based index, why, importance?: low|high, evidence?: low|high}]} with 0 to 6 decisions; title is a short name (8 words at most)",
+  idea: "data is {title, problem, who, why_now, decisions: [{question, options: [2 to 4 short labels], recommended: 0-based index, why, importance?: low|high, evidence?: low|high}], touches?: screen|behaviour|internal, route?: {research?: {needed, why?}, design?: {needed, why?}}} with 0 to 6 decisions; title is a short name (8 words at most); a stop with needed false needs why",
   research: `data is {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option: 0-based index, why}, unknowns: [..], ${ASSUMPTIONS_HINT}, ${SOURCES_HINT}}`,
   design: `data is {approach, scope: [..], out_of_scope: [at least one thing], ${ASSUMPTIONS_HINT}, ${SOURCES_HINT}}`,
-  planning: `data is {steps: [{title, done_when, try_it, work_type?, se_ve (code, bug and debt steps: does the owner see something change on a screen), esqueleto?, depends_on?: [earlier 0-based indexes], files?: [globs], effort?: low|medium|high, muestra? (required when se_ve is true, absent when false)}] (1 to 6), risks: [..], size?, ${ASSUMPTIONS_HINT}}`,
+  planning: `data is {steps: [{title, done_when, try_it, work_type?, cambio (code, bug and debt steps: se_ve | se_comporta | no_se_ve; the older se_ve true/false is still read), prueba? (required when cambio is se_comporta), esqueleto?, depends_on?: [earlier 0-based indexes], files?: [globs], effort?: low|medium|high, muestra? (required when cambio is se_ve, absent when no_se_ve, optional when se_comporta)}] (1 to 6), risks: [..], size?, ${ASSUMPTIONS_HINT}}`,
 };
 
 // ---- Content.
@@ -211,6 +235,8 @@ const HINTS = {
   done: "state what someone can see or check once it lands, e.g. «the list shows the three filters» or «POST /x returns 200 with the row»; not «it works» and not the title again",
   try: "say what someone can try once this step lands: where to go and what to do there, in a sentence",
   out: "name at least one thing this idea will not do; «nothing» is not an answer",
+  cambio: "se_ve when the owner sees something change on a screen after this step; se_comporta when the app does something new with no screen of its own (a mail, an export, a nightly job); no_se_ve for logic, data, rules or parts that show nothing yet",
+  prueba: "a se_comporta step says in plain words how to check it with no screen: what to do and what happens (e.g. «crea una cita para mañana: a las 18:00 llega el WhatsApp»)",
   seVe: "true when the owner sees something change on a screen after this step, false when it changes logic, data or rules, or adds parts that show nothing yet",
   seVeMuestra: "a step with se_ve true carries its muestra {frase, vistas, pasos}: every view names its part (scroll, the CSS selector of the section that changes)",
 };
@@ -241,7 +267,7 @@ function checkIdea(raw: Partial<IdeaData>, miss: (field: string, hint: string) =
   const twice = questions.findIndex((q, i) => q && questions.indexOf(q) !== i);
   if (twice >= 0) throw malformed("idea", `decisions[${twice}].question`, "the same question twice: ask it once");
   const title = ideaTitle(raw.title);
-  return { problem: para(raw.problem), who: para(raw.who), why_now: para(raw.why_now), decisions, ...(title ? { title } : {}) };
+  return { problem: para(raw.problem), who: para(raw.who), why_now: para(raw.why_now), decisions, ...(title ? { title } : {}), ...(raw.touches ? { touches: raw.touches } : {}), ...(raw.route ? { route: raw.route } : {}) };
 }
 
 /** PLA-I92-10 (F-7): the idea's short name, tidied; null when none was sent. Too long, too many words or a ticket key
@@ -357,12 +383,22 @@ function checkPlanning(raw: Partial<PlanningData>, miss: (field: string, hint: s
     }
     // PLA-I109-2: the plan says, step by step, whether the owner sees a change on a screen; that mark (not the files a
     // step touches) decides whether it delivers photos.
+    // PLA-I111-3: cambio says it in three kinds (se_ve, se_comporta, no_se_ve); se_ve alone is still read.
     if (CODE_STEPS.includes(work_type)) {
-      if (s.se_ve === undefined) miss(`${at}.se_ve`, HINTS.seVe);
+      if (s.cambio && s.se_ve !== undefined && cambioOfStep({ se_ve: s.se_ve }) !== s.cambio && !(s.cambio === "se_comporta" && s.se_ve === false))
+        throw malformed("planning", `${at}.se_ve`, `se_ve ${s.se_ve} says the opposite of cambio ${s.cambio}: send cambio alone`);
+      const cambio = cambioOfStep({ cambio: s.cambio, se_ve: s.se_ve });
+      if (!cambio) miss(`${at}.cambio`, HINTS.cambio);
       else {
-        step.se_ve = s.se_ve;
-        if (s.se_ve && !step.muestra) miss(`${at}.muestra`, HINTS.seVeMuestra);
-        if (!s.se_ve && step.muestra) throw malformed("planning", `${at}.muestra`, "a step with se_ve false shows nothing on a screen: leave muestra out");
+        step.cambio = cambio;
+        if (cambio !== "se_comporta") step.se_ve = cambio === "se_ve";
+        if (cambio === "se_ve" && !step.muestra) miss(`${at}.muestra`, HINTS.seVeMuestra);
+        if (cambio === "no_se_ve" && step.muestra) throw malformed("planning", `${at}.muestra`, "a no_se_ve step (se_ve false) shows nothing on a screen: leave muestra out");
+        const prueba = tidy(s.prueba);
+        if (cambio === "se_comporta") {
+          if (!prueba || isPlaceholder(prueba)) miss(`${at}.prueba`, HINTS.prueba);
+          else step.prueba = prueba;
+        } else if (prueba) step.prueba = prueba;
       }
     }
     return step;
@@ -642,8 +678,11 @@ export async function deliverStage(db: Db, input: DeliverStageInput, ctx: Ctx) {
       const bad = ((data as { assumptions?: StageAssumption[] }).assumptions ?? []).findIndex((a) => a.decision !== undefined && a.decision > have);
       if (bad >= 0) throw new ToolError("ASSUMPTION_DECISION_UNKNOWN", { stage, field: `assumptions[${bad}].decision`, decisions: have, hint: have ? `1 to ${have}: the number of one of the idea stage's decisions, or leave decision out` : "the idea stage delivered no decisions as data: leave decision out" });
     }
+    // PLA-I111-2: the idea stage decides the route: the server's proposal against what the PO sent. Refusals store nothing.
+    const route = stage === "idea" ? await routeOfDelivery(tx, p, t, data as IdeaData) : null;
     const [existing] = await tx.select({ version: docs.version }).from(docs).where(and(eq(docs.taskId, t.id), eq(docs.title, title))).limit(1);
     const d = await putDoc(tx, emit, ctx, p.id, t, { title, markdown: renderStageDoc(stage, data, picks), version: existing?.version });
+    if (route?.decided) await writeRoute(tx, emit, ctx, t, route.decided);
     // PLA-I92-10 (F-7): the idea stage names the idea. Its title was the start of the owner's raw sentence (in any
     // language); his words stay in owner_words and the scope.
     const name = stage === "idea" ? ((data as IdeaData).title ?? null) : null;
@@ -675,9 +714,57 @@ export async function deliverStage(db: Db, input: DeliverStageInput, ctx: Ctx) {
     }
     // PLA-I73-6: a plan that starts with a skeleton starts building it now, before «Constrúyelo».
     const early = stage === "planning" ? await startEarlySkeleton(tx, emit, p, t, data as PlanningData, d.version) : null;
-    const next = t.stage === stage ? STAGES[STAGES.indexOf(stage as Stage) + 1] : undefined;
-    return { key: t.key, stage: t.stage, delivered: stage, doc: docSummary(d), ...(renamed ? { title: name } : {}), ...(early ? { early_skeleton: early } : {}), ...(next ? { next: `set_task {key: "${t.key}", stage: "${next}", version: ${t.version + (renamed ? 1 : 0)}} moves it on` } : {}) };
+    // PLA-I111-2: the next stage on the idea's route (the full path when it has none).
+    const routeNow = route?.decided ? route.decided.route : t.route;
+    const next = t.stage === stage ? nextOnRoute(routeNow, stage) : undefined;
+    const bumped = (renamed ? 1 : 0) + (route?.decided ? 1 : 0);
+    return {
+      key: t.key,
+      stage: t.stage,
+      delivered: stage,
+      doc: docSummary(d),
+      ...(renamed ? { title: name } : {}),
+      ...(early ? { early_skeleton: early } : {}),
+      ...(route ? routeReply(route) : {}),
+      ...(next ? { next: `set_task {key: "${t.key}", stage: "${next}", version: ${t.version + bumped}} moves it on` } : {}),
+    };
   });
+}
+
+// ---- PLA-I111-2: the route an idea delivery decides.
+type RouteOfDelivery = { proposed: ReturnType<typeof proposeRoute>; decided: RouteDecision | null };
+
+/** The server's proposal for this idea and the PO's route checked against it (null decided: none sent, full path). */
+async function routeOfDelivery(tx: Q, p: { id: string }, t: { id: string; title: string; scope: string | null; ownerWords: string | null; stage: string | null }, data: IdeaData): Promise<RouteOfDelivery> {
+  const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from task_images where task_id = ${t.id}`)).rows as [{ n: number }];
+  // PLA-I111-6: a project whose routes missed too often lately proposes Design by default.
+  const { designByDefaultFor } = await import("./route-record.js");
+  const proposed = proposeRoute({ text: [t.title, t.ownerWords, t.scope, data.problem, data.title].filter(Boolean).join("\n"), images: n, designByDefault: await designByDefaultFor(tx, p.id) });
+  const missing: Missing[] = [];
+  const decided = decideRoute({ touches: data.touches, route: data.route }, proposed, (field, hint) => void missing.push({ field, hint }));
+  if (missing.length)
+    throw new ToolError("STAGE_REQUIREMENTS_MISSING", { stage: "idea", doc: STAGE_DOCS.idea.doc, missing: missing.map((m) => m.field), fix: Object.fromEntries(missing.map((m) => [m.field, m.hint])), hint: `fill ${missing.map((m) => m.field).join(", ")} and call deliver_stage again with the whole data; nothing was stored` });
+  // The idea already sits on a stage the new route would leave out.
+  if (decided && t.stage && !routeOf(decided.route).includes(t.stage as never))
+    throw new ToolError("ROUTE_CONTRADICTS", { field: `route.${t.stage}`, proposed, hint: `the idea is on ${t.stage} now: a route cannot skip the stage it sits on` });
+  return { proposed, decided };
+}
+
+/** Store the route, and say so: route.decided, plus one stage.skipped with its reason for each stage it leaves out. */
+async function writeRoute(tx: Q, emit: Emit, ctx: Ctx, t: { id: string; key: string }, r: RouteDecision): Promise<void> {
+  await tx.update(tasks).set({ route: r.route, version: sql`${tasks.version} + 1`, updatedAt: sql`now()` }).where(eq(tasks.id, t.id));
+  const { agentOfCtx } = await import("../runner/events.js");
+  const { roleOf } = await import("../runner/limits.js");
+  const agent = ctx.human ? null : await agentOfCtx(tx, ctx);
+  const by = ctx.human ? "owner" : agent ? roleOf(agent) : "product-owner";
+  await emit(ROUTE_DECIDED, t, { touches: r.touches, route: routeOf(r.route), research: r.research, design: r.design, proposed: r.proposed, by });
+  for (const stage of skippedOf(r.route)) await emit(STAGE_SKIPPED, t, { stage, why: r[stage].why, by });
+}
+
+function routeReply(r: RouteOfDelivery) {
+  if (!r.decided)
+    return { route_proposed: { touches: r.proposed.touches, research: r.proposed.research, design: r.proposed.design }, route_hint: "no route sent: the idea keeps the full path. Send touches and route {research, design} with this delivery to confirm the proposal or change it with a reason" };
+  return { route: routeOf(r.decided.route), skipped: skippedOf(r.decided.route), touches: r.decided.touches };
 }
 
 type ActorIn = { agent?: string; session_id: string; machine?: string; model?: string };
@@ -693,10 +780,10 @@ export const registerStageTools = (
     {
       description: [
         "Deliver an idea's stage as data. Plania checks it, writes the stage doc for you (same title and headings as before, so do not also attach_doc it) and keeps the data for the owner's screen. Then move the idea with set_task stage.",
-        "stage idea: data {title, problem, who, why_now, decisions}. title: the idea's short name in the owner's plain words and language (8 words at most, no keys); it renames the idea (his own words are kept). decisions are the open questions you would otherwise ask (0 to 6): each {question, options (2 to 4 short labels), recommended (0-based index), why}. Nothing waits: your recommended option is assumed, the owner can change it on their screen, and a change sends the idea back to you with his note. Mark each decision importance (low|high: how much the idea depends on it) and evidence (low|high: whether anything backs it).",
+        "stage idea: data {title, problem, who, why_now, decisions}. title: the idea's short name in the owner's plain words and language (8 words at most, no keys); it renames the idea (his own words are kept). decisions are the open questions you would otherwise ask (0 to 6): each {question, options (2 to 4 short labels), recommended (0-based index), why}. Nothing waits: your recommended option is assumed, the owner can change it on their screen, and a change sends the idea back to you with his note. Mark each decision importance (low|high: how much the idea depends on it) and evidence (low|high: whether anything backs it). PLA-I111-2, the route: touches (screen|behaviour|internal: what the change touches) and route {research: {needed, why}, design: {needed, why}}: the stops this idea needs. Plania proposes one from the idea's words and the owner's pictures (the reply's route_proposed when you send none); without a route the idea keeps the full path. A stop with needed false needs why, in the owner's words: it is shown on his screen as the reason the stop was skipped. Skipping design with touches screen is ROUTE_CONTRADICTS, and so is skipping it on an idea Plania reads as a screen unless why names the code you read (files or paths). The reply's next names the next stage on the route.",
         "stage research: data {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option (0-based index), why}, unknowns: [..] (may be empty)}.",
         "stage design: data {approach, scope: [..], out_of_scope: [at least one thing it will not do]}.",
-        `stage planning: data {steps (1 to ${MAX_STEPS}): [{title, done_when, try_it, work_type code|ops|research|bug|debt, esqueleto? (first step only: the module's tables, names, sample data and empty screens), depends_on? (earlier steps, 0-based), files? (globs it touches), effort? low|medium|high, se_ve (code, bug and debt steps, required: true when the owner sees something change on a screen after this step, false for logic, data, rules or a skeleton that shows nothing new), muestra? (its «Pruébalo» as finish's muestra: required when se_ve is true, every view with scroll, the CSS selector of the part that changes; absent when false)}], risks: [..], size (optional, one line)}. Steps that depend only on the skeleton and share no files run at the same time; the ticket of each step gets its blocked_by and areas from the plan when the PO files none, and its muestra at finish when Taller passes none. done_when states something a person can see or check; try_it says what someone can try once that step lands.`,
+        `stage planning: data {steps (1 to ${MAX_STEPS}): [{title, done_when, try_it, work_type code|ops|research|bug|debt, esqueleto? (first step only: the module's tables, names, sample data and empty screens), depends_on? (earlier steps, 0-based), files? (globs it touches), effort? low|medium|high, cambio (code, bug and debt steps, required: se_ve when the owner sees something change on a screen after this step; se_comporta when the app does something new with no screen of its own, a mail, an export, a nightly job, with prueba: how to check it in plain words; no_se_ve for logic, data, rules or a skeleton that shows nothing new; the older se_ve true/false is still read as se_ve/no_se_ve), muestra? (its «Pruébalo» as finish's muestra: required when cambio is se_ve, every view with scroll, the CSS selector of the part that changes; absent when no_se_ve; optional when se_comporta)}], risks: [..], size (optional, one line)}. Only se_ve steps ask the owner to look at photos; a no_se_ve step lands on green checks. Steps that depend only on the skeleton and share no files run at the same time; the ticket of each step gets its blocked_by and areas from the plan when the PO files none, and its muestra at finish when Taller passes none. done_when states something a person can see or check; try_it says what someone can try once that step lands.`,
         `research, design and planning also take assumptions (optional, at most ${MAX_ASSUMPTIONS}): [{question, answer, decision?}], each assumption your stage relies on and the answer you take; decision is the 1-based number of the idea stage's decision it restates (a number the idea lacks is ASSUMPTION_DECISION_UNKNOWN). Restate every idea decision your stage relies on with the answer you actually use; when you change one, say the new answer here: the owner's screen shows where the stages disagree.`,
         `research and design also take sources (optional, at most ${MAX_SOURCES}): [{kind pedido|app|web|diseno, line (what it is and says, one line), url? (http or https), secondhand? (true when the page only reports what someone else said), parts? (problem|who|proposal|inout|look: the parts of the idea it supports)}]; the owner sees them numbered beside the idea.`,
         `Limits in characters: problem ${LIM.problem}, who and why_now ${LIM.who}; learned and unknowns items ${LIM.learned} (12 at most), option text and recommendation why ${LIM.option}; approach ${LIM.approach}; scope, out_of_scope and risks items ${LIM.item} (12 at most); done_when and try_it ${LIM.done_when}. Over a limit is INVALID_FILTER {field, max, sent, fix}: shorten that field and send again; detail goes in a doc, not in the stage.`,
