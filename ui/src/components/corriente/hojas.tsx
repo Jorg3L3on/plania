@@ -575,7 +575,8 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobad
     );
   }
   // PLA-272: every change that ships counts and shows, the ones no ticket here says included (marked, and confirmed).
-  const rows = publishRows(r);
+  // PLA-I116-2: an initiative's steps are one row, by its title.
+  const rows = publishRows(r, 4, p.tablero?.initiatives ?? []);
   const n = rows.n;
   const blocked = r.open_checks > 0 || r.before > 0;
   // PLA-I68-1: migrations with nobody named for production: the sheet offers the setting instead of Publicar.
@@ -614,6 +615,11 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobad
               <span className="cor-ellipsis" title={x.title}>
                 {x.title}
               </span>
+              {x.steps !== undefined && (
+                <span className="cor-cap" data-publish-steps={x.steps}>
+                  {pw.steps(x.steps)}
+                </span>
+              )}
             </li>
           ))}
         {rows.more > 0 && <li className="cor-cap">{w.andMore(rows.more)}</li>}

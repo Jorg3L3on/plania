@@ -42,6 +42,8 @@ export const ORBITAS = defineWords({
     stoppedFor: (days: number) => (days < 1 ? "parado hoy" : `parado ${days} d`),
     steps: (done: number, total: number) => `${done} de ${total}`,
     allDone: "listo",
+    // PLA-I116-1: every step landed but it is not in the release: what it waits for, never «listo · en fila».
+    landed: { toPublish: "por publicar", published: "publicada · por cerrar" },
     pausedState: "en pausa",
     more: (k: number) => `${k} más`,
     system: "Lo abierto del proyecto en tres anillos: más cerca del centro, más cerca de salir",
@@ -107,6 +109,7 @@ export const ORBITAS = defineWords({
     stoppedFor: (days: number) => (days < 1 ? "stopped today" : `stopped ${days} d`),
     steps: (done: number, total: number) => `${done} of ${total}`,
     allDone: "done",
+    landed: { toPublish: "to publish", published: "published · to close" },
     pausedState: "paused",
     more: (k: number) => `${k} more`,
     system: "What is open in the project, on three rings: closer to the centre, closer to going out",
