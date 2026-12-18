@@ -120,10 +120,11 @@ export function classify(f: ChangeFacts): Classification {
   }
   // PLA-I101-1: code that deletes rows without a SQL file of its own.
   const matched: Partial<Record<FixedKind, string>> = {};
+  const fresh = createdTables(f.added);
   for (const [file, lines] of f.added ?? []) {
     const p = file.replace(/\\/g, "/");
     if (SQL_FILE.test(p) || TEST_FILE.test(p)) continue;
-    const line = deletingLine(lines);
+    const line = deletingLine(lines, fresh);
     if (line == null) continue;
     add("deleting_data", `code:${p}`);
     matched.deleting_data ??= quoteOf(line);
@@ -136,14 +137,53 @@ export function classify(f: ChangeFacts): Classification {
 
 /** The first added line that deletes or rewrites rows, or null. PLA-352: a raw `delete from` pinned to one row of the
  *  signed-in owner (ownRowDelete) is not one. */
-function deletingLine(lines: string[]): string | null {
+function deletingLine(lines: string[], fresh: ReadonlySet<string> = new Set()): string | null {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]!;
     if (COMMENT_LINE.test(l) || !DELETE_CODE.some((re) => re.test(l))) continue;
     if (ownRowDelete(lines, i)) continue;
+    if (onFreshTable(l, fresh)) continue;
     return l;
   }
   return null;
+}
+
+// PLA-359: a table the same change creates holds nobody's data yet, so deleting its rows loses nothing. Seen: saving a
+// list replaced its titles (db.delete(listItems)) on a table the step's own migration created, and the owner was
+// asked about «datos guardados» that did not exist. Only a CREATE TABLE the diff adds counts (a schema line
+// alone may be a table moved in the file); the ORM's name for it is read from the added schema line that names it
+// (pgTable("list_items") as listItems), and names compare without case, quotes or underscores, so list_items,
+// listItems and Prisma's ListItems meet.
+const tableName = (s: string) => (s.split(".").pop() ?? s).replace(/[^a-z0-9]/gi, "").toLowerCase();
+const CREATE_TABLE = /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?((?:["\x60]?\w+["\x60]?\.)?["\x60]?\w+["\x60]?)/gi;
+const ORM_TABLE = /\b(?:const|let|var)\s+(\w+)\s*=\s*\w*[tT]able\s*\(\s*["'\x60](\w+)["'\x60]/g;
+
+/** The tables the change's added lines create, by normalized name, with the ORM variables that name them. */
+export function createdTables(added: Map<string, string[]> | null | undefined): Set<string> {
+  const out = new Set<string>();
+  if (!added) return out;
+  const orm: Array<[string, string]> = [];
+  for (const [file, lines] of added) {
+    if (TEST_FILE.test(file.replace(/\\/g, "/"))) continue;
+    const text = lines.filter((l) => !COMMENT_LINE.test(l)).join("\n");
+    for (const m of text.matchAll(CREATE_TABLE)) out.add(tableName(m[1]!.replace(/["\x60]/g, "")));
+    for (const m of text.matchAll(ORM_TABLE)) orm.push([m[1]!, m[2]!]);
+  }
+  for (const [name, table] of orm) if (out.has(tableName(table))) out.add(tableName(name));
+  return out;
+}
+
+// The table a deleting line names: db.delete(x), prisma.x.delete…, x.deleteMany, delete from x, truncate x.
+const TARGETS = [/\.\s*delete\s*\(\s*([\w.]+)\s*\)/, /\bprisma\s*\.\s*(\w+)\s*\.\s*delete/, /\b(\w+)\s*\.\s*deleteMany\s*\(/, /\bdelete\s+from\s+((?:["\x60]?\w+["\x60]?\.)?["\x60]?\w+["\x60]?)/i, /\btruncate\s+(?:table\s+)?((?:["\x60]?\w+["\x60]?\.)?["\x60]?\w+["\x60]?)/i];
+function onFreshTable(line: string, fresh: ReadonlySet<string>): boolean {
+  if (!fresh.size) return false;
+  // An update or a drop is not a delete on a new table: it keeps counting.
+  if (/\b(update\s+\S+\s+set|drop\s+(table|column|schema|database))\b/i.test(line)) return false;
+  for (const re of TARGETS) {
+    const m = re.exec(line);
+    if (m) return fresh.has(tableName(m[1]!.replace(/["\x60]/g, "")));
+  }
+  return false;
 }
 
 const quoteOf = (line: string) => {

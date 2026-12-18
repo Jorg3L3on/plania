@@ -35,6 +35,8 @@ import { recordPlanMismatch, recordRouteMismatch } from "./route-record.js";
 import { cambioOfStep } from "./stage-docs.js";
 import { igualViews, mapKnown, reconcile, STEP_REACH, viewsOnScreens, type ReachRecord } from "../captures/codigo-real.js";
 import { screensReached } from "../screen/map/reach.js";
+import { codeIn, OWNER_QUESTION_EV, OWNER_QUESTION_WORDS, ownerQuestionSchema, type OwnerQuestion } from "../asking/owner-question.js";
+import { classifyTask } from "../asking/facts.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
 export const SURFACE_WORDS = defineWords({
@@ -82,6 +84,8 @@ export type FinishInput = {
   note?: string;
   no_pr_reason?: string;
   muestra?: unknown;
+  // PLA-359: what the owner reads when the delivery waits for him as payments, deleting data, sign-in or releases.
+  pregunta?: unknown;
 };
 
 // PLA-I52-1: how finish reads a branch's changed files (tests inject it). null = it could not tell.
@@ -693,6 +697,30 @@ async function baseConflictCheck(db: Db, p: Awaited<ReturnType<typeof findProjec
 
 // PLA-I108-12 (ADR 0024): the deliveries of one initiative's steps built in their own folders go one at a time, so each
 // join onto the initiative's branch and the range it gives are recorded in the order they were made.
+// PLA-359: the owner's question, checked before anything is written: its shape, and no code in it.
+function ownerQuestionCheck(input: FinishInput): OwnerQuestion | null {
+  if (input.pregunta == null) return null;
+  const parsed = ownerQuestionSchema.safeParse(input.pregunta);
+  if (!parsed.success) throw new ToolError("OWNER_QUESTION_INVALID", { fields: parsed.error.issues.map((i) => i.path.join(".") || "pregunta"), hint: "pregunta {cambia, si_falla}: one plain sentence each, at most 200 characters" });
+  const code = codeIn(parsed.data);
+  if (code.length) throw new ToolError("OWNER_QUESTION_INVALID", { fields: code, hint: "no code, file paths or table names: say what changes for a person using the app, and what goes wrong at worst and how to fix it" });
+  return parsed.data;
+}
+
+// PLA-359: a delivery that will wait for the owner as one of the four fixed kinds and came without its question gets a
+// warning; the box then shows the kind's generic sentence. Never refuses, never throws: a diff git cannot read says nothing.
+async function fixedKindWarning(db: Db, p: Awaited<ReturnType<typeof findProject>>, input: FinishInput): Promise<string | null> {
+  try {
+    const t = await requireTask(db, p.id, input.key);
+    if ((t.workType ?? "code") === "research" || t.workType === "decision-needed") return null;
+    const branch = input.branch?.trim() || t.branch || t.workspace?.branch || null;
+    const c = await classifyTask(db, p, { ...t, branch }, { readSql: true });
+    return c.fixed.length && !c.unsure ? say(OWNER_QUESTION_WORDS).missing : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function finish(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = {}) {
   const { deliverInTurn } = await import("../runner/integrate-step.js");
   const step = await findProject(db, input.project).then((p) => requireTask(db, p.id, input.key)).catch(() => null);
@@ -718,8 +746,10 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
   await muestraAccessCheck(db, p, input, sample.muestra, join?.joined.own ?? input.result?.commit);
   if (p.settings?.capture && sample.seVe !== false) muestraPartCheck(sample.muestra);
   const checked = await verifyCheck(db, p, input, ctx, deps);
+  const pregunta = ownerQuestionCheck(input);
+  const asksOwner = pregunta || ctx.system ? null : await fixedKindWarning(db, p, input);
   const flaky = (checked.verified ?? []).filter((v) => v.flaky).map((v) => `${v.name} failed twice, differently, with green CI: recorded as flaky`);
-  const warnings = [secrets.warning, sample.warning, checked.warning, ...flaky].filter((w): w is string => !!w);
+  const warnings = [secrets.warning, sample.warning, checked.warning, asksOwner, ...flaky].filter((w): w is string => !!w);
   const done = await writeTx(db, p, ctx, async (tx, emit) => {
     const t = await requireTask(tx, p.id, input.key);
     if (t.kind !== "ticket") throw new ToolError("INVALID_TRANSITION", { from: t.status, to: "In review", hint: "finish is for tickets; an initiative closes with set_task" });
@@ -814,6 +844,10 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
       // A muestra stored by an earlier finish no longer describes this delivery.
       await tx.update(tasks).set({ muestra: null }).where(eq(tasks.id, t.id));
       changed.push("muestra");
+    }
+    if (pregunta) {
+      await emit(OWNER_QUESTION_EV, { id: t.id, key: t.key }, { ...pregunta, commit: input.result?.commit?.trim() || null });
+      changed.push("pregunta");
     }
     if (noPr && !prUrl) {
       changed.push("no_pr");

@@ -33,6 +33,7 @@ import type { Classification } from "../asking/kinds.js";
 import { effectiveLevel, type AskLevel } from "../asking/levels.js";
 import { SYSTEM_ACTOR, isScreenActor, recordEvent, type Q } from "../mcp/tx.js";
 import type { AcceptBy } from "./thread-actions.js";
+import { builderQuestionOf, ownerAsk, type OwnerAsk } from "../asking/owner-question.js";
 
 // PLA-I2-10: why a delivery was not accepted by itself, in the install's language; the Spanish is unchanged.
 export const AUTO_ACCEPT_WORDS = defineWords({
@@ -109,7 +110,8 @@ export async function autoVerdict(db: Db, p: Project, d: Decision, deps: { git?:
 // null) or once what it waits on is done. autoVerdict's answer is waits ?? hold: a wait is always met before a hold.
 // PLA-I108-6: by, who accepts it when nothing holds it: the project's switch ("auto"), or the product owner under
 // «Al final» ("po").
-type Verdict = { hold: string | null; waits: string | null; by?: AcceptBy };
+// PLA-359: ask, for a fixed-kind hold, the question the owner reads in place of the rule and the code.
+type Verdict = { hold: string | null; waits: string | null; by?: AcceptBy; ask?: OwnerAsk };
 async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn }): Promise<Verdict> {
   const w = say(AUTO_ACCEPT_WORDS);
   const held = (hold: string) => ({ hold, waits: null });
@@ -141,7 +143,10 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // with the older screen, a payments step could go in on «Aprobar sola».
   const atEndStored = quickLevel(p.settings, t) === "at_end";
   const asking = await stepAsking(db, p, t, range);
-  if (asking.c.fixed.length > 0) return { hold: alwaysAsksLine(asking.c), waits };
+  if (asking.c.fixed.length > 0) {
+    const hold = alwaysAsksLine(asking.c);
+    return { hold, waits, ask: ownerAsk(asking.c.fixed, hold, await builderQuestionOf(db, t.id)) };
+  }
   const atEnd = (atEndStored || (await readScreen(db)) === "nueva") && asking.level === "at_end";
   if (atEnd) return poVerdict(db, p, d, t, msg, { one: !!one, to: range?.to ?? null, waits, git: deps.git });
   const under = one ? null : await stackHold(db, t.id);
@@ -247,7 +252,7 @@ const swept = (p: Project) => (p.settings.auto_accept || p.settings.auto_accept_
 // The screen reads every few seconds; the verdict reads the repo (the risk check). One verdict per delivery and its
 // facts is kept for ALONE_TTL_MS, so a refetch does not read git again. The sweep never reads this cache.
 const ALONE_TTL_MS = 20_000;
-const aloneCache = new Map<string, { at: number; v: { hold: string | null; waits: string | null } }>();
+const aloneCache = new Map<string, { at: number; v: Verdict }>();
 export const clearAloneCacheForTests = () => aloneCache.clear();
 
 export async function markAlone(db: Db, decisions: Decision[], opts: { projects?: Project[]; companyPaused?: boolean; git?: GitFn; now?: number } = {}): Promise<void> {
@@ -266,7 +271,7 @@ export async function markAlone(db: Db, decisions: Decision[], opts: { projects?
       if (v.hold === null) {
         d.sola = { entra: true, motivo: v.waits };
         d.actions = [];
-      } else d.sola = { entra: false, motivo: v.hold };
+      } else d.sola = { entra: false, motivo: v.hold, ...(v.ask ? { pregunta: v.ask } : {}) };
     }
   }
 }

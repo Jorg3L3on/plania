@@ -273,7 +273,9 @@ test("checks 3, 4 and 7: a step that touches sign-in waits for the owner with it
   // Check 3: the held step is the owner's, and says why; the initiative does not land without it.
   const cards = (await ownerCards("tienda")).filter((d) => d.ref === ini.steps[0]);
   assert.equal(cards.length, 1);
-  assert.deepEqual(cards[0]!.sola, { entra: false, motivo: "Toca el inicio de sesión: siempre te pregunta, la decides tú. Por src/auth/login.ts." });
+  // PLA-359: the hold now carries the owner's question too: the kind's sentence, with the rule behind «Ver el código».
+  const motivo = "Toca el inicio de sesión: siempre te pregunta, la decides tú. Por src/auth/login.ts.";
+  assert.deepEqual(cards[0]!.sola, { entra: false, motivo, pregunta: { pregunta: "Este cambio toca cómo se entra a la app. Revisa que nadie quede fuera ni entre quien no debe antes de aceptar.", si_falla: null, detalle: motivo, propia: false } });
   assert.ok(cards[0]!.actions.includes("aceptar"));
   assert.deepEqual((await sweepLandings(db)).filter((o) => o.key === ini.i), []);
 
