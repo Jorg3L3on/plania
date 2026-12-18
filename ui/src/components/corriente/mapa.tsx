@@ -312,7 +312,8 @@ function Lado({ p, map, fotos, hrefOf }: { p: { slug: string; title: string }; m
         <div className="mp-f" data-fact="fotos">
           <span className="mp-eye">{d.photos}</span>
           <p>
-            {d.photosLine(Object.keys(map.photos ?? {}).length, map.screens.length)}
+            {/* PLA-I114-7: a screen that only leads elsewhere is told apart, not counted as still missing. */}
+            {d.photosLine(Object.keys(map.photos ?? {}).length, map.screens.length - Object.keys(map.redirects ?? {}).length)}
             {Object.keys(map.redirects ?? {}).length > 0 && ` ${d.llevanLine(Object.keys(map.redirects ?? {}).length)}`}
           </p>
         </div>
