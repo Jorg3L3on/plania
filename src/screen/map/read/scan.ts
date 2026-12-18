@@ -54,10 +54,19 @@ export function scanSource(file: string, text: string): FileFacts {
   const names: Record<string, [string, string]> = {};
   for (const st of ((program as Node).body as Node[]) ?? []) {
     const decl = st.type === "ExportNamedDeclaration" && isNode(st.declaration) ? st.declaration : st;
+    // PLA-I115-2: a helper that builds an address (function ceremonyPath(id) { return `/quinielas/${id}` }) is kept like a
+    // constant, so a call to it (href={ceremonyPath(x)}) is filled in with its address.
+    if (decl.type === "FunctionDeclaration" && isNode(decl.id)) {
+      const v = helperAddress(decl);
+      if (v !== undefined) consts[decl.id.name as string] = v;
+      continue;
+    }
     if (decl.type !== "VariableDeclaration" || decl.kind !== "const") continue;
     for (const d of decl.declarations as Node[]) {
       const id = d.id as Node;
-      const [v] = id.type === "Identifier" ? addresses(d.init) : [];
+      const init = d.init as Node | null;
+      const isFn = isNode(init) && (init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression");
+      const [v] = id.type !== "Identifier" ? [] : isFn ? [helperAddress(init)] : addresses(init);
       if (v !== undefined) consts[id.name as string] = v;
     }
   }
@@ -150,10 +159,36 @@ function calleeName(c: unknown): string | null {
   return null;
 }
 
+/**
+ * PLA-I115-2: the address a helper function returns: its expression body or the value of its one return statement, with
+ * each of its parameters as a HOLE (so a parameter is never taken for a constant of the same name). Undefined when it
+ * returns no address the reader can see.
+ */
+function helperAddress(fn: Node): string | undefined {
+  let body = fn.body as Node | null;
+  if (!isNode(body)) return undefined;
+  if (body.type === "BlockStatement") {
+    const returns = (body.body as Node[]).filter((x) => x.type === "ReturnStatement");
+    if (returns.length !== 1 || !isNode(returns[0]!.argument)) return undefined;
+    body = returns[0]!.argument as Node;
+  }
+  const [v] = addresses(body);
+  if (v === undefined) return undefined;
+  let out = v;
+  for (const p of (fn.params as Node[] | undefined) ?? []) {
+    const id = p.type === "AssignmentPattern" ? (p.left as Node) : p;
+    if (id?.type === "Identifier") out = out.split(nameToken(id.name as string)).join(HOLE);
+  }
+  return out;
+}
+
 /** The addresses an expression can be: a string, a template, either side of a ?: or ||, or an object's pathname. */
 function addresses(x: unknown): string[] {
   if (!isNode(x)) return [];
   switch (x.type) {
+    // PLA-I115-2: a call to a named helper is that helper's address, filled in like a constant (graph.ts).
+    case "CallExpression":
+      return isNode(x.callee) && x.callee.type === "Identifier" ? [nameToken(x.callee.name as string)] : [];
     case "Literal":
       return typeof x.value === "string" ? [x.value] : [];
     case "Identifier":
