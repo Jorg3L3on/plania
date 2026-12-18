@@ -39,7 +39,6 @@ import { answer } from "../mcp/questions.js";
 import { nextStepLine, resumeDigest, resumeLine } from "../mcp/resume.js";
 import { WEB_ACTOR, webCtx, writeTx } from "../mcp/tx.js";
 import { claim, createTask, setTask } from "../mcp/writes.js";
-import { getDigest, rememberCursor } from "../mcp/watch.js";
 import { subscribe, unsubscribe, vapidConfig } from "../push.js";
 import { teamRoutes } from "./team.js";
 import { goalsApi } from "./goals.js";
@@ -706,27 +705,6 @@ api.get("/inbox", async (c) => {
   } catch (e) {
     return errorResponse(c, e);
   }
-});
-
-// ---- Hoy (2.12)
-
-// The screen's reader of get_digest. The device keeps its own cursor (localStorage) and passes it as
-// since; without one the server's bookmark for "screen" applies (else the last 24 h). Reading never
-// moves the bookmark: "Visto" does, through /digest/seen.
-export const SCREEN_READER = "screen";
-
-api.get("/digest", async (c) => {
-  const raw = c.req.query("since");
-  const since = raw === undefined || raw === "" ? undefined : Number(raw);
-  if (since !== undefined && (!Number.isInteger(since) || since < 0)) return c.json({ error: "INVALID_FILTER", field: "since" }, 400);
-  return c.json(await withDb((db) => getDigest(db, { since, reader: SCREEN_READER, remember: false })));
-});
-
-api.post("/digest/seen", async (c) => {
-  const body = await readJson(c, z.object({ cursor: z.number().int().min(0) }));
-  if (body instanceof Response) return body;
-  await withDb((db) => rememberCursor(db, SCREEN_READER, body.cursor));
-  return c.json({ cursor: body.cursor });
 });
 
 // ---- Push (2.12)

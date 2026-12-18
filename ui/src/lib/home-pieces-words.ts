@@ -40,38 +40,6 @@ export const HOME_CITY = defineWords({
   },
 });
 
-/** components/home/hoy.tsx */
-export const HOME_HOY = defineWords({
-  es: {
-    done: (n: number) => `${n} ${n === 1 ? "hecho" : "hechos"}`,
-    toReview: (n: number) => `${n} a revisar`,
-    prsMerged: (n: number) => `${n} ${n === 1 ? "PR fusionado" : "PRs fusionados"}`,
-    prsOpened: (n: number) => `${n} ${n === 1 ? "PR abierto" : "PRs abiertos"}`,
-    claims: (n: number) => `${n} ${n === 1 ? "tomado" : "tomados"}`,
-    blocked: (n: number) => `${n} ${n === 1 ? "bloqueado" : "bloqueados"}`,
-    last24h: "en las últimas 24 h",
-    sinceSeen: "desde tu último Visto",
-    today: "Hoy",
-    seen: "Visto",
-    waitsOnYou: "Te espera",
-    moreInInbox: (n: number) => `y ${n} más en la Bandeja`,
-  },
-  en: {
-    done: (n: number) => `${n} done`,
-    toReview: (n: number) => `${n} to review`,
-    prsMerged: (n: number) => `${n} ${n === 1 ? "PR merged" : "PRs merged"}`,
-    prsOpened: (n: number) => `${n} ${n === 1 ? "PR opened" : "PRs opened"}`,
-    claims: (n: number) => `${n} taken`,
-    blocked: (n: number) => `${n} blocked`,
-    last24h: "in the last 24 h",
-    sinceSeen: "since you last tapped Seen",
-    today: "Today",
-    seen: "Seen",
-    waitsOnYou: "Waiting on you",
-    moreInInbox: (n: number) => `and ${n} more in the Inbox`,
-  },
-});
-
 /** components/home/parts.tsx */
 export const HOME_PARTS = defineWords({
   es: {
