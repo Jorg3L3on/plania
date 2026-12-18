@@ -674,6 +674,7 @@ export const CorrientePage = () => {
           <PedirFlota
             key={project.slug}
             p={project}
+            primary={!project.paused && !decisions.some((d) => d.project === project.slug && pending(d))}
             disabled={paused}
             onAsk={ask}
             onPictures={refresh}

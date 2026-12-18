@@ -34,6 +34,7 @@ const FOCUSABLE = "a[href], button:not(:disabled), input:not(:disabled), textare
 
 export const PedirFlota = ({
   p,
+  primary = true,
   disabled,
   onAsk,
   onPictures,
@@ -42,6 +43,8 @@ export const PedirFlota = ({
   dudaTo,
 }: {
   p: OrgProject;
+  /** One white button per screen: dark while something in the project waits on the owner (as the bar was). */
+  primary?: boolean;
   disabled?: boolean;
   onAsk: (slug: string, input: AskInput) => Promise<AskResult>;
   onPictures: () => void;
@@ -114,7 +117,7 @@ export const PedirFlota = ({
   return (
     <>
       {!open && (
-        <button ref={fab} type="button" className="cor-flota" aria-label={draft ? w.flotaDraftAria(p.title) : w.flota(p.title)} onClick={() => setOpen(true)} data-pedir-flota={draft ? "borrador" : ""}>
+        <button ref={fab} type="button" className={`cor-flota${primary ? "" : " quiet"}`} aria-label={draft ? w.flotaDraftAria(p.title) : w.flota(p.title)} onClick={() => setOpen(true)} data-pedir-flota={draft ? "borrador" : ""}>
           <Bubble />
           <span className="cor-flota-t">{draft ? w.flotaDraft : w.pedir}</span>
           {!draft && (

@@ -3275,6 +3275,9 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
    right opens a side panel (a sheet from the bottom on a phone) holding the Pedir form in its panel layout. */
 .cor-flota { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 18px; border-radius: 26px; border: 0; background: var(--cor-text); color: var(--cor-bg); font-size: 15px; font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.1); transition: background-color 0.15s, transform 0.15s; }
 .cor-flota:hover { background: #fff; }
+.cor-flota.quiet { background: var(--cor-raised); color: var(--cor-text); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--cor-line-strong); }
+.cor-flota.quiet:hover { background: #1b1b24; }
+.cor-flota.quiet .cor-flota-key { color: var(--cor-muted); border-color: var(--cor-line-strong); }
 .cor-flota:focus-visible { outline: 2px solid var(--cor-violet-2); outline-offset: 3px; }
 .cor-flota[data-pedir-flota="borrador"] { padding-right: 18px; }
 .cor-flota-key { font-family: var(--cor-mono); font-size: 12px; font-weight: 500; color: #3a3a44; border: 1px solid rgba(5, 5, 7, 0.25); border-radius: 6px; padding: 2px 7px; }

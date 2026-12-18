@@ -44,6 +44,8 @@ test("I112-1 #2: closed, it is one button with the project's name; the form wait
   assert.match(out, /data-pedir-panel="true"/);
   assert.ok(!out.includes('id="pedir-para"'), "no project picker");
   assert.ok(!out.includes(`class="cor-pedir-h"`), "no page heading");
+  // One white button per screen: dark while something in the project waits on the owner.
+  assert.match(html(h(flota.PedirFlota, props({ primary: false }))), /class="cor-flota quiet"/);
 });
 
 test("I112-1 #3: the panel's form: tabs, the three modes first, pictures, what happens next and Pedir", () => {
