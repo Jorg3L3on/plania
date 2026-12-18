@@ -446,6 +446,11 @@ export const pedirChipAria = (mode: AskMode, language: Language = getLanguage())
 /** The key hint: `/` at rest, `↵` while the input has focus. */
 export const pedirKeyHint = (focused: boolean): string => (focused ? "↵" : "/");
 /** `/` focuses the input unless a field already has focus, a modifier is held, or a sheet is open. */
+// PLA-I114-1: the floating Pedir button shows only on a project's Panel and Todo. On the other tabs (Mapa above all)
+// it covered the page's own buttons; there the panel opens only when asked («Pedir un cambio aquí»).
+export const PEDIR_FLOTA_TABS: readonly Tab[] = ["panel", "todo"];
+export const pedirFlotaShows = (tab: Tab | null | undefined): boolean => !!tab && PEDIR_FLOTA_TABS.includes(tab);
+
 export function slashFocuses(e: { key: string; meta?: boolean; ctrl?: boolean; alt?: boolean }, active: { tag: string; editable?: boolean } | null, sheetOpen: boolean): boolean {
   if (e.key !== "/" || e.meta || e.ctrl || e.alt || sheetOpen) return false;
   if (!active) return true;

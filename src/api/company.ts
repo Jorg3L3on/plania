@@ -105,6 +105,7 @@ import { defineWords, say } from "../words.js";
 import { mapRead } from "../screen/map/store.js";
 import { rereadMap } from "../screen/map/project.js";
 import { nameParts, PART_NAME_MAX } from "../screen/map/names.js";
+import { fotosOf, takeMapPhotos } from "../screen/map/fotos.js";
 import { webCtx } from "../mcp/tx.js";
 
 // PLA-I2-10: the company routes' own refusals in the install's language; the Spanish is unchanged.
@@ -180,7 +181,25 @@ companyRoutes.get("/projects/:slug/marca", async (c) => {
 // PLA-I110-1: the Mapa door's read, the project's app map as last read from its code (read null until then).
 companyRoutes.get("/projects/:slug/mapa", async (c) => {
   const r = await withDb((db) => mapRead(db, c.req.param("slug")));
-  return r ? c.json(r) : c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+  // PLA-I114-4: with the last «Tomar fotos» pass, so the door shows it going and fills in when it ends.
+  if (!r) return c.json({ error: "PROJECT_NOT_FOUND" }, 404);
+  const fotos = fotosOf(r.slug);
+  return c.json(fotos ? { ...r, fotos } : r);
+});
+
+// PLA-I114-4: «Tomar fotos». {} photographs every screen without a photo; {routes} those screens; {route, path} one
+// screen at an address the owner typed. Answers the pass at once (it goes on in the background). 404
+// PROJECT_NOT_FOUND, 409 MAP_NOT_READ | PHOTOS_RUNNING, 400 NOTHING_TO_TAKE | PATH_NOT_ROUTE.
+const TakePhotos = z
+  .object({ routes: z.array(z.string().min(1).max(300)).max(500).optional(), route: z.string().min(1).max(300).optional(), path: z.string().min(1).max(300).optional() })
+  .strict();
+companyRoutes.post("/projects/:slug/mapa/fotos", async (c) => {
+  const b = await body(c, TakePhotos);
+  if (b instanceof Response) return b;
+  const r = await withDb((db) => takeMapPhotos(db, c.req.param("slug"), b));
+  if (r.ok) return c.json({ fotos: r.fotos });
+  const status = r.error === "PROJECT_NOT_FOUND" ? 404 : r.error === "MAP_NOT_READ" || r.error === "PHOTOS_RUNNING" ? 409 : 400;
+  return c.json({ error: r.error, fotos: r.fotos ?? null }, status);
 });
 
 // PLA-I110-2: «Leer otra vez»: the start branch fetched and read now, even at the same commit; answers the new map.

@@ -5,7 +5,7 @@
 // Where the parts sit is lib/mapa-layout.ts.
 import { ago } from "./compania.js";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
-import type { MapaPart, MapaRead, MapaScreen } from "./mapa.js";
+import type { MapaFotos, MapaPart, MapaRead, MapaScreen } from "./mapa.js";
 
 export type MapaMap = NonNullable<MapaRead["read"]>;
 
@@ -95,6 +95,46 @@ export const MAPA_DOOR_WORDS = defineWords({
     cancel: "Cancelar",
     renameError: "No se pudo guardar el nombre. Prueba otra vez.",
     renameEmpty: "El nombre no puede quedar vacío.",
+    // PLA-I114-2: a screen's photo, big
+    verGrande: "Ver en grande",
+    grandeOf: (name: string) => `Foto de ${name}, en grande`,
+    grandePos: (i: number, n: number) => `Pantalla ${i} de ${n}`,
+    grandeAge: (ago: string) => `Foto de ${ago}, en escritorio`,
+    grandeKeys: "← → para pasar · Esc para cerrar",
+    grandePrev: "Pantalla anterior",
+    grandeNext: "Pantalla siguiente",
+    grandeClose: "Cerrar",
+    // PLA-I114-4: «Tomar fotos»
+    tomarFaltan: (n: number) => (n === 1 ? "Tomar la que falta" : `Tomar las ${n} que faltan`),
+    tomarUna: "Tomar foto",
+    tomarOtra: "Volver a tomar",
+    tomando: (n: number) => `Tomando ${plural(n, "foto", "fotos")} en la copia de prueba… Puedes seguir usando Plania; el mapa se llena solo.`,
+    tomandoCorto: "Tomando fotos…",
+    fotosDone: (taken: number, failed: number, led: number) => {
+      const parts = [
+        taken ? plural(taken, "foto nueva", "fotos nuevas") : null,
+        // PLA-I114-7: screens that only lead to another page are not failures.
+        led ? `${plural(led, "pantalla solo lleva", "pantallas solo llevan")} a otra` : null,
+        failed ? (taken || led ? (failed === 1 ? "1 no salió" : `${failed} no salieron`) : failed === 1 ? "1 foto no salió" : `${failed} fotos no salieron`) : null,
+      ].filter(Boolean);
+      return parts.length ? `${parts.join("; ")}.` : "No había fotos que tomar.";
+    },
+    needExample: (n: number) => `${plural(n, "pantalla necesita", "pantallas necesitan")} una dirección de ejemplo: ábrela y escribe una.`,
+    fotosFailed: (error: string) => `No se pudieron tomar: ${error}`,
+    fotosRunning: "Ya se están tomando fotos de este proyecto.",
+    tomarError: "No se pudieron pedir las fotos. Prueba otra vez.",
+    tomarHint: "Plania abre una copia de prueba de la app en este Mac y fotografía las pantallas. No cuesta nada.",
+    ejemploLabel: "Dirección de ejemplo",
+    ejemploHint: (route: string) => `Esta pantalla lleva un dato en su dirección (${route}). Escribe una dirección real para fotografiarla, como una que abras en la app.`,
+    ejemploBad: "Esa dirección no es de esta pantalla.",
+    fotoFallo: "La última vez la foto no salió.",
+    fotoFalloPor: (why: string) => `La última vez la foto no salió: ${why}`,
+    // PLA-I114-7: a screen that only leads elsewhere.
+    llevaEye: "Solo lleva a otra pantalla",
+    llevaTile: "lleva a",
+    llevaA: "Esta dirección no tiene página propia: al abrirla, la app lleva a",
+    llevaFuera: (path: string) => `Esta dirección no tiene página propia: al abrirla, la app lleva a ${path}, que no está en el mapa.`,
+    llevanLine: (n: number) => `${plural(n, "pantalla solo lleva", "pantallas solo llevan")} a otra.`,
   },
   en: {
     noPhoto: "no photo yet",
@@ -173,6 +213,40 @@ export const MAPA_DOOR_WORDS = defineWords({
     cancel: "Cancel",
     renameError: "The name could not be saved. Try again.",
     renameEmpty: "The name cannot be empty.",
+    // PLA-I114-2: a screen's photo, big
+    verGrande: "View large",
+    grandeOf: (name: string) => `Photo of ${name}, large`,
+    grandePos: (i: number, n: number) => `Screen ${i} of ${n}`,
+    grandeAge: (ago: string) => `Photo from ${ago}, desktop`,
+    grandeKeys: "← → to move · Esc to close",
+    grandePrev: "Previous screen",
+    grandeNext: "Next screen",
+    grandeClose: "Close",
+    // PLA-I114-4: «Tomar fotos»
+    tomarFaltan: (n: number) => (n === 1 ? "Take the missing one" : `Take the ${n} missing`),
+    tomarUna: "Take photo",
+    tomarOtra: "Take again",
+    tomando: (n: number) => `Taking ${plural(n, "photo", "photos")} on the test copy… You can keep using Plania; the map fills in by itself.`,
+    tomandoCorto: "Taking photos…",
+    fotosDone: (taken: number, failed: number, led: number) => {
+      const parts = [taken ? plural(taken, "new photo", "new photos") : null, led ? `${plural(led, "screen only leads", "screens only lead")} elsewhere` : null, failed ? (taken || led ? `${failed} failed` : `${plural(failed, "photo", "photos")} failed`) : null].filter(Boolean);
+      return parts.length ? `${parts.join("; ")}.` : "There were no photos to take.";
+    },
+    needExample: (n: number) => `${plural(n, "screen needs", "screens need")} an example address: open it and type one.`,
+    fotosFailed: (error: string) => `The photos could not be taken: ${error}`,
+    fotosRunning: "Photos of this project are already being taken.",
+    tomarError: "The photos could not be asked for. Try again.",
+    tomarHint: "Plania opens a test copy of the app on this Mac and photographs the screens. It costs nothing.",
+    ejemploLabel: "Example address",
+    ejemploHint: (route: string) => `This screen has a value in its address (${route}). Type a real address to photograph it, like one you open in the app.`,
+    ejemploBad: "That address is not this screen's.",
+    fotoFallo: "Last time the photo failed.",
+    fotoFalloPor: (why: string) => `Last time the photo failed: ${why}`,
+    llevaEye: "Only leads to another screen",
+    llevaTile: "leads to",
+    llevaA: "This address has no page of its own: opening it, the app goes to",
+    llevaFuera: (path: string) => `This address has no page of its own: opening it, the app goes to ${path}, which is not on the map.`,
+    llevanLine: (n: number) => `${plural(n, "screen only leads", "screens only lead")} elsewhere.`,
   },
 });
 
@@ -374,7 +448,18 @@ export type MapaScreenView = {
   to: MapaScreen[];
   shares: { name: string; others: number }[];
   photo: { url: string; ago: string } | null;
+  /** PLA-I114-7: where it only leads (the path, and the map's screen there with its photo), and why its last photo
+   *  failed. */
+  leads: { path: string; screen: MapaScreen | null; name: string | null; photo: string | null } | null;
+  fallo: string | null;
 };
+
+function leadsOf(map: MapaMap, route: string, language: Language): MapaScreenView["leads"] {
+  const path = map.redirects?.[route];
+  if (!path) return null;
+  const to = screenAt(map, path);
+  return { path, screen: to, name: to ? screenName(to.route, language) : null, photo: to ? (map.photos?.[to.route]?.url ?? null) : null };
+}
 
 /** A screen opened: its files (and how many no other screen uses), the screens that lead to it and those it leads to,
  *  the pieces it shares and with how many other screens, its latest photo. */
@@ -398,7 +483,63 @@ export function screenView(map: MapaMap, route: string, now: number, language: L
       .sort((a, b) => b.routes.length - a.routes.length || a.name.localeCompare(b.name))
       .map((p) => ({ name: p.name, others: p.routes.length - 1 })),
     photo: photo ? { url: photo.url, ago: ago(photo.takenAt, now, language) } : null,
+    leads: leadsOf(map, route, language),
+    fallo: map.fallos?.[route] ?? null,
   };
+}
+
+// ---- a screen's photo, big (PLA-I114-2)
+
+export type MapaFotoGrande = { route: string; name: string; url: string; ago: string };
+
+/** The photos a big view steps through: the part's screens that have one, in the order the part lists them (its
+ *  groups, then each group's screens), and where the asked screen sits in it (0 when it has no photo). */
+export function photoTour(map: MapaMap, route: string, now: number, language: Language = getLanguage()): { list: MapaFotoGrande[]; at: number } {
+  const screen = map.screens.find((s) => s.route === route);
+  if (!screen) return { list: [], at: 0 };
+  const list = partGroups(map, screen.part, language)
+    .flatMap((g) => g.screens)
+    .flatMap((s) => {
+      const ph = map.photos?.[s.route];
+      return ph ? [{ route: s.route, name: screenName(s.route, language), url: ph.url, ago: ago(ph.takenAt, now, language) }] : [];
+    });
+  return { list, at: Math.max(0, list.findIndex((x) => x.route === route)) };
+}
+
+/** One step along the tour, wrapping at both ends. */
+export const tourStep = (at: number, n: number, by: 1 | -1): number => (n ? (at + by + n) % n : 0);
+
+// ---- «Tomar fotos» (PLA-I114-4)
+
+/** The screens of the map (or of one part) still without a photo. */
+// PLA-I114-7: a screen that only leads elsewhere is not missing a photo.
+export const missingRoutes = (map: MapaMap, part?: string): string[] => map.screens.filter((s) => (!part || s.part === part) && !map.photos?.[s.route] && !map.redirects?.[s.route]).map((s) => s.route);
+
+/** PLA-I114-7: the screen of the map an address opens (fixed routes first), or null. */
+export function screenAt(map: MapaMap, path: string): MapaScreen | null {
+  const re = (route: string) =>
+    new RegExp(
+      `^/${route
+        .split("/")
+        .filter(Boolean)
+        .filter((x) => !/^\(.*\)$/.test(x))
+        .map((x) => (/^\[\[?\.\.\..*\]\]?$/.test(x) || x === "*" ? ".+" : /^\[.*\]$/.test(x) || x.startsWith(":") ? "[^/]+" : x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+        .join("/")}/?$`,
+    );
+  const fixed = map.screens.find((s) => !/[[:*]/.test(s.route) && re(s.route).test(path));
+  return fixed ?? map.screens.find((s) => re(s.route).test(path)) ?? null;
+}
+
+/** A route with a value in its address (/listas/[id]): it needs a real address to be photographed. */
+export const needsValue = (route: string): boolean => route.split("/").some((s) => /^\[.*\]$/.test(s) || s.startsWith(":") || s === "*");
+
+/** What the last pass says, in one line; null while none ran. */
+export function fotosLine(f: MapaFotos | null | undefined, language: Language = getLanguage()): string | null {
+  if (!f) return null;
+  const w = mapaDoorWords(language);
+  if (f.state === "taking") return w.tomando(f.total);
+  if (f.state === "failed") return w.fotosFailed(f.error ?? "");
+  return [f.total || !f.needExample.length ? w.fotosDone(f.taken, f.failed, f.redirected ?? 0) : null, f.needExample.length ? w.needExample(f.needExample.length) : null].filter(Boolean).join(" ");
 }
 
 /** The text Pedir opens with when asked from a screen: the screen named by its name and address. */

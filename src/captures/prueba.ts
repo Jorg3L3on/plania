@@ -405,6 +405,14 @@ export function pruebaOf(slug: string): PruebaRead | null {
   return c ? read(c) : null;
 }
 
+// PLA-I114-4: what a capture on the live test copy needs (the Mapa's «Tomar fotos»): null unless Plania's copy is up.
+export function liveCopyOf(slug: string): { checkout: string; base_url: string; env: Record<string, string>; branch: string } | null {
+  const c = copies.get(slug);
+  if (!c || c.phase !== "live" || !c.worktree || !c.port) return null;
+  c.seenAt = now();
+  return { checkout: c.worktree, base_url: urlOf(c.port), env: c.dbEnv ?? {}, branch: c.ref };
+}
+
 // ---- Encenderla
 
 // Starts the test copy, or returns the one already starting or running. The work goes on in the background;

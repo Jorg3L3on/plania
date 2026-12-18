@@ -26,7 +26,7 @@ import type { GuiaRead } from "@/lib/primera-entrega";
 import type { LimitsPage } from "@/lib/limites";
 import type { Ajustes, AjustesContextoId } from "@/lib/ajustes";
 import type { LogoRef } from "@/lib/logos";
-import type { MapaRead } from "@/lib/mapa";
+import type { MapaFotos, MapaRead } from "@/lib/mapa";
 import type { MarcaRead, MarksRequest, PixelTests, Plan, Staged, Surface, VersionRef } from "@/lib/marca";
 import type { Style, StyleRead } from "@/lib/estilo";
 import type { Voice, VoiceRead } from "@/lib/voz";
@@ -258,6 +258,8 @@ export const api = {
   mapaLeer: (slug: string) => request<MapaRead>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/leer`),
   // PLA-I110-5: «Renombrar partes»: the owner's names (name null gives a part back the reader's name).
   mapaRenombrar: (slug: string, names: { part: string; name: string | null }[]) => request<MapaRead>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/partes`, { names }),
+  // PLA-I114-4: «Tomar fotos»: {} every screen without a photo, {routes} those, {route, path} one at a typed address.
+  mapaFotos: (slug: string, ask: { routes?: string[]; route?: string; path?: string } = {}) => request<{ fotos: MapaFotos }>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/fotos`, ask),
   marca: (slug: string, fresh = false) => request<MarcaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/marca${fresh ? "?fresh=1" : ""}`),
   // PLA-I66-3: the owner's own logo (src/api/marca.ts).
   marcaUpload: async (slug: string, file: File): Promise<Staged> => {

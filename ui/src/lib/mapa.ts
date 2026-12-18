@@ -11,8 +11,29 @@ export type MapaPart = { key: string; name: string; nameBy: MapaNameBy; place: M
 export type MapaScreen = { route: string; file: string; part: string; files: string[] };
 /** PLA-I110-3: a screen's latest still (the newest good desktop photo whose page matches the screen's route). */
 export type MapaPhoto = { url: string; takenAt: string };
+/** PLA-I114-4: the project's last «Tomar fotos» pass (in memory: none since Plania started is null). */
+export type MapaFotos = {
+  state: "taking" | "done" | "failed";
+  /** Screens asked for, those with an address to shoot, and how they went. */
+  asked: number;
+  total: number;
+  taken: number;
+  failed: number;
+  /** Screens whose address has a value Plania never saw: the owner types one. */
+  needExample: string[];
+  failedRoutes: string[];
+  /** PLA-I114-7: screens that only lead to another page (not failures). */
+  redirected?: number;
+  /** PLA-I114-6: why each failed screen's photo did not come out, as the capture said it. */
+  failedWhy?: Record<string, string>;
+  error: string | null;
+  startedAt: string;
+  endedAt: string | null;
+};
 export type MapaRead = {
   slug: string;
+  /** PLA-I114-4: the photo pass, when one ran. */
+  fotos?: MapaFotos | null;
   read: null | {
     status: MapaStatus;
     framework: string | null;
@@ -26,6 +47,10 @@ export type MapaRead = {
     pieces: { file: string; name: string; routes: string[] }[];
     /** PLA-I110-3: by route; a screen with no photo is absent. Optional so a read from before it still types. */
     photos?: Record<string, MapaPhoto>;
+    /** PLA-I114-7: a screen that only leads elsewhere: the path it lands on. */
+    redirects?: Record<string, string>;
+    /** PLA-I114-7: why a screen's last photo did not come out (then it shows none). */
+    fallos?: Record<string, string>;
   };
 };
 
