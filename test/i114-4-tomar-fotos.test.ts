@@ -283,4 +283,5 @@ test("I114-7: a pass counts screens that lead elsewhere apart from failures", as
   assert.match(src, /pass\.redirected = out\.stills\.filter\(\(x\) => x\.status !== "ok" && leads\(x\)\)\.length;/);
   const ui = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
   assert.match(ui, /data-control="lleva-a"/);
+  assert.match(ui, /d\.photosLine\(Object\.keys\(map\.photos \?\? \{\}\)\.length, map\.screens\.length - Object\.keys\(map\.redirects \?\? \{\}\)\.length\)/);
 });
