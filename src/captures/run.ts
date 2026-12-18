@@ -212,7 +212,8 @@ class WrongPage extends Error {
   }
 }
 
-export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; not_found?: boolean; script?: boolean };
+// PLA-I114-7: url: where a wrong photo landed.
+export type CaptureOutcome = { page: string; viewport: string; status: "ok" | "error"; id: string; error?: string; wrong?: boolean; url?: string; not_found?: boolean; script?: boolean };
 export type CaptureSummary = {
   run_id: string;
   project: string;
@@ -576,7 +577,7 @@ export async function runCapture(db: Db, input: CaptureInput, deps: CaptureDeps 
       "png" in r
         ? await recordStill(db, p.slug, { ...common, height: pngHeight(r.png, v.scale), ok: true, png: r.png, url: r.url, part: r.part ?? null })
         : await recordStill(db, p.slug, { ...common, height: null, ok: false, error: r.error, url: r.url ?? null });
-    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}) });
+    stills.push({ page: pg.key, viewport: vp, status: row.status as "ok" | "error", id: row.id, ...(row.error ? { error: row.error } : {}), ...("error" in r && r.url ? { wrong: true, url: r.url } : {}), ...("error" in r && r.notFound ? { not_found: true } : {}), ...("error" in r && r.script ? { script: true } : {}) });
   };
   const failAll = async (list: CapturePage[], error: string) => {
     for (const vp of viewports) for (const pg of list) await save(pg, vp, { error });

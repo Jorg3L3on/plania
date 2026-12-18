@@ -201,3 +201,86 @@ test("I114-5: a short not-found first heading fails a map photo; plain captures 
   const run = readFileSync(new URL("../src/captures/run.ts", import.meta.url), "utf8");
   assert.match(run, /notFoundOf\(await page\.evaluate<PageHeads>\(PAGE_HEADS_SCRIPT\)\.catch\(\(\) => null\), \{ heading: !!pg\.not_found_heading \}\)/);
 });
+
+// ---- PLA-I114-7: screens that only lead elsewhere, and a failure that hides an older photo
+const { mapRead } = await import("../src/screen/map/store.js");
+
+describe("I114-7: redirects and failures read from the stills", () => {
+  let raw: pg.Client;
+  let handle: ReturnType<typeof makeDb>;
+  let projectId: string;
+  before(async () => {
+    raw = await resetTestDb();
+  });
+  after(async () => {
+    await handle?.close();
+    await raw.end();
+  });
+  beforeEach(async () => {
+    await handle?.close();
+    await raw.end();
+    raw = await resetTestDb();
+    handle = makeDb();
+    const { rows } = await raw.query("insert into projects (slug, title, key_prefix) values ('tienda', 'Tienda', 'TND') returning id");
+    projectId = rows[0].id;
+  });
+  const still = (key: string, path: string, at: string, more: { status?: string; url?: string | null; error?: string | null } = {}) =>
+    raw.query(
+      `insert into capture_stills (project_id, run_id, page_key, page_label, path, viewport, width, status, file, url, error, side, actor, taken_at)
+       values ($1, gen_random_uuid(), $2, $2, $3, 'desktop', 1440, $4, $5, $6, $7, null, '{"agent":"plania"}', $8) returning id`,
+      [projectId, key, path, more.status ?? "ok", (more.status ?? "ok") === "ok" ? `${"a".repeat(64)}.png` : null, more.url ?? null, more.error ?? null, at],
+    );
+
+  test("a map photo that landed elsewhere leads there; one that failed keeps its reason and hides the older photo", async () => {
+    await saveMap(handle.db, projectId, SAMPLE_MAP);
+    await still("x", "/cesta", "2026-01-01T00:00:00Z");
+    // /cesta only leads to /buscar now; /buscar has its photo.
+    await still("mapa-cesta", "/cesta", "2026-01-02T00:00:00Z", { status: "error", url: "http://localhost:3000/buscar?q=", error: "Foto equivocada" });
+    await still("x", "/buscar", "2026-01-01T00:00:00Z");
+    // /admin: an old photo, then a not-found failure of the Mapa's pass.
+    await still("x", "/admin", "2026-01-01T00:00:00Z");
+    await still("mapa-admin", "/admin", "2026-01-02T00:00:00Z", { status: "error", error: "/admin muestra la página de «no encontrada»" });
+    // /cuenta sent to the login: a session problem, not a redirect.
+    await still("mapa-cuenta", "/cuenta", "2026-01-02T00:00:00Z", { status: "error", url: "http://localhost:3000/entrar", error: "Foto equivocada: salió en /entrar" });
+    // Another capture's failure (not the Mapa's) does not hide anything.
+    await still("x", "/entrar", "2026-01-01T00:00:00Z");
+    await still("entrar", "/entrar", "2026-01-03T00:00:00Z", { status: "error", error: "timeout" });
+    const r = (await mapRead(handle.db, "tienda"))!.read!;
+    assert.deepEqual(r.redirects, { "/cesta": "/buscar" });
+    assert.deepEqual(r.fallos, { "/admin": "/admin muestra la página de «no encontrada»", "/cuenta": "Foto equivocada: salió en /entrar" });
+    assert.deepEqual(Object.keys(r.photos!).sort(), ["/buscar", "/entrar"]);
+
+    // The door: /cesta leads to Buscar with its photo and is not missing; /admin says why.
+    const map = r as never as import("../ui/src/lib/mapa-door.js").MapaMap;
+    const cesta = D.screenView(map, "/cesta", Date.now(), "es")!;
+    assert.equal(cesta.leads!.path, "/buscar");
+    assert.equal(cesta.leads!.screen!.route, "/buscar");
+    assert.equal(cesta.leads!.photo, r.photos!["/buscar"]!.url);
+    assert.equal(D.missingRoutes(map).includes("/cesta"), false);
+    assert.equal(D.screenView(map, "/admin", Date.now(), "es")!.fallo, "/admin muestra la página de «no encontrada»");
+    assert.equal(D.screenView(map, "/admin", Date.now(), "es")!.photo, null);
+    assert.equal(D.screenAt(map, "/producto/42")!.route, "/producto/[id]");
+    assert.equal(D.screenAt(map, "/nada"), null);
+
+    // A pass never asks again for a screen that only leads elsewhere.
+    const asked: CaptureInput[] = [];
+    F.resetFotos();
+    F.setFotosDeps({ live: () => ({ checkout: "/tmp", base_url: "http://x", env: {}, branch: "main" }), capture: async (_db, input) => (asked.push(input), { run_id: "r", project: "tienda", task_key: null, commit: null, branch: null, base_url: "", ok: 0, failed: 0, stills: [] }) });
+    assert.ok((await F.takeMapPhotos(handle.db, "tienda")).ok);
+    await F.fotosSettled("tienda");
+    assert.equal(asked[0]!.views!.some((v) => v.path === "/cesta"), false);
+    assert.equal(asked[0]!.views!.some((v) => v.path === "/admin"), true, "a failure is tried again");
+    F.resetFotos();
+  });
+});
+
+test("I114-7: a pass counts screens that lead elsewhere apart from failures", async () => {
+  const w = D.mapaDoorWords("es");
+  assert.equal(w.fotosDone(36, 1, 4), "36 fotos nuevas; 4 pantallas solo llevan a otra; 1 no salió.");
+  assert.equal(w.fotosDone(0, 0, 1), "1 pantalla solo lleva a otra.");
+  assert.equal(w.fotosDone(0, 2, 0), "2 fotos no salieron.");
+  const src = readFileSync(new URL("../src/screen/map/fotos.ts", import.meta.url), "utf8");
+  assert.match(src, /pass\.redirected = out\.stills\.filter\(\(x\) => x\.status !== "ok" && leads\(x\)\)\.length;/);
+  const ui = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
+  assert.match(ui, /data-control="lleva-a"/);
+});

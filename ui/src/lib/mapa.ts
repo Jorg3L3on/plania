@@ -22,6 +22,8 @@ export type MapaFotos = {
   /** Screens whose address has a value Plania never saw: the owner types one. */
   needExample: string[];
   failedRoutes: string[];
+  /** PLA-I114-7: screens that only lead to another page (not failures). */
+  redirected?: number;
   /** PLA-I114-6: why each failed screen's photo did not come out, as the capture said it. */
   failedWhy?: Record<string, string>;
   error: string | null;
@@ -45,6 +47,10 @@ export type MapaRead = {
     pieces: { file: string; name: string; routes: string[] }[];
     /** PLA-I110-3: by route; a screen with no photo is absent. Optional so a read from before it still types. */
     photos?: Record<string, MapaPhoto>;
+    /** PLA-I114-7: a screen that only leads elsewhere: the path it lands on. */
+    redirects?: Record<string, string>;
+    /** PLA-I114-7: why a screen's last photo did not come out (then it shows none). */
+    fallos?: Record<string, string>;
   };
 };
 

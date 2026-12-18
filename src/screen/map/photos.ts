@@ -26,25 +26,53 @@ const pathOf = (p: string | null): string | null => {
   }
 };
 
-/** By route, the newest good desktop still whose path matches it; a route with no still is absent. */
-export async function mapPhotos(db: Db, projectId: string, slug: string, routes: string[]): Promise<Record<string, MapaPhoto>> {
-  if (!routes.length) return {};
-  const rows = await db.execute<{ id: string; path: string; url: string | null; taken_at: Date | string }>(sql`
-    select distinct on (path) id, path, url, taken_at from capture_stills
-    where project_id = ${projectId} and status = 'ok' and viewport = 'desktop' and side is null and not dirty
+/** PLA-I114-7: a sign-in screen; landing there is a session problem, not a screen that leads elsewhere. */
+const SIGN_IN = /^(login|log-in|signin|sign-in|signup|sign-up|entrar|ingresar|acceder|registro|registrarse|register|oauth|auth|callback)$/i;
+export const isSignIn = (path: string) => path.split("/").filter(Boolean).some((x) => SIGN_IN.test(x));
+
+/** What the map knows of each screen's photos: the photo, where a screen only leads (a redirect), or why its last try
+ *  failed. */
+export type MapShots = { photos: Record<string, MapaPhoto>; redirects: Record<string, string>; fallos: Record<string, string> };
+
+/**
+ * By route, the newest outcome among the good desktop stills whose path (or landing URL) matches it and the failed
+ * stills of the Mapa's own passes (page key mapa-…). A good one is the photo. PLA-I114-7: a failed one that landed on
+ * another page (not a sign-in screen) is a screen that only leads there; any other failure keeps its reason, and an
+ * older photo is no longer shown (Filmia's /admin kept its «no encontrada» photo).
+ */
+export async function mapShots(db: Db, projectId: string, slug: string, routes: string[]): Promise<MapShots> {
+  const out: MapShots = { photos: {}, redirects: {}, fallos: {} };
+  if (!routes.length) return out;
+  const rows = await db.execute<{ id: string; path: string; url: string | null; taken_at: Date | string; status: string; error: string | null }>(sql`
+    select distinct on (path) id, path, url, taken_at, status, error from capture_stills
+    where project_id = ${projectId} and viewport = 'desktop' and side is null and not dirty
+      and (status = 'ok' or page_key like 'mapa-%')
     order by path, taken_at desc`);
   // Fixed routes first, so «/producto/nuevo» takes its own still before «/producto/[id]» does.
   const pats = routes.map((r) => ({ r, re: routePattern(r), fixed: !/[[:*]/.test(r) }));
-  const out: Record<string, MapaPhoto> = {};
+  const match = (p: string) => pats.find((x) => x.fixed && x.re.test(p)) ?? pats.find((x) => x.re.test(p));
+  const newest = new Map<string, { row: (typeof rows.rows)[number]; at: string }>();
   for (const row of rows.rows) {
     const at = new Date(row.taken_at).toISOString();
-    for (const p of [pathOf(row.path), pathOf(row.url)]) {
+    // A good still also counts for the page it landed on; a failed one only for the page it was asked for.
+    for (const p of row.status === "ok" ? [pathOf(row.path), pathOf(row.url)] : [pathOf(row.path)]) {
       if (!p) continue;
-      const m = pats.find((x) => x.fixed && x.re.test(p)) ?? pats.find((x) => x.re.test(p));
+      const m = match(p);
       if (!m) continue;
-      if (!out[m.r] || out[m.r]!.takenAt < at) out[m.r] = { url: imageUrl(slug, row.id), takenAt: at };
+      const had = newest.get(m.r);
+      if (!had || had.at < at) newest.set(m.r, { row, at });
       break;
     }
+  }
+  for (const [route, { row, at }] of newest) {
+    if (row.status === "ok") {
+      out.photos[route] = { url: imageUrl(slug, row.id), takenAt: at };
+      continue;
+    }
+    const asked = pathOf(row.path);
+    const landed = pathOf(row.url);
+    if (landed && landed !== asked && !isSignIn(landed)) out.redirects[route] = landed;
+    else out.fallos[route] = (row.error ?? "").slice(0, 300);
   }
   return out;
 }
