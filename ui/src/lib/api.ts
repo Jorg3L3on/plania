@@ -854,6 +854,8 @@ export type OrgThreadRef = { id: string; unread: number; last: { at: string; aut
 export type OrgProject = {
   // F7: the home project while it holds no work; lists leave it out (lib/proyectos-visibles.ts).
   quiet_home?: boolean;
+  // PLA-I111-6: how often its ideas' routes were right lately (lib/ruta-acertada.ts).
+  ruta?: import("./ruta-acertada.js").RutaScore | null;
   // PLA-I60-5: «a la vez» (absent on older servers: Motores then shows the model and effort only).
   runner?: RunnerView;
   slug: string;

@@ -12,6 +12,7 @@ import type { Tab } from "@/lib/corriente";
 import { cosasOf, tipoName, type Cosa, type Cosas } from "@/lib/cosas";
 import { words } from "@/lib/i18n";
 import { orbitasOf } from "@/lib/orbitas";
+import { rutaLine } from "@/lib/ruta-acertada";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { Picked, TocaLista } from "../orbitas/columna";
 import { Leyenda, OWNER_HOT, Sistema, placeOf, stageFor, useBox, type Stage } from "../orbitas/sistema";
@@ -323,6 +324,8 @@ export const Panel = ({
   // Paused, the core says so; the corner only carries what the machine holds.
   const status: string | null = null;
   const waits = paused ? 0 : machineWaits(p.runner);
+  // PLA-I111-6: «Ruta acertada N de M», and why Design is the default when the routes missed too often.
+  const ruta = rutaLine(p.ruta);
   const f0 = w.frase(o.frase, p.title);
   // The page's heading, for a screen reader: what the orbits say at a glance.
   const heading = (
@@ -382,6 +385,12 @@ export const Panel = ({
                 {status}
                 {status && waits > 0 ? " " : ""}
                 {waits > 0 ? w.machine(waits, p.runner?.machine?.short ?? null) : ""}
+              </p>
+            )}
+            {ruta && (
+              <p className="ob-status ob-ruta" title={ruta.tip} data-ruta={ruta.why ? "diseno" : "ok"}>
+                {ruta.score}
+                {ruta.why && <span className="ob-ruta-why">{ruta.why}</span>}
               </p>
             )}
           </div>

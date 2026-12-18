@@ -75,11 +75,12 @@ export function decideRoute(input: { touches?: string; route?: RouteInput }, pro
   const design = choice("design");
   if (!design.needed && touches === "screen")
     throw new ToolError("ROUTE_CONTRADICTS", { field: "route.design", proposed, hint: "touches is screen: an idea that changes a screen goes through Design. Send design {needed: true}, or touches behaviour or internal if nothing on a screen changes" });
-  if (!design.needed && proposed.touches === "screen" && !NAMES_CODE.test(design.why ?? ""))
+  // PLA-I111-6: under Design by default (the project's routes missed lately) skipping it also needs the code named.
+  if (!design.needed && (proposed.touches === "screen" || proposed.signals.includes("design_by_default")) && !NAMES_CODE.test(design.why ?? ""))
     throw new ToolError("ROUTE_CONTRADICTS", {
       field: "route.design.why",
       proposed,
-      hint: `Plania reads this idea as touching a screen (${proposed.design.why}). To skip Design, say in route.design.why what you read in the code that shows no screen changes, naming the files (e.g. «lib/catalog.ts and api/cron only; no page imports them»); else keep Design`,
+      hint: `Plania proposes Design for this idea (${proposed.design.why}). To skip Design, say in route.design.why what you read in the code that shows no screen changes, naming the files (e.g. «lib/catalog.ts and api/cron only; no page imports them»); else keep Design`,
     });
   const keep = ROUTE_OPTIONAL.filter((s) => (s === "research" ? research : design).needed);
   return { touches, research, design, route: routeWith(keep), proposed };

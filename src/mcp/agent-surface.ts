@@ -31,6 +31,7 @@ import { hostname } from "node:os";
 import { appEnvOf, projectOf } from "../maquinas/machines.js";
 import { verifiesOffTurn } from "../runner/verification-hold.js";
 import type { VerificationQueue } from "../runner/verification.js";
+import { recordRouteMismatch } from "./route-record.js";
 
 // PLA-I2-10: the note Plania writes when a PO's ticket handed its work to Taller, in the install's language; the Spanish is unchanged.
 export const SURFACE_WORDS = defineWords({
@@ -299,7 +300,7 @@ async function muestraCheck(
   p: Awaited<ReturnType<typeof findProject>>,
   input: FinishInput,
   deps: FinishDeps,
-): Promise<{ muestra: Muestra | null; cambio?: Cambio; warning?: string; seVe?: boolean | null }> {
+): Promise<{ muestra: Muestra | null; cambio?: Cambio; warning?: string; seVe?: boolean | null; screen?: boolean }> {
   let muestra: Muestra | null = null;
   if (input.muestra !== undefined && input.muestra !== null) {
     const parsed = parseMuestra(input.muestra);
@@ -339,10 +340,11 @@ async function muestraCheck(
   // kind of change is then read as behaviour (as an idea the owner says has no screen, src/sketches/round.ts).
   if (seVe === false) {
     if (cambio === "se_ve") cambio = "se_comporta";
-    return { muestra: null, cambio, seVe, ...(ui.length ? { warning: `the plan marks this step se_ve false but it touches screen files (${ui.slice(0, 6).join(", ")}): no photos are taken; if the owner will see a change, say so in the step's result` } : {}) };
+    return { muestra: null, cambio, seVe, screen: ui.length > 0, ...(ui.length ? { warning: `the plan marks this step se_ve false but it touches screen files (${ui.slice(0, 6).join(", ")}): no photos are taken; if the owner will see a change, say so in the step's result` } : {}) };
   }
   if ((ui.length || seVe === true) && !muestra && !t.muestra) throw new ToolError("MUESTRA_REQUIRED", { key: t.key, base, branch, ui_files: ui.slice(0, 12), hint: MUESTRA_HINT });
-  return { muestra, cambio, seVe };
+  // PLA-I111-6: screen, the diff touched screen files (what decides a route mismatch).
+  return { muestra, cambio, seVe, screen: ui.length > 0 };
 }
 
 // PLA-I92-3 (guided test 7): both deliveries of a run were photographed on the app's «Página no encontrada»: one
@@ -705,6 +707,8 @@ async function deliver(db: Db, input: FinishInput, ctx: Ctx, deps: FinishDeps = 
       if (v.flaky) await emit("note", { id: t.id, key: t.key }, { text: say(SURFACE_WORDS).flaky(v.name, (v.failing ?? []).slice(0, 6).join(", ")), kind: "verify_flaky" });
     }
     if (sample.cambio) await tx.update(tasks).set({ cambio: sample.cambio }).where(eq(tasks.id, t.id));
+    // PLA-I111-6: the idea's route left Design out and this step's code changed a screen: the route missed.
+    if (sample.screen) await recordRouteMismatch(tx, emit, t);
     if (sample.muestra) {
       await tx.update(tasks).set({ muestra: sample.muestra }).where(eq(tasks.id, t.id));
       changed.push("muestra");

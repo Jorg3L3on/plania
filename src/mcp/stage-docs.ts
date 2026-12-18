@@ -735,9 +735,11 @@ export async function deliverStage(db: Db, input: DeliverStageInput, ctx: Ctx) {
 type RouteOfDelivery = { proposed: ReturnType<typeof proposeRoute>; decided: RouteDecision | null };
 
 /** The server's proposal for this idea and the PO's route checked against it (null decided: none sent, full path). */
-async function routeOfDelivery(tx: Q, _p: { id: string }, t: { id: string; title: string; scope: string | null; ownerWords: string | null; stage: string | null }, data: IdeaData): Promise<RouteOfDelivery> {
+async function routeOfDelivery(tx: Q, p: { id: string }, t: { id: string; title: string; scope: string | null; ownerWords: string | null; stage: string | null }, data: IdeaData): Promise<RouteOfDelivery> {
   const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from task_images where task_id = ${t.id}`)).rows as [{ n: number }];
-  const proposed = proposeRoute({ text: [t.title, t.ownerWords, t.scope, data.problem, data.title].filter(Boolean).join("\n"), images: n });
+  // PLA-I111-6: a project whose routes missed too often lately proposes Design by default.
+  const { designByDefaultFor } = await import("./route-record.js");
+  const proposed = proposeRoute({ text: [t.title, t.ownerWords, t.scope, data.problem, data.title].filter(Boolean).join("\n"), images: n, designByDefault: await designByDefaultFor(tx, p.id) });
   const missing: Missing[] = [];
   const decided = decideRoute({ touches: data.touches, route: data.route }, proposed, (field, hint) => void missing.push({ field, hint }));
   if (missing.length)

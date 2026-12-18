@@ -12,7 +12,9 @@ export const PROTOCOL_VERSION = "2.40";
 // owner's pictures, a skipped stop needs why (shown to the owner), and skipping Design on a screen is ROUTE_CONTRADICTS.
 // set_task stage follows the route (STAGE_NOT_IN_ROUTE); a step back can put Design back on it. No route: the full path.
 // PLA-I111-3: a plan's code step says cambio (se_ve | se_comporta | no_se_ve; se_ve true/false still read): se_ve needs
-// a muestra, no_se_ve refuses one, se_comporta needs prueba (how to check it without a screen).
+// a muestra, no_se_ve refuses one, se_comporta needs prueba (how to check it without a screen). PLA-I111-6: a step
+// whose diff touches a screen on an idea whose route left Design out records route.mismatch; more than 2 of the last 10
+// make Design the proposal's default.
 
 // 2.39: PLA-I109 (photos of the change). No photo pass runs after finish any more, for any step: the builder's own look
 // photos of the delivered commit are what the owner sees, framed on the part that changed. A plan's code step says
