@@ -11,9 +11,11 @@
 // uses the ceremony found the round before. Only a route no page led to stays in needExample. An address typed for
 // one screen (`path`) is kept for agents.
 import { hostname } from "node:os";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { captureStills, projects } from "../../db/schema.js";
+import { captureStills, projects, tasks } from "../../db/schema.js";
+import type { Ctx } from "../../mcp/tx.js";
+import { ST } from "../../state/status.js";
 import { rolesOf, type CaptureSettings } from "../../captures/settings.js";
 import { defineWords, say } from "../../words.js";
 import { runCapture, type CaptureInput, type CaptureSummary, type ViewPage } from "../../captures/run.js";
@@ -80,11 +82,68 @@ export const viewOf = (route: string, path: string, capture?: Pick<CaptureSettin
   return v;
 };
 
-// What a failed pass says on the Mapa (MapaFotos.error).
+// What a failed pass says on the Mapa (MapaFotos.error), and PLA-I115-3 the ticket a pass files for missing test data.
 const FOTOS_WORDS = defineWords({
-  es: { noStart: "La copia de prueba no arrancó.", tooSlow: "La copia de prueba tardó demasiado en arrancar." },
-  en: { noStart: "The test copy did not start.", tooSlow: "The test copy took too long to start." },
+  es: {
+    noStart: "La copia de prueba no arrancó.",
+    tooSlow: "La copia de prueba tardó demasiado en arrancar.",
+    datosTitle: "Datos de prueba para fotografiar las pantallas que faltan en el Mapa",
+    datosSummary: (n: number) => `${n === 1 ? "1 pantalla no tiene" : `${n} pantallas no tienen`} foto: en la copia de prueba ningún enlace lleva a una dirección real de ${n === 1 ? "ella" : "ellas"}.`,
+    datosScope: (routes: string[]) =>
+      [
+        "Plania's Mapa photographs each screen on the project's test copy. A screen whose address has a value (an id, a token) is photographed at a real address that a link on another screen leads to. For these screens, no page of the test copy links to one, so they have no photo:",
+        "",
+        ...routes.map((r) => `- \`${r}\``),
+        "",
+        "Add fake rows to the project's test data (the seed the test copy runs, settings.capture.database.seed_command) so the test user sees a link to each of these screens: the records they show, with ids and tokens derived from a fixed prefix. Test data only, on the local database; never production data.",
+      ].join("\n"),
+    datosCheck1: "Each listed screen opens on the test copy, signed in as the test user, through a link on another screen",
+    datosCheck2: "The seed stays safe to run twice",
+  },
+  en: {
+    noStart: "The test copy did not start.",
+    tooSlow: "The test copy took too long to start.",
+    datosTitle: "Test data to photograph the screens missing from the Map",
+    datosSummary: (n: number) => `${n === 1 ? "1 screen has" : `${n} screens have`} no photo: on the test copy no link leads to a real address of ${n === 1 ? "it" : "them"}.`,
+    datosScope: (routes: string[]) =>
+      [
+        "Plania's Mapa photographs each screen on the project's test copy. A screen whose address has a value (an id, a token) is photographed at a real address that a link on another screen leads to. For these screens, no page of the test copy links to one, so they have no photo:",
+        "",
+        ...routes.map((r) => `- \`${r}\``),
+        "",
+        "Add fake rows to the project's test data (the seed the test copy runs, settings.capture.database.seed_command) so the test user sees a link to each of these screens: the records they show, with ids and tokens derived from a fixed prefix. Test data only, on the local database; never production data.",
+      ].join("\n"),
+    datosCheck1: "Each listed screen opens on the test copy, signed in as the test user, through a link on another screen",
+    datosCheck2: "The seed stays safe to run twice",
+  },
 });
+
+const DATOS_CTX = (): Ctx => ({ actor: { agent: "plania", session_id: "mapa-fotos", machine: hostname() }, system: true, tool: "mapa.fotos" });
+
+/**
+ * PLA-I115-3: the screens no link led to need test data, not the owner. Plania files one ticket in the project asking to
+ * add it (Ready, so the project's builder takes it), and none again while that one is open. True when one is open now.
+ */
+export async function askTestData(db: Db, slug: string, routes: string[]): Promise<boolean> {
+  if (!routes.length) return false;
+  const w = say(FOTOS_WORDS);
+  const [p] = await db.select({ id: projects.id }).from(projects).where(eq(projects.slug, slug)).limit(1);
+  if (!p) return false;
+  const [last] = await db
+    .select({ status: tasks.status })
+    .from(tasks)
+    .where(and(eq(tasks.projectId, p.id), eq(tasks.title, w.datosTitle)))
+    .orderBy(desc(tasks.createdAt))
+    .limit(1);
+  if (last && last.status !== ST.done && last.status !== ST.wontDo) return true;
+  const { createTask } = await import("../../mcp/writes.js");
+  await createTask(
+    db,
+    { project: slug, title: w.datosTitle, summary: w.datosSummary(routes.length), scope: w.datosScope(routes), work_type: "code", origin: "discovered", status: ST.ready, checks: [w.datosCheck1, w.datosCheck2] } as never,
+    DATOS_CTX(),
+  );
+  return true;
+}
 
 export type FotosDeps = {
   capture?: (db: Db, input: CaptureInput) => Promise<CaptureSummary>;
@@ -211,6 +270,7 @@ export async function takeMapPhotos(db: Db, slug: string, ask: TakeAsk = {}): Pr
   const now = deps.now ?? Date.now;
   const pass: MapaFotos = { state: shots.length || searching.length ? "taking" : "done", asked: wanted.length, total: shots.length, taken: 0, failed: 0, needExample, searching, error: null, startedAt: new Date(now()).toISOString(), endedAt: shots.length || searching.length ? null : new Date(now()).toISOString(), failedRoutes: [], failedWhy: {}, redirected: 0 };
   passes.set(slug, pass);
+  if (pass.state === "done" && needExample.length) pass.datosPedidos = await askTestData(db, slug, needExample).catch(() => false);
   if (pass.state === "taking") {
     const work = shoot(db, slug, { shots, searching, paths, all, links, capture }, pass).catch((e) => {
       pass.state = "failed";
@@ -310,6 +370,8 @@ async function shoot(db: Db, slug: string, plan: Plan, pass: MapaFotos): Promise
   pass.failedRoutes = failedRoutes;
   pass.needExample = [...pass.needExample, ...pending];
   pass.searching = [];
+  // PLA-I115-3: what no link led to is asked of the project's test data, by Plania, never of the owner.
+  if (pass.needExample.length) pass.datosPedidos = await askTestData(db, slug, pass.needExample).catch(() => false);
   pass.state = "done";
   pass.endedAt = new Date(now()).toISOString();
 }

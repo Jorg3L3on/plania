@@ -119,14 +119,16 @@ export const MAPA_DOOR_WORDS = defineWords({
       ].filter(Boolean);
       return parts.length ? `${parts.join("; ")}.` : "No había fotos que tomar.";
     },
-    needExample: (n: number) => `${plural(n, "pantalla necesita", "pantallas necesitan")} una dirección de ejemplo: ábrela y escribe una.`,
+    // PLA-I115-3: nothing here asks the owner for an address; Plania looks for one and, when there is none, asks for test data.
+    sinDireccion: (n: number) => `${plural(n, "pantalla sigue", "pantallas siguen")} sin foto: en la copia de prueba ningún enlace lleva a ${n === 1 ? "ella" : "ellas"}.`,
+    datosPedidos: "Plania ya pidió agregar datos de prueba para fotografiarlas.",
+    buscando: "Plania busca una dirección real de esta pantalla abriendo las que llevan a ella.",
+    sinDatos: "Sin foto todavía: en la copia de prueba ningún enlace lleva a esta pantalla, así que no hay qué fotografiar.",
+    sinDatosPedidos: "Sin foto todavía: en la copia de prueba ningún enlace lleva a esta pantalla. Plania ya pidió agregar datos de prueba para fotografiarla.",
     fotosFailed: (error: string) => `No se pudieron tomar: ${error}`,
     fotosRunning: "Ya se están tomando fotos de este proyecto.",
     tomarError: "No se pudieron pedir las fotos. Prueba otra vez.",
     tomarHint: "Plania abre una copia de prueba de la app en este Mac y fotografía las pantallas. No cuesta nada.",
-    ejemploLabel: "Dirección de ejemplo",
-    ejemploHint: (route: string) => `Esta pantalla lleva un dato en su dirección (${route}). Escribe una dirección real para fotografiarla, como una que abras en la app.`,
-    ejemploBad: "Esa dirección no es de esta pantalla.",
     fotoFallo: "La última vez la foto no salió.",
     fotoFalloPor: (why: string) => `La última vez la foto no salió: ${why}`,
     // PLA-I114-7: a screen that only leads elsewhere.
@@ -232,14 +234,15 @@ export const MAPA_DOOR_WORDS = defineWords({
       const parts = [taken ? plural(taken, "new photo", "new photos") : null, led ? `${plural(led, "screen only leads", "screens only lead")} elsewhere` : null, failed ? (taken || led ? `${failed} failed` : `${plural(failed, "photo", "photos")} failed`) : null].filter(Boolean);
       return parts.length ? `${parts.join("; ")}.` : "There were no photos to take.";
     },
-    needExample: (n: number) => `${plural(n, "screen needs", "screens need")} an example address: open it and type one.`,
+    sinDireccion: (n: number) => `${plural(n, "screen still has", "screens still have")} no photo: on the test copy no link leads to ${n === 1 ? "it" : "them"}.`,
+    datosPedidos: "Plania already asked for test data to photograph them.",
+    buscando: "Plania is looking for a real address of this screen by opening the ones that lead to it.",
+    sinDatos: "No photo yet: on the test copy no link leads to this screen, so there is nothing to photograph.",
+    sinDatosPedidos: "No photo yet: on the test copy no link leads to this screen. Plania already asked for test data to photograph it.",
     fotosFailed: (error: string) => `The photos could not be taken: ${error}`,
     fotosRunning: "Photos of this project are already being taken.",
     tomarError: "The photos could not be asked for. Try again.",
     tomarHint: "Plania opens a test copy of the app on this Mac and photographs the screens. It costs nothing.",
-    ejemploLabel: "Example address",
-    ejemploHint: (route: string) => `This screen has a value in its address (${route}). Type a real address to photograph it, like one you open in the app.`,
-    ejemploBad: "That address is not this screen's.",
     fotoFallo: "Last time the photo failed.",
     fotoFalloPor: (why: string) => `Last time the photo failed: ${why}`,
     llevaEye: "Only leads to another screen",
@@ -539,7 +542,17 @@ export function fotosLine(f: MapaFotos | null | undefined, language: Language = 
   const w = mapaDoorWords(language);
   if (f.state === "taking") return w.tomando(f.total);
   if (f.state === "failed") return w.fotosFailed(f.error ?? "");
-  return [f.total || !f.needExample.length ? w.fotosDone(f.taken, f.failed, f.redirected ?? 0) : null, f.needExample.length ? w.needExample(f.needExample.length) : null].filter(Boolean).join(" ");
+  const sin = f.needExample.length ? `${w.sinDireccion(f.needExample.length)}${f.datosPedidos ? ` ${w.datosPedidos}` : ""}` : null;
+  return [f.total || !f.needExample.length ? w.fotosDone(f.taken, f.failed, f.redirected ?? 0) : null, sin].filter(Boolean).join(" ");
+}
+
+/** PLA-I115-3: what the last pass says of one screen it could not reach an address for, or is still looking for. */
+export function screenFotoLine(f: MapaFotos | null | undefined, route: string, language: Language = getLanguage()): string | null {
+  if (!f) return null;
+  const w = mapaDoorWords(language);
+  if (f.state === "taking" && f.searching?.includes(route)) return w.buscando;
+  if (f.state === "done" && f.needExample.includes(route)) return f.datosPedidos ? w.sinDatosPedidos : w.sinDatos;
+  return null;
 }
 
 /** The text Pedir opens with when asked from a screen: the screen named by its name and address. */

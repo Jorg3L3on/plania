@@ -23,6 +23,8 @@ export type MapaFotos = {
   needExample: string[];
   /** PLA-I115-1: screens whose address Plania is still looking for, by opening the pages that lead there. */
   searching?: string[];
+  /** PLA-I115-3: Plania asked the project for test data for the needExample screens (a ticket is open for it). */
+  datosPedidos?: boolean;
   failedRoutes: string[];
   /** PLA-I114-7: screens that only lead to another page (not failures). */
   redirected?: number;

@@ -109,7 +109,9 @@ describe("I114-4: a photo pass", () => {
     assert.equal(D.mapaDoorWords("es").fotoFalloPor(done.failedWhy!["/admin"]!), "La última vez la foto no salió: Foto equivocada: «/admin» salió en /login");
     const door = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
     assert.match(door, /d\.fotoFalloPor\(fotos\.failedWhy\[route\]\)/);
-    assert.equal(D.fotosLine(done, "es"), "6 fotos nuevas; 1 no salió. 1 pantalla necesita una dirección de ejemplo: ábrela y escribe una.");
+    // PLA-I115-3: no address to type; Plania asked the project for test data itself.
+    assert.equal(done.datosPedidos, true);
+    assert.equal(D.fotosLine(done, "es"), "6 fotos nuevas; 1 no salió. 1 pantalla sigue sin foto: en la copia de prueba ningún enlace lleva a ella. Plania ya pidió agregar datos de prueba para fotografiarlas.");
   });
 
   test("one screen at a typed address; an address of another screen is refused", async () => {
@@ -167,7 +169,7 @@ test("I114-4: the door's words and helpers", () => {
   const base = { asked: 3, total: 3, taken: 0, failed: 0, needExample: [], failedRoutes: [], error: null, startedAt: "", endedAt: null };
   assert.equal(D.fotosLine({ ...base, state: "taking" }, "es"), "Tomando 3 fotos en la copia de prueba… Puedes seguir usando Plania; el mapa se llena solo.");
   assert.equal(D.fotosLine({ ...base, state: "done", taken: 3 }, "es"), "3 fotos nuevas.");
-  assert.equal(D.fotosLine({ ...base, state: "done", total: 0, needExample: ["/a/[id]"] }, "es"), "1 pantalla necesita una dirección de ejemplo: ábrela y escribe una.");
+  assert.equal(D.fotosLine({ ...base, state: "done", total: 0, needExample: ["/a/[id]"] }, "es"), "1 pantalla sigue sin foto: en la copia de prueba ningún enlace lleva a ella.");
   assert.equal(D.mapaDoorWords("es").tomarFaltan(5), "Tomar las 5 que faltan");
   const src = readFileSync(new URL("../src/api/company.ts", import.meta.url), "utf8");
   assert.match(src, /companyRoutes\.post\("\/projects\/:slug\/mapa\/fotos"/);
@@ -175,7 +177,6 @@ test("I114-4: the door's words and helpers", () => {
   const ui = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
   assert.match(ui, /data-control="tomar-faltan"/);
   assert.match(ui, /data-control="tomar-una"/);
-  assert.match(ui, /data-control="tomar-ejemplo"/);
   assert.match(ui, /fotos\?\.state === "taking" \? 4000 : 120_000/);
 });
 
