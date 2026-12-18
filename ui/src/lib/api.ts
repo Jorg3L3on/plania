@@ -256,6 +256,8 @@ export const api = {
   // PLA-I66-2: the Marca door (src/brand/marca.ts); fresh reads the repo again now.
   // PLA-I110-1: the Mapa door, the app map as last read from the project's code.
   mapa: (slug: string) => request<MapaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/mapa`),
+  // PLA-I110-3: «Renombrar partes»: a part's name for the owner and the agents (the endpoint is PLA-I110-5's).
+  mapaRenombrar: (slug: string, key: string, name: string) => request<unknown>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/partes/${encodeURIComponent(key)}`, { name }),
   marca: (slug: string, fresh = false) => request<MarcaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/marca${fresh ? "?fresh=1" : ""}`),
   // PLA-I66-3: the owner's own logo (src/api/marca.ts).
   marcaUpload: async (slug: string, file: File): Promise<Staged> => {

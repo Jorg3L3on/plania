@@ -645,7 +645,16 @@ export const CorrientePage = () => {
     // PLA-I66-2: the project's logo, its six faces and the repo's icon files.
     if (at.tab === "marca") return <Marca p={p} />;
     // PLA-I110-1: how the project's app is built, read from its code.
-    if (at.tab === "mapa") return <Mapa p={p} />;
+    // PLA-I110-4: a part or a screen open is in the address (ver=parte:<key>, ver=pantalla:<route>).
+    if (at.tab === "mapa")
+      return (
+        <Mapa
+          p={p}
+          open={at.ver?.kind === "parte" || at.ver?.kind === "pantalla" ? at.ver : null}
+          hrefOf={(ver) => linkTo({ slug: p.slug, tab: "mapa", ver })}
+          pedirHref={(texto) => hrefOf({ view: "pedir", extra: { p: p.slug, texto } })}
+        />
+      );
     // PLA-I68-2: Camino, how the project's code reaches people.
     if (at.tab === "camino")
       return (

@@ -7,6 +7,8 @@ export type MapaPlace = "inicio" | "barra" | "abre" | "fuera" | "pocos";
 export type MapaStatus = "ok" | "sin_pantallas" | "error";
 export type MapaPart = { key: string; name: string; place: MapaPlace; menuOrder: number | null; screens: number };
 export type MapaScreen = { route: string; file: string; part: string; files: string[] };
+/** PLA-I110-3: a screen's latest still (the newest good desktop photo whose page matches the screen's route). */
+export type MapaPhoto = { url: string; takenAt: string };
 export type MapaRead = {
   slug: string;
   read: null | {
@@ -20,6 +22,8 @@ export type MapaRead = {
     screens: MapaScreen[];
     links: { from: string; to: string }[];
     pieces: { file: string; name: string; routes: string[] }[];
+    /** PLA-I110-3: by route; a screen with no photo is absent. Optional so a read from before it still types. */
+    photos?: Record<string, MapaPhoto>;
   };
 };
 

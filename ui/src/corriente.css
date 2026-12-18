@@ -314,7 +314,8 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
   .cor-topbar .cor-doors { flex: none; }
   .cor-topbar .cor-switch-btn .cor-ellipsis { min-width: 7ch; }
 }
-@media (min-width: 900px) and (max-width: 1279px) {
+/* PLA-I110-3: with the Mapa door the counts no longer fit at 1280 either: they leave up to 1359 px. */
+@media (min-width: 900px) and (max-width: 1359px) {
   .cor-topbar .cor-door .n:not(.cam-door-n) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 }
 @media (min-width: 900px) and (max-width: 1099px) {

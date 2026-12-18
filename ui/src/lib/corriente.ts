@@ -122,13 +122,16 @@ export type Ver =
   | { kind: "maq"; what: string }
   | { kind: "tabla"; name: string }
   // PLA-I68-2: the Camino section open (conn, codigo, commits, ci, propuestas, hist, env:<id>).
-  | { kind: "camino"; sec: string };
+  | { kind: "camino"; sec: string }
+  // PLA-I110-4: the Mapa door with a part open (its key) or a screen open (its route).
+  | { kind: "parte"; key: string }
+  | { kind: "pantalla"; route: string };
 
 /** PLA-I3-5: paso is the step open in the panel beside the list. Present only when the address has one, on a
  *  project's list (no ver, tab todo). */
 export type At = { view: View; slug: string | null; tab: Tab; ver: Ver | null; paso?: string };
 
-const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "duda", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino"] as const;
+const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "duda", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino", "parte", "pantalla"] as const;
 
 /** PLA-349: what a bare key opens: an idea (…-IDEA7), an initiative (…-I12) or a step (…-I12-3, …-45). Null when the
  *  text is not a key. */
@@ -165,6 +168,7 @@ export function verOf(raw: string | null): Ver | null {
   if (kind === "maq") return { kind, what: ref };
   if (kind === "tabla") return { kind, name: ref };
   if (kind === "camino") return { kind, sec: ref };
+  if (kind === "pantalla") return { kind, route: ref };
   return { kind, key: ref } as Ver;
 }
 
@@ -197,6 +201,8 @@ export function verParam(v: Ver): string {
       return `tabla:${v.name}`;
     case "camino":
       return `camino:${v.sec}`;
+    case "pantalla":
+      return `pantalla:${v.route}`;
     default:
       return `${v.kind}:${v.key}`;
   }
@@ -222,6 +228,9 @@ export function tabOfVer(v: Ver): Tab {
     case "maq":
     case "tabla":
       return "maquinas";
+    case "parte":
+    case "pantalla":
+      return "mapa";
     default:
       return "todo";
   }
@@ -388,7 +397,7 @@ export function clockLine(now: number, timeZone?: string): string {
 export const BUILT: { views: View[]; tabs: Tab[]; vers: Ver["kind"][] } = {
   views: [...VIEWS],
   tabs: [...TABS],
-  vers: ["entrega", "duda", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino"],
+  vers: ["entrega", "duda", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino", "parte", "pantalla"],
 };
 export function isBuilt(at: Partial<At>): boolean {
   if (!at.slug) return BUILT.views.includes(at.view ?? "corriente");

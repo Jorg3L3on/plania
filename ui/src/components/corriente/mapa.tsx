@@ -1,20 +1,34 @@
-// PLA-I110-1: the Mapa door, between Todo and Equipo: how the project's app is built, read from its code. This step
-// draws its four states (not read yet, no screens, a failed read, a read map as a plain list of parts); the drawing
-// with the home page at the centre is PLA-I110-3. Words and shape: lib/mapa.ts.
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaPlace, type MapaRead } from "@/lib/mapa";
+// PLA-I110-1: the Mapa door, between Todo and Equipo: how the project's app is built, read from its code. Its four
+// states: not read yet, no screens, a failed read, a read map.
+// PLA-I110-3: the read map drawn by the owner's rule (lib/mapa-layout.ts): the home page at the centre, the menu bar's
+// tabs on a ring, each other part next to the tab that opens it most, outside and few-use parts in the corners; beside
+// it a card with the bar, the biggest part, the most repeated pieces and the screens with no way in.
+// A part or a screen open in the address (ver=parte:<key>, ver=pantalla:<route>) is PLA-I110-4.
+// The door never shows a change, step or initiative. Words: lib/mapa.ts and lib/mapa-door.ts.
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
+import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaRead } from "@/lib/mapa";
+import { mainScreen, mapaDoorWords, mapaFacts, screenName, type MapaMap } from "@/lib/mapa-door";
+import { mapaLayout, type MapaLayout, type MapaNode } from "@/lib/mapa-layout";
 
 export const useMapa = (slug: string) => useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: 120_000 });
 
-const PLACES: MapaPlace[] = ["inicio", "barra", "abre", "fuera", "pocos"];
+export type MapaOpen = { kind: "parte"; key: string } | { kind: "pantalla"; route: string } | null;
+type Hrefs = { hrefOf: (ver: Exclude<MapaOpen, null> | null) => string; pedirHref: (texto: string) => string };
 
-export function Mapa({ p }: { p: { slug: string; title: string } }) {
+export function Mapa({ p, hrefOf, pedirHref }: { p: { slug: string; title: string }; open?: MapaOpen } & Hrefs) {
   const w = mapaWords();
   const q = useMapa(p.slug);
   if (!q.data) return <div className="mpa" data-mapa={p.slug} aria-busy={q.isLoading || undefined} />;
   const r = q.data;
   const state = mapaState(r);
+  if (state === "map" && r.read) {
+    const map = r.read;
+    // A part or a screen open (open) is PLA-I110-4; until then the address keeps it and the drawing shows.
+    return <Dibujo p={p} r={r} map={map} hrefOf={hrefOf} pedirHref={pedirHref} />;
+  }
   const head = mapaHead(r);
   return (
     <div className="mpa" data-mapa={p.slug} data-state={state}>
@@ -30,7 +44,6 @@ export function Mapa({ p }: { p: { slug: string; title: string } }) {
       {state === "unread" && <Empty title={w.unread} line={w.unreadLine} />}
       {state === "none" && <Empty title={w.none} line={w.noneLine} />}
       {state === "failed" && <Empty title={w.failed} line={r.read?.error ?? ""} />}
-      {state === "map" && <Parts r={r} />}
     </div>
   );
 }
@@ -46,30 +59,289 @@ function Empty({ title, line }: { title: string; line: string }) {
   );
 }
 
-/** Until the drawing lands (PLA-I110-3): the parts by where they sit, each with its screen count. */
-function Parts({ r }: { r: MapaRead }) {
+/** The stage's size, measured, so the layout is drawn for the room the screen has. */
+function useSize<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => {
+      const b = el.getBoundingClientRect();
+      setSize((s) => (s && Math.abs(s.w - b.width) < 1 && Math.abs(s.h - b.height) < 1 ? s : { w: Math.floor(b.width), h: Math.floor(b.height) }));
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size] as const;
+}
+
+function Head({ p, r, crumb, children }: { p: { title: string }; r: MapaRead; crumb?: { to: string; part: string }; children?: React.ReactNode }) {
   const w = mapaWords();
-  const parts = r.read?.parts ?? [];
+  const d = mapaDoorWords();
+  const head = mapaHead(r);
   return (
-    <div className="mpa-places">
-      {PLACES.map((place) => {
-        const here = parts.filter((x) => x.place === place);
-        if (!here.length) return null;
-        return (
-          <section key={place} className="mpa-place" data-place={place}>
-            <span className="mpa-eye">{w.place[place]}</span>
-            <ul>
-              {here.map((x) => (
-                <li key={x.key} data-part={x.key}>
-                  <b>{x.name}</b>
-                  <span>{w.screens(x.screens)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+    <header className="mp-head">
+      <h1>
+        {crumb ? (
+          <>
+            <Link className="mp-crumb" to={crumb.to} data-control="mapa-volver">
+              {d.crumb(p.title)}
+            </Link>
+            <span className="mp-sl" aria-hidden="true">
+              ›
+            </span>
+            {crumb.part}
+          </>
+        ) : (
+          w.title(p.title)
+        )}
+      </h1>
+      {children ?? (head && <span>{head.summary}</span>)}
+      {!crumb && head?.from && <code>{head.from}</code>}
+    </header>
+  );
+}
+
+// ---- the drawing (PLA-I110-3)
+
+function Dibujo({ p, r, map, hrefOf }: { p: { slug: string; title: string }; r: MapaRead; map: MapaMap } & Hrefs) {
+  const d = mapaDoorWords();
+  const [ref, size] = useSize<HTMLDivElement>();
+  const layout = useMemo(
+    () => (size && size.w > 200 && size.h > 200 ? mapaLayout(map, { w: size.w, h: size.h, words: { screens: d.screens, homeSub: d.homeSub, ringTag: d.ringTag, fueraTag: d.fueraTag, pocosTag: d.pocosTag } }) : null),
+    [map, size, d],
+  );
+  return (
+    <div className="mpa mp" data-mapa={p.slug} data-state="map">
+      <div className="mp-stage">
+        <Head p={p} r={r} />
+        <div className="mp-field" ref={ref} data-mapa-field>
+          {layout && <Field layout={layout} map={map} hrefOf={hrefOf} />}
+        </div>
+      </div>
+      <Lado p={p} map={map} hrefOf={hrefOf} />
     </div>
+  );
+}
+
+function Field({ layout, map, hrefOf }: { layout: MapaLayout; map: MapaMap } & Pick<Hrefs, "hrefOf">) {
+  return (
+    <>
+      <svg className="mp-lines" width={layout.w} height={layout.h} aria-hidden="true">
+        {layout.ring && <ellipse className="mp-bar" cx={layout.ring.cx} cy={layout.ring.cy} rx={layout.ring.rx} ry={layout.ring.ry} />}
+        {layout.lines.map((l) => (
+          <path key={`${l.a}-${l.b}`} d={l.d} className={l.weak ? "weak" : undefined} style={{ strokeWidth: l.weak ? undefined : l.width }} data-line={`${l.a}-${l.b}`} data-n={l.n} />
+        ))}
+      </svg>
+      {layout.tags.map((t) => (
+        <span key={t.kind} className={`mp-tag${t.kind === "barra" ? "" : " dim"}`} style={{ left: t.x, top: t.y, width: t.w, height: t.h }} data-tag={t.kind}>
+          {t.text}
+        </span>
+      ))}
+      {layout.nodes.map((n) => (
+        <Part key={n.key} n={n} map={map} to={hrefOf({ kind: "parte", key: n.key })} />
+      ))}
+    </>
+  );
+}
+
+/** A part's photo: its main screen's, else the newest of any of its screens. */
+function partPhoto(map: MapaMap, key: string): string | null {
+  const main = mainScreen(map, key);
+  if (main && map.photos?.[main.route]) return map.photos[main.route]!.url;
+  const all = map.screens.filter((s) => s.part === key && map.photos?.[s.route]).map((s) => map.photos![s.route]!);
+  return all.sort((a, b) => b.takenAt.localeCompare(a.takenAt))[0]?.url ?? null;
+}
+
+function Part({ n, map, to }: { n: MapaNode; map: MapaMap; to: string }) {
+  const d = mapaDoorWords();
+  const photo = partPhoto(map, n.key);
+  const main = mainScreen(map, n.key);
+  const dots = Math.min(24, Math.max(0, n.screens - 1));
+  const S = 2 * n.r;
+  return (
+    <>
+      <Link className={`mp-o${n.home ? " home" : ""}`} to={to} style={{ left: n.x - n.r, top: n.y - n.r, width: S, height: S }} data-part={n.key} data-place={n.place} aria-label={`${n.name}, ${n.sub}`}>
+        <span className="mp-ring" />
+        {Array.from({ length: dots }, (_, i) => {
+          const a = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / dots;
+          return <i key={i} className="mp-dot" style={{ left: n.r + Math.cos(a) * n.r, top: n.r + Math.sin(a) * n.r }} />;
+        })}
+        <span className={`mp-tile${photo ? "" : " none"}`} style={{ width: n.tile.w, height: n.tile.h }}>
+          {photo ? (
+            <img alt="" src={photo} loading="lazy" />
+          ) : (
+            <>
+              {d.noPhoto}
+              {main && <code>{main.route.split("/").slice(0, 2).join("/") || "/"}</code>}
+            </>
+          )}
+        </span>
+      </Link>
+      <span className={`mp-name${n.home ? " home" : ""}`} style={{ left: n.label.x, top: n.label.y, width: n.label.w }} data-name={n.key} data-side={n.side}>
+        {n.name}
+        <em>{n.sub}</em>
+      </span>
+    </>
+  );
+}
+
+type SideMode = "facts" | "sin" | "renombrar";
+
+function Lado({ p, map, hrefOf }: { p: { slug: string; title: string }; map: MapaMap } & Pick<Hrefs, "hrefOf">) {
+  const d = mapaDoorWords();
+  const f = useMemo(() => mapaFacts(map), [map]);
+  const [mode, setMode] = useState<SideMode>("facts");
+  const partName = (k: string) => map.parts.find((x) => x.key === k)?.name ?? k;
+  if (mode === "renombrar") return <Renombrar p={p} map={map} onClose={() => setMode("facts")} />;
+  if (mode === "sin")
+    return (
+      <aside className="mp-side" data-side="sin">
+        <div>
+          <div className="mp-eye">{d.factSin}</div>
+          <h2 className="mp-h">{d.sinTitle}</h2>
+        </div>
+        <p className="mp-p">
+          <b>{d.sinCount(f.sin.length)}</b> {d.sinRest(f.sin.length)}
+        </p>
+        <ul className="mp-sin" data-sin-list>
+          {f.sin.map((s) => (
+            <li key={s.route}>
+              <Link to={hrefOf({ kind: "pantalla", route: s.route })} data-sin={s.route}>
+                <b>{screenName(s.route)}</b>
+                <span>{partName(s.part)}</span>
+                <code>{s.route}</code>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <div className="mp-acts">
+          <button type="button" className="mp-b" onClick={() => setMode("facts")} data-control="sin-volver">
+            {d.sinBack}
+          </button>
+        </div>
+      </aside>
+    );
+  return (
+    <aside className="mp-side" data-side="facts">
+      <div>
+        <div className="mp-eye">{mapaWords().eyebrow}</div>
+        <h2 className="mp-h">{d.sideTitle(p.title)}</h2>
+      </div>
+      <p className="mp-p">{d.sideLine(map.screens.length, map.parts.length)}</p>
+      <div className="mp-sep" />
+      <div className="mp-facts">
+        <div className="mp-f" data-fact="barra">
+          <span className="mp-eye">{d.factBar}</span>
+          <p>{f.bar.length ? d.bar(f.bar) : d.noBar}</p>
+        </div>
+        {f.biggest && (
+          <div className="mp-f" data-fact="grande">
+            <span className="mp-eye">{d.factBiggest}</span>
+            <p>{d.biggest(f.biggest.part.name, f.biggest.part.screens, f.biggest.from)}</p>
+          </div>
+        )}
+        <div className="mp-f" data-fact="piezas">
+          <span className="mp-eye">{d.factPieces}</span>
+          <p>{f.pieces.length ? f.pieces.map((x) => d.piece(x.name, x.n)).join(" · ") : d.noPieces}</p>
+        </div>
+        <div className="mp-f warn" data-fact="sin">
+          <span className="mp-eye">{d.factSin}</span>
+          <p>
+            {f.sin.length ? (
+              <>
+                <b>{d.sinCount(f.sin.length)}</b> {d.sinRest(f.sin.length)}
+              </>
+            ) : (
+              d.sinNone
+            )}
+          </p>
+        </div>
+      </div>
+      <div className="mp-acts">
+        {f.biggest && (
+          <Link className="mp-b pri" to={hrefOf({ kind: "parte", key: f.biggest.part.key })} data-control="abrir-grande">
+            {d.openPart(f.biggest.part.name)}
+          </Link>
+        )}
+        {f.sin.length > 0 && (
+          <button type="button" className="mp-b" onClick={() => setMode("sin")} data-control="ver-sin">
+            {d.verSin(f.sin.length)}
+          </button>
+        )}
+        <button type="button" className="mp-b" onClick={() => setMode("renombrar")} data-control="renombrar">
+          {d.rename}
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/** «Renombrar partes»: one field per part; Guardar sends the changed names (POST …/mapa/partes/:key). */
+function Renombrar({ p, map, onClose }: { p: { slug: string }; map: MapaMap; onClose: () => void }) {
+  const d = mapaDoorWords();
+  const client = useQueryClient();
+  const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(map.parts.map((x) => [x.key, x.name])));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = map.parts.filter((x) => (names[x.key] ?? "").trim() !== x.name);
+  const save = async () => {
+    if (changed.some((x) => !(names[x.key] ?? "").trim())) return setError(d.renameEmpty);
+    setBusy(true);
+    setError(null);
+    try {
+      for (const x of changed) await api.mapaRenombrar(p.slug, x.key, (names[x.key] ?? "").trim());
+      await client.invalidateQueries({ queryKey: ["mapa", p.slug] });
+      onClose();
+    } catch (e) {
+      // A server without the endpoint answers the screen's plain 404.
+      setError(e instanceof ApiError && e.status === 404 && e.code !== "PROJECT_NOT_FOUND" && e.code !== "PART_NOT_FOUND" ? d.renameMissing : d.renameError);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <aside className="mp-side" data-side="renombrar">
+      <div>
+        <div className="mp-eye">{mapaWords().eyebrow}</div>
+        <h2 className="mp-h">{d.renameTitle}</h2>
+      </div>
+      <p className="mp-p">{d.renameLine}</p>
+      <form
+        className="mp-rename"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <div className="mp-rename-list">
+          {map.parts.map((x) => (
+            <label key={x.key}>
+              <span>
+                {mapaWords().place[x.place]} · {d.screens(x.screens)}
+              </span>
+              <input value={names[x.key] ?? ""} maxLength={60} onChange={(e) => setNames((n) => ({ ...n, [x.key]: e.target.value }))} data-rename={x.key} />
+            </label>
+          ))}
+        </div>
+        {error && (
+          <p className="mp-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="mp-acts">
+          <button type="submit" className="mp-b pri" disabled={busy || !changed.length} data-control="renombrar-guardar">
+            {busy ? d.saving : d.save}
+          </button>
+          <button type="button" className="mp-b" onClick={onClose} data-control="renombrar-cancelar">
+            {d.cancel}
+          </button>
+        </div>
+      </form>
+    </aside>
   );
 }
 

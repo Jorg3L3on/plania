@@ -4,6 +4,7 @@
 import { asc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
 import type { MapaRead } from "../../../ui/src/lib/mapa.js";
+import { mapPhotos } from "./photos.js";
 import { appMapLinks, appMapParts, appMapPieces, appMapScreens, appMaps, projects, type AppMapPlace, type AppMapStatus } from "../../db/schema.js";
 
 export type MapPart = { key: string; name: string; place: AppMapPlace; menuOrder: number | null };
@@ -85,6 +86,8 @@ export async function mapRead(db: Db, slug: string): Promise<MapView | null> {
       screens: screens.map((s) => ({ route: s.route, file: s.file, part: s.partKey, files: s.files })),
       links: links.map((l) => ({ from: l.fromRoute, to: l.toRoute })),
       pieces: pieces.map((x) => ({ file: x.file, name: x.name, routes: x.routes })),
+      // PLA-I110-3: each screen's latest photo, when Plania has one.
+      photos: await mapPhotos(db, p.id, slug, screens.map((s) => s.route)),
     },
   };
 }
