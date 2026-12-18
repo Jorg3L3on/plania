@@ -672,7 +672,8 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
   if (input.stage !== undefined) {
     if (t.kind !== "idea") throw new ToolError("FIELD_NOT_ALLOWED", { field: "stage", kind: t.kind });
     if (t.status === "Done" || t.status === "Won't do") throw new ToolError("IDEA_CLOSED", { status: t.status });
-    const step = assertStageMove(t.stage, input.stage, input.note);
+    // PLA-I111-2: the move follows the idea's route; a step back to a stage it left out puts that stage back on it.
+    const step = assertStageMove(t.stage, input.stage, input.note, t.route);
     if (step !== "same" && !ctx.human && !ctx.system) {
       // Loaded here: the runner's modules import this one.
       const [{ agentOfCtx }, { roleOf }] = await Promise.all([import("../runner/events.js"), import("../runner/limits.js")]);
@@ -687,6 +688,11 @@ export async function setTaskInTx(tx: Q, emit: Emit, p: Project, raw: SetTaskInp
       if (late) throw new ToolError("IDEA_OWNER_NEWER", { stage: t.stage, since: late.since, words: late.words, hint: "the owner wrote after your run started: read his words, deliver the stage again from the next run, then move it" });
     }
     if (step !== "same") patch.stage = input.stage;
+    if (step === "add") {
+      const { routeWith, keptOf, ROUTE_ADDED } = await import("./ideas.js");
+      patch.route = routeWith([...keptOf(t.route), input.stage as "research" | "design"]);
+      await emit(ROUTE_ADDED, { id: t.id, key: t.key }, { stage: input.stage, why: input.note?.trim() ?? null });
+    }
   }
   if (input.promoted_to !== undefined) {
     if (t.kind !== "idea") throw new ToolError("FIELD_NOT_ALLOWED", { field: "promoted_to", kind: t.kind });

@@ -957,12 +957,14 @@ before Plania runs, as a plain-text tool error (`INVALID_INPUT`). The catalog is
 | `RESOURCE_HELD` | 409 | another session holds the resource (detail: holder, lease_until, purpose) |
 | `REVIEW_CHECK_CAUGHT` | 409 | finish: one of the project's checks («revisiones», approved by the owner) caught something in the ticket's workspace (detail: caught [{catch, name, message, lines}], hint): do what each message says, commit and call finish again; a false alarm is said with catch_not_useful, which lifts nothing |
 | `REVIEW_CHECK_STATE` | 409 | the check is not in a state that action takes: approve, edit, postpone and keep-lesson take a proposal; a lesson asked to become a check must be active and flagged (detail: state, action) |
+| `ROUTE_CONTRADICTS` | 409 | deliver_stage idea: the route skips a stage the idea needs (Design on an idea that touches a screen, or one Plania reads as one without a reason naming the code you read), or the idea already sits on the stage it would skip (detail: field, proposed, hint) |
 | `SEAT_REQUIRED` | 409 | the product owner cannot be retired: every project keeps one |
 | `SEAT_TAKEN` | 409 | that role already has a seat on this team, or a role of the owner's own with that name exists |
 | `SECRET_IN_DIFF` | 409 | finish: the branch's diff holds a secret (a token, a private key, a password in a URL, an env file, or a value Plania holds; detail: findings [{file, line, rule}] (the first 20) and total, never the value): take it out of the code and the history, then call finish again |
 | `SEQUENCE_TAKEN` | 409 | the requested sequence value is held by another live ticket |
 | `SKILL_EXISTS` | 409 | a live skill already has that slug (detail: slug) |
 | `SKILL_IMPORT_CHANGED` | 409 | the content at the link is no longer the one the owner saw and confirmed: look at it again (detail: source_hash) |
+| `STAGE_NOT_IN_ROUTE` | 409 | set_task stage: the idea's route leaves that stage out; move it to the next stage on its route (detail: from, to, route, next) |
 | `STAGE_REQUIREMENTS_MISSING` | 409 | moving an idea forward without that stage's doc or its headings (detail: doc, missing) |
 | `STALE_VERSION` | 409 | the task (or doc) changed since you read it (detail: current_version) |
 | `STEP_BLOCKED` | 409 | an ops or research step closed straight to Done still waits on an unsatisfied blocked_by (detail: blocked_by) |

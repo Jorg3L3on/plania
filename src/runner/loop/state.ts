@@ -261,7 +261,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
   // 11. Open ideas, then each one's newest stage change (task.updated whose changes.stage is a pair) and newest
   // «Constrúyelo» (pedido.construir), in one read.
   const ideaRows = await q
-    .select({ id: tasks.id, key: tasks.key, projectId: tasks.projectId, status: tasks.status, title: tasks.title, workType: tasks.workType, ownerAgent: tasks.ownerAgent, stage: tasks.stage, origin: tasks.origin, promotedTo: tasks.promotedTo, createdAt: tasks.createdAt })
+    .select({ id: tasks.id, key: tasks.key, projectId: tasks.projectId, status: tasks.status, title: tasks.title, workType: tasks.workType, ownerAgent: tasks.ownerAgent, stage: tasks.stage, route: tasks.route, origin: tasks.origin, promotedTo: tasks.promotedTo, createdAt: tasks.createdAt })
     .from(tasks)
     .where(and(eq(tasks.kind, "idea"), eq(tasks.status, ST.open)));
   const ideaIds = ideaRows.map((t) => t.id);
@@ -304,6 +304,7 @@ async function read(q: Db, now: Date): Promise<LoopState> {
       ciRedAt: null,
       reviewAt: null,
       stage: t.stage,
+      route: t.route,
       stageAt: ideaAt.get(`${t.id}:task.updated`) ?? createdAt,
       origin: t.origin,
       promotedTo: t.promotedTo,

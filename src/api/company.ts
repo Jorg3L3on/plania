@@ -77,7 +77,7 @@ import { ideaCuadraRoutes } from "./idea-cuadra.js";
 import { ideaFuentesRoutes } from "./idea-fuentes.js";
 import { ideaInvestigarRoutes } from "./idea-investigar.js";
 import { ideaLlegandoRoutes } from "./idea-llegando.js";
-import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuesta, ideaVisto } from "./company-idea.js";
+import { ideaDecisionRoutes, ideaDespertar, ideaDetail, ideaMarcos, ideaRespuesta, ideaRuta, ideaVisto } from "./company-idea.js";
 import { frameBytes } from "../pedidos/frames.js";
 import { promptDoc } from "./company-extra.js";
 import { fichaRead, hechoRead, projectDocRead, pulsoRead } from "./company-ficha.js";
@@ -774,6 +774,13 @@ companyRoutes.post("/projects/:slug/ideas/:key/respuesta", async (c) => {
 });
 // PLA-I74-8: «Pedir arreglo» on a failed production deploy.
 companyRoutes.post("/projects/:slug/initiatives/:key/arreglo", async (c) => send(c, await withDb((db) => pedirArreglo(db, c.req.param("slug"), c.req.param("key")))));
+// PLA-I111-2: «Pedir diseño», «Pedir investigación» and «No hace falta» on the idea's route.
+const Ruta = z.object({ stage: z.enum(["research", "design"]), needed: z.boolean(), text: z.string().trim().max(400).optional() }).strict();
+companyRoutes.post("/projects/:slug/ideas/:key/ruta", async (c) => {
+  const input = await body(c, Ruta);
+  if (input instanceof Response) return input;
+  return send(c, await withDb((db) => ideaRuta(db, c.req.param("slug"), c.req.param("key"), input)));
+});
 companyRoutes.post("/projects/:slug/ideas/:key/despertar", async (c) => send(c, await withDb((db) => ideaDespertar(db, c.req.param("slug"), c.req.param("key")))));
 // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
 companyRoutes.post("/projects/:slug/ideas/:key/marcos", async (c) => send(c, await withDb((db) => ideaMarcos(db, c.req.param("slug"), c.req.param("key")))));

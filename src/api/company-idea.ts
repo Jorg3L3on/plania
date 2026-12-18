@@ -39,7 +39,7 @@ import { runReportFor, type ReportMarks, type RunReport } from "./run-report.js"
 import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions, results, tasks, type Actor, type ProjectSettings, type Task } from "../db/schema.js";
 import { projectEtapas, type EtapaId } from "./etapa.js";
 import { findProject } from "../mcp/queries.js";
-import { STAGE_SKIPPED, skipsOf } from "../mcp/ideas.js";
+import { ROUTE_ADDED, STAGE_SKIPPED, keptOf, routeOf, routeWith, skipsOf } from "../mcp/ideas.js";
 import { DECISION, DELIVERY_EVENTS, decisionStates, deliveredFor, deliveredOf, recommendationText, rewriteDecisionLine, type DecisionState, type PlanStep, type StageData } from "../mcp/stage-docs.js";
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { predictAsks, previsionOf, type Prevision } from "../asking/at-end.js";
@@ -85,6 +85,13 @@ export const COMPANY_IDEA_WORDS = defineWords({
     emptyAnswer: "Di qué cambiarías: una frase o una nota en un marco.",
     undoLike: "Solo se deshace un «me gusta».",
     answeredReason: (stop: string) => `${Owner()} respondió en ${stop}: rehaz la etapa con su nota`,
+    // PLA-I111-2: «Pedir diseño», «Pedir investigación» and «No hace falta» on the idea's route.
+    routeAskedReason: (stage: string) => `${Owner()} pidió ${stage} para esta idea aunque su ruta no la tenía: entrega la etapa y sigue la ruta`,
+    routeAskedWhy: "Lo pediste tú.",
+    routeDroppedWhy: "Dijiste que no hace falta.",
+    routeOnIt: "Esa parada ya está en la ruta de la idea.",
+    routeOffIt: "Esa parada ya no está en la ruta de la idea.",
+    routeReached: "La idea ya llegó a esa parada: no se puede quitar.",
     decided: (label: string, question: string, was: string) => `${Owner()} decidió (desde Compañía) «${label}» en «${question}», en lugar de «${was}».`,
     confirmed: (label: string, question: string) => `${Owner()} confirmó (desde Compañía) «${label}» en «${question}».`,
     nothingChanges: "Nada cambia: sigue con lo que asumiste.",
@@ -128,6 +135,12 @@ export const COMPANY_IDEA_WORDS = defineWords({
     emptyAnswer: "Say what you would change: a sentence or a note on a frame.",
     undoLike: "Only a «like» can be undone.",
     answeredReason: (stop: string) => `${OwnerEn()} answered on ${stop}: redo the stage with their note`,
+    routeAskedReason: (stage: string) => `${OwnerEn()} asked for ${stage} on this idea although its route left it out: deliver the stage and follow the route`,
+    routeAskedWhy: "You asked for it.",
+    routeDroppedWhy: "You said it is not needed.",
+    routeOnIt: "That stop is already on the idea's route.",
+    routeOffIt: "That stop is no longer on the idea's route.",
+    routeReached: "The idea already reached that stop: it cannot be removed.",
     decided: (label: string, question: string, was: string) => `${OwnerEn()} decided (from Compañía) «${label}» on «${question}», instead of «${was}».`,
     confirmed: (label: string, question: string) => `${OwnerEn()} confirmed (from Compañía) «${label}» on «${question}».`,
     nothingChanges: "Nothing changes: go on with what you assumed.",
@@ -715,6 +728,42 @@ async function sendBack(db: Db, tx: Q, emit: Emit, p: Awaited<ReturnType<typeof 
   const agent = role === "product-owner" ? ((await projectPo(db, p)) ?? (await serviceAgent(tx, role, p))) : await serviceAgent(tx, role, p);
   const w = await queueWake(tx, p, ref, { agent, taskKey: t.key, reason }, fromEvent);
   return { stage: back ? target : t.stage, wake: w.kind === "queued" ? "queued" : "busy" };
+}
+
+// ---- PLA-I111-2: the owner changes the idea's route on the rail.
+// «Pedir diseño» / «Pedir investigación» (needed true) put a stop the route left out back on it; an idea already past
+// it goes back to it, and the loop wakes that stage's owner (Artist for Design). «No hace falta» (needed false) takes
+// a stop the idea has not reached off the route, with a stage.skipped event in his words. Both are logged.
+export type RutaInput = { stage: "research" | "design"; needed: boolean; text?: string };
+export async function ideaRuta(db: Db, slug: string, key: string, input: RutaInput): Promise<{ key: string; stage: string | null; route: string[]; wake: "queued" | "busy" | "off" | "none" } | Refusal> {
+  const found = await anyIdea(db, slug, key);
+  if ("error" in found) return found;
+  const { t } = found;
+  const no = writable(t);
+  if (no) return no;
+  const kept = keptOf(t.route);
+  const on = kept.includes(input.stage);
+  if (input.needed && on) return { error: "ALREADY_ON_ROUTE", status: 409, hint: iw().routeOnIt };
+  if (!input.needed && !on) return { error: "NOT_ON_ROUTE", status: 409, hint: iw().routeOffIt };
+  if (!input.needed && STAGE_ORDER.indexOf(t.stage ?? "idea") >= STAGE_ORDER.indexOf(input.stage)) return { error: "STOP_REACHED", status: 409, hint: iw().routeReached };
+  const p = await findProject(db, slug);
+  const ref = { id: t.id, key: t.key };
+  const route = routeWith(input.needed ? [...kept, input.stage] : kept.filter((s) => s !== input.stage));
+  const words = input.text?.trim().slice(0, 400) || null;
+  return writeTx(db, p, { ...webCtx, tool: "company.idea" }, async (tx, emit) => {
+    await tx.update(tasks).set({ route, version: sql`${tasks.version} + 1`, updatedAt: sql`now()` }).where(eq(tasks.id, t.id));
+    if (!input.needed) {
+      await emit(STAGE_SKIPPED, ref, { stage: input.stage, why: words ?? iw().routeDroppedWhy, by: "owner" });
+      return { key, stage: t.stage, route: routeOf(route), wake: "none" as const };
+    }
+    await emit(ROUTE_ADDED, ref, { stage: input.stage, why: words ?? iw().routeAskedWhy, by: "owner" });
+    // Past that stop: back to it (Research or Artist is woken by the loop's stage rule); before it, it comes on the way.
+    if (STAGE_ORDER.indexOf(t.stage ?? "idea") > STAGE_ORDER.indexOf(input.stage)) {
+      const back = await sendBack(db, tx, emit, p, t, input.stage, iw().routeAskedReason(iw().stage[input.stage] ?? input.stage), ROUTE_ADDED);
+      return { key, ...back, stage: back.stage, route: routeOf(route) };
+    }
+    return { key, stage: t.stage, route: routeOf(route), wake: "none" as const };
+  });
 }
 
 // ---- AUDIT-8: the owner's pick on one of the PO's decisions.

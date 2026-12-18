@@ -33,7 +33,7 @@ import { ST } from "../../state/status.js";
 import { emitDomainEvent } from "../../store/domain-events.js";
 import { buildReason } from "../../api/company-pedido.js";
 import { enqueueWake, eventWakesEnabled } from "../events.js";
-import { STAGE_REASON, type IdeaStage } from "../stages.js";
+import { stageReason, type IdeaStage } from "../stages.js";
 import { crashedOut, desired, loopMode, planPass, type LoopMode, type LoopState, type PlannedRun, type RuleId, type Want } from "./model.js";
 import { shadowPass } from "./shadow.js";
 import { loadLoopState } from "./state.js";
@@ -94,7 +94,7 @@ export function reasonOf(want: Want, state: LoopState): string {
     case "pr-feedback":
       return t && (t.ciRedAt ?? -1) >= (t.reviewAt ?? -1) ? "ci red" : "pr review";
     case "idea-stage":
-      return STAGE_REASON[(t?.stage ?? "idea") as IdeaStage] || `idea stage ${t?.stage ?? ""}`;
+      return stageReason((t?.stage ?? "idea") as IdeaStage, t?.route) || `idea stage ${t?.stage ?? ""}`;
     case "build-asked":
       return buildReason();
     case "project-resumed":

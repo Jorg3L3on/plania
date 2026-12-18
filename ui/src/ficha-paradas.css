@@ -227,3 +227,5 @@
 /* PLA-I111-1: a stop the idea's route leaves out. */
 .fp-salto { display: flex; flex-direction: column; gap: 10px; }
 .fp-salto-line { color: var(--cor-muted); }
+.fp-ruta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.fp-ruta .fp-txt { flex: 1 1 260px; margin: 0; }

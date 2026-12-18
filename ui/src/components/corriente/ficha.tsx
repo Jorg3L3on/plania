@@ -56,6 +56,7 @@ import { AL_FINAL_WORDS, previsionLines } from "@/lib/al-final";
 import { ResumenPage } from "./ficha-resumen";
 import { Tiempo } from "./ficha-tiempo";
 import { ParadaPage } from "./ficha-paradas";
+import { RutaBoton } from "./ficha-paradas-salto";
 import { DocsPage, PasoPage } from "./ficha-paso";
 import { HistorialPage } from "./ficha-historial";
 
@@ -1329,6 +1330,8 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           {props.legacy.delivery}
           {/* PLA-I102-5: what the stage found while it worked stays with its delivery. */}
           <HallazgosDe props={props} stop={stop} />
+          {/* PLA-I111-2: «No hace falta» on a stop of the route the idea has not reached. */}
+          <RutaBoton {...props} stop={stop} />
         </div>
       );
       if (sharesPage(d, stop))

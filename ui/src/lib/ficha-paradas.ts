@@ -71,6 +71,22 @@ export function skipView(d: Pick<IdeaDetail, "stops">, id: PedidoStop, fmt: Fmt)
   return { eye: t.skipEye(name, by, s.at ? fmt(s.at) : null), title: t.skipTitle(t.skipName[id] ?? name, why ? lower(why) : null), why, line: t.skipLine[id] ?? "" };
 }
 
+const ROUTE_STAGE: Partial<Record<PedidoStop, "research" | "design">> = { investigacion: "research", diseno: "design" };
+/** PLA-I111-2: what the owner can do to this stop's place on the route: put a skipped stop back («pedir»: and whether
+ *  the idea goes back to it or meets it ahead), or take off a stop the idea has not reached («quitar»). Null on a
+ *  built idea, a closed one, a stop that is not optional, or a stop it already reached. */
+export type RutaAction = { kind: "pedir" | "quitar"; stage: "research" | "design"; label: string; line: string };
+export function rutaAction(d: Pick<IdeaDetail, "stops" | "status" | "promoted_to" | "kind">, id: PedidoStop): RutaAction | null {
+  const stage = ROUTE_STAGE[id];
+  if (!stage || d.kind === "initiative" || d.promoted_to || d.status !== "Open") return null;
+  const s = stopOf(d, id);
+  if (!s) return null;
+  const t = w();
+  if (s.skipped) return { kind: "pedir", stage, label: t.pedir[id]!, line: s.state === "done" ? t.pedirLine[id]! : t.pedirAhead[id]! };
+  if (s.state === "todo" && !s.delivered) return { kind: "quitar", stage, label: t.noHaceFalta, line: t.noHaceFaltaLine[id]! };
+  return null;
+}
+
 // ---- Buzón
 
 export type BuzonView = { quote: string; owner: boolean; ini: string; chips: { text: string; tone: "calm" | "done" }[]; understood: string | null; after: string | null };

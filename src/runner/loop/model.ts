@@ -86,6 +86,8 @@ export type LTask = {
   reviewAt: number | null;
   // Ideas.
   stage?: string | null;
+  // PLA-I111-2: the stages its route goes through (null: the full path). A stage off the route wants nobody.
+  route?: string[] | null;
   stageAt?: number | null;
   origin?: string | null;
   promotedTo?: string | null;
@@ -417,7 +419,9 @@ export function desired(state: LoopState): Want[] {
         if (since >= 0) want(serviceAgentOf(state, "taller", t.projectId), t.projectId, t.key, "pr-feedback", since);
       }
     } else if (t.kind === "idea" && t.status === ST.open && !t.promotedTo) {
-      const role = STAGE_OWNER[t.stage ?? ""] ?? null;
+      // PLA-I111-2: an idea whose route leaves its stage out never wants that stage's owner (Artist on a skipped Design).
+      const offRoute = !!t.route?.length && !!t.stage && !["idea", "planning", "ready"].includes(t.stage) && !t.route.includes(t.stage);
+      const role = offRoute ? null : (STAGE_OWNER[t.stage ?? ""] ?? null);
       const owner = t.owner ? ix.agents.get(t.owner) : undefined;
       // The owner's «Constrúyelo» waits for the PO that owns the idea until the idea is promoted. PLA-I88-2: an order
       // given before Lista is wanted again once the idea reaches Lista: a PO run in an earlier stage answered it by

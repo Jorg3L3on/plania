@@ -189,6 +189,8 @@ export const ERRORS = {
   IDEA_OWNER_NEWER: [409, "set_task stage: the owner decided or wrote on the idea after this run started; it stays on its stage and its agent is woken again with his words (detail: since, words)"],
   INVALID_STAGE_MOVE: [409, "set_task stage is not one step along idea → research → design → planning → ready, or a step back without a note (detail: from, to)"],
   STAGE_REQUIREMENTS_MISSING: [409, "moving an idea forward without that stage's doc or its headings (detail: doc, missing)"],
+  STAGE_NOT_IN_ROUTE: [409, "set_task stage: the idea's route leaves that stage out; move it to the next stage on its route (detail: from, to, route, next)"],
+  ROUTE_CONTRADICTS: [409, "deliver_stage idea: the route skips a stage the idea needs (Design on an idea that touches a screen, or one Plania reads as one without a reason naming the code you read), or the idea already sits on the stage it would skip (detail: field, proposed, hint)"],
   PEDIDO_SIN_ORDEN: [409, "an idea the owner asked for on screen (origin owner) gets promoted_to only after their «Constrúyelo» on the Pedido tab"],
   FRAME_INVALID: [400, "attach_frames: the task is not an idea, more than 40 frames, an id repeats, or a frame's path is outside the canvases folder, missing, not a PNG/JPEG/WebP, or over 5 MB (detail: frame, hint)"],
   IDEA_CLOSED: [409,"a Done or Won't do idea does not change stage or promoted_to (detail: status)"],

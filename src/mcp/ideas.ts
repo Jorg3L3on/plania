@@ -56,6 +56,10 @@ export function skippedOf(route: readonly string[] | null | undefined): Optional
 // PLA-I111-1: every stage the route leaves out is written as one event, so a skip is never silent: who left it out
 // (product-owner, owner, server) and why, in the owner's words.
 export const STAGE_SKIPPED = "stage.skipped";
+// PLA-I111-2: a stage put back on the route (a step back to it, or the owner's «Pedir diseño»); and the route the idea
+// stage decided, with the server's proposal beside it (route.decided {touches, proposed, route, by}).
+export const ROUTE_ADDED = "route.added";
+export const ROUTE_DECIDED = "route.decided";
 export type StageSkip = { stage: OptionalStage; why: string | null; by: string | null; at: Date | null };
 
 /** The skipped stages of a route with the latest stage.skipped event's reason for each (why null when none was written). */
@@ -67,13 +71,41 @@ export function skipsOf(route: readonly string[] | null | undefined, evs: { type
   });
 }
 
+/** The route to store for these optional stages: null when that is the full path (so the column stays null). */
+export function routeWith(keep: readonly OptionalStage[]): Stage[] | null {
+  if (ROUTE_OPTIONAL.every((s) => keep.includes(s))) return null;
+  return STAGES.filter((s) => ROUTE_FIXED.includes(s) || (keep as readonly string[]).includes(s));
+}
+
+/** The optional stages a route keeps. */
+export const keptOf = (route: readonly string[] | null | undefined): OptionalStage[] => ROUTE_OPTIONAL.filter((s) => routeOf(route).includes(s));
+
+/** The stage after this one on the route (undefined at ready or off the route). */
+export function nextOnRoute(route: readonly string[] | null | undefined, from: string | null): Stage | undefined {
+  const r = routeOf(route);
+  const i = r.indexOf(from as Stage);
+  return i >= 0 ? r[i + 1] : undefined;
+}
+
 // "same" when the stage did not move. Throws INVALID_STAGE_MOVE otherwise, including a step back
 // that came without a note.
-export function assertStageMove(from: string | null, to: string, note?: string): "same" | "forward" | "back" {
+// PLA-I111-2: the moves follow the idea's route. Forward goes to the next stage on it; a stage the route leaves out is
+// STAGE_NOT_IN_ROUTE. Back goes to the stage before it on the route, or to a stage the route left out between the two
+// («volver atrás puede añadir Diseño»): that answer is "add", and the caller puts the stage back on the route. A null
+// route is the full path: exactly the moves of before (one stage at a time).
+export function assertStageMove(from: string | null, to: string, note?: string, route?: readonly string[] | null): "same" | "forward" | "back" | "add" {
   if (from === to) return "same";
-  const i = from ? STAGES.indexOf(from as Stage) : -1;
-  const j = STAGES.indexOf(to as Stage);
-  const allowed = i >= 0 ? [STAGES[i - 1], STAGES[i + 1]].filter((s): s is Stage => !!s) : [];
+  const r = routeOf(route);
+  const i = from ? r.indexOf(from as Stage) : -1;
+  const j = r.indexOf(to as Stage);
+  const allowed = i >= 0 ? [r[i - 1], r[i + 1]].filter((s): s is Stage => !!s) : [];
+  // Back to a stage the route left out, between the stage before on the route and this one.
+  const skippedBack = i > 0 && j < 0 && isStage(to) && STAGES.indexOf(to) > STAGES.indexOf(r[i - 1]!) && STAGES.indexOf(to) < STAGES.indexOf(r[i]!);
+  if (skippedBack) {
+    if (!note?.trim()) throw new ToolError("INVALID_STAGE_MOVE", { from, to, allowed, hint: "a step back needs a note" });
+    return "add";
+  }
+  if (i >= 0 && j < 0 && isStage(to) && STAGES.indexOf(to) > STAGES.indexOf(r[i]!)) throw new ToolError("STAGE_NOT_IN_ROUTE", { from, to, route: r, next: r[i + 1] ?? null });
   if (i < 0 || j < 0 || Math.abs(j - i) !== 1) throw new ToolError("INVALID_STAGE_MOVE", { from, to, allowed });
   if (j < i && !note?.trim()) throw new ToolError("INVALID_STAGE_MOVE", { from, to, allowed, hint: "a step back needs a note" });
   return j > i ? "forward" : "back";
