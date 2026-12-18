@@ -65,7 +65,7 @@ import { cosasOf } from "@/lib/cosas";
 import { teamWord } from "@/lib/barra";
 import { nowLine } from "@/lib/edificio";
 import { ApiError, api, type OrgCompany, type OrgProject } from "@/lib/api";
-import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
+import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, pedirFlotaShows, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
 import { headlineOf, lanesOf, projectOfKey, totalsOf } from "@/lib/corriente-stream";
 import { pending } from "@/lib/v2";
 import { useMinute } from "@/lib/use-minute";
@@ -686,6 +686,7 @@ export const CorrientePage = () => {
           <PedirFlota
             key={project.slug}
             p={project}
+            fab={pedirFlotaShows(at.tab)}
             primary={!project.paused && !decisions.some((d) => d.project === project.slug && pending(d))}
             disabled={paused}
             onAsk={ask}
