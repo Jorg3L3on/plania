@@ -592,6 +592,8 @@ export type IdeaStop = {
   answer: IdeaAnswer | null;
   // AUDIT-8: what the stage delivered as data; null when its doc was written by hand.
   data?: Record<string, unknown> | null;
+  // PLA-I111-1: the idea's route leaves this stop out (src/api/company-idea.ts): why, who decided and when.
+  skipped?: { why: string | null; by: string | null; at: string | null } | null;
 };
 // AUDIT-8: a decision of the PO's. recommended and chosen are option numbers (from 1); chosen is the one in force.
 export type IdeaDecision = { n: number; question: string; options: string[]; recommended: number; why: string; state: "assumed" | "decided"; chosen: number; at: string | null };

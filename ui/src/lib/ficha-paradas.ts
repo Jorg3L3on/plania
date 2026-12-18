@@ -56,6 +56,21 @@ export function stopEye(d: Pick<IdeaDetail, "stops">, id: PedidoStop, fmt: Fmt, 
   return [name, by, s.at ? fmt(s.at) : null, prev ? span(prev.at, s.at) : null, extra].filter(Boolean).join(" · ");
 }
 
+// ---- PLA-I111-1: a stop the idea's route leaves out
+
+export type SkipView = { eye: string; title: string; why: string | null; line: string };
+/** The page of a skipped stop: who left it out and when, the reason as its title, and what that meant. Null when the
+ *  stop is on the idea's route. */
+export function skipView(d: Pick<IdeaDetail, "stops">, id: PedidoStop, fmt: Fmt): SkipView | null {
+  const s = stopOf(d, id)?.skipped;
+  if (!s) return null;
+  const t = w();
+  const name = words(FICHA_RIEL_WORDS).stops[id];
+  const by = !s.by ? null : s.by === "owner" ? "owner" : s.by === "server" ? t.plania : who(s.by);
+  const why = s.why ? plain(s.why).replace(/[.\s]+$/, "") : null;
+  return { eye: t.skipEye(name, by, s.at ? fmt(s.at) : null), title: t.skipTitle(t.skipName[id] ?? name, why ? lower(why) : null), why, line: t.skipLine[id] ?? "" };
+}
+
 // ---- Buzón
 
 export type BuzonView = { quote: string; owner: boolean; ini: string; chips: { text: string; tone: "calm" | "done" }[]; understood: string | null; after: string | null };

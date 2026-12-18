@@ -1320,6 +1320,8 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     if (idea && page === "resumen") return <MesaPage {...props} bar={props.legacy.ahora} />;
     // PLA-I106-4: an idea's stop is the page the initiative draws for that stop, with the turn right under its head,
     // and under it the idea's own parts (a decision to change, notes pinned on a frame, what the stage found).
+    // PLA-I111-1: a stop the idea's route leaves out has nothing delivered: its page says why it was not needed.
+    if (STOP_SET.has(page) && d.stops.find((s) => s.stop === page)?.skipped) return <ParadaPage {...props} />;
     if (idea && STOP_SET.has(page)) {
       const stop = page as PedidoStop;
       const own = (

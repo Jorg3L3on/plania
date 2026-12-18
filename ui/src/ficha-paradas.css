@@ -223,3 +223,7 @@
   .fp-row-s { max-width: none; margin-left: 46px; }
   .fp-frames { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* PLA-I111-1: a stop the idea's route leaves out. */
+.fp-salto { display: flex; flex-direction: column; gap: 10px; }
+.fp-salto-line { color: var(--cor-muted); }

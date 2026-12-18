@@ -39,6 +39,7 @@ import { runReportFor, type ReportMarks, type RunReport } from "./run-report.js"
 import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions, results, tasks, type Actor, type ProjectSettings, type Task } from "../db/schema.js";
 import { projectEtapas, type EtapaId } from "./etapa.js";
 import { findProject } from "../mcp/queries.js";
+import { STAGE_SKIPPED, skipsOf } from "../mcp/ideas.js";
 import { DECISION, DELIVERY_EVENTS, decisionStates, deliveredFor, deliveredOf, recommendationText, rewriteDecisionLine, type DecisionState, type PlanStep, type StageData } from "../mcp/stage-docs.js";
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { predictAsks, previsionOf, type Prevision } from "../asking/at-end.js";
@@ -161,6 +162,8 @@ export type IdeaStop = {
   answer: IdeaAnswer | null;
   // AUDIT-8: what the stage delivered as data (deliver_stage); null when its doc was written by hand.
   data: StageData | null;
+  // PLA-I111-1: the idea's route leaves this stop out: why (null when no reason was written), who decided and when.
+  skipped?: { why: string | null; by: string | null; at: string | null } | null;
 };
 // AUDIT-8: one of the PO's decisions. recommended and chosen are option numbers (1-based); chosen is the one in
 // force: the recommended one while it is assumed, his pick once decided.
@@ -262,6 +265,8 @@ async function projectSettingsOf(db: Db, projectId: string): Promise<{ settings:
 
 // Which doc and stage each stop is; the stage owner wakes on an answer that sends it back.
 const STOP_DOC: Partial<Record<PedidoStop, string>> = { entendido: "Idea", investigacion: "Research", diseno: "Design", plan: "Plan" };
+// PLA-I111-1: a skipped stop as the screen reads it; a stop on the route sends no skipped at all.
+const skipOf = (x: { why: string | null; by: string | null; at: Date | null } | undefined) => (x ? { skipped: { why: x.why, by: x.by, at: x.at ? x.at.toISOString() : null } } : {});
 const STOP_STAGE: Record<PedidoStop, string> = { buzon: "idea", entendido: "idea", investigacion: "research", diseno: "design", plan: "planning", lista: "ready" };
 const STAGE_ORDER = ["idea", "research", "design", "planning", "ready"];
 const STAGE_ROLE: Record<string, "product-owner" | "research" | "artist"> = { idea: "product-owner", research: "research", design: "artist", planning: "product-owner", ready: "product-owner" };
@@ -439,7 +444,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
   const evs = await db
     .select({ type: events.type, payload: events.payload, actor: events.actor, at: events.createdAt })
     .from(events)
-    .where(and(eq(events.taskId, t.id), inArray(events.type, [VISTO, RESPUESTA, "frames.attached", FRAMES_ASKED, "task.created", "note", ...DELIVERY_EVENTS])))
+    .where(and(eq(events.taskId, t.id), inArray(events.type, [VISTO, RESPUESTA, "frames.attached", FRAMES_ASKED, "task.created", "note", STAGE_SKIPPED, ...DELIVERY_EVENTS])))
     .orderBy(events.id);
   // AUDIT-8: the stages delivered as data, and what he decided on the PO's questions.
   const stageData = deliveredOf(evs);
@@ -461,6 +466,8 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
   const cache = new Map<string, string>();
   const here = PEDIDO_STOPS.indexOf(base.stop);
   const stops: IdeaStop[] = [];
+  // PLA-I111-1: the stops its route leaves out, each with the reason its stage.skipped event gave.
+  const skips = new Map(skipsOf(t.route, evs).map((x) => [x.stage as string, x]));
   for (const [i, stop] of PEDIDO_STOPS.entries()) {
     const d = STOP_DOC[stop] ? docOf(STOP_DOC[stop]!) : null;
     let at: Date | null = d?.updatedAt ?? null;
@@ -502,6 +509,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
       seen,
       answer,
       data: STOP_DOC[stop] ? (stageData.stages[STOP_STAGE[stop] as keyof typeof stageData.stages] ?? null) : null,
+      ...skipOf(skips.get(STOP_STAGE[stop])),
     });
   }
   const research = docOf("Research")?.markdown ?? "";

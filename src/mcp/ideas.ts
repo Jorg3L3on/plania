@@ -34,6 +34,39 @@ export function isStage(s: string): s is Stage {
   return (STAGES as readonly string[]).includes(s);
 }
 
+// PLA-I111-1 («La ruta a medida»): an idea's own route, tasks.route. It is an ordered subsequence of STAGES that always
+// holds idea, planning and ready; only research and design can be left out. Null (or empty) is the full path: every
+// idea made before routes existed keeps moving exactly as it did.
+export const ROUTE_FIXED: readonly Stage[] = ["idea", "planning", "ready"];
+export const ROUTE_OPTIONAL = ["research", "design"] as const;
+export type OptionalStage = (typeof ROUTE_OPTIONAL)[number];
+
+/** The stages the idea goes through, in order. Null or empty: the full path. */
+export function routeOf(route: readonly string[] | null | undefined): Stage[] {
+  if (!route?.length) return [...STAGES];
+  return STAGES.filter((s) => ROUTE_FIXED.includes(s) || route.includes(s));
+}
+
+/** The stages its route leaves out (none on a null route). */
+export function skippedOf(route: readonly string[] | null | undefined): OptionalStage[] {
+  const r = routeOf(route);
+  return ROUTE_OPTIONAL.filter((s) => !r.includes(s));
+}
+
+// PLA-I111-1: every stage the route leaves out is written as one event, so a skip is never silent: who left it out
+// (product-owner, owner, server) and why, in the owner's words.
+export const STAGE_SKIPPED = "stage.skipped";
+export type StageSkip = { stage: OptionalStage; why: string | null; by: string | null; at: Date | null };
+
+/** The skipped stages of a route with the latest stage.skipped event's reason for each (why null when none was written). */
+export function skipsOf(route: readonly string[] | null | undefined, evs: { type: string; payload: unknown; at?: Date }[]): StageSkip[] {
+  return skippedOf(route).map((stage) => {
+    const e = evs.findLast((x) => x.type === STAGE_SKIPPED && (x.payload as { stage?: string } | null)?.stage === stage);
+    const p = (e?.payload ?? {}) as { why?: unknown; by?: unknown };
+    return { stage, why: typeof p.why === "string" && p.why.trim() ? p.why.trim() : null, by: typeof p.by === "string" ? p.by : null, at: e?.at ?? null };
+  });
+}
+
 // "same" when the stage did not move. Throws INVALID_STAGE_MOVE otherwise, including a step back
 // that came without a note.
 export function assertStageMove(from: string | null, to: string, note?: string): "same" | "forward" | "back" {
