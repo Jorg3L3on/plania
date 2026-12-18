@@ -38,6 +38,8 @@ export const AT_END_EV = {
   question: "at_end.question_to_po",
   // On the step: it failed twice and went to the product owner (once per step; the second time it is the owner's).
   rescue: "at_end.step_to_po",
+  // PLA-362: on the step: a question that went to the product owner came back to the owner (payload question_id, why).
+  back: "at_end.question_back",
 } as const;
 
 export { anyAtEnd };
@@ -170,14 +172,28 @@ export async function acceptHoldsOf(db: Q, taskId: string): Promise<AcceptHold[]
 
 // ---- Questions that went to the product owner (src/asking/po-duties.ts routes them)
 
-/** The ids of the open questions that went to the product owner: the owner's lists leave them out. */
-export async function questionsWithPo(db: Q): Promise<Set<string>> {
+/** The open questions that went to the product owner, with when they went: id → routed at. A question that came back to
+ *  the owner (PLA-362, AT_END_EV.back) is not the product owner's any more. */
+export async function routedToPo(db: Q, taskIds?: readonly string[]): Promise<Map<string, Date>> {
+  if (taskIds && !taskIds.length) return new Map();
   const rows = await db
-    .select({ payload: events.payload })
+    .select({ id: questions.id, at: events.createdAt })
     .from(events)
     .innerJoin(questions, sql`${questions.id}::text = ${events.payload}->>'question_id'`)
-    .where(and(eq(events.type, AT_END_EV.question), isNull(questions.answeredAt)));
-  return new Set(rows.map((r) => String((r.payload as { question_id?: unknown }).question_id)));
+    .where(
+      and(
+        eq(events.type, AT_END_EV.question),
+        isNull(questions.answeredAt),
+        taskIds ? inArray(questions.taskId, [...taskIds]) : undefined,
+        sql`not exists (select 1 from ${events} b where b.type = ${AT_END_EV.back} and b.payload->>'question_id' = ${questions.id}::text)`,
+      ),
+    );
+  return new Map(rows.map((r) => [r.id, new Date(r.at)]));
+}
+
+/** The ids of the open questions that went to the product owner: the owner's lists leave them out. */
+export async function questionsWithPo(db: Q): Promise<Set<string>> {
+  return new Set((await routedToPo(db)).keys());
 }
 
 /** The keys of the steps (per project slug) whose open questions are all with the product owner. */

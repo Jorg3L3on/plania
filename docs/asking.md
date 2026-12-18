@@ -117,6 +117,10 @@ human-only question open, and Publicar. Nothing else in an «Al final» initiati
 - A question the team asks on an «Al final» step that is not human-only goes to the product owner, once
   (`routeQuestionsToPo`, on the heartbeat; event `at_end.question_to_po`). It leaves the owner's list while it is open
   and the step shows that the product owner answers it. The answer is read by the owner at the end.
+  PLA-362: once a run of that product owner has ended on the step with the question still open, the question comes
+  back to the owner (`returnUnansweredToOwner`, at the end of the run and on the heartbeat; event
+  `at_end.question_back`): it is in his list again and the step is «te toca». When the product owner asks the owner a
+  question of its own on that step instead of answering, the owner's answer to it also answers the team's question.
 - A step that failed twice goes to the product owner before it goes to the owner (`rescueByPo`, from
   `src/runner/failed.ts`; event `at_end.step_to_po`), once per step: re-plan it or send it back with a note.
 

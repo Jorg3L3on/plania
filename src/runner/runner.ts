@@ -2709,6 +2709,12 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   });
   // PLA-155, PLA-334: a step the PO's run found needs code, or left code on, goes to Taller (handPoCodeToTaller).
   if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit, agent).catch((e: unknown) => console.warn(`[runner] run ${run.id}: the PO's step was not handed to Taller (${e instanceof Error ? e.message : String(e)})`));
+  // PLA-362: a team question the PO's run was given and did not answer goes back to the owner at once (the heartbeat
+  // catches the rest). Loaded here, not at the top: po-duties reaches the runner's events.
+  if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun)
+    await import("../asking/po-duties.js")
+      .then((m) => m.returnUnansweredToOwner(db, { projectId: project.id, taskKey: run.taskKey! }))
+      .catch((e: unknown) => console.warn(`[runner] run ${run.id}: the PO's unanswered questions did not go back to the owner (${e instanceof Error ? e.message : String(e)})`));
   // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
   // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
   dropVerifyCredit(sessionsOf(run.id));
