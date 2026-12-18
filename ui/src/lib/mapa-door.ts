@@ -95,6 +95,15 @@ export const MAPA_DOOR_WORDS = defineWords({
     cancel: "Cancelar",
     renameError: "No se pudo guardar el nombre. Prueba otra vez.",
     renameEmpty: "El nombre no puede quedar vacío.",
+    // PLA-I114-2: a screen's photo, big
+    verGrande: "Ver en grande",
+    grandeOf: (name: string) => `Foto de ${name}, en grande`,
+    grandePos: (i: number, n: number) => `Pantalla ${i} de ${n}`,
+    grandeAge: (ago: string) => `Foto de ${ago}, en escritorio`,
+    grandeKeys: "← → para pasar · Esc para cerrar",
+    grandePrev: "Pantalla anterior",
+    grandeNext: "Pantalla siguiente",
+    grandeClose: "Cerrar",
   },
   en: {
     noPhoto: "no photo yet",
@@ -173,6 +182,15 @@ export const MAPA_DOOR_WORDS = defineWords({
     cancel: "Cancel",
     renameError: "The name could not be saved. Try again.",
     renameEmpty: "The name cannot be empty.",
+    // PLA-I114-2: a screen's photo, big
+    verGrande: "View large",
+    grandeOf: (name: string) => `Photo of ${name}, large`,
+    grandePos: (i: number, n: number) => `Screen ${i} of ${n}`,
+    grandeAge: (ago: string) => `Photo from ${ago}, desktop`,
+    grandeKeys: "← → to move · Esc to close",
+    grandePrev: "Previous screen",
+    grandeNext: "Next screen",
+    grandeClose: "Close",
   },
 });
 
@@ -400,6 +418,27 @@ export function screenView(map: MapaMap, route: string, now: number, language: L
     photo: photo ? { url: photo.url, ago: ago(photo.takenAt, now, language) } : null,
   };
 }
+
+// ---- a screen's photo, big (PLA-I114-2)
+
+export type MapaFotoGrande = { route: string; name: string; url: string; ago: string };
+
+/** The photos a big view steps through: the part's screens that have one, in the order the part lists them (its
+ *  groups, then each group's screens), and where the asked screen sits in it (0 when it has no photo). */
+export function photoTour(map: MapaMap, route: string, now: number, language: Language = getLanguage()): { list: MapaFotoGrande[]; at: number } {
+  const screen = map.screens.find((s) => s.route === route);
+  if (!screen) return { list: [], at: 0 };
+  const list = partGroups(map, screen.part, language)
+    .flatMap((g) => g.screens)
+    .flatMap((s) => {
+      const ph = map.photos?.[s.route];
+      return ph ? [{ route: s.route, name: screenName(s.route, language), url: ph.url, ago: ago(ph.takenAt, now, language) }] : [];
+    });
+  return { list, at: Math.max(0, list.findIndex((x) => x.route === route)) };
+}
+
+/** One step along the tour, wrapping at both ends. */
+export const tourStep = (at: number, n: number, by: 1 | -1): number => (n ? (at + by + n) % n : 0);
 
 /** The text Pedir opens with when asked from a screen: the screen named by its name and address. */
 export const pedirFromScreen = (route: string, language: Language = getLanguage()): string => mapaDoorWords(language).pedirText(screenName(route, language), route);

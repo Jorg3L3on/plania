@@ -126,6 +126,16 @@
 .mp-how { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--cor-muted); }
 .mp-photo { flex: none; width: 100%; aspect-ratio: 1440 / 800; max-height: 21vh; box-sizing: border-box; border-radius: 10px; overflow: hidden; border: 1px solid var(--cor-line-strong); }
 .mp-photo img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+/* PLA-I114-2: the photo is a button that opens it big. */
+button.mp-photo { display: block; position: relative; padding: 0; background: none; cursor: zoom-in; font: inherit; color: inherit; }
+.mp-photo-big { position: absolute; right: 8px; bottom: 8px; padding: 4px 9px; border-radius: 7px; background: rgba(5, 5, 7, 0.86); border: 1px solid var(--cor-line-strong); font-size: 12px; font-weight: 600; color: var(--cor-text); }
+button.mp-photo:focus-visible { outline: 2px solid var(--cor-violet); outline-offset: 2px; }
+.mp-grande .mp-grande-route { font-family: var(--cor-mono, ui-monospace, monospace); font-size: 12px; color: var(--cor-muted); }
+.mp-grande-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
+.mp-grande-stage img { max-width: min(1200px, 100%); max-height: 100%; min-width: 0; object-fit: contain; border-radius: 10px; border: 1px solid var(--cor-line-strong); }
+.mp-grande-arrow { flex: none; width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--cor-line-strong); background: var(--cor-surface, #0c0c10); color: var(--cor-text); font-size: 26px; line-height: 1; cursor: pointer; }
+.mp-grande-arrow:focus-visible { outline: 2px solid var(--cor-violet); outline-offset: 2px; }
+.mp-grande-keys { text-align: center; margin: 0; }
 .mp-photo.none { border-style: dashed; display: flex; align-items: center; justify-content: center; font-size: 12.5px; color: var(--cor-muted); aspect-ratio: auto; height: 64px; }
 .mp-rows { display: flex; flex-direction: column; gap: 7px; }
 .mp-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 13px; color: var(--cor-muted); }

@@ -6,12 +6,13 @@
 // PLA-I110-4: a part open (ver=parte:<key>) shows its groups, ways in and shared pieces; a screen open
 // (ver=pantalla:<route>) its photo, address, files, ways in and out, what it shares and «Pedir un cambio aquí».
 // The door never shows a change, step or initiative. Words: lib/mapa.ts and lib/mapa-door.ts.
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaRead } from "@/lib/mapa";
-import { mainScreen, mapaDoorWords, mapaFacts, namesUpTo, partView, pedirFromScreen, screenName, screenView, type MapaMap } from "@/lib/mapa-door";
+import { mainScreen, mapaDoorWords, mapaFacts, namesUpTo, partView, pedirFromScreen, photoTour, screenName, screenView, tourStep, type MapaFotoGrande, type MapaMap } from "@/lib/mapa-door";
 import { mapaLayout, type MapaLayout, type MapaNode } from "@/lib/mapa-layout";
 
 export const useMapa = (slug: string) => useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: 120_000 });
@@ -494,7 +495,7 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: st
         </div>
       </div>
       {sv ? (
-        <Pantalla v={sv} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} />
+        <Pantalla v={sv} map={map} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} />
       ) : (
         <aside className="mp-side" data-side="parte">
           <div>
@@ -533,9 +534,11 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: st
   );
 }
 
-function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<typeof screenView>>; partTo: string } & Hrefs) {
+function Pantalla({ v, map, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<typeof screenView>>; map: MapaMap; partTo: string } & Hrefs) {
   const d = mapaDoorWords();
   const [files, setFiles] = useState(false);
+  const [grande, setGrande] = useState(false);
+  const photoBtn = useRef<HTMLButtonElement>(null);
   const names = (xs: { route: string }[]) => namesUpTo(xs.map((s) => screenName(s.route)), 4).join(", ");
   return (
     <aside className="mp-side" data-side="pantalla" data-route={v.screen.route}>
@@ -543,7 +546,26 @@ function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<
         <div className="mp-eye">{d.screenEye(v.part.name)}</div>
         <h2 className="mp-h">{v.name}</h2>
       </div>
-      <div className={`mp-photo${v.photo ? "" : " none"}`}>{v.photo ? <img alt="" src={v.photo.url} /> : d.noPhoto}</div>
+      {v.photo ? (
+        // PLA-I114-2: the photo opens big.
+        <button ref={photoBtn} type="button" className="mp-photo" onClick={() => setGrande(true)} aria-label={d.grandeOf(v.name)} data-control="foto-grande">
+          <img alt="" src={v.photo.url} />
+          <span className="mp-photo-big" aria-hidden="true">
+            {d.verGrande}
+          </span>
+        </button>
+      ) : (
+        <div className="mp-photo none">{d.noPhoto}</div>
+      )}
+      {grande && (
+        <FotoGrande
+          {...photoTour(map, v.screen.route, Date.now())}
+          onClose={() => {
+            setGrande(false);
+            requestAnimationFrame(() => photoBtn.current?.focus());
+          }}
+        />
+      )}
       {files ? (
         <ul className="mp-files" data-files>
           {v.screen.files.map((f) => (
@@ -607,6 +629,67 @@ function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<
         </Link>
       </div>
     </aside>
+  );
+}
+
+/** PLA-I114-2: a screen's photo, big, stepping through the part's other photographed screens (← →, the arrows). */
+function FotoGrande({ list, at, onClose }: { list: MapaFotoGrande[]; at: number; onClose: () => void }) {
+  const d = mapaDoorWords();
+  const [i, setI] = useState(at);
+  const focus = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
+  const f = list[i];
+  useEffect(() => setI(at), [at]);
+  if (!f) return null;
+  const many = list.length > 1;
+  return createPortal(
+    <div className="cor-portal">
+      <div
+        className="cor-lightbox mp-grande"
+        role="dialog"
+        aria-modal="true"
+        aria-label={d.grandeOf(f.name)}
+        tabIndex={-1}
+        ref={focus}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          } else if (many && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+            e.preventDefault();
+            setI((x) => tourStep(x, list.length, e.key === "ArrowRight" ? 1 : -1));
+          }
+        }}
+        onClick={(e) => e.target === e.currentTarget && onClose()}
+        data-mapa-grande={f.route}
+      >
+        <div className="cor-lightbox-bar">
+          <b>{f.name}</b>
+          <code className="mp-grande-route">{f.route}</code>
+          <span className="cor-cap">
+            {d.grandeAge(f.ago)}
+            {many && ` · ${d.grandePos(i + 1, list.length)}`}
+          </span>
+          <button type="button" className="mp-b" onClick={onClose} data-control="grande-cerrar">
+            {d.grandeClose}
+          </button>
+        </div>
+        <div className="mp-grande-stage">
+          {many && (
+            <button type="button" className="mp-grande-arrow" aria-label={d.grandePrev} onClick={() => setI((x) => tourStep(x, list.length, -1))} data-control="grande-antes">
+              ‹
+            </button>
+          )}
+          <img src={f.url} alt={d.grandeOf(f.name)} />
+          {many && (
+            <button type="button" className="mp-grande-arrow" aria-label={d.grandeNext} onClick={() => setI((x) => tourStep(x, list.length, 1))} data-control="grande-despues">
+              ›
+            </button>
+          )}
+        </div>
+        {many && <p className="cor-cap mp-grande-keys">{d.grandeKeys}</p>}
+      </div>
+    </div>,
+    document.body,
   );
 }
 
