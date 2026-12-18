@@ -314,7 +314,7 @@ function Lado({ p, map, fotos, hrefOf }: { p: { slug: string; title: string }; m
           <p>
             {/* PLA-I114-7: a screen that only leads elsewhere is told apart, not counted as still missing. */}
             {d.photosLine(Object.keys(map.photos ?? {}).length, map.screens.length - Object.keys(map.redirects ?? {}).length)}
-            {Object.keys(map.redirects ?? {}).length > 0 && ` ${d.llevanLine(Object.keys(map.redirects ?? {}).length)}`}
+            {Object.keys(map.redirects ?? {}).length > 0 && `. ${d.llevanLine(Object.keys(map.redirects ?? {}).length)}`}
           </p>
         </div>
       </div>
