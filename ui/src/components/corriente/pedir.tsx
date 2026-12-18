@@ -17,6 +17,7 @@ import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
 import { FICHA_DUDA_WORDS } from "@/lib/ficha-duda-words";
 import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
+import { pedirAquiFileName, pedirAquiText, pedirAquiWords, type PedirAqui } from "@/lib/pedir-aqui";
 import { Images } from "./images";
 import { Btn, Label, Logo } from "./parts";
 
@@ -114,6 +115,46 @@ const Thread = ({ c, po, onPedirlo, onMore, busy, fichaTo }: { c: ConsultaView; 
   );
 };
 
+/** PLA-I114-3: the screen's photo as a file for the request's pictures; none when it cannot be read. */
+async function screenShot(a: PedirAqui): Promise<File | null> {
+  if (!a.photo || typeof fetch === "undefined") return null;
+  try {
+    const r = await fetch(a.photo);
+    if (!r.ok) return null;
+    const b = await r.blob();
+    const type = b.type || "image/png";
+    return new File([b], pedirAquiFileName(a, type), { type });
+  } catch {
+    return null;
+  }
+}
+
+/** PLA-I114-3: the card at the top of Pedir naming the screen the change is on. */
+const AquiCard = ({ a, onQuitar }: { a: PedirAqui; onQuitar?: () => void }) => {
+  const w = pedirAquiWords();
+  return (
+    <section className="cor-aqui" aria-label={`${w.eye} ${a.name}`} data-pedir-aqui={a.route}>
+      <div className="cor-aqui-top">
+        <span className="cor-aqui-eye">{w.eye}</span>
+        {onQuitar && (
+          <button type="button" className="cor-aqui-quitar" onClick={onQuitar} aria-label={w.quitarAria(a.name)} data-control="pedir-aqui-quitar">
+            {w.quitar}
+          </button>
+        )}
+      </div>
+      <div className="cor-aqui-body">
+        <span className={`cor-aqui-photo${a.photo ? "" : " none"}`}>{a.photo && <img alt="" src={a.photo} />}</span>
+        <span className="cor-aqui-text">
+          <b>{a.name}</b>
+          <span>{w.partLine(a.part, a.where)}</span>
+          <code>{a.route}</code>
+        </span>
+      </div>
+      <p className="cor-cap">{a.photo ? w.photoGoes : w.noPhoto}</p>
+    </section>
+  );
+};
+
 export const Pedir = ({
   projects,
   initial,
@@ -128,6 +169,9 @@ export const Pedir = ({
   onResume,
   panel,
   onDraft,
+  aqui = null,
+  onQuitar,
+  onSent,
 }: {
   projects: OrgProject[];
   initial: string | null;
@@ -148,6 +192,11 @@ export const Pedir = ({
   panel?: boolean;
   /** PLA-I112-1: whether words or pictures wait in the box (the floating button marks a draft). */
   onDraft?: (has: boolean) => void;
+  /** PLA-I114-3: the screen of the Mapa the request is about («Pedir un cambio aquí»): its card, its line, its photo. */
+  aqui?: PedirAqui | null;
+  onQuitar?: () => void;
+  /** PLA-I114-3: a request went (the screen's card is done with). */
+  onSent?: () => void;
 }) => {
   const w = words(PEDIR);
   const pw = pedirPickerWords();
@@ -205,6 +254,8 @@ export const Pedir = ({
     // the server has it. A failed send puts the words (and pictures) back.
     const withAnswer = fromAnswer && input.mode !== "pregunta" ? { ...input, consulta: fromAnswer } : input;
     const sentFiles = files;
+    // PLA-I114-3: the screen the request is about: a line naming it, and its photo as a picture (not for a question).
+    const about = aqui;
     const sentMode = mode;
     setSent({ text: onItsWayLine(input.text, input.mode === "pregunta"), key: null, pending: true });
     setText("");
@@ -212,7 +263,7 @@ export const Pedir = ({
     setMode("forma");
     setFromAnswer(null);
     try {
-      const r = await onAsk(p.slug, withAnswer);
+      const r = await onAsk(p.slug, about ? { ...withAnswer, text: pedirAquiText(about, withAnswer.text) } : withAnswer);
       if (input.mode === "pregunta" && r.consulta) {
         setSent(null);
         setOpenQ(r.consulta);
@@ -220,12 +271,15 @@ export const Pedir = ({
         return;
       }
       let lost: string | null = null;
-      if (sentFiles.length && r.key) {
-        const up = await uploadPedidoImages(p.slug, r.key, sentFiles);
+      const shot = about && r.key ? await screenShot(about) : null;
+      const pictures = shot ? [shot, ...sentFiles] : sentFiles;
+      if (pictures.length && r.key) {
+        const up = await uploadPedidoImages(p.slug, r.key, pictures);
         if (up.error) lost = typeof up.error.detail.message === "string" ? up.error.detail.message : w.tryFromRequest;
         onPictures();
       }
-      setSent({ text: askedLine(r, p.title) + (withAnswer.consulta ? w.answerAttached : "") + (lost ? w.picturesLost(sentFiles.length, lost) : ""), key: input.mode === "forma" ? r.key : null });
+      setSent({ text: askedLine(r, p.title) + (withAnswer.consulta ? w.answerAttached : "") + (lost ? w.picturesLost(pictures.length, lost) : ""), key: input.mode === "forma" ? r.key : null });
+      if (about) onSent?.();
     } catch {
       setSent(null);
       setText((now) => restoreText(input.text, now));
@@ -278,6 +332,7 @@ export const Pedir = ({
             {pw.pausedNote(p.title)}
           </p>
         )}
+        {panel && aqui && <AquiCard a={aqui} onQuitar={onQuitar} />}
         <div className="cor-pedir-box">
           <label className="cor-label" htmlFor="pedir-texto">
             {w.yourRequest}
@@ -288,7 +343,7 @@ export const Pedir = ({
             className="cor-pedir-area"
             value={text}
             maxLength={ASK_MAX}
-            placeholder={p ? w.placeholderFor(p.title) : w.placeholder}
+            placeholder={panel && aqui ? pedirAquiWords().placeholder(aqui.name) : p ? w.placeholderFor(p.title) : w.placeholder}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {

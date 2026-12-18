@@ -170,8 +170,8 @@ describe("the side card", () => {
 describe("the door shows how the app is built, nothing else", () => {
   test("no change, step or initiative is drawn on the door", () => {
     const src = readFileSync(path.resolve(import.meta.dirname, "../ui/src/components/corriente/mapa.tsx"), "utf8");
-    // The only reads are the map's; the only write renames a part.
-    assert.deepEqual([...new Set([...src.matchAll(/api\.(\w+)/g)].map((m) => m[1]!))].sort((a, b) => a.localeCompare(b)), ["mapa", "mapaLeer", "mapaRenombrar"]);
+    // The only reads are the map's; the writes rename a part and (PLA-I114-4) take the screens' photos.
+    assert.deepEqual([...new Set([...src.matchAll(/api\.(\w+)/g)].map((m) => m[1]!))].sort((a, b) => a.localeCompare(b)), ["mapa", "mapaFotos", "mapaLeer", "mapaRenombrar"]);
     for (const word of ["paso", "iniciativa", "entrega", "reach", "alcance", "task", "ticket"]) assert.equal(new RegExp(`\\b${word}\\b`, "i").test(src), false, `no ${word} on the door`);
   });
 

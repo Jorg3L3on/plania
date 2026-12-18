@@ -6,20 +6,26 @@
 // PLA-I110-4: a part open (ver=parte:<key>) shows its groups, ways in and shared pieces; a screen open
 // (ver=pantalla:<route>) its photo, address, files, ways in and out, what it shares and «Pedir un cambio aquí».
 // The door never shows a change, step or initiative. Words: lib/mapa.ts and lib/mapa-door.ts.
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
-import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaRead } from "@/lib/mapa";
-import { mainScreen, mapaDoorWords, mapaFacts, namesUpTo, partView, pedirFromScreen, screenName, screenView, type MapaMap } from "@/lib/mapa-door";
+import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaFotos, type MapaRead } from "@/lib/mapa";
+import { fotosLine, mainScreen, mapaDoorWords, mapaFacts, missingRoutes, namesUpTo, needsValue, partView, pedirFromScreen, photoTour, screenName, screenView, tourStep, type MapaFotoGrande, type MapaMap } from "@/lib/mapa-door";
 import { mapaLayout, type MapaLayout, type MapaNode } from "@/lib/mapa-layout";
+import type { PedirAqui } from "@/lib/pedir-aqui";
 
-export const useMapa = (slug: string) => useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: 120_000 });
+// PLA-I114-4: while photos are being taken the map is read every few seconds, so it fills in as they land.
+export const useMapa = (slug: string) =>
+  useQuery({ queryKey: ["mapa", slug], queryFn: () => api.mapa(slug), staleTime: 60_000, refetchInterval: (q) => (q.state.data?.fotos?.state === "taking" ? 4000 : 120_000) });
 
 export type MapaOpen = { kind: "parte"; key: string } | { kind: "pantalla"; route: string } | null;
-type Hrefs = { hrefOf: (ver: Exclude<MapaOpen, null> | null) => string; pedirHref: (texto: string) => string };
+// PLA-I114-3: onPedirAqui opens the project's Pedir with the screen's card; without it, «Pedir un cambio aquí» is the
+// old link to the Pedir page with the screen named in the box.
+type Hrefs = { hrefOf: (ver: Exclude<MapaOpen, null> | null) => string; pedirHref: (texto: string) => string; onPedirAqui?: (a: PedirAqui) => void };
 
-export function Mapa({ p, open = null, hrefOf, pedirHref }: { p: { slug: string; title: string }; open?: MapaOpen } & Hrefs) {
+export function Mapa({ p, open = null, hrefOf, pedirHref, onPedirAqui }: { p: { slug: string; title: string }; open?: MapaOpen } & Hrefs) {
   const w = mapaWords();
   const q = useMapa(p.slug);
   if (!q.data) return <div className="mpa" data-mapa={p.slug} aria-busy={q.isLoading || undefined} />;
@@ -29,7 +35,7 @@ export function Mapa({ p, open = null, hrefOf, pedirHref }: { p: { slug: string;
     const map = r.read;
     const route = open?.kind === "pantalla" && map.screens.some((s) => s.route === open.route) ? open.route : null;
     const partKey = route ? map.screens.find((s) => s.route === route)!.part : open?.kind === "parte" && map.parts.some((x) => x.key === open.key) ? open.key : null;
-    if (partKey) return <Parte p={p} r={r} map={map} partKey={partKey} route={route} hrefOf={hrefOf} pedirHref={pedirHref} />;
+    if (partKey) return <Parte p={p} r={r} map={map} partKey={partKey} route={route} hrefOf={hrefOf} pedirHref={pedirHref} onPedirAqui={onPedirAqui} />;
     return <Dibujo p={p} r={r} map={map} hrefOf={hrefOf} pedirHref={pedirHref} />;
   }
   const head = mapaHead(r);
@@ -159,7 +165,7 @@ function Dibujo({ p, r, map, hrefOf }: { p: { slug: string; title: string }; r: 
           {layout && <Field layout={layout} map={map} hrefOf={hrefOf} />}
         </div>
       </div>
-      <Lado p={p} map={map} hrefOf={hrefOf} />
+      <Lado p={p} map={map} fotos={r.fotos ?? null} hrefOf={hrefOf} />
     </div>
   );
 }
@@ -228,7 +234,7 @@ function Part({ n, map, to }: { n: MapaNode; map: MapaMap; to: string }) {
 
 type SideMode = "facts" | "sin" | "renombrar";
 
-function Lado({ p, map, hrefOf }: { p: { slug: string; title: string }; map: MapaMap } & Pick<Hrefs, "hrefOf">) {
+function Lado({ p, map, fotos, hrefOf }: { p: { slug: string; title: string }; map: MapaMap; fotos: MapaFotos | null } & Pick<Hrefs, "hrefOf">) {
   const d = mapaDoorWords();
   const f = useMemo(() => mapaFacts(map), [map]);
   const [mode, setMode] = useState<SideMode>("facts");
@@ -297,7 +303,12 @@ function Lado({ p, map, hrefOf }: { p: { slug: string; title: string }; map: Map
             )}
           </p>
         </div>
+        <div className="mp-f" data-fact="fotos">
+          <span className="mp-eye">{d.photos}</span>
+          <p>{d.photosLine(map.screens.length - missingRoutes(map).length, map.screens.length)}</p>
+        </div>
       </div>
+      <TomarFotos slug={p.slug} fotos={fotos} missing={missingRoutes(map)} />
       <div className="mp-acts">
         {f.biggest && (
           <Link className="mp-b pri" to={hrefOf({ kind: "parte", key: f.biggest.part.key })} data-control="abrir-grande">
@@ -385,7 +396,7 @@ function Renombrar({ p, map, onClose }: { p: { slug: string }; map: MapaMap; onC
 
 // ---- a part open, and a screen in it (PLA-I110-4)
 
-function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: string; title: string }; r: MapaRead; map: MapaMap; partKey: string; route: string | null } & Hrefs) {
+function Parte({ p, r, map, partKey, route, hrefOf, pedirHref, onPedirAqui }: { p: { slug: string; title: string }; r: MapaRead; map: MapaMap; partKey: string; route: string | null } & Hrefs) {
   const d = mapaDoorWords();
   const v = useMemo(() => partView(map, partKey), [map, partKey]);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -494,7 +505,7 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: st
         </div>
       </div>
       {sv ? (
-        <Pantalla v={sv} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} />
+        <Pantalla slug={p.slug} fotos={r.fotos ?? null} v={sv} map={map} partTo={partTo} pedirHref={pedirHref} hrefOf={hrefOf} onPedirAqui={onPedirAqui} />
       ) : (
         <aside className="mp-side" data-side="parte">
           <div>
@@ -517,6 +528,7 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: st
               <p>{d.photosLine(v.photos, v.part.screens)}</p>
             </div>
           </div>
+          <TomarFotos slug={p.slug} fotos={r.fotos ?? null} missing={missingRoutes(map, partKey)} />
           <div className="mp-acts">
             {v.main && (
               <Link className="mp-b pri" to={hrefOf({ kind: "pantalla", route: v.main.route })} data-control="abrir-pantalla">
@@ -533,9 +545,95 @@ function Parte({ p, r, map, partKey, route, hrefOf, pedirHref }: { p: { slug: st
   );
 }
 
-function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<typeof screenView>>; partTo: string } & Hrefs) {
+/**
+ * PLA-I114-4: «Tomar fotos». On the map and on a part: the screens without a photo (missing). On a screen (route): that
+ * one, again if it has a photo; a screen with a value in its address takes an example address the owner types. The
+ * pass goes on in the background on the test copy; its line shows here and the map fills in as it reads again.
+ */
+function TomarFotos({ slug, fotos, missing, route, has = false }: { slug: string; fotos: MapaFotos | null; missing?: string[]; route?: string; has?: boolean }) {
+  const d = mapaDoorWords();
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [path, setPath] = useState("");
+  const taking = fotos?.state === "taking";
+  const ejemplo = !!route && !has && needsValue(route);
+  const run = async (ask: { routes?: string[]; route?: string; path?: string }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.mapaFotos(slug, ask);
+      client.setQueryData<MapaRead>(["mapa", slug], (old) => (old ? { ...old, fotos: r.fotos } : old));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : null;
+      setError(code === "PHOTOS_RUNNING" ? d.fotosRunning : code === "PATH_NOT_ROUTE" ? d.ejemploBad : d.tomarError);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const line = fotosLine(fotos);
+  // On a screen only its own news; on the map and a part, the pass's line.
+  const mine = !route || taking || fotos?.needExample.includes(route) || fotos?.failedRoutes.includes(route);
+  if (!route && !missing?.length && !line) return null;
+  return (
+    <div className="mp-tomar" data-mapa-fotos={fotos?.state ?? "none"}>
+      {line && mine && (
+        <p className="mp-p" role="status" data-fotos-line>
+          {route && !taking && fotos?.failedRoutes.includes(route) ? d.fotoFallo : line}
+        </p>
+      )}
+      {ejemplo ? (
+        <form
+          className="mp-ejemplo"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (path.trim()) void run({ route, path: path.trim() });
+          }}
+        >
+          <label className="mp-eye" htmlFor="mapa-ejemplo">
+            {d.ejemploLabel}
+          </label>
+          <p className="mp-p">{d.ejemploHint(route)}</p>
+          <input id="mapa-ejemplo" className="mp-in" value={path} onChange={(e) => setPath(e.target.value)} placeholder={route.replace(/\[([^\]]+)\]/g, "1")} spellCheck={false} autoComplete="off" />
+          <button type="submit" className="mp-b" disabled={busy || taking || !path.trim()} data-control="tomar-ejemplo">
+            {taking ? d.tomandoCorto : d.tomarUna}
+          </button>
+        </form>
+      ) : route ? (
+        <button type="button" className="mp-b" onClick={() => void run({ route })} disabled={busy || taking} data-control="tomar-una">
+          {taking ? d.tomandoCorto : has ? d.tomarOtra : d.tomarUna}
+        </button>
+      ) : missing?.length ? (
+        <>
+          <button type="button" className="mp-b" onClick={() => void run({ routes: missing })} disabled={busy || taking} data-control="tomar-faltan">
+            {taking ? d.tomandoCorto : d.tomarFaltan(missing.length)}
+          </button>
+          {!fotos && <p className="mp-cap">{d.tomarHint}</p>}
+        </>
+      ) : null}
+      {error && (
+        <p className="mp-p" role="alert" data-fotos-error>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** PLA-I114-3: the screen as Pedir's card shows it. */
+export const pedirAquiOf = (v: NonNullable<ReturnType<typeof screenView>>): PedirAqui => ({
+  route: v.screen.route,
+  name: v.name,
+  part: v.part.name,
+  where: mapaWords().place[v.part.place],
+  photo: v.photo?.url ?? null,
+});
+
+function Pantalla({ slug, fotos, v, map, partTo, pedirHref, hrefOf, onPedirAqui }: { slug: string; fotos: MapaFotos | null; v: NonNullable<ReturnType<typeof screenView>>; map: MapaMap; partTo: string } & Hrefs) {
   const d = mapaDoorWords();
   const [files, setFiles] = useState(false);
+  const [grande, setGrande] = useState(false);
+  const photoBtn = useRef<HTMLButtonElement>(null);
   const names = (xs: { route: string }[]) => namesUpTo(xs.map((s) => screenName(s.route)), 4).join(", ");
   return (
     <aside className="mp-side" data-side="pantalla" data-route={v.screen.route}>
@@ -543,7 +641,27 @@ function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<
         <div className="mp-eye">{d.screenEye(v.part.name)}</div>
         <h2 className="mp-h">{v.name}</h2>
       </div>
-      <div className={`mp-photo${v.photo ? "" : " none"}`}>{v.photo ? <img alt="" src={v.photo.url} /> : d.noPhoto}</div>
+      {v.photo ? (
+        // PLA-I114-2: the photo opens big.
+        <button ref={photoBtn} type="button" className="mp-photo" onClick={() => setGrande(true)} aria-label={d.grandeOf(v.name)} data-control="foto-grande">
+          <img alt="" src={v.photo.url} />
+          <span className="mp-photo-big" aria-hidden="true">
+            {d.verGrande}
+          </span>
+        </button>
+      ) : (
+        <div className="mp-photo none">{d.noPhoto}</div>
+      )}
+      <TomarFotos slug={slug} fotos={fotos} route={v.screen.route} has={!!v.photo} />
+      {grande && (
+        <FotoGrande
+          {...photoTour(map, v.screen.route, Date.now())}
+          onClose={() => {
+            setGrande(false);
+            requestAnimationFrame(() => photoBtn.current?.focus());
+          }}
+        />
+      )}
       {files ? (
         <ul className="mp-files" data-files>
           {v.screen.files.map((f) => (
@@ -596,9 +714,15 @@ function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<
         </>
       )}
       <div className="mp-acts">
-        <Link className="mp-b pri" to={pedirHref(pedirFromScreen(v.screen.route))} data-control="pedir-aqui">
-          {d.pedir}
-        </Link>
+        {onPedirAqui ? (
+          <button type="button" className="mp-b pri" onClick={() => onPedirAqui(pedirAquiOf(v))} data-control="pedir-aqui">
+            {d.pedir}
+          </button>
+        ) : (
+          <Link className="mp-b pri" to={pedirHref(pedirFromScreen(v.screen.route))} data-control="pedir-aqui">
+            {d.pedir}
+          </Link>
+        )}
         <button type="button" className="mp-b" onClick={() => setFiles((x) => !x)} data-control="sus-archivos" aria-pressed={files}>
           {files ? d.hideFiles : d.itsFiles}
         </button>
@@ -607,6 +731,67 @@ function Pantalla({ v, partTo, pedirHref, hrefOf }: { v: NonNullable<ReturnType<
         </Link>
       </div>
     </aside>
+  );
+}
+
+/** PLA-I114-2: a screen's photo, big, stepping through the part's other photographed screens (← →, the arrows). */
+function FotoGrande({ list, at, onClose }: { list: MapaFotoGrande[]; at: number; onClose: () => void }) {
+  const d = mapaDoorWords();
+  const [i, setI] = useState(at);
+  const focus = useCallback((el: HTMLDivElement | null) => el?.focus(), []);
+  const f = list[i];
+  useEffect(() => setI(at), [at]);
+  if (!f) return null;
+  const many = list.length > 1;
+  return createPortal(
+    <div className="cor-portal">
+      <div
+        className="cor-lightbox mp-grande"
+        role="dialog"
+        aria-modal="true"
+        aria-label={d.grandeOf(f.name)}
+        tabIndex={-1}
+        ref={focus}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          } else if (many && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+            e.preventDefault();
+            setI((x) => tourStep(x, list.length, e.key === "ArrowRight" ? 1 : -1));
+          }
+        }}
+        onClick={(e) => e.target === e.currentTarget && onClose()}
+        data-mapa-grande={f.route}
+      >
+        <div className="cor-lightbox-bar">
+          <b>{f.name}</b>
+          <code className="mp-grande-route">{f.route}</code>
+          <span className="cor-cap">
+            {d.grandeAge(f.ago)}
+            {many && ` · ${d.grandePos(i + 1, list.length)}`}
+          </span>
+          <button type="button" className="mp-b" onClick={onClose} data-control="grande-cerrar">
+            {d.grandeClose}
+          </button>
+        </div>
+        <div className="mp-grande-stage">
+          {many && (
+            <button type="button" className="mp-grande-arrow" aria-label={d.grandePrev} onClick={() => setI((x) => tourStep(x, list.length, -1))} data-control="grande-antes">
+              ‹
+            </button>
+          )}
+          <img src={f.url} alt={d.grandeOf(f.name)} />
+          {many && (
+            <button type="button" className="mp-grande-arrow" aria-label={d.grandeNext} onClick={() => setI((x) => tourStep(x, list.length, 1))} data-control="grande-despues">
+              ›
+            </button>
+          )}
+        </div>
+        {many && <p className="cor-cap mp-grande-keys">{d.grandeKeys}</p>}
+      </div>
+    </div>,
+    document.body,
   );
 }
 

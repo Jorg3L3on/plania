@@ -46,6 +46,7 @@ import { Head } from "@/components/corriente/header";
 import { Btn, NotYet, ReadError } from "@/components/corriente/parts";
 import { PedirBar } from "@/components/corriente/pedir-bar";
 import { PedirFlota } from "@/components/corriente/pedir-flota";
+import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Piezas } from "@/components/corriente/piezas";
 import { ProjectBar } from "@/components/corriente/strip";
 import { Stream, type StreamLinks } from "@/components/corriente/stream";
@@ -65,7 +66,7 @@ import { cosasOf } from "@/lib/cosas";
 import { teamWord } from "@/lib/barra";
 import { nowLine } from "@/lib/edificio";
 import { ApiError, api, type OrgCompany, type OrgProject } from "@/lib/api";
-import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
+import { ENTRY, OLD_TAB, atOf, hrefOf, isBuilt, legacyHref, linkTo, pasoAt, pedirFlotaShows, tabName, verParam, type AskInput, type At, type Tab } from "@/lib/corriente";
 import { headlineOf, lanesOf, projectOfKey, totalsOf } from "@/lib/corriente-stream";
 import { pending } from "@/lib/v2";
 import { useMinute } from "@/lib/use-minute";
@@ -128,6 +129,8 @@ export const CorrientePage = () => {
   const briefToca = useBriefToca();
 
   const [resuming, setResuming] = useState<string | null>(null);
+  // PLA-I114-3: the screen of the Mapa a request is about; the project's floating Pedir opens with its card.
+  const [aqui, setAqui] = useState<PedirAqui | null>(null);
   const resume = useMutation({
     mutationFn: (slug: string) => api.setProjectPaused(slug, false),
     onMutate: (slug) => setResuming(slug),
@@ -648,6 +651,7 @@ export const CorrientePage = () => {
           open={at.ver?.kind === "parte" || at.ver?.kind === "pantalla" ? at.ver : null}
           hrefOf={(ver) => linkTo({ slug: p.slug, tab: "mapa", ver })}
           pedirHref={(texto) => hrefOf({ view: "pedir", extra: { p: p.slug, texto } })}
+          onPedirAqui={setAqui}
         />
       );
     // PLA-I68-2: Camino, how the project's code reaches people.
@@ -686,6 +690,9 @@ export const CorrientePage = () => {
           <PedirFlota
             key={project.slug}
             p={project}
+            fab={pedirFlotaShows(at.tab)}
+            aqui={aqui}
+            onAqui={setAqui}
             primary={!project.paused && !decisions.some((d) => d.project === project.slug && pending(d))}
             disabled={paused}
             onAsk={ask}
