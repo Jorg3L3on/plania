@@ -1055,7 +1055,8 @@ export type Decision = {
   fotos?: import("./fotos-cambio").FotosDelCambio; // PLA-I109-3: the initiative's photos of the change
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
-  sola?: { entra: boolean; motivo: string | null };
+  // PLA-359: a hold of payments, deleting data, sign-in or releases: the owner's question (lib/parada.ts).
+  sola?: { entra: boolean; motivo: string | null; pregunta?: { pregunta: string; si_falla: string | null; detalle: string; propia: boolean } };
   // PLA-I36-7/8/10.
   combinable?: number[][];
   recommended_reason?: string | null;

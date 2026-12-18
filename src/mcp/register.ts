@@ -80,6 +80,7 @@ import { registerFindingTools } from "./findings.js";
 import { registerAppMapTools } from "./app-map.js";
 import { finish, start, type FinishDeps } from "./agent-surface.js";
 import { MUESTRA_LIM, muestraSchema } from "../captures/muestra.js";
+import { ownerQuestionSchema } from "../asking/owner-question.js";
 import { projectReleases } from "./releases.js";
 import { runnerOfProject } from "../api/company-runner.js";
 import { DIGEST_PER_PROJECT_DEFAULT, QUIET_MIN, getDigest, getRunning, listProjects, readerOf } from "./watch.js";
@@ -769,6 +770,11 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         version: z.number().int().optional(),
         note: z.string().optional().describe("The initiative's next_action, replaced"),
         no_pr_reason: z.string().optional().describe("Why a code ticket has no PR"),
+        pregunta: ownerQuestionSchema
+          .optional()
+          .describe(
+            "PLA-359: what the owner reads when this delivery waits for him because it touches payments, deletes saved data, touches sign-in or changes how the app ships. cambia: one plain Spanish sentence on what changes for a person using the app («Al guardar una lista de Filmia en /admin, sus películas se reemplazan por las que elijas.»). si_falla: the worst case and how to recover («Si algo falla a mitad de guardar, la lista puede quedar vacía; la vuelves a guardar y se arregla.»). No code, file paths, table or function names: OWNER_QUESTION_INVALID. Leaving it out on such a delivery is a warning, and the owner sees a generic sentence. At most 200 characters each.",
+          ),
         muestra: muestraSchema
           .optional()
           .describe(

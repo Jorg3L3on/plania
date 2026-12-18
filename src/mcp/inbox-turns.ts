@@ -37,7 +37,8 @@ const waitS = (since: Date, now: Date) => Math.max(0, Math.round((now.getTime() 
 /** PLA-I101-5: the reason a delivery stopped (its own hold, or why it did not go in by itself), else the generic line. */
 function heldWhy(d: Decision): string {
   const w = say(INBOX_TURN_WORDS);
-  const why = (d.sola && !d.sola.entra ? d.sola.motivo : null) ?? d.hold ?? null;
+  // PLA-359: a fixed-kind hold is said as the owner's question, not as the rule and the code that fired.
+  const why = (d.sola && !d.sola.entra ? (d.sola.pregunta?.pregunta ?? d.sola.motivo) : null) ?? d.hold ?? null;
   return why?.trim() ? w.held(`${why.trim().charAt(0).toLowerCase()}${why.trim().slice(1)}`) : w.delivery;
 }
 

@@ -331,9 +331,32 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
               {/* PLA-I101-5: first, how long it has waited and why it stopped, in plain words; the files behind a click. */}
               {parada && (
                 <div className="cor-parada" data-parada>
-                  <p className="cor-parada-line">{parada.line}</p>
+                  {/* PLA-359: a fixed-kind hold asks a question about the app; the rule and the code sit behind «Ver el código». */}
+                  {parada.question ? (
+                    <>
+                      <p className="cor-cap" data-parada-espera>{parada.line}</p>
+                      <p className="cor-parada-line" data-parada-pregunta>{parada.question.text}</p>
+                      {parada.question.worst && <p className="cor-text" data-parada-peor>{parada.question.worst}</p>}
+                      <p className="cor-text">{pw.ask}</p>
+                      <details className="cor-parada-files">
+                        <summary data-control="parada-codigo">{pw.code}</summary>
+                        <p className="cor-cap">{parada.question.detail}</p>
+                        {parada.files.length > 0 && (
+                          <ul>
+                            {parada.files.map((f) => (
+                              <li key={f}>
+                                <code>{f}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </details>
+                    </>
+                  ) : (
+                    <p className="cor-parada-line">{parada.line}</p>
+                  )}
                   {parada.selfClearing && <p className="cor-cap" data-parada-sola>{pw.selfClearing}</p>}
-                  {parada.files.length > 0 && (
+                  {!parada.question && parada.files.length > 0 && (
                     <details className="cor-parada-files">
                       <summary data-control="parada-archivos">{pw.files(parada.files.length)}</summary>
                       <ul>
@@ -347,7 +370,8 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
                   )}
                 </div>
               )}
-              <p className="cor-text">{siAceptas(null, null)[0]} {w.changesHint}</p>
+              {/* PLA-359: under a question, what Aceptar does in one line; otherwise as before. */}
+              <p className="cor-text">{parada?.question ? pw.ifAccepted : `${siAceptas(null, null)[0]} ${w.changesHint}`}</p>
               {/* PLA-70: every view came back the same, so the card shows nothing of the change (MIA-I9-1 showed the
                   list for «Ficha de una clienta»). Say so, and make asking for another sample the main move. */}
               <div className="cor-acts">

@@ -12,6 +12,10 @@ export const PARADA_WORDS = defineWords({
     alone: (lead: string) => `${lead}.`,
     selfClearing: "Plania lo resuelve solo: no tienes que hacer nada todavía.",
     files: (n: number) => (n === 1 ? "Ver el archivo" : `Ver los ${n} archivos`),
+    // PLA-359: a question for the owner; the rule and the code behind it, behind a click.
+    ask: "¿Te parece bien?",
+    code: "Ver el código",
+    ifAccepted: "Aceptar la pasa a tu copia de prueba; producción no cambia hasta que lances.",
     span: { moment: "un momento", min: (n: number) => `${n} min`, h: (n: number) => `${n} h`, hm: (h: number, m: number) => `${h} h ${m} min`, d: (n: number) => (n === 1 ? "1 día" : `${n} días`) },
   },
   en: {
@@ -20,6 +24,9 @@ export const PARADA_WORDS = defineWords({
     alone: (lead: string) => `${lead}.`,
     selfClearing: "Plania clears this by itself: nothing to do yet.",
     files: (n: number) => (n === 1 ? "See the file" : `See the ${n} files`),
+    ask: "Does that look right?",
+    code: "See the code",
+    ifAccepted: "Accepting puts it in your test copy; production does not change until you release.",
     span: { moment: "a moment", min: (n: number) => `${n} min`, h: (n: number) => `${n} h`, hm: (h: number, m: number) => `${h} h ${m} min`, d: (n: number) => (n === 1 ? "1 day" : `${n} days`) },
   },
 });
@@ -28,11 +35,14 @@ export type ParadaInput = {
   state: unknown | null;
   at: string;
   hold?: string | null;
-  sola?: { entra: boolean; motivo: string | null } | null;
+  sola?: { entra: boolean; motivo: string | null; pregunta?: { pregunta: string; si_falla: string | null; detalle: string } } | null;
   checks?: { ci?: string | null } | null;
   verify?: { state: string } | null;
 };
-export type ParadaView = { line: string; files: string[]; selfClearing: boolean; reason: string | null };
+// PLA-359: question, when the hold is one of the four fixed kinds: the sentence the owner answers (the builder's, or
+// the kind's), the worst case, and the technical line (rule and code) with its files behind «Ver el código».
+export type ParadaQuestion = { text: string; worst: string | null; detail: string };
+export type ParadaView = { line: string; files: string[]; selfClearing: boolean; reason: string | null; question?: ParadaQuestion };
 
 // A path or a bare file name: «drizzle/meta/0050_snapshot.json», «src/app/pagos/page.tsx», «0050_x.sql».
 const FILE = /(?:[\w.@[\]-]+\/)+[\w.@[\]-]+\.\w+|\b[\w-]+\.(?:sql|tsx?|jsx?|mjs|cjs|json|rb|py|go|php|ex|exs|java|kt|cs|ya?ml|toml)\b/g;
@@ -69,6 +79,13 @@ export function paradaOf(d: ParadaInput, now: number = Date.now(), language: Lan
   const w = words(PARADA_WORDS, language);
   const lead = w.waits(waitSpan(now - Date.parse(d.at), language));
   const reason = (d.sola?.motivo ?? d.hold ?? "").trim();
+  // PLA-359: a fixed-kind hold leads with the question, never with the rule or the code; it waits for the owner whatever
+  // CI does, so «Plania lo resuelve solo» is never said of it.
+  const q = d.sola?.pregunta;
+  if (q) {
+    const { files } = plainReason(q.detalle);
+    return { line: w.alone(lead), files, selfClearing: false, reason: reason || null, question: { text: q.pregunta, worst: q.si_falla, detail: q.detalle } };
+  }
   const selfClearing = !!reason && (d.checks?.ci === "pending" || d.verify?.state === "queued" || d.verify?.state === "running");
   if (!reason) return { line: w.alone(lead), files: [], selfClearing: false, reason: null };
   const { text, files } = plainReason(reason);
