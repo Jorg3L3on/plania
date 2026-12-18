@@ -279,7 +279,16 @@ export function migrationOf(d: Pick<IdeaDetail, "plan">): Migration {
 }
 /** PLA-I106-3: a plan step in full: its title, «Listo cuando», «Para probarlo», its state and the built step it became
  *  (key: the page its link opens; null while the plan has no step on the board for it). */
-export type PlanStepView = { n: number; title: string; done: string | null; try: string | null; chip: { tone: RielIcon; text: string } | null; key: string | null };
+export type PlanStepView = { n: number; title: string; done: string | null; try: string | null; chip: { tone: RielIcon; text: string } | null; key: string | null; cambio?: PlanCambioView | null };
+/** PLA-I111-3: a plan step's kind of change as the plan shows it: «se ve», «se comporta» or «no se ve», what that means
+ *  for him, and how to check a step that has no screen. null: the plan does not say (an older plan, an ops step). */
+export type PlanCambioView = { kind: "se_ve" | "se_comporta" | "no_se_ve"; label: string; tip: string; prueba: string | null };
+export function planCambioOf(s: { cambio?: string | null; se_ve?: boolean | null; prueba?: string | null }): PlanCambioView | null {
+  const kind = s.cambio === "se_ve" || s.cambio === "se_comporta" || s.cambio === "no_se_ve" ? s.cambio : s.se_ve === true ? "se_ve" : s.se_ve === false ? "no_se_ve" : null;
+  if (!kind) return null;
+  const t = w();
+  return { kind, label: t.cambio[kind]!, tip: t.cambioTip[kind]!, prueba: kind === "se_comporta" ? (str(s.prueba) ?? null) : null };
+}
 export type PlanView = {
   title: string;
   steps: PlanStepView[];
@@ -291,7 +300,9 @@ export type PlanView = {
 export function planView(d: Pick<IdeaDetail, "plan" | "plan_steps" | "ficha" | "built">): PlanView {
   const t = w();
   const built = d.built?.steps ?? [];
-  const raw = d.plan?.steps.length ? d.plan.steps.map((s) => ({ title: plain(s.title), done: str(s.done_when), try: str(s.try_it) })) : d.plan_steps.map((x) => ({ title: plain(x), done: null, try: null }));
+  const raw = d.plan?.steps.length
+    ? d.plan.steps.map((s) => ({ title: plain(s.title), done: str(s.done_when), try: str(s.try_it), cambio: planCambioOf(s) }))
+    : d.plan_steps.map((x) => ({ title: plain(x), done: null, try: null, cambio: null }));
   const steps = raw.map((s, i) => ({ n: i + 1, ...s, chip: built[i] ? chipOf(built[i]!) : null, key: built[i]?.key ?? null }));
   const size = str(d.plan?.size ?? d.ficha?.tamano)?.replace(/[.\s]+$/, "") ?? null;
   const allRisks = d.plan?.risks?.length ? strs(d.plan.risks) : strs((d.ficha?.riesgos ?? "").split(/\n+/));

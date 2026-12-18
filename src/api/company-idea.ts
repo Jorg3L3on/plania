@@ -40,7 +40,7 @@ import { agentRuns, docs, events, ideaFrames, projects, pullRequests, questions,
 import { projectEtapas, type EtapaId } from "./etapa.js";
 import { findProject } from "../mcp/queries.js";
 import { ROUTE_ADDED, STAGE_SKIPPED, keptOf, routeOf, routeWith, skipsOf } from "../mcp/ideas.js";
-import { DECISION, DELIVERY_EVENTS, decisionStates, deliveredFor, deliveredOf, recommendationText, rewriteDecisionLine, type DecisionState, type PlanStep, type StageData } from "../mcp/stage-docs.js";
+import { DECISION, DELIVERY_EVENTS, cambioOfStep, decisionStates, deliveredFor, deliveredOf, recommendationText, rewriteDecisionLine, type DecisionState, type PlanStep, type StageData } from "../mcp/stage-docs.js";
 import { webCtx, writeTx, type Emit, type Q } from "../mcp/tx.js";
 import { predictAsks, previsionOf, type Prevision } from "../asking/at-end.js";
 import { eventWakesEnabled, queueWake, serviceAgent } from "../runner/events.js";
@@ -584,7 +584,7 @@ export async function ideaDetail(db: Db, slug: string, key: string, opts: { lite
       : promoted?.kind === "initiative"
         ? await previsionOf(db, await projectSettingsOf(db, project.id), promoted.id)
         : pData
-          ? predictAsks((await projectSettingsOf(db, project.id)).settings, pData.steps.map((s) => ({ title: s.title, workType: s.work_type, scope: s.done_when, files: s.files ?? null })))
+          ? predictAsks((await projectSettingsOf(db, project.id)).settings, pData.steps.map((s) => ({ title: s.title, workType: s.work_type, cambio: cambioOfStep(s) ?? null, scope: s.done_when, files: s.files ?? null })))
           : null,
   };
   return { ...out, gist: gistOf(out), ...(opts.lite ? {} : await extrasOf(db, slug, t)) };

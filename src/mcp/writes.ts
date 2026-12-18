@@ -304,6 +304,7 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
   // PLA-I73-5: a step of a plan that names its dependencies and files gets them when the PO filed none.
   let planAreas: string[] | null = null;
   let planSeVe: boolean | null = null;
+  let planCambio: string | null = null;
   if (kind === "ticket" && parent && input.phase) {
     const d = await planDefaults(tx, p.id, parent, input.phase);
     if (d && !input.blocked_by?.length) {
@@ -312,6 +313,8 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
     }
     // PLA-I109-2: the plan's mark of whether the owner sees a change on a screen.
     if (typeof d?.se_ve === "boolean") planSeVe = d.se_ve;
+    // PLA-I111-3: the plan's kind of change, so the prediction and the accept read it before finish reads the diff.
+    if (d?.cambio) planCambio = d.cambio;
   }
   const blockerIds = await resolveTaskBlockers(tx, p.id, blockedBy.keys, assigned.key);
   const common = {
@@ -356,6 +359,7 @@ export async function createTaskInTx(tx: Q, emit: Emit, p: Project, input: Creat
           regression: input.regression ?? null,
           costNote: input.cost_note ?? null,
           seVe: planSeVe,
+          ...(planCambio ? { cambio: planCambio } : {}),
         };
   let t: Task;
   try {

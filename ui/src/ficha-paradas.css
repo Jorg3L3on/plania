@@ -229,3 +229,7 @@
 .fp-salto-line { color: var(--cor-muted); }
 .fp-ruta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .fp-ruta .fp-txt { flex: 1 1 260px; margin: 0; }
+/* PLA-I111-3: a plan step's kind of change. */
+.fp-cambio { flex: none; font-family: var(--fi-mono, ui-monospace, monospace); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--fi-line, rgba(255,255,255,.14)); color: var(--fi-soft, #a8a8b8); white-space: nowrap; }
+.fp-cambio.se_ve { color: #c9b8ff; border-color: color-mix(in srgb, #8b6ef5 55%, transparent); }
+.fp-cambio.se_comporta { color: #f3c77a; border-color: color-mix(in srgb, #f3c77a 45%, transparent); }

@@ -388,7 +388,8 @@ test("check 6: when the plan is delivered the ficha's read says whether the init
   // A step that names no files is read by its words.
   assert.deepEqual(atEnd.predictAsks(levels, [step("Borrar las cuentas viejas", null)]), { kind: "pasos", pasos: [{ title: "Borrar las cuentas viejas", n: 1, motivo: "fijo", kinds: ["deleting_data"] }], resto: 0 });
   // «Siempre» where every step is reviewed and no switch accepts for him: each step asks.
-  assert.deepEqual(atEnd.predictAsks({ velocidad: { revision: "por_paso" } }, [step("Página", ["src/app/x.tsx"])]), { kind: "pasos", pasos: [{ title: "Página", n: 1, motivo: "siempre", kinds: [] }], resto: 0 });
+  // PLA-I111-3: a screen step asks him to look (mira).
+  assert.deepEqual(atEnd.predictAsks({ velocidad: { revision: "por_paso" } }, [step("Página", ["src/app/x.tsx"])]), { kind: "pasos", pasos: [{ title: "Página", n: 1, motivo: "siempre", kinds: [], mira: true }], resto: 0 });
   // «Siempre» under one review per module (the default): the steps go in under the project's switch, one review at the end.
   assert.deepEqual(atEnd.predictAsks({}, [step("Página", ["src/app/x.tsx"])]), { kind: "al_final", po: false });
   assert.equal(atEnd.predictAsks(levels, []), null);

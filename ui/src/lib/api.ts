@@ -602,7 +602,8 @@ export type IdeaStop = {
 export type IdeaDecision = { n: number; question: string; options: string[]; recommended: number; why: string; state: "assumed" | "decided"; chosen: number; at: string | null };
 export type IdeaDecisionInput = { decision: number; option: number; question?: string; text?: string };
 // PLA-I82-12: the server sends the whole step (src/mcp/stage-docs.ts PlanStep); files says whether it migrates.
-export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean };
+// PLA-I111-3: cambio (or the older se_ve) says what kind of change the step is; prueba, how to check a se_comporta one.
+export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean; se_ve?: boolean; cambio?: "se_ve" | "se_comporta" | "no_se_ve"; prueba?: string };
 export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
 export type IdeaDetail = OrgPedido & IdeaTools & {
   // PLA-I92-6: whether the machine is slow (and cached_at: this is the last good ficha, the new read is late).

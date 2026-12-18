@@ -30,6 +30,14 @@ export const FICHA_PARADAS_WORDS = defineWords({
     pedirLine: { investigacion: "Despierta a Research y la idea vuelve a Investigación antes de construir.", diseno: "Despierta a Artist y la idea vuelve a Diseño antes de construir." } as Record<string, string>,
     pedirAhead: { investigacion: "La idea pasará por Investigación antes del plan.", diseno: "La idea pasará por Diseño antes del plan." } as Record<string, string>,
     noHaceFalta: "No hace falta",
+    // PLA-I111-3: each plan step's kind of change.
+    cambio: { se_ve: "se ve", se_comporta: "se comporta", no_se_ve: "no se ve" } as Record<string, string>,
+    cambioTip: {
+      se_ve: "Cambia algo en pantalla: te enseñará fotos de la parte que cambia.",
+      se_comporta: "La app hace algo nuevo sin pantalla propia: se comprueba con su prueba.",
+      no_se_ve: "No cambia nada que veas: entra solo con sus comprobaciones en verde.",
+    } as Record<string, string>,
+    pruebaCap: "Cómo comprobarlo",
     noHaceFaltaLine: { investigacion: "Quita esta parada de la ruta: la idea seguirá sin investigar.", diseno: "Quita esta parada de la ruta: la idea seguirá sin diseño y Artist no despertará." } as Record<string, string>,
     // Buzón
     buzonTitle: "Lo que pediste",
@@ -164,6 +172,13 @@ export const FICHA_PARADAS_WORDS = defineWords({
     pedirLine: { investigacion: "Wakes Research and the idea goes back to Research before building.", diseno: "Wakes Artist and the idea goes back to Design before building." } as Record<string, string>,
     pedirAhead: { investigacion: "The idea will go through Research before the plan.", diseno: "The idea will go through Design before the plan." } as Record<string, string>,
     noHaceFalta: "Not needed",
+    cambio: { se_ve: "you see it", se_comporta: "it behaves", no_se_ve: "nothing to see" } as Record<string, string>,
+    cambioTip: {
+      se_ve: "Something changes on a screen: it will show you photos of the part that changes.",
+      se_comporta: "The app does something new with no screen of its own: it is checked with its test.",
+      no_se_ve: "Nothing you see changes: it goes in by itself on green checks.",
+    } as Record<string, string>,
+    pruebaCap: "How to check it",
     noHaceFaltaLine: { investigacion: "Takes this stop off the route: the idea goes on without research.", diseno: "Takes this stop off the route: the idea goes on without design and Artist will not wake." } as Record<string, string>,
     buzonTitle: "What you asked for",
     quote: (s: string) => `“${s}”`,

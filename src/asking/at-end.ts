@@ -96,7 +96,9 @@ export async function ownerQuestionOf(db: Q, taskId: string): Promise<{ id: stri
 // ---- The prediction, pure
 
 export type PlanStepFacts = { title: string; workType: string | null; cambio?: string | null; scope?: string | null; files: string[] | null };
-export type PrevisionPaso = { title: string; n: number; motivo: "fijo" | "siempre"; kinds: FixedKind[] };
+// PLA-I111-3: mira, on a «siempre» step: true when the owner will be asked to look at photos of a screen, false when
+// he accepts a behaviour he checks without a screen. A step that shows nothing (no_se_ve) never asks: it lands on green.
+export type PrevisionPaso = { title: string; n: number; motivo: "fijo" | "siempre"; kinds: FixedKind[]; mira?: boolean };
 /** al_final: nothing reaches the owner before the end (po: the product owner approves the steps; otherwise they go in
  *  under the project's own switches). pasos: these steps will ask, and why. */
 export type Prevision = { kind: "al_final"; po: boolean } | { kind: "pasos"; pasos: PrevisionPaso[]; resto: number };
@@ -105,7 +107,8 @@ export type Prevision = { kind: "al_final"; po: boolean } | { kind: "pasos"; pas
  * When the plan is delivered: whether the initiative will need the owner before its end. A prediction: it reads the
  * plan's words and the files each step says it touches; the step's real files decide when it is delivered.
  *   - a step that names a fixed kind (by its files, or by its words when it names none) will ask;
- *   - a step of a kind at «Siempre» asks only where the project reviews every step and no switch accepts for him.
+ *   - a step of a kind at «Siempre» asks only where the project reviews every step and no switch accepts for him;
+ *     a step whose plan says no_se_ve never asks, and only a screen step asks him to look at photos (PLA-I111-3).
  */
 export function predictAsks(settings: (WithAsking & Pick<ProjectSettings, "auto_accept" | "velocidad">) | null | undefined, steps: PlanStepFacts[]): Prevision | null {
   if (!steps.length) return null;
@@ -117,7 +120,8 @@ export function predictAsks(settings: (WithAsking & Pick<ProjectSettings, "auto_
     if (c.fixed.length) return void pasos.push({ title: s.title, n: i + 1, motivo: "fijo", kinds: c.fixed });
     const level = storedLevel(settings, c.base);
     if (level === "at_end") po = true;
-    else if (perStep) pasos.push({ title: s.title, n: i + 1, motivo: "siempre", kinds: [] });
+    // PLA-I111-3: as the automatic accept does (auto-accept.ts), a step that shows nothing lands on green checks.
+    else if (perStep && c.base !== "internal") pasos.push({ title: s.title, n: i + 1, motivo: "siempre", kinds: [], mira: c.base === "screen" });
   });
   return pasos.length ? { kind: "pasos", pasos, resto: steps.length - pasos.length } : { kind: "al_final", po };
 }
