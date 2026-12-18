@@ -102,6 +102,31 @@ test("the runner and a remote worker start every run with those folders, looked 
   assert.deepEqual(runToolDirs({ PATH: "/usr/bin:/bin", HOME: process.env.HOME }), real);
 });
 
+test("PLA-291: a run's start looks once per package manager, not once per folder; lockfiles are only looked for", () => {
+  let looks = 0;
+  const look = ((base: NodeJS.ProcessEnv, deps: { pm?: string }) => {
+    looks += 1;
+    return { found: {}, missing: [], dirs: [`/tools/${deps.pm}`] };
+  }) as never;
+  const env = { PATH: `/pla-291/${Date.now()}`, HOME: "/Users/someone" } as NodeJS.ProcessEnv;
+  const folder = (name: string, lock: string | null) => {
+    const d = path.join(scratch, name);
+    mkdirSync(d, { recursive: true });
+    if (lock) writeFileSync(path.join(d, lock), "x".repeat(1024));
+    return d;
+  };
+  // Three tickets' folders of one pnpm project, a scratch folder with no lockfile, and no folder at all.
+  const pnpm = ["pla-291-a", "pla-291-b", "pla-291-c"].map((n) => folder(n, "pnpm-lock.yaml"));
+  for (const d of pnpm) assert.deepEqual(runToolDirs(env, d, look), ["/tools/pnpm"]);
+  assert.equal(looks, 1, "every folder of the project shares one look");
+  assert.deepEqual(runToolDirs(env, folder("pla-291-scratch", null), look), ["/tools/npm"]);
+  assert.deepEqual(runToolDirs(env, null, look), ["/tools/npm"]);
+  assert.equal(looks, 2, "npm is one more look, shared by a folder with no lockfile and none at all");
+  // runTools takes the package manager it is given over the folder's.
+  assert.equal(runTools(BARE, mac(MAC, { dir: pnpm[0], pm: "npm" })).found.pnpm, undefined);
+  assert.match(readFileSync(path.join(import.meta.dirname, "..", "src/runner/run-path.ts"), "utf8"), /packageManagerOf\(dir, present\)/);
+});
+
 test("no machine's folder is written into the kit", () => {
   const root = path.join(import.meta.dirname, "..", "kit");
   const files: string[] = [];
