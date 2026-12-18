@@ -635,7 +635,8 @@ export async function canStart(db: Db, agent: Agent, projectId: string, taskKey:
 // the projects that worker hosts and can run there (remotePortable), counts that worker's capacity and the memory it
 // reported, and starts nothing here: the admitted rows come back in `admitted` for the worker to launch.
 export type RemoteAdmit = { id: string; capacity: number; projectIds: string[]; machine: MachineFacts };
-export type AdmitOptions = { only?: string; skipRest?: boolean; pastGuard?: boolean; remote?: RemoteAdmit };
+// again (PLA-291): a follow-up pass of one drain, after a pass that reached its start cap; the loop already ran.
+export type AdmitOptions = { only?: string; skipRest?: boolean; pastGuard?: boolean; remote?: RemoteAdmit; again?: boolean };
 export type AdmitResult = {
   // How long the admission transaction held ADMIT_LOCK (the load test's number).
   txMs?: number;
@@ -643,6 +644,8 @@ export type AdmitResult = {
   waitMs?: number;
   started: number;
   dropped: number;
+  // PLA-291: the pass stopped at its start cap (ADMIT_BATCH) with runs it had not read yet: admit again.
+  more?: boolean;
   outcomes: Map<string, { kind: "started"; outcome: WakeOutcome } | { kind: "held"; code: HeldCode; summary: string } | { kind: "ended"; status: "skipped" | "fail"; summary: string }>;
   // PLA-I60-8: with opts.remote, the runs admitted for that worker (status starting, its worker id, locks taken).
   admitted?: { run: AgentRun; ctx: WakeContext }[];
@@ -659,6 +662,17 @@ const HOLD_SUMMARY: Record<HeldCode, string> = {
   lock: "queued: same branch or ticket is busy",
   areas: "queued: same files are busy",
   seat_paused: "queued: the owner paused this seat",
+};
+
+// PLA-291: how many runs one admission transaction starts. Each start reads and writes about fifteen rows under
+// ADMIT_LOCK; a pass that started 70 runs held the lock for most of a second while every other admitter waited. A pass
+// that reaches the cap commits and says so (more), and drainQueue admits again at once, so a burst still starts in
+// one drain, in short transactions. «Que empiece ya» (only) and a remote worker's admit are not capped: the first
+// starts one run, the second as many as the worker asked for.
+export const ADMIT_BATCH = 3;
+const admitBatchOf = (env: NodeJS.ProcessEnv): number => {
+  const n = Number(env.PLANIA_ADMIT_BATCH);
+  return Number.isInteger(n) && n > 0 ? n : ADMIT_BATCH;
 };
 
 async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<MachineFacts> {
@@ -682,7 +696,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
   // must not pay for a pass. Errors never reach admission.
   // PLA-I60-8: nor for a remote worker's call; the server's own admission loop runs it.
   const remote = opts.remote ?? null;
-  if (!opts.only && !remote) await loopPass(db, now, { env, source: "admission" }).catch(() => undefined);
+  if (!opts.only && !remote && !opts.again) await loopPass(db, now, { env, source: "admission" }).catch(() => undefined);
   const settings = await loadSettings(db);
   // The free /usage probe runs outside the transaction.
   // PLA-144: probe whenever the last reading is stale, also with the override on (state "ok" there), so the screen's
@@ -755,12 +769,15 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
     );
 
     const out: Admitted[] = [];
+    // PLA-291: a hold's write waits for the end of the pass, then every one goes in a single statement. One update per
+    // held run took 300 ms of the lock on a pass that held 700 runs (load test).
+    const heldWrites = new Map<string, { code: HeldCode; detail: Record<string, unknown> }>();
     const hold = async (run: AgentRun, code: HeldCode, detail: Record<string, unknown>) => {
       result.outcomes.set(run.id, { kind: "held", code, summary: HOLD_SUMMARY[code] });
       // Written when the reason changes (the numbers in it move every pass; the screen reads live counts anyway).
       // PLA-58: an areas hold names the ticket and files, so a different one is written too.
       const moved = run.heldCode !== code || (code === "areas" && JSON.stringify(run.heldDetail ?? {}) !== JSON.stringify(detail));
-      if (moved) await tx.update(agentRuns).set({ heldCode: code, heldDetail: detail }).where(eq(agentRuns.id, run.id));
+      if (moved) heldWrites.set(run.id, { code, detail });
     };
     // lane: only that lane's runs, or a test (PLA-292: every lane but the question one).
     const holdRest = async (from: number, code: HeldCode, detail: Record<string, unknown>, lane?: string | ((lane: string) => boolean)) => {
@@ -788,9 +805,14 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
           .where(and(inArray(agentRuns.status, [...LIVE_STATUSES]), eq(agentRuns.lane, "consulta"), sql`${agentRuns.reason} like '%[idea %'`))
       ).map((r) => r.agentId),
     );
+    const batch = opts.only || remote ? Number.POSITIVE_INFINITY : admitBatchOf(env);
     for (const [n, q] of ordered.entries()) {
       const run = q.run;
       if (result.outcomes.has(run.id) || stopped.has(run.lane)) continue;
+      if (startedHere >= batch) {
+        result.more = true;
+        break;
+      }
       // A full ceiling (or a slot reserved for the Morning brief) leaves the work queue as it is. The ceiling counts
       // work runs; questions have their own slots per project (PLA-50) and wait only while the brief holds its slot.
       // PLA-I98-9: ceilingFull (admission.ts), shared with the loop's simulation.
@@ -1009,6 +1031,10 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       out.push({ run: updated, ctx });
       lastAdmitted = q.slug;
     }
+    if (heldWrites.size) {
+      const rows = [...heldWrites].map(([id, h]) => sql`(${id}::uuid, ${h.code}, ${JSON.stringify(h.detail)}::jsonb)`);
+      await tx.execute(sql`update agent_runs a set held_code = v.code, held_detail = v.detail from (values ${sql.join(rows, sql`, `)}) as v(id, code, detail) where a.id = v.id`);
+    }
     if (lastAdmitted) {
       await tx
         .insert(machineState)
@@ -1171,8 +1197,16 @@ export function startAdmissionLoop(db: Db, deps: RunnerDeps = {}, log: (line: st
 // Queued runs, through admission. Kept under its old name for the heartbeat job and the tests.
 export async function drainQueue(db: Db, now: Date, deps: RunnerDeps = {}): Promise<{ started: number; dropped: number }> {
   return serial(async () => {
-    const r = await admit(db, now, deps);
-    return { started: r.started, dropped: r.dropped };
+    // PLA-291: a pass that reached its start cap is followed by another, each in its own short transaction.
+    let started = 0;
+    let dropped = 0;
+    for (let pass = 0; pass < 1000; pass++) {
+      const r = pass === 0 ? await admit(db, now, deps) : await admit(db, new Date(), deps, { again: true });
+      started += r.started;
+      dropped += r.dropped;
+      if (!r.more) break;
+    }
+    return { started, dropped };
   });
 }
 

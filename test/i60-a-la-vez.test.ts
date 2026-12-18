@@ -370,6 +370,41 @@ test("PLA-292 #3: a run that waited keeps what held it once it has started", asy
   await finishAll(f);
 });
 
+test("PLA-291: one admission starts at most its batch and says there is more; drainQueue starts them all, each pass short", async () => {
+  await t2Reset();
+  await poPrompt();
+  await setRunner("micasa", { max_concurrent: 5, max_per_agent: 5 });
+  await setRunner("workia", { max_concurrent: 5, max_per_agent: 5 });
+  const runs = [
+    await queueRun("taller-micasa", "micasa", await ticketIn("micasa", "Lote uno")),
+    await queueRun("taller-workia", "workia", await ticketIn("workia", "Lote dos")),
+    await queueRun("po-micasa", "micasa", null, "consulta"),
+  ];
+  const f = fakes();
+  Object.assign(f.deps.env, { PLANIA_ADMIT_BATCH: "2" });
+  const first = await runner.admit(db, new Date(), f.deps as never);
+  assert.deepEqual([first.started, first.more], [2, true]);
+  const second = await runner.admit(db, new Date(), f.deps as never, { again: true });
+  assert.deepEqual([second.started, second.more ?? false], [1, false]);
+  await finishAll(f);
+  // The same three from one drain: two passes, every run started.
+  await t2Reset();
+  await poPrompt();
+  await setRunner("micasa", { max_concurrent: 5, max_per_agent: 5 });
+  await setRunner("workia", { max_concurrent: 5, max_per_agent: 5 });
+  const again = [
+    await queueRun("taller-micasa", "micasa", await ticketIn("micasa", "Lote tres")),
+    await queueRun("taller-workia", "workia", await ticketIn("workia", "Lote cuatro")),
+    await queueRun("po-micasa", "micasa", null, "consulta"),
+  ];
+  const g = fakes();
+  Object.assign(g.deps.env, { PLANIA_ADMIT_BATCH: "2" });
+  assert.equal((await runner.drainQueue(db, new Date(), g.deps as never)).started, 3);
+  for (const id of again) assert.equal((await statusOf(id)).status, "running");
+  assert.equal(runs.length, 3);
+  await finishAll(g);
+});
+
 test("I60-2 #2: per-agent cap: the agent's next run waits (agent_cap) while another agent of the project starts", async () => {
   await t2Reset();
   await setRunner("micasa", { max_concurrent: 5, max_per_agent: 2 });
