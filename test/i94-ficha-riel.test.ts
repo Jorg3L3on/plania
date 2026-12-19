@@ -111,17 +111,6 @@ test("I94-1: the rail of a built initiative: the idea's stops done with their ti
   assert.equal(riel.firstPage(), "resumen");
 });
 
-test("I94-1: the head's chip says what holds the initiative now", () => {
-  const head = (steps: Json[], over: Json = {}) => riel.headOf(riel.rielOf(initiative(steps, over), fmt));
-  assert.deepEqual(head([st(1, "hecho", "Done"), st(2, "te_toca")]), { tone: "you", text: "Te espera · paso 2 de 2" });
-  assert.deepEqual(head([st(1, "hecho", "Done"), st(2, "construyendo")]), { tone: "live", text: "Taller construye · paso 2 de 2" });
-  assert.deepEqual(head([st(1, "hecho", "Done"), st(2, "despues", "Backlog")]), { tone: "calm", text: "1 de 2 pasos aceptados" });
-  assert.deepEqual(head([st(1, "despues", "Backlog")]), { tone: "calm", text: "Por empezar" });
-  const base = initiative([st(1, "publicado", "Released")]);
-  assert.deepEqual(riel.headOf(riel.rielOf({ ...base, built: { ...base.built, published_at: at(200) } }, fmt)), { tone: "ok", text: "Publicada" });
-  assert.deepEqual(riel.headOf(riel.rielOf({ ...base, built: { ...base.built, deploy: { state: "error" } } }, fmt)), { tone: "bad", text: "Falló la publicación" });
-});
-
 test("I94-1: an initiative that never was an idea has no idea stops; who worked on it comes in order", () => {
   const alone = initiative([st(1, "construyendo")], { kind: "initiative", stops: STOPS.map((s, i) => stop(s, i, { delivered: false })), trail: [] });
   const r = riel.rielOf(alone, fmt);
@@ -144,16 +133,15 @@ function ficha(d: Json) {
 
 test("I94-1: an initiative opens in the new frame on Resumen: header, the rail with an icon per stop, no tab row", () => {
   const out = ficha(initiative([st(1, "hecho", "Done", 301), st(2, "te_toca", "In review", 306), st(3, "construyendo")]));
-  assert.match(out, /<section class="fi" data-ficha="FIL-I69"[^>]*data-page="resumen"/);
-  assert.match(out, /class="fi-title"[^>]*>Quiniela de los Globos de Oro 2027</);
-  assert.match(out, /class="fi-kind" data-kind="iniciativa">Iniciativa</);
-  assert.match(out, /FIL-I69 <span class="fi-key-sep">·<\/span> de <span class="fi-key-born">FIL-IDEA33/);
-  assert.match(out, /data-estado="you"[^>]*><i class="fi-dt"[^>]*><\/i>Te espera · paso 2 de 3/);
+  // PLA-I118-1: the idea's frame (PLA-I117): a slim top bar with no key, the name in the left column.
+  assert.match(out, /<section class="fi obra fh" data-ficha="FIL-I69"[^>]*data-page="resumen"/);
+  assert.match(out, /class="fh-title">Quiniela de los Globos de Oro 2027</);
+  assert.match(out, /class="fi-kind fh-kind" data-kind="initiative">Iniciativa</);
+  assert.doesNotMatch(out, /fi-key-born|class="fi-key"/);
   // PLA-365: the head carries no team badges any more.
   assert.doesNotMatch(out, /class="fi-crew"/);
   // PLA-365: the close is an ✕ that says it closes the window, not the initiative.
-  assert.match(out, /class="fi-btn sq fi-close" aria-label="Cerrar la ficha" title="Cerrar esta ventana \(Esc\)" aria-keyshortcuts="Escape" data-control="ficha-cerrar"><svg/);
-  assert.match(out, /class="fi-btn cor-mando-label"[^>]*data-control="mando-abrir"/);
+  assert.match(out, /fi-close" aria-label="Cerrar la ficha" title="Cerrar esta ventana \(Esc\)" aria-keyshortcuts="Escape" data-control="ficha-cerrar"><svg/);
   assert.ok(!/role="tablist"/.test(out), "no tab row");
   assert.ok(!/cor-ficha-rio/.test(out), "no river");
   assert.match(out, /class="fi-resumen on" aria-current="page"/);
@@ -192,7 +180,7 @@ test("I94-1: a page's head walks the pages in order; the arrows stop at either e
 test("I102-1: a request and an idea not built open in the same frame, marked as an idea, on the desk", () => {
   const idea = initiative([], { promoted_to: null, built: null, stop: "plan", state: "espera" });
   const out = ficha(idea);
-  assert.match(out, /<section class="fi idea"/);
+  assert.match(out, /<section class="fi idea fh"/);
   assert.ok(!/class="cor-ficha /.test(out) && !/cor-ficha-rio/.test(out), "not the old ficha");
   assert.match(out, /data-kind="idea">Idea · aún no es iniciativa</);
   assert.match(out, /data-ahead[\s\S]*Si dices «Constrúyelo»[\s\S]*Construcción[\s\S]*Publicado[\s\S]*sus pasos aparecen en este mismo riel/);

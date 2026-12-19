@@ -195,7 +195,7 @@ test("PLA-I106-2: a question on the initiative itself is part of the page: open,
   assert.doesNotMatch(css, /fi-aqui-pop/);
   assert.match(css, /\.fi-main > \.fi-ph \{ order: -2; \}\n\.fi-aqui \{ order: -1;/, "drawn right under the page's head");
   assert.doesNotMatch(css.slice(css.indexOf(".fi-aqui {"), css.indexOf(".fi-body {")), /position: absolute|overflow: auto|max-height/);
-  assert.match(src("components/corriente/ficha.tsx"), /\{body\(\)\}[\s\S]{0,400}<AquiTira /, "the frame draws it inside the page");
+  assert.match(src("components/corriente/ficha.tsx"), /const aqui = <AquiTira [\s\S]*\{body\(\)\}[\s\S]{0,400}\{aqui\}/, "the frame draws it inside the page");
 });
 
 test("PLA-I106-2: the words: plain Spanish, both languages, no run jargon in what is new", () => {

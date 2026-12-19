@@ -11,20 +11,15 @@
    PLA-I106-4: everything on the desk reads in full (no clamp, no ellipsis), every control is 32px or taller, the three
    cards share the frame's padding and start on the same line. Below 1180px wide the desk stacks: the sheet, the tools,
    then his request and its sources. */
-.fm { flex: 1 0 auto; display: grid; align-items: start; grid-template-columns: 250px minmax(0, 1fr) 340px; grid-template-areas: "src sheet tools"; gap: var(--fi-card-gap); }
-.fm > * { min-width: 0; background: var(--cor-surface); border: 1px solid var(--cor-line); border-radius: var(--fi-r); }
 .fm-cap { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; font-weight: 400; }
 /* a quiet link is a 32px target: the box is taller than its text and the margin gives the height back to the line */
 .fm-see { display: inline-flex; align-items: center; min-height: var(--fi-h); margin: -10px 0; font: inherit; font-size: var(--fi-t-cap); color: var(--cor-violet-3); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
 .fm-see:hover { text-decoration: underline; }
 
-.fm-src { grid-area: src; display: flex; flex-direction: column; gap: 10px; padding: var(--fi-card-pad); }
-.fm-src > .fm-cap { margin: 0; }
 .fm-quote { flex: none; margin: 0; color: var(--fi-read); line-height: 1.55; font-size: var(--fi-t-read); overflow-wrap: anywhere; }
 .fm-pics { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .fm-pic { display: block; aspect-ratio: 4 / 3; border-radius: var(--fi-r-xs); overflow: hidden; background: #17171f; }
 .fm-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fm-src .fm-see { align-self: flex-start; margin: -4px 0 -8px; font-size: var(--fi-t-note); }
 
 .fm-sheet { grid-area: sheet; display: flex; flex-direction: column; padding: 4px 18px; }
 .fm-part { padding: 12px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
@@ -47,13 +42,6 @@
 .fm-frame { width: 96px; height: 60px; padding: 0; border-radius: var(--fi-r-xs); overflow: hidden; background: #17171f; border: 1px solid rgba(255, 255, 255, 0.09); cursor: pointer; }
 .fm-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-.fm-tools { grid-area: tools; display: flex; flex-direction: column; }
-.fm-tabs { flex: none; display: flex; flex-wrap: wrap; gap: 0 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--cor-line); }
-.fm-tab { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; height: var(--fi-h); padding: 0 8px; font: inherit; font-size: var(--fi-t-ui); color: var(--cor-muted); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
-.fm-tab.on { color: var(--cor-text); border-bottom-color: var(--cor-violet-3); }
-.fm-tab-n { color: var(--fi-cap); }
-.fm-tab.badge .fm-tab-n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--fi-r-s); background: var(--cor-amber); color: #1a1206; display: inline-flex; align-items: center; justify-content: center; }
-.fm-tool { flex: 1 0 auto; padding: 14px 18px 16px; }
 .fm-lead-line { margin: 0 0 12px; color: var(--fi-soft); font-size: var(--fi-t-ui); line-height: 1.55; }
 .fm-opts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .fm-opt { display: flex; gap: 10px; padding: 12px; border-radius: var(--fi-r-s); border: 1px solid rgba(255, 255, 255, 0.07); }
@@ -70,17 +58,8 @@
 .fm-sure > span { flex: 1 1 100%; }
 
 @media (max-width: 1399px) {
-  .fm { grid-template-columns: 216px minmax(0, 1fr) 300px; }
-  .fm-src { padding: 14px; }
-  .fm-tool { padding: 12px 14px 14px; }
-  .fm-tabs { padding: 6px 6px 0; }
-  .fm-tab { padding: 0 6px; }
   /* a long «no entra» in half of a narrow sheet is a column of three words: one under the other instead */
   .fm-io { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-}
-@media (max-width: 1179px) {
-  .fm { grid-template-columns: minmax(0, 1fr); grid-template-areas: "sheet" "tools" "src"; }
-  .fm-io { grid-template-columns: minmax(0, 1fr); }
 }
 .fi-btn.primary { background: #6d4fe0 !important; border-color: transparent !important; color: #fff !important; }
 .fi-btn.primary:hover:not(:disabled) { background: #8b6ef5 !important; }
@@ -92,10 +71,8 @@
 /* PLA-I102-1: an idea's stop page: the delivery fills the page; PLA-I106-1: the page scrolls, not the delivery. */
 .fi-legacy { flex: 1 0 auto; display: flex; flex-direction: column; gap: var(--fi-card-gap); }
 
-/* PLA-325: a phone. The desk's tabs are thumb-sized. */
+/* PLA-325: a phone. */
 @media (max-width: 639px) {
-  .fm { flex: none; }
-  .fm-tab { flex: none; min-height: 44px; }
   .fi-legacy { flex: none; }
 }
 

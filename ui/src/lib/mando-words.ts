@@ -90,6 +90,8 @@ export const MANDO_WORDS = defineWords({
     // Toasts.
     discarded: (key: string, steps: number) => (steps ? `${key} descartada, con ${steps} ${steps === 1 ? "paso" : "pasos"}.` : `${key} descartada.`),
     reopened: (key: string) => `${key} reabierta.`,
+    // PLA-I118-4: notices name the item by its title.
+    named: (title: string) => `«${title}»`,
     moved: (key: string, to: string) => `${key} → ${to}`,
     priorityTo: (key: string, p: string) => `${key} → ${p}`,
     copied: "Enlace copiado.",
@@ -247,6 +249,7 @@ export const MANDO_WORDS = defineWords({
     retry: "Retry",
     discarded: (key: string, steps: number) => (steps ? `${key} discarded, with ${steps} ${steps === 1 ? "step" : "steps"}.` : `${key} discarded.`),
     reopened: (key: string) => `${key} reopened.`,
+    named: (title: string) => `“${title}”`,
     moved: (key: string, to: string) => `${key} → ${to}`,
     priorityTo: (key: string, p: string) => `${key} → ${p}`,
     copied: "Link copied.",

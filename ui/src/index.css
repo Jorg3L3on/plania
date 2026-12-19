@@ -20,6 +20,7 @@
 @import "./ficha-paso.css";
 @import "./ficha-suelto.css"; /* PLA-I106-5 */
 @import "./ficha-duda.css"; /* PLA-I106-5 */
+@import "./ficha-hoja.css"; /* PLA-I117 */
 @import "./gasto.css";
 @import "./camino.css";
 /* PLA-I91: Despliegue sections, after camino.css so they win. */

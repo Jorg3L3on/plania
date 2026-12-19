@@ -8,7 +8,8 @@
 // page that does not fit grows, and the ficha's one scroll moves it.
 import { Enlazado } from "./ficha-texto";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { EnHoja } from "./ficha-mesa-contexto";
 import type { IdeaFrame, PedidoStop } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { approachOf, buzonView, changedLine, changedOnTheWay, decisionView, designScope, entendidoCells, framesLayout, listaView, plain, planView, researchView, stopEye, stopOf } from "@/lib/ficha-paradas";
@@ -255,6 +256,7 @@ export const InvestigacionPage = (props: FichaPageProps) => {
  *  waits while an aria-modal dialog is open), and the focus goes back to the tile that opened it. */
 const Lightbox = ({ frames, at, onAt, onClose }: { frames: IdeaFrame[]; at: number; onAt: (i: number) => void; onClose: () => void }) => {
   const t = say();
+  const hoja = useContext(EnHoja);
   const box = useRef<HTMLDivElement>(null);
   const f = frames[at]!;
   const n = frames.length;
@@ -283,7 +285,7 @@ const Lightbox = ({ frames, at, onAt, onClose }: { frames: IdeaFrame[]; at: numb
     return () => window.removeEventListener("keydown", on);
   }, [at, n, onAt, onClose]);
   return createPortal(
-    <div className="cor-portal">
+    <div className={`cor-portal${hoja ? " fh-pop" : ""}`}>
       <div className="fp-lb" role="dialog" aria-modal="true" aria-label={t.frameNamed(f.frame, f.name)} tabIndex={-1} ref={box} data-lightbox onClick={(e) => e.target === e.currentTarget && onClose()}>
         <div className="fp-lb-box">
           <div className="fp-lb-bar">

@@ -56,6 +56,11 @@ export function stopEye(d: Pick<IdeaDetail, "stops">, id: PedidoStop, fmt: Fmt, 
   return [name, by, s.at ? fmt(s.at) : null, prev ? span(prev.at, s.at) : null, extra].filter(Boolean).join(" · ");
 }
 
+/** PLA-I117-2: the stop after `id` on the idea's route, skipping the stops the route leaves out. */
+export function nextOnRoute(d: Pick<IdeaDetail, "stops">, id: PedidoStop): PedidoStop | null {
+  return ORDER.slice(ORDER.indexOf(id) + 1).find((x) => !stopOf(d, x)?.skipped) ?? null;
+}
+
 // ---- PLA-I111-1: a stop the idea's route leaves out
 
 export type SkipView = { eye: string; title: string; why: string | null; line: string };

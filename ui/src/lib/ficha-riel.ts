@@ -245,20 +245,6 @@ export function neighbours(order: PageId[], at: PageId): { prev: PageId | null; 
 export const firstPage = (): PageId => "resumen";
 
 export type HeadState = { tone: "you" | "live" | "ok" | "bad" | "calm"; text: string };
-/** The chip in the ficha's head: what holds the initiative now. */
-export function headOf(r: Pick<Riel, "steps" | "done" | "total" | "publicado">): HeadState {
-  const h = w().head;
-  const m = r.total || r.steps.length;
-  const you = r.steps.find((s) => s.icon === "you");
-  if (you) return { tone: "you", text: h.you(you.n, m) };
-  if (r.publicado.icon === "you") return { tone: "bad", text: h.failed };
-  if (r.publicado.icon === "ok") return { tone: "ok", text: h.published };
-  const live = r.steps.find((s) => s.icon === "live");
-  if (live) return { tone: "live", text: h.live(live.n, m) };
-  if (r.done > 0) return { tone: "calm", text: h.waiting(r.done, m) };
-  return { tone: "calm", text: h.planning };
-}
-
 /** PLA-I102-1: the seat that works each stop of an idea. */
 const STOP_SEAT: Record<PedidoStop, string> = { buzon: "product-owner", entendido: "product-owner", investigacion: "research", diseno: "artist", plan: "product-owner", lista: "product-owner" };
 export const stopSeat = (s: PedidoStop) => STOP_SEAT[s];

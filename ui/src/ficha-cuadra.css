@@ -12,26 +12,5 @@
 .fq-keep, .fq-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
 .fi-btn.fq-choice { flex: 0 1 auto; height: auto; min-height: var(--fi-h); padding: 6px 12px; white-space: normal; text-align: left; line-height: 1.35; font-size: var(--fi-t-ui); max-width: 100%; overflow-wrap: anywhere; }
 .fi-btn.fq-choice[data-actual] { opacity: 1; color: var(--fi-soft) !important; border-style: dashed !important; }
-.fq-now { color: var(--cor-green); font-weight: 400; }
 .fq-picked { margin: 0; font-size: var(--fi-t-ui); line-height: 1.5; color: var(--cor-green); overflow-wrap: anywhere; }
-.fq-say { margin: 0; font-size: var(--fi-t-ui); line-height: 1.5; color: var(--fi-read-2); overflow-wrap: anywhere; }
 
-.fq-map { position: relative; flex: none; height: 216px; border-radius: var(--fi-r-s); background: var(--cor-raised); border: 1px solid rgba(255, 255, 255, 0.07); overflow: hidden; }
-.fq-grid { position: absolute; inset: 0; width: 100%; height: 100%; }
-.fq-line { stroke: rgba(255, 255, 255, 0.12); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.fq-hot { fill: rgba(255, 180, 84, 0.07); }
-.fq-ax { position: absolute; font-size: var(--fi-t-cap); color: var(--fi-cap); letter-spacing: 0.02em; pointer-events: none; }
-.fq-ax-first { top: 6px; right: 8px; color: var(--cor-amber); }
-.fq-ax-up { top: 6px; left: 8px; }
-.fq-ax-l { bottom: 5px; left: 8px; }
-.fq-ax-r { bottom: 5px; right: 8px; }
-.fq-pt { position: absolute; display: inline-flex; align-items: center; gap: 5px; min-height: var(--fi-h); padding: 2px 4px; font: inherit; font-size: var(--fi-t-cap); line-height: 1.25; white-space: nowrap; color: var(--cor-body); background: none; border: 0; border-radius: var(--fi-r-xs); cursor: pointer; transform: translate(-9px, -50%); z-index: 1; }
-.fq-pt.left { flex-direction: row-reverse; transform: translate(calc(-100% + 9px), -50%); }
-.fq-pt:hover, .fq-pt:focus-visible { color: var(--cor-text); background: rgba(12, 12, 16, 0.85); z-index: 2; }
-.fq-pt:focus-visible { outline: 2px solid var(--cor-violet-3); outline-offset: 1px; }
-.fq-pt.on { color: var(--cor-text); z-index: 2; }
-.fq-lbl { min-width: 0; }
-.fq-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #d4d4dc; }
-.fq-pt.hot .fq-dot { background: var(--cor-amber); }
-.fq-pt.on .fq-dot { box-shadow: 0 0 0 3px rgba(196, 181, 253, 0.35); }
-.fq-pt.hot.on .fq-dot { box-shadow: 0 0 0 3px rgba(255, 180, 84, 0.3); }
