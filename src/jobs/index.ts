@@ -74,7 +74,8 @@ export function startJobs(opts: { every?: Partial<Record<string, number>>; log?:
   };
   const jobs = jobsToStart();
   for (const job of jobs) schedule(job);
-  // Plania Light (src/jobs/light-sync.ts): off unless PLANIA_LIGHT_URL and PLANIA_LIGHT_SECRET are set. It follows the
+  // Plania Light (src/jobs/light-sync.ts): off unless a Light address and secret are set (.env, else the Plania Light
+  // page, which turns it on, off or onto another Light with no restart through reloadLightSync). It follows the
   // bus (a 15 s window after a change, a heartbeat every 5 minutes) instead of a fixed interval.
   const light = lightSyncFromEnv(withDb, log);
   // PLA-I60-2: queued runs are admitted a moment after they are queued, not only on the heartbeat tick.

@@ -1944,6 +1944,9 @@ export const installState = pgTable(
     briefToken: text("brief_token"),
     timeZone: text("time_zone"),
     firstStartAt: timestamp("first_start_at", { withTimezone: true }),
+    // Plania Light set up from the screen (migration 0109, src/light/settings.ts); .env's values win.
+    lightUrl: text("light_url"),
+    lightSecret: text("light_secret"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("install_state_singleton", sql`${t.id} = 1`)],
