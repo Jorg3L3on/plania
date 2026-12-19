@@ -113,7 +113,9 @@ test("PLA-I82-36: the PO's decisions fold to one line that opens them, and the L
   assert.match(src, /data-control="ficha-ver-decisiones"/);
   assert.match(src, /aria-expanded=\{ui\.decided\}/);
   // The list renders only once opened; every «Cambiar» is still in it.
-  assert.match(src, /\{ui\.decided && facts\.assumed\.length \+ facts\.confirmed\.length > 0 && \(/);
+  // PLA-I117-5: off the Resumen (where the deck under the card shows them) the fold still opens them.
+  assert.match(src, /const folded = !enMesa && facts\.assumed\.length \+ facts\.confirmed\.length > 0;/);
+  assert.match(src, /\{ui\.decided && folded && \(/);
   const css = readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
   assert.match(css, /\.cor-ficha-ahora:has\(\.cor-build-facts, \.cor-build-fold\) \{ flex: 0 1 auto; min-height: 100px; overflow: hidden; \}/);
   assert.match(css, /> \.cor-ficha-ahora-tx \{ align-self: stretch; min-height: 0; overflow-y: auto;/);

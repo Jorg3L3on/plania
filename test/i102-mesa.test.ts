@@ -149,8 +149,9 @@ test("I102-1: the desk renders his request, the sheet, Opciones and the idea's o
   assert.match(out, /«Quiero un reloj de 5, 10 o 15 segundos/);
   assert.match(out, /La idea en una hoja/);
   assert.match(out, /data-parte="look"[\s\S]*data-espera[^>]*>Artist la está escribiendo\./);
-  assert.match(out, /data-tool="opciones"/);
-  assert.equal((out.match(/data-control="mesa-opcion"/g) ?? []).length, 3, "each path not followed can be picked");
+  // PLA-I117-6: Research's paths open from the proposal, no longer from a tab.
+  assert.match(out, /data-parte="proposal"[\s\S]*data-control="mesa-caminos"[^>]*>Cambiar de camino ›</);
+  assert.doesNotMatch(out, /data-control="mesa-tab-/);
   // PLA-365: the head keeps Acciones and the ✕; Nota, Guardar and Descartar moved into Acciones.
   for (const c of ["mando-abrir", "ficha-cerrar"]) assert.match(out, new RegExp(`data-control="${c}"`), c);
   for (const c of ["ficha-nota", "ficha-guardar", "ficha-descartar"]) assert.doesNotMatch(out, new RegExp(`data-control="${c}"`), c);

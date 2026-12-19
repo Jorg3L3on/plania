@@ -1403,9 +1403,6 @@
     "typescript(no-floating-promises)": 1,
     "typescript(no-misused-promises)": 2
   },
-  "ui/src/components/corriente/ficha-mesa.tsx": {
-    "typescript(no-redundant-type-constituents)": 1
-  },
   "ui/src/components/corriente/ficha.tsx": {
     "eslint(no-unused-vars)": 5
   },

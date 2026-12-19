@@ -132,7 +132,8 @@ test("I106-4: what the PO wrote is said once: the page's cells are not repeated 
 test("I106-4: the turn is the first thing under the head, on the desk and on every stop", () => {
   const d = idea("lista");
   const desk = ficha(d, "resumen");
-  assert.ok(rising(order(desk, 'class="fi-ph"', 'class="cor-ficha-ahora', 'class="fm')), "head, turn, desk");
+  // PLA-I117-4: the turn is the page's first card, then (deck when there is one) the ask bar, then the sheet.
+  assert.ok(rising(order(desk, 'class="fi-ph"', 'class="cor-ficha-ahora', 'class="fm2-ask"', 'class="fm-sheet"')), "head, turn, ask bar, sheet");
   assert.match(desk, /data-ahora="you"[\s\S]*data-control="ficha-construir"[^>]*>Constrúyelo</);
   for (const s of STOPS) {
     const out = ficha(d, s);

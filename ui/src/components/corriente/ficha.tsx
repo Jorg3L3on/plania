@@ -33,7 +33,7 @@ import { firstStop, whoName } from "./idea";
 import { LOCALE } from "@/lib/locale";
 import { FICHA_WORDS } from "@/lib/ficha-words";
 import { poExtras, sharesPage } from "@/lib/ficha-idea";
-import { listaView } from "@/lib/ficha-paradas";
+import { listaView, nextOnRoute } from "@/lib/ficha-paradas";
 import { ideaName } from "@/lib/nombre";
 import { stopBar } from "@/lib/ficha";
 import { CONSTRUIR_WORDS, buildFacts } from "@/lib/construir";
@@ -45,6 +45,8 @@ import { AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
 import { firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
 import { MesaPage } from "./ficha-mesa";
+import { EnMesa } from "./ficha-mesa-contexto";
+import { optionLetter } from "@/lib/ficha-mesa";
 import { HallazgosDe } from "./ficha-mesa-llegando";
 import { usualLine } from "@/lib/ficha-llegando";
 import { cuadraLine } from "@/lib/ficha-cuadra";
@@ -755,11 +757,11 @@ export const Bar = ({ tone, label, children, side }: { tone: Tone; label: string
   );
 };
 
-const said = (s: IdeaStop) => {
+const said = (s: IdeaStop, d: Pick<IdeaDetail, "research">) => {
   const a = s.answer!;
   const w = say();
   if (a.verdict === "ok") return s.stop === "entendido" ? w.saidOkEntendido : s.stop === "investigacion" ? w.saidOkInvestigacion : w.saidOkLiked(s.stop);
-  if (a.verdict === "opcion") return w.saidOption(a.option);
+  if (a.verdict === "opcion") return w.saidOption(optionLetter(d, a.option));
   if (a.verdict === "corregir") return w.saidCorrected;
   return w.saidChanges(a.notes.length);
 };
@@ -847,6 +849,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
   const w = say();
   // PLA-I74-6: «Constrúyelo» warns when the project's last check-up is red, more than a day old, or missing.
   const revision = useRevision(p.slug).data;
+  const enMesa = useContext(EnMesa);
   const k = d.key;
   const busy = (a: string) => acts.busy === `pedido-${k}:${a}`;
   const send = (stop: PedidoStop, input: Omit<IdeaAnswerInput, "stop">) => acts.respuesta(p.slug, k, { stop, ...input });
@@ -913,6 +916,8 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     // decided for him (each one changeable on Entendido).
     const facts = buildFacts(d);
     const cw = words(CONSTRUIR_WORDS);
+    // PLA-I117-5: on the Resumen the deck under this card shows the decisions; the card keeps the size and the warning.
+    const folded = !enMesa && facts.assumed.length + facts.confirmed.length > 0;
     return (
       <Bar tone="you" label={w.yourTurn} side={<Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>}>
         {w.needsBuild} <span>{w.needsBuildLine}</span>
@@ -930,7 +935,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
               {[facts.size, facts.migration === null ? null : facts.migration ? cw.migration : cw.noMigration].filter(Boolean).join(" · ")}
             </span>
           )}
-          {facts.assumed.length + facts.confirmed.length > 0 && (
+          {folded && (
             <span className="cor-build-fold" data-construir-decisiones={ui.decided ? "abiertas" : "cerradas"}>
               <span>{cw.fold(facts.assumed.length, facts.confirmed.length)}</span>
               {/* PLA-I106-4: the bar grows with the list (it used to scroll inside itself); the page scrolls. */}
@@ -945,7 +950,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
             {buildWarning(revision, Date.now())}
           </span>
         )}
-        {ui.decided && facts.assumed.length + facts.confirmed.length > 0 && (
+        {ui.decided && folded && (
           <span className="cor-build-list" id={`ficha-decisiones-${k}`}>
             {facts.assumed.length > 0 && (
               <span className="cor-build-assumed" data-construir-asumidas={facts.assumed.length}>
@@ -987,7 +992,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     if (s.answer)
       return (
         <Bar tone="calm" label={selName(s.stop)} side={s.answer.verdict === "ok" && <Btn kind="secondary" disabled={busy("respuesta")} onClick={() => send(s.stop, { verdict: "deshacer" })} data-control="ficha-deshacer">{w.undo}</Btn>}>
-          {said(s)} <span>{s.answer.verdict === "ok" ? w.nothingStops : w.backTo(selName(s.stop))}</span>
+          {said(s, d)} <span>{s.answer.verdict === "ok" ? w.nothingStops : w.backTo(selName(s.stop))}</span>
         </Bar>
       );
     if (s.stop === "entendido")
@@ -1017,7 +1022,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
           }
         >
           {w.rightQ}{" "}
-          <span>{d.stop === "entendido" || d.stop === "buzon" ? w.rightNext : w.rightAlready(selName(d.stop))}</span>
+          <span>{d.stop === "entendido" || d.stop === "buzon" ? w.rightNext(selName(nextOnRoute(d, "entendido") ?? "investigacion")) : w.rightAlready(selName(d.stop))}</span>
         </Bar>
       );
     if (s.stop === "investigacion" && d.research.options.length) {
@@ -1042,7 +1047,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
               <span className="cor-segbox" role="radiogroup" aria-label={w.optionsLabel}>
                 {d.research.options.map((o) => (
                   <Opt key={o.n} on={pick === o.n} role="radio" aria-checked={pick === o.n} onClick={() => set({ pick: o.n })} title={o.title} data-option={o.n}>
-                    {o.n}
+                    {optionLetter(d, o.n)}
                   </Opt>
                 ))}
               </span>
@@ -1057,13 +1062,13 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
                 </Btn>
               ) : (
                 <Btn kind="primary" disabled={busy("respuesta")} onClick={() => send("investigacion", { verdict: "opcion", option: pick })} data-control="ficha-opcion">
-                  {w.askOption(pick)}
+                  {w.askOption(optionLetter(d, pick))}
                 </Btn>
               )}
             </form>
           }
         >
-          {w.researchRecommends(rec)} <span>{w.pickAnother}</span>
+          {w.researchRecommends(optionLetter(d, rec))} <span>{w.pickAnother}</span>
         </Bar>
       );
     }

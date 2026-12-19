@@ -118,6 +118,9 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
         if (tries > 0) requestAnimationFrame(() => show(tries - 1));
         return;
       }
+      // PLA-I117-6: the sources sit folded at the foot of the sheet; open them first.
+      const fold = el.closest("details");
+      if (fold) fold.open = true;
       if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
       el.scrollIntoView({ block: "start" });
       el.focus({ preventScroll: true });
