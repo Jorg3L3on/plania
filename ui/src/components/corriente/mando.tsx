@@ -383,10 +383,13 @@ const Campos = ({ slug, view, item, writes, onBack, onDone }: { slug: string; vi
   );
 };
 
-export type MandoTrigger = "dots" | "label";
+export type MandoTrigger = "dots" | "label" | "head";
+/** PLA-365: an action only the place that opens the menu knows (the ficha's Guardar on his own request). It shows in
+ *  the list like the registry's, dimmed with its reason when not allowed. */
+export type MandoExtra = { id: string; label: string; key: string; why: string | null; run: () => void };
 
 /** The menu and its trigger. `href` is the item's address on this screen (Copiar enlace). */
-export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "end" }: { slug: string; k: string; title: string; href: string; acts: CorrienteActs; trigger?: MandoTrigger; align?: "start" | "end" }) => {
+export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "end", extra = [], onNote, onDiscarded }: { slug: string; k: string; title: string; href: string; acts: CorrienteActs; trigger?: MandoTrigger; align?: "start" | "end"; /** PLA-365: actions this place adds. */ extra?: MandoExtra[]; /** PLA-365: Nota opens the caller's own note (the ficha's, with pictures) instead of the menu's line. */ onNote?: () => void; /** PLA-365: after a discard went through (the ficha closes). */ onDiscarded?: () => void }) => {
   const w = say();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("menu");
@@ -431,6 +434,11 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
       case "postpone":
         return go(() => writes.status(item, postponeTo(item.kind)));
       case "note":
+        if (onNote) {
+          setOpen(false);
+          return onNote();
+        }
+        return setView("note");
       case "edit":
       case "date":
       case "wait":
@@ -448,22 +456,30 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
     }
   };
 
+  const doExtra = (x: MandoExtra) => {
+    if (x.why || busy) return;
+    setOpen(false);
+    x.run();
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     // PLA-I106-6: Tab stays inside the open menu (it cycles); Esc closes it and focus goes back to what opened it.
     if (keepFocusIn(content.current, e)) return;
     if (view !== "menu" || !item || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
     if ((e.target as HTMLElement).closest("input, textarea")) return;
     const a = keyOf(item, e.key);
-    if (!a) return;
+    const x = a ? null : extra.find((y) => y.key.toLowerCase() === e.key.toLowerCase());
+    if (!a && !x) return;
     e.preventDefault();
-    doAction(a);
+    if (a) doAction(a);
+    else if (x) doExtra(x);
   };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!item || !reasonOk(text) || busy) return;
     const line = text.trim();
-    if (view === "discard") go(() => writes.discard(item, line));
+    if (view === "discard") go(() => writes.discard(item, line).then(() => onDiscarded?.()));
     else if (view === "reopen") go(() => writes.reopen(item, line));
     else if (view === "block") go(() => writes.status(item, "Blocked", line));
     else if (view === "note") {
@@ -476,6 +492,9 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
   const steps = item ? stepsOf(item) : null;
   const chips = item ? chipsOf(item) : [];
   const actions = item ? actionsOf(item) : [];
+  const last = (a: Action) => a.id === "discard" || a.id === "reopen";
+  const row = (a: Action) => ({ id: a.id as string, label: a.label, key: a.key, why: a.why, danger: !!a.danger, go: () => doAction(a) });
+  const rows = [...actions.filter((a) => !last(a)).map(row), ...extra.map((x) => ({ ...x, danger: false, go: () => doExtra(x) })), ...actions.filter(last).map(row)];
   const dimmedChips = [...new Set(chips.filter((c) => c.why).map((c) => c.why!))];
   const nowLabel = item && chips.length && !chips.some((c) => c.on) ? w.now(w.status[item.status] ?? item.status) : null;
 
@@ -488,7 +507,20 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
       }}
     >
       <Popover.Trigger asChild>
-        {trigger === "label" ? (
+        {trigger === "head" ? (
+          // PLA-365: the ficha head's trigger, the same size and style as its close button.
+          <button type="button" className="fi-btn cor-mando-label" aria-label={label} data-mando-trigger={k} data-control="mando-abrir">
+            <svg width="14" height="14" viewBox="0 0 18 18" fill="currentColor" aria-hidden>
+              <circle cx="4" cy="9" r="1.6" />
+              <circle cx="9" cy="9" r="1.6" />
+              <circle cx="14" cy="9" r="1.6" />
+            </svg>
+            {w.actions}
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+              <path d="M3 4.5l3 3 3-3" />
+            </svg>
+          </button>
+        ) : trigger === "label" ? (
           <button type="button" className="cor-btn small cor-mando-label" aria-label={label} data-mando-trigger={k} data-control="mando-abrir">
             {w.actions}
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
@@ -595,8 +627,9 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
                 </div>
               )}
               <div className="cor-mando-list">
-                {actions.map((a) => (
-                  <button key={a.id} type="button" className={cls("cor-mando-item", a.danger && "danger")} aria-disabled={!!a.why || undefined} disabled={busy} onClick={() => doAction(a)} aria-keyshortcuts={a.key} data-control={`mando-${a.id}`}>
+                {/* PLA-365: this place's own actions sit before Descartar / Reabrir, which stay last. */}
+                {rows.map((a) => (
+                  <button key={a.id} type="button" className={cls("cor-mando-item", a.danger && "danger")} aria-disabled={!!a.why || undefined} disabled={busy} onClick={a.go} aria-keyshortcuts={a.key} data-control={`mando-${a.id}`}>
                     <span className="cor-mando-item-t">
                       {a.label}
                       {a.why && <span className="cor-mando-why">{a.why}</span>}

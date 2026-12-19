@@ -10,7 +10,6 @@ import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Reac
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router";
 import { api, ApiError, type Decision, type OrgProject } from "@/lib/api";
-import { seatName } from "@/lib/corriente";
 import { PARTS } from "@/lib/corriente-parts-words";
 import { deliveryFor, etapaWord, holderWord } from "@/lib/etapas";
 import { words } from "@/lib/i18n";
@@ -18,7 +17,6 @@ import { LOCALE } from "@/lib/locale";
 import { PARTE, solaLine, soloAtOf, turnoOf } from "@/lib/ficha-paso";
 import { holdView } from "@/lib/al-final";
 import { FICHA_PASO_WORDS } from "@/lib/ficha-paso-words";
-import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
 import { FICHA_WORDS } from "@/lib/ficha-words";
 import { TABLERO_WORDS } from "@/lib/tablero-words";
 import { atoradoAhora, atoradoStops, bloqueoLine, quienLoTiene, recorridoOf, sueltoHead, sueltoPage, sueltoPaso, tableroOf, type SueltoPage, type SueltoStop } from "@/lib/ficha-suelto";
@@ -32,7 +30,7 @@ import type { CorrienteActs } from "./acts";
 import { Aqui } from "./aqui";
 import { dayHm } from "./ficha";
 import { Fotos, ListoCard, ProbarCard, Tiempo } from "./ficha-paso";
-import { Icon, useEscCloses } from "./ficha-riel";
+import { CloseFicha, Icon, useEscCloses } from "./ficha-riel";
 import { cierreFoot, checkExtra, Docs, Evidencia, Historial, historiaOf, QuePide, Salidas, Tablero } from "./ficha-suelto";
 import { GastoCard } from "./gasto";
 import { Mando } from "./mando";
@@ -180,7 +178,6 @@ const Head = ({ eye, title, sub, chip, vecinos }: { eye: string | null; title: s
 export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, onClose, other, vecinos }: { p: OrgProject; k: string; now: number; timeZone?: string; acts?: CorrienteActs; decisions?: Decision[]; links: PasoFichaLinks; onClose: () => void; other?: () => ReactNode; vecinos?: PasoVecinos }) => {
   const w = say();
   const pw = words(PASO_FICHA_WORDS);
-  const rw = words(FICHA_RIEL_WORDS);
   const q = useQuery({ queryKey: ["task", p.slug, k], queryFn: () => api.task(p.slug, k), refetchInterval: 15_000, retry: (n, e) => !(e instanceof ApiError && e.status === 404) && n < 2 });
   const t = q.data as TaskDetail | undefined;
   const here = useLocation();
@@ -259,7 +256,6 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
   const stops0 = recorridoOf(e, now_.tone, t.log, now, railFmt);
   const stops = t.stalled ? atoradoStops(stops0, t.stalled) : stops0;
   const head = sueltoHead(now_);
-  const holderRole = e?.live && e.holder ? e.holder.role : null;
   const holder = quienLoTiene(e?.live ? holderWord(e.holder) : null, t.owner_agent, t.stalled);
   const titleOf = (key: string) => [...(p.tablero?.initiatives ?? []).flatMap((i) => [i, ...i.tickets]), ...(p.tablero?.loose ?? [])].find((x) => x.key === key)?.title ?? null;
   const rows = tableroOf(t, holder, titleOf, fmt);
@@ -360,13 +356,6 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
             <i className="fi-dt" aria-hidden />
             {head.text}
           </span>
-          {holderRole && (
-            <span className="fi-crew" aria-label={`${w.crew}: ${seatName(holderRole)}`} role="img">
-              <b className={`fi-av ${holderRole}`} title={seatName(holderRole)} aria-hidden>
-                {seatName(holderRole) === "PO" ? "PO" : seatName(holderRole).slice(0, 1).toUpperCase()}
-              </b>
-            </span>
-          )}
           {acts && (
             <button type="button" className="fi-btn" aria-pressed={sub === "decir"} onClick={() => (setPage("paso"), setSub(sub === "decir" ? null : "decir"))} data-control="paso-dile">
               {pw.say}
@@ -378,9 +367,7 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
             </button>
           )}
           {acts && <Mando slug={p.slug} k={k} title={t.title} href={`${here.pathname}${here.search}`} acts={acts} trigger="label" />}
-          <button type="button" className="fi-btn" onClick={onClose} aria-label={pw.closeAria} data-control="ficha-cerrar">
-            {rw.close} <kbd className="fi-kbd">Esc</kbd>
-          </button>
+          <CloseFicha onClose={onClose} label={pw.closeAria} />
         </header>
         <div className="fi-body">
           <Recorrido stops={stops} page={page} go={setPage} counts={{ historial: historia, docs }} turn={now_.tone === "you"} />

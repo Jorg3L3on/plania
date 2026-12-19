@@ -68,7 +68,6 @@ export const FICHA_RIEL_WORDS = defineWords({
     // the header
     kind: "Iniciativa",
     from: "de",
-    crew: "Quién trabajó en ella",
     head: {
       you: (n: number, m: number) => `Te espera · paso ${n} de ${m}`,
       live: (n: number, m: number) => `Taller construye · paso ${n} de ${m}`,
@@ -79,6 +78,8 @@ export const FICHA_RIEL_WORDS = defineWords({
     },
     close: "Cerrar",
     closeFicha: "Cerrar la ficha",
+    // PLA-365: the close button is an ✕; its tooltip says it closes the window, not the idea.
+    closeTip: "Cerrar esta ventana (Esc)",
     // a page's head
     prev: "Parada anterior",
     next: "Parada siguiente",
@@ -165,7 +166,6 @@ export const FICHA_RIEL_WORDS = defineWords({
     pubTip: "It is published once every step is accepted",
     kind: "Initiative",
     from: "from",
-    crew: "Who worked on it",
     head: {
       you: (n: number, m: number) => `Waits for you · step ${n} of ${m}`,
       live: (n: number, m: number) => `Taller builds · step ${n} of ${m}`,
@@ -176,6 +176,7 @@ export const FICHA_RIEL_WORDS = defineWords({
     },
     close: "Close",
     closeFicha: "Close the ficha",
+    closeTip: "Close this window (Esc)",
     prev: "Previous stop",
     next: "Next stop",
     readDoc: (title: string) => `Doc «${title}» ›`,

@@ -43,7 +43,7 @@ import { words } from "@/lib/i18n";
 import { AQUI_WORDS, isDelivery, stepWaitLine, waitingOn, waitLine, withDecision } from "@/lib/aqui";
 import { AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
-import { crewOf, firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
+import { firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
 import { MesaPage } from "./ficha-mesa";
 import { HallazgosDe } from "./ficha-mesa-llegando";
 import { usualLine } from "@/lib/ficha-llegando";
@@ -98,7 +98,7 @@ export function recommended(d: Pick<IdeaDetail, "research">): number | null {
 }
 
 // dec: the option he has marked on each of the PO's decisions (by its number) before sending; why: his words for a change.
-export type Ui = { page: PageId; hint?: PageHint; sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; drop: boolean; dec: Record<number, number>; why: Record<number, string>; grande: boolean; decided: boolean };
+export type Ui = { page: PageId; hint?: PageHint; sel: Sel; sub: "entrega" | "recorrido" | "nota"; frame: number; pins: IdeaNote[]; text: string; asking: boolean; pick: number | null; note: string; answer: string; dec: Record<number, number>; why: Record<number, string>; grande: boolean; decided: boolean };
 /** PLA-62: «Constrúyelo» said and nobody is turning it into an initiative (no live run on it): stuck, as the list says. */
 export const stuckOf = (p: Pick<OrgProject, "paused" | "team">, d: Pick<IdeaDetail, "key" | "state">) =>
   d.state === "valvula" && (p.paused || !p.team.some((m) => m.state === "running" && m.now?.ticket === d.key));
@@ -130,7 +130,7 @@ export const previewOf = (w: number | null, h: number | null, boxW: number, boxH
   if (fh / fw > (boxH / boxW) * 2) return { size: { width: boxW, height: Math.round((boxW * fh) / fw) }, tall: true };
   return { size: fitIn(w, h, boxW, boxH), tall: false };
 };
-const initialUi = (d: IdeaDetail, page: PageId | null = null): Ui => ({ page: page ?? firstPage(), sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", drop: false, dec: {}, why: {}, grande: false, decided: false });
+const initialUi = (d: IdeaDetail, page: PageId | null = null): Ui => ({ page: page ?? firstPage(), sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", dec: {}, why: {}, grande: false, decided: false });
 export type FichaLinks = { doc: (id: string) => string; paso: (key: string) => string; entrega: (d: Decision) => string; pedir: string };
 
 // ---- the stops
@@ -1267,7 +1267,6 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
   const key = b?.key ?? d.key;
   const idea = !b;
   const open = isOpen(d);
-  const busy = (a: string) => acts.busy === `pedido-${d.key}:${a}`;
   const compact = useCompact();
   useEscCloses(onClose);
   // The rail writes today's times bare (02:24), as the design does; other days keep their day.
@@ -1284,7 +1283,6 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
   const setHere = (x: Partial<Ui>) => (x.sel && !x.page ? set({ ...x, page: x.sel }) : set(x));
   const { prev, next } = neighbours(riel.order, page);
   const title = ideaName(d.summary || d.title) || d.title;
-  const crew = crewOf(d);
   const sel = page === "resumen" ? selOf(d) : ui.sel;
   // PLA-I94-2..5: each page draws itself from these; the old delivery, Ahora and trail stay at hand as a fallback.
   const props: FichaPageProps = {
@@ -1382,32 +1380,22 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           )
         }
         riel={riel}
-        crew={crew}
         mando={
           <>
-            {/* PLA-I88-1: Descartar closes any open idea; Guardar stays on his own requests; Restaurar is the bar's. */}
-            {idea && open && (
-              <>
-                <button type="button" className="fi-btn" aria-pressed={ui.sub === "nota"} onClick={() => set({ sub: ui.sub === "nota" ? "entrega" : "nota" })} data-control="ficha-nota">
-                  {w.note}
-                </button>
-                {/* PLA-I106-6: off for good once he said «Constrúyelo»; the reason is written beside it. */}
-                {d.pedido && !d.guardada && d.state === "valvula" && (
-                  <span className="fi-why fi-head-why" id={`ficha-save-why-${d.key}`}>
-                    {w.saveOff}
-                  </span>
-                )}
-                {d.pedido && !d.guardada && (
-                  <button type="button" className="fi-btn" disabled={busy("guardar") || d.state === "valvula"} aria-describedby={d.state === "valvula" ? `ficha-save-why-${d.key}` : undefined} onClick={() => acts.pedido(p.slug, d.key, "guardar")} data-control="ficha-guardar">
-                    {w.save}
-                  </button>
-                )}
-                <button type="button" className={`fi-btn${ui.drop ? " danger" : ""}`} disabled={busy("descartar")} onClick={() => (ui.drop ? (set({ drop: false }), acts.pedido(p.slug, d.key, "descartar"), onClose()) : set({ drop: true }))} onBlur={() => ui.drop && set({ drop: false })} data-control="ficha-descartar">
-                  {ui.drop ? w.discardSure : w.discard}
-                </button>
-              </>
-            )}
-            <Mando slug={p.slug} k={key} title={title} href={href} acts={acts} trigger="label" />
+            {/* PLA-365: Nota, Guardar and Descartar live in Acciones now; the head keeps Acciones and the ✕.
+                PLA-I88-1 still holds: Descartar closes the ficha; Guardar stays on his own requests, dimmed once he
+                said «Constrúyelo» (PLA-I106-6); Nota opens the ficha's own note page, with pictures. */}
+            <Mando
+              slug={p.slug}
+              k={key}
+              title={title}
+              href={href}
+              acts={acts}
+              trigger="head"
+              onNote={idea && open ? () => set({ sub: "nota" }) : undefined}
+              onDiscarded={idea ? onClose : undefined}
+              extra={idea && open && d.pedido && !d.guardada ? [{ id: "guardar", label: w.save, key: "G", why: d.state === "valvula" ? w.saveOff : null, run: () => acts.pedido(p.slug, d.key, "guardar") }] : []}
+            />
           </>
         }
         onClose={onClose}

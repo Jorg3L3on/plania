@@ -17,7 +17,7 @@ import { FICHA_DUDA_WORDS } from "@/lib/ficha-duda-words";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
 import { dayHm } from "./ficha";
-import { useEscCloses } from "./ficha-riel";
+import { CloseFicha, useEscCloses } from "./ficha-riel";
 import { Enlazado } from "./ficha-texto";
 
 export type DudaLinks = { duda: (id: string) => string; thing: (key: string) => string };
@@ -205,14 +205,8 @@ export const DudaFicha = ({ p, id, now, timeZone, onAsk, links, onClose }: { p: 
             <i className="fi-dt" aria-hidden />
             {head.text}
           </span>
-          <span className="fi-crew" aria-label={po} role="img">
-            <b className="fi-av product-owner" title={po} aria-hidden>
-              PO
-            </b>
-          </span>
-          <button type="button" className="fi-btn" onClick={onClose} aria-label={w.closeAria} data-control="ficha-cerrar">
-            {w.close} <kbd className="fi-kbd">Esc</kbd>
-          </button>
+          {/* PLA-365: no team badge in the head; the ✕ closes this window. */}
+          <CloseFicha onClose={onClose} label={w.closeAria} />
         </header>
         <div className="fi-body">
           <section className="fi-main fd-main" data-panel="duda" aria-label={title} aria-live="polite">

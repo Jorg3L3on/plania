@@ -149,8 +149,11 @@ test("I94-1: an initiative opens in the new frame on Resumen: header, the rail w
   assert.match(out, /class="fi-kind" data-kind="iniciativa">Iniciativa</);
   assert.match(out, /FIL-I69 <span class="fi-key-sep">·<\/span> de <span class="fi-key-born">FIL-IDEA33/);
   assert.match(out, /data-estado="you"[^>]*><i class="fi-dt"[^>]*><\/i>Te espera · paso 2 de 3/);
-  assert.match(out, /aria-label="Quién trabajó en ella: PO, Research, Artist, Taller"/);
-  assert.match(out, /data-control="ficha-cerrar">Cerrar <kbd class="fi-kbd">Esc<\/kbd>/);
+  // PLA-365: the head carries no team badges any more.
+  assert.doesNotMatch(out, /class="fi-crew"/);
+  // PLA-365: the close is an ✕ that says it closes the window, not the initiative.
+  assert.match(out, /class="fi-btn sq fi-close" aria-label="Cerrar la ficha" title="Cerrar esta ventana \(Esc\)" aria-keyshortcuts="Escape" data-control="ficha-cerrar"><svg/);
+  assert.match(out, /class="fi-btn cor-mando-label"[^>]*data-control="mando-abrir"/);
   assert.ok(!/role="tablist"/.test(out), "no tab row");
   assert.ok(!/cor-ficha-rio/.test(out), "no river");
   assert.match(out, /class="fi-resumen on" aria-current="page"/);

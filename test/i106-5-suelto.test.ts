@@ -211,14 +211,15 @@ const inOrder = (out: string, order: string[]) => {
 
 test("PLA-I106-5: the loose step is drawn in the frame: head, rail, then the cards, with everything the old sheet held", () => {
   const out = draw(ticket(), project(etapa("en_revision")), { vecinos: { prev: "/row/a", next: null } });
+  assert.doesNotMatch(out, /class="fi-crew"/);
   inOrder(out, [
     'class="fi fu-ficha"',
     'class="fi-head"',
     '<h2 class="fi-title">A bigger button on the podium</h2>',
     'data-kind="suelto">Paso suelto<',
     '<span class="fi-key">DEMO-7</span>',
-    'data-control="ficha-cerrar"',
-    '<kbd class="fi-kbd">Esc</kbd>',
+    // PLA-365: the close is an ✕ whose tooltip names Esc.
+    'title="Cerrar esta ventana (Esc)" aria-keyshortcuts="Escape" data-control="ficha-cerrar"',
     'class="fi-rail fu-rail"',
     'data-control="ficha-parada-paso"',
     "El recorrido del paso",

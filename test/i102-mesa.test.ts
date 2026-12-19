@@ -151,8 +151,9 @@ test("I102-1: the desk renders his request, the sheet, Opciones and the idea's o
   assert.match(out, /data-parte="look"[\s\S]*data-espera[^>]*>Artist la está escribiendo\./);
   assert.match(out, /data-tool="opciones"/);
   assert.equal((out.match(/data-control="mesa-opcion"/g) ?? []).length, 3, "each path not followed can be picked");
-  // The idea's buttons stay in its head: Nota, Guardar, Descartar, and Acciones.
-  for (const c of ["ficha-nota", "ficha-guardar", "ficha-descartar", "mando-abrir"]) assert.match(out, new RegExp(`data-control="${c}"`), c);
+  // PLA-365: the head keeps Acciones and the ✕; Nota, Guardar and Descartar moved into Acciones.
+  for (const c of ["mando-abrir", "ficha-cerrar"]) assert.match(out, new RegExp(`data-control="${c}"`), c);
+  for (const c of ["ficha-nota", "ficha-guardar", "ficha-descartar"]) assert.doesNotMatch(out, new RegExp(`data-control="${c}"`), c);
   // Lista: the bar says Constrúyelo on the desk too.
   assert.match(ficha(idea("lista", { state: "quieta" })), /data-control="ficha-construir"[^>]*>Constrúyelo</);
   // Saved: Restaurar is the bar's, Guardar is gone.
