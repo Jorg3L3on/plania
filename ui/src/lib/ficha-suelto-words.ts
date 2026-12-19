@@ -10,7 +10,6 @@ export const FICHA_SUELTO_WORDS = defineWords({
     elPaso: "El paso",
     historial: "Historial",
     docs: "PR y docs",
-    crew: "Lo trabaja",
     // the page's cards
     pide: "Qué pide",
     evidencia: "Evidencia",
@@ -88,7 +87,6 @@ export const FICHA_SUELTO_WORDS = defineWords({
     elPaso: "The step",
     historial: "History",
     docs: "PR and docs",
-    crew: "Worked by",
     pide: "What it asks",
     evidencia: "Evidence",
     tablero: "On the board",

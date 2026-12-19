@@ -47,7 +47,6 @@
 .fi-chip.live { background: rgba(139, 92, 246, 0.18); color: var(--cor-violet-3); }
 .fi-chip.ok, .fi-chip.done { background: rgba(110, 231, 160, 0.11); color: var(--cor-green); }
 .fi-chip.bad { background: rgba(255, 122, 122, 0.12); color: var(--cor-red); }
-.fi-crew { flex: none; display: flex; padding-left: 6px; }
 .fi-av { position: relative; width: 28px; height: 28px; letter-spacing: -0.02em; margin-left: -6px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fi-t-cap); font-weight: 600; box-shadow: 0 0 0 2px #09090c; background: #24242e; color: var(--cor-body); }
 .fi-av.product-owner { background: #2a1f4d; color: var(--cor-violet-3); }
 .fi-av.research { background: #1f2350; color: #a5b4fc; }
@@ -66,7 +65,10 @@
 /* PLA-I106-6: the «Acciones» menu could not read its item: the line and «Reintentar» side by side. */
 .cor-mando-fallo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* PLA-I106-6: why a control is off, beside it (12px, soft, wraps). */
-.fi-head-why { flex: none; max-width: 18ch; text-align: right; }
+/* PLA-365: the head keeps two buttons, «Acciones» and the ✕, one height and one style. */
+.fi-head .fi-btn.cor-mando-label[data-state="open"] { border-color: var(--cor-violet) !important; background: rgba(139, 92, 246, 0.2) !important; }
+.fi-head .fi-close { color: var(--cor-muted) !important; }
+.fi-head .fi-close:hover { color: var(--cor-text) !important; }
 .fi-why { margin: 0; font-size: var(--fi-t-note); line-height: 1.45; color: var(--fi-soft); overflow-wrap: anywhere; }
 .fi-kbd { font-family: var(--cor-mono); font-size: var(--fi-t-cap); padding: 1px 4px; border-radius: var(--fi-r-xs); background: #1b1b24; color: var(--cor-muted); }
 .fi-became { flex: none; margin: 0; padding: 8px 20px; border-bottom: 1px solid var(--cor-line); }
@@ -205,6 +207,7 @@
   .fi-key { white-space: normal; overflow-wrap: anywhere; }
   .fi-kbd { display: none; }
   .fi-head .fi-btn { min-height: 44px; }
+  .fi-head .fi-btn.sq { min-width: 44px; }
   .fi-aqui-bar { flex-wrap: wrap; }
   .fi-aqui-btn, .fi-aqui-btn.amber { min-height: 44px; }
   .fi-became { padding: 8px 12px; }

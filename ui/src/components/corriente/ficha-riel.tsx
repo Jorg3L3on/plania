@@ -234,7 +234,7 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
 };
 
 /** The ficha's head: kind, name, key and source, the state chip, who worked on it, Acciones and Cerrar. */
-export const FrameHead = ({ title, full, keyLabel, born, riel, crew, mando, onClose, head: given }: { title: string; full: string; keyLabel: string; born: ReactNode; riel: Riel; crew: { role: string; name: string; ini: string }[]; mando: ReactNode; onClose: () => void; head?: HeadState }) => {
+export const FrameHead = ({ title, full, keyLabel, born, riel, mando, onClose, head: given }: { title: string; full: string; keyLabel: string; born: ReactNode; riel: Riel; mando: ReactNode; onClose: () => void; head?: HeadState }) => {
   const w = say();
   const head = given ?? headOf(riel);
   return (
@@ -255,22 +255,22 @@ export const FrameHead = ({ title, full, keyLabel, born, riel, crew, mando, onCl
         <i className="fi-dt" aria-hidden />
         {head.text}
       </span>
-      {crew.length > 0 && (
-        <span className="fi-crew" aria-label={`${w.crew}: ${crew.map((c) => c.name).join(", ")}`} role="img">
-          {crew.map((c, i) => (
-            <b key={c.role} className={`fi-av ${c.role}`} title={c.name} aria-hidden style={{ zIndex: crew.length - i }}>
-              {c.ini}
-            </b>
-          ))}
-        </span>
-      )}
+      {/* PLA-365: no team badges here; the rail and the page's byline say who did each stop. */}
       {mando}
-      <button type="button" className="fi-btn" onClick={onClose} aria-label={w.closeFicha} data-control="ficha-cerrar">
-        {w.close} <kbd className="fi-kbd">Esc</kbd>
-      </button>
+      <CloseFicha onClose={onClose} label={w.closeFicha} />
     </header>
   );
 };
+
+/** PLA-365: the head's close, an ✕ the same size as «Acciones». A word «Cerrar» beside an idea read as closing the
+ *  idea itself; the icon and its tooltip say it closes this window (Esc does the same). */
+export const CloseFicha = ({ onClose, label }: { onClose: () => void; label: string }) => (
+  <button type="button" className="fi-btn sq fi-close" onClick={onClose} aria-label={label} title={say().closeTip} aria-keyshortcuts="Escape" data-control="ficha-cerrar">
+    <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
+      <path d="M3.5 3.5l7 7M10.5 3.5l-7 7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  </button>
+);
 
 /** A page's head: what it is (the eyebrow), its title, a chip, a doc link and the previous/next arrows. */
 export const PageHead = ({ eye, title, chip, doc, prev, next, go }: { eye?: string | null; title: string; chip?: { tone: RielIcon; text: string } | null; doc?: ReactNode; prev: PageId | null; next: PageId | null; go: (id: PageId) => void }) => {

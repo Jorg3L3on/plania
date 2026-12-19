@@ -253,8 +253,6 @@ export const FICHA_WORDS = defineWords({
     save: "Guardar",
     // PLA-I106-6: why Guardar is off, written beside it.
     saveOff: "Ya va a construirse: no se guarda.",
-    discard: "Descartar",
-    discardSure: "¿Seguro? Descartar",
     closeFicha: "Cerrar la ficha",
   },
   en: {
@@ -491,8 +489,6 @@ export const FICHA_WORDS = defineWords({
     unseen: (n: number) => `· ${n} ${n === 1 ? "unseen delivery" : "unseen deliveries"}`,
     save: "Save",
     saveOff: "It is going to be built: it cannot be saved.",
-    discard: "Discard",
-    discardSure: "Sure? Discard",
     closeFicha: "Close the card",
   },
 });
