@@ -30,6 +30,7 @@ export const FICHA_MESA_WORDS = defineWords({
     queued: (who: string) => `En cola para ${who}.`,
     comesWith: (stop: string) => `Llega con ${stop}.`,
     stopped: "No llegó: la idea se detuvo antes.",
+    skipped: "No hizo falta.",
     stopWord: { entendido: "Entendido", investigacion: "la investigación", diseno: "el diseño", plan: "el plan" } as Record<string, string>,
     // the tools
     tools: "Herramientas de la idea",
@@ -47,6 +48,14 @@ export const FICHA_MESA_WORDS = defineWords({
     andMore: (n: number, stop: string) => `y ${n} más en ${stop}`,
     readAsked: "Ver el pedido completo ›",
     quoted: (text: string) => `«${text}»`,
+    // PLA-I117: the Resumen with one thing at a time: the ask bar, the paths under the proposal, the sources folded.
+    askPh: "Pregúntale algo a Research…",
+    askTitle: "Preguntar a Research",
+    askClose: "Cerrar",
+    askedN: (n: number) => (n === 1 ? "1 pregunta" : `${n} preguntas`),
+    paths: "Cambiar de camino",
+    pathsHide: "Ocultar los caminos",
+    turn: "Lo que toca ahora",
   },
   en: {
     title: "The idea on one sheet",
@@ -74,6 +83,7 @@ export const FICHA_MESA_WORDS = defineWords({
     queued: (who: string) => `Queued for ${who}.`,
     comesWith: (stop: string) => `Comes with ${stop}.`,
     stopped: "It never came: the idea stopped earlier.",
+    skipped: "Not needed.",
     stopWord: { entendido: "Understood", investigacion: "the research", diseno: "the design", plan: "the plan" } as Record<string, string>,
     tools: "The idea's tools",
     tabs: { supuestos: "Assumptions", investigar: "Research", opciones: "Options", nocuadra: "Doesn't add up" } as Record<string, string>,
@@ -90,5 +100,12 @@ export const FICHA_MESA_WORDS = defineWords({
     andMore: (n: number, stop: string) => `and ${n} more in ${stop}`,
     readAsked: "See the whole request ›",
     quoted: (text: string) => `“${text}”`,
+    askPh: "Ask Research something…",
+    askTitle: "Ask Research",
+    askClose: "Close",
+    askedN: (n: number) => (n === 1 ? "1 question" : `${n} questions`),
+    paths: "Change path",
+    pathsHide: "Hide the paths",
+    turn: "What is up now",
   },
 });

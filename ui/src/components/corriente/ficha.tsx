@@ -33,7 +33,7 @@ import { firstStop, whoName } from "./idea";
 import { LOCALE } from "@/lib/locale";
 import { FICHA_WORDS } from "@/lib/ficha-words";
 import { poExtras, sharesPage } from "@/lib/ficha-idea";
-import { listaView } from "@/lib/ficha-paradas";
+import { listaView, nextOnRoute } from "@/lib/ficha-paradas";
 import { ideaName } from "@/lib/nombre";
 import { stopBar } from "@/lib/ficha";
 import { CONSTRUIR_WORDS, buildFacts } from "@/lib/construir";
@@ -43,13 +43,18 @@ import { words } from "@/lib/i18n";
 import { AQUI_WORDS, isDelivery, stepWaitLine, waitingOn, waitLine, withDecision } from "@/lib/aqui";
 import { AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
-import { firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
-import { MesaPage } from "./ficha-mesa";
+import { firstPage, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
+import { HojaLeft, MesaPage } from "./ficha-mesa";
+import { ObraLeft } from "./ficha-obra-hoja";
+import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
+import { EnHoja, EnMesa } from "./ficha-mesa-contexto";
+import { optionLetter } from "@/lib/ficha-mesa";
 import { HallazgosDe } from "./ficha-mesa-llegando";
 import { usualLine } from "@/lib/ficha-llegando";
 import { cuadraLine } from "@/lib/ficha-cuadra";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
+import { CloseFicha, PageHead, Rail, useEscCloses } from "./ficha-riel";
+import { FICHA_HOJA_WORDS } from "@/lib/ficha-hoja-words";
 import type { FichaPageProps, PageHint } from "./ficha-page";
 import { aloneSteps, pageFromSearch } from "@/lib/ficha-paso";
 import { AL_FINAL_WORDS, previsionLines } from "@/lib/al-final";
@@ -295,6 +300,8 @@ export const Informe = ({ r }: { r: RunReport | undefined }) => {
 
 const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: IdeaDetail; m: RioModel; ui: Ui; set: (p: Partial<Ui>) => void; links: FichaLinks; now: number; timeZone?: string; acts: CorrienteActs; slug: string }) => {
   const w = say();
+  // PLA-I117: «Ampliar» opened from an idea's page wears that page's design.
+  const hoja = useContext(EnHoja);
   const b = d.built ?? null;
   if (ui.sel === "construccion") {
     if (!b)
@@ -521,7 +528,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
           one click deep, with the same pins and arrows between frames. */}
       {ui.grande &&
         createPortal(
-        <div className="cor-portal">
+        <div className={`cor-portal${hoja ? " fh-pop" : ""}`}>
         <div
           className="cor-lightbox"
           role="dialog"
@@ -755,11 +762,11 @@ export const Bar = ({ tone, label, children, side }: { tone: Tone; label: string
   );
 };
 
-const said = (s: IdeaStop) => {
+const said = (s: IdeaStop, d: Pick<IdeaDetail, "research">) => {
   const a = s.answer!;
   const w = say();
   if (a.verdict === "ok") return s.stop === "entendido" ? w.saidOkEntendido : s.stop === "investigacion" ? w.saidOkInvestigacion : w.saidOkLiked(s.stop);
-  if (a.verdict === "opcion") return w.saidOption(a.option);
+  if (a.verdict === "opcion") return w.saidOption(optionLetter(d, a.option));
   if (a.verdict === "corregir") return w.saidCorrected;
   return w.saidChanges(a.notes.length);
 };
@@ -847,6 +854,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
   const w = say();
   // PLA-I74-6: «Constrúyelo» warns when the project's last check-up is red, more than a day old, or missing.
   const revision = useRevision(p.slug).data;
+  const enMesa = useContext(EnMesa);
   const k = d.key;
   const busy = (a: string) => acts.busy === `pedido-${k}:${a}`;
   const send = (stop: PedidoStop, input: Omit<IdeaAnswerInput, "stop">) => acts.respuesta(p.slug, k, { stop, ...input });
@@ -913,8 +921,25 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     // decided for him (each one changeable on Entendido).
     const facts = buildFacts(d);
     const cw = words(CONSTRUIR_WORDS);
+    // PLA-I117-5: on the Resumen the deck under this card shows the decisions; the card keeps the size and the warning.
+    const folded = !enMesa && facts.assumed.length + facts.confirmed.length > 0;
+    const build = <Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>;
     return (
-      <Bar tone="you" label={w.yourTurn} side={<Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>}>
+      <Bar
+        tone="you"
+        label={w.yourTurn}
+        side={
+          // PLA-I117-4: on the Resumen the button says, beside it, that nothing is built without it (the canvas's turn card).
+          enMesa ? (
+            <span className="fh-side">
+              {build}
+              <span className="fh-hint">{words(FICHA_HOJA_WORDS).nobodyBuilds}</span>
+            </span>
+          ) : (
+            build
+          )
+        }
+      >
         {w.needsBuild} <span>{w.needsBuildLine}</span>
         {/* PLA-I102-2: «Constrúyelo» still works, but he sees when the stages disagree first. */}
         {cuadraLine(d) && (
@@ -930,7 +955,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
               {[facts.size, facts.migration === null ? null : facts.migration ? cw.migration : cw.noMigration].filter(Boolean).join(" · ")}
             </span>
           )}
-          {facts.assumed.length + facts.confirmed.length > 0 && (
+          {folded && (
             <span className="cor-build-fold" data-construir-decisiones={ui.decided ? "abiertas" : "cerradas"}>
               <span>{cw.fold(facts.assumed.length, facts.confirmed.length)}</span>
               {/* PLA-I106-4: the bar grows with the list (it used to scroll inside itself); the page scrolls. */}
@@ -945,7 +970,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
             {buildWarning(revision, Date.now())}
           </span>
         )}
-        {ui.decided && facts.assumed.length + facts.confirmed.length > 0 && (
+        {ui.decided && folded && (
           <span className="cor-build-list" id={`ficha-decisiones-${k}`}>
             {facts.assumed.length > 0 && (
               <span className="cor-build-assumed" data-construir-asumidas={facts.assumed.length}>
@@ -987,7 +1012,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     if (s.answer)
       return (
         <Bar tone="calm" label={selName(s.stop)} side={s.answer.verdict === "ok" && <Btn kind="secondary" disabled={busy("respuesta")} onClick={() => send(s.stop, { verdict: "deshacer" })} data-control="ficha-deshacer">{w.undo}</Btn>}>
-          {said(s)} <span>{s.answer.verdict === "ok" ? w.nothingStops : w.backTo(selName(s.stop))}</span>
+          {said(s, d)} <span>{s.answer.verdict === "ok" ? w.nothingStops : w.backTo(selName(s.stop))}</span>
         </Bar>
       );
     if (s.stop === "entendido")
@@ -1017,7 +1042,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
           }
         >
           {w.rightQ}{" "}
-          <span>{d.stop === "entendido" || d.stop === "buzon" ? w.rightNext : w.rightAlready(selName(d.stop))}</span>
+          <span>{d.stop === "entendido" || d.stop === "buzon" ? w.rightNext(selName(nextOnRoute(d, "entendido") ?? "investigacion")) : w.rightAlready(selName(d.stop))}</span>
         </Bar>
       );
     if (s.stop === "investigacion" && d.research.options.length) {
@@ -1042,7 +1067,7 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
               <span className="cor-segbox" role="radiogroup" aria-label={w.optionsLabel}>
                 {d.research.options.map((o) => (
                   <Opt key={o.n} on={pick === o.n} role="radio" aria-checked={pick === o.n} onClick={() => set({ pick: o.n })} title={o.title} data-option={o.n}>
-                    {o.n}
+                    {optionLetter(d, o.n)}
                   </Opt>
                 ))}
               </span>
@@ -1057,13 +1082,13 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
                 </Btn>
               ) : (
                 <Btn kind="primary" disabled={busy("respuesta")} onClick={() => send("investigacion", { verdict: "opcion", option: pick })} data-control="ficha-opcion">
-                  {w.askOption(pick)}
+                  {w.askOption(optionLetter(d, pick))}
                 </Btn>
               )}
             </form>
           }
         >
-          {w.researchRecommends(rec)} <span>{w.pickAnother}</span>
+          {w.researchRecommends(optionLetter(d, rec))} <span>{w.pickAnother}</span>
         </Bar>
       );
     }
@@ -1223,12 +1248,11 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   const m = rioOf(d);
   const you = m.front === "you";
   const busy = (a: string) => acts.busy === `pedido-${d.key}:${a}`;
-  const born = d.built && d.kind !== "initiative" ? d.key : d.built && d.key !== d.built.key ? d.key : null;
   // PLA-I94-1: an initiative opens in its own frame, with the rail on the left; PLA-I102-1: a request and an idea too,
   // marked as an idea, with the desk as their Resumen.
   return (
     <FichaExtra.Provider value={extra}>
-      <IniciativaFicha p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} now={now} timeZone={timeZone} onClose={onClose} slowRow={slowRow} born={born} href={`${here.pathname}${here.search}`} />
+      <IniciativaFicha p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} now={now} timeZone={timeZone} onClose={onClose} slowRow={slowRow} href={`${here.pathname}${here.search}`} />
     </FichaExtra.Provider>
   );
 };
@@ -1257,7 +1281,7 @@ const rielEye = (riel: Riel, page: PageId): string | null => {
   return it ? (it.time ? it.tip : rielSay().eyebrow.stopTodo(it.name)) : null;
 };
 
-const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, born, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; born: string | null; href: string }) => {
+const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; href: string }) => {
   // PLA-303: a step going into the test copy by itself is not «te toca» on the rail or in the head.
   const d = aloneSteps(read, decisions);
   const w = say();
@@ -1316,7 +1340,6 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           </div>
         </>
       );
-    if (idea && page === "resumen") return <MesaPage {...props} bar={props.legacy.ahora} />;
     // PLA-I106-4: an idea's stop is the page the initiative draws for that stop, with the turn right under its head,
     // and under it the idea's own parts (a decision to change, notes pinned on a frame, what the stage found).
     // PLA-I111-1: a stop the idea's route leaves out has nothing delivered: its page says why it was not needed.
@@ -1363,60 +1386,90 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     if (page === "historial") return <HistorialPage {...props} />;
     return <DocsPage {...props} />;
   };
-  return (
-    <section className={`fi${idea ? " idea" : ""}`} data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
-      {slowRow}
-      <FrameHead
-        title={title}
-        full={d.title}
-        keyLabel={key}
-        head={idea ? ideaHeadOf(d) : undefined}
-        born={
-          born && (
-            <>
-              {" "}
-              <span className="fi-key-sep">·</span> {r.from} <span className="fi-key-born">{born}</span>
-            </>
-          )
-        }
-        riel={riel}
-        mando={
-          <>
-            {/* PLA-365: Nota, Guardar and Descartar live in Acciones now; the head keeps Acciones and the ✕.
-                PLA-I88-1 still holds: Descartar closes the ficha; Guardar stays on his own requests, dimmed once he
-                said «Constrúyelo» (PLA-I106-6); Nota opens the ficha's own note page, with pictures. */}
-            <Mando
-              slug={p.slug}
-              k={key}
-              title={title}
-              href={href}
-              acts={acts}
-              trigger="head"
-              onNote={idea && open ? () => set({ sub: "nota" }) : undefined}
-              onDiscarded={idea ? onClose : undefined}
-              extra={idea && open && d.pedido && !d.guardada ? [{ id: "guardar", label: w.save, key: "G", why: d.state === "valvula" ? w.saveOff : null, run: () => acts.pedido(p.slug, d.key, "guardar") }] : []}
-            />
-          </>
-        }
-        onClose={onClose}
-      />
-      {becameLine(d) && (
-        <p className="cor-text fi-became" data-idea-promovida={d.key}>
-          {becameLine(d)}{" "}
-          <Btn kind="quiet" small onClick={() => go("entendido")} data-control="ficha-ver-idea">
-            {w.readIdea}
-          </Btn>
-        </p>
-      )}
-      <div className="fi-body">
-        <Rail riel={riel} page={page} go={go} compact={compact} />
-        <section className="fi-main" id={`ficha-panel-${key}`} data-panel={page} aria-label={title}>
-          {body()}
-          {/* PLA-296: a question on the initiative itself is answered here, on any page (a step's on the step's page).
-              PLA-I106-2: its card is part of the page, drawn right under the page's head (.fi-aqui's order). */}
-          <AquiTira p={p} k={key} decisions={decisions} acts={acts} skip={idea && d.question && open && !d.guardada ? [`q-${d.question.id}`] : []} />
-        </section>
-      </div>
-    </section>
+  const mando = (trigger: "head" | "dots") => (
+    <Mando
+      slug={p.slug}
+      k={key}
+      title={title}
+      href={href}
+      acts={acts}
+      trigger={trigger}
+      onNote={idea && open ? () => set({ sub: "nota" }) : undefined}
+      onDiscarded={idea ? onClose : undefined}
+      extra={idea && open && d.pedido && !d.guardada ? [{ id: "guardar", label: w.save, key: "G", why: d.state === "valvula" ? w.saveOff : null, run: () => acts.pedido(p.slug, d.key, "guardar") }] : []}
+    />
   );
+  const aqui = <AquiTira p={p} k={key} decisions={decisions} acts={acts} skip={idea && d.question && open && !d.guardada ? [`q-${d.question.id}`] : []} />;
+  // PLA-I117-4 (canvas «La idea en una hoja: una cosa a la vez», Main board): an idea's Resumen is its own page: a slim
+  // top bar (the project, what it is, Historial, Docs, Acciones, ✕) over three columns (ficha-mesa.tsx). The rail is the
+  // timeline in its left column; on a phone it stays the folded «Paradas» list (PLA-325).
+  // PLA-I117 (Jorge: «all pages»): every page of an idea keeps that frame and its left column; the page itself takes
+  // the center and right columns.
+  // PLA-I118-1 (PLA-IDEA53): an initiative wears the same frame; its left column is ObraLeft (ficha-obra-hoja.tsx) and
+  // its Resumen draws the card in the center and the sheet on the right (ficha-resumen.tsx).
+  {
+    const hw = words(FICHA_HOJA_WORDS);
+    const rw = words(FICHA_RESUMEN_WORDS);
+    const statePill = b ? (rw.state[b.status] ?? null) : null;
+    return (
+      <EnHoja.Provider value>
+      <section className={`fi${idea ? " idea" : " obra"} fh`} data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
+        {slowRow}
+        <header className="fh-top">
+          <div className="fh-rail">
+            <Rail riel={riel} page={page} go={go} compact={compact} />
+          </div>
+          <span className="fi-mono fh-proj">{p.title}</span>
+          <span className={`fi-kind fh-kind${idea ? " idea" : ""}`} data-kind={idea ? "idea" : "initiative"}>
+            {idea ? r.ideaKind : w.kindInitiative}
+          </span>
+          {statePill && (
+            <span className="fh-kind fh-state" data-estado={b!.status}>
+              {statePill}
+            </span>
+          )}
+          <span className="fh-sp" />
+          <button type="button" className={`fh-ic${page === "historial" ? " on" : ""}`} onClick={() => go("historial")} title={hw.historial} aria-current={page === "historial" ? "page" : undefined} data-control="ficha-parada-historial">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M12 7v5l3 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+            <span className="fh-ic-t">{hw.historial}</span>
+          </button>
+          <button type="button" className={`fh-ic${page === "docs" ? " on" : ""}`} onClick={() => go("docs")} title={hw.docs} aria-current={page === "docs" ? "page" : undefined} data-control="ficha-parada-docs">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+              <path d="M7 3h7l5 5v13H7z M14 3v5h5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+            <span className="fh-ic-t">{hw.docs}</span>
+            <span className="fi-mono fh-ic-n">{riel.docs}</span>
+          </button>
+          {mando("dots")}
+          <CloseFicha onClose={onClose} label={r.closeFicha} />
+        </header>
+        {becameLine(d) && (
+          <p className="cor-text fi-became" data-idea-promovida={d.key}>
+            {becameLine(d)}{" "}
+            <Btn kind="quiet" small onClick={() => go("entendido")} data-control="ficha-ver-idea">
+              {w.readIdea}
+            </Btn>
+          </p>
+        )}
+        <section className="fi-main fh-page" id={`ficha-panel-${key}`} data-panel={page} aria-label={title}>
+          <div className={`fh-grid${page === "resumen" && ui.sub !== "nota" ? "" : " wide"}`} data-mesa={page === "resumen" && idea ? d.key : undefined}>
+            {idea ? <HojaLeft props={props} title={title} /> : <ObraLeft props={props} title={title} />}
+            {page === "resumen" && ui.sub !== "nota" ? (
+              idea ? <MesaPage {...props} bar={props.legacy.ahora} aqui={aqui} /> : <ResumenPage {...props} recorrido={<Tiempo {...props} />} aqui={aqui} />
+            ) : (
+              <div className="fh-center fh-wide">
+                {body()}
+                {aqui}
+              </div>
+            )}
+          </div>
+        </section>
+      </section>
+      </EnHoja.Provider>
+    );
+  }
+
 };
