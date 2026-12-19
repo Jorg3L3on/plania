@@ -433,7 +433,21 @@
 .fh .fh-como .fi-fold { display: none; }
 /* Historial and Docs sit in the top bar; the rail's own foot is not drawn here. */
 .fh .fh-como .fi-foot { display: none; }
-.fh .fh-como .fi-ic { background: #0f1830; }
+/* PLA-I118: «Cómo va» draws its stops like the idea's «Cómo llegó aquí»: a light dot for what is done, green for an
+   accepted step, amber with a ring for what waits on him, violet for work going on, an outline for what comes. */
+.fh .fh-como .fi-ic { background: #131c33; }
+.fh .fh-como .fi-ic.done { background: var(--fh-accent); }
+.fh .fh-como .fi-ic.done .fi-ck { stroke: #0b1530; }
+.fh .fh-como .fi-ic.ok { background: #6ee7a0; box-shadow: none; }
+.fh .fh-como .fi-ic.ok .fi-ck { stroke: #0b2a1a; }
+.fh .fh-como .fi-ic.you { box-shadow: inset 0 0 0 2px var(--fh-amber), 0 0 0 4px rgba(255, 196, 107, 0.15); }
+.fh .fh-como .fi-core { background: var(--fh-amber); }
+.fh .fh-como .fi-ic.live { box-shadow: inset 0 0 0 2px rgba(167, 139, 250, 0.3), 0 0 0 4px rgba(167, 139, 250, 0.15); }
+.fh .fh-como .fi-ic.todo { box-shadow: inset 0 0 0 1.5px var(--fh-faint); }
+.fh .fh-como .fi-ic.skip { box-shadow: inset 0 0 0 1.5px var(--fh-faint); }
+.fh .fh-como .fi-skip { background: var(--fh-dim); }
+.fh .fh-como .fi-ln.solid { background: rgba(143, 208, 255, 0.35); }
+.fh .fh-como .fi-ln.dash { background: repeating-linear-gradient(rgba(255, 255, 255, 0.14) 0 3px, transparent 3px 6px); }
 /* What he decided: read only, with the risk under it. */
 .fh-decs { display: flex; flex-direction: column; gap: 8px; }
 .fh-cap-row { display: flex; align-items: center; gap: 8px; }
@@ -448,6 +462,13 @@
 .fh .fh-center.fr { gap: 18px; }
 /* The card first, then a question on the initiative under it. */
 .fh .fh-center.fr > .fi-aqui { order: 0; }
+/* A question in the center is one card, like the turn: no box around a box around a box. The strip's label sits on
+   the card's edge line, the card wears the page's glass and only its eyebrow is amber. */
+.fh .fh-center > .fi-aqui { gap: 10px; border: 0; border-radius: 0; background: none; }
+.fh .fh-center > .fi-aqui.open .fi-aqui-bar { min-height: 36px; padding: 0 4px 0 2px; }
+.fh .fh-center > .fi-aqui .cor-aqui { padding: 0; border: 0; border-radius: 0; background: none; }
+.fh .fh-center > .fi-aqui .cor-pend.big { padding: 22px 24px 20px; border-radius: var(--fh-r-card); border: 1px solid var(--fh-line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035)); box-shadow: none; }
+.fh .fh-center > .fi-aqui:not(.open) .fi-aqui-bar { padding: 10px 12px 10px 20px; border-radius: var(--fh-r-deck); border: 1px solid var(--fh-line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035)); }
 /* No bar stuck to the bottom of the window (the owner's rule): a long question's buttons stay in place. */
 .fh .cor-pend-pie { position: static; }
 .fh .fr-toca, .fh .fr-toca.waits { padding: 22px 24px; border-radius: var(--fh-r-card); border: 1px solid var(--fh-line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035)); }
