@@ -85,6 +85,11 @@ export function LimitesView({ page }: { page: LimitsPage }) {
                   {o.optional ? <span className="ml-2 text-xs font-normal text-muted-foreground">{w.optional}</span> : null}
                 </p>
                 <p className="text-sm">{o.sentence}</p>
+                {o.status ? (
+                  <p className="text-sm text-muted-foreground" data-outbound-status>
+                    {o.status}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>
