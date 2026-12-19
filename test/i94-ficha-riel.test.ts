@@ -192,7 +192,7 @@ test("I94-1: a page's head walks the pages in order; the arrows stop at either e
 test("I102-1: a request and an idea not built open in the same frame, marked as an idea, on the desk", () => {
   const idea = initiative([], { promoted_to: null, built: null, stop: "plan", state: "espera" });
   const out = ficha(idea);
-  assert.match(out, /<section class="fi idea"/);
+  assert.match(out, /<section class="fi idea fh"/);
   assert.ok(!/class="cor-ficha /.test(out) && !/cor-ficha-rio/.test(out), "not the old ficha");
   assert.match(out, /data-kind="idea">Idea · aún no es iniciativa</);
   assert.match(out, /data-ahead[\s\S]*Si dices «Constrúyelo»[\s\S]*Construcción[\s\S]*Publicado[\s\S]*sus pasos aparecen en este mismo riel/);

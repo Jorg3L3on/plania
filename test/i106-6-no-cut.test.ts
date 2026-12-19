@@ -59,6 +59,9 @@ const ALLOW: Allowed[] = [
 ];
 
 const TYPE = ["--fi-t-title", "--fi-t-lead", "--fi-t-read", "--fi-t-ui", "--fi-t-note", "--fi-t-cap"];
+// PLA-I117 (canvas «La idea en una hoja»): an idea's Resumen is its own page with four larger sizes and its cards' radii,
+// declared once in ficha-hoja.css (checked below); nothing else may use them to leave the scale.
+const HOJA_TYPE = ["--fh-t-display", "--fh-t-h1", "--fh-t-h2", "--fh-t-body"];
 const px = (v: string) => [...v.matchAll(/(-?\d*\.?\d+)px/g)].map((m) => Number(m[1]));
 
 /** Why a declaration is refused, or null. */
@@ -73,12 +76,13 @@ export function refusal(d: Decl, rule: Decl[]): string | null {
   }
   if (d.prop === "font-size") {
     if (/^(inherit|unset|initial)$/.test(v)) return null;
-    const m = /^var\((--fi-t-[a-z]+)\)$/.exec(v);
-    return m && TYPE.includes(m[1]!) ? null : "a font size that is not one of the six tokens";
+    const m = /^var\((--f[ih]-t-[a-z0-9]+)\)$/.exec(v);
+    return m && (TYPE.includes(m[1]!) || (HOJA_TYPE.includes(m[1]!) && d.file === "ficha-hoja.css")) ? null : "a font size that is not one of the six tokens";
   }
   if (d.prop === "font") return /^inherit$/.test(v) ? null : "a font shorthand sets a size outside the tokens";
   if (/^border(-[a-z]+)*-radius$/.test(d.prop)) {
     if (/^(0|inherit|50%|999px)$/.test(v) || /^var\(--fi-r(-[a-z]+)?\)$/.test(v)) return null;
+    if (d.file === "ficha-hoja.css" && /^var\(--fh-r-[a-z]+\)$/.test(v)) return null;
     const n = px(v);
     return n.length > 0 && n.every((x) => x <= 3) && !/[^\d.px\s]/.test(v) ? null : "a radius that is not a token";
   }
@@ -149,6 +153,17 @@ test("I106-6: the frame's scale is declared once: six type sizes, none under 11p
   for (const t of ["--fi-r: 12px", "--fi-r-s: 8px", "--fi-r-xs: 6px", "--fi-h: 32px", "--fi-h-lg: 40px"]) assert.ok(root.includes(t), t);
   // Nothing else in a ficha stylesheet redefines a type token.
   for (const r of RULES) for (const d of r.decls) if (d.prop.startsWith("--fi-t-")) assert.equal(r.selector, ":root", `${d.file} ${r.selector} redefines ${d.prop}`);
+});
+
+test("PLA-I117: the idea page's own scale is declared once, in ficha-hoja.css, and none of it is under 11px", () => {
+  const css = readFileSync(path.join(DIR, "ficha-hoja.css"), "utf8");
+  const root = /\.fh, \.fh-pop \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+  for (const t of HOJA_TYPE) {
+    const n = Number(new RegExp(`${t}: (\\d+)px`).exec(root)?.[1] ?? NaN);
+    assert.ok(n >= 11, `${t}: ${n}px`);
+  }
+  assert.equal([...css.matchAll(/--fh-t-[a-z0-9]+:/g)].length, HOJA_TYPE.length, "declared once, no fifth size");
+  for (const r of RULES) for (const d of r.decls) if (d.prop.startsWith("--fh-")) assert.equal(`${d.file} ${r.selector}`, "ficha-hoja.css .fh, .fh-pop", `${d.file} ${r.selector} redefines ${d.prop}`);
 });
 
 test("I106-6: the layout follows the window's width only, and the phone cut is one number", () => {

@@ -49,6 +49,11 @@ export type Mesa = {
 };
 
 export const letterOf = (i: number) => String.fromCharCode(65 + i);
+/** PLA-I117-3: Research's option `n` as the sheet names it (A, B, C), so the bar and the sheet agree. */
+export function optionLetter(d: Pick<IdeaDetail, "research">, n: number | string | null | undefined): string {
+  const i = d.research.options.findIndex((o) => String(o.n) === String(n));
+  return i >= 0 ? letterOf(i) : String(n ?? "");
+}
 export const isOpenIdea = (d: Pick<IdeaDetail, "status" | "promoted_to" | "kind">) => d.status === "Open" && !d.promoted_to && d.kind !== "initiative";
 
 /** «el PO, Research y Artist». */
@@ -60,7 +65,10 @@ export function listWords(xs: string[]): string {
 /** The line in place of a part its stop has not delivered: who writes it now, the queue, or when it comes. */
 export function waitLine(d: Pick<IdeaDetail, "stops" | "stop" | "state" | "status" | "promoted_to" | "kind" | "guardada">, stop: PedidoStop): string | null {
   const t = w();
-  if (stopOf(d, stop)?.delivered) return null;
+  const s = stopOf(d, stop);
+  if (s?.delivered) return null;
+  // PLA-I117-1: a stop the route skipped never comes; say so instead of waiting for it.
+  if (s?.skipped) return t.skipped;
   const po = stopSeat(stop) === "product-owner";
   const who = po ? t.thePo : seatName(stopSeat(stop));
   const passed = ORDER.indexOf(d.stop) > ORDER.indexOf(stop);

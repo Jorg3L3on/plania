@@ -10,6 +10,7 @@ type Json = Record<string, any>;
 const load = async (p: string) => (await import(new URL(`../ui/src/${p}`, import.meta.url).href)) as Record<string, any>;
 const cuadra = await load("lib/ficha-cuadra.ts");
 const tabs = await load("components/corriente/ficha-mesa-cuadra.tsx");
+const deck = await load("components/corriente/ficha-mesa-baraja.tsx");
 const mesa = await load("lib/ficha-mesa.ts");
 const h = React.createElement;
 
@@ -56,55 +57,35 @@ test("I102-2: each stop's latest answer counts; once the docs agree it clears, h
   assert.equal(cuadra.supuestosCount({ assumptions: [] }), null);
 });
 
-test("I102-2: the map puts evidence across and importance up; unknown sits in the middle", () => {
-  const unknown = { ...AGREE, id: "q9", n: null, question: "¿Cinco segundos alcanzan para pensar una respuesta?", importance: null, evidence: null };
-  const pts = cuadra.mapOf({ assumptions: [TIMER(), AGREE, unknown] });
-  const [hot, calm, mid] = pts;
-  assert.deepEqual([hot.x, hot.y, hot.hot, hot.left], [0.75, 0.25, true, true], "matters a lot, no evidence: top right, «Revisa primero»");
-  assert.deepEqual([calm.x, calm.y, calm.hot, calm.left], [0.25, 0.75, false, false], "evidence and matters little: bottom left");
-  assert.deepEqual([mid.x, mid.y], [0.5, 0.5]);
-  assert.equal(mid.label, "Cinco segundos alcanzan…");
-  assert.equal(cuadra.shortLabel("¿El reloj viene encendido?"), "El reloj viene encendido");
-  // Two in one spot are spread apart, inside the map.
-  const two = cuadra.mapOf({ assumptions: [TIMER(), TIMER({ id: "d3", n: 3 })] });
-  assert.notEqual(two[0].y, two[1].y);
-  for (const p of two) assert.ok(p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1);
-});
-
 const props = (d: Json, acts: Json = {}) => ({ d: { key: "APP-IDEA7", status: "Open", promoted_to: null, decisions: [], ...d }, p: { slug: "app" }, acts: { busy: null, ...acts } });
 
+// PLA-I117-5: the two tabs are one deck under the turn now; the same promises, read from its cards.
 test("I102-2: «No cuadra» shows each stop's answer and one «Quedarme con esta» per answer; after his pick, the line", () => {
-  const calls: Json[] = [];
-  const html = renderToStaticMarkup(h(tabs.NoCuadra, { props: props({ assumptions: [TIMER(), AGREE] }, { cuadra: (...a: unknown[]) => calls.push(a) }) }));
+  const html = renderToStaticMarkup(h(deck.Baraja, { props: props({ assumptions: [TIMER(), AGREE] }) }));
   assert.match(html, /¿El reloj viene encendido\?/);
-  assert.doesNotMatch(html, /Solo en el juego en grupo/, "an assumption that adds up is not listed");
   for (const s of ["Entendido", "Investigación", "Diseño", "Plan"]) assert.match(html, new RegExp(`>${s}<`));
   assert.equal((html.match(/data-control="cuadra-quedarme"/g) ?? []).length, 2);
   assert.match(html, /aria-label="Quedarme con esta: Sin límite"/);
-  const picked = renderToStaticMarkup(h(tabs.NoCuadra, { props: props({ assumptions: [TIMER({ owner: { answer: "Sin límite", at: "x" } })] }) }));
+  const picked = renderToStaticMarkup(h(deck.Baraja, { props: props({ assumptions: [TIMER({ owner: { answer: "Sin límite", at: "x" } })] }) }));
   assert.match(picked, /Elegiste «Sin límite»; el PO está corrigiendo los docs\./);
   assert.doesNotMatch(picked, /cuadra-quedarme/);
-  assert.match(renderToStaticMarkup(h(tabs.NoCuadra, { props: props({ assumptions: [AGREE] }) })), /Todo cuadra/);
   // A built idea cannot be settled from here.
-  assert.doesNotMatch(renderToStaticMarkup(h(tabs.NoCuadra, { props: props({ assumptions: [TIMER()], promoted_to: "APP-I9" }) })), /cuadra-quedarme/);
+  assert.doesNotMatch(renderToStaticMarkup(h(deck.Baraja, { props: props({ assumptions: [TIMER()], promoted_to: "APP-I9" }) })), /cuadra-quedarme/);
 });
 
-test("I102-2: «Supuestos» draws a point per assumption, opens the top-right one, «Cambiar» for a decision, «Pídele pruebas» asks Research", () => {
-  const d = { assumptions: [AGREE, TIMER()], decisions: [{ n: 1, question: "¿El reloj viene encendido?", options: ["10 s por defecto", "Sin límite"], recommended: 0, why: "x", state: "assumed", chosen: 0, at: null }] };
-  const html = renderToStaticMarkup(h(tabs.Supuestos, { props: props(d) }));
-  assert.equal((html.match(/data-control="supuesto-punto"/g) ?? []).length, 2);
+test("I102-2: each assumption is a card: who assumed it, how much it matters, «Cambiar» for a decision, «Pídele pruebas» asks Research", () => {
+  const d = { assumptions: [AGREE, TIMER({ answers: [ans("entendido", "product-owner", "10 s por defecto")] })], decisions: [{ n: 1, question: "¿El reloj viene encendido?", options: ["10 s por defecto", "Sin límite"], recommended: 1, why: "x", state: "assumed", chosen: 1, at: null }] };
+  const html = renderToStaticMarkup(h(deck.Baraja, { props: props(d) }));
   assert.match(html, /Revisa primero/);
-  assert.match(html, /hay pruebas/);
-  assert.match(html, /Lo supuso el PO\. Importa mucho y no tiene pruebas\./, "the hot point opens first");
-  assert.match(html, /Hoy dice: «10 s por defecto»/);
-  assert.match(html, /supuesto-cambiar/);
-  assert.match(html, /supuesto-pruebas/);
-  assert.match(html, /<button[^>]*aria-pressed="true"[^>]*title="¿El reloj viene encendido\?"/);
+  assert.match(html, /Lo supuso el PO\. Importa mucho y no tiene pruebas\./, "the hot one opens first");
+  assert.match(html, /baraja-cambiar/);
+  assert.match(html, /baraja-pruebas/);
   // An assumption of a later stage that is no decision has no «Cambiar».
-  const own = renderToStaticMarkup(h(tabs.Supuestos, { props: props({ assumptions: [{ ...AGREE, id: "q1", n: null, by: "research" }] }) }));
-  assert.doesNotMatch(own, /supuesto-cambiar/);
+  const own = renderToStaticMarkup(h(deck.Baraja, { props: props({ assumptions: [{ ...AGREE, id: "q1", n: null, by: "research" }] }) }));
+  assert.doesNotMatch(own, /baraja-cambiar/);
   assert.match(own, /Lo supuso Research\./);
-  assert.match(renderToStaticMarkup(h(tabs.Supuestos, { props: props({ assumptions: [] }) })), /no da nada por hecho/);
+  assert.match(own, /Hoy dice: «SÍ!»/);
+  assert.equal(renderToStaticMarkup(h(deck.Baraja, { props: props({ assumptions: [] }) })), "");
   // «Pídele pruebas» is one function: a question to Research about the idea (PLA-I102-4, «Investigar»).
   const asked: Json[] = [];
   tabs.pidelePruebas({ investigar: (...a: unknown[]) => asked.push(a) }, "app", "APP-IDEA7", TIMER());

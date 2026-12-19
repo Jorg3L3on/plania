@@ -4,7 +4,7 @@
 // (status, priority, reason, the version read when the menu opened), a request's Descartar and today's calls (Hacer
 // primero, a note); each status change can be undone from its toast.
 import { keepFocusIn } from "@/lib/foco";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Popover } from "radix-ui";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { MANDO_WORDS } from "@/lib/mando-words";
 import { PRIORITIES, actionsOf, bulkLine, bulkWhy, chipsOf, dateOk, firstStep, moveChoices, waitChoices, type Lugar, hasPriority, keyOf, postponeTo, reasonOk, reopenTo, stepsOf, type Action, type BulkAction, type BulkOutcome, type MandoItem, type MandoKind } from "@/lib/mando";
 import type { TaskDetail } from "@/lib/types";
 import type { CorrienteActs } from "./acts";
+import { EnHoja } from "./ficha-mesa-contexto";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
@@ -390,6 +391,8 @@ export type MandoExtra = { id: string; label: string; key: string; why: string |
 
 /** The menu and its trigger. `href` is the item's address on this screen (Copiar enlace). */
 export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "end", extra = [], onNote, onDiscarded }: { slug: string; k: string; title: string; href: string; acts: CorrienteActs; trigger?: MandoTrigger; align?: "start" | "end"; /** PLA-365: actions this place adds. */ extra?: MandoExtra[]; /** PLA-365: Nota opens the caller's own note (the ficha's, with pictures) instead of the menu's line. */ onNote?: () => void; /** PLA-365: after a discard went through (the ficha closes). */ onDiscarded?: () => void }) => {
+  // PLA-I117: opened from an idea's page, the menu wears that page's design.
+  const hoja = useContext(EnHoja);
   const w = say();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("menu");
@@ -540,7 +543,7 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
       <Popover.Portal>
         <Popover.Content
           ref={content}
-          className="cor-portal cor-mando"
+          className={`cor-portal cor-mando${hoja ? " fh-pop" : ""}`}
           align={align}
           side="bottom"
           sideOffset={6}
