@@ -157,7 +157,7 @@
     "unicorn(no-useless-fallback-in-spread)": 1
   },
   "src/api/routes.ts": {
-    "eslint(no-unused-vars)": 4
+    "eslint(no-unused-vars)": 3
   },
   "src/api/run-report.ts": {
     "typescript(no-base-to-string)": 1
@@ -1600,9 +1600,6 @@
     "knip(exports)": 4
   },
   "ui/src/lib/conexiones.ts": {
-    "knip(exports)": 1
-  },
-  "ui/src/lib/corriente-stream.ts": {
     "knip(exports)": 1
   },
   "ui/src/lib/corriente.ts": {

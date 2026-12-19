@@ -216,8 +216,8 @@ test("I65-4: an initiative opens on Construcción with a channel per step; one w
   assert.match(out, /data-ficha="MIA-I1"/);
   assert.match(out, /data-sel="construccion"/);
   assert.match(out, />Iniciativa</);
-  // PLA-I94-1: the initiative opens in its own frame, on Resumen, with the idea it came from in its head.
-  assert.match(out, /fi-key-born">MIA-IDEA5/);
+  // PLA-I118-1: the initiative opens in the idea's frame, on Resumen; its head shows no key.
+  assert.doesNotMatch(out, /fi-key-born/);
   assert.match(out, /data-page="resumen"/);
   // PLA-I94-2: Resumen's card says what waits for him, with the step's photos and its PR.
   assert.match(out, /data-toca="you"[\s\S]*Te toca[\s\S]*Acepta el paso 2: Recibo\./);

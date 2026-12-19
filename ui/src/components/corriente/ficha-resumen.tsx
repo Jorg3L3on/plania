@@ -13,6 +13,7 @@
 // PLA-I106-3: every text on the page reads whole (the question, the step names, his decisions, the risk, the feed);
 // the rows are as tall as what they hold and the page scrolls, so no panel scrolls inside.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ObraSheet } from "./ficha-obra-hoja";
 import { timelineOf } from "@/lib/ficha-tiempo";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -24,10 +25,9 @@ import { words } from "@/lib/i18n";
 import { arranqueAvisoDe } from "@/lib/arranque";
 import { seatName } from "@/lib/corriente";
 import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
-import { acceptAction, acceptedRead, acceptHolds, askedAgo, bare, chipOf, chipsOf, decisionsOf, deliveryOf, feedOf, legendOf, photosOf, ringOf, tocaOf } from "@/lib/ficha-resumen";
+import { acceptAction, acceptedRead, tocaTone, acceptHolds, askedAgo, bare, chipsOf, deliveryOf, legendOf, photosOf, ringOf, tocaOf } from "@/lib/ficha-resumen";
 import { AL_FINAL_WORDS, esFinal, internosLine, previsionLines } from "@/lib/al-final";
 import type { FichaPageProps } from "./ficha-page";
-import { Icon } from "./ficha-riel";
 import { Ajuste } from "./ajuste";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useCerrar } from "./tablero";
@@ -79,14 +79,8 @@ const Out = () => (
     <path d="M3 7 7 3M4 3h3v3" fill="none" stroke="currentColor" strokeWidth="1.3" />
   </svg>
 );
-const Warn = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden className="fr-warn-ic">
-    <path d="M7 1.5 13 12H1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-    <path d="M7 5.5v3M7 10v.4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
-);
-
-export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compact, fmt, recorrido }: FichaPageProps & { recorrido: ReactNode }) => {
+export const ResumenPage = (props: FichaPageProps & { recorrido: ReactNode; aqui?: ReactNode }) => {
+  const { p, d, riel, go, acts, decisions, links, now, compact, fmt, recorrido, aqui = null } = props;
   const w = say();
   const b = d.built!;
   const client = useQueryClient();
@@ -159,22 +153,93 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
   const ago = askedAgo(d, now);
 
   // ---- panels
-  // PLA-I106-3: the first risk and every decision, at any size; the page grows with them.
-  const risk = d.plan?.risks?.[0] ?? null;
   const prevision = previsionLines(d.prevision);
   const internos = internosLine(b.steps);
-  const decs = decisionsOf(d);
-  const feed = feedOf(d, 4);
-  const hasEntendido = riel.order.includes("entendido");
   const fallo = arranqueAvisoDe((p.tablero?.initiatives ?? []).find((i) => i.key === b.key)?.tickets ?? []);
 
+  // PLA-I118-1: the idea's frame: the card, a question on the initiative and the timeline in the center; the sheet,
+  // with Avance and what goes in, on the right. His decisions moved to the left column (ficha-obra-hoja.tsx).
+  const avanceBox = (
+        <section className="fr-avance" aria-label={w.avance}>
+          <div className="fr-head">
+            <h2 className="fr-h3">{w.avance}</h2>
+            <span className="fr-flex" />
+            {ago && <span className="fi-mono fr-ago">{ago}</span>}
+          </div>
+          <div className="fr-avance-body">
+            <div className="fr-ring">
+              <svg className="fr-ring-svg" viewBox="0 0 88 88" role="img" aria-label={w.ringAria(riel.done, riel.steps.length)}>
+                <circle className="fr-arc base" cx="44" cy="44" r="36" />
+                {ring.map((s, i) => (
+                  <circle key={i} className={`fr-arc ${s.tone}`} cx="44" cy="44" r="36" strokeDasharray={s.dash} strokeDashoffset={s.offset} data-tone={s.tone} />
+                ))}
+              </svg>
+              <div className="fr-ring-mid">
+                <span className="fr-ring-n">
+                  {riel.done}
+                  <span className="fr-ring-of">/{riel.steps.length}</span>
+                </span>
+                <span className="fi-mono fr-ring-cap">{w.steps}</span>
+              </div>
+            </div>
+            <div className="fr-legend">
+              {legend.map((l) => (
+                <div key={l.tone} className="fr-kv" data-legend={l.tone}>
+                  <span className="fr-kv-k">
+                    <i className={`fr-sw ${l.tone}`} aria-hidden />
+                    {l.label}
+                  </span>
+                  <span className="fr-kv-v">{l.n}</span>
+                </div>
+              ))}
+              {(etaText || b.published_at) && <div className="fr-sep" />}
+              {b.published_at ? (
+                <div className="fr-kv">
+                  <span className="fr-kv-k">{w.publishedAt}</span>
+                  <span className="fr-kv-v ok">{bare(fmt(b.published_at))}</span>
+                </div>
+              ) : (
+                etaText && (
+                  <div className="fr-kv" title={w.etaTip} data-eta={bare(etaText)}>
+                    <span className="fr-kv-k">{w.eta}</span>
+                    <span className="fr-kv-v">{w.etaAt(bare(etaText))}</span>
+                  </div>
+                )
+              )}
+              {/* PLA-I96-3: every token its steps and its earlier stages spent; what spent most behind a click. */}
+              <TokensRow slug={p.slug} k={b.key} />
+            </div>
+          </div>
+        </section>
+  );
+  const previsionBox = (
+    <>
+          {/* PLA-I108-6: once the plan is delivered, whether it will need him before the end and at which step. */}
+          {prevision && (
+            <div className="fr-prev" data-prevision={prevision.tone} role="note" aria-label={words(AL_FINAL_WORDS).previsionCap}>
+              {prevision.lines.map((l, i) => (
+                <p key={i} className="fr-prev-l">
+                  {l}
+                </p>
+              ))}
+              <p className="fr-prev-n">{prevision.note}</p>
+            </div>
+          )}
+          {/* PLA-I111-5: internal steps that went in on green checks, counted once. */}
+          {internos && (
+            <p className="fr-prev-l fr-internos" data-internos>
+              {internos}
+            </p>
+          )}
+    </>
+  );
   return (
-    <div className="fr" data-resumen={toca.kind}>
-      <div className="fr-row1">
+    <>
+      <main className="fh-center fr" data-resumen={toca.kind}>
         <section className={`fr-toca${toca.waits ? " waits" : ""}`} aria-label={toca.eye} data-toca={toca.kind}>
           <div className="fr-toca-main">
             <div className="fr-toca-eye">
-              <span className={`fi-mono fr-eye${toca.waits ? " you" : " calm"}`}>{toca.eye}</span>
+              <span className={`fi-mono fr-eye ${tocaTone(toca)}`} data-tone={tocaTone(toca)}>{toca.eye}</span>
               <span className="fr-flex" />
               {chips.map((c) => (
                 <span key={c} className="fi-chip ok fr-okchip">
@@ -284,171 +349,10 @@ export const ResumenPage = ({ p, d, riel, go, acts, decisions, links, now, compa
             </div>
           )}
         </section>
-
-        <section className="fr-avance" aria-label={w.avance}>
-          <div className="fr-head">
-            <h2 className="fr-h3">{w.avance}</h2>
-            <span className="fr-flex" />
-            {ago && <span className="fi-mono fr-ago">{ago}</span>}
-          </div>
-          <div className="fr-avance-body">
-            <div className="fr-ring">
-              <svg className="fr-ring-svg" viewBox="0 0 88 88" role="img" aria-label={w.ringAria(riel.done, riel.steps.length)}>
-                <circle className="fr-arc base" cx="44" cy="44" r="36" />
-                {ring.map((s, i) => (
-                  <circle key={i} className={`fr-arc ${s.tone}`} cx="44" cy="44" r="36" strokeDasharray={s.dash} strokeDashoffset={s.offset} data-tone={s.tone} />
-                ))}
-              </svg>
-              <div className="fr-ring-mid">
-                <span className="fr-ring-n">
-                  {riel.done}
-                  <span className="fr-ring-of">/{riel.steps.length}</span>
-                </span>
-                <span className="fi-mono fr-ring-cap">{w.steps}</span>
-              </div>
-            </div>
-            <div className="fr-legend">
-              {legend.map((l) => (
-                <div key={l.tone} className="fr-kv" data-legend={l.tone}>
-                  <span className="fr-kv-k">
-                    <i className={`fr-sw ${l.tone}`} aria-hidden />
-                    {l.label}
-                  </span>
-                  <span className="fr-kv-v">{l.n}</span>
-                </div>
-              ))}
-              {(etaText || b.published_at) && <div className="fr-sep" />}
-              {b.published_at ? (
-                <div className="fr-kv">
-                  <span className="fr-kv-k">{w.publishedAt}</span>
-                  <span className="fr-kv-v ok">{bare(fmt(b.published_at))}</span>
-                </div>
-              ) : (
-                etaText && (
-                  <div className="fr-kv" title={w.etaTip} data-eta={bare(etaText)}>
-                    <span className="fr-kv-k">{w.eta}</span>
-                    <span className="fr-kv-v">{w.etaAt(bare(etaText))}</span>
-                  </div>
-                )
-              )}
-              {/* PLA-I96-3: every token its steps and its earlier stages spent; what spent most behind a click. */}
-              <TokensRow slug={p.slug} k={b.key} />
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <div className="fr-tl">{recorrido}</div>
-
-      <div className={`fr-row3${riel.steps.length > 8 ? " many" : ""}`}>
-        <section className="fr-panel fr-steps" aria-label={w.building}>
-          <div className="fr-head fr-head-pad">
-            <h2 className="fr-h3">{w.building}</h2>
-            <span className="fr-flex" />
-            <button type="button" className="fr-link" onClick={() => go("construccion")} data-control="resumen-construccion">
-              {w.toObra}
-            </button>
-          </div>
-          {/* PLA-I108-6: once the plan is delivered, whether it will need him before the end and at which step. */}
-          {prevision && (
-            <div className="fr-prev" data-prevision={prevision.tone} role="note" aria-label={words(AL_FINAL_WORDS).previsionCap}>
-              {prevision.lines.map((l, i) => (
-                <p key={i} className="fr-prev-l">
-                  {l}
-                </p>
-              ))}
-              <p className="fr-prev-n">{prevision.note}</p>
-            </div>
-          )}
-          {/* PLA-I111-5: internal steps that went in on green checks, counted once. */}
-          {internos && (
-            <p className="fr-prev-l fr-internos" data-internos>
-              {internos}
-            </p>
-          )}
-          <div className="fr-steps-list">
-            {riel.steps.map((s) => {
-              const c = chipOf(s.icon);
-              return (
-                <button key={s.key} type="button" className="fr-step" onClick={() => go(s.id)} data-paso={s.key} data-tone={c.tone}>
-                  <span className="fr-ic-box">
-                    <Icon icon={s.icon} />
-                  </span>
-                  <span className="fr-step-name">{s.name}</span>
-                  {s.pr !== null && <span className="fr-step-pr">#{s.pr}</span>}
-                  <span className={`fi-chip ${c.tone} fr-chip`}>{c.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="fr-panel fr-decs" aria-label={w.decided}>
-          <div className="fr-head">
-            <h2 className="fr-h3">{w.decided}</h2>
-            <span className="fr-flex" />
-            {hasEntendido && (
-              <button type="button" className="fr-link" onClick={() => go("entendido")} data-control="resumen-cambiar">
-                {w.change}
-              </button>
-            )}
-          </div>
-          {decs.length === 0 && <p className="fr-muted">{w.noDecisions}</p>}
-          {decs.map((x, i) => (
-            <div key={i} className="fr-dec">
-              <i className="fr-dia" aria-hidden />
-              <span className="fr-dec-t">
-                <span className="fr-dec-a">
-                  <Enlazado text={x.a} />
-                </span>{" "}
-                <span className="fr-dec-b">
-                  <Enlazado text={x.b} />
-                </span>
-              </span>
-            </div>
-          ))}
-          {risk && (
-            <div className="fr-risk">
-              <Warn />
-              <span className="fr-risk-t">
-                <span className="fr-risk-k">{w.risk}</span> <Enlazado text={risk} />
-              </span>
-            </div>
-          )}
-        </section>
-
-        <section className="fr-panel fr-feed" aria-label={w.latest}>
-          <div className="fr-head">
-            <h2 className="fr-h3">{w.latest}</h2>
-            <span className="fr-flex" />
-            <button type="button" className="fr-link" onClick={() => go("historial")} data-control="resumen-historial">
-              {w.toHist}
-            </button>
-          </div>
-          {feed.rows.length === 0 && <p className="fr-muted">{w.nothingYet}</p>}
-          {feed.rows.map((r, i) => (
-            <div key={`${r.at}-${i}`} className={`fr-feed-row${i === 0 ? " first" : ""}`}>
-              <span className={`fi-av ${r.avatar.cls} fr-av`} title={r.avatar.name}>
-                {r.avatar.ini}
-              </span>
-              <span className="fr-feed-t">
-                <Enlazado text={r.text} />
-              </span>
-              <time className="fi-ri-time" dateTime={r.at}>
-                {fmt(r.at)}
-              </time>
-            </div>
-          ))}
-          {feed.machines > 0 && (
-            <div className="fr-folded">
-              <span>{w.machines(feed.machines)}</span>
-              <button type="button" className="fr-link" onClick={() => go("historial", { machines: true })} data-control="resumen-maquinas">
-                {w.seeThem} ›
-              </button>
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
+        {aqui}
+        <div className="fr-tl">{recorrido}</div>
+      </main>
+      <ObraSheet props={props} avance={avanceBox} prevision={previsionBox} />
+    </>
   );
 };
