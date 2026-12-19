@@ -75,7 +75,16 @@ export const AutoSwitches = ({ p, acts, compact, said }: { p: OrgProject; acts: 
   return (
     <div className="cor-pend-auto" data-auto={p.slug}>
       {!compact && <Label>{w.inProject(p.title)}</Label>}
-      {v.rule && <p data-auto-modulo>{v.rule}</p>}
+      {/* PLA-359: beside a delivery (compact) the module rule is behind a click: the decision box above comes first. */}
+      {v.rule &&
+        (compact ? (
+          <details data-auto-modulo>
+            <summary>{w.moduloHow}</summary>
+            <p>{v.rule}</p>
+          </details>
+        ) : (
+          <p data-auto-modulo>{v.rule}</p>
+        ))}
       <Switch on={on} label={v.label} onChange={(x) => acts.autoAccept(p.slug, x)} disabled={busy} data-control="aceptar-sola" />
       {v.invisible && <Switch on={invisible} label={w.autoInvisible} onChange={(x) => acts.autoInvisible(p.slug, x)} disabled={busy} data-control="aceptar-invisible" />}
       {v.status ? <p data-auto-hold={p.auto_accept?.entra ? undefined : ""} data-auto-entra={p.auto_accept?.entra ? "" : undefined}>{v.status}</p> : v.hint && <p>{v.hint}</p>}

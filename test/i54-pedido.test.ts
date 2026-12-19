@@ -166,6 +166,10 @@ test("PLA-I88-1: Descartar closes an idea an agent made; a promoted idea is refu
   assert.equal((await raw.query(`select status from tasks where key = $1`, [agentIdea])).rows[0].status, "Won't do");
   const note = (await raw.query(`select payload->>'text' as text from events where task_key = $1 and type = 'note' order by id desc limit 1`, [agentIdea])).rows[0].text;
   assert.equal(note, "Descartada por el dueño desde Compañía: No va");
+  // PLA-288: El mando's Deshacer puts it back with the screen's PATCH (status it left, a reason, the version read).
+  const back = await app.request(`/api/projects/micasa/tasks/${agentIdea}`, { method: "PATCH", headers: jorge(), body: JSON.stringify({ status: "Open", reason: "deshacer", version: await versionOf(agentIdea) }) });
+  assert.equal(back.status, 200, await back.clone().text());
+  assert.equal((await raw.query(`select status from tasks where key = $1`, [agentIdea])).rows[0].status, "Open");
   // Guardar and Constrúyelo keep the owner's rule (the shelf and the order are his requests).
   const other = await mk("Otra idea del PO");
   assert.equal((await post(`/api/company/projects/micasa/pedidos/${other}/guardar`)).status, 404);

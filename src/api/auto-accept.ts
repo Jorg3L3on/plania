@@ -33,6 +33,7 @@ import type { Classification } from "../asking/kinds.js";
 import { effectiveLevel, type AskLevel } from "../asking/levels.js";
 import { SYSTEM_ACTOR, isScreenActor, recordEvent, type Q } from "../mcp/tx.js";
 import type { AcceptBy } from "./thread-actions.js";
+import { builderQuestionOf, ownerAsk, type OwnerAsk } from "../asking/owner-question.js";
 
 // PLA-I2-10: why a delivery was not accepted by itself, in the install's language; the Spanish is unchanged.
 export const AUTO_ACCEPT_WORDS = defineWords({
@@ -42,7 +43,12 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     notInReview: "La entrega ya no está en revisión.",
     photosPending: "Espera las fotos de la entrega.",
     visible: "Cambia lo que se ve: revísala tú.",
-    unknownVisible: "No se sabe si cambia la pantalla: revísala tú.",
+    // PLA-I111-5: what is unknown, and the files behind «Ver archivos».
+    unknownVisibleFiles: (files: string[]) =>
+      files.length
+        ? `No se sabe si cambia la pantalla: el paso no lo dijo. Mira los archivos que tocó (${files.slice(0, 8).join(", ")}) y decide tú.`
+        : "No se sabe si cambia la pantalla: el paso no lo dijo y no se pudo leer qué archivos tocó. Revísala tú.",
+    behaves: "Cambia lo que hace la app, sin pantalla propia: pruébala tú con su prueba antes de aceptarla.",
     waived: "Tiene un punto exento: revísala tú.",
     noPass: "Faltan pruebas que pasen.",
     noPr: "Todavía no se lee el PR.",
@@ -67,7 +73,11 @@ export const AUTO_ACCEPT_WORDS = defineWords({
     notInReview: "The delivery is no longer in review.",
     photosPending: "Waits for the delivery's pictures.",
     visible: "It changes what you see: review it yourself.",
-    unknownVisible: "It is unknown whether it changes the screen: review it yourself.",
+    unknownVisibleFiles: (files: string[]) =>
+      files.length
+        ? `It is unknown whether it changes the screen: the step did not say. Look at the files it touched (${files.slice(0, 8).join(", ")}) and decide.`
+        : "It is unknown whether it changes the screen: the step did not say and its files could not be read. Review it yourself.",
+    behaves: "It changes what the app does, with no screen of its own: try it with its test before accepting it.",
     waived: "It has a waived check: review it yourself.",
     noPass: "Passing tests are missing.",
     noPr: "The PR cannot be read yet.",
@@ -100,7 +110,8 @@ export async function autoVerdict(db: Db, p: Project, d: Decision, deps: { git?:
 // null) or once what it waits on is done. autoVerdict's answer is waits ?? hold: a wait is always met before a hold.
 // PLA-I108-6: by, who accepts it when nothing holds it: the project's switch ("auto"), or the product owner under
 // «Al final» ("po").
-type Verdict = { hold: string | null; waits: string | null; by?: AcceptBy };
+// PLA-359: ask, for a fixed-kind hold, the question the owner reads in place of the rule and the code.
+type Verdict = { hold: string | null; waits: string | null; by?: AcceptBy; ask?: OwnerAsk };
 async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn }): Promise<Verdict> {
   const w = say(AUTO_ACCEPT_WORDS);
   const held = (hold: string) => ({ hold, waits: null });
@@ -128,13 +139,15 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-I108-6: a kind the owner put at «Al final» is approved by the product owner, whatever the project's older
   // switches say; a fixed kind in the step still waits for him. The step is read from its own commits (range), so a
   // risky file in an earlier step of the same branch does not hold this one.
+  // PLA-I111-5: the four fixed kinds ask on every path, the older screen and every speed and switch included: before,
+  // with the older screen, a payments step could go in on «Aprobar sola».
   const atEndStored = quickLevel(p.settings, t) === "at_end";
-  let atEnd = false;
-  if (atEndStored || (await readScreen(db)) === "nueva") {
-    const asking = await stepAsking(db, p, t, range);
-    if (asking.c.fixed.length > 0) return { hold: alwaysAsksLine(asking.c), waits };
-    atEnd = asking.level === "at_end";
+  const asking = await stepAsking(db, p, t, range);
+  if (asking.c.fixed.length > 0) {
+    const hold = alwaysAsksLine(asking.c);
+    return { hold, waits, ask: ownerAsk(asking.c.fixed, hold, await builderQuestionOf(db, t.id)) };
   }
+  const atEnd = (atEndStored || (await readScreen(db)) === "nueva") && asking.level === "at_end";
   if (atEnd) return poVerdict(db, p, d, t, msg, { one: !!one, to: range?.to ?? null, waits, git: deps.git });
   const under = one ? null : await stackHold(db, t.id);
   if (under) return { hold: w.stackFirst(under.title), waits };
@@ -143,9 +156,11 @@ async function verdictOf(db: Db, p: Project, d: Decision, deps: { git?: GitFn })
   // PLA-I73-3: with one review per module, a visible change is accepted on its photos (the owner sees every step's
   // before and after at Publicar); a risky one still waits.
   const modulo = velocidadOf(p.settings).revision === "por_modulo";
-  if (!p.settings.auto_accept && !modulo && t.cambio !== "no_se_ve") return { hold: t.cambio ? w.visible : w.unknownVisible, waits };
+  // PLA-I111-5: the hold says what is missing: a screen to look at, a behaviour to try, or what is unknown and its files.
+  const notSeen = async () => (t.cambio === "se_comporta" ? w.behaves : t.cambio ? w.visible : w.unknownVisibleFiles(await touchedFiles(db, t.id)));
+  if (!p.settings.auto_accept && !modulo && t.cambio !== "no_se_ve") return { hold: await notSeen(), waits };
   if (modulo && !p.settings.auto_accept) {
-    if (t.cambio !== "no_se_ve" && !t.muestra) return { hold: t.cambio ? w.visible : w.unknownVisible, waits };
+    if (t.cambio !== "no_se_ve" && !t.muestra) return { hold: await notSeen(), waits };
     const files = await touchedFiles(db, t.id);
     const branch = t.branch ?? t.workspace?.branch ?? null;
     const risk = await riesgoOf(files, branch ? readAt(deps.git ?? defaultGit, repoPathOf(p.slug, p.settings), branch) : async () => null);
@@ -237,7 +252,7 @@ const swept = (p: Project) => (p.settings.auto_accept || p.settings.auto_accept_
 // The screen reads every few seconds; the verdict reads the repo (the risk check). One verdict per delivery and its
 // facts is kept for ALONE_TTL_MS, so a refetch does not read git again. The sweep never reads this cache.
 const ALONE_TTL_MS = 20_000;
-const aloneCache = new Map<string, { at: number; v: { hold: string | null; waits: string | null } }>();
+const aloneCache = new Map<string, { at: number; v: Verdict }>();
 export const clearAloneCacheForTests = () => aloneCache.clear();
 
 export async function markAlone(db: Db, decisions: Decision[], opts: { projects?: Project[]; companyPaused?: boolean; git?: GitFn; now?: number } = {}): Promise<void> {
@@ -256,7 +271,7 @@ export async function markAlone(db: Db, decisions: Decision[], opts: { projects?
       if (v.hold === null) {
         d.sola = { entra: true, motivo: v.waits };
         d.actions = [];
-      } else d.sola = { entra: false, motivo: v.hold };
+      } else d.sola = { entra: false, motivo: v.hold, ...(v.ask ? { pregunta: v.ask } : {}) };
     }
   }
 }

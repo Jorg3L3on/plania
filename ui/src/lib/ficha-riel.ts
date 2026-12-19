@@ -13,8 +13,9 @@ const w = () => words(FICHA_RIEL_WORDS);
 
 export const RIEL_STOPS: PedidoStop[] = ["buzon", "entendido", "investigacion", "diseno", "plan", "lista"];
 /** done: a stop of the idea delivered; ok: a step accepted; you: waits for the owner; live: someone works it; redo: a
- *  stop of the idea delivered before he sent an earlier one back, so it is redone (PLA-351). */
-export type RielIcon = "done" | "ok" | "you" | "live" | "redo" | "todo";
+ *  stop of the idea delivered before he sent an earlier one back, so it is redone (PLA-351); skip: a stop the idea's
+ *  route leaves out (PLA-I111-1), drawn struck through with «no hizo falta». */
+export type RielIcon = "done" | "ok" | "you" | "live" | "redo" | "skip" | "todo";
 /** How the line under an icon goes down to the next one: solid for what is behind, dashed for what is ahead. */
 export type RielLine = "solid" | "dash" | "none";
 /** A page of the ficha: resumen, a stop of the idea, construccion, paso:<key>, publicado, historial, docs. */
@@ -132,6 +133,7 @@ const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
  *   - otherwise a delivered stop is done and the rest is to do. An idea never sent back draws as before.
  */
 function stopIcon(s: Stop, i: number, all: Stop[], state: IdeaDetail["state"], built: boolean): RielIcon {
+  if (s.skipped) return "skip";
   if (built) return s.delivered ? "done" : "todo";
   const waitsYou = s.state === "here" && (state === "espera" || (s.stop === "lista" && state === "quieta"));
   if (waitsYou) return "you";
@@ -162,7 +164,10 @@ export function rielOf(d: Pick<IdeaDetail, "kind" | "stops" | "built" | "trail" 
     const at = s.at ? fmt(s.at) : null;
     const next = shown[i + 1];
     const nextIcon = stopIcons[i + 1];
-    const line: RielLine = !next ? "none" : icon === "done" && next.delivered && nextIcon !== "redo" && nextIcon !== "live" ? "solid" : "dash";
+    // PLA-I111-1: a skipped stop is behind the idea once a later stop is delivered: the line runs solid through it.
+    const behind = (x: RielIcon) => x === "done" || x === "skip";
+    const line: RielLine = !next ? "none" : behind(icon) && (next.delivered || nextIcon === "skip") && nextIcon !== "redo" && nextIcon !== "live" ? "solid" : "dash";
+    if (icon === "skip") return { id: s.stop, name, meta: t.skipped, icon, tone: icon, line, time: null, tip: t.skippedTip(name, s.skipped?.why ?? null) };
     // PLA-351: a stop being redone carries the time he asked for it, a stop to redo none (no check, no old time).
     if (icon === "live" && s.delivered) {
       const asked = changeOf(s) ? fmt(changeOf(s)!.at) : null;

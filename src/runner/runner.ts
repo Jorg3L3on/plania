@@ -635,14 +635,19 @@ export async function canStart(db: Db, agent: Agent, projectId: string, taskKey:
 // the projects that worker hosts and can run there (remotePortable), counts that worker's capacity and the memory it
 // reported, and starts nothing here: the admitted rows come back in `admitted` for the worker to launch.
 export type RemoteAdmit = { id: string; capacity: number; projectIds: string[]; machine: MachineFacts };
-export type AdmitOptions = { only?: string; skipRest?: boolean; pastGuard?: boolean; remote?: RemoteAdmit };
+// again (PLA-291): a follow-up pass of one admit, after a pass that reached its start cap; the loop already ran.
+export type AdmitOptions = { only?: string; skipRest?: boolean; pastGuard?: boolean; remote?: RemoteAdmit; again?: boolean };
 export type AdmitResult = {
-  // How long the admission transaction held ADMIT_LOCK (the load test's number).
+  // How long the admission transaction held ADMIT_LOCK (the load test's number); with several passes, the longest.
   txMs?: number;
-  // How long it waited for another admitter to let go of the lock.
+  // How long it waited for another admitter to let go of the lock, all passes together.
   waitMs?: number;
+  // PLA-291: how many transactions this admit took (one per ADMIT_BATCH starts).
+  passes?: number;
   started: number;
   dropped: number;
+  // PLA-291: the pass stopped at its start cap (ADMIT_BATCH) with runs it had not read yet: admit runs another.
+  more?: boolean;
   outcomes: Map<string, { kind: "started"; outcome: WakeOutcome } | { kind: "held"; code: HeldCode; summary: string } | { kind: "ended"; status: "skipped" | "fail"; summary: string }>;
   // PLA-I60-8: with opts.remote, the runs admitted for that worker (status starting, its worker id, locks taken).
   admitted?: { run: AgentRun; ctx: WakeContext }[];
@@ -661,6 +666,17 @@ const HOLD_SUMMARY: Record<HeldCode, string> = {
   seat_paused: "queued: the owner paused this seat",
 };
 
+// PLA-291: how many runs one admission transaction starts. Each start reads and writes about fifteen rows under
+// ADMIT_LOCK; a pass that started 70 runs held the lock for most of a second while every other admitter waited. A pass
+// that reaches the cap commits and says so (more), and admit runs another at once, so one admit still starts the whole
+// burst, in short transactions. «Que empiece ya» (only) and a remote worker's admit are not capped: the first starts
+// one run, the second as many as the worker asked for.
+export const ADMIT_BATCH = 3;
+const admitBatchOf = (env: NodeJS.ProcessEnv): number => {
+  const n = Number(env.PLANIA_ADMIT_BATCH);
+  return Number.isInteger(n) && n > 0 ? n : ADMIT_BATCH;
+};
+
 async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): Promise<MachineFacts> {
   if (deps.machine) return deps.machine();
   // Tests turn the real memory and disk reading off (helpers.ts); a test that needs it passes deps.machine.
@@ -673,6 +689,24 @@ async function machineFacts(db: Db, deps: RunnerDeps, env: NodeJS.ProcessEnv): P
 }
 
 export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: AdmitOptions = {}): Promise<AdmitResult> {
+  // PLA-291: passes of at most ADMIT_BATCH starts each, until one does not reach the cap. Only the first runs the loop.
+  const result = await admitPass(db, now, deps, opts);
+  result.passes = 1;
+  for (let pass = 1; result.more && pass < 1000; pass++) {
+    const r = await admitPass(db, new Date(), deps, { ...opts, again: true });
+    result.started += r.started;
+    result.dropped += r.dropped;
+    for (const [id, o] of r.outcomes) result.outcomes.set(id, o);
+    if (r.admitted) result.admitted = [...(result.admitted ?? []), ...r.admitted];
+    result.txMs = Math.max(result.txMs ?? 0, r.txMs ?? 0);
+    result.waitMs = (result.waitMs ?? 0) + (r.waitMs ?? 0);
+    result.more = r.more;
+    result.passes += 1;
+  }
+  return result;
+}
+
+async function admitPass(db: Db, now: Date, deps: RunnerDeps, opts: AdmitOptions): Promise<AdmitResult> {
   const env = deps.env ?? process.env;
   const result: AdmitResult = { started: 0, dropped: 0, outcomes: new Map() };
   // PLA-202: a reservation taken or released in this process is in runner_reservations before the counters read it.
@@ -682,7 +716,7 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
   // must not pay for a pass. Errors never reach admission.
   // PLA-I60-8: nor for a remote worker's call; the server's own admission loop runs it.
   const remote = opts.remote ?? null;
-  if (!opts.only && !remote) await loopPass(db, now, { env, source: "admission" }).catch(() => undefined);
+  if (!opts.only && !remote && !opts.again) await loopPass(db, now, { env, source: "admission" }).catch(() => undefined);
   const settings = await loadSettings(db);
   // The free /usage probe runs outside the transaction.
   // PLA-144: probe whenever the last reading is stale, also with the override on (state "ok" there), so the screen's
@@ -755,15 +789,20 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
     );
 
     const out: Admitted[] = [];
+    // PLA-291: a hold's write waits for the end of the pass, then every one goes in a single statement. One update per
+    // held run took 300 ms of the lock on a pass that held 700 runs (load test).
+    const heldWrites = new Map<string, { code: HeldCode; detail: Record<string, unknown> }>();
     const hold = async (run: AgentRun, code: HeldCode, detail: Record<string, unknown>) => {
       result.outcomes.set(run.id, { kind: "held", code, summary: HOLD_SUMMARY[code] });
       // Written when the reason changes (the numbers in it move every pass; the screen reads live counts anyway).
       // PLA-58: an areas hold names the ticket and files, so a different one is written too.
       const moved = run.heldCode !== code || (code === "areas" && JSON.stringify(run.heldDetail ?? {}) !== JSON.stringify(detail));
-      if (moved) await tx.update(agentRuns).set({ heldCode: code, heldDetail: detail }).where(eq(agentRuns.id, run.id));
+      if (moved) heldWrites.set(run.id, { code, detail });
     };
-    const holdRest = async (from: number, code: HeldCode, detail: Record<string, unknown>, lane?: string) => {
-      const rest = ordered.slice(from).filter((q) => (!lane || q.run.lane === lane) && !result.outcomes.has(q.run.id));
+    // lane: only that lane's runs, or a test (PLA-292: every lane but the question one).
+    const holdRest = async (from: number, code: HeldCode, detail: Record<string, unknown>, lane?: string | ((lane: string) => boolean)) => {
+      const inLane = (l: string) => (lane === undefined ? true : typeof lane === "string" ? l === lane : lane(l));
+      const rest = ordered.slice(from).filter((q) => inLane(q.run.lane) && !result.outcomes.has(q.run.id));
       for (const q of rest) result.outcomes.set(q.run.id, { kind: "held", code, summary: HOLD_SUMMARY[code] });
       // PLA-I92-6: a machine hold that turns into an overload one (or back) is written too: the screen says which.
       const ids = rest.filter((q) => q.run.heldCode !== code || (code === "machine" && (q.run.heldDetail as { overload?: string } | null)?.overload !== detail.overload)).map((q) => q.run.id);
@@ -786,9 +825,14 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
           .where(and(inArray(agentRuns.status, [...LIVE_STATUSES]), eq(agentRuns.lane, "consulta"), sql`${agentRuns.reason} like '%[idea %'`))
       ).map((r) => r.agentId),
     );
+    const batch = opts.only || remote ? Number.POSITIVE_INFINITY : admitBatchOf(env);
     for (const [n, q] of ordered.entries()) {
       const run = q.run;
       if (result.outcomes.has(run.id) || stopped.has(run.lane)) continue;
+      if (startedHere >= batch) {
+        result.more = true;
+        break;
+      }
       // A full ceiling (or a slot reserved for the Morning brief) leaves the work queue as it is. The ceiling counts
       // work runs; questions have their own slots per project (PLA-50) and wait only while the brief holds its slot.
       // PLA-I98-9: ceilingFull (admission.ts), shared with the loop's simulation.
@@ -902,9 +946,21 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
       // PLA-I82-1 follow-up (owner's call, 2026-12-01): with a run live, one more starts only if, after it and the
       // ones this pass already started take their measured share, the floor is still free.
-      if (onWorker >= capacity || (onWorker > 0 && (!memoryRoom(machine, minFreeMb, startedHere) || machine.freeDiskGb < settings.minFreeDiskGb))) {
-        await holdRest(n, "machine", { free_mb: Math.round(machine.freeMb), run_mb: Math.round(runShareMb(machine)), free_disk_gb: Math.round(machine.freeDiskGb), running: onWorker, capacity });
-        break;
+      // PLA-292 (owner's call, 2026-12-17): a question skips the memory floor. It waited for a work run to end, up to
+      // 14 minutes, where the target is 10 seconds. It still stops at the worker's capacity, the disk floor and an
+      // overloaded machine (above). A work or sketch run short of the floor holds the rest of those lanes only, so a
+      // question further down the order (another project's, by round-robin) is still read.
+      const floorShort = onWorker > 0 && !memoryRoom(machine, minFreeMb, startedHere);
+      const diskShort = onWorker > 0 && machine.freeDiskGb < settings.minFreeDiskGb;
+      if (onWorker >= capacity || diskShort || (floorShort && run.lane !== "consulta")) {
+        const detail = { free_mb: Math.round(machine.freeMb), run_mb: Math.round(runShareMb(machine)), free_disk_gb: Math.round(machine.freeDiskGb), running: onWorker, capacity };
+        if (onWorker >= capacity || diskShort) {
+          await holdRest(n, "machine", detail);
+          break;
+        }
+        await holdRest(n, "machine", detail, (lane) => lane !== "consulta");
+        for (const lane of new Set(ordered.slice(n).map((x) => x.run.lane))) if (lane !== "consulta") stopped.add(lane);
+        continue;
       }
       if (c.startsLastMinute >= settings.maxStartsPerMinute) {
         await holdRest(n, "start_rate", { per_minute: settings.maxStartsPerMinute });
@@ -979,7 +1035,9 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       }
       const [updated] = await tx
         .update(agentRuns)
-        .set({ status: "starting", workerId: worker, leaseUntil: new Date(now.getTime() + 2 * MINUTE), startedAt: now, heldCode: null, heldDetail: null, planWeight: weight })
+        // PLA-292: held_code and held_detail stay: what held the run last is still on its row once it has started, so a
+        // slow start can be explained afterwards. Only queued runs' held_code is read on screen.
+        .set({ status: "starting", workerId: worker, leaseUntil: new Date(now.getTime() + 2 * MINUTE), startedAt: now, planWeight: weight })
         .where(and(eq(agentRuns.id, run.id), eq(agentRuns.status, "queued")))
         .returning();
       if (!updated) {
@@ -992,6 +1050,10 @@ export async function admit(db: Db, now: Date, deps: RunnerDeps = {}, opts: Admi
       startedHere += 1;
       out.push({ run: updated, ctx });
       lastAdmitted = q.slug;
+    }
+    if (heldWrites.size) {
+      const rows = [...heldWrites].map(([id, h]) => sql`(${id}::uuid, ${h.code}, ${JSON.stringify(h.detail)}::jsonb)`);
+      await tx.execute(sql`update agent_runs a set held_code = v.code, held_detail = v.detail from (values ${sql.join(rows, sql`, `)}) as v(id, code, detail) where a.id = v.id`);
     }
     if (lastAdmitted) {
       await tx
@@ -2647,6 +2709,12 @@ export async function finishRun(db: Db, input: FinishInput, deps: RunnerDeps = {
   });
   // PLA-155, PLA-334: a step the PO's run found needs code, or left code on, goes to Taller (handPoCodeToTaller).
   if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun) await handPoCodeToTaller(db, project, run.taskKey, input.cwd, deps.git ?? defaultGit, agent).catch((e: unknown) => console.warn(`[runner] run ${run.id}: the PO's step was not handed to Taller (${e instanceof Error ? e.message : String(e)})`));
+  // PLA-362: a team question the PO's run was given and did not answer goes back to the owner at once (the heartbeat
+  // catches the rest). Loaded here, not at the top: po-duties reaches the runner's events.
+  if (roleOf(agent) === "product-owner" && run.taskKey && !consultaRun)
+    await import("../asking/po-duties.js")
+      .then((m) => m.returnUnansweredToOwner(db, { projectId: project.id, taskKey: run.taskKey! }))
+      .catch((e: unknown) => console.warn(`[runner] run ${run.id}: the PO's unanswered questions did not go back to the owner (${e instanceof Error ? e.message : String(e)})`));
   // PLA-I99-7: a run that ended ok still holding its step is recorded with whether it moved it and its closing lines,
   // before the pass below, so the loop stops waking a seat that keeps ending that way (src/runner/held-turns.ts).
   dropVerifyCredit(sessionsOf(run.id));

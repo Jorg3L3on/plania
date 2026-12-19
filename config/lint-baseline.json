@@ -617,9 +617,6 @@
     "import(no-cycle)": 1,
     "plania(server-dates)": 1
   },
-  "src/mcp/ideas.ts": {
-    "knip(exports)": 1
-  },
   "src/mcp/inbox-turns.ts": {
     "eslint(no-restricted-imports)": 3,
     "plania(server-dates)": 3,

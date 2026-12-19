@@ -42,7 +42,9 @@ test("I106-6: a control that is off points at the visible text that says why", (
   const resumen = read("ficha-resumen.tsx");
   assert.match(resumen, /<p className="fr-hold" id="resumen-espera" data-espera-por>/);
   assert.match(resumen, /aria-describedby=\{dl\.hold \? "resumen-espera" : undefined\}/);
-  assert.match(read("ficha.tsx"), /className="fi-why fi-head-why" id=\{`ficha-save-why-\$\{d\.key\}`\}/);
+  // PLA-365: Guardar moved into Acciones, where a disallowed action shows dimmed with its reason beside it.
+  assert.match(read("ficha.tsx"), /id: "guardar", label: w\.save, key: "G", why: d\.state === "valvula" \? w\.saveOff : null/);
+  assert.match(read("mando.tsx"), /\{a\.why && <span className="cor-mando-why">\{a\.why\}<\/span>\}/);
 });
 
 test("I106-6: the words for all of it exist in both languages, in plain Spanish", async () => {

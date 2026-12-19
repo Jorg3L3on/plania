@@ -3,7 +3,7 @@
 // why the automatic accept stopped on a step. No "@/" imports: a test reads this file with node.
 import { defineWords, words } from "./i18n.js";
 
-export type PrevisionPaso = { title: string; n: number; motivo: "fijo" | "siempre"; kinds: string[] };
+export type PrevisionPaso = { title: string; n: number; motivo: "fijo" | "siempre"; kinds: string[]; mira?: boolean };
 export type Prevision = { kind: "al_final"; po: boolean } | { kind: "pasos"; pasos: PrevisionPaso[]; resto: number };
 export type Asumido = { question: string; answer: string; step: string | null; from: "plan" | "build" };
 export type FinalCard = { assumed: Asumido[]; by_po: number; steps: number };
@@ -17,8 +17,13 @@ export const AL_FINAL_WORDS = defineWords({
     alFinal: "Esta no te va a necesitar hasta el final: los pasos entran solos con sus pruebas y tú la revisas entera una sola vez.",
     pasoFijo: (n: number, title: string, why: string) => `El paso ${n}, «${title}», te va a preguntar: ${why}.`,
     pasoSiempre: (n: number, title: string) => `El paso ${n}, «${title}», te va a pedir que lo aceptes: lo tienes en «Siempre».`,
+    // PLA-I111-3: a screen step asks him to look at its photos; a behaviour step, to try it without a screen.
+    pasoMira: (n: number, title: string) => `El paso ${n}, «${title}», te va a pedir que mires sus fotos y lo aceptes: cambia lo que se ve.`,
+    pasoPrueba: (n: number, title: string) => `El paso ${n}, «${title}», te va a pedir que lo aceptes: no tiene pantalla, se comprueba con su prueba.`,
     resto: (n: number) => (n === 1 ? "El otro paso sigue sin ti." : `Los otros ${n} pasos siguen sin ti.`),
     esPrevision: "Es una previsión: lo decide lo que cada paso toque de verdad.",
+    // PLA-I111-5: internal steps that went in by themselves, in the initiative's summary.
+    internos: (n: number) => (n === 1 ? "1 paso interno entró solo: no cambia nada que veas y sus comprobaciones pasaron." : `${n} pasos internos entraron solos: no cambian nada que veas y sus comprobaciones pasaron.`),
     kinds: { payments: "toca pagos", deleting_data: "toca datos guardados", sign_in: "toca el inicio de sesión", releases: "cambia cómo se publica" } as Record<string, string>,
     kindsJoin: " y ",
     // The owner's one card.
@@ -42,8 +47,11 @@ export const AL_FINAL_WORDS = defineWords({
     alFinal: "This one will not need you until the end: the steps go in by themselves on their tests and you review it whole, once.",
     pasoFijo: (n: number, title: string, why: string) => `Step ${n}, «${title}», will ask you: ${why}.`,
     pasoSiempre: (n: number, title: string) => `Step ${n}, «${title}», will ask you to accept it: you have it at «Always».`,
+    pasoMira: (n: number, title: string) => `Step ${n}, «${title}», will ask you to look at its photos and accept it: it changes what you see.`,
+    pasoPrueba: (n: number, title: string) => `Step ${n}, «${title}», will ask you to accept it: it has no screen, it is checked with its test.`,
     resto: (n: number) => (n === 1 ? "The other step goes on without you." : `The other ${n} steps go on without you.`),
     esPrevision: "It is a prediction: what each step really touches decides.",
+    internos: (n: number) => (n === 1 ? "1 internal step went in by itself: it changes nothing you see and its checks passed." : `${n} internal steps went in by themselves: they change nothing you see and their checks passed.`),
     kinds: { payments: "it touches payments", deleting_data: "it touches stored data", sign_in: "it touches sign-in", releases: "it changes how it ships" } as Record<string, string>,
     kindsJoin: " and ",
     asumidoCap: "What I assumed",
@@ -66,9 +74,16 @@ const w = () => words(AL_FINAL_WORDS);
 export function previsionLines(p: Prevision | null | undefined): { tone: "calm" | "you"; lines: string[]; note: string } | null {
   if (!p) return null;
   if (p.kind === "al_final") return { tone: "calm", lines: [p.po ? w().alFinalPo : w().alFinal], note: w().esPrevision };
-  const lines = p.pasos.map((s) => (s.motivo === "fijo" ? w().pasoFijo(s.n, s.title, s.kinds.map((k) => w().kinds[k] ?? k).join(w().kindsJoin)) : w().pasoSiempre(s.n, s.title)));
+  const siempre = (s: PrevisionPaso) => (s.mira === true ? w().pasoMira(s.n, s.title) : s.mira === false ? w().pasoPrueba(s.n, s.title) : w().pasoSiempre(s.n, s.title));
+  const lines = p.pasos.map((s) => (s.motivo === "fijo" ? w().pasoFijo(s.n, s.title, s.kinds.map((k) => w().kinds[k] ?? k).join(w().kindsJoin)) : siempre(s)));
   if (p.resto > 0) lines.push(w().resto(p.resto));
   return { tone: "you", lines, note: w().esPrevision };
+}
+
+/** PLA-I111-5: the summary's line for internal steps that went in without him; null when none did. */
+export function internosLine(steps: readonly { internal?: boolean; sola_at?: string | null }[] | null | undefined): string | null {
+  const n = (steps ?? []).filter((s) => s.internal && s.sola_at).length;
+  return n ? w().internos(n) : null;
 }
 
 /** «Lo que asumí» as rows: where each was decided, the question and the answer taken. */

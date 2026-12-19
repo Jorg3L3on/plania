@@ -43,6 +43,7 @@ import { ToolError } from "../mcp/errors.js";
 import { addSeat, catalog } from "../runner/puestos.js";
 import { machineLoadNow, type MachineLoad } from "../runner/admission.js";
 import { quietHomeSlug } from "./onboarding.js";
+import { routeScores, type RouteScore } from "../mcp/route-record.js";
 import { runTokensSql } from "../lib/run-tokens.js";
 
 // PLA-I2-10: the light's reasons, the holds and the team errors in the install's language; the Spanish is unchanged.
@@ -199,6 +200,8 @@ export type ThreadLine = { id: string; unread: number; last: { at: string; autho
 export type ProjectCard = {
   // F7: the home project while it holds no work; the screen's lists leave it out.
   quiet_home: boolean;
+  // PLA-I111-6: how often its ideas' routes were right lately (absent before any route was decided).
+  ruta?: RouteScore | null;
   runner?: RunnerView;
   slug: string;
   title: string;
@@ -816,6 +819,9 @@ export async function companyRead(db: Db, now = new Date(), prof?: ReadProfile):
   for (const c of cards) c.next_move = nextMove(c, decisions, { companyPaused: settings.companyPaused });
   const quiet = await t("quiet_home", quietHomeSlug(db));
   for (const c of cards) c.quiet_home = c.slug === quiet;
+  // PLA-I111-6: «ruta acertada N de M», one read for every project.
+  const scores = await t("ruta", routeScores(db)).catch(() => new Map<string, RouteScore>());
+  for (const c of cards) c.ruta = scores.get(all.find((p) => p.slug === c.slug)?.id ?? "") ?? null;
   return {
     company: { paused: settings.companyPaused },
     week: { starts_at: startsAt.toISOString(), resets_at: resetsAt.toISOString(), timezone: tz },

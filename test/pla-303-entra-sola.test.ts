@@ -138,7 +138,8 @@ test("PLA-303 #1: waiting only on CI (still running) is not a decision either, a
 
 test("PLA-303 #2: a held delivery stays a decision with Aceptar, and says why: risk, no photos", async () => {
   const cases: [string, Parameters<typeof delivery>[1], RegExp][] = [
-    ["Pantalla de acceso", { files: ["src/app/panel/login/page.tsx"] }, /acceso o las sesiones/],
+    // PLA-I111-5: sign-in is a fixed kind, said as such on every screen now.
+    ["Pantalla de acceso", { files: ["src/app/panel/login/page.tsx"] }, /inicio de sesión: siempre te pregunta/],
     ["Cambia sin fotos", { cambio: "se_ve" }, /Cambia lo que se ve/],
   ];
   for (const [title, patch, why] of cases) {

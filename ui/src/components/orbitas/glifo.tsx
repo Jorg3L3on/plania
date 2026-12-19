@@ -4,6 +4,7 @@
 import type { CSSProperties, KeyboardEvent } from "react";
 import { corePath, edgeOf, circlePath, type Estado, type Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
+import { landedOnly } from "@/lib/cosas";
 import type { LabelAt } from "./sistema";
 import { words } from "@/lib/i18n";
 
@@ -19,7 +20,9 @@ export function subOf(p: Punto, w = words(ORBITAS), paused = false): string {
   if (p.estado === "new") return w.estados.new;
   // PLA-I90-5 polish: while the project is paused nothing moves, and the words say so.
   const state = paused && p.estado === "moving" ? w.pausedState : w.estados[p.estado];
-  // A thing with steps says how far it is: «4 de 6 · te espera»; every step done, «listo · en fila».
+  // A thing with steps says how far it is: «4 de 6 · te espera». PLA-I116-1: every step landed and nothing else holds it
+  // (it is not in the release, or it would be inside Publicar): what it waits for, never «listo · en fila».
+  if (p.cosa && landedOnly(p.cosa)) return p.cosa.hilo.publicado ? w.landed.published : w.landed.toPublish;
   if (p.total <= 1) return state;
   return `${p.done >= p.total ? w.allDone : w.steps(p.done, p.total)} · ${state}`;
 }

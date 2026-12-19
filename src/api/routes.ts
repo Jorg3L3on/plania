@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { alcanceOf } from "../captures/codigo-real.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { streamSSE } from "hono/streaming";
@@ -38,7 +39,6 @@ import { answer } from "../mcp/questions.js";
 import { nextStepLine, resumeDigest, resumeLine } from "../mcp/resume.js";
 import { WEB_ACTOR, webCtx, writeTx } from "../mcp/tx.js";
 import { claim, createTask, setTask } from "../mcp/writes.js";
-import { getDigest, rememberCursor } from "../mcp/watch.js";
 import { subscribe, unsubscribe, vapidConfig } from "../push.js";
 import { teamRoutes } from "./team.js";
 import { goalsApi } from "./goals.js";
@@ -494,7 +494,8 @@ api.get("/projects/:slug/tasks/:key", async (c) => {
       if (!t) throw new ToolError("TASK_NOT_FOUND");
       // PLA-I107-1: the screen also reads whether the step is stuck (src/state/stalled.ts); get_task does not.
       // PLA-I108-6: and why the automatic accept stopped on it, each time it did (src/asking/at-end.ts).
-      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t), accept_holds: await acceptHoldsOf(db, t.id) };
+      // PLA-I111-4: «Lo que alcanza», the app's parts the step's diff reaches, once a finish read it through the map.
+      return { ...(await taskFull(db, t, { log: true })), stalled: await stalledOf(db, t), accept_holds: await acceptHoldsOf(db, t.id), alcance: await alcanceOf(db, p.id, t) };
     });
     return c.json(data);
   } catch (e) {
@@ -668,27 +669,6 @@ api.get("/inbox", async (c) => {
   } catch (e) {
     return errorResponse(c, e);
   }
-});
-
-// ---- Hoy (2.12)
-
-// The screen's reader of get_digest. The device keeps its own cursor (localStorage) and passes it as
-// since; without one the server's bookmark for "screen" applies (else the last 24 h). Reading never
-// moves the bookmark: "Visto" does, through /digest/seen.
-export const SCREEN_READER = "screen";
-
-api.get("/digest", async (c) => {
-  const raw = c.req.query("since");
-  const since = raw === undefined || raw === "" ? undefined : Number(raw);
-  if (since !== undefined && (!Number.isInteger(since) || since < 0)) return c.json({ error: "INVALID_FILTER", field: "since" }, 400);
-  return c.json(await withDb((db) => getDigest(db, { since, reader: SCREEN_READER, remember: false })));
-});
-
-api.post("/digest/seen", async (c) => {
-  const body = await readJson(c, z.object({ cursor: z.number().int().min(0) }));
-  if (body instanceof Response) return body;
-  await withDb((db) => rememberCursor(db, SCREEN_READER, body.cursor));
-  return c.json({ cursor: body.cursor });
 });
 
 // ---- Push (2.12)

@@ -45,6 +45,9 @@ export const FICHA_RIEL_WORDS = defineWords({
     // PLA-351: a stop sent back with his changes, and a later stop that will be redone after it
     redoing: (name: string, at: string | null) => (at ? `${name} · se rehace con los cambios que pediste a las ${at}` : `${name} · se rehace`),
     redo: (name: string, at: string | null) => (at ? `${name} · por rehacer: lo entregado a las ${at} se rehace después de tus cambios` : `${name} · por rehacer después de tus cambios`),
+    // PLA-I111-1: a stop the idea's route leaves out, struck through, with the reason in its tooltip.
+    skipped: "no hizo falta",
+    skippedTip: (name: string, why: string | null) => (why ? `${name} · no hizo falta: ${why}` : `${name} · no hizo falta`),
     you: "Tú",
     // a step's state line
     step: {
@@ -65,7 +68,6 @@ export const FICHA_RIEL_WORDS = defineWords({
     // the header
     kind: "Iniciativa",
     from: "de",
-    crew: "Quién trabajó en ella",
     head: {
       you: (n: number, m: number) => `Te espera · paso ${n} de ${m}`,
       live: (n: number, m: number) => `Taller construye · paso ${n} de ${m}`,
@@ -76,6 +78,8 @@ export const FICHA_RIEL_WORDS = defineWords({
     },
     close: "Cerrar",
     closeFicha: "Cerrar la ficha",
+    // PLA-365: the close button is an ✕; its tooltip says it closes the window, not the idea.
+    closeTip: "Cerrar esta ventana (Esc)",
     // a page's head
     prev: "Parada anterior",
     next: "Parada siguiente",
@@ -142,6 +146,8 @@ export const FICHA_RIEL_WORDS = defineWords({
     deliveredBy: (name: string, who: string, at: string) => `${name} · ${who} · ${at}`,
     redoing: (name: string, at: string | null) => (at ? `${name} · being redone with the changes you asked for at ${at}` : `${name} · being redone`),
     redo: (name: string, at: string | null) => (at ? `${name} · to redo: what was delivered at ${at} is redone after your changes` : `${name} · to redo after your changes`),
+    skipped: "not needed",
+    skippedTip: (name: string, why: string | null) => (why ? `${name} · not needed: ${why}` : `${name} · not needed`),
     you: "You",
     step: {
       you: "Waits for you",
@@ -160,7 +166,6 @@ export const FICHA_RIEL_WORDS = defineWords({
     pubTip: "It is published once every step is accepted",
     kind: "Initiative",
     from: "from",
-    crew: "Who worked on it",
     head: {
       you: (n: number, m: number) => `Waits for you · step ${n} of ${m}`,
       live: (n: number, m: number) => `Taller builds · step ${n} of ${m}`,
@@ -171,6 +176,7 @@ export const FICHA_RIEL_WORDS = defineWords({
     },
     close: "Close",
     closeFicha: "Close the ficha",
+    closeTip: "Close this window (Esc)",
     prev: "Previous stop",
     next: "Next stop",
     readDoc: (title: string) => `Doc «${title}» ›`,

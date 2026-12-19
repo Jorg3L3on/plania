@@ -56,6 +56,37 @@ export function stopEye(d: Pick<IdeaDetail, "stops">, id: PedidoStop, fmt: Fmt, 
   return [name, by, s.at ? fmt(s.at) : null, prev ? span(prev.at, s.at) : null, extra].filter(Boolean).join(" · ");
 }
 
+// ---- PLA-I111-1: a stop the idea's route leaves out
+
+export type SkipView = { eye: string; title: string; why: string | null; line: string };
+/** The page of a skipped stop: who left it out and when, the reason as its title, and what that meant. Null when the
+ *  stop is on the idea's route. */
+export function skipView(d: Pick<IdeaDetail, "stops">, id: PedidoStop, fmt: Fmt): SkipView | null {
+  const s = stopOf(d, id)?.skipped;
+  if (!s) return null;
+  const t = w();
+  const name = words(FICHA_RIEL_WORDS).stops[id];
+  const by = !s.by ? null : s.by === "owner" ? "owner" : s.by === "server" ? t.plania : who(s.by);
+  const why = s.why ? plain(s.why).replace(/[.\s]+$/, "") : null;
+  return { eye: t.skipEye(name, by, s.at ? fmt(s.at) : null), title: t.skipTitle(t.skipName[id] ?? name, why ? lower(why) : null), why, line: t.skipLine[id] ?? "" };
+}
+
+const ROUTE_STAGE: Partial<Record<PedidoStop, "research" | "design">> = { investigacion: "research", diseno: "design" };
+/** PLA-I111-2: what the owner can do to this stop's place on the route: put a skipped stop back («pedir»: and whether
+ *  the idea goes back to it or meets it ahead), or take off a stop the idea has not reached («quitar»). Null on a
+ *  built idea, a closed one, a stop that is not optional, or a stop it already reached. */
+export type RutaAction = { kind: "pedir" | "quitar"; stage: "research" | "design"; label: string; line: string };
+export function rutaAction(d: Pick<IdeaDetail, "stops" | "status" | "promoted_to" | "kind">, id: PedidoStop): RutaAction | null {
+  const stage = ROUTE_STAGE[id];
+  if (!stage || d.kind === "initiative" || d.promoted_to || d.status !== "Open") return null;
+  const s = stopOf(d, id);
+  if (!s) return null;
+  const t = w();
+  if (s.skipped) return { kind: "pedir", stage, label: t.pedir[id]!, line: s.state === "done" ? t.pedirLine[id]! : t.pedirAhead[id]! };
+  if (s.state === "todo" && !s.delivered) return { kind: "quitar", stage, label: t.noHaceFalta, line: t.noHaceFaltaLine[id]! };
+  return null;
+}
+
 // ---- Buzón
 
 export type BuzonView = { quote: string; owner: boolean; ini: string; chips: { text: string; tone: "calm" | "done" }[]; understood: string | null; after: string | null };
@@ -248,7 +279,16 @@ export function migrationOf(d: Pick<IdeaDetail, "plan">): Migration {
 }
 /** PLA-I106-3: a plan step in full: its title, «Listo cuando», «Para probarlo», its state and the built step it became
  *  (key: the page its link opens; null while the plan has no step on the board for it). */
-export type PlanStepView = { n: number; title: string; done: string | null; try: string | null; chip: { tone: RielIcon; text: string } | null; key: string | null };
+export type PlanStepView = { n: number; title: string; done: string | null; try: string | null; chip: { tone: RielIcon; text: string } | null; key: string | null; cambio?: PlanCambioView | null };
+/** PLA-I111-3: a plan step's kind of change as the plan shows it: «se ve», «se comporta» or «no se ve», what that means
+ *  for him, and how to check a step that has no screen. null: the plan does not say (an older plan, an ops step). */
+export type PlanCambioView = { kind: "se_ve" | "se_comporta" | "no_se_ve"; label: string; tip: string; prueba: string | null };
+export function planCambioOf(s: { cambio?: string | null; se_ve?: boolean | null; prueba?: string | null }): PlanCambioView | null {
+  const kind = s.cambio === "se_ve" || s.cambio === "se_comporta" || s.cambio === "no_se_ve" ? s.cambio : s.se_ve === true ? "se_ve" : s.se_ve === false ? "no_se_ve" : null;
+  if (!kind) return null;
+  const t = w();
+  return { kind, label: t.cambio[kind]!, tip: t.cambioTip[kind]!, prueba: kind === "se_comporta" ? (str(s.prueba) ?? null) : null };
+}
 export type PlanView = {
   title: string;
   steps: PlanStepView[];
@@ -260,7 +300,9 @@ export type PlanView = {
 export function planView(d: Pick<IdeaDetail, "plan" | "plan_steps" | "ficha" | "built">): PlanView {
   const t = w();
   const built = d.built?.steps ?? [];
-  const raw = d.plan?.steps.length ? d.plan.steps.map((s) => ({ title: plain(s.title), done: str(s.done_when), try: str(s.try_it) })) : d.plan_steps.map((x) => ({ title: plain(x), done: null, try: null }));
+  const raw = d.plan?.steps.length
+    ? d.plan.steps.map((s) => ({ title: plain(s.title), done: str(s.done_when), try: str(s.try_it), cambio: planCambioOf(s) }))
+    : d.plan_steps.map((x) => ({ title: plain(x), done: null, try: null, cambio: null }));
   const steps = raw.map((s, i) => ({ n: i + 1, ...s, chip: built[i] ? chipOf(built[i]!) : null, key: built[i]?.key ?? null }));
   const size = str(d.plan?.size ?? d.ficha?.tamano)?.replace(/[.\s]+$/, "") ?? null;
   const allRisks = d.plan?.risks?.length ? strs(d.plan.risks) : strs((d.ficha?.riesgos ?? "").split(/\n+/));

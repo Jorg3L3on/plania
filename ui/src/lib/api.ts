@@ -27,6 +27,7 @@ import type { GuiaRead } from "@/lib/primera-entrega";
 import type { LimitsPage } from "@/lib/limites";
 import type { Ajustes, AjustesContextoId } from "@/lib/ajustes";
 import type { LogoRef } from "@/lib/logos";
+import type { MapaFotos, MapaRead } from "@/lib/mapa";
 import type { MarcaRead, MarksRequest, PixelTests, Plan, Staged, Surface, VersionRef } from "@/lib/marca";
 import type { Style, StyleRead } from "@/lib/estilo";
 import type { Voice, VoiceRead } from "@/lib/voz";
@@ -38,7 +39,7 @@ import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuart
 import type { PensarloRead } from "@/lib/pensarlo";
 
 const copiaQ = (copia?: string) => (copia ? `?copia=${encodeURIComponent(copia)}` : "");
-import type { AgentToken, Digest, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
+import type { AgentToken, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -219,8 +220,6 @@ export const api = {
   assignTask: (project: string, key: string, toAgent: string) =>
     request<{ key: string; owner_agent: string }>("POST", "/dashboard/assign", { project, key, to_agent: toAgent }),
   // 2.12 Hoy: the digest since this device's cursor; "Visto" moves the server's bookmark too.
-  digest: (since?: number) => request<Digest>("GET", since === undefined ? "/digest" : `/digest?since=${since}`),
-  digestSeen: (cursor: number) => request<{ cursor: number }>("POST", "/digest/seen", { cursor }),
   // 2.12 push: the VAPID key to subscribe with, and this device's subscription.
   pushPublicKey: () => request<{ public_key: string }>("GET", "/push/public-key"),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => request<{ id: string }>("POST", "/push/subscribe", sub),
@@ -254,6 +253,14 @@ export const api = {
   // PLA-I66-1: every project logo (src/brand/logos.ts).
   logos: () => request<{ logos: Record<string, LogoRef> }>("GET", "/company/logos"),
   // PLA-I66-2: the Marca door (src/brand/marca.ts); fresh reads the repo again now.
+  // PLA-I110-1: the Mapa door, the app map as last read from the project's code.
+  mapa: (slug: string) => request<MapaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/mapa`),
+  // PLA-I110-2: «Leer otra vez»: the start branch read now; answers the new map (409 MAP_NO_REPO with no repo).
+  mapaLeer: (slug: string) => request<MapaRead>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/leer`),
+  // PLA-I110-5: «Renombrar partes»: the owner's names (name null gives a part back the reader's name).
+  mapaRenombrar: (slug: string, names: { part: string; name: string | null }[]) => request<MapaRead>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/partes`, { names }),
+  // PLA-I114-4: «Tomar fotos»: {} every screen without a photo, {routes} those, {route, path} one at a typed address.
+  mapaFotos: (slug: string, ask: { routes?: string[]; route?: string; path?: string } = {}) => request<{ fotos: MapaFotos }>("POST", `/company/projects/${encodeURIComponent(slug)}/mapa/fotos`, ask),
   marca: (slug: string, fresh = false) => request<MarcaRead>("GET", `/company/projects/${encodeURIComponent(slug)}/marca${fresh ? "?fresh=1" : ""}`),
   // PLA-I66-3: the owner's own logo (src/api/marca.ts).
   marcaUpload: async (slug: string, file: File): Promise<Staged> => {
@@ -522,6 +529,9 @@ export const api = {
   pedirArreglo: (slug: string, key: string) => request<{ key: string; existing: boolean }>("POST", `/company/projects/${encodeURIComponent(slug)}/initiatives/${encodeURIComponent(key)}/arreglo`),
   // PLA-I88-5: Artist exports the frames of a design made before Plania kept them.
   ideaMarcos: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/marcos`),
+  // PLA-I111-2: «Pedir diseño», «Pedir investigación» (needed true) and «No hace falta» (needed false).
+  ideaRuta: (slug: string, key: string, input: { stage: "research" | "design"; needed: boolean; text?: string }) =>
+    request<{ key: string; stage: string | null; route: string[]; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/ruta`, input),
   ideaDespertar: (slug: string, key: string) => request<{ key: string; wake: string }>("POST", `/company/projects/${encodeURIComponent(slug)}/ideas/${encodeURIComponent(key)}/despertar`),
   noteTask: (slug: string, key: string, text: string) => request<{ noted: true }>("POST", `/company/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/note`, { text }),
   resendRequest: (slug: string, key: string) => request<{ key: string; wake: "queued" | "busy" | "off" }>("POST", `/company/projects/${encodeURIComponent(slug)}/requests/${encodeURIComponent(key)}/resend`),
@@ -593,12 +603,15 @@ export type IdeaStop = {
   answer: IdeaAnswer | null;
   // AUDIT-8: what the stage delivered as data; null when its doc was written by hand.
   data?: Record<string, unknown> | null;
+  // PLA-I111-1: the idea's route leaves this stop out (src/api/company-idea.ts): why, who decided and when.
+  skipped?: { why: string | null; by: string | null; at: string | null } | null;
 };
 // AUDIT-8: a decision of the PO's. recommended and chosen are option numbers (from 1); chosen is the one in force.
 export type IdeaDecision = { n: number; question: string; options: string[]; recommended: number; why: string; state: "assumed" | "decided"; chosen: number; at: string | null };
 export type IdeaDecisionInput = { decision: number; option: number; question?: string; text?: string };
 // PLA-I82-12: the server sends the whole step (src/mcp/stage-docs.ts PlanStep); files says whether it migrates.
-export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean };
+// PLA-I111-3: cambio (or the older se_ve) says what kind of change the step is; prueba, how to check a se_comporta one.
+export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean; se_ve?: boolean; cambio?: "se_ve" | "se_comporta" | "no_se_ve"; prueba?: string };
 export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
 export type IdeaDetail = OrgPedido & IdeaTools & {
   // PLA-I92-6: whether the machine is slow (and cached_at: this is the last good ficha, the new read is late).
@@ -670,7 +683,7 @@ export type IdeaTools = {
 };
 // PLA-I65-1: the initiative the idea became (src/api/company-idea.ts builtOf).
 // PLA-303: sola_at, when it went into the test copy by itself (nobody clicked Aceptar).
-export type IdeaBuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at?: string | null; /** PLA-341: accepted on an initiative built on one branch; it lands with the initiative. An older server sends none. */ accepted?: boolean };
+export type IdeaBuiltStep = { key: string; title: string; status: string; phase: number | null; etapa: EtapaId | null; pr: { number: number; state: string; url: string } | null; sola_at?: string | null; /** PLA-341: accepted on an initiative built on one branch; it lands with the initiative. An older server sends none. */ accepted?: boolean; /** PLA-I111-5: changes nothing he sees. */ internal?: boolean };
 export type IdeaBuilt = {
   key: string;
   title: string;
@@ -849,6 +862,8 @@ export type OrgThreadRef = { id: string; unread: number; last: { at: string; aut
 export type OrgProject = {
   // F7: the home project while it holds no work; lists leave it out (lib/proyectos-visibles.ts).
   quiet_home?: boolean;
+  // PLA-I111-6: how often its ideas' routes were right lately (lib/ruta-acertada.ts).
+  ruta?: import("./ruta-acertada.js").RutaScore | null;
   // PLA-I60-5: «a la vez» (absent on older servers: Motores then shows the model and effort only).
   runner?: RunnerView;
   slug: string;
@@ -1041,7 +1056,8 @@ export type Decision = {
   fotos?: import("./fotos-cambio").FotosDelCambio; // PLA-I109-3: the initiative's photos of the change
   // PLA-303: under the project's accept-by-itself rules. entra: it goes into the test copy by itself (no actions; motivo:
   // what it still waits on, or null); otherwise it waits for the owner and motivo says why.
-  sola?: { entra: boolean; motivo: string | null };
+  // PLA-359: a hold of payments, deleting data, sign-in or releases: the owner's question (lib/parada.ts).
+  sola?: { entra: boolean; motivo: string | null; pregunta?: { pregunta: string; si_falla: string | null; detalle: string; propia: boolean } };
   // PLA-I36-7/8/10.
   combinable?: number[][];
   recommended_reason?: string | null;

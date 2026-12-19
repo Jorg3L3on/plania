@@ -196,3 +196,14 @@
   .fi .cor-aqui .cor-opt, .fi .cor-aqui .cor-btn, .fi .cor-aqui .cor-input { min-height: 44px; }
   .fi .cor-pend-hint { flex-basis: 100%; margin-left: 0; padding-left: 0; }
 }
+/* PLA-I111-5: «Lo que alcanza»: named tiles with their words, never a strip of dots. */
+.fi .fs-alcance-line { margin: 0 0 10px; }
+.fi .fs-alcance-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.fi .fs-alcance-tile { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 9px 11px; border-radius: var(--fi-r-xs); border: 1px solid var(--cor-line); background: #15151c; }
+.fi .fs-alcance-name { font-size: var(--fi-t-ui); color: var(--fi-read); overflow-wrap: anywhere; }
+.fi .fs-alcance-words { font-size: var(--fi-t-note); color: var(--cor-muted); }
+.fi .fs-alcance-tile.cambia { border-color: color-mix(in srgb, #8b6ef5 60%, transparent); background: color-mix(in srgb, #8b6ef5 10%, #15151c); }
+.fi .fs-alcance-tile.cambia .fs-alcance-words { color: #c9b8ff; }
+.fi .fs-alcance-tile.puede { border-color: color-mix(in srgb, var(--cor-amber) 45%, transparent); }
+.fi .fs-alcance-tile.puede .fs-alcance-words { color: var(--cor-amber); }
+.fi .fs-alcance-tile.sin_tocar { opacity: .72; }

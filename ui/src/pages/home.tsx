@@ -10,7 +10,6 @@ import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GoalsHome } from "@/components/goals/goals-board";
 import { Ciudad } from "@/components/home/ciudad";
-import { Hoy } from "@/components/home/hoy";
 import { GuiaPrimeraEntrega } from "@/components/home/guia-primera-entrega";
 import { LaMaquina } from "@/components/home/parts";
 import { api } from "@/lib/api";
@@ -96,8 +95,6 @@ export function HomePage() {
     maquinaEnUso: maquinaEnUso(machine.data, model.servers.length),
   });
 
-  const names = (slug: string) => projects.data?.find((p) => p.slug === slug)?.title ?? slug;
-
   if (projects.isError) return <p className="text-sm text-destructive">{w.failed}</p>;
   // Wait for the guide too (it fails fast, retry off), so a new owner never sees the full page fold into the guide.
   if (!projects.data || guia.isPending) {
@@ -115,9 +112,6 @@ export function HomePage() {
       <GuiaPrimeraEntrega modo={modo} />
 
       {/* Pedir is no longer a field here: the palette (⌘K, or the header's button) asks from every screen. ADR 0008. */}
-      {/* 2.12: what changed since "Visto", and what waits on the owner, above the city. */}
-      <Hoy names={names} />
-
       <Ciudad districts={model.districts} loose={model.loose} envLines={model.envLines} nowMs={nowMs} />
 
       {/* La máquina holds the projects: its own figures stay small, the projects are most of it. */}

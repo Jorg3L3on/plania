@@ -441,6 +441,11 @@ export const PlanPage = (props: FichaPageProps) => {
                   <div className="fp-step-t">
                     <div className="fp-step-h">
                       <h4 className="fp-step-title">{s.title}</h4>
+                      {s.cambio && (
+                        <span className={`fp-cambio ${s.cambio.kind}`} title={s.cambio.tip} data-cambio={s.cambio.kind}>
+                          {s.cambio.label}
+                        </span>
+                      )}
                       {s.chip && <span className={`fi-chip ${s.chip.tone}`}>{s.chip.text}</span>}
                     </div>
                     {s.done && (
@@ -453,6 +458,12 @@ export const PlanPage = (props: FichaPageProps) => {
                       <div className="fp-step-try">
                         <span className="fi-mono fp-cap">{t.tryIt}</span>
                         <p className="fp-txt"><Enlazado text={s.try} /></p>
+                      </div>
+                    )}
+                    {s.cambio?.prueba && (
+                      <div className="fp-step-try" data-prueba>
+                        <span className="fi-mono fp-cap">{t.pruebaCap}</span>
+                        <p className="fp-txt"><Enlazado text={s.cambio.prueba} /></p>
                       </div>
                     )}
                     {s.key && (

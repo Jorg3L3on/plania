@@ -77,8 +77,10 @@ import { registerProposalTools } from "./proposals.js";
 import { registerStageTools } from "./stage-docs.js";
 // PLA-I102-5: post_finding, a running idea stage's findings as it goes.
 import { registerFindingTools } from "./findings.js";
+import { registerAppMapTools } from "./app-map.js";
 import { finish, start, type FinishDeps } from "./agent-surface.js";
 import { MUESTRA_LIM, muestraSchema } from "../captures/muestra.js";
+import { ownerQuestionSchema } from "../asking/owner-question.js";
 import { projectReleases } from "./releases.js";
 import { runnerOfProject } from "../api/company-runner.js";
 import { DIGEST_PER_PROJECT_DEFAULT, QUIET_MIN, getDigest, getRunning, listProjects, readerOf } from "./watch.js";
@@ -754,7 +756,7 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         "It answers in seconds: the project's checks (settings.qa.verify) are not run here. They run after it, outside your run, on a clean checkout of the delivered commit (the one result.commit names, else the workspace's HEAD), so uncommitted work is not checked. The answer carries verification {state, commit, checks}: queued, or pass when that commit already passed them. A failing check sends the step back to Ready with the failing output in its note and your session is resumed: fix, commit, finish again. Only a project that keeps its checks inside finish (settings.qa.verify_on_finish true) runs them here and refuses with VERIFY_FAILED.",
         "version: the one you read (STALE_VERSION if it moved); omit it to take the current one. note: the initiative's new next_action, when it changed.",
         "A branch that adds a numbered migration file must hold that number (reserve_sequence name 'migration'): MIGRATION_NOT_RESERVED, or MIGRATION_NUMBER_TAKEN when another ticket holds it.",
-        "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see. A view behind the login that the test account could not open at your last look of it is refused (MUESTRA_ACCESS: give the view as: \"<role>\", or fix the route, look again, then finish). No step is photographed after finish: your own look photos of the delivered commit are what the owner sees. Every muestra view names the part the change is in (scroll, or a #anchor in path: MUESTRA_PART_REQUIRED); a screen delivery needs a clean look photo of each view at desktop and phone, with that part found (CHANGE_PHOTOS_MISSING, PHOTO_PART_MISSING), and those photos close its visual checks (VISUAL_NEEDS_PHOTO names the views that lack one). A step whose plan says se_ve false sends no muestra (MUESTRA_NOT_EXPECTED). A step built in a folder of its own beside a sibling is joined onto the initiative's branch here: STEP_NOT_INTEGRATED names the files in conflict; merge the initiative's branch into yours, resolve, commit and call finish again.",
+        "muestra: a delivery whose diff touches the screen, on a project Plania photographs (settings.capture), needs one: MUESTRA_REQUIRED lists the screen files. Plania shows the owner those views before asking; nobody approves what they cannot see. A view behind the login that the test account could not open at your last look of it is refused (MUESTRA_ACCESS: give the view as: \"<role>\", or fix the route, look again, then finish). No step is photographed after finish: your own look photos of the delivered commit are what the owner sees. Every muestra view names the part the change is in (scroll, or a #anchor in path: MUESTRA_PART_REQUIRED); a screen delivery needs a clean look photo of each view at desktop and phone, with that part found (CHANGE_PHOTOS_MISSING, PHOTO_PART_MISSING), and those photos close its visual checks (VISUAL_NEEDS_PHOTO names the views that lack one). A step whose plan says se_ve false sends no muestra (MUESTRA_NOT_EXPECTED). Where the project's app map was read, the diff decides through it: only the views that open a screen the diff reaches count (look at those), a step planned to show nothing whose diff reaches a screen needs a muestra (MUESTRA_REQUIRED names the screens) and the miss reaches the owner, a diff that reaches no screen takes no muestra, and a step whose reached screens all photograph the same as before your change (look before changing them) is internal: its photos are dropped. A step built in a folder of its own beside a sibling is joined onto the initiative's branch here: STEP_NOT_INTEGRATED names the files in conflict; merge the initiative's branch into yours, resolve, commit and call finish again.",
       ].join(" "),
       inputSchema: {
         project,
@@ -768,6 +770,11 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
         version: z.number().int().optional(),
         note: z.string().optional().describe("The initiative's next_action, replaced"),
         no_pr_reason: z.string().optional().describe("Why a code ticket has no PR"),
+        pregunta: ownerQuestionSchema
+          .optional()
+          .describe(
+            "PLA-359: what the owner reads when this delivery waits for the owner because it touches payments, deletes saved data, touches sign-in or changes how the app ships. cambia: one plain sentence, in the owner's language, on what changes for a person using the app («Al guardar una lista en /admin, sus películas se reemplazan por las que elijas.»). si_falla: the worst case and how to recover («Si algo falla a mitad de guardar, la lista puede quedar vacía; la vuelves a guardar y se arregla.»). No code, file paths, table or function names: OWNER_QUESTION_INVALID. Leaving it out on such a delivery is a warning, and the owner sees a generic sentence. At most 200 characters each.",
+          ),
         muestra: muestraSchema
           .optional()
           .describe(
@@ -1446,6 +1453,8 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
   registerStageTools(server, { db, identity, writeCtx, actor, request_id, run, write });
   // PLA-I102-5: post_finding, what a running idea stage finds as it goes (src/mcp/findings.ts).
   registerFindingTools(server, { db, identity, writeCtx, actor, request_id, run, write });
+  // PLA-I110-5: app_map, the app map for agents, and name_map_parts, the PO's proposed part names (src/mcp/app-map.ts).
+  registerAppMapTools(server, { db, identity, writeCtx, actor, request_id, run, readOnly, write });
 
   return server;
 }

@@ -267,18 +267,6 @@ export type DelegatedReview = {
 // count and by_project: decisiones + pasos; chores: limpieza (2.10).
 export type Inbox = { items: InboxItem[]; count: number; by_project: Record<string, number>; groups: Record<InboxGroup, number>; chores: number; delegated: DelegatedReview[] };
 
-// 2.12 Hoy: get_digest as the screen reads it (GET /api/digest). Only the fields the strip shows.
-export type DigestHighlights = { done: string[]; to_review: string[]; blocked: string[]; needs_owner: string[]; prs_opened: number[]; prs_merged: number[]; claims: string[] };
-export type Digest = {
-  cursor: number;
-  since: number;
-  since_from: "since" | "memory" | "default";
-  truncated: boolean;
-  needs_owner: { project: string; kind: InboxItem["kind"]; group: InboxGroup; key: string | null; title: string | null; why: string; wait_s: number }[];
-  projects: { slug: string; title: string; line: string; changes_total: number; highlights: DigestHighlights }[];
-  unchanged_projects: string[];
-};
-
 // Agent tokens (GET /api/tokens). The secret is only ever in the create response.
 export type AgentToken = {
   id: string;
@@ -386,6 +374,8 @@ export type WhyLink = {
 
 // The get_task shape.
 export type TaskDetail = Omit<TaskRow, "claimed_by" | "lease_until"> & {
+  /** PLA-I111-5: the app's parts the step reaches, from the map (PLA-I111-4); absent until the server sends it. */
+  alcance?: import("./lo-que-alcanza.js").Alcance | null;
   /** Set by a status change: strings, or FOOTPRINT_LIVE for something still running on the machine. */
   warnings?: (string | { code: string; kind?: string; locator?: string; teardown?: string })[];
   aliases: string[];

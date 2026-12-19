@@ -335,7 +335,9 @@ export type Decision = {
   // src/api/auto-accept.ts). entra: it goes into the test copy by itself on the next sweep, so it is not the owner's
   // decision and carries no actions; motivo is what it still waits on (the tests running), or null. Otherwise it waits
   // for the owner and motivo says why.
-  sola?: { entra: boolean; motivo: string | null };
+  // PLA-359: a hold of one of the four fixed kinds carries the question the owner reads (src/asking/owner-question.ts):
+  // the builder's words or the kind's sentence, the worst case, and motivo's technical line behind «Ver el código».
+  sola?: { entra: boolean; motivo: string | null; pregunta?: import("../asking/owner-question.js").OwnerAsk };
 };
 
 /** PLA-303: whether a delivery's hold only waits on something already on its way (CI running, the owner's run of the

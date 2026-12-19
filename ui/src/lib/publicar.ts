@@ -10,6 +10,10 @@ export type ProdMigrations = "deploy" | "owner" | "none";
 export const PUBLICAR_WORDS = defineWords({
   es: {
     andMore: (shown: string, more: number) => `${shown} y ${more} más`,
+    // PLA-I116-2: what Publicar ships, by what was asked.
+    ships: (names: string[], rest: number) => `Lleva ${rest > 0 ? `${names.join(", ")} y ${rest} más` : names.join(" y ")}.`,
+    steps: (n: number) => (n === 1 ? "1 paso" : `${n} pasos`),
+    quote: (t: string) => `«${t}»`,
     carries: (n: number, list: string) => `Lleva ${n === 1 ? "un cambio" : `${n} cambios`} a la base de datos (${list}).`,
     copy: (title: string) => `Al publicar, Plania respalda la copia de prueba de ${title} en esta computadora y la migra.`,
     prod: {
@@ -46,6 +50,9 @@ export const PUBLICAR_WORDS = defineWords({
   },
   en: {
     andMore: (shown: string, more: number) => `${shown} and ${more} more`,
+    ships: (names: string[], rest: number) => `Ships ${rest > 0 ? `${names.join(", ")} and ${rest} more` : names.join(" and ")}.`,
+    steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
+    quote: (t: string) => `“${t}”`,
     carries: (n: number, list: string) => `Carries ${n === 1 ? "one change" : `${n} changes`} to the database (${list}).`,
     copy: (title: string) => `On release, Plania backs up ${title}'s test copy on this computer and migrates it.`,
     prod: {
@@ -87,10 +94,54 @@ export const publicarWords = (language: Language = getLanguage()) => words(PUBLI
 export function publishRows(
   r: { tickets: { key: string; title: string }[]; extra?: { title: string; reviewed: boolean }[] },
   cap = 4,
-): { n: number; shown: { id: string; title: string; reviewed: boolean }[]; more: number; unreviewed: number } {
-  const reviewed = [...r.tickets.map((t) => ({ id: t.key, title: t.title, reviewed: true })), ...(r.extra ?? []).filter((x) => x.reviewed).map((x, i) => ({ id: `x${i}`, title: x.title, reviewed: true }))];
+  initiatives: PublishInitiative[] = [],
+): { n: number; shown: { id: string; title: string; reviewed: boolean; steps?: number }[]; more: number; unreviewed: number } {
+  // PLA-I116-2: the tickets of one open initiative are one row, its title and how many of its steps ship («Ver juntos ·
+  // 5 pasos»), so the owner reads what he asked for, not a flat list of changes. n still counts every change.
+  const groups = publishGroups(r.tickets, initiatives);
+  const reviewed = [
+    ...groups.initiatives.map((g) => ({ id: g.key, title: g.title, reviewed: true, steps: g.steps })),
+    ...groups.loose.map((t) => ({ id: t.key, title: t.title, reviewed: true })),
+    ...(r.extra ?? []).filter((x) => x.reviewed).map((x, i) => ({ id: `x${i}`, title: x.title, reviewed: true })),
+  ];
   const unseen = (r.extra ?? []).filter((x) => !x.reviewed).map((x, i) => ({ id: `u${i}`, title: x.title, reviewed: false }));
-  return { n: reviewed.length + unseen.length, shown: [...reviewed.slice(0, cap), ...unseen], more: Math.max(0, reviewed.length - cap), unreviewed: unseen.length };
+  // n counts changes (every ticket, every other change), not rows: a grouped initiative is one row of several.
+  return { n: r.tickets.length + (r.extra ?? []).length, shown: [...reviewed.slice(0, cap), ...unseen], more: Math.max(0, reviewed.length - cap), unreviewed: unseen.length };
+}
+
+/** PLA-I116-2: an open initiative as the board serves it (only its title and its steps' keys are read). */
+export type PublishInitiative = { key: string; title: string; tickets: { key: string }[] };
+
+/** PLA-I116-2: the release's tickets by the open initiative they belong to, in the release's order; the rest loose. */
+export function publishGroups(
+  tickets: { key: string; title: string }[],
+  initiatives: PublishInitiative[],
+): { initiatives: { key: string; title: string; steps: number }[]; loose: { key: string; title: string }[] } {
+  const owner = new Map<string, PublishInitiative>();
+  for (const i of initiatives) for (const t of i.tickets) owner.set(t.key, i);
+  const byIni = new Map<string, { key: string; title: string; steps: number }>();
+  const loose: { key: string; title: string }[] = [];
+  for (const t of tickets) {
+    const i = owner.get(t.key);
+    if (!i) {
+      loose.push(t);
+      continue;
+    }
+    const g = byIni.get(i.key) ?? { key: i.key, title: i.title, steps: 0 };
+    g.steps++;
+    byIni.set(i.key, g);
+  }
+  return { initiatives: [...byIni.values()], loose };
+}
+
+/** PLA-I116-2: the Publicar glyph's line: the initiatives it ships by name (two at most), then how many other changes. */
+export function publishLine(r: { tickets: { key: string; title: string }[]; extra?: { title: string; reviewed: boolean }[] }, initiatives: PublishInitiative[], language: Language = getLanguage()): string | null {
+  const g = publishGroups(r.tickets, initiatives);
+  if (!g.initiatives.length) return null;
+  const w = words(PUBLICAR_WORDS, language);
+  const names = g.initiatives.slice(0, 2).map((x) => w.quote(x.title));
+  const rest = g.initiatives.length - names.length + g.loose.length + (r.extra?.length ?? 0);
+  return w.ships(names, rest);
 }
 
 /** PLA-272: from the release plan itself (Bandeja's Lanzar reads it, not the decision): the changes no ticket above

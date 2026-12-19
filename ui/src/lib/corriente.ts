@@ -23,12 +23,13 @@ export type View = (typeof VIEWS)[number];
 // from its ficha over Todo; the project's own docs live in Ajustes («Docs del proyecto»).
 // PLA-I81-1: Panel, the project drawn as a circuit, is the entry; the list (todo) is one door to its right. An address
 // with no t is the Panel, unless it names a thing (ver) or a step beside the list (paso): those stay on the list.
-export const TABS = ["panel", "todo", "hecho", "equipo", "motores", "maquinas", "marca", "camino", "ajustes"] as const;
+// PLA-I110-1: Mapa, how the project's app is built (its screens and parts, read from the code), between Todo and Equipo.
+export const TABS = ["panel", "todo", "hecho", "mapa", "equipo", "motores", "maquinas", "marca", "camino", "ajustes"] as const;
 export type Tab = (typeof TABS)[number];
-export const DOORS = ["equipo", "maquinas", "marca", "camino", "ajustes"] as const;
+export const DOORS = ["mapa", "equipo", "maquinas", "marca", "camino", "ajustes"] as const;
 export const CORRIENTE_LIB_WORDS = defineWords({
   es: {
-    tab: { panel: "Panel", todo: "Todo", hecho: "Hecho", equipo: "Equipo", motores: "Motores", maquinas: "Máquinas", marca: "Marca", camino: "Despliegue", ajustes: "Ajustes" } as Record<Tab, string>,
+    tab: { panel: "Panel", todo: "Todo", hecho: "Hecho", mapa: "Mapa", equipo: "Equipo", motores: "Motores", maquinas: "Máquinas", marca: "Marca", camino: "Despliegue", ajustes: "Ajustes" } as Record<Tab, string>,
     // The ask box's three modes (the same words as the building's).
     modes: {
       forma: { name: "Darle forma", line: "El PO evalúa y aclara la idea. El desarrollo inicia con «Constrúyelo»." },
@@ -57,7 +58,7 @@ export const CORRIENTE_LIB_WORDS = defineWords({
     oneFem: "Una",
   },
   en: {
-    tab: { panel: "Panel", todo: "All", hecho: "Done", equipo: "Team", motores: "Engines", maquinas: "Machines", marca: "Brand", camino: "Deploy", ajustes: "Settings" },
+    tab: { panel: "Panel", todo: "All", hecho: "Done", mapa: "Map", equipo: "Team", motores: "Engines", maquinas: "Machines", marca: "Brand", camino: "Deploy", ajustes: "Settings" },
     modes: {
       forma: { name: "Shape it", line: "It comes in as an idea. The PO understands it, asks and moves it forward. Nobody writes code until you say “Build it”." },
       ya: { name: "Do it now", line: "A small, clear change. It goes straight to the board." },
@@ -121,13 +122,16 @@ export type Ver =
   | { kind: "maq"; what: string }
   | { kind: "tabla"; name: string }
   // PLA-I68-2: the Camino section open (conn, codigo, commits, ci, propuestas, hist, env:<id>).
-  | { kind: "camino"; sec: string };
+  | { kind: "camino"; sec: string }
+  // PLA-I110-4: the Mapa door with a part open (its key) or a screen open (its route).
+  | { kind: "parte"; key: string }
+  | { kind: "pantalla"; route: string };
 
 /** PLA-I3-5: paso is the step open in the panel beside the list. Present only when the address has one, on a
  *  project's list (no ver, tab todo). */
 export type At = { view: View; slug: string | null; tab: Tab; ver: Ver | null; paso?: string };
 
-const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "duda", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino"] as const;
+const VER_KINDS = ["paso", "iniciativa", "sueltos", "pedido", "idea", "guardadas", "pr", "doc", "lienzo", "entrega", "duda", "miembro", "oficio", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "maq", "tabla", "camino", "parte", "pantalla"] as const;
 
 /** PLA-349: what a bare key opens: an idea (…-IDEA7), an initiative (…-I12) or a step (…-I12-3, …-45). Null when the
  *  text is not a key. */
@@ -164,6 +168,7 @@ export function verOf(raw: string | null): Ver | null {
   if (kind === "maq") return { kind, what: ref };
   if (kind === "tabla") return { kind, name: ref };
   if (kind === "camino") return { kind, sec: ref };
+  if (kind === "pantalla") return { kind, route: ref };
   return { kind, key: ref } as Ver;
 }
 
@@ -196,6 +201,8 @@ export function verParam(v: Ver): string {
       return `tabla:${v.name}`;
     case "camino":
       return `camino:${v.sec}`;
+    case "pantalla":
+      return `pantalla:${v.route}`;
     default:
       return `${v.kind}:${v.key}`;
   }
@@ -221,6 +228,9 @@ export function tabOfVer(v: Ver): Tab {
     case "maq":
     case "tabla":
       return "maquinas";
+    case "parte":
+    case "pantalla":
+      return "mapa";
     default:
       return "todo";
   }
@@ -387,7 +397,7 @@ export function clockLine(now: number, timeZone?: string): string {
 export const BUILT: { views: View[]; tabs: Tab[]; vers: Ver["kind"][] } = {
   views: [...VIEWS],
   tabs: [...TABS],
-  vers: ["entrega", "duda", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino"],
+  vers: ["entrega", "duda", "pedido", "guardadas", "paso", "iniciativa", "sueltos", "miembro", "sumar", "tienda", "traer", "equipos", "adoptar", "compania", "revisiones", "idea", "lienzo", "pr", "doc", "maq", "tabla", "camino", "parte", "pantalla"],
 };
 export function isBuilt(at: Partial<At>): boolean {
   if (!at.slug) return BUILT.views.includes(at.view ?? "corriente");
@@ -436,6 +446,11 @@ export const pedirChipAria = (mode: AskMode, language: Language = getLanguage())
 /** The key hint: `/` at rest, `↵` while the input has focus. */
 export const pedirKeyHint = (focused: boolean): string => (focused ? "↵" : "/");
 /** `/` focuses the input unless a field already has focus, a modifier is held, or a sheet is open. */
+// PLA-I114-1: the floating Pedir button shows only on a project's Panel and Todo. On the other tabs (Mapa above all)
+// it covered the page's own buttons; there the panel opens only when asked («Pedir un cambio aquí»).
+export const PEDIR_FLOTA_TABS: readonly Tab[] = ["panel", "todo"];
+export const pedirFlotaShows = (tab: Tab | null | undefined): boolean => !!tab && PEDIR_FLOTA_TABS.includes(tab);
+
 export function slashFocuses(e: { key: string; meta?: boolean; ctrl?: boolean; alt?: boolean }, active: { tag: string; editable?: boolean } | null, sheetOpen: boolean): boolean {
   if (e.key !== "/" || e.meta || e.ctrl || e.alt || sheetOpen) return false;
   if (!active) return true;

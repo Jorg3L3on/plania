@@ -1,4 +1,4 @@
-// 2.12 "Hoy" and push: the screen's digest, push subscriptions, the per-minute push job, and the
+// 2.12 push: push subscriptions, the per-minute push job, and the
 // session cookie behind Tailscale's reverse proxy.
 import assert from "node:assert/strict";
 import { createECDH, randomBytes } from "node:crypto";
@@ -92,34 +92,6 @@ before(async () => {
 after(async () => {
   setVapid(false);
   await raw?.end();
-});
-
-describe("GET /api/digest and Visto", () => {
-  test("reads as the screen without moving its bookmark; Visto moves it; since wins", async () => {
-    const res = await req("GET", "/api/digest");
-    assert.equal(res.status, 200);
-    const d = (await res.json()) as Json;
-    assert.equal(d.since_from, "default");
-    assert.ok(d.cursor > 0);
-    const micasa = d.projects.find((p: Json) => p.slug === "micasa");
-    assert.ok(micasa, "micasa changed in the last 24 h");
-    assert.ok(Array.isArray(micasa.highlights.done));
-    assert.equal((await raw.query("select count(*)::int as n from digest_reads where reader = 'screen'")).rows[0].n, 0, "reading does not remember");
-
-    const seen = await req("POST", "/api/digest/seen", { cursor: d.cursor });
-    assert.equal(seen.status, 200);
-    const again = (await (await req("GET", "/api/digest")).json()) as Json;
-    assert.equal(again.since_from, "memory");
-    assert.equal(again.since, d.cursor);
-    assert.deepEqual(again.projects, [], "nothing new since Visto");
-
-    const fromDevice = (await (await req("GET", "/api/digest?since=0")).json()) as Json;
-    assert.equal(fromDevice.since_from, "since");
-    assert.ok(fromDevice.projects.length >= 2);
-    assert.equal((await req("GET", "/api/digest?since=-1")).status, 400);
-    assert.equal((await req("POST", "/api/digest/seen", { cursor: "x" })).status, 400);
-    assert.equal((await req("GET", "/api/digest", undefined, { cookie: null })).status, 401);
-  });
 });
 
 describe("push subscriptions", () => {

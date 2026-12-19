@@ -29,6 +29,8 @@ export type RunToolsDeps = {
   serverBinDir?: string | null;
   /** The project's checkout: its lockfile names the package manager to look for. */
   dir?: string | null;
+  /** The package manager, when the caller already read it from the checkout (runToolDirs). */
+  pm?: string;
 };
 
 export type RunTools = { found: Record<string, string>; missing: string[]; dirs: string[] };
@@ -62,7 +64,7 @@ export function runTools(base: NodeJS.ProcessEnv, deps: RunToolsDeps = {}): RunT
     return findOnPath(name, { ...base, PATH: (PG_TOOLS.has(name) ? pg : general).join(p.delimiter) }, exists, platform, { runnable: true });
   };
   const onPathFirst = (name: string) => findOnPath(name, { ...base, PATH: onPath.join(p.delimiter) }, exists, platform, { runnable: true });
-  const pm = deps.dir ? packageManagerOf(deps.dir) : "npm";
+  const pm = deps.pm ?? (deps.dir ? packageManagerOf(deps.dir) : "npm");
   const names = [...new Set<string>([...RUN_TOOLS, pm, ...ALSO])];
   const found: Record<string, string> = {};
   const missing: string[] = [];
@@ -84,15 +86,21 @@ export function runTools(base: NodeJS.ProcessEnv, deps: RunToolsDeps = {}): RunT
   return { found, missing, dirs };
 }
 
-// One look per PATH, checkout and Node for the life of the process: a run's start does not walk the disk again.
+// One look per PATH, package manager and Node for the life of the process: a run's start does not walk the disk again.
+// PLA-291: keyed on the package manager the checkout's lockfile names, not on the checkout. Every ticket, sketch and
+// scratch folder is a different path, so the old key missed on almost every start and each one walked PATH with
+// synchronous existsSync, about 30 ms of blocked event loop per start under load, while other admitters held
+// ADMIT_LOCK waiting for their awaits to come back. The lockfiles are only looked for, never read whole.
 const kept = new Map<string, string[]>();
+const present = (file: string): string | null => (existsSync(file) ? "" : null);
 
 /** The folders to append to a run's PATH so its shell finds the tools (empty when PATH already has them all). */
-export function runToolDirs(base: NodeJS.ProcessEnv, dir: string | null = null): string[] {
-  const key = `${base.PATH ?? ""}\0${dir ?? ""}\0${base.PLANIA_PG_BIN ?? ""}\0${process.execPath}`;
+export function runToolDirs(base: NodeJS.ProcessEnv, dir: string | null = null, look: typeof runTools = runTools): string[] {
+  const pm = dir ? packageManagerOf(dir, present) : "npm";
+  const key = `${base.PATH ?? ""}\0${pm}\0${base.PLANIA_PG_BIN ?? ""}\0${process.execPath}`;
   let dirs = kept.get(key);
   if (!dirs) {
-    dirs = runTools(base, { dir }).dirs;
+    dirs = look(base, { pm }).dirs;
     if (kept.size > 200) kept.clear();
     kept.set(key, dirs);
   }

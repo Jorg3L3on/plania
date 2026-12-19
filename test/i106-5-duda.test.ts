@@ -106,14 +106,15 @@ const inOrder = (out: string, order: string[]) => {
 
 test("PLA-I106-5: an answered question: the head, the whole question, the answer, how it knows and the follow-up, with no rail", () => {
   const out = draw([duda()]);
+  assert.doesNotMatch(out, /class="fi-crew"/);
   inOrder(out, [
     'class="fi fd-ficha"',
     'class="fi-head"',
     'data-kind="duda">Duda<',
     'data-estado="ok"',
     "El PO respondió",
-    'data-control="ficha-cerrar"',
-    '<kbd class="fi-kbd">Esc</kbd>',
+    // PLA-365: the close is an ✕ whose tooltip names Esc; no team badge in the head.
+    'title="Cerrar esta ventana (Esc)" aria-keyshortcuts="Escape" data-control="ficha-cerrar"',
     "Lo que preguntaste",
     "data-duda-pregunta",
     "whether the new clock helps.",
