@@ -3,6 +3,7 @@
 // through finalCheck before it is sent: one finding there and nothing is sent (fail-closed, src/jobs/light-sync.ts).
 import { HIDDEN, knownSecrets, patternHits, scrubText } from "../lib/scan/delivery.js";
 import { scanLine } from "../lib/scan/patterns.js";
+import { storedBriefToken, storedLight, storedRunnerToken } from "../install-state.js";
 
 /** The marker that replaces anything cut out of a line. */
 export const CUT = "…";
@@ -13,8 +14,14 @@ const GITHUB_URL = /^https:\/\/github\.com(?:[/?#]|$)/i;
 // The scanner's digit run (src/lib/scan/patterns.ts), to cut a card or CLABE as written.
 const DIGIT_RUN = /(?<![\dA-Za-z])\d(?:[ -]?\d){12,18}(?![\dA-Za-z])/g;
 
-/** The secret values Plania holds (its own environment), longest first. */
-export const plainKnownSecrets = (env: NodeJS.ProcessEnv = process.env): string[] => knownSecrets(env);
+/**
+ * The secret values Plania holds, longest first: its own environment, and the ones it keeps in install_state (the
+ * Light secret saved on the screen, the runner and brief tokens first start made).
+ */
+export const plainKnownSecrets = (env: NodeJS.ProcessEnv = process.env): string[] => {
+  const held: Record<string, string> = { PLANIA_LIGHT_SECRET: storedLight().secret, PLANIA_RUNNER_TOKEN: storedRunnerToken(env), PLANIA_BRIEF_TOKEN: storedBriefToken(env) };
+  return knownSecrets(env, held);
+};
 
 /**
  * One title or line, safe to send: known secret values, token shapes, private keys and passwords in URLs become

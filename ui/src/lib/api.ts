@@ -1,5 +1,5 @@
 import type { CierreCard } from "@/lib/cierre";
-import type { LightStatusView } from "@/lib/plania-light";
+import type { LightSettingsView, LightStatusView, LightTestResult } from "@/lib/plania-light";
 import type { FinalCard, Prevision } from "./al-final";
 import type { Cronometro } from "./cronometro";
 import type { RunReport } from "./informe";
@@ -224,6 +224,11 @@ export const api = {
   pushPublicKey: () => request<{ public_key: string }>("GET", "/push/public-key"),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => request<{ id: string }>("POST", "/push/subscribe", sub),
   pushUnsubscribe: (endpoint: string) => request<{ removed: boolean }>("DELETE", "/push/subscribe", { endpoint }),
+  // Plania Light set up from the screen (src/light/settings.ts): the page in the ⋯ menu.
+  light: () => request<LightSettingsView>("GET", "/light"),
+  saveLight: (input: { url: string; secret?: string }) => request<LightSettingsView>("PUT", "/light", input),
+  clearLight: () => request<LightSettingsView>("DELETE", "/light"),
+  testLight: () => request<LightTestResult>("POST", "/light/test"),
   tokens: () => request<AgentToken[]>("GET", "/tokens"),
   createToken: (input: { name: string; agent: string; machine?: string; scopes: string[] }) =>
     request<{ token: AgentToken; secret: string }>("POST", "/tokens", input),

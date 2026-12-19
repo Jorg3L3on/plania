@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { forgetReads } from "@/lib/last-read";
-import { BellIcon, CloudOffIcon, CpuIcon, EllipsisIcon, FlameIcon, GaugeIcon, InboxIcon, KeyRoundIcon, LogOutIcon } from "lucide-react";
+import { BellIcon, CloudOffIcon, CpuIcon, EllipsisIcon, FlameIcon, GaugeIcon, InboxIcon, KeyRoundIcon, LogOutIcon, SmartphoneIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -128,7 +128,7 @@ function PushSwitch() {
 }
 
 // PLA-I30-2: everything that is not one of the four destinations lives in this menu, on every width:
-// agent tokens (the old key icon), push, theme and logout.
+// agent tokens (the old key icon), Plania Light, push, theme and logout.
 // PLA-I86-11: with «Pantalla nueva» on, Bandeja, Progreso and Máquina live here too; the switch is here either way.
 function MoreMenu({ onLogout, moved, counts }: { onLogout: () => void; moved: boolean; counts: NavCounts }) {
   const navigate = useNavigate();
@@ -164,6 +164,10 @@ function MoreMenu({ onLogout, moved, counts }: { onLogout: () => void; moved: bo
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => navigate("/tokens")}>
           <KeyRoundIcon /> {w.tokens}
+        </DropdownMenuItem>
+        {/* Plania Light: connect this Plania to the owner's own Light (src/light/settings.ts). */}
+        <DropdownMenuItem onSelect={() => void navigate("/light")} data-menu="light">
+          <SmartphoneIcon /> {w.light}
         </DropdownMenuItem>
         <PushSwitch />
         <ScreenSwitch />
