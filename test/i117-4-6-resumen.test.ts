@@ -77,8 +77,8 @@ test("PLA-I117-4/6: the Resumen has no tabs; the paths open from the proposal an
 test("PLA-I117-7: what an idea opens wears the idea's design: its portals carry fh-pop, and the old violet accent turns blue", () => {
   const src = (p: string) => readFileSync(new URL(`../ui/src/${p}`, import.meta.url), "utf8");
   const ficha = src("components/corriente/ficha.tsx");
-  // The idea's frame says so to what it opens; an initiative's frame does not.
-  assert.match(ficha, /<EnHoja\.Provider value>\s*<section className="fi idea fh"/);
+  // The frame says so to what it opens; PLA-I118-1: an initiative wears the same frame.
+  assert.match(ficha, /<EnHoja\.Provider value>\s*<section className=\{`fi\$\{idea \? " idea" : " obra"\} fh`\}/);
   // Acciones, «Ampliar» and the frame viewer render outside the frame, so they take the class from the context.
   const portals: [string, string][] = [
     ["components/corriente/mando.tsx", "cor-portal cor-mando"],

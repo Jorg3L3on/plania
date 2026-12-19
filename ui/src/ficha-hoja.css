@@ -421,3 +421,62 @@
 .fh .fi-ri.on, .fh .fi-resumen.on { background: rgba(143, 208, 255, 0.1); box-shadow: none; }
 /* On a phone the page grows with its content; under a short page, the panel shows the page's navy, not the app's black. */
 .cor-pbody:has(> .cor-idea > .fh), .cor-idea:has(> .fh) { background: #0b1222; }
+
+/* ---- PLA-I118 (PLA-IDEA53): an initiative in the idea's frame */
+/* The top bar's state: a paused, closed or discarded initiative says so beside «Iniciativa». */
+.fh-kind.fh-state { background: rgba(255, 255, 255, 0.06) !important; color: var(--fh-soft) !important; }
+/* «Cómo va»: the rail drawn quietly in the left column (no side panel, no border, the page's own background). */
+.fh-como { display: flex; flex-direction: column; gap: 8px; }
+.fh .fh-como .fi-rail { --fi-rail-bg: transparent; --fi-hover: rgba(255, 255, 255, 0.05); --fi-on: rgba(255, 255, 255, 0.07); width: auto; padding: 0; border: 0; background: none; overflow: visible; }
+.fh .fh-como .fi-resumen { position: static; margin-top: 0; box-shadow: none; }
+.fh .fh-como .fi-resumen.on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.fh .fh-como .fi-fold { display: none; }
+/* Historial and Docs sit in the top bar; the rail's own foot is not drawn here. */
+.fh .fh-como .fi-foot { display: none; }
+.fh .fh-como .fi-ic { background: #0f1830; }
+/* What he decided: read only, with the risk under it. */
+.fh-decs { display: flex; flex-direction: column; gap: 8px; }
+.fh-cap-row { display: flex; align-items: center; gap: 8px; }
+.fh-dec-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.fh-dec { font-size: var(--fi-t-ui); line-height: 1.5; color: var(--fh-soft); overflow-wrap: anywhere; }
+.fh-dec-a { color: var(--fh-ink); font-weight: 500; }
+.fh-dec-b { color: var(--fh-cap); }
+.fh-muted { margin: 0; font-size: var(--fi-t-note); line-height: 1.5; color: var(--fh-cap); }
+.fh-risk { margin: 0; font-size: var(--fi-t-note); line-height: 1.5; color: var(--fh-soft); }
+.fh-risk > b { color: var(--fh-amber); font-weight: 600; }
+/* The Resumen's center: the card is never tinted; only its eyebrow carries the colour (violet live, amber his turn). */
+.fh .fh-center.fr { gap: 18px; }
+/* The card first, then a question on the initiative under it. */
+.fh .fh-center.fr > .fi-aqui { order: 0; }
+/* No bar stuck to the bottom of the window (the owner's rule): a long question's buttons stay in place. */
+.fh .cor-pend-pie { position: static; }
+.fh .fr-toca, .fh .fr-toca.waits { padding: 22px 24px; border-radius: var(--fh-r-card); border: 1px solid var(--fh-line); background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035)); }
+.fh .fr-toca-title { font-size: var(--fh-t-h1); color: var(--fh-ink); }
+.fh .fr-eye.you { color: var(--fh-amber); }
+.fh .fr-eye.live { color: #c4b5fd; }
+.fh .fr-eye.bad { color: var(--fh-red); }
+.fh .fr-eye.calm { color: var(--fh-cap); }
+.fh .fr-toca-body { color: var(--fh-soft); }
+.fh .fr-tl > * { border-radius: var(--fh-r-deck); }
+/* The sheet's Avance and the steps that go in. */
+.fh .fh-right .fr-avance { width: auto; padding: 16px; border-radius: var(--fh-r-box); border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.045); }
+.fh .fh-right .fr-steps-list { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 6px; }
+.fh .fh-right .fr-step { min-height: 36px; border-radius: var(--fh-r-pic); }
+/* «Preguntar a Taller». */
+.fh-ask { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.fh-ask-t { width: 100%; box-sizing: border-box; min-height: 88px; padding: 10px 12px; border-radius: var(--fh-r-pic); border: 1px solid var(--fh-line); background: rgba(255, 255, 255, 0.05); color: var(--fh-ink); font: inherit; font-size: var(--fi-t-ui); resize: vertical; }
+.fh-ask-t:focus-visible { outline: 2px solid #a9dcff; outline-offset: 2px; }
+.fh-ask > .fi-btn { align-self: flex-start; }
+@media (max-width: 639px) {
+  /* On a phone «Cómo va» is the folded «Paradas» in the top bar; the column's copy steps aside. */
+  .fh-como { display: none; }
+  .fh .fr-toca, .fh .fr-toca.waits { padding: 18px; border-radius: var(--fh-r-deck); }
+  .fh-ask-t, .fh-ask > .fi-btn { min-height: 44px; }
+  /* His decisions follow his request; off the Resumen they step aside, like the request. */
+  .fh-decs { order: 3; }
+  .fh-grid.wide .fh-decs { display: none; }
+  /* The card's buttons take the whole width, 44px tall; nothing is pinned to the bottom of the window. */
+  .fh .fr-acts { flex-wrap: wrap; gap: 8px; }
+  .fh .fr-acts > .fr-btn { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+  .fh .fr-step { min-height: 44px; }
+}

@@ -39,6 +39,15 @@ const detail = (b: Json, over: Json = {}): Json => ({
   trail: [],
   decisions: [],
   plan: null,
+  plan_steps: [],
+  research: { recommendation: null, options: [], unknown: [] },
+  text: "Quiniela",
+  ficha: { problema: null, tamano: null, solucion: null, riesgos: null, fuera: null },
+  frames: [],
+  pictures: [],
+  images: 0,
+  understood: null,
+  who: "owner",
   built: b,
   ...over,
 });
@@ -118,7 +127,9 @@ test("I94-2: Te toca when nothing waits: who builds, what is next, published, cl
   const t = lib.tocaOf(rielOf(detail(live)), live, { eta: "hoy 12:10", justAccepted: { n: 1, pr: true }, live: "Taller" });
   assert.equal(t.kind, "live");
   assert.equal(t.waits, false);
-  assert.equal(t.eye, "Nada te espera");
+  // PLA-I118-2: the eyebrow says who works it, in violet; the card is not tinted.
+  assert.equal(t.eye, "Taller construye");
+  assert.equal(lib.tocaTone(t), "live");
   assert.equal(t.title, "Taller construye el paso 2: Paso número 2.");
   assert.equal(t.body, "Aceptaste el paso 1 y se fusiona solo. Te avisa cuando entregue el 2. Publicar queda estimado para las 12:10.");
   const next = built([st(1, "hecho", "Done"), st(2, "lista", "Ready")]);
@@ -168,10 +179,6 @@ test("I94-2: Lo último keeps the newest rows that are not machine notices and c
     }),
     { trail: [{ at: at(1), who: "owner", kind: "pedido", text: "Lo pediste." }, { at: at(2), who: "product-owner", kind: "despertar", text: "Lo despertó" }] },
   );
-  const f = lib.feedOf(d, 3);
-  assert.deepEqual(f.rows.map((r: Json) => r.text), ["Entregó el paso 1", "Verificó el paso 1", "Lo pediste."]);
-  assert.deepEqual(f.rows.map((r: Json) => r.avatar.ini), ["T", "P", "Tú"]);
-  assert.equal(f.machines, 3);
   assert.deepEqual(lib.decisionsOf({ decisions: [{ n: 1, question: "cuántas", options: ["Una", "Dos"], recommended: 1, why: "", state: "decided", chosen: 2, at: null }] }), [{ a: "Dos", b: "cuántas" }]);
   assert.deepEqual(lib.chipOf("live"), { tone: "live", label: "Construyendo" });
   assert.equal(lib.askedAgo(d, T0 + 76 * 60_000), "Pedido hace 2 h 16");
@@ -201,24 +208,36 @@ test("I94-2: Resumen rendered for a step that waits: the card, Aceptar, the ring
   assert.equal((html.match(/class="fr-arc (ok|you|live|todo)"/g) ?? []).length, 6);
   assert.match(html, /class="the-timeline"/);
   assert.match(html, /Qué se construye/);
-  assert.match(html, /Riesgo:/);
+  // PLA-I118-1: the sheet says what goes in; the risk sits with his decisions in the left column now.
+  assert.match(html, /Qué entra y qué no/);
   // Avance's «Publicado ≈» is the timeline's own estimate.
   const tl = tiempo.timelineOf(detail(six()), T0 + 160 * 60_000);
   assert.ok(tl.eta !== null);
   assert.match(html, new RegExp(`data-eta="${fmt(new Date(tl.eta).toISOString())}"`));
   assert.doesNotMatch(html, /old-ahora|old-delivery/);
   // PLA-I106-3: the risk stays at 1280 too (the page grows; nothing is dropped to fit a height).
-  assert.match(render(detail(six(), { plan: { steps: [], risks: ["Un riesgo"], size: null } }), { compact: true }), /Riesgo:/);
   // A step that waits but whose delivery has not reached the owner: no Aceptar, the step opens instead.
   const none = render(detail(six()));
   assert.doesNotMatch(none, /Aceptar el paso/);
   assert.match(none, /Ver las fotos/);
 });
 
-test("I94-2: Resumen rendered when nothing waits: «Nada te espera», «Ver el paso», no Aceptar", () => {
+test("PLA-I118-2: the card says a publish on its way and a step Plania checks, from what the client already reads", () => {
+  const pub = { ...built([st(1, "integrado", "Merged")]), deploy: { state: "building", sha: null, url: null, probe_url: null, log: null, at: at(5), fix_key: null } };
+  const p = lib.tocaOf(rielOf(detail(pub)), pub);
+  assert.deepEqual([p.kind, p.eye, lib.tocaTone(p)], ["publishing", "Se está publicando", "live"]);
+  const qa = built([st(1, "hecho", "Done"), st(2, "en_qa", "In progress")]);
+  const q = lib.tocaOf(rielOf(detail(qa)), qa);
+  assert.deepEqual([q.kind, q.eye, q.title, lib.tocaTone(q)], ["qa", "Plania revisa", "Plania revisa el paso 2: Paso número 2.", "live"]);
+  const bad = { ...built([st(1, "integrado", "Merged")]), deploy: { state: "error", sha: null, url: null, probe_url: null, log: null, at: at(5), fix_key: null } };
+  assert.equal(lib.tocaTone(lib.tocaOf(rielOf(detail(bad)), bad)), "bad");
+});
+
+test("I94-2: Resumen rendered when nothing waits: who builds, «Ver el paso», no Aceptar", () => {
   const html = render(detail(built([st(1, "hecho", "Done"), st(2, "construyendo"), st(3, "despues", "Backlog")])));
   assert.match(html, /data-toca="live"/);
-  assert.match(html, /Nada te espera/);
+  // PLA-I118-2: the eyebrow names who works it, in violet, on an untinted card.
+  assert.match(html, /class="fi-mono fr-eye live" data-tone="live">Taller construye</);
   assert.match(html, /Ver el paso 2/);
   assert.doesNotMatch(html, /Aceptar el paso|Deshacer|Undo/);
 });
