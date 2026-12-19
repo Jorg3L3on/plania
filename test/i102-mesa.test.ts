@@ -144,7 +144,8 @@ function ficha(d: Json, parte?: string, acts: Json = {}) {
 
 test("I102-1: the desk renders his request, the sheet, Opciones and the idea's own bar and buttons", () => {
   const out = ficha(researched());
-  assert.match(out, /<section class="fi idea" data-ficha="APP-IDEA7"/);
+  // PLA-I117-4: the idea's Resumen is its own page (fh), under a slim top bar.
+  assert.match(out, /<section class="fi idea fh" data-ficha="APP-IDEA7"/);
   assert.match(out, /data-mesa="APP-IDEA7"/);
   assert.match(out, /«Quiero un reloj de 5, 10 o 15 segundos/);
   assert.match(out, /La idea en una hoja/);

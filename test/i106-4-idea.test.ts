@@ -73,7 +73,7 @@ function ficha(d: Json, parte?: string) {
   return renderToStaticMarkup(h(QueryClientProvider, { client: qc }, h(MemoryRouter, at, h(fichaMod.Ficha, { p: proj, k: d.key, now: Date.parse("2026-12-10T09:00:00Z"), timeZone: "America/Mexico_City", acts, decisions: [], links, onClose: () => undefined }))));
 }
 /** What the main column holds, in order: the names of its direct blocks. */
-const main = (out: string) => out.slice(out.indexOf('class="fi-main"'));
+const main = (out: string) => out.slice(out.indexOf('class="fi-main'));
 const order = (out: string, ...marks: string[]) => marks.map((m) => main(out).indexOf(m));
 const rising = (xs: number[]) => xs.every((x, i) => x >= 0 && (i === 0 || x > xs[i - 1]!));
 
@@ -132,8 +132,9 @@ test("I106-4: what the PO wrote is said once: the page's cells are not repeated 
 test("I106-4: the turn is the first thing under the head, on the desk and on every stop", () => {
   const d = idea("lista");
   const desk = ficha(d, "resumen");
-  // PLA-I117-4: the turn is the page's first card, then (deck when there is one) the ask bar, then the sheet.
-  assert.ok(rising(order(desk, 'class="fi-ph"', 'class="cor-ficha-ahora', 'class="fm2-ask"', 'class="fm-sheet"')), "head, turn, ask bar, sheet");
+  // PLA-I117-4: under the slim top bar, the turn is the page's first card, then the sheet; the ask bar comes last.
+  assert.ok(desk.indexOf('class="fh-top"') < desk.indexOf('class="fi-main'), "the top bar sits above the page");
+  assert.ok(rising(order(desk.replace('class="fi-main fh-page"', 'class="fi-main"'), 'class="fh-title"', 'class="cor-ficha-ahora', 'fm-sheet"', 'data-control="mesa-preguntar"')), "title, turn, sheet, then asking Research");
   assert.match(desk, /data-ahora="you"[\s\S]*data-control="ficha-construir"[^>]*>Constrúyelo</);
   for (const s of STOPS) {
     const out = ficha(d, s);
@@ -199,4 +200,29 @@ test("I106-4: the idea's styles keep the frame's sizes: no text under 11px, noth
     for (const m of css.matchAll(/font-size:\s*([\d.]+)px/g)) assert.ok(Number(m[1]) >= 11, `${f}: font-size ${m[1]}px`);
     assert.doesNotMatch(css, /-webkit-line-clamp:\s*\d|text-overflow:\s*ellipsis/, `${f}: nothing clamped`);
   }
+});
+
+test("PLA-I117-4: the idea's Resumen is the canvas's page: a slim top bar, «Cómo llegó aquí», the turn, the sheet", () => {
+  const desk = ficha(idea("lista"), "resumen");
+  const top = desk.slice(desk.indexOf('class="fh-top"'), desk.indexOf('class="fi-main'));
+  // The top bar: the project, what it is, Historial, Docs, Acciones, ✕; no old head or rail column on the desktop.
+  for (const m of ['class="fi-mono fh-proj"', "Idea · aún no es iniciativa", 'data-control="ficha-parada-historial"', 'data-control="ficha-parada-docs"', 'data-control="mando-abrir"', 'data-control="ficha-cerrar"']) assert.ok(top.includes(m), m);
+  assert.doesNotMatch(desk, /class="fi-head"|class="fi-ph"|La idea en una hoja<\/h/);
+  // «Cómo llegó aquí»: each stop but his request, the one that waits marked, then what «Constrúyelo» starts.
+  assert.match(desk, /Cómo llegó aquí/);
+  assert.doesNotMatch(desk, /data-camino="buzon"/);
+  assert.match(desk, /data-camino="entendido"[\s\S]*data-camino="plan"[\s\S]*class="fh-stop you last" data-camino="lista"[\s\S]*data-ahead/);
+  assert.match(desk, /data-control="ficha-construir"[^>]*>Constrúyelo<\/button><span class="fh-hint">Nadie construye sin tu «Constrúyelo»\.<\/span>/);
+  // No bar at the bottom: asking Research opens from a link under the sheet.
+  assert.doesNotMatch(desk, /class="fh-ask"/);
+  assert.match(desk, /data-control="mesa-preguntar">Preguntar a Research ›</);
+  // Any other stop keeps the frame with its rail.
+  assert.match(ficha(idea("lista"), "entendido"), /class="fi-ph"/);
+});
+
+test("PLA-I117-4: a timeline row's line is the first sentence of what the stop left", async () => {
+  const hoja = await load("lib/ficha-hoja.ts");
+  assert.equal(hoja.firstSentence("Entendí: quitar la página. Y **más** cosas."), "Entendí: quitar la página.");
+  assert.equal(hoja.firstSentence("  sin punto  "), "sin punto");
+  assert.equal(hoja.firstSentence(""), null);
 });

@@ -1,20 +1,25 @@
-// PLA-I102-1 (PLA-IDEA46): an idea's Resumen. PLA-I117 (canvas «La idea en una hoja: una cosa a la vez») made it one
-// thing at a time. The center holds the turn as the page's one card (the idea's own bar: Constrúyelo, answers,
-// Restaurar, Despertar), what the stage is finding, the deck of what was taken for granted (ficha-mesa-baraja.tsx) and
-// the bar to ask Research. The right column holds his request and its pictures, «La idea en una hoja» (each part from
-// the stage that delivers it, or one line saying who writes it now or when it comes) with Research's paths under the
-// proposal, and the sources folded at the foot. No tabs. Data: lib/ficha-mesa.ts.
+// PLA-I102-1 (PLA-IDEA46): an idea's Resumen. PLA-I117 (canvas «La idea en una hoja: una cosa a la vez», Main board)
+// draws it as its own page, three columns under a slim top bar (ficha.tsx):
+//   - left: the idea's name and who writes it, his request with its pictures, «Cómo llegó aquí» (each stop and what it
+//     left, lib/ficha-hoja.ts) and «De dónde sale» at the foot;
+//   - center: the turn as the page's one card (the idea's own bar: Constrúyelo, answers, Restaurar, Despertar, same
+//     words), what the stage is finding while it works, a question on the idea, and the deck of what was taken for
+//     granted (ficha-mesa-baraja.tsx);
+//   - right: «La idea en una hoja», each part from the stage that delivers it (or one line saying who writes it now or
+//     when it comes), with Research's paths under the proposal.
+// Asking Research opens from a link under the sheet. No tabs. Data: lib/ficha-mesa.ts.
 import { Enlazado } from "./ficha-texto";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_MESA_WORDS } from "@/lib/ficha-mesa-words";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
+import { FICHA_HOJA_WORDS } from "@/lib/ficha-hoja-words";
 import { mesaOf, type Mesa, type OptionChip, type SheetPart } from "@/lib/ficha-mesa";
+import { pathOf } from "@/lib/ficha-hoja";
 import { FICHA_FUENTES_WORDS } from "@/lib/ficha-fuentes-words";
 import { sourcesOf } from "@/lib/ficha-fuentes";
 import type { FichaPageProps } from "./ficha-page";
 import { hideBroken } from "./ficha-page";
-// PLA-I102-2..5: each tool lives in its own file.
 // PLA-I117-5: No cuadra and Supuestos are one deck under the turn now.
 import { Baraja } from "./ficha-mesa-baraja";
 import { EnMesa } from "./ficha-mesa-contexto";
@@ -139,33 +144,19 @@ const Opciones = ({ m, props }: { m: Mesa; props: FichaPageProps }) => {
   );
 };
 
-/** PLA-I117-6: the bar under the deck to ask Research (the old Investigar tab). Folded it is one line; a touch opens
- *  the whole of it: the question box, what was left unknown and every question with its state. */
-const Preguntar = ({ props }: { props: FichaPageProps }) => {
+/** PLA-I117-6: asking Research (the old Investigar, whole), opened from «Preguntar a Research» under the sheet, in the
+ *  center column. The owner asked for no bar at the bottom of the window. */
+const Preguntas = ({ props, onClose }: { props: FichaPageProps; onClose: () => void }) => {
   const t = say();
-  const { d } = props;
-  const [open, setOpen] = useState(false);
   const box = useRef<HTMLElement>(null);
-  // Opened from the bar, the question box takes the focus.
   useEffect(() => {
-    if (open) box.current?.querySelector<HTMLElement>("textarea, .fm2-x")?.focus();
-  }, [open]);
-  const n = d.consultas?.length ?? 0;
-  if (!open)
-    return (
-      <button type="button" className="fm2-ask" onClick={() => setOpen(true)} aria-expanded={false} aria-controls={`fm2-ask-${d.key}`} data-control="mesa-preguntar">
-        <span className="fm2-ask-ph">{t.askPh}</span>
-        {n > 0 && <span className="fi-mono fm2-ask-n">{t.askedN(n)}</span>}
-        <span className="fm2-ask-go" aria-hidden>
-          ↑
-        </span>
-      </button>
-    );
+    box.current?.querySelector<HTMLElement>("textarea, .fh-x")?.focus();
+  }, []);
   return (
-    <section ref={box} className="fm2-card fm2-ask-open" id={`fm2-ask-${d.key}`} aria-label={t.askTitle} data-preguntar>
-      <div className="fm2-card-eye">
+    <section ref={box} className="fh-glass fh-panel" id={`fh-ask-${props.d.key}`} aria-label={t.askTitle} data-preguntar>
+      <div className="fh-eye">
         <span className="fi-mono">{t.askTitle}</span>
-        <button type="button" className="fi-btn fm2-x" onClick={() => setOpen(false)} aria-label={t.askClose} data-control="mesa-preguntar-cerrar">
+        <button type="button" className="fh-x" onClick={onClose} aria-label={t.askClose} data-control="mesa-preguntar-cerrar">
           ✕
         </button>
       </div>
@@ -174,91 +165,158 @@ const Preguntar = ({ props }: { props: FichaPageProps }) => {
   );
 };
 
-/** PLA-I117-6: «De dónde sale» folded at the foot of the sheet, with its count; open, the groups and «+ Agregar». */
+/** PLA-I117-6: «De dónde sale» at the foot of the left column, with its count; open, the groups and «+ Agregar». */
 const Fuentes = ({ props }: { props: FichaPageProps }) => {
   const f = words(FICHA_FUENTES_WORDS);
   const { d } = props;
   if (d.sources === undefined) return null;
+  const n = sourcesOf(d).length;
   return (
-    <details className="fm2-fuentes" data-fuentes>
-      <summary className="fm2-fuentes-s" data-control="mesa-fuentes">
-        <span className="fm2-fuentes-t">{f.title}</span>
-        <span className="fi-mono">{f.count(sourcesOf(d).length)}</span>
-        {!sourcesOf(d).length && <span className="fm2-fuentes-none">{f.none}</span>}
+    <details className="fh-fuentes" data-fuentes>
+      <summary className="fh-fuentes-s" data-control="mesa-fuentes">
+        <span className="fh-fuentes-t">
+          {f.title} <span className="fi-mono">{f.count(n)}</span>
+        </span>
+        <span className="fh-fuentes-sub">{n ? sourcesOf(d).slice(0, 3).map((x) => x.line).join(", ") : f.none}</span>
       </summary>
       <FuentesCol props={props} />
     </details>
   );
 };
 
-export const MesaPage = (props: FichaPageProps & { bar: ReactNode }) => {
-  const { d, go, bar } = props;
+/** «Cómo llegó aquí»: each stop of the idea with what it left; a touch opens the stop's page. */
+const Camino = ({ props }: { props: FichaPageProps }) => {
+  const h = words(FICHA_HOJA_WORDS);
+  const { d, riel, go, page } = props;
+  const rows = pathOf(d, riel);
+  return (
+    <nav className="fh-path" aria-label={h.path}>
+      <span className="fi-mono fh-cap">{h.path}</span>
+      <ol>
+        {rows.map((r, i) => (
+          <li key={r.id} className={`fh-stop ${r.icon}${i === rows.length - 1 ? " last" : ""}${page === r.id ? " on" : ""}`} data-camino={r.id}>
+            <button type="button" className="fh-stop-b" onClick={() => go(r.id)} title={h.open(r.name)} aria-current={page === r.id ? "page" : undefined} data-control={`camino-${r.id}`}>
+              <i className="fh-dot" aria-hidden />
+              <span className="fh-stop-t">
+                <span className="fh-stop-n">
+                  {r.name}
+                  {r.time && <time className="fh-stop-time"> {r.time}</time>}
+                </span>
+                {r.line && <span className="fh-stop-l">{r.line}</span>}
+              </span>
+              <span className="fh-stop-go" aria-hidden>
+                ›
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {riel.idea && (
+        <div className="fh-ahead" data-ahead>
+          <span className="fh-ahead-t">{h.ahead}</span>
+          <span className="fh-ahead-l">{h.aheadLine}</span>
+        </div>
+      )}
+    </nav>
+  );
+};
+
+/** PLA-I117-4: the left column every page of an idea keeps (canvas Main board): the idea's name, his request,
+ *  «Cómo llegó aquí» with the open page marked, «De dónde sale». Off the Resumen, a link goes back to it. */
+export const HojaLeft = ({ props, title }: { props: FichaPageProps; title: string }) => {
+  const { go, page } = props;
+  const t = say();
+  const h = words(FICHA_HOJA_WORDS);
+  const m = mesaOf(props.d);
+  return (
+    <aside className="fh-left">
+      <div className="fh-id">
+        {page !== "resumen" && (
+          <button type="button" className="fh-link fh-back" onClick={() => go("resumen")} data-control="hoja-resumen">
+            ‹ {h.back}
+          </button>
+        )}
+        <h1 className="fh-title">{title}</h1>
+        <span className="fh-by">{m.byline}</span>
+      </div>
+      <section className={`fh-src${page === "buzon" ? " on" : ""}`} aria-label={m.quote.from}>
+        <span className="fi-mono fh-cap">{m.quote.from}</span>
+        <blockquote className="fh-quote">
+          <Enlazado text={t.quoted(m.quote.text)} />
+        </blockquote>
+        {m.quote.pictures.length > 0 && (
+          <div className="fh-pics">
+            {m.quote.pictures.slice(0, 4).map((x) => (
+              <a key={x.id} href={x.url} target="_blank" rel="noreferrer" className="fh-pic" data-control="mesa-imagen">
+                <img src={x.url} alt="" loading="lazy" onError={hideBroken} />
+              </a>
+            ))}
+          </div>
+        )}
+        <div className="fh-src-foot">
+          {m.quote.images > 0 && <span className="fi-mono fh-n">{t.pictures(m.quote.images)}</span>}
+          <button type="button" className="fh-link" onClick={() => go("buzon")} aria-current={page === "buzon" ? "page" : undefined} data-control="mesa-ver-pedido">
+            {t.readAsked}
+          </button>
+        </div>
+      </section>
+      <Camino props={props} />
+      <Fuentes props={props} />
+    </aside>
+  );
+};
+
+/** The Resumen's center and right columns, and the bar to ask Research (the left column is HojaLeft's). */
+export const MesaPage = (props: FichaPageProps & { bar: ReactNode; aqui?: ReactNode }) => {
+  const { d, go, bar, aqui = null } = props;
   const t = say();
   const m = mesaOf(d);
   const [paths, setPaths] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const stopName = words(FICHA_RIEL_WORDS).stops[d.stop];
   return (
     <>
-      {props.head(t.title, { eye: m.byline })}
-      <div className="fm2" data-mesa={d.key}>
-        {/* PLA-I117-4: the turn is the page's one card (the old «Ahora» bar, same words and buttons); under it what the
-            stage is finding while it works, what was taken for granted, and the bar to ask Research. */}
-        <div className="fm2-main">
-          <div className="fm2-turn" aria-label={t.turn}>
-            <EnMesa.Provider value>{bar}</EnMesa.Provider>
-          </div>
+      {/* PLA-I117-4: the turn is the page's one card (the old «Ahora» bar, same words and buttons), with the stop it is
+          at on its right; under it what the stage is finding while it works, a question on the idea, and the deck. */}
+      <main className="fh-center">
+        <div className="fh-turn" aria-label={t.turn} data-parada-actual={d.stop}>
+          <span className="fi-mono fh-turn-stop">{stopName}</span>
+          <EnMesa.Provider value>{bar}</EnMesa.Provider>
+          {/* EnCurso board: what the stage is finding sits inside the turn's card, under its line. */}
           <Llegando props={props} />
-          <Baraja props={props} />
-          <Preguntar props={props} />
         </div>
-        <aside className="fm2-side">
-          <section className="fm2-src" aria-label={m.quote.from}>
-            <h4 className="fi-mono fm-cap">{m.quote.from}</h4>
-            <blockquote className="fm-quote">
-              <Enlazado text={t.quoted(m.quote.text)} />
-            </blockquote>
-            {m.quote.pictures.length > 0 && (
-              <div className="fm-pics">
-                {m.quote.pictures.slice(0, 4).map((x) => (
-                  <a key={x.id} href={x.url} target="_blank" rel="noreferrer" className="fm-pic" data-control="mesa-imagen">
-                    <img src={x.url} alt="" loading="lazy" onError={hideBroken} />
-                  </a>
-                ))}
-              </div>
-            )}
-            <div className="fm2-src-foot">
-              {m.quote.images > 0 && <span className="fi-mono">{t.pictures(m.quote.images)}</span>}
-              <button type="button" className="fm-see" onClick={() => go("buzon")} data-control="mesa-ver-pedido">
-                {t.readAsked}
-              </button>
-            </div>
-          </section>
-          <article className="fm-sheet" aria-label={t.title}>
-            {m.sheet.map((x) => (
-              <Part
-                key={x.key}
-                part={x}
-                go={go}
-                props={props}
-                after={
-                  x.key === "proposal" && m.options.length > 1 ? (
-                    <>
-                      <button type="button" className="fm-see fm2-paths" aria-expanded={paths} onClick={() => setPaths(!paths)} data-control="mesa-caminos">
-                        {paths ? t.pathsHide : `${t.paths} ›`}
-                      </button>
-                      {paths && (
-                        <div className="fm2-opciones" data-tool="opciones">
-                          <Opciones m={m} props={props} />
-                        </div>
-                      )}
-                    </>
-                  ) : null
-                }
-              />
-            ))}
-          </article>
-          <Fuentes props={props} />
-        </aside>
-      </div>
+        {aqui}
+        <Baraja props={props} />
+        {asking && <Preguntas props={props} onClose={() => setAsking(false)} />}
+      </main>
+      <article className="fh-right fm-sheet" aria-label={t.title}>
+        {/* PLA-I117-4: a part whose stop was skipped is left out; «Cómo llegó aquí» already says it was not needed. */}
+        {m.sheet.filter((x) => x.wait !== t.skipped).map((x) => (
+          <Part
+            key={x.key}
+            part={x}
+            go={go}
+            props={props}
+            after={
+              x.key === "proposal" && m.options.length > 1 ? (
+                <>
+                  <button type="button" className="fm-see fh-paths" aria-expanded={paths} onClick={() => setPaths(!paths)} data-control="mesa-caminos">
+                    {paths ? t.pathsHide : `${t.paths} ›`}
+                  </button>
+                  {paths && (
+                    <div className="fh-opciones" data-tool="opciones">
+                      <Opciones m={m} props={props} />
+                    </div>
+                  )}
+                </>
+              ) : null
+            }
+          />
+        ))}
+        <button type="button" className="fm-see fh-asklink" aria-expanded={asking} aria-controls={`fh-ask-${d.key}`} onClick={() => setAsking(!asking)} data-control="mesa-preguntar">
+          {asking ? t.askClose : `${t.askTitle} ›`}
+        </button>
+      </article>
     </>
   );
 };

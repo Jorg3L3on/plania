@@ -2,7 +2,7 @@
 // Supuestos and No cuadra tabs and brings Entendido's decisions here, with Entendido's own words and calls: nothing waits
 // on him («La marcada se aplica si no la cambias»), «Así está bien» confirms, «Cambiar» opens the options with where the
 // change goes and an optional why, «Pídele pruebas» asks Research. No cuadra cards go first. Data: lib/ficha-baraja.ts.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { IdeaAssumption } from "@/lib/api";
 import { words } from "@/lib/i18n";
 import { DECISIONES_WORDS } from "@/lib/decisiones-words";
@@ -28,8 +28,9 @@ const Marks = ({ a }: { a: IdeaAssumption | null }) => {
   );
 };
 
-/** One card. `eye` is its line on top; the card keeps its own «Cambiar» form open while he is on it. */
-const Card = ({ card, eye, props, asked, onAsk }: { card: DeckCard; eye: string; props: FichaPageProps; asked: boolean; onAsk: () => void }) => {
+/** One card. `eye` is its line on top; the card keeps its own «Cambiar» form open while he is on it. Its buttons and the
+ *  deck's arrows share the bottom row, and the deck's foot closes the card (the canvas's Main board). */
+const Card = ({ card, eye, props, asked, onAsk, nav, foot }: { card: DeckCard; eye: string; props: FichaPageProps; asked: boolean; onAsk: () => void; nav: ReactNode; foot: ReactNode }) => {
   const t = say();
   const c = words(FICHA_CUADRA_WORDS);
   const dw = words(DECISIONES_WORDS);
@@ -41,26 +42,25 @@ const Card = ({ card, eye, props, asked, onAsk }: { card: DeckCard; eye: string;
   const [marked, setMarked] = useState<number | null>(null);
   const [why, setWhy] = useState("");
   const askBtn = card.a && open && (
-    <button type="button" className="fi-btn fb-link" disabled={busyAsk || asked} onClick={() => { onAsk(); pidelePruebas(acts, p.slug, d.key, card.a!); }} data-control="baraja-pruebas">
+    <button type="button" className="fb-link" disabled={busyAsk || asked} onClick={() => { onAsk(); pidelePruebas(acts, p.slug, d.key, card.a!); }} data-control="baraja-pruebas">
       {c.ask}
     </button>
   );
   const right = card.kind === "cuadra" ? null : card.hot ? <span className="fi-mono fb-first">{t.first}</span> : card.kind === "decision" && card.decision.state === "decided" ? <span className="fi-mono fb-ok">{t.confirmed}</span> : null;
-  const head = (
-    <div className="fb-eye">
-      <span className={`fi-mono${card.kind === "cuadra" ? " fb-bad" : ""}`}>{eye}</span>
-      {right}
-    </div>
-  );
+  let cls = "fb-card";
+  let data: Record<string, string | number | undefined> = { "data-baraja": card.id };
+  let body: ReactNode = null;
+  let row: ReactNode = null;
 
   if (card.kind === "cuadra") {
     const stops = words(FICHA_RIEL_WORDS).stops as Record<string, string>;
     const x = card.dis;
     const mine = x.owner ? norm(x.owner.answer) : null;
     const busy = acts.busy === `pedido-${d.key}:cuadra`;
-    return (
-      <article className="fb-card bad" data-baraja={card.id} data-supuesto={x.id}>
-        {head}
+    cls += " bad";
+    data = { ...data, "data-supuesto": x.id };
+    body = (
+      <>
         <h3 className="fb-q">{x.question}</h3>
         <dl className="fq-rows">
           {x.answers.map((a) => (
@@ -73,99 +73,118 @@ const Card = ({ card, eye, props, asked, onAsk }: { card: DeckCard; eye: string;
         {x.owner ? (
           <p className="fb-line strong" data-eleccion>{c.picked(x.owner.answer)}</p>
         ) : (
-          <>
-            <p className="fb-line">{c.lead} {open && c.keepLead}</p>
-            {open && (
-              <div className="fb-acts" role="group" aria-label={c.keepLead}>
-                {x.choices.map((ch) => (
-                  <button key={ch} type="button" className="fi-btn" disabled={busy} title={c.keep(ch)} aria-label={c.keep(ch)} onClick={() => acts.cuadra(p.slug, d.key, { id: x.id, answer: ch })} data-control="cuadra-quedarme">
-                    {ch}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
+          <p className="fb-line">{c.lead} {open && c.keepLead}</p>
         )}
-      </article>
+      </>
     );
-  }
-
-  if (card.kind === "supuesto") {
+    row = !x.owner && open && (
+      <div className="fb-acts" role="group" aria-label={c.keepLead}>
+        {x.choices.map((ch) => (
+          <button key={ch} type="button" className="fb-btn" disabled={busy} title={c.keep(ch)} aria-label={c.keep(ch)} onClick={() => acts.cuadra(p.slug, d.key, { id: x.id, answer: ch })} data-control="cuadra-quedarme">
+            {ch}
+          </button>
+        ))}
+      </div>
+    );
+  } else if (card.kind === "supuesto") {
     const now = currentAnswer(card.a);
-    return (
-      <article className="fb-card" data-baraja={card.id} data-supuesto={card.a.id}>
-        {head}
+    data = { ...data, "data-supuesto": card.a.id };
+    body = (
+      <>
         <h3 className="fb-q">{card.a.question}</h3>
         {now && <p className="fb-line">{c.now(now)}</p>}
         <Marks a={card.a} />
         {asked && <p className="fb-asked">{c.asked}</p>}
-        {askBtn && <div className="fb-acts">{askBtn}</div>}
-      </article>
+      </>
     );
-  }
-
-  const q = card.decision;
-  const m = changing ? (marked ?? q.chosen) : q.chosen;
-  const lines = decisionWords(q, m, forwardOf(d.stage));
-  const send = (option: number, text?: string) => acts.decision(p.slug, d.key, { decision: q.n, option, question: q.question, ...(text ? { text } : {}) });
-  return (
-    <article className="fb-card" data-baraja={card.id} data-decision={q.n} data-state={q.state}>
-      {head}
-      <h3 className="fb-q">{q.question}</h3>
-      {changing && open && (
-        <div className="fb-opts" role="radiogroup" aria-label={q.question}>
-          {/* PLA-I106-4: the option in force says so (`chosen` is 1-based). */}
-          {changeChoices(q).map((o) => (
-            <button key={o.n} type="button" role="radio" aria-checked={m === o.n} className={`fb-opt${m === o.n ? " on" : ""}`} disabled={busyDecision} onClick={() => setMarked(o.n)} data-option={o.n} data-actual={o.current || undefined}>
-              <i className="fb-dot" aria-hidden />
-              <span>{dw.quote(o.label)}</span>
-              {o.n === q.recommended && <small>· {dw.recommendedTag}</small>}
-              {o.current && <small>· {c.current}</small>}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="fb-line">{lines.line}</p>
-      <Marks a={card.a} />
-      {asked && <p className="fb-asked">{c.asked}</p>}
-      {open &&
-        (changing ? (
+    row = askBtn && <div className="fb-acts">{askBtn}</div>;
+  } else {
+    const q = card.decision;
+    const m = changing ? (marked ?? q.chosen) : q.chosen;
+    const lines = decisionWords(q, m, forwardOf(d.stage));
+    const send = (option: number, text?: string) => acts.decision(p.slug, d.key, { decision: q.n, option, question: q.question, ...(text ? { text } : {}) });
+    const stop = () => {
+      setChanging(false);
+      setMarked(null);
+      setWhy("");
+    };
+    data = { ...data, "data-decision": q.n, "data-state": q.state };
+    body = (
+      <>
+        <h3 className="fb-q">{q.question}</h3>
+        {changing && open && (
+          <div className="fb-opts" role="radiogroup" aria-label={q.question}>
+            {/* PLA-I106-4: the option in force says so (`chosen` is 1-based). */}
+            {changeChoices(q).map((o) => (
+              <button key={o.n} type="button" role="radio" aria-checked={m === o.n} className={`fb-opt${m === o.n ? " on" : ""}`} disabled={busyDecision} onClick={() => setMarked(o.n)} data-option={o.n} data-actual={o.current || undefined}>
+                <i className="fb-dot" aria-hidden />
+                <span>{dw.quote(o.label)}</span>
+                {o.n === q.recommended && <small>· {dw.recommendedTag}</small>}
+                {o.current && <small>· {c.current}</small>}
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="fb-line">{lines.line}</p>
+        <Marks a={card.a} />
+        {asked && <p className="fb-asked">{c.asked}</p>}
+        {open && changing && (
           <form
             className="fb-change"
             onSubmit={(e) => {
               e.preventDefault();
               if (lines.act !== "change" || busyDecision) return;
               send(m, why.trim() || undefined);
-              setChanging(false);
-              setMarked(null);
-              setWhy("");
+              stop();
             }}
           >
-            {lines.act === "change" && <input className="cor-input" maxLength={1000} value={why} aria-label={dw.whyLabel} placeholder={dw.whyPlaceholder} onChange={(e) => setWhy(e.target.value)} />}
+            {lines.act === "change" && <input className="fb-in" maxLength={1000} value={why} aria-label={dw.whyLabel} placeholder={dw.whyPlaceholder} onChange={(e) => setWhy(e.target.value)} />}
             <div className="fb-acts">
               {lines.act === "change" && (
-                <button type="submit" className="fi-btn primary" disabled={busyDecision} data-control="idea-decision-cambiar">
+                <button type="submit" className="fb-btn primary" disabled={busyDecision} data-control="idea-decision-cambiar">
                   {lines.label}
                 </button>
               )}
-              <button type="button" className="fi-btn fb-link" onClick={() => { setChanging(false); setMarked(null); setWhy(""); }} data-control="baraja-cancelar">
+              <button type="button" className="fb-link" onClick={stop} data-control="baraja-cancelar">
                 {c.cancel}
               </button>
             </div>
           </form>
-        ) : (
-          <div className="fb-acts">
-            {lines.act === "confirm" && (
-              <button type="button" className="fi-btn" disabled={busyDecision} onClick={() => send(q.chosen)} data-control="idea-decision-confirmar">
-                {dw.fine}
-              </button>
-            )}
-            <button type="button" className="fi-btn" disabled={busyDecision} onClick={() => setChanging(true)} data-control="baraja-cambiar">
-              {c.change}
-            </button>
-            {askBtn}
-          </div>
-        ))}
+        )}
+      </>
+    );
+    row = open && !changing && (
+      <div className="fb-acts">
+        {lines.act === "confirm" && (
+          <button type="button" className="fb-btn" disabled={busyDecision} onClick={() => send(q.chosen)} data-control="idea-decision-confirmar">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
+              <path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+            </svg>
+            {dw.fine}
+          </button>
+        )}
+        <button type="button" className="fb-btn" disabled={busyDecision} onClick={() => setChanging(true)} data-control="baraja-cambiar">
+          {c.change}
+        </button>
+        {askBtn}
+      </div>
+    );
+  }
+  return (
+    <article className={cls} {...data}>
+      <div className="fb-eye">
+        <span className={`fi-mono${card.kind === "cuadra" ? " fb-bad" : ""}`}>{eye}</span>
+        {right}
+      </div>
+      {body}
+      {(row || nav) && (
+        <div className="fb-bar">
+          {row}
+          <span className="fb-sp" />
+          {nav}
+        </div>
+      )}
+      {foot}
     </article>
   );
 };
@@ -205,6 +224,16 @@ export const Baraja = ({ props }: { props: FichaPageProps }) => {
   const state = (x: DeckCard) => (x.kind === "cuadra" ? t.toCheck : x.hot ? t.first : x.kind === "decision" && x.decision.state === "decided" ? t.confirmedShort : x.kind === "decision" ? t.applied : "");
   const answer = (x: DeckCard) => (x.kind === "decision" ? x.decision.options[x.decision.chosen - 1] : x.kind === "supuesto" ? currentAnswer(x.a) : null);
   const c = words(FICHA_CUADRA_WORDS);
+  const foot = (
+    <div className="fb-foot">
+      <span className="fb-foot-t">{counts.total > 0 && t.foot}</span>
+      {cards.length > 1 && (
+        <button type="button" className="fb-link" onClick={() => setAll(!all)} aria-pressed={all} data-control="baraja-todas">
+          {all ? t.seeOne : `${t.seeAll(cards.length)} ›`}
+        </button>
+      )}
+    </div>
+  );
   return (
     <section className="fb" aria-label={t.title} data-baraja-n={cards.length}>
       {all ? (
@@ -229,19 +258,11 @@ export const Baraja = ({ props }: { props: FichaPageProps }) => {
               </li>
             ))}
           </ol>
+          {foot}
         </div>
       ) : (
-        <Card key={card.id} card={card} eye={eyeOf(card, i)} props={props} asked={asked.includes(card.id)} onAsk={() => setAsked((x) => [...x, card.id])} />
+        <Card key={card.id} card={card} eye={eyeOf(card, i)} props={props} asked={asked.includes(card.id)} onAsk={() => setAsked((x) => [...x, card.id])} nav={nav || null} foot={foot} />
       )}
-      <div className="fb-foot">
-        {!all && nav}
-        <span className="fb-foot-t">{counts.total > 0 && t.foot}</span>
-        {cards.length > 1 && (
-          <button type="button" className="fb-link" onClick={() => setAll(!all)} aria-pressed={all} data-control="baraja-todas">
-            {all ? t.seeOne : `${t.seeAll(cards.length)} ›`}
-          </button>
-        )}
-      </div>
     </section>
   );
 };

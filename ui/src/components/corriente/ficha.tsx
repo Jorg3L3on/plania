@@ -44,14 +44,15 @@ import { AQUI_WORDS, isDelivery, stepWaitLine, waitingOn, waitLine, withDecision
 import { AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
 import { firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
-import { MesaPage } from "./ficha-mesa";
-import { EnMesa } from "./ficha-mesa-contexto";
+import { HojaLeft, MesaPage } from "./ficha-mesa";
+import { EnHoja, EnMesa } from "./ficha-mesa-contexto";
 import { optionLetter } from "@/lib/ficha-mesa";
 import { HallazgosDe } from "./ficha-mesa-llegando";
 import { usualLine } from "@/lib/ficha-llegando";
 import { cuadraLine } from "@/lib/ficha-cuadra";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
+import { CloseFicha, FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
+import { FICHA_HOJA_WORDS } from "@/lib/ficha-hoja-words";
 import type { FichaPageProps, PageHint } from "./ficha-page";
 import { aloneSteps, pageFromSearch } from "@/lib/ficha-paso";
 import { AL_FINAL_WORDS, previsionLines } from "@/lib/al-final";
@@ -297,6 +298,8 @@ export const Informe = ({ r }: { r: RunReport | undefined }) => {
 
 const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: IdeaDetail; m: RioModel; ui: Ui; set: (p: Partial<Ui>) => void; links: FichaLinks; now: number; timeZone?: string; acts: CorrienteActs; slug: string }) => {
   const w = say();
+  // PLA-I117: «Ampliar» opened from an idea's page wears that page's design.
+  const hoja = useContext(EnHoja);
   const b = d.built ?? null;
   if (ui.sel === "construccion") {
     if (!b)
@@ -523,7 +526,7 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
           one click deep, with the same pins and arrows between frames. */}
       {ui.grande &&
         createPortal(
-        <div className="cor-portal">
+        <div className={`cor-portal${hoja ? " fh-pop" : ""}`}>
         <div
           className="cor-lightbox"
           role="dialog"
@@ -918,8 +921,23 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
     const cw = words(CONSTRUIR_WORDS);
     // PLA-I117-5: on the Resumen the deck under this card shows the decisions; the card keeps the size and the warning.
     const folded = !enMesa && facts.assumed.length + facts.confirmed.length > 0;
+    const build = <Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>;
     return (
-      <Bar tone="you" label={w.yourTurn} side={<Btn kind="primary" disabled={busy("construir")} onClick={() => acts.pedido(p.slug, k, "construir")} data-control="ficha-construir">{w.buildIt}</Btn>}>
+      <Bar
+        tone="you"
+        label={w.yourTurn}
+        side={
+          // PLA-I117-4: on the Resumen the button says, beside it, that nothing is built without it (the canvas's turn card).
+          enMesa ? (
+            <span className="fh-side">
+              {build}
+              <span className="fh-hint">{words(FICHA_HOJA_WORDS).nobodyBuilds}</span>
+            </span>
+          ) : (
+            build
+          )
+        }
+      >
         {w.needsBuild} <span>{w.needsBuildLine}</span>
         {/* PLA-I102-2: «Constrúyelo» still works, but he sees when the stages disagree first. */}
         {cuadraLine(d) && (
@@ -1321,7 +1339,6 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           </div>
         </>
       );
-    if (idea && page === "resumen") return <MesaPage {...props} bar={props.legacy.ahora} />;
     // PLA-I106-4: an idea's stop is the page the initiative draws for that stop, with the turn right under its head,
     // and under it the idea's own parts (a decision to change, notes pinned on a frame, what the stage found).
     // PLA-I111-1: a stop the idea's route leaves out has nothing delivered: its page says why it was not needed.
@@ -1368,6 +1385,82 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
     if (page === "historial") return <HistorialPage {...props} />;
     return <DocsPage {...props} />;
   };
+  const mando = (trigger: "head" | "dots") => (
+    <Mando
+      slug={p.slug}
+      k={key}
+      title={title}
+      href={href}
+      acts={acts}
+      trigger={trigger}
+      onNote={idea && open ? () => set({ sub: "nota" }) : undefined}
+      onDiscarded={idea ? onClose : undefined}
+      extra={idea && open && d.pedido && !d.guardada ? [{ id: "guardar", label: w.save, key: "G", why: d.state === "valvula" ? w.saveOff : null, run: () => acts.pedido(p.slug, d.key, "guardar") }] : []}
+    />
+  );
+  const aqui = <AquiTira p={p} k={key} decisions={decisions} acts={acts} skip={idea && d.question && open && !d.guardada ? [`q-${d.question.id}`] : []} />;
+  // PLA-I117-4 (canvas «La idea en una hoja: una cosa a la vez», Main board): an idea's Resumen is its own page: a slim
+  // top bar (the project, what it is, Historial, Docs, Acciones, ✕) over three columns (ficha-mesa.tsx). The rail is the
+  // timeline in its left column; on a phone it stays the folded «Paradas» list (PLA-325).
+  // PLA-I117 (Jorge: «all pages»): every page of an idea keeps that frame and its left column; the page itself takes
+  // the center and right columns.
+  if (idea) {
+    const hw = words(FICHA_HOJA_WORDS);
+    return (
+      <EnHoja.Provider value>
+      <section className="fi idea fh" data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
+        {slowRow}
+        <header className="fh-top">
+          <div className="fh-rail">
+            <Rail riel={riel} page={page} go={go} compact={compact} />
+          </div>
+          <span className="fi-mono fh-proj">{p.title}</span>
+          <span className="fi-kind idea fh-kind" data-kind="idea">
+            {r.ideaKind}
+          </span>
+          <span className="fh-sp" />
+          <button type="button" className={`fh-ic${page === "historial" ? " on" : ""}`} onClick={() => go("historial")} title={hw.historial} aria-current={page === "historial" ? "page" : undefined} data-control="ficha-parada-historial">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M12 7v5l3 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+            <span className="fh-ic-t">{hw.historial}</span>
+          </button>
+          <button type="button" className={`fh-ic${page === "docs" ? " on" : ""}`} onClick={() => go("docs")} title={hw.docs} aria-current={page === "docs" ? "page" : undefined} data-control="ficha-parada-docs">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+              <path d="M7 3h7l5 5v13H7z M14 3v5h5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+            <span className="fh-ic-t">{hw.docs}</span>
+            <span className="fi-mono fh-ic-n">{riel.docs}</span>
+          </button>
+          {mando("dots")}
+          <CloseFicha onClose={onClose} label={r.closeFicha} />
+        </header>
+        {becameLine(d) && (
+          <p className="cor-text fi-became" data-idea-promovida={d.key}>
+            {becameLine(d)}{" "}
+            <Btn kind="quiet" small onClick={() => go("entendido")} data-control="ficha-ver-idea">
+              {w.readIdea}
+            </Btn>
+          </p>
+        )}
+        <section className="fi-main fh-page" id={`ficha-panel-${key}`} data-panel={page} aria-label={title}>
+          <div className={`fh-grid${page === "resumen" && ui.sub !== "nota" ? "" : " wide"}`} data-mesa={page === "resumen" ? d.key : undefined}>
+            <HojaLeft props={props} title={title} />
+            {page === "resumen" && ui.sub !== "nota" ? (
+              <MesaPage {...props} bar={props.legacy.ahora} aqui={aqui} />
+            ) : (
+              <div className="fh-center fh-wide">
+                {body()}
+                {aqui}
+              </div>
+            )}
+          </div>
+        </section>
+      </section>
+      </EnHoja.Provider>
+    );
+  }
   return (
     <section className={`fi${idea ? " idea" : ""}`} data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
       {slowRow}
@@ -1390,17 +1483,7 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
             {/* PLA-365: Nota, Guardar and Descartar live in Acciones now; the head keeps Acciones and the ✕.
                 PLA-I88-1 still holds: Descartar closes the ficha; Guardar stays on his own requests, dimmed once he
                 said «Constrúyelo» (PLA-I106-6); Nota opens the ficha's own note page, with pictures. */}
-            <Mando
-              slug={p.slug}
-              k={key}
-              title={title}
-              href={href}
-              acts={acts}
-              trigger="head"
-              onNote={idea && open ? () => set({ sub: "nota" }) : undefined}
-              onDiscarded={idea ? onClose : undefined}
-              extra={idea && open && d.pedido && !d.guardada ? [{ id: "guardar", label: w.save, key: "G", why: d.state === "valvula" ? w.saveOff : null, run: () => acts.pedido(p.slug, d.key, "guardar") }] : []}
-            />
+            {mando("head")}
           </>
         }
         onClose={onClose}
@@ -1419,7 +1502,7 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           {body()}
           {/* PLA-296: a question on the initiative itself is answered here, on any page (a step's on the step's page).
               PLA-I106-2: its card is part of the page, drawn right under the page's head (.fi-aqui's order). */}
-          <AquiTira p={p} k={key} decisions={decisions} acts={acts} skip={idea && d.question && open && !d.guardada ? [`q-${d.question.id}`] : []} />
+          {aqui}
         </section>
       </div>
     </section>

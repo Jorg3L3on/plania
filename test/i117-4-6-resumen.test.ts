@@ -69,7 +69,32 @@ test("PLA-I117-4/6: the Resumen has no tabs; the paths open from the proposal an
   assert.doesNotMatch(src, /mesa-tab-|role="tablist"/);
   assert.match(src, /data-control="mesa-caminos"/);
   assert.match(src, /data-control="mesa-preguntar"/);
-  assert.match(src, /<details className="fm2-fuentes"/);
+  assert.match(src, /<details className="fh-fuentes"/);
   // The rail's «Fuentes» opens the fold before it scrolls there.
   assert.match(readFileSync(new URL("../ui/src/components/corriente/ficha-riel.tsx", import.meta.url), "utf8"), /closest\("details"\)[\s\S]*fold\.open = true/);
+});
+
+test("PLA-I117-7: what an idea opens wears the idea's design: its portals carry fh-pop, and the old violet accent turns blue", () => {
+  const src = (p: string) => readFileSync(new URL(`../ui/src/${p}`, import.meta.url), "utf8");
+  const ficha = src("components/corriente/ficha.tsx");
+  // The idea's frame says so to what it opens; an initiative's frame does not.
+  assert.match(ficha, /<EnHoja\.Provider value>\s*<section className="fi idea fh"/);
+  // Acciones, «Ampliar» and the frame viewer render outside the frame, so they take the class from the context.
+  const portals: [string, string][] = [
+    ["components/corriente/mando.tsx", "cor-portal cor-mando"],
+    ["components/corriente/ficha.tsx", "cor-portal"],
+    ["components/corriente/ficha-paradas-idea.tsx", "cor-portal"],
+  ];
+  for (const [p, cls] of portals) {
+    const s = src(p);
+    assert.match(s, /const hoja = useContext\(EnHoja\);/, p);
+    assert.ok(s.includes(`className={\`${cls}\${hoja ? " fh-pop" : ""}\`}`), p);
+  }
+  const css = src("ficha-hoja.css");
+  // The old pages' violet is the page's blue inside the frame and its portals; work in progress keeps violet.
+  const root = /\.fh, \.fh-pop \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+  assert.match(root, /--cor-violet: #8fd0ff;/);
+  assert.match(css, /\.fh \.fl-head, [^{]*\{ color: #c4b5fd; \}/);
+  // Acciones and both viewers have their own rules.
+  for (const sel of [".cor-mando.fh-pop", ".fh-pop .fp-lb", ".fh-pop .cor-lightbox"]) assert.ok(css.includes(sel), sel);
 });
