@@ -7,6 +7,7 @@ import { lightSnapshotSchema } from "../src/lib/light-contract.js";
 import { finalCheck, plainKnownSecrets } from "../src/light/clean.js";
 import { ideaUpdatesOf } from "../src/light/ideas.js";
 import { lightConfig } from "../src/light/sign.js";
+import { loadInstallState } from "../src/install-state.js";
 import { buildLightSnapshot } from "../src/light/snapshot.js";
 import { lightKeys, readIdeas } from "../src/light/state.js";
 
@@ -16,6 +17,8 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 const { db } = makeDb();
+// The settings saved on the Plania Light page (install_state) count too, when .env has none.
+await loadInstallState(db);
 const known = plainKnownSecrets();
 const ideas = await readIdeas(db);
 const snapshot = await buildLightSnapshot(db, { known, fromLight: lightKeys(ideas), ideaUpdates: ideaUpdatesOf(ideas) });
@@ -30,6 +33,6 @@ out("");
 out(`projects ${snapshot.projects.length} · activity ${snapshot.activity.length} · idea updates ${snapshot.idea_updates.length} · ${Buffer.byteLength(JSON.stringify(snapshot))} bytes`);
 out(parsed.success ? "✓ contract (schema_version " + snapshot.schema_version + ")" : `✗ contract: ${parsed.error.issues.slice(0, 10).map((i) => `${i.path.join(".")} ${i.code}`).join("; ")}`);
 out(found.length ? `✗ secret check, nothing would be sent: ${found.map((f) => `${f.field} (${f.rule})`).join(", ")}` : "✓ secret check");
-out(config === null ? "· light-sync is off (PLANIA_LIGHT_URL and PLANIA_LIGHT_SECRET unset)" : "error" in config ? `· light-sync is off: ${config.error}` : `· light-sync is on: ${config.url}/api/sync`);
+out(config === null ? "· light-sync is off (no PLANIA_LIGHT_URL and PLANIA_LIGHT_SECRET, nothing saved on the Plania Light page)" : "error" in config ? `· light-sync is off: ${config.error}` : `· light-sync is on: ${config.url}/api/sync`);
 await resetPool().catch(() => undefined);
 process.exit(parsed.success && !found.length ? 0 : 1);

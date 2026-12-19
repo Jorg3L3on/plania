@@ -1,5 +1,6 @@
-// Plania Light: the light-sync job. Off unless PLANIA_LIGHT_URL and PLANIA_LIGHT_SECRET are set (src/outbound.ts,
-// optional). Every connection goes from this machine out to Light, never the other way.
+// Plania Light: the light-sync job. Off unless a Light address and secret are set: PLANIA_LIGHT_URL and
+// PLANIA_LIGHT_SECRET in .env, or the Plania Light page on the screen (src/light/settings.ts); src/outbound.ts,
+// optional. Every connection goes from this machine out to Light, never the other way.
 //   - A change on the bus (src/events.ts) starts a 15 s window; whatever else changes in it goes in the same send.
 //   - With no change, a heartbeat every 5 minutes, so Light can tell the owner when Plania went quiet.
 //   - One send: buildLightSnapshot (src/light/snapshot.ts), the contract (src/lib/light-contract.ts), then the
@@ -12,7 +13,7 @@ import { bus, type EventBus, type PlaniaEvent } from "../events.js";
 import { lightSnapshotSchema, syncResponseSchema, type LightSnapshot } from "../lib/light-contract.js";
 import { finalCheck, plainKnownSecrets } from "../light/clean.js";
 import { ideaUpdatesOf, markReported, receiveIdeas } from "../light/ideas.js";
-import { isLightConfig, lightConfig, signedHeaders, type LightConfig } from "../light/sign.js";
+import { isLightConfig, lightConfig, lightSource, signedHeaders, type LightConfig } from "../light/sign.js";
 import { buildLightSnapshot, type SnapshotDeps } from "../light/snapshot.js";
 import { lightKeys, readIdeas, writeSync } from "../light/state.js";
 
@@ -170,8 +171,10 @@ export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promis
   };
 }
 
-/** For startJobs: on when both variables are set; a half or wrong setting is said once in the log and in Plomería. */
-export function lightSyncFromEnv(withDb: <T>(fn: (db: Db) => Promise<T>) => Promise<T>, log: (line: string) => void, env: NodeJS.ProcessEnv = process.env): LightSyncRunner | null {
+type WithDb = <T>(fn: (db: Db) => Promise<T>) => Promise<T>;
+
+/** Starts a runner from the settings now in force (.env, else the screen's), or says once why it stays off. */
+function startFromSettings(withDb: WithDb, log: (line: string) => void, env: NodeJS.ProcessEnv, fetchImpl: LightFetch): LightSyncRunner | null {
   const config = lightConfig(env);
   if (!config) return null;
   if (!isLightConfig(config)) {
@@ -179,6 +182,43 @@ export function lightSyncFromEnv(withDb: <T>(fn: (db: Db) => Promise<T>) => Prom
     void withDb((db) => writeSync(db, { error: `CONFIG: ${config.error}`, blocked: [] })).catch(() => {});
     return null;
   }
-  log("[jobs] light-sync on");
-  return startLightSync(withDb, { config, fetch: (url, init) => fetch(url, init), env }, { log });
+  log(`[jobs] light-sync on (${lightSource(env) === "env" ? ".env" : "set on the screen"})`);
+  return startLightSync(withDb, { config, fetch: fetchImpl, env }, { log });
 }
+
+// The job the server runs now, so the screen can turn it on, off or onto a new Light without a restart. Null while
+// the background jobs are off (pnpm dev:api, tests): saving on the screen is then kept for the next start.
+let running: { withDb: WithDb; log: (line: string) => void; env: NodeJS.ProcessEnv; fetch: LightFetch; runner: LightSyncRunner | null } | null = null;
+
+/**
+ * For startJobs: on when the settings are there (.env, else the screen's); a half or wrong setting is said once in
+ * the log and in Plomería. The runner it returns stops whatever reloadLightSync started since.
+ */
+export function lightSyncFromEnv(withDb: WithDb, log: (line: string) => void, env: NodeJS.ProcessEnv = process.env, fetchImpl: LightFetch = (url, init) => fetch(url, init)): LightSyncRunner | null {
+  running = { withDb, log, env, fetch: fetchImpl, runner: startFromSettings(withDb, log, env, fetchImpl) };
+  const mine = running;
+  return {
+    stop() {
+      mine.runner?.stop();
+      mine.runner = null;
+      if (running === mine) running = null;
+    },
+    idle: async () => {
+      await mine.runner?.idle();
+    },
+  };
+}
+
+/**
+ * The settings changed on the screen: stop the job and start it again from what is in force now. False when the
+ * background jobs are not running in this process (the new settings take effect at the next start).
+ */
+export function reloadLightSync(): boolean {
+  if (!running) return false;
+  running.runner?.stop();
+  running.runner = startFromSettings(running.withDb, running.log, running.env, running.fetch);
+  return true;
+}
+
+/** Whether light-sync can run in this process (the background jobs are on). */
+export const lightSyncHosted = (): boolean => running !== null;

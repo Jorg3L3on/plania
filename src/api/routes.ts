@@ -10,6 +10,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { verifyPassword } from "../auth/password.js";
 import { firstStart, firstStartOpen, fromLoopback } from "../auth/first-start.js";
+import { clearLightSettings, lightSettingsView, saveLightSettings, testLight } from "../light/settings.js";
 import { clearFailures, noteFailure, waitSeconds } from "../auth/login-limit.js";
 import { storedPasswordHash } from "../install-state.js";
 import { LANGUAGES, installLanguage, languageChosen, saveLanguage } from "../language.js";
@@ -258,6 +259,20 @@ api.put("/language", async (c) => {
   if (body instanceof Response) return body;
   return c.json({ language: await withDb((db) => saveLanguage(db, body.language)) });
 });
+
+// Plania Light set up from the screen (src/light/settings.ts): the page in the ⋯ menu. Any session sees it; only a
+// browser on this machine changes it, and never while .env holds the settings. The secret never comes back.
+const lightDeps = (c: Context) => ({ loopback: fromLoopback(remoteAddress(c), c.req.raw) });
+const lightAnswer = (c: Context, out: Awaited<ReturnType<typeof saveLightSettings>>) =>
+  "error" in out ? c.json(out.error === "LIGHT_SETTINGS_INVALID" ? { error: out.error, code: out.code } : { error: out.error }, out.status) : c.json(out);
+api.get("/light", async (c) => c.json(await withDb((db) => lightSettingsView(db, lightDeps(c)))));
+api.put("/light", async (c) => {
+  const body = await readJson(c, z.object({ url: z.string().max(300), secret: z.string().max(300).optional() }).strict());
+  if (body instanceof Response) return body;
+  return lightAnswer(c, await withDb((db) => saveLightSettings(db, body, lightDeps(c))));
+});
+api.delete("/light", async (c) => lightAnswer(c, await withDb((db) => clearLightSettings(db, lightDeps(c)))));
+api.post("/light/test", async (c) => c.json(await withDb((db) => testLight(db))));
 
 // ---- Projects
 
