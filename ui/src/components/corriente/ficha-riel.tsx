@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { words } from "@/lib/i18n";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { headOf, pageLabel, type HeadState, type PageId, type Riel, type RielIcon, type RielItem, type RielStep } from "@/lib/ficha-riel";
+import { pageLabel, type PageId, type Riel, type RielIcon, type RielItem, type RielStep } from "@/lib/ficha-riel";
 
 const say = () => words(FICHA_RIEL_WORDS);
 
@@ -233,35 +233,6 @@ export const Rail = ({ riel, page, go: open_, compact }: { riel: Riel; page: Pag
       </div>
     </nav>
     </>
-  );
-};
-
-/** The ficha's head: kind, name, key and source, the state chip, who worked on it, Acciones and Cerrar. */
-export const FrameHead = ({ title, full, keyLabel, born, riel, mando, onClose, head: given }: { title: string; full: string; keyLabel: string; born: ReactNode; riel: Riel; mando: ReactNode; onClose: () => void; head?: HeadState }) => {
-  const w = say();
-  const head = given ?? headOf(riel);
-  return (
-    <header className="fi-head">
-      <div className="fi-head-id">
-        <h2 className="fi-title" title={full}>
-          {title}
-        </h2>
-        <span className={`fi-kind${riel.idea ? " idea" : ""}`} data-kind={riel.idea ? "idea" : "iniciativa"}>
-          {riel.idea ? w.ideaKind : w.kind}
-        </span>
-        <span className="fi-key">
-          {keyLabel}
-          {born}
-        </span>
-      </div>
-      <span className={`fi-chip big ${head.tone}`} data-estado={head.tone}>
-        <i className="fi-dt" aria-hidden />
-        {head.text}
-      </span>
-      {/* PLA-365: no team badges here; the rail and the page's byline say who did each stop. */}
-      {mando}
-      <CloseFicha onClose={onClose} label={w.closeFicha} />
-    </header>
   );
 };
 

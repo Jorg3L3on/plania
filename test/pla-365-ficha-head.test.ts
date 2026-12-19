@@ -26,8 +26,8 @@ test("PLA-365: the menu takes the place's own actions, its own note and a hook a
 
 test("PLA-365: the ficha's head passes Nota, Guardar and the close after a discard to Acciones", () => {
   const ficha = read("ficha.tsx");
-  // PLA-I117: an initiative's head uses the head trigger; an idea's slim top bar uses the dots.
-  assert.match(ficha, /\{mando\("head"\)\}/);
+  // PLA-I117, PLA-I118-1: the slim top bar of an idea and of an initiative uses the dots.
+  assert.doesNotMatch(ficha, /\{mando\("head"\)\}/);
   assert.match(ficha, /\{mando\("dots"\)\}/);
   assert.match(ficha, /trigger=\{trigger\}/);
   assert.match(ficha, /onNote=\{idea && open \? \(\) => set\(\{ sub: "nota" \}\) : undefined\}/);

@@ -43,15 +43,17 @@ import { words } from "@/lib/i18n";
 import { AQUI_WORDS, isDelivery, stepWaitLine, waitingOn, waitLine, withDecision } from "@/lib/aqui";
 import { AquiTira } from "./aqui";
 import { SLOW_WAIT_MS, slowLine } from "@/lib/maquina-lenta";
-import { firstPage, ideaHeadOf, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
+import { firstPage, neighbours, pasoKey, rielOf, type PageId, type Riel } from "@/lib/ficha-riel";
 import { HojaLeft, MesaPage } from "./ficha-mesa";
+import { ObraLeft } from "./ficha-obra-hoja";
+import { FICHA_RESUMEN_WORDS } from "@/lib/ficha-resumen-words";
 import { EnHoja, EnMesa } from "./ficha-mesa-contexto";
 import { optionLetter } from "@/lib/ficha-mesa";
 import { HallazgosDe } from "./ficha-mesa-llegando";
 import { usualLine } from "@/lib/ficha-llegando";
 import { cuadraLine } from "@/lib/ficha-cuadra";
 import { FICHA_RIEL_WORDS } from "@/lib/ficha-riel-words";
-import { CloseFicha, FrameHead, PageHead, Rail, useEscCloses } from "./ficha-riel";
+import { CloseFicha, PageHead, Rail, useEscCloses } from "./ficha-riel";
 import { FICHA_HOJA_WORDS } from "@/lib/ficha-hoja-words";
 import type { FichaPageProps, PageHint } from "./ficha-page";
 import { aloneSteps, pageFromSearch } from "@/lib/ficha-paso";
@@ -1246,12 +1248,11 @@ export const Ficha = ({ p, k, now, timeZone, acts, decisions, links, onClose, ex
   const m = rioOf(d);
   const you = m.front === "you";
   const busy = (a: string) => acts.busy === `pedido-${d.key}:${a}`;
-  const born = d.built && d.kind !== "initiative" ? d.key : d.built && d.key !== d.built.key ? d.key : null;
   // PLA-I94-1: an initiative opens in its own frame, with the rail on the left; PLA-I102-1: a request and an idea too,
   // marked as an idea, with the desk as their Resumen.
   return (
     <FichaExtra.Provider value={extra}>
-      <IniciativaFicha p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} now={now} timeZone={timeZone} onClose={onClose} slowRow={slowRow} born={born} href={`${here.pathname}${here.search}`} />
+      <IniciativaFicha p={p} d={d} m={m} ui={ui} set={set} acts={acts} decisions={decisions} links={links} now={now} timeZone={timeZone} onClose={onClose} slowRow={slowRow} href={`${here.pathname}${here.search}`} />
     </FichaExtra.Provider>
   );
 };
@@ -1280,7 +1281,7 @@ const rielEye = (riel: Riel, page: PageId): string | null => {
   return it ? (it.time ? it.tip : rielSay().eyebrow.stopTodo(it.name)) : null;
 };
 
-const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, born, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; born: string | null; href: string }) => {
+const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, timeZone, onClose, slowRow, href }: { p: OrgProject; d: IdeaDetail; m: RioModel; ui: Ui; set: (x: Partial<Ui>) => void; acts: CorrienteActs; decisions: Decision[]; links: FichaLinks; now: number; timeZone?: string; onClose: () => void; slowRow: ReactNode; href: string }) => {
   // PLA-303: a step going into the test copy by itself is not «te toca» on the rail or in the head.
   const d = aloneSteps(read, decisions);
   const w = say();
@@ -1404,20 +1405,29 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
   // timeline in its left column; on a phone it stays the folded «Paradas» list (PLA-325).
   // PLA-I117 (Jorge: «all pages»): every page of an idea keeps that frame and its left column; the page itself takes
   // the center and right columns.
-  if (idea) {
+  // PLA-I118-1 (PLA-IDEA53): an initiative wears the same frame; its left column is ObraLeft (ficha-obra-hoja.tsx) and
+  // its Resumen draws the card in the center and the sheet on the right (ficha-resumen.tsx).
+  {
     const hw = words(FICHA_HOJA_WORDS);
+    const rw = words(FICHA_RESUMEN_WORDS);
+    const statePill = b ? (rw.state[b.status] ?? null) : null;
     return (
       <EnHoja.Provider value>
-      <section className="fi idea fh" data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
+      <section className={`fi${idea ? " idea" : " obra"} fh`} data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
         {slowRow}
         <header className="fh-top">
           <div className="fh-rail">
             <Rail riel={riel} page={page} go={go} compact={compact} />
           </div>
           <span className="fi-mono fh-proj">{p.title}</span>
-          <span className="fi-kind idea fh-kind" data-kind="idea">
-            {r.ideaKind}
+          <span className={`fi-kind fh-kind${idea ? " idea" : ""}`} data-kind={idea ? "idea" : "initiative"}>
+            {idea ? r.ideaKind : w.kindInitiative}
           </span>
+          {statePill && (
+            <span className="fh-kind fh-state" data-estado={b!.status}>
+              {statePill}
+            </span>
+          )}
           <span className="fh-sp" />
           <button type="button" className={`fh-ic${page === "historial" ? " on" : ""}`} onClick={() => go("historial")} title={hw.historial} aria-current={page === "historial" ? "page" : undefined} data-control="ficha-parada-historial">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
@@ -1445,10 +1455,10 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
           </p>
         )}
         <section className="fi-main fh-page" id={`ficha-panel-${key}`} data-panel={page} aria-label={title}>
-          <div className={`fh-grid${page === "resumen" && ui.sub !== "nota" ? "" : " wide"}`} data-mesa={page === "resumen" ? d.key : undefined}>
-            <HojaLeft props={props} title={title} />
+          <div className={`fh-grid${page === "resumen" && ui.sub !== "nota" ? "" : " wide"}`} data-mesa={page === "resumen" && idea ? d.key : undefined}>
+            {idea ? <HojaLeft props={props} title={title} /> : <ObraLeft props={props} title={title} />}
             {page === "resumen" && ui.sub !== "nota" ? (
-              <MesaPage {...props} bar={props.legacy.ahora} aqui={aqui} />
+              idea ? <MesaPage {...props} bar={props.legacy.ahora} aqui={aqui} /> : <ResumenPage {...props} recorrido={<Tiempo {...props} />} aqui={aqui} />
             ) : (
               <div className="fh-center fh-wide">
                 {body()}
@@ -1461,50 +1471,5 @@ const IniciativaFicha = ({ p, d: read, m, ui, set, acts, decisions, links, now, 
       </EnHoja.Provider>
     );
   }
-  return (
-    <section className={`fi${idea ? " idea" : ""}`} data-ficha={key} data-sel={ui.sel} data-page={page} aria-label={`${kindWord(d)} ${key}: ${title}`}>
-      {slowRow}
-      <FrameHead
-        title={title}
-        full={d.title}
-        keyLabel={key}
-        head={idea ? ideaHeadOf(d) : undefined}
-        born={
-          born && (
-            <>
-              {" "}
-              <span className="fi-key-sep">·</span> {r.from} <span className="fi-key-born">{born}</span>
-            </>
-          )
-        }
-        riel={riel}
-        mando={
-          <>
-            {/* PLA-365: Nota, Guardar and Descartar live in Acciones now; the head keeps Acciones and the ✕.
-                PLA-I88-1 still holds: Descartar closes the ficha; Guardar stays on his own requests, dimmed once he
-                said «Constrúyelo» (PLA-I106-6); Nota opens the ficha's own note page, with pictures. */}
-            {mando("head")}
-          </>
-        }
-        onClose={onClose}
-      />
-      {becameLine(d) && (
-        <p className="cor-text fi-became" data-idea-promovida={d.key}>
-          {becameLine(d)}{" "}
-          <Btn kind="quiet" small onClick={() => go("entendido")} data-control="ficha-ver-idea">
-            {w.readIdea}
-          </Btn>
-        </p>
-      )}
-      <div className="fi-body">
-        <Rail riel={riel} page={page} go={go} compact={compact} />
-        <section className="fi-main" id={`ficha-panel-${key}`} data-panel={page} aria-label={title}>
-          {body()}
-          {/* PLA-296: a question on the initiative itself is answered here, on any page (a step's on the step's page).
-              PLA-I106-2: its card is part of the page, drawn right under the page's head (.fi-aqui's order). */}
-          {aqui}
-        </section>
-      </div>
-    </section>
-  );
+
 };

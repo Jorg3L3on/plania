@@ -1,12 +1,9 @@
 // PLA-I94-2 (PLA-IDEA44, canvas pass 2): the initiative ficha's Resumen page as data. The Te toca card (what waits on
 // the owner, or who has the work), Avance (a ring with one segment per step, its legend and an estimate of when it is
-// published), the steps with their chip, the owner's decisions and the latest rows of Historial with the machine
-// notices folded. Pure, tested without a browser (test/i94-resumen.test.ts).
+// published), the steps with their chip, and the owner's decisions. Pure, tested without a browser (test/i94-resumen.test.ts).
 import type { Decision, IdeaBuilt, IdeaDetail } from "./api.js";
 import { stepIcon, stepInWork, type RielIcon, type RielStep } from "./ficha-riel.js";
-import { historyOf, type HistoryRow } from "./ficha-historial.js";
 import { duracion } from "./cronometro.js";
-import { seatName } from "./corriente.js";
 import { words } from "./i18n.js";
 import { FICHA_RESUMEN_WORDS } from "./ficha-resumen-words.js";
 import { stepWaitLine, waitLine } from "./aqui.js";
@@ -58,7 +55,10 @@ export function deliveryOf(key: string, decisions: Decision[]): Decision | null 
 }
 export const acceptAction = (d: Decision): "fusionar" | "aceptar" | null => d.actions.find((a): a is "fusionar" | "aceptar" => a === "fusionar" || a === "aceptar") ?? null;
 
-export type TocaKind = "you" | "live" | "next" | "all" | "published" | "failed" | "close" | "empty";
+export type TocaKind = "you" | "live" | "qa" | "publishing" | "next" | "all" | "published" | "failed" | "close" | "empty";
+/** PLA-I118-2: the colour of the card's eyebrow (the card itself is never tinted): his turn, someone working, a failure. */
+export type TocaTone = "you" | "live" | "bad" | "calm";
+export const tocaTone = (x: Pick<Toca, "kind" | "waits">): TocaTone => (x.kind === "failed" ? "bad" : x.waits ? "you" : x.kind === "live" || x.kind === "qa" || x.kind === "publishing" ? "live" : "calm");
 export type Toca = {
   kind: TocaKind;
   /** The step it is about (the one that waits, is built, or comes next). */
@@ -76,7 +76,7 @@ export type Toca = {
  */
 export function tocaOf(
   r: { steps: RielStep[] },
-  b: Pick<IdeaBuilt, "published_at" | "can_close" | "deploy">,
+  b: Pick<IdeaBuilt, "published_at" | "can_close" | "deploy"> & { steps?: IdeaBuilt["steps"] },
   // review (PLA-I108 browser pass): the owner's one card for the whole initiative is open on this page.
   o: { dl?: Decision | null; asked?: Decision | null; since?: string | null; eta?: string | null; publishedAt?: string | null; justAccepted?: { n: number; pr: boolean } | null; live?: string; review?: boolean } = {},
 ): Toca {
@@ -107,7 +107,12 @@ export function tocaOf(
   // te espera · Falta publicarlos» right under the card that asks him.
   if (o.review && !b.published_at) return { kind: "all", step: null, eye: t.eyeYou, title: t.reviewTitle, body: t.reviewBody, waits: true };
   if (b.published_at) return { kind: "published", step: null, eye: t.eyeNone, title: t.publishedTitle(pub, isClock(pub)), body: t.publishedBody, waits: false };
-  if (live) return { kind: "live", step: live, eye: t.eyeNone, title: t.liveTitle(o.live ?? "Taller", live.n, live.full), body: `${said}${t.liveBody(live.n)}${eta}`, waits: false };
+  // PLA-I118-2: what the client already knows and the card did not say: a publish on its way, a step Plania checks.
+  if (b.deploy?.state === "building" || b.deploy?.state === "checking") return { kind: "publishing", step: null, eye: t.eyePublishing, title: t.publishingTitle, body: t.publishingBody, waits: false };
+  const qaKey = b.steps?.find((s) => s.etapa === "en_qa")?.key;
+  const qa = qaKey ? (r.steps.find((s) => s.key === qaKey) ?? null) : null;
+  if (qa) return { kind: "qa", step: qa, eye: t.eyeQa, title: t.qaTitle(qa.n, qa.full), body: `${said}${t.qaBody}${eta}`.trim(), waits: false };
+  if (live) return { kind: "live", step: live, eye: t.eyeLive(o.live ?? "Taller"), title: t.liveTitle(o.live ?? "Taller", live.n, live.full), body: `${said}${t.liveBody(live.n)}${eta}`, waits: false };
   if (next) return { kind: "next", step: next, eye: t.eyeNone, title: t.nextTitle(next.n, next.full), body: `${said}${t.nextBody}${eta}`.trim(), waits: false };
   if (r.steps.length) return { kind: "all", step: null, eye: t.eyeNone, title: t.allTitle, body: `${said}${t.allBody}`, waits: false };
   return { kind: "empty", step: null, eye: t.eyeNone, title: t.noStepsTitle, body: t.noStepsBody, waits: false };
@@ -161,16 +166,3 @@ export function decisionsOf(d: Pick<IdeaDetail, "decisions">): DecisionLine[] {
   return (d.decisions ?? []).map((x) => ({ a: x.options[x.chosen - 1] ?? x.options[0] ?? "", b: x.question })).filter((x) => x.a);
 }
 
-export type Avatar = { ini: string; cls: string; name: string };
-export function avatarOf(who: string): Avatar {
-  if (who === "owner") return { ini: w().you, cls: "owner", name: w().you };
-  const name = seatName(who);
-  return { ini: name === "PO" ? "PO" : name.slice(0, 1).toUpperCase(), cls: who, name };
-}
-
-export type FeedRow = HistoryRow & { avatar: Avatar };
-/** Lo último: the newest rows that are not machine notices, and how many machine notices were folded. */
-export function feedOf(d: Pick<IdeaDetail, "trail" | "built">, n: number): { rows: FeedRow[]; machines: number } {
-  const all = historyOf(d);
-  return { rows: all.filter((r) => !r.machine).slice(0, n).map((r) => ({ ...r, avatar: avatarOf(r.who) })), machines: all.filter((r) => r.machine).length };
-}

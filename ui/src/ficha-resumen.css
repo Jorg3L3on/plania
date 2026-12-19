@@ -21,6 +21,8 @@
 .fr-toca-eye { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; min-height: 22px; }
 .fr-eye.you { color: var(--cor-amber); }
 .fr-eye.calm { color: var(--cor-violet-3); }
+.fr-eye.live { color: var(--cor-violet-3); }
+.fr-eye.bad { color: var(--cor-red, #f87171); }
 .fr-okchip { flex: none; }
 .fr-dt { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .fr-toca-title { margin: 0; max-width: 80ch; font-size: var(--fi-t-lead); font-weight: 600; line-height: 1.4; color: var(--cor-text); letter-spacing: -0.01em; overflow-wrap: anywhere; }
