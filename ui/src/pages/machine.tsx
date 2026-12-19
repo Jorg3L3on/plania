@@ -18,7 +18,7 @@ import { words } from "@/lib/i18n";
 import { MACHINE_PAGE } from "@/lib/machine-words";
 import { ageSource, formatKb, groupItems, isPrimary, nameOf, sizeOf, sourceWord, stateWord, whyLine, type Group, type TicketNode } from "@/lib/machine";
 import { ago, span } from "@/lib/time";
-import type { FootprintItem, FootprintKind, FootprintState, MachineBackup } from "@/lib/types";
+import type { FootprintItem, FootprintKind, FootprintState, MachineBackup, MachineLocalAi } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 // What runs and is stored on this machine for agent work, from the machine job (observed) and from
@@ -262,6 +262,18 @@ function BackupLine({ backup, nowMs }: { backup: MachineBackup | undefined; nowM
   );
 }
 
+// Local AI base: one quiet line, ready, paused or off, with why when it is not ready.
+function LocalAiLine({ localAi }: { localAi: MachineLocalAi | undefined }) {
+  const w = words(MACHINE_PAGE);
+  if (!localAi) return null;
+  return (
+    <p className="text-[13px] text-muted-foreground">
+      {w.localAi[localAi.state]}
+      {localAi.reason && ` · ${w.localAiWhy[localAi.reason]}`}
+    </p>
+  );
+}
+
 // What the audit finds about the machine that no project audit holds: a short list under the header.
 function Findings({ findings }: { findings: NonNullable<ReturnType<typeof useMachine>["data"]>["findings"] }) {
   const w = words(MACHINE_PAGE);
@@ -394,6 +406,7 @@ export function MachinePage() {
           <h1 className="font-display text-4xl leading-[0.95] font-extrabold tracking-[-0.03em] sm:text-5xl">{w.title}</h1>
           {machine.data && <p className="text-[15px] break-all text-muted-foreground">{machine.data.machine}</p>}
           {machine.data && <BackupLine backup={machine.data.backup} nowMs={nowMs} />}
+          {machine.data && <LocalAiLine localAi={machine.data.local_ai} />}
           {/* PLA-I2-12: the machine check, what this machine lacks to run Plania. */}
           <Link to="/machine/falta" className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground">
             {w.lacks}

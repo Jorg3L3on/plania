@@ -17,6 +17,7 @@ import { skillUpstreamJob } from "./skill-upstream.js";
 import { copiasJob } from "./copias.js";
 import { revisionJob } from "./revision.js";
 import { turnsJob } from "./turns.js";
+import { localAiJob } from "./local-ai.js";
 
 // Background jobs for the local server (2.1). Each job runs on its own interval with the shared pool,
 // skips a tick while the previous one is still running, and writes through the normal tool
@@ -26,7 +27,7 @@ import { turnsJob } from "./turns.js";
 export type JobSummary = Record<string, number>;
 export type Job = { name: string; intervalMs: number; runOnce: (db: Db, now: Date) => Promise<JobSummary> };
 
-export const JOBS: Job[] = [leasesJob, blockersJob, githubJob, vercelJob, auditJob, machineJob, backupJob, pushJob, stuckJob, asistenteJob, logosJob, mapaJob, skillUpstreamJob, copiasJob, revisionJob];
+export const JOBS: Job[] = [leasesJob, blockersJob, githubJob, vercelJob, auditJob, machineJob, backupJob, pushJob, stuckJob, asistenteJob, logosJob, mapaJob, skillUpstreamJob, copiasJob, revisionJob, localAiJob];
 
 // Heartbeats join the other jobs only when wakes are on: PLANIA_JOBS=1, or (PLA-I2-2) PLANIA_JOBS unset on an
 // install made by the first-start screen.
