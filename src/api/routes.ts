@@ -74,6 +74,7 @@ import { isOwnerAgent } from "../owner.js";
 import { screenTz } from "../locale.js";
 import { acceptHoldsOf } from "../asking/at-end.js";
 import { ownerClicks } from "./clicks.js";
+import { localAiForScreen } from "../jobs/local-ai.js";
 
 // JSON API for the screen, behind the plania_session cookie. Separate from /mcp:
 // the MCP Bearer never opens it and the cookie never opens /mcp.
@@ -753,7 +754,9 @@ api.get("/machine", async (c) => {
       findings: [...backupFindings(backup), ...(await footprintFindings(db, { projectless: true }))],
     };
   });
-  return c.json({ machine: thisMachine(), totals: machineTotals(items), backup, findings, items, plumbing: runner });
+  // Local AI base: one line on the page, from the local-ai job's last check (it never loads a model).
+  const local_ai = await localAiForScreen();
+  return c.json({ machine: thisMachine(), totals: machineTotals(items), backup, findings, items, plumbing: runner, local_ai });
 });
 
 // PLA-335: the owner takes one row off the machine list, whoever declared it. Bookkeeping only: the machine is

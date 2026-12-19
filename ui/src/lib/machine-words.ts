@@ -42,6 +42,8 @@ export const MACHINE_PAGE = defineWords({
     lastCopy: (ago: string, size: string | null) => `Última copia: ${ago}${size ? `, ${size}` : ""}`,
     noCopies: "Sin copias todavía",
     copyFailed: (ago: string, error: string) => ` · falló ${ago}: ${error}`,
+    localAi: { ready: "IA local lista", paused: "IA local en pausa", off: "IA local apagada" },
+    localAiWhy: { disabled: "no está activada en la configuración", paused: "la pausaste; vuelve con ai-on", unreachable: "Ollama no responde en esta Mac" },
     findingsLabel: "Hallazgos",
     findings: (n: number) => (n === 1 ? "1 hallazgo" : `${n} hallazgos`),
     tabs: {
@@ -98,6 +100,8 @@ export const MACHINE_PAGE = defineWords({
     lastCopy: (ago: string, size: string | null) => `Last copy: ${ago}${size ? `, ${size}` : ""}`,
     noCopies: "No copies yet",
     copyFailed: (ago: string, error: string) => ` · failed ${ago}: ${error}`,
+    localAi: { ready: "Local AI ready", paused: "Local AI paused", off: "Local AI off" },
+    localAiWhy: { disabled: "not turned on in the settings", paused: "you paused it; ai-on brings it back", unreachable: "Ollama is not answering on this Mac" },
     findingsLabel: "Findings",
     findings: (n: number) => (n === 1 ? "1 finding" : `${n} findings`),
     tabs: {

@@ -153,6 +153,9 @@ The other settings in `.env` are optional:
 | `PLANIA_PG_BIN` | Directory of the `pg_dump` and `psql` Plania uses. Default: the one for the server's major version (Homebrew, `/usr/lib/postgresql/<N>/bin`, `/usr/pgsql-<N>/bin`), else the one on `PATH`. |
 | `PLANIA_OWNER_SECRET_FILE` | Where the owner's code lives off macOS's keychain (Linux, or a Mac without `security`). Default `~/.config/plania/owner-secret`, mode `0600`. |
 | `PLANIA_BACKUP_DIR` | Where the nightly dumps go. Default `~/plania-backups`. |
+| `PLANIA_LOCAL_AI` | `1` lets background jobs use the local model (Ollama on this machine). Off by default. Even when on, a job skips while `~/.ai-paused` exists or Ollama does not answer `/api/version` within 2 seconds. |
+| `PLANIA_LOCAL_AI_URL` | Where Ollama listens. Default `http://127.0.0.1:11434`. Only `localhost`, `127.0.0.1` or `[::1]` are accepted, so the local model is never a call to the outside. |
+| `PLANIA_LOCAL_AI_NIGHT` | When the local model's night window opens (`HH:MM`, `PLANIA_TZ`), for one hour. Default `03:00`. |
 
 ### A first project on a new install
 

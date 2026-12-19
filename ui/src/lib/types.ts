@@ -459,7 +459,9 @@ export type MachineTotals = { servers: number; databases: number; worktree_kb: n
 /** An audit finding about the machine that no project audit holds (rows without a project). */
 export type MachineFinding = { code: string; key: string | null; detail: string; fix_hint: string };
 export type MachineBackup = { at: string | null; path: string | null; bytes: number | null; error: string | null; attempted_at: string | null };
-export type Machine = { machine: string; totals: MachineTotals; backup?: MachineBackup; findings: MachineFinding[]; items: FootprintItem[] };
+/** Local AI base: the local-ai job's last check of the local model (Ollama on this machine). */
+export type MachineLocalAi = { state: "ready" | "paused" | "off"; reason: "disabled" | "paused" | "unreachable" | null; checked_at: string; night: boolean };
+export type Machine = { machine: string; totals: MachineTotals; backup?: MachineBackup; local_ai?: MachineLocalAi; findings: MachineFinding[]; items: FootprintItem[] };
 
 /** GET /api/progress/* (PLA-I19). Counts are final Done/Merged only; [PRUEBA] is already excluded. */
 export type ProgressRange = "day" | "week" | "year";
