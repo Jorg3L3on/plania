@@ -373,61 +373,83 @@ export const Panel = ({
   const picked = selected ? (o.byId.get(selected) ?? null) : null;
   // What opens inside the drawer (a change request under «Pedir ajuste», an error) is brought into view.
   // Panel redesign: never with scrollIntoView, which ignores the card's pinned title and stopped with a row cut in
-  // half under it. The body scrolls only when what opened does not fit, and only far enough to put the row it hangs
-  // from whole at the top, just under the pinned title: the lever row in an item's card; in the Te toca list the card
-  // itself, so its name stays above the form. When the form closes (Cancelar, or sent) the body goes back to where it
-  // was before it opened.
+  // half under it. In an item's card the body scrolls only when what opened does not fit, and only far enough to put
+  // the lever row whole just under the pinned title. In the Te toca list a card whose open form is already in view
+  // does not move; otherwise the card comes to the list's top padding, with its name above the form (room is added at
+  // the list's end while the form is open, if the list is too short to get there). When the form closes (Cancelar, or
+  // sent) the body goes back to where it was, snapped so that no Te toca card is left cut at the top.
   const [bodyEl, bodyRef] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!bodyEl || typeof MutationObserver === "undefined") return;
     const motion = (): ScrollBehavior => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
-    // Where the body was when a form opened; null while none is open.
+    // Where the body was when a form opened; null while none is open. `tail`: the list that was given room at its end.
     let before: number | null = null;
+    let tail: HTMLElement | null = null;
+    // The Te toca cards, as [top, bottom] in the body's scroll coordinates, and the first card's offset (the list's
+    // top padding).
+    const cardsAt = () => {
+      const o = bodyEl.getBoundingClientRect().top - bodyEl.scrollTop;
+      const cards = [...bodyEl.querySelectorAll<HTMLElement>(":scope .ob-tl > li")].map((c) => { const r = c.getBoundingClientRect(); return [r.top - o, r.bottom - o] as const; });
+      return { cards, lead: cards[0]?.[0] ?? 0 };
+    };
+    const cutAt = (cards: (readonly [number, number])[], pos: number) => cards.some(([t, b]) => t < pos - 0.5 && b > pos + 0.5);
     const bring = (n: HTMLElement) => {
       const top = bodyEl.getBoundingClientRect().top;
       const head = bodyEl.querySelector<HTMLElement>(".ob-card.pick > .ob-head");
-      // The pinned title's bottom, without its fade; the card's sticky footer, when there is one, ends the room.
-      const pinned = head ? head.getBoundingClientRect().bottom - 16 - top : 0;
       const foot = bodyEl.querySelector<HTMLElement>(".ob-card.pick > footer");
       // Where the footer rests once stuck (it may still sit lower, in flow, while the layout settles).
       const room = bodyEl.clientHeight - (foot ? foot.offsetHeight : 12);
-      const nb = n.getBoundingClientRect();
-      // A Te toca card (no pinned title there) is brought whole from its top edge, even when it is taller than the room,
-      // keeping the list's own top padding above it, as the first card has at rest.
       const card = head ? null : n.closest<HTMLElement>(".ob-tl > li");
-      const lead = card ? (card.parentElement?.firstElementChild?.getBoundingClientRect().top ?? top) - top + bodyEl.scrollTop : pinned;
+      let to: number;
       if (card) {
         const cb = card.getBoundingClientRect();
-        if ((cb.top - top >= 0 && cb.bottom - top <= room) || Math.abs(cb.top - top - lead) < 1) return;
-      } else if (nb.bottom - top <= room && nb.top - top >= pinned) return;
-      const row = card ?? n.closest<HTMLElement>(".ob-lever") ?? n;
-      const to = Math.max(0, Math.min(bodyEl.scrollHeight - bodyEl.clientHeight, bodyEl.scrollTop + row.getBoundingClientRect().top - top - lead));
-      bodyEl.scrollTo({ top: to, behavior: motion() });
+        if (cb.top - top >= 0 && cb.bottom - top <= room) return;
+        to = Math.round(bodyEl.scrollTop + cb.top - top - cardsAt().lead);
+        const short = to - (bodyEl.scrollHeight - bodyEl.clientHeight);
+        if (short > 0 && card.parentElement) {
+          tail = card.parentElement;
+          // Rounded up: the body's scroll height is a whole number, and a pixel short leaves a sliver of the card above.
+          tail.style.paddingBottom = `${Math.ceil(parseFloat(getComputedStyle(tail).paddingBottom) + short) + 1}px`;
+        }
+      } else {
+        // The pinned title's bottom, without its fade; the card's sticky footer, when there is one, ends the room.
+        const pinned = head ? head.getBoundingClientRect().bottom - 16 - top : 0;
+        const nb = n.getBoundingClientRect();
+        if (nb.bottom - top <= room && nb.top - top >= pinned) return;
+        const row = n.closest<HTMLElement>(".ob-lever") ?? n;
+        to = Math.min(bodyEl.scrollHeight - bodyEl.clientHeight, bodyEl.scrollTop + row.getBoundingClientRect().top - top - pinned);
+      }
+      bodyEl.scrollTo({ top: Math.max(0, to), behavior: motion() });
     };
     const mo = new MutationObserver((list) => {
       for (const m of list)
         for (const n of m.addedNodes)
           if (n instanceof HTMLElement && n.matches(".cor-ajuste, [role=alert]")) {
             if (n.matches(".cor-ajuste") && before === null) before = bodyEl.scrollTop;
-            // After the layout settles (the Ahora / Luego rows step aside while a form is open).
-            requestAnimationFrame(() => requestAnimationFrame(() => bring(n)));
+            // Once this batch of changes is in (the Ahora / Luego rows step aside while a form is open). A task, not an
+            // animation frame: frames do not run in a page in the background, and reading a box lays the page out anyway.
+            setTimeout(() => bring(n), 0);
             if (n.matches(".cor-ajuste")) n.querySelector<HTMLElement>("button, textarea")?.focus({ preventScroll: true });
           }
-      // The form closed: back to where the body was, once the rows it hid are back.
+      // The form closed: the room added at the list's end goes, and the body goes back to where it was.
       if (before !== null && !bodyEl.querySelector(".cor-ajuste")) {
-        let back = before;
+        const back = before;
         before = null;
-        requestAnimationFrame(() => {
-          // In the Te toca list no card is left cut at the top: one that would be starts the list instead.
-          const cards = [...bodyEl.querySelectorAll<HTMLElement>(":scope .ob-tl > li")];
-          if (cards[0] && !bodyEl.querySelector(".ob-card.pick > .ob-head")) {
-            const top = bodyEl.getBoundingClientRect().top - bodyEl.scrollTop;
-            const lead = cards[0].getBoundingClientRect().top - top;
-            const cut = cards.find((c) => { const r = c.getBoundingClientRect(); return r.top - top < back + lead - 1 && r.bottom - top > back + lead; });
-            if (cut) back = Math.max(0, cut.getBoundingClientRect().top - top - lead);
+        if (tail) {
+          tail.style.paddingBottom = "";
+          tail = null;
+        }
+        setTimeout(() => {
+          const max = bodyEl.scrollHeight - bodyEl.clientHeight;
+          let to = Math.min(back, max);
+          // In the Te toca list, the nearest resting place where no card is cut at the top.
+          const { cards, lead } = cardsAt();
+          if (cards.length && cutAt(cards, to)) {
+            const spots = [0, ...cards.map(([t]) => t - lead), max].filter((x) => x >= 0 && x <= max && !cutAt(cards, x));
+            to = spots.reduce((a, x) => (Math.abs(x - back) < Math.abs(a - back) ? x : a), spots[0] ?? 0);
           }
-          bodyEl.scrollTo({ top: back, behavior: motion() });
-        });
+          bodyEl.scrollTo({ top: to, behavior: motion() });
+        }, 0);
       }
     });
     mo.observe(bodyEl, { childList: true, subtree: true });

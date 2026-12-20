@@ -515,7 +515,7 @@ export function Sistema({
   const style = { width: g.w, height: g.h, transform: `scale(${scale})`, "--ob-k": k } as CSSProperties;
   const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (RADIUS[r] * g.sx + extra) * 2, height: (RADIUS[r] * g.sy + extra) * 2 });
   return (
-    <div className={["ob-sys", phone && "phone", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
+    <div className={["ob-sys", phone && "phone", only && "small", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
       <div className="ob-glow" aria-hidden="true" style={ring("next", 40)} />
       {RINGS.map((r) => (
         <div key={r} className={`ob-ring ${r} ${hotP?.ring === r ? "hot" : ""}`} aria-hidden="true" style={ring(r)} />
