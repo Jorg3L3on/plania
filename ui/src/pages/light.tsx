@@ -1,20 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Kicker } from "@/components/plan/visuals";
+import { Btn } from "@/components/corriente/parts";
 import { api, ApiError } from "@/lib/api";
 import { words } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { LIGHT_PAGE_WORDS, lightLine, lightTestLine, newLightKey, type LightConfigError, type LightSettingsView } from "@/lib/plania-light";
 
 // Plania Light: connect this Plania to the owner's own Light (src/light/settings.ts). The address and a shared key;
 // the key can be made here and is shown only until it is saved. Changing needs a browser on this machine and no
 // settings in .env; anyone signed in sees the status and can test the connection.
+// Night look (boards Light, LightConectado, LightFallas): the status in a card with its light, the form in another with
+// «Probar conexión» and «Desconectar» beside the white save. Styles in maquina-night.css, under .mqn.
 
 export function LightPage() {
   const w = words(LIGHT_PAGE_WORDS);
@@ -23,8 +21,8 @@ export function LightPage() {
   const [url, setUrl] = useState<string | null>(null);
   const [secret, setSecret] = useState("");
   const [made, setMade] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [tested, setTested] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ text: string; code: LightConfigError | null } | null>(null);
+  const [tested, setTested] = useState<{ text: string; ok: boolean } | null>(null);
 
   const settled = (view: LightSettingsView) => {
     queryClient.setQueryData(["light"], view);
@@ -42,7 +40,10 @@ export function LightPage() {
       toast(view.hosted ? w.saved : w.savedNotHosted);
     },
     onError: (e) => {
-      if (e instanceof ApiError && e.code === "LIGHT_SETTINGS_INVALID") setProblem(w.invalid[e.detail.code as LightConfigError] ?? w.saveFailed);
+      if (e instanceof ApiError && e.code === "LIGHT_SETTINGS_INVALID") {
+        const code = e.detail.code as LightConfigError;
+        setProblem({ text: w.invalid[code] ?? w.saveFailed, code: w.invalid[code] ? code : null });
+      }
       else toast.error(w.saveFailed);
     },
   });
@@ -61,7 +62,7 @@ export function LightPage() {
   const test = useMutation({
     mutationFn: api.testLight,
     onSuccess: (r) => {
-      setTested(lightTestLine(r));
+      setTested({ text: lightTestLine(r), ok: r.result === "OK" });
       void queryClient.invalidateQueries({ queryKey: ["light"] });
     },
     onError: () => toast.error(w.testFailed),
@@ -85,115 +86,155 @@ export function LightPage() {
 
   // Nothing set: the page says so itself (the shared line would point at this very page).
   const status = view?.source ? lightLine(view.status) : null;
+  const st = view?.status ?? null;
+  // The status card's light: grey when nothing goes out, red when it is set wrong or the last send failed, green on.
+  const tone = !st || !view?.source ? "" : st.config_error || st.blocked.length || st.error ? "red" : st.on ? "green" : "";
+  // A save the server refused names the field it is about: the address, or the key.
+  const badUrl = problem?.code === "NOT_URL" || problem?.code === "NOT_HTTPS";
+  const badSecret = problem?.code === "SHORT_SECRET" || problem?.code === "REUSED_SECRET";
 
   return (
-    <div className="grid max-w-3xl gap-8">
-      <header className="grid gap-2">
-        <Kicker>{w.kicker}</Kicker>
-        <h1 className="font-display text-4xl font-extrabold tracking-[-0.03em] sm:text-5xl">{w.title}</h1>
-        <p className="text-muted-foreground">{w.lead}</p>
+    <div className="mqn mqn-page nv-page" style={{ maxWidth: 1200 }}>
+      <header className="mqn-head">
+        <div>
+          <span className="mqn-cap">{w.kicker}</span>
+          <h1 className="mqn-title">{w.title}</h1>
+          <p className="mqn-lead">{w.lead}</p>
+        </div>
       </header>
 
       {light.isPending ? (
-        <Skeleton className="h-48 rounded-2xl" />
+        <div className="mqn-col" style={{ gap: 18 }} role="status" aria-busy="true">
+          <span className="mqn-skel" style={{ height: 56, borderRadius: 18 }} />
+          <span className="mqn-skel" style={{ height: 260, borderRadius: 18 }} />
+        </div>
       ) : light.isError || !view ? (
-        <p className="text-sm text-destructive">{w.saveFailed}</p>
+        <p className="mqn-notice red" role="alert">
+          <TriangleAlertIcon aria-hidden />
+          <span>{w.saveFailed}</span>
+        </p>
       ) : (
         <>
-          <section className="grid gap-2" data-light="status">
-            <h2 className="text-sm font-semibold text-muted-foreground">{w.status}</h2>
-            <p>{status ?? w.none}</p>
-            {view.source && (
-              <div className="flex flex-wrap items-center gap-3">
-                <Button size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
-                  {w.test}
-                </Button>
-                {tested && <span className="text-sm" role="status">{tested}</span>}
-              </div>
-            )}
+          <section className={cn("mqn-card mqn-lg-status", tone === "red" && "red")} data-light="status" aria-label={w.status}>
+            <span className="mqn-cap">{w.status}</span>
+            <span className={cn("mqn-dot", tone)} aria-hidden />
+            <span>{status ?? w.none}</span>
           </section>
 
-          {view.why_not === "ENV" && <p className="rounded-xl border bg-muted/40 p-3 text-sm">{w.envNote}</p>}
-          {view.why_not === "NOT_LOOPBACK" && <p className="rounded-xl border bg-muted/40 p-3 text-sm">{w.notLoopback}</p>}
+          {view.why_not === "ENV" && (
+            <p className="mqn-notice">
+              <PauseIcon aria-hidden />
+              <span>{w.envNote}</span>
+            </p>
+          )}
 
-          <Card>
-            <CardContent>
-              <form onSubmit={submit} className="grid gap-5">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="light-url">{w.address}</Label>
-                  <Input
-                    id="light-url"
-                    type="url"
-                    inputMode="url"
+          <form onSubmit={submit} className="mqn-card mqn-lg-form">
+            <div className="mqn-field">
+              <label htmlFor="light-url">{w.address}</label>
+              <input
+                id="light-url"
+                className="mqn-input mono"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={address}
+                disabled={!view.can_change}
+                aria-invalid={badUrl || undefined}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setProblem(null);
+                }}
+                placeholder="https://mi-light.vercel.app"
+              />
+              <p className={cn("mqn-note", badUrl && "bad")}>{badUrl ? problem.text : w.addressHint}</p>
+            </div>
+
+            {view.can_change && (
+              <div className="mqn-lg-key">
+                <div className="mqn-field">
+                  <label htmlFor="light-secret">{w.secret}</label>
+                  <input
+                    id="light-secret"
+                    className="mqn-input mono"
                     autoComplete="off"
                     spellCheck={false}
-                    value={address}
-                    disabled={!view.can_change}
+                    value={secret}
+                    aria-invalid={badSecret || undefined}
                     onChange={(e) => {
-                      setUrl(e.target.value);
+                      setSecret(e.target.value);
+                      setMade(false);
                       setProblem(null);
                     }}
-                    placeholder="https://mi-light.vercel.app"
+                    placeholder={view.secret_set ? "••••••••" : ""}
                   />
-                  <p className="text-xs text-muted-foreground">{w.addressHint}</p>
+                  <p className={cn("mqn-note", badSecret && "bad")}>{badSecret ? problem.text : view.secret_set ? w.secretSaved : w.secretHint}</p>
                 </div>
+                <Btn kind="secondary" className="tall" onClick={makeKey}>
+                  {w.generate}
+                </Btn>
+                {made && secret && (
+                  <Btn kind="secondary" className="tall" onClick={() => void navigator.clipboard.writeText(secret).then(() => toast(w.copied))}>
+                    <CopyIcon aria-hidden /> {w.copy}
+                  </Btn>
+                )}
+              </div>
+            )}
 
+            {made && secret && (
+              <p className="mqn-notice">
+                <PauseIcon aria-hidden />
+                <span>{w.copyFirst}</span>
+              </p>
+            )}
+
+            {problem && !badUrl && !badSecret && (
+              <p className="mqn-notice red" role="alert">
+                <TriangleAlertIcon aria-hidden />
+                <span>{problem.text}</span>
+              </p>
+            )}
+
+            {tested &&
+              (tested.ok ? (
+                <p className="mqn-ok" role="status">
+                  <CheckIcon aria-hidden />
+                  {tested.text}
+                </p>
+              ) : (
+                <p className="mqn-notice red" role="status">
+                  <TriangleAlertIcon aria-hidden />
+                  <span>{tested.text}</span>
+                </p>
+              ))}
+
+            {(view.can_change || view.source) && (
+              <div className="mqn-row wrap" style={{ gap: 8 }}>
                 {view.can_change && (
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="light-secret">{w.secret}</Label>
-                    <div className="flex flex-wrap gap-2">
-                      <Input
-                        id="light-secret"
-                        className="min-w-0 flex-1 font-mono text-xs"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={secret}
-                        onChange={(e) => {
-                          setSecret(e.target.value);
-                          setMade(false);
-                          setProblem(null);
-                        }}
-                        placeholder={view.secret_set ? "••••••••" : ""}
-                      />
-                      <Button type="button" variant="outline" onClick={makeKey}>
-                        {w.generate}
-                      </Button>
-                    </div>
-                    <p className="text-xs text-muted-foreground">{view.secret_set ? w.secretSaved : w.secretHint}</p>
-                    {made && secret && (
-                      <div className="grid gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                        <p>{w.copyFirst}</p>
-                        <div>
-                          <Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(secret).then(() => toast(w.copied))}>
-                            <CopyIcon /> {w.copy}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <Btn kind="primary" type="submit" disabled={!canSave}>
+                    {w.save}
+                  </Btn>
                 )}
+                {view.source && (
+                  <Btn kind="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
+                    {w.test}
+                  </Btn>
+                )}
+                {view.can_change && view.source === "screen" && (
+                  <Btn kind="danger" disabled={clear.isPending} onClick={() => clear.mutate()}>
+                    {w.disconnect}
+                  </Btn>
+                )}
+              </div>
+            )}
+          </form>
 
-                {problem && (
-                  <p className="text-sm text-destructive" role="alert">
-                    {problem}
-                  </p>
-                )}
-
-                {view.can_change && (
-                  <div className="flex flex-wrap gap-3">
-                    <Button type="submit" disabled={!canSave}>
-                      {w.save}
-                    </Button>
-                    {view.source === "screen" && (
-                      <Button type="button" variant="ghost" disabled={clear.isPending} onClick={() => clear.mutate()}>
-                        {w.disconnect}
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </form>
-            </CardContent>
-          </Card>
+          {view.why_not === "NOT_LOOPBACK" && (
+            <p className="mqn-notice">
+              <PauseIcon aria-hidden />
+              <span>{w.notLoopback}</span>
+            </p>
+          )}
         </>
       )}
     </div>
