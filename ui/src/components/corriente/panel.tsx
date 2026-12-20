@@ -374,10 +374,15 @@ export const Panel = ({
   // What opens inside the drawer (a change request under «Pedir ajuste», an error) is brought into view.
   // Panel redesign: never with scrollIntoView, which ignores the card's pinned title and stopped with a row cut in
   // half under it. The body scrolls only when what opened does not fit, and only far enough to put the row it hangs
-  // from (the lever row, or the Te toca card) whole at the top, just under the pinned title.
+  // from whole at the top, just under the pinned title: the lever row in an item's card; in the Te toca list the card
+  // itself, so its name stays above the form. When the form closes (Cancelar, or sent) the body goes back to where it
+  // was before it opened.
   const [bodyEl, bodyRef] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!bodyEl || typeof MutationObserver === "undefined") return;
+    const motion = (): ScrollBehavior => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+    // Where the body was when a form opened; null while none is open.
+    let before: number | null = null;
     const bring = (n: HTMLElement) => {
       const top = bodyEl.getBoundingClientRect().top;
       const head = bodyEl.querySelector<HTMLElement>(".ob-card.pick > .ob-head");
@@ -387,19 +392,43 @@ export const Panel = ({
       // Where the footer rests once stuck (it may still sit lower, in flow, while the layout settles).
       const room = bodyEl.clientHeight - (foot ? foot.offsetHeight : 12);
       const nb = n.getBoundingClientRect();
-      if (nb.bottom - top <= room && nb.top - top >= pinned) return;
-      const row = n.closest<HTMLElement>(".ob-lever, .ob-tl > li") ?? n;
-      const to = Math.max(0, Math.min(bodyEl.scrollHeight - bodyEl.clientHeight, bodyEl.scrollTop + row.getBoundingClientRect().top - top - pinned));
-      bodyEl.scrollTo({ top: to, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      // A Te toca card (no pinned title there) is brought whole from its top edge, even when it is taller than the room,
+      // keeping the list's own top padding above it, as the first card has at rest.
+      const card = head ? null : n.closest<HTMLElement>(".ob-tl > li");
+      const lead = card ? (card.parentElement?.firstElementChild?.getBoundingClientRect().top ?? top) - top + bodyEl.scrollTop : pinned;
+      if (card) {
+        const cb = card.getBoundingClientRect();
+        if ((cb.top - top >= 0 && cb.bottom - top <= room) || Math.abs(cb.top - top - lead) < 1) return;
+      } else if (nb.bottom - top <= room && nb.top - top >= pinned) return;
+      const row = card ?? n.closest<HTMLElement>(".ob-lever") ?? n;
+      const to = Math.max(0, Math.min(bodyEl.scrollHeight - bodyEl.clientHeight, bodyEl.scrollTop + row.getBoundingClientRect().top - top - lead));
+      bodyEl.scrollTo({ top: to, behavior: motion() });
     };
     const mo = new MutationObserver((list) => {
       for (const m of list)
         for (const n of m.addedNodes)
           if (n instanceof HTMLElement && n.matches(".cor-ajuste, [role=alert]")) {
+            if (n.matches(".cor-ajuste") && before === null) before = bodyEl.scrollTop;
             // After the layout settles (the Ahora / Luego rows step aside while a form is open).
             requestAnimationFrame(() => requestAnimationFrame(() => bring(n)));
             if (n.matches(".cor-ajuste")) n.querySelector<HTMLElement>("button, textarea")?.focus({ preventScroll: true });
           }
+      // The form closed: back to where the body was, once the rows it hid are back.
+      if (before !== null && !bodyEl.querySelector(".cor-ajuste")) {
+        let back = before;
+        before = null;
+        requestAnimationFrame(() => {
+          // In the Te toca list no card is left cut at the top: one that would be starts the list instead.
+          const cards = [...bodyEl.querySelectorAll<HTMLElement>(":scope .ob-tl > li")];
+          if (cards[0] && !bodyEl.querySelector(".ob-card.pick > .ob-head")) {
+            const top = bodyEl.getBoundingClientRect().top - bodyEl.scrollTop;
+            const lead = cards[0].getBoundingClientRect().top - top;
+            const cut = cards.find((c) => { const r = c.getBoundingClientRect(); return r.top - top < back + lead - 1 && r.bottom - top > back + lead; });
+            if (cut) back = Math.max(0, cut.getBoundingClientRect().top - top - lead);
+          }
+          bodyEl.scrollTo({ top: back, behavior: motion() });
+        });
+      }
     });
     mo.observe(bodyEl, { childList: true, subtree: true });
     return () => mo.disconnect();

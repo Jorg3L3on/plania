@@ -107,6 +107,16 @@
 .ob-gl.wrap.al-start .n { text-align: left; }
 .ob-gl.wrap.al-end .n { text-align: right; }
 .ob-sys.phone .ob-core { width: 112px; height: 112px; }
+/* Panel redesign: on a narrow phone the core is small (84px at 360), so its lines wrap inside the circle rather than
+   run out over the glyphs; the words never step below 11px on screen. */
+.ob-sys.phone .ob-core:is(.paused, .empty) { padding: 0 12px; box-sizing: border-box; }
+.ob-sys.phone .ob-core:is(.paused, .empty) > span { white-space: normal; max-width: 100%; text-wrap: balance; font-size: max(11px * var(--ob-k, 1), calc(12px * var(--t) * 0.94)); line-height: 1.15; }
+/* the count's three lines close up so the last one stays inside the circle */
+.ob-sys.phone .ob-core.toca { gap: 2px; }
+.ob-sys.phone .ob-core.toca span { line-height: 1.1; }
+.ob-sys.phone .ob-core.toca > i { margin: 1px 0 0; }
+.ob-sys.phone .ob-core.toca .ob-core-toca { gap: 1px; }
+.ob-sys.phone .ob-core:is(.paused, .empty) > b.w { white-space: normal; max-width: 100%; text-wrap: balance; }
 .ob-gl.peek { z-index: 5; padding: 6px 11px; border-radius: var(--fh-r-pic); background: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98)); border: 1px solid var(--fh-line); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); text-shadow: none; animation: ob-peek 0.16s ease-out; }
 .ob-gl.peek.below { margin-top: 10px; }
 

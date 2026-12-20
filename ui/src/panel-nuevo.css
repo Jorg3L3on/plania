@@ -83,12 +83,15 @@
   .cor:has(.ob-panel) .cor-topbar .cor-door { min-height: 44px; }
   .cor:has(.ob-panel) > .cor-notice { margin: 4px 10px 0; border-radius: var(--fh-r-box, 18px); }
   .cor:has(.ob-panel) > .cor-notice .cor-btn.amber { min-height: 44px; }
-  /* A narrow phone: the project's name keeps its room. The bar's end closes up first, then the state word gives way
-     («En mar…»), never the name. */
-  .cor:has(.ob-panel) .cor-topbar { grid-template-columns: auto fit-content(calc(100% - 196px)) minmax(0, 1fr); }
-  .cor:has(.ob-panel) .cor-topbar-end { gap: 10px; min-width: 0; justify-self: end; max-width: 100%; }
-  .cor:has(.ob-panel) .cor-topbar-state { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .cor:has(.ob-panel) .cor-topbar-state > i { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+  /* A narrow phone: the project's name keeps its room. The name takes what it needs up to what the bar's end must keep
+     (the state's dot and its button); the end takes the rest. The state's word shows only when it fits whole: it sits
+     in a one-line row and, short of room, wraps out of sight, leaving the dot (a screen reader still reads it). The
+     tabs row spans every column, so it is kept from sizing them. */
+  .cor:has(.ob-panel) .cor-topbar { grid-template-columns: auto minmax(0, max-content) minmax(min-content, 1fr); column-gap: 8px; }
+  .cor:has(.ob-panel) .cor-topbar > .cor-doors { min-width: 0; contain: inline-size; }
+  .cor:has(.ob-panel) .cor-topbar-end { gap: 10px; min-width: 0; justify-content: flex-end; }
+  .cor:has(.ob-panel) .cor-topbar-state { flex: 1 1 0; contain: inline-size; min-width: 8px; justify-content: flex-end; flex-wrap: wrap; align-content: flex-start; gap: 20px 6px; height: 20px; overflow: hidden; }
+  .cor:has(.ob-panel) .cor-topbar-state > i { flex-shrink: 0; align-self: center; }
   .cor:has(.ob-panel) .cor-topbar-end > .cor-btn { flex-shrink: 0; }
 }
 
@@ -105,6 +108,9 @@ body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled=
    --ob-toast-top), clear of the sheet and of the picked thing's name */
 body:has(.ob-box.sheet.open) [data-sonner-toaster] { top: var(--ob-toast-top, 200px) !important; bottom: auto !important; }
 body:has(.ob-box.sheet.open) [data-sonner-toaster] [data-sonner-toast] { top: 0 !important; bottom: auto !important; }
+/* there it covers as little of the map as it can: one short line, as wide as its words */
+body:has(.ob-box.sheet.open) [data-sonner-toast] { min-height: 36px; padding: 6px 14px !important; gap: 10px; font-size: 12.5px; }
+body:has(.ob-box.sheet.open) [data-sonner-toast] [data-button] { font-size: 12.5px; }
 body:has(.ob-panel) .cor-mando.fh-pop .cor-btn.quiet { border-color: transparent; background: none; color: #c6cfdf; }
 
 /* ---- toasts on the Panel: a navy glass pill, its action in the accent */
