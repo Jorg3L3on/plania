@@ -371,3 +371,51 @@
   .ad-page .cam-task .cor-btn { grid-row: auto; grid-column: 2; justify-self: start; margin-top: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .ad-page .cam-status-o.pulse { animation: none; } }
+
+/* ==== 3. Conexiones y llaves ================================================================================== */
+.ad-page .cam-cards { display: flex; flex-wrap: wrap; align-items: stretch; gap: 14px; }
+.ad-page .cam-card.cam-conn { flex: 1 1 300px; gap: 12px; padding: 18px 20px; }
+.ad-page .cam-conn-h { gap: 12px; }
+.ad-page .cam-conn-n { gap: 0; }
+.ad-page .cam-conn-n b { font: 600 15px/1.35 var(--ad-sans); color: var(--ad-text); }
+.ad-page .cam-conn-n small { font-size: 12.5px; color: var(--ad-muted); }
+.ad-page .cam-svc { width: 36px; height: 36px; box-sizing: border-box; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--svc, #c6cfdf) 40%, transparent); background: color-mix(in srgb, var(--svc, #c6cfdf) 18%, transparent); color: var(--svc, #c6cfdf); font: 700 15px/1 var(--ad-sans); }
+.ad-page .cam-svc.small { width: 30px; height: 30px; border-radius: 8px; font-size: 13px; }
+.ad-page .cam-conn .cam-kv { grid-template-columns: 92px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; align-items: baseline; }
+.ad-page .cam-conn .cam-kv dd.cam-chips { display: block; }
+.ad-page .cam-conn .cam-verbs { gap: 4px; font-size: 13px; }
+.ad-page .cam-conn .cam-verbs li { gap: 8px; }
+.ad-page .cam-conn .ad-notice.cam-conn-warn { min-height: 0; padding: 10px 14px 10px 16px; border-radius: 18px; font-size: 13px; color: var(--ad-body); }
+.ad-page .cam-tested { font-size: 13px; line-height: 1.45; }
+.ad-page .cam-tested.ok-t { font-size: 12.5px; }
+.ad-page .cam-tested .cam-why summary { color: var(--ad-muted); font-size: 13px; }
+.ad-page .cam-keyform { gap: 12px; }
+.ad-page .cam-keyform .cam-field .cor-input:focus { border-color: rgba(143, 208, 255, 0.45); }
+.ad-page .cam-keyform [role="alert"] { font-size: 13px; line-height: 1.45; }
+.ad-page .cam-confirm { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-color: rgba(255, 154, 154, 0.35); background: rgba(255, 154, 154, 0.06); color: var(--ad-body); }
+.ad-page .cam-confirm p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ad-body); }
+.ad-page .cam-confirm .cor-btn.secondary { border-color: rgba(143, 208, 255, 0.45); }
+/* the Neon organization pick: a question and one radio per organization */
+.ad-page .cam-box.cam-orgs { gap: 2px; padding: 0; border: 0; background: none; }
+.ad-page .cam-orgs p { padding: 0 0 6px; font-size: 13.5px; line-height: 1.45; color: var(--ad-body); }
+.ad-page .cam-orgs-opt { gap: 10px; min-height: 44px; font-size: 14px; color: var(--ad-body); }
+.ad-page .cam-orgs-opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--ad-accent); }
+.ad-page .cam-orgs .cam-acts { margin-top: 10px; }
+/* the GitHub key's variable */
+.ad-page [data-llave-variable] .cor-input { font-family: var(--ad-mono); font-size: 13px; }
+/* «Agregar una conexión»: the catalog as plain tiles, five per row */
+.ad-page .cam-blk > .cam-field .cam-tiles { margin-top: 2px; }
+.ad-page .cam-tiles { gap: 8px; }
+.ad-page .cam-tile { gap: 10px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--ad-line); border-radius: 14px; background: rgba(255, 255, 255, 0.04); color: var(--ad-body); }
+.ad-page button.cam-tile:hover, .ad-page button.cam-tile[aria-pressed="true"] { border-color: rgba(143, 208, 255, 0.45); background: rgba(143, 208, 255, 0.06); }
+.ad-page .cam-tile.still { border: 1px dashed rgba(255, 255, 255, 0.18); background: transparent; }
+.ad-page .cam-tile.still.on { border: 1px solid var(--ad-line); background: rgba(255, 255, 255, 0.04); }
+.ad-page .cam-tile-t b { font-size: 13.5px; font-weight: 500; color: var(--ad-body); }
+.ad-page .cam-tile-t small { font-size: 12px; color: var(--ad-muted); }
+.ad-page .cam-tile-t small .warn-t { color: var(--ad-muted); }
+.ad-page .cam-tile-plus { font-size: 15px; color: var(--ad-faint); }
+.ad-page .cam-tile-plus.ok-t { font-size: 15px; color: var(--ad-green); }
+@media (max-width: 639px) {
+  .ad-page .cam-card.cam-conn { flex-basis: 100%; padding: 16px 14px; }
+  .ad-page .cam-conn .cam-kv { grid-template-columns: 84px minmax(0, 1fr); }
+}
