@@ -486,3 +486,43 @@ export function lostRequired(before: string, after: string | null, path: string,
 }
 /** The required check names a workflow produces (turning it off leaves them waiting forever). */
 export const requiredIn = (text: string, path: string, required: string[]): string[] => readWorkflow(path, text).checkNames.filter((n) => required.includes(n));
+
+/** Ajustes y Despliegue redesign: a workflow file's change as numbered lines. Unchanged lines carry their number in the
+ * new file; added and removed lines carry none. Only `context` lines around each change are kept; a gap between two
+ * hunks is one «gap» line. A line diff by longest common subsequence: enough for a workflow file. */
+export type DiffLine = { t: " " | "+" | "-"; s: string; n: number | null } | { t: "gap" };
+export function fileDiff(before: string, after: string, context = 3): DiffLine[] {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  const n = a.length;
+  const m = b.length;
+  const L = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => 0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i]![j] = a[i] === b[j] ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
+  const all: { t: " " | "+" | "-"; s: string; n: number | null }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) {
+      all.push({ t: " ", s: b[j]!, n: j + 1 });
+      i++;
+      j++;
+    } else if (i < n && (j >= m || L[i + 1]![j]! >= L[i]![j + 1]!)) {
+      all.push({ t: "-", s: a[i]!, n: null });
+      i++;
+    } else {
+      all.push({ t: "+", s: b[j]!, n: null });
+      j++;
+    }
+  }
+  const near = all.map(() => false);
+  all.forEach((x, k) => {
+    if (x.t === " ") return;
+    for (let d = Math.max(0, k - context); d <= Math.min(all.length - 1, k + context); d++) near[d] = true;
+  });
+  const out: DiffLine[] = [];
+  all.forEach((x, k) => {
+    if (near[k]) out.push(x);
+    else if (k > 0 && near[k - 1] && all.slice(k).some((_, q) => near[k + q])) out.push({ t: "gap" });
+  });
+  return out;
+}
