@@ -44,7 +44,8 @@
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
 @import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
-@import "./hojas-night.css"; /* Night look: the sheets, the profile tabs, the notices and the toasts. */
+@import "./hojas-night.css"; /* Night look: the project sheets, the project banner and the not-yet state. */
+@import "./ficha-miembro.css"; /* Night look: the member profile's tabs, teach bar and lesson proposal (boards Ficha*). */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

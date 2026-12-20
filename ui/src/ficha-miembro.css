@@ -1,0 +1,64 @@
+/* The member profile in Equipo (boards Ficha*): its tabs, the teach bar and the lesson proposal in the canvas kit's
+   pieces. Equipo's night look (equipo-night.css) draws the drawer; this file only reshapes what the Ficha boards draw
+   differently, and every rule carries .eq-drawer.agt so it outranks the `.eqn .agt …` rule it replaces.
+   Equipo draws the drawer 460px wide, not the board's 540, so the tab pills keep 8px sides to fit in one row. */
+
+/* ---- the tabs: flat pills, the open one in blue glass, the count in bold */
+.eqn .eq-drawer.agt .agt-tabs { gap: 1px; padding: 0 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); flex-wrap: wrap; overflow: visible; }
+.eqn .eq-drawer.agt .agt-tab { height: 36px; padding: 0 8px; gap: 6px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: #a9b4c8; font-size: 13px; font-weight: 500; text-decoration: none; }
+.eqn .eq-drawer.agt .agt-tab:hover { color: #f4f7fc; background: rgba(255, 255, 255, 0.04); }
+.eqn .eq-drawer.agt .agt-tab[aria-selected="true"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #ffffff; }
+.eqn .eq-drawer.agt .agt-tab:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 2px; }
+.eqn .eq-drawer.agt .agt-tab .cor-cap { font-family: "Geist Variable", Geist, system-ui, sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: #f4f7fc; }
+/* Something waits on the owner in this tab: the amber mark of the board's count. */
+.eqn .eq-drawer.agt .agt-tab .org-dot.espera { width: 7px; height: 7px; border-radius: 50%; transform: none; background: #ffc46b; box-shadow: 0 0 0 3px rgba(255, 196, 107, 0.18); }
+
+/* ---- the teach bar: a round field and a ghost button */
+.eqn .eq-drawer.agt .ofi-teach .ofi-teach-input { height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(11, 18, 34, 0.5); color: #f4f7fc; font-size: 14px; }
+.eqn .eq-drawer.agt .ofi-teach .ofi-teach-input::placeholder { color: #8b97ad; }
+.eqn .eq-drawer.agt .ofi-teach .ofi-teach-input:focus-visible { outline: none; border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 3px rgba(143, 208, 255, 0.18); }
+.eqn .eq-drawer.agt .ofi-teach > .cor-btn { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: #dfe6f2; font-size: 13px; font-weight: 500; }
+.eqn .eq-drawer.agt .ofi-teach > .cor-btn:not(:disabled):hover { background: rgba(255, 255, 255, 0.09); color: #ffffff; }
+
+/* ---- the lesson proposal (board FichaLecciones): a glass card with the amber edge, its kind in mono, small pills */
+.eqn .eq-drawer.agt .ofi-proposal { gap: 10px; padding: 16px; border-radius: 18px; border: 1px solid rgba(255, 196, 107, 0.4); background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035)); }
+.eqn .eq-drawer.agt .ofi-proposal .ofi-side-head .cor-label { font-family: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: #ffc46b; }
+.eqn .eq-drawer.agt .ofi-proposal .ofi-side-head .cor-label::before { content: none; }
+.eqn .eq-drawer.agt .ofi-proposal .ofi-proposal-text { font-size: 14.5px; font-weight: 400; line-height: 1.5; color: #f4f7fc; }
+.eqn .eq-drawer.agt .ofi-proposal-foot { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 0; border-top: 0; }
+.eqn .eq-drawer.agt .ofi-proposal .ofi-actions-two { display: contents; }
+.eqn .eq-drawer.agt .ofi-proposal .ofi-links { display: contents; }
+.eqn .eq-drawer.agt .ofi-proposal-foot .cor-btn { flex: none; width: auto; height: 32px; min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; text-decoration: none; }
+.eqn .eq-drawer.agt .ofi-proposal-foot .cor-btn.primary { border: 0; color: #0b1222; font-weight: 600; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
+.eqn .eq-drawer.agt .ofi-proposal-foot .cor-btn.secondary { border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: #dfe6f2; }
+.eqn .eq-drawer.agt .ofi-proposal-foot .cor-btn.link { border: 1px solid transparent; background: transparent; color: #a9b4c8; }
+.eqn .eq-drawer.agt .ofi-proposal-foot .cor-btn.link:hover { color: #f4f7fc; }
+
+/* ---- her lessons (FichaLecciones): each one an inset row, its words over its origin, its actions as quiet pills */
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-shelf-list { display: flex; flex-direction: column; gap: 8px; }
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-shelf-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 14px; background: rgba(11, 18, 34, 0.4); }
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-foot { display: contents; }
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-text { grid-column: 1; font-size: 14px; line-height: 1.45; color: #dfe6f2; }
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-foot > .cor-cap { grid-column: 1; font-family: inherit; font-size: 12px; letter-spacing: 0; text-transform: none; color: #8b97ad; }
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 2px; }
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-acts .cor-btn.link { height: 32px; min-height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: #a9b4c8; font-size: 13px; font-weight: 500; text-decoration: none; }
+.eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-acts .cor-btn.link:hover { color: #f4f7fc; background: rgba(255, 255, 255, 0.05); }
+
+/* ---- Conexiones (FichaConexiones): «Conectar otra» is a ghost pill with its plus, at its own width */
+.eqn .eq-drawer.agt .cnx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.eqn .eq-drawer.agt .cnx-actions > .cor-btn { flex: none; width: auto; height: 36px; min-height: 36px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+.eqn .eq-drawer.agt .cnx-actions > .cor-btn.secondary { display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: #dfe6f2; }
+.eqn .eq-drawer.agt .cnx-actions > [data-control="conectar-otra"]::before { content: ""; width: 15px; height: 15px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23dfe6f2' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E") center / 15px no-repeat; }
+.eqn .eq-drawer.agt .cnx-actions > .cor-btn.quiet { border: 1px solid transparent; background: transparent; color: #a9b4c8; }
+
+/* ---- what the next run carries: the board's 8px blue bar */
+.eqn .eq-drawer.agt .ofi-budget-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); }
+
+@media (max-width: 639px) {
+  .eqn .eq-drawer.agt .agt-tab { height: 44px; }
+  .eqn .eq-drawer.agt .cnx-actions > .cor-btn { height: 44px; min-height: 44px; }
+  .eqn .eq-drawer.agt .ofi-proposal-foot .cor-btn, .eqn .eq-drawer.agt .ofi-teach > .cor-btn, .eqn .eq-drawer.agt .ofi-teach .ofi-teach-input { height: 44px; min-height: 44px; }
+  .eqn .eq-drawer.agt [data-lessons-panel] .ofi-shelf-list > li { grid-template-columns: minmax(0, 1fr); }
+  .eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-acts { grid-column: 1; grid-row: auto; }
+  .eqn .eq-drawer.agt [data-lessons-panel] .ofi-lesson-acts .cor-btn.link { height: 44px; }
+}
