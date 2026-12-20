@@ -321,7 +321,7 @@ div.td-flota .td-flota-hint { font-size: 12.5px; color: var(--td-mute); }
 
 /* ---- the toast that undoes, a pill at the foot's middle (sonner) */
 body:has(.td-page) [data-sonner-toaster] { left: 50% !important; right: auto !important; transform: translateX(-50%); }
-body:has(.td-page) [data-sonner-toast] { min-height: 52px; padding: 0 8px 0 18px !important; gap: 12px; font-size: 14px; white-space: nowrap; }
+body:has(.td-page) [data-sonner-toast] { min-height: 52px; padding: 8px 8px 8px 18px !important; gap: 12px; font-size: 14px; }
 body:has(.td-page) [data-sonner-toast] [data-content]::before { content: ""; position: absolute; left: 18px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #7fe0a8; box-shadow: 0 0 0 3px color-mix(in srgb, #7fe0a8 18%, transparent); }
 body:has(.td-page) [data-sonner-toast] [data-content] { padding-left: 19px; }
 body:has(.td-page) [data-sonner-toast][data-type="error"] [data-content]::before { background: #ff9a9a; box-shadow: 0 0 0 3px color-mix(in srgb, #ff9a9a 18%, transparent); }
@@ -439,3 +439,9 @@ body:has(.td-page) [data-sonner-toast] [data-button] { height: 36px; padding: 0 
   .td-hecho-day { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .td-hecho-closed ul { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The menu grows into a form (Descartar asks in place): not capped to the room below its button, so it flips above
+   when the form does not fit there (board TodoDescartar), as Radix places it. */
+.cor-mando.td-pop { max-height: calc(100svh - 24px); }
+/* The undo toast: wide enough for its sentence and «Deshacer» side by side. */
+body:has(.td-page) [data-sonner-toaster] { --width: 560px !important; }
