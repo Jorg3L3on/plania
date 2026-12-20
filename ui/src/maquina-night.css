@@ -112,7 +112,7 @@
 .mqn-mark.sm { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
 .mqn .cor-logo { flex: none; width: 28px; height: 28px; border-radius: 8px; }
 .mqn .cor-logo.sm { width: 22px; height: 22px; border-radius: 6px; }
-.mqn-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; --t: var(--mq-blue); border: 1px solid color-mix(in srgb, var(--t) 45%, transparent); background: color-mix(in srgb, var(--t) 22%, transparent); color: color-mix(in srgb, var(--t) 65%, #ffffff); font-size: 10px; font-weight: 600; }
+.mqn-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; --t: var(--mq-blue); border: 1px solid color-mix(in srgb, var(--t) 45%, transparent); background: color-mix(in srgb, var(--t) 22%, transparent); color: color-mix(in srgb, var(--t) 65%, #ffffff); font-size: 10px; font-style: normal; font-weight: 600; }
 
 /* ---- fields: the label over a 44 px control, its help under it */
 .mqn-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -254,7 +254,12 @@
 .mqn-inv-sub.deep { padding-left: 16px; }
 .mqn-inv-sub > b { flex: none; font-family: var(--mq-mono); font-size: 12px; font-weight: 500; color: var(--mq-soft); }
 .mqn-inv-sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mq-cap); }
-.mqn-inv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; min-height: 60px; padding: 10px 0; }
+.mqn-inv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto auto; align-items: center; gap: 8px 12px; min-height: 60px; padding: 10px 0; }
+/* The command on the row: plain mono like the board, its copy button beside it, the caption above in small type. */
+.mqn-inv-row > .cmd { max-width: 300px; min-width: 0; }
+.mqn .mqn-inv-row > .cmd .mqn-cmd > div > div { min-height: 32px; padding: 0 0 0 10px; border-color: transparent; background: rgba(11, 18, 34, 0.3); border-radius: 10px; }
+.mqn .mqn-inv-row > .cmd .mqn-cmd code { font-size: 12px; color: var(--mq-soft); }
+.mqn .mqn-inv-row > .cmd .mqn-cmd > div > span { font-size: 11px; }
 .mqn-inv-row.gone { opacity: 0.6; }
 .mqn-inv-row > .mqn-chip { justify-content: center; width: 96px; }
 .mqn-inv-row .name { font-size: 14.5px; font-weight: 600; color: var(--mq-ink); word-break: break-all; }
@@ -325,7 +330,7 @@
 .mqn-cd-stat > span:last-child { font-size: 12.5px; color: var(--mq-cap); }
 .mqn-cd-table { overflow-x: auto; margin: 0 -4px; }
 .mqn-cd-table table { width: 100%; min-width: 1080px; border-collapse: collapse; }
-.mqn-cd-table th, .mqn-cd-table td { padding: 8px 5px; vertical-align: middle; text-align: right; }
+.mqn-cd-table th, .mqn-cd-table td { padding: 8px 8px 8px 0; vertical-align: middle; text-align: left; }
 .mqn-cd-table thead th { font-family: var(--mq-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; line-height: 1.3; text-transform: uppercase; color: var(--mq-cap); vertical-align: bottom; }
 .mqn-cd-table thead th:first-child, .mqn-cd-table tbody th { text-align: left; }
 .mqn-cd-table tbody tr { border-top: 1px solid var(--mq-line2); }
@@ -414,6 +419,8 @@
   .mqn-inv { padding-left: 14px; padding-right: 14px; }
   .mqn-inv-group { padding: 4px 14px; }
   .mqn-inv-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .mqn-inv-row > .cmd { grid-column: 1 / -1; grid-row: 3; max-width: none; }
+  .mqn-inv-row > span:empty { display: none; }
   .mqn-inv-row > .mqn-chip { grid-column: 1 / -1; width: auto; justify-self: start; }
   .mqn-erow { flex-direction: column; gap: 2px; }
   .mqn-erow > .mqn-cap { width: auto; }
@@ -427,3 +434,7 @@
 .mqn-amber-ink { color: #ffdca6; }
 .mqn-tag.blue { color: var(--mq-blue); } .mqn-tag.violet { color: var(--mq-violet); }
 .mqn .mqn-input:focus-visible { outline: none; }
+
+/* Calidad: each failure reason opens with its letter in a small mark of the bar's colour (board Calidad). */
+.mqn-cd-reason { display: inline-flex; align-items: center; gap: 8px; }
+.mqn-cd-reason > i { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; font-style: normal; font-size: 11px; font-weight: 600; color: #0b1222; }

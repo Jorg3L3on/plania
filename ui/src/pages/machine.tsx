@@ -137,6 +137,8 @@ function Row({ it, nowMs, showTicket }: { it: FootprintItem; nowMs: number; show
           </p>
         )}
       </div>
+      {/* The command sits on the row before «Soltar», as board QueCorre has it; a long one wraps in its column. */}
+      {it.teardown ? <div className="cmd"><CopyTeardown command={it.teardown} declared={it.source !== "observed"} /></div> : <span />}
       {!asking ? (
         <Btn kind="quiet" small onClick={() => setAsking(true)}>
           {w.release}
@@ -144,8 +146,6 @@ function Row({ it, nowMs, showTicket }: { it: FootprintItem; nowMs: number; show
       ) : (
         <span />
       )}
-      {/* The command takes the whole row: it is the longest thing on it. */}
-      {it.teardown && <div className="full"><CopyTeardown command={it.teardown} declared={it.source !== "observed"} /></div>}
       {asking && <ReleaseAsk id={it.id} onCancel={() => setAsking(false)} />}
     </li>
   );

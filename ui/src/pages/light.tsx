@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, CopyIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
+import { CheckIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Btn } from "@/components/corriente/parts";
@@ -87,6 +87,8 @@ export function LightPage() {
   // Nothing set: the page says so itself (the shared line would point at this very page).
   const status = view?.source ? lightLine(view.status) : null;
   const st = view?.status ?? null;
+  // Held back by the secrets check and the last send also failed: the board gives each its own red card.
+  const alsoFailed = view?.source && st && !st.config_error && st.on && st.blocked.length && st.error ? lightLine({ ...st, blocked: [] }) : null;
   // The status card's light: grey when nothing goes out, red when it is set wrong or the last send failed, green on.
   const tone = !st || !view?.source ? "" : st.config_error || st.blocked.length || st.error ? "red" : st.on ? "green" : "";
   // A save the server refused names the field it is about: the address, or the key.
@@ -120,6 +122,13 @@ export function LightPage() {
             <span className={cn("mqn-dot", tone)} aria-hidden />
             <span>{status ?? w.none}</span>
           </section>
+          {alsoFailed && (
+            <section className="mqn-card mqn-lg-status red" aria-label={w.status}>
+              <span className="mqn-cap">{w.status}</span>
+              <span className="mqn-dot red" aria-hidden />
+              <span>{alsoFailed}</span>
+            </section>
+          )}
 
           {view.why_not === "ENV" && (
             <p className="mqn-notice">
@@ -175,7 +184,7 @@ export function LightPage() {
                 </Btn>
                 {made && secret && (
                   <Btn kind="secondary" className="tall" onClick={() => void navigator.clipboard.writeText(secret).then(() => toast(w.copied))}>
-                    <CopyIcon aria-hidden /> {w.copy}
+                    {w.copy}
                   </Btn>
                 )}
               </div>

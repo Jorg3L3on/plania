@@ -167,7 +167,10 @@ function Reasons({ total }: { total: ScoreGroup }) {
       </div>
       {total.failures.by_reason.map((r) => (
         <div key={r.reason} className="mqn-use">
-          <span style={{ width: 190 }}>
+          <span style={{ width: 190 }} className="mqn-cd-reason">
+            <i aria-hidden style={{ background: REASON_COLOR(r.reason) }}>
+              {reasonWord(r.reason).charAt(0).toUpperCase()}
+            </i>
             <span style={{ whiteSpace: "normal" }}>{reasonWord(r.reason)}</span>
           </span>
           <i aria-hidden>
