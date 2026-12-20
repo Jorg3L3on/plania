@@ -65,8 +65,8 @@ const TramoTooltip = ({ t, i, n, el }: { t: Tramo; i: number; n: number; el: HTM
   );
 };
 
-/** The construction segments as buttons. */
-const Pasos = ({ tramos, fin, label, onOpen, openKey }: { tramos: Tramo[]; fin: boolean; label: string; onOpen: (key: string) => void; openKey?: string | null }) => {
+/** The construction segments as buttons. segOf: the class of segment i (the redesigned row colours them by its tone). */
+export const Pasos = ({ tramos, fin, label, onOpen, openKey, segOf }: { tramos: Tramo[]; fin: boolean; label: string; onOpen: (key: string) => void; openKey?: string | null; segOf?: (i: number) => string }) => {
   const [active, setActive] = useState(() => firstOpen(tramos));
   const [tip, setTip] = useState<Tip | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -145,7 +145,7 @@ const Pasos = ({ tramos, fin, label, onOpen, openKey }: { tramos: Tramo[]; fin: 
             }}
             onKeyDown={(e) => onKey(e, i)}
           >
-            <i className={(fin ? "fin" : SEG[t.tono]) || undefined} />
+            <i className={(segOf ? segOf(i) : fin ? "fin" : SEG[t.tono]) || undefined} />
           </button>
         );
       })}

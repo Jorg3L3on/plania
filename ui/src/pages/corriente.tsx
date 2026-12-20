@@ -49,7 +49,7 @@ import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Piezas } from "@/components/corriente/piezas";
 import { ProjectBar } from "@/components/corriente/strip";
 import { Stream, type StreamLinks } from "@/components/corriente/stream";
-import { Cabeza, Todo, type TodoLinks } from "@/components/corriente/todo";
+import { Cabeza, Todo, nudgeWhy, type TodoLinks } from "@/components/corriente/todo";
 import { Panel } from "@/components/corriente/panel";
 import { PasoLado } from "@/components/corriente/lado";
 import { cosaOfPaso } from "@/lib/lado";
@@ -434,6 +434,7 @@ export const CorrientePage = () => {
         idea: (key) => linkTo({ slug: p.slug, ver: { kind: "idea", key } }),
         paso: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key } }),
         hecho: linkTo({ slug: p.slug, tab: "hecho" }),
+        reanudar: hojaHref("reanudar", p.slug),
       };
       const palancaLinks: PalancaLinks = {
         entrega: (id) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "entrega", id } }),
@@ -481,7 +482,7 @@ export const CorrientePage = () => {
           p={p}
           decisions={decisions}
           links={todoLinks}
-          lado={{ open: at.paso ?? null, onPaso: openPaso }}
+          lado={{ open: at.paso ?? null, onPaso: openPaso, onClose: () => openPaso(null) }}
           panel={panel}
           timeZone={timeZone}
           companyPaused={paused}
@@ -512,6 +513,7 @@ export const CorrientePage = () => {
               <Cabeza
                 slug={p.slug}
                 nudge={pausaDe(paused, p.paused) === "proyecto" ? undefined : nudge}
+                why={nudgeWhy(p)}
               />
             );
           }}
