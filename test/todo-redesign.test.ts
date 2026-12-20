@@ -11,13 +11,20 @@ const { HECHO_WORDS } = await load("lib/hecho-words.ts");
 const { TODO_WORDS } = await load("lib/todo-words.ts");
 const { words } = await load("lib/i18n.ts");
 
-const tr = (tono: string) => ({ key: `K-${tono}`, title: tono, tono, etapa: "lista", since: null });
-const cosa = (grupo: string, tonos: string[], palanca: any = null) => ({ grupo, palanca, hilo: { idea: null, tramos: tonos.map(tr) } });
+const tr = (tono: string, etapa = "lista") => ({ key: `K-${tono}`, title: tono, tono, etapa, since: null });
+const cosa = (grupo: string, tonos: string[], palanca: any = null) => ({ grupo, palanca, hilo: { idea: null, tramos: tonos.map((t) => tr(t)) } });
 
-test("filaTono: the row's tone is its group; a step nobody took is «parado»", () => {
+test("filaTono: the row's tone is its group; a stuck row is «parado», a quiet one that only waits stays grey", () => {
   assert.equal(fila.filaTono(cosa("toca", [])), "toca");
   assert.equal(fila.filaTono(cosa("quieto", [], { kind: "reenviar", key: "X" })), "parado");
   assert.equal(fila.filaTono(cosa("fila", [])), "fila");
+  const quiet = (etapa: string) => ({ grupo: "quieto", palanca: null, hilo: { idea: null, tramos: [tr("hecho", "hecho"), tr("quieto", etapa), tr("quieto", "despues")] } });
+  assert.equal(fila.filaTono(quiet("bloqueado")), "parado", "blocked");
+  assert.equal(fila.filaTono(quiet("sin_dueno")), "parado", "its owner's lease ran out");
+  assert.equal(fila.filaTono(quiet("despues")), "quieto", "it only waits its turn");
+  assert.equal(fila.filaTono(quiet("en_espera")), "quieto");
+  assert.equal(fila.filaTono({ grupo: "quieto", palanca: null, hilo: { idea: 1, tramos: [] } }), "quieto", "an idea");
+  assert.deepEqual(fila.segmentosOf(quiet("bloqueado")), ["hecho", "ahora", "resto"], "the stuck step is the row's «now»");
 });
 
 test("capSolo: the caps line drops the count the steps already show", () => {

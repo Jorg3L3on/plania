@@ -84,9 +84,19 @@ export const cuentaAria = (k: Cuenta): string => `${k.label}: ${k.n}`;
 
 // ---- the redesigned row (canvas «Todo, Mapa y Marca redesign»): its tone, its steps as segments, an idea's stops
 
-/** The row's tone: what colours its border, its caps line and its done steps. A request nobody took is «parado» (red). */
+/** The row's tone: what colours its border, its caps line and its done steps. A stuck row is «parado» (red, board
+ *  Main): a step nobody took (its lever is Reenviar), or a quiet row whose first open step is blocked or has lost its
+ *  owner. A quiet row that only waits (después, pospuesto, en espera) and a quiet idea stay grey. */
 export type FilaTono = "toca" | "mueve" | "parado" | "fila" | "quieto";
-export const filaTono = (c: Pick<Cosa, "grupo" | "palanca">): FilaTono => (c.palanca?.kind === "reenviar" ? "parado" : c.grupo);
+const STUCK: ReadonlySet<string> = new Set(["bloqueado", "sin_dueno"]);
+export function filaTono(c: Pick<Cosa, "grupo" | "palanca"> & { hilo?: Pick<Hilo, "tramos"> }): FilaTono {
+  if (c.palanca?.kind === "reenviar") return "parado";
+  if (c.grupo === "quieto") {
+    const first = c.hilo?.tramos.find((t) => t.tono !== "hecho");
+    if (first && STUCK.has(first.etapa)) return "parado";
+  }
+  return c.grupo;
+}
 
 /** The caps line without the count the steps already show beside them: «3 DE 4 · TE ESPERA» → «TE ESPERA». */
 export const capSolo = (cap: string): string => cap.replace(/^\d+ (?:DE|OF) \d+ · /i, "");
