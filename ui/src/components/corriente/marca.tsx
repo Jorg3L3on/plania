@@ -281,11 +281,11 @@ function OnWay({ r, w, nw }: { r: MarcaRead; w: MarcaWords; nw: MarcaNightWords 
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setOpen(false); } };
     const out = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("keydown", esc);
+    window.addEventListener("keydown", esc, true);
     window.addEventListener("mousedown", out);
-    return () => { window.removeEventListener("keydown", esc); window.removeEventListener("mousedown", out); };
+    return () => { window.removeEventListener("keydown", esc, true); window.removeEventListener("mousedown", out); };
   }, [open]);
   const t = r.trip && !r.trip.cancelled ? r.trip : null;
   const now = Math.min(Math.max(t?.step ?? 0, 0), 5);
@@ -334,10 +334,10 @@ function ChangeMenu({ r, w, nw, actions, label, className }: { r: MarcaRead; w: 
   useEffect(() => {
     if (!open) return;
     const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setOpen(false); } };
     window.addEventListener("pointerdown", off);
-    window.addEventListener("keydown", esc);
-    return () => { window.removeEventListener("pointerdown", off); window.removeEventListener("keydown", esc); };
+    window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("pointerdown", off); window.removeEventListener("keydown", esc, true); };
   }, [open]);
   const l = r.logo;
   const item = (icon: IcName, name: string, hint: string, fn: () => void | Promise<void>, control: string) => (

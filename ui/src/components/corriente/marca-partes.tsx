@@ -2,7 +2,7 @@
 // drawn with. Buttons are Máquinas' (B, A from maquinas-partes: one white primary per view); the rest is the canvas's
 // own kit: mono section heads, tags, the segmented control, notices, the question asked in place, the floating
 // drawer with its foot (a sheet from the bottom on a phone), a file's row and its state. Styles: marca-night.css (mn-).
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { RowState } from "@/lib/marca";
 
 export { A, B } from "./maquinas-partes";
@@ -131,17 +131,37 @@ export const FileRow = ({ st, name, sub, note, word, onClick, ...rest }: { st: F
  * from the bottom over a scrim. Esc and ✕ close it; focus goes to ✕ when it opens. */
 export function Drawer({ title, badge, sub, lead, width = 400, foot, onClose, closeLabel, children, className, ...rest }: { title: ReactNode; badge?: ReactNode; sub?: ReactNode; lead?: ReactNode; width?: 400 | 500 | 600; foot?: ReactNode; onClose: () => void; closeLabel: string; children: ReactNode; className?: string } & Record<`data-${string}`, string>) {
   const close = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLElement>(null);
+  const shut = useRef(onClose);
+  shut.current = onClose;
+  // Focus goes to ✕ once, when the drawer opens; Esc closes it and stops there (the page's own Esc must not run).
   useEffect(() => {
     close.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      shut.current();
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, []);
+  // The drawer floats from the screen's first row (12 px under the page's top) to 24 px above the window's bottom.
+  useLayoutEffect(() => {
+    const el = box.current;
+    const page = el?.closest(".mn");
+    if (!el || !page) return;
+    const place = () => el.style.setProperty("--mn-dtop", `${Math.max(12, page.getBoundingClientRect().top + 12)}px`);
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, []);
   const label = typeof title === "string" ? title : undefined;
   return (
     <>
       <button type="button" className="mn-scrim" aria-label={closeLabel} tabIndex={-1} onClick={onClose} />
-      <aside className={cls("mn-drawer", `w${width}`, className)} aria-label={label} {...rest}>
+      <aside ref={box} className={cls("mn-drawer", `w${width}`, className)} aria-label={label} {...rest}>
         <span className="mn-grip" aria-hidden />
         <header className="mn-dh">
           {lead ?? null}

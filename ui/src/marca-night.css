@@ -16,7 +16,7 @@
   --mn-float: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98));
   --mn-inset: rgba(8, 13, 26, 0.45);
   --mn-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  position: relative; display: flex; flex-direction: column; gap: 24px; min-height: calc(100dvh - 104px); box-sizing: border-box; padding: 12px 40px 40px;
+  position: relative; display: flex; flex-direction: column; gap: 24px; box-sizing: border-box; padding: 12px 40px 40px;
   color: var(--mn-text); font-family: "Geist Variable", Geist, system-ui, sans-serif; font-size: 14px; line-height: 1.45;
 }
 .cor-pbody:has(> .mn) { padding: 0; }
@@ -215,7 +215,7 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
 .mn-face-s.gray { color: var(--mn-mute); }
 .mn-face-s > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mn-face-s > svg { flex: none; color: var(--mn-dim); }
-.mn-face.wait { cursor: default; border: 1px dashed rgba(255, 255, 255, 0.18); background: none; }
+.mn .mn-face.wait { cursor: default; border: 1px dashed rgba(255, 255, 255, 0.2); }
 .mn-face.wait .mn-face-h > b { color: var(--mn-soft); }
 .mn-face.wait .mn-face-p { border: 0; background: rgba(8, 13, 26, 0.3); }
 
@@ -261,7 +261,7 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
 .mn-orig-ph, .mn-rows, .mn-phbar, .mn-scrim, .mn-grip { display: none; }
 
 /* ---- the drawer */
-.mn-drawer { position: absolute; z-index: 45; top: 12px; right: 40px; height: calc(100dvh - 140px); min-height: 480px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: 28px; border: 1px solid var(--mn-line); background: var(--mn-float); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); color: var(--mn-text); animation: mn-in 0.18s ease-out; }
+.mn-drawer { position: fixed; z-index: 45; top: var(--mn-dtop, 164px); bottom: 24px; right: 40px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: 28px; border: 1px solid var(--mn-line); background: var(--mn-float); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); color: var(--mn-text); animation: mn-in 0.18s ease-out; }
 .mn-drawer.w400 { width: 400px; } .mn-drawer.w500 { width: 500px; } .mn-drawer.w600 { width: 600px; }
 /* Slide only, never a fade: a drawer is opaque from its first frame. */
 @keyframes mn-in { from { transform: translateX(12px); } }
@@ -625,3 +625,6 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
   .mn-hrow { flex-wrap: wrap; gap: 8px 12px; }
   .mn-hrow > .at { width: auto; margin-left: auto; }
 }
+.mn .mn-tag.btn { height: 24px; font-size: 12px; }
+.mn-fondo .mn-swb { width: 28px; height: 28px; }
+.mn.open > .mn-top > .mn-top-r { visibility: hidden; }
