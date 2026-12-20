@@ -4,7 +4,7 @@
 // scaled to the box, so the geometry is the accepted canvas's at any size. The rules and the places are
 // lib/orbitas.ts; this file only draws them.
 import { useLayoutEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { RADIUS, RINGS, type Orbitas, type Punto } from "@/lib/orbitas";
+import { RADIUS, RINGS, circlePath, corePath, edgeOf, type Orbitas, type Paso, type Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { words } from "@/lib/i18n";
 import { COLOR, Glifo, subOf } from "./glifo";
@@ -348,7 +348,7 @@ export function Sistema({
 
       {sel && (() => {
         const [x, y] = placeOf(sel, g);
-        return <i className="ob-ret" aria-hidden="true" style={{ left: x, top: y, width: sel.size + 16, height: sel.size + 16 }} />;
+        return <i className="ob-ret" aria-hidden="true" style={{ left: x, top: y, width: sel.size + 18, height: sel.size + 18 }} />;
       })()}
 
       {walk.map((p, i) => {
@@ -379,17 +379,22 @@ export function Sistema({
   );
 }
 
-/** A small glyph for the legend, drawn like the real ones: its edge in steps, its state's colour. */
+/** A small glyph for the legend, drawn like the real ones: its edge in three steps (one done in its state's colour, the
+ *  current one white, the last dim), dashed for an idea, a dot for what is stopped, a spark for what is new. */
 function Mini({ estado }: { estado: Punto["estado"] }) {
   const c = COLOR[estado];
+  const s = 18;
+  const stroke = 2.8;
   const dashed = estado === "idea";
+  const pasos: Paso[] = estado === "new" ? [{ title: "", s: "now" }, { title: "", s: "next" }, { title: "", s: "next" }] : [{ title: "", s: "done" }, { title: "", s: "now" }, { title: "", s: "next" }];
+  const edge = dashed ? { done: "", now: "", next: circlePath(s / 2, s / 2, s / 2 - stroke / 2 - 1) } : edgeOf(pasos, s, stroke);
   return (
-    <svg className={`ob-mini ${estado}`} width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-      {estado === "owner" && <circle cx="9" cy="9" r="8.2" fill="none" stroke={c} strokeOpacity="0.55" strokeWidth="1.2" />}
-      <circle cx="9" cy="9" r="5.6" fill="none" stroke={dashed ? "rgba(255,255,255,.4)" : "rgba(255,255,255,.14)"} strokeWidth="2" strokeDasharray={dashed ? "1.5 2.6" : undefined} />
-      {!dashed && estado !== "new" && <path d="M9 3.4 A5.6 5.6 0 0 1 14.3 10.8" fill="none" stroke={estado === "queued" ? "rgba(255,255,255,.55)" : c} strokeWidth="2" strokeLinecap="round" />}
-      {estado === "stopped" && <circle cx="9" cy="9" r="2.4" fill={c} />}
-      {estado === "new" && <path d="M9 5.5 Q9 9 12.5 9 Q9 9 9 12.5 Q9 9 5.5 9 Q9 9 9 5.5 Z" fill="#fff" />}
+    <svg className={`ob-mini ${estado}`} width={s} height={s} viewBox={`0 0 ${s} ${s}`} aria-hidden="true">
+      <path d={edge.next} fill="none" stroke={dashed ? "rgba(255,255,255,.3)" : "rgba(255,255,255,.14)"} strokeWidth={stroke} strokeDasharray={dashed ? "2 4.5" : undefined} strokeLinecap="round" />
+      <path d={edge.done} fill="none" stroke={c} strokeWidth={stroke} strokeLinecap="round" />
+      <path d={edge.now} fill="none" stroke="#fff" strokeWidth={stroke} strokeLinecap="round" />
+      {estado === "stopped" && <circle cx={s / 2} cy={s / 2} r={s * 0.28} fill={c} />}
+      {estado === "new" && <path d={corePath("new", s)} fill="#fff" />}
     </svg>
   );
 }

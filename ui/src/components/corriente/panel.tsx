@@ -16,6 +16,7 @@ import { rutaLine } from "@/lib/ruta-acertada";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { Picked, TocaLista } from "../orbitas/columna";
 import { Leyenda, OWNER_HOT, Sistema, placeOf, stageFor, useBox, type Stage } from "../orbitas/sistema";
+import { EnHoja } from "./ficha-mesa-contexto";
 import { useFicha } from "./listas";
 import { ArrowLeft, CircleHelp, X } from "lucide-react";
 
@@ -349,7 +350,10 @@ export const Panel = ({
   }, [bodyEl]);
   const pct = Math.round(c.z * 100);
   return (
-    <div className={paused ? "ob-panel paused" : "ob-panel"} role="group" data-panel={p.slug} aria-label={w.aria(p.title)}>
+    // Panel redesign: the Panel wears the new pages' look (.fh, ficha-hoja.css), and what it opens in a portal (the
+    // «⋯» menu) wears it too (EnHoja: .fh-pop). The page around it is panel-nuevo.css.
+    <EnHoja.Provider value>
+    <div className={paused ? "ob-panel fh paused" : "ob-panel fh"} role="group" data-panel={p.slug} aria-label={w.aria(p.title)}>
       <div className="ob-main">
         {heading}
         <div
@@ -472,5 +476,6 @@ export const Panel = ({
       </div>
       {bottom?.(cosas)}
     </div>
+    </EnHoja.Provider>
   );
 };

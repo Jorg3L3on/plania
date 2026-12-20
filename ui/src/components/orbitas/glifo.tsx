@@ -8,8 +8,9 @@ import { landedOnly } from "@/lib/cosas";
 import type { LabelAt } from "./sistema";
 import { words } from "@/lib/i18n";
 
-/** Each state's one colour (La corriente's tokens, corriente.css). */
-export const COLOR: Record<Estado, string> = { moving: "#a78bfa", owner: "#ffb454", stopped: "#ff7a7a", queued: "#9a9aa6", idea: "#6f6f7a", new: "#f4f4f6" };
+/** Each state's one colour (the new pages' tokens, ficha-hoja.css: --fh-violet, --fh-amber, --fh-red, --fh-cap,
+ *  --fh-dim): violet only for work in progress, amber only for what waits on the owner. */
+export const COLOR: Record<Estado, string> = { moving: "#a78bfa", owner: "#ffc46b", stopped: "#ff9a9a", queued: "#8b97ad", idea: "#6d7a93", new: "#ffffff" };
 const LIT: ReadonlySet<Estado> = new Set(["moving", "owner", "stopped", "new"]);
 
 /** The small line under a glyph's name. */

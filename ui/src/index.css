@@ -29,6 +29,7 @@
 /* PLA-I86-11: the owner's new screen (Te toca, Pedir). */
 @import "./pantalla.css";
 @import "./orbitas.css";
+@import "./panel-nuevo.css"; /* Panel redesign: the page around the Panel */
 @import "./equipo.css";
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
