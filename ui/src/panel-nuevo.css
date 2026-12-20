@@ -88,6 +88,14 @@
 /* ---- the «⋯» menu opened from the Panel (.fh-pop, through EnHoja): the red stays an outline, never filled */
 body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-foot .cor-btn.danger { border: 1px solid rgba(255, 154, 154, 0.45); background: rgba(255, 154, 154, 0.07); color: #ff9a9a; }
 body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-foot .cor-btn.danger:not(:disabled):hover { background: rgba(255, 154, 154, 0.14); }
+/* «Descartar…» in the menu: the new red on a faint red wash when pointed at; its words stay red */
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger,
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled="true"]):hover,
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled="true"]):focus-visible { color: #ff9a9a; }
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled="true"]):hover,
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled="true"]):focus-visible { background: rgba(255, 154, 154, 0.08); }
+/* With a sheet open on a phone the toast rises above it (the Panel measures its top: --ob-toast-bottom) */
+body:has(.ob-box.sheet.open) [data-sonner-toaster] { bottom: var(--ob-toast-bottom, 137px) !important; }
 body:has(.ob-panel) .cor-mando.fh-pop .cor-btn.quiet { border-color: transparent; background: none; color: #c6cfdf; }
 
 /* ---- toasts on the Panel: a navy glass pill, its action in the accent */

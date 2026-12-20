@@ -292,7 +292,7 @@
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-form > .cor-acts > [role="status"] { flex: 1 1 100%; }
   /* the list scrolls under the foot without a bar, and fades out above it instead of showing a cut line */
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-tabpanel { scrollbar-width: none; }
-  .cor-flota-back[data-pedir-flota-back] .cor-pedirpage.panel .cor-pedir-form > .cor-acts { box-shadow: 0 -24px 20px -6px rgb(19, 28, 50); }
+  .cor-flota-back[data-pedir-flota-back] .cor-pedirpage.panel .cor-pedir-form > .cor-acts { z-index: 2; box-shadow: 0 -24px 20px -6px rgb(19, 28, 50); }
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-form > .cor-acts > .cor-cap { display: none; }
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-form > .cor-acts > .cor-btn.primary { flex: 1; }
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-box .cor-images > .cor-btn,

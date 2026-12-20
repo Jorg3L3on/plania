@@ -92,6 +92,21 @@
 .ob-g.sel .ob-gl .n { color: #fff; font-weight: 600; }
 .ob-g.stopped .ob-gl .s { color: var(--fh-red); }
 .ob-g.owner .ob-gl .s { color: var(--fh-amber); }
+/* Panel redesign (Movil): on a phone a name wraps to two lines within its width instead of ending in «…» */
+.ob-gl.wrap .n { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; width: max-content; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.ob-gl.wrap.left .n { text-align: right; }
+.ob-gl.wrap.right .n { text-align: left; }
+.ob-gl.wrap2 .s { white-space: normal; text-align: inherit; }
+.ob-gl.wrap2.left { text-align: right; }
+.ob-gl.wrap2.right { text-align: left; }
+.ob-gl.wrap2.below, .ob-gl.wrap2.above { text-align: center; }
+.ob-gl.wrap2.al-start { text-align: left; }
+.ob-gl.wrap2.al-end { text-align: right; }
+.ob-gl.al-start { left: 0; transform: none; align-items: flex-start; }
+.ob-gl.al-end { left: auto; right: 0; transform: none; align-items: flex-end; }
+.ob-gl.wrap.al-start .n { text-align: left; }
+.ob-gl.wrap.al-end .n { text-align: right; }
+.ob-sys.phone .ob-core { width: 112px; height: 112px; }
 .ob-gl.peek { z-index: 5; padding: 6px 11px; border-radius: var(--fh-r-pic); background: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98)); border: 1px solid var(--fh-line); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); text-shadow: none; animation: ob-peek 0.16s ease-out; }
 .ob-gl.peek.below { margin-top: 10px; }
 
@@ -199,6 +214,12 @@
 .ob-card footer { border-top: 1px solid var(--fh-line-2); padding-top: 14px; }
 /* The drawer stops above the floating Pedir button (its 52px, its 24px from the foot, 12px of air: the 122px above);
    when what is open inside is taller, the body scrolls and its foot («Se movió…», «Abrir ficha») stays in view. */
+/* Panel redesign: a card taller than the drawer keeps its title in view; what is under it scrolls and fades out beneath it
+   (no cut line). Opening «Pedir ajuste» brings the form up under the title. */
+.ob-dbody .ob-card.pick > .ob-head { position: sticky; top: 0; z-index: 2; padding-bottom: 16px; margin-bottom: -16px; }
+.ob-dbody .ob-card.pick > .ob-head::before { content: ""; position: absolute; z-index: -1; inset: -10px -24px 0; background: linear-gradient(180deg, rgb(29, 41, 68) calc(100% - 16px), rgba(29, 41, 68, 0)); pointer-events: none; }
+/* An opened form scrolls in below that sticky title, never under it. */
+.ob-dbody .ob-card.pick .cor-ajuste { scroll-margin-top: 128px; scroll-margin-bottom: 12px; }
 .ob-dbody .ob-card.pick > footer { position: sticky; bottom: -24px; z-index: 1; margin-bottom: -24px; padding-bottom: 24px; background: #131c32; box-shadow: 0 0 0 24px #131c32; clip-path: inset(0 -24px -24px -24px); }
 .ob-card ul, .ob-card ol { margin: 0; padding: 0; list-style: none; }
 .ob-card h2 { margin: 0; }
@@ -305,6 +326,8 @@
 .ob-box.sheet .ob-drawer[data-open] { transform: none; }
 .ob-box.sheet .ob-drawer::before { content: ""; position: absolute; left: 50%; top: 8px; width: 36px; height: 4px; transform: translateX(-50%); border-radius: 999px; background: rgba(255, 255, 255, 0.2); }
 .ob-box.sheet.open .ob-zoom { opacity: 0; pointer-events: none; }
+/* Panel redesign (Vacio, phone): the empty sentence sits above the floating Pedir button, wrapped and centred */
+.ob-box.sheet .ob-empty-hint { left: 20px; right: 20px; bottom: 64px; text-wrap: balance; }
 /* while the sheet is up, the floating Pedir button would cover its foot ("Abrir ficha"); it steps aside, as in the phone artboard */
 .cor-project:has(.ob-box.sheet.open) > .cor-flota { visibility: hidden; }
 .ob-box.sheet .ob-tools { max-width: calc(100% - 150px); }

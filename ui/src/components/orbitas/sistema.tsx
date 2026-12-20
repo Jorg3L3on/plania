@@ -32,26 +32,42 @@ export function stageFor(aspect: number): Stage {
 /** Panel redesign (Movil): a phone's map is a narrow, tall box. The stage above keeps 118 px for names beside the
  *  outer ring, which there leaves the rings at a third of their size and the words unreadable. A phone instead draws
  *  the rings as tall ellipses that fill its box, narrower than they are tall (`sx` down to PHONE_SX_MIN), with the names
- *  placed inside the stage by the same rules, at a scale up to PHONE_SCALE (on a 390 px phone an «Ahora» glyph about 30 px, the
- *  core about 90). Only the stage's shape and margins change; the places and the name rules are the same. */
+ *  placed by phoneLayout, at a scale up to PHONE_SCALE (on a 390 px phone an «Ahora» glyph about 34 px, the core
+ *  about 90). Only the stage's shape and margins change; the places and the name rules are the same. */
 export const PHONE_W = 560;
+/** The flattest a phone's rings get: a glyph at 12 o'clock on «Ahora» still clears the core. */
+const SHEET_SY_MIN = 0.72;
 const PHONE_SCALE = 0.85;
 /** Beside the outer ring: room for half a ring name. Above it: room for the row of «Cómo leerlo» and «Te toca». */
-const PHONE_MX = 40;
+const PHONE_MX = 22;
 const PHONE_MT = 14 + 56 / PHONE_SCALE;
 const PHONE_MB = 14;
-/** No narrower: a glyph at 3 or 9 o'clock on «Ahora» (radius 118 × sx, 42 px) must clear the 128 px core. */
-const PHONE_SX_MIN = 0.75;
+/** No narrower: a glyph at 3 or 9 o'clock on «Ahora» (radius 118 × sx, 42 px) must clear the phone's 112 px core. */
+const PHONE_SX_MIN = 0.7;
 export function stageForPhone(w: number, h: number): Stage {
   const sx = Math.round(Math.min(1, Math.max(PHONE_SX_MIN, (w / PHONE_SCALE / 2 - PHONE_MX) / RADIUS.idea)) * 20) / 20;
-  const sy = step((h / PHONE_SCALE - 4 - PHONE_MT - PHONE_MB) / 2 / RADIUS.idea, 2);
+  // A short box (a notice above the map) flattens the rings, down to SHEET_SY_MIN, before it shrinks the glyphs.
+  const sy = Math.round(Math.min(2, Math.max(SHEET_SY_MIN, (h / PHONE_SCALE - 4 - PHONE_MT - PHONE_MB) / 2 / RADIUS.idea)) * 20) / 20;
   const sw = Math.round(2 * (RADIUS.idea * sx + PHONE_MX));
   const sh = Math.round(2 * RADIUS.idea * sy + PHONE_MT + PHONE_MB) + 4;
   return { w: sw, h: sh, cx: sw / 2, cy: PHONE_MT + RADIUS.idea * sy + 2, sx, sy };
 }
 
-/** Where a glyph's name sits, and how wide it may be (stage px; past it the name ends in «…»). */
-export type LabelAt = { at: "below" | "left" | "right" | "above"; w: number };
+/** Panel redesign (MovilCajon): with the sheet open the map refits into the room between the row of controls and the
+ *  sheet: wide, rounder rings at a smaller scale, the whole system visible. The rings are as wide as the phone allows;
+ *  their height follows the room, but never so flat that a glyph at 12 o'clock on «Ahora» would touch the core. */
+const SHEET_MB = 24;
+export function stageForSheet(w: number, h: number): Stage {
+  const sw = Math.round(2 * (RADIUS.idea + PHONE_MX));
+  const s = w / sw;
+  const sy = Math.round(Math.min(1.4, Math.max(SHEET_SY_MIN, (h / s - 2 * SHEET_MB - 4) / 2 / RADIUS.idea)) * 20) / 20;
+  const sh = Math.round(2 * RADIUS.idea * sy + 2 * SHEET_MB) + 4;
+  return { w: sw, h: sh, cx: sw / 2, cy: SHEET_MB + RADIUS.idea * sy + 2, sx: 1, sy };
+}
+
+/** Where a glyph's name sits, and how wide it may be (stage px; past it the name ends in «…»). `lines`: on a phone a
+ *  name wraps to two lines within its width instead of ending in «…». */
+export type LabelAt = { at: "below" | "left" | "right" | "above"; w: number; lines?: number; al?: "start" | "end"; sl?: number };
 
 /** At rest only this many names show (the picked thing, then what moves, is stopped or is new), unless the project
  *  has so few things that all fit; the rest show on hover, on focus, from «Te toca», or all with «Nombres». */
@@ -62,7 +78,7 @@ export const REST_NAMES = 4;
 const FEW = 5;
 const RANK: Record<Punto["estado"], number> = { stopped: 1, moving: 2, new: 3, owner: 4, queued: 5, idea: 6 };
 const SHORT = 11;
-type Box = [number, number, number, number];
+export type Box = [number, number, number, number];
 const hit = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 /** A point on a ring of radius `r` (its height; its width is `r * sx`) at `a` degrees clockwise from 12 o'clock. */
@@ -79,12 +95,14 @@ function arcOf(g: Stage, r: number, a0: number, a1: number): string {
 export const placeOf = (p: Punto, g: Stage = STAGE): readonly [number, number] => at(g, RADIUS[p.ring], p.angle);
 
 /** The box a name takes on one side of its glyph. */
-function boxOf(p: Punto, side: LabelAt["at"], w: number, k: number, g: Stage): Box {
+function boxOf(p: Punto, side: LabelAt["at"], w: number, k: number, g: Stage, lines = 1, al?: LabelAt["al"], sl = 1): Box {
   const [x, y] = placeOf(p, g);
   const r = p.size / 2;
-  const h = (subOf(p) ? 34 : 19) * k;
-  return side === "below" ? [x - w / 2, y + r + 6, x + w / 2, y + r + 6 + h]
-    : side === "above" ? [x - w / 2, y - r - 6 - h, x + w / 2, y - r - 6]
+  const h = (lines * 17 + (subOf(p) ? 2 + 15 * sl : 2)) * k;
+  // Above or below, a name may also line up with the glyph's left edge (`start`) or right edge (`end`) instead of its middle.
+  const x0 = al === "start" ? x - r : al === "end" ? x + r - w : x - w / 2;
+  return side === "below" ? [x0, y + r + 6, x0 + w, y + r + 6 + h]
+    : side === "above" ? [x0, y - r - 6 - h, x0 + w, y - r - 6]
     : side === "left" ? [x - r - 8 - w, y - h / 2, x - r - 8, y + h / 2]
     : [x + r + 8, y - h / 2, x + r + 8 + w, y + h / 2];
 }
@@ -113,7 +131,7 @@ const inside = (b: Box, g: Stage) => b[0] >= 0 && b[1] >= 0 && b[2] <= g.w && b[
  *  side first), else above, shortened if the full name fits nowhere; never over another name, a glyph, the core or a
  *  ring name, and never off the stage. `all`: every glyph is a candidate («Nombres»). `k`: how much names grow so
  *  they stay readable when the stage shrinks. */
-export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: readonly (readonly [number, number])[] = [], all = false, g: Stage = STAGE): Map<string, LabelAt> {
+export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: readonly (readonly [number, number])[] = [], all = false, g: Stage = STAGE, tails: ReadonlyMap<string, Box[]> = new Map()): Map<string, LabelAt> {
   const glyphs = walk.map((p) => {
     const [x, y] = placeOf(p, g);
     const r = p.size / 2 + 2;
@@ -138,7 +156,8 @@ export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: r
         // A little air around each name, so two never touch.
         const air = 4 * k;
         const roomy: Box = [box[0] - air, box[1] - air, box[2] + air, box[3] + air];
-        if (!inside(box, g) || placed.some((b) => hit(roomy, b)) || glyphs.some((q) => q.id !== p.id && hit(box, q.box))) continue;
+        // Panel redesign: never across its own tail (the side flips instead).
+        if (!inside(box, g) || placed.some((b) => hit(roomy, b)) || glyphs.some((q) => q.id !== p.id && hit(box, q.box)) || (tails.get(p.id) ?? []).some((b) => hit(box, b))) continue;
         got = { box, at: { at: side, w } };
         break;
       }
@@ -174,6 +193,123 @@ export function useBox(el: HTMLElement | null): { w: number; h: number } {
     return () => ro.disconnect();
   }, [el]);
   return box;
+}
+
+/** Panel redesign (Movil): on a phone, names by priority and only where they collide with nothing; this file's words
+ *  stay, only where they go changes. What waits on the owner, then what is stopped, then what moves, then the rest;
+ *  each name wraps to two lines within PHONE_NAME_W instead of ending in «…»; none touches the core, a glyph, a ring
+ *  name, a tail, another name, the stage's edge or the controls over the map (`avoid`). The ring names sit at the top
+ *  of their ring, clear of the core; when a name that must show (the picked thing, what waits on the owner, what is
+ *  stopped) finds no room, the ring name makes way for it. `only`: the picked thing's name alone (the sheet is open). */
+const PHONE_NAME_W = 130;
+export const PHONE_CORE = 112;
+const PRIO: Record<Punto["estado"], number> = { owner: 0, stopped: 1, moving: 2, new: 3, queued: 4, idea: 5 };
+/** A text's width in px at k = 1, measured with the page's own font where there is a page (a guess per letter elsewhere). */
+let pen: CanvasRenderingContext2D | null | undefined;
+function textW(t: string, font: string, perChar: number): number {
+  if (pen === undefined) pen = typeof document !== "undefined" ? (document.createElement("canvas").getContext?.("2d") ?? null) : null;
+  if (!pen) return t.length * perChar;
+  pen.font = `${font} "Geist Variable", system-ui, sans-serif`;
+  return pen.measureText(t).width * 1.04 + 2;
+}
+const NAME_FONT: Record<Punto["ring"], string> = { now: "600 13.5px", next: "500 13px", idea: "500 12.5px" };
+function phoneWidths(p: Punto, k: number, w = words(ORBITAS), paused = false): { w: number; lines: number; sl?: number }[] {
+  const name = textW(p.folded ? w.more(p.folded.length) : p.title, NAME_FONT[p.ring], 7.3);
+  const sub = textW(subOf(p, w, paused), "400 12px", 6.2);
+  const one = { w: Math.max(sub, Math.min(name, PHONE_NAME_W)) * k, lines: name > PHONE_NAME_W ? 2 : 1 };
+  // A two-line name half as wide often fits beside a glyph where one long line does not.
+  const two = { w: Math.max(sub, Math.min(PHONE_NAME_W, name / 2 + 14)) * k, lines: 2 };
+  // Narrower still: the small line wraps too («3 de 4 ·» / «te espera»), for a glyph close to the stage's edge.
+  const three = { w: Math.max(sub / 2 + 18, Math.min(PHONE_NAME_W, name > 70 ? name / 2 + 14 : name)) * k, lines: name > 70 ? 2 : 1, sl: 2 };
+  const out = name > 70 && two.w < one.w - 8 * k ? [one, two] : [one];
+  return sub > 70 && three.w < out[out.length - 1]!.w - 8 * k ? [...out, three] : out;
+}
+export function phoneLayout(
+  o: Orbitas,
+  walk: Punto[],
+  selected: string | null,
+  k: number,
+  g: Stage,
+  tails: ReadonlyMap<string, Box[]>,
+  avoid: Box[] = [],
+  only = false,
+  chipHalf: Record<Punto["ring"], number> = { now: 56, next: 56, idea: 56 },
+  paused = false,
+): { named: Map<string, LabelAt>; chipsAt: Record<Punto["ring"], readonly [number, number]> } {
+  // The core is round: a box clears it when its nearest point is further than the core's radius (plus air).
+  const cr = PHONE_CORE / 2 + 6;
+  const onCore = (b: Box) => Math.hypot(Math.max(b[0] - g.cx, 0, g.cx - b[2]), Math.max(b[1] - g.cy, 0, g.cy - b[3])) < cr;
+  const core: Box = [g.cx - cr, g.cy - cr, g.cx + cr, g.cy + cr];
+  const glyphs = walk.map((p) => {
+    const [x, y] = placeOf(p, g);
+    const r = p.size / 2 + 3;
+    return { id: p.id, box: [x - r, y - r, x + r, y + r] as Box };
+  });
+  const allTails = [...tails.values()].flat();
+  const edge = 4;
+  const within = (b: Box) => b[0] >= edge && b[1] >= edge && b[2] <= g.w - edge && b[3] <= g.h - edge;
+  // `dr`: a ring name may sit a little outside (or inside) its ring's line when a glyph holds the top of it.
+  const chip = (r: Punto["ring"], a: number, dr = 0): Box => {
+    const [x, y] = at(g, RADIUS[r] + dr, a);
+    const hw = chipHalf[r] * Math.min(k, 1.6) + 4;
+    const hh = 11 * Math.min(k, 1.6) + 3;
+    return [x - hw, y - hh, x + hw, y + hh];
+  };
+  const placed: Box[] = [];
+  const named = new Map<string, LabelAt>();
+  const air = 4 * k;
+  const tryPlace = (p: Punto, blockers: Box[], close = false): boolean => {
+    // Above and below, centred first, then lined up with the glyph's outer edge (away from the core).
+    const out: LabelAt["al"] = placeOf(p, g)[0] < g.cx ? "end" : "start";
+    const spots = sidesOf(p, g).flatMap((side): [LabelAt["at"], LabelAt["al"]][] => (side === "below" || side === "above" ? [[side, undefined], [side, out]] : [[side, undefined]]));
+    for (const { w, lines, sl } of phoneWidths(p, k, undefined, paused))
+      for (const [side, al] of spots) {
+        const box = boxOf(p, side, w, k, g, lines, al, sl);
+        const roomy: Box = [box[0] - air, box[1] - air, box[2] + air, box[3] + air];
+        // Well clear of other glyphs, so a name never reads as a neighbour's.
+        // (A name that must show may come as close as any two names do.)
+        const wide: Box = close ? roomy : [box[0] - 8 * k, box[1] - 4 * k, box[2] + 8 * k, box[3] + 4 * k];
+        if (!within(box) || onCore(box) || glyphs.some((q) => q.id !== p.id && hit(wide, q.box)) || allTails.some((b) => hit(box, b))) continue;
+        if (avoid.some((b) => hit(box, b)) || placed.some((b) => hit(roomy, b)) || blockers.some((b) => hit(roomy, b))) continue;
+        placed.push(box);
+        named.set(p.id, { at: side, w, lines, ...(al ? { al } : {}), ...(sl ? { sl } : {}) });
+        return true;
+      }
+    return false;
+  };
+  const rank = (p: Punto) => (p.id === selected ? -1 : PRIO[p.estado]);
+  const ranked = [...walk].sort((a, b) => rank(a) - rank(b) || RINGS.indexOf(a.ring) - RINGS.indexOf(b.ring) || b.size - a.size);
+  const must = ranked.filter((p) => p.id === selected || (!only && !p.folded && (p.estado === "owner" || p.estado === "stopped")));
+  // The names that must show come first, clear of where the ring names would sit; failing that, the ring names move.
+  const atTop = RINGS.map((r) => chip(r, 0));
+  for (const p of must) if (!tryPlace(p, atTop) && !tryPlace(p, []) && !tryPlace(p, atTop, true)) tryPlace(p, [], true);
+  // The ring names: at the top of their ring (on its line, else just outside or inside it), else the nearest angle up
+  // to 90° either side, else anywhere on it.
+  const near = [0, 10, -10, 20, -20, 30, -30, 40, -40];
+  const tries: [number, number][] = [
+    ...near.flatMap((a): [number, number][] => [[a, 0], [a, 20], [a, -20], [a, 34], [a, -34], [a, 48], [a, 62], [a, 76]]),
+    ...[50, -50, 60, -60, 70, -70, 80, -80, 90, -90].flatMap((a): [number, number][] => [[a, 0], [a, 20], [a, -20]]),
+    ...Array.from({ length: 17 }, (_, i): [number, number][] => [[100 + i * 10, 0], [100 + i * 10, 20], [100 + i * 10, -20]]).flat(),
+  ];
+  const chips: Box[] = [];
+  const chipsAt = {} as Record<Punto["ring"], readonly [number, number]>;
+  for (const r of RINGS) {
+    const fits = ([a, dr]: [number, number]) => {
+      const b = chip(r, a, dr);
+      return within(b) && !onCore(b) && !glyphs.some((q) => hit(b, q.box)) && !allTails.some((t) => hit(b, t)) && !avoid.some((x) => hit(b, x)) && !placed.some((x) => hit(b, x)) && !chips.some((x) => hit(b, x));
+    };
+    // With no free place, the one that covers the least.
+    const area = ([a, dr]: [number, number]) => {
+      const b = chip(r, a, dr);
+      const over = (x: Box) => Math.max(0, Math.min(b[2], x[2]) - Math.max(b[0], x[0])) * Math.max(0, Math.min(b[3], x[3]) - Math.max(b[1], x[1]));
+      return [core, ...chips, ...avoid].reduce((n, x) => n + over(x) * 100, 0) + [...glyphs.map((q) => q.box), ...placed].reduce((n, x) => n + over(x), 0) + (within(b) ? 0 : 1e6);
+    };
+    const [a, dr] = tries.find(fits) ?? [...tries].sort((x, y) => area(x) - area(y))[0]!;
+    chipsAt[r] = at(g, RADIUS[r] + dr, a);
+    chips.push(chip(r, a, dr));
+  }
+  if (!only) for (const p of ranked) if (!named.has(p.id)) tryPlace(p, chips);
+  return { named, chipsAt };
 }
 
 /** How much room a ring's name has at angle `a`: its distance to the nearest glyph or name (-Infinity on a tail). */
@@ -239,7 +375,7 @@ export function ringNamesAt(o: Orbitas, k = 1, names: Box[] = [], g: Stage = STA
   return { now: own("now"), next: own("next"), idea: own("idea") };
 }
 
-type Tail = { d: string; from: readonly [number, number]; to: readonly [number, number] };
+type Tail = { d: string; from: readonly [number, number]; to: readonly [number, number]; boxes: Box[] };
 function tailOf(p: Punto, g: Stage, all: Punto[]): Tail | null {
   if (!p.trail) return null;
   const r = RADIUS[p.ring];
@@ -253,7 +389,13 @@ function tailOf(p: Punto, g: Stage, all: Punto[]): Tail | null {
   const room = behind ? behind.gap - deg(p.size / 2 + 4) - deg(behind.q.size / 2 + 14) : p.trail;
   const len = Math.min(p.trail, room);
   if (len < 4) return null;
-  return { d: arcOf(g, r, end - len, end), from: at(g, r, end - len), to: at(g, r, end) };
+  // Small boxes along it, so a name can keep off it.
+  const n = Math.max(2, Math.ceil(len / 3));
+  const boxes = Array.from({ length: n + 1 }, (_, i): Box => {
+    const [x, y] = at(g, r, end - (len * i) / n);
+    return [x - 3, y - 3, x + 3, y + 3];
+  });
+  return { d: arcOf(g, r, end - len, end), from: at(g, r, end - len), to: at(g, r, end), boxes };
 }
 
 /** The order the arrow keys walk: each ring from the centre out, clockwise. */
@@ -269,6 +411,9 @@ export function Sistema({
   onHot,
   g = STAGE,
   onToca,
+  phone = false,
+  only = false,
+  avoid = [],
 }: {
   o: Orbitas;
   selected: string | null;
@@ -282,11 +427,22 @@ export function Sistema({
   g?: Stage;
   /** PLA-I90-5 polish: the core's amber half opens «Te toca». */
   onToca?: () => void;
+  /** Panel redesign (Movil): a phone's names (phoneLayout); `only`: the picked thing's name alone; `avoid`: stage
+   *  boxes under the controls over the map. */
+  phone?: boolean;
+  only?: boolean;
+  avoid?: Box[];
 }) {
   const w = words(ORBITAS);
   const walk = walkOf(o);
   const sel = walk.find((p) => p.id === selected) ?? null;
-  const tails = o.puntos.map((p) => tailOf(p, g, o.puntos)).filter((t): t is Tail => !!t);
+  const tailBy = new Map<string, Tail>();
+  for (const p of o.puntos) {
+    const t = tailOf(p, g, o.puntos);
+    if (t) tailBy.set(p.id, t);
+  }
+  const tails = [...tailBy.values()];
+  const tailBoxes = new Map([...tailBy].map(([id, t]) => [id, t.boxes]));
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, id: string) => {
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!step || walk.length < 2) return;
@@ -302,19 +458,23 @@ export function Sistema({
   const k = Math.min(2.2, Math.max(0.45, 1 / scale));
   // PLA-I90-5: names first (the moving thing's name matters more than where «Ideas» sits), then each ring's name in the
   // room they leave. Every name that fits shows: a map you have to hover to read is not read.
-  const named = labelsOf(walk, selected, k, [], true, g);
-  const nameBoxes = [...named].map(([id, l]) => boxOf(walk.find((p) => p.id === id)!, l.at, l.w, k, g));
-  const angles = ringNamesAt(o, k, nameBoxes, g, 24 / scale);
+  // A ring name's chip, half its width at k = 1: mono 11 px with wide letters, its count, its padding.
+  const per0 = (r: Punto["ring"]) => o.puntos.filter((p) => p.ring === r).reduce((n, p) => n + (p.folded ? p.folded.length : 1), 0);
+  const chipHalf = Object.fromEntries(RINGS.map((r) => [r, (w.rings[r].length * 7.9 + (per0(r) > 0 ? 7 + String(per0(r)).length * 7.9 : 0) + 22) / 2])) as Record<Punto["ring"], number>;
+  const lay = phone ? phoneLayout(o, walk, selected, k, g, tailBoxes, avoid, only, chipHalf, paused) : null;
+  const named = lay ? lay.named : labelsOf(walk, selected, k, [], true, g, tailBoxes);
+  const nameBoxes = [...named].map(([id, l]) => boxOf(walk.find((p) => p.id === id)!, l.at, l.w, k, g, l.lines, l.al, l.sl));
+  const angles = lay ? null : ringNamesAt(o, k, nameBoxes, g, 24 / scale);
   // How many things each ring holds, clusters counted by what is inside them.
   const per = (r: Punto["ring"]) => o.puntos.filter((p) => p.ring === r).reduce((n, p) => n + (p.folded ? p.folded.length : 1), 0);
-  const names = RINGS.map((r) => at(g, RADIUS[r], angles[r]));
+  const names = RINGS.map((r) => (lay ? lay.chipsAt[r] : at(g, RADIUS[r], angles![r])));
   const hotP = hot ? (walk.find((p) => p.id === hot) ?? null) : null;
   // PLA-I90-5: pointing at «Te toca» lights every glyph that waits on the owner.
   const allOwner = hot === OWNER_HOT;
   const style = { width: g.w, height: g.h, transform: `scale(${scale})`, "--ob-k": k } as CSSProperties;
   const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (RADIUS[r] * g.sx + extra) * 2, height: (RADIUS[r] * g.sy + extra) * 2 });
   return (
-    <div className={["ob-sys", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
+    <div className={["ob-sys", phone && "phone", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
       <div className="ob-glow" aria-hidden="true" style={ring("next", 40)} />
       {RINGS.map((r) => (
         <div key={r} className={`ob-ring ${r} ${hotP?.ring === r ? "hot" : ""}`} aria-hidden="true" style={ring(r)} />

@@ -15,7 +15,7 @@ import { orbitasOf } from "@/lib/orbitas";
 import { rutaLine } from "@/lib/ruta-acertada";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { Picked, TocaLista } from "../orbitas/columna";
-import { Leyenda, OWNER_HOT, PHONE_W, Sistema, placeOf, stageFor, stageForPhone, useBox, type Stage } from "../orbitas/sistema";
+import { Leyenda, OWNER_HOT, PHONE_W, Sistema, placeOf, stageFor, stageForPhone, stageForSheet, useBox, type Box, type Stage } from "../orbitas/sistema";
 import { EnHoja } from "./ficha-mesa-contexto";
 import { useFicha } from "./listas";
 import { ArrowLeft, CircleHelp, X } from "lucide-react";
@@ -43,6 +43,10 @@ const DRAWER_W = 400;
 const DRAWER_ROOM = DRAWER_W + 24;
 /** Below this width of the map the drawer is a sheet from the bottom. */
 const SHEET_W = 760;
+/** Panel redesign (Movil): the row of controls over a phone's map («Cómo leerlo», «Te toca»), and the least room the
+ *  map keeps above an open sheet (the sheet's body scrolls instead), in px. */
+const TOOLS_H = 54;
+const MAP_MIN = 250;
 /** How far the orbits zoom in. */
 const Z_MAX = 3;
 /** The value of sel= that opens «Te toca» in the drawer. */
@@ -179,32 +183,45 @@ export const Panel = ({
   const pad = sheet ? 8 : 40;
   // The rings' shape follows the whole map, not the room the drawer leaves, so opening it does not reshape them.
   const phone = sheet && box.w < PHONE_W;
-  const st = useMemo(() => (phone ? stageForPhone(box.w - pad, Math.max(160, box.h - 24)) : stageFor((box.w - pad) / Math.max(160, box.h - 24))), [box.w, box.h, pad, phone]);
-  const fit = Math.max(0.3, Math.min((aw - pad) / st.w, (ah - 24) / st.h));
+  // Panel redesign (MovilCajon): on a phone the drawer rises as a sheet over the lower part of the map, never so tall
+  // that less than MAP_MIN is left above it (its body scrolls instead), and the whole map refits into the room between
+  // the row of controls and the sheet.
+  const [drawerEl, drawerRef] = useState<HTMLElement | null>(null);
+  const sheetBox = useBox(drawerEl);
+  const sheetCap = Math.max(160, Math.min(box.h * 0.66, box.h - TOOLS_H - MAP_MIN));
+  const refit = phone && open;
+  const roomH = refit ? Math.max(120, box.h - TOOLS_H - Math.min(sheetBox.h, sheetCap) - 8) : 0;
+  const st = useMemo(
+    () => (refit ? stageForSheet(box.w - pad, roomH) : phone ? stageForPhone(box.w - pad, Math.max(160, box.h - 24)) : stageFor((box.w - pad) / Math.max(160, box.h - 24))),
+    [box.w, box.h, pad, phone, refit, roomH],
+  );
+  // A toast shows above an open sheet, never over it (panel-nuevo.css reads --ob-toast-bottom).
+  useEffect(() => {
+    if (!refit || !drawerEl || !boxEl) return;
+    // Its resting top (the box's foot less its height), not where its slide-in happens to be.
+    const top = boxEl.getBoundingClientRect().bottom - drawerEl.offsetHeight;
+    document.body.style.setProperty("--ob-toast-bottom", `${Math.round(window.innerHeight - top + 12)}px`);
+    return () => {
+      document.body.style.removeProperty("--ob-toast-bottom");
+    };
+  }, [refit, drawerEl, boxEl, sheetBox.h, box.h]);
+  const fit = refit ? Math.min((aw - pad) / st.w, roomH / st.h) : Math.max(0.3, Math.min((aw - pad) / st.w, (ah - 24) / st.h));
   const geo: Geo = { fit, aw, ah, st };
   const geoRef = useRef(geo);
   geoRef.current = geo;
   const [cam, setCamRaw] = useState<Cam>(FIT);
   const setCam = (f: (c: Cam) => Cam) => setCamRaw((x) => f(x));
-  const c = clampCam(cam, geo);
+  const c = refit ? FIT : clampCam(cam, geo);
   const camRef = useRef(c);
   camRef.current = c;
-  const { s: scale, tx, ty } = originOf(c, geo);
-  // Panel redesign (MovilCajon): on a phone the drawer rises as a sheet over the lower part of the map; the map slides up
-  // just enough that the thing picked shows in the room above it (the same scale, only moved).
-  const [drawerEl, drawerRef] = useState<HTMLElement | null>(null);
-  const sheetBox = useBox(drawerEl);
-  const liftOf = (): number => {
-    if (!sheet || !open || !selected) return 0;
-    const pt = o.byId.get(selected);
-    if (!pt) return 0;
-    const room = box.h - Math.min(sheetBox.h, box.h * 0.66);
-    const y = ty + placeOf(pt, st)[1] * scale;
-    // Just above the sheet, with room under the glyph for its name: the least move that shows it.
-    const want = Math.max(72, room - 24 - pt.size * scale - 40);
-    return y > want ? want - y : 0;
-  };
-  const lift = liftOf();
+  const o0 = originOf(c, geo);
+  const scale = o0.s;
+  const tx = o0.tx;
+  const ty = refit ? TOOLS_H + (roomH - st.h * scale) / 2 : o0.ty;
+  // On a phone's whole map the names keep clear of the controls over it (the row at the top, Pedir at the bottom
+  // right), in stage px.
+  const toStage = (b: Box): Box => [(b[0] - tx) / scale, (b[1] - ty) / scale, (b[2] - tx) / scale, (b[3] - ty) / scale];
+  const avoid: Box[] = phone && !refit && c.z < 1.001 ? [toStage([-1e4, -1e4, 1e4, TOOLS_H]), toStage([box.w - 158, box.h - 64, 1e4, 1e4])] : [];
   // While a hand moves the map (a drag, a pinch, a wheel) it follows at once; buttons and keys glide.
   // It starts live too, so the orbits do not glide in from the corner before the map's size is known.
   const [live, setLive] = useState(true);
@@ -438,8 +455,8 @@ export const Panel = ({
           )}
 
           <div className="ob-view">
-            <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty + lift}px)` }}>
-              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} g={st} onToca={() => onSelect(mode === "toca" ? null : TOCA)} />
+            <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty}px)` }}>
+              <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} g={st} onToca={() => onSelect(mode === "toca" ? null : TOCA)} phone={phone} only={refit} avoid={avoid} />
             </div>
           </div>
 
@@ -460,7 +477,7 @@ export const Panel = ({
             </div>
           )}
 
-          <aside ref={drawerRef} id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={sheet ? undefined : { width: DRAWER_W }}>
+          <aside ref={drawerRef} id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={sheet ? (phone ? { maxHeight: sheetCap } : undefined) : { width: DRAWER_W }}>
             <header className="ob-dh">
               {mode === "toca" ? (
                 <h2>
