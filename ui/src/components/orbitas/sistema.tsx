@@ -267,7 +267,9 @@ function coreFits(el: HTMLElement, stageW: number, air: number): boolean {
     // Text kept only for a screen reader is a 1 px box: it does not count.
     if (!host || host.offsetWidth <= 1) continue;
     range.selectNodeContents(n);
-    for (const b of range.getClientRects())
+    // Both the text's own boxes and the box of the line that holds it (its element, with its line height): a line is
+    // inside only if both are (PLA panel audit: a line can sit inside by its letters and outside by its line box).
+    for (const b of [...range.getClientRects(), ...(host === el ? [] : host.getClientRects())])
       for (const [x, y] of [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]] as const)
         if ((r - Math.hypot(x - cx, y - cy)) / ratio < air) return false;
   }
@@ -605,9 +607,10 @@ export function Sistema({
   // or more inside its circle. What gives way, in order:
   //  - a count or calm core: its number closes up, shrinks (to 22 px on screen, 16 px on a computer) and rises a
   //    little; then, on a phone, a count's third line («1 en curso») steps out. Its second line («te esperan», «en
-  //    curso») always stays: a bare number only shows with a sheet open.
+  //    curso») stays: a bare number only shows with a sheet open, or where nothing else can keep the rule.
   //  - a paused or empty core: its small line wraps to two lines; then it steps out; then the main line steps down,
   //    to 11 px on screen (9 px on a computer).
+  //  - any core whose main line still fails at that floor: the line steps out, and a paused core shows its pause mark.
   // Lines that step out stay for a screen reader.
   // The fit is a pure function of the target scale and the content: every run starts from the unfitted core, and
   // every size it works with is in the stage's units at the scale the map is going to (`scale`), not the one a
@@ -628,6 +631,8 @@ export function Sistema({
       for (const x of subs) Object.assign(x.style, on ? { whiteSpace: "normal", maxWidth: "82%", textWrap: "balance" } : { whiteSpace: "", maxWidth: "", textWrap: "" });
     };
     for (const x of subs) x.removeAttribute("data-cut");
+    main?.removeAttribute("data-cut");
+    el.removeAttribute("data-mark");
     if (main) main.style.fontSize = "";
     for (const t of tight) t.style.gap = "";
     lift(0);
@@ -664,14 +669,22 @@ export function Sistema({
         return fits();
       };
       if (squeeze()) return;
-      if (phone && !lean && coreKind === "toca") drop(subs.filter((x) => x.matches(".mv, i")), squeeze);
-      return;
+      if (phone && !lean && coreKind === "toca" && drop(subs.filter((x) => x.matches(".mv, i")), squeeze)) return;
+      // Past this point a line at its floor would be drawn outside the rule: the small lines step out, then the number
+      // goes down to the words' floor, then it steps out too (below).
+      if (drop(subs, squeeze)) return;
+      if (shrink(phone ? 11 : 9)) return;
+    } else {
+      wrap(true);
+      if (fits()) return;
+      if (drop(subs, () => false)) return;
+      // The 11 px floor is the phone's; a computer's small map (a drawer open) already draws its small lines near 9 px.
+      if (shrink(phone ? 11 : 9)) return;
     }
-    wrap(true);
-    if (fits()) return;
-    if (drop(subs, () => false)) return;
-    // The 11 px floor is the phone's; a computer's small map (a drawer open) already draws its small lines near 9 px.
-    shrink(phone ? 11 : 9);
+    // A line that fails at its floor is never drawn: it steps out (it stays for a screen reader), and a paused core
+    // shows the pause mark in its place (PLA panel audit: «En pausa» at 11 px 5.4 px from the edge of a 60.3 px core).
+    if (main) main.setAttribute("data-cut", "");
+    if (coreKind === "paused") el.setAttribute("data-mark", "");
   };
   useLayoutEffect(() => fitRef.current());
   useLayoutEffect(() => {

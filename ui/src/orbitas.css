@@ -119,9 +119,10 @@
 .ob-sys.phone.lean .ob-core span, .ob-sys.phone.lean .ob-core > i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ob-sys.phone.lean .ob-core b { font-size: max(calc(34px * var(--t)), 18px * var(--ob-ik, 1)); }
 .ob-sys.phone.lean .ob-core b.w { font-size: max(calc(15px * var(--t)), 11px * var(--ob-ik, 1)); line-height: 1.1; white-space: nowrap; }
-/* too small a core for the words: the pause mark, two bars, sized on screen; «En pausa» stays for a screen reader */
+/* too small a core for the words (under 60px, or «En pausa» cannot keep 6px from the edge at its floor; sistema.tsx
+   sets data-mark): the pause mark, two bars, sized on screen; «En pausa» stays for a screen reader */
 .ob-sys.phone.tiny .ob-core.paused b.w { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.ob-sys.phone.tiny .ob-core.paused::after { content: ""; width: calc(14px * var(--ob-ik, 1)); height: calc(16px * var(--ob-ik, 1)); background: linear-gradient(90deg, #dfe6f2 0 36%, transparent 36% 64%, #dfe6f2 64%); border-radius: calc(2px * var(--ob-ik, 1)); }
+.ob-sys.phone.tiny .ob-core.paused::after, .ob-sys .ob-core.paused[data-mark]::after { content: ""; width: calc(14px * var(--ob-ik, 1)); height: calc(16px * var(--ob-ik, 1)); background: linear-gradient(90deg, #dfe6f2 0 36%, transparent 36% 64%, #dfe6f2 64%); border-radius: calc(2px * var(--ob-ik, 1)); }
 /* the count's three lines close up so the last one stays inside the circle */
 .ob-sys.phone .ob-core.toca { gap: 2px; }
 .ob-sys.phone .ob-core.toca span { line-height: 1.1; }
