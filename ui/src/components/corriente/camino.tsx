@@ -952,9 +952,10 @@ const Historial = ({ r, cambios }: { r: CaminoRead; cambios?: Cambios }) => {
 };
 
 /** Despliegue redesign: «+ Agregar entorno» as a stop. AddEnv (camino-entornos.tsx) draws the form; it opens on the
- *  «camino:add-env» event, sent once it is mounted. When camino-entornos.tsx exports its own
- *  `AgregarEntorno({ r, cambios, onAdded, onCancel })` (the whole section), the stop mounts that instead, with the same
- *  onAdded and `onCancel={() => navigate(hrefOf("resumen"))}`, and this wrapper goes. */
+ *  «camino:add-env» event, sent once it is mounted. On the Pruebas branch (d1c5f91a) AddEnv draws the whole stop
+ *  (its own Ed «Agregar un entorno») and takes `onCancel`; once both are merged, render
+ *  `<AddEnv r={read!} cambios={cambios} onAdded={…} onCancel={() => navigate(hrefOf("resumen"))} />` directly and drop
+ *  this wrapper and its event. */
 const AgregarEntornoStop = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => {
   useEffect(() => {
     window.dispatchEvent(new Event("camino:add-env"));
