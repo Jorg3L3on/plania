@@ -213,6 +213,8 @@ export const CAMINO_WORDS = defineWords({
       who: "Decir quién migra",
       pickDb: "Elegir la base",
       see: "Ver",
+      /** Despliegue redesign (DesReglas): the AI line finding opens Commits by name. */
+      openCommits: "Abrir Commits",
     },
     conn: {
       lead: "Cada cuenta que Plania usa para este proyecto: cómo se conectó, qué puede hacer, qué le falta y cuándo vence. Las llaves viven en el llavero de esta Mac; nunca entran a la base de Plania, a git ni a una corrida de un agente.",
@@ -505,6 +507,7 @@ export const CAMINO_WORDS = defineWords({
       who: "Say who migrates",
       pickDb: "Pick the database",
       see: "See",
+      openCommits: "Open Commits",
     },
     conn: {
       lead: "Every account Plania uses for this project: how it was connected, what it can do, what it lacks and when it expires. Keys live in this Mac's keychain; they never enter Plania's database, git or an agent's run.",
@@ -822,7 +825,7 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     // PLA-I91-2: no rule at all and AI trailers are one thing to do (pick the rule), so one finding.
     if (ai && !c.commits.ai && !c.commits.convention && c.source.commits !== "camino") add("commits-rule", "warn", "commits", w.f.commitsRule(ai, g.commits.length), { label: w.fix.commits, go: "commits" });
     else {
-      if (ai && !c.commits.ai) add("ai-trailers", "warn", "commits", w.f.aiTrailers(ai, g.commits.length, c.source.commits === "camino"), { label: w.fix.see, go: "commits" });
+      if (ai && !c.commits.ai) add("ai-trailers", "warn", "commits", w.f.aiTrailers(ai, g.commits.length, c.source.commits === "camino"), { label: w.fix.openCommits, go: "commits" });
       if (!c.commits.convention && g.commits.length) add("no-convention", "info", "commits", w.f.noConvention, { label: w.fix.commits, go: "commits" });
     }
 
