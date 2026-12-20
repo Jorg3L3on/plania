@@ -26,6 +26,11 @@
 /* PLA-I91: Despliegue sections, after camino.css so they win. */
 @import "./camino-pruebas.css";
 @import "./camino-secciones.css";
+/* Ajustes and Despliegue redesign: the page, then each door. Last of the Despliegue files so they win. */
+@import "./pagina-ad.css";
+@import "./ajustes-nuevo.css";
+@import "./despliegue-nuevo.css";
+@import "./despliegue-pruebas-nuevo.css";
 /* PLA-I86-11: the owner's new screen (Te toca, Pedir). */
 @import "./pantalla.css";
 @import "./orbitas.css";
