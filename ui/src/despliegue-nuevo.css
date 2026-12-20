@@ -419,3 +419,69 @@
   .ad-page .cam-card.cam-conn { flex-basis: 100%; padding: 16px 14px; }
   .ad-page .cam-conn .cam-kv { grid-template-columns: 84px minmax(0, 1fr); }
 }
+
+/* ==== 4. Repositorio y ramas, Preparar el código (DesRepo, DesRepoFalta, DesSinCodigo, DesPreparar, DesExpRepo) ==== */
+/* A red notice: something is missing and blocks the team (a branch, a folder). Shared: .ad-notice.bad. */
+.ad-page .ad-notice.bad { border-color: rgba(255, 154, 154, 0.28); background: linear-gradient(180deg, rgba(255, 154, 154, 0.1), rgba(255, 154, 154, 0.04)); }
+.ad-page .ad-notice.bad::before { background: var(--ad-red); box-shadow: 0 0 0 3px rgba(255, 154, 154, 0.18); }
+.ad-page .ad-notice b { color: var(--ad-text); font-weight: 600; }
+.ad-page .ad-notice code { font-family: var(--ad-mono); font-size: 12.5px; color: var(--ad-soft); }
+.ad-page .ad-notice .cor-btn { min-height: 44px; }
+.ad-page .cam-branch .cam-branch-t { flex: 1; min-width: 200px; }
+.ad-page .ad-lead { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ad-muted); }
+
+/* «Cómo viaja un cambio»: a card; boxes r14, the arrow's words over a line with its head. */
+.ad-page .cam-flow { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border: 1px solid var(--ad-line); border-radius: 22px; background: var(--ad-card); }
+.ad-page .cam-flow > .cam-cap { margin: 0; color: var(--ad-text); }
+.ad-page .cam-flow-row { gap: 8px; }
+.ad-page .cam-flow-step { gap: 8px; }
+.ad-page .cam-flow-box { flex: 1 1 0; min-width: 130px; max-width: none; padding: 12px 14px; border: 1px solid var(--ad-line-3); border-radius: 14px; background: rgba(255, 255, 255, 0.04); }
+.ad-page .cam-flow-box b { font-size: 13.5px; color: var(--ad-text); }
+.ad-page .cam-flow-box small { font-size: 12.5px; color: var(--ad-muted); }
+.ad-page .cam-flow-box.gap { border: 1px dashed var(--ad-amber); }
+.ad-page .cam-flow-box.gap b { color: var(--ad-text); }
+.ad-page .cam-flow-box.gap small { color: var(--ad-amber); }
+.ad-page .cam-flow-box.bad { border: 1px dashed var(--ad-red); }
+.ad-page .cam-flow-box.bad small { color: var(--ad-red); }
+.ad-page .cam-flow-box.live { border-color: rgba(127, 224, 168, 0.45); background: rgba(127, 224, 168, 0.06); }
+.ad-page .cam-flow-box.live b { color: var(--ad-text); }
+.ad-page .cam-flow-box.live small { color: var(--ad-green); }
+.ad-page .cam-flow-arrow { flex: none; width: 150px; min-width: 0; padding: 0; font-size: 12px; color: var(--ad-muted); }
+.ad-page .cam-flow-arrow i { height: 0; border-top: 2px solid rgba(255, 255, 255, 0.22); background: none; }
+.ad-page .cam-flow-arrow i::after { top: -5px; border-color: var(--ad-faint); }
+
+/* Where the code is: one card, repository and folder side by side, then «Todavía no hay código». */
+.ad-page .cam-where { display: flex; flex-direction: column; gap: 14px; }
+.ad-page .cam-where .cam-grid2 { display: flex; flex-wrap: wrap; gap: 14px 20px; }
+.ad-page .cam-where .cam-grid2 > .cam-field { flex: 1 1 300px; }
+.ad-page .cam-where .cam-paste { display: flex; flex-wrap: nowrap; gap: 8px; }
+.ad-page .cam-where .cam-paste .cor-input { flex: 1; min-width: 0; }
+.ad-page .cam-folder-ok { font-size: 13px; font-weight: 500; }
+.ad-page .cam-folder-ok.ok-t::before { content: "✓ "; }
+.ad-page .cam-hint[data-bypass] { margin: 0; }
+
+/* Modo experto: the model cards wrap, the four branch fields share one grid. */
+.ad-page .cam-grid3[role="group"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ad-page .ad-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 20px; align-items: start; }
+.ad-page .cam-bdg.ad-tag { border-radius: 999px; }
+
+/* Preparar el código: a card with the form (max 620px), then a card with each step's result. */
+.ad-page .ad-prep { display: flex; flex-direction: column; gap: 14px; }
+.ad-page .ad-prep > .cam-hint { margin: 0; }
+.ad-page .ad-prep-form { display: flex; flex-direction: column; gap: 14px; }
+.ad-page .ad-prep-form .cam-cap { margin: 0; }
+.ad-page .ad-prep-fields { display: flex; flex-direction: column; gap: 14px; max-width: 620px; }
+.ad-page .ad-prep-form > p:not(.ad-lead) { margin: 0; font-size: 13px; }
+.ad-page .ad-prep-done { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; }
+.ad-page .ad-prep-done [role="status"] { display: flex; flex-direction: column; gap: 10px; }
+.ad-page .ad-prep-steps { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--ad-soft); }
+.ad-page .ad-prep-steps b { font-weight: 600; color: var(--ad-muted); }
+.ad-page .ad-prep-done p { margin: 0; font-size: 13px; line-height: 1.45; }
+
+@media (max-width: 639px) {
+  .ad-page .cam-flow { padding: 18px; }
+  .ad-page .cam-flow-arrow { width: auto; padding: 6px 0 6px 14px; }
+  .ad-page .cam-flow-arrow i { width: 0; height: 18px; border-top: 0; border-left: 2px solid rgba(255, 255, 255, 0.22); }
+  .ad-page .cam-flow-box { width: 100%; }
+  .ad-page .ad-notice { border-radius: 20px; padding: 12px 12px 12px 16px; }
+}
