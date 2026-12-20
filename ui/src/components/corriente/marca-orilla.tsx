@@ -65,7 +65,7 @@ export function Place({ w, face, src, logo, title, compact, bg }: { w: MarcaWord
 /** One face's tile: its name and where it comes from, what it is (not in two columns), its place, its line. */
 export function FaceTile({ r, w, nw, face, title, on, compact, onPick }: { r: MarcaRead; w: MarcaWords; nw: MarcaNightWords; face: Placed; title: string; on: boolean; compact: boolean; onPick: (f: Face) => void }) {
   const s = SURFACE_OF[face];
-  const tie = s ? tieOf(r, s) : null;
+  const tie = s && r.repo === "ok" ? tieOf(r, s) : null;
   const say = faceSay(r, face, nw, w);
   const pic = facePicture(r, face, stampOf(r));
   const logo = r.logo ? logoUrl(r.slug, r.logo) : null;
