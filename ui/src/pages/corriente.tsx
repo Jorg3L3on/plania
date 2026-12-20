@@ -639,7 +639,9 @@ export const CorrientePage = () => {
       );
     // NEWPROJ-6: the project's settings.
     // PLA-I3-2: Borrar opens from here (the same ?hoja=borrar sheet), no longer from the bar.
-    if (at.tab === "ajustes") return <Ajustes p={p} borrarTo={hojaHref("borrar", p.slug)} docTo={(id) => linkTo({ slug: p.slug, tab: "ajustes", ver: { kind: "doc", id } })} />;
+    // Ajustes redesign: Planes links «Despliegue» to its door.
+    if (at.tab === "ajustes")
+      return <Ajustes p={p} borrarTo={hojaHref("borrar", p.slug)} docTo={(id) => linkTo({ slug: p.slug, tab: "ajustes", ver: { kind: "doc", id } })} despliegueTo={linkTo({ slug: p.slug, tab: "camino" })} />;
     // PLA-I66-2: the project's logo, its six faces and the repo's icon files.
     if (at.tab === "marca") return <Marca p={p} />;
     // PLA-I110-1: how the project's app is built, read from its code.
