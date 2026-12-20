@@ -189,13 +189,18 @@ export function peekOf(p: Punto, k = 1, g: Stage = STAGE): LabelAt {
 
 export function useBox(el: HTMLElement | null): { w: number; h: number } {
   const [box, setBox] = useState<{ w: number; h: number }>({ w: STAGE.w, h: STAGE.h });
+  const read = () => {
+    if (!el) return;
+    const w = Math.round(el.clientWidth);
+    const h = Math.round(el.clientHeight);
+    if (w > 0 && h > 0) setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+  };
+  // Panel redesign: the box is read again after every render of its owner, before paint, so a render that changes it
+  // (the pause banner going when fresh data comes in) re-renders the map at its new size before that frame shows. A
+  // ResizeObserver alone delivers one frame late, and the core showed that frame unfitted (PLA panel audit).
+  useLayoutEffect(read);
   useLayoutEffect(() => {
     if (!el) return;
-    const read = () => {
-      const w = Math.round(el.clientWidth);
-      const h = Math.round(el.clientHeight);
-      if (w > 0 && h > 0) setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
-    };
     read();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(read);
