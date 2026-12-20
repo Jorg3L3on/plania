@@ -485,3 +485,39 @@
   .ad-page .cam-flow-box { width: 100%; }
   .ad-page .ad-notice { border-radius: 20px; padding: 12px 12px 12px 16px; }
 }
+
+/* ==== 5. Commits (DesCommits, DesCommitsElegido, DesExpCommits, DesMovilCommits) ================================ */
+.ad-page .ad-tag.bad { border-color: rgba(255, 154, 154, 0.33); color: var(--ad-red); }
+.ad-page .cam-fmts-w { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.ad-page .cam-fmts-w > .cam-lab { margin: 0; padding: 0; color: var(--ad-faint); }
+.ad-page .cam-fmts { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
+.ad-page .cam-fmt { flex: 1 1 220px; min-width: 0; gap: 8px; padding: 16px 18px; border: 1px solid var(--ad-line); border-radius: 18px; background: var(--ad-card); color: var(--ad-body); }
+.ad-page .cam-fmt:hover { border-color: rgba(255, 255, 255, 0.16); }
+.ad-page .cam-fmt:focus-visible { outline: 2px solid var(--ad-accent); outline-offset: 2px; }
+.ad-page .cam-fmt[aria-pressed="true"] { border-color: rgba(143, 208, 255, 0.45); background: rgba(143, 208, 255, 0.08); box-shadow: none; }
+.ad-page .cam-fmt-h { align-items: center; }
+.ad-page .cam-fmt-h b { font: 600 15px var(--ad-sans); color: var(--ad-text); }
+.ad-page .cam-fmt-tag { font-family: var(--ad-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ad-accent); }
+.ad-page .cam-fmt-ok { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ad-accent); color: var(--ad-ink); font-size: 12px; }
+.ad-page .cam-fmt-d { font-size: 13px; line-height: 1.45; color: var(--ad-muted); }
+.ad-page .cam-fmt-ex { margin-top: auto; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.22); font: 12px var(--ad-mono); color: var(--ad-soft); }
+
+/* Modo experto: the history bars, the type pills, the preview and the agents' instructions. */
+.ad-page .cam-bars { gap: 8px; }
+.ad-page .cam-bar { grid-template-columns: minmax(110px, 160px) 1fr 48px; font-size: 13px; color: var(--ad-soft); }
+.ad-page .cam-bar-tr { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); }
+.ad-page .cam-bar-fl { height: 8px; border-radius: 999px; background: var(--ad-accent); }
+.ad-page .cam-bar .cor-mono { font-family: var(--ad-mono); font-size: 12px; color: var(--ad-muted); text-align: right; }
+.ad-page .cam-pill { min-height: 36px; padding: 0 14px; border: 1px solid var(--ad-line-3); border-radius: 999px; background: transparent; font-family: var(--ad-mono); font-size: 12px; color: var(--ad-soft); }
+.ad-page .cam-pill[aria-pressed="true"] { border-color: rgba(143, 208, 255, 0.55); background: rgba(143, 208, 255, 0.14); color: var(--ad-text); font-weight: 500; }
+.ad-page :is(.cam-preview, .cam-instr) { padding: 12px 14px; border: 1px solid var(--ad-line); border-radius: 14px; background: rgba(0, 0, 0, 0.22); font-family: var(--ad-mono); font-size: 12.5px; line-height: 1.55; color: var(--ad-soft); }
+.ad-page .cam-instr { border-color: rgba(143, 208, 255, 0.22); background: rgba(143, 208, 255, 0.05); color: var(--ad-body); }
+.ad-page .cam-ta { min-height: 110px; padding: 10px 14px; }
+.ad-page .cam-ladder { gap: 8px; }
+.ad-page .cam-line { margin: 0; font-size: 13px; }
+
+@media (max-width: 639px) {
+  .ad-page .cam-fmt { flex-basis: 100%; }
+  .ad-page .cam-bar { grid-template-columns: 1fr 48px; }
+  .ad-page .cam-bar > span:first-child { grid-column: 1 / -1; }
+}
