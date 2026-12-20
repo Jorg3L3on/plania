@@ -508,7 +508,7 @@
 .ad-page .cam-bar-tr { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); }
 .ad-page .cam-bar-fl { height: 8px; border-radius: 999px; background: var(--ad-accent); }
 .ad-page .cam-bar .cor-mono { font-family: var(--ad-mono); font-size: 12px; color: var(--ad-muted); text-align: right; }
-.ad-page .cam-pill { min-height: 36px; padding: 0 14px; border: 1px solid var(--ad-line-3); border-radius: 999px; background: transparent; font-family: var(--ad-mono); font-size: 12px; color: var(--ad-soft); }
+.ad-page .cam-pill { min-height: 36px; padding: 0 14px; border: 1px solid var(--ad-line-3); border-radius: 999px; background: transparent; font-family: inherit; font-size: 13px; font-weight: 500; color: var(--ad-soft); }
 .ad-page .cam-pill[aria-pressed="true"] { border-color: rgba(143, 208, 255, 0.55); background: rgba(143, 208, 255, 0.14); color: var(--ad-text); font-weight: 500; }
 .ad-page :is(.cam-preview, .cam-instr) { padding: 12px 14px; border: 1px solid var(--ad-line); border-radius: 14px; background: rgba(0, 0, 0, 0.22); font-family: var(--ad-mono); font-size: 12.5px; line-height: 1.55; color: var(--ad-soft); }
 .ad-page .cam-instr { border-color: rgba(143, 208, 255, 0.22); background: rgba(143, 208, 255, 0.05); color: var(--ad-body); }
@@ -604,3 +604,6 @@
 .ad-page .cam-vsrc.elegido { border-color: rgba(167, 139, 250, 0.38); color: var(--ad-violet); }
 .ad-page .cam-vsrc.supuesto { border-style: dashed; color: var(--ad-faint); opacity: 1; }
 .ad-page .cam-vsrc-f { color: var(--ad-faint); text-transform: none; letter-spacing: 0; font-family: var(--ad-sans); }
+
+/* One rule card (a single role branch) takes the whole row, as in the canvas; two sit side by side. */
+.ad-page .cam-cards > [data-regla]:only-child { flex: 1 1 100%; max-width: none; }

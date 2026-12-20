@@ -57,6 +57,8 @@
 .ad-page.aj .aj-btn.quiet.bare { padding: 0; }
 .ad-page.aj .aj-btn.quiet.bare:not(:disabled):hover { background: none; }
 .ad-page.aj .aj-btn.red { border-color: rgba(255, 154, 154, 0.45); background: rgba(255, 154, 154, 0.07); color: var(--aj-red); }
+/* The Borrar button is a link: the page's link colour must not win over its red. */
+.ad-page.aj a.aj-btn.red, .ad-page.aj a.aj-btn.red:hover { color: var(--aj-red); }
 .ad-page.aj .aj-btn.red:not(:disabled):hover { background: rgba(255, 154, 154, 0.14); }
 .ad-page.aj .aj-btn.red.big { padding: 0 18px; font-size: 14px; }
 .ad-page.aj .aj-btn.amber { height: 44px; border-color: rgba(255, 196, 107, 0.45); background: rgba(255, 196, 107, 0.08); color: var(--aj-amber); font-weight: 600; }

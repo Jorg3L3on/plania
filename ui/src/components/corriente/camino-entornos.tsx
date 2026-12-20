@@ -1258,8 +1258,7 @@ const AgregarBody = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios
 
 /** The «+ Agregar entorno» stop: its head and its body. The shell renders it in the main column when the stop
  * «add-env» is current; `onAdded` opens the new environment's stop, `onCancel` leaves the stop (back in history
- * when not given).
- * @public camino.tsx swaps its AgregarEntornoStop wrapper for this once the shell's branch is joined. */
+ * when not given). */
 export const AgregarEntorno = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void; onCancel?: () => void }) => {
   const w = entornosWords();
   return (
@@ -1269,5 +1268,3 @@ export const AgregarEntorno = ({ r, cambios, onAdded, onCancel }: { r: CaminoRea
   );
 };
 
-/** What camino.tsx mounts today (the shell's AgregarEntornoStop wraps it): the same stop, cancelling back. */
-export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => <AgregarEntorno r={r} cambios={cambios} onAdded={onAdded} />;

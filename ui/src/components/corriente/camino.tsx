@@ -46,7 +46,7 @@ import { CambiosBar } from "./camino-cambios";
 import { Codigo } from "./camino-codigo";
 import { Commits } from "./camino-commits";
 import { Pruebas } from "./camino-pruebas";
-import { AddEnv, Entorno } from "./camino-entornos";
+import { AgregarEntorno, Entorno } from "./camino-entornos";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 export type CaminoLinks = { hrefOf: (sec: SectionId) => string; prHref: (n: number) => string; ajustesHref: (sec: string) => string };
@@ -951,22 +951,6 @@ const Historial = ({ r, cambios }: { r: CaminoRead; cambios?: Cambios }) => {
   );
 };
 
-/** Despliegue redesign: «+ Agregar entorno» as a stop. AddEnv (camino-entornos.tsx) draws the form; it opens on the
- *  «camino:add-env» event, sent once it is mounted. On the Pruebas branch (fd198d57) `AgregarEntorno` draws the whole
- *  stop (its own Ed «Agregar un entorno») and takes `onCancel`; once both are merged, render
- *  `<AgregarEntorno r={read!} cambios={cambios} onAdded={…} onCancel={() => navigate(hrefOf("resumen"))} />` here, drop
- *  this wrapper and its event, delete AddEnv from camino-entornos.tsx and take `@public` off AgregarEntorno. */
-const AgregarEntornoStop = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => {
-  useEffect(() => {
-    window.dispatchEvent(new Event("camino:add-env"));
-  }, []);
-  return (
-    <div className="ad-add-env" data-camino-sec={ADD_ENV}>
-      <AddEnv r={r} cambios={cambios} onAdded={onAdded} />
-    </div>
-  );
-};
-
 const Pronto = ({ s }: { s: Section }) => (
   <Ed id={s.id} title={s.name} lead={s.sub}>
     <p className="cam-hint">{caminoWords().soon}</p>
@@ -982,13 +966,28 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
   const links: CaminoLinks = { hrefOf, prHref, ajustesHref };
   const cambios = useCambios(p.slug);
   const navigate = useNavigate();
-  if (q.isError && !q.data) return <ReadError what={w.readError} onRetry={() => void q.refetch()} />;
+  // On the phone the stops are a row that slides: bring the open stop into view (a no-op on the desktop rail).
+  useEffect(() => {
+    document.querySelector(".cam-route [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [sec, q.data]);
+  // The door keeps the new look while it reads and when the read fails: both carry the page marker.
+  if (q.isError && !q.data)
+    return (
+      <div className="cor-camino ad-page">
+        <ReadError what={w.readError} onRetry={() => void q.refetch()} />
+      </div>
+    );
   const read = q.data;
   // PLA-I68-6: environments staged in the change set already show in the strip and the sections.
   const stagedEnvs = (cambios.staged("envs") as { patch: { envs: CaminoRead["config"]["envs"] } } | undefined)?.patch.envs;
   // The editors and the review compare with what was read; the menu, the strip and the findings show what is staged.
   const r = read && stagedEnvs ? { ...read, config: { ...read.config, envs: stagedEnvs } } : read;
-  if (!r) return <div className="cor-skel" style={{ height: 420 }} role="status" aria-busy="true" aria-label={w.reading} />;
+  if (!r)
+    return (
+      <div className="cor-camino ad-page">
+        <div className="cor-skel" style={{ height: 420 }} role="status" aria-busy="true" aria-label={w.reading} />
+      </div>
+    );
   const now = new Date();
   const F = findings(r, now);
   const S = sections(r, F);
@@ -1002,7 +1001,13 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
   const ago = agoText(r.checked_at, now);
   const onRecheck = () => recheck.mutate();
   const body = (() => {
-    if (adding) return <AgregarEntornoStop r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />;
+    // Despliegue redesign: «+ Agregar entorno» is a stop of its own; cancelling goes back to Todo el camino.
+    if (adding)
+      return (
+        <div className="ad-add-env" data-camino-sec={ADD_ENV}>
+          <AgregarEntorno r={read!} cambios={cambios} onAdded={(id) => void navigate(hrefOf(`env:${id}`))} onCancel={() => void navigate(hrefOf("resumen"))} />
+        </div>
+      );
     switch (current.id) {
       case "resumen":
         return <Resumen r={r} F={F} links={links} onRecheck={onRecheck} busy={checking} cambios={cambios} />;
