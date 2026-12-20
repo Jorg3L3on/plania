@@ -288,7 +288,7 @@
 
 /* ======== Tokens */
 .mqn-tk-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; padding: 18px 20px; }
-.mqn-tk-form > .mqn-field { flex: 1 1 180px; }
+.mqn-tk-form > .mqn-field { flex: 1 1 0; min-width: 160px; }
 .mqn-tk-form > .mqn-field:first-child { flex-grow: 1.2; }
 .mqn-tk-scopes { display: flex; align-items: center; gap: 4px; height: 44px; }
 .mqn-tk-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 0; }
@@ -330,7 +330,7 @@
 .mqn-cd-table thead th:first-child, .mqn-cd-table tbody th { text-align: left; }
 .mqn-cd-table tbody tr { border-top: 1px solid var(--mq-line2); }
 .mqn-cd-table tbody tr { height: 52px; }
-.mqn-cd-table tbody th { font-size: 14px; font-weight: 400; color: var(--mq-ink); }
+.mqn-cd-table tbody th { min-width: 140px; font-size: 14px; font-weight: 400; color: var(--mq-ink); white-space: nowrap; }
 .mqn-cd-table tbody th > span { display: flex; align-items: center; gap: 8px; }
 .mqn-cd-table tbody th small { display: block; font-family: var(--mq-mono); font-size: 11px; color: var(--mq-cap); }
 .mqn-cd-table td { font-family: var(--mq-mono); font-size: 13px; color: var(--mq-read); }
@@ -367,8 +367,12 @@
   .mqn-pl-log { flex-wrap: wrap; gap: 4px 12px; }
   .mqn-pl-log > .who { width: auto; }
   .mqn-pl-log > .what { flex-basis: 100%; order: 3; white-space: normal; }
-  .mqn-tk-row { flex-wrap: wrap; }
-  .mqn-tk-row .used { width: auto; text-align: left; }
+  .mqn-tk-row { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .mqn-tk-row > .mqn-grow { flex-basis: calc(100% - 29px); }
+  .mqn-tk-row > .mqn-row { flex-basis: calc(100% - 29px); margin-left: 29px; flex-wrap: wrap; }
+  .mqn-tk-row .used { width: auto; margin-left: 29px; text-align: left; }
+  .mqn-tk-row > .cor-btn { margin-left: auto; }
+  .mqn-tk-row .spacer { display: none; }
 }
 @media (max-width: 639px) {
   .mqn-page { padding-top: 8px; gap: 14px; }

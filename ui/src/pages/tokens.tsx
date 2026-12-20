@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CogIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
+import { CopyIcon, TriangleAlertIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Btn } from "@/components/corriente/parts";
@@ -15,6 +15,14 @@ import { cn } from "@/lib/utils";
 // token takes the form's place, in an amber card, until «Listo». Styles in maquina-night.css, under .mqn.
 
 const SCOPES = ["read", "write", "ops"] as const;
+
+// A token's mark, as the board draws it: a small ring with four ticks.
+const KeyMark = ({ size = 17 }: { size?: number }) => (
+  <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+  </svg>
+);
 
 export function TokensPage() {
   const w = words(TOKENS);
@@ -130,7 +138,7 @@ export function TokensPage() {
       ) : tokens.data.length === 0 ? (
         <div className="mqn-state" style={{ padding: "40px 0" }}>
           <i aria-hidden>
-            <CogIcon />
+            <KeyMark size={24} />
           </i>
           {/* The words are one string: its first sentence is the title. */}
           {(() => {
@@ -149,7 +157,7 @@ export function TokensPage() {
         <div className="mqn-card mqn-list" style={{ padding: "2px 20px" }}>
           {tokens.data.map((t) => (
             <div key={t.id} className={cn("mqn-tk-row", t.revoked_at && "revoked")}>
-              <CogIcon aria-hidden />
+              <KeyMark />
               <div className="mqn-col mqn-grow" style={{ gap: 1 }}>
                 <b>{t.name}</b>
                 <span className="sub">
