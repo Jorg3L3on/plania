@@ -1216,7 +1216,9 @@ it is the `light-sync` entry on the limits page.
   the scanner). One finding and nothing is sent; Plomería says which field, never the value.
 - **The job** (`src/jobs/light-sync.ts`): a change on the event bus opens a 15 s window, then one signed `POST` to
   `<Light address>/api/sync` (`x-plania-timestamp`, `x-plania-signature` = hex HMAC-SHA256 of
-  `timestamp.body`); with no changes, a heartbeat every 5 minutes. Its state lives in `machine_state` (`light.sync`,
+  `timestamp.body`); with no changes, a heartbeat every 30 s while Plania works (a run live, or a plan change in the
+  last 5 minutes) and 15, 30, then 60 minutes apart while idle, so Light's database can sleep. Every send carries
+  `next_beat_by` (contract v2), and Light warns only once that time has passed. Its state lives in `machine_state` (`light.sync`,
   `light.ideas`); Plomería and the limits page show how many projects go out and when the last send was.
 - **Ideas coming back**: Light's answer lists the ideas you left there. Each becomes a card in Te toca, «Llegó de Plania
   Light», and the next send tells Light it arrived (`received`). Nothing happens until you tap: «Darle forma» makes

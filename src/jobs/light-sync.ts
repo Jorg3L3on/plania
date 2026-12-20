@@ -2,13 +2,18 @@
 // PLANIA_LIGHT_SECRET in .env, or the Plania Light page on the screen (src/light/settings.ts); src/outbound.ts,
 // optional. Every connection goes from this machine out to Light, never the other way.
 //   - A change on the bus (src/events.ts) starts a 15 s window; whatever else changes in it goes in the same send.
-//   - With no change, a heartbeat every 5 minutes, so Light can tell the owner when Plania went quiet.
+//   - With no change, a heartbeat whose rhythm Plania picks (PLA-366): every 30 s while Plania works (a run starting
+//     or running, or a plan change in the last 5 minutes), then 15, 30 and 60 minutes apart while idle, so Light's
+//     database can sleep. Every send says by when the next one goes out (next_beat_by): Light cannot tell idle
+//     from down on its own, so it warns only once that time has passed.
 //   - One send: buildLightSnapshot (src/light/snapshot.ts), the contract (src/lib/light-contract.ts), then the
 //     fail-closed check (src/light/clean.ts): one finding and nothing is sent; the fields go to Plomería, never the
 //     values. Then a signed POST to ${PLANIA_LIGHT_URL}/api/sync (src/light/sign.ts).
 //   - Light answers with the ideas the owner left there: each becomes a card in Te toca (src/light/ideas.ts), and the
 //     next send tells Light it arrived (received), and later what became of it (accepted with its key, or discarded).
+import { inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { agentRuns } from "../db/schema.js";
 import { bus, type EventBus, type PlaniaEvent } from "../events.js";
 import { lightSnapshotSchema, syncResponseSchema, type LightSnapshot } from "../lib/light-contract.js";
 import { finalCheck, plainKnownSecrets } from "../light/clean.js";
@@ -18,7 +23,14 @@ import { buildLightSnapshot, type SnapshotDeps } from "../light/snapshot.js";
 import { lightKeys, readIdeas, writeSync } from "../light/state.js";
 
 export const DEBOUNCE_MS = 15_000;
-export const HEARTBEAT_MS = 5 * 60_000;
+/** PLA-366: the heartbeat while Plania works. */
+export const BUSY_BEAT_MS = 30_000;
+/** PLA-366: the gaps while idle, one per idle send; the last one repeats. */
+export const IDLE_BEATS_MS = [15 * 60_000, 30 * 60_000, 60 * 60_000] as const;
+/** PLA-366: a plan change keeps Plania busy this long. */
+export const BUSY_WINDOW_MS = 5 * 60_000;
+/** A send with no runner behind it (Probar conexión with the jobs off) promises the longest idle gap. */
+const LONGEST_GAP_MS = IDLE_BEATS_MS[IDLE_BEATS_MS.length - 1]!;
 const TIMEOUT_MS = 20_000;
 
 export type LightFetch = (url: string, init: { method: "POST"; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ status: number; text(): Promise<string> }>;
@@ -41,14 +53,19 @@ export type SyncOutcome =
   | { sent: false; reason: "refused"; status: number; detail: string }
   | { sent: false; reason: "unreachable"; detail: string };
 
+/** What a send says about itself: a heartbeat or a change, and how long until the next send at the latest. */
+export type Beat = { heartbeat?: boolean; gapMs?: number };
+
 /** One send. Records how it went in machine_state (light.sync) and never throws for a refusal or a failed network. */
-export async function syncLight(db: Db, deps: LightSyncDeps, heartbeat = false): Promise<SyncOutcome> {
+export async function syncLight(db: Db, deps: LightSyncDeps, beat: Beat = {}): Promise<SyncOutcome> {
+  const heartbeat = beat.heartbeat ?? false;
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
   const known = plainKnownSecrets(deps.env ?? process.env);
   const ideas = await readIdeas(db);
   const ideaUpdates = ideaUpdatesOf(ideas);
-  const snapshot = await (deps.build ?? buildLightSnapshot)(db, { ...deps.snapshot, now, known, heartbeat, fromLight: lightKeys(ideas), ideaUpdates });
+  const nextBeatBy = new Date(now.getTime() + Math.max(0, beat.gapMs ?? LONGEST_GAP_MS));
+  const snapshot = await (deps.build ?? buildLightSnapshot)(db, { ...deps.snapshot, now, known, heartbeat, nextBeatBy, fromLight: lightKeys(ideas), ideaUpdates });
 
   const parsed = lightSnapshotSchema.safeParse(snapshot);
   if (!parsed.success) {
@@ -104,21 +121,72 @@ export async function syncLight(db: Db, deps: LightSyncDeps, heartbeat = false):
   return { sent: true, projects: parsed.data.projects.length, ideas: fresh };
 }
 
-export type LightSyncRunner = { stop(): void; /** Waits for the send in flight, if any (tests). */ idle(): Promise<void> };
+export type LightSyncRunner = {
+  stop(): void;
+  /** Waits for the send in flight, if any (tests). */
+  idle(): Promise<void>;
+  /** Milliseconds until the heartbeat the last send promised (0 once due), or null before the first send. */
+  promisedIn(): number | null;
+};
+
+/** PLA-366: any agent run starting or running. */
+export async function hasLiveRun(db: Db): Promise<boolean> {
+  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(agentRuns).where(inArray(agentRuns.status, ["starting", "running"]));
+  return (row?.n ?? 0) > 0;
+}
 
 /**
- * Starts the job: a 15 s window after a change, a heartbeat after 5 quiet minutes, one send at a time, and a first
- * send at start. `withDb` gives the job its database handle for each send.
+ * PLA-366: the gap to the next heartbeat. Busy: the busy beat, and the idle ladder starts over. Idle: the ladder's
+ * step for this many idle sends in a row, the last step repeating.
  */
-export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promise<T>, deps: LightSyncDeps, opts: { bus?: EventBus; log?: (line: string) => void; debounceMs?: number; heartbeatMs?: number } = {}): LightSyncRunner {
+export function nextGap(busy: boolean, idleSends: number, busyMs: number = BUSY_BEAT_MS, idleMs: readonly number[] = IDLE_BEATS_MS): number {
+  if (busy) return busyMs;
+  return idleMs[Math.min(idleSends, idleMs.length - 1)]!;
+}
+
+export type LightSyncOpts = {
+  bus?: EventBus;
+  log?: (line: string) => void;
+  debounceMs?: number;
+  busyBeatMs?: number;
+  idleBeatsMs?: readonly number[];
+  busyWindowMs?: number;
+  /** Tests: whether a run is live (default: agent_runs starting or running). */
+  isBusy?: (db: Db) => Promise<boolean>;
+};
+
+/**
+ * Starts the job: a 15 s window after a change, a heartbeat at the gap the last send promised (30 s while busy,
+ * 15 then 30 then 60 minutes while idle), one send at a time, and a first send at start. `withDb` gives the job its
+ * database handle for each send.
+ */
+export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promise<T>, deps: LightSyncDeps, opts: LightSyncOpts = {}): LightSyncRunner {
   const log = opts.log ?? ((line: string) => console.log(line));
   const debounceMs = opts.debounceMs ?? DEBOUNCE_MS;
-  const heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_MS;
+  const busyMs = opts.busyBeatMs ?? BUSY_BEAT_MS;
+  const idleMs = opts.idleBeatsMs ?? IDLE_BEATS_MS;
+  const busyWindowMs = opts.busyWindowMs ?? BUSY_WINDOW_MS;
+  const isBusy = opts.isBusy ?? hasLiveRun;
   let window: NodeJS.Timeout | null = null;
+  let beat: NodeJS.Timeout | null = null;
   let inFlight: Promise<void> | null = null;
   let again = false;
-  let lastSend = 0;
   let stopped = false;
+  // When the last plan change came (runner clock), how many idle sends in a row, and when the next heartbeat is due.
+  let lastChange = Number.NEGATIVE_INFINITY;
+  let idleSends = 0;
+  let dueAt: number | null = null;
+
+  const armBeat = () => {
+    if (beat) clearTimeout(beat);
+    beat = null;
+    if (stopped || dueAt === null) return;
+    beat = setTimeout(() => {
+      beat = null;
+      // A change window or a send in flight re-arms the beat when its own send ends.
+      if (!window && !inFlight) send(true);
+    }, Math.max(0, dueAt - Date.now()));
+  };
 
   const send = (heartbeat: boolean) => {
     if (stopped) return;
@@ -126,14 +194,24 @@ export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promis
       again = true;
       return;
     }
-    lastSend = Date.now();
-    inFlight = withDb((db) => syncLight(db, deps, heartbeat))
+    const startedAt = Date.now();
+    inFlight = withDb(async (db) => {
+      const busy = startedAt - lastChange < busyWindowMs || (await isBusy(db));
+      const gapMs = nextGap(busy, idleSends, busyMs, idleMs);
+      idleSends = busy ? 0 : idleSends + 1;
+      // Promised before the send: a send that fails still keeps the rhythm, and the next one goes out on time.
+      dueAt = startedAt + gapMs;
+      return syncLight(db, deps, { heartbeat, gapMs });
+    })
       .then((out) => {
         if (!out.sent) log(`[jobs] light-sync: not sent (${out.reason}${"status" in out ? ` ${out.status}` : ""}${"fields" in out ? `: ${out.fields.map((f) => `${f.field} ${f.rule}`).join(", ")}` : ""})`);
       })
       .catch((e) => log(`[jobs] light-sync failed: ${e instanceof Error ? e.message : String(e)}`))
       .finally(() => {
         inFlight = null;
+        // A send that threw before promising still needs a next beat.
+        if (dueAt === null || dueAt < startedAt) dueAt = startedAt + busyMs;
+        armBeat();
         if (again) {
           again = false;
           schedule();
@@ -150,24 +228,25 @@ export function startLightSync(withDb: <T>(fn: (db: Db) => Promise<T>) => Promis
   const onEvent = (e: PlaniaEvent) => {
     // The machine's own footprint changes are not the plan.
     if (e.type === "footprint") return;
+    // Busy from now on: the change goes out in the window, and that send promises the busy beat.
+    lastChange = Date.now();
     schedule();
   };
   const unsubscribe = (opts.bus ?? bus).subscribe(onEvent);
-  const beat = setInterval(() => {
-    if (!window && !inFlight && Date.now() - lastSend >= heartbeatMs - 1_000) send(true);
-  }, Math.min(heartbeatMs, 60_000));
   send(false);
   return {
     stop() {
       stopped = true;
       unsubscribe();
-      clearInterval(beat);
+      if (beat) clearTimeout(beat);
       if (window) clearTimeout(window);
+      beat = null;
       window = null;
     },
     idle: async () => {
       while (inFlight) await inFlight;
     },
+    promisedIn: () => (dueAt === null ? null : Math.max(0, dueAt - Date.now())),
   };
 }
 
@@ -206,6 +285,7 @@ export function lightSyncFromEnv(withDb: WithDb, log: (line: string) => void, en
     idle: async () => {
       await mine.runner?.idle();
     },
+    promisedIn: () => mine.runner?.promisedIn() ?? null,
   };
 }
 
@@ -219,6 +299,12 @@ export function reloadLightSync(): boolean {
   running.runner = startFromSettings(running.withDb, running.log, running.env, running.fetch);
   return true;
 }
+
+/**
+ * PLA-366: milliseconds until the heartbeat the running job promised Light, so a send made outside it (Probar
+ * conexión) promises the same time. Null when no job runs here.
+ */
+export const lightPromisedIn = (): number | null => running?.runner?.promisedIn() ?? null;
 
 /** Whether light-sync can run in this process (the background jobs are on). */
 export const lightSyncHosted = (): boolean => running !== null;
