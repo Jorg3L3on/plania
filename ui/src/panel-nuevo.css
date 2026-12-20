@@ -43,11 +43,19 @@
 .cor:has(.ob-panel) .cor-switch-btn { gap: 10px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: #f4f7fc; }
 .cor:has(.ob-panel) .cor-switch-btn:hover, .cor:has(.ob-panel) .cor-switch-logo:hover { background: rgba(255, 255, 255, 0.05); }
 .cor:has(.ob-panel) .cor-switch-logo .cor-logo.md { width: 28px; height: 28px; }
+/* The project's mark as a filled tile in its own colours with an ink letter (radius 6 on the page), not the outlined
+   letter the older pages keep. A real logo keeps its own picture, in the same corner. */
+.cor:has(.ob-panel) :is(.cor-chip, .cor-switch-logo) svg.cor-logo .pm-frame { x: 0; y: 0; width: 100px; height: 100px; fill: #fff; stroke: none; }
+.cor:has(.ob-panel) .cor-chip svg.cor-logo .pm-frame { rx: 30px; }
+.cor:has(.ob-panel) .cor-switch-logo svg.cor-logo .pm-frame { rx: 21.5px; }
+.cor:has(.ob-panel) :is(.cor-chip, .cor-switch-logo) svg.cor-logo .pm-letter { display: none; }
+.cor:has(.ob-panel) :is(.cor-chip, .cor-switch-logo) svg.cor-logo .pm-letter-ink { display: inline; }
+.cor:has(.ob-panel) :is(.cor-chip, .cor-switch-logo) img.cor-logo { border-radius: 6px; }
 .cor:has(.ob-panel) .cor-topbar .cor-doors { gap: 2px; margin-left: 0; }
 .cor:has(.ob-panel) .cor-topbar .cor-door { min-height: 36px; height: 36px; margin: 0; padding: 0 14px; gap: 8px; border: 1px solid transparent; border-radius: 999px; font-size: 13px; font-weight: 500; color: #a9b4c8; }
 .cor:has(.ob-panel) .cor-topbar .cor-door:hover { color: #f4f7fc; background: rgba(255, 255, 255, 0.05); }
 .cor:has(.ob-panel) .cor-topbar .cor-door[aria-current="page"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
-.cor:has(.ob-panel) .cor-door .n { font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.06em; color: #8b97ad; }
+.cor:has(.ob-panel) .cor-door .n { font-family: var(--cor-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8b97ad; }
 .cor:has(.ob-panel) .cor-topbar-end { gap: 14px; }
 .cor:has(.ob-panel) .cor-topbar-state { gap: 8px; font-family: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: #dfe6f2; }
 .cor:has(.ob-panel) .cor-topbar-state i { background: #7fe0a8; box-shadow: none; }
@@ -89,7 +97,13 @@ body:has(.ob-panel) [data-sonner-toast] {
   background: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98)) !important; color: #dfe6f2 !important;
   box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
   font-family: "Geist Variable", Geist, system-ui, sans-serif; font-size: 13px; min-height: 44px; padding: 8px 18px !important;
+  /* sized to what it says, centred in its row */
+  left: 0 !important; right: 0 !important; margin-inline: auto; width: fit-content !important; max-width: 100%; gap: 14px; white-space: nowrap;
 }
+/* the row sits at the foot of the map, in the middle: clear of the zoom control (left) and the Pedir button (right) */
+body:has(.ob-panel) [data-sonner-toaster] { --width: min(640px, calc(100vw - 340px)); left: 50% !important; right: auto !important; translate: -50% 0; }
+body:has(.ob-panel) [data-sonner-toast] [data-content] { flex: 0 1 auto; min-width: 0; }
+body:has(.ob-panel) [data-sonner-toast] [data-title] { overflow: hidden; text-overflow: ellipsis; }
 body:has(.ob-panel) [data-sonner-toast] [data-button] { border: 0; background: none !important; color: #8fd0ff !important; font-weight: 600; font-size: 13px; padding: 0; }
 body:has(.ob-panel) [data-sonner-toast] [data-button]:hover { color: #bfe4ff !important; }
 body:has(.ob-panel) [data-sonner-toast][data-type="error"] { color: #ff9a9a !important; }
@@ -99,4 +113,26 @@ body:has(.ob-panel) [data-sonner-toast][data-type="error"] { color: #ff9a9a !imp
   body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item { min-height: 36px; padding: 5px 10px; font-size: 13px; font-weight: 400; }
   body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-chip { min-height: 34px; padding: 0 13px; }
   body:has(.ob-panel) .cor-mando.fh-pop .cor-btn { min-height: 44px; border-radius: 999px; }
+  /* the card's own 8 px frame, rows on a 36 px pitch */
+  body:has(.ob-panel) .cor-mando.fh-pop { padding: 8px; }
+  body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-head { padding: 8px 10px 12px; }
+  body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-body:not(.cor-mando-form) { padding: 0; }
+  body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-list { gap: 0; }
+  body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-form { padding: 10px; }
+}
+/* a reason form (Descartar…): the label, the quick picks (the one chosen lit), the undo note above Volver and the action */
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-form > .cor-label { font-family: var(--cor-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: #8b97ad; }
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-chip { border-color: rgba(255, 255, 255, 0.08); color: #c6cfdf; }
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-chip[data-chosen] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-form > .cor-mando-hint { order: 1; font-size: 12px; color: #8b97ad; }
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-form > .cor-mando-foot { order: 2; }
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-foot .cor-btn { font-size: 14px; font-weight: 500; }
+body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-foot .cor-btn:not(.quiet) { padding: 0 18px; }
+/* the key and the shortcut letters */
+body:has(.ob-panel) .cor-mando.fh-pop .cor-key { font-size: 11px; letter-spacing: 0.12em; }
+body:has(.ob-panel) .cor-mando.fh-pop kbd { font-family: var(--cor-mono); font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.12); background: none; color: #8b97ad; }
+
+/* Phone: the toast clears the tab bar and the floating Pedir button (bottom 73 + its 52 px + 12 px of air) */
+@media (max-width: 639px) {
+  body:has(.ob-panel) [data-sonner-toaster] { --width: calc(100vw - 32px); bottom: 137px !important; }
 }

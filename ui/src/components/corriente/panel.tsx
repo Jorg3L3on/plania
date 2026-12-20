@@ -15,7 +15,7 @@ import { orbitasOf } from "@/lib/orbitas";
 import { rutaLine } from "@/lib/ruta-acertada";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { Picked, TocaLista } from "../orbitas/columna";
-import { Leyenda, OWNER_HOT, Sistema, placeOf, stageFor, useBox, type Stage } from "../orbitas/sistema";
+import { Leyenda, OWNER_HOT, PHONE_W, Sistema, placeOf, stageFor, stageForPhone, useBox, type Stage } from "../orbitas/sistema";
 import { EnHoja } from "./ficha-mesa-contexto";
 import { useFicha } from "./listas";
 import { ArrowLeft, CircleHelp, X } from "lucide-react";
@@ -62,10 +62,13 @@ function clampCam(c: Cam, g: Geo): Cam {
   const my = Math.max(0, (g.st.h * s - g.ah) / 2 + g.ah / 3);
   return { z, x: Math.max(-mx, Math.min(mx, c.x)), y: Math.max(-my, Math.min(my, c.y)) };
 }
+/** The height the camera centres on: the middle of the stage (on a computer, the rings' centre; on a phone the stage
+ *  keeps more room above the rings than below, for the row of buttons over the map). */
+const midY = (st: Stage) => st.h / 2 + 2;
 /** Where the stage's top-left corner goes for a camera. */
 const originOf = (c: Cam, g: Geo) => {
   const s = g.fit * c.z;
-  return { s, tx: g.aw / 2 - g.st.cx * s + c.x, ty: g.ah / 2 - g.st.cy * s + c.y };
+  return { s, tx: g.aw / 2 - g.st.cx * s + c.x, ty: g.ah / 2 - midY(g.st) * s + c.y };
 };
 /** Zoom to `z` keeping the stage point under (mx, my) where it is. */
 function zoomAt(c: Cam, z: number, mx: number, my: number, g: Geo): Cam {
@@ -74,7 +77,7 @@ function zoomAt(c: Cam, z: number, mx: number, my: number, g: Geo): Cam {
   const sy = (my - ty) / s;
   const nz = Math.min(Z_MAX, Math.max(1, z));
   const ns = g.fit * nz;
-  return clampCam({ z: nz, x: mx - sx * ns - (g.aw / 2 - g.st.cx * ns), y: my - sy * ns - (g.ah / 2 - g.st.cy * ns) }, g);
+  return clampCam({ z: nz, x: mx - sx * ns - (g.aw / 2 - g.st.cx * ns), y: my - sy * ns - (g.ah / 2 - midY(g.st) * ns) }, g);
 }
 
 export const Panel = ({
@@ -175,7 +178,8 @@ export const Panel = ({
   const ah = Math.max(160, box.h);
   const pad = sheet ? 8 : 40;
   // The rings' shape follows the whole map, not the room the drawer leaves, so opening it does not reshape them.
-  const st = useMemo(() => stageFor((box.w - pad) / Math.max(160, box.h - 24)), [box.w, box.h, pad]);
+  const phone = sheet && box.w < PHONE_W;
+  const st = useMemo(() => (phone ? stageForPhone(box.w - pad, Math.max(160, box.h - 24)) : stageFor((box.w - pad) / Math.max(160, box.h - 24))), [box.w, box.h, pad, phone]);
   const fit = Math.max(0.3, Math.min((aw - pad) / st.w, (ah - 24) / st.h));
   const geo: Geo = { fit, aw, ah, st };
   const geoRef = useRef(geo);
@@ -186,6 +190,21 @@ export const Panel = ({
   const camRef = useRef(c);
   camRef.current = c;
   const { s: scale, tx, ty } = originOf(c, geo);
+  // Panel redesign (MovilCajon): on a phone the drawer rises as a sheet over the lower part of the map; the map slides up
+  // just enough that the thing picked shows in the room above it (the same scale, only moved).
+  const [drawerEl, drawerRef] = useState<HTMLElement | null>(null);
+  const sheetBox = useBox(drawerEl);
+  const liftOf = (): number => {
+    if (!sheet || !open || !selected) return 0;
+    const pt = o.byId.get(selected);
+    if (!pt) return 0;
+    const room = box.h - Math.min(sheetBox.h, box.h * 0.66);
+    const y = ty + placeOf(pt, st)[1] * scale;
+    // Just above the sheet, with room under the glyph for its name: the least move that shows it.
+    const want = Math.max(72, room - 24 - pt.size * scale - 40);
+    return y > want ? want - y : 0;
+  };
+  const lift = liftOf();
   // While a hand moves the map (a drag, a pinch, a wheel) it follows at once; buttons and keys glide.
   // It starts live too, so the orbits do not glide in from the corner before the map's size is known.
   const [live, setLive] = useState(true);
@@ -419,10 +438,13 @@ export const Panel = ({
           )}
 
           <div className="ob-view">
-            <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty}px)` }}>
+            <div className="ob-cam" style={{ transform: `translate(${tx}px, ${ty + lift}px)` }}>
               <Sistema o={o} selected={selected} onSelect={onSelect} paused={paused} scale={scale} hot={hot} onHot={setHot} g={st} onToca={() => onSelect(mode === "toca" ? null : TOCA)} />
             </div>
           </div>
+
+          {/* Panel redesign (Vacio): an empty project says, at the foot of the map, where a request will appear. */}
+          {o.frase.main === "empty" && <p className="ob-float ob-empty-hint">{w.sub.empty}</p>}
 
           {o.counts.total > 0 && (
             <div className="ob-float ob-zoom" role="group" aria-label={w.zoomHint}>
@@ -438,7 +460,7 @@ export const Panel = ({
             </div>
           )}
 
-          <aside id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={sheet ? undefined : { width: DRAWER_W }}>
+          <aside ref={drawerRef} id="ob-drawer" className="ob-float ob-drawer" data-open={open || undefined} inert={!open} aria-label={mode === "toca" ? w.toca(o.toca.length) : (picked?.title ?? w.system)} style={sheet ? undefined : { width: DRAWER_W }}>
             <header className="ob-dh">
               {mode === "toca" ? (
                 <h2>

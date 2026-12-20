@@ -91,7 +91,11 @@
   color: var(--pn-read);
 }
 .cor-flota-back[data-pedir-flota-back] .cor-flota-head { flex: none; gap: 12px; padding: 16px 16px 0 26px; }
-.cor-flota-back[data-pedir-flota-back] .cor-flota-head .cor-logo.sm { width: 22px; height: 22px; border-radius: 7px; }
+.cor-flota-back[data-pedir-flota-back] .cor-flota-head .cor-logo.sm { width: 20px; height: 20px; border-radius: 6px; }
+/* the project's mark as a filled tile in its own colours with an ink letter */
+.cor-flota-back[data-pedir-flota-back] .cor-flota-head svg.cor-logo .pm-frame { x: 0; y: 0; width: 100px; height: 100px; rx: 30px; fill: #fff; stroke: none; }
+.cor-flota-back[data-pedir-flota-back] .cor-flota-head svg.cor-logo .pm-letter { display: none; }
+.cor-flota-back[data-pedir-flota-back] .cor-flota-head svg.cor-logo .pm-letter-ink { display: inline; }
 .cor-flota-back[data-pedir-flota-back] .cor-flota-h { font-size: 18px; font-weight: 600; letter-spacing: 0; color: var(--pn-ink); }
 .cor-flota-back[data-pedir-flota-back] .cor-flota-x { width: 36px; height: 36px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); color: var(--pn-soft); }
 .cor-flota-back[data-pedir-flota-back] .cor-flota-x:hover { background: rgba(255, 255, 255, 0.08); color: var(--pn-ink); }
@@ -154,7 +158,7 @@
 .cor-flota-back[data-pedir-flota-back] .cor-pedir-area:focus-visible { outline: none; }
 .cor-flota-back[data-pedir-flota-back] .cor-pedir-area:disabled { opacity: 0.6; }
 /* pictures: Elegir imágenes, the hint, the count; thumbnails on a row of their own */
-.cor-flota-back[data-pedir-flota-back] .cor-pedir-box .cor-images { flex-wrap: wrap; gap: 8px 12px; margin-top: 4px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--pn-cap); font-size: 12px; line-height: 1.4; transition: background 0.15s, box-shadow 0.15s; }
+.cor-flota-back[data-pedir-flota-back] .cor-pedir-box .cor-images { flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--pn-cap); font-size: 12px; line-height: 1.4; transition: background 0.15s, box-shadow 0.15s; }
 .cor-flota-back[data-pedir-flota-back] .cor-pedir-box .cor-images > svg { display: none; }
 .cor-flota-back[data-pedir-flota-back] .cor-pedir-box .cor-images > .cor-btn { order: -1; flex: none; min-height: 36px; padding: 0 14px; font-size: 13px; }
 .cor-flota-back[data-pedir-flota-back] .cor-pedir-box .cor-images > .cor-btn::before {
@@ -286,6 +290,9 @@
   .cor-flota-back[data-pedir-flota-back] .cor-pedirpage.panel .cor-pedir-form { padding: 16px 20px 0; }
   .cor-flota-back[data-pedir-flota-back] .cor-pedirpage.panel .cor-pedir-form > .cor-acts { flex-wrap: wrap; margin: auto -20px 0; padding: 12px 20px calc(14px + env(safe-area-inset-bottom)); }
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-form > .cor-acts > [role="status"] { flex: 1 1 100%; }
+  /* the list scrolls under the foot without a bar, and fades out above it instead of showing a cut line */
+  .cor-flota-back[data-pedir-flota-back] .cor-pedir-tabpanel { scrollbar-width: none; }
+  .cor-flota-back[data-pedir-flota-back] .cor-pedirpage.panel .cor-pedir-form > .cor-acts { box-shadow: 0 -24px 20px -6px rgb(19, 28, 50); }
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-form > .cor-acts > .cor-cap { display: none; }
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-form > .cor-acts > .cor-btn.primary { flex: 1; }
   .cor-flota-back[data-pedir-flota-back] .cor-pedir-box .cor-images > .cor-btn,
@@ -302,3 +309,10 @@
   .cor-flota[data-pedir-flota], .cor-flota-back[data-pedir-flota-back] .cor-btn, .cor-flota-back[data-pedir-flota-back] .cor-mode, .cor-flota-back[data-pedir-flota-back] .cor-pedir-area, .cor-flota-back[data-pedir-flota-back] .cor-images { transition: none; }
   .cor-flota[data-pedir-flota]:active, .cor-flota-back[data-pedir-flota-back] .cor-btn.primary:not(:disabled):active { transform: none; }
 }
+
+/* ---- the full Pedir page keeps its own order: «Ver lo que leyó» (and the trail it opens) above the answer, as before
+   the floating panel put it under the answer's card */
+.cor-pedirpage:not(.panel) .cor-thread > .cor-thread-answer,
+.cor-pedirpage:not(.panel) .cor-thread > .cor-thread-answer ~ * { order: 2; }
+.cor-pedirpage:not(.panel) .cor-thread > .cor-thread-answer ~ [data-control="consulta-rastro"],
+.cor-pedirpage:not(.panel) .cor-thread > .cor-thread-answer ~ .cor-thread-trail { order: 1; }

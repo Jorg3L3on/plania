@@ -29,6 +29,27 @@ export function stageFor(aspect: number): Stage {
   return { w, h, cx: w / 2, cy: h / 2 + 2, sx, sy };
 }
 
+/** Panel redesign (Movil): a phone's map is a narrow, tall box. The stage above keeps 118 px for names beside the
+ *  outer ring, which there leaves the rings at a third of their size and the words unreadable. A phone instead draws
+ *  the rings as tall ellipses that fill its box, narrower than they are tall (`sx` down to PHONE_SX_MIN), with the names
+ *  placed inside the stage by the same rules, at a scale up to PHONE_SCALE (on a 390 px phone an «Ahora» glyph about 30 px, the
+ *  core about 90). Only the stage's shape and margins change; the places and the name rules are the same. */
+export const PHONE_W = 560;
+const PHONE_SCALE = 0.85;
+/** Beside the outer ring: room for half a ring name. Above it: room for the row of «Cómo leerlo» and «Te toca». */
+const PHONE_MX = 40;
+const PHONE_MT = 14 + 56 / PHONE_SCALE;
+const PHONE_MB = 14;
+/** No narrower: a glyph at 3 or 9 o'clock on «Ahora» (radius 118 × sx, 42 px) must clear the 128 px core. */
+const PHONE_SX_MIN = 0.75;
+export function stageForPhone(w: number, h: number): Stage {
+  const sx = Math.round(Math.min(1, Math.max(PHONE_SX_MIN, (w / PHONE_SCALE / 2 - PHONE_MX) / RADIUS.idea)) * 20) / 20;
+  const sy = step((h / PHONE_SCALE - 4 - PHONE_MT - PHONE_MB) / 2 / RADIUS.idea, 2);
+  const sw = Math.round(2 * (RADIUS.idea * sx + PHONE_MX));
+  const sh = Math.round(2 * RADIUS.idea * sy + PHONE_MT + PHONE_MB) + 4;
+  return { w: sw, h: sh, cx: sw / 2, cy: PHONE_MT + RADIUS.idea * sy + 2, sx, sy };
+}
+
 /** Where a glyph's name sits, and how wide it may be (stage px; past it the name ends in «…»). */
 export type LabelAt = { at: "below" | "left" | "right" | "above"; w: number };
 
@@ -180,7 +201,7 @@ function ringRoom(o: Orbitas, ring: Punto["ring"], a: number, k: number, names: 
 
 /** PLA-I90-5 polish: where the three rings' names sit. On one axis, like a ruler: at 12 o'clock when it is free on
  *  every ring, else the nearest angle free on all three; only when none is, each ring's own nearest free place. */
-export function ringNamesAt(o: Orbitas, k = 1, names: Box[] = [], g: Stage = STAGE): Record<Punto["ring"], number> {
+export function ringNamesAt(o: Orbitas, k = 1, names: Box[] = [], g: Stage = STAGE, pad = 0): Record<Punto["ring"], number> {
   const tries = Array.from({ length: 37 }, (_, i) => (360 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 10) % 360);
   // A name's chip as drawn; three on one axis must also clear each other (on a tall phone stage, at 3 o'clock the
   // rings are close together across and the chips stacked into one row).
@@ -191,13 +212,20 @@ export function ringNamesAt(o: Orbitas, k = 1, names: Box[] = [], g: Stage = STA
     return [x - hw, y - hh, x + hw, y + hh];
   };
   const apart = (a: number) => !hit(chip("now", a), chip("next", a)) && !hit(chip("next", a), chip("idea", a)) && !hit(chip("now", a), chip("idea", a));
-  const shared = tries.find((a) => apart(a) && RINGS.every((r) => ringRoom(o, r, a, k, names, g) > 6));
+  // Panel redesign: and whole on the map, clear of its faded edge (`pad`, stage px). On a computer the margins beside
+  // the rings are wider than any chip; on a phone's narrow stage a chip at 3 or 9 o'clock would hang off the edge.
+  const inside = (r: Punto["ring"], a: number) => {
+    const [x0, y0, x1, y1] = chip(r, a);
+    return x0 >= pad && y0 >= pad && x1 <= g.w - pad && y1 <= g.h - pad;
+  };
+  const shared = tries.find((a) => apart(a) && RINGS.every((r) => inside(r, a) && ringRoom(o, r, a, k, names, g) > 6));
   if (shared !== undefined) return { now: shared, next: shared, idea: shared };
   const taken: Box[] = [...names];
   const own = (r: Punto["ring"]) => {
     let best = 0;
     let bestRoom = -Infinity;
     for (const a of tries) {
+      if (!inside(r, a)) continue;
       const m = ringRoom(o, r, a, k, taken, g);
       if (m > 6) {
         best = a;
@@ -276,10 +304,10 @@ export function Sistema({
   // room they leave. Every name that fits shows: a map you have to hover to read is not read.
   const named = labelsOf(walk, selected, k, [], true, g);
   const nameBoxes = [...named].map(([id, l]) => boxOf(walk.find((p) => p.id === id)!, l.at, l.w, k, g));
-  const angles = ringNamesAt(o, k, nameBoxes, g);
-  const names = RINGS.map((r) => at(g, RADIUS[r], angles[r]));
+  const angles = ringNamesAt(o, k, nameBoxes, g, 24 / scale);
   // How many things each ring holds, clusters counted by what is inside them.
   const per = (r: Punto["ring"]) => o.puntos.filter((p) => p.ring === r).reduce((n, p) => n + (p.folded ? p.folded.length : 1), 0);
+  const names = RINGS.map((r) => at(g, RADIUS[r], angles[r]));
   const hotP = hot ? (walk.find((p) => p.id === hot) ?? null) : null;
   // PLA-I90-5: pointing at «Te toca» lights every glyph that waits on the owner.
   const allOwner = hot === OWNER_HOT;

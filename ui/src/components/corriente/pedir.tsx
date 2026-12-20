@@ -459,8 +459,18 @@ export const Pedir = ({
   if (panel)
     return (
       <div className="cor-pedirpage panel" data-pedir-page={slug} data-pedir-panel>
+        {/* Panel redesign (PedirHilo): the tabs stay above an open answer, «Lo pedido» lit; either tab leaves it. */}
+        <div className="cor-pedir-tabs" role="tablist" aria-label={w.pedir}>
+          <button type="button" role="tab" id="pedir-tab-nuevo" aria-selected={!(current && p) && tab === "nuevo"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => (setOpenQ(null), setTab("nuevo"))} data-pedir-tab="nuevo">
+            {w.tabNew}
+          </button>
+          <button type="button" role="tab" id="pedir-tab-pasado" aria-selected={!!(current && p) || tab === "pasado"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => (setOpenQ(null), setTab("pasado"))} data-pedir-tab="pasado">
+            {w.tabPast}
+            {list.length > 0 && <span className="cor-cap">{list.length}</span>}
+          </button>
+        </div>
         {current && p ? (
-          <div className="cor-pedir-paneltread" data-pedir-thread={current.id}>
+          <div id="pedir-tabpanel" role="tabpanel" aria-labelledby="pedir-tab-pasado" className="cor-pedir-paneltread" data-pedir-thread={current.id}>
             <Btn kind="link" onClick={() => (setOpenQ(null), setTab("pasado"))} data-control="pedir-volver">
               ← {w.backToPast}
             </Btn>
@@ -468,15 +478,6 @@ export const Pedir = ({
           </div>
         ) : (
           <>
-            <div className="cor-pedir-tabs" role="tablist" aria-label={w.pedir}>
-              <button type="button" role="tab" id="pedir-tab-nuevo" aria-selected={tab === "nuevo"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => setTab("nuevo")} data-pedir-tab="nuevo">
-                {w.tabNew}
-              </button>
-              <button type="button" role="tab" id="pedir-tab-pasado" aria-selected={tab === "pasado"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => setTab("pasado")} data-pedir-tab="pasado">
-                {w.tabPast}
-                {list.length > 0 && <span className="cor-cap">{list.length}</span>}
-              </button>
-            </div>
             <div id="pedir-tabpanel" role="tabpanel" aria-labelledby={`pedir-tab-${tab}`} className="cor-pedir-tabpanel">
               {tab === "nuevo" ? (
                 formEl

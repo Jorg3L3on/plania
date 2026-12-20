@@ -49,6 +49,8 @@
 .ob-core.toca:has(.ob-core-toca:hover), .ob-core.toca:has(.ob-core-toca:focus-visible) { border-color: rgba(255, 196, 107, 0.85); box-shadow: 0 0 0 8px rgba(255, 196, 107, 0.09), 0 0 70px rgba(255, 196, 107, 0.3); }
 .ob-core.toca:has(.ob-core-toca:focus-visible) { outline: 2px solid var(--fh-amber); outline-offset: 4px; }
 .ob-core.paused, .ob-core.empty { border-color: rgba(255, 255, 255, 0.18); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3); }
+/* Vacio: with nothing on the rings the centre is a little larger (140 px on the artboard) */
+.ob-core.empty { width: 143px; height: 143px; }
 
 /* the picked thing: one still white ring around it */
 .ob-ret { transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.06); pointer-events: none; animation: ob-pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -96,7 +98,7 @@
 /* pointing at a glyph (or at its «Te toca» card) lights it and the rest step back */
 .ob-g:hover .ob-gs, .ob-g:focus-visible .ob-gs, .ob-g.hot .ob-gs { transform: scale(1.1); }
 .ob-g.hot, .ob-g:hover, .ob-g:focus-visible { z-index: 4; }
-.ob-g.hot::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--c) 75%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--c) 40%, transparent); animation: none; pointer-events: none; }
+.ob-g.hot::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--c) 40%, transparent); animation: none; pointer-events: none; }
 .ob-sys.has-hot .ob-g:not(.hot):not(.sel) { opacity: 0.35; }
 .ob-sys.has-hot .ob-lines { opacity: 0.35; }
 
@@ -172,21 +174,22 @@
 .ob-zoom button.pct { min-width: 54px; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--fh-cap); }
 .ob-zoom button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: var(--fh-ink); }
 .ob-zoom button:disabled { color: var(--fh-faint); cursor: default; }
+.ob-zoom button.pct:disabled { color: var(--fh-cap); }
 
 /* ---- the drawer: a thing's card, or «Te toca»; it opens under «Te toca», so the button just pressed stays put */
-.ob-drawer { right: 4px; top: 54px; max-height: calc(100% - 58px); display: flex; flex-direction: column; border-radius: var(--fh-r-card); border: 1px solid var(--fh-line); background: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98)); backdrop-filter: blur(20px); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); color: var(--fh-read); transform: translateX(calc(100% + 24px)); opacity: 0; visibility: hidden; transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s ease, visibility 0s linear 0.45s; }
+.ob-drawer { right: 4px; top: 54px; max-height: calc(100% - 122px); display: flex; flex-direction: column; border-radius: var(--fh-r-card); border: 1px solid var(--fh-line); background: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98)); backdrop-filter: blur(20px); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); color: var(--fh-read); transform: translateX(calc(100% + 24px)); opacity: 0; visibility: hidden; transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s ease, visibility 0s linear 0.45s; }
 .ob-drawer:not([data-open]) { backdrop-filter: none; }
 .ob-drawer[data-open] { transform: none; opacity: 1; visibility: visible; transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s ease, visibility 0s; }
 .ob-dh { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 16px 0 24px; min-height: 52px; }
 .ob-dh h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--fh-ink); display: flex; align-items: center; gap: 8px; }
-.ob-dh h2 b { min-width: 22px; height: 22px; padding: 0 7px; display: grid; place-items: center; border-radius: 999px; background: rgba(255, 196, 107, 0.16); color: var(--fh-amber); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ob-dh h2 b { min-width: 22px; height: 22px; padding: 0 7px; display: grid; place-items: center; border-radius: 999px; background: rgba(255, 196, 107, 0.16); color: var(--fh-amber); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ob-x { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 999px; background: rgba(255, 255, 255, 0.04); color: var(--fh-soft); cursor: pointer; transition: background 0.15s ease, color 0.15s ease; }
 .ob-x svg { width: 16px; height: 16px; }
 .ob-x:hover { background: rgba(255, 255, 255, 0.08); color: var(--fh-ink); }
 .ob-back { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--fh-mute); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .ob-back:hover { color: var(--fh-ink); }
 .ob-back svg { width: 14px; height: 14px; }
-.ob-dbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 10px 24px 24px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; animation: ob-swap 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 12px), transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 12px), transparent 100%); }
+.ob-dbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 10px 24px 24px; scrollbar-width: none; scroll-padding-bottom: 76px; animation: ob-swap 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 12px), transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 10px, #000 calc(100% - 12px), transparent 100%); }
 
 /* the picked thing's card */
 .ob-card { margin: 0; display: flex; flex-direction: column; gap: 18px; }
@@ -194,6 +197,9 @@
 .ob-card.hint { padding: 0; font-size: 14px; color: var(--fh-mute); }
 .ob-card header, .ob-card footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ob-card footer { border-top: 1px solid var(--fh-line-2); padding-top: 14px; }
+/* The drawer stops above the floating Pedir button (its 52px, its 24px from the foot, 12px of air: the 122px above);
+   when what is open inside is taller, the body scrolls and its foot («Se movió…», «Abrir ficha») stays in view. */
+.ob-dbody .ob-card.pick > footer { position: sticky; bottom: -24px; z-index: 1; margin-bottom: -24px; padding-bottom: 24px; background: #131c32; box-shadow: 0 0 0 24px #131c32; clip-path: inset(0 -24px -24px -24px); }
 .ob-card ul, .ob-card ol { margin: 0; padding: 0; list-style: none; }
 .ob-card h2 { margin: 0; }
 .ob-eye { font-size: 12px; font-weight: 400; color: var(--fh-cap); }
@@ -211,6 +217,7 @@
 .ob-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; background: color-mix(in srgb, var(--c) 13%, transparent); color: var(--c); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .ob-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
 .ob-title { font-size: var(--fh-t-h1); font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; color: var(--fh-ink); overflow-wrap: anywhere; text-wrap: balance; }
+.ob-title:has(+ .ob-fold) { line-height: 1.45; }
 .ob-line { margin: 6px 0 0; font-size: var(--fh-t-body); color: var(--fh-soft); line-height: 1.5; }
 .ob-prog { display: flex; flex-direction: column; gap: 8px; }
 .ob-prog .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -265,6 +272,8 @@
 .ob-drawer .cor-btn.primary { padding: 0 22px; }
 .ob-drawer .cor-btn.quiet { padding: 0 12px; border-color: transparent !important; background: none !important; color: var(--fh-soft); }
 .ob-drawer .cor-btn.quiet:not(:disabled):hover { color: #fff; background: rgba(255, 255, 255, 0.05) !important; }
+/* «Pedir ajuste» while its form is open: a glass pill */
+.ob-drawer .cor-btn.quiet[aria-expanded="true"] { padding: 0 18px; border-color: rgba(255, 255, 255, 0.1) !important; background: rgba(255, 255, 255, 0.05) !important; color: var(--fh-read); }
 .ob-drawer .cor-btn.danger { border-color: rgba(255, 154, 154, 0.45); background: rgba(255, 154, 154, 0.07); color: var(--fh-red); }
 .ob-drawer .cor-btn.amber { border-color: rgba(255, 196, 107, 0.45); background: rgba(255, 196, 107, 0.08); color: var(--fh-amber); }
 /* an error under the lever: one plain red line */
@@ -276,7 +285,7 @@
 .ob-drawer .cor-ajuste .cor-opt { min-height: 34px; height: auto; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); color: var(--fh-soft); font-size: 13px; font-weight: 500; box-shadow: none; }
 .ob-drawer .cor-ajuste .cor-opt:not(:disabled):hover { background: rgba(255, 255, 255, 0.08); color: var(--fh-ink); }
 .ob-drawer .cor-ajuste .cor-opt[aria-checked="true"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
-.ob-drawer .cor-ajuste .cor-ajuste-text { padding: 12px 14px; border-radius: 14px; border-color: var(--fh-line); background: rgba(255, 255, 255, 0.045); color: var(--fh-ink); font-size: 14px; line-height: 1.5; }
+.ob-drawer .cor-ajuste .cor-ajuste-text { height: 67px; min-height: 67px; resize: none; padding: 12px 14px; border-radius: 14px; border-color: var(--fh-line); background: rgba(255, 255, 255, 0.045); color: var(--fh-ink); font-size: 14px; line-height: 1.5; }
 .ob-drawer .cor-ajuste .cor-ajuste-text::placeholder { color: var(--fh-cap); }
 .ob-drawer .cor-ajuste .cor-ajuste-text:focus { border-color: rgba(143, 208, 255, 0.45); }
 .ob-drawer .cor-ajuste .cor-cap { color: var(--fh-cap); }
@@ -291,6 +300,7 @@
 .ob-empty i { font-style: normal; color: var(--fh-accent); }
 
 /* a small window keeps the universe; the drawer rises from the bottom as a sheet over it */
+.ob-empty-hint { left: 24px; right: 24px; bottom: 8px; margin: 0; text-align: center; font-size: 14px; line-height: 1.45; color: var(--fh-mute); pointer-events: none; }
 .ob-box.sheet .ob-drawer { left: 0; right: 0; top: auto; bottom: 0; width: auto; border-bottom-left-radius: 0; border-bottom-right-radius: 0; max-height: 66%; transform: translateY(calc(100% + 24px)); box-shadow: 0 -20px 50px -16px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
 .ob-box.sheet .ob-drawer[data-open] { transform: none; }
 .ob-box.sheet .ob-drawer::before { content: ""; position: absolute; left: 50%; top: 8px; width: 36px; height: 4px; transform: translateX(-50%); border-radius: 999px; background: rgba(255, 255, 255, 0.2); }

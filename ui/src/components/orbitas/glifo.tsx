@@ -65,7 +65,9 @@ export function Glifo({
   const s = p.size;
   const stroke = s >= 40 ? 3.6 : 2.8;
   const dashed = !!p.folded || (p.estado === "idea" && p.cosa?.grupo !== "mueve");
-  const edge = dashed ? { done: "", now: "", next: circlePath(s / 2, s / 2, s / 2 - stroke / 2 - 1) } : edgeOf(p.pasos, s, stroke);
+  // Panel redesign (Piezas): something just asked for has no steps to show yet: a plain faint ring around its spark.
+  const plain = !p.folded && p.estado === "new";
+  const edge = dashed || plain ? { done: "", now: "", next: circlePath(s / 2, s / 2, s / 2 - stroke / 2 - 1) } : edgeOf(p.pasos, s, stroke);
   // PLA-I90-5 polish: the centre only marks what needs a second look (stopped, new); the kind is in the card.
   const core = p.folded ? "" : p.estado === "stopped" ? circlePath(s / 2, s / 2, s * 0.28) : p.forma === "new" ? corePath(p.forma, s) : "";
   const hollow = p.estado === "queued" || (p.forma === "idea" && p.estado !== "moving");
