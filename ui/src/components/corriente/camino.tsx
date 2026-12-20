@@ -952,8 +952,10 @@ const Historial = ({ r, cambios }: { r: CaminoRead; cambios?: Cambios }) => {
 };
 
 /** Despliegue redesign: «+ Agregar entorno» as a stop. AddEnv (camino-entornos.tsx) draws the form; it opens on the
- *  «camino:add-env» event, sent once it is mounted. */
-const AgregarEntorno = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => {
+ *  «camino:add-env» event, sent once it is mounted. When camino-entornos.tsx exports its own
+ *  `AgregarEntorno({ r, cambios, onAdded, onCancel })` (the whole section), the stop mounts that instead, with the same
+ *  onAdded and `onCancel={() => navigate(hrefOf("resumen"))}`, and this wrapper goes. */
+const AgregarEntornoStop = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => {
   useEffect(() => {
     window.dispatchEvent(new Event("camino:add-env"));
   }, []);
@@ -999,7 +1001,7 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
   const ago = agoText(r.checked_at, now);
   const onRecheck = () => recheck.mutate();
   const body = (() => {
-    if (adding) return <AgregarEntorno r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />;
+    if (adding) return <AgregarEntornoStop r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />;
     switch (current.id) {
       case "resumen":
         return <Resumen r={r} F={F} links={links} onRecheck={onRecheck} busy={checking} cambios={cambios} />;
