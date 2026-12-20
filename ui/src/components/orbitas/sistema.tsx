@@ -564,26 +564,57 @@ export function Sistema({
   // stage (the core's main line on a small phone map).
   const style = { width: g.w, height: g.h, transform: `scale(${scale})`, "--ob-k": k, "--ob-ik": 1 / scale } as CSSProperties;
   // Panel redesign: on a phone the core's words keep 11 px or more on screen, so what it shows follows its size there.
-  // Under 80 px (the sheet open, or a small phone): only its main line (the count, «En pausa», the empty title). Under
-  // 60 px there is no room for «En pausa» on one line, so the paused core shows a pause mark. The words left out stay
-  // for a screen reader.
+  // With a sheet open (the small map) it shows only its main line (the count, «En pausa»); paused, a core under 80 px
+  // does too. Under 60 px there is no room for «En pausa» on one line, so the paused core shows a pause mark. A count
+  // with the sheet closed always keeps the line that says what it counts. The words left out stay for a screen reader.
   const coreD = (emptyD ?? PHONE_CORE) * scale;
-  const lean = phone && (only || coreD < 80);
+  const lean = phone && (only || (paused && coreD < 80));
   const tiny = phone && coreD < 60;
   const coreRef = useRef<HTMLDivElement>(null);
-  // Panel redesign: when the core's lines do not all keep CORE_AIR from its edge, its small lines step out from the
-  // last (they stay for a screen reader) until what is left does. The main line always stays.
+  const coreKind = paused ? "paused" : walk.length === 0 ? "empty" : o.toca.length ? "toca" : "calm";
+  // Panel redesign: every line the core shows keeps CORE_AIR from its edge. A number makes room first: its lines close
+  // up, it shrinks, down to 22 px on screen (16 px on a computer), and the block rises a little (the narrow number has room at the circle's
+  // top, the wider line under it needs the middle). Then, on a phone only, small lines step out from the last (they stay
+  // for a screen reader): any of them paused or empty, only the third line («1 en curso») of a count, none of a calm
+  // core. The main line, and a count's «te esperan» or a calm core's «en curso», always stay.
   useLayoutEffect(() => {
     const el = coreRef.current;
     if (!el) return;
     const subs = [...el.querySelectorAll<HTMLElement>(":scope > span, :scope > button > span, :scope > i")];
+    const num = coreKind === "toca" || coreKind === "calm" ? el.querySelector<HTMLElement>(":scope > b, :scope > button > b") : null;
+    const tight = [el, el.querySelector<HTMLElement>(":scope > button")].filter((t): t is HTMLElement => !!t);
     for (const s of subs) s.removeAttribute("data-cut");
-    if (!phone) return;
-    const shown = subs.filter((s) => s.getBoundingClientRect().width > 1);
+    const kids = [...el.children] as HTMLElement[];
+    const lift = (px: number) => { for (const c of kids) c.style.translate = px ? `0 ${-px}px` : ""; };
+    if (num) num.style.fontSize = "";
+    for (const t of tight) t.style.gap = "";
+    lift(0);
+    if (coreFits(el)) return;
+    const onScreen = el.getBoundingClientRect().width / (el.offsetWidth || 1);
+    const squeeze = () => {
+      if (!num) return false;
+      for (const t of tight) t.style.gap = "0px";
+      let px = parseFloat(getComputedStyle(num).fontSize);
+      // On a computer no line steps out, so a small map (a drawer open) lets the number go a little smaller still.
+      const floor = (phone ? 22 : 16) / onScreen;
+      while (!coreFits(el) && px > floor) {
+        px = Math.max(floor, px - 1 / onScreen);
+        num.style.fontSize = `${px}px`;
+      }
+      for (let up = 1; up <= 16 && !coreFits(el); up++) lift(up / onScreen);
+      if (!coreFits(el)) lift(0);
+      return coreFits(el);
+    };
+    if (squeeze()) return;
+    const may = !phone || lean ? [] : coreKind === "toca" ? subs.filter((x) => x.matches(".mv, i")) : coreKind === "calm" ? [] : subs;
+    const shown = may.filter((x) => x.getBoundingClientRect().width > 1);
     while (shown.length && !coreFits(el)) {
       shown.pop()!.setAttribute("data-cut", "");
       // A divider left last goes with the line it divided.
       while (shown.at(-1)?.tagName === "I") shown.pop()!.setAttribute("data-cut", "");
+      if (num) num.style.fontSize = "";
+      lift(0);
+      if (squeeze()) return;
     }
   });
   const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (rad[r] * g.sx + extra) * 2, height: (rad[r] * g.sy + extra) * 2 });
