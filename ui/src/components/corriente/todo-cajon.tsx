@@ -70,6 +70,20 @@ export const CosaCajon = ({ c, act, mando, href, onPaso, onClose }: { c: Cosa; a
   useEffect(() => {
     x.current?.focus({ preventScroll: true });
   }, [c.key]);
+  // Esc closes it wherever focus is (the row's name keeps focus after a click), before the page's own Esc, which
+  // would leave the tab: caught on window in the capture phase and marked as used.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("[role=dialog], [role=menu]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
   // Focus goes back to the row's name when it closes with focus inside.
   useLayoutEffect(() => {
     const root = ref.current;
@@ -84,12 +98,6 @@ export const CosaCajon = ({ c, act, mando, href, onPaso, onClose }: { c: Cosa; a
       ref={ref}
       className="td-cajon"
       aria-label={c.title}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }}
       data-cosa-cajon={c.key}
     >
       <header className="td-cajon-h">
@@ -106,7 +114,7 @@ export const CosaCajon = ({ c, act, mando, href, onPaso, onClose }: { c: Cosa; a
         <div className="td-cajon-que">
           <div className="td-cajon-tags">
             <GrupoTag c={c} />
-            {c.tokens && (
+            {c.tokens && (c.tokens.used > 0 || live) && (
               <span className={cls("td-tokens", live && "live")} title={tokensTitle(c.tokens)}>
                 {live && <i aria-hidden />}
                 {tokensLabel(c.tokens.used)}

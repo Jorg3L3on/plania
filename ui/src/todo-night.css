@@ -17,7 +17,7 @@
   font-family: var(--td-font); color: var(--td-text);
 }
 .td-page :focus-visible, .td-pop :focus-visible, .td-sheet-wrap :focus-visible { outline: 2px solid var(--td-blue); outline-offset: 2px; }
-.td-page button, .td-pop button, .td-sheet-wrap button { font: inherit; }
+:where(.td-page, .td-pop, .td-sheet-wrap) button { font: inherit; }
 
 /* ---- the page: 12 px under the bar, 40 px margins; the list folds into what is left above 36 px of foot */
 .cor-project .td-page .cor-todo-scroll { padding: 12px 40px 36px; }
@@ -71,7 +71,7 @@
 .td-facts { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; font-size: 13.5px; }
 .td-facts dt { color: var(--td-dim); }
 .td-facts dd { margin: 0; color: var(--td-text); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.td-facts a { color: var(--td-blue); text-decoration: none; }
+.td-facts a { color: var(--td-blue); text-decoration: underline; text-decoration-color: rgba(143, 208, 255, 0.5); text-underline-offset: 3px; }
 .td-facts a:hover { color: #bfe4ff; }
 
 /* ---- the counts: pills that filter, and Hecho as a door */
@@ -111,6 +111,8 @@
 .td-grp-tx.short { flex: 0 1 auto; }
 .td-more { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--td-blue); font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
 .td-more:hover { color: #bfe4ff; }
+.td-page a.td-more { color: var(--td-blue); }
+.td-page a.td-more:hover { color: #bfe4ff; }
 .td-row { position: relative; min-height: 62px; box-sizing: border-box; padding: 7px 10px 7px 8px; border-radius: 16px; border: 1px solid var(--td-line); background: var(--td-card); }
 .td-row.toca { border-color: rgba(255, 196, 107, 0.28); }
 .td-row.abierta { border-color: rgba(143, 208, 255, 0.4); }
@@ -209,8 +211,8 @@ a.td-nm:hover .td-t { color: #fff; text-decoration: underline; text-decoration-c
 .td-cajon-que > p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--td-soft); }
 .td-cajon-que > p.td-trabaja { color: var(--td-violet-2); font-size: 13px; }
 .td-cajon .cor-mando-dots { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 36px; height: 36px; padding: 0; border-radius: 999px; border: 1px solid var(--td-line2); background: var(--td-fill); color: var(--td-soft); cursor: pointer; }
-.td-pasos { margin: 0 -12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-.td-paso { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; box-sizing: border-box; padding: 6px 12px; border-radius: 12px; border: 1px solid transparent; background: none; color: var(--td-text); text-align: left; text-decoration: none; cursor: pointer; }
+ol.td-pasos { margin: 0 -12px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.td-paso { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; box-sizing: border-box; padding: 4px 12px; border-radius: 12px; border: 1px solid transparent; background: none; color: var(--td-text); text-align: left; text-decoration: none; cursor: pointer; }
 .td-paso:hover { background: rgba(255, 255, 255, 0.05); }
 .td-paso.on { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.08); }
 .td-paso > svg { flex: none; color: var(--td-dim); }
@@ -242,14 +244,14 @@ a.td-nm:hover .td-t { color: #fff; text-decoration: underline; text-decoration-c
 .td-keys { position: absolute; right: 216px; bottom: 40px; margin: 0; font-family: var(--td-mono); font-size: 11.5px; color: var(--td-dim); white-space: nowrap; pointer-events: none; }
 
 /* ---- the menu «⋯» (El mando), floating under its button; Descartar asks in the same place */
-.cor-mando.td-pop { box-sizing: border-box; width: 340px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 18px; border: 1px solid var(--td-line); background: var(--td-float); box-shadow: var(--td-float-shadow); color: var(--td-text); font-family: var(--td-font); }
+.cor-mando.td-pop { box-sizing: border-box; width: 352px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 18px; border: 1px solid var(--td-line); background: var(--td-float); box-shadow: var(--td-float-shadow); color: var(--td-text); font-family: var(--td-font); }
 .cor-mando.td-pop .cor-mando-head { display: none; }
 .cor-mando.td-pop .cor-mando-body { display: flex; flex-direction: column; gap: 0; padding: 0; }
 .cor-mando.td-pop .cor-mando-sec { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 6px; border: 0; }
 .cor-mando.td-pop .cor-mando-sec + .cor-mando-sec { padding-top: 4px; }
 .cor-mando.td-pop .cor-mando-sec:last-of-type::after { content: none; }
 .cor-mando.td-pop .cor-label { font-family: var(--td-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--td-dim); }
-.cor-mando.td-pop .cor-mando-now { color: var(--td-dim); }
+.cor-mando.td-pop .cor-mando-now { font: inherit; letter-spacing: inherit; text-transform: uppercase; color: var(--td-dim); }
 .cor-mando.td-pop .cor-mando-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .cor-mando.td-pop .cor-mando-chip { height: 32px; min-height: 0; padding: 0 12px; border-radius: 999px; border: 1px solid var(--td-line2); background: var(--td-fill); color: var(--td-soft); font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .cor-mando.td-pop .cor-mando-chip:hover { background: rgba(255, 255, 255, 0.08); color: var(--td-ink); }
@@ -265,7 +267,7 @@ a.td-nm:hover .td-t { color: #fff; text-decoration: underline; text-decoration-c
 .cor-mando.td-pop .cor-mando-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--td-text); font-size: 13.5px; font-weight: 400; text-align: left; cursor: pointer; }
 .cor-mando.td-pop .cor-mando-item:hover:not([aria-disabled]), .cor-mando.td-pop .cor-mando-item:focus-visible { background: rgba(255, 255, 255, 0.07); }
 .cor-mando.td-pop .cor-mando-ic { flex: none; display: inline-flex; color: var(--td-mute); }
-.cor-mando.td-pop .cor-mando-item-t { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cor-mando.td-pop .cor-mando-item-t { flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
 .cor-mando.td-pop .cor-mando-item-t > .cor-mando-why { flex: 0 1 auto; max-width: 62%; font-size: 11.5px; line-height: 1.3; color: var(--td-dim); text-align: right; }
 .cor-mando.td-pop .cor-mando-item kbd { display: none; }
 .cor-mando.td-pop .cor-mando-item[aria-disabled] { color: var(--td-dim); cursor: default; }
@@ -383,3 +385,6 @@ body:has(.td-page) [data-sonner-toast] [data-button] { height: 36px; padding: 0 
 .td-grip { align-self: center; flex: none; width: 40px; height: 4px; margin-top: 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
 .td-sheet-h { display: flex; align-items: center; gap: 10px; min-height: 52px; box-sizing: border-box; padding: 8px 12px 0 20px; }
 .td-sheet-b { flex: 1; min-height: 0; overflow: auto; padding: 12px 20px 16px; }
+
+/* With a drawer open the drawer holds the one white button: the rows' first lever turns secondary (board TodoCosa). */
+.td-page.con-cajon .td-acts .cor-btn.primary { border: 1px solid var(--td-line); background: var(--td-fill2); color: var(--td-text); font-weight: 500; box-shadow: none; }

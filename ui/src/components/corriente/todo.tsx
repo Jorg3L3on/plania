@@ -70,8 +70,9 @@ export function groupLine(g: Exclude<Grupo, "hecho">, n: number, paused: boolean
 
 // PLA-I3-3: an initiative's token figure beside its kind: violet with a dot while one of its steps is live.
 const TokensLine = ({ c }: { c: Cosa }) => {
-  if (!c.tokens) return null;
   const live = c.hilo.tramos.some((t) => t.tono === "vivo");
+  // The canvas shows the figure once something was spent: «0 tokens» on a thing nobody touched is noise.
+  if (!c.tokens || (c.tokens.used === 0 && !live)) return null;
   return (
     <span className={cls("td-tokens", live && "live")} title={tokensTitle(c.tokens)} data-tokens={c.tokens.used}>
       {live && <i aria-hidden />}

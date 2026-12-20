@@ -510,7 +510,8 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
   const row = (a: Action) => ({ id: a.id as string, label: a.label, key: a.key, why: a.why, danger: !!a.danger, go: () => doAction(a) });
   const rows = [...actions.filter((a) => !last(a)).map(row), ...extra.map((x) => ({ ...x, danger: false, go: () => doExtra(x) })), ...actions.filter(last).map(row)];
   const dimmedChips = [...new Set(chips.filter((c) => c.why).map((c) => c.why!))];
-  const nowLabel = item && chips.length && !chips.some((c) => c.on) ? w.now(w.status[item.status] ?? item.status) : null;
+  // The night look always says where it stands («Mover a · Ahora: Activa», board TodoMando).
+  const nowLabel = item && chips.length && (look || !chips.some((c) => c.on)) ? w.now(w.status[item.status] ?? item.status) : null;
 
   return (
     <Popover.Root
