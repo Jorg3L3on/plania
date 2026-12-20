@@ -42,6 +42,8 @@ import { pausaDe, pausasWords } from "@/lib/pausas";
 import { listedProjects } from "@/lib/proyectos-visibles";
 import type { PendLinks } from "@/components/corriente/pendiente";
 import { Head } from "@/components/corriente/header";
+import { CnLoading, CnReadError, CnState } from "@/components/corriente/cn-states";
+import { CnIcon } from "@/components/corriente/cn-icons";
 import { Btn, NotYet, ReadError } from "@/components/corriente/parts";
 import { PedirBar } from "@/components/corriente/pedir-bar";
 import { PedirFlota } from "@/components/corriente/pedir-flota";
@@ -672,16 +674,30 @@ export const CorrientePage = () => {
   const body = () => {
     if (at.view === "piezas") return <Piezas />;
     if (at.view === "brief") return <BriefPlace now={now} timeZone={timeZone} />;
-    if (comp.isError && !company) return <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
-    if (!company) return <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />;
+    if (comp.isError && !company) return at.slug ? <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} /> : <CnReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
+    if (!company)
+      return at.slug ? (
+        <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />
+      ) : (
+        <>
+          <CnLoading view={at.view} label={w.loadingCompany} />
+          {at.view === "corriente" && <PedirBar projects={[]} disabled onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
+        </>
+      );
     if (at.slug) {
       if (!project)
         return (
-          <div className="cor-empty">
-            <p className="cor-text">{w.noProject(at.slug)}</p>
-            <Btn kind="secondary" onClick={() => go({ view: "corriente" })}>
-              {w.backToStream}
-            </Btn>
+          <div className="cn-page-state" data-no-project={at.slug}>
+            <CnState
+              title={w.noProject(at.slug)}
+              text={w.noProjectWhy}
+              actions={
+                <Btn kind="primary" className="big" onClick={() => go({ view: "corriente" })}>
+                  <CnIcon name="back" size={15} />
+                  {w.backToStream}
+                </Btn>
+              }
+            />
           </div>
         );
       return (
@@ -773,10 +789,10 @@ export const CorrientePage = () => {
   ) : null;
 
   return (
-    <div className="cor" data-corriente={at.slug ? `proyecto:${at.tab}` : at.view}>
+    <div className={(at.slug && project) || at.view === "piezas" ? "cor" : "cor cn"} data-corriente={at.slug ? `proyecto:${at.tab}` : at.view}>
       <span className="cor-aura" aria-hidden />
       {bar ?? (
-        <Head view={at.slug ? null : at.view} waiting={waiting} asistenteUnread={company?.asistente.unread ?? 0} now={now} pedirTo={pedirTo(null)} tocaTo={linkTo({ view: "tetoca" })} briefToca={briefToca} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
+        <Head view={at.slug ? null : at.view} waiting={waiting} asistenteUnread={company?.asistente.unread ?? 0} now={now} pedirTo={pedirTo(null)} tocaTo={linkTo({ view: "tetoca" })} briefToca={briefToca} paused={paused} quiet={!company} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
       )}
       {project && pausaDe(paused, project.paused) === "ambas" ? (
         <div className="cor-notice amber" role="status" data-banner="paused-both">

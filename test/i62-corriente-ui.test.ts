@@ -72,7 +72,7 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   // PLA-I81-1: the view of every project is «Proyectos»; «Panel» is each project's entry.
   assert.match(head, /aria-current="page"[^>]*>Proyectos</);
   assert.match(head, /2 te esperan/);
-  assert.match(head, /class="cor-btn secondary" data-pedir="true" href="\/ceo"[^>]*>Pedir</);
+  assert.match(head, /class="cor-btn secondary" data-pedir="true" href="\/ceo"[^>]*>(?:<svg[^]*?<\/svg>)?Pedir</);
   assert.match(head, /href="\/machine"[^>]*>Plomería</);
   assert.ok(!/Plania/.test(head), "the interface never says Plania");
   const none = html(h(header.Head, { view: "tetoca", waiting: 0, now: 0, pedirTo: "/x", tocaTo: "/y" }));
@@ -278,7 +278,7 @@ test("I62-4: every kind draws /ceo's actions with one white button", () => {
   const del = card({ ...decision("d", "filmia", "deliverable", "FIL-35"), auto: 1 });
   one(del.out);
   assert.match(del.out, /data-action="aceptar"[^>]*>Aceptar</);
-  assert.match(del.out, /href="\/e\/d"[^>]*>Ver las fotos/);
+  assert.match(del.out, /href="\/e\/d"[^>]*>(?:<svg[^]*?<\/svg>)?Ver las fotos/);
   assert.match(del.out, /Pedir ajuste/);
   assert.match(del.out, /Aprobar sola si las pruebas pasan · apagado/);
   assert.match(del.out, /Solo lo que no se ve · apagado/);

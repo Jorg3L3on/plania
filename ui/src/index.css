@@ -44,6 +44,7 @@
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
 @import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
+@import "./compania-night.css"; /* the company views at /ceo in the canvas «Compañía redesign» */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

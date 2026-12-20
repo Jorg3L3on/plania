@@ -9,7 +9,10 @@ import type { ThreadAction, ThreadMessage } from "@/lib/api";
 import { seatName } from "@/lib/corriente";
 import { actionStateText, messageEffect, visibleMessages, waitsOnOwner } from "@/lib/org";
 import { plainWords } from "@/lib/plain-words";
-import { Btn, Label, Live, ReadError, You } from "./parts";
+import { Btn, Label, Live } from "./parts";
+import { CnIcon, CnRh } from "./cn-icons";
+import { CnState } from "./cn-states";
+import { PARTS } from "@/lib/corriente-parts-words";
 import { LOCALE } from "@/lib/locale";
 import { words } from "@/lib/i18n";
 import { ASISTENTE_WORDS } from "@/lib/asistente-words";
@@ -100,6 +103,7 @@ const Message = ({ m, timeZone, busy, error, onAction, workTo, last }: { m: Thre
 
 export const Asistente = ({ threadId, unread, waiting, timeZone, workTo, pedirTo, invalidate }: { threadId: string; unread: number; waiting: boolean; timeZone?: string; workTo: (kind: string, ref: string) => string | null; pedirTo: string; invalidate: string[][] }) => {
   const w = words(ASISTENTE_WORDS);
+  const p = words(PARTS);
   const t = useThread(threadId, { who: "Asistente", invalidate });
   const [text, setText] = useState("");
   const list = useRef<HTMLOListElement>(null);
@@ -120,13 +124,32 @@ export const Asistente = ({ threadId, unread, waiting, timeZone, workTo, pedirTo
           </h1>
           {(unread > 0 || waiting) && (
             <span className="cor-label amber" data-unread={unread}>
-              <You flat /> {unread > 0 ? w.unread(unread) : w.waits}
+              <CnRh /> {unread > 0 ? w.unread(unread) : w.waits}
               {unread > 0 && waiting ? w.alsoWaits : ""}
             </span>
           )}
         </div>
         {t.error && !t.thread ? (
-          <ReadError what={w.theConversation} onRetry={t.onRetry} />
+          // AsistenteError: the red state in the middle of the thread, Reintentar as a ghost (the composer stays).
+          <div className="cn-asist-state" role="alert" data-error={w.theConversation}>
+            <CnState
+              tone="red"
+              icon="warn"
+              title={`${p.readError(w.theConversation).split(". ")[0]}.`}
+              text={p.readError(w.theConversation).split(". ").slice(1).join(". ") || undefined}
+              actions={
+                <Btn kind="secondary" onClick={t.onRetry}>
+                  <CnIcon name="refresh" size={15} />
+                  {p.retry}
+                </Btn>
+              }
+            />
+          </div>
+        ) : !t.loading && messages.length === 0 && hidden === 0 ? (
+          // AsistenteVacio: nothing written yet; the sentence splits at its colon into the title and the line.
+          <div className="cn-asist-state" data-asist-empty>
+            <CnState icon="chat" title={`${w.empty.split(". ")[0]}.`} text={w.empty.split(". ").slice(1).join(". ")} />
+          </div>
         ) : (
           <ol className="cor-msgs" ref={list} aria-busy={t.loading || undefined} tabIndex={0} aria-label={w.messages}>
             {hidden > 0 && (
@@ -136,8 +159,12 @@ export const Asistente = ({ threadId, unread, waiting, timeZone, workTo, pedirTo
                 </Btn>
               </li>
             )}
-            {t.loading && <li className="cor-skel" style={{ height: 120 }} />}
-            {!t.loading && messages.length === 0 && <li className="cor-text">{w.empty}</li>}
+            {t.loading && (
+              <li className="cn-asist-load" role="status" aria-label={w.messages}>
+                <span className="cn-skel" style={{ width: 520, height: 120, borderRadius: 18 }} />
+                <span className="cn-skel mine" style={{ width: 400, height: 80, borderRadius: 18 }} />
+              </li>
+            )}
             {messages.map((m) => (
               <Message key={m.id} m={m} timeZone={timeZone} busy={t.busy} error={t.actionError?.id === m.id ? t.actionError.message : null} onAction={t.onAction} workTo={workTo} last={m.id === lastTheirs} />
             ))}
@@ -174,13 +201,16 @@ export const Asistente = ({ threadId, unread, waiting, timeZone, workTo, pedirTo
             <span className="cor-cap" role="status" aria-live="polite" data-send={t.send.kind}>
               {t.send.kind === "done" ? `✓ ${t.send.text}` : t.send.kind === "error" ? <span className="cor-state bad">{t.send.message}</span> : w.linkHint}
             </span>
+            <span className="cor-cap cn-kbd" aria-hidden>
+              ⌘ ↵
+            </span>
             <Btn kind="primary" type="submit" disabled={!text.trim() || t.send.kind === "busy"} data-control="enviar-asistente">
               {t.send.kind === "busy" ? w.sending : w.send}
             </Btn>
           </div>
         </form>
       </section>
-      <aside className="cor-tetoca-side">
+      <aside className="cor-tetoca-side cn-asist-side">
         <section aria-label={w.whatFor}>
           <Label as="h2">{w.whatFor}</Label>
           <ul className="cor-brief">
@@ -203,7 +233,7 @@ export const Asistente = ({ threadId, unread, waiting, timeZone, workTo, pedirTo
         </section>
         <section aria-label={w.knowProject}>
           <Label as="h2">{w.knowProject}</Label>
-          <p className="cor-text" style={{ padding: "10px 0" }}>
+          <p className="cor-text cn-side-note">
             {w.askHint}
           </p>
           <Link className="cor-btn secondary" to={pedirTo} data-control="abrir-pedir">

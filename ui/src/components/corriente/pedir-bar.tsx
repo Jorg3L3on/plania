@@ -17,7 +17,8 @@ import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
 import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
-import { Btn, Opt } from "./parts";
+import { Btn, Logo, Opt } from "./parts";
+import { CnIcon } from "./cn-icons";
 
 // PLA-I2-10: the ask modes in the screen's language (fixed for the page load).
 const MODES = modesOf();
@@ -265,13 +266,18 @@ export const PedirBar = ({
             <label className="sr-only" htmlFor="cor-pedir-p">
               {w.project}
             </label>
-            <select id="cor-pedir-p" className="cor-select cor-pedir-pick" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={disabled || !live.length}>
-              {entries.map(({ project: p, paused: off }) => (
-                <option key={p.slug} value={p.slug} data-paused={off ? "" : undefined}>
-                  {pw.option(p.title, off)}
-                </option>
-              ))}
-            </select>
+            {/* The night look: the picked project's mark sits inside the pill, the chevron at its end. */}
+            <span className="cn-pick">
+              {project && <Logo slug={project.slug} title={project.title} />}
+              <select id="cor-pedir-p" className="cor-select cor-pedir-pick" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={disabled || !live.length}>
+                {entries.map(({ project: p, paused: off }) => (
+                  <option key={p.slug} value={p.slug} data-paused={off ? "" : undefined}>
+                    {pw.option(p.title, off)}
+                  </option>
+                ))}
+              </select>
+              <CnIcon name="down" size={14} />
+            </span>
           </>
         )}
         <span className="cor-pedir-modes" role="group" aria-label={w.howShort}>

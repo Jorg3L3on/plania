@@ -30,6 +30,7 @@ import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { Btn, Label, Logo, Switch, You } from "./parts";
 import { useProbadorRead } from "./reads";
+import { CnIcon } from "./cn-icons";
 
 export type PendLinks = { entrega: (d: Decision) => string; publicar: (d: Decision) => string; project: (slug: string) => string };
 
@@ -458,8 +459,14 @@ const FileBox = ({ d, acts }: { d: Decision & { file_step: NonNullable<Decision[
         {w.fileIntro(n)}
         {f.source === "text" ? w.fileFromText : ""}
       </p>
-      <input className="cor-input" value={path} onChange={(e) => setPath(e.target.value)} disabled={busy} aria-label={w.filePath} spellCheck={false} data-control="archivo-ruta" />
-      <textarea className="cor-textarea" rows={Math.min(8, Math.max(3, lines.split("\n").length + 1))} value={lines} onChange={(e) => setLines(e.target.value)} disabled={busy} aria-label={w.fileLines} spellCheck={false} data-control="archivo-lineas" />
+      <label className="cor-file-l" htmlFor={`fp-${d.id}`}>
+        {w.filePath}
+      </label>
+      <input id={`fp-${d.id}`} className="cor-input" value={path} onChange={(e) => setPath(e.target.value)} disabled={busy} spellCheck={false} data-control="archivo-ruta" />
+      <label className="cor-file-l" htmlFor={`fl-${d.id}`}>
+        {w.fileLines}
+      </label>
+      <textarea id={`fl-${d.id}`} className="cor-textarea" rows={Math.min(8, Math.max(3, lines.split("\n").length + 1))} value={lines} onChange={(e) => setLines(e.target.value)} disabled={busy} spellCheck={false} data-control="archivo-lineas" />
       {working && (
         <p className="cor-cap" role="status">
           {w.adding(path.trim())}
@@ -539,8 +546,8 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
             const ev = evidenceText(d);
             if (!ev && !preview) return null;
             return (
-              <p className="cor-cap" data-evidence>
-                {ev && <span>{ev.text}</span>}
+              <p className="cor-cap" data-evidence data-tone={ev?.tone}>
+                {ev && <span className="cor-ev-t">{ev.text}</span>}
                 {ev && preview && " · "}
                 {preview === "none" ? (
                   <span data-no-preview>{w.noPreview}</span>
@@ -580,6 +587,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
                       </Btn>
                     )}
                     <Link className="cor-btn secondary" to={links.entrega(d)} data-control="ver-entrega">
+                      <CnIcon name="img" size={15} />
                       {w.seeBeforeAfter}
                     </Link>
                     {d.actions.includes("cambios") && (
