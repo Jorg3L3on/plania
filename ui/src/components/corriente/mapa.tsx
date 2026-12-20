@@ -17,7 +17,7 @@ import { ChevronLeft, ChevronRight, CircleHelp, Eye, FileText, Image as ImageIco
 import { api, ApiError } from "@/lib/api";
 import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaFotos, type MapaRead } from "@/lib/mapa";
 import { mainScreen, mapaDoorWords, mapaFacts, missingRoutes, namesUpTo, partView, pedirFromScreen, photoTour, screenFotoLine, screenName, screenView, sinCamino, tourStep, type MapaFotoGrande, type MapaMap, type MapaScreenView } from "@/lib/mapa-door";
-import { mapaLayout } from "@/lib/mapa-layout";
+import { mapaLayout, type MapaLayout } from "@/lib/mapa-layout";
 import { cajonOf, fotosNews, mapaChips, mapaFocus, mapaVistaWords, newsKey, phoneSplit, toggleOwn, type MapaNews, type MapaOwn } from "@/lib/mapa-vista";
 import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Dibujo, NoFoto, Thumb } from "./mapa-dibujo";
@@ -307,12 +307,20 @@ function Stage({ map, phone, focus, partTo, sinWord }: { map: MapaMap; phone: bo
   const d = mapaDoorWords();
   const [ref, size] = useSize<HTMLDivElement>();
   const drawn = useMemo(() => (phone ? phoneSplit(map).ring : map), [map, phone]);
-  const layout = useMemo(
-    () => (size && size.w > 120 && size.h > 120 ? mapaLayout(drawn, { w: size.w, h: size.h, words: { screens: d.screens, homeSub: d.homeSub, ringTag: d.ringTag, fueraTag: d.fueraTag, pocosTag: d.pocosTag } }) : null),
-    [drawn, size, d],
-  );
+  // Opening and closing a drawer swaps between two stage sizes: each size's drawing is kept for this map.
+  const drawings = useMemo(() => new Map<string, MapaLayout>(), [drawn, d, sinWord]);
+  const layout = useMemo(() => {
+    if (!size || size.w <= 120 || size.h <= 120) return null;
+    const k = `${size.w}x${size.h}`;
+    let L = drawings.get(k);
+    if (!L) {
+      L = mapaLayout(drawn, { w: size.w, h: size.h, words: { screens: d.screens, homeSub: d.homeSub, ringTag: d.ringTag, fueraTag: d.fueraTag, pocosTag: d.pocosTag, sin: sinWord } });
+      drawings.set(k, L);
+    }
+    return L;
+  }, [drawn, size, d, sinWord, drawings]);
   return (
-    <div className="mpn-stage" ref={ref} data-mapa-field>
+    <div className={cls("mpn-stage", phone && drawn.parts.length <= 1 && "solo")} ref={ref} data-mapa-field>
       {layout && <Dibujo layout={layout} map={map} focus={focus} small={phone} hrefOf={partTo} sinWord={sinWord} />}
     </div>
   );

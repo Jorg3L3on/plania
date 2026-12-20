@@ -46,12 +46,18 @@ export function Dibujo({ layout, map, focus, small, hrefOf, sinWord }: { layout:
             {layout.nodes.map((n) => (
               <circle key={n.key} cx={n.x} cy={n.y} r={n.r + 7} fill="#000" />
             ))}
+            {/* Lines pass behind the names, never through their words. */}
+            {layout.nodes.map((n) => (
+              <rect key={`n-${n.key}`} x={n.label.x - 3} y={n.label.y - 1} width={n.label.w + 6} height={n.label.h + 2} rx={6} fill="#000" />
+            ))}
           </mask>
         </defs>
         {layout.ring && <ellipse className={`mpn-ring${focus.keep ? " dim" : ""}`} cx={layout.ring.cx} cy={layout.ring.cy} rx={layout.ring.rx} ry={layout.ring.ry} />}
         <g mask={`url(#${mask})`}>
           {layout.lines.map((l) => {
             const hot = !!focus.sel && (l.a === focus.sel || l.b === focus.sel);
+            // A corner's extra lines show only while one of their ends is chosen.
+            if (l.quiet && !hot) return null;
             const tone = hot ? "hot" : focus.keep ? "dim" : l.weak ? "weak" : "";
             return <path key={`${l.a}-${l.b}`} d={l.d} className={tone || undefined} style={{ strokeWidth: l.weak ? 1 : f1(hot ? Math.max(1.5, l.width) : l.width) }} data-line={`${l.a}-${l.b}`} data-n={l.n} />;
           })}
