@@ -398,3 +398,39 @@ test("I71 hardening: the chart's and the tabs' arrow keys are theirs; the page's
   assert.match(src("components/corriente/agente.tsx"), /e\.preventDefault\(\);\s*e\.stopPropagation\(\);\s*onTab\(to\);/);
   assert.match(src("pages/corriente.tsx"), /if \(e\.defaultPrevented \|\| e\.metaKey/);
 });
+
+test("Equipo canvas: «Su trabajo» names the task its run is on, with the order's step when it has a plan", () => {
+  const now = { ticket: "T-9", title: "Citas en línea", since: "2026-12-01T10:00:00Z" };
+  const run = { id: "r1", role: "taller", agent: "artist-t", step: "build", ticket: "T-9", since: "2026-12-01T10:00:00Z", last: null, status: "running" };
+  const order = { id: "o1", kind: "order", title: "Citas", at: "2026-12-01T09:00:00Z", state: "en_curso", understood: null, who: null, link: null, age_h: 1, plan: { needs_approval: false, approved: true, steps: 6, done: 2, decision: "" }, run };
+  const busy = seat("artist-t", "artist", "po-t", { state: "running", now });
+  assert.deepEqual(org.seatTask(busy, [order]), { title: "Citas en línea", step: 3, steps: 6 });
+  assert.deepEqual(org.seatTask(busy, []), { title: "Citas en línea", step: null, steps: null }, "no plan: the title alone");
+  assert.equal(org.seatTask(seat("artist-t", "artist", "po-t"), [order]), null, "no run: the ficha says the state");
+  assert.equal(org.seatTask(seat("artist-t", "artist", "po-t", { state: "running", now: { ...now, title: null } }), [order]), null, "a run with no title names nothing");
+  const team = [seat("po-t", "product-owner", "ceo"), busy];
+  const out = panel("perfil", { m: busy, p: project(team, { orders: [order], runner: { limits: { max_per_agent: 2 }, seats: [] } }) });
+  assert.match(out, /<dt>Su trabajo<\/dt><dd><span>Citas en línea · paso 3 de 6<\/span><a [^>]*data-control="ver-trabajo"/);
+  assert.match(panel("perfil"), /<dt>Su trabajo<\/dt><dd><span>Nada ahora<\/span>/);
+});
+
+test("Equipo canvas: a skill with versions is two columns, the editor beside its versions; Importar keeps its choices on the left", async () => {
+  const skill = await load("components/corriente/oficio-skill.tsx");
+  const trial = await load("components/corriente/oficio-trial.tsx");
+  const v = (n: number, body: string) => ({ n, hash: `h${n}`, at: "2026-12-01T10:00:00Z", author: "owner", note: null, name: "Formularios", description: "Cuando hay un formulario", body });
+  const card = { slug: "formularios", name: "Formularios", when: "Cuando hay un formulario", body: "B3", files: [], source: "owner", origin: "owner", scope: "agent", state: "on", on: true, version: "h3", n: 3, versions: [v(3, "B3"), v(2, "B2"), v(1, "B1")], factory_changed: false, archived_at: null, carried: 0 };
+  const client = new QueryClient();
+  client.setQueryData(["skill", "tienda", "artist-t", "formularios"], card);
+  const o = oficio("artist-t");
+  const render = (el: React.ReactElement) => renderToStaticMarkup(h(QueryClientProvider, { client }, h(MemoryRouter, {}, el)));
+  const two = render(h(skill.SkillPanel, { o, seat: "Artist", slug: "formularios", onClose: () => undefined, onOpen: () => undefined }));
+  assert.match(two, /class="ofi-shelf-scroll ofi-skill-body ofi-skill-cols two"><div class="ofi-skill-edit">/);
+  assert.match(two, /<div class="ofi-skill-side"><div class="ofi-skill-versions" data-versions="true"><div class="ofi-diff-head"><b class="ofi-diff-title">/);
+  client.setQueryData(["skill", "tienda", "artist-t", "formularios"], { ...card, n: 1, versions: [v(1, "B1")] });
+  const one = render(h(skill.SkillPanel, { o, seat: "Artist", slug: "formularios", onClose: () => undefined, onOpen: () => undefined }));
+  assert.match(one, /class="ofi-shelf-scroll ofi-skill-body ofi-skill-cols "/, "one version, nothing to ask: one column");
+  const imp = render(h(trial.ImportPanel, { o, seat: "Artist", onClose: () => undefined, onOpen: () => undefined }));
+  assert.match(imp, /<div class="ofi-import-left"><p class="cor-cap">Pega el enlace/);
+  assert.match(imp, /Si no se puede traer<\/p><ul><li>Trae scripts, hooks o permisos de herramientas/);
+  assert.doesNotMatch(imp, /data-import-preview/, "nothing read yet: no right column");
+});

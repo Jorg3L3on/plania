@@ -3,7 +3,7 @@
 // any seat that reports to the company's seat, or to nobody) hangs from the owner; a seat that reports to a teammate
 // hangs from it; a seat whose manager is not on the team (retired, another project's, or a loop) is listed apart
 // with a warning instead of disappearing.
-import type { OrgMember } from "./api";
+import type { OrgMember, OrgOrder } from "./api";
 
 export type OrgNode = { m: OrgMember; children: OrgNode[]; depth: number; parent: string | null };
 export type OrgTree = { top: OrgNode[]; loose: OrgNode[] };
@@ -246,3 +246,14 @@ export function layoutOf(t: OrgTree, width: number, opts: { ghost?: boolean; max
 
 /** Below this width the chart is the nested list itself (the phone). */
 export const LIST_BELOW = 640;
+
+/** The ficha's «Su trabajo» (board EquipoPerfil): the title of the task its run is on now and, when an order's run is
+ *  this seat's and that order has a plan, which of its steps («paso 3 de 6»). Null when the seat has no task in hand:
+ *  the ficha then says its state instead. A run with no ticket title has nothing to name. */
+export function seatTask(m: OrgMember, orders: OrgOrder[] = []): { title: string; step: number | null; steps: number | null } | null {
+  const title = m.now?.title?.trim();
+  if (!title) return null;
+  const o = orders.find((x) => x.run?.agent === m.agent && x.run.status === "running" && (!m.now?.ticket || x.run.ticket === m.now.ticket));
+  const plan = o?.plan && o.plan.steps > 0 ? o.plan : null;
+  return { title, step: plan ? Math.min(plan.done + 1, plan.steps) : null, steps: plan ? plan.steps : null };
+}

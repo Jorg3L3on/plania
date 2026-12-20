@@ -21,7 +21,7 @@ import { ORGANIGRAMA_WORDS } from "@/lib/organigrama-words";
 import { EFFORTS, MODELS, effortWord, type EffortId, type ModelId } from "@/lib/motores";
 import { MAX } from "@/lib/a-la-vez";
 import { numWord, shelfNext, skillWords, type Oficio } from "@/lib/oficio";
-import { dotOf } from "@/lib/organigrama";
+import { dotOf, seatTask } from "@/lib/organigrama";
 import { Btn, Label, Opt, ReadError, Switch, useOnce } from "./parts";
 import { NewSkillPanel, PuestoPanel, SkillPanel } from "./oficio-skill";
 import { ImportPanel, TrialCompare, TrialPanel } from "./oficio-trial";
@@ -369,6 +369,7 @@ export const AgentePanel = ({ p, m, paused, tab, links, onTab, motorLink, openSk
   const active = lessons.filter((l) => l.state === "active");
   const reports = p.team.filter((x) => x.reports_to === m.agent);
   const manner = puesto.data?.manner?.trim();
+  const task = seatTask(m, p.orders);
   const dot = dotOf(m, paused);
   const onTabKey = (e: React.KeyboardEvent) => {
     const i = FICHA_TABS.indexOf(tab);
@@ -405,8 +406,14 @@ export const AgentePanel = ({ p, m, paused, tab, links, onTab, motorLink, openSk
       case "refs":
         return <RefPanel slug={p.slug} agent={m.agent} seat={seat} refs={refsQ.data ?? []} upload={upload} onOpen={(id) => setWide({ kind: "ref", id })} onClose={back} />;
       case "ref": {
+        // Board FichaReferencias: the list stays on the left, the open reference on the right (stacked on the phone).
         const r = refsQ.data?.find((x) => x.id === wide.id);
-        return r ? <RefCard key={r.id} slug={p.slug} agent={m.agent} seat={seat} r={r} now={Date.now()} onClose={() => setWide({ kind: "refs" })} /> : null;
+        return (
+          <div className="ofi-refs-two">
+            <RefPanel slug={p.slug} agent={m.agent} seat={seat} refs={refsQ.data ?? []} upload={upload} open={wide.id} onOpen={(id) => setWide({ kind: "ref", id })} onClose={back} />
+            {r ? <RefCard key={r.id} slug={p.slug} agent={m.agent} seat={seat} r={r} now={Date.now()} onClose={() => setWide({ kind: "refs" })} /> : null}
+          </div>
+        );
       }
       case "catalogo":
         return <CatalogPanel p={p} m={m} seat={seat} onClose={back} onConnect={(server) => setWide({ kind: "conectar", server, request: null })} onExpert={() => setWide({ kind: "experto" })} />;
@@ -513,7 +520,7 @@ export const AgentePanel = ({ p, m, paused, tab, links, onTab, motorLink, openSk
                   <div>
                     <dt>{w.work}</dt>
                     <dd>
-                      <span>{m.state === "running" ? w.workNow : m.waiting ? w.workWaits : w.workNone}</span>
+                      <span>{task ? w.workTask(task.title, task.step, task.steps) : m.state === "running" ? w.workNow : m.waiting ? w.workWaits : w.workNone}</span>
                       <Link className="cor-btn link" to={links.work} data-control="ver-trabajo">
                         {w.seeInTodo}
                       </Link>

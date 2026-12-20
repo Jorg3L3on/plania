@@ -26,6 +26,7 @@ export const AGENTE_WORDS = defineWords({
     workNow: "Trabajando ahora",
     workWaits: "Te espera",
     workNone: "Nada ahora",
+    workTask: (title: string, step: number | null, steps: number | null) => (step && steps ? `${title} · paso ${step} de ${steps}` : title),
     seeInTodo: "Verlo en Todo",
     // Motor
     model: "Modelo",
@@ -83,6 +84,7 @@ export const AGENTE_WORDS = defineWords({
     workNow: "Working now",
     workWaits: "Waiting for you",
     workNone: "Nothing now",
+    workTask: (title: string, step: number | null, steps: number | null) => (step && steps ? `${title} · step ${step} of ${steps}` : title),
     seeInTodo: "See it in Todo",
     model: "Model",
     auto: "Auto · the company's",
