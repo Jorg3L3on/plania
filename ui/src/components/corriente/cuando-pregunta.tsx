@@ -3,7 +3,11 @@
 // app with amber diamonds where a delivery stops for the owner; the fixed kinds are padlocked chips; expert mode opens
 // the same setting as text beside them. Words and pure shaping: @/lib/cuando-pregunta.
 // Server: src/api/asking.ts. Every write is the owner's click (cookie only); nothing here changes a level by itself.
+// Ajustes redesign (canvas boards AjPregunta, AjPreguntaExperto, AjPreguntaTodo): a section of the rail; each channel is
+// drawn as the canvas draws it (the team, the line, a diamond where a delivery stops for the owner, the app) and a dot
+// still walks it, waiting at each diamond; with reduced motion it stays still (ajustes-nuevo.css).
 import { useEffect, useRef, useState } from "react";
+import { Link, type To } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -25,88 +29,34 @@ import {
   type PresetId,
   type WorkKind,
 } from "@/lib/cuando-pregunta";
-import { ReadError } from "./parts";
+import { AjSwitch } from "./ajustes";
+import { PARTS } from "@/lib/corriente-parts-words";
 
 const LOCK = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="4" y="11" width="16" height="10" rx="2" />
     <path d="M8 11V7a4 4 0 0 1 8 0v4" />
   </svg>
 );
 
-// ---- The channel: particles walk from the team to the app and wait at each stop. Drawn once per level; the loop only
-// moves points (no React renders).
-const SPEED = 60;
-const PAUSE = 0.9;
-type Pt = { x: number; y: number; at?: string; hit?: boolean } | null;
-function posAt(stops: number[], t: number): Pt {
-  let x = 10;
-  for (const gx of stops) {
-    const d = (gx - x) / SPEED;
-    if (t < d) return { x: x + t * SPEED, y: 22 };
-    t -= d;
-    x = gx;
-    if (t < PAUSE) return { x, y: 22, at: String(gx) };
-    t -= PAUSE;
-  }
-  const d = (232 - x) / SPEED;
-  if (t < d) return { x: x + t * SPEED, y: 22 };
-  t -= d;
-  return t < 0.25 ? { x: 238, y: 22, hit: true } : null;
-}
-
+// ---- The channel: the team, three stretches of line with a diamond where a delivery stops for the owner (after each
+// stretch when it always asks, after the last one when it asks at the end), and the app. A dot walks it and waits at
+// each diamond (the animation is CSS, by level).
 const Canal = ({ kind, level }: { kind: WorkKind; level: AskLevel }) => {
-  const ref = useRef<SVGSVGElement>(null);
-  const stops = stopsOf(level);
-  useEffect(() => {
-    const svg = ref.current;
-    if (!svg) return;
-    const pts = [...svg.querySelectorAll<SVGCircleElement>(".pt")];
-    const ss = [...svg.querySelectorAll<SVGRectElement>(".stop")];
-    const app = svg.querySelector<SVGRectElement>(".app");
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const period = 222 / SPEED + PAUSE * stops.length + 1.4;
-    const draw = (now: number) => {
-      const T = now / 1000;
-      const on = new Set<string>();
-      let hit = false;
-      pts.forEach((p, i) => {
-        const q = posAt(stops, (T + (i * period) / 4 + kind.length * 0.37) % period);
-        if (!q) return p.classList.add("off");
-        p.classList.remove("off");
-        p.setAttribute("cx", q.x.toFixed(1));
-        p.setAttribute("cy", q.y.toFixed(1));
-        if (q.at !== undefined) on.add(q.at);
-        if (q.hit) hit = true;
-      });
-      for (const g of ss) g.classList.toggle("on", on.has(g.dataset.sx ?? ""));
-      app?.classList.toggle("hit", hit);
-    };
-    if (still) {
-      draw(2600);
-      return;
-    }
-    let id = requestAnimationFrame(function loop(now) {
-      draw(now);
-      id = requestAnimationFrame(loop);
-    });
-    return () => cancelAnimationFrame(id);
-  }, [kind, level, stops.length]);
+  const stops = stopsOf(level).length;
   return (
-    <svg ref={ref} className="cp-ch" viewBox="0 0 250 50" preserveAspectRatio="none" aria-hidden="true" data-ch={kind}>
-      <path className="rail" d="M10 22 H232" />
-      <circle className="team" cx="8" cy="22" r="5" />
-      {[70, 125, 180].map((x) => (
-        <circle key={x} className="tick" cx={x} cy="22" r="3.2" />
+    <div className="aj-ch" aria-hidden="true" data-ch={kind} data-nivel={level}>
+      <span className="team" />
+      {[0, 1, 2].map((i) => (
+        <span key={i} className="tramo">
+          <span className="seg" />
+          {(stops === 3 || (stops === 1 && i === 2)) && <span className="stop" />}
+        </span>
       ))}
-      {stops.map((x) => (
-        <rect key={x} className="stop" data-sx={x} x={x - 5.5} y={16.5} width="11" height="11" transform={`rotate(45 ${x} 22)`} />
-      ))}
-      <rect className="app" x="234" y="13" width="14" height="18" rx="4" />
-      {[0, 1, 2, 3].map((i) => (
-        <circle key={i} className="pt off" r="3.4" cx="10" cy="22" />
-      ))}
-    </svg>
+      <span className="seg gris" />
+      <span className="app" />
+      <i className="pt" style={{ animationDelay: `${-((kind.length * 0.37) % 1) * 6}s` }} />
+    </div>
   );
 };
 
@@ -137,21 +87,19 @@ const Costo = ({ k, label, onClose }: { k: KindRead; label: string; onClose: () 
     };
   }, [k.kind, onClose]);
   return (
-    <div ref={ref} className="cp-pop" role="dialog" aria-label={w.costLabel} data-pop={k.kind}>
-      <h4>{w.costTitle(label)}</h4>
-      <dl>
-        {row.layers.map((l) => (
-          <div key={l.layer} style={{ display: "contents" }}>
-            <dt>{l.label}</dt>
-            <dd>{l.value}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="tot">
+    <div ref={ref} className="aj-pop" role="dialog" aria-label={w.costLabel} data-pop={k.kind}>
+      <span className="aj-label">{w.costTitle(label)}</span>
+      {row.layers.map((l) => (
+        <span key={l.layer} className="aj-pop-l">
+          <span>{l.label}</span>
+          <span className="v">{l.value}</span>
+        </span>
+      ))}
+      <span className="aj-pop-l tot">
         <span>{w.total}</span>
-        <b>{total}</b>
-      </div>
-      {row.unknown && <p className="unk">{row.unknown}</p>}
+        <span>{total}</span>
+      </span>
+      {row.unknown && <p className="aj-cap">{row.unknown}</p>}
     </div>
   );
 };
@@ -164,54 +112,59 @@ const Carril = ({ k, onLevel, pending }: { k: KindRead; onLevel: (kind: WorkKind
   const full = k.streak >= k.needed;
   const help = offer ? null : w.levelHelp[k.level];
   return (
-    <div className="cp-lane" data-kind={k.kind}>
-      <div className="cp-k">
-        <b>{label}</b>
-        <span>{w.subs[k.kind]}</span>
-        <span className={`cp-beads${full ? " full" : ""}`} role="img" aria-label={w.streak(Math.min(k.streak, k.needed), k.needed)}>
-          {Array.from({ length: k.needed }, (_, i) => (
-            <i key={i} className={i < k.streak ? "on" : ""} />
-          ))}
-          <span>
-            {Math.min(k.streak, k.needed)}/{k.needed}
+    <li className="aj-lane" data-kind={k.kind}>
+      <div className="aj-lane-row">
+        <div className="aj-lane-k">
+          <span className="t">{label}</span>
+          <span className="s">{w.subs[k.kind]}</span>
+          <span className={`aj-beads${full ? " full" : ""}`} role="img" aria-label={w.streak(Math.min(k.streak, k.needed), k.needed)}>
+            {Array.from({ length: k.needed }, (_, i) => (
+              <i key={i} className={i < k.streak ? "on" : ""} aria-hidden />
+            ))}
+            <span>
+              {Math.min(k.streak, k.needed)}/{k.needed}
+            </span>
           </span>
+        </div>
+        <Canal kind={k.kind} level={k.level} />
+        <div className="aj-pills" role="radiogroup" aria-label={w.radioLabel(label)}>
+          {k.choices.map((l) => (
+            <button
+              key={l}
+              type="button"
+              role="radio"
+              className="aj-pill big"
+              aria-checked={k.stored === l}
+              title={w.levelHelp[l]}
+              data-k={k.kind}
+              data-l={l}
+              disabled={pending}
+              onClick={() => {
+                if (k.stored !== l) onLevel(k.kind, l);
+              }}
+            >
+              {w.levels[l]}
+            </button>
+          ))}
+        </div>
+        <span className="aj-cost-w">
+          <button type="button" className="aj-cost" data-cost={k.kind} aria-expanded={cost} onClick={() => setCost((c) => !c)}>
+            {w.seeCost}
+          </button>
+          {cost && <Costo k={k} label={label} onClose={() => setCost(false)} />}
         </span>
       </div>
-      <Canal kind={k.kind} level={k.level} />
-      <div className="cp-seg" role="radiogroup" aria-label={w.radioLabel(label)}>
-        {k.choices.map((l) => (
-          <button
-            key={l}
-            type="button"
-            role="radio"
-            aria-checked={k.stored === l}
-            title={w.levelHelp[l]}
-            data-k={k.kind}
-            data-l={l}
-            disabled={pending}
-            onClick={() => {
-              if (k.stored !== l) onLevel(k.kind, l);
-            }}
-          >
-            {w.levels[l]}
-          </button>
-        ))}
-      </div>
-      <button type="button" className="cp-cost" data-cost={k.kind} aria-expanded={cost} onClick={() => setCost((c) => !c)}>
-        {w.seeCost}
-      </button>
       {offer ? (
-        <p className="cp-help offer">
+        <div className="aj-offer">
           <span>{w.offer(label, w.levels[offer], k.streak)}</span>
-          <button type="button" className="cp-offer-b" data-offer={k.kind} disabled={pending} onClick={() => onLevel(k.kind, offer)}>
+          <button type="button" className="aj-btn amber" data-offer={k.kind} disabled={pending} onClick={() => onLevel(k.kind, offer)}>
             {w.accept(w.levels[offer])}
           </button>
-        </p>
+        </div>
       ) : (
-        <p className="cp-help">{help}</p>
+        <p className="aj-cap">{help}</p>
       )}
-      {cost && <Costo k={k} label={label} onClose={() => setCost(false)} />}
-    </div>
+    </li>
   );
 };
 
@@ -223,15 +176,17 @@ const Experto = ({ read, onSave }: { read: AskingRead; onSave: (levels: Record<s
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
-    <>
-      <h4>
-        {w.expert} <small>settings.asking</small>
-      </h4>
-      <p className="sub">{w.expertSub}</p>
+    <aside className="aj-experto-side" aria-label={w.expert}>
+      <div className="aj-experto-h">
+        <h3 className="aj-h3">{w.expert}</h3>
+        <code>settings.asking</code>
+      </div>
+      <p className="aj-cap">{w.expertSub}</p>
       <textarea
-        className="cp-code"
+        className="aj-input mono area"
+        rows={10}
         spellCheck={false}
-        aria-label="settings.asking"
+        aria-label={w.expertAria}
         value={text}
         onChange={(e) => {
           const v = e.target.value;
@@ -239,6 +194,7 @@ const Experto = ({ read, onSave }: { read: AskingRead; onSave: (levels: Record<s
           const out = parseExpert(v);
           clearTimeout(timer.current);
           if (!out.ok) return setMsg({ text: out.why, bad: true });
+          // The text saves by itself a moment after typing stops: no button.
           timer.current = setTimeout(() => {
             onSave(out.levels)
               .then(() => setMsg({ text: w.codeSaved, bad: false }))
@@ -246,24 +202,23 @@ const Experto = ({ read, onSave }: { read: AskingRead; onSave: (levels: Record<s
           }, 600);
         }}
       />
-      <p className={`cp-code-msg${msg.bad ? " bad" : ""}`} role="status">
+      <p className={`aj-estado${msg.bad ? " bad" : ""}`} role="status">
+        <i aria-hidden />
         {msg.text}
       </p>
-      <div className="cp-facts">
-        <div>
-          {w.factOffer}
-          <b>{w.factOfferValue(read.offer_after)}</b>
-        </div>
-        <div>
-          {w.factFixed}
-          <b>{read.fixed.join(", ")}</b>
-        </div>
+      <div className="aj-facts">
+        <span>
+          {w.factOffer} <b>{w.factOfferValue(read.offer_after)}</b>
+        </span>
+        <span>
+          {w.factFixed}: <code>{read.fixed.join(", ")}</code>
+        </span>
       </div>
-    </>
+    </aside>
   );
 };
 
-export const CuandoPregunta = ({ slug, title }: { slug: string; title: string }) => {
+export const CuandoPregunta = ({ slug, title, avanzadoTo }: { slug: string; title: string; avanzadoTo?: To }) => {
   const w = words(CUANDO_WORDS);
   const client = useQueryClient();
   const q = useQuery({ queryKey: ["asking", slug], queryFn: () => api.asking(slug) });
@@ -281,7 +236,23 @@ export const CuandoPregunta = ({ slug, title }: { slug: string; title: string })
     },
   });
   const read = q.data;
-  if (q.isError && !read) return <ReadError what={w.readWhat} onRetry={() => void q.refetch()} />;
+  const S = ajustesWords().secciones.pregunta;
+  if (q.isError && !read)
+    return (
+      <section className="aj-card" aria-labelledby="ajustes-pregunta-h" id="ajustes-pregunta" data-ajustes="pregunta">
+        <h2 id="ajustes-pregunta-h" className="aj-h2">
+          {S.titulo}
+        </h2>
+        <div role="alert" data-error={w.readWhat}>
+          <p className="aj-p">{words(PARTS).readError(w.readWhat)}</p>
+          <div className="aj-acts">
+            <button type="button" className="aj-btn sec" onClick={() => void q.refetch()}>
+              {words(PARTS).retry}
+            </button>
+          </div>
+        </div>
+      </section>
+    );
   const changed = (levels: Partial<Record<WorkKind, AskLevel>>) =>
     Object.fromEntries(Object.entries(levels).filter(([k, l]) => read?.kinds.find((x) => x.kind === k)?.stored !== l)) as Partial<Record<WorkKind, AskLevel>>;
   const apply = (levels: Partial<Record<WorkKind, AskLevel>>, note?: string) => {
@@ -294,101 +265,91 @@ export const CuandoPregunta = ({ slug, title }: { slug: string; title: string })
   const free = (read?.kinds ?? []).filter((k) => !k.fixed);
   const fixed = (read?.kinds ?? []).filter((k) => k.fixed);
   return (
-    <section className="cor-card cor-ajustes-sec cp" aria-labelledby="ajustes-pregunta" data-ajustes="pregunta">
-      <header className="cp-head">
-        <div>
-          <h3 id="ajustes-pregunta" className="cor-ajustes-h">
-            {ajustesWords().secciones.pregunta.titulo}
-          </h3>
-          <p className="cor-text">{ajustesWords().secciones.pregunta.texto}</p>
+    <section className="aj-card" aria-labelledby="ajustes-pregunta-h" id="ajustes-pregunta" data-ajustes="pregunta">
+      <div className="aj-card-head">
+        <div className="aj-card-tx">
+          <h2 id="ajustes-pregunta-h" className="aj-h2">
+            {S.titulo}
+          </h2>
+          <p className="aj-lead">{S.texto}</p>
         </div>
-        <div className="cp-head-r">
-          <div className="cp-presets" role="radiogroup" aria-label={w.presetsLabel}>
-            <span className="lbl" aria-hidden="true">
-              {w.presetsLabel}
+        <div className="aj-cp-ctl">
+          <span className="aj-cp-presets">
+            <span className="aj-label">{w.presetsLabel}</span>
+            <span className="aj-pills" role="radiogroup" aria-label={w.presetsLabel}>
+              {PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  className="aj-pill"
+                  aria-checked={preset === p.id}
+                  data-preset={p.id}
+                  disabled={!read || save.isPending}
+                  onClick={() => {
+                    apply(Object.fromEntries(FREE_KINDS.map((k) => [k, presetLevel(p.id as PresetId, k)])));
+                  }}
+                >
+                  {w.presets[p.id]}
+                </button>
+              ))}
             </span>
-            {PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={preset === p.id}
-                data-preset={p.id}
-                disabled={!read || save.isPending}
-                onClick={() => {
-                  apply(Object.fromEntries(FREE_KINDS.map((k) => [k, presetLevel(p.id as PresetId, k)])));
-                }}
-              >
-                {w.presets[p.id]}
-              </button>
-            ))}
-          </div>
-          <button type="button" role="switch" className="cp-expert" aria-checked={expert} data-expert onClick={() => setExpert((e) => !e)}>
-            <i aria-hidden="true" />
-            {w.expert}
-          </button>
+          </span>
+          <AjSwitch on={expert} label={w.expert} onChange={setExpert} data-expert />
         </div>
-      </header>
+      </div>
       {!read ? (
-        <div className="cor-skel" style={{ height: 420 }} role="status" aria-busy="true" />
+        <div className="aj-skel" style={{ height: 420 }} role="status" aria-busy="true" />
       ) : (
-        <div className={`cp-body${expert ? "" : " solo"}`}>
-          <div className="cp-lanes">
-            <div className="cp-cap" aria-hidden="true">
-              <span>{w.capKind}</span>
-              <span className="flow">
-                <span>{w.capFlow}</span>
-                <em>{w.capStop}</em>
-              </span>
-              <span>{w.capWhen}</span>
-              <span />
-            </div>
-            {free.map((k) => (
-              <Carril key={k.kind} k={k} pending={save.isPending} onLevel={(kind, level) => apply({ [kind]: level })} />
-            ))}
-            <div className="cp-lock">
-              <div className="cp-k">
-                <b>
-                  <span className="cp-lock-i">{LOCK}</span>
-                  {w.lockTitle}
-                </b>
-                <span>{w.lockSub}</span>
-              </div>
-              <div className="cp-chips">
+        <>
+          <div className="aj-cp-cap" aria-hidden="true">
+            <span className="aj-label k">{w.capKind}</span>
+            <span className="f">
+              <i className="dot" />
+              {w.capFlow}
+            </span>
+            <span className="f">
+              <i className="dia" />
+              {w.capStopSolo}
+            </span>
+            <span className="sp" />
+            <span className="aj-label">{w.capWhen}</span>
+          </div>
+          <div className="aj-cp-body">
+            <div className="aj-cp-lanes">
+              <ul className="aj-lanes">
+                {free.map((k) => (
+                  <Carril key={k.kind} k={k} pending={save.isPending} onLevel={(kind, level) => apply({ [kind]: level })} />
+                ))}
+              </ul>
+              <div className="aj-lock">
+                <span className="aj-lock-t">
+                  {LOCK}
+                  <b>{w.lockTitle}</b>
+                  <span>{w.lockSub}</span>
+                </span>
                 {fixed.map((k) => (
-                  <button key={k.kind} type="button" className="cp-chip" aria-disabled="true" data-fixed={k.kind} title={w.fixed} onClick={() => void toast(w.fixed)}>
+                  <button key={k.kind} type="button" className="aj-chip" aria-disabled="true" data-fixed={k.kind} title={w.fixed} onClick={() => void toast(w.fixed)}>
                     {LOCK}
                     {w.kinds[k.kind]}
                   </button>
                 ))}
               </div>
             </div>
-            <p className="cp-foot">
-              {w.footBefore}
-              <a
-                className="cor-inline"
-                href="#ajustes-avanzado"
-                data-avanzado
-                onClick={(e) => {
-                  e.preventDefault();
-                  const d = document.getElementById("ajustes-avanzado") as HTMLDetailsElement | null;
-                  if (d) {
-                    d.open = true;
-                    d.scrollIntoView({ block: "start", behavior: "smooth" });
-                  }
-                }}
-              >
-                {w.footLink}
-              </a>
-              {w.footAfter}
-            </p>
+            {expert && <Experto read={read} onSave={(levels) => save.mutateAsync(changed(levels)).then(() => undefined)} />}
           </div>
-          {expert && (
-            <div className="cp-side" role="region" aria-label={w.expert}>
-              <Experto read={read} onSave={(levels) => save.mutateAsync(changed(levels)).then(() => undefined)} />
-            </div>
-          )}
-        </div>
+          <p className="aj-cap">
+            {w.footBefore}
+            {avanzadoTo ? (
+              <Link className="aj-link" to={avanzadoTo} data-avanzado>
+                {w.footLink}
+              </Link>
+            ) : (
+              w.footLink
+            )}
+            {w.footAfter}
+          </p>
+        </>
       )}
     </section>
   );
