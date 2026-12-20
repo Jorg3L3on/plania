@@ -6,7 +6,6 @@
 // the list (Todo) one door to its right; 1-7 (the retired tabs) do nothing.
 import { refreshAfter } from "@/lib/refresco";
 import { useEffect, useMemo, useState } from "react";
-import { MigracionesPropias } from "@/components/corriente/migraciones-propias";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -50,7 +49,7 @@ import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Piezas } from "@/components/corriente/piezas";
 import { ProjectBar } from "@/components/corriente/strip";
 import { Stream, type StreamLinks } from "@/components/corriente/stream";
-import { Cabeza, Todo, type TodoLinks } from "@/components/corriente/todo";
+import { Cabeza, Todo, nudgeWhy, type TodoLinks } from "@/components/corriente/todo";
 import { Panel } from "@/components/corriente/panel";
 import { PasoLado } from "@/components/corriente/lado";
 import { cosaOfPaso } from "@/lib/lado";
@@ -435,6 +434,7 @@ export const CorrientePage = () => {
         idea: (key) => linkTo({ slug: p.slug, ver: { kind: "idea", key } }),
         paso: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key } }),
         hecho: linkTo({ slug: p.slug, tab: "hecho" }),
+        reanudar: hojaHref("reanudar", p.slug),
       };
       const palancaLinks: PalancaLinks = {
         entrega: (id) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "entrega", id } }),
@@ -482,7 +482,7 @@ export const CorrientePage = () => {
           p={p}
           decisions={decisions}
           links={todoLinks}
-          lado={{ open: at.paso ?? null, onPaso: openPaso }}
+          lado={{ open: at.paso ?? null, onPaso: openPaso, onClose: () => openPaso(null) }}
           panel={panel}
           timeZone={timeZone}
           companyPaused={paused}
@@ -513,6 +513,7 @@ export const CorrientePage = () => {
               <Cabeza
                 slug={p.slug}
                 nudge={pausaDe(paused, p.paused) === "proyecto" ? undefined : nudge}
+                why={nudgeWhy(p)}
               />
             );
           }}
@@ -600,6 +601,7 @@ export const CorrientePage = () => {
             paso: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key } }),
             antes: (hasta) => hrefOf({ slug: p.slug, tab: "hecho", extra: { hasta } }),
             ahora: linkTo({ slug: p.slug, tab: "hecho" }),
+            todo: linkTo({ slug: p.slug, tab: "todo" }),
           }}
         />
       );
@@ -626,20 +628,19 @@ export const CorrientePage = () => {
       );
     if (at.tab === "maquinas")
       return (
-        <>
-          {/* PLA-I2-9: only for Plania itself, only when an agent's migration waits. */}
-          <MigracionesPropias slug={p.slug} />
-          <Maquinas
+        // PLA-I2-9: Plania's own migrations are a chip and a drawer inside Máquinas (only for Plania, only while one waits).
+        <Maquinas
           p={p}
           focus={at.ver?.kind === "maq" ? at.ver.what : at.ver?.kind === "tabla" ? `tabla:${at.ver.name}` : null}
           onFocus={(what) => navigate(linkTo({ slug: p.slug, tab: "maquinas", ver: what ? (what.startsWith("tabla:") ? { kind: "tabla", name: what.slice(6) } : { kind: "maq", what }) : null }), { replace: true })}
           onPedir={(text) => navigate(hrefOf({ view: "pedir", extra: { p: p.slug, texto: text } }))}
-          />
-        </>
+        />
       );
     // NEWPROJ-6: the project's settings.
     // PLA-I3-2: Borrar opens from here (the same ?hoja=borrar sheet), no longer from the bar.
-    if (at.tab === "ajustes") return <Ajustes p={p} borrarTo={hojaHref("borrar", p.slug)} docTo={(id) => linkTo({ slug: p.slug, tab: "ajustes", ver: { kind: "doc", id } })} />;
+    // Ajustes redesign: Planes links «Despliegue» to its door.
+    if (at.tab === "ajustes")
+      return <Ajustes p={p} borrarTo={hojaHref("borrar", p.slug)} docTo={(id) => linkTo({ slug: p.slug, tab: "ajustes", ver: { kind: "doc", id } })} despliegueTo={linkTo({ slug: p.slug, tab: "camino" })} />;
     // PLA-I66-2: the project's logo, its six faces and the repo's icon files.
     if (at.tab === "marca") return <Marca p={p} />;
     // PLA-I110-1: how the project's app is built, read from its code.

@@ -9,6 +9,7 @@
 /* PLA-I62: La corriente, scoped under .cor. */
 @import "./corriente.css";
 @import "./ficha-iniciativa.css";
+@import "./marca-night.css";
 @import "./ficha-mesa.css";
 @import "./ficha-llegando.css";
 @import "./ficha-investigar.css";
@@ -26,13 +27,23 @@
 /* PLA-I91: Despliegue sections, after camino.css so they win. */
 @import "./camino-pruebas.css";
 @import "./camino-secciones.css";
+/* Ajustes and Despliegue redesign: the page, then each door. Last of the Despliegue files so they win. */
+@import "./pagina-ad.css";
+@import "./ajustes-nuevo.css";
+@import "./despliegue-nuevo.css";
+@import "./despliegue-pruebas-nuevo.css";
 /* PLA-I86-11: the owner's new screen (Te toca, Pedir). */
 @import "./pantalla.css";
 @import "./orbitas.css";
+@import "./panel-nuevo.css"; /* Panel redesign: the page around the Panel */
+@import "./pagina-nueva.css"; /* Equipo and Máquinas redesign: the page around those tabs */
 @import "./equipo.css";
+@import "./equipo-night.css"; /* the canvas «Equipo y Máquinas» */
+@import "./maquinas.css"; /* PLA-I72-5: Máquinas in the canvas «Equipo y Máquinas» */
+@import "./todo-night.css"; /* Todo and Hecho in the canvas «Todo, Mapa y Marca» */
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
-@import "./mapa.css"; /* PLA-I110-1 */
+@import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

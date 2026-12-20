@@ -88,7 +88,8 @@ test("PLA-I117-7: what an idea opens wears the idea's design: its portals carry 
   for (const [p, cls] of portals) {
     const s = src(p);
     assert.match(s, /const hoja = useContext\(EnHoja\);/, p);
-    assert.ok(s.includes(`className={\`${cls}\${hoja ? " fh-pop" : ""}\`}`), p);
+    // The Todo redesign's menu may add its own look after it (MandoLook, mando.tsx).
+    assert.ok(s.includes(`className={\`${cls}\${hoja ? " fh-pop" : ""}`), p);
   }
   const css = src("ficha-hoja.css");
   // The old pages' violet is the page's blue inside the frame and its portals; work in progress keeps violet.

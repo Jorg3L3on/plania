@@ -1384,12 +1384,8 @@
     "typescript(no-floating-promises)": 2,
     "typescript(no-misused-promises)": 2
   },
-  "ui/src/components/corriente/camino-pruebas.tsx": {
-    "eslint(no-unused-vars)": 1
-  },
   "ui/src/components/corriente/camino.tsx": {
-    "typescript(no-base-to-string)": 1,
-    "typescript(no-misused-promises)": 1
+    "typescript(no-base-to-string)": 1
   },
   "ui/src/components/corriente/cuando-pregunta.tsx": {
     "eslint(no-unused-vars)": 1
@@ -1416,23 +1412,18 @@
   "ui/src/components/corriente/mando.tsx": {
     "typescript(no-floating-promises)": 1
   },
-  "ui/src/components/corriente/maquinas.tsx": {
-    "typescript(no-meaningless-void-operator)": 1
-  },
   "ui/src/components/corriente/marca-estilo.tsx": {
     "knip(types)": 1,
     "typescript(restrict-template-expressions)": 1,
     "unicorn(no-useless-fallback-in-spread)": 2
   },
   "ui/src/components/corriente/marca-orilla.tsx": {
-    "typescript(no-misused-promises)": 3,
+    "typescript(no-misused-promises)": 2,
     "unicorn(no-useless-fallback-in-spread)": 2
   },
   "ui/src/components/corriente/marca.tsx": {
-    "typescript(no-base-to-string)": 10,
-    "typescript(no-floating-promises)": 1,
-    "typescript(no-meaningless-void-operator)": 1,
-    "typescript(no-misused-promises)": 5
+    "typescript(no-base-to-string)": 1,
+    "typescript(no-misused-promises)": 3
   },
   "ui/src/components/corriente/oficio-refs.tsx": {
     "knip(exports)": 3
@@ -1444,7 +1435,7 @@
     "knip(exports)": 11
   },
   "ui/src/components/corriente/strip.tsx": {
-    "eslint(no-unused-vars)": 4
+    "eslint(no-unused-vars)": 2
   },
   "ui/src/components/corriente/tablero.tsx": {
     "eslint(no-unused-vars)": 11

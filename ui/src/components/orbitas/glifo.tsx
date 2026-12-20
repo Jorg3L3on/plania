@@ -8,8 +8,9 @@ import { landedOnly } from "@/lib/cosas";
 import type { LabelAt } from "./sistema";
 import { words } from "@/lib/i18n";
 
-/** Each state's one colour (La corriente's tokens, corriente.css). */
-export const COLOR: Record<Estado, string> = { moving: "#a78bfa", owner: "#ffb454", stopped: "#ff7a7a", queued: "#9a9aa6", idea: "#6f6f7a", new: "#f4f4f6" };
+/** Each state's one colour (the new pages' tokens, ficha-hoja.css: --fh-violet, --fh-amber, --fh-red, --fh-cap,
+ *  --fh-dim): violet only for work in progress, amber only for what waits on the owner. */
+export const COLOR: Record<Estado, string> = { moving: "#a78bfa", owner: "#ffc46b", stopped: "#ff9a9a", queued: "#8b97ad", idea: "#6d7a93", new: "#ffffff" };
 const LIT: ReadonlySet<Estado> = new Set(["moving", "owner", "stopped", "new"]);
 
 /** The small line under a glyph's name. */
@@ -64,7 +65,9 @@ export function Glifo({
   const s = p.size;
   const stroke = s >= 40 ? 3.6 : 2.8;
   const dashed = !!p.folded || (p.estado === "idea" && p.cosa?.grupo !== "mueve");
-  const edge = dashed ? { done: "", now: "", next: circlePath(s / 2, s / 2, s / 2 - stroke / 2 - 1) } : edgeOf(p.pasos, s, stroke);
+  // Panel redesign (Piezas): something just asked for has no steps to show yet: a plain faint ring around its spark.
+  const plain = !p.folded && p.estado === "new";
+  const edge = dashed || plain ? { done: "", now: "", next: circlePath(s / 2, s / 2, s / 2 - stroke / 2 - 1) } : edgeOf(p.pasos, s, stroke);
   // PLA-I90-5 polish: the centre only marks what needs a second look (stopped, new); the kind is in the card.
   const core = p.folded ? "" : p.estado === "stopped" ? circlePath(s / 2, s / 2, s * 0.28) : p.forma === "new" ? corePath(p.forma, s) : "";
   const hollow = p.estado === "queued" || (p.forma === "idea" && p.estado !== "moving");
@@ -93,9 +96,9 @@ export function Glifo({
       </svg>
       {(p.folded || p.estado === "stopped") && <span className="ob-gi" aria-hidden="true">{p.folded ? `+${p.folded.length}` : "!"}</span>}
       {label && (
-        <span className={`ob-gl ${label.at}${peek ? " peek" : ""}`} aria-hidden="true">
+        <span className={`ob-gl ${label.at}${peek ? " peek" : ""}${label.lines ? " wrap" : ""}${label.al ? ` al-${label.al}` : ""}${label.sl ? " wrap2" : ""}`} aria-hidden="true" style={label.dx || label.dy ? { translate: `${label.dx ?? 0}px ${label.dy ?? 0}px` } : undefined}>
           <span className="n" style={{ maxWidth: label.w }}>{p.folded ? w.more(p.folded.length) : p.title}</span>
-          {sub && <span className="s">{sub}</span>}
+          {sub && label.sl !== 0 && <span className="s" style={label.sl ? { maxWidth: label.w } : undefined}>{sub}</span>}
         </span>
       )}
     </button>

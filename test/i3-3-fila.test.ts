@@ -58,8 +58,8 @@ test("I3-3: an initiative carries its tokens through Cosa; violet with a dot whi
   assert.equal(all.find((c: any) => c.key === "FIL-I1").tokens.used, 2_410_000);
   assert.equal(all.find((c: any) => c.key === "FIL-9").tokens, null, "a loose step shows no figure");
   const out = html(h(todo.TodoList, { p, cosas, links, companyPaused: false }));
-  assert.match(out, /class="cor-tokens live"[^>]*><i aria-hidden="true"><\/i>2\.4 M tokens/);
-  assert.match(out, /class="cor-tokens"[^>]*>96 k tokens/);
+  assert.match(out, /class="td-tokens live"[^>]*><i aria-hidden="true"><\/i>2\.4 M tokens/);
+  assert.match(out, /class="td-tokens"[^>]*>96 k tokens/);
   assert.match(out, /title="Todos los tokens: 96,000/);
 });
 
@@ -98,7 +98,7 @@ test("I3-3: the counts row replaces the summary line; only non-empty groups get 
   assert.deepEqual([...out.matchAll(/<section[^>]*data-grupo="(\w+)"/g)].map((m) => m[1]), ["fila"], "no header for empty groups, none for an empty Hecho");
   assert.doesNotMatch(out, /Te toca · 0/);
   assert.doesNotMatch(out, /cor-ellipsis/, "titles wrap, nothing is cut");
-  assert.match(out, /class="cor-cosa-espera" title="[^"]+"/, "«qué toca» keeps its full text in a title");
+  assert.match(out, /class="td-espera" title="[^"]+"/, "«qué toca» keeps its full text in a title");
 });
 
 test("I3-3: columns, thread stops and the fold", () => {

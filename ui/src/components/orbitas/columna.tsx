@@ -97,7 +97,7 @@ export function Picked({ p, o, now, links, actOf, onSelect }: { p: Punto; o: Orb
   // It is the card's one decision, so its first button is the screen's white one.
   const lever = c.palanca && (p.estado === "stopped" || p.estado === "owner") ? actOf?.(c, true) : null;
   return (
-    <section className="ob-card pick" aria-labelledby="ob-pick-h">
+    <section className="ob-card pick" aria-labelledby="ob-pick-h" data-estado={p.estado}>
       <div className="ob-head">
         <p className="ob-state" style={chip}>
           {p.estado === "stopped" ? w.stoppedFor(p.stoppedDays ?? 0) : w.estados[p.estado]}

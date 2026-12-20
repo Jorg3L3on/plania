@@ -61,6 +61,8 @@ export type SnapshotDeps = {
   /** Secret values Plania holds (its env), cut wherever they appear. */
   known?: string[];
   heartbeat?: boolean;
+  /** PLA-366: by when the next send goes out at the latest (default: now, for tests that build a snapshot alone). */
+  nextBeatBy?: Date;
   /** Keys of Plania ideas that came from Light. */
   fromLight?: Set<string>;
   ideaUpdates?: IdeaUpdate[];
@@ -205,6 +207,7 @@ export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promi
     plania_version: (deps.version ?? readRelease().version).slice(0, 40),
     heartbeat: deps.heartbeat ?? false,
     sent_at: now.toISOString(),
+    next_beat_by: (deps.nextBeatBy ?? now).toISOString(),
     totals: { in_review: totals.revision, open: totals.open, done: totals.done },
     headline: { primary: line(home.now), waiting: line(home.you) },
     projects: out,
