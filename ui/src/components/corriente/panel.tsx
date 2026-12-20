@@ -195,16 +195,15 @@ export const Panel = ({
     () => (refit ? stageForSheet(box.w - pad, roomH) : phone ? stageForPhone(box.w - pad, Math.max(160, box.h - 24)) : stageFor((box.w - pad) / Math.max(160, box.h - 24))),
     [box.w, box.h, pad, phone, refit, roomH],
   );
-  // A toast shows above an open sheet, never over it (panel-nuevo.css reads --ob-toast-bottom).
+  // With the sheet open a toast drops in at the top of the map, under «Cómo leerlo» / «Te toca»: never over the sheet,
+  // nor over the picked thing's name just above it (panel-nuevo.css reads --ob-toast-top).
   useEffect(() => {
-    if (!refit || !drawerEl || !boxEl) return;
-    // Its resting top (the box's foot less its height), not where its slide-in happens to be.
-    const top = boxEl.getBoundingClientRect().bottom - drawerEl.offsetHeight;
-    document.body.style.setProperty("--ob-toast-bottom", `${Math.round(window.innerHeight - top + 12)}px`);
+    if (!refit || !boxEl) return;
+    document.body.style.setProperty("--ob-toast-top", `${Math.round(boxEl.getBoundingClientRect().top + TOOLS_H + 4)}px`);
     return () => {
-      document.body.style.removeProperty("--ob-toast-bottom");
+      document.body.style.removeProperty("--ob-toast-top");
     };
-  }, [refit, drawerEl, boxEl, sheetBox.h, box.h]);
+  }, [refit, boxEl, box.h]);
   const fit = refit ? Math.min((aw - pad) / st.w, roomH / st.h) : Math.max(0.3, Math.min((aw - pad) / st.w, (ah - 24) / st.h));
   const geo: Geo = { fit, aw, ah, st };
   const geoRef = useRef(geo);
@@ -372,14 +371,35 @@ export const Panel = ({
   );
 
   const picked = selected ? (o.byId.get(selected) ?? null) : null;
-  // What opens inside the drawer (a change request under «Pedir ajuste», an error) scrolls into view.
+  // What opens inside the drawer (a change request under «Pedir ajuste», an error) is brought into view.
+  // Panel redesign: never with scrollIntoView, which ignores the card's pinned title and stopped with a row cut in
+  // half under it. The body scrolls only when what opened does not fit, and only far enough to put the row it hangs
+  // from (the lever row, or the Te toca card) whole at the top, just under the pinned title.
   const [bodyEl, bodyRef] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!bodyEl || typeof MutationObserver === "undefined") return;
+    const bring = (n: HTMLElement) => {
+      const top = bodyEl.getBoundingClientRect().top;
+      const head = bodyEl.querySelector<HTMLElement>(".ob-card.pick > .ob-head");
+      // The pinned title's bottom, without its fade; the card's sticky footer, when there is one, ends the room.
+      const pinned = head ? head.getBoundingClientRect().bottom - 16 - top : 0;
+      const foot = bodyEl.querySelector<HTMLElement>(".ob-card.pick > footer");
+      // Where the footer rests once stuck (it may still sit lower, in flow, while the layout settles).
+      const room = bodyEl.clientHeight - (foot ? foot.offsetHeight : 12);
+      const nb = n.getBoundingClientRect();
+      if (nb.bottom - top <= room && nb.top - top >= pinned) return;
+      const row = n.closest<HTMLElement>(".ob-lever, .ob-tl > li") ?? n;
+      const to = Math.max(0, Math.min(bodyEl.scrollHeight - bodyEl.clientHeight, bodyEl.scrollTop + row.getBoundingClientRect().top - top - pinned));
+      bodyEl.scrollTo({ top: to, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    };
     const mo = new MutationObserver((list) => {
       for (const m of list)
         for (const n of m.addedNodes)
-          if (n instanceof HTMLElement && n.matches(".cor-ajuste, [role=alert]")) n.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+          if (n instanceof HTMLElement && n.matches(".cor-ajuste, [role=alert]")) {
+            // After the layout settles (the Ahora / Luego rows step aside while a form is open).
+            requestAnimationFrame(() => requestAnimationFrame(() => bring(n)));
+            if (n.matches(".cor-ajuste")) n.querySelector<HTMLElement>("button, textarea")?.focus({ preventScroll: true });
+          }
     });
     mo.observe(bodyEl, { childList: true, subtree: true });
     return () => mo.disconnect();

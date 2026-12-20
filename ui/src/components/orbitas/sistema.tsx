@@ -67,7 +67,7 @@ export function stageForSheet(w: number, h: number): Stage {
 
 /** Where a glyph's name sits, and how wide it may be (stage px; past it the name ends in «…»). `lines`: on a phone a
  *  name wraps to two lines within its width instead of ending in «…». */
-export type LabelAt = { at: "below" | "left" | "right" | "above"; w: number; lines?: number; al?: "start" | "end"; sl?: number };
+export type LabelAt = { at: "below" | "left" | "right" | "above"; w: number; lines?: number; al?: "start" | "end"; sl?: number; dx?: number; dy?: number };
 
 /** At rest only this many names show (the picked thing, then what moves, is stopped or is new), unless the project
  *  has so few things that all fit; the rest show on hover, on focus, from «Te toca», or all with «Nombres». */
@@ -98,7 +98,8 @@ export const placeOf = (p: Punto, g: Stage = STAGE): readonly [number, number] =
 function boxOf(p: Punto, side: LabelAt["at"], w: number, k: number, g: Stage, lines = 1, al?: LabelAt["al"], sl = 1): Box {
   const [x, y] = placeOf(p, g);
   const r = p.size / 2;
-  const h = (lines * 17 + (subOf(p) ? 2 + 15 * sl : 2)) * k;
+  // `sl`: the small line's lines (0: left out, the last resort for a name that must show).
+  const h = (lines * 17 + (subOf(p) && sl > 0 ? 2 + 15 * sl : 2)) * k;
   // Above or below, a name may also line up with the glyph's left edge (`start`) or right edge (`end`) instead of its middle.
   const x0 = al === "start" ? x - r : al === "end" ? x + r - w : x - w / 2;
   return side === "below" ? [x0, y + r + 6, x0 + w, y + r + 6 + h]
@@ -213,8 +214,10 @@ function textW(t: string, font: string, perChar: number): number {
   return pen.measureText(t).width * 1.04 + 2;
 }
 const NAME_FONT: Record<Punto["ring"], string> = { now: "600 13.5px", next: "500 13px", idea: "500 12.5px" };
-function phoneWidths(p: Punto, k: number, w = words(ORBITAS), paused = false): { w: number; lines: number; sl?: number }[] {
-  const name = textW(p.folded ? w.more(p.folded.length) : p.title, NAME_FONT[p.ring], 7.3);
+function phoneWidths(p: Punto, k: number, w = words(ORBITAS), paused = false, bare = false, heavy = false): { w: number; lines: number; sl?: number }[] {
+  // The picked thing's name is drawn bold (600), so it is measured bold.
+  const name = textW(p.folded ? w.more(p.folded.length) : p.title, heavy ? NAME_FONT[p.ring].replace(/^\d+/, "600") : NAME_FONT[p.ring], 7.3);
+  if (bare) return [{ w: Math.min(name, PHONE_NAME_W) * k, lines: name > PHONE_NAME_W ? 2 : 1, sl: 0 }, { w: Math.min(PHONE_NAME_W, name / 2 + 14) * k, lines: 2, sl: 0 }];
   const sub = textW(subOf(p, w, paused), "400 12px", 6.2);
   const one = { w: Math.max(sub, Math.min(name, PHONE_NAME_W)) * k, lines: name > PHONE_NAME_W ? 2 : 1 };
   // A two-line name half as wide often fits beside a glyph where one long line does not.
@@ -258,11 +261,19 @@ export function phoneLayout(
   const placed: Box[] = [];
   const named = new Map<string, LabelAt>();
   const air = 4 * k;
-  const tryPlace = (p: Punto, blockers: Box[], close = false): boolean => {
-    // Above and below, centred first, then lined up with the glyph's outer edge (away from the core).
+  const spotsOf = (p: Punto): [LabelAt["at"], LabelAt["al"]][] => {
     const out: LabelAt["al"] = placeOf(p, g)[0] < g.cx ? "end" : "start";
-    const spots = sidesOf(p, g).flatMap((side): [LabelAt["at"], LabelAt["al"]][] => (side === "below" || side === "above" ? [[side, undefined], [side, out]] : [[side, undefined]]));
-    for (const { w, lines, sl } of phoneWidths(p, k, undefined, paused))
+    return sidesOf(p, g).flatMap((side): [LabelAt["at"], LabelAt["al"]][] => (side === "below" || side === "above" ? [[side, undefined], [side, out]] : [[side, undefined]]));
+  };
+  const keep = (p: Punto, box: Box, at: LabelAt) => {
+    placed.push(box);
+    named.set(p.id, at);
+  };
+  // `bare`: without its small line («3 de 4 · te espera»), only for a name that must show and found no room with it.
+  const tryPlace = (p: Punto, blockers: Box[], close = false, bare = false): boolean => {
+    // Above and below, centred first, then lined up with the glyph's outer edge (away from the core).
+    const spots = spotsOf(p);
+    for (const { w, lines, sl } of phoneWidths(p, k, undefined, paused, bare, p.id === selected))
       for (const [side, al] of spots) {
         const box = boxOf(p, side, w, k, g, lines, al, sl);
         const roomy: Box = [box[0] - air, box[1] - air, box[2] + air, box[3] + air];
@@ -271,8 +282,7 @@ export function phoneLayout(
         const wide: Box = close ? roomy : [box[0] - 8 * k, box[1] - 4 * k, box[2] + 8 * k, box[3] + 4 * k];
         if (!within(box) || onCore(box) || glyphs.some((q) => q.id !== p.id && hit(wide, q.box)) || allTails.some((b) => hit(box, b))) continue;
         if (avoid.some((b) => hit(box, b)) || placed.some((b) => hit(roomy, b)) || blockers.some((b) => hit(roomy, b))) continue;
-        placed.push(box);
-        named.set(p.id, { at: side, w, lines, ...(al ? { al } : {}), ...(sl ? { sl } : {}) });
+        keep(p, box, { at: side, w, lines, ...(al ? { al } : {}), ...(sl !== undefined ? { sl } : {}) });
         return true;
       }
     return false;
@@ -282,21 +292,51 @@ export function phoneLayout(
   const must = ranked.filter((p) => p.id === selected || (!only && !p.folded && (p.estado === "owner" || p.estado === "stopped")));
   // The names that must show come first, clear of where the ring names would sit; failing that, the ring names move.
   const atTop = RINGS.map((r) => chip(r, 0));
-  for (const p of must) if (!tryPlace(p, atTop) && !tryPlace(p, []) && !tryPlace(p, atTop, true)) tryPlace(p, [], true);
+  // Last resorts, in order: the name without its small line, then (it must be drawn) the spot that covers the least.
+  // Shifted a little off its usual place (away along the side, or further out), the nearest spot that hits nothing;
+  // only when none does, the one that covers the least.
+  const shifts: [number, number][] = [[0, 0]];
+  for (let d = 8; d <= 96; d += 8) shifts.push([d, 0], [-d, 0], [0, d], [0, -d], [d, d], [-d, d], [d, -d], [-d, -d]);
+  // `free`: only a spot that hits nothing (clear of `extra` too, with the usual air); else the least covering one.
+  // `reach`: how far off its place a name may go (a name too far off would read as a neighbour's).
+  const least = (p: Punto, free = false, extra: Box[] = [], reach = 96): boolean => {
+    let best: { box: Box; at: LabelAt; n: number } | null = null;
+    const over = (b: Box, x: Box) => Math.max(0, Math.min(b[2], x[2]) - Math.max(b[0], x[0])) * Math.max(0, Math.min(b[3], x[3]) - Math.max(b[1], x[1]));
+    search: for (const [sx, sy] of shifts.filter(([a, b]) => Math.max(Math.abs(a), Math.abs(b)) <= reach))
+      for (const { w, lines, sl } of phoneWidths(p, k, undefined, paused, true, p.id === selected))
+        for (const [side, al] of spotsOf(p)) {
+          const b0 = boxOf(p, side, w, k, g, lines, al, sl);
+          const dx = sx * k, dy = sy * k;
+          const box: Box = [b0[0] + dx, b0[1] + dy, b0[2] + dx, b0[3] + dy];
+          // Its own glyph stays clear too: a shifted name never covers the thing it names.
+          const own = glyphs.find((q) => q.id === p.id)!.box;
+          const roomy: Box = [box[0] - air, box[1] - air, box[2] + air, box[3] + air];
+          const n = (within(box) ? 0 : 1e7) + (onCore(box) ? 1e5 : 0) + over(box, own) * 50 + avoid.reduce((m, x) => m + over(box, x) * 50, 0) + [...placed, ...extra].reduce((m, x) => m + over(roomy, x) * 50, 0) + glyphs.reduce((m, q) => m + (q.id === p.id ? 0 : over(roomy, q.box) * 10), 0) + allTails.reduce((m, x) => m + over(box, x), 0);
+          if (!best || n < best.n) best = { box, at: { at: side, w, lines, sl, ...(al ? { al } : {}), ...(dx || dy ? { dx, dy } : {}) }, n };
+          if (n === 0) break search;
+        }
+    if (!best || (free && best.n > 0)) return false;
+    keep(p, best.box, best.at);
+    return true;
+  };
+  for (const p of must)
+    if (!tryPlace(p, atTop) && !tryPlace(p, []) && !tryPlace(p, atTop, true) && !tryPlace(p, [], true) && !tryPlace(p, [], true, true)) least(p);
   // The ring names: at the top of their ring (on its line, else just outside or inside it), else the nearest angle up
   // to 90° either side, else anywhere on it.
   const near = [0, 10, -10, 20, -20, 30, -30, 40, -40];
   const tries: [number, number][] = [
     ...near.flatMap((a): [number, number][] => [[a, 0], [a, 20], [a, -20], [a, 34], [a, -34], [a, 48], [a, 62], [a, 76]]),
-    ...[50, -50, 60, -60, 70, -70, 80, -80, 90, -90].flatMap((a): [number, number][] => [[a, 0], [a, 20], [a, -20]]),
-    ...Array.from({ length: 17 }, (_, i): [number, number][] => [[100 + i * 10, 0], [100 + i * 10, 20], [100 + i * 10, -20]]).flat(),
+    ...[50, -50, 60, -60, 70, -70, 80, -80, 90, -90].flatMap((a): [number, number][] => [[a, 0], [a, 20], [a, -20], [a, 34], [a, -34]]),
+    ...Array.from({ length: 17 }, (_, i): [number, number][] => [[100 + i * 10, 0], [100 + i * 10, 20], [100 + i * 10, -20], [100 + i * 10, 34], [100 + i * 10, -34]]).flat(),
+    ...[5, -5, 15, -15, 25, -25, 35, -35, 45, -45].flatMap((a): [number, number][] => [[a, 0], [a, 20], [a, -20], [a, 34], [a, 48]]),
   ];
   const chips: Box[] = [];
   const chipsAt = {} as Record<Punto["ring"], readonly [number, number]>;
   for (const r of RINGS) {
     const fits = ([a, dr]: [number, number]) => {
       const b = chip(r, a, dr);
-      return within(b) && !onCore(b) && !glyphs.some((q) => hit(b, q.box)) && !allTails.some((t) => hit(b, t)) && !avoid.some((x) => hit(b, x)) && !placed.some((x) => hit(b, x)) && !chips.some((x) => hit(b, x));
+      // A ring name keeps clear of the core's whole square, not just its circle: it reads as sitting on it otherwise.
+      return within(b) && !hit(b, core) && !glyphs.some((q) => hit(b, q.box)) && !allTails.some((t) => hit(b, t)) && !avoid.some((x) => hit(b, x)) && !placed.some((x) => hit(b, x)) && !chips.some((x) => hit(b, x));
     };
     // With no free place, the one that covers the least.
     const area = ([a, dr]: [number, number]) => {
@@ -308,7 +348,8 @@ export function phoneLayout(
     chipsAt[r] = at(g, RADIUS[r] + dr, a);
     chips.push(chip(r, a, dr));
   }
-  if (!only) for (const p of ranked) if (!named.has(p.id)) tryPlace(p, chips);
+  // The rest, as many as fit with nothing hit: in their place, else without their small line, else a little off it.
+  if (!only) for (const p of ranked) if (!named.has(p.id) && !tryPlace(p, chips) && !tryPlace(p, chips, false, true)) least(p, true, chips, 16);
   return { named, chipsAt };
 }
 
@@ -543,7 +584,8 @@ export function Sistema({
         const [x, y] = placeOf(p, g);
         const isHot = p.id === hot || (allOwner && p.estado === "owner");
         // A name that found no room floats above the rest for the one pointed at or picked.
-        const float = (p.id === hot || p.id === selected) && !named.has(p.id);
+        // (On a phone the picked thing always has its own place, so it never floats over a neighbour.)
+        const float = (p.id === hot || p.id === selected) && !named.has(p.id) && !(phone && p.id === selected);
         const label = float ? peekOf(p, k, g) : (named.get(p.id) ?? null);
         return (
           <Glifo

@@ -83,6 +83,13 @@
   .cor:has(.ob-panel) .cor-topbar .cor-door { min-height: 44px; }
   .cor:has(.ob-panel) > .cor-notice { margin: 4px 10px 0; border-radius: var(--fh-r-box, 18px); }
   .cor:has(.ob-panel) > .cor-notice .cor-btn.amber { min-height: 44px; }
+  /* A narrow phone: the project's name keeps its room. The bar's end closes up first, then the state word gives way
+     («En mar…»), never the name. */
+  .cor:has(.ob-panel) .cor-topbar { grid-template-columns: auto fit-content(calc(100% - 196px)) minmax(0, 1fr); }
+  .cor:has(.ob-panel) .cor-topbar-end { gap: 10px; min-width: 0; justify-self: end; max-width: 100%; }
+  .cor:has(.ob-panel) .cor-topbar-state { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cor:has(.ob-panel) .cor-topbar-state > i { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+  .cor:has(.ob-panel) .cor-topbar-end > .cor-btn { flex-shrink: 0; }
 }
 
 /* ---- the «⋯» menu opened from the Panel (.fh-pop, through EnHoja): the red stays an outline, never filled */
@@ -94,8 +101,10 @@ body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled=
 body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled="true"]):focus-visible { color: #ff9a9a; }
 body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled="true"]):hover,
 body:has(.ob-panel) .cor-mando.fh-pop .cor-mando-item.danger:not([aria-disabled="true"]):focus-visible { background: rgba(255, 154, 154, 0.08); }
-/* With a sheet open on a phone the toast rises above it (the Panel measures its top: --ob-toast-bottom) */
-body:has(.ob-box.sheet.open) [data-sonner-toaster] { bottom: var(--ob-toast-bottom, 137px) !important; }
+/* With a sheet open on a phone the toast drops in at the top of the map, under its tools row (the Panel measures it:
+   --ob-toast-top), clear of the sheet and of the picked thing's name */
+body:has(.ob-box.sheet.open) [data-sonner-toaster] { top: var(--ob-toast-top, 200px) !important; bottom: auto !important; }
+body:has(.ob-box.sheet.open) [data-sonner-toaster] [data-sonner-toast] { top: 0 !important; bottom: auto !important; }
 body:has(.ob-panel) .cor-mando.fh-pop .cor-btn.quiet { border-color: transparent; background: none; color: #c6cfdf; }
 
 /* ---- toasts on the Panel: a navy glass pill, its action in the accent */

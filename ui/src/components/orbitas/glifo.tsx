@@ -96,9 +96,9 @@ export function Glifo({
       </svg>
       {(p.folded || p.estado === "stopped") && <span className="ob-gi" aria-hidden="true">{p.folded ? `+${p.folded.length}` : "!"}</span>}
       {label && (
-        <span className={`ob-gl ${label.at}${peek ? " peek" : ""}${label.lines ? " wrap" : ""}${label.al ? ` al-${label.al}` : ""}${label.sl ? " wrap2" : ""}`} aria-hidden="true">
+        <span className={`ob-gl ${label.at}${peek ? " peek" : ""}${label.lines ? " wrap" : ""}${label.al ? ` al-${label.al}` : ""}${label.sl ? " wrap2" : ""}`} aria-hidden="true" style={label.dx || label.dy ? { translate: `${label.dx ?? 0}px ${label.dy ?? 0}px` } : undefined}>
           <span className="n" style={{ maxWidth: label.w }}>{p.folded ? w.more(p.folded.length) : p.title}</span>
-          {sub && <span className="s" style={label.sl ? { maxWidth: label.w } : undefined}>{sub}</span>}
+          {sub && label.sl !== 0 && <span className="s" style={label.sl ? { maxWidth: label.w } : undefined}>{sub}</span>}
         </span>
       )}
     </button>

@@ -218,9 +218,15 @@
    (no cut line). Opening «Pedir ajuste» brings the form up under the title. */
 .ob-dbody .ob-card.pick > .ob-head { position: sticky; top: 0; z-index: 2; padding-bottom: 16px; margin-bottom: -16px; }
 .ob-dbody .ob-card.pick > .ob-head::before { content: ""; position: absolute; z-index: -1; inset: -10px -24px 0; background: linear-gradient(180deg, rgb(29, 41, 68) calc(100% - 16px), rgba(29, 41, 68, 0)); pointer-events: none; }
-/* An opened form scrolls in below that sticky title, never under it. */
-.ob-dbody .ob-card.pick .cor-ajuste { scroll-margin-top: 128px; scroll-margin-bottom: 12px; }
-.ob-dbody .ob-card.pick > footer { position: sticky; bottom: -24px; z-index: 1; margin-bottom: -24px; padding-bottom: 24px; background: #131c32; box-shadow: 0 0 0 24px #131c32; clip-path: inset(0 -24px -24px -24px); }
+/* Panel redesign (Ajuste): while «Pedir ajuste» is open the Ahora / Luego rows step aside, so the form fits. */
+.ob-card.pick:has(.cor-ajuste) .ob-nx { display: none; }
+/* …and the card closes up a little, so at 1440 × 900 the drawer holds it all without scrolling. */
+.ob-card.pick:has(.cor-ajuste) { gap: 9px; }
+.ob-card.pick .ob-lever :has(> .cor-ajuste) { gap: 8px; }
+.ob-card.pick .cor-ajuste { gap: 10px; }
+.ob-dbody .ob-card.pick > footer { position: sticky; bottom: -24px; z-index: 1; margin-bottom: -24px; padding-bottom: 24px; background: #131c32; box-shadow: 0 24px 0 24px #131c32; clip-path: inset(-16px -24px -24px -24px); }
+/* What scrolls under the footer fades out above it, never a cut line. */
+.ob-dbody .ob-card.pick > footer::before { content: ""; position: absolute; left: -24px; right: -24px; top: -16px; height: 16px; background: linear-gradient(180deg, rgba(19, 28, 50, 0), #131c32); pointer-events: none; }
 .ob-card ul, .ob-card ol { margin: 0; padding: 0; list-style: none; }
 .ob-card h2 { margin: 0; }
 .ob-eye { font-size: 12px; font-weight: 400; color: var(--fh-cap); }
