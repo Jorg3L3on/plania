@@ -12,13 +12,17 @@ import { probadorWords, siAceptas } from "@/lib/probador";
 import type { CorrienteActs } from "./acts";
 import { Ajuste } from "./ajuste";
 import { FotosCambio } from "./fotos-cambio";
-import { Btn, Label, ReadError, You } from "./parts";
+import { Btn, Label, You } from "./parts";
+import { PARTS } from "@/lib/corriente-parts-words";
 import { AutoSwitches } from "./pendiente";
 import { useProbadorRead, useQaRead } from "./reads";
 import { useQuery } from "@tanstack/react-query";
 import { words } from "@/lib/i18n";
 import { ENTREGA_WORDS } from "@/lib/entrega-words";
 import { paradaOf, PARADA_WORDS } from "@/lib/parada";
+import "@/paso-night.css";
+import { PeIcon, PeState } from "./pe-parts";
+import { PE_WORDS } from "@/lib/pe-words";
 
 const W = probadorWords();
 
@@ -187,7 +191,15 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
 
   const stage = () => {
     if (read.isPending) return <div className="cor-skel" style={{ position: "absolute", inset: 0 }} role="status" aria-busy="true" aria-label={w.readingPhotos} />;
-    if (read.isError) return <ReadError what={w.thePhotos} onRetry={() => void read.refetch()} />;
+    if (read.isError)
+      return (
+        <PeState tone="red" icon="warn" title={words(PE_WORDS).readTitle(w.thePhotos)} text={words(PE_WORDS).asleep} className="cor-entrega-error">
+          <button type="button" className="pe-btn" onClick={() => void read.refetch()}>
+            <PeIcon name="refresh" size={15} />
+            {words(PARTS).retry}
+          </button>
+        </PeState>
+      );
     if (!fotos.length && files.length > 0)
       return (
         <div className="cor-imgs" data-stage="imagenes">

@@ -5,7 +5,7 @@
 // the answer proposes something to do, ask for it (Hacerlo ya or Darle forma, with the answer attached).
 // The calls are the Pedir thread's own: GET /company/projects/:slug/consultas (read again every few seconds while
 // one is being answered) and POST …/ask (a follow-up is mode pregunta; «Pedirlo» carries consulta=<id>).
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, type AskResult, type ConsultaView, type OrgProject } from "@/lib/api";
@@ -19,6 +19,9 @@ import { PEDIR } from "@/lib/pedir-words";
 import { dayHm } from "./ficha";
 import { CloseFicha, useEscCloses } from "./ficha-riel";
 import { Enlazado } from "./ficha-texto";
+import { PeIcon, PeState } from "./pe-parts";
+import { PE_WORDS } from "@/lib/pe-words";
+import "@/paso-night.css";
 
 export type DudaLinks = { duda: (id: string) => string; thing: (key: string) => string };
 const pending = (c: ConsultaView) => c.state === "cola" || c.state === "leyendo";
@@ -137,39 +140,52 @@ export const DudaFicha = ({ p, id, now, timeZone, onAsk, links, onClose }: { p: 
   useEscCloses(onClose);
   const [again, setAgain] = useState<{ busy: boolean; said: string | null; to: string | null }>({ busy: false, said: null, to: null });
   const c = q.data?.consultas.find((x) => x.id === id) ?? null;
+  // A read that failed, a read on its way and a question that is gone show in the frame's card, its head with «Duda».
+  const stateFrame = (body: ReactNode, attrs: Record<string, string | undefined>) => (
+    <div className="cor-idea" data-duda={id}>
+      <section className="fi fd-ficha pe-frame" aria-label={w.theDuda} {...attrs}>
+        <header className="fi-head">
+          <div className="fi-head-id">
+            <span className="fi-kind" data-kind="duda">
+              {w.kind}
+            </span>
+          </div>
+          <CloseFicha onClose={onClose} label={w.closeAria} />
+        </header>
+        <div className="pe-frame-body">{body}</div>
+      </section>
+    </div>
+  );
   if (q.isError && !q.data)
-    return (
-      <div className="cor-idea" data-duda={id}>
-        <section className="fi-state error" aria-label={w.theDuda} role="alert" data-error={w.theDuda}>
-          <p className="fi-state-t">{words(PARTS).readError(w.theDuda)}</p>
-          <button type="button" className="fi-btn" onClick={() => void q.refetch()} data-control="ficha-reintentar">
-            {words(PARTS).retry}
-          </button>
-          <button type="button" className="fi-btn" onClick={onClose} data-control="ficha-cerrar">
-            {w.close}
-          </button>
-        </section>
-      </div>
+    return stateFrame(
+      <PeState tone="red" icon="warn" title={words(PE_WORDS).readTitle(w.theDuda)} text={words(PE_WORDS).asleep}>
+        <button type="button" className="pe-btn white" onClick={() => void q.refetch()} data-control="ficha-reintentar">
+          <PeIcon name="refresh" size={15} />
+          {words(PARTS).retry}
+        </button>
+        <button type="button" className="pe-btn" onClick={onClose} data-control="ficha-cerrar">
+          {w.close}
+        </button>
+      </PeState>,
+      { role: "alert", "data-error": w.theDuda },
     );
   if (!q.data)
-    return (
-      <div className="cor-idea" data-duda={id}>
-        <div className="fi-state" role="status" aria-busy="true" aria-label={w.reading}>
-          <i className="fi-state-dot" aria-hidden />
-          <p className="fi-state-t">{w.reading}…</p>
-        </div>
-      </div>
+    return stateFrame(
+      <div className="fi-state" role="status" aria-busy="true" aria-label={w.reading}>
+        <i className="fi-state-dot" aria-hidden />
+        <p className="fi-state-t">{w.reading}…</p>
+      </div>,
+      {},
     );
   if (!c)
-    return (
-      <div className="cor-idea" data-duda={id}>
-        <section className="fi-state" aria-label={w.theDuda} role="status" data-duda-ausente>
-          <p className="fi-state-t">{w.gone}</p>
-          <button type="button" className="fi-btn" onClick={onClose} data-control="ficha-cerrar">
-            {w.backToList}
-          </button>
-        </section>
-      </div>
+    return stateFrame(
+      <PeState icon="info" title={w.gone}>
+        <button type="button" className="pe-btn white" onClick={onClose} data-control="ficha-cerrar">
+          <PeIcon name="back" size={15} />
+          {w.backToList}
+        </button>
+      </PeState>,
+      { role: "status", "data-duda-ausente": "" },
     );
   const fmt = (iso: string) => dayHm(iso, now, timeZone);
   const title = dudaTitle(c.text);

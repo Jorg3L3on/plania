@@ -73,6 +73,8 @@ import { words } from "@/lib/i18n";
 import { CORRIENTE_PAGE } from "@/lib/corriente-page-words";
 import { Mando, MandoBarra } from "@/components/corriente/mando";
 import type { Cosa, Tipo } from "@/lib/cosas";
+import { PeIcon, PeState } from "@/components/corriente/pe-parts";
+import { caminoWords } from "@/lib/camino";
 
 // PLA-I80-1: the rows that are one item (an idea, an initiative, a loose step) carry El mando.
 const MANDO_TIPOS: ReadonlySet<Tipo> = new Set<Tipo>(["pedido", "idea", "iniciativa", "suelto"]);
@@ -308,11 +310,13 @@ export const CorrientePage = () => {
       const d = decisions.find((x) => x.id === verId);
       if (!d)
         return (
-          <div className="cor-empty">
-            <p className="cor-text">{w.noLongerWaits}</p>
-            <Btn kind="secondary" onClick={() => go({ slug: p.slug, tab: home })}>
-              {home === ENTRY ? w.backToPanel : w.backToList}
-            </Btn>
+          <div className="cor-empty" data-pe>
+            <PeState tone="green" icon="check" title={w.noLongerWaits}>
+              <button type="button" className="pe-btn white" onClick={() => go({ slug: p.slug, tab: home })}>
+                <PeIcon name="back" size={15} />
+                {home === ENTRY ? w.backToPanel : w.backToList}
+              </button>
+            </PeState>
           </div>
         );
       // PLA-296: a decision that is not a delivery (a question with no thing to open) is answered here, in the project.
@@ -584,10 +588,13 @@ export const CorrientePage = () => {
       );
       const arch = { slug: p.slug, tab: "camino" as Tab };
       return (
-        <>
-          {back}
+        <div className="pe-prs-page" data-pe>
+          <div className="pe-prs-head">
+            {back}
+            <h2>{caminoWords().sections.propuestas}</h2>
+          </div>
           <Prs p={p} decisions={decisions} open={at.ver.n} links={{ pr: (n) => linkTo({ ...arch, ver: { kind: "pr", n } }), paso: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key } }), entrega: (d) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "entrega", id: d.id } }) }} />
-        </>
+        </div>
       );
     }
     if (at.tab === "hecho")

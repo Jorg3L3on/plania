@@ -37,6 +37,10 @@ import { Mando } from "./mando";
 import { useProbadorRead } from "./reads";
 import { Reabrir } from "./tablero";
 import { Trabajo } from "./trabajo";
+import { EnHoja } from "./ficha-mesa-contexto";
+import { PeIcon, PeState } from "./pe-parts";
+import { PE_WORDS } from "@/lib/pe-words";
+import "@/paso-night.css";
 
 export type PasoFichaLinks = { iniciativa: (key: string) => string; entrega: (d: Decision) => string; doc: (id: string) => string };
 /** The rows before and after this one in the list it was opened from (their addresses), for the head's arrows. */
@@ -44,17 +48,6 @@ export type PasoVecinos = { prev: string | null; next: string | null };
 
 const say = () => words(FICHA_SUELTO_WORDS);
 
-const Clock = () => (
-  <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
-    <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    <path d="M7 4v3.2l2 1.3" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
-);
-const DocIc = () => (
-  <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden>
-    <path d="M3.5 1.5h5l2.5 2.5v8.5h-7.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-  </svg>
-);
 const Grid = () => (
   <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
     <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
@@ -92,7 +85,7 @@ const Recorrido = ({ stops, page, go, counts, turn }: { stops: SueltoStop[]; pag
       </button>
       <nav id={navId} className={`fi-rail fu-rail${open ? " open" : ""}`} aria-label={w.rail}>
         <button type="button" className={`fi-resumen${page === "paso" ? " on" : ""}`} aria-current={page === "paso" ? "page" : undefined} onClick={() => pick("paso")} data-control="ficha-parada-paso">
-          <Grid />
+          <PeIcon name="flag" />
           <span className="fi-resumen-name">{w.elPaso}</span>
           {turn && (
             <span className="fi-badge you" aria-hidden>
@@ -118,12 +111,12 @@ const Recorrido = ({ stops, page, go, counts, turn }: { stops: SueltoStop[]; pag
         </ol>
         <div className="fi-foot">
           <button type="button" className={`fi-foot-b${page === "historial" ? " on" : ""}`} aria-current={page === "historial" ? "page" : undefined} onClick={() => pick("historial")} data-control="ficha-parada-historial">
-            <Clock />
+            <PeIcon name="clock" />
             <span className="fi-foot-name">{w.historial}</span>
             <span className="fi-mono fi-num">{counts.historial}</span>
           </button>
           <button type="button" className={`fi-foot-b${page === "docs" ? " on" : ""}`} aria-current={page === "docs" ? "page" : undefined} onClick={() => pick("docs")} data-control="ficha-parada-docs">
-            <DocIc />
+            <PeIcon name="doc" />
             <span className="fi-foot-name">{w.docs}</span>
             <span className="fi-mono fi-num">{counts.docs}</span>
           </button>
@@ -201,32 +194,59 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
   }, [k, page, isTicket]);
   if (t && t.kind !== "ticket" && other) return <>{other()}</>;
   // A read that failed, a step that is gone and a read on its way are one line in the frame's card.
+  // A read that failed, a step that is gone and a read on its way show in the frame's card, its head with the kind and the key.
+  const stateFrame = (body: ReactNode, attrs: Record<string, string | undefined>, head = true) => (
+    <div className="cor-idea" data-paso={k}>
+      <section className="fi fu-ficha pe-frame" data-ficha={k} aria-label={pw.theStep} {...attrs}>
+        <header className="fi-head">
+          {head ? (
+            <div className="fi-head-id">
+              <span className="fi-kind" data-kind="suelto">
+                {pw.step}
+              </span>
+              <span className="fi-key">{k}</span>
+            </div>
+          ) : (
+            <span className="pe-skel" aria-hidden />
+          )}
+          <CloseFicha onClose={onClose} label={pw.closeAria} />
+        </header>
+        <div className="pe-frame-body">{body}</div>
+      </section>
+    </div>
+  );
   if (q.isError && !t) {
     const gone = q.error instanceof ApiError && q.error.status === 404;
-    return (
-      <div className="cor-idea" data-paso={k}>
-        <section className={`fi-state${gone ? "" : " error"}`} data-ficha={k} aria-label={pw.theStep} role={gone ? "status" : "alert"} data-error={gone ? undefined : pw.theStep} data-paso-ausente={gone ? "" : undefined}>
-          <p className="fi-state-t">{gone ? `${w.gone}. ${w.goneWhy}` : words(PARTS).readError(pw.theStep)}</p>
-          {!gone && (
-            <button type="button" className="fi-btn" onClick={() => void q.refetch()} data-control="ficha-reintentar">
-              {words(PARTS).retry}
-            </button>
-          )}
-          <button type="button" className="fi-btn" onClick={onClose} data-control="ficha-cerrar">
-            {gone ? w.backToList : pw.close}
+    return stateFrame(
+      gone ? (
+        <PeState icon="info" title={`${w.gone}.`} text={w.goneWhy}>
+          <button type="button" className="pe-btn white" onClick={onClose} data-control="ficha-cerrar">
+            <PeIcon name="back" size={15} />
+            {w.backToList}
           </button>
-        </section>
-      </div>
+        </PeState>
+      ) : (
+        <PeState tone="red" icon="warn" title={words(PE_WORDS).readTitle(pw.theStep)} text={words(PE_WORDS).asleep}>
+          <button type="button" className="pe-btn white" onClick={() => void q.refetch()} data-control="ficha-reintentar">
+            <PeIcon name="refresh" size={15} />
+            {words(PARTS).retry}
+          </button>
+          <button type="button" className="pe-btn" onClick={onClose} data-control="ficha-cerrar">
+            {pw.close}
+          </button>
+        </PeState>
+      ),
+      { role: gone ? "status" : "alert", "data-error": gone ? undefined : pw.theStep, "data-paso-ausente": gone ? "" : undefined },
     );
   }
   if (!t)
-    return (
-      <div className="cor-idea" data-paso={k}>
-        <div className="fi-state" data-ficha={k} role="status" aria-busy="true" aria-label={pw.reading}>
-          <i className="fi-state-dot" aria-hidden />
-          <p className="fi-state-t">{pw.reading}…</p>
-        </div>
-      </div>
+    return stateFrame(
+      <div className="fi-state" role="status" aria-busy="true" aria-label={pw.reading}>
+        <i className="fi-state-dot" aria-hidden />
+        <p className="fi-state-t">{pw.reading}…</p>
+      </div>,
+      {},
+      false,
     );
   const onBoard = [...(p.tablero?.initiatives ?? []).flatMap((i) => i.tickets), ...(p.tablero?.loose ?? [])].find((x) => x.key === k) ?? null;
   const e = etapaOf(onBoard?.etapa, t.status);
@@ -327,6 +347,10 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
             <QuePide scope={t.scope} />
             <ListoCard v={v} reading={false} after={checkExtra(t, p.slug, !!acts, fmt)} foot={cierreFoot(t, fmt)} empty={words(TABLERO_WORDS).noChecks} />
             <ProbarCard v={v} empty={w.noProbar} />
+          </div>
+          {/* The canvas «Dentro de un proyecto» (board Paso): the photos, the time and the evidence on the right. */}
+          <div className="fs-right">
+            {acts ? <Fotos key={k} p={p} v={v} foto={undefined} acts={acts} decisions={decisions} strip={strip} /> : null}
             {/* Time and spend side by side, as on the initiative's step page. */}
             <div className="fs-duo">
               <Tiempo v={v} />
@@ -335,13 +359,14 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
             </div>
             <Evidencia t={t} fmt={fmt} />
           </div>
-          {acts ? <Fotos key={k} p={p} v={v} foto={undefined} acts={acts} decisions={decisions} strip={strip} /> : null}
         </div>
         <Tablero p={p} t={t} rows={rows} onBoard={onBoard} acts={acts} decisions={decisions} noAccept={!!turno || !!delivery} entrega={delivery && (waits.length === 0 || !acts) ? links.entrega(delivery) : null} />
       </>
     );
   };
+  // EnHoja: what the frame opens outside itself (Acciones) wears the night sheet (.fh-pop).
   return (
+    <EnHoja.Provider value>
     <div className="cor-idea" data-paso={k}>
       <section className="fi fu-ficha" data-ficha={k} data-page={page} data-tone={now_.tone} aria-label={pw.ficha(k, t.title)}>
         <header className="fi-head">
@@ -358,11 +383,13 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
           </span>
           {acts && (
             <button type="button" className="fi-btn" aria-pressed={sub === "decir"} onClick={() => (setPage("paso"), setSub(sub === "decir" ? null : "decir"))} data-control="paso-dile">
+              <PeIcon name="chat" size={15} />
               {pw.say}
             </button>
           )}
           {reopen && (
             <button type="button" className="fi-btn" aria-pressed={sub === "reabrir"} onClick={() => (setPage("paso"), setSub(sub === "reabrir" ? null : "reabrir"))} data-control="paso-reabrir-abrir">
+              <PeIcon name="undo" size={15} />
               {pw.reopen}
             </button>
           )}
@@ -377,5 +404,6 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
         </div>
       </section>
     </div>
+    </EnHoja.Provider>
   );
 };
