@@ -560,7 +560,7 @@ export const Mando = ({ slug, k, title, href, acts, trigger = "dots", align = "e
           side="bottom"
           sideOffset={6}
           // Todo redesign: in the night look the menu keeps clear of the floating Pedir at the foot (52 px at 24 px).
-          collisionPadding={look ? { top: 12, right: 12, left: 12, bottom: 88 } : 12}
+          collisionPadding={look ? { top: 160, right: 12, left: 12, bottom: 88 } : 12}
           aria-label={label}
           onKeyDown={onKeyDown}
           onCloseAutoFocus={(e) => {
