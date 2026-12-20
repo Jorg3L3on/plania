@@ -9,7 +9,8 @@
   --mpn-green: #7fe0a8; --mpn-violet-soft: #c4b5fd; --mpn-node: #0d1629; --mpn-panel: #111b31;
   --mpn-line: rgba(255, 255, 255, 0.1); --mpn-line-2: rgba(255, 255, 255, 0.08); --mpn-line-3: rgba(255, 255, 255, 0.16);
   --mpn-fill: rgba(255, 255, 255, 0.04); --mpn-fill-2: rgba(255, 255, 255, 0.05);
-  --mpn-float: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98));
+  /* Opaque: nothing of the map shows through a drawer or the legend. */
+  --mpn-float: linear-gradient(180deg, rgb(31, 44, 72), rgb(19, 28, 50));
   --mpn-float-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --mpn-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   position: relative; height: 100%; min-height: 520px; overflow: hidden; box-sizing: border-box;
@@ -86,7 +87,8 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 /* ---- the stage and the drawing (mapa-dibujo.tsx) */
 .mpn-stage { position: absolute; left: 30px; right: 30px; top: calc(60px + var(--mpn-news-h, 0px)); bottom: 8px; }
 .mpn.open .mpn-stage { right: 490px; }
-.mpn[data-cajon="leyenda"] .mpn-stage { left: 230px; }
+/* The legend takes the left; the whole map, corners included, moves clear of it (348 wide at 40, plus a gap). */
+.mpn[data-cajon="leyenda"] .mpn-stage { left: 404px; }
 .mpn-glow { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(143, 208, 255, 0.1), rgba(143, 208, 255, 0.03) 55%, transparent); pointer-events: none; }
 .mpn-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .mpn-lines path { fill: none; stroke: rgba(255, 255, 255, 0.24); stroke-linecap: round; transition: stroke 0.15s; }
@@ -161,7 +163,10 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 .mpn-cht h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; line-height: 1.35; color: var(--mpn-ink); overflow-wrap: anywhere; }
 .mpn-cht > span { font-size: 12.5px; color: var(--mpn-dim); }
 .mpn-cb { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 24px 24px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
-.mpn-cajon:has(> .mpn-cf) .mpn-cb { padding-bottom: 16px; }
+.mpn-cajon:has(> .mpn-cf) .mpn-cb { padding-bottom: 28px; }
+/* A body that scrolls fades out at its foot instead of cutting a line in half; the padding below the last line keeps
+   it whole once scrolled to the end. */
+.mpn-cb { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
 .mpn-cf { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 24px 20px; border-top: 1px solid var(--mpn-line-2); }
 .mpn-badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--mpn-amber) 16%, transparent); color: var(--mpn-amber); font-size: 12px; font-weight: 600; }
 .mpn-fact { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -256,6 +261,8 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
   .mpn-chips > [data-control="hecha"], .mpn-chips > [data-control="ver-sin"] { order: -2; }
   .mpn-chips > [data-control="leyenda"] { order: -1; }
   .mpn-cajon [data-control="volver-parte"] { display: none; }
+  /* No menu bar: the stage holds the home page alone, so it is only as tall as that. */
+  .mpn-stage.solo, .mpn.open .mpn-stage.solo { height: 190px; }
   .mpn-chip.still, .mpn-from { display: none; }
   .mpn-news { position: static; width: auto; max-width: none; margin: 10px 14px 0; }
   .mpn-stage, .mpn.open .mpn-stage { position: relative; left: auto; right: auto; top: auto; bottom: auto; height: 380px; margin: 4px 14px 0; }
