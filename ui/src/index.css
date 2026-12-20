@@ -9,6 +9,7 @@
 /* PLA-I62: La corriente, scoped under .cor. */
 @import "./corriente.css";
 @import "./ficha-iniciativa.css";
+@import "./marca-night.css";
 @import "./ficha-mesa.css";
 @import "./ficha-llegando.css";
 @import "./ficha-investigar.css";
@@ -39,9 +40,10 @@
 @import "./equipo.css";
 @import "./equipo-night.css"; /* the canvas «Equipo y Máquinas» */
 @import "./maquinas.css"; /* PLA-I72-5: Máquinas in the canvas «Equipo y Máquinas» */
+@import "./todo-night.css"; /* Todo and Hecho in the canvas «Todo, Mapa y Marca» */
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
-@import "./mapa.css"; /* PLA-I110-1 */
+@import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

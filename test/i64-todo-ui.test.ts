@@ -97,7 +97,8 @@ test("I64-2: groups in order, an empty group is one line, a long group folds and
   assert.match(out, /aria-label="Se mueve: 0"/);
   assert.match(out, /Ver las otras \d+/);
   assert.match(out, /Pedido tuyo|Iniciativa/);
-  assert.match(out, /Verla</, "a group folded whole with one row");
+  // Redesign (canvas «Todo, Mapa y Marca», board Main): every group that has rows shows at least one; none folds whole.
+  assert.match(out, /data-cosa="FIL-I2"/, "the one Quieto row is shown");
   assert.match(out, /Ver todo lo hecho/);
   assert.match(out, /href="\/x\/FIL-I1"/);
   // The fold spends the room it has: more room, more rows; never fewer than one Te toca row.
@@ -112,7 +113,8 @@ test("I64-2: groups in order, an empty group is one line, a long group folds and
 test("I64-2/5: the header names the stops; empty groups share a line; an empty project shows the ghost row", () => {
   const done = project({ tablero: { initiatives: [], loose: [], loose_done: 2, done_initiatives: [] } });
   const head = html(h(todo.TodoList, { p: done, cosas: cosasLib.cosasOf({ p: done, decisions: [], ficha: { ideas: [], promoted: [] } }), links, companyPaused: false }));
-  for (const name of ["Buzón", "Entendido", "Investigación", "Diseño", "Plan", "Lista", "Construcción", "Publicado"]) assert.ok(head.includes(name), name);
+  // Redesign (board Main): the column heads are «Cada cosa», «Sus pasos», «Qué toca»; each row names its own stop.
+  for (const name of ["Cada cosa", "Sus pasos", "Qué toca"]) assert.ok(head.includes(name), name);
   // PLA-I3-3: no line for empty groups; the counts say 0 and Hecho counts the done steps.
   assert.doesNotMatch(head, /Nada te espera/);
   assert.match(head, /aria-label="Hecho: 2\. Ver todo lo hecho"/);

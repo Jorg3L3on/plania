@@ -112,6 +112,8 @@ export const MANDO_WORDS = defineWords({
     clearAria: "Quitar la selección",
     bulkDiscardTitle: (n: number) => `Descartar ${n}`,
     bulkKind: { ticket: "paso", initiative: "iniciativa", idea: "idea" } as Record<string, string>,
+    /** The discard panel's summary line: «2 iniciativas · 1 idea». */
+    bulkKinds: { ticket: ["paso", "pasos"], initiative: ["iniciativa", "iniciativas"], idea: ["idea", "ideas"] } as Record<string, [string, string]>,
     bulkLine: "Las iniciativas se descartan con sus pasos abiertos; lo hecho se queda.",
     bulkWhyLabel: (n: number) => (n === 1 ? "Por qué (una línea)" : `Por qué (una línea, para los ${n})`),
     bulkDone: {
@@ -269,6 +271,7 @@ export const MANDO_WORDS = defineWords({
     clearAria: "Clear the selection",
     bulkDiscardTitle: (n: number) => `Discard ${n}`,
     bulkKind: { ticket: "step", initiative: "initiative", idea: "idea" } as Record<string, string>,
+    bulkKinds: { ticket: ["step", "steps"], initiative: ["initiative", "initiatives"], idea: ["idea", "ideas"] } as Record<string, [string, string]>,
     bulkLine: "Initiatives are discarded with their open steps; done work stays.",
     bulkWhyLabel: (n: number) => (n === 1 ? "Why (one line)" : `Why (one line, for all ${n})`),
     bulkDone: {

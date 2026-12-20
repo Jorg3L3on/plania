@@ -135,6 +135,8 @@ describe("the side card", () => {
     assert.deepEqual(f.pieces, [
       { name: "La hoja que sube desde abajo", n: 32 },
       { name: "La cabecera de página", n: 25 },
+      // Mapa redesign: «Cómo está hecha» names three.
+      { name: "El reloj en aro", n: 15 },
     ]);
     assert.equal(es.piece("La cabecera de página", 25), "La cabecera de página, en 25 pantallas");
   });
