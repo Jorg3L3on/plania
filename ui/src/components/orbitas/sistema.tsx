@@ -3,7 +3,7 @@
 // in the column is where it is acted on, and the two light each other up (`hot`). Drawn on a fixed stage (STAGE) and
 // scaled to the box, so the geometry is the accepted canvas's at any size. The rules and the places are
 // lib/orbitas.ts; this file only draws them.
-import { useLayoutEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { RADIUS, RINGS, circlePath, corePath, edgeOf, type Orbitas, type Paso, type Punto } from "@/lib/orbitas";
 import { ORBITAS } from "@/lib/orbitas-words";
 import { words } from "@/lib/i18n";
@@ -213,6 +213,37 @@ export function useBox(el: HTMLElement | null): { w: number; h: number } {
  *  stopped) finds no room, the ring name makes way for it. `only`: the picked thing's name alone (the sheet is open). */
 const PHONE_NAME_W = 130;
 export const PHONE_CORE = 112;
+/** The empty core's widest, in stage units: clear of the inner ring's name chip, which sits on RADIUS.now. */
+const EMPTY_CORE_MAX = 190;
+/** Panel redesign: the rings around an empty phone core that would like `d` stage units: the inner ring steps out
+ *  until its name chip (at the ring's top, where the phone's rings are flattest) clears the core, the middle one
+ *  halfway to the outer ring, which stays where the stage put it. The three names keep about 10 px between them on
+ *  screen, so on a squat map the inner ring stops short and the core takes what is left. */
+function ringsAround(d: number, k: number, g: Stage): { rad: Record<Punto["ring"], number>; d: number } {
+  const chipH = 11 * Math.min(k, 1.6) + 3;
+  const most = RADIUS.idea - (2 * (22 + 10) * k) / g.sy;
+  const now = Math.min(most, Math.max(RADIUS.now, (d / 2 + chipH + 6 * k) / g.sy));
+  return { rad: { now, next: Math.max(RADIUS.next, (now + RADIUS.idea) / 2), idea: RADIUS.idea }, d: Math.max(PHONE_CORE, Math.min(d, 2 * (now * g.sy - chipH - 6 * k))) };
+}
+/** Panel redesign: on a phone every line the core shows keeps this much room to its edge, on screen. */
+const CORE_AIR = 6;
+/** Whether every line of text the core shows sits CORE_AIR or more inside its circle, on screen. */
+function coreFits(el: HTMLElement): boolean {
+  const c = el.getBoundingClientRect();
+  const r = c.width / 2, cx = c.left + r, cy = c.top + c.height / 2;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const host = n.parentElement;
+    // Text kept only for a screen reader is a 1 px box: it does not count.
+    if (!host || host.closest("[data-cut]") || host.getBoundingClientRect().width <= 1) continue;
+    range.selectNodeContents(n);
+    for (const b of range.getClientRects())
+      for (const [x, y] of [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]] as const)
+        if (Math.hypot(x - cx, y - cy) > r - CORE_AIR) return false;
+  }
+  return true;
+}
 const PRIO: Record<Punto["estado"], number> = { owner: 0, stopped: 1, moving: 2, new: 3, queued: 4, idea: 5 };
 /** A text's width in px at k = 1, measured with the page's own font where there is a page (a guess per letter elsewhere). */
 let pen: CanvasRenderingContext2D | null | undefined;
@@ -247,9 +278,11 @@ export function phoneLayout(
   only = false,
   chipHalf: Record<Punto["ring"], number> = { now: 56, next: 56, idea: 56 },
   paused = false,
+  rad: Record<Punto["ring"], number> = RADIUS,
+  coreD = PHONE_CORE,
 ): { named: Map<string, LabelAt>; chipsAt: Record<Punto["ring"], readonly [number, number]> } {
   // The core is round: a box clears it when its nearest point is further than the core's radius (plus air).
-  const cr = PHONE_CORE / 2 + 6;
+  const cr = coreD / 2 + 6;
   const onCore = (b: Box) => Math.hypot(Math.max(b[0] - g.cx, 0, g.cx - b[2]), Math.max(b[1] - g.cy, 0, g.cy - b[3])) < cr;
   const core: Box = [g.cx - cr, g.cy - cr, g.cx + cr, g.cy + cr];
   const glyphs = walk.map((p) => {
@@ -262,7 +295,7 @@ export function phoneLayout(
   const within = (b: Box) => b[0] >= edge && b[1] >= edge && b[2] <= g.w - edge && b[3] <= g.h - edge;
   // `dr`: a ring name may sit a little outside (or inside) its ring's line when a glyph holds the top of it.
   const chip = (r: Punto["ring"], a: number, dr = 0): Box => {
-    const [x, y] = at(g, RADIUS[r] + dr, a);
+    const [x, y] = at(g, rad[r] + dr, a);
     const hw = chipHalf[r] * Math.min(k, 1.6) + 4;
     const hh = 11 * Math.min(k, 1.6) + 3;
     return [x - hw, y - hh, x + hw, y + hh];
@@ -354,7 +387,7 @@ export function phoneLayout(
       return [core, ...chips, ...avoid].reduce((n, x) => n + over(x) * 100, 0) + [...glyphs.map((q) => q.box), ...placed].reduce((n, x) => n + over(x), 0) + (within(b) ? 0 : 1e6);
     };
     const [a, dr] = tries.find(fits) ?? [...tries].sort((x, y) => area(x) - area(y))[0]!;
-    chipsAt[r] = at(g, RADIUS[r] + dr, a);
+    chipsAt[r] = at(g, rad[r] + dr, a);
     chips.push(chip(r, a, dr));
   }
   // The rest, as many as fit with nothing hit: in their place, else without their small line, else a little off it.
@@ -511,7 +544,13 @@ export function Sistema({
   // A ring name's chip, half its width at k = 1: mono 11 px with wide letters, its count, its padding.
   const per0 = (r: Punto["ring"]) => o.puntos.filter((p) => p.ring === r).reduce((n, p) => n + (p.folded ? p.folded.length : 1), 0);
   const chipHalf = Object.fromEntries(RINGS.map((r) => [r, (w.rings[r].length * 7.9 + (per0(r) > 0 ? 7 + String(per0(r)).length * 7.9 : 0) + 22) / 2])) as Record<Punto["ring"], number>;
-  const lay = phone ? phoneLayout(o, walk, selected, k, g, tailBoxes, avoid, only, chipHalf, paused) : null;
+  // Panel redesign: an empty project has no glyphs to make room for, so on a phone its core takes the room its two
+  // lines need (about 136 px on screen, as in the artboard's empty map), and the inner rings step out around it so
+  // the inner ring's name stays clear of it.
+  const around = phone && !paused && walk.length === 0 ? ringsAround(Math.min(EMPTY_CORE_MAX, Math.max(PHONE_CORE, 136 / scale)), k, g) : null;
+  const emptyD = around?.d ?? null;
+  const rad = around?.rad ?? RADIUS;
+  const lay = phone ? phoneLayout(o, walk, selected, k, g, tailBoxes, avoid, only, chipHalf, paused, rad, emptyD ?? PHONE_CORE) : null;
   const named = lay ? lay.named : labelsOf(walk, selected, k, [], true, g, tailBoxes);
   const nameBoxes = [...named].map(([id, l]) => boxOf(walk.find((p) => p.id === id)!, l.at, l.w, k, g, l.lines, l.al, l.sl));
   const angles = lay ? null : ringNamesAt(o, k, nameBoxes, g, 24 / scale);
@@ -528,10 +567,26 @@ export function Sistema({
   // Under 80 px (the sheet open, or a small phone): only its main line (the count, «En pausa», the empty title). Under
   // 60 px there is no room for «En pausa» on one line, so the paused core shows a pause mark. The words left out stay
   // for a screen reader.
-  const coreD = PHONE_CORE * scale;
+  const coreD = (emptyD ?? PHONE_CORE) * scale;
   const lean = phone && (only || coreD < 80);
   const tiny = phone && coreD < 60;
-  const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (RADIUS[r] * g.sx + extra) * 2, height: (RADIUS[r] * g.sy + extra) * 2 });
+  const coreRef = useRef<HTMLDivElement>(null);
+  // Panel redesign: when the core's lines do not all keep CORE_AIR from its edge, its small lines step out from the
+  // last (they stay for a screen reader) until what is left does. The main line always stays.
+  useLayoutEffect(() => {
+    const el = coreRef.current;
+    if (!el) return;
+    const subs = [...el.querySelectorAll<HTMLElement>(":scope > span, :scope > button > span, :scope > i")];
+    for (const s of subs) s.removeAttribute("data-cut");
+    if (!phone) return;
+    const shown = subs.filter((s) => s.getBoundingClientRect().width > 1);
+    while (shown.length && !coreFits(el)) {
+      shown.pop()!.setAttribute("data-cut", "");
+      // A divider left last goes with the line it divided.
+      while (shown.at(-1)?.tagName === "I") shown.pop()!.setAttribute("data-cut", "");
+    }
+  });
+  const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (rad[r] * g.sx + extra) * 2, height: (rad[r] * g.sy + extra) * 2 });
   return (
     <div className={["ob-sys", phone && "phone", lean && "lean", tiny && "tiny", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
       <div className="ob-glow" aria-hidden="true" style={ring("next", 40)} />
@@ -565,7 +620,7 @@ export function Sistema({
 
       {/* PLA-I90-5 polish: the core answers the owner's question first: what waits on him (amber, opens «Te toca»),
           then what is under way. Paused or empty, it says so in its place. */}
-      <div className={["ob-core", paused ? "paused" : walk.length === 0 ? "empty" : o.toca.length ? "toca" : "calm"].join(" ")} style={{ left: g.cx, top: g.cy }}>
+      <div ref={coreRef} className={["ob-core", paused ? "paused" : walk.length === 0 ? "empty" : o.toca.length ? "toca" : "calm"].join(" ")} style={{ left: g.cx, top: g.cy, ...(emptyD ? { width: emptyD, height: emptyD } : {}) }}>
         {paused ? (
           <>
             <b className="w">{w.corePaused}</b>
