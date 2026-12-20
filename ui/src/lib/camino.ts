@@ -12,7 +12,9 @@ import { openWarnings } from "./camino-flujos.js";
 
 export type Sev = "bad" | "warn" | "info" | "ok";
 type Pair = readonly [string, string];
-export type SectionId = "resumen" | "conn" | "propuestas" | "codigo" | "commits" | "ci" | "hist" | `env:${string}`;
+export type SectionId = "resumen" | "conn" | "propuestas" | "codigo" | "commits" | "ci" | "hist" | "add-env" | `env:${string}`;
+/** Despliegue redesign: «+ Agregar entorno» opens as a stop of its own, with the form in the pane. */
+export const ADD_ENV = "add-env" as const satisfies SectionId;
 /** A fix: open a section (go), read GitHub again (recheck), or open the project's Ajustes at a section (ajustes).
  * PLA-132: no finding sends the owner to Ajustes any more; the release step and the code live here. */
 // PLA-158 (F-25): focus is the part of the section to land on (an anchor in it, e.g. an environment's database).
@@ -211,6 +213,8 @@ export const CAMINO_WORDS = defineWords({
       who: "Decir quién migra",
       pickDb: "Elegir la base",
       see: "Ver",
+      /** Despliegue redesign (DesReglas): the AI line finding opens Commits by name. */
+      openCommits: "Abrir Commits",
     },
     conn: {
       lead: "Cada cuenta que Plania usa para este proyecto: cómo se conectó, qué puede hacer, qué le falta y cuándo vence. Las llaves viven en el llavero de esta Mac; nunca entran a la base de Plania, a git ni a una corrida de un agente.",
@@ -317,6 +321,7 @@ export const CAMINO_WORDS = defineWords({
     soon: "Esta sección llega en el siguiente paso.",
     readError: "el camino de este proyecto",
     reading: "Leyendo el camino…",
+    addEnv: "+ Agregar entorno",
     ago: { now: "hace un momento", min: (n: number) => `hace ${n} min`, h: (n: number) => `hace ${n} h`, d: (n: number) => `hace ${n} ${n === 1 ? "día" : "días"}` },
     sources: { github: "de GitHub", plania: "de Plania", mac: "de esta Mac", camino: "de tu configuración", settings: "de la configuración anterior", default: "por defecto" } as Record<string, string>,
   },
@@ -502,6 +507,7 @@ export const CAMINO_WORDS = defineWords({
       who: "Say who migrates",
       pickDb: "Pick the database",
       see: "See",
+      openCommits: "Open Commits",
     },
     conn: {
       lead: "Every account Plania uses for this project: how it was connected, what it can do, what it lacks and when it expires. Keys live in this Mac's keychain; they never enter Plania's database, git or an agent's run.",
@@ -605,6 +611,7 @@ export const CAMINO_WORDS = defineWords({
     soon: "This section arrives in the next step.",
     readError: "this project's path",
     reading: "Reading the path…",
+    addEnv: "+ Add an environment",
     ago: { now: "just now", min: (n: number) => `${n} min ago`, h: (n: number) => `${n} h ago`, d: (n: number) => `${n} ${n === 1 ? "day" : "days"} ago` },
     sources: { github: "from GitHub", plania: "from Plania", mac: "from this Mac", camino: "from your setup", settings: "from earlier settings", default: "default" } as Record<string, string>,
   },
@@ -818,7 +825,7 @@ export function findings(r: CaminoRead, now: Date, language: Language = getLangu
     // PLA-I91-2: no rule at all and AI trailers are one thing to do (pick the rule), so one finding.
     if (ai && !c.commits.ai && !c.commits.convention && c.source.commits !== "camino") add("commits-rule", "warn", "commits", w.f.commitsRule(ai, g.commits.length), { label: w.fix.commits, go: "commits" });
     else {
-      if (ai && !c.commits.ai) add("ai-trailers", "warn", "commits", w.f.aiTrailers(ai, g.commits.length, c.source.commits === "camino"), { label: w.fix.see, go: "commits" });
+      if (ai && !c.commits.ai) add("ai-trailers", "warn", "commits", w.f.aiTrailers(ai, g.commits.length, c.source.commits === "camino"), { label: w.fix.openCommits, go: "commits" });
       if (!c.commits.convention && g.commits.length) add("no-convention", "info", "commits", w.f.noConvention, { label: w.fix.commits, go: "commits" });
     }
 

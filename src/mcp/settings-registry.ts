@@ -83,6 +83,8 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       maquinas: "Plania los busca en el repositorio.",
       identity: "Por nombre, en orden alfabético.",
       team: "120 minutos.",
+      // «Otros ajustes de QA» showed the English default on the screen (canvas note ajustes-hallazgos).
+      qa: "sin lista de comprobación; los demás interruptores de QA, apagados.",
     },
   },
   en: {
@@ -132,6 +134,7 @@ export const SETTING_WORDS = defineWords<SettingWords>({
       maquinas: "Plania looks for them in the repository.",
       identity: "By name, in alphabetical order.",
       team: "120 minutes.",
+      qa: "no verify list; the other QA switches off.",
     },
   },
 });
@@ -150,7 +153,13 @@ export const SETTINGS = {
     default: "a project made on the screen ships from the screen (mode merge, start branch → main, env prod); one made by the script or the MCP tool has none, and an older one keeps what it has",
     get frase() { return say(SETTING_WORDS).frase.release; },
   },
-  qa: { tier: "basic", control: "ajustes.pruebas", default: "no verify list; the other QA switches off", get frase() { return say(SETTING_WORDS).frase.qa; } },
+  qa: {
+    tier: "basic",
+    control: "ajustes.pruebas",
+    default: "no verify list; the other QA switches off",
+    get frase() { return say(SETTING_WORDS).frase.qa; },
+    get defecto() { return say(SETTING_WORDS).defecto.qa!; },
+  },
   capture: { tier: "basic", control: "ajustes.arranque", default: "none until Máquinas guesses it from the dev script", get frase() { return say(SETTING_WORDS).frase.capture; } },
   preview_url: { owner_only: "an agent could point the owner's preview link anywhere", tier: "basic", control: "camino.entornos", default: "none", get frase() { return say(SETTING_WORDS).frase.preview_url; } },
   // PLA-I66-6: the switch on the Marca door.

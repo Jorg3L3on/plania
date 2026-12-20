@@ -8,6 +8,12 @@ export const AJUSTES_VIEW_WORDS = defineWords({
     save: "Guardar",
     qaCommands: "Comandos de QA, uno por línea",
     noCommands: "Sin comandos, QA no corre pruebas en cada entrega.",
+    // Ajustes redesign: one row per command (canvas board AjQA).
+    comando: (n: number) => `Comando ${n}`,
+    quitarComando: (command: string) => `Quitar ${command}`,
+    anadir: "+ Añadir un comando",
+    // Under a switch or a list that saves as soon as it changes (canvas board AjPlanes).
+    alCambiar: "Se guarda al cambiarlo.",
     // PLA-I99-2: when each command runs.
     cuando: {
       titulo: "Cuándo corre cada uno",
@@ -38,6 +44,7 @@ export const AJUSTES_VIEW_WORDS = defineWords({
       off: "Sin construcción de producción",
       offLine: (reason: string) => `La quitaste: «${reason}».`,
       putBack: "Volver a ponerla",
+      cancel: "Cancelar",
     },
     planApproval: "Un plan espera tu «Sí, empiecen»",
     edit: "Editar",
@@ -56,6 +63,10 @@ export const AJUSTES_VIEW_WORDS = defineWords({
     save: "Save",
     qaCommands: "QA commands, one per line",
     noCommands: "With no commands, QA runs no tests on each delivery.",
+    comando: (n: number) => `Command ${n}`,
+    quitarComando: (command: string) => `Remove ${command}`,
+    anadir: "+ Add a command",
+    alCambiar: "It saves when you change it.",
     cuando: {
       titulo: "When each one runs",
       texto: "Slow ones can run once, when an initiative's last step is delivered. A standalone change runs them all.",
@@ -83,6 +94,7 @@ export const AJUSTES_VIEW_WORDS = defineWords({
       off: "No production build",
       offLine: (reason: string) => `You removed it: «${reason}».`,
       putBack: "Put it back",
+      cancel: "Cancel",
     },
     planApproval: "A plan waits for your «Yes, go ahead»",
     edit: "Edit",
