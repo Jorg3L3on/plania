@@ -350,8 +350,8 @@ export type MapaFacts = {
   sin: MapaScreen[];
 };
 
-/** The side card's facts: the bar (home first), the biggest part and where it opens from, the two most repeated
- *  pieces, the screens with no way in. */
+/** The facts of «Cómo está hecha»: the bar (home first), the biggest part and where it opens from, the three most
+ *  repeated pieces (Mapa redesign; two before), the screens with no way in. */
 export function mapaFacts(map: MapaMap): MapaFacts {
   const home = homePart(map);
   const bar = [...(home ? [home.name] : []), ...barParts(map).map((p) => p.name)];
@@ -359,7 +359,7 @@ export function mapaFacts(map: MapaMap): MapaFacts {
   const pieces = [...map.pieces]
     .filter((p) => p.routes.length > 1)
     .sort((a, b) => b.routes.length - a.routes.length || a.name.localeCompare(b.name))
-    .slice(0, 2)
+    .slice(0, 3)
     .map((p) => ({ name: p.name, n: p.routes.length }));
   return { bar, biggest: big && big.screens > 0 ? { part: big, from: linksInto(map, big.key).map((x) => x.part.name) } : null, pieces, sin: sinCamino(map) };
 }
