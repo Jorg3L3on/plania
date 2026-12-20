@@ -4,11 +4,12 @@
 // severity, each with its one fix; Conexiones y llaves shows every account with how it was connected, what it can do,
 // expiry and last use, Probar and Cambiar, and the service catalog; Propuestas lists the PRs by destination branch;
 // Historial lists every change with where it went and how to undo it. Every word and rule is in @/lib/camino.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { ApiError, api, type OrgProject } from "@/lib/api";
 import {
+  ADD_ENV,
   agoText,
   caminoWords,
   cards,
@@ -295,8 +296,8 @@ const FindingCard = ({ f, first, where, links, onRecheck, busy, cambios }: { f: 
         <span className={cls("cam-fcard-s", f.sev)}>{w.sevWord[f.sev]}</span>
         {where && <span className="cam-fcard-w">{where}</span>}
       </div>
-      <b className="cam-fcard-t">{f.title}</b>
-      {f.detail && <span className="cam-fcard-d">{f.detail}</span>}
+      <h4 className="cam-fcard-t">{f.title}</h4>
+      {f.detail && <p className="cam-fcard-d">{f.detail}</p>}
       {f.fix && (
         <span className="cam-fcard-a">
           <FixButton fix={f.fix} links={links} onRecheck={onRecheck} busy={busy} kind={first ? "primary" : "secondary"} cambios={cambios} />
@@ -320,8 +321,38 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
   const setup = isSetup(r);
   const S = sections(r, F);
   const whereOf = (sec: SectionId) => (sec === "resumen" ? "" : ([...S.main, ...S.envs].find((x) => x.id === sec)?.name ?? ""));
+  // Despliegue redesign (DesComprobando): before the first GitHub read there is nothing to say yet; the path and the
+  // findings wait behind two skeletons.
+  if (!r.discovery)
+    return (
+      <Ed id="resumen" title={w.sections.resumen} lead={w.resumen.lead}>
+        <div className="cor-skel ad-skel" style={{ height: 170 }} role="status" aria-busy="true" aria-label={w.reading} />
+        <div className="cor-skel ad-skel" style={{ height: 220 }} role="status" aria-busy="true" aria-label={w.reading} />
+      </Ed>
+    );
+  // Despliegue redesign (DesEmpezar): a project that does not publish yet leads with «Para empezar».
+  const setupBlk = setup && (
+    <Blk cap={w.resumen.setup} data-camino-setup>
+      <ul className="cam-list">
+        {setupList(r).map((x) => (
+          <li key={x.title} className={cls("cam-task", x.mark === "✓" && "done")} data-marca={x.mark === "✓" ? "hecho" : x.mark === "○" ? "falta" : "luego"}>
+            <span className={cls("cam-mark", x.mark === "✓" ? "ok" : x.mark === "○" ? "warn" : "later")} aria-hidden>
+              {x.mark === "✓" ? "✓" : ""}
+            </span>
+            <span>{x.title}</span>
+            <small>{x.sub}</small>
+            {/* The redesign: «+ Agregar entorno» is a stop of its own; «Abrir» goes there. */}
+            <Link className="cor-btn secondary small" to={links.hrefOf(x.addEnv ? ADD_ENV : x.go)} aria-label={`${w.resumen.open}: ${x.title}`} data-control={x.addEnv ? "abrir-agregar-entorno" : undefined}>
+              {w.resumen.open}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Blk>
+  );
   return (
     <Ed id="resumen" title={w.sections.resumen} lead={setup ? w.resumen.leadSetup : w.resumen.lead}>
+      {setupBlk}
       <LivePath r={r} F={F} links={links} />
       <section className="cam-finds" aria-labelledby="cam-h-resolver" data-camino-findings={top.length}>
         <div className="cam-finds-h">
@@ -364,30 +395,6 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
           </Btn>
         )}
       </section>
-      {setup && (
-        <Blk cap={w.resumen.setup} data-camino-setup>
-          <ul className="cam-list">
-            {setupList(r).map((x) => (
-              <li key={x.title} className="cam-task">
-                <span className={cls("cam-mark", x.mark === "✓" ? "ok" : x.mark === "○" ? "warn" : "")} aria-hidden>
-                  {x.mark === "○" ? "" : x.mark}
-                </span>
-                <span>{x.title}</span>
-                <small>{x.sub}</small>
-                {x.addEnv ? (
-                  <Btn kind="secondary" small onClick={() => window.dispatchEvent(new Event("camino:add-env"))} aria-label={`${w.resumen.open}: ${x.title}`} data-control="abrir-agregar-entorno">
-                    {w.resumen.open}
-                  </Btn>
-                ) : (
-                  <Link className="cor-btn secondary small" to={links.hrefOf(x.go)} aria-label={`${w.resumen.open}: ${x.title}`}>
-                    {w.resumen.open}
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Blk>
-      )}
       {know.length > 0 && saber && (
         <Blk cap={w.resumen.know(know.length)} data-camino-saber={know.length}>
           <ul className="cam-list">
@@ -942,6 +949,19 @@ const Historial = ({ r, cambios }: { r: CaminoRead; cambios?: Cambios }) => {
   );
 };
 
+/** Despliegue redesign: «+ Agregar entorno» as a stop. AddEnv (camino-entornos.tsx) draws the form; it opens on the
+ *  «camino:add-env» event, sent once it is mounted. */
+const AgregarEntorno = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => {
+  useEffect(() => {
+    window.dispatchEvent(new Event("camino:add-env"));
+  }, []);
+  return (
+    <div className="ad-add-env" data-camino-sec={ADD_ENV}>
+      <AddEnv r={r} cambios={cambios} onAdded={onAdded} />
+    </div>
+  );
+};
+
 const Pronto = ({ s }: { s: Section }) => (
   <Ed id={s.id} title={s.name} lead={s.sub}>
     <p className="cam-hint">{caminoWords().soon}</p>
@@ -971,11 +991,13 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
   // PLA-I70-41: before the first GitHub read lands there is no verdict to give.
   if (!r.discovery) Object.assign(ready, { dot: "off", text: w.checking, more: null });
   const all = [...S.main, ...S.envs, S.hist];
+  const adding = sec === ADD_ENV;
   const current = all.find((s) => s.id === sec) ?? S.main[0]!;
   const checking = recheck.isPending || r.checking;
   const ago = agoText(r.checked_at, now);
   const onRecheck = () => recheck.mutate();
   const body = (() => {
+    if (adding) return <AgregarEntorno r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />;
     switch (current.id) {
       case "resumen":
         return <Resumen r={r} F={F} links={links} onRecheck={onRecheck} busy={checking} cambios={cambios} />;
@@ -996,23 +1018,29 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
     }
   })();
   // PLA-I91-1: the menu is the path itself, a stop per section on one line, coloured by its state, with its count.
-  const navRow = (s: Section) => (
-    <Link key={s.id} to={hrefOf(s.id)} className={cls("cam-stop", s.dot)} aria-current={s.id === current.id ? "page" : undefined} data-sec={s.id}>
-      <i className="cam-stop-o" aria-hidden />
-      <span className="cam-stop-t">
-        <b>{s.name}</b>
-        <small>{s.sub}</small>
-      </span>
-      {s.n > 0 && (
-        <span className={cls("cam-stop-n", s.dot)}>
-          <span aria-hidden>{s.n}</span>
-          <span className="sr-only">{w.ready.more(s.n)}</span>
+  // Despliegue redesign (DesComprobando): before the first read every stop is grey and says nothing more.
+  const unread = !r.discovery;
+  const navRow = (s: Section) => {
+    const dot = unread ? "off" : s.dot;
+    const here = !adding && s.id === current.id;
+    return (
+      <Link key={s.id} to={hrefOf(s.id)} className={cls("cam-stop", dot)} aria-current={here ? "page" : undefined} data-sec={s.id}>
+        <i className="cam-stop-o" aria-hidden />
+        <span className="cam-stop-t">
+          <b>{s.name}</b>
+          {!unread && <small>{s.sub}</small>}
         </span>
-      )}
-    </Link>
-  );
+        {!unread && s.n > 0 && (
+          <span className={cls("cam-stop-n", s.dot)}>
+            <span aria-hidden>{s.n}</span>
+            <span className="sr-only">{w.ready.more(s.n)}</span>
+          </span>
+        )}
+      </Link>
+    );
+  };
   return (
-    <div className="cor-camino" data-camino-de={r.slug}>
+    <div className="cor-camino ad-page" data-camino-de={r.slug}>
       <div className="cam-cfg">
         <div className="cam-rail">
           {/* PLA-I91-1: the status leads the menu; «Volver a comprobar» shows its progress. */}
@@ -1036,14 +1064,23 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
             <div className="cam-route-gap" aria-hidden />
             {S.main.slice(1).map(navRow)}
             {S.envs.map(navRow)}
-            <AddEnv r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />
+            {/* Despliegue redesign: «+ Agregar entorno» is a stop; its form opens in the pane. */}
+            <Link to={hrefOf(ADD_ENV)} className="cam-stop cam-add-env" aria-current={adding ? "page" : undefined} data-sec={ADD_ENV} data-control="agregar-entorno">
+              <i className="cam-stop-o add" aria-hidden />
+              <span className="cam-stop-t">
+                <b>{w.addEnv}</b>
+              </span>
+            </Link>
             <div className="cam-route-gap" aria-hidden />
             {navRow(S.hist)}
           </nav>
         </div>
-        <div className="cam-main">{body}</div>
+        <div className="cam-main">
+          {body}
+          {/* Despliegue redesign: the bar of unapplied changes sits under the open stop and stays at the bottom. */}
+          <CambiosBar r={read!} cambios={cambios} />
+        </div>
       </div>
-      <CambiosBar r={read!} cambios={cambios} />
     </div>
   );
 };
