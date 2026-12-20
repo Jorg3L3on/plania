@@ -755,7 +755,7 @@ const Ficha = ({ rows, e, onFix }: { rows: FichaRow[]; e: CaminoEnv; onFix: (nex
           </thead>
           <tbody>
             {rows.map((x) => (
-              <tr key={x.key} className="cam-ficha-row" data-fila={x.key} data-veredicto={x.verdict}>
+              <tr key={x.key} data-fila={x.key} data-veredicto={x.verdict}>
                 <th scope="row">{x.label}</th>
                 <td>
                   <span className="cen-v">{x.value}</span>
