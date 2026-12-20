@@ -16,12 +16,15 @@ import { refreshAfter } from "@/lib/refresco";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
-/** A toggle with a title and a line under it (aria-pressed). */
-export const Tg = ({ on, title, sub, onClick, disabled, ...rest }: { on: boolean; title: ReactNode; sub?: ReactNode; onClick: () => void; disabled?: boolean } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "title">) => (
-  <button type="button" className="cam-tg" aria-pressed={on} onClick={onClick} disabled={disabled} {...rest}>
+/** A toggle with a title and a line under it (aria-pressed). The redesign says its state in words after the title:
+ *  «… · encendido» or «… · apagado». */
+export const Tg = ({ on, title, sub, onClick, disabled, className, ...rest }: { on: boolean; title: ReactNode; sub?: ReactNode; onClick: () => void; disabled?: boolean } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "title">) => (
+  <button type="button" className={cls("cam-tg", className)} aria-pressed={on} onClick={onClick} disabled={disabled} {...rest}>
     <span className="cam-sw" aria-hidden />
     <span>
-      <b>{title}</b>
+      <b>
+        {title} <span className="cam-tg-w">· {on ? cambiosWords().sw.on : cambiosWords().sw.off}</span>
+      </b>
       {sub && <span className="cam-tg-s">{sub}</span>}
     </span>
   </button>
