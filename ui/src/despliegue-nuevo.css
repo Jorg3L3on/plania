@@ -588,3 +588,19 @@
   .ad-page .cam-rv { width: 100%; max-height: 92vh; overflow-y: auto; padding: 20px 16px 22px; border-radius: 24px 24px 0 0; border-bottom: 0; }
   .ad-page .cam-rv-f .cor-btn { flex: 1 1 auto; }
 }
+
+/* ==== 8. Shared, for the Pruebas and environment stops: sub-tabs, segmented choices, where a value came from ==== */
+.ad-page .cam-subtabs { gap: 4px; border-bottom: 1px solid var(--ad-line-2); }
+.ad-page .cam-subtab { min-height: 44px; padding: 0 14px; border-bottom: 2px solid transparent; font-family: var(--ad-sans); font-size: 14px; font-weight: 500; color: var(--ad-muted); }
+.ad-page .cam-subtab:hover { color: var(--ad-body); }
+.ad-page .cam-subtab[aria-selected="true"] { border-bottom-color: var(--ad-accent); color: var(--ad-text); font-weight: 600; }
+.ad-page .cam-subtab:focus-visible { outline: 2px solid var(--ad-accent); outline-offset: -2px; border-radius: 10px 10px 0 0; }
+.ad-page .cam-segs { gap: 2px; padding: 3px; border: 1px solid var(--ad-line-3); border-radius: 999px; background: rgba(255, 255, 255, 0.03); }
+.ad-page .cam-segb { min-height: 38px; padding: 0 16px; border-radius: 999px; font: 500 13px var(--ad-sans); color: var(--ad-soft); }
+.ad-page .cam-segb:hover { color: var(--ad-text); }
+.ad-page .cam-segb[aria-pressed="true"] { background: #fff; color: var(--ad-ink); font-weight: 600; }
+.ad-page .cam-vsrc { height: 20px; align-items: center; padding: 0 8px; border: 1px solid var(--ad-line-3); border-radius: 999px; font-family: var(--ad-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ad-muted); }
+.ad-page .cam-vsrc.detectado { border-color: rgba(143, 208, 255, 0.33); color: var(--ad-accent); }
+.ad-page .cam-vsrc.elegido { border-color: rgba(167, 139, 250, 0.38); color: var(--ad-violet); }
+.ad-page .cam-vsrc.supuesto { border-style: dashed; color: var(--ad-faint); opacity: 1; }
+.ad-page .cam-vsrc-f { color: var(--ad-faint); text-transform: none; letter-spacing: 0; font-family: var(--ad-sans); }
