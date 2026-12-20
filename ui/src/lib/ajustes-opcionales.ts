@@ -18,6 +18,8 @@ export const AJUSTES_OPCIONALES_WORDS = defineWords({
     hechosResto: (total: number) => `de ${total} hechos`,
     hecho: "Hecho",
     ir: "Ir a la sección",
+    // Ajustes redesign: the link names the section it opens (canvas board Main).
+    irA: (seccion: string) => `Ir a «${seccion}» ›`,
     ocultar: "Ocultar",
     mostrar: (n: number) => (n === 1 ? "Ver el ajuste que falta" : `Ver los ${n} ajustes que faltan`),
     items: {
@@ -34,17 +36,17 @@ export const AJUSTES_OPCIONALES_WORDS = defineWords({
       "context.glossary": {
         titulo: "Glosario del proyecto",
         que: "Una nota con las palabras propias del proyecto y qué significan. El equipo la lee antes de cada tarea; sin ella, las aprende leyendo el código.",
-        como: "En «Contexto del equipo», abre «Glosario» y pulsa «Crear desde la plantilla».",
+        como: "En «Docs del proyecto», abre «Glosario», llena su plantilla y pulsa «Guardar».",
       },
       "context.commands": {
         titulo: "Nota de comandos",
         que: "Cómo instalar, correr y probar el proyecto. El equipo la lee antes de cada tarea; sin ella, adivina esos comandos.",
-        como: "En «Contexto del equipo», abre «Comandos» y pulsa «Crear desde la plantilla».",
+        como: "En «Docs del proyecto», abre «Comandos», llena su plantilla y pulsa «Guardar».",
       },
       "context.map": {
         titulo: "Mapa del código",
         que: "Dónde está cada cosa en el código. El equipo lo lee antes de cada tarea; sin él, busca por todo el código cada vez.",
-        como: "En «Contexto del equipo», abre «Mapa» y pulsa «Crear desde la plantilla».",
+        como: "En «Docs del proyecto», abre «Mapa», llena su plantilla y pulsa «Guardar».",
       },
     } as Record<string, Texto>,
   },
@@ -56,6 +58,7 @@ export const AJUSTES_OPCIONALES_WORDS = defineWords({
     hechosResto: (total: number) => `of ${total} done`,
     hecho: "Done",
     ir: "Go to the section",
+    irA: (seccion: string) => `Go to «${seccion}» ›`,
     ocultar: "Hide",
     mostrar: (n: number) => (n === 1 ? "See the setting left" : `See the ${n} settings left`),
     items: {
@@ -72,17 +75,17 @@ export const AJUSTES_OPCIONALES_WORDS = defineWords({
       "context.glossary": {
         titulo: "Project glossary",
         que: "A note with the project's own words and what they mean. The team reads it before each task; without it, they learn them by reading the code.",
-        como: "In «Team context», open «Glossary» and press «Create from the template».",
+        como: "In «Project docs», open «Glossary», fill in its template and press «Save».",
       },
       "context.commands": {
         titulo: "Commands note",
         que: "How to install, run and test the project. The team reads it before each task; without it, they guess those commands.",
-        como: "In «Team context», open «Commands» and press «Create from the template».",
+        como: "In «Project docs», open «Commands», fill in its template and press «Save».",
       },
       "context.map": {
         titulo: "Code map",
         que: "Where everything is in the code. The team reads it before each task; without it, they search the whole code every time.",
-        como: "In «Team context», open «Map» and press «Create from the template».",
+        como: "In «Project docs», open «Map», fill in its template and press «Save».",
       },
     },
   },

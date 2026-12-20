@@ -75,6 +75,8 @@ export const AVANZADO_WORDS = defineWords({
     },
     porDefecto: (defecto: string) => `Si lo dejas vacío: ${defecto}`,
     minutos: "Un número entero de minutos, de 1 a 1440.",
+    // «Orden en las listas» is a place in a list, not minutes (canvas note ajustes-hallazgos).
+    orden: "Un número entero: el lugar del proyecto en las listas, menor primero.",
     variable: "Va el NOMBRE de la variable (mayúsculas, números y _), nunca la llave.",
     objeto: "Va un objeto entre llaves { }.",
     objetoMalo: "No es un objeto válido: revisa comas y comillas.",
@@ -137,6 +139,7 @@ export const AVANZADO_WORDS = defineWords({
     },
     porDefecto: (defecto: string) => `If you leave it empty: ${defecto}`,
     minutos: "A whole number of minutes, from 1 to 1440.",
+    orden: "A whole number: the project's place in the lists, lowest first.",
     variable: "It takes the variable's NAME (capitals, numbers and _), never the key.",
     objeto: "It takes an object between braces { }.",
     objetoMalo: "It is not a valid object: check commas and quotes.",
@@ -191,14 +194,17 @@ export function conEntrada(velocidad: unknown, choice: Entrada): Record<string, 
 
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-/** The value to send for what the field holds, or an error line. Empty is null: the default comes back. */
-export function avanzadoValor(editor: AvanzadoEditor, text: string, language: Language = getLanguage()): { ok: true; value: unknown } | { ok: false; aviso: string } {
+/** The value to send for what the field holds, or an error line. Empty is null: the default comes back. The field
+ *  tells two number editors apart: «Minutos para «atorado»» (team) takes 1 to 1440 minutes, «Orden en las listas»
+ *  (identity) any whole number, as the server does (src/api/project-settings.ts). */
+export function avanzadoValor(editor: AvanzadoEditor, text: string, language: Language = getLanguage(), field?: string): { ok: true; value: unknown } | { ok: false; aviso: string } {
   const w = words(AVANZADO_WORDS, language);
   const t = text.trim();
   if (!t) return { ok: true, value: null };
   switch (editor) {
     case "number": {
       const n = Number(t);
+      if (field === "identity") return Number.isSafeInteger(n) ? { ok: true, value: n } : { ok: false, aviso: w.orden };
       return Number.isInteger(n) && n >= 1 && n <= 1440 ? { ok: true, value: n } : { ok: false, aviso: w.minutos };
     }
     case "env":
@@ -258,6 +264,25 @@ export function arranqueBody(f: ArranqueForm, language: Language = getLanguage()
   if (seed && !migrate) return { ok: false, aviso: w.sembrarSinMigrar };
   if (migrate.length > 300 || seed.length > 300 || f.install_command.trim().length > 300) return { ok: false, aviso: w.comandoLargo };
   return { ok: true, capture: { start_command: start, port, install_command: f.install_command.trim() || null, ready_path: ready || null, pages, migrate_command: migrate || null, seed_command: seed || null } };
+}
+
+/** Ajustes redesign (canvas board AjArranqueNoVale): every line that is not right yet, at once, each with the field it
+ *  marks, in the order the form shows them. Saving needs none (arranqueBody says the same, one at a time). */
+export type CampoArranque = keyof ArranqueForm;
+export function arranqueAvisos(f: ArranqueForm, language: Language = getLanguage()): { campo: CampoArranque; aviso: string }[] {
+  const w = words(AVANZADO_WORDS, language);
+  const out: { campo: CampoArranque; aviso: string }[] = [];
+  const start = f.start_command.trim();
+  if (!start) out.push({ campo: "start_command", aviso: w.sinComando });
+  const port = Number(f.port.trim());
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) out.push({ campo: "port", aviso: w.puertoMalo });
+  const ready = f.ready_path.trim();
+  if (ready && !/^\/\S*$/.test(ready)) out.push({ campo: "ready_path", aviso: w.direccionMala });
+  if (f.seed_command.trim() && !f.migrate_command.trim()) out.push({ campo: "seed_command", aviso: w.sembrarSinMigrar });
+  if (!paginas(f.pages)) out.push({ campo: "pages", aviso: w.paginasMalas });
+  const largo = (["start_command", "install_command", "migrate_command", "seed_command"] as const).filter((k) => f[k].trim().length > 300);
+  if (largo.length) out.push({ campo: largo[0]!, aviso: w.comandoLargo });
+  return out;
 }
 
 /** The refusal lines these sections add to ajustesError; null for a code they do not own. */
