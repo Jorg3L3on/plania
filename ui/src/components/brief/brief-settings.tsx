@@ -415,14 +415,14 @@ export function BriefSettingsSheet({ open, onOpenChange, language }: { open: boo
                   <div className="cn-bs-row-t">
                     <label htmlFor={`${ids}-run`}>{t.runAt}</label>
                   </div>
-                  <input id={`${ids}-run`} type="text" inputMode="numeric" maxLength={5} placeholder="07:00" value={draft.run_at} onChange={(e) => set("run_at", e.target.value)} aria-invalid={bad.has("run_at") || undefined} className="cn-bs-input mono time" />
+                  <input id={`${ids}-run`} type="text" inputMode="numeric" maxLength={5} value={draft.run_at} onChange={(e) => set("run_at", e.target.value)} aria-invalid={bad.has("run_at") || undefined} className="cn-bs-input mono time" />
                 </div>
                 <div className="cn-bs-row">
                   <div className="cn-bs-row-t">
                     <label htmlFor={`${ids}-fallback`}>{t.fallbackAt}</label>
                     <p className="cn-bs-hint">{t.fallbackHint}</p>
                   </div>
-                  <input id={`${ids}-fallback`} type="text" inputMode="numeric" maxLength={5} placeholder="11:00" value={draft.fallback_at} onChange={(e) => set("fallback_at", e.target.value)} aria-invalid={bad.has("fallback_at") || undefined} className="cn-bs-input mono time" />
+                  <input id={`${ids}-fallback`} type="text" inputMode="numeric" maxLength={5} value={draft.fallback_at} onChange={(e) => set("fallback_at", e.target.value)} aria-invalid={bad.has("fallback_at") || undefined} className="cn-bs-input mono time" />
                 </div>
                 <div className="cn-bs-grid wide">
                   <Field label={t.timezone} hint={r ? t.timezoneHint(r.timezone) : undefined} htmlFor={`${ids}-tz`}>
