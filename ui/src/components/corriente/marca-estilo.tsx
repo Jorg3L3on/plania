@@ -556,15 +556,17 @@ export function Estilo({ slug, title, logo, tabs }: { slug: string; title: strin
 
   const repoSay = [r.repo.head ?? r.repo.body ?? w.caps.sys, (r.repo.brand ?? r.repo.theme)?.toUpperCase(), r.repo.radius !== undefined ? w.caps.corners(r.repo.radius) : null].filter(Boolean).join(" · ");
   const knows = !!(r.repo.brand || r.repo.theme || r.repo.body || r.repo.radius !== undefined);
-  const sample = (s: Style, dark: boolean, cap: string, k: string) => (
-    <div className="mn-col" key={k}>
-      <span className="mn-cap">{cap}</span>
+  // A caption that runs past its column ends in «…»; the whole of it stays in the tooltip.
+  const sample = (s: Style, dark: boolean, cap: string, k: string, tip?: string) => (
+    <div className="mn-col" key={k} data-k={k}>
+      <span className="mn-cap" title={tip ?? cap}>{cap}</span>
       <Sample x={s} dark={dark} logo={logo} title={title} w={w} play={s === x ? play : undefined} />
     </div>
   );
-  const repoCap = knows ? w.caps.repo(repoSay) : w.caps.unknown;
+  const repoCap = knows ? w.caps.repo(repoSay) : w.caps.unknownCap;
+  const repoTip = knows ? undefined : w.caps.unknown;
   const locked = (k: string, cap: string) => (
-    <div className="mn-col" key={k}>
+    <div className="mn-col" key={k} data-k={k}>
       <span className="mn-cap">{cap}</span>
       <Locked title={w.caps.lockedDark} line={w.caps.lockedDarkLine} />
     </div>
@@ -588,20 +590,35 @@ export function Estilo({ slug, title, logo, tabs }: { slug: string; title: strin
     }
   };
   const parts = ch.map((c) => w.secs[c.part] ?? c.part);
+  const barSay = r.pedido ? w.bar.way(r.pedido.key) : ch.length ? `${w.bar.pending(parts)} · ${w.bar.files(nFiles)}` : w.bar.same;
+  const openUndo = () => { setSendOpen(false); setUndoOpen((o) => !o); };
+  const openSend = () => { setUndoOpen(false); setSendOpen((o) => !o); };
+  // On the phone the top row's actions move to a bar at the foot, shown while there is something to take or on its way.
+  const phoneBar = (ch.length > 0 || !!r.pedido) && (
+    <div className="mn-phbar mn-es-bar">
+      <span className="mn-say">{barSay}</span>
+      {r.pedido ? (
+        <span className="mn-pill violet"><Dot tone="violet" />{w.bar.way(r.pedido.key)}</span>
+      ) : (
+        <B kind="primary" onClick={openSend} data-control="estilo-llevar-tel">{w.bar.sendNone}</B>
+      )}
+      <B kind="quiet" disabled={!canUndo || !!r.pedido} onClick={openUndo} data-control="estilo-deshacer-tel">{w.undoAll.button}</B>
+    </div>
+  );
   const right = (
     <div className="mn-top-r">
       {/* PLA-130: the full sentence on hover when a narrow window cuts it. */}
       <span className="mn-say" title={ch.length ? `${w.bar.pending(parts)} · ${w.bar.files(nFiles)}` : undefined}>
-        {r.pedido ? w.bar.way(r.pedido.key) : ch.length ? `${w.bar.pending(parts)} · ${w.bar.files(nFiles)}` : w.bar.same}
+        {barSay}
         {saving !== "idle" && <span className="mn-saving" role="status"> · {saving === "saving" ? w.bar.saving : w.bar.saved}</span>}
       </span>
       {/* PLA-130: the way back for every part at once, next to the way forward; both ask before they act. */}
-      <B kind="quiet" sm disabled={!canUndo || !!r.pedido} onClick={() => { setSendOpen(false); setUndoOpen((o) => !o); }} data-control="estilo-deshacer">{w.undoAll.button}</B>
+      <B kind="quiet" sm disabled={!canUndo || !!r.pedido} onClick={openUndo} data-control="estilo-deshacer">{w.undoAll.button}</B>
       <B sm aria-pressed={expert} className={expert ? "on" : undefined} onClick={() => { setExpert((e) => !e); setCode(null); setCodeMsg(""); }} data-control="estilo-experto">{w.expert.label}</B>
       {r.pedido ? (
         <span className="mn-pill violet"><Dot tone="violet" />{w.bar.way(r.pedido.key)}</span>
       ) : (
-        <B kind={ch.length ? "primary" : "secondary"} sm onClick={() => { setUndoOpen(false); setSendOpen((o) => !o); }} data-control="estilo-llevar">{w.bar.sendNone}</B>
+        <B kind={ch.length ? "primary" : "secondary"} sm onClick={openSend} data-control="estilo-llevar">{w.bar.sendNone}</B>
       )}
     </div>
   );
@@ -680,7 +697,7 @@ export function Estilo({ slug, title, logo, tabs }: { slug: string; title: strin
               ) : (
                 <>
                   <Sample x={x} dark={dark} logo={logo} title={title} w={w} play={play} />
-                  {sample(repoX, dark, dark ? nw.repoDark : repoCap, "repo")}
+                  {sample(repoX, dark, dark ? nw.repoDark : repoCap, "repo", dark ? undefined : repoTip)}
                 </>
               )}
             </div>
@@ -690,11 +707,12 @@ export function Estilo({ slug, title, logo, tabs }: { slug: string; title: strin
           <div className="mn-samples">
             {sample(x, false, w.caps.light, "light")}
             {!drawer && (r.repo.dark ? sample(x, true, w.caps.dark, "dark") : locked("dark", w.caps.darkLocked))}
-            {sample(repoX, false, repoCap, "repo")}
+            {sample(repoX, false, repoCap, "repo", repoTip)}
             {!drawer && (r.repo.dark ? sample(repoX, true, nw.repoDark, "repoDark") : <div className="mn-col"><span className="mn-cap">{nw.repoDark}</span><div className="mn-nodark">{w.caps.noDark}</div></div>)}
           </div>
         )}
       </div>
+      {phoneBar}
       {undoOpen && (
         <Drawer title={w.undoAll.button} onClose={() => setUndoOpen(false)} closeLabel={w.send.cancel} data-cajon="deshacer">
           <Confirm
