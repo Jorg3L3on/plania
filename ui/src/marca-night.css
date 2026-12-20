@@ -97,7 +97,7 @@
 .mn-empty h2 { margin: 4px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--mn-ink); }
 .mn-empty p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--mn-mute); }
 .mn-empty .mn-acts { justify-content: center; margin-top: 8px; }
-.mn-center { flex: 1; display: grid; place-items: center; min-height: 560px; padding-bottom: 80px; }
+.mn-center { flex: 1; display: grid; place-items: center; min-height: max(480px, calc(100dvh - 300px)); padding-bottom: 40px; }
 .mn-skel { display: block; border-radius: 18px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.05)); background-size: 300% 100%; animation: mn-shine 1.6s ease-in-out infinite; }
 .mn-skel.orig { height: 572px; }
 .mn-skel.face { height: 232px; }
@@ -468,7 +468,7 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
   .mn-row-t > span.amber { --t: var(--mn-amber); } .mn-row-t > span.violet { --t: var(--mn-violet); } .mn-row-t > span.red { --t: var(--mn-red); }
   .mn-row-t > span.gray { color: var(--mn-mute); }
   .mn-row-t .mn-dot { width: 6px; height: 6px; }
-  .mn-phbar { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; box-sizing: border-box; padding: 12px 14px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--mn-line-2); background: rgba(11, 18, 34, 0.92); }
+  .mn-phbar { position: fixed; z-index: 41; left: 0; right: 0; bottom: var(--mn-nav, 0px); display: flex; align-items: center; gap: 10px; box-sizing: border-box; padding: 12px 14px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--mn-line-2); background: rgba(11, 18, 34, 0.92); }
   .mn-phbar > .mq-b { flex: 1; height: 44px; }
   .mn-phbar > .mn-onway { flex: 1; }
   .mn-phbar > .mn-onway > .mn-pill { width: 100%; height: 44px; }
@@ -476,7 +476,7 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
   .mn-phbar .mn-stations { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; }
   .mn-phbar > .mn-menu { left: auto; right: 14px; bottom: calc(100% + 8px); width: 280px; }
   .mn-scrim { display: block; position: fixed; inset: 0; z-index: 60; border: 0; padding: 0; background: rgba(5, 9, 18, 0.55); }
-  .mn-drawer, .mn-drawer.w400, .mn-drawer.w500, .mn-drawer.w600 { position: fixed; z-index: 61; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: auto; min-height: 0; max-height: min(640px, 86dvh); border-radius: 28px 28px 0 0; animation: mn-up 0.2s ease-out; }
+  .mn-drawer, .mn-drawer.w400, .mn-drawer.w500, .mn-drawer.w600 { position: fixed; z-index: 61; top: auto; left: 0; right: 0; bottom: var(--mn-nav, 0px); width: auto; height: auto; min-height: 0; max-height: min(640px, calc(86dvh - var(--mn-nav, 0px))); border-radius: 28px 28px 0 0; animation: mn-up 0.2s ease-out; }
   @keyframes mn-up { from { transform: translateY(24px); } }
   .mn-grip { display: block; align-self: center; flex: none; width: 40px; height: 4px; margin-top: 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
   .mn-dh { padding: 8px 12px 0 20px; }
@@ -556,10 +556,12 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
 }
 .mn-es .es-locked { height: 240px; box-sizing: border-box; border-radius: 12px; border: 1px dashed rgba(255, 255, 255, 0.16); background: none; }
 /* the pane's controls in this screen's measures */
-.mn-es-pane .es-h { margin-bottom: 8px; font-family: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--mn-soft); }
+.mn-es-pane .es-h { margin-bottom: 8px; font-family: var(--mn-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--mn-dim); }
 .mn-es-pane .es-h .es-tok { font-family: var(--mn-mono); font-size: 11px; color: var(--mn-dim); }
 .mn-es-pane .es-h .es-sub, .mn-es-pane .es-h .es-more { font-size: 12px; }
 .mn-es-pane .es-tie { padding: 1px 8px; border-radius: 999px; background: rgba(143, 208, 255, 0.12); color: var(--mn-blue); font-size: 12px; }
+.mn-es-pane .es-seg { display: flex; }
+.mn-es-pane .es-seg button { flex: 1; justify-content: center; }
 .mn .es-seg { padding: 3px; gap: 2px; border-radius: 999px; border: 1px solid var(--mn-line-2); background: var(--mn-inset); }
 .mn .es-seg button { height: 36px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--mn-mute); }
 .mn .es-seg button[aria-checked="true"] { background: rgba(143, 208, 255, 0.16); color: #ffffff; box-shadow: none; }
@@ -628,3 +630,12 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
 .mn .mn-tag.btn { height: 24px; font-size: 12px; }
 .mn-fondo .mn-swb { width: 28px; height: 28px; }
 .mn.open > .mn-top > .mn-top-r { visibility: hidden; }
+.mn-es.dr > .mn-top > .mn-top-r { visibility: hidden; }
+
+/* Below 640 px Plania's own tab bar (57 px, fixed at the bottom) covers the page's foot: the bar and the sheets sit
+   on it, and the page leaves room for both. */
+@media (max-width: 639px) {
+  .mn { --mn-nav: calc(57px + env(safe-area-inset-bottom)); padding-bottom: calc(120px + var(--mn-nav)); }
+  .mn-phbar { padding-bottom: 12px; }
+  .mn-df { padding-bottom: 16px; }
+}
