@@ -13,6 +13,12 @@ const { saveMap } = await import("../src/screen/map/store.js");
 const { SAMPLE_MAP } = await import("../src/screen/map/sample.js");
 const F = await import("../src/screen/map/fotos.js");
 const D = await import("../ui/src/lib/mapa-door.js");
+const V = await import("../ui/src/lib/mapa-vista.js");
+// Mapa redesign: the last pass shows as strips (fotosNews); read together they say the line the old door said.
+const fotosLine = (f: Parameters<typeof V.fotosNews>[0], language?: "es" | "en"): string | null => {
+  const news = V.fotosNews(f, language);
+  return news.length ? news.map((n) => n.text).join(" ") : null;
+};
 
 test("I114-4: a fixed route is its own address; a route with a value takes a seen one, fixed routes first", () => {
   assert.equal(F.fixedPath("/"), "/");
@@ -108,10 +114,11 @@ describe("I114-4: a photo pass", () => {
     assert.deepEqual(done.failedWhy, { "/admin": "Foto equivocada: «/admin» salió en /login" });
     assert.equal(D.mapaDoorWords("es").fotoFalloPor(done.failedWhy!["/admin"]!), "La última vez la foto no salió: Foto equivocada: «/admin» salió en /login");
     const door = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
-    assert.match(door, /d\.fotoFalloPor\(fotos\.failedWhy\[route\]\)/);
+    assert.match(door, /fotos\.failedWhy\?\.\[route\]/);
+    assert.match(door, /d\.fotoFalloPor\(failedWhy\)/);
     // PLA-I115-3: no address to type; Plania asked the project for test data itself.
     assert.equal(done.datosPedidos, true);
-    assert.equal(D.fotosLine(done, "es"), "6 fotos nuevas; 1 no salió. 1 pantalla sigue sin foto: en la copia de prueba ningún enlace lleva a ella. Plania ya pidió agregar datos de prueba para fotografiarlas.");
+    assert.equal(fotosLine(done, "es"), "6 fotos nuevas; 1 no salió. 1 pantalla sigue sin foto: en la copia de prueba ningún enlace lleva a ella. Plania ya pidió agregar datos de prueba para fotografiarlas.");
   });
 
   test("one screen at a typed address; an address of another screen is refused", async () => {
@@ -151,7 +158,7 @@ describe("I114-4: a photo pass", () => {
     await F.fotosSettled("tienda");
     assert.equal(F.fotosOf("tienda")!.state, "failed");
     assert.equal(F.fotosOf("tienda")!.error, "No arrancó: falta pnpm");
-    assert.equal(D.fotosLine(F.fotosOf("tienda"), "es"), "No se pudieron tomar: No arrancó: falta pnpm");
+    assert.equal(fotosLine(F.fotosOf("tienda"), "es"), "No se pudieron tomar: No arrancó: falta pnpm");
   });
 
   test("nothing to take: said, nothing starts", async () => {
@@ -163,11 +170,11 @@ describe("I114-4: a photo pass", () => {
 });
 
 test("I114-4: the door's words and helpers", () => {
-  assert.equal(D.fotosLine(null), null);
+  assert.equal(fotosLine(null), null);
   const base = { asked: 3, total: 3, taken: 0, failed: 0, needExample: [], failedRoutes: [], error: null, startedAt: "", endedAt: null };
-  assert.equal(D.fotosLine({ ...base, state: "taking" }, "es"), "Tomando 3 fotos en la copia de prueba… Puedes seguir usando Plania; el mapa se llena solo.");
-  assert.equal(D.fotosLine({ ...base, state: "done", taken: 3 }, "es"), "3 fotos nuevas.");
-  assert.equal(D.fotosLine({ ...base, state: "done", total: 0, needExample: ["/a/[id]"] }, "es"), "1 pantalla sigue sin foto: en la copia de prueba ningún enlace lleva a ella.");
+  assert.equal(fotosLine({ ...base, state: "taking" }, "es"), "Tomando 3 fotos en la copia de prueba… Puedes seguir usando Plania; el mapa se llena solo.");
+  assert.equal(fotosLine({ ...base, state: "done", taken: 3 }, "es"), "3 fotos nuevas.");
+  assert.equal(fotosLine({ ...base, state: "done", total: 0, needExample: ["/a/[id]"] }, "es"), "1 pantalla sigue sin foto: en la copia de prueba ningún enlace lleva a ella.");
   assert.equal(D.mapaDoorWords("es").tomarFaltan(5), "Tomar las 5 que faltan");
   const src = readFileSync(new URL("../src/api/company.ts", import.meta.url), "utf8");
   assert.match(src, /companyRoutes\.post\("\/projects\/:slug\/mapa\/fotos"/);
@@ -286,5 +293,6 @@ test("I114-7: a pass counts screens that lead elsewhere apart from failures", as
   assert.match(src, /else if \(leads\(got\)\) redirected\+\+;/);
   const ui = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
   assert.match(ui, /data-control="lleva-a"/);
-  assert.match(ui, /d\.photosLine\(Object\.keys\(map\.photos \?\? \{\}\)\.length, map\.screens\.length - Object\.keys\(map\.redirects \?\? \{\}\)\.length\)/);
+  // Mapa redesign: the count leaves out screens that lead elsewhere (mapaChips, tested in mapa-vista.test.ts).
+  assert.match(ui, /d\.photosLine\(chips\.withPhoto, chips\.photographable\)/);
 });

@@ -61,8 +61,9 @@ export function nodeBox(n: Pick<MapaNode, "x" | "y" | "r" | "tile">): Box {
 
 function labelAt(n: Pick<MapaNode, "x" | "y" | "r" | "tile">, size: { w: number; h: number }, side: LabelSide): Box {
   const half = Math.max(n.r, n.tile.w / 2);
-  const dx = Math.max(n.r * 0.6, n.tile.w / 2 + 4);
-  const dy = Math.max(n.r * 0.6, n.tile.h / 2 + 4);
+  // Mapa redesign: clear of the circle's edge (and its dots) at the corners, now that the photo sits inside it.
+  const dx = Math.max(n.r * 0.8, n.tile.w / 2 + 4);
+  const dy = Math.max(n.r * 0.8, n.tile.h / 2 + 4);
   switch (side) {
     case "below":
       return { x: n.x - size.w / 2, y: n.y + n.r + 4, w: size.w, h: size.h };
@@ -284,7 +285,9 @@ function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: numb
   const at = new Map(nodes.map((n) => [n.key, n]));
   const pl = partLinks(map).filter((l) => at.has(l.a) && at.has(l.b));
   const maxN = Math.max(1, ...pl.map((l) => l.n));
-  const BENDS = [0, 0.16, -0.16, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6, 0.8, -0.8, 1, -1];
+  // The soft pass bends a line a little at most: a wide arc round a crowd only crosses more of it.
+  const BENDS = strict ? [0, 0.16, -0.16, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6, 0.8, -0.8, 1, -1] : [0, 0.16, -0.16, 0.3, -0.3];
+  const offStage = (l: MapaLine) => l.pts.some((q) => q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H);
   const lineHits = (l: MapaLine, ignoreLabels = false) => {
     const pts = openPts(l, at);
     let n = 0;
@@ -302,7 +305,7 @@ function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: numb
     for (const bend of BENDS) {
       const c = curve(A, B, bend);
       const l: MapaLine = { a, b, n, width: +(1.2 + (1.8 * n) / Math.max(maxN, 6)).toFixed(1), weak: n === 1, ...c };
-      const s = lineHits(l) * 1000 + Math.abs(bend) * 10;
+      const s = lineHits(l) * 1000 + (offStage(l) ? 500 : 0) + Math.abs(bend) * 10;
       if (!best || s < best.s) best = { l, s };
       if (s < 1000 && bend === 0) break;
     }

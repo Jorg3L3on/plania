@@ -85,8 +85,10 @@ test("I114-2: the big view's words, and the screen panel's photo is a button tha
   assert.equal(es.grandeOf("Mis listas"), "Foto de Mis listas, en grande");
   assert.equal(D.mapaDoorWords("en").verGrande, "View large");
   const src = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
-  assert.match(src, /<button ref=\{photoBtn\} type="button" className="mp-photo" onClick=\{\(\) => setGrande\(true\)\}/);
-  assert.match(src, /e\.key === "Escape"[\s\S]{0,80}onClose\(\)/);
+  // Mapa redesign: the photo in the screen drawer opens the big view over the map; Esc closes it first.
+  assert.match(src, /<button type="button" className="mpn-photo" onClick=\{onGrande\}[^>]*data-control="foto-grande">/);
+  assert.match(src, /onGrande=\{\(\) => setGrande\(drawer\.route\)\}/);
+  assert.match(src, /e\.key === "Escape"[\s\S]{0,80}shut\(\)/);
   assert.match(src, /e\.key === "ArrowRight" \|\| e\.key === "ArrowLeft"/);
 });
 
@@ -123,7 +125,7 @@ test("I114-3: Pedir shows the screen's card with its photo, part and address, an
 
 test("I114-3: the Mapa opens the project's floating Pedir on the left instead of the Pedir page", () => {
   const mapaSrc = readFileSync(new URL("../ui/src/components/corriente/mapa.tsx", import.meta.url), "utf8");
-  assert.match(mapaSrc, /onClick=\{\(\) => onPedirAqui\(pedirAquiOf\(v\)\)\} data-control="pedir-aqui"/);
+  assert.match(mapaSrc, /onClick=\{\(\) => onPedirAqui\(pedirAquiOf\(sv\)\)\} data-control="pedir-aqui"/);
   assert.match(pageSrc, /onPedirAqui=\{setAqui\}/);
   const at = pageSrc.indexOf("<PedirFlota");
   assert.match(pageSrc.slice(at, at + 300), /aqui=\{aqui\}\s+onAqui=\{setAqui\}/);

@@ -73,6 +73,7 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 
 /* ---- the photo pass's news, under the chips */
 .mpn-news { position: absolute; z-index: 6; left: 40px; top: 60px; width: 640px; max-width: calc(100% - 80px); display: flex; flex-direction: column; gap: 8px; }
+.mpn-news:empty { display: none; }
 .mpn-notice { --t: var(--mpn-amber); display: flex; align-items: center; gap: 12px; box-sizing: border-box; padding: 10px 12px 10px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--t) 38%, transparent); background: color-mix(in srgb, var(--t) 9%, rgba(13, 22, 41, 0.92)); color: color-mix(in srgb, var(--t) 45%, #ffffff); font-size: 13.5px; line-height: 1.4; }
 .mpn-cajon .mpn-notice { background: color-mix(in srgb, var(--t) 9%, transparent); }
 .mpn-notice.blue { --t: var(--mpn-blue); }
@@ -83,8 +84,9 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
 .mpn-notice .mpn-x.sm { color: inherit; }
 
 /* ---- the stage and the drawing (mapa-dibujo.tsx) */
-.mpn-stage { position: absolute; left: 30px; right: 30px; top: 60px; bottom: 8px; }
-.mpn.open .mpn-stage { right: 450px; }
+.mpn-stage { position: absolute; left: 30px; right: 30px; top: calc(60px + var(--mpn-news-h, 0px)); bottom: 8px; }
+.mpn.open .mpn-stage { right: 490px; }
+.mpn[data-cajon="leyenda"] .mpn-stage { left: 230px; }
 .mpn-glow { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(143, 208, 255, 0.1), rgba(143, 208, 255, 0.03) 55%, transparent); pointer-events: none; }
 .mpn-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .mpn-lines path { fill: none; stroke: rgba(255, 255, 255, 0.24); stroke-linecap: round; transition: stroke 0.15s; }
@@ -249,9 +251,11 @@ button.mpn-chip.amber:hover:not(:disabled) { background: color-mix(in srgb, var(
   .mpn-ghost.far { width: 560px; height: 360px; }
   .mpn-top { position: static; display: flex; justify-content: flex-start; gap: 6px; padding: 12px 14px 0; overflow-x: auto; scrollbar-width: none; }
   .mpn-top::-webkit-scrollbar { display: none; }
-  .mpn-chips { gap: 6px; }
+  .mpn-chips { gap: 6px; flex: none; }
+  .mpn-chips > * { flex: none; white-space: nowrap; }
   .mpn-chips > [data-control="hecha"], .mpn-chips > [data-control="ver-sin"] { order: -2; }
   .mpn-chips > [data-control="leyenda"] { order: -1; }
+  .mpn-cajon [data-control="volver-parte"] { display: none; }
   .mpn-chip.still, .mpn-from { display: none; }
   .mpn-news { position: static; width: auto; max-width: none; margin: 10px 14px 0; }
   .mpn-stage, .mpn.open .mpn-stage { position: relative; left: auto; right: auto; top: auto; bottom: auto; height: 380px; margin: 4px 14px 0; }

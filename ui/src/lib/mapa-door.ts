@@ -533,16 +533,6 @@ export function screenAt(map: MapaMap, path: string): MapaScreen | null {
   return fixed ?? map.screens.find((s) => re(s.route).test(path)) ?? null;
 }
 
-/** What the last pass says, in one line; null while none ran. */
-export function fotosLine(f: MapaFotos | null | undefined, language: Language = getLanguage()): string | null {
-  if (!f) return null;
-  const w = mapaDoorWords(language);
-  if (f.state === "taking") return w.tomando(f.total);
-  if (f.state === "failed") return w.fotosFailed(f.error ?? "");
-  const sin = f.needExample.length ? `${w.sinDireccion(f.needExample.length)}${f.datosPedidos ? ` ${w.datosPedidos}` : ""}` : null;
-  return [f.total || !f.needExample.length ? w.fotosDone(f.taken, f.failed, f.redirected ?? 0) : null, sin].filter(Boolean).join(" ");
-}
-
 /** PLA-I115-3: what the last pass says of one screen it could not reach an address for, or is still looking for. */
 export function screenFotoLine(f: MapaFotos | null | undefined, route: string, language: Language = getLanguage()): string | null {
   if (!f) return null;

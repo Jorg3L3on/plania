@@ -9,7 +9,7 @@
 // a part or a screen opens in the same drawer over the map instead of changing page; on a phone the drawer is a sheet
 // and the parts outside the ring are lists under it. Rules and words: lib/mapa-vista.ts, lib/mapa-door.ts, lib/mapa.ts.
 // The door never shows a change, step or initiative.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +18,7 @@ import { api, ApiError } from "@/lib/api";
 import { mapaDoorCount, mapaHead, mapaState, mapaWords, type MapaFotos, type MapaRead } from "@/lib/mapa";
 import { mainScreen, mapaDoorWords, mapaFacts, missingRoutes, namesUpTo, partView, pedirFromScreen, photoTour, screenFotoLine, screenName, screenView, sinCamino, tourStep, type MapaFotoGrande, type MapaMap, type MapaScreenView } from "@/lib/mapa-door";
 import { mapaLayout } from "@/lib/mapa-layout";
-import { cajonOf, fotosNews, mapaChips, mapaFocus, mapaVistaWords, newsKey, phoneSplit, toggleOwn, type MapaCajon, type MapaNews, type MapaOwn } from "@/lib/mapa-vista";
+import { cajonOf, fotosNews, mapaChips, mapaFocus, mapaVistaWords, newsKey, phoneSplit, toggleOwn, type MapaNews, type MapaOwn } from "@/lib/mapa-vista";
 import type { PedirAqui } from "@/lib/pedir-aqui";
 import { Dibujo, NoFoto, Thumb } from "./mapa-dibujo";
 
@@ -196,12 +196,12 @@ function Lienzo({ p, r, map, open, releer, hrefOf, pedirHref, onPedirAqui }: { p
   // A drawer of the screen's own and a part or screen in the address never show together.
   const choose = (want: MapaOwn["kind"]) => {
     setOwn((now) => toggleOwn(cajon?.kind === want ? now : null, want));
-    if (open) navigate(hrefOf(null));
+    if (open) void navigate(hrefOf(null));
   };
   const close = useCallback(() => {
     setOwn(null);
     setEditing(null);
-    if (open) navigate(hrefOf(null));
+    if (open) void navigate(hrefOf(null));
   }, [open, navigate, hrefOf]);
   useEffect(() => {
     if (open) setOwn(null);
@@ -217,6 +217,7 @@ function Lienzo({ p, r, map, open, releer, hrefOf, pedirHref, onPedirAqui }: { p
   // The photo pass's news, told until closed; an error asking for photos is told the same way.
   const [shut, setShut] = useState<string | null>(null);
   const key = newsKey(fotos);
+  const [newsRef, newsSize] = useSize<HTMLDivElement>();
   const news: MapaNews[] = [...(tomar.error ? [{ tone: "red" as const, text: tomar.error }] : []), ...(key && key !== shut ? fotosNews(fotos) : [])];
   const closeNews = () => {
     tomar.clear();
@@ -229,7 +230,13 @@ function Lienzo({ p, r, map, open, releer, hrefOf, pedirHref, onPedirAqui }: { p
   const screenTo = (route: string) => hrefOf({ kind: "pantalla", route });
 
   return (
-    <div className={cls("mpn nv-page", drawer && "open", phone && "phone")} data-mapa={p.slug} data-state="map" data-cajon={cajon?.kind}>
+    <div
+      className={cls("mpn nv-page", drawer && "open", phone && "phone")}
+      data-mapa={p.slug}
+      data-state="map"
+      data-cajon={cajon?.kind}
+      style={newsSize?.h ? ({ "--mpn-news-h": `${newsSize.h + 10}px` } as CSSProperties) : undefined}
+    >
       <div className="mpn-top">
         <div className="mpn-chips" role="group" aria-label={v.chipsLabel}>
           <button type="button" className={cls("mpn-chip", cajon?.kind === "hecha" && "on")} aria-expanded={cajon?.kind === "hecha"} onClick={() => choose("hecha")} data-control="hecha">
@@ -271,16 +278,15 @@ function Lienzo({ p, r, map, open, releer, hrefOf, pedirHref, onPedirAqui }: { p
           </button>
         </div>
       </div>
-      {(news.length > 0 || releer.error) && (
-        <div className="mpn-news">
-          {releer.error && <Notice tone="red">{releer.error}</Notice>}
-          {news.map((n, i) => (
-            <Notice key={i} tone={n.tone} onClose={n.tone === "blue" ? undefined : closeNews}>
-              {n.text}
-            </Notice>
-          ))}
-        </div>
-      )}
+      {/* Always there, so its height is measured: the map moves down under the strips, as on the canvas. */}
+      <div className="mpn-news" ref={newsRef}>
+        {releer.error && <Notice tone="red">{releer.error}</Notice>}
+        {news.map((n, i) => (
+          <Notice key={i} tone={n.tone} onClose={n.tone === "blue" ? undefined : closeNews}>
+            {n.text}
+          </Notice>
+        ))}
+      </div>
       <Stage map={map} phone={phone} focus={focus} partTo={partTo} sinWord={d.factSin.toLowerCase()} />
       {phone && <Listas map={map} partTo={partTo} />}
       {cajon?.kind === "leyenda" && <Leyenda />}
