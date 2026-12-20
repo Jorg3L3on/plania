@@ -115,7 +115,7 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
       <Experto id="ci" open={open} onToggle={setOpen}>
       {/* PLA-I70-36: the tabs pattern: one tab stop, arrows (and Home/End) move between them. */}
       <div
-        className="cam-subtabs"
+        className="cam-subtabs cpr-tabs"
         role="tablist"
         aria-label={caminoWords().sections.ci}
         onKeyDown={(e) => {
@@ -128,7 +128,7 @@ export const Pruebas = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
         }}
       >
         {TABS.map((t) => (
-          <button key={t} type="button" role="tab" tabIndex={tab === t ? 0 : -1} aria-selected={tab === t} className="cam-subtab" onClick={() => setTab(t)} data-subtab={t}>
+          <button key={t} type="button" role="tab" tabIndex={tab === t ? 0 : -1} aria-selected={tab === t} className="cam-subtab cpr-tab" onClick={() => setTab(t)} data-subtab={t}>
             {w.tabs[t]}
           </button>
         ))}

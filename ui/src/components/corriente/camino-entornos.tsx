@@ -45,9 +45,9 @@ export const SrcTag = ({ s }: { s: ValueSource | undefined }) => {
   const w = entornosWords().src;
   const from = s.kind === "elegido" && s.at ? `${s.from ?? ""} · ${fmtDay(s.at)}` : s.from;
   return (
-    <span className={cls("cam-vsrc", s.kind)} title={from ?? undefined} data-fuente={s.kind}>
+    <span className={cls("cam-vsrc cen-src", s.kind)} title={from ?? undefined} data-fuente={s.kind}>
       {w[s.kind]}
-      {from ? <span className="cam-vsrc-f"> · {from}</span> : null}
+      {from ? <span className="cam-vsrc-f cen-src-f"> · {from}</span> : null}
     </span>
   );
 };
@@ -1063,7 +1063,7 @@ const Migraciones = ({ r, e }: { r: CaminoRead; e: CaminoEnv }) => {
       <span className="cpr-cap">{w.migrations}</span>
       {code && branch ? (
         <p className="cpr-note">
-          {w.codeCount(code.count, branch, code.tool ?? "SQL")} <span className="cam-vsrc detectado">{w.src.detectado}</span>
+          {w.codeCount(code.count, branch, code.tool ?? "SQL")} <span className="cam-vsrc cen-src detectado">{w.src.detectado}</span>
         </p>
       ) : local ? (
         <p className="cpr-note">{w.codeLocal(local.count, local.tool ?? "SQL")}</p>
@@ -1162,7 +1162,7 @@ const Accept = ({ r, cambios, kind, env, envs, seen }: { r: CaminoRead; cambios:
 };
 
 /** «+ Agregar entorno»: what the repo and the saved keys suggest, or a name and a kind; staged, and the new
- * environment opens. Ajustes y Despliegue redesign: it opens as its own stop. `AddEnv` is that stop's whole
+ * environment opens. Ajustes y Despliegue redesign: it opens as its own stop. `AgregarEntorno` is that stop's whole
  * section; the shell mounts it where the stop is current. */
 const AgregarBody = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void; onCancel: () => void }) => {
   const w = entornosWords();
@@ -1257,8 +1257,10 @@ const AgregarBody = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios
 };
 
 /** The «+ Agregar entorno» stop: its head and its body. The shell renders it in the main column when the stop
- * «add-env» is current; `onAdded` opens the new environment's stop, cancelling goes back to where the owner was. */
-export const AddEnv = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void; onCancel?: () => void }) => {
+ * «add-env» is current; `onAdded` opens the new environment's stop, `onCancel` leaves the stop (back in history
+ * when not given).
+ * @public camino.tsx swaps its AgregarEntornoStop wrapper for this once the shell's branch is joined. */
+export const AgregarEntorno = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void; onCancel?: () => void }) => {
   const w = entornosWords();
   return (
     <Ed id="add-env" title={w.addTitle} lead={w.addLead}>
@@ -1266,3 +1268,6 @@ export const AddEnv = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambi
     </Ed>
   );
 };
+
+/** What camino.tsx mounts today (the shell's AgregarEntornoStop wraps it): the same stop, cancelling back. */
+export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => <AgregarEntorno r={r} cambios={cambios} onAdded={onAdded} />;

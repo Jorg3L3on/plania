@@ -49,6 +49,28 @@
 .ad-page :is(.cex-ask, .cfl-ask) h4 { margin: 0; font-size: 14px; font-weight: 600; color: #f4f7fc; }
 .ad-page :is(.cex-ask, .cfl-ask) p { margin: 0; font-size: 13px; line-height: 1.55; color: #c6cfdf; }
 
+/* ---------- Pruebas' own tabs (Pruebas, and Flujos… in Modo experto): pills, the open one lit ---------- */
+.ad-page .cpr-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; border-bottom: 0; }
+.ad-page .cpr-tab {
+  display: inline-flex; align-items: center; height: 36px; min-height: 36px; margin: 0; padding: 0 16px;
+  border: 1px solid transparent; border-radius: 999px; background: transparent;
+  font: 500 13px var(--cor-sans); color: #a9b4c8; cursor: pointer;
+}
+.ad-page .cpr-tab:hover { background: rgba(255, 255, 255, 0.05); color: #f4f7fc; }
+.ad-page .cpr-tab[aria-selected="true"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+
+/* Where a value came from (detected, chosen, assumed): a small mono tag after the value. */
+.ad-page .cen-src {
+  display: inline-flex; align-items: center; max-width: 100%; height: 20px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14); background: transparent; vertical-align: middle;
+  font: 500 10.5px/1 var(--cor-mono); letter-spacing: 0.08em; text-transform: uppercase; color: #8b97ad;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ad-page .cen-src.detectado { border-color: rgba(143, 208, 255, 0.38); color: #8fd0ff; }
+.ad-page .cen-src.elegido { border-color: rgba(167, 139, 250, 0.4); color: #c4b5fd; }
+.ad-page .cen-src.supuesto { border-style: dashed; }
+.ad-page .cen-src-f { text-transform: none; letter-spacing: 0; color: #8b97ad; overflow: hidden; text-overflow: ellipsis; }
+
 /* ---------- Pruebas: four numbers ---------- */
 .ad-page .cpr-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .ad-page .cpr-num { gap: 6px; padding: 16px 18px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; background: rgba(255, 255, 255, 0.035); }
