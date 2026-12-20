@@ -77,7 +77,6 @@ export const OWNER_HOT = "@owner";
 export const REST_NAMES = 4;
 const FEW = 5;
 const RANK: Record<Punto["estado"], number> = { stopped: 1, moving: 2, new: 3, owner: 4, queued: 5, idea: 6 };
-const SHORT = 11;
 export type Box = [number, number, number, number];
 const hit = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
@@ -120,17 +119,27 @@ const sidesOf = (p: Punto, g: Stage): LabelAt["at"][] => {
   const vInn: LabelAt["at"] = y >= g.cy ? "above" : "below";
   return Math.abs(nx) > 0.5 ? [out, vert, vInn, inn] : [vert, out, inn, vInn];
 };
-const widthsOf = (p: Punto, k: number) => {
-  // A cluster says «19 más»: its digits and a word.
-  const name = p.folded ? String(p.folded.length).length + 5 : p.title.length;
-  const sub = subOf(p).length + 2;
-  return [Math.max(sub * 7, Math.min(210, name * 7.3)) * k, Math.max(sub * 7, Math.min(name, SHORT) * 7.3) * k];
+/** Panel redesign: the widths a name may take on a computer, measured: on one line, else on two (the narrowest split
+ *  of its words), never wider than DESK_NAME_W and never cut short: a name that fits neither is left out. */
+const DESK_NAME_W = 210;
+const widthsOf = (p: Punto, k: number): { w: number; lines: number }[] => {
+  const title = p.folded ? words(ORBITAS).more(p.folded.length) : p.title;
+  const font = NAME_FONT[p.ring];
+  const name = textW(title, font, 7.3);
+  const sub = textW(subOf(p), "400 12px", 6.2);
+  const out: { w: number; lines: number }[] = [];
+  if (name <= DESK_NAME_W) out.push({ w: Math.max(sub, name) * k, lines: 1 });
+  const ws = title.split(/\s+/);
+  let two = Infinity;
+  for (let i = 1; i < ws.length; i++) two = Math.min(two, Math.max(textW(ws.slice(0, i).join(" "), font, 7.3), textW(ws.slice(i).join(" "), font, 7.3)));
+  if (two <= DESK_NAME_W && (!out[0] || Math.max(sub, two) * k < out[0].w - 8 * k)) out.push({ w: Math.max(sub, two + 4) * k, lines: 2 });
+  return out;
 };
 const inside = (b: Box, g: Stage) => b[0] >= 0 && b[1] >= 0 && b[2] <= g.w && b[3] <= g.h;
 
 /** Which names show at rest, and where: the most important first, each under its glyph, else beside it (the outer
- *  side first), else above, shortened if the full name fits nowhere; never over another name, a glyph, the core or a
- *  ring name, and never off the stage. `all`: every glyph is a candidate («Nombres»). `k`: how much names grow so
+ *  side first), else above, on two lines when one does not fit, left out when neither does (never cut short); never
+ *  over another name, a glyph, the core or a ring name, and never off the stage. `all`: every glyph is a candidate («Nombres»). `k`: how much names grow so
  *  they stay readable when the stage shrinks. */
 export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: readonly (readonly [number, number])[] = [], all = false, g: Stage = STAGE, tails: ReadonlyMap<string, Box[]> = new Map()): Map<string, LabelAt> {
   const glyphs = walk.map((p) => {
@@ -151,15 +160,15 @@ export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: r
   const shown = new Map<string, LabelAt>();
   for (const p of candidates) {
     let got: { box: Box; at: LabelAt } | null = null;
-    for (const w of widthsOf(p, k)) {
+    for (const { w, lines } of widthsOf(p, k)) {
       for (const side of sidesOf(p, g)) {
-        const box = boxOf(p, side, w, k, g);
+        const box = boxOf(p, side, w, k, g, lines);
         // A little air around each name, so two never touch.
         const air = 4 * k;
         const roomy: Box = [box[0] - air, box[1] - air, box[2] + air, box[3] + air];
         // Panel redesign: never across its own tail (the side flips instead).
         if (!inside(box, g) || placed.some((b) => hit(roomy, b)) || glyphs.some((q) => q.id !== p.id && hit(box, q.box)) || (tails.get(p.id) ?? []).some((b) => hit(box, b))) continue;
-        got = { box, at: { at: side, w } };
+        got = { box, at: { at: side, w, ...(lines > 1 ? { lines } : {}) } };
         break;
       }
       if (got) break;
@@ -173,9 +182,9 @@ export function labelsOf(walk: Punto[], selected: string | null, k = 1, names: r
 
 /** A name shown on hover or focus: full width, the first side that stays on the stage; it floats above the rest. */
 export function peekOf(p: Punto, k = 1, g: Stage = STAGE): LabelAt {
-  const w = widthsOf(p, k)[0]!;
-  const side = sidesOf(p, g).find((s) => inside(boxOf(p, s, w, k, g), g)) ?? "below";
-  return { at: side, w };
+  const { w, lines } = widthsOf(p, k)[0] ?? { w: DESK_NAME_W * k, lines: 2 };
+  const side = sidesOf(p, g).find((s) => inside(boxOf(p, s, w, k, g, lines), g)) ?? "below";
+  return { at: side, w, ...(lines > 1 ? { lines } : {}) };
 }
 
 export function useBox(el: HTMLElement | null): { w: number; h: number } {
@@ -512,10 +521,19 @@ export function Sistema({
   const hotP = hot ? (walk.find((p) => p.id === hot) ?? null) : null;
   // PLA-I90-5: pointing at «Te toca» lights every glyph that waits on the owner.
   const allOwner = hot === OWNER_HOT;
-  const style = { width: g.w, height: g.h, transform: `scale(${scale})`, "--ob-k": k } as CSSProperties;
+  // `--ob-ik`: the true inverse of the scale, uncapped, for the few words that must hold a size on screen whatever the
+  // stage (the core's main line on a small phone map).
+  const style = { width: g.w, height: g.h, transform: `scale(${scale})`, "--ob-k": k, "--ob-ik": 1 / scale } as CSSProperties;
+  // Panel redesign: on a phone the core's words keep 11 px or more on screen, so what it shows follows its size there.
+  // Under 80 px (the sheet open, or a small phone): only its main line (the count, «En pausa», the empty title). Under
+  // 60 px there is no room for «En pausa» on one line, so the paused core shows a pause mark. The words left out stay
+  // for a screen reader.
+  const coreD = PHONE_CORE * scale;
+  const lean = phone && (only || coreD < 80);
+  const tiny = phone && coreD < 60;
   const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (RADIUS[r] * g.sx + extra) * 2, height: (RADIUS[r] * g.sy + extra) * 2 });
   return (
-    <div className={["ob-sys", phone && "phone", only && "small", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
+    <div className={["ob-sys", phone && "phone", lean && "lean", tiny && "tiny", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
       <div className="ob-glow" aria-hidden="true" style={ring("next", 40)} />
       {RINGS.map((r) => (
         <div key={r} className={`ob-ring ${r} ${hotP?.ring === r ? "hot" : ""}`} aria-hidden="true" style={ring(r)} />
