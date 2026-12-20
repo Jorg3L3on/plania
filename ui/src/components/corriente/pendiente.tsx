@@ -36,6 +36,7 @@ export type PendLinks = { entrega: (d: Decision) => string; publicar: (d: Decisi
 export function kindWord(d: Decision, language: Language = getLanguage()): string {
   const w = words(PENDIENTE_WORDS, language).kind;
   const who = d.asker ? seatName(d.asker.role) : null;
+  if (isLightIdea(d)) return w.light;
   switch (d.kind) {
     case "deliverable":
     case "pr":
@@ -54,6 +55,9 @@ export function kindWord(d: Decision, language: Language = getLanguage()): strin
       return d.file_step ? w.fileStep : w.step;
   }
 }
+
+// Plania Light (src/light/ideas.ts): an idea left on Light, id x-<its id>.
+export const isLightIdea = (d: Decision) => d.id.startsWith("x-");
 
 const isDelivery = (d: Decision) => d.kind === "deliverable" || d.kind === "pr";
 
@@ -598,7 +602,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
                   {ajuste && <Ajuste d={d} acts={acts} onDone={() => setAjuste(false)} />}
                 </>
               )}
-              {(d.kind === "action" || d.kind === "step") && !fileStep && (
+              {(d.kind === "action" || d.kind === "step") && !fileStep && !isLightIdea(d) && (
                 <div className="cor-acts">
                   {d.actions.includes("hecho") && (
                     <Btn kind="primary" disabled={busy} onClick={() => acts.decisions.decide(d, { action: "hecho" }, "hecho")} data-action="hecho">
@@ -610,6 +614,16 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
                       {w.postpone}
                     </Btn>
                   )}
+                </div>
+              )}
+              {isLightIdea(d) && d.actions.length > 0 && (
+                <div className="cor-acts">
+                  <Btn kind="primary" disabled={busy} onClick={() => acts.decisions.decide(d, { action: "forma" }, "forma")} data-action="forma">
+                    {busy && acts.decisions.busy?.key === "forma" ? "…" : w.lightShape}
+                  </Btn>
+                  <Btn kind="quiet" disabled={busy} onClick={() => acts.decisions.decide(d, { action: "descartar" }, "descartar")} data-action="descartar">
+                    {w.lightDrop}
+                  </Btn>
                 </div>
               )}
               {d.kind === "leccion" && d.actions.length > 0 && (

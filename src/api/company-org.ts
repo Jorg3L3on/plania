@@ -6,6 +6,8 @@
 //   GET  /api/machine                   plumbing (merged into the machine inventory): week usage, plan guard, switches, runs, log
 // Tokens only, never money. Cookie-only routes (src/api/company.ts and the /api session for /api/machine).
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { lightStatus } from "../light/status.js";
+import type { LightStatusView } from "../../ui/src/lib/plania-light.js";
 import { isActivity } from "../state/activity.js"; // PLA-I83-5: loop.diff is not activity
 import { claudeSignInLine } from "../runner/run-env.js";
 import type { Db } from "../db/client.js";
@@ -925,6 +927,8 @@ export type Plumbing = {
   viewer: { can_edit_limits: boolean };
   // PLA-I92-6: slow writes lately, and whether admission holds new runs for swap or memory pressure.
   load: MachineLoad;
+  // Plania Light: whether the read-only copy goes out, and how the last send went (null: never set up).
+  light: LightStatusView | null;
 };
 
 export async function plumbing(db: Db, now = new Date()): Promise<Plumbing> {
@@ -957,5 +961,6 @@ export async function plumbing(db: Db, now = new Date()): Promise<Plumbing> {
     })),
     viewer: { can_edit_limits: true },
     load: await machineLoadNow(),
+    light: await lightStatus(db),
   };
 }

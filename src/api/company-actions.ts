@@ -21,6 +21,7 @@ import { WEB_ACTOR } from "../mcp/tx.js";
 import { createTask } from "../mcp/writes.js";
 import { setProject } from "../mcp/project.js";
 import { createPoIdea } from "./company-pedidos.js";
+import { LIGHT_PLACE } from "../light/ideas.js";
 import { answerNote, askConsulta } from "../pedidos/consultas.js";
 import { eventWakesEnabled, queueWake } from "../runner/events.js";
 import { isFunctionSeat, loadSettings, roleOf } from "../runner/limits.js";
@@ -84,6 +85,14 @@ async function guard(db: Db, slug: string): Promise<Guard | ActionRefusal> {
   const po = await projectPo(db, project);
   if (!po) return { error: "NO_PO", status: 409, hint: say(ACTION_WORDS).noPo };
   return { project: { id: project.id, slug: project.slug }, po };
+}
+
+// Plania Light: «Darle forma» on an idea the owner left on Light, under the same guard as on Compañía.
+export async function shapeLightIdea(db: Db, slug: string, text: string): Promise<{ key: string } | ActionRefusal> {
+  const g = await guard(db, slug);
+  if ("error" in g) return g;
+  const made = await createPoIdea(db, g.project.slug, g.po, text, LIGHT_PLACE);
+  return { key: made.key };
 }
 
 export const firstLine = (text: string) => {

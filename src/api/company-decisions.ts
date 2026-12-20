@@ -59,6 +59,7 @@ import { ownerEs } from "../owner.js";
 import { ownerName } from "../owner.js";
 import { defineWords, say } from "../words.js";
 import { actOnLesson, lessonRows } from "./company-decisions-lessons.js";
+import { lightIdeaRows } from "../light/ideas.js";
 
 // PLA-I2-10: Te toca's words in the install's language; the Spanish is unchanged. The owner's thread lines here
 // («Elijo …», «Sí, empiecen.») are not read back; LEGACY_ORDER_LINE below reads old Spanish scopes and stays.
@@ -196,7 +197,7 @@ const KEEP_ACTED = 24 * HOUR;
 const RANK: Record<DecisionKind, number> = { plan: 0, proposal: 1, question: 2, pr: 3, deliverable: 4, leccion: 5, step: 6, action: 7, release: 8 };
 
 export type DecisionKind = "proposal" | "plan" | "action" | "question" | "deliverable" | "pr" | "step" | "release" | "leccion";
-export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar";
+export type DecisionAction = "elegir" | "responder" | "hecho" | "aplazar" | "aceptar" | "fusionar" | "cambios" | "empezar" | "cambiar" | "cancelar" | "despues" | "aplicar" | "verificar" | "aprobar" | "once" | "rechazar" | "descartar" | "forma";
 // PLA-I36-7: a structured option also says what it changes and what it costs (cost as words).
 export type DecisionOption = { n: number; label: string; recommended: boolean; effect?: string; cost?: string };
 // PLA-I36-8: a PO's plan for an order.
@@ -936,7 +937,9 @@ export async function decisionsRead(db: Db, now = new Date(), inboxed?: Map<stri
   const [messages, pasos] = await Promise.all([messageRows(db, since, byId, skip), pasoRows(db, all, inbox, ceoTickets)]);
   // PLA-I67-3: lesson proposals (src/api/company-decisions-lessons.ts).
   const lecciones = await lessonRows(db, since, byId).catch(() => []);
-  const rows = [...proposals, ...messages, ...tickets, ...questionsOut, ...pasos, ...lecciones];
+  // Plania Light: the ideas the owner left on Light, until he taps (src/light/ideas.ts).
+  const light = await lightIdeaRows(db, since);
+  const rows = [...proposals, ...messages, ...tickets, ...questionsOut, ...pasos, ...lecciones, ...light];
   // What unblocks the team first (a proposal, a question, a delivery), then the owner's own tickets; newest first.
   return rows.sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }

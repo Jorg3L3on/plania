@@ -20,6 +20,7 @@ import { ProjectPage } from "@/pages/project";
 import { ProgressDayPage, ProgressItemPage, ProgressProjectPage, ProgressYearPage } from "@/pages/progreso-detail";
 import { ProgresoPage } from "@/pages/progreso";
 import { TokensPage } from "@/pages/tokens";
+import { LightPage } from "@/pages/light";
 import { CeoPage, CorrienteRedirect } from "@/pages/ceo";
 import { CalidadPage } from "@/pages/calidad";
 import { PedirPage, TeTocaPage } from "@/pages/pantalla";
@@ -114,6 +115,7 @@ export function App() {
           <Route key={from} path={from} element={<Navigate to={to} replace />} />
         ))}
         <Route path="/tokens" element={<TokensPage />} />
+        <Route path="/light" element={<LightPage />} />
         {/* AUDIT-5: the quality scoreboard. */}
         <Route path="/calidad" element={<CalidadPage />} />
         <Route path={SCREEN_PATHS.teToca} element={<OnNewScreen><TeTocaPage /></OnNewScreen>} />

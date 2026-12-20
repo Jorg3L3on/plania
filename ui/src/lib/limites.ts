@@ -6,6 +6,7 @@
 // PLA-I2-10: in both languages (LIMITS_WORDS); the server passes the install's language (src/language.ts). The
 // English avoids the words main and production too: they read as branch names.
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
+import { PLANIA_LIGHT_WORDS, lightLine, type LightStatusView } from "./plania-light.js";
 
 /** Where the page lives; the first-start screen and Plomería link here. */
 export const LIMITS_PATH = "/machine/limites";
@@ -161,6 +162,10 @@ export const LIMITS_WORDS = defineWords({
       "scanner-download": {
         name: "El revisor de secretos",
         sentence: "La primera vez, el revisor de secretos descarga su herramienta de GitHub y comprueba que sea la esperada.",
+      },
+      "light-sync": {
+        name: "Plania Light",
+        sentence: "Si lo encendiste, Plania manda a tu Plania Light una copia de solo lectura de tus proyectos: títulos, etapas, quién trabaja y lo que te toca, sin claves ni textos completos. Pasa poco después de cada cambio y cada 5 minutos. De vuelta solo llegan las ideas que dejaste allí.",
       },
     } as Record<string, OutboundWords>,
     /** What only the owner does. Static: each line names where the screen enforces it. */
@@ -336,6 +341,10 @@ export const LIMITS_WORDS = defineWords({
         name: "The secrets scanner",
         sentence: "The first time, the secrets scanner downloads its tool from GitHub and checks that it is the expected one.",
       },
+      "light-sync": {
+        name: "Plania Light",
+        sentence: "If you turned it on, Plania sends your Plania Light a read-only copy of your projects: titles, stages, who is working and what is your turn, with no keys and no full texts. It happens shortly after each change and every 5 minutes. All that comes back are the ideas you left there.",
+      },
     },
     ownerOnly: [
       "Answering the questions that are yours alone. You answer them on this screen; no run can answer them for you.",
@@ -386,13 +395,16 @@ export type LimitsInput = {
   worktrees: string;
   /** PLANIA_RUN_ISOLATION as the runner reads it. */
   isolation: "project" | null;
+  /** Plania Light: whether its copy goes out, how many projects and when (src/light/status.ts). Absent: not read. */
+  light?: LightStatusView | null;
 };
 
 export type LimitsPage = {
   never: { id: string; title: string; lead: string; extra: string | null; items: string[]; rules: number }[];
   owner_only: string[];
   where: string[];
-  outbound: { id: string; name: string; sentence: string; optional: boolean }[];
+  /** status: how that destination is doing now, when Plania knows (Plania Light: projects out and the last send). */
+  outbound: { id: string; name: string; sentence: string; optional: boolean; status?: string | null }[];
   cannot: string[];
 };
 
@@ -415,7 +427,13 @@ export function limitsPage(input: LimitsInput, language: Language = getLanguage(
     never,
     owner_only: [...t.ownerOnly],
     where: [t.whereCopy(input.worktrees), t.whereAsk, input.isolation === null ? t.isolationOff : t.isolationOn],
-    outbound: input.outbound.map((o) => ({ id: o.id, name: t.outbound[o.id]?.name ?? MISSING, sentence: t.outbound[o.id]?.sentence ?? MISSING, optional: o.optional })),
+    outbound: input.outbound.map((o) => ({
+      id: o.id,
+      name: t.outbound[o.id]?.name ?? MISSING,
+      sentence: t.outbound[o.id]?.sentence ?? MISSING,
+      optional: o.optional,
+      ...(o.id === "light-sync" && input.light !== undefined ? { status: lightLine(input.light, Date.now(), language) ?? words(PLANIA_LIGHT_WORDS, language).off } : {}),
+    })),
     cannot: [...t.cannot],
   };
 }

@@ -10,6 +10,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { verifyPassword } from "../auth/password.js";
 import { firstStart, firstStartOpen, fromLoopback } from "../auth/first-start.js";
+import { clearLightSettings, lightSettingsView, saveLightSettings, testLight } from "../light/settings.js";
 import { clearFailures, noteFailure, waitSeconds } from "../auth/login-limit.js";
 import { storedPasswordHash } from "../install-state.js";
 import { LANGUAGES, installLanguage, languageChosen, saveLanguage } from "../language.js";
@@ -52,6 +53,7 @@ import { pedidoImageRoutes } from "./pedido-images.js";
 import { oficioRefRoutes } from "./company-oficio-refs.js";
 import { marcaRoutes } from "./marca.js";
 import { plumbing } from "./company-org.js";
+import { streamRead } from "./stream-read.js";
 import { threadRoutes } from "./threads.js";
 import { captureRoutes } from "./captures.js";
 import { maquinasRoutes, tableroRoutes } from "./maquinas.js";
@@ -258,44 +260,21 @@ api.put("/language", async (c) => {
   return c.json({ language: await withDb((db) => saveLanguage(db, body.language)) });
 });
 
-// ---- Projects
+// Plania Light set up from the screen (src/light/settings.ts): the page in the ⋯ menu. Any session sees it; only a
+// browser on this machine changes it, and never while .env holds the settings. The secret never comes back.
+const lightDeps = (c: Context) => ({ loopback: fromLoopback(remoteAddress(c), c.req.raw) });
+const lightAnswer = (c: Context, out: Awaited<ReturnType<typeof saveLightSettings>>) =>
+  "error" in out ? c.json(out.error === "LIGHT_SETTINGS_INVALID" ? { error: out.error, code: out.code } : { error: out.error }, out.status) : c.json(out);
+api.get("/light", async (c) => c.json(await withDb((db) => lightSettingsView(db, lightDeps(c)))));
+api.put("/light", async (c) => {
+  const body = await readJson(c, z.object({ url: z.string().max(300), secret: z.string().max(300).optional() }).strict());
+  if (body instanceof Response) return body;
+  return lightAnswer(c, await withDb((db) => saveLightSettings(db, body, lightDeps(c))));
+});
+api.delete("/light", async (c) => lightAnswer(c, await withDb((db) => clearLightSettings(db, lightDeps(c)))));
+api.post("/light/test", async (c) => c.json(await withDb((db) => testLight(db))));
 
-// PLA-74: what the stream (/ceo) draws, without the per-project digest: open ideas and open tickets with their title
-// and stage, and how many tickets are in review and done. The full read below weighed 1.3 MB and took up to 7 s.
-const STREAM_CLOSED = ["Done", "Released", "Merged", "Won't do", "Cancelled"];
-export async function streamRead(db: Db) {
-  const [all, open, counts] = await Promise.all([
-    db.select({ id: projects.id, slug: projects.slug, title: projects.title, prefix: projects.keyPrefix }).from(projects).orderBy(asc(projects.slug)),
-    db
-      .select({ project_id: tasks.projectId, key: tasks.key, kind: tasks.kind, title: tasks.title, status: tasks.status, stage: tasks.stage, promoted_to: tasks.promotedTo })
-      .from(tasks)
-      .where(
-        sql`(${tasks.kind} = 'idea' and ${tasks.status} = 'Open' and ${tasks.promotedTo} is null)
-          or (${tasks.kind} = 'ticket' and ${tasks.status} not in (${sql.join(STREAM_CLOSED.map((x) => sql`${x}`), sql`, `)}))`,
-      )
-      .orderBy(sql`${tasks.priority} asc nulls last`, desc(tasks.updatedAt)),
-    db
-      .select({
-        project_id: tasks.projectId,
-        done: sql<number>`count(*) filter (where ${tasks.status} in ('Done', 'Released', 'Merged'))::int`,
-        revision: sql<number>`count(*) filter (where ${tasks.status} = 'In review')::int`,
-      })
-      .from(tasks)
-      .where(eq(tasks.kind, "ticket"))
-      .groupBy(tasks.projectId),
-  ]);
-  return all.map((p) => {
-    const n = counts.find((x) => x.project_id === p.id);
-    return {
-      slug: p.slug,
-      title: p.title,
-      prefix: p.prefix,
-      done: n?.done ?? 0,
-      revision: n?.revision ?? 0,
-      tasks: open.filter((t) => t.project_id === p.id).map(({ project_id: _, ...t }) => t),
-    };
-  });
-}
+// ---- Projects
 
 // Every project with its generated line, open question count, and all its tasks without scope.
 api.get("/projects", async (c) => {

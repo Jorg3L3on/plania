@@ -153,6 +153,8 @@ The other settings in `.env` are optional:
 | `PLANIA_PG_BIN` | Directory of the `pg_dump` and `psql` Plania uses. Default: the one for the server's major version (Homebrew, `/usr/lib/postgresql/<N>/bin`, `/usr/pgsql-<N>/bin`), else the one on `PATH`. |
 | `PLANIA_OWNER_SECRET_FILE` | Where the owner's code lives off macOS's keychain (Linux, or a Mac without `security`). Default `~/.config/plania/owner-secret`, mode `0600`. |
 | `PLANIA_BACKUP_DIR` | Where the nightly dumps go. Default `~/plania-backups`. |
+| `PLANIA_LIGHT_URL` | Plania Light: the address of your Light deploy (`https://…`; `http://localhost` only for a Light under development). With `PLANIA_LIGHT_SECRET`, turns light-sync on. Usually set on the screen instead (⋯ → Plania Light); either variable here wins over the screen. See "Plania Light". |
+| `PLANIA_LIGHT_SECRET` | Plania Light: the HMAC secret Light also holds (at least 32 characters, e.g. `openssl rand -hex 32`). Light's own: Plania refuses one that equals another of its secrets. Usually made on the screen instead (⋯ → Plania Light). |
 
 ### A first project on a new install
 
@@ -1185,6 +1187,46 @@ and the home indicator (`viewport-fit=cover` and `env(safe-area-inset-*)`, with 
   once a minute and sends one message per device for whatever is new in Decisiones or Pasos (questions,
   human actions typed or parsed, a release ready). A 404/410 from the push service deletes the subscription.
 
+### Plania Light
+
+Plania Light is a separate app on Vercel (its own private repo) with a read-only copy of the plan for the phone and an
+inbox of ideas. Plania stays the only one that decides, runs and holds secrets: it still listens on `127.0.0.1` only,
+and every connection goes from Plania out to Light, never the other way. Off until a Light address and secret are set;
+it is the `light-sync` entry on the limits page.
+
+- **Connecting** (⋯ → Plania Light, `src/light/settings.ts`): the owner pastes the address of their own Light and
+  makes the shared key there («Generar clave», 32 random bytes as hex), puts the same key in `PLANIA_LIGHT_SECRET` on
+  Light, and saves. «Probar conexión» sends once and says what Light answered (connected, wrong key or clock, another
+  contract version, not a Light, unreachable). «Desconectar» removes both. The pair is stored in `install_state`
+  (migration 0109); the key is never sent back to the screen. Saving starts light-sync on the new Light at once, with
+  no restart, when the background jobs run in this server. Only a browser on this machine changes the settings (not
+  through `tailscale serve`); any session sees the status and can test.
+- **`.env` wins**: with `PLANIA_LIGHT_URL` or `PLANIA_LIGHT_SECRET` set there, those are used and the page only shows
+  them. An install configured by hand is unchanged.
+
+- **What goes out** is a whitelist, the contract in `src/lib/light-contract.ts` (`SCHEMA_VERSION`; Light keeps a copy
+  with the same number). `buildLightSnapshot` (`src/light/snapshot.ts`) fills it: every project with its title, its
+  one-sentence state, paused and when it last changed; open initiatives (key, title, status, next action, a github.com
+  PR), open ideas by stage, who runs on which key, Te toca as titles only, the rail per column with the next key, the
+  home screen's two lines and totals, and up to 300 one-line activity rows. Keys are Plania's (`FIL-57`, `FIL-I3`),
+  never a row id. Nothing else leaves: no settings, rules, tokens, scopes, bodies, run logs, prompts or costs.
+- **Cleaning** (`src/light/clean.ts`): every title and line goes through the diff scanner's patterns and the secret
+  values in Plania's own environment, loses URLs that are not `https://github.com/…`, and is cut to its length.
+- **Fail-closed**: the whole payload is checked again just before it is sent (the contract, then every string through
+  the scanner). One finding and nothing is sent; Plomería says which field, never the value.
+- **The job** (`src/jobs/light-sync.ts`): a change on the event bus opens a 15 s window, then one signed `POST` to
+  `<Light address>/api/sync` (`x-plania-timestamp`, `x-plania-signature` = hex HMAC-SHA256 of
+  `timestamp.body`); with no changes, a heartbeat every 5 minutes. Its state lives in `machine_state` (`light.sync`,
+  `light.ideas`); Plomería and the limits page show how many projects go out and when the last send was.
+- **Ideas coming back**: Light's answer lists the ideas you left there. Each becomes a card in Te toca, «Llegó de Plania
+  Light», and the next send tells Light it arrived (`received`). Nothing happens until you tap: «Darle forma» makes
+  the idea for the project's PO (`createPoIdea`, from «Plania Light») and Light hears `accepted` with its key;
+  «Descartar» and Light hears `discarded`.
+- `pnpm light:preview` prints exactly what would be sent now from this install's database, then whether it passes the
+  contract and the secret check (`--summary` for the counts only). It sends and writes nothing.
+- `test/light-leak.test.ts` puts a secret-shaped value in every text, JSON and array column of every table and fails
+  if any reaches the snapshot.
+
 How live updates flow: every write runs in `writeTx` (`src/mcp/tx.ts`), which after commit publishes one change per
 task it touched on the in-process bus in `src/events.ts`. `GET /api/events` streams those as server-sent events, and
 the UI refetches what changed.
@@ -1205,6 +1247,7 @@ the UI refetches what changed.
 | `GET /api/machine` | What runs and is stored on this machine for agent work: `{ machine, totals, items }`, every unreleased footprint with its project, initiative, ticket, session and any port lease; read-only |
 | `GET /api/inbox?project=` | Everything waiting on the owner: questions, human actions, a release, footprint |
 | `GET /api/tokens`, `POST /api/tokens`, `DELETE /api/tokens/:id` | Agent tokens (the secret is in the create response only) |
+| `GET` / `PUT` / `DELETE /api/light`, `POST /api/light/test` | Plania Light: the address and whether a key is saved (never the key), save `{ url, secret? }` or disconnect from this machine only (`NOT_LOOPBACK`, `LIGHT_SET_IN_ENV`, `LIGHT_SETTINGS_INVALID` with `code`), and one test send |
 | `POST /api/projects/:slug/tasks/:key/release` | Free a lease |
 | `POST /api/projects/:slug/release/ship` | 2.13 Lanzar (merge mode): PR `from → into`, `gh pr merge --merge`, `release.merged`. Any `Authorization: Bearer` is refused with 403 |
 | `POST /api/projects/:slug/tasks` | 2.12 Pedir: `{ title, summary?, priority?, parent_key? }`, a Backlog ticket as the owner with `origin: "owner"` |
