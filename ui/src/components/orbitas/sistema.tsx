@@ -248,8 +248,11 @@ function emptyLeast(title: string, k: number, ik: number): number {
 const RING_AIR = 14;
 /** Panel redesign: every line the core shows keeps this much room to its edge, on screen. */
 const CORE_AIR = 6;
-/** Whether every line of text the core shows sits CORE_AIR or more inside its circle, on screen. */
-function coreFits(el: HTMLElement): boolean {
+/** Whether every line of text the core shows sits `air` or more inside its circle. Measured in the stage's own units
+ *  (`stageW`: the stage's width there), so the answer does not depend on how far the map's scale transition has got
+ *  (PLA panel audit, section 9). */
+function coreFits(el: HTMLElement, stageW: number, air: number): boolean {
+  const ratio = (el.parentElement?.getBoundingClientRect().width ?? 0) / stageW || 1;
   const c = el.getBoundingClientRect();
   const r = c.width / 2, cx = c.left + r, cy = c.top + c.height / 2;
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -257,11 +260,11 @@ function coreFits(el: HTMLElement): boolean {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const host = n.parentElement;
     // Text kept only for a screen reader is a 1 px box: it does not count.
-    if (!host || host.closest("[data-cut]") || host.getBoundingClientRect().width <= 1) continue;
+    if (!host || host.offsetWidth <= 1) continue;
     range.selectNodeContents(n);
     for (const b of range.getClientRects())
       for (const [x, y] of [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]] as const)
-        if (Math.hypot(x - cx, y - cy) > r - CORE_AIR) return false;
+        if ((r - Math.hypot(x - cx, y - cy)) / ratio < air) return false;
   }
   return true;
 }
@@ -601,9 +604,15 @@ export function Sistema({
   //  - a paused or empty core: its small line wraps to two lines; then it steps out; then the main line steps down,
   //    to 11 px on screen (9 px on a computer).
   // Lines that step out stay for a screen reader.
-  useLayoutEffect(() => {
+  // The fit is a pure function of the target scale and the content: every run starts from the unfitted core, and
+  // every size it works with is in the stage's units at the scale the map is going to (`scale`), not the one a
+  // transition is passing through. It runs before paint after each render, and again when the core's box changes or a
+  // font arrives (a ResizeObserver and `document.fonts`).
+  const fitRef = useRef<() => void>(() => {});
+  fitRef.current = () => {
     const el = coreRef.current;
     if (!el) return;
+    const fits = () => coreFits(el, g.w, CORE_AIR / scale);
     const subs = [...el.querySelectorAll<HTMLElement>(":scope > span, :scope > button > span, :scope > i")];
     const counts = coreKind === "toca" || coreKind === "calm";
     const main = el.querySelector<HTMLElement>(":scope > b, :scope > button > b");
@@ -618,27 +627,26 @@ export function Sistema({
     for (const t of tight) t.style.gap = "";
     lift(0);
     wrap(false);
-    if (coreFits(el)) return;
-    const onScreen = el.getBoundingClientRect().width / (el.offsetWidth || 1);
+    if (fits()) return;
     const shrink = (floorPx: number) => {
       if (!main) return false;
       let px = parseFloat(getComputedStyle(main).fontSize);
-      const floor = floorPx / onScreen;
-      while (!coreFits(el) && px > floor) {
-        px = Math.max(floor, px - 1 / onScreen);
+      const floor = floorPx / scale;
+      while (!fits() && px > floor) {
+        px = Math.max(floor, px - 1 / scale);
         main.style.fontSize = `${px}px`;
       }
-      return coreFits(el);
+      return fits();
     };
     const drop = (from: HTMLElement[], then: () => boolean) => {
-      const shown = from.filter((x) => x.getBoundingClientRect().width > 1);
-      while (shown.length && !coreFits(el)) {
+      const shown = from.filter((x) => x.offsetWidth > 1);
+      while (shown.length && !fits()) {
         shown.pop()!.setAttribute("data-cut", "");
         // A divider left last goes with the line it divided.
         while (shown.at(-1)?.tagName === "I") shown.pop()!.setAttribute("data-cut", "");
         if (then()) return true;
       }
-      return coreFits(el);
+      return fits();
     };
     if (counts) {
       const squeeze = () => {
@@ -646,20 +654,33 @@ export function Sistema({
         lift(0);
         for (const t of tight) t.style.gap = "0px";
         shrink(phone ? 22 : 16);
-        for (let up = 1; up <= 16 && !coreFits(el); up++) lift(up / onScreen);
-        if (!coreFits(el)) lift(0);
-        return coreFits(el);
+        for (let up = 1; up <= 16 && !fits(); up++) lift(up / scale);
+        if (!fits()) lift(0);
+        return fits();
       };
       if (squeeze()) return;
       if (phone && !lean && coreKind === "toca") drop(subs.filter((x) => x.matches(".mv, i")), squeeze);
       return;
     }
     wrap(true);
-    if (coreFits(el)) return;
+    if (fits()) return;
     if (drop(subs, () => false)) return;
     // The 11 px floor is the phone's; a computer's small map (a drawer open) already draws its small lines near 9 px.
     shrink(phone ? 11 : 9);
-  });
+  };
+  useLayoutEffect(() => fitRef.current());
+  useLayoutEffect(() => {
+    const el = coreRef.current;
+    if (!el) return;
+    const again = () => fitRef.current();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
+    ro?.observe(el);
+    document.fonts?.addEventListener?.("loadingdone", again);
+    return () => {
+      ro?.disconnect();
+      document.fonts?.removeEventListener?.("loadingdone", again);
+    };
+  }, []);
   const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (rad[r] * g.sx + extra) * 2, height: (rad[r] * g.sy + extra) * 2 });
   return (
     <div className={["ob-sys", phone && "phone", lean && "lean", tiny && "tiny", paused && "paused", (hotP || allOwner) && "has-hot"].filter(Boolean).join(" ")} role="group" aria-label={w.system} style={style} onMouseLeave={() => onHot?.(null)}>
