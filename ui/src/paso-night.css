@@ -918,3 +918,172 @@
 [data-pe-icon="refresh"] { --pe-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2.3 5.7'/%3E%3Cpath d='M20 4v7h-7'/%3E%3C/svg%3E"); }
 [data-pe-icon="chat"] { --pe-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z'/%3E%3C/svg%3E"); }
 [data-pe-icon="undo"] { --pe-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14 4 9l5-5'/%3E%3Cpath d='M4 9h10a6 6 0 0 1 0 12h-3'/%3E%3C/svg%3E"); }
+
+/* ---- IdeaPartes (canvas «El paso y la entrega»): the parts inside an idea's and an initiative's pages that kept the
+   old drawing. Every card is the board's sec(): radius 18, the card gradient, 20px padding, a 15px title. */
+.cor .fh { --pe-card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035)); }
+/* Publicado, a failed production build: the host's log in a card, the log in the board's dark well. */
+.cor .fh .fp-loghost .cor-ficha-deploy, .cor .fh .fp-body > .cor-ficha-deploy { gap: 12px; padding: 20px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.1); background: var(--pe-card-bg); align-items: stretch; }
+.cor .fh .cor-ficha-deploy > .cor-label { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #ff9a9a; }
+.cor .fh .cor-ficha-deploy > .cor-text { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; color: #f4f7fc; }
+.cor .fh .cor-ficha-deploy-log { margin: 0; padding: 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.06); background: rgba(5, 9, 18, 0.6); font-family: var(--cor-mono); font-size: 12px; line-height: 1.6; color: #c6cfdf; }
+.cor .fh .cor-ficha-deploy > a.cor-btn { align-self: flex-start; height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13px; font-weight: 500; color: #8fd0ff; text-decoration: none; }
+.cor .fh .cor-ficha-deploy > a.cor-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* The note for the team: a card, its label as the card's title, «Añadir» white once there is something to add. */
+.cor .fh .fi-legacy .cor-ficha-nota { gap: 12px; padding: 20px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.1); background: var(--pe-card-bg); }
+.cor .fh .fi-legacy .cor-ficha-nota > .cor-label { font-family: inherit; font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; line-height: 1.3; color: #f4f7fc; }
+.cor .fh .fi-legacy .cor-ficha-nota textarea { min-height: 96px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(11, 18, 34, 0.4); font-size: 14px; line-height: 1.5; color: #f4f7fc; }
+.cor .fh .fi-legacy .cor-ficha-nota textarea:focus { outline: none; border-color: rgba(143, 208, 255, 0.55); box-shadow: 0 0 0 3px rgba(143, 208, 255, 0.12); }
+.cor .fh .fi-legacy .cor-ficha-nota .cor-acts { align-items: center; gap: 10px; }
+.cor .fh .fi-legacy .cor-ficha-nota .cor-images { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #8b97ad; }
+.cor .fh .fi-legacy .cor-ficha-nota .cor-btn { height: 36px; padding: 0 16px; border-radius: 999px; font-size: 13.5px; font-weight: 500; }
+.cor .fh .fi-legacy .cor-ficha-nota .cor-btn.secondary { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #dfe6f2; }
+.cor .fh .fi-legacy .cor-ficha-nota [data-control="ficha-nota-enviar"]:not(:disabled) { border: 0; background: linear-gradient(180deg, #fff, #dbe9f8); color: #0b1222; }
+.cor .fh .fi-legacy .cor-ficha-nota [data-control="ficha-nota-enviar"]:disabled { opacity: 0.45; }
+.cor .fh .fi-legacy .cor-ficha-nota .cor-cap { font-family: var(--cor-mono); font-size: 11.5px; color: #7fe0a8; }
+/* Where the time went: the board's palette (Taller violet, Plania blue, waiting on him amber) instead of the old teal
+   and greys, and the whole build's card stacked: its title, the bar, what each colour was. */
+.cor .fh .fp-t.construye { background: #a78bfa; }
+.cor .fh .fp-t.rehace { background: #c4b5fd; }
+.cor .fh .fp-t.fotos { background: #bfe4ff; }
+.cor .fh .fp-t.verifica { background: #8fd0ff; }
+.cor .fh .fp-t.dueno { background: #ffc46b; }
+.cor .fh .fp-t.turno { background: rgba(255, 196, 107, 0.45); }
+.cor .fh .fp-t.detenido { background: rgba(255, 255, 255, 0.22); }
+.cor .fh .fp-bar { gap: 2px; border-radius: 4px; }
+.cor .fh .fp-where { flex-direction: column; align-items: stretch; gap: 12px; padding: 20px; border-radius: 18px; border: 1px solid rgba(255, 255, 255, 0.1); background: var(--pe-card-bg); }
+.cor .fh .fp-where-h { font-family: inherit; font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; line-height: 1.3; color: #f4f7fc; }
+.cor .fh .fp-where .fp-bar.big { flex: none; height: 8px; }
+.cor .fh .fp-where-l { font-size: 13px; color: #a9b4c8; }
+
+/* ---- PasoAcciones, PasoAccionesFormas, PasoDescartar: the step's Acciones menu. Todo's menu (td-pop) as the board
+   draws it: the float sheet (radius 20, 16px in), its head kept (a blue mono label over the title), 36px pills, 40px
+   rows, then the forms with the white button first. */
+.cor-mando.td-pop.pe-pop { width: 320px; padding: 16px; border-radius: 20px; border-color: rgba(255, 255, 255, 0.16); background: linear-gradient(180deg, #1f2c48, #131c32); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); display: flex; flex-direction: column; gap: 12px; }
+.cor-mando.td-pop.pe-pop:has(.cor-mando-form) { width: 360px; padding: 16px; }
+.cor-mando.td-pop.pe-pop .cor-mando-head { display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; }
+.cor-mando.td-pop.pe-pop .cor-mando-head .cor-label { font-family: var(--td-mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: #8fd0ff; }
+.cor-mando.td-pop.pe-pop .cor-mando-head .cor-key { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; }
+.cor-mando.td-pop.pe-pop .cor-mando-title { font-size: 16px; font-weight: 600; line-height: 1.3; color: #f4f7fc; }
+.cor-mando.td-pop.pe-pop .cor-mando-body[data-view="menu"] { gap: 12px; }
+.cor-mando.td-pop.pe-pop .cor-mando-sec { padding: 0; gap: 6px; }
+.cor-mando.td-pop.pe-pop .cor-mando-sec + .cor-mando-sec { padding-top: 0; }
+.cor-mando.td-pop.pe-pop .cor-label { color: #8b97ad; }
+.cor-mando.td-pop.pe-pop .cor-mando-chip { height: 36px; padding: 0 14px; border-color: rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); color: #c6cfdf; font-size: 13px; }
+.cor-mando.td-pop.pe-pop .cor-mando-chip[aria-pressed="true"], .cor-mando.td-pop.pe-pop .cor-mando-chip[data-chosen] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+.cor-mando.td-pop.pe-pop .cor-mando-list { margin: 0; }
+.cor-mando.td-pop.pe-pop .cor-mando-list::before { margin: 0 0 6px; background: rgba(255, 255, 255, 0.06); }
+.cor-mando.td-pop.pe-pop .cor-mando-line-sep { margin: 4px 0; background: rgba(255, 255, 255, 0.06); }
+.cor-mando.td-pop.pe-pop .cor-mando-item { min-height: 40px; font-size: 14px; color: #dfe6f2; }
+.cor-mando.td-pop.pe-pop .cor-mando-ic { color: #a9b4c8; }
+.cor-mando.td-pop.pe-pop .cor-mando-item.danger { color: #ff9a9a; }
+.cor-mando.td-pop.pe-pop .cor-mando-item.danger .cor-mando-ic { color: #ff9a9a; }
+.cor-mando.td-pop.pe-pop .cor-mando-item[aria-disabled] { color: #8b97ad; }
+.cor-mando.td-pop.pe-pop .cor-mando-form { gap: 12px; }
+.cor-mando.td-pop.pe-pop .cor-mando-sub { font-size: 16px; }
+.cor-mando.td-pop.pe-pop .cor-mando-form > .cor-label { margin-bottom: -6px; color: #dfe6f2; }
+.cor-mando.td-pop.pe-pop .cor-mando-input { border-radius: 14px; border-color: rgba(255, 255, 255, 0.1); background: rgba(11, 18, 34, 0.5); }
+.cor-mando.td-pop.pe-pop .cor-mando-input:focus { outline: none; border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); }
+.cor-mando.td-pop.pe-pop .cor-mando-hint { font-size: 13px; line-height: 1.45; color: #a9b4c8; }
+.cor-mando.td-pop.pe-pop .cor-mando-foot .cor-btn { height: 32px; padding: 0 12px; }
+.cor-mando.td-pop.pe-pop .cor-mando-foot .cor-btn.danger { border-color: rgba(255, 154, 154, 0.45); background: transparent; color: #ff9a9a; }
+.cor-mando.td-pop.pe-pop .cor-mando-foot .cor-btn.quiet { color: #a9b4c8; }
+.cor-mando.td-pop.pe-pop:has([data-view="discard"]) { border-color: rgba(255, 255, 255, 0.16); }
+.cor-mando.td-pop.pe-pop { max-height: var(--radix-popover-content-available-height, 80vh); overflow-y: auto; overscroll-behavior: contain; }
+.cor-mando.td-pop.pe-pop .cor-mando-item-t { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 6px 0; }
+.cor-mando.td-pop.pe-pop .cor-mando-item-t > .cor-mando-why { max-width: none; text-align: left; font-size: 12px; }
+/* a form: the board titles the sheet with the form's name, so the step's own title steps aside; the hint sits above the
+   buttons */
+.cor-mando.td-pop.pe-pop:has(.cor-mando-form) .cor-mando-title { display: none; }
+.cor-mando.td-pop.pe-pop .cor-mando-form > .cor-mando-sub { margin-top: -10px; }
+.cor-mando.td-pop.pe-pop .cor-mando-form > .cor-mando-hint { order: 1; }
+.cor-mando.td-pop.pe-pop .cor-mando-form > .cor-mando-foot { order: 2; }
+
+/* ---- PasoEximir: «eximir» opens an inset under the check: what it asks over a 44px line, then Eximir (white) and
+   Cancelar (quiet). */
+.cor .fu-ficha .fu-eximir-form { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 10px; }
+.cor .fu-ficha .fu-eximir-l { font-size: 13px; font-weight: 500; color: #dfe6f2; }
+.cor .fu-ficha .fu-eximir-form .cor-input { flex: none; width: 100%; height: 44px; min-height: 44px; padding: 0 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(11, 18, 34, 0.5); font-size: 14px; color: #f4f7fc; }
+.cor .fu-ficha .fu-eximir-form .cor-input:focus { outline: none; border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); }
+.cor .fu-ficha .fu-eximir-form > .fi-btn { align-self: flex-start; height: 32px; min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; }
+.cor .fu-ficha .fu-eximir-form { display: grid; grid-template-columns: auto auto 1fr; }
+.cor .fu-ficha .fu-eximir-form > .fu-eximir-l, .cor .fu-ficha .fu-eximir-form > .cor-input { grid-column: 1 / -1; }
+.cor .fu-ficha .fu-eximir-form > .fi-btn.fi-btn[data-control="paso-eximir"] { border: 0 !important; background: linear-gradient(180deg, #fff, #dbe9f8) !important; color: #0b1222 !important; font-weight: 600; }
+.cor .fu-ficha .fu-eximir-form > .fi-btn.fi-btn[data-control="paso-eximir"]:disabled { opacity: 0.45; }
+.cor .fu-ficha .fu-eximir-form > .fi-btn.fi-btn:not([data-control]) { border: 1px solid transparent !important; background: transparent !important; color: #a9b4c8 !important; }
+/* the head buttons' rule above wears !important; these two forms' buttons answer in kind */
+
+/* ---- PasoPreguntar: «Preguntar» opens an inset under the buttons: the question over a 44px line, Enviar white,
+   Cancelar quiet. */
+.cor .fu-ficha .fs-ask { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.06); background: rgba(11, 18, 34, 0.4); }
+.cor .fu-ficha .fs-ask > .fs-ask-l, .cor .fu-ficha .fs-ask > .fs-ask-in { grid-column: 1 / -1; }
+.cor .fu-ficha .fs-ask-l { font-size: 13px; font-weight: 500; color: #dfe6f2; }
+.cor .fu-ficha .fs-ask .fs-ask-in { width: 100%; height: 44px; min-height: 44px; padding: 0 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(11, 18, 34, 0.5); font-size: 14px; color: #f4f7fc; }
+.cor .fu-ficha .fs-ask .fs-ask-in:focus { outline: none; border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); }
+.cor .fu-ficha .fs-ask > .fs-b { height: 32px; min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
+.cor .fu-ficha .fs-ask > [data-control="paso-enviar-pregunta"] { border: 0; background: linear-gradient(180deg, #fff, #dbe9f8); color: #0b1222; font-weight: 600; }
+.cor .fu-ficha .fs-ask > [data-control="paso-enviar-pregunta"]:disabled { opacity: 0.45; }
+.cor .fu-ficha .fs-ask > .fs-b.quiet { border: 1px solid transparent; background: transparent; color: #a9b4c8; }
+
+/* ---- PasoPensarlo: «Pensarlo mejor» goes blue while open; its panel is an inset: the help line, the two fields side
+   by side (72px), «Desde dónde mirarlo» as mono caps over pills (a checked side is the blue pill), Empezar white,
+   Cancelar quiet. */
+.cor .fu-ficha .fu-levers .fi-btn.fi-btn[data-control="paso-pensarlo"][aria-pressed="true"] { border-color: rgba(143, 208, 255, 0.35) !important; background: rgba(143, 208, 255, 0.1) !important; color: #fff !important; }
+.cor .fu-ficha .fu-panel[data-panel="pensar"] { margin-top: 12px; padding: 0; border: 0; }
+.cor .fu-ficha .cor-pensar { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.06); background: rgba(11, 18, 34, 0.4); }
+.cor .fu-ficha .cor-pensar-help { margin: 0; max-width: none; font-family: inherit; font-size: 13px; line-height: 1.45; letter-spacing: 0; text-transform: none; color: #a9b4c8; }
+.cor .fu-ficha .cor-pensar-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 14px; }
+.cor .fu-ficha .cor-pensar-form > :not(.cor-pensar-field) { grid-column: 1 / -1; }
+.cor .fu-ficha .cor-pensar-field { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.cor .fu-ficha .cor-pensar-field > span { font-size: 13px; font-weight: 500; color: #dfe6f2; }
+.cor .fu-ficha .cor-pensar-field .cor-textarea { box-sizing: border-box; width: 100%; height: 72px; min-height: 72px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(11, 18, 34, 0.5); font-size: 14px; font-weight: 400; line-height: 1.5; color: #f4f7fc; resize: none; }
+.cor .fu-ficha .cor-pensar-field .cor-textarea:focus { outline: none; border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); }
+.cor .fu-ficha .cor-pensar-sides { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+.cor .fu-ficha .cor-pensar-sides > legend { float: left; width: 100%; margin: 0 0 6px; padding: 0; font-family: var(--cor-mono); font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: #8b97ad; }
+.cor .fu-ficha .cor-pensar-sides > legend .cor-cap { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+.cor .fu-ficha .cor-pensar-sides > legend .cor-cap::before { content: "· "; }
+.cor .fu-ficha .cor-pensar-side { position: relative; display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04); font-size: 13px; font-weight: 500; color: #c6cfdf; cursor: pointer; }
+.cor .fu-ficha .cor-pensar-side > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cor .fu-ficha .cor-pensar-side:has(input:checked) { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+.cor .fu-ficha .cor-pensar-side:has(input:focus-visible) { outline: 2px solid #8fd0ff; outline-offset: 2px; }
+.cor .fu-ficha .cor-pensar-actions { display: flex; gap: 8px; }
+.cor .fu-ficha .cor-pensar-actions .cor-btn { height: 32px !important; min-height: 32px !important; padding: 0 12px !important; border-radius: 999px; font-size: 13px; font-weight: 500; box-shadow: none; }
+.cor .fu-ficha .cor-pensar-actions .cor-btn.primary { border: 0; background: linear-gradient(180deg, #fff, #dbe9f8); color: #0b1222; font-weight: 600; }
+.cor .fu-ficha .cor-pensar-actions .cor-btn.secondary { border: 1px solid transparent; background: transparent; color: #a9b4c8; }
+
+/* ---- PasoAceptado's toast: on the step, the question, the delivery and Propuestas a toast is the board's float pill:
+   centred low, the float gradient, a green check before a success. */
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toast] {
+  --normal-bg: #1a253f; --normal-text: #f4f7fc; --normal-border: rgba(255, 255, 255, 0.16);
+  width: auto !important; max-width: min(560px, calc(100vw - 32px)); min-height: 44px; gap: 14px;
+  border-radius: 999px !important; border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  background: linear-gradient(180deg, #1f2c48, #131c32) !important; color: #f4f7fc !important;
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+  font-family: "Geist Variable", Geist, system-ui, sans-serif; font-size: 13.5px; padding: 8px 18px !important; white-space: nowrap;
+}
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toast] [data-icon] { color: #7fe0a8; }
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toast][data-type="error"] { color: #ff9a9a !important; }
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toast][data-type="error"] [data-icon] { color: #ff9a9a; }
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toast] [data-button] { border: 0; background: none !important; color: #8fd0ff !important; font-weight: 600; font-size: 13px; padding: 0; }
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toaster] { left: 50% !important; right: auto !important; bottom: 28px !important; transform: translateX(-50%); }
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toast] { left: 0 !important; right: 0 !important; margin: 0 auto; width: fit-content !important; }
+body:has(.cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista)) [data-sonner-toast] [data-title] { font-weight: 400; }
+
+/* ---- MovilEntrega: on a phone «Tu decisión» is a sheet at the foot, over the tab bar (the float, radius 24 on top,
+   14px in): its label, the line, then Aceptar (white, wider) and Pedir ajuste side by side at 48px. The floating
+   Pedir rises above it and the page leaves room for it (--pe-sheet, measured in entrega.tsx). */
+@media (max-width: 639px) {
+  .cor .cor-entrega .cor-entrega-side > .cor-decide { position: fixed; z-index: 30; left: 0; right: 0; bottom: calc(57px + env(safe-area-inset-bottom, 0px)); max-height: 70vh; overflow-y: auto; margin: 0; padding: 14px; gap: 8px; border-radius: 24px 24px 0 0; border: 1px solid rgba(255, 255, 255, 0.16); border-bottom: 0; background: linear-gradient(180deg, #1f2c48, #131c32); box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+  .cor .cor-entrega .cor-decide > .cor-label { font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.1em; color: #ffc46b; }
+  .cor .cor-entrega .cor-decide .cor-parada { margin: 0; padding: 0; border: 0; background: none; }
+  .cor .cor-entrega .cor-decide .cor-parada-line, .cor .cor-entrega .cor-decide > .cor-text { margin: 0; font-size: 13px; line-height: 1.45; color: #a9b4c8; }
+  .cor .cor-entrega .cor-decide > .cor-acts { display: flex; flex-direction: row; gap: 8px; margin: 2px 0 0; }
+  .cor .cor-entrega .cor-decide > .cor-acts .cor-btn { height: 48px; min-height: 48px; margin: 0; }
+  .cor .cor-entrega .cor-decide > .cor-acts .cor-btn.primary { flex: 1.4 1 0; }
+  .cor .cor-entrega .cor-decide > .cor-acts .cor-btn.secondary { flex: 1 1 0; }
+  .cor .cor-entrega { padding-bottom: calc(var(--pe-sheet, 0px) + 16px); }
+  body:has(.cor .cor-entrega .cor-decide) .cor-flota { bottom: calc(var(--pe-sheet, 0px) + 57px + 12px + env(safe-area-inset-bottom, 0px)) !important; }
+}
+@media (max-width: 639px) {
+  .cor .cor-entrega .cor-entrega-side > .cor-decide .cor-parada .cor-parada-line { font-size: 13px; font-weight: 400; color: #a9b4c8; }
+}

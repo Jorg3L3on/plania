@@ -33,7 +33,7 @@ import { Fotos, ListoCard, ProbarCard, Tiempo } from "./ficha-paso";
 import { CloseFicha, Icon, useEscCloses } from "./ficha-riel";
 import { cierreFoot, checkExtra, Docs, Evidencia, Historial, historiaOf, QuePide, Salidas, Tablero } from "./ficha-suelto";
 import { GastoCard } from "./gasto";
-import { Mando } from "./mando";
+import { Mando, MandoLook } from "./mando";
 import { useProbadorRead } from "./reads";
 import { Reabrir } from "./tablero";
 import { Trabajo } from "./trabajo";
@@ -388,7 +388,12 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
               {pw.reopen}
             </button>
           )}
-          {acts && <Mando slug={p.slug} k={k} title={t.title} href={`${here.pathname}${here.search}`} acts={acts} trigger="label" />}
+          {/* The step's Acciones menu is Todo's (canvas «El paso y la entrega»), with its head kept (paso-night.css .pe-pop). */}
+          {acts && (
+            <MandoLook.Provider value="td-pop pe-pop">
+              <Mando slug={p.slug} k={k} title={t.title} href={`${here.pathname}${here.search}`} acts={acts} trigger="label" />
+            </MandoLook.Provider>
+          )}
           <CloseFicha onClose={onClose} label={pw.closeAria} />
         </header>
         <div className="fi-body">
