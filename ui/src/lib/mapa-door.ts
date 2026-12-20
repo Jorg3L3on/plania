@@ -350,8 +350,8 @@ export type MapaFacts = {
   sin: MapaScreen[];
 };
 
-/** The side card's facts: the bar (home first), the biggest part and where it opens from, the two most repeated
- *  pieces, the screens with no way in. */
+/** The facts of «Cómo está hecha»: the bar (home first), the biggest part and where it opens from, the three most
+ *  repeated pieces (Mapa redesign; two before), the screens with no way in. */
 export function mapaFacts(map: MapaMap): MapaFacts {
   const home = homePart(map);
   const bar = [...(home ? [home.name] : []), ...barParts(map).map((p) => p.name)];
@@ -359,7 +359,7 @@ export function mapaFacts(map: MapaMap): MapaFacts {
   const pieces = [...map.pieces]
     .filter((p) => p.routes.length > 1)
     .sort((a, b) => b.routes.length - a.routes.length || a.name.localeCompare(b.name))
-    .slice(0, 2)
+    .slice(0, 3)
     .map((p) => ({ name: p.name, n: p.routes.length }));
   return { bar, biggest: big && big.screens > 0 ? { part: big, from: linksInto(map, big.key).map((x) => x.part.name) } : null, pieces, sin: sinCamino(map) };
 }
@@ -531,16 +531,6 @@ export function screenAt(map: MapaMap, path: string): MapaScreen | null {
     );
   const fixed = map.screens.find((s) => !/[[:*]/.test(s.route) && re(s.route).test(path));
   return fixed ?? map.screens.find((s) => re(s.route).test(path)) ?? null;
-}
-
-/** What the last pass says, in one line; null while none ran. */
-export function fotosLine(f: MapaFotos | null | undefined, language: Language = getLanguage()): string | null {
-  if (!f) return null;
-  const w = mapaDoorWords(language);
-  if (f.state === "taking") return w.tomando(f.total);
-  if (f.state === "failed") return w.fotosFailed(f.error ?? "");
-  const sin = f.needExample.length ? `${w.sinDireccion(f.needExample.length)}${f.datosPedidos ? ` ${w.datosPedidos}` : ""}` : null;
-  return [f.total || !f.needExample.length ? w.fotosDone(f.taken, f.failed, f.redirected ?? 0) : null, sin].filter(Boolean).join(" ");
 }
 
 /** PLA-I115-3: what the last pass says of one screen it could not reach an address for, or is still looking for. */

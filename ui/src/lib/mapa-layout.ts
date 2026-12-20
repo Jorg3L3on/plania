@@ -4,7 +4,7 @@
 //   - the tabs of the app's menu bar on a ring around it, in their order (the ring is «La barra de la app»);
 //   - each other part next to the tab that opens it most (links counted between the parts' screens);
 //   - what arrives from outside in the left corners, what few people use in the right ones;
-//   - a circle's size is its screen count only; lines are the links between parts, thicker for more;
+//   - a circle's size is its screen count only; lines are the links between parts, thicker for more, dotted for one;
 //   - names and lines never overlap.
 // mapaLayout tries sizes from large to small until every rule holds; mapaConflicts says what overlaps, so the tests (and
 // the door, in dev) can check any layout. Words come in as functions: this file has none of its own.
@@ -46,10 +46,8 @@ const tagSize = (text: string) => ({ w: textW(text, 11, 0.6) + 22, h: TAG_H });
 
 /** The circle's radius: by screen count only, scaled to fit. */
 export const radiusOf = (screens: number, scale = 1) => Math.round(scale * Math.min(64, 26 + 7 * Math.sqrt(Math.max(1, screens))));
-const tileOf = (r: number) => {
-  const w = Math.round(Math.max(72, Math.min(112, 1.75 * r)));
-  return { w, h: Math.round(w * 0.56) };
-};
+// Mapa redesign: the photo sits inside the circle (it was wider than the circle).
+const tileOf = (r: number) => ({ w: Math.round(r * 1.06), h: Math.round(r * 0.76) });
 
 export const hit = (a: Box, b: Box, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 const inside = (p: [number, number], b: Box, gap = 0) => p[0] > b.x - gap && p[0] < b.x + b.w + gap && p[1] > b.y - gap && p[1] < b.y + b.h + gap;
@@ -63,8 +61,9 @@ export function nodeBox(n: Pick<MapaNode, "x" | "y" | "r" | "tile">): Box {
 
 function labelAt(n: Pick<MapaNode, "x" | "y" | "r" | "tile">, size: { w: number; h: number }, side: LabelSide): Box {
   const half = Math.max(n.r, n.tile.w / 2);
-  const dx = Math.max(n.r * 0.6, n.tile.w / 2 + 4);
-  const dy = Math.max(n.r * 0.6, n.tile.h / 2 + 4);
+  // Mapa redesign: clear of the circle's edge (and its dots) at the corners, now that the photo sits inside it.
+  const dx = Math.max(n.r * 0.8, n.tile.w / 2 + 4);
+  const dy = Math.max(n.r * 0.8, n.tile.h / 2 + 4);
   switch (side) {
     case "below":
       return { x: n.x - size.w / 2, y: n.y + n.r + 4, w: size.w, h: size.h };
@@ -164,14 +163,15 @@ export function anchors(map: MapaMap): Map<string, string> {
   return out;
 }
 
-function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: number): MapaLayout | null {
+function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: number, strict = true): MapaLayout | null {
   const { w: W, h: H, words } = o;
   const home = homePart(map);
   const tabs = barParts(map);
   const anchorOf = anchors(map);
   const mk = (p: MapaMap["parts"][number], x: number, y: number, isHome = false): MapaNode => {
     const r = radiusOf(p.screens, scale);
-    const sub = `${words.screens(p.screens)}${isHome ? ` · ${words.homeSub}` : ""}`;
+    // Mapa redesign: the home page says what it is, not its count.
+    const sub = isHome ? words.homeSub : words.screens(p.screens);
     const n = { key: p.key, name: p.name, place: p.place, screens: p.screens, home: isHome, anchor: anchorOf.get(p.key) ?? null, x, y, r, tile: tileOf(r), side: "below" as LabelSide, sub, label: { x: 0, y: 0, w: 0, h: 0 } };
     n.label = labelAt(n, labelSize(p.name, sub), "below");
     return n;
@@ -285,7 +285,9 @@ function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: numb
   const at = new Map(nodes.map((n) => [n.key, n]));
   const pl = partLinks(map).filter((l) => at.has(l.a) && at.has(l.b));
   const maxN = Math.max(1, ...pl.map((l) => l.n));
-  const BENDS = [0, 0.16, -0.16, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6, 0.8, -0.8, 1, -1];
+  // The soft pass bends a line a little at most: a wide arc round a crowd only crosses more of it.
+  const BENDS = strict ? [0, 0.16, -0.16, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6, 0.8, -0.8, 1, -1] : [0, 0.16, -0.16, 0.3, -0.3];
+  const offStage = (l: MapaLine) => l.pts.some((q) => q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H);
   const lineHits = (l: MapaLine, ignoreLabels = false) => {
     const pts = openPts(l, at);
     let n = 0;
@@ -302,8 +304,8 @@ function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: numb
     let best: { l: MapaLine; s: number } | null = null;
     for (const bend of BENDS) {
       const c = curve(A, B, bend);
-      const l: MapaLine = { a, b, n, width: +(1.2 + (4.3 * n) / Math.max(maxN, 12)).toFixed(1), weak: maxN >= 4 && n / maxN < 0.34, ...c };
-      const s = lineHits(l) * 1000 + Math.abs(bend) * 10;
+      const l: MapaLine = { a, b, n, width: +(1.2 + (1.8 * n) / Math.max(maxN, 6)).toFixed(1), weak: n === 1, ...c };
+      const s = lineHits(l) * 1000 + (offStage(l) ? 500 : 0) + Math.abs(bend) * 10;
       if (!best || s < best.s) best = { l, s };
       if (s < 1000 && bend === 0) break;
     }
@@ -342,14 +344,16 @@ function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: numb
       const off = [0, -16, 16][Math.floor(i / 36)]!;
       const box = { x: ring.cx + (ring.rx + off) * Math.cos(th) - size.w / 2, y: ring.cy - (ring.ry + off) * Math.sin(th) - size.h / 2, w: size.w, h: size.h };
       if (!within(box, W, H) || boxes().some((b) => hit(box, b, 4))) continue;
-      if (lines.some((l) => l.pts.some((p) => inside(p, box, 3)))) continue;
+      if (strict && lines.some((l) => l.pts.some((p) => inside(p, box, 3)))) continue;
       tags.push({ kind: "barra", text: words.ringTag, ...box });
       placed = true;
     }
     if (!placed) return null;
   }
   const L: MapaLayout = { w: W, h: H, nodes, lines, ring, tags, scale };
-  return mapaConflicts(L).length ? null : L;
+  // The soft pass lets a line cross a name (an app whose parts all link to each other leaves no way round); never a
+  // part over a part or a name.
+  return mapaConflicts(L).filter((c) => strict || !c.startsWith("line ")).length ? null : L;
 }
 
 const SCALES = [1, 0.92, 0.84, 0.76, 0.68, 0.6, 0.52];
@@ -363,6 +367,14 @@ export function mapaLayout(map: MapaMap, o: Opts): MapaLayout {
     for (const t of TURNS)
       for (const f of RINGS) {
         const L = attempt(map, o, s, f, t);
+        if (L) return L;
+      }
+  // Mapa redesign: an app with no menu bar whose parts all link to each other can leave no drawing where no line
+  // crosses a name; then the same rule with that one let go, before the grid.
+  for (const s of SCALES)
+    for (const t of TURNS)
+      for (const f of RINGS) {
+        const L = attempt(map, o, s, f, t, false);
         if (L) return L;
       }
   return fallback(map, o);

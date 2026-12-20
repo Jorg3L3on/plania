@@ -41,7 +41,7 @@
 @import "./todo-night.css"; /* Todo and Hecho in the canvas «Todo, Mapa y Marca» */
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
-@import "./mapa.css"; /* PLA-I110-1 */
+@import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
