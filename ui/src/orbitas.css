@@ -129,7 +129,7 @@
 .ob-sys.phone .ob-core.toca .ob-core-toca { gap: 1px; }
 /* the main line is always one line on a phone; a small line that cannot keep 6px from the edge steps out (sistema.tsx
    marks it data-cut) and stays for a screen reader */
-.ob-sys.phone .ob-core b.w { white-space: nowrap; }
+.ob-sys.phone .ob-core b.w { white-space: nowrap; font-size: max(calc(15px * var(--t)), 11px * var(--ob-ik, 1)); }
 .ob-sys.phone .ob-core [data-cut] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ob-gl.peek { z-index: 5; padding: 6px 11px; border-radius: var(--fh-r-pic); background: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98)); border: 1px solid var(--fh-line); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); text-shadow: none; animation: ob-peek 0.16s ease-out; }
 .ob-gl.peek.below { margin-top: 10px; }

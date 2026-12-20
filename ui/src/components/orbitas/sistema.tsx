@@ -219,13 +219,34 @@ const EMPTY_CORE_MAX = 190;
  *  until its name chip (at the ring's top, where the phone's rings are flattest) clears the core, the middle one
  *  halfway to the outer ring, which stays where the stage put it. The three names keep about 10 px between them on
  *  screen, so on a squat map the inner ring stops short and the core takes what is left. */
-function ringsAround(d: number, k: number, g: Stage): { rad: Record<Punto["ring"], number>; d: number } {
+function ringsAround(d: number, k: number, ik: number, g: Stage, least: number): { rad: Record<Punto["ring"], number>; d: number } {
   const chipH = 11 * Math.min(k, 1.6) + 3;
+  // The inner ring keeps RING_AIR on screen from the core all round: the phone's rings are ellipses, so its narrower
+  // half decides.
+  const flat = Math.min(g.sx, g.sy);
+  // The ring's line is drawn inside its box: 2 px more keeps the room to the line itself.
+  const air = (RING_AIR + 2) * ik;
+  const want = (dd: number) => Math.max(RADIUS.now, (dd / 2 + chipH + 6 * k) / g.sy, (dd / 2 + air) / flat);
   const most = RADIUS.idea - (2 * (22 + 10) * k) / g.sy;
-  const now = Math.min(most, Math.max(RADIUS.now, (d / 2 + chipH + 6 * k) / g.sy));
-  return { rad: { now, next: Math.max(RADIUS.next, (now + RADIUS.idea) / 2), idea: RADIUS.idea }, d: Math.max(PHONE_CORE, Math.min(d, 2 * (now * g.sy - chipH - 6 * k))) };
+  let now = Math.min(most, want(d));
+  let fit = Math.min(d, 2 * (now * g.sy - chipH - 6 * k), 2 * (now * flat - air));
+  // `least`: the core its title needs on one line with CORE_AIR. Never smaller: the ring names close up instead.
+  if (fit < least) {
+    fit = least;
+    now = Math.min(RADIUS.idea - (2 * (22 + 2) * k) / g.sy, want(least));
+  }
+  return { rad: { now, next: Math.max(RADIUS.next, (now + RADIUS.idea) / 2), idea: RADIUS.idea }, d: Math.max(PHONE_CORE, fit) };
 }
-/** Panel redesign: on a phone every line the core shows keeps this much room to its edge, on screen. */
+/** Panel redesign: the empty phone core that holds its title alone on one line, CORE_AIR inside, in stage units (the
+ *  title's size as orbitas.css sets it: 15 px grown with the stage, never under 11 px on screen). */
+function emptyLeast(title: string, k: number, ik: number): number {
+  const px = Math.max(15 * Math.min(k, 1.3), 11 * ik);
+  const half = textW(title, `600 ${px}px`, px * 0.6) / 2;
+  return 2 * (Math.hypot(half, px * 0.62) + CORE_AIR * ik) + 8;
+}
+/** Panel redesign: room between the core and the inner ring around an empty phone core, on screen. */
+const RING_AIR = 14;
+/** Panel redesign: every line the core shows keeps this much room to its edge, on screen. */
 const CORE_AIR = 6;
 /** Whether every line of text the core shows sits CORE_AIR or more inside its circle, on screen. */
 function coreFits(el: HTMLElement): boolean {
@@ -547,7 +568,7 @@ export function Sistema({
   // Panel redesign: an empty project has no glyphs to make room for, so on a phone its core takes the room its two
   // lines need (about 136 px on screen, as in the artboard's empty map), and the inner rings step out around it so
   // the inner ring's name stays clear of it.
-  const around = phone && !paused && walk.length === 0 ? ringsAround(Math.min(EMPTY_CORE_MAX, Math.max(PHONE_CORE, 136 / scale)), k, g) : null;
+  const around = phone && !paused && walk.length === 0 ? ringsAround(Math.min(EMPTY_CORE_MAX, Math.max(PHONE_CORE, 136 / scale)), k, 1 / scale, g, emptyLeast(w.coreEmpty, k, 1 / scale)) : null;
   const emptyD = around?.d ?? null;
   const rad = around?.rad ?? RADIUS;
   const lay = phone ? phoneLayout(o, walk, selected, k, g, tailBoxes, avoid, only, chipHalf, paused, rad, emptyD ?? PHONE_CORE) : null;
@@ -572,50 +593,72 @@ export function Sistema({
   const tiny = phone && coreD < 60;
   const coreRef = useRef<HTMLDivElement>(null);
   const coreKind = paused ? "paused" : walk.length === 0 ? "empty" : o.toca.length ? "toca" : "calm";
-  // Panel redesign: every line the core shows keeps CORE_AIR from its edge. A number makes room first: its lines close
-  // up, it shrinks, down to 22 px on screen (16 px on a computer), and the block rises a little (the narrow number has room at the circle's
-  // top, the wider line under it needs the middle). Then, on a phone only, small lines step out from the last (they stay
-  // for a screen reader): any of them paused or empty, only the third line («1 en curso») of a count, none of a calm
-  // core. The main line, and a count's «te esperan» or a calm core's «en curso», always stay.
+  // Panel redesign: one rule for every core, on a phone and a computer: after layout, each line it shows sits CORE_AIR
+  // or more inside its circle. What gives way, in order:
+  //  - a count or calm core: its number closes up, shrinks (to 22 px on screen, 16 px on a computer) and rises a
+  //    little; then, on a phone, a count's third line («1 en curso») steps out. Its second line («te esperan», «en
+  //    curso») always stays: a bare number only shows with a sheet open.
+  //  - a paused or empty core: its small line wraps to two lines; then it steps out; then the main line steps down,
+  //    to 11 px on screen (9 px on a computer).
+  // Lines that step out stay for a screen reader.
   useLayoutEffect(() => {
     const el = coreRef.current;
     if (!el) return;
     const subs = [...el.querySelectorAll<HTMLElement>(":scope > span, :scope > button > span, :scope > i")];
-    const num = coreKind === "toca" || coreKind === "calm" ? el.querySelector<HTMLElement>(":scope > b, :scope > button > b") : null;
+    const counts = coreKind === "toca" || coreKind === "calm";
+    const main = el.querySelector<HTMLElement>(":scope > b, :scope > button > b");
     const tight = [el, el.querySelector<HTMLElement>(":scope > button")].filter((t): t is HTMLElement => !!t);
-    for (const s of subs) s.removeAttribute("data-cut");
     const kids = [...el.children] as HTMLElement[];
     const lift = (px: number) => { for (const c of kids) c.style.translate = px ? `0 ${-px}px` : ""; };
-    if (num) num.style.fontSize = "";
+    const wrap = (on: boolean) => {
+      for (const x of subs) Object.assign(x.style, on ? { whiteSpace: "normal", maxWidth: "82%", textWrap: "balance" } : { whiteSpace: "", maxWidth: "", textWrap: "" });
+    };
+    for (const x of subs) x.removeAttribute("data-cut");
+    if (main) main.style.fontSize = "";
     for (const t of tight) t.style.gap = "";
     lift(0);
+    wrap(false);
     if (coreFits(el)) return;
     const onScreen = el.getBoundingClientRect().width / (el.offsetWidth || 1);
-    const squeeze = () => {
-      if (!num) return false;
-      for (const t of tight) t.style.gap = "0px";
-      let px = parseFloat(getComputedStyle(num).fontSize);
-      // On a computer no line steps out, so a small map (a drawer open) lets the number go a little smaller still.
-      const floor = (phone ? 22 : 16) / onScreen;
+    const shrink = (floorPx: number) => {
+      if (!main) return false;
+      let px = parseFloat(getComputedStyle(main).fontSize);
+      const floor = floorPx / onScreen;
       while (!coreFits(el) && px > floor) {
         px = Math.max(floor, px - 1 / onScreen);
-        num.style.fontSize = `${px}px`;
+        main.style.fontSize = `${px}px`;
       }
-      for (let up = 1; up <= 16 && !coreFits(el); up++) lift(up / onScreen);
-      if (!coreFits(el)) lift(0);
       return coreFits(el);
     };
-    if (squeeze()) return;
-    const may = !phone || lean ? [] : coreKind === "toca" ? subs.filter((x) => x.matches(".mv, i")) : coreKind === "calm" ? [] : subs;
-    const shown = may.filter((x) => x.getBoundingClientRect().width > 1);
-    while (shown.length && !coreFits(el)) {
-      shown.pop()!.setAttribute("data-cut", "");
-      // A divider left last goes with the line it divided.
-      while (shown.at(-1)?.tagName === "I") shown.pop()!.setAttribute("data-cut", "");
-      if (num) num.style.fontSize = "";
-      lift(0);
+    const drop = (from: HTMLElement[], then: () => boolean) => {
+      const shown = from.filter((x) => x.getBoundingClientRect().width > 1);
+      while (shown.length && !coreFits(el)) {
+        shown.pop()!.setAttribute("data-cut", "");
+        // A divider left last goes with the line it divided.
+        while (shown.at(-1)?.tagName === "I") shown.pop()!.setAttribute("data-cut", "");
+        if (then()) return true;
+      }
+      return coreFits(el);
+    };
+    if (counts) {
+      const squeeze = () => {
+        if (main) main.style.fontSize = "";
+        lift(0);
+        for (const t of tight) t.style.gap = "0px";
+        shrink(phone ? 22 : 16);
+        for (let up = 1; up <= 16 && !coreFits(el); up++) lift(up / onScreen);
+        if (!coreFits(el)) lift(0);
+        return coreFits(el);
+      };
       if (squeeze()) return;
+      if (phone && !lean && coreKind === "toca") drop(subs.filter((x) => x.matches(".mv, i")), squeeze);
+      return;
     }
+    wrap(true);
+    if (coreFits(el)) return;
+    if (drop(subs, () => false)) return;
+    // The 11 px floor is the phone's; a computer's small map (a drawer open) already draws its small lines near 9 px.
+    shrink(phone ? 11 : 9);
   });
   const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (rad[r] * g.sx + extra) * 2, height: (rad[r] * g.sy + extra) * 2 });
   return (
