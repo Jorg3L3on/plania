@@ -58,7 +58,7 @@ export function GuiaPrimeraEntrega({ modo }: { modo: Modo }) {
                   const hecho = t.segmentos[i]!.hecho;
                   const ahora = t.n === i + 1 || (!hecho && paso.estado === "ahora");
                   return (
-                    <li key={id} className="in-paso" aria-current={t.n === i + 1 ? "step" : undefined} data-estado={hecho ? "hecho" : ahora ? "ahora" : "luego"} data-paso-bienvenida={id}>
+                    <li key={id} className="in-paso" aria-current={t.n === i + 1 ? "step" : undefined} data-estado={hecho ? "hecho" : t.n === i + 1 ? "ahora" : "luego"} data-paso-bienvenida={id}>
                       <span className="in-paso-n" aria-hidden>
                         {hecho ? <Ico name="check" size={14} /> : i + 1}
                       </span>

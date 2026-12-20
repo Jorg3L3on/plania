@@ -90,7 +90,7 @@ test("card: the wizard's three steps, the next one, and the team's turn after th
   const card = readFileSync(new URL("../ui/src/components/home/guia-primera-entrega.tsx", import.meta.url), "utf8");
   assert.match(card, /PASOS_ASISTENTE\.map\(\(id, i\) =>/);
   assert.match(card, /aria-current=\{t\.n === i \+ 1 \? "step" : undefined\}/);
-  assert.match(card, /data-estado=\{hecho \? "hecho" : ahora \? "ahora" : "luego"\}/);
+  assert.match(card, /data-estado=\{hecho \? "hecho" : t\.n === i \+ 1 \? "ahora" : "luego"\}/);
   assert.match(card, /\{hecho \? <Ico name="check" size=\{14\} \/> : i \+ 1\}/);
   assert.match(card, /\{ahora \? \(\s*<div className="in-paso-botones">/);
 });
