@@ -44,6 +44,7 @@
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
 @import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
+@import "./barra-inicio.css"; /* the outer bar, the palette and Inicio in the night look */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
