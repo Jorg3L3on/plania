@@ -20,8 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { words } from "@/lib/i18n";
 import { ENTREGA_WORDS } from "@/lib/entrega-words";
 import { paradaOf, PARADA_WORDS } from "@/lib/parada";
-import "@/paso-night.css";
-import { PeIcon, PeState } from "./pe-parts";
+import { PeState } from "./pe-parts";
 import { PE_WORDS } from "@/lib/pe-words";
 
 const W = probadorWords();
@@ -194,8 +193,7 @@ export const Entrega = ({ p, d, acts, back }: { p: OrgProject; d: Decision; acts
     if (read.isError)
       return (
         <PeState tone="red" icon="warn" title={words(PE_WORDS).readTitle(w.thePhotos)} text={words(PE_WORDS).asleep} className="cor-entrega-error">
-          <button type="button" className="pe-btn" onClick={() => void read.refetch()}>
-            <PeIcon name="refresh" size={15} />
+          <button data-pe-icon="refresh" type="button" className="pe-btn" onClick={() => void read.refetch()}>
             {words(PARTS).retry}
           </button>
         </PeState>

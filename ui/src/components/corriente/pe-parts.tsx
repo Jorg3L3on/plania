@@ -115,11 +115,3 @@ export const PeState = ({ tone = "blue", icon = "info", title, text, children, c
     {children && <div className="pe-state-acts">{children}</div>}
   </div>
 );
-
-/** «Leyendo…» with the violet dot of work in progress. */
-export const PeReading = ({ children, label }: { children: ReactNode; label?: string }) => (
-  <div className="pe-reading" role="status" aria-busy="true" aria-label={label}>
-    <i aria-hidden />
-    {children}
-  </div>
-);

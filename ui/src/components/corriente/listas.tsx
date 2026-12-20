@@ -8,10 +8,9 @@ import { api, type Decision, type OrgFicha, type OrgProject } from "@/lib/api";
 import { cosasOf } from "@/lib/cosas";
 import { deliveryFor } from "@/lib/etapas";
 import { Key, Label, You } from "./parts";
-import { PeIcon, PeState } from "./pe-parts";
+import { PeState } from "./pe-parts";
 import { PE_WORDS } from "@/lib/pe-words";
 import { PARTS } from "@/lib/corriente-parts-words";
-import "@/paso-night.css";
 import { LOCALE } from "@/lib/locale";
 import { words } from "@/lib/i18n";
 import { LISTAS_WORDS } from "@/lib/listas-words";
@@ -38,8 +37,7 @@ export const Prs = ({ p, decisions, open, links }: { p: OrgProject; decisions: D
     return (
       <div className="pe-prs-card" data-prs-error>
         <PeState tone="red" icon="warn" title={words(PE_WORDS).readTitle(w.thePrs)} text={words(PE_WORDS).asleep}>
-          <button type="button" className="pe-btn white" onClick={() => void f.refetch()}>
-            <PeIcon name="refresh" size={15} />
+          <button data-pe-icon="refresh" type="button" className="pe-btn white" onClick={() => void f.refetch()}>
             {words(PARTS).retry}
           </button>
         </PeState>

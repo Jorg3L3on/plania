@@ -19,9 +19,8 @@ import { PEDIR } from "@/lib/pedir-words";
 import { dayHm } from "./ficha";
 import { CloseFicha, useEscCloses } from "./ficha-riel";
 import { Enlazado } from "./ficha-texto";
-import { PeIcon, PeState } from "./pe-parts";
+import { PeState } from "./pe-parts";
 import { PE_WORDS } from "@/lib/pe-words";
-import "@/paso-night.css";
 
 export type DudaLinks = { duda: (id: string) => string; thing: (key: string) => string };
 const pending = (c: ConsultaView) => c.state === "cola" || c.state === "leyendo";
@@ -159,8 +158,7 @@ export const DudaFicha = ({ p, id, now, timeZone, onAsk, links, onClose }: { p: 
   if (q.isError && !q.data)
     return stateFrame(
       <PeState tone="red" icon="warn" title={words(PE_WORDS).readTitle(w.theDuda)} text={words(PE_WORDS).asleep}>
-        <button type="button" className="pe-btn white" onClick={() => void q.refetch()} data-control="ficha-reintentar">
-          <PeIcon name="refresh" size={15} />
+        <button data-pe-icon="refresh" type="button" className="pe-btn white" onClick={() => void q.refetch()} data-control="ficha-reintentar">
           {words(PARTS).retry}
         </button>
         <button type="button" className="pe-btn" onClick={onClose} data-control="ficha-cerrar">
@@ -180,8 +178,7 @@ export const DudaFicha = ({ p, id, now, timeZone, onAsk, links, onClose }: { p: 
   if (!c)
     return stateFrame(
       <PeState icon="info" title={w.gone}>
-        <button type="button" className="pe-btn white" onClick={onClose} data-control="ficha-cerrar">
-          <PeIcon name="back" size={15} />
+        <button data-pe-icon="back" type="button" className="pe-btn white" onClick={onClose} data-control="ficha-cerrar">
           {w.backToList}
         </button>
       </PeState>,

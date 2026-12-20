@@ -40,7 +40,6 @@ import { Trabajo } from "./trabajo";
 import { EnHoja } from "./ficha-mesa-contexto";
 import { PeIcon, PeState } from "./pe-parts";
 import { PE_WORDS } from "@/lib/pe-words";
-import "@/paso-night.css";
 
 export type PasoFichaLinks = { iniciativa: (key: string) => string; entrega: (d: Decision) => string; doc: (id: string) => string };
 /** The rows before and after this one in the list it was opened from (their addresses), for the head's arrows. */
@@ -220,15 +219,13 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
     return stateFrame(
       gone ? (
         <PeState icon="info" title={`${w.gone}.`} text={w.goneWhy}>
-          <button type="button" className="pe-btn white" onClick={onClose} data-control="ficha-cerrar">
-            <PeIcon name="back" size={15} />
+          <button data-pe-icon="back" type="button" className="pe-btn white" onClick={onClose} data-control="ficha-cerrar">
             {w.backToList}
           </button>
         </PeState>
       ) : (
         <PeState tone="red" icon="warn" title={words(PE_WORDS).readTitle(pw.theStep)} text={words(PE_WORDS).asleep}>
-          <button type="button" className="pe-btn white" onClick={() => void q.refetch()} data-control="ficha-reintentar">
-            <PeIcon name="refresh" size={15} />
+          <button data-pe-icon="refresh" type="button" className="pe-btn white" onClick={() => void q.refetch()} data-control="ficha-reintentar">
             {words(PARTS).retry}
           </button>
           <button type="button" className="pe-btn" onClick={onClose} data-control="ficha-cerrar">
@@ -382,14 +379,12 @@ export const PasoFicha = ({ p, k, now, timeZone, acts, decisions = [], links, on
             {head.text}
           </span>
           {acts && (
-            <button type="button" className="fi-btn" aria-pressed={sub === "decir"} onClick={() => (setPage("paso"), setSub(sub === "decir" ? null : "decir"))} data-control="paso-dile">
-              <PeIcon name="chat" size={15} />
+            <button data-pe-icon="chat" type="button" className="fi-btn" aria-pressed={sub === "decir"} onClick={() => (setPage("paso"), setSub(sub === "decir" ? null : "decir"))} data-control="paso-dile">
               {pw.say}
             </button>
           )}
           {reopen && (
-            <button type="button" className="fi-btn" aria-pressed={sub === "reabrir"} onClick={() => (setPage("paso"), setSub(sub === "reabrir" ? null : "reabrir"))} data-control="paso-reabrir-abrir">
-              <PeIcon name="undo" size={15} />
+            <button data-pe-icon="undo" type="button" className="fi-btn" aria-pressed={sub === "reabrir"} onClick={() => (setPage("paso"), setSub(sub === "reabrir" ? null : "reabrir"))} data-control="paso-reabrir-abrir">
               {pw.reopen}
             </button>
           )}

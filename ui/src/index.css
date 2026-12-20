@@ -44,6 +44,7 @@
 /* PLA-I104: Equipo › Revisiones. */
 @import "./revisiones.css";
 @import "./mapa-nuevo.css"; /* PLA-I110-1, Mapa redesign: the canvas «Todo, Mapa y Marca» */
+@import "./paso-night.css"; /* the step sheet, the question, the delivery, the proposals and Aquí in the canvas «El paso y la entrega» */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

@@ -73,7 +73,7 @@ import { words } from "@/lib/i18n";
 import { CORRIENTE_PAGE } from "@/lib/corriente-page-words";
 import { Mando, MandoBarra } from "@/components/corriente/mando";
 import type { Cosa, Tipo } from "@/lib/cosas";
-import { PeIcon, PeState } from "@/components/corriente/pe-parts";
+import { PeState } from "@/components/corriente/pe-parts";
 import { caminoWords } from "@/lib/camino";
 
 // PLA-I80-1: the rows that are one item (an idea, an initiative, a loose step) carry El mando.
@@ -312,8 +312,7 @@ export const CorrientePage = () => {
         return (
           <div className="cor-empty" data-pe>
             <PeState tone="green" icon="check" title={w.noLongerWaits}>
-              <button type="button" className="pe-btn white" onClick={() => go({ slug: p.slug, tab: home })}>
-                <PeIcon name="back" size={15} />
+              <button data-pe-icon="back" type="button" className="pe-btn white" onClick={() => go({ slug: p.slug, tab: home })}>
                 {home === ENTRY ? w.backToPanel : w.backToList}
               </button>
             </PeState>
