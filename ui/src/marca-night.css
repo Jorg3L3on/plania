@@ -13,7 +13,7 @@
   --mn-blue: #8fd0ff; --mn-amber: #ffc46b; --mn-amber-soft: #ffdcab; --mn-green: #7fe0a8; --mn-violet: #a78bfa; --mn-violet-soft: #c4b5fd; --mn-red: #ff9a9a;
   --mn-line: rgba(255, 255, 255, 0.1); --mn-line-2: rgba(255, 255, 255, 0.08);
   --mn-card: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035));
-  --mn-float: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98));
+  --mn-float: linear-gradient(180deg, rgb(31, 44, 72), rgb(19, 28, 50));
   --mn-inset: rgba(8, 13, 26, 0.45);
   --mn-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   position: relative; display: flex; flex-direction: column; gap: 24px; box-sizing: border-box; padding: 12px 40px 40px;
@@ -270,8 +270,11 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
 .mn-dht > h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; color: var(--mn-ink); }
 .mn-dht > span { font-size: 12.5px; color: var(--mn-dim); }
 .mn-x { width: 36px; height: 36px; }
-.mn-db { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 24px 16px; scrollbar-width: thin; }
-.mn-drawer:not(:has(.mn-df)) .mn-db { padding-bottom: 24px; }
+.mn-db { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px 24px 36px; scrollbar-width: thin;
+  /* A body taller than the drawer fades out at the foot instead of cutting through a line; the last 36 px are padding,
+     so the end still shows in full once scrolled. */
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent); }
+.mn-drawer:not(:has(.mn-df)) .mn-db { padding-bottom: 36px; }
 .mn-df { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 24px 20px; border-top: 1px solid var(--mn-line-2); }
 .mn-foot-say { font-size: 13px; color: var(--mn-soft); }
 /* a face's look */
@@ -481,7 +484,7 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
   .mn-grip { display: block; align-self: center; flex: none; width: 40px; height: 4px; margin-top: 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
   .mn-dh { padding: 8px 12px 0 20px; }
   .mn-x { width: 44px; height: 44px; }
-  .mn-db { padding: 12px 20px 16px; }
+  .mn-db { padding: 12px 20px 36px; }
   .mn-df { padding: 12px 20px calc(22px + env(safe-area-inset-bottom)); }
   .mn-df > .mq-b.primary { flex: 1; }
   .mn-drawer .mn-seg > button { height: 44px; }
@@ -498,12 +501,12 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
    left (400 × 588), the sample screen four times on the right; «Modo experto» adds the code. The pane's own controls
    keep their es- classes from corriente.css and take this screen's measures here. */
 .mn .mn-es { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
-.mn-rail { display: flex; align-items: center; gap: 4px; min-height: 36px; overflow-x: auto; scrollbar-width: none; }
+.mn-rail { position: relative; display: flex; align-items: center; gap: 4px; min-height: 36px; overflow-x: auto; scrollbar-width: none; }
 .mn-chg-chip > span { padding: 1px 7px; border-radius: 999px; background: rgba(255, 196, 107, 0.16); color: var(--mn-amber-soft); font-size: 11px; font-weight: 500; }
 .mn-es-body { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 16px; align-items: start; }
 .mn-es.dr .mn-es-body { padding-right: 416px; }
 .mn-es.expert .mn-es-body { grid-template-columns: 400px minmax(0, 1fr); }
-.mn-es-pane { height: 588px; overflow-y: auto; padding: 16px 18px; gap: 12px; scrollbar-width: thin; }
+.mn-es-pane { max-height: 588px; overflow-y: auto; padding: 16px 18px; gap: 12px; scrollbar-width: thin; }
 .mn-samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; align-content: start; }
 .mn-es.dr .mn-samples { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .mn-es-x { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 16px; align-items: start; }
@@ -638,4 +641,18 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
   .mn { --mn-nav: calc(57px + env(safe-area-inset-bottom)); padding-bottom: calc(120px + var(--mn-nav)); }
   .mn-phbar { padding-bottom: 12px; }
   .mn-df { padding-bottom: 16px; }
+}
+
+/* The phone's Estilo: the light sample first, simplified, then the part; the actions in a bar at the foot. */
+@media (max-width: 720px) {
+  .mn-es-body > .mn-samples { order: -1; }
+  .mn-es .mn-samples > .mn-col:not([data-k="light"]) { display: none; }
+  .mn-es .mn-samples .mn-sample { height: auto; }
+  .mn-es .mn-samples .mn-sample .side, .mn-es .mn-samples .mn-sample .btn.sec { display: none; }
+  .mn-es .mn-samples .mn-sample .main { padding: 16px; gap: 10px; }
+  .mn-es:has(.mn-es-bar) { padding-bottom: calc(150px + var(--mn-nav, 0px)); }
+  .mn-es-bar { flex-wrap: wrap; row-gap: 10px; }
+  .mn-es-bar > .mn-say { flex-basis: 100%; font-size: 13px; color: var(--mn-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mn-es-bar > .mq-b.quiet { flex: none; }
+  .mn-es-bar > .mn-pill { flex: 1; justify-content: center; height: 44px; }
 }
