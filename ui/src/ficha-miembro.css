@@ -1,11 +1,17 @@
 /* The member profile in Equipo (boards Ficha*): its tabs, the teach bar and the lesson proposal in the canvas kit's
    pieces. Equipo's night look (equipo-night.css) draws the drawer; this file only reshapes what the Ficha boards draw
    differently, and every rule carries .eq-drawer.agt so it outranks the `.eqn .agt …` rule it replaces.
-   Equipo draws the drawer 460px wide, not the board's 540, so the tab pills keep 8px sides to fit in one row. */
+   The narrow profile is the board's 540px wide (Equipo's other drawers keep 460). */
+
+/* ---- the board's width for the profile (not the wide reading view) */
+.eqn .eq-drawer.agt:not(.wide) { width: 540px; }
+@media (min-width: 640px) {
+  .eq.eqn.has-panel:has(.eq-drawer.agt:not(.wide)) .eq-main { margin-right: 540px; }
+}
 
 /* ---- the tabs: flat pills, the open one in blue glass, the count in bold */
-.eqn .eq-drawer.agt .agt-tabs { gap: 1px; padding: 0 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); flex-wrap: wrap; overflow: visible; }
-.eqn .eq-drawer.agt .agt-tab { height: 36px; padding: 0 8px; gap: 6px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: #a9b4c8; font-size: 13px; font-weight: 500; text-decoration: none; }
+.eqn .eq-drawer.agt .agt-tabs { gap: 2px; padding: 0 0 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); flex-wrap: wrap; overflow: visible; }
+.eqn .eq-drawer.agt .agt-tab { height: 36px; padding: 0 14px; gap: 8px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: #a9b4c8; font-size: 13px; font-weight: 500; text-decoration: none; }
 .eqn .eq-drawer.agt .agt-tab:hover { color: #f4f7fc; background: rgba(255, 255, 255, 0.04); }
 .eqn .eq-drawer.agt .agt-tab[aria-selected="true"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #ffffff; }
 .eqn .eq-drawer.agt .agt-tab:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 2px; }

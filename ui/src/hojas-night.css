@@ -263,15 +263,18 @@ body:not(:has(.ad-page.aj)) .cor-hoja.hn .aj-btn.red:not(:disabled):hover { back
   .cor-hoja.hn .hn-reel > figure > :first-child { width: 100%; }
 }
 
-/* ---- the project banners (board AvisoAmbas): one look on every tab, a 16px box with the pause mark instead of a dot.
-   The selector carries [data-banner] so it outranks each page's own `.cor:has(.page) > .cor-notice`. */
-.cor > .cor-notice.amber[data-banner] { min-height: 48px; padding: 8px 10px 8px 16px; gap: 8px 12px; border-radius: 16px; border: 1px solid color-mix(in srgb, #ffc46b 38%, transparent); background: color-mix(in srgb, #ffc46b 9%, transparent); color: color-mix(in srgb, #ffc46b 45%, #ffffff); font-size: 13.5px; line-height: 1.45; }
-.cor > .cor-notice.amber[data-banner]::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffc46b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 5v14M15 5v14'/%3E%3C/svg%3E") center / 16px no-repeat; }
-.cor > .cor-notice.amber[data-banner] .cor-btn.amber { flex: none; min-height: 32px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 196, 107, 0.45); background: rgba(255, 196, 107, 0.1); color: #ffdcab; font-size: 13px; font-weight: 600; }
-.cor > .cor-notice.amber[data-banner] .cor-btn.amber:not(:disabled):hover { background: rgba(255, 196, 107, 0.18); }
-.cor > .cor-notice.amber[data-banner] .cor-btn.amber:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 2px; }
+/* ---- the pause banners (board AvisoAmbas): a 16px box with the pause mark. A fallback only: its weight is the base
+   .cor-notice.amber's, so every page that draws its own banner (`.cor:has(.page) > .cor-notice`: Panel, Todo, Mapa,
+   Equipo, Máquinas, Marca, Despliegue, Ajustes) keeps it; this look shows where no page has one yet (the step and
+   delivery pages, the company views). */
+.cor-notice.amber:where([data-banner]) { min-height: 48px; margin: 4px 40px 0; padding: 8px 10px 8px 16px; gap: 8px 12px; border-radius: 16px; border: 1px solid color-mix(in srgb, #ffc46b 38%, transparent); background: color-mix(in srgb, #ffc46b 9%, transparent); color: color-mix(in srgb, #ffc46b 45%, #ffffff); font-size: 13.5px; line-height: 1.45; }
+.cor-notice.amber:where([data-banner])::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffc46b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 5v14M15 5v14'/%3E%3C/svg%3E") center / 16px no-repeat; }
+.cor-notice.amber:where([data-banner]) .cor-btn.amber { flex: none; min-height: 32px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 196, 107, 0.45); background: rgba(255, 196, 107, 0.1); color: #ffdcab; font-size: 13px; font-weight: 600; }
+.cor-notice.amber:where([data-banner]) .cor-btn.amber:not(:disabled):hover { background: rgba(255, 196, 107, 0.18); }
+.cor-notice.amber:where([data-banner]) .cor-btn.amber:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 2px; }
 @media (max-width: 639px) {
-  .cor > .cor-notice.amber[data-banner] .cor-btn.amber { min-height: 44px; height: auto; }
+  .cor-notice.amber:where([data-banner]) { margin: 4px 10px 0; }
+  .cor-notice.amber:where([data-banner]) .cor-btn.amber { min-height: 44px; height: auto; }
 }
 
 /* ---- a place not drawn here yet (board AvisoNoTodavia): the centred state, its blue mark, the white way out. */
