@@ -10,7 +10,7 @@
   --td-line: rgba(255, 255, 255, 0.1); --td-line2: rgba(255, 255, 255, 0.08); --td-line3: rgba(255, 255, 255, 0.16);
   --td-fill: rgba(255, 255, 255, 0.04); --td-fill2: rgba(255, 255, 255, 0.05);
   --td-card: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035));
-  --td-float: linear-gradient(180deg, rgba(31, 44, 72, 0.97), rgba(19, 28, 50, 0.98));
+  --td-float: linear-gradient(180deg, #1f2c48, #131c32); /* the canvas's FLOAT, made opaque: rows behind must not show through */
   --td-float-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --td-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --td-font: "Geist Variable", Geist, system-ui, sans-serif;
@@ -119,6 +119,11 @@
 .td-row.elegida { border-color: rgba(143, 208, 255, 0.55); background: linear-gradient(180deg, rgba(143, 208, 255, 0.12), rgba(143, 208, 255, 0.05)); }
 .td-row.sm { min-height: 48px; grid-template-columns: 28px minmax(0, 1fr); }
 .td-row.skel { height: 62px; grid-template-columns: 28px 300px 230px minmax(0, 1fr); padding: 0 10px 0 8px; }
+/* A row with no steps (a decision waiting for the owner) gives the steps column to its title. */
+@media (min-width: 640px) {
+  .td-row > .td-hilo:empty { display: none; }
+  .td-row > .td-nm:has(+ .td-hilo:empty) { grid-column: 2 / 4; }
+}
 .td-row.ghost { grid-template-columns: 28px 300px 230px minmax(0, 1fr); border: 1px dashed rgba(255, 255, 255, 0.3); background: none; }
 .td-row.ghost .td-t { color: var(--td-mute); }
 .td-row.ghost .td-espera { color: var(--td-mute); }
@@ -126,6 +131,7 @@
 .td-pick { display: grid; place-items: center; width: 28px; height: 36px; }
 .td-pick .cor-elegir { appearance: none; -webkit-appearance: none; display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; margin: 0; border-radius: 6px; border: 1.5px solid rgba(255, 255, 255, 0.28); background: none; cursor: pointer; opacity: 1; position: static; }
 .td-pick .cor-elegir:checked { border-color: var(--td-blue); background: var(--td-blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b1222' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat; }
+.td-pick .cor-elegir::after { content: none; } /* the old tick is drawn by the background here; positioned, it floated over the row */
 /* the name */
 .td-nm { display: flex; flex-direction: column; gap: 1px; min-width: 0; text-decoration: none; color: inherit; border-radius: 8px; }
 .td-ids { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -341,9 +347,15 @@ body:has(.td-page) [data-sonner-toast] [data-button] { height: 36px; padding: 0 
   .td-list { gap: 8px; }
   .td-list > section { gap: 8px; }
   .td-rows { gap: 8px; }
+  /* The group line as the canvas draws it: name and count, then the sentence (it wraps, never cut short). With
+     «Ver las otras» the link takes the first line's right and the sentence moves whole to the line under it. */
   .td-grp { align-items: baseline; gap: 10px; min-height: 0; padding: 6px 2px 0; }
-  .td-grp-tx { flex: 1; font-size: 12.5px; }
-  .td-more { height: 44px; align-self: center; }
+  .td-grp-tx { flex: 1; font-size: 12.5px; line-height: 1.35; white-space: normal; }
+  .td-grp-h { white-space: normal; line-height: 1.4; }
+  .td-grp:has(> .td-more) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "h more" "tx tx"; align-items: center; column-gap: 10px; row-gap: 0; }
+  .td-grp:has(> .td-more) > .td-grp-h { grid-area: h; }
+  .td-grp:has(> .td-more) > .td-grp-tx { grid-area: tx; }
+  .td-grp > .td-more { grid-area: more; height: 44px; padding: 0 4px 0 8px; }
   .td-phone-only { display: flex; }
   .td-notice.amber .td-b { height: 44px; }
   .td-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "tipo cap" "nm nm" "que que" "acts acts"; gap: 8px; min-height: 0; padding: 12px 14px; }
