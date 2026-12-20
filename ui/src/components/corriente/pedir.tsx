@@ -53,12 +53,7 @@ const Thread = ({ c, po, onPedirlo, onMore, busy, fichaTo }: { c: ConsultaView; 
           {words(FICHA_DUDA_WORDS).open}
         </Link>
       )}
-      {a && c.trail.length > 0 && (
-        <Btn kind="link" onClick={() => setTrail((x) => !x)} data-control="consulta-rastro">
-          {trail ? w.hideTrail : w.showTrail(c.trail.length)}
-        </Btn>
-      )}
-      {(reading || trail) && c.trail.length > 0 && (
+      {reading && c.trail.length > 0 && (
         <ol className="cor-thread-trail">
           {c.trail.slice(-6).map((t, i) => (
             <li key={i}>{t}</li>
@@ -72,19 +67,34 @@ const Thread = ({ c, po, onPedirlo, onMore, busy, fichaTo }: { c: ConsultaView; 
       )}
       {a && (
         <>
-          <p className="cor-thread-short">{a.short}</p>
-          {a.why.length > 0 && (
-            <p className="cor-text">
-              <span className="cor-label">{w.why}</span> {a.why.join(" ")}
-            </p>
+          {/* The Panel redesign: the answer reads as one card, and what it read follows it. */}
+          <div className="cor-thread-answer">
+            <p className="cor-thread-short">{a.short}</p>
+            {a.why.length > 0 && (
+              <p className="cor-text">
+                <span className="cor-label">{w.why}</span> {a.why.join(" ")}
+              </p>
+            )}
+            {/* PLA-I82-9: file paths stay behind the trail's click, out of the owner's answer. */}
+            {trail && a.sources.length > 0 && (
+              <p className="cor-cap">
+                {w.whereSeen} {a.sources.map((s) => `${s.path}${s.line ? `:${s.line}` : ""}${s.missing ? w.missing : ""}`).join(" · ")}
+              </p>
+            )}
+            <p className="cor-cap">{a.sure === "seen" ? w.seen : w.guessed} · {w.notLive}</p>
+          </div>
+          {c.trail.length > 0 && (
+            <Btn kind="link" onClick={() => setTrail((x) => !x)} aria-expanded={trail} data-control="consulta-rastro">
+              {trail ? w.hideTrail : w.showTrail(c.trail.length)}
+            </Btn>
           )}
-          {/* PLA-I82-9: file paths stay behind the trail's click, out of the owner's answer. */}
-          {trail && a.sources.length > 0 && (
-            <p className="cor-cap">
-              {w.whereSeen} {a.sources.map((s) => `${s.path}${s.line ? `:${s.line}` : ""}${s.missing ? w.missing : ""}`).join(" · ")}
-            </p>
+          {trail && !reading && c.trail.length > 0 && (
+            <ol className="cor-thread-trail">
+              {c.trail.slice(-6).map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ol>
           )}
-          <p className="cor-cap">{a.sure === "seen" ? w.seen : w.guessed} · {w.notLive}</p>
           {a.fix && (
             <div className="cor-acts">
               <Btn kind="secondary" onClick={() => onPedirlo(a.fix!, "ya")} data-control="pedirlo-ya">
@@ -449,8 +459,18 @@ export const Pedir = ({
   if (panel)
     return (
       <div className="cor-pedirpage panel" data-pedir-page={slug} data-pedir-panel>
+        {/* Panel redesign (PedirHilo): the tabs stay above an open answer, «Lo pedido» lit; either tab leaves it. */}
+        <div className="cor-pedir-tabs" role="tablist" aria-label={w.pedir}>
+          <button type="button" role="tab" id="pedir-tab-nuevo" aria-selected={!(current && p) && tab === "nuevo"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => (setOpenQ(null), setTab("nuevo"))} data-pedir-tab="nuevo">
+            {w.tabNew}
+          </button>
+          <button type="button" role="tab" id="pedir-tab-pasado" aria-selected={!!(current && p) || tab === "pasado"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => (setOpenQ(null), setTab("pasado"))} data-pedir-tab="pasado">
+            {w.tabPast}
+            {list.length > 0 && <span className="cor-cap">{list.length}</span>}
+          </button>
+        </div>
         {current && p ? (
-          <div className="cor-pedir-paneltread" data-pedir-thread={current.id}>
+          <div id="pedir-tabpanel" role="tabpanel" aria-labelledby="pedir-tab-pasado" className="cor-pedir-paneltread" data-pedir-thread={current.id}>
             <Btn kind="link" onClick={() => (setOpenQ(null), setTab("pasado"))} data-control="pedir-volver">
               ← {w.backToPast}
             </Btn>
@@ -458,15 +478,6 @@ export const Pedir = ({
           </div>
         ) : (
           <>
-            <div className="cor-pedir-tabs" role="tablist" aria-label={w.pedir}>
-              <button type="button" role="tab" id="pedir-tab-nuevo" aria-selected={tab === "nuevo"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => setTab("nuevo")} data-pedir-tab="nuevo">
-                {w.tabNew}
-              </button>
-              <button type="button" role="tab" id="pedir-tab-pasado" aria-selected={tab === "pasado"} aria-controls="pedir-tabpanel" className="cor-pedir-tab" onClick={() => setTab("pasado")} data-pedir-tab="pasado">
-                {w.tabPast}
-                {list.length > 0 && <span className="cor-cap">{list.length}</span>}
-              </button>
-            </div>
             <div id="pedir-tabpanel" role="tabpanel" aria-labelledby={`pedir-tab-${tab}`} className="cor-pedir-tabpanel">
               {tab === "nuevo" ? (
                 formEl
@@ -478,7 +489,7 @@ export const Pedir = ({
                         <li key={c.id}>
                           <button type="button" className="cor-row cor-pedir-pastrow" onClick={() => setOpenQ(c.id)} data-consulta-open={c.id}>
                             <span className="cor-ellipsis">{c.text}</span>
-                            <span className={`cor-state ${pendingQ(c) ? "live" : ""}`}>{c.state === "cola" ? w.stateQueued : c.state === "leyendo" ? w.stateReading : c.answer ? w.stateAnswered : w.stateNoAnswer}</span>
+                            <span className={`cor-state ${pendingQ(c) ? "live" : ""}`} data-chip={c.state === "cola" ? "cola" : c.state === "leyendo" ? "leyendo" : c.answer ? "contestada" : "sin"}>{c.state === "cola" ? w.stateQueued : c.state === "leyendo" ? w.stateReading : c.answer ? w.stateAnswered : w.stateNoAnswer}</span>
                           </button>
                         </li>
                       ))}
@@ -554,7 +565,7 @@ export const Pedir = ({
                         <span className="cor-ellipsis" style={{ flex: 1 }}>
                           {c.text}
                         </span>
-                        <span className={`cor-state ${pendingQ(c) ? "live" : ""}`}>{c.state === "cola" ? w.stateQueued : c.state === "leyendo" ? w.stateReading : c.answer ? w.stateAnswered : w.stateNoAnswer}</span>
+                        <span className={`cor-state ${pendingQ(c) ? "live" : ""}`} data-chip={c.state === "cola" ? "cola" : c.state === "leyendo" ? "leyendo" : c.answer ? "contestada" : "sin"}>{c.state === "cola" ? w.stateQueued : c.state === "leyendo" ? w.stateReading : c.answer ? w.stateAnswered : w.stateNoAnswer}</span>
                       </button>
                     </li>
                   ))}

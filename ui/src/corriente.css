@@ -511,6 +511,8 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-next li { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--cor-line); font-size: 13.5px; color: var(--cor-body); line-height: 1.45; }
 .cor-next b { color: var(--cor-text); font-weight: 500; }
 .cor-thread { display: flex; flex-direction: column; gap: 8px; }
+/* Panel redesign: the answer's lines are wrapped in one block (pedir.tsx); outside the floating panel they keep the thread's 8 px rhythm. */
+.cor-thread-answer { display: flex; flex-direction: column; gap: 8px; }
 .cor-thread-me { align-self: flex-end; max-width: 90%; padding: 10px 14px; border-radius: 12px; background: var(--cor-raised); font-size: 14px; }
 .cor-thread-short { font-size: 15px; font-weight: 500; line-height: 1.4; }
 .cor-thread-trail { display: flex; flex-direction: column; gap: 4px; padding-left: 16px; list-style: disc; font-family: var(--cor-mono); font-size: 11px; color: var(--cor-muted); }

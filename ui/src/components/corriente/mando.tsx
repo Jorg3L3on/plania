@@ -222,7 +222,7 @@ const LineForm = ({ id, label, placeholder, picks, value, onChange, children, bu
       {picks && (
         <div className="cor-mando-picks">
           {picks.map((p) => (
-            <button key={p} type="button" className="cor-mando-chip" onClick={() => onChange(p)} data-control="mando-motivo-rapido">
+            <button key={p} type="button" className="cor-mando-chip" onClick={() => onChange(p)} data-chosen={value === p || undefined} data-control="mando-motivo-rapido">
               {p}
             </button>
           ))}

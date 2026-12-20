@@ -9,7 +9,7 @@ import { logoGradient, logoOf, logoUrl, readableOnDark, setLogos, type LogoRef }
 // the same glyph. Ids are scoped per instance so several marks on one page don't share (and
 // break) each other's gradient.
 // `accent` is the brand hue as the UI uses it for stripes and names: readable as text on the dark card.
-type Brand = { from: string; to: string; accent?: string; glyph: ReactNode; shade?: { d: string; opacity: number } };
+type Brand = { from: string; to: string; accent?: string; glyph: ReactNode; shade?: { d: string; opacity: number }; ink?: string };
 
 function BrandMark({ brand, className }: { brand: Brand; className?: string }) {
   const id = useId();
@@ -28,6 +28,11 @@ function BrandMark({ brand, className }: { brand: Brand; className?: string }) {
       </defs>
       <rect width="100" height="100" fill={`url(#${gradient})`} mask={`url(#${mask})`} />
       {brand.shade && <path d={brand.shade.d} fill="#000" opacity={brand.shade.opacity} mask={`url(#${mask})`} />}
+      {brand.ink && (
+        <text className="pm-letter-ink" display="none" x="50" y="68" textAnchor="middle" fontFamily="Geist Variable, sans-serif" fontWeight="700" fontSize="50" fill="#0b1222">
+          {brand.ink}
+        </text>
+      )}
     </svg>
   );
 }
@@ -83,12 +88,15 @@ function monogram(slug: string, name?: string): Brand {
     to,
     glyph: (
       <>
-        <rect x="8" y="8" width="84" height="84" rx="24" fill="none" stroke="#fff" strokeWidth="9" />
-        <text x="50" y="71" textAnchor="middle" fontFamily="Bricolage Grotesque Variable, Geist Variable, sans-serif" fontWeight="800" fontSize="58" fill="#fff">
+        <rect className="pm-frame" x="8" y="8" width="84" height="84" rx="24" fill="none" stroke="#fff" strokeWidth="9" />
+        <text className="pm-letter" x="50" y="71" textAnchor="middle" fontFamily="Bricolage Grotesque Variable, Geist Variable, sans-serif" fontWeight="800" fontSize="58" fill="#fff">
           {letter}
         </text>
       </>
     ),
+    // Panel redesign: the same letter drawn in ink over the tile, hidden unless a page asks for the filled tile
+    // (panel-nuevo.css, pedir-nuevo.css: `.pm-letter-ink { display: inline }`).
+    ink: letter,
   };
 }
 

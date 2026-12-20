@@ -34,6 +34,7 @@
 /* PLA-I86-11: the owner's new screen (Te toca, Pedir). */
 @import "./pantalla.css";
 @import "./orbitas.css";
+@import "./panel-nuevo.css"; /* Panel redesign: the page around the Panel */
 @import "./pagina-nueva.css"; /* Equipo and Máquinas redesign: the page around those tabs */
 @import "./equipo.css";
 @import "./equipo-night.css"; /* the canvas «Equipo y Máquinas» */
