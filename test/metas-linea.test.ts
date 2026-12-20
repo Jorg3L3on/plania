@@ -44,26 +44,28 @@ test("the wide panel lists the first three active company goals in the board's o
   assert.deepEqual(metasPrincipales([]), { lista: [], mas: 0 });
 });
 
-test("La máquina and Metas share one row from xl, the machine wide and Metas a 320px column; they stack below", () => {
+test("La máquina and Metas share the column beside the city (board Inicio); they stack below it on a narrow screen", () => {
   const home = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
-  assert.match(home, /ver\.maquina && ver\.metas && "xl:grid-cols-\[minmax\(0,1fr\)_320px\]"/);
-  // The row holds both, machine first, so on a phone the projects come before the goals.
+  assert.match(home, /<div className=\{cn\("in-fila-ciudad", !\(ver\.maquina \|\| ver\.metas\) && "sola"\)\} data-fila-maquina-metas>/);
+  // The side column holds both, machine first, so on a phone the machine comes before the goals.
   const fila = home.slice(home.indexOf("data-fila-maquina-metas"));
+  assert.ok(fila.indexOf('<div className="in-lado">') < fila.indexOf("<LaMaquina"));
   assert.ok(fila.indexOf("<LaMaquina") < fila.indexOf("<GoalsHome"));
   const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
-  // The main goal and the others' list only where there is room for them; below xl the strip shows the main goal.
-  assert.match(src, /<div className="hidden gap-2\.5 xl:grid" data-meta-principal>/);
-  assert.match(src, /<ul className="hidden gap-1\.5 border-t pt-3 text-sm xl:grid" data-metas-resto>/);
-  assert.match(src, /items-baseline gap-x-3 xl:hidden/);
+  // The main goal, then the others' list.
+  assert.match(src, /<div className="in-meta" data-meta-principal>/);
+  assert.match(src, /<ul className="in-metas-resto" data-metas-resto>/);
+  const css = readFileSync(new URL("../ui/src/barra-inicio.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 1023px\)[^}]*\.in-fila-ciudad \{ grid-template-columns: minmax\(0, 1fr\); \}/);
 });
 
-test("the main goal leads: the first active goal, its why in the voice serif, its share and its initiatives as segments", () => {
+test("the main goal leads: the first active goal, its why, its share and its initiatives as segments", () => {
   const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
   const home = src.slice(src.indexOf("export function GoalsHome"), src.indexOf("export function GoalsProject"));
   assert.match(home, /const \[principal, \.\.\.resto\] = lista;/);
   assert.match(home, /<MetaPrincipal goal=\{principal\} \/>/);
-  const principal = src.slice(src.indexOf("function MetaPrincipal"), src.indexOf("function Barra"));
-  assert.match(principal, /font-voice/);
+  const principal = src.slice(src.indexOf("function MetaPrincipal"), src.indexOf("export function GoalsProject"));
+  assert.match(principal, /<p className="in-meta-por">\{goal\.why\}<\/p>/);
   assert.match(principal, /segmentosMeta\(goal\)/);
   assert.match(principal, /role="img" aria-label=\{l\.iniciativas\(/);
 });

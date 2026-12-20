@@ -85,11 +85,14 @@ test("card: the wizard's three steps, the next one, and the team's turn after th
     const w = primeraEntregaWords(lang).tarjeta;
     assert.ok(w.paso(2, 3).includes("2"));
   }
-  // The welcome lists the wizard's three steps, a tick for each done, and only the current one's sentence.
+  // The welcome lists the wizard's three steps (board InicioPrimera): a tick for each done, the current one marked, and
+  // under each step not done its own way forward; Empezar only on the current one.
   const card = readFileSync(new URL("../ui/src/components/home/guia-primera-entrega.tsx", import.meta.url), "utf8");
   assert.match(card, /PASOS_ASISTENTE\.map\(\(id, i\) =>/);
-  assert.match(card, /const ahora = t\.n === i \+ 1;/);
-  assert.match(card, /\{ahora \? <p className="text-sm text-pretty text-muted-foreground">\{paso\.texto\}<\/p> : null\}/);
+  assert.match(card, /aria-current=\{t\.n === i \+ 1 \? "step" : undefined\}/);
+  assert.match(card, /data-estado=\{hecho \? "hecho" : ahora \? "ahora" : "luego"\}/);
+  assert.match(card, /\{hecho \? <Ico name="check" size=\{14\} \/> : i \+ 1\}/);
+  assert.match(card, /\{ahora \? \(\s*<div className="in-paso-botones">/);
 });
 
 test("wizard: the pattern's rules hold in the component", () => {
