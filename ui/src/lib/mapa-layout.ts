@@ -169,7 +169,8 @@ function attempt(map: MapaMap, o: Opts, scale: number, ringF: number, turn: numb
   const anchorOf = anchors(map);
   const mk = (p: MapaMap["parts"][number], x: number, y: number, isHome = false): MapaNode => {
     const r = radiusOf(p.screens, scale);
-    const sub = `${words.screens(p.screens)}${isHome ? ` · ${words.homeSub}` : ""}`;
+    // Mapa redesign: the home page says what it is, not its count.
+    const sub = isHome ? words.homeSub : words.screens(p.screens);
     const n = { key: p.key, name: p.name, place: p.place, screens: p.screens, home: isHome, anchor: anchorOf.get(p.key) ?? null, x, y, r, tile: tileOf(r), side: "below" as LabelSide, sub, label: { x: 0, y: 0, w: 0, h: 0 } };
     n.label = labelAt(n, labelSize(p.name, sub), "below");
     return n;

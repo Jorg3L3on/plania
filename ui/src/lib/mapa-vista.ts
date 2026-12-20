@@ -9,12 +9,14 @@ import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 import type { MapaFotos, MapaPlace } from "./mapa.js";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** A line with bold first words: [bold, rest]. */
+const pair = (bold: string, rest: string): readonly [string, string] => [bold, rest];
 
 export const MAPA_VISTA_WORDS = defineWords({
   es: {
     // The chips on top
-    screensNoun: (n: number) => (n === 1 ? "pantalla" : "pantallas"),
-    partsNoun: (n: number) => (n === 1 ? "parte" : "partes"),
+    screensNoun: (n: number): string => (n === 1 ? "pantalla" : "pantallas"),
+    partsNoun: (n: number): string => (n === 1 ? "parte" : "partes"),
     sinChip: (n: number) => `${n} sin camino`,
     fotosChip: (total: number) => `de ${total} con foto`,
     legendChip: "Cómo leerlo",
@@ -23,16 +25,16 @@ export const MAPA_VISTA_WORDS = defineWords({
     legendTitle: "Cómo leer el mapa",
     legendWhere: "Dónde está",
     legendSays: "Qué dice",
-    legendCentre: ["En el centro", ", la pantalla de inicio"] as const,
-    legendRing: ["En el anillo", ", las pestañas de la barra de la app"] as const,
-    legendNext: ["Junto a cada pestaña", ", lo que se abre desde ella"] as const,
-    legendCorners: ["En las esquinas", ", lo que llega desde fuera y lo que usan pocos"] as const,
+    legendCentre: pair("En el centro", ", la pantalla de inicio"),
+    legendRing: pair("En el anillo", ", las pestañas de la barra de la app"),
+    legendNext: pair("Junto a cada pestaña", ", lo que se abre desde ella"),
+    legendCorners: pair("En las esquinas", ", lo que llega desde fuera y lo que usan pocos"),
     legendSize: "El tamaño es cuántas pantallas tiene",
     legendDots: "Cada punto del borde, una pantalla más",
     legendLines: "Las líneas, los enlaces entre partes",
     legendWeak: "Punteada, un solo enlace",
     legendNoPhoto: "La pantalla aún no tiene foto",
-    legendSin: ["Sin camino", ": ningún enlace ni pestaña lleva a ella"] as const,
+    legendSin: pair("Sin camino", ": ningún enlace ni pestaña lleva a ella"),
     legendFoot: "Plania lo lee del código de la rama principal, sin abrir la app.",
     // The drawer
     close: "Cerrar",
@@ -47,8 +49,8 @@ export const MAPA_VISTA_WORDS = defineWords({
     reading: "Leyendo el código…",
   },
   en: {
-    screensNoun: (n: number) => (n === 1 ? "screen" : "screens"),
-    partsNoun: (n: number) => (n === 1 ? "part" : "parts"),
+    screensNoun: (n: number): string => (n === 1 ? "screen" : "screens"),
+    partsNoun: (n: number): string => (n === 1 ? "part" : "parts"),
     sinChip: (n: number) => `${n} with no way in`,
     fotosChip: (total: number) => `of ${total} with a photo`,
     legendChip: "How to read it",
@@ -56,16 +58,16 @@ export const MAPA_VISTA_WORDS = defineWords({
     legendTitle: "How to read the map",
     legendWhere: "Where things are",
     legendSays: "What it says",
-    legendCentre: ["In the centre", ", the home page"] as const,
-    legendRing: ["On the ring", ", the tabs of the app's menu bar"] as const,
-    legendNext: ["Next to each tab", ", what opens from it"] as const,
-    legendCorners: ["In the corners", ", what arrives from outside and what few people use"] as const,
+    legendCentre: pair("In the centre", ", the home page"),
+    legendRing: pair("On the ring", ", the tabs of the app's menu bar"),
+    legendNext: pair("Next to each tab", ", what opens from it"),
+    legendCorners: pair("In the corners", ", what arrives from outside and what few people use"),
     legendSize: "Size is how many screens it has",
     legendDots: "Each dot on the edge, one more screen",
     legendLines: "Lines, the links between parts",
     legendWeak: "Dotted, a single link",
     legendNoPhoto: "The screen has no photo yet",
-    legendSin: ["No way in", ": no link or tab leads to it"] as const,
+    legendSin: pair("No way in", ": no link or tab leads to it"),
     legendFoot: "Plania reads it from the main branch's code, without opening the app.",
     close: "Close",
     hechaSub: (screens: number, parts: number) => `${plural(screens, "screen", "screens")} in ${plural(parts, "part", "parts")}, read from the code`,
