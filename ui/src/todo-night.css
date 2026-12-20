@@ -420,7 +420,7 @@ body:has(.td-page) [data-sonner-toast] [data-button] { height: 36px; padding: 0 
 .td-hecho-ini-d { color: var(--td-green); }
 .td-hecho-ini-d > i { width: 7px; height: 7px; border-radius: 50%; background: var(--td-green); }
 .td-hecho-ini-m .amber { color: var(--td-amber); }
-.td-hecho-none { margin: 0; font-size: 14px; color: var(--td-mute); }
+.td-hecho .td-hecho-none { margin: 0; font-size: 14px; color: var(--td-mute); }
 .td-hecho-none.big { padding: 28px 0 36px; }
 .td-hecho-days { display: flex; flex-direction: column; gap: 6px; padding: 16px 20px 8px; min-width: 0; }
 .td-hecho-days h3 { margin: 0; }

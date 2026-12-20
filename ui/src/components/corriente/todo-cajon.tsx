@@ -14,7 +14,7 @@ import { tramoState, tramosCuenta, tramoWords } from "@/lib/tramo";
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 
 /** One row per step: a done check or its number, its title, «Paso n de m · state», a chevron. Each opens the step. */
-export const PasosLista = ({ tramos, open, onPaso, href }: { tramos: Tramo[]; open?: string | null; onPaso?: (k: string) => void; href?: (k: string) => string }) => {
+export const PasosLista = ({ tramos, open, onPaso, href, now }: { tramos: Tramo[]; open?: string | null; onPaso?: (k: string) => void; href?: (k: string) => string; now?: number }) => {
   const w = words(TODO_WORDS);
   const n = tramos.length;
   return (
@@ -27,7 +27,7 @@ export const PasosLista = ({ tramos, open, onPaso, href }: { tramos: Tramo[]; op
             </span>
             <span className="td-paso-tx">
               <b>{t.title}</b>
-              <span className={cls("td-paso-st", t.tono)}>{w.stepLine(i + 1, n, tramoState(t))}</span>
+              <span className={cls("td-paso-st", t.tono)}>{w.stepLine(i + 1, n, tramoState(t, now))}</span>
             </span>
             <ChevronRight size={14} aria-hidden />
           </>
@@ -35,7 +35,7 @@ export const PasosLista = ({ tramos, open, onPaso, href }: { tramos: Tramo[]; op
         return (
           <li key={t.key}>
             {href ? (
-              <Link to={href(t.key)} className={cls("td-paso", open === t.key && "on")} data-tramo={t.key} data-tono={t.tono}>
+              <Link to={href(t.key)} className={cls("td-paso", open === t.key && "on")} aria-current={open === t.key ? "step" : undefined} data-tramo={t.key} data-tono={t.tono}>
                 {inner}
               </Link>
             ) : (

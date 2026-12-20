@@ -47,7 +47,6 @@ export const COSAS_WORDS = defineWords({
       publicado: "Publicado",
     } as Record<Parada, string>,
     /** PLA-62: the short names, when the thread is narrow (hilo.tsx). */
-    paradasShort: { entendido: "Entend.", investigacion: "Invest.", publicado: "Public." } as Partial<Record<Parada, string>>,
     tipos: { pedido: "Pedido tuyo", idea: "Idea", iniciativa: "Iniciativa", suelto: "Paso suelto", decision: "Decisión", leccion: "Lección", publicar: "Publicar", jugada: "Tu jugada" } as Record<Tipo, string>,
     grupos: { toca: "Te toca", mueve: "Se mueve", fila: "En fila", quieto: "Quieto", hecho: "Hecho" } as Record<Grupo, string>,
     retry: "Volver a intentar",
@@ -142,7 +141,6 @@ export const COSAS_WORDS = defineWords({
       construccion: "Building",
       publicado: "Published",
     },
-    paradasShort: { entendido: "Underst.", investigacion: "Research", publicado: "Publ." } as Partial<Record<Parada, string>>,
     tipos: { pedido: "Your request", idea: "Idea", iniciativa: "Initiative", suelto: "Loose step", decision: "Decision", leccion: "Lesson", publicar: "Publish", jugada: "Your move" },
     grupos: { toca: "Your turn", mueve: "Moving", fila: "In line", quieto: "Still", hecho: "Done" },
     retry: "Try again",
@@ -228,7 +226,6 @@ export const TIPO_NAME: Record<Tipo, string> = COSAS_WORDS.es.tipos;
 export const GRUPO_NAME: Record<Grupo, string> = COSAS_WORDS.es.grupos;
 export const paradaName = (p: Parada, language: Language = getLanguage()): string => words(COSAS_WORDS, language).paradas[p];
 export const tipoName = (t: Tipo, language: Language = getLanguage()): string => words(COSAS_WORDS, language).tipos[t];
-export const paradaShort = (p: Parada, language: Language = getLanguage()): string => { const w = words(COSAS_WORDS, language); return w.paradasShort[p] ?? w.paradas[p]; };
 export const grupoName = (g: Grupo, language: Language = getLanguage()): string => words(COSAS_WORDS, language).grupos[g];
 
 // ---- shapes

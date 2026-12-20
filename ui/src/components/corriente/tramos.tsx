@@ -35,7 +35,7 @@ export const TramosBoton = ({ c, onOpen, open }: { c: Iniciativa; onOpen: () => 
 };
 
 /** The sheet with one row per step. paso is where a step opens (ver=paso:<K>). */
-export const TramosHoja = ({ c, paso, onClose }: { c: Iniciativa; paso: (key: string) => string; onClose: () => void; now?: number }) => {
+export const TramosHoja = ({ c, paso, onClose, now }: { c: Iniciativa; paso: (key: string) => string; onClose: () => void; now?: number }) => {
   const ts = c.hilo.tramos;
   const x = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -54,7 +54,7 @@ export const TramosHoja = ({ c, paso, onClose }: { c: Iniciativa; paso: (key: st
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return createPortal(
+  const sheet = (
     <div className="td-sheet-wrap">
       <div className="td-scrim" aria-hidden onClick={onClose} />
       <aside className="td-sheet" role="dialog" aria-modal="true" aria-label={c.title} data-tramos-hoja={c.key}>
@@ -69,10 +69,11 @@ export const TramosHoja = ({ c, paso, onClose }: { c: Iniciativa; paso: (key: st
           </button>
         </header>
         <div className="td-sheet-b">
-          <PasosLista tramos={ts} href={paso} open={(ts.find((t) => t.tono === "vivo") ?? ts.find((t) => t.tono === "toca"))?.key ?? null} />
+          <PasosLista tramos={ts} href={paso} now={now} open={(ts.find((t) => t.tono === "vivo") ?? ts.find((t) => t.tono === "toca"))?.key ?? null} />
         </div>
       </aside>
-    </div>,
-    document.body,
+    </div>
   );
+  // On <body>, above the page's bar and the phone's tab bar; drawn in place where there is no document (a server render).
+  return typeof document === "undefined" ? sheet : createPortal(sheet, document.body);
 };
