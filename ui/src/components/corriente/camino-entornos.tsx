@@ -1162,7 +1162,7 @@ const Accept = ({ r, cambios, kind, env, envs, seen }: { r: CaminoRead; cambios:
 };
 
 /** «+ Agregar entorno»: what the repo and the saved keys suggest, or a name and a kind; staged, and the new
- * environment opens. Ajustes y Despliegue redesign: it opens as its own stop. `AgregarEntorno` is that stop's whole
+ * environment opens. Ajustes y Despliegue redesign: it opens as its own stop. `AddEnv` is that stop's whole
  * section; the shell mounts it where the stop is current. */
 const AgregarBody = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void; onCancel: () => void }) => {
   const w = entornosWords();
@@ -1256,49 +1256,13 @@ const AgregarBody = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios
   );
 };
 
-/** The «+ Agregar entorno» stop: its head and its body. Mount it where that stop is current; `onAdded` opens the new
- * environment's stop, `onCancel` leaves the stop.
- * @public mounted by the door's shell (camino.tsx) once «+ Agregar entorno» has its own stop. */
-export const AgregarEntorno = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void; onCancel: () => void }) => {
+/** The «+ Agregar entorno» stop: its head and its body. The shell renders it in the main column when the stop
+ * «add-env» is current; `onAdded` opens the new environment's stop, cancelling goes back to where the owner was. */
+export const AddEnv = ({ r, cambios, onAdded, onCancel }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void; onCancel?: () => void }) => {
   const w = entornosWords();
   return (
     <Ed id="add-env" title={w.addTitle} lead={w.addLead}>
-      <AgregarBody r={r} cambios={cambios} onAdded={onAdded} onCancel={onCancel} />
+      <AgregarBody r={r} cambios={cambios} onAdded={onAdded} onCancel={onCancel ?? (() => window.history.back())} />
     </Ed>
-  );
-};
-
-/** The rail's «+ Agregar entorno» before the shell gives it its own stop: a button that opens the same body in place
- * (also on the `camino:add-env` event, from Resumen's «Dónde se publicará › Abrir»). Kept so the door works until the
- * shell mounts `AgregarEntorno`. */
-export const AddEnv = ({ r, cambios, onAdded }: { r: CaminoRead; cambios: Cambios; onAdded: (id: string) => void }) => {
-  const w = entornosWords();
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const on = () => setOpen(true);
-    window.addEventListener("camino:add-env", on);
-    return () => window.removeEventListener("camino:add-env", on);
-  }, []);
-  if (!open)
-    return (
-      <button type="button" className="cam-stop cam-add-env" onClick={() => setOpen(true)} data-control="agregar-entorno">
-        <i className="cam-stop-o add" aria-hidden>
-          +
-        </i>
-        <span className="cam-stop-t">
-          <b>{w.add}</b>
-        </span>
-      </button>
-    );
-  return (
-    <AgregarBody
-      r={r}
-      cambios={cambios}
-      onAdded={(id) => {
-        setOpen(false);
-        onAdded(id);
-      }}
-      onCancel={() => setOpen(false)}
-    />
   );
 };
