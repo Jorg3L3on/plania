@@ -12,7 +12,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { installState } from "../db/schema.js";
 import { loadInstallState, storedLight } from "../install-state.js";
-import { lightSyncHosted, reloadLightSync, syncLight, type LightFetch } from "../jobs/light-sync.js";
+import { lightPromisedIn, lightSyncHosted, reloadLightSync, syncLight, type LightFetch } from "../jobs/light-sync.js";
 import type { LightSettingsView, LightTestResult } from "../../ui/src/lib/plania-light.js";
 import { checkLight, isLightConfig, lightConfig, lightSource, type LightConfigError } from "./sign.js";
 import { EMPTY_SYNC, writeSync } from "./state.js";
@@ -92,7 +92,8 @@ export async function testLight(db: Db, deps: { env?: NodeJS.ProcessEnv; fetch?:
   const config = lightConfig(env);
   if (!config) return { result: "OFF" };
   if (!isLightConfig(config)) return { result: "BAD_SETTINGS", code: config.code };
-  const out = await syncLight(db, { config, fetch: deps.fetch ?? ((url, init) => fetch(url, init)), env, now: deps.now });
+  // PLA-366: the same next_beat_by the job promised, so this send does not move Light's warning (none: the longest gap).
+  const out = await syncLight(db, { config, fetch: deps.fetch ?? ((url, init) => fetch(url, init)), env, now: deps.now }, { gapMs: lightPromisedIn() ?? undefined });
   if (out.sent) return { result: "OK", projects: out.projects };
   if (out.reason === "unreachable") return { result: "UNREACHABLE" };
   if (out.reason === "blocked") return { result: "BLOCKED" };

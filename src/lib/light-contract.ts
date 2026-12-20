@@ -9,7 +9,8 @@
  */
 import { z } from "zod";
 
-export const SCHEMA_VERSION = 1;
+// PLA-366: v2 adds next_beat_by.
+export const SCHEMA_VERSION = 2;
 
 const TITLE_MAX = 200;
 const LINE_MAX = 200;
@@ -155,9 +156,14 @@ export const lightSnapshotSchema = z
   .object({
     schema_version: z.literal(SCHEMA_VERSION),
     plania_version: z.string().max(40),
-    /** true for the 5-minute heartbeat with no domain changes. */
+    /** true for a heartbeat with no domain changes (every 30 s while Plania works, up to 60 min apart while idle). */
     heartbeat: z.boolean(),
     sent_at: isoDate,
+    /**
+     * The latest time the next send goes out, given the gap Plania chose (v2). Light warns that Plania went quiet
+     * only once this has passed, plus a grace.
+     */
+    next_beat_by: isoDate,
     totals: z
       .object({
         in_review: z.number().int().nonnegative(),

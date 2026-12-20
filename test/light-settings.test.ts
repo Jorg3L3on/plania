@@ -12,6 +12,7 @@ delete process.env.PLANIA_LIGHT_SECRET;
 const { app } = await import("../src/app.js");
 const { createSession, SESSION_COOKIE } = await import("../src/auth/session.js");
 const { makeDb } = await import("../src/db/client.js");
+const { SCHEMA_VERSION } = await import("../src/lib/light-contract.js");
 const { loadInstallState } = await import("../src/install-state.js");
 const { lightConfig, lightSource } = await import("../src/light/sign.js");
 const { plainKnownSecrets } = await import("../src/light/clean.js");
@@ -31,7 +32,7 @@ function fakeLight(status = 200) {
   const sent: { url: string; body: string }[] = [];
   const fetch = async (url: string, init: { body: string }) => {
     sent.push({ url, body: init.body });
-    return { status, text: async () => JSON.stringify(status === 200 ? { ok: true, schema_version: 1, pending_ideas: [] } : { error: "nope" }) };
+    return { status, text: async () => JSON.stringify(status === 200 ? { ok: true, schema_version: SCHEMA_VERSION, pending_ideas: [] } : { error: "nope" }) };
   };
   return { fetch, sent };
 }
