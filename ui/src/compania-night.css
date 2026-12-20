@@ -440,7 +440,7 @@
 .cor.cn [data-chip="sin"] { border-color: rgba(255, 154, 154, 0.4); background: rgba(255, 154, 154, 0.1); color: #ffd2d2; }
 .cor.cn [data-chip="sin"]::before { background: var(--cn-red) !important; }
 .cor.cn .cn-side-note { padding: 0; font-size: 13px; line-height: 1.45; color: var(--cn-mute); }
-.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-side > .cn-pedir-asis { flex-direction: row; align-items: center; gap: 12px; padding: 16px 20px; }
+.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-side > section.cn-pedir-asis:not(.cor-thread) { flex-direction: row; align-items: center; gap: 12px; padding: 16px 20px; }
 .cor.cn .cn-pedir-asis > .cor-text { flex: 1; font-size: 13px; line-height: 1.45; color: var(--cn-mute); }
 .cor.cn .cn-pedir-asis > .cor-btn.link { flex: none; }
 /* a question open: the side is one glass card (28) with the thread */
@@ -793,7 +793,7 @@
   /* Pedir: one column; the ways as stacked cards; the white Pedir sticks to the foot with whom it goes to */
   .cor.cn .cor-pedirpage:not(.panel) { flex-direction: column; gap: 20px; padding: 12px 14px 24px; }
   .cor.cn .cor-pedir-h { font-size: 28px; }
-  .cor.cn .cor-pedirpage:not(.panel) [data-projects] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
+  .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form .cor-seg[data-projects] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
   .cor.cn .cor-pedirpage:not(.panel) [data-projects] .cor-opt { flex: none; }
   .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-area { height: 120px; padding: 14px; }
   .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-box > .cor-images { flex-wrap: wrap; min-height: 52px; padding: 4px 8px 4px 14px; }
@@ -999,3 +999,20 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 .cor.cn .cor-pend p.cor-state.bad { margin: 0; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-red); }
 /* TeTocaDescartar: while «Descartar» asks to confirm, the confirmation takes the place of the options and buttons. */
 .cor.cn .cor-pend :is(.cor-pend-pie, .cor-pend-text):has(> [data-control="descartar-confirmar"]) > :is(.cor-opts, .cor-acts) { display: none; }
+/* Pedir: focus in the request lights the whole card (words and pictures' strip) instead of a box around the words. */
+.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-area:focus-visible { outline: none; }
+.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-box:has(.cor-pedir-area:focus-visible) :is(.cor-pedir-area, .cor-images) { border-color: rgba(143, 208, 255, 0.45); }
+/* PedirError: the failure beside Pedir in red sans with the warning mark, as the canvas draws it. */
+.cor.cn .cor-pedirpage .cor-text > .cor-state.bad { display: inline-flex; align-items: center; gap: 8px; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-red); }
+.cor.cn .cor-pedirpage .cor-text > .cor-state.bad::before { content: ""; flex: none; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* PedirArrastrar: a refused picture says why in the hint's place, in red sans; the icon turns red with it. */
+.cor.cn .cor-images:has(> .cor-state.bad) > .cor-images-hint { display: none; }
+.cor.cn .cor-images:has(> .cor-state.bad) > svg { color: var(--cn-red); }
+.cor.cn .cor-images > .cor-state.bad { flex: 1; min-width: 0; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-red); }
+/* PedirHilo: «Ver lo que leyó» (and the trail it opens) under the answer's card, as the canvas draws it; the day
+   page keeps its own order from pedir-nuevo.css. */
+.cor.cn .cor-pedirpage:not(.panel) .cor-thread > .cor-thread-answer,
+.cor.cn .cor-pedirpage:not(.panel) .cor-thread > .cor-thread-answer ~ * { order: 0; }
+/* PedirHiloSin: «Preguntar otra vez» is the thread's one way on, drawn white like the canvas. */
+.cor.cn .cor-thread [data-control="consulta-otra-vez"] { border: 0; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); color: #0b1222; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
+.cor.cn .cor-thread [data-control="consulta-otra-vez"]:not(:disabled):hover { background: linear-gradient(180deg, #ffffff 0%, #e8f2fc 100%); color: #0b1222; }
