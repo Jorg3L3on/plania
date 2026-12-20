@@ -1416,9 +1416,6 @@
   "ui/src/components/corriente/mando.tsx": {
     "typescript(no-floating-promises)": 1
   },
-  "ui/src/components/corriente/maquinas.tsx": {
-    "typescript(no-meaningless-void-operator)": 1
-  },
   "ui/src/components/corriente/marca-estilo.tsx": {
     "knip(types)": 1,
     "typescript(restrict-template-expressions)": 1,

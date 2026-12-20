@@ -197,10 +197,10 @@ test("I71-2 #1: five tabs (PLA-I75: Conexiones); Perfil says who it reports to, 
   assert.equal(out.match(/role="tab"/g)?.length, 5);
   assert.match(out, /role="tablist" aria-label="La ficha de Artist"/);
   assert.match(out, /aria-selected="true"[^>]*>Perfil/);
-  assert.match(out, /<dt>Reporta a<\/dt><dd>PO <button/);
+  assert.match(out, /<dt>Reporta a<\/dt><dd><span>PO<\/span><button/);
   assert.match(out, /<dt>A su cargo<\/dt><dd>QA<\/dd>/);
   assert.match(out, /data-control="leer-puesto"/);
-  assert.match(out, /«Usa los colores de la marca\.» · cambiar/);
+  assert.match(out, /«Usa los colores de la marca\.»<\/span><button[^>]*data-control="abrir-manera">Cambiar</);
   assert.match(out, /href="\/todo"/);
   // The teach bar at the foot on every tab.
   for (const t of agente.FICHA_TABS) assert.match(panel(t), /data-teach/, t);
@@ -299,7 +299,7 @@ test("I71-5 #4: the store marks a brought skill with a newer upstream «versión
   const store = { seats: [{ agent: "artist-t", role: "artist" }], skills: [{ slug: "a11y", name: "Accesibilidad", when: "Al revisar", source: "owner", origin: "brought", version: "a11y@abcdef12", scope: "agent", carriers: [{ agent: "artist-t", on: true }], runs_carried: 0, runs_used: 0, upstream: true }] };
   client.setQueryData(["tienda", "tienda"], store);
   const out = renderToStaticMarkup(h(QueryClientProvider, { client }, h(MemoryRouter, {}, h(tiendaUi.TiendaPage, { p: project(core()), selected: "a11y", nav: null, links: { pick: (s: string | null) => `/t/${s}`, tryIn: (a: string, s: string) => `/m/${a}?skill=${s}`, traer: "/traer" } }))));
-  assert.match(out, /<span class="org-tag am">versión nueva<\/span>/);
+  assert.match(out, /<span class="tda-use am">versión nueva<\/span>/);
   assert.match(out, /data-control="ver-version-nueva" href="\/m\/artist-t\?skill=a11y"/);
   assert.match(out, /data-control="tienda-traer" href="\/traer"/);
 });
@@ -378,13 +378,13 @@ test("I71 hardening: one write per click; a one-time action stays locked after i
   assert.equal(n, 4, "an error unlocks it");
 });
 
-test("I71 hardening: card tags keep the counts whole and put the motor's model last; a tag that does not fit drops out whole", () => {
+test("I71 hardening: the counts left the chart's cards for the ficha's head (the canvas «Equipo y Máquinas»); the cards carry a ring, a name and one line", () => {
   const out = html(h(equipo.Equipo, { p: project(core()), companyPaused: false, focus: null, links }));
-  assert.match(out, /<span class="org-tags"><span class="org-tag vi"[^>]*>3 hab\.<\/span><span class="org-tag "[^>]*>2 lecc\.<\/span><span class="org-tag motor" title="Opus · medio">Opus<\/span><\/span>/);
-  // PLA-I75: a seat with connections beyond Plania says how many, green, before the motor; none says nothing.
-  const withCon = html(h(equipo.Equipo, { p: project([seat("po-t", "product-owner", "ceo", { connections: 2 })]), companyPaused: false, focus: null, links }));
-  assert.match(withCon, /<span class="org-tag "[^>]*>2 lecc\.<\/span><span class="org-tag ok"[^>]*>2 con\.<\/span><span class="org-tag motor"/);
-  assert.doesNotMatch(out, /con\.<\/span>/);
+  assert.doesNotMatch(out, /class="org-tags"|hab\.<\/span>|lecc\.<\/span>/);
+  assert.match(out, /<button[^>]*data-org="po-t"[^>]*><span class="org-ring [^"]*"[^]*?<span class="org-who"><b>PO<\/b><span class="org-line">libre<\/span>/);
+  // The head counts skills on, active lessons and connections, whole.
+  const head = panel("perfil", { m: seat("artist-t", "artist", "po-t", { lessons: { active: 12, proposed: 1 }, connections: 2 }) });
+  assert.match(head, /<span class="agt-counts">· \d+ hab\. · 12 lecc\. · 2 con\.<\/span>/);
   assert.match(cssEq, /\.org-tags \{ flex: none; display: flex; flex-wrap: wrap;[^}]*height: 20px; overflow: hidden; \}/);
   assert.match(cssEq, /\.org-tag \{ flex: none; box-sizing: border-box; height: 20px;/);
   // The store's card foot wraps instead of running out of the card (owner's screenshot).

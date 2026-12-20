@@ -310,9 +310,12 @@ test("the wiring: the runner stores and raises, Máquinas has the read and shows
   const api = read("src/api/maquinas.ts");
   assert.match(api, /maquinasRoutes\.get\("\/:slug\/maquinas\/tropiezos"/);
   assert.match(api, /card: k\.card \? "open" : null/, "the card's key is not sent to the screen");
+  // PLA-I72-5: the canvas moved the tropiezos into the Esta Mac drawer; its pill carries the count.
   const screen = read("ui/src/components/corriente/maquinas.tsx");
-  assert.match(screen, /data-control="chip-tropiezos"/);
-  assert.match(screen, /<Tropiezos read=\{trop\} \/>/);
+  assert.match(screen, /api\.tropiezos\(s\)/);
+  assert.match(screen, /TROPIEZO_WORDS\)\.chip\(trop!\.total\)/);
+  const drawers = read("ui/src/components/corriente/maquinas-cajones.tsx");
+  assert.match(drawers, /<Tropiezos read=\{trop\} \/>/);
   const sql = read("drizzle/migrations/0101_run_env_failures.sql");
   assert.match(sql, /alter table agent_runs add column if not exists env_failures jsonb;/);
   assert.equal(sql.split("\n").filter((l) => l.trim() && !l.startsWith("--")).length, 1, "one statement, safe to run twice");

@@ -6,7 +6,6 @@
 // the list (Todo) one door to its right; 1-7 (the retired tabs) do nothing.
 import { refreshAfter } from "@/lib/refresco";
 import { useEffect, useMemo, useState } from "react";
-import { MigracionesPropias } from "@/components/corriente/migraciones-propias";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -626,16 +625,13 @@ export const CorrientePage = () => {
       );
     if (at.tab === "maquinas")
       return (
-        <>
-          {/* PLA-I2-9: only for Plania itself, only when an agent's migration waits. */}
-          <MigracionesPropias slug={p.slug} />
-          <Maquinas
+        // PLA-I2-9: Plania's own migrations are a chip and a drawer inside Máquinas (only for Plania, only while one waits).
+        <Maquinas
           p={p}
           focus={at.ver?.kind === "maq" ? at.ver.what : at.ver?.kind === "tabla" ? `tabla:${at.ver.name}` : null}
           onFocus={(what) => navigate(linkTo({ slug: p.slug, tab: "maquinas", ver: what ? (what.startsWith("tabla:") ? { kind: "tabla", name: what.slice(6) } : { kind: "maq", what }) : null }), { replace: true })}
           onPedir={(text) => navigate(hrefOf({ view: "pedir", extra: { p: p.slug, texto: text } }))}
-          />
-        </>
+        />
       );
     // NEWPROJ-6: the project's settings.
     // PLA-I3-2: Borrar opens from here (the same ?hoja=borrar sheet), no longer from the bar.

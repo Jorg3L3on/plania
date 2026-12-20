@@ -12,6 +12,7 @@ import { SKILL_CARD_WORDS, PUESTO_WORDS } from "@/lib/oficio-skill-words";
 import { cardHead, changedOnly, draftChanged, saveError, scopeOptions, versionDiff, versionNote, type SkillCard, type SkillDraft, type SkillScope } from "@/lib/oficio-skills";
 import { Btn, Label, ReadError, Switch, useSingleFlight } from "./parts";
 import { LinkUpdate } from "./oficio-trial";
+import { XIcon } from "./organigrama";
 import { TRIAL_WORDS } from "@/lib/oficio-trial-words";
 
 const errOf = (e: unknown): string | null => (e instanceof ApiError ? saveError(e.code, typeof e.detail.field === "string" ? e.detail.field : null) : e ? saveError("NETWORK") : null);
@@ -33,9 +34,9 @@ const Head = ({ label, onClose, children }: { label: string; onClose: () => void
       <Label as="h3">{label}</Label>
       <span className="ofi-side-tools">
         {children}
-        <Btn kind="quiet" small onClick={onClose} aria-label={w.close} data-control="cerrar-panel">
-          ×
-        </Btn>
+        <button type="button" className="eq-x ofi-x" onClick={onClose} aria-label={w.close} data-control="cerrar-panel">
+          <XIcon />
+        </button>
       </span>
     </div>
   );
