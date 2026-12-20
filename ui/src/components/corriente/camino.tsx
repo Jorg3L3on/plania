@@ -881,9 +881,11 @@ const Propuestas = ({ r, links }: { r: CaminoRead; links: CaminoLinks }) => {
                   <span className="cor-key">#{x.number}</span>
                   <span className="cor-ellipsis">{x.title}</span>
                 </Link>
-                <span className={cls("cam-chip", x.state === "open" ? "live" : "dim")}>{x.state === "open" ? w.prop.open : x.merged_at ? w.prop.merged : w.prop.closed}</span>
-                {x.ci_state && <span className={cls("cam-hint", x.ci_state === "failure" ? "bad-t" : x.ci_state === "success" ? "ok-t" : "")}>{w.prop.ci[x.ci_state] ?? x.ci_state}</span>}
-                {x.head_branch && <span className="cam-mono cam-hint">{x.head_branch}</span>}
+                {/* Despliegue redesign (DesPropuestas): open is blue, merged violet, closed grey; the checks and the branch keep
+                    their own columns. */}
+                <span className={cls("cam-chip", x.state === "open" ? "live" : x.merged_at ? "violet" : "dim")}>{x.state === "open" ? w.prop.open : x.merged_at ? w.prop.merged : w.prop.closed}</span>
+                <span className={cls("cam-pr-ci", x.ci_state === "failure" ? "bad-t" : x.ci_state === "success" ? "ok-t" : "")}>{x.ci_state ? (w.prop.ci[x.ci_state] ?? x.ci_state) : ""}</span>
+                {x.head_branch && <code className="cam-pr-br">{x.head_branch}</code>}
               </li>
             ))}
           </ul>
@@ -919,7 +921,7 @@ const Historial = ({ r, cambios }: { r: CaminoRead; cambios?: Cambios }) => {
             <tbody>
               {r.history.map((h, i) => (
                 <tr key={`${h.at}-${i}`}>
-                  <td>{fmt.format(new Date(h.at))}</td>
+                  <th scope="row">{fmt.format(new Date(h.at))}</th>
                   <td>{h.who === "owner" ? w.hist.whoOwner : h.who === "outside" ? w.hist.whoOutside : h.who}</td>
                   <td>{h.label}</td>
                   <td>{w.hist.dest[h.dest] ?? h.dest}</td>

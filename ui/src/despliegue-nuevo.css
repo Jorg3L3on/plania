@@ -521,3 +521,21 @@
   .ad-page .cam-bar { grid-template-columns: 1fr 48px; }
   .ad-page .cam-bar > span:first-child { grid-column: 1 / -1; }
 }
+
+/* ==== 6. Propuestas y Historial (DesPropuestas, DesHistorial, DesMovilPropuestas, DesMovilHistorial) ============= */
+.ad-page [data-propuestas-hacia] .cam-list { gap: 0; }
+.ad-page .cam-pr { gap: 6px 14px; min-height: 56px; padding: 6px 0; border: 0; border-top: 1px solid var(--ad-line-2); border-radius: 0; background: none; }
+.ad-page .cam-pr:first-child { border-top: 0; }
+.ad-page .cam-pr-a { gap: 10px; color: var(--ad-text); }
+.ad-page .cam-pr-a .cor-key { font-family: var(--ad-mono); font-size: 12.5px; color: var(--ad-accent); }
+.ad-page .cam-pr-a .cor-ellipsis { font-size: 14px; font-weight: 500; color: var(--ad-text); }
+.ad-page .cam-pr-ci { flex: none; width: 128px; font-size: 13px; color: var(--ad-faint); }
+.ad-page .cam-pr-br { flex: none; width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ad-mono); font-size: 12.5px; color: var(--ad-soft); }
+.ad-page [data-historial] { min-width: 640px; }
+.ad-page [data-historial] tbody th { white-space: nowrap; }
+
+@media (max-width: 639px) {
+  .ad-page .cam-pr-a { flex-basis: 100%; }
+  .ad-page .cam-pr-ci:empty { display: none; }
+  .ad-page .cam-pr-ci, .ad-page .cam-pr-br { width: auto; }
+}
