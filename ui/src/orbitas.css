@@ -295,6 +295,8 @@
 .ob-box.sheet .ob-drawer[data-open] { transform: none; }
 .ob-box.sheet .ob-drawer::before { content: ""; position: absolute; left: 50%; top: 8px; width: 36px; height: 4px; transform: translateX(-50%); border-radius: 999px; background: rgba(255, 255, 255, 0.2); }
 .ob-box.sheet.open .ob-zoom { opacity: 0; pointer-events: none; }
+/* while the sheet is up, the floating Pedir button would cover its foot ("Abrir ficha"); it steps aside, as in the phone artboard */
+.cor-project:has(.ob-box.sheet.open) > .cor-flota { visibility: hidden; }
 .ob-box.sheet .ob-tools { max-width: calc(100% - 150px); }
 .ob-box.sheet .ob-howto { width: min(320px, calc(100vw - 40px)); }
 .ob-box.sheet .ob-status { width: auto; max-width: calc(100vw - 180px); font-size: 12px; }
