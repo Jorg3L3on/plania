@@ -253,6 +253,8 @@ function emptyLeast(title: string, k: number, ik: number): number {
 const RING_AIR = 14;
 /** Panel redesign: every line the core shows keeps this much room to its edge, on screen. */
 const CORE_AIR = 6;
+/** How long, at most, the core's optional lines wait for its web font on the first load (PLA panel audit). */
+const FONT_WAIT_MS = 2000;
 /** Whether every line of text the core shows sits `air` or more inside its circle. Measured in the stage's own units
  *  (`stageW`: the stage's width there), so the answer does not depend on how far the map's scale transition has got
  *  (PLA panel audit, section 9). */
@@ -623,6 +625,8 @@ export function Sistema({
   // transition is passing through. It runs before paint after each render, and again when the core's box changes or a
   // font arrives (a ResizeObserver and `document.fonts`).
   const fitRef = useRef<() => void>(() => {});
+  const firstFit = useRef<number | null>(null);
+  const fontWaitOver = useRef(false);
   fitRef.current = () => {
     const el = coreRef.current;
     if (!el) return;
@@ -643,15 +647,27 @@ export function Sistema({
     for (const t of tight) t.style.gap = "";
     lift(0);
     wrap(false);
-    // While a web font is still loading, the lines the fit may drop wait hidden: the fallback font is narrower, and a
-    // line shown with it and cut when the font arrives flashes (PLA panel audit: «Lo tuyo sigue aquí» for 80–160 ms).
-    // The refit when the font arrives shows them if they fit. Laying the core out first starts its font loading.
-    if (fits() && document.fonts?.status !== "loading") return;
-    if (document.fonts?.status === "loading") {
-      const optional = coreKind === "paused" || coreKind === "empty" ? subs : phone && !lean && coreKind === "toca" ? subs.filter((x) => x.matches(".mv, i")) : [];
+    // On the first load only, while the core's own font is not there yet, the lines the fit may drop wait hidden: the
+    // fallback font is narrower, and a line shown with it and cut when the font arrives flashes (PLA panel audit:
+    // «Lo tuyo sigue aquí» for 80–160 ms). The wait ends for good when that font is there or FONT_WAIT_MS after the
+    // first fit, whichever is first (a font that never answers must not hide them); after that a refit just fits with
+    // the font being drawn, so a line already drawn is never hidden because a font is loading.
+    const optional = coreKind === "paused" || coreKind === "empty" ? subs : phone && !lean && coreKind === "toca" ? subs.filter((x) => x.matches(".mv, i")) : [];
+    firstFit.current ??= performance.now();
+    if (!fontWaitOver.current) {
+      const fonts = document.fonts;
+      // The core's own font: the first family its lines use (the core itself while it shows none that can step out).
+      // It is waited for only while a face of it is loading; one that failed or was never asked for does not count.
+      fits(); // lays the core out, which asks for the faces its text needs
+      const own = new Set([el, main, ...subs].filter((x): x is HTMLElement => !!x).map((x) => (getComputedStyle(x).fontFamily.split(",")[0] ?? "").trim().replace(/^["']|["']$/g, "")));
+      let ready = true;
+      fonts?.forEach?.((f) => { if (f.status === "loading" && own.has(f.family.replace(/^["']|["']$/g, ""))) ready = false; });
+      if (ready || performance.now() - firstFit.current >= FONT_WAIT_MS) fontWaitOver.current = true;
+    }
+    if (!fontWaitOver.current && optional.length) {
       for (const x of optional) x.setAttribute("data-cut", "");
       if (fits()) return;
-    }
+    } else if (fits()) return;
     const shrink = (floorPx: number) => {
       if (!main) return false;
       let px = parseFloat(getComputedStyle(main).fontSize);
@@ -708,10 +724,15 @@ export function Sistema({
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
     ro?.observe(el);
     document.fonts?.addEventListener?.("loadingdone", again);
+    document.fonts?.addEventListener?.("loadingerror", again);
     void document.fonts?.ready?.then(again);
+    // The end of the first-load font wait (above): fit then with whatever font is drawn.
+    const cap = setTimeout(again, FONT_WAIT_MS + 50);
     return () => {
       ro?.disconnect();
+      clearTimeout(cap);
       document.fonts?.removeEventListener?.("loadingdone", again);
+      document.fonts?.removeEventListener?.("loadingerror", again);
     };
   }, []);
   const ring = (r: Punto["ring"], extra = 0): CSSProperties => ({ left: g.cx, top: g.cy, width: (rad[r] * g.sx + extra) * 2, height: (rad[r] * g.sy + extra) * 2 });
