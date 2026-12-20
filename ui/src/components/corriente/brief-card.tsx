@@ -41,7 +41,15 @@ import { PlannedIdea } from "./plan-card";
 /** The card's place when nothing is in hand: loading, no brief yet, off, could not read. */
 export function EmptyHand({ state, onRetry, line, language }: { state: "loading" | "empty" | "off" | "failed" | "brief"; onRetry?: () => void; line?: string; language?: Language }) {
   const w = words(BRIEF_CARD_WORDS, language);
-  if (state === "loading") return <div className="cor-bf-hand cor-skel" role="status" aria-label={w.reading} data-brief="loading" />;
+  if (state === "loading")
+    return (
+      <div className="cor-bf-hand cn-bf-hand-load" role="status" aria-label={w.reading} data-brief="loading">
+        <span className="cn-skel" style={{ width: "60%", height: 14 }} />
+        <span className="cn-skel" style={{ width: "50%", height: 28 }} />
+        <span className="cn-skel" style={{ width: "100%", height: 12 }} />
+        <span className="cn-skel" style={{ width: "62%", height: 12 }} />
+      </div>
+    );
   const text =
     line ??
     (state === "empty"

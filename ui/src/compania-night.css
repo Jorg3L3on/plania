@@ -189,7 +189,7 @@
 .cor.cn .cor-pedir-said { inset: 0; gap: 8px; font-size: 14px; color: var(--cn-green); }
 .cor.cn .cor-pedir-said .bad { display: inline-flex; align-items: center; gap: 8px; color: var(--cn-red); }
 .cor.cn .cor-pedir-said .cor-ellipsis { color: var(--cn-green); }
-.cor.cn .cor-pedir-said .cor-inline { color: var(--cn-blue); }
+.cor.cn .cor-pedir-said .cor-inline { flex: none; color: var(--cn-blue); text-decoration: underline; text-underline-offset: 3px; }
 .cor.cn .cor-pedir-icon { width: 36px; min-width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; color: var(--cn-mute); }
 .cor.cn .cor-pedir-past { gap: 6px; height: 36px; min-height: 0; padding: 0 4px; border-radius: 10px; color: var(--cn-mute); font-size: 13px; }
 .cor.cn :is(.cor-pedir-icon, .cor-pedir-past):hover { background: none; color: var(--cn-ink); }
@@ -966,3 +966,11 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
   .cn-bs .cn-bs-foot .cor-btn { height: 44px; }
   .cn-bs .cn-bs-foot .cor-btn.primary { flex: 1; }
 }
+
+/* BriefLeyendo: the hand's glass place holds four skeleton lines while the brief is read. */
+.cor.cn .cor-bf-hand.cn-bf-hand-load { min-height: 300px; display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: 12px; padding: 22px 24px; }
+.cor.cn .cor-bf-hand.cn-bf-hand-load > .cn-skel { max-width: 100%; border-radius: 8px; }
+
+/* The Pedir bar's text field shows focus on the bar itself (a blue edge), not as a box inside the pill. */
+.cor.cn .cor-pedir .cor-pedir-text:focus-visible { outline: none; }
+.cor.cn .cor-pedir:has(.cor-pedir-text:focus-visible) { border-color: rgba(143, 208, 255, 0.45); }

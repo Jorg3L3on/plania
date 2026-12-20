@@ -16,7 +16,7 @@ import { MoveButton, PLAN_ASK, type AhoraLinks } from "@/components/corriente/ah
 import { Entrega } from "@/components/corriente/entrega";
 import { TeToca } from "@/components/corriente/tetoca";
 import { Pedir } from "@/components/corriente/pedir";
-import { Asistente } from "@/components/corriente/asistente";
+import { Asistente, AsistenteLeyendo } from "@/components/corriente/asistente";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
@@ -680,7 +680,7 @@ export const CorrientePage = () => {
         <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />
       ) : (
         <>
-          <CnLoading view={at.view} label={w.loadingCompany} />
+          {at.view === "asistente" ? <AsistenteLeyendo pedirTo={pedirTo(null)} /> : <CnLoading view={at.view} label={w.loadingCompany} />}
           {at.view === "corriente" && <PedirBar projects={[]} disabled onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
         </>
       );
@@ -792,7 +792,7 @@ export const CorrientePage = () => {
     <div className={(at.slug && project) || at.view === "piezas" ? "cor" : "cor cn"} data-corriente={at.slug ? `proyecto:${at.tab}` : at.view}>
       <span className="cor-aura" aria-hidden />
       {bar ?? (
-        <Head view={at.slug ? null : at.view} waiting={waiting} asistenteUnread={company?.asistente.unread ?? 0} now={now} pedirTo={pedirTo(null)} tocaTo={linkTo({ view: "tetoca" })} briefToca={briefToca} paused={paused} quiet={!company} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
+        <Head view={at.slug ? (company && !project ? "corriente" : null) : at.view} waiting={waiting} asistenteUnread={company?.asistente.unread ?? 0} now={now} pedirTo={pedirTo(null)} tocaTo={linkTo({ view: "tetoca" })} briefToca={briefToca} paused={paused} quiet={!company} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
       )}
       {project && pausaDe(paused, project.paused) === "ambas" ? (
         <div className="cor-notice amber" role="status" data-banner="paused-both">

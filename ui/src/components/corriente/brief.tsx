@@ -206,7 +206,7 @@ export function BriefView(p: BriefViewProps) {
         {p.phone && p.delta}
       </div>
       <footer className="cor-bf-foot">
-        <span className="cor-bf-foot-l">{p.footLeft ?? (p.state === "brief" ? <FootKeys text={w.keys} /> : null)}</span>
+        <span className="cor-bf-foot-l">{p.footLeft ?? (p.state === "brief" || p.state === "loading" ? <FootKeys text={w.keys} /> : null)}</span>
         {!p.footLeft || p.footRight ? <span className="cor-bf-foot-r">{p.footRight ?? (p.state === "brief" ? w.footBrief : w.footEmpty)}</span> : null}
       </footer>
     </div>

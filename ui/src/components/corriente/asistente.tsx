@@ -101,6 +101,82 @@ const Message = ({ m, timeZone, busy, error, onAction, workTo, last }: { m: Thre
   );
 };
 
+/** The side column: what the Asistente is for, and the way to Pedir when the project is known. */
+const AsistenteSide = ({ pedirTo }: { pedirTo: string }) => {
+  const w = words(ASISTENTE_WORDS);
+  return (
+    <aside className="cor-tetoca-side cn-asist-side">
+      <section aria-label={w.whatFor}>
+        <Label as="h2">{w.whatFor}</Label>
+        <ul className="cor-brief">
+          <li>
+            <span>
+              <b>{w.work}</b> {w.workHint}
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>{w.brief}</b> {w.briefHint}
+            </span>
+          </li>
+          <li>
+            <span>
+              <b>{w.links}</b> {w.linksHint}
+            </span>
+          </li>
+        </ul>
+      </section>
+      <section aria-label={w.knowProject}>
+        <Label as="h2">{w.knowProject}</Label>
+        <p className="cor-text cn-side-note">
+          {w.askHint}
+        </p>
+        <Link className="cor-btn secondary" to={pedirTo} data-control="abrir-pedir">
+          {w.openAsk}
+        </Link>
+      </section>
+    </aside>
+  );
+};
+
+/** AsistenteLeyendo: while the company is still read, the view keeps its head, side and composer around two skeleton bubbles. */
+export const AsistenteLeyendo = ({ pedirTo }: { pedirTo: string }) => {
+  const w = words(ASISTENTE_WORDS);
+  return (
+    <div className="cor-asist" data-asistente data-asist-loading>
+      <section className="cor-asist-main" aria-label={w.conversation}>
+        <div className="cor-asist-head">
+          <h1 className="cor-h2">
+            <Live /> Asistente
+          </h1>
+        </div>
+        <ol className="cor-msgs" aria-busy tabIndex={0} aria-label={w.messages}>
+          <li className="cn-asist-load" role="status" aria-label={w.messages}>
+            <span className="cn-skel" style={{ width: 520, height: 120, borderRadius: 18 }} />
+            <span className="cn-skel mine" style={{ width: 400, height: 80, borderRadius: 18 }} />
+          </li>
+        </ol>
+        <form className="cor-composer" onSubmit={(e) => e.preventDefault()} aria-disabled>
+          <label className="cor-label" htmlFor="asist-texto">
+            {w.yourMessage}
+          </label>
+          <textarea id="asist-texto" className="cor-pedir-area" rows={2} placeholder={w.placeholder} disabled />
+          <div className="cor-composer-foot">
+            <span className="cor-cap" data-send="idle">{w.linkHint}</span>
+            <span className="cor-cap cn-kbd" aria-hidden>
+              ⌘ ↵
+            </span>
+            <Btn kind="primary" type="submit" disabled data-control="enviar-asistente">
+              {w.send}
+            </Btn>
+          </div>
+        </form>
+      </section>
+      <AsistenteSide pedirTo={pedirTo} />
+    </div>
+  );
+};
+
 export const Asistente = ({ threadId, unread, waiting, timeZone, workTo, pedirTo, invalidate }: { threadId: string; unread: number; waiting: boolean; timeZone?: string; workTo: (kind: string, ref: string) => string | null; pedirTo: string; invalidate: string[][] }) => {
   const w = words(ASISTENTE_WORDS);
   const p = words(PARTS);
@@ -210,37 +286,7 @@ export const Asistente = ({ threadId, unread, waiting, timeZone, workTo, pedirTo
           </div>
         </form>
       </section>
-      <aside className="cor-tetoca-side cn-asist-side">
-        <section aria-label={w.whatFor}>
-          <Label as="h2">{w.whatFor}</Label>
-          <ul className="cor-brief">
-            <li>
-              <span>
-                <b>{w.work}</b> {w.workHint}
-              </span>
-            </li>
-            <li>
-              <span>
-                <b>{w.brief}</b> {w.briefHint}
-              </span>
-            </li>
-            <li>
-              <span>
-                <b>{w.links}</b> {w.linksHint}
-              </span>
-            </li>
-          </ul>
-        </section>
-        <section aria-label={w.knowProject}>
-          <Label as="h2">{w.knowProject}</Label>
-          <p className="cor-text cn-side-note">
-            {w.askHint}
-          </p>
-          <Link className="cor-btn secondary" to={pedirTo} data-control="abrir-pedir">
-            {w.openAsk}
-          </Link>
-        </section>
-      </aside>
+      <AsistenteSide pedirTo={pedirTo} />
     </div>
   );
 };
