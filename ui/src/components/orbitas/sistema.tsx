@@ -260,6 +260,8 @@ function coreFits(el: HTMLElement, stageW: number, air: number): boolean {
   const ratio = (el.parentElement?.getBoundingClientRect().width ?? 0) / stageW || 1;
   const c = el.getBoundingClientRect();
   const r = c.width / 2, cx = c.left + r, cy = c.top + c.height / 2;
+  // The stage's transform: an element's own sizes (its line height) times this are its size on screen.
+  const k = el.offsetWidth ? c.width / el.offsetWidth : 1;
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -267,11 +269,15 @@ function coreFits(el: HTMLElement, stageW: number, air: number): boolean {
     // Text kept only for a screen reader is a 1 px box: it does not count.
     if (!host || host.offsetWidth <= 1) continue;
     range.selectNodeContents(n);
-    // Both the text's own boxes and the box of the line that holds it (its element, with its line height): a line is
-    // inside only if both are (PLA panel audit: a line can sit inside by its letters and outside by its line box).
-    for (const b of [...range.getClientRects(), ...(host === el ? [] : host.getClientRects())])
-      for (const [x, y] of [[b.left, b.top], [b.right, b.top], [b.left, b.bottom], [b.right, b.bottom]] as const)
+    // Each rendered line of the text as drawn: as wide as its letters, as tall as its line (its line height, or its
+    // letters if they are taller). Not the element's block, whose empty corners hold no text (PLA panel audit: a
+    // wrapped line's block is wider than its two balanced lines).
+    const lh = parseFloat(getComputedStyle(host).lineHeight) * k || 0;
+    for (const b of range.getClientRects()) {
+      const half = Math.max(b.height, lh) / 2, mid = (b.top + b.bottom) / 2;
+      for (const [x, y] of [[b.left, mid - half], [b.right, mid - half], [b.left, mid + half], [b.right, mid + half]] as const)
         if ((r - Math.hypot(x - cx, y - cy)) / ratio < air) return false;
+    }
   }
   return true;
 }
@@ -637,7 +643,15 @@ export function Sistema({
     for (const t of tight) t.style.gap = "";
     lift(0);
     wrap(false);
-    if (fits()) return;
+    // While a web font is still loading, the lines the fit may drop wait hidden: the fallback font is narrower, and a
+    // line shown with it and cut when the font arrives flashes (PLA panel audit: «Lo tuyo sigue aquí» for 80–160 ms).
+    // The refit when the font arrives shows them if they fit. Laying the core out first starts its font loading.
+    if (fits() && document.fonts?.status !== "loading") return;
+    if (document.fonts?.status === "loading") {
+      const optional = coreKind === "paused" || coreKind === "empty" ? subs : phone && !lean && coreKind === "toca" ? subs.filter((x) => x.matches(".mv, i")) : [];
+      for (const x of optional) x.setAttribute("data-cut", "");
+      if (fits()) return;
+    }
     const shrink = (floorPx: number) => {
       if (!main) return false;
       let px = parseFloat(getComputedStyle(main).fontSize);
@@ -694,6 +708,7 @@ export function Sistema({
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(again);
     ro?.observe(el);
     document.fonts?.addEventListener?.("loadingdone", again);
+    void document.fonts?.ready?.then(again);
     return () => {
       ro?.disconnect();
       document.fonts?.removeEventListener?.("loadingdone", again);
