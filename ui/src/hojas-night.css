@@ -262,3 +262,26 @@ body:not(:has(.ad-page.aj)) .cor-hoja.hn .aj-btn.red:not(:disabled):hover { back
   .cor-hoja.hn .hn-reel > figure { width: calc(50% - 4px); }
   .cor-hoja.hn .hn-reel > figure > :first-child { width: 100%; }
 }
+
+/* ---- the project banners (board AvisoAmbas): one look on every tab, a 16px box with the pause mark instead of a dot.
+   The selector carries [data-banner] so it outranks each page's own `.cor:has(.page) > .cor-notice`. */
+.cor > .cor-notice.amber[data-banner] { min-height: 48px; padding: 8px 10px 8px 16px; gap: 8px 12px; border-radius: 16px; border: 1px solid color-mix(in srgb, #ffc46b 38%, transparent); background: color-mix(in srgb, #ffc46b 9%, transparent); color: color-mix(in srgb, #ffc46b 45%, #ffffff); font-size: 13.5px; line-height: 1.45; }
+.cor > .cor-notice.amber[data-banner]::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffc46b' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 5v14M15 5v14'/%3E%3C/svg%3E") center / 16px no-repeat; }
+.cor > .cor-notice.amber[data-banner] .cor-btn.amber { flex: none; min-height: 32px; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255, 196, 107, 0.45); background: rgba(255, 196, 107, 0.1); color: #ffdcab; font-size: 13px; font-weight: 600; }
+.cor > .cor-notice.amber[data-banner] .cor-btn.amber:not(:disabled):hover { background: rgba(255, 196, 107, 0.18); }
+.cor > .cor-notice.amber[data-banner] .cor-btn.amber:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 2px; }
+@media (max-width: 639px) {
+  .cor > .cor-notice.amber[data-banner] .cor-btn.amber { min-height: 44px; height: auto; }
+}
+
+/* ---- a place not drawn here yet (board AvisoNoTodavia): the centred state, its blue mark, the white way out. */
+.cor-empty[data-not-yet] { gap: 14px; padding: 96px 24px; }
+.cor-empty[data-not-yet]::before { content: ""; width: 56px; height: 56px; box-sizing: border-box; border-radius: 50%; border: 1px solid rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238fd0ff' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 7.8v.1'/%3E%3C/svg%3E") center / 24px no-repeat; }
+.cor-empty[data-not-yet] > .cor-text { margin: 0; max-width: 460px; font-family: "Geist Variable", Geist, system-ui, sans-serif; font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: #f4f7fc; }
+.cor-empty[data-not-yet] > .cor-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; height: 36px; padding: 0 16px; border: 0; border-radius: 999px; color: #0b1222; font-size: 13px; font-weight: 600; text-decoration: none; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
+.cor-empty[data-not-yet] > .cor-btn::before { content: ""; width: 14px; height: 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b1222' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 5h5v5M19 5 10 14M18 14v5H5V6h5'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.cor-empty[data-not-yet] > .cor-btn:hover { background: linear-gradient(180deg, #ffffff 0%, #e8f2fc 100%); color: #0b1222; }
+.cor-empty[data-not-yet] > .cor-btn:focus-visible { outline: 2px solid #8fd0ff; outline-offset: 2px; }
+@media (max-width: 639px) {
+  .cor-empty[data-not-yet] > .cor-btn { min-height: 44px; height: 44px; }
+}
