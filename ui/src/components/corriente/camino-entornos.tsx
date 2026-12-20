@@ -45,9 +45,9 @@ export const SrcTag = ({ s }: { s: ValueSource | undefined }) => {
   const w = entornosWords().src;
   const from = s.kind === "elegido" && s.at ? `${s.from ?? ""} · ${fmtDay(s.at)}` : s.from;
   return (
-    <span className={cls("cam-vsrc cen-src", s.kind)} title={from ?? undefined} data-fuente={s.kind}>
+    <span className={cls("cam-vsrc", s.kind)} title={from ?? undefined} data-fuente={s.kind}>
       {w[s.kind]}
-      {from ? <span className="cam-vsrc-f cen-src-f"> · {from}</span> : null}
+      {from ? <span className="cam-vsrc-f"> · {from}</span> : null}
     </span>
   );
 };
@@ -1063,7 +1063,7 @@ const Migraciones = ({ r, e }: { r: CaminoRead; e: CaminoEnv }) => {
       <span className="cpr-cap">{w.migrations}</span>
       {code && branch ? (
         <p className="cpr-note">
-          {w.codeCount(code.count, branch, code.tool ?? "SQL")} <span className="cam-vsrc cen-src detectado">{w.src.detectado}</span>
+          {w.codeCount(code.count, branch, code.tool ?? "SQL")} <span className="cam-vsrc detectado">{w.src.detectado}</span>
         </p>
       ) : local ? (
         <p className="cpr-note">{w.codeLocal(local.count, local.tool ?? "SQL")}</p>
