@@ -194,7 +194,7 @@ const Review = ({ r, cambios, onClose }: { r: CaminoRead; cambios: Cambios; onCl
             <h3 id="cam-rv-h">{w.reviewTitle(list.length)}</h3>
             <p className="cam-hint">{w.reviewLead}</p>
           </div>
-          <Btn kind="quiet" small onClick={onClose} disabled={apply.isPending} aria-label={w.close} data-control="camino-cerrar-revision">
+          <Btn kind="quiet" small onClick={onClose} disabled={apply.isPending} aria-label={w.close} className="cam-rv-x" data-control="camino-cerrar-revision">
             ✕
           </Btn>
         </div>
