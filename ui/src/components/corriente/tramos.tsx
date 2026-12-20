@@ -69,7 +69,7 @@ export const TramosHoja = ({ c, paso, onClose }: { c: Iniciativa; paso: (key: st
           </button>
         </header>
         <div className="td-sheet-b">
-          <PasosLista tramos={ts} href={paso} />
+          <PasosLista tramos={ts} href={paso} open={(ts.find((t) => t.tono === "vivo") ?? ts.find((t) => t.tono === "toca"))?.key ?? null} />
         </div>
       </aside>
     </div>,

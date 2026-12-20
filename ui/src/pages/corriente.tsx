@@ -601,6 +601,7 @@ export const CorrientePage = () => {
             paso: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key } }),
             antes: (hasta) => hrefOf({ slug: p.slug, tab: "hecho", extra: { hasta } }),
             ahora: linkTo({ slug: p.slug, tab: "hecho" }),
+            todo: linkTo({ slug: p.slug, tab: "todo" }),
           }}
         />
       );
