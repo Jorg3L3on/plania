@@ -38,6 +38,8 @@ export const AJUSTES_WORDS = defineWords({
       pruebas: { titulo: "Lo que QA comprueba", texto: "Un comando por línea, en orden. Los de «En cada paso» corren con cada entrega; los de «Al cerrar la iniciativa», una sola vez cuando se entrega el último paso. Si uno falla, el trabajo vuelve a Taller." },
       // PLA-132: the address and the release step are in Despliegue now.
       vista: { titulo: "Planes", texto: "Si un plan del PO espera tu «Sí, empiecen» antes de crear sus tickets. Dónde está el código, cómo se publica y la dirección de la app están en Despliegue." },
+      // Ajustes redesign: the same sentence with «Despliegue» as a link (canvas board AjPlanes).
+      vistaEnlace: { antes: "Si un plan del PO espera tu «Sí, empiecen» antes de crear sus tickets. Dónde está el código, cómo se publica y la dirección de la app están en ", enlace: "Despliegue", despues: "." },
       // PLA-I86-10: the asking levels per kind of work (ui/src/components/corriente/cuando-pregunta.tsx).
       pregunta: { titulo: "Cuándo me pregunta", texto: "Por tipo de trabajo, cuándo te llega una entrega para que la aceptes." },
       contexto: { titulo: "Contexto del equipo", texto: "Tres notas que cada corrida lee al empezar. Se crean de una plantilla y se editan aquí." },
@@ -81,6 +83,7 @@ export const AJUSTES_WORDS = defineWords({
     secciones: {
       pruebas: { titulo: "What QA checks", texto: "One command per line, in order. «On every step» ones run with each delivery; «At the initiative's close» ones run once, when the last step is delivered. If one fails, the work goes back to Taller." },
       vista: { titulo: "Plans", texto: "Whether a plan from the PO waits for your «Yes, go ahead» before it makes its tickets. Where the code is, how it is released and the app's address are in Deploy." },
+      vistaEnlace: { antes: "Whether a plan from the PO waits for your «Yes, go ahead» before it makes its tickets. Where the code is, how it is released and the app's address are in ", enlace: "Deploy", despues: "." },
       pregunta: { titulo: "When I am asked", texto: "Per kind of work, when a delivery reaches you for you to accept it." },
       contexto: { titulo: "Team context", texto: "Three notes every run reads when it starts. They are made from a template and edited here." },
       borrar: { titulo: "Delete the project", texto: "Its plan in Plania is deleted; its code and its repository stay. Before deleting I ask for its name and your code." },
@@ -126,12 +129,31 @@ export const SECCIONES = AJUSTES_WORDS.es.secciones;
 /** PLA-I3-2: the button of Ajustes' last section, which opens Borrar proyecto's sheet. */
 export const borrarBoton = (title: string, language: Language = getLanguage()): string => words(AJUSTES_WORDS, language).borrarBoton(title);
 
-/** The verify list's lines: one command each, blank lines dropped. */
-export const comandos = (text: string): string[] =>
-  text
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+/** Ajustes redesign: QA's list is one row per command (canvas board AjQA). A row keeps its own «cuándo corre» and quick
+ *  command while its text changes. */
+export type FilaComando = { id: number; cmd: string; cuando: Cuando; rapido: string };
+/** The rows the list starts with, from what was saved. */
+export const filasIniciales = (verify: Ajustes["verify"]): FilaComando[] => {
+  const cuando = cuandoInicial(verify);
+  const rapido = rapidoInicial(verify);
+  return verify.map((v, i) => ({ id: i + 1, cmd: v.command, cuando: cuando[v.command] ?? "step", rapido: rapido[v.command] ?? "" }));
+};
+/** At most 8 rows: «+ Añadir un comando» turns off there. */
+export const MAX_COMANDOS = 8;
+/** What the rows save: an empty row is not saved, two equal rows save as one (the first one's choices win). */
+export function filasGuardar(filas: FilaComando[]): { cmds: string[]; cuando: Record<string, Cuando>; rapido: Record<string, string> } {
+  const cmds: string[] = [];
+  const cuando: Record<string, Cuando> = {};
+  const rapido: Record<string, string> = {};
+  for (const f of filas) {
+    const c = f.cmd.trim();
+    if (!c || cmds.includes(c)) continue;
+    cmds.push(c);
+    cuando[c] = f.cuando;
+    if (f.rapido) rapido[c] = f.rapido;
+  }
+  return { cmds, cuando, rapido };
+}
 
 // PLA-I108-9 quick: on every step, but only what the step changed (the whole command runs once, at the end).
 export type Cuando = "step" | "quick" | "close";

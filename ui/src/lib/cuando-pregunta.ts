@@ -41,6 +41,9 @@ export const CUANDO_WORDS = defineWords({
     capKind: "Tipo de trabajo",
     capFlow: "equipo → tu app",
     capStop: "◆ te llega a ti",
+    // Ajustes redesign: the diamond is drawn beside the words (canvas board AjPregunta).
+    capStopSolo: "te llega a ti",
+    expertAria: "settings.asking en texto",
     capWhen: "Cuándo te pregunta",
     radioLabel: (kind: string) => `Cuándo te pregunta: ${kind}`,
     seeCost: "ver costo",
@@ -109,6 +112,8 @@ export const CUANDO_WORDS = defineWords({
     capKind: "Kind of work",
     capFlow: "team → your app",
     capStop: "◆ reaches you",
+    capStopSolo: "reaches you",
+    expertAria: "settings.asking as text",
     capWhen: "When it asks you",
     radioLabel: (kind: string) => `When it asks you: ${kind}`,
     seeCost: "see cost",

@@ -14,20 +14,22 @@ export type RevisionesLinks = { check: (id: string) => string; home: string; les
 
 /** The empty stream: one band and a dashed grate where the first check will stand (frame B3). */
 const EmptyStream = () => (
-  <svg className="rev-empty-art" viewBox="0 0 280 120" aria-hidden="true">
-    <rect x="20" y="48" width="240" height="24" rx="12" fill="rgba(139,92,246,.18)" />
-    <rect x="134" y="38" width="12" height="44" rx="3" fill="none" stroke="rgba(255,255,255,.25)" strokeDasharray="3 4" />
+  <svg className="rev-empty-art" width="300" height="70" viewBox="0 0 300 70" aria-hidden="true">
+    <path d="M10 35 L290 35" stroke="rgba(167,139,250,0.3)" strokeWidth="20" strokeLinecap="round" />
+    {[-9, -3, 3, 9].map((d) => (
+      <path key={d} d={`M${150 + d} 14 L${150 + d} 56`} stroke="rgba(255,255,255,0.5)" strokeWidth="2" strokeDasharray="2 5" strokeLinecap="round" />
+    ))}
   </svg>
 );
 
 export const RevisionesEmpty = ({ lessons }: { lessons: string }) => {
   const w = words(REVISIONES_WORDS);
   return (
-    <section className="cor-card rev-state" data-rev-state="empty">
+    <section className="rev-state rev-empty" data-rev-state="empty">
       <EmptyStream />
       <p className="rev-state-title">{w.emptyTitle}</p>
       <p className="cor-text">{w.emptyLine}</p>
-      <Link className="cor-btn secondary" to={lessons} data-control="ver-lecciones">
+      <Link className="cor-btn primary" to={lessons} data-control="ver-lecciones">
         {w.seeLessons}
       </Link>
     </section>
@@ -497,7 +499,7 @@ export const RevisionesPage = ({ p, open, nav, links }: { p: OrgProject; open: s
   const w = words(REVISIONES_WORDS);
   const q = useQuery({ queryKey: ["revisiones", p.slug], queryFn: () => api.revisiones(p.slug), staleTime: 15_000 });
   return (
-    <div className="rev" data-revisiones={p.slug}>
+    <div className="rev eqn nv-page" data-revisiones={p.slug}>
       <div className="eq-head">{nav}</div>
       <header className="rev-head">
         <div className="rev-head-text">

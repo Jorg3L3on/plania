@@ -4,11 +4,12 @@
 // severity, each with its one fix; Conexiones y llaves shows every account with how it was connected, what it can do,
 // expiry and last use, Probar and Cambiar, and the service catalog; Propuestas lists the PRs by destination branch;
 // Historial lists every change with where it went and how to undo it. Every word and rule is in @/lib/camino.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { ApiError, api, type OrgProject } from "@/lib/api";
 import {
+  ADD_ENV,
   agoText,
   caminoWords,
   cards,
@@ -45,7 +46,7 @@ import { CambiosBar } from "./camino-cambios";
 import { Codigo } from "./camino-codigo";
 import { Commits } from "./camino-commits";
 import { Pruebas } from "./camino-pruebas";
-import { AddEnv, Entorno } from "./camino-entornos";
+import { AgregarEntorno, Entorno } from "./camino-entornos";
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 export type CaminoLinks = { hrefOf: (sec: SectionId) => string; prHref: (n: number) => string; ajustesHref: (sec: string) => string };
@@ -295,8 +296,8 @@ const FindingCard = ({ f, first, where, links, onRecheck, busy, cambios }: { f: 
         <span className={cls("cam-fcard-s", f.sev)}>{w.sevWord[f.sev]}</span>
         {where && <span className="cam-fcard-w">{where}</span>}
       </div>
-      <b className="cam-fcard-t">{f.title}</b>
-      {f.detail && <span className="cam-fcard-d">{f.detail}</span>}
+      <h4 className="cam-fcard-t">{f.title}</h4>
+      {f.detail && <p className="cam-fcard-d">{f.detail}</p>}
       {f.fix && (
         <span className="cam-fcard-a">
           <FixButton fix={f.fix} links={links} onRecheck={onRecheck} busy={busy} kind={first ? "primary" : "secondary"} cambios={cambios} />
@@ -320,8 +321,38 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
   const setup = isSetup(r);
   const S = sections(r, F);
   const whereOf = (sec: SectionId) => (sec === "resumen" ? "" : ([...S.main, ...S.envs].find((x) => x.id === sec)?.name ?? ""));
+  // Despliegue redesign (DesComprobando): before the first GitHub read there is nothing to say yet; the path and the
+  // findings wait behind two skeletons.
+  if (!r.discovery)
+    return (
+      <Ed id="resumen" title={w.sections.resumen} lead={w.resumen.lead}>
+        <div className="cor-skel ad-skel" style={{ height: 170 }} role="status" aria-busy="true" aria-label={w.reading} />
+        <div className="cor-skel ad-skel" style={{ height: 220 }} role="status" aria-busy="true" aria-label={w.reading} />
+      </Ed>
+    );
+  // Despliegue redesign (DesEmpezar): a project that does not publish yet leads with «Para empezar».
+  const setupBlk = setup && (
+    <Blk cap={w.resumen.setup} data-camino-setup>
+      <ul className="cam-list">
+        {setupList(r).map((x) => (
+          <li key={x.title} className={cls("cam-task", x.mark === "✓" && "done")} data-marca={x.mark === "✓" ? "hecho" : x.mark === "○" ? "falta" : "luego"}>
+            <span className={cls("cam-mark", x.mark === "✓" ? "ok" : x.mark === "○" ? "warn" : "later")} aria-hidden>
+              {x.mark === "✓" ? "✓" : ""}
+            </span>
+            <span>{x.title}</span>
+            <small>{x.sub}</small>
+            {/* The redesign: «+ Agregar entorno» is a stop of its own; «Abrir» goes there. */}
+            <Link className="cor-btn secondary small" to={links.hrefOf(x.addEnv ? ADD_ENV : x.go)} aria-label={`${w.resumen.open}: ${x.title}`} data-control={x.addEnv ? "abrir-agregar-entorno" : undefined}>
+              {w.resumen.open}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Blk>
+  );
   return (
     <Ed id="resumen" title={w.sections.resumen} lead={setup ? w.resumen.leadSetup : w.resumen.lead}>
+      {setupBlk}
       <LivePath r={r} F={F} links={links} />
       <section className="cam-finds" aria-labelledby="cam-h-resolver" data-camino-findings={top.length}>
         <div className="cam-finds-h">
@@ -364,30 +395,6 @@ const Resumen = ({ r, F, links, onRecheck, busy, cambios }: { r: CaminoRead; F: 
           </Btn>
         )}
       </section>
-      {setup && (
-        <Blk cap={w.resumen.setup} data-camino-setup>
-          <ul className="cam-list">
-            {setupList(r).map((x) => (
-              <li key={x.title} className="cam-task">
-                <span className={cls("cam-mark", x.mark === "✓" ? "ok" : x.mark === "○" ? "warn" : "")} aria-hidden>
-                  {x.mark === "○" ? "" : x.mark}
-                </span>
-                <span>{x.title}</span>
-                <small>{x.sub}</small>
-                {x.addEnv ? (
-                  <Btn kind="secondary" small onClick={() => window.dispatchEvent(new Event("camino:add-env"))} aria-label={`${w.resumen.open}: ${x.title}`} data-control="abrir-agregar-entorno">
-                    {w.resumen.open}
-                  </Btn>
-                ) : (
-                  <Link className="cor-btn secondary small" to={links.hrefOf(x.go)} aria-label={`${w.resumen.open}: ${x.title}`}>
-                    {w.resumen.open}
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Blk>
-      )}
       {know.length > 0 && saber && (
         <Blk cap={w.resumen.know(know.length)} data-camino-saber={know.length}>
           <ul className="cam-list">
@@ -423,35 +430,31 @@ function keyDetail(e: unknown): string | undefined {
 /** PLA-I89-1: the Neon organizations to pick from, when saving answered CAMINO_NEON_ORG_CHOICE. */
 const orgChoice = (e: unknown): NeonOrgOption[] => (e instanceof ApiError && e.code === "CAMINO_NEON_ORG_CHOICE" ? neonOrgOptions(e.detail.orgs) : []);
 
-// PLA-I91-3: each service's tile: GitHub's mark, a database drawing for the local Postgres, else its initial on its tint.
-const SVC_TINT: Record<string, [string, string]> = {
-  github: ["#eef0f6", "#0b0d14"],
-  github_releases: ["#2a2d38", "#eef0f6"],
-  vercel: ["#f4f4f5", "#0b0d14"],
-  netlify: ["#0e3a3a", "#5eead4"],
-  render: ["#2a1f4d", "#c4b5fd"],
-  railway: ["#2b2140", "#e9d5ff"],
-  fly: ["#3b1f4a", "#f0abfc"],
-  cloudflare: ["#4a2a12", "#fdba74"],
-  mac_service: ["#24262f", "#d4d4d8"],
-  own_server: ["#24262f", "#d4d4d8"],
-  neon: ["#0f3328", "#6ee7b7"],
-  supabase: ["#12331f", "#86efac"],
-  planetscale: ["#2a2d38", "#eef0f6"],
-  postgres: ["#1b2a44", "#8cc4ff"],
-  mysql: ["#13304a", "#7dd3fc"],
-  local_postgres: ["#1b2a44", "#8cc4ff"],
+// PLA-I91-3: each service's tile. Despliegue redesign: the service's colour at 18 % with a border at 40 % and its
+// initial in that colour; a database drawing for Postgres.
+const SVC_TINT: Record<string, string> = {
+  github: "#f4f7fc",
+  github_releases: "#f4f7fc",
+  vercel: "#8fd0ff",
+  netlify: "#7fe0d4",
+  render: "#a78bfa",
+  railway: "#a78bfa",
+  fly: "#a78bfa",
+  cloudflare: "#ffc46b",
+  mac_service: "#c6cfdf",
+  own_server: "#c6cfdf",
+  neon: "#7fe0a8",
+  supabase: "#a78bfa",
+  planetscale: "#f4f7fc",
+  postgres: "#8fd0ff",
+  mysql: "#8fd0ff",
+  local_postgres: "#8fd0ff",
 };
 const SvcIcon = ({ id, name, small }: { id: string; name: string; small?: boolean }) => {
-  const [bg, fg] = SVC_TINT[id] ?? ["#24262f", "#d4d4d8"];
-  const sz = small ? 16 : 20;
+  const sz = small ? 15 : 18;
   return (
-    <span className={cls("cam-svc", small && "small")} style={{ background: bg, color: fg }} aria-hidden>
-      {id === "github" ? (
-        <svg width={sz} height={sz} viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2z" />
-        </svg>
-      ) : id === "local_postgres" || id === "postgres" ? (
+    <span className={cls("cam-svc", small && "small")} style={{ ["--svc" as string]: SVC_TINT[id] ?? "#c6cfdf" }} aria-hidden>
+      {id === "local_postgres" || id === "postgres" ? (
         <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
           <ellipse cx="12" cy="6" rx="7" ry="3" />
           <path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" />
@@ -624,8 +627,47 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
     ...(c.id === "github" ? [w.conn.usedGithub] : []),
     ...r.config.envs.filter((e) => e.server.provider === c.id || e.database?.provider === c.id).map((e) => e.name),
   ];
+  const keyField = open && (
+    <form
+      className="cam-keyform"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value.trim()) save.mutate(undefined);
+      }}
+    >
+      <div className="cam-field">
+        <label className="cam-lab" htmlFor={`cam-key-${c.id}`}>
+          {info?.token ?? w.conn.paste}
+        </label>
+        <input id={`cam-key-${c.id}`} className="cor-input cor-mono" type="password" autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={w.conn.paste} autoComplete="off" spellCheck={false} aria-invalid={(save.isError && orgs.length === 0) || undefined} data-campo={`llave-${c.id}`} />
+        {orgs.length === 0 && <p className="cam-hint">{w.conn.keyNote}</p>}
+      </div>
+      {orgs.length > 0 ? (
+        <OrgPick orgs={orgs} picked={org} onPick={setOrg} busy={save.isPending} onSave={() => org && save.mutate(org)} />
+      ) : (
+        <>
+          {save.isError && (
+            <div className="bad-t" role="alert" data-llave-error>
+              {keyError(save.error, serviceName(c.id))}
+              {keyDetail(save.error) && (
+                <details className="cam-why">
+                  <summary>{w.conn.detail}</summary>
+                  {keyDetail(save.error)}
+                </details>
+              )}
+            </div>
+          )}
+          <div className="cam-acts">
+            <Btn kind="primary" small type="submit" disabled={!value.trim() || save.isPending} data-control={`guardar-llave-${c.id}`}>
+              {save.isPending ? w.conn.saving : w.conn.save}
+            </Btn>
+          </div>
+        </>
+      )}
+    </form>
+  );
   return (
-    <div className="cam-card cam-conn" data-conn={c.id} data-conectado={on ? "si" : "no"}>
+    <section className="cam-card cam-conn" data-conn={c.id} data-conectado={on ? "si" : "no"} aria-label={name}>
       {/* PLA-I91-3: the service's tile, its name and one line with the mode (and «De pago»), instead of coloured badges. */}
       <div className="cam-conn-h">
         <SvcIcon id={c.id} name={name} />
@@ -645,12 +687,10 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
           {hasKey && (
             <>
               <dt>{scopes?.length ? cw.scopes : w.conn.can}</dt>
-              {/* PLA-I91-3: the key's scopes as chips; what they allow is the callout below. */}
+              {/* PLA-I91-3: the key's scopes; what they allow is the notice below. */}
               {scopes?.length ? (
                 <dd className="cam-chips" data-permisos={scopes.join(",")}>
-                  {scopes.map((x) => (
-                    <span key={x} className="cam-chip dim">{x}</span>
-                  ))}
+                  {scopes.join(", ")}
                 </dd>
               ) : (
                 <dd>{can}</dd>
@@ -679,11 +719,6 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
           )}
         </dl>
       )}
-      {allRepos && (
-        <div className="cam-callout warn cam-conn-warn" role="note" data-todos-los-repos>
-          <span>{cw.allRepos}</span>
-        </div>
-      )}
       {(works.length > 0 || more.length > 0) && (
         <ul className="cam-verbs">
           {works.map((t) => (
@@ -700,55 +735,22 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
           ))}
         </ul>
       )}
-      {info?.paid && <p className="cam-hint bad-t">{info.paid}</p>}
-      {open && (
-        <form
-          className="cam-keyform"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (value.trim()) save.mutate(undefined);
-          }}
-        >
-          <label className="cam-field">
-            <span className="cam-lab">{info?.token ?? w.conn.paste}</span>
-            <span className="cam-acts">
-              <input className="cor-input cor-mono" type="password" autoFocus value={value} onChange={(e) => setValue(e.target.value)} placeholder={w.conn.paste} autoComplete="off" spellCheck={false} data-campo={`llave-${c.id}`} />
-              <Btn kind="primary" small type="submit" disabled={!value.trim() || save.isPending} data-control={`guardar-llave-${c.id}`}>
-                {save.isPending ? w.conn.saving : w.conn.save}
-              </Btn>
-            </span>
-          </label>
-          {orgs.length > 0 ? (
-            <OrgPick orgs={orgs} picked={org} onPick={setOrg} busy={save.isPending} onSave={() => org && save.mutate(org)} />
-          ) : save.isError ? (
-            <p className="cam-hint bad-t" role="alert" data-llave-error>
-              {keyError(save.error, serviceName(c.id))}
-              {keyDetail(save.error) && (
-                <details className="cam-why">
-                  <summary>{w.conn.detail}</summary>
-                  {keyDetail(save.error)}
-                </details>
-              )}
-            </p>
-          ) : (
-            <p className="cam-hint">{w.conn.keyNote}</p>
-          )}
-        </form>
-      )}
-      {confirm && (
-        <div className="cam-box warn" role="alertdialog" aria-label={w.conn.remove} data-quitar-confirmar>
-          {usedBy.length ? w.conn.removeAsk(usedBy.join(", ")) : w.conn.removeNone}
-          <div className="cam-acts">
-            <Btn kind="primary" small disabled={remove.isPending} onClick={() => remove.mutate()} data-control={`confirmar-quitar-${c.id}`}>
-              {w.conn.removeYes}
-            </Btn>
-            <Btn kind="quiet" small onClick={() => setConfirm(false)} autoFocus>
-              {w.conn.cancel}
-            </Btn>
-          </div>
+      {allRepos && (
+        <div className="ad-notice cam-conn-warn" role="note" data-todos-los-repos>
+          <span>{cw.allRepos}</span>
         </div>
       )}
-      {c.id === "github" && cambios && varOpen && <KeyEnv r={r} cambios={cambios} onHide={() => setVarOpen(false)} />}
+      {tested && (
+        <div className={tested.ok ? "ok-t cam-tested" : "bad-t cam-tested"} role={tested.ok ? "status" : "alert"} data-prueba={tested.ok ? "ok" : "falla"}>
+          {tested.text}
+          {tested.detail && (
+            <details className="cam-why">
+              <summary>{w.conn.detail}</summary>
+              {tested.detail}
+            </details>
+          )}
+        </div>
+      )}
       {keyable && (
         <div className="cam-acts">
           {c.saved ? (
@@ -756,7 +758,7 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
               <Btn kind="secondary" small disabled={busy} onClick={() => test.mutate()} data-control={`probar-${c.id}`}>
                 {test.isPending ? w.conn.testing : w.conn.test}
               </Btn>
-              <Btn kind="quiet" small disabled={busy} onClick={() => setOpen((x) => !x)} aria-expanded={open} data-control={`cambiar-${c.id}`}>
+              <Btn kind={refused || chip.k === "bad" ? "primary" : "secondary"} small disabled={busy} onClick={() => setOpen((x) => !x)} aria-expanded={open} data-control={`cambiar-${c.id}`}>
                 {w.conn.change}
               </Btn>
               <Btn kind="quiet" small disabled={busy} onClick={() => setConfirm(true)} aria-expanded={confirm} data-control={`quitar-${c.id}`}>
@@ -764,7 +766,7 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
               </Btn>
             </>
           ) : (
-            <Btn kind={on ? "quiet" : "primary"} small onClick={() => setOpen((x) => !x)} aria-expanded={open} data-control={`conectar-${c.id}`}>
+            <Btn kind={refused ? "primary" : "secondary"} small disabled={busy} onClick={() => setOpen((x) => !x)} aria-expanded={open} data-control={on ? `cambiar-${c.id}` : `conectar-${c.id}`}>
               {on ? w.conn.change : w.conn.connect}
             </Btn>
           )}
@@ -773,20 +775,25 @@ const CardView = ({ r, c, now, cambios }: { r: CaminoRead; c: Card; now: Date; c
               {cw.useVar}
             </Btn>
           )}
-          {tested && (
-            <span className={cls("cam-hint", tested.ok ? "ok-t" : "bad-t")} role="status" data-prueba={tested.ok ? "ok" : "falla"}>
-              {tested.text}
-              {tested.detail && (
-                <details className="cam-why">
-                  <summary>{w.conn.detail}</summary>
-                  {tested.detail}
-                </details>
-              )}
-            </span>
-          )}
         </div>
       )}
-    </div>
+      {keyField}
+      {confirm && (
+        <div className="cam-box bad cam-confirm" role="alertdialog" aria-label={w.conn.remove} data-quitar-confirmar>
+          <p>{usedBy.length ? w.conn.removeAsk(usedBy.join(", ")) : w.conn.removeNone}</p>
+          <div className="cam-acts">
+            <Btn kind="danger" small disabled={remove.isPending} onClick={() => remove.mutate()} data-control={`confirmar-quitar-${c.id}`}>
+              {w.conn.removeYes}
+            </Btn>
+            <Btn kind="secondary" small onClick={() => setConfirm(false)} autoFocus>
+              {w.conn.cancel}
+            </Btn>
+          </div>
+        </div>
+      )}
+      {c.id === "github" && cambios && varOpen && <KeyEnv r={r} cambios={cambios} onHide={() => setVarOpen(false)} />}
+      {info?.paid && <p className="cam-hint bad-t">{info.paid}</p>}
+    </section>
   );
 };
 
@@ -814,9 +821,9 @@ const Conexiones = ({ r, now, cambios }: { r: CaminoRead; now: Date; cambios: Ca
                 .filter((s) => s.kind === kind)
                 .map((s) => {
                   const added = list.some((c) => c.id === s.id);
+                  // Despliegue redesign: a tile is its name, its mode and «+» or ✓, no picture.
                   const body = (
                     <>
-                      <SvcIcon id={s.id} name={s.name} small />
                       <span className="cam-tile-t">
                         <b>{s.name}</b>
                         <small>
@@ -874,9 +881,11 @@ const Propuestas = ({ r, links }: { r: CaminoRead; links: CaminoLinks }) => {
                   <span className="cor-key">#{x.number}</span>
                   <span className="cor-ellipsis">{x.title}</span>
                 </Link>
-                <span className={cls("cam-chip", x.state === "open" ? "live" : "dim")}>{x.state === "open" ? w.prop.open : x.merged_at ? w.prop.merged : w.prop.closed}</span>
-                {x.ci_state && <span className={cls("cam-hint", x.ci_state === "failure" ? "bad-t" : x.ci_state === "success" ? "ok-t" : "")}>{w.prop.ci[x.ci_state] ?? x.ci_state}</span>}
-                {x.head_branch && <span className="cam-mono cam-hint">{x.head_branch}</span>}
+                {/* Despliegue redesign (DesPropuestas): open is blue, merged violet, closed grey; the checks and the branch keep
+                    their own columns. */}
+                <span className={cls("cam-chip", x.state === "open" ? "live" : x.merged_at ? "violet" : "dim")}>{x.state === "open" ? w.prop.open : x.merged_at ? w.prop.merged : w.prop.closed}</span>
+                <span className={cls("cam-pr-ci", x.ci_state === "failure" ? "bad-t" : x.ci_state === "success" ? "ok-t" : "")}>{x.ci_state ? (w.prop.ci[x.ci_state] ?? x.ci_state) : ""}</span>
+                {x.head_branch && <code className="cam-pr-br">{x.head_branch}</code>}
               </li>
             ))}
           </ul>
@@ -912,7 +921,7 @@ const Historial = ({ r, cambios }: { r: CaminoRead; cambios?: Cambios }) => {
             <tbody>
               {r.history.map((h, i) => (
                 <tr key={`${h.at}-${i}`}>
-                  <td>{fmt.format(new Date(h.at))}</td>
+                  <th scope="row">{fmt.format(new Date(h.at))}</th>
                   <td>{h.who === "owner" ? w.hist.whoOwner : h.who === "outside" ? w.hist.whoOutside : h.who}</td>
                   <td>{h.label}</td>
                   <td>{w.hist.dest[h.dest] ?? h.dest}</td>
@@ -957,13 +966,28 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
   const links: CaminoLinks = { hrefOf, prHref, ajustesHref };
   const cambios = useCambios(p.slug);
   const navigate = useNavigate();
-  if (q.isError && !q.data) return <ReadError what={w.readError} onRetry={() => void q.refetch()} />;
+  // On the phone the stops are a row that slides: bring the open stop into view (a no-op on the desktop rail).
+  useEffect(() => {
+    document.querySelector(".cam-route [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [sec, q.data]);
+  // The door keeps the new look while it reads and when the read fails: both carry the page marker.
+  if (q.isError && !q.data)
+    return (
+      <div className="cor-camino ad-page">
+        <ReadError what={w.readError} onRetry={() => void q.refetch()} />
+      </div>
+    );
   const read = q.data;
   // PLA-I68-6: environments staged in the change set already show in the strip and the sections.
   const stagedEnvs = (cambios.staged("envs") as { patch: { envs: CaminoRead["config"]["envs"] } } | undefined)?.patch.envs;
   // The editors and the review compare with what was read; the menu, the strip and the findings show what is staged.
   const r = read && stagedEnvs ? { ...read, config: { ...read.config, envs: stagedEnvs } } : read;
-  if (!r) return <div className="cor-skel" style={{ height: 420 }} role="status" aria-busy="true" aria-label={w.reading} />;
+  if (!r)
+    return (
+      <div className="cor-camino ad-page">
+        <div className="cor-skel" style={{ height: 420 }} role="status" aria-busy="true" aria-label={w.reading} />
+      </div>
+    );
   const now = new Date();
   const F = findings(r, now);
   const S = sections(r, F);
@@ -971,11 +995,19 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
   // PLA-I70-41: before the first GitHub read lands there is no verdict to give.
   if (!r.discovery) Object.assign(ready, { dot: "off", text: w.checking, more: null });
   const all = [...S.main, ...S.envs, S.hist];
+  const adding = sec === ADD_ENV;
   const current = all.find((s) => s.id === sec) ?? S.main[0]!;
   const checking = recheck.isPending || r.checking;
   const ago = agoText(r.checked_at, now);
   const onRecheck = () => recheck.mutate();
   const body = (() => {
+    // Despliegue redesign: «+ Agregar entorno» is a stop of its own; cancelling goes back to Todo el camino.
+    if (adding)
+      return (
+        <div className="ad-add-env" data-camino-sec={ADD_ENV}>
+          <AgregarEntorno r={read!} cambios={cambios} onAdded={(id) => void navigate(hrefOf(`env:${id}`))} onCancel={() => void navigate(hrefOf("resumen"))} />
+        </div>
+      );
     switch (current.id) {
       case "resumen":
         return <Resumen r={r} F={F} links={links} onRecheck={onRecheck} busy={checking} cambios={cambios} />;
@@ -996,23 +1028,29 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
     }
   })();
   // PLA-I91-1: the menu is the path itself, a stop per section on one line, coloured by its state, with its count.
-  const navRow = (s: Section) => (
-    <Link key={s.id} to={hrefOf(s.id)} className={cls("cam-stop", s.dot)} aria-current={s.id === current.id ? "page" : undefined} data-sec={s.id}>
-      <i className="cam-stop-o" aria-hidden />
-      <span className="cam-stop-t">
-        <b>{s.name}</b>
-        <small>{s.sub}</small>
-      </span>
-      {s.n > 0 && (
-        <span className={cls("cam-stop-n", s.dot)}>
-          <span aria-hidden>{s.n}</span>
-          <span className="sr-only">{w.ready.more(s.n)}</span>
+  // Despliegue redesign (DesComprobando): before the first read every stop is grey and says nothing more.
+  const unread = !r.discovery;
+  const navRow = (s: Section) => {
+    const dot = unread ? "off" : s.dot;
+    const here = !adding && s.id === current.id;
+    return (
+      <Link key={s.id} to={hrefOf(s.id)} className={cls("cam-stop", dot)} aria-current={here ? "page" : undefined} data-sec={s.id}>
+        <i className="cam-stop-o" aria-hidden />
+        <span className="cam-stop-t">
+          <b>{s.name}</b>
+          {!unread && <small>{s.sub}</small>}
         </span>
-      )}
-    </Link>
-  );
+        {!unread && s.n > 0 && (
+          <span className={cls("cam-stop-n", s.dot)}>
+            <span aria-hidden>{s.n}</span>
+            <span className="sr-only">{w.ready.more(s.n)}</span>
+          </span>
+        )}
+      </Link>
+    );
+  };
   return (
-    <div className="cor-camino" data-camino-de={r.slug}>
+    <div className="cor-camino ad-page" data-camino-de={r.slug}>
       <div className="cam-cfg">
         <div className="cam-rail">
           {/* PLA-I91-1: the status leads the menu; «Volver a comprobar» shows its progress. */}
@@ -1036,14 +1074,23 @@ export const Camino = ({ p, sec, hrefOf, prHref, ajustesHref }: { p: Pick<OrgPro
             <div className="cam-route-gap" aria-hidden />
             {S.main.slice(1).map(navRow)}
             {S.envs.map(navRow)}
-            <AddEnv r={read!} cambios={cambios} onAdded={(id) => navigate(hrefOf(`env:${id}`))} />
+            {/* Despliegue redesign: «+ Agregar entorno» is a stop; its form opens in the pane. */}
+            <Link to={hrefOf(ADD_ENV)} className="cam-stop cam-add-env" aria-current={adding ? "page" : undefined} data-sec={ADD_ENV} data-control="agregar-entorno">
+              <i className="cam-stop-o add" aria-hidden />
+              <span className="cam-stop-t">
+                <b>{w.addEnv}</b>
+              </span>
+            </Link>
             <div className="cam-route-gap" aria-hidden />
             {navRow(S.hist)}
           </nav>
         </div>
-        <div className="cam-main">{body}</div>
+        <div className="cam-main">
+          {body}
+          {/* Despliegue redesign: the bar of unapplied changes sits under the open stop and stays at the bottom. */}
+          <CambiosBar r={read!} cambios={cambios} />
+        </div>
       </div>
-      <CambiosBar r={read!} cambios={cambios} />
     </div>
   );
 };

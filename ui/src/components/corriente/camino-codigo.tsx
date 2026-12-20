@@ -29,7 +29,8 @@ const PrepararDeCamino = ({ slug, branchCallout }: { slug: string; branchCallout
   return que.preparar || (que.rama && !branchCallout) ? <PrepararCodigo a={q.data} /> : null;
 };
 
-type FlowBox = { key: string; name: string; sub: string; mono: boolean; tone: "plain" | "gap" | "live" };
+/** Despliegue redesign: «bad» is a missing branch (red, dashed), «gap» one that is open or not live yet (amber, dashed). */
+type FlowBox = { key: string; name: string; sub: string; mono: boolean; tone: "plain" | "gap" | "bad" | "live" };
 
 /** PLA-I91-3: «Cómo viaja un cambio»: the work branches → (proposal + required checks) → the published branch →
  * (Publicar) → production. A box that is missing or not live yet has a dashed amber border. */
@@ -189,9 +190,9 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   const prodOff = !prod || prod.runs.kind === "none" || notLiveYet(prod, r.plania.envs);
   const lacks = (b: string) => !!g && !names.includes(b);
   const boxes: FlowBox[] = [
-    { key: "trabajo", name: roles.work_pattern || "—", sub: fw.work + " · " + (startMissing ? fw.missing(startName) : fw.from(startName)), mono: true, tone: startMissing ? "gap" : "plain" },
-    ...(integBox ? [{ key: "integracion", name: integBox, sub: lacks(integBox) ? fw.integMissing : fw.integ, mono: true, tone: lacks(integBox) ? "gap" : "plain" } satisfies FlowBox] : []),
-    { key: "publicada", name: roles.published, sub: !g ? fw.published : lacks(roles.published) ? fw.pubMissing : protectedOn(r, roles.published) ? fw.locked : fw.open, mono: true, tone: lacks(roles.published) ? "gap" : "plain" },
+    { key: "trabajo", name: roles.work_pattern || "—", sub: fw.work + " · " + (startMissing ? fw.missing(startName) : fw.from(startName)), mono: true, tone: startMissing ? "bad" : "plain" },
+    ...(integBox ? [{ key: "integracion", name: integBox, sub: lacks(integBox) ? fw.integMissing : fw.integ, mono: true, tone: lacks(integBox) ? "bad" : "plain" } satisfies FlowBox] : []),
+    { key: "publicada", name: roles.published, sub: !g ? fw.published : lacks(roles.published) ? fw.pubMissing : protectedOn(r, roles.published) ? fw.locked : fw.open, mono: true, tone: lacks(roles.published) ? "bad" : g && !protectedOn(r, roles.published) ? "gap" : "plain" },
     { key: "produccion", name: prod?.name ?? fw.prod, sub: !prod ? fw.prodNone : prodOff ? fw.notLive : prod.url ? prod.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : fw.noUrl, mono: false, tone: prodOff ? "gap" : "live" },
   ];
   const arrows = [fw.proposal(required.size), ...(integBox ? [fw.publish, fw.deploy] : [fw.publish])];
@@ -199,35 +200,34 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
   return (
     <Ed id="codigo" title={caminoWords().sections.codigo} lead={w.lead}>
       {fix && (
-        <div className="cam-callout warn cam-branch" data-rama-falta={fix.branch}>
-          <svg className="cam-branch-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            <path d="M12 9v4M12 17h.01" />
-            <path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
-          </svg>
+        // Despliegue redesign (DesRepoFalta): a red pill: the title, its sentence, «Revisar de nuevo» and «Crear la rama».
+        <div className="ad-notice bad cam-branch" role="status" data-rama-falta={fix.branch}>
           <span className="cam-branch-t">
-            <b>{w.branch.title}</b>
-            <span>{w.branch.body(fix.branch, fix.from)}</span>
+            <b>{w.branch.title}</b> · {w.branch.body(fix.branch, fix.from)}
           </span>
-          <span className="cam-callout-a">
-            <Btn kind="secondary" small disabled={checking} onClick={() => recheck.mutate()} data-control="revisar-rama">
-              {checking ? w.branch.rechecking : w.branch.recheck}
+          <Btn kind="quiet" small disabled={checking} onClick={() => recheck.mutate()} data-control="revisar-rama">
+            {checking ? w.branch.rechecking : w.branch.recheck}
+          </Btn>
+          {cambios.staged(createKey) ? (
+            <span className="cam-chip warn" data-fix="create-branch-staged">{fixW.staged}</span>
+          ) : (
+            <Btn kind="amber" small onClick={createBranch} data-control="crear-rama-trabajo" data-fix="create-branch">
+              {w.branch.create}
             </Btn>
-            {cambios.staged(createKey) ? (
-              <span className="cam-chip warn" data-fix="create-branch-staged">{fixW.staged}</span>
-            ) : (
-              <Btn kind="primary" small onClick={createBranch} data-control="crear-rama-trabajo" data-fix="create-branch">
-                {w.branch.create}
-              </Btn>
-            )}
-          </span>
+          )}
         </div>
       )}
+      {/* PLA-132: «Preparar el código» (folder, repository, working branch), moved here from Ajustes. Despliegue redesign:
+          it comes first, right under what is missing. */}
+      {!noCode && <PrepararDeCamino slug={r.slug} branchCallout={!!fix} />}
       {!noCode && r.settings.repo && <Flow boxes={boxes} arrows={arrows} label={fw.label} title={fw.title} />}
+      {/* Despliegue redesign: one card holds the repository, the folder and «Todavía no hay código». */}
+      <div className="ad-card cam-where" data-donde>
       {!noCode && (
       <div className="cam-grid2">
         <div className="cam-field">
           <label className="cam-lab" htmlFor="cam-repo">
-            {w.repo} <i>{w.repoHint}</i>
+            {w.repo}
           </label>
           {repos.length ? (
             <select id="cam-repo" className="cor-input" value={repo} onChange={(e) => setRepo(e.target.value)} data-campo="repo">
@@ -241,7 +241,7 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
           ) : (
             <p className="cam-hint">{w.noRepoYet}</p>
           )}
-          <span className="cam-acts">
+          <span className="cam-acts cam-paste">
             <input className="cor-input cor-mono" value={paste} onChange={(e) => (setPaste(e.target.value), setPasteBad(null))} placeholder={w.repoPaste} aria-label={w.repoPaste} autoComplete="off" spellCheck={false} data-campo="repo-enlace" />
             <Btn
               kind="secondary"
@@ -274,11 +274,12 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
               {pasteBad}
             </span>
           )}
-          {g && <span className="cam-hint">{w.repoMeta(g.repo.private ? caminoWords().strip.private : caminoWords().strip.public, g.repo.default_branch, g.repo.admin)}</span>}
+          {/* Despliegue redesign: what the label used to say goes under the field, after GitHub's facts. */}
+          <span className="cam-hint">{g ? w.repoMeta(g.repo.private ? caminoWords().strip.private : caminoWords().strip.public, g.repo.default_branch, g.repo.admin) : w.repoHint}</span>
         </div>
         <div className="cam-field">
           <label className="cam-lab" htmlFor="cam-folder">
-            {w.folder} <i>{w.folderHint}</i>
+            {w.folder}
           </label>
           {clones.length ? (
             <select id="cam-folder" className="cor-input cor-mono" title={folder} value={folder} onChange={(e) => setFolder(e.target.value)} data-campo="carpeta">
@@ -292,10 +293,14 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
           ) : (
             <p className="cam-hint">{w.folderNone}</p>
           )}
-          {mac?.folder && <span className={cls("cam-hint", mac.folder.matches ? "ok-t" : "warn-t")}>{mac.folder.matches ? w.folderOk : w.folderBad}</span>}
+          {mac?.folder && <span className={cls("cam-folder-ok", mac.folder.matches ? "ok-t" : "warn-t")}>{mac.folder.matches ? w.folderOk : w.folderBad}</span>}
+          <span className="cam-hint">{w.folderHint}</span>
         </div>
       </div>
       )}
+      {!noCode && <div className="cam-sep" aria-hidden />}
+      <Tg on={noCode} title={w.noCode} sub={w.noCodeSub} onClick={() => setNoCode(!noCode)} data-control="sin-codigo" />
+      </div>
       <Recom
         dest="github"
         lines={[
@@ -315,9 +320,6 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
           {ex.bypass[bypass](roles.published)}
         </p>
       )}
-      <Tg on={noCode} title={w.noCode} sub={w.noCodeSub} onClick={() => setNoCode(!noCode)} data-control="sin-codigo" />
-      {/* PLA-132: «Preparar el código» (folder, repository, working branch), moved here from Ajustes. */}
-      {!noCode && <PrepararDeCamino slug={r.slug} branchCallout={!!fix} />}
 
       <Experto id="codigo">
       <Blk cap={w.howPublish} hint={<Why text={w.models[roles.model].why} src={MODEL_SOURCES[roles.model]} label={w.why} srcLabel={w.source} />}>
@@ -333,8 +335,8 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
             >
               <b>
                 {w.models[m].name}
-                {m === "trunk" && <span className="cam-bdg rec">{w.recommended}</span>}
-                {orig.model === m && <span className="cam-bdg">{w.today}</span>}
+                {m === "trunk" && <span className="cam-bdg rec ad-tag">{w.recommended}</span>}
+                {orig.model === m && <span className="cam-bdg ad-tag ok">{w.today}</span>}
               </b>
               <span>{w.models[m].sub}</span>
             </button>
@@ -342,7 +344,8 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
         </div>
         {roles.model === "integ" && integBranch && <div className="cam-box warn">{w.integCost(w.state(integBranch.ahead, integBranch.behind, g!.repo.default_branch), roles.integration ?? "")}</div>}
         {roles.model === "trunk" && orig.model !== "trunk" && <div className="cam-box info">{w.trunkMove(roles.published)}</div>}
-        <div className="cam-grid3">
+        {/* Despliegue redesign (DesExpRepo): the four branch fields in one grid that wraps by width. */}
+        <div className="cam-grid3 ad-fields">
           <div className="cam-field">
             <label className="cam-lab" htmlFor="cam-pub">
               {w.published}
@@ -375,8 +378,6 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
               {w.matches(matches.length, matches.slice(0, 3).join(", "))}
             </span>
           </div>
-        </div>
-        <div className="cam-grid3">
           <div className="cam-field" data-rama-trabajo={roles.model === "integ" ? "integracion" : "propia"}>
             <label className="cam-lab" htmlFor="cam-start">
               {w.start} <i>{w.startHint}</i>
@@ -412,7 +413,9 @@ export const Codigo = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => {
                   const del = !!cambios.staged(`del:${b.name}`);
                   return (
                     <tr key={b.name} data-rama={b.name}>
-                      <td className="cor-mono">{b.name}</td>
+                      <th scope="row">
+                        <code>{b.name}</code>
+                      </th>
                       <td>{w.kinds[k]}</td>
                       <td>
                         {w.state(b.ahead, b.behind, g.repo.default_branch)}

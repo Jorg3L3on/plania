@@ -76,8 +76,9 @@ export const Commits = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
       />
       {/* PLA-I91-3: three formats side by side, each with a one-line description and a commit as it would be written;
           the chosen one is marked. Every convention stays in «Modo experto». */}
-      <div className="cam-fmts-w">
-        <h3 className="cam-cap">{w.formats}</h3>
+      {/* Despliegue redesign (DesCommits): the formats, the AI line switch and the note share one card. */}
+      <div className="ad-card cam-fmts-w">
+        <h3 className="cam-lab">{w.formats}</h3>
         <div className="cam-fmts" role="group" aria-label={w.formats}>
           {picks.map((k) => {
             const tags = [k === "conventional" ? w.recommended : null, mix.propose === k && k !== "conventional" ? w.proposed : null, stored.convention === k ? w.today : null].filter(Boolean).join(" · ");
@@ -99,9 +100,10 @@ export const Commits = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
             );
           })}
         </div>
+        <div className="cam-sep" aria-hidden />
+        <Tg on={!st.ai} title={w.stripAi} sub={w.stripAiSub(mix.ai, mix.n)} onClick={() => set({ ai: !st.ai })} data-control="quitar-coautor" />
+        <p className="cam-hint">{w.nothingRepo}</p>
       </div>
-      <Tg on={!st.ai} title={w.stripAi} sub={w.stripAiSub(mix.ai, mix.n)} onClick={() => set({ ai: !st.ai })} data-control="quitar-coautor" />
-      <p className="cam-hint">{w.nothingRepo}</p>
       <Experto id="commits">
       <Blk cap={w.history} hint={g ? w.historyHint(mix.n, g.repo.full_name) : undefined} data-mezcla={mix.dominant ?? ""}>
         {mix.n === 0 ? (
@@ -133,9 +135,9 @@ export const Commits = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
             <button key={k} type="button" className="cam-choice" aria-pressed={conv === k} onClick={() => set({ convention: k })} data-convencion={k}>
               <b>
                 {w.conventions[k].name}
-                {k === "conventional" && <span className="cam-bdg rec">{w.recommended}</span>}
-                {mix.propose === k && <span className="cam-bdg">{w.proposed}</span>}
-                {stored.convention === k && <span className="cam-bdg">{w.today}</span>}
+                {k === "conventional" && <span className="cam-bdg rec ad-tag">{w.recommended}</span>}
+                {mix.propose === k && <span className="cam-bdg ad-tag">{w.proposed}</span>}
+                {stored.convention === k && <span className="cam-bdg ad-tag ok">{w.today}</span>}
               </b>
               <span>{w.conventions[k].note}</span>
               {k !== "custom" && <span className="cam-ex">{subjectOf(preview(k, st, sample))}</span>}
@@ -268,8 +270,8 @@ export const Commits = ({ r, cambios }: { r: CaminoRead; cambios: Cambios }) => 
                 <button key={v} type="button" className="cam-choice" aria-pressed={st.enforce === v} disabled={v === "server"} onClick={() => v !== "server" && set({ enforce: v })} data-cumplir={v}>
                   <b>
                     {w.ladder[v]!.t}
-                    {v === "revisa" && <span className="cam-bdg rec">{w.recommended}</span>}
-                    {v === "server" && <span className="cam-bdg paid">{w.paid}</span>}
+                    {v === "revisa" && <span className="cam-bdg rec ad-tag">{w.recommended}</span>}
+                    {v === "server" && <span className="cam-bdg paid ad-tag bad">{w.paid}</span>}
                   </b>
                   <span>{w.ladder[v]!.s}</span>
                 </button>

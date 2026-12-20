@@ -35,9 +35,11 @@ test("optional settings: the checklist sits at the top of Ajustes, links down to
   const ajustes = readFileSync(new URL("../ui/src/components/corriente/ajustes.tsx", import.meta.url), "utf8");
   const lista = readFileSync(new URL("../ui/src/components/corriente/ajustes-opcionales.tsx", import.meta.url), "utf8");
   const strip = readFileSync(new URL("../ui/src/components/corriente/strip.tsx", import.meta.url), "utf8");
-  assert.ok(ajustes.indexOf("<AjustesOpcionales slug={p.slug} />") < ajustes.indexOf('<div className="cor-ajustes-cols">'));
+  // Ajustes redesign: the checklist is the first section of the rail, open by default while something is left.
+  assert.match(ajustes, /if \(s === "opcionales"\) return <AjustesOpcionales slug=\{p\.slug\} \/>;/);
+  assert.match(readFileSync(new URL("../ui/src/lib/ajustes-rail.ts", import.meta.url), "utf8"), /SECCIONES_AJUSTES = \["opcionales",/);
   assert.match(lista, /if \(faltan === 0\) return null;/);
-  assert.match(lista, /href=\{`#ajustes-\$\{o\.sec\}`\}/);
+  assert.match(lista, /hash: `#ajustes-\$\{sec\}`/);
   assert.match(lista, /plania:opcionales-ocultos:\$\{slug\}/);
   // The same cache as the rest of the screen: a save in Ajustes reads the readiness list again and the row ticks.
   assert.match(lista, /queryKey: \["readiness", slug\]/);
