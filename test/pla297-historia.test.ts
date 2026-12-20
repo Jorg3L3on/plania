@@ -11,7 +11,7 @@ const h = (await import(new URL("../ui/src/lib/historia.ts", import.meta.url).hr
 const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : f.endsWith(".ts") ? [join(dir, f)] : []));
 const emitted = new Set<string>();
 // Constants named like an event that are not one (stored keys, file names, service names).
-const NOT_EVENTS = new Set(["night.awake", "build.json", "night.last_tick", "com.plania.server", "release.json", "owner.totp", "plania.service", "update.last", "qa.lane", "qa.return"]);
+const NOT_EVENTS = new Set(["night.awake", "build.json", "night.last_tick", "com.plania.server", "release.json", "owner.totp", "plania.service", "update.last", "qa.lane", "qa.return", "light.sync", "light.ideas"]);
 const EVENT_SHAPES = [
   /emit\(\s*"([a-z_]+\.[a-z_.]+)"/g, // emit("x.y", …)
   /\btype:\s*"([a-z_]+\.[a-z_.]+)"/g, // db.insert(events).values({ type: "x.y" })
