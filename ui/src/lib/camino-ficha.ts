@@ -27,6 +27,9 @@ export const FICHA_WORDS = defineWords({
   es: {
     title: "Ficha del entorno",
     lead: "Lo que Plania leyó, de dónde y si es cierto. Para cambiar algo, abre Modo experto.",
+    colQuestion: "Qué",
+    colRead: "Lo que Plania leyó",
+    colVerdict: "Cómo está",
     rows: { corre: "Qué corre", donde: "Dónde", datos: "Con qué datos", migra: "Quién migra", migraciones: "Migraciones", abre: "¿Abre?", antes: "Antes de publicar" },
     verdict: { cierto: "cierto", revisar: "revisar", falta: "falta", supuesto: "supuesto", aceptado: "aceptado", activo: "activo", apagado: "apagado" } as Record<Verdict, string>,
     branchSeen: (b: string) => `La rama ${b} existe en GitHub.`,
@@ -71,6 +74,9 @@ export const FICHA_WORDS = defineWords({
   en: {
     title: "Environment card",
     lead: "What Plania read, where from and whether it holds. To change something, open Expert mode.",
+    colQuestion: "What",
+    colRead: "What Plania read",
+    colVerdict: "How it stands",
     rows: { corre: "What runs", donde: "Where", datos: "Which data", migra: "Who migrates", migraciones: "Migrations", abre: "Does it open?", antes: "Before releasing" },
     verdict: { cierto: "holds", revisar: "check", falta: "missing", supuesto: "assumed", aceptado: "accepted", activo: "on", apagado: "off" } as Record<Verdict, string>,
     branchSeen: (b: string) => `Branch ${b} exists on GitHub.`,
