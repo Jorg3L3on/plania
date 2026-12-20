@@ -281,7 +281,7 @@
 /* the project's accept-by-itself foot: a hairline, «En Barbería», the switch and its line */
 .cor.cn .cor-pend-auto { gap: 12px; padding-top: 14px; border-top: 1px solid var(--cn-line-2); }
 .cor.cn .cor-pend-auto > .cor-label { font-size: 10.5px; }
-.cor.cn .cor-pend-auto > p { flex-basis: auto; flex: 1 1 240px; font-size: 13px; color: var(--cn-mute); }
+.cor.cn .cor-pend-auto > p { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--cn-mute); }
 .cor.cn .cor-switch { gap: 10px; min-height: 24px; font-size: 13px; color: var(--cn-read); }
 .cor.cn .cor-switch > i { width: 40px; height: 24px; border-radius: 999px; border: 1px solid var(--cn-line); background: rgba(255, 255, 255, 0.06); }
 .cor.cn .cor-switch > i::after { top: 2px; left: 2px; width: 18px; height: 18px; background: var(--cn-mute); }
@@ -974,3 +974,17 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 /* The Pedir bar's text field shows focus on the bar itself (a blue edge), not as a box inside the pill. */
 .cor.cn .cor-pedir .cor-pedir-text:focus-visible { outline: none; }
 .cor.cn .cor-pedir:has(.cor-pedir-text:focus-visible) { border-color: rgba(143, 208, 255, 0.45); }
+
+/* TeTocaFallo: what failed sits as a red pill before the plain line ("Puedes pedir…"), in sans like the board. */
+.cor.cn .cor-pend .cor-text > .cor-state.bad { display: inline-flex; align-items: center; gap: 6px; margin: 0 6px 4px 0; padding: 3px 10px; border-radius: 12px; border: 1px solid rgba(255, 154, 154, 0.4); background: rgba(255, 154, 154, 0.1); color: #ffd2d2; font-family: var(--cn-sans); font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; line-height: 1.4; }
+.cor.cn .cor-pend .cor-text > .cor-state.bad::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--cn-red); }
+.cor.cn .cor-pend [data-checks] { font-family: var(--cn-sans); font-size: 12.5px; letter-spacing: 0; text-transform: none; color: var(--cn-cap); }
+
+/* TeTocaOtras: publish, a lesson or a Plania Light idea as a compact glass card (radius 18) with its own buttons. */
+.cor.cn .cor-tetoca .cor-pend:not(.big) { gap: 10px; padding: 18px 20px; border-radius: 18px; }
+.cor.cn .cor-tetoca .cor-pend:not(.big) .cor-pend-text { gap: 10px; }
+.cor.cn .cor-tetoca .cor-pend:not(.big) .cor-pend-title { font-size: 17px; }
+.cor.cn .cor-tetoca .cor-pend:not(.big) .cor-pend-text > .cor-text { font-size: 13px; color: var(--cn-mute); }
+.cor.cn .cor-tetoca .cor-pend:not(.big) .cor-acts .cor-btn.primary { height: 32px; padding: 0 14px; }
+/* TeTocaOtras: «Fue solo esa vez» is the lesson's second, outlined button; «No es una lección» stays quiet. */
+.cor.cn .cor-pend .cor-btn.quiet[data-action="once"] { border-color: rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: var(--cn-read); }

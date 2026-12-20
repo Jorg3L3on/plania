@@ -650,6 +650,7 @@ export const Pendiente = ({ d, p, acts, links, big = false, here = false, frame 
               {d.kind === "release" && (
                 <div className="cor-acts">
                   <Link className="cor-btn primary" to={links.publicar(d)} data-action="publicar">
+                    <CnIcon name="rocket" size={15} />
                     {w.publish}
                   </Link>
                 </div>

@@ -313,7 +313,7 @@ test("I62-4: every kind draws /ceo's actions with one white button", () => {
   assert.match(fail.out, /class="cor-btn primary"[^>]*>Que Taller vuelva a probar</);
   const rel = card({ ...decision("r", "plania", "release"), release: { from: "sandbox", into: "main", env: "prod", ahead: 3, tickets: [], open_checks: 0, before: 0 } });
   one(rel.out);
-  assert.match(rel.out, /href="\/pub"[^>]*>Publicar</);
+  assert.match(rel.out, /href="\/pub"[^>]*>(?:<svg[^]*?<\/svg>)?Publicar</);
   const doneCard = card({ ...decision("d", "filmia", "deliverable"), state: { action: "aceptar", at: "x", result: {} } });
   // PLA-299: the done-line keeps its label apart from what follows, so the rest can wrap inside the card.
   assert.match(doneCard.out, /class="cor-state ok cor-done"/);
