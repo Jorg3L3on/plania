@@ -36,7 +36,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 // The stream's pure functions (ui/src/lib/corriente-stream.ts) are written for the screen's bundler (extensionless and
 // "@/" imports), so the server loads them at run time, as the tests do, with the few shapes used here written out.
 type Column = "idea" | "investigacion" | "diseno" | "plan" | "lista" | "construccion" | "revision";
-type Lane = { slug: string; paused: boolean; next: string | null; cells: Record<Column, unknown[]>; agents: { col: Column }[]; you: { title: string; decision: Decision | null; lever: string | null; col: Column }[] };
+type Lane = { slug: string; paused: boolean; next: string | null; cells: Record<Column, unknown[]>; agents: { col: Column }[]; you: { title: string; decision: Decision | null; lever: string | null; col: Column; key: string | null; since?: string | null }[] };
 type OrgProject = { slug: string; light_reason: { text: string } | null };
 type Stream = {
   laneOf: (p: OrgProject, summary: unknown, decisions: Decision[], companyPaused: boolean, language: Language) => Lane;
@@ -76,6 +76,11 @@ export type SnapshotDeps = {
 };
 
 const iso = (d: Date | string | null | undefined, fallback: Date): string => (d ? new Date(d) : fallback).toISOString();
+/** A time as the contract takes it, or null for none or one that does not parse. */
+const isoOrNull = (d: string | null | undefined): string | null => {
+  const t = d ? new Date(d) : null;
+  return t && !Number.isNaN(t.getTime()) ? t.toISOString() : null;
+};
 const PR_NUMBER = /\/pull\/(\d+)/;
 
 export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promise<LightSnapshot> {
@@ -138,6 +143,16 @@ export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promi
     );
   }
   const home = headlineOf([...lanes.values()], decisions, settings.companyPaused, language);
+  // v3: the title of the ticket or step each Te toca thing belongs to, by project and key.
+  const youKeys = [...new Set([...lanes.values()].flatMap((l) => l.you.map((y) => y.key)).filter((k): k is string => !!k && PLANIA_KEY.test(k)))];
+  const workTitles = youKeys.length
+    ? new Map(
+        (await db.select({ projectId: tasks.projectId, key: tasks.key, title: tasks.title }).from(tasks).where(inArray(tasks.key, youKeys))).map((r) => [
+          `${r.projectId}\u0000${r.key}`,
+          r.title,
+        ]),
+      )
+    : new Map<string, string>();
   const totals = totalsOf(company.projects, summaries);
 
   const out: LightSnapshot["projects"] = [];
@@ -191,7 +206,12 @@ export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promi
             }),
       te_toca: {
         count: you.length,
-        items: you.map((y) => ({ kind: kindOf(y), title: title(y.title) || "…", column: RAIL_OF[y.col] })),
+        items: you.map((y) => {
+          const said = title(y.title) || "…";
+          const key = y.key && PLANIA_KEY.test(y.key) ? y.key : null;
+          const about = key ? title(workTitles.get(`${p.id}\u0000${key}`)) : "";
+          return { kind: kindOf(y), title: said, column: RAIL_OF[y.col], key, since: isoOrNull(y.since), about: about && about !== said ? about : null };
+        }),
       },
       rail: { columns, next_key: lane?.next && PLANIA_KEY.test(lane.next) ? lane.next : null, paused },
     };
