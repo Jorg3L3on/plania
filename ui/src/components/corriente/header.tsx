@@ -1,26 +1,20 @@
-// PLA-I62-1: the global header under the app bar (header B of the kit): Compañía, the four global places, the live
-// clock, what waits on the owner in amber, and Pedir (always secondary: the white button is each page's own action).
-// The night look (canvas «Compañía redesign», companyHead): the company's white mark and name, the places as the
-// same flat pills as a project's doors (counts in their tone), the live dot or «Detenida», the amber «N te esperan»
-// pill with its rhombus, and Pedir as a ghost pill. On a phone the places go to a second row and the clock and Pedir
-// leave (compania-night.css).
+// PLA-I62-1: the company's header under the app bar: its global places and the live clock.
+// PLA-I120-2: it says each thing once. The page's name is the app bar's, what waits on the owner is the count on «Te
+// toca» (the headline's own count, lib/todos.ts), and Pedir is the bar at the foot, so no title, pill or button repeats
+// them. On a phone «Te toca» is in the tab bar, so it leaves this row (compania-night.css).
 import { Link } from "react-router";
 import { headerClock, hrefOf, type View } from "@/lib/corriente";
 import { HEADER_WORDS } from "@/lib/header-words";
 import { words } from "@/lib/i18n";
-import { CnIcon, CnMark, CnRh } from "./cn-icons";
+import { CnIcon } from "./cn-icons";
 
 export type HeadProps = {
   view: View | "plomeria" | null;
-  /** Pending decisions across the company. */
+  /** Everything that waits on the owner, as the headline counts it. */
   waiting: number;
   asistenteUnread?: number;
   now: number;
-  /** Where Pedir goes (the Pedir page, or the building's ask box until it exists). */
-  pedirTo: string;
-  /** Where «N te esperan» goes. */
-  tocaTo: string;
-  /** On the Pedir page the button closes it instead (back to where he was). */
+  /** On the Pedir page a button closes it (back to where he was). */
   closeTo?: string;
   /** What still waits on the owner in today's brief (open blockers and «te toca»). */
   briefToca?: number;
@@ -30,25 +24,21 @@ export type HeadProps = {
   quiet?: boolean;
 };
 
-const Tab = ({ to, on, children }: { to: string; on: boolean; children: React.ReactNode }) => (
-  <Link className="cor-tab cn-pill" to={to} aria-current={on ? "page" : undefined}>
+const Tab = ({ to, on, place, children }: { to: string; on: boolean; place?: string; children: React.ReactNode }) => (
+  <Link className="cor-tab cn-pill" to={to} aria-current={on ? "page" : undefined} data-place={place}>
     {children}
   </Link>
 );
 
-export const Head = ({ view, waiting, asistenteUnread = 0, now, pedirTo, tocaTo, closeTo, briefToca = 0, paused = false, quiet = false }: HeadProps) => {
+export const Head = ({ view, waiting, asistenteUnread = 0, now, closeTo, briefToca = 0, paused = false, quiet = false }: HeadProps) => {
   const w = words(HEADER_WORDS);
   return (
     <header className="cor-head cn-head" data-cor-head>
-      <Link className="cn-co" to={hrefOf({ view: "corriente" })}>
-        <CnMark />
-        <span className="cor-head-name">{w.company}</span>
-      </Link>
       <nav className="cor-head-left cn-nav" aria-label={w.company}>
         <Tab to={hrefOf({ view: "corriente" })} on={view === "corriente"}>
           {w.corriente}
         </Tab>
-        <Tab to={hrefOf({ view: "tetoca" })} on={view === "tetoca"}>
+        <Tab to={hrefOf({ view: "tetoca" })} on={view === "tetoca"} place="tetoca">
           {w.tetoca}
           {!quiet && waiting > 0 && <span className="cor-count amber">{waiting}</span>}
         </Tab>
@@ -75,24 +65,10 @@ export const Head = ({ view, waiting, asistenteUnread = 0, now, pedirTo, tocaTo,
           <b>{paused ? w.stopped : w.live}</b>
           <span className="cn-time">{headerClock(now)}</span>
         </span>
-        {!quiet && waiting > 0 && (
-          <Link to={tocaTo} className="cor-btn amber cn-wait" data-te-esperan={waiting}>
-            <CnRh />
-            <span className="cn-long">{w.waiting(waiting)}</span>
-            <span className="cn-short" aria-hidden>
-              {waiting}
-            </span>
-          </Link>
-        )}
-        {closeTo ? (
+        {closeTo && (
           <Link to={closeTo} className="cor-btn secondary" data-control="cerrar-pedir">
             <CnIcon name="x" size={15} />
             {w.close}
-          </Link>
-        ) : (
-          <Link to={pedirTo} className="cor-btn secondary" data-pedir>
-            <CnIcon name="pedir" size={15} />
-            {w.pedir}
           </Link>
         )}
       </div>

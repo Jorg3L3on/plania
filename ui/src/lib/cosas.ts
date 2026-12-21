@@ -354,7 +354,7 @@ const runOn = (key: string, p: OrgProject): string | null => p.team.find((m) => 
 const workerOn = (key: string, p: OrgProject) => p.team.find((m) => m.state === "running" && m.now?.ticket === key) ?? null;
 
 /** NEWPROJ-5: the teammate whose next start is this step (its hold, else its queue). */
-const starterOf = (key: string, p: OrgProject): string | null =>
+export const starterOf = (key: string, p: OrgProject): string | null =>
   p.team.find((m) => m.next_start?.key === key)?.agent ?? p.team.find((m) => (m.queue ?? []).some((q) => q.key === key))?.agent ?? null;
 /** NEWPROJ-5: the retry on a step whose run could not start (Spanish; the rows read the screen's language). */
 export const RETRY = COSAS_WORDS.es.retry;

@@ -379,7 +379,8 @@ export const browserTimeZone = (): string | undefined => {
 
 /** PLA-I92-10 (F-4): the header clock, always in the browser's local time. It took the company's week time zone (the
  * server's, UTC under a service) once that read arrived and local time before it, so it changed between loads. */
-export const headerClock = (now: number): string => clockLine(now, browserTimeZone());
+// PLA-I120-2: in sentence case, «lun 21 dic, 15:02».
+export const headerClock = (now: number): string => clockLine(now, browserTimeZone()).toLocaleLowerCase(LOCALE).replace(" · ", ", ");
 
 /** «MAR 17 NOV · 15:06» in the given time zone (the browser's when none). */
 export function clockLine(now: number, timeZone?: string): string {

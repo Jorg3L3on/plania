@@ -2,6 +2,7 @@
 // company cannot continue without him, from every project, resolved here one at a time: the first card open with its
 // one white button, the rest one line each with Abrir. Beside it the Morning brief's lines and the answers to his
 // questions (Preguntar). A card he answered stays in place saying what was done.
+import type { ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { BRIEF_LINK_LABEL, briefTitle } from "@/components/compania/parts";
@@ -13,7 +14,8 @@ import { TETOCA_WORDS } from "@/lib/tetoca-words";
 import { redactSecrets } from "@/lib/redact";
 import type { CorrienteActs } from "./acts";
 import { sinMeta } from "@/lib/sin-meta";
-import { Btn, Label } from "./parts";
+import type { TodoItem } from "@/lib/todos";
+import { Btn, Label, Logo } from "./parts";
 import { CnIcon } from "./cn-icons";
 import { CnState } from "./cn-states";
 import { isLightIdea, Pendiente, PendienteRow, type PendLinks } from "./pendiente";
@@ -50,6 +52,9 @@ export const TeToca = ({
   onFocus,
   askTo,
   onFijar,
+  things = [],
+  actOf,
+  thingTo,
 }: {
   company: OrgCompany;
   decisions: Decision[];
@@ -62,6 +67,10 @@ export const TeToca = ({
   askTo: string;
   /** PLA-I88-3: opens the project's «Fijar meta» sheet. */
   onFijar?: (slug: string) => void;
+  /** PLA-I120-1: what waits on him with no decision behind it (a request ready to build): Todos counts it, so it is here. */
+  things?: { slug: string; item: TodoItem }[];
+  actOf?: (slug: string, item: TodoItem) => ReactNode;
+  thingTo?: (slug: string, item: TodoItem) => string;
 }) => {
   const open = decisions.filter(pending);
   // The one he just answered stays open in place; then the next one.
@@ -82,14 +91,14 @@ export const TeToca = ({
     .slice(0, 3);
   const absent = absentLine(open);
   const goals = onFijar ? sinMeta(company.projects) : [];
-  const total = open.length + goals.length;
+  const total = open.length + goals.length + things.length;
   const w = words(TETOCA_WORDS);
   return (
     <div className="cor-tetoca" data-tetoca={total}>
       <section className="cor-tetoca-main" aria-label={w.mainAria}>
         <div>
           <Label tone={total ? "amber" : undefined}>{`${grupoName("toca")} · ${total}`}</Label>
-          <h1 data-toca-headline>{tocaHeadline(open, getLanguage(), goals.length)}</h1>
+          <h1 data-toca-headline>{tocaHeadline(open, getLanguage(), goals.length + things.length)}</h1>
           <p className="cor-text">{w.intro}</p>
         </div>
         {goals.length > 0 && (
@@ -117,10 +126,27 @@ export const TeToca = ({
               <Pendiente key={d.id} d={d} p={proj(d)} acts={acts} links={links} />
             ))}
           </>
-        ) : goals.length ? null : (
+        ) : goals.length || things.length ? null : (
           <div className="cor-card cn-toca-empty" data-toca-empty>
             <CnState tone="green" icon="check" title={w.nothing} text={w.emptyHint} />
           </div>
+        )}
+        {things.length > 0 && (
+          <section aria-label={w.thingsAria} className="cor-sec" data-cosas={things.length}>
+            {things.map(({ slug, item }) => {
+              const title = company.projects.find((p) => p.slug === slug)?.title ?? slug;
+              return (
+                <div key={item.id} className="cor-card cn-goal" data-cosa={item.id}>
+                  <Logo slug={slug} title={title} />
+                  <div className="cn-goal-t">
+                    <p className="cor-h3">{thingTo ? <Link to={thingTo(slug, item)}>{item.title}</Link> : item.title}</p>
+                    <p className="cor-text">{[title, item.hint].filter(Boolean).join(" · ")}</p>
+                  </div>
+                  {actOf?.(slug, item)}
+                </div>
+              );
+            })}
+          </section>
         )}
         {rowRest.length > 0 && (
           <section aria-label={w.later} className="cor-sec" data-despues={rowRest.length}>

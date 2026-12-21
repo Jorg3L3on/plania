@@ -68,7 +68,7 @@ test("I63-1/5: the states without a brief, and the Brief tab before Plomería (t
     assert.match(out, new RegExp(text));
   }
   assert.match(html(h(page.BriefView, { kick: "k", live: false, headline: delta.noBriefHeadline("loading"), tools: null, state: "loading" })), /aria-busy="true".*role="status"/s);
-  const head = (view: string | null, briefToca = 0) => html(h(header.Head, { view, waiting: 0, now: Date.parse("2026-11-17T15:00:00Z"), pedirTo: "/ceo?v=pedir", tocaTo: "/ceo?v=tetoca", briefToca }));
+  const head = (view: string | null, briefToca = 0) => html(h(header.Head, { view, waiting: 0, now: Date.parse("2026-11-17T15:00:00Z"), briefToca }));
   assert.match(head("corriente"), /<a class="cor-tab cn-pill" href="\/ceo\?v=brief"[^>]*>Brief<\/a><a class="cor-tab cn-pill" href="\/machine"[^>]*>Plomería<\/a>/);
   assert.match(head("brief"), /aria-current="page"[^>]*>Brief/);
   assert.match(head("corriente", 5), />Brief<span class="cor-count amber">5<\/span>/);

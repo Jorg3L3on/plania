@@ -27,6 +27,7 @@ export const TETOCA_WORDS = defineWords({
     goalWhy: "El PO no empieza sin una meta. Una frase basta.",
     goalLabel: "Fijar meta",
     goalsAria: "Proyectos sin meta",
+    thingsAria: "Cosas listas para ti",
   },
   en: {
     numbers: ["Nothing", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],
@@ -51,5 +52,6 @@ export const TETOCA_WORDS = defineWords({
     goalWhy: "The PO does not start without a goal. One sentence is enough.",
     goalLabel: "Set goal",
     goalsAria: "Projects without a goal",
+    thingsAria: "Things ready for you",
   },
 });

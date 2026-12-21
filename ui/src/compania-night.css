@@ -37,7 +37,6 @@
 .cor.cn .cn-i { flex: none; display: block; }
 
 /* ---- the company's marks */
-.cn-mark { flex: none; display: grid; place-items: center; background: #fff; color: #0b1222; font-weight: 700; line-height: 1; }
 .cn-rh { flex: none; display: inline-block; border-radius: 2px; transform: rotate(45deg); background: var(--cn-amber, #ffc46b); }
 .cn-rh.red { background: var(--cn-red, #ff9a9a); }
 .cn-rh.green { background: var(--cn-green, #7fe0a8); }
@@ -71,25 +70,21 @@
 .cor.cn :is(.cor-input, .cor-textarea):focus { border-color: rgba(143, 208, 255, 0.6); box-shadow: 0 0 0 4px rgba(143, 208, 255, 0.1); outline: none; }
 .cor.cn .cor-key { font-family: var(--cor-mono); font-size: 12px; letter-spacing: 0; color: var(--cn-mute); }
 
-/* ---- the head (companyHead): 72 px, the mark and name, the places as flat pills, the clock, «N te esperan», Pedir */
-.cor.cn > .cn-head { flex: none; flex-wrap: nowrap; justify-content: flex-start; gap: 22px; height: 72px; padding: 0 40px; border-bottom: 0; }
-.cn-co { display: inline-flex; align-items: center; gap: 10px; flex: none; min-height: 36px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--cn-ink); }
-.cn-co .cor-head-name { min-height: 0; font-size: 16px; font-weight: 600; }
+/* ---- the head: 76 px, the places as flat pills, the live dot and the clock (PLA-I120-2) */
+.cor.cn > .cn-head { flex: none; flex-wrap: nowrap; justify-content: flex-start; gap: 22px; height: 76px; padding: 0 40px; border-bottom: 0; }
 .cor.cn .cn-nav { flex-wrap: nowrap; gap: 2px; }
-.cor.cn .cn-pill { gap: 8px; min-height: 0; height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--cn-mute); font-size: 13px; font-weight: 500; }
+.cor.cn .cn-pill { gap: 8px; min-height: 0; height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--cn-mute); font-size: 13.5px; font-weight: 500; }
 .cor.cn .cn-pill:hover { color: var(--cn-ink); background: rgba(255, 255, 255, 0.04); }
-.cor.cn .cn-pill[aria-current="page"] { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+.cor.cn .cn-pill[aria-current="page"] { border-color: transparent; background: rgba(255, 255, 255, 0.1); color: #fff; }
 .cor.cn .cn-pill .cor-count { font-family: var(--cn-sans); font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--cn-ink); }
 .cor.cn .cn-pill .cor-count.amber { color: var(--cn-amber); }
 .cor.cn .cn-pill .cor-unread { min-width: 0; padding: 0; border-radius: 0; background: none; font-family: var(--cn-sans); font-size: 13px; font-weight: 600; color: var(--cn-blue); }
 .cor.cn .cn-right { flex: none; flex-wrap: nowrap; gap: 22px; margin-left: auto; }
 .cor.cn .cn-clock { gap: 8px; margin-right: 0; font-family: var(--cn-sans); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--cn-read); }
-.cor.cn .cn-clock b { font-weight: 600; letter-spacing: 0; color: var(--cn-read); }
-.cor.cn .cn-clock .cn-time { font-family: var(--cor-mono); font-size: 11.5px; letter-spacing: 0.06em; color: var(--cn-cap); }
+.cor.cn .cn-clock b { font-weight: 500; letter-spacing: 0; color: var(--cn-read); }
+.cor.cn .cn-clock .cn-time { font-variant-numeric: tabular-nums; color: var(--cn-mute); }
 .cn-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--cn-green); }
 .cn-clock.stopped .cn-dot { background: var(--cn-amber); }
-.cor.cn .cn-wait { gap: 9px; font-weight: 600; }
-.cn-wait .cn-short { display: none; }
 
 /* ---- notices: the company stopped (a pill across the page) */
 .cor.cn > .cor-notice { flex: none; gap: 12px; min-height: 48px; margin: 4px 40px 0; padding: 8px 10px 8px 16px; border: 1px solid rgba(255, 196, 107, 0.38); border-radius: 16px; background: rgba(255, 196, 107, 0.09); color: #ffe2b5; font-size: 13.5px; flex-wrap: nowrap; }
@@ -111,64 +106,11 @@
 .cn-page-state { flex: 1; display: flex; justify-content: center; padding-top: 188px; }
 .cn-skel { border-radius: 10px; background: rgba(255, 255, 255, 0.07); }
 
-/* ---- Proyectos: the hero, the stream of glass lanes, «Agregar proyecto» */
-.cor.cn .cor-hero { flex: none; align-items: flex-end; flex-wrap: nowrap; gap: 24px; padding: 32px 40px 22px; }
-.cor.cn .cor-h1 { font-size: 44px; line-height: 1.08; font-weight: 600; letter-spacing: -0.025em; color: var(--cn-ink); }
-.cor.cn .cor-h1 .cor-amber { display: block; color: var(--cn-amber); }
-.cor.cn .cor-h1 br { display: none; }
-.cor.cn .cor-totals { flex: none; gap: 36px; }
-.cor.cn .cor-totals > div { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.cor.cn .cor-totals dt { font-size: 10.5px; letter-spacing: 0.1em; }
-.cor.cn .cor-totals dd { margin: 0; font-size: 28px; line-height: 1.3; font-weight: 600; letter-spacing: -0.02em; color: var(--cn-ink); }
-.cor.cn .cor-stream { padding: 0 40px; gap: 8px; }
-.cor.cn .cor-cols { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 22px; padding: 0 12px 0 16px; border: 0; }
-.cor.cn .cor-cols > span { width: auto; }
-.cor.cn .cor-cols > div { text-align: left; font-size: 10.5px; letter-spacing: 0.1em; color: var(--cn-cap); }
-.cor.cn .cor-cols > div > span { padding-left: 8px; white-space: nowrap; }
-.cor.cn .cor-cols > div > .on { color: var(--cn-blue); }
-.cor.cn .cor-lanes { gap: 8px; padding-bottom: 4px; }
-.cor.cn .cor-lane { flex: none; display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 84px; max-height: none; padding: 0 12px 0 16px; overflow: hidden; border: 1px solid var(--cn-line); border-radius: 18px; background: var(--cn-card); }
-.cor.cn .cor-lane-name { width: auto; gap: 12px; padding-right: 8px; border-radius: 12px; }
-.cor.cn .cor-lane-name:hover { background: none; }
-.cor.cn .cor-lane-name .cor-logo { width: 32px; height: 32px; }
-.cor.cn .cor-lane-text { gap: 0; }
-.cor.cn .cor-lane-title { font-size: 15px; font-weight: 600; color: var(--cn-ink); }
-.cor.cn .cor-lane-name .cor-cap { font-size: 11px; color: var(--cn-cap); }
-.cor.cn .cor-lane[data-paused] .cor-lane-name .cor-cap { color: var(--cn-amber); }
-.cor.cn .cor-lane-doing { color: var(--cn-violet-2); }
-.cor.cn .cor-track { background: none; }
-.cor.cn .cor-track::before { height: 2px; margin-top: -1px; background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0)); }
-.cor.cn .cor-lane[data-pace="live"] .cor-track::before { background: linear-gradient(90deg, rgba(167, 139, 250, 0) 0%, rgba(167, 139, 250, 0.5) 45%, rgba(143, 208, 255, 0.6) 70%, rgba(143, 208, 255, 0) 100%); }
-.cor.cn .cor-track.off::before { background: rgba(255, 255, 255, 0.06); }
-.cor.cn .cor-track::after { background: linear-gradient(90deg, transparent, rgba(223, 230, 242, 0.9), transparent) no-repeat; background-size: 18% 100%; filter: drop-shadow(0 0 6px rgba(143, 208, 255, 0.6)); opacity: 0.55; }
-.cor.cn .cor-track.still::after { opacity: 0.18; }
-.cor.cn .cor-spark { background: #dfe6f2; box-shadow: 0 0 6px 1px rgba(143, 208, 255, 0.7); }
-.cor.cn .cor-cell { justify-content: flex-start; gap: 8px; padding: 0 4px 0 8px; border-left: 1px solid var(--cn-line-2); }
 .cor.cn .cor-dot { width: 8px; height: 8px; background: var(--cn-violet); box-shadow: none; }
 .cor.cn .cor-dot.grey { background: rgba(255, 255, 255, 0.4); }
-.cor.cn .cor-cell-n { gap: 5px; padding: 0; background: none; font-family: var(--cn-sans); font-size: 12px; font-weight: 600; color: var(--cn-violet-2); }
-.cor.cn .cor-cell:has(.cor-tag-link) .cor-cell-n { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.cor.cn .cor-cell .cor-tag-link { flex: 0 0 auto; max-width: 100%; }
-.cor.cn .cor-cell-more { background: none; color: var(--cn-violet-2); }
 .cor.cn .cor-agent { width: 10px; height: 10px; background: #fff; box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.14), 0 0 14px rgba(255, 255, 255, 0.6); animation: cn-glow 2.6s ease-in-out infinite; }
 .cor.cn .cor-you { width: 9px; height: 9px; border: 0; border-radius: 2px; background: var(--cn-amber); box-shadow: none; animation: none; }
 .cor.cn .cor-you.flat { width: 8px; height: 8px; }
-.cor.cn .cor-tag-link { gap: 8px; min-height: 44px; border-radius: 10px; }
-.cor.cn .cor-tag { gap: 0; min-width: 0; max-width: 100%; padding: 5px 10px; border-radius: 10px; border: 1px solid rgba(167, 139, 250, 0.38); background: rgba(167, 139, 250, 0.1); line-height: 1.25; }
-.cor.cn .cor-tag b { font-size: 12.5px; font-weight: 600; color: #dccffd; }
-.cor.cn .cor-tag > span { font-family: var(--cn-sans); font-size: 11.5px; color: var(--cn-mute); }
-.cor.cn .cor-tag.amber { border-color: rgba(255, 196, 107, 0.38); background: rgba(255, 196, 107, 0.1); }
-.cor.cn .cor-tag.amber b { color: #ffe0b0; }
-.cor.cn .cor-tag-link[data-idle-action] .cor-tag { border-color: rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05); }
-.cor.cn .cor-tag-link[data-idle-action] .cor-tag b { color: var(--cn-read); }
-.cor.cn .cor-tag-link:hover .cor-tag b { color: #fff; }
-.cor.cn .cor-lane-over { inset: 0 0 0 0; gap: 14px; background: rgba(11, 18, 34, 0.55); color: var(--cn-amber-2); font-size: 13.5px; }
-.cor.cn .cor-lane-over .cor-body { display: inline-flex; align-items: center; gap: 8px; color: var(--cn-amber-2); }
-.cor.cn .cor-lane[data-paused] .cor-lane-name { opacity: 0.6; }
-.cor.cn .cn-lane-you, .cor.cn .cn-lane-bars, .cor.cn .cn-lane-go { display: none; }
-.cor.cn .cor-newproj { min-height: 0; margin-top: 14px; }
-.cor.cn .cor-newproj .cor-btn { padding: 0 12px; }
-.cor.cn .cor-lanes > .cor-empty { padding: 40px 0; }
 @keyframes cn-glow { 0%, 100% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.14), 0 0 14px rgba(255, 255, 255, 0.6); } 50% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.08), 0 0 20px rgba(255, 255, 255, 0.45); } }
 @media (prefers-reduced-motion: reduce) { .cor.cn .cor-agent { animation: none; } }
 
@@ -214,10 +156,9 @@
 .cn-load-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cn-load-card { display: block; box-sizing: border-box; border-radius: 18px; border: 1px solid var(--cn-line); background: var(--cn-card); }
 .cn-load-pr { flex-direction: column; gap: 22px; padding-top: 32px; }
-.cn-load-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-.cn-load-totals { display: flex; gap: 36px; }
-.cn-load-lanes { display: flex; flex-direction: column; gap: 8px; margin-top: 22px; }
-.cn-load-lane { display: flex; align-items: center; gap: 12px; height: 84px; padding: 0 16px; }
+.cn-load-panel { margin-top: -10px; padding-top: 44px; border-radius: 24px; background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.cn-load-row { display: flex; align-items: center; gap: 12px; height: 80px; padding: 0 20px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.cn-load-row > .cn-skel:last-child { margin-left: 22%; }
 .cn-load-tt { gap: 40px; }
 .cn-load-tt > .cn-load-col { flex: 1; gap: 18px; }
 .cn-load-tt .cn-skel.end { align-self: flex-end; }
@@ -682,55 +623,15 @@
 
 /* ==== The phone (under 640 px): MovilProyectos, MovilComo, MovilTeToca, MovilPedir, MovilAsistente, MovilBrief ==== */
 @media (max-width: 639px) {
-  /* the head: the mark, Compañía and the amber count (or the live light) on a 56 px row; the views on a 44 px row that
-     scrolls sideways; the clock and Pedir leave (Pedir is the bar at the foot) */
-  .cor.cn > .cn-head { flex-wrap: wrap; align-content: flex-start; gap: 0 10px; height: auto; padding: 0 14px; }
-  .cor.cn .cn-co { order: 0; height: 56px; gap: 10px; }
-  .cor.cn .cn-co .cor-head-name { font-size: 16px; }
-  .cor.cn .cn-right { order: 1; margin-left: auto; height: 56px; gap: 8px; }
-  .cor.cn .cn-nav { order: 2; flex: 1 1 100%; height: 44px; margin: 0 -14px; padding: 0 10px; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  /* the head: the places on one 60 px row that scrolls sideways; «Te toca» is in the tab bar and the clock leaves,
+     unless the company is stopped */
+  .cor.cn > .cn-head { height: auto; min-height: 60px; gap: 8px; padding: 0 14px; }
+  .cor.cn .cn-nav { flex: 1 1 0; min-width: 0; margin: 0 -4px; padding: 0 4px; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .cor.cn .cn-nav::-webkit-scrollbar { display: none; }
-  .cor.cn .cn-pill { flex: none; height: 36px; padding: 0 12px; font-size: 13px; }
-  .cor.cn .cn-right > [data-pedir], .cor.cn .cn-right > [data-control="cerrar-pedir"] { display: none; }
-  .cor.cn .cn-time { display: none; }
-  .cor.cn .cn-right:has(.cn-wait) > .cn-clock { display: none; }
-  .cor.cn .cn-clock { font-size: 13px; color: var(--cn-read); }
-  .cor.cn .cn-wait { height: 36px; min-height: 36px; padding: 0 12px; gap: 8px; border-radius: 999px; font-size: 13px; font-weight: 600; }
-  .cor.cn .cn-wait .cn-long { display: none; }
-  .cor.cn .cn-wait .cn-short { display: inline; }
+  .cor.cn .cn-pill { flex: none; height: 44px; padding: 0 11px; font-size: 13px; }
+  .cor.cn .cn-pill[data-place="tetoca"], .cor.cn .cn-time, .cor.cn .cn-clock:not(.stopped) { display: none; }
   .cor.cn > .cor-notice { margin: 4px 14px 0; }
 
-  /* Proyectos: the headline at 28, no totals or column names; each project a glass card: its name row (and the
-     chevron), the seven stages as bars, and the first thing that waits on the owner */
-  .cor.cn .cor-hero { flex-direction: column; align-items: stretch; gap: 0; padding: 12px 14px 12px; }
-  .cor.cn .cor-h1 { font-size: 28px; line-height: 1.12; letter-spacing: -0.02em; }
-  .cor.cn .cor-totals, .cor.cn .cor-cols { display: none; }
-  .cor.cn .cor-stream { padding: 0 14px; }
-  .cor.cn .cor-stream { overflow: visible; }
-  .cor.cn .cor-lanes { gap: 12px; min-width: 0; overflow: visible; }
-  .cor.cn .cor-lane { display: flex; flex-direction: column; align-items: stretch; gap: 10px; height: auto; padding: 14px; overflow: visible; }
-  .cor.cn .cor-lane-name { width: 100%; gap: 10px; padding: 0; min-height: 44px; }
-  .cor.cn .cor-lane-name .cor-logo { width: 28px; height: 28px; }
-  .cor.cn .cor-lane-doing { display: none; }
-  .cor.cn .cn-lane-go { display: block; flex: none; margin-left: auto; color: var(--cn-mute); }
-  .cor.cn .cor-lane:not([data-paused]) .cor-track { display: none; }
-  .cor.cn .cn-lane-bars { display: flex; gap: 3px; }
-  .cor.cn .cn-lane-bars i { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }
-  .cor.cn .cn-lane-bars i.ag { background: #fff; }
-  .cor.cn .cn-lane-bars i.yo { background: var(--cn-amber); }
-  .cor.cn .cn-lane-you { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 13px; color: var(--cn-amber-2); }
-  .cor.cn .cn-lane-you:hover { color: #fff; }
-  /* a paused project: its name row, «en pausa» and Reanudar on the right, the card faded */
-  .cor.cn .cor-lane[data-paused] { flex-direction: row; align-items: center; opacity: 0.75; }
-  .cor.cn .cor-lane[data-paused] .cor-lane-name { flex: 1; min-width: 0; width: auto; opacity: 1; }
-  .cor.cn .cor-lane[data-paused] .cn-lane-go { display: none; }
-  .cor.cn .cor-lane[data-paused] .cor-track { flex: none; display: block; height: auto; }
-  .cor.cn .cor-lane[data-paused] .cor-track::before, .cor.cn .cor-lane[data-paused] .cor-track::after, .cor.cn .cor-lane[data-paused] .cor-cell { display: none; }
-  .cor.cn .cor-lane[data-paused] .cor-lane-over { position: static; inset: auto; padding: 0; background: none; }
-  .cor.cn .cor-lane[data-paused] .cor-lane-over .cor-body { display: none; }
-  .cor.cn .cor-lane[data-paused] .cor-lane-over .cor-btn { height: 44px; }
-  .cor.cn .cor-newproj { margin-top: 12px; }
-  .cor.cn .cor-newproj .cor-btn { min-height: 44px; }
 
   /* the bar at the foot: a floating glass card (24) over the app's tab bar; the project and the way to ask on the first
      row, the words and the round white send on the second */
@@ -764,10 +665,11 @@
   .cor.cn .cn-empty-co { padding-top: 96px; }
   .cor.cn .cn-state h2 { font-size: 20px; }
   .cor.cn .cn-load { padding: 16px 14px 0; }
-  .cor.cn .cn-load-tt, .cor.cn .cn-load-hero { flex-direction: column; align-items: stretch; }
-  .cor.cn .cn-load-side, .cor.cn .cn-load-totals { display: none; }
+  .cor.cn .cn-load-tt { flex-direction: column; align-items: stretch; }
+  .cor.cn .cn-load-side { display: none; }
   .cor.cn .cn-load .cn-skel { max-width: 100%; }
-  .cor.cn .cn-load-lane > .cn-skel:last-child { display: none; }
+  .cor.cn .cn-load-row > .cn-skel:last-child { display: none; }
+  .cor.cn .cn-load-panel { padding-top: 0; }
 
   /* Te toca: one column; the card at 24 with its picture under the title, the white Aceptar full width */
   .cor.cn .cor-tetoca { flex-direction: column; gap: 20px; padding: 12px 14px 24px; }
