@@ -734,7 +734,7 @@
 
   /* the bar at the foot: a floating glass card (24) over the app's tab bar; the project and the way to ask on the first
      row, the words and the round white send on the second */
-  .cor.cn .cor-main > .cor-pedir, .cor.cn .cn-foot > .cor-pedir { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom) + 12px); z-index: 3; margin: 12px 10px 12px; }
+  .cor.cn .cor-main > .cor-pedir, .cor.cn .cn-foot > .cor-pedir { position: sticky; bottom: calc(76px + 12px + env(safe-area-inset-bottom)); z-index: 3; margin: 12px 10px 12px; }
   .cor.cn .cor-pedir-shell { flex-wrap: wrap; gap: 8px; height: auto; padding: 10px; border-radius: 24px; }
   .cor.cn .cor-pedir-shell > .cn-pick { order: 0; flex: 0 1 auto; min-width: 0; }
   .cor.cn .cor-pedir-shell > .cn-pick > .cor-pedir-pick { flex: none; height: 44px; max-width: 200px; }
@@ -746,7 +746,7 @@
   .cor.cn .cor-pedir-said { order: 4; flex: 1 1 100%; padding: 0 6px; }
   .cor.cn .cor-pedir-shell.held { padding: 12px 12px 8px 16px; }
   /* MovilComo: the way to ask opens as a sheet from the bottom, over a dimmed page */
-  .cor.cn .cor-pedir-menu { position: fixed; z-index: 60; left: 0; right: 0; bottom: calc(57px + env(safe-area-inset-bottom)); width: auto; gap: 4px; padding: 12px 14px 20px; border-radius: 28px 28px 0 0; border: 1px solid var(--cn-line-3); border-bottom: 0; background: var(--cn-float); box-shadow: 0 0 0 100vmax rgba(5, 9, 18, 0.6), var(--cn-float-shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+  .cor.cn .cor-pedir-menu { position: fixed; z-index: 60; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: calc(76px + 12px + env(safe-area-inset-bottom)); width: auto; gap: 4px; padding: 12px 14px 14px; border-radius: 28px; border: 1px solid var(--cn-line-3); background: var(--cn-float); box-shadow: 0 0 0 100vmax rgba(5, 9, 18, 0.6), var(--cn-float-shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
   .cor.cn .cor-pedir-menu::before { content: ""; align-self: center; width: 40px; height: 4px; margin-bottom: 8px; border-radius: 2px; background: rgba(255, 255, 255, 0.2); }
   .cor.cn .cor-pedir-mi { gap: 2px; min-height: 48px; padding: 10px 12px; border-radius: 14px; }
   .cor.cn .cor-pedir-mi b { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--cn-ink); }
@@ -803,7 +803,9 @@
   .cor.cn .cor-pedirpage:not(.panel) .cor-modes { flex-direction: column; gap: 8px; }
   .cor.cn .cor-pedirpage:not(.panel) .cor-mode { gap: 2px; padding: 12px 14px; border-radius: 16px; }
   .cor.cn .cor-pedirpage:not(.panel) .cor-mode .cor-cap { display: none; }
-  .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom)); z-index: 3; flex-direction: column; align-items: stretch; gap: 6px; margin: 0 -14px; padding: 12px 14px 16px; background: linear-gradient(180deg, rgba(11, 18, 34, 0), #0b1222 40%); }
+  .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 3; flex-direction: column; align-items: stretch; gap: 6px; margin: 0 -14px; padding: 12px 14px 16px; background: linear-gradient(180deg, rgba(11, 18, 34, 0), #0b1222 40%); }
+  /* The page grows with its content on the phone, so its own overflow would only trap the sticky actions above. */
+  .cor.cn .cor-pedirpage:not(.panel) { overflow: visible; }
   .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts > .cor-btn { width: 100%; height: 48px; font-size: 15px; }
   .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts > .cor-cap { display: none; }
   .cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form > .cor-acts > .cor-text, .cor.cn .cor-pedirpage:not(.panel) [data-pedir-said] { flex: none; justify-content: center; text-align: center; font-size: 13px; }
@@ -817,7 +819,7 @@
   .cor.cn .cor-msg > .cor-acts .cor-btn { flex: 1; height: 44px; }
   .cor.cn .cor-msg-work { flex-wrap: wrap; padding: 8px 12px; }
   .cor.cn .cor-msg-work > .cor-label { display: none; }
-  .cor.cn .cor-composer { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom) + 12px); z-index: 3; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 -4px; padding: 6px 6px 6px 16px; border-radius: 999px; border-color: var(--cn-line-3); background: var(--cn-float); box-shadow: var(--cn-float-shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+  .cor.cn .cor-composer { position: sticky; bottom: calc(76px + 12px + env(safe-area-inset-bottom)); z-index: 3; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 -4px; padding: 6px 6px 6px 16px; border-radius: 999px; border-color: var(--cn-line-3); background: var(--cn-float); box-shadow: var(--cn-float-shadow); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
   .cor.cn .cor-composer:has([data-send="error"], [data-send="done"]) { border-radius: 24px; }
   .cor.cn .cor-composer > .cor-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
   .cor.cn .cor-composer .cor-pedir-area { flex: 1; height: 44px; padding: 11px 0; font-size: 16px; line-height: 1.4; }
@@ -862,7 +864,7 @@
   .cor.cn .cor-bf-pcard .cor-bf-card h2 { font-size: 18px; }
   .cor.cn .cor-bf-pcard .cor-bf-row .cor-btn { flex: 1; height: 44px; }
   .cor.cn .cor-bf-band.g.flow { position: static; transform: none; }
-  .cor.cn .cor-bf-foot { padding: 8px 14px calc(57px + env(safe-area-inset-bottom)); }
+  .cor.cn .cor-bf-foot { padding: 8px 14px calc(76px + 12px + env(safe-area-inset-bottom)); }
   .cor.cn .cn-bf-place, .cor.cn .cn-bf-skel { position: static; margin: 0 14px; }
   .cor.cn .cn-bf-place { height: 200px; }
   .cor.cn .cor-bf-tools .cor-btn { height: 44px; }
@@ -1070,3 +1072,29 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 /* ProyectosDetenida, joined with the sheets' night look: their banner button rule (.cor-notice.amber[data-banner]
    .cor-btn.amber) reaches the company's stopped banner too; the company keeps the canvas's lighter button. */
 .cor.cn .cor-notice.amber[data-banner] .cor-btn.amber.small { padding: 0 12px; border-color: rgba(255, 196, 107, 0.4); color: var(--cn-amber-2); font-weight: 500; }
+/* TeTocaPropia: an own answer to options is written right under them, above the buttons, as a plain field with its
+   send button beside it (no inset box). */
+.cor.cn .cor-pend-text:has(> .cor-opts) > .cor-ajuste-row { order: 1; flex-wrap: nowrap; gap: 8px; padding: 0; border: 0; background: none; }
+.cor.cn .cor-pend-text:has(> .cor-opts) > .cor-acts { order: 2; }
+.cor.cn .cor-pend-text:has(> .cor-opts) > .cor-ajuste-row .cor-input { flex: 1 1 auto; min-width: 0; height: 44px; border-radius: 12px; }
+.cor.cn .cor-pend-text:has(> .cor-opts) > .cor-ajuste-row .cor-btn { flex: none; height: 44px; }
+/* AsistenteAjuste: while an adjustment is written, the message drops its work line, as the canvas does; the answer
+   row stays because it is how the adjustment is closed. */
+.cor.cn .cor-msg:has(> .cor-ajuste-row) > .cor-msg-work { display: none; }
+.cor.cn .cor-msg:has(> .cor-ajuste-row) > .cor-acts .cor-btn.primary { border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: var(--cn-read); box-shadow: none; font-weight: 500; }
+.cor.cn .cor-msg > .cor-ajuste-row .cor-btn:not(:disabled) { border: 0; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); color: #0b1222; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
+/* BriefBloquea: the answer fits the card as the canvas draws it, without scrolling to reach Responder: 12px chips
+   two to a line, a one-line field, tighter gaps. */
+.cor.cn .cor-bf-ask:has(.cor-opt) { gap: 10px; }
+.cor.cn .cor-bf-ask > .cor-bf-row:has(> .cor-opt) { gap: 6px; }
+.cor.cn .cor-bf-ask .cor-opt { padding: 0 9px; font-size: 12px; }
+.cor.cn .cor-bf-ask .cor-bf-field > .cor-textarea { height: 44px; min-height: 44px; resize: none; }
+.cor.cn .cor-bf-card:has([data-brief="discard"]) .cor-bf-ask b { font-weight: 400; }
+/* Phone toasts on the company views: above the floating tab bar (76px with its 12px float) and above the view's own
+   floating Pedir bar or composer, 12px clear of each. */
+@media (max-width: 639px) {
+  body:has(.bi-tabs):has(.cor.cn) [data-sonner-toaster] { bottom: calc(76px + 12px + env(safe-area-inset-bottom)) !important; left: 50% !important; right: auto !important; translate: -50% 0; }
+  body:has(.bi-tabs):has(.cor.cn .cor-main > .cor-pedir) [data-sonner-toaster] { bottom: calc(76px + 12px + 118px + 12px + env(safe-area-inset-bottom)) !important; }
+  body:has(.bi-tabs):has(.cor.cn .cor-composer) [data-sonner-toaster] { bottom: calc(76px + 12px + 58px + 12px + env(safe-area-inset-bottom)) !important; }
+  body:has(.bi-tabs):has(.cor.cn .cor-pedirpage:not(.panel) .cor-pedir-form) [data-sonner-toaster] { bottom: calc(76px + 101px + 12px + env(safe-area-inset-bottom)) !important; }
+}
