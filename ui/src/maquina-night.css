@@ -70,24 +70,26 @@
 .mqn-list > *:last-child { border-bottom: 0; }
 
 /* ---- buttons: the corriente's Btn, as pills. White is the one primary; red is an outline only */
-.mqn .cor-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 36px; min-height: 0; padding: 0 14px; border-radius: 999px; border: 1px solid var(--mq-line); background: rgba(255, 255, 255, 0.05); color: var(--mq-read); font-family: var(--mq-sans); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
-.mqn .cor-btn svg { width: 15px; height: 15px; flex: none; }
-.mqn .cor-btn:not(:disabled):hover { background: rgba(255, 255, 255, 0.09); color: var(--mq-ink); }
-.mqn .cor-btn:disabled { opacity: 0.45; cursor: default; }
-.mqn .cor-btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
-.mqn .cor-btn.big { height: 44px; padding: 0 20px; font-size: 14px; }
-.mqn .cor-btn.tall { height: 44px; }
-.mqn .cor-btn.primary { border: 0; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); color: #0b1222; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
-.mqn .cor-btn.primary:not(:disabled):hover { background: linear-gradient(180deg, #ffffff 0%, #e8f2fc 100%); color: #0b1222; }
-.mqn .cor-btn.quiet { border-color: transparent; background: transparent; color: var(--mq-mute); }
-.mqn .cor-btn.quiet:not(:disabled):hover { background: rgba(255, 255, 255, 0.05); color: var(--mq-ink); }
-.mqn .cor-btn.amber { border-color: rgba(255, 196, 107, 0.4); background: rgba(255, 196, 107, 0.1); color: #ffdca6; }
-.mqn .cor-btn.amber:not(:disabled):hover { background: rgba(255, 196, 107, 0.18); color: #ffe6c2; }
-.mqn .cor-btn.danger { border-color: rgba(255, 154, 154, 0.45); background: transparent; color: var(--mq-red); }
-.mqn .cor-btn.danger:not(:disabled):hover { background: rgba(255, 154, 154, 0.08); color: #ffc2c2; }
-.mqn .cor-btn.blue { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
-.mqn .cor-btn.link { height: auto; min-height: 24px; padding: 0; border: 0; background: none; color: var(--mq-blue); font-size: 13px; font-weight: 500; }
-.mqn .cor-btn.link:not(:disabled):hover { background: none; color: var(--mq-blue2); }
+/* The shared Btn, Logo and Switch, restyled. «.mqn.mqn.mqn» outranks «.cor.cn .cor-btn…» of compania-night.css: the
+   Plomería frame is a «.cor.cn» frame (for the company head) and its button rules must not reach these pages. */
+.mqn.mqn.mqn .cor-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 36px; min-height: 0; padding: 0 14px; border-radius: 999px; border: 1px solid var(--mq-line); background: rgba(255, 255, 255, 0.05); color: var(--mq-read); font-family: var(--mq-sans); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
+.mqn.mqn.mqn .cor-btn svg { width: 15px; height: 15px; flex: none; }
+.mqn.mqn.mqn .cor-btn:not(:disabled):hover { background: rgba(255, 255, 255, 0.09); color: var(--mq-ink); }
+.mqn.mqn.mqn .cor-btn:disabled { opacity: 0.45; cursor: default; }
+.mqn.mqn.mqn .cor-btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
+.mqn.mqn.mqn .cor-btn.big { height: 44px; padding: 0 20px; font-size: 14px; }
+.mqn.mqn.mqn .cor-btn.tall { height: 44px; }
+.mqn.mqn.mqn .cor-btn.primary { border: 0; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); color: #0b1222; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
+.mqn.mqn.mqn .cor-btn.primary:not(:disabled):hover { background: linear-gradient(180deg, #ffffff 0%, #e8f2fc 100%); color: #0b1222; }
+.mqn.mqn.mqn .cor-btn.quiet { border-color: transparent; background: transparent; color: var(--mq-mute); }
+.mqn.mqn.mqn .cor-btn.quiet:not(:disabled):hover { background: rgba(255, 255, 255, 0.05); color: var(--mq-ink); }
+.mqn.mqn.mqn .cor-btn.amber { border-color: rgba(255, 196, 107, 0.4); background: rgba(255, 196, 107, 0.1); color: #ffdca6; }
+.mqn.mqn.mqn .cor-btn.amber:not(:disabled):hover { background: rgba(255, 196, 107, 0.18); color: #ffe6c2; }
+.mqn.mqn.mqn .cor-btn.danger { border-color: rgba(255, 154, 154, 0.45); background: transparent; color: var(--mq-red); }
+.mqn.mqn.mqn .cor-btn.danger:not(:disabled):hover { background: rgba(255, 154, 154, 0.08); color: #ffc2c2; }
+.mqn.mqn.mqn .cor-btn.blue { border-color: rgba(143, 208, 255, 0.35); background: rgba(143, 208, 255, 0.1); color: #fff; }
+.mqn.mqn.mqn .cor-btn.link { height: auto; min-height: 24px; padding: 0; border: 0; background: none; color: var(--mq-blue); font-size: 13px; font-weight: 500; }
+.mqn.mqn.mqn .cor-btn.link:not(:disabled):hover { background: none; color: var(--mq-blue2); }
 .mqn-link { display: inline-flex; align-items: center; min-height: 24px; font-size: 13px; font-weight: 500; }
 
 /* ---- pills (a choice, a tab) and chips (a state) */
@@ -110,8 +112,8 @@
 /* A project's or a seat's mark: a rounded square with its letter. */
 .mqn-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: #0b1222; font-size: 14px; font-weight: 700; }
 .mqn-mark.sm { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
-.mqn .cor-logo { flex: none; width: 28px; height: 28px; border-radius: 8px; }
-.mqn .cor-logo.sm { width: 22px; height: 22px; border-radius: 6px; }
+.mqn.mqn.mqn .cor-logo { flex: none; width: 28px; height: 28px; border-radius: 8px; }
+.mqn.mqn.mqn .cor-logo.sm { width: 22px; height: 22px; border-radius: 6px; }
 .mqn-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; --t: var(--mq-blue); border: 1px solid color-mix(in srgb, var(--t) 45%, transparent); background: color-mix(in srgb, var(--t) 22%, transparent); color: color-mix(in srgb, var(--t) 65%, #ffffff); font-size: 10px; font-style: normal; font-weight: 600; }
 
 /* ---- fields: the label over a 44 px control, its help under it */
@@ -130,13 +132,13 @@
 .mqn-toggle:checked::after { transform: translateX(16px); background: var(--mq-blue); }
 .mqn-toggle:disabled { opacity: 0.55; cursor: default; }
 /* The corriente's Switch (a button with role switch) in the same drawing. */
-.mqn .cor-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--mq-mute); font-size: 13px; text-align: left; cursor: pointer; }
-.mqn .cor-switch > i { position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; border: 1px solid var(--mq-line); background: rgba(255, 255, 255, 0.06); }
-.mqn .cor-switch > i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--mq-mute); transition: transform 0.15s, background-color 0.15s; }
-.mqn .cor-switch[aria-checked="true"] { color: var(--mq-read); }
-.mqn .cor-switch[aria-checked="true"] > i { border-color: rgba(143, 208, 255, 0.5); background: rgba(143, 208, 255, 0.25); }
-.mqn .cor-switch[aria-checked="true"] > i::after { transform: translateX(16px); background: var(--mq-blue); }
-.mqn .cor-switch:disabled { opacity: 0.55; cursor: default; }
+.mqn.mqn.mqn .cor-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; padding: 0; border: 0; background: none; color: var(--mq-mute); font-size: 13px; text-align: left; cursor: pointer; }
+.mqn.mqn.mqn .cor-switch > i { position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; border: 1px solid var(--mq-line); background: rgba(255, 255, 255, 0.06); }
+.mqn.mqn.mqn .cor-switch > i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--mq-mute); transition: transform 0.15s, background-color 0.15s; }
+.mqn.mqn.mqn .cor-switch[aria-checked="true"] { color: var(--mq-read); }
+.mqn.mqn.mqn .cor-switch[aria-checked="true"] > i { border-color: rgba(143, 208, 255, 0.5); background: rgba(143, 208, 255, 0.25); }
+.mqn.mqn.mqn .cor-switch[aria-checked="true"] > i::after { transform: translateX(16px); background: var(--mq-blue); }
+.mqn.mqn.mqn .cor-switch:disabled { opacity: 0.55; cursor: default; }
 
 /* ---- a notice across the page (paused, error), a centred state, a loading bone */
 .mqn-notice { --t: var(--mq-amber); display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 10px 8px 16px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--t) 38%, transparent); background: color-mix(in srgb, var(--t) 9%, transparent); color: color-mix(in srgb, var(--t) 45%, #ffffff); font-size: 13.5px; line-height: 1.4; }
@@ -180,6 +182,8 @@
     #0b1222;
   /* Fixed to the window, as the ground behind «¿Qué hay corriendo?» is: the two meet with no seam. */
   background-attachment: fixed;
+  /* A grid item: without this the company head's own width can push the frame past a phone's edge. */
+  min-width: 0;
 }
 .mqn-pl { display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; overflow: auto; padding: 28px 40px 40px; }
 .mqn-pl-hero { display: flex; align-items: flex-end; gap: 24px; }
@@ -383,9 +387,9 @@
   .mqn-page { padding-top: 8px; gap: 14px; }
   .mqn-title { font-size: 28px; }
   .mqn-head { flex-direction: column; align-items: flex-start; gap: 10px; }
-  .mqn .cor-btn, .mqn .cor-btn.small, .mqn-pill { min-height: 44px; }
-  .mqn .cor-btn.link, .mqn-link { min-height: 44px; }
-  .mqn .cor-switch, .mqn-pl-over { min-height: 44px; }
+  .mqn.mqn.mqn .cor-btn, .mqn.mqn.mqn .cor-btn.small, .mqn-pill { min-height: 44px; }
+  .mqn.mqn.mqn .cor-btn.link, .mqn-link { min-height: 44px; }
+  .mqn.mqn.mqn .cor-switch, .mqn-pl-over { min-height: 44px; }
   .mqn-sec { padding: 16px; }
   /* Plomería on the phone: the title, a full-width Detener, the brake, the projects, then the rest */
   .mqn-pl { padding: 20px 14px 32px; gap: 12px; }
@@ -438,3 +442,12 @@
 /* Calidad: each failure reason opens with its letter in a small mark of the bar's colour (board Calidad). */
 .mqn-cd-reason { display: inline-flex; align-items: center; gap: 8px; }
 .mqn-cd-reason > i { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; font-style: normal; font-size: 11px; font-weight: 600; color: #0b1222; }
+
+/* Toasts on these pages sit at the bottom centre, as the boards draw them (LightConectado, PlomeriaDetenida). */
+@media (min-width: 640px) {
+  body:has(.mqn) [data-sonner-toaster] { left: 50% !important; right: auto !important; translate: -50% 0; }
+}
+/* On the phone a toast rises above the bar at the foot instead of sitting on it. */
+@media (max-width: 639px) {
+  body:has(.mqn) [data-sonner-toaster] { bottom: calc(57px + 24px + env(safe-area-inset-bottom)) !important; }
+}
