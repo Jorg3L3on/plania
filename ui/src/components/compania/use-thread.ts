@@ -1,12 +1,14 @@
-// PLA-I33: one thread's data and actions (GET /api/threads/:id, POST messages, POST actions), shared by
-// Compañía (Asistente) and the project page (its PO). The panel itself is ThreadPanel in org.tsx.
+// PLA-I33: one thread's data and actions (GET /api/threads/:id, POST messages, POST actions), for Asistente's page
+// (components/corriente/asistente.tsx).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, api, type ThreadAction, type ThreadMessage, type ThreadPostResult } from "@/lib/api";
 import { THREAD_PAGE } from "@/lib/org";
-import type { MessageBusy, SendState } from "@/components/compania/org";
 import { getLanguage, words, type Language } from "@/lib/i18n";
 import { COMPANIA_THREAD } from "@/lib/compania-words";
+
+type MessageBusy = { id: string; action: ThreadAction } | null;
+type SendState = { kind: "idle" } | { kind: "busy" } | { kind: "done"; text: string } | { kind: "error"; message: string };
 
 // PLA-I2-10: the words are COMPANIA_THREAD's (lib/compania-words.ts). `who` stays the Spanish value callers pass.
 const refusal = (e: unknown, what: string) => {

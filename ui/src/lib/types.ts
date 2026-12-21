@@ -213,19 +213,6 @@ export type ShipResult = {
   by_branch?: boolean;
 };
 
-// 2.11 Orden (GET /api/projects/:slug/audit): the last audit run, with what each finding offers.
-export type OrdenFinding = {
-  code: string;
-  key: string | null;
-  detail: string;
-  fix_hint: string;
-  id?: string;
-  command?: string;
-  can_fix: "retire_decision" | "copy" | "mark_deployed" | "open";
-  owner: "owner" | "agents";
-};
-export type Orden = { project: string; at: string | null; count: number; findings: OrdenFinding[] };
-
 // Everything waiting on the owner (GET /api/inbox).
 export type InboxGroup = "decisiones" | "pasos" | "limpieza";
 export type InboxItem = {
@@ -418,11 +405,8 @@ export type ProjectDetail = { slug: string; title: string; version: number; resu
 export type LiveEvent = { type: "task" | "project" | "decision" | "footprint"; project: string; key?: string };
 
 // Same sets the server validates against (src/db/schema.ts).
-export const TICKET_STATUSES = ["Backlog", "Ready", "In progress", "In review", "Merged", "Released", "Blocked", "Needs owner", "Done", "Won't do"] as const;
 export const INITIATIVE_STATUSES = ["Planning", "Active", "Shipping", "Done", "On hold", "Won't do"] as const;
 export const IDEA_STATUSES = ["Open", "Done", "Won't do"] as const;
-export const PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
-export const CLOSED_STATUSES = new Set(["Done", "Won't do"]);
 
 // GET /api/machine: what runs and is stored on this machine for agent work (src/jobs/machine).
 export type FootprintKind = "worktree" | "server" | "db_server" | "database" | "container" | "browser" | "service" | "tunnel" | "cache";

@@ -27,7 +27,7 @@ test("the line with no goals, none active, or no work yet", () => {
 
 test("Inicio draws the line, not the board, and «Nueva» opens the dialog in place", () => {
   const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
-  const home = src.slice(src.indexOf("export function GoalsHome"), src.indexOf("export function GoalsProject"));
+  const home = src.slice(src.indexOf("export function GoalsHome"), src.indexOf("export function GoalsBoard"));
   assert.match(home, /metasLinea\(goals\)/);
   assert.doesNotMatch(home, /GoalsBlock|GoalList|GoalCard/);
   assert.match(home, /<GoalDialog open=\{open\} goal=\{null\}/);
@@ -61,10 +61,10 @@ test("La máquina and Metas share the column beside the city (board Inicio); the
 
 test("the main goal leads: the first active goal, its why, its share and its initiatives as segments", () => {
   const src = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
-  const home = src.slice(src.indexOf("export function GoalsHome"), src.indexOf("export function GoalsProject"));
+  const home = src.slice(src.indexOf("export function GoalsHome"), src.indexOf("export function GoalsBoard"));
   assert.match(home, /const \[principal, \.\.\.resto\] = lista;/);
   assert.match(home, /<MetaPrincipal goal=\{principal\} \/>/);
-  const principal = src.slice(src.indexOf("function MetaPrincipal"), src.indexOf("export function GoalsProject"));
+  const principal = src.slice(src.indexOf("function MetaPrincipal"), src.indexOf("export function GoalsBoard"));
   assert.match(principal, /<p className="in-meta-por">\{goal\.why\}<\/p>/);
   assert.match(principal, /segmentosMeta\(goal\)/);
   assert.match(principal, /role="img" aria-label=\{l\.iniciativas\(/);

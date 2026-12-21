@@ -278,12 +278,12 @@ export const pasoAt = (slug: string, k: string | null): Partial<At> => (k ? { sl
 export const HOME = "/ceo";
 export const hrefOf = (at: Partial<At> & { extra?: Record<string, string> }) => `${HOME}${searchOf(at)}`;
 
-/** PLA-113 (guided test PLA-86, F-2): the old project page (/p/<slug>) is reached on purpose only, from Ajustes
- * («Abrir la página del proyecto», with ?pagina). Every other link to it (Inicio, Bandeja, Máquina, the brief, a
- * thread) opens the project in La corriente, and ?task=KEY opens that step, idea or initiative there. Null: stay. */
-export function oldProjectHref(slug: string, search: string): string | null {
+/** PLA-113 (guided test PLA-86, F-2): every link to /p/<slug> (Inicio, Bandeja, Máquina, the brief, a thread) opens
+ * the project in La corriente, and ?task=KEY opens that step, idea or initiative there. The old project page it once
+ * kept behind ?pagina is gone, so that address lands in La corriente too. */
+export function oldProjectHref(slug: string, search: string): string {
+  if (!slug) return HOME;
   const q = new URLSearchParams(search);
-  if (q.has("pagina") || !slug) return null;
   const key = q.get("task")?.trim();
   if (!key) return hrefOf({ slug });
   const ver: Ver = /-IDEA\d+$/i.test(key) ? { kind: "idea", key } : /-I\d+$/i.test(key) ? { kind: "iniciativa", key } : { kind: "paso", key };

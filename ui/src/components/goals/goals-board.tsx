@@ -238,10 +238,6 @@ function MetaPrincipal({ goal }: { goal: Goal }) {
   );
 }
 
-export function GoalsProject({ slug }: { slug: string }) {
-  return <GoalsBlock project={slug} heading="section" />;
-}
-
 export function GoalsBoard() {
   return <GoalsBlock heading="none" />;
 }

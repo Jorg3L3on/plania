@@ -1006,9 +1006,6 @@
   "src/update/restore.ts": {
     "typescript(no-misused-promises)": 1
   },
-  "test/ahora.test.ts": {
-    "eslint(no-unused-vars)": 1
-  },
   "test/asking.test.ts": {
     "eslint(no-unused-vars)": 1
   },
@@ -1165,15 +1162,6 @@
   },
   "test/i52-probador-ui.test.ts": {
     "eslint(no-unused-vars)": 9
-  },
-  "test/i53-ahora-ui.test.ts": {
-    "eslint(no-unused-vars)": 9
-  },
-  "test/i53-board-ui.test.ts": {
-    "eslint(no-unused-vars)": 8
-  },
-  "test/i53-zonas-ui.test.ts": {
-    "eslint(no-unused-vars)": 3
   },
   "test/i54-construir.test.ts": {
     "eslint(no-unused-vars)": 2
@@ -1458,14 +1446,8 @@
   "ui/src/components/pantalla/te-toca.tsx": {
     "eslint(no-unused-vars)": 1
   },
-  "ui/src/components/plan/stage-board.tsx": {
-    "unicorn(no-useless-fallback-in-spread)": 1
-  },
   "ui/src/components/plan/visuals.tsx": {
     "knip(exports)": 3
-  },
-  "ui/src/components/plan/zona-tags.tsx": {
-    "knip(exports)": 1
   },
   "ui/src/components/plania-mark.tsx": {
     "eslint(no-unused-vars)": 1,
@@ -1477,21 +1459,11 @@
   "ui/src/components/release-step.tsx": {
     "typescript(no-base-to-string)": 1
   },
-  "ui/src/components/task-row.tsx": {
-    "knip(exports)": 1
-  },
-  "ui/src/components/task-sheet.tsx": {
-    "typescript(no-base-to-string)": 3,
-    "typescript(restrict-template-expressions)": 6
-  },
   "ui/src/components/team/types.ts": {
     "knip(exports)": 6
   },
   "ui/src/components/theme-toggle.tsx": {
     "knip(exports)": 1
-  },
-  "ui/src/components/ui/card.tsx": {
-    "knip(exports)": 2
   },
   "ui/src/components/ui/dialog.tsx": {
     "knip(exports)": 2
@@ -1510,10 +1482,7 @@
     "unicorn(no-useless-fallback-in-spread)": 1
   },
   "ui/src/lib/ahora-piso.ts": {
-    "knip(exports)": 2
-  },
-  "ui/src/lib/ahora.ts": {
-    "knip(exports)": 27
+    "knip(exports)": 1
   },
   "ui/src/lib/ajustes-avanzado.ts": {
     "knip(exports)": 5,

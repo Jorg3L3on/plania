@@ -15,7 +15,6 @@ import { NovedadesPage } from "@/pages/novedades";
 import { PrimerArranqueFaltaPage, PrimerArranquePage } from "@/pages/primer-arranque";
 import { LimitesPage } from "@/pages/limites";
 import { HomePage } from "@/pages/home";
-import { ProjectPage } from "@/pages/project";
 import { ProgressDayPage, ProgressItemPage, ProgressProjectPage, ProgressYearPage } from "@/pages/progreso-detail";
 import { ProgresoPage } from "@/pages/progreso";
 import { TokensPage } from "@/pages/tokens";
@@ -72,12 +71,12 @@ function RequireSession({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-// PLA-113: /p/<slug> opens La corriente unless Ajustes asked for the old page (?pagina). PLA-135: it was Archivo.
+// PLA-113: /p/<slug> opens La corriente. The old project page it kept behind ?pagina is gone.
 function ProjectRoute() {
   const { slug = "" } = useParams();
   const location = useLocation();
   const to = oldProjectHref(slug, location.search);
-  return to ? <Navigate to={to} replace /> : <ProjectPage />;
+  return <Navigate to={to} replace />;
 }
 
 // PLA-I86-11: the new screen's places exist only with «Pantalla nueva» on; with it off they go home (Inicio).
