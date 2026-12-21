@@ -143,8 +143,9 @@ describe("PLA-I109 browser pass: the release card and a photo still loading", ()
     const v = fc.ventanaOf(f);
     assert.equal(v.whole, false);
     assert.ok(v.y0 > 1800 && v.y1 <= 3200, "the window is around the part, not the page's top");
-    const hojas = (await import("node:fs")).readFileSync(new URL("../ui/src/components/corriente/hojas.tsx", import.meta.url), "utf8");
-    assert.match(hojas, /<FotoMini f=\{reelFoto\(x\)\} \/>/);
+    // Publicar's big sheet frames each step's photo from the reel (lib/publicar-hoja.ts publishSheet uses reelFoto).
+    const hoja = (await import("node:fs")).readFileSync(new URL("../ui/src/lib/publicar-hoja.ts", import.meta.url), "utf8");
+    assert.match(hoja, /foto: ph \? reelFoto\(ph\) : null/);
     const css = (await import("node:fs")).readFileSync(new URL("../ui/src/corriente.css", import.meta.url), "utf8");
     assert.doesNotMatch(css, /\.cor-reel img \{[^}]*object-position: top/, "the old crop of the page's top is gone");
   });

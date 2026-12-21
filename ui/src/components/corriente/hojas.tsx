@@ -34,9 +34,9 @@ import { pausaDe, pausasWords } from "@/lib/pausas";
 import { githubAvisoWords } from "@/lib/github-aviso";
 import { SHELL } from "@/lib/shell-words";
 import { Btn, Key, Label } from "./parts";
-import { FotoMini } from "./fotos-cambio";
+import { publicarHojaWords } from "@/lib/publicar-hoja";
+import { PublicarCamino, PublicarCuerpo, PublicarSalio } from "./publicar-hoja";
 import { Aviso, CopyRow, Filas, HIcon, Ok, Tick } from "./hojas-parts";
-import { reelFoto } from "@/lib/fotos-cambio";
 
 // NEWPROJ-6: the readiness list's way to the project's Ajustes door (opening it closes the sheet).
 const AjustesLink = ({ slug }: { slug: string }) => (
@@ -54,12 +54,15 @@ export type HojaKind = "nuevo" | "pausar" | "reanudar" | "publicar" | "meta" | "
 // Night look (canvas boards Hoja*, MovilHoja; hojas-night.css): the floating glass sheet, a small label on top (tone:
 // amber for pausing and resuming, red for deleting), the close cross, one white button; from the foot on a phone. mid is
 // 560 px (Agregar un proyecto), wide 680; top is how far down the sheet starts on a desktop.
-export const Hoja = ({ label, title, onClose, children, wide, mid, bottom, tone, top, closeOnBack = true }: { label: ReactNode; title: string; onClose: () => void; children: ReactNode; wide?: boolean; mid?: boolean; bottom?: boolean; tone?: "amber" | "red"; top?: number; closeOnBack?: boolean }) => {
+// xl is Publicar's big sheet (1200 px, publicar-hoja.tsx).
+export const Hoja = ({ label, title, onClose, children, wide, mid, xl, bottom, tone, top, closeOnBack = true }: { label: ReactNode; title: string; onClose: () => void; children: ReactNode; wide?: boolean; mid?: boolean; xl?: boolean; bottom?: boolean; tone?: "amber" | "red"; top?: number; closeOnBack?: boolean }) => {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     box.current?.querySelector<HTMLElement>("input, textarea, button:not([data-x])")?.focus();
     const onKey = (e: KeyboardEvent) => {
+      // A photo opened large over the sheet (Publicar) takes Esc and Tab first: Esc closes the photo, not the sheet.
+      if (document.querySelector("[data-lightbox]")) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
@@ -80,7 +83,7 @@ export const Hoja = ({ label, title, onClose, children, wide, mid, bottom, tone,
   }, []);
   return (
     <div className="cor-hoja-back" onMouseDown={fondoMouseDown(closeOnBack, onClose)} style={top !== undefined ? ({ "--hn-top": `${top}px` } as CSSProperties) : undefined}>
-      <div ref={box} className={`cor-hoja hn ${wide ? "wide" : mid ? "mid" : bottom ? "abajo" : ""}`} role="dialog" aria-modal="true" aria-labelledby="hoja-t">
+      <div ref={box} className={`cor-hoja hn ${xl ? "xl" : wide ? "wide" : mid ? "mid" : bottom ? "abajo" : ""}`} role="dialog" aria-modal="true" aria-labelledby="hoja-t">
         <span className="hn-grab" aria-hidden />
         <div className="hn-head">
           <div className="hn-titles">
@@ -648,42 +651,11 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobad
   // PLA-195: a held migration keeps Publicar waiting until every file is accepted; a broken one until it is fixed.
   const holdErr = ship.isError && ship.error instanceof ApiError ? ship.error : null;
   const held = !!holdErr && (holdErr.code === "CAMINO_SQL_REVIEW" || (holdErr.code === "CAMINO_NEEDS_APPROVAL" && holdFiles(holdErr.detail).some((f) => !accepted.has(f.path))));
-  const list = (
-    <ul className="cor-hoja-list hn-list" data-publish-list={n}>
-      {rows.shown
-        .filter((x) => x.reviewed)
-        .map((x) => (
-          // PLA-158 (F-30): the owner reads what changes, not ticket keys (rule 9): the title only.
-          <li key={x.id}>
-            <HIcon name="check" size={15} />
-            <span className="cor-ellipsis" title={x.title}>
-              {x.title}
-            </span>
-            {x.steps !== undefined && (
-              <span className="hn-mono" data-publish-steps={x.steps}>
-                {pw.steps(x.steps)}
-              </span>
-            )}
-          </li>
-        ))}
-      {rows.more > 0 && <li className="hn-more">{w.andMore(rows.more)}</li>}
-      {rows.shown
-        .filter((x) => !x.reviewed)
-        .map((x) => (
-          <li key={x.id} data-publish-row="unreviewed">
-            <HIcon name="check" size={15} />
-            <span className="cor-ellipsis" title={x.title}>
-              {x.title}
-            </span>
-            <span className="hn-chip amber">{w.unreviewedMark}</span>
-          </li>
-        ))}
-    </ul>
-  );
   return (
-    <Hoja label={w.publish} title={w.publishIt(p.title)} onClose={onClose} wide top={40}>
+    <Hoja label={w.publish} title={w.publishIt(p.title)} onClose={onClose} xl top={32}>
       {done ? (
         <>
+          <PublicarCamino r={r} phase={!after || after.state === "live" ? "live" : "deploying"} />
           <div className="hn-inset hn-done" role="status" data-publish-done>
             <Ok>
               {w.published(n, done.merge_sha.slice(0, 7))}
@@ -707,41 +679,38 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobad
               </p>
             )}
           </div>
-          {list}
+          <PublicarSalio p={p} r={r} />
         </>
       ) : (
-        <div className="hn-inset hn-what">
-          <h3 className="hn-h3">{w.whatUsersSee(p.title)}</h3>
-          <p className="hn-txt">{w.changesGo(n, r.from, r.into, r.ahead ?? null)}</p>
-          {rows.unreviewed > 0 && (
-            <p className="hn-txt" data-publish-unreviewed={rows.unreviewed}>
-              {w.unreviewedLead(rows.unreviewed, n)}
-            </p>
-          )}
-          {/* PLA-I92-8: the deploy sentence from the server's one rule (Despliegue's): a host deploys it, or nothing does. */}
-          {deploy && (
-            <p className="hn-note" data-publish-by-branch={deploy.kind === "branch" ? "" : undefined} data-publish-host={deploy.kind === "host" ? host!.provider : undefined} data-publish-unwatched={deploy.kind === "unwatched" ? r.deploy_host_unread!.provider : undefined}>
-              {deploy.text}
-            </p>
-          )}
-          {!!r.migrations?.length && !waits && (
-            <p className="hn-note" data-publish-migrations={r.migrate ?? ""} data-publish-prod={r.prod_migrations ?? "unset"}>
-              {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null, noDeploy(r))}
-            </p>
-          )}
-          {list}
-          {!!r.reel?.length && (
-            <div className="cor-reel hn-reel" data-publish-reel={r.reel.length}>
-              {/* PLA-I109-3: each ticket's photo framed on the part that changed, never the page's top. */}
-              {r.reel.slice(0, 3).map((x) => (
-                <figure key={x.key}>
-                  <FotoMini f={reelFoto(x)} />
-                  <figcaption className="hn-mono">{`${x.title} · ${x.label}`}</figcaption>
-                </figure>
-              ))}
-            </div>
-          )}
-        </div>
+        // Publicar as one big sheet (canvas «Publicar · la herramienta nueva»): the path, every step with its photo, the
+        // changes from outside Plania and what is in order (publicar-hoja.tsx). The notes below stay this sheet's own.
+        <PublicarCuerpo
+          p={p}
+          r={r}
+          n={n}
+          phase={ship.isPending ? "publishing" : "before"}
+          onClose={onClose}
+          notes={
+            <>
+              {rows.unreviewed > 0 && (
+                <p className="hn-txt" data-publish-unreviewed={rows.unreviewed}>
+                  {w.unreviewedLead(rows.unreviewed, n)}
+                </p>
+              )}
+              {/* PLA-I92-8: the deploy sentence from the server's one rule (Despliegue's): a host deploys it, or nothing does. */}
+              {deploy && (
+                <p className="hn-note" data-publish-by-branch={deploy.kind === "branch" ? "" : undefined} data-publish-host={deploy.kind === "host" ? host!.provider : undefined} data-publish-unwatched={deploy.kind === "unwatched" ? r.deploy_host_unread!.provider : undefined}>
+                  {deploy.text}
+                </p>
+              )}
+              {!!r.migrations?.length && !waits && (
+                <p className="hn-note" data-publish-migrations={r.migrate ?? ""} data-publish-prod={r.prod_migrations ?? "unset"}>
+                  {migrationLine(r.migrations, r.migrate ?? null, p.title, undefined, r.prod_migrations ?? null, noDeploy(r))}
+                </p>
+              )}
+            </>
+          }
+        />
       )}
       {rows.unreviewed > 0 && !done && (
         <Tick checked={unreviewedSeen} onChange={(e) => setUnreviewedSeen(e.target.checked)} data-control="publicar-sin-revisar-visto">
@@ -846,12 +815,13 @@ export const Publicar = ({ p, release, first, firstTo, entrando = false, aprobad
             ) : (
               <Btn kind="primary" disabled={ship.isPending || blocked || held || (!!r.alerts && !alertsSeen) || (rows.unreviewed > 0 && !unreviewedSeen)} onClick={() => ship.mutate({})} data-control="publicar-si">
                 {!ship.isPending && <HIcon name="rocket" size={15} />}
-                {ship.isPending ? w.publishing : w.publishChanges}
+                {ship.isPending ? w.publishing : n ? publicarHojaWords().publishN(n) : w.publishChanges}
               </Btn>
             )}
             <Btn kind="quiet" disabled={ship.isPending} onClick={onClose}>
               {w.close}
             </Btn>
+            {!waits && <span className="hn-pub-howlong">{publicarHojaWords().howLong}</span>}
           </>
         )}
       </div>
