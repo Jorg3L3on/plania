@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { CloudOffIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { AppShell } from "@/components/app-shell";
 import { LanguageSync } from "@/components/language-sync";
-import { PlaniaMark } from "@/components/plania-mark";
-import { Button } from "@/components/ui/button";
+import { Btn } from "@/components/corriente/parts";
+import { Mark, Night, RetryIcon, Sheet, WarnIcon } from "@/components/entrada/parts";
 import { api, isUnauthorized } from "@/lib/api";
 import { useOnline } from "@/lib/live";
 import { InboxPage } from "@/pages/inbox";
@@ -30,7 +29,7 @@ import { LEGACY_REDIRECTS } from "@/lib/compania";
 import { oldProjectHref } from "@/lib/corriente";
 
 // What the cached app shows when the server can't be reached, e.g. a home-screen launch with no network.
-// It retries on its own when the network comes back.
+// It retries on its own when the network comes back. Night look (board SinConexion), styles in entrada.css.
 function Unreachable({ retry, retrying }: { retry: () => void; retrying: boolean }) {
   const online = useOnline();
   const wasOffline = useRef(!online);
@@ -42,17 +41,22 @@ function Unreachable({ retry, retrying }: { retry: () => void; retrying: boolean
     }
   }, [online, retry]);
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center gap-4 bg-background px-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-center">
-      <PlaniaMark className="size-12" />
-      <p className="flex items-center gap-2 font-display text-xl font-bold tracking-tight">
-        {!online && <CloudOffIcon className="size-5 text-muted-foreground" aria-hidden />}
-        {online ? "No se pudo conectar con Plania" : "Sin conexión"}
-      </p>
-      <p className="max-w-xs text-sm text-muted-foreground">
-        {online ? "El servidor no responde. Revisa que esté encendido." : "Plania vuelve en cuanto haya red."}
-      </p>
-      <Button variant="outline" onClick={retry} disabled={retrying}>{retrying ? "Reintentando…" : "Reintentar"}</Button>
-    </div>
+    <Night>
+      <Sheet size="center">
+        <Mark large />
+        <div className="en-title">
+          <span>
+            <WarnIcon size={18} />
+          </span>
+          <h1>{online ? "No se pudo conectar con Plania" : "Sin conexión"}</h1>
+        </div>
+        <p>{online ? "El servidor no responde. Revisa que esté encendido." : "Plania vuelve en cuanto haya red."}</p>
+        <Btn kind={online ? "primary" : "secondary"} onClick={retry} disabled={retrying}>
+          {retrying ? null : online ? <RetryIcon /> : null}
+          {retrying ? "Reintentando…" : "Reintentar"}
+        </Btn>
+      </Sheet>
+    </Night>
   );
 }
 
