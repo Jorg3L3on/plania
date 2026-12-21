@@ -138,10 +138,10 @@ export const StreamLane = ({ lane, i, links, onResume, resuming }: { lane: Lane;
         </span>
       )}
       {!lane.paused && lane.you[0] && (
-        <Link className="cn-lane-you" to={links.you(lane.slug, lane.you[0].decision)}>
+        <Link className="cn-lane-you" to={lane.you[0].decision ? links.you(lane.slug, lane.you[0].decision) : links.thing(lane.slug, lane.you[0].key)}>
           <You flat />
           <span className="cor-ellipsis">
-            {lane.you[0].verb} · {lane.you[0].decision.title}
+            {lane.you[0].verb} · {lane.you[0].title}
           </span>
         </Link>
       )}
