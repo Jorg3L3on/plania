@@ -165,7 +165,7 @@ export const LIMITS_WORDS = defineWords({
       },
       "light-sync": {
         name: "Plania Light",
-        sentence: "Si lo encendiste, Plania manda a tu Plania Light una copia de solo lectura de tus proyectos: títulos, etapas, quién trabaja y lo que te toca, sin claves ni textos completos. Pasa poco después de cada cambio y cada 5 minutos. De vuelta solo llegan las ideas que dejaste allí.",
+        sentence: "Si lo encendiste, Plania manda a tu Plania Light una copia de solo lectura de tus proyectos: títulos, etapas, quién trabaja y lo que te toca, sin claves ni textos completos. Pasa poco después de cada cambio, cada 30 segundos mientras Plania trabaja y cada vez más espaciado cuando está quieto, hasta una vez por hora. De vuelta solo llegan las ideas que dejaste allí.",
       },
     } as Record<string, OutboundWords>,
     /** What only the owner does. Static: each line names where the screen enforces it. */
@@ -343,7 +343,7 @@ export const LIMITS_WORDS = defineWords({
       },
       "light-sync": {
         name: "Plania Light",
-        sentence: "If you turned it on, Plania sends your Plania Light a read-only copy of your projects: titles, stages, who is working and what is your turn, with no keys and no full texts. It happens shortly after each change and every 5 minutes. All that comes back are the ideas you left there.",
+        sentence: "If you turned it on, Plania sends your Plania Light a read-only copy of your projects: titles, stages, who is working and what is your turn, with no keys and no full texts. It happens shortly after each change, every 30 seconds while Plania is working, and less often while it is idle, down to once an hour. All that comes back are the ideas you left there.",
       },
     },
     ownerOnly: [

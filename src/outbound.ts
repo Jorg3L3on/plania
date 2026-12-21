@@ -42,5 +42,5 @@ export const OUTBOUND: readonly Outbound[] = [
   // Plania Light: off unless a Light address and secret are set (⋯ → Plania Light, or PLANIA_LIGHT_URL and
   // PLANIA_LIGHT_SECRET in .env). Only what src/lib/light-contract.ts
   // lists goes out, cleaned and scanned first (src/light/); nothing comes in but the ideas the owner left there.
-  { id: "light-sync", to: "the owner's Plania Light (the address on the Plania Light page, or PLANIA_LIGHT_URL)", when: "a short while after the plan changes, and every 5 minutes: a read-only snapshot of the projects, signed", code: "src/jobs/light-sync.ts", optional: true },
+  { id: "light-sync", to: "the owner's Plania Light (the address on the Plania Light page, or PLANIA_LIGHT_URL)", when: "15 s after the plan changes, plus a heartbeat every 30 s while Plania works and 15, 30, then 60 minutes apart while idle: a read-only snapshot of the projects, signed", code: "src/jobs/light-sync.ts", optional: true },
 ];
