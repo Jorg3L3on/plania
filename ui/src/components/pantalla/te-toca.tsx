@@ -4,8 +4,10 @@
 // rules come from @/lib/pantalla; every act goes through a route that already exists (a sketch round's keep,
 // POST /api/company/decisions/:id, Compañía's Publicar sheet, Despliegue). No card has a coloured stripe
 // on its edge; the project is its mark and its name, as on Inicio.
+// Night look (canvas boards PantallaTeToca, PantallaAntes, PantallaListo, PantallaSiempre, PantallaVacio, MovilPantalla):
+// a pile's open card is a glass card with its pile as a kicker; the rest are closed cards (mark, name, title, one chip).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronRightIcon, DatabaseIcon, LockIcon, PlayIcon, PlusIcon, MinusIcon, UndoIcon, UploadIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, DatabaseIcon, PlayIcon, PlusIcon, MinusIcon, UndoIcon, UploadIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { api, screenApi, type ScreenQuestionCard, type ScreenRead } from "@/lib/api";
 import { linkTo } from "@/lib/corriente";
@@ -42,22 +44,25 @@ const useAct = () => {
   });
 };
 
-const Project = ({ slug, title }: { slug: string; title: string }) => (
-  <span className="pan-project">
-    <ProjectMark slug={slug} name={title} className="size-4 rounded-[4px]" />
-    {ownerLine(title)}
-  </span>
-);
-
+/** The open card's head: its pile as an amber kicker (it waits on him), the project, the title. */
 const Head = ({ c, title }: { c: CardFacts; title: string }) => (
   <div className="pan-card-head">
-    <Project slug={c.project} title={c.project_title} />
+    <p className="pan-kicker">
+      <span className="pan-diamond" aria-hidden />
+      <span className="pan-kicker-place">{words(PANTALLA_WORDS).kinds[placeOf(c)]}</span>
+      <span className="pan-project">{ownerLine(c.project_title)}</span>
+    </p>
     <h3 className="pan-card-title">{title}</h3>
   </div>
 );
 
 const Failed = ({ show, text }: { show: boolean; text?: string }) => (show ? <p className="pan-bad" role="alert">{text ?? words(PANTALLA_WORDS).failed}</p> : null);
-const Done = () => <span className="cor-state ok" role="status">{words(PANTALLA_WORDS).done}</span>;
+const Done = () => (
+  <span className="pan-done" role="status">
+    <CheckIcon aria-hidden />
+    {words(PANTALLA_WORDS).done}
+  </span>
+);
 
 /** A closed part of a card (Qué va a pasar, Borradores) that opens with a click. */
 const Fold = ({ label, id, children }: { label: string; id: string; children: ReactNode }) => {
@@ -65,7 +70,7 @@ const Fold = ({ label, id, children }: { label: string; id: string; children: Re
   return (
     <div className={`pan-fold ${open ? "open" : ""}`}>
       <button type="button" className="pan-fold-btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} data-control={`fold-${id.replace(/-[^-]*$/, "")}`}>
-        <span>{label}</span>
+        <span className="pan-fold-label">{label}</span>
         {open ? <MinusIcon aria-hidden /> : <PlusIcon aria-hidden />}
       </button>
       {open && (
@@ -104,6 +109,12 @@ const AntesCard = ({ c }: { c: Narrow<"antes"> }) => {
               <div className="pan-sketches">
                 {sketches.map((s) => (
                   <div key={s.id} className="pan-sketch">
+                    <span className="pan-sketch-art" aria-hidden>
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                    </span>
                     <b>{s.title}</b>
                     {s.summary ? <span className="pan-muted small">{s.summary}</span> : null}
                     {s.keep && (
@@ -139,12 +150,15 @@ const ChangesForm = ({ id, onDone }: { id: string; onDone: () => void }) => {
         if (text.trim()) send.mutate();
       }}
     >
-      <textarea autoFocus className="cor-textarea" value={text} onChange={(e) => setText(e.target.value)} placeholder={w.changesPlaceholder} aria-label={w.changesPlaceholder} maxLength={2000} rows={2} data-control="cambios-texto" />
+      <label className="pan-field-label" htmlFor={`cambios-${id}`}>
+        {words(PANTALLA_WORDS).askChanges}
+      </label>
+      <textarea id={`cambios-${id}`} autoFocus className="cor-textarea" value={text} onChange={(e) => setText(e.target.value)} placeholder={w.changesPlaceholder} maxLength={2000} rows={3} data-control="cambios-texto" />
       <div className="pan-acts">
-        <Btn kind="secondary" small type="submit" disabled={!text.trim() || send.isPending} data-control="cambios-enviar">
+        <Btn kind="secondary" type="submit" disabled={!text.trim() || send.isPending} data-control="cambios-enviar">
           {w.changesSend}
         </Btn>
-        <Btn kind="quiet" small type="button" onClick={onDone} data-control="cambios-cancelar">
+        <Btn kind="quiet" type="button" onClick={onDone} data-control="cambios-cancelar">
           {w.stopNo}
         </Btn>
       </div>
@@ -159,7 +173,14 @@ const Acts = ({ id, acts, extra }: { id: string; acts: { action: "aceptar" | "fu
   const accept = acts.find((a) => a.action !== "cambios");
   const askChanges = acts.find((a) => a.action === "cambios");
   const run = useMutation(act(() => api.actDecision(id, { action: accept!.action })));
-  if (run.isSuccess) return <Done />;
+  if (run.isSuccess)
+    return (
+      <div className="pan-acts">
+        <Done />
+        {extra && <span className="pan-grow" aria-hidden />}
+        {extra}
+      </div>
+    );
   return (
     <>
       {changes ? (
@@ -176,6 +197,7 @@ const Acts = ({ id, acts, extra }: { id: string; acts: { action: "aceptar" | "fu
               {askChanges.label}
             </Btn>
           )}
+          {extra && <span className="pan-grow" aria-hidden />}
           {extra}
         </div>
       )}
@@ -186,37 +208,39 @@ const Acts = ({ id, acts, extra }: { id: string; acts: { action: "aceptar" | "fu
 
 /** PLA-271 (guided test): the delivery's photo of the change (PLA-I109-3), its test copy and its test counts, from the same
  *  reads Compañía's card uses. The card showed only Aceptar and Pedir cambios. */
-const Prueba = ({ c, tests }: { c: Narrow<"listo"> | Narrow<"siempre">; tests: string | null }) => {
+const Prueba = ({ c, tests, extra }: { c: Narrow<"listo"> | Narrow<"siempre">; tests: string | null; extra?: ReactNode }) => {
   const probador = useProbadorRead(c.project, c.key);
   const v = deliveryProof(probador.data);
-  if (!v.foto && !v.live && !tests) return null;
+  if (!v.foto && !v.live && !tests && !extra) return null;
+  const failing = (c.tests?.fail ?? 0) > 0;
   return (
     <div className="pan-prueba" data-prueba>
       {v.foto && (
         <figure className="pan-pair" data-foto-cambio>
           <span className="pan-shot">
             <FotoMini f={v.foto} />
-            {v.label && <span className="pan-shot-cap">{v.label}</span>}
           </span>
+          {v.label && <figcaption className="pan-shot-cap">{v.label}</figcaption>}
         </figure>
       )}
       <div className="pan-prueba-links">
+        {tests && (
+          <span className={`pan-chip ${failing ? "amber" : "green"}`} data-tests>
+            <span className="pan-chip-dot" aria-hidden />
+            {tests}
+          </span>
+        )}
         {v.see && (
-          <BtnLink kind="secondary" className="small" to={linkTo({ slug: c.project, ver: { kind: "entrega", id: c.id } })} data-control="fotos-cambio">
+          <BtnLink kind="link" className="pan-link" to={linkTo({ slug: c.project, ver: { kind: "entrega", id: c.id } })} data-control="fotos-cambio">
             {v.see}
           </BtnLink>
         )}
         {v.live && (
-          <a className="cor-btn secondary small" href={v.live.url} target="_blank" rel="noreferrer" data-control="en-vivo">
-            <PlayIcon aria-hidden className="size-3.5" />
+          <a className="cor-btn link pan-link" href={v.live.url} target="_blank" rel="noreferrer" data-control="en-vivo">
             {v.live.label}
           </a>
         )}
-        {tests && (
-          <span className="pan-muted small" data-tests>
-            {tests}
-          </span>
-        )}
+        {extra}
       </div>
     </div>
   );
@@ -229,17 +253,27 @@ const ListoCard = ({ c }: { c: Narrow<"listo"> }) => {
     <article className="cor-card pan-card" data-card="listo">
       <Head c={c} title={v.title} />
       <p className="pan-lead">{v.lead}</p>
-      <Prueba c={c} tests={v.tests} />
-      {c.preview_url && v.previewLabel && (
-        <a className="cor-btn secondary small pan-see" href={c.preview_url} target="_blank" rel="noreferrer" data-control="verlo">
-          <PlayIcon aria-hidden className="size-3.5" />
-          {v.previewLabel}
-        </a>
-      )}
-      <Acts id={c.id} acts={v.acts} />
-      <BtnLink kind="link" className="pan-more-link" to={linkTo({ slug: c.project, ver: { kind: "entrega", id: c.id } })} data-control="en-compania">
-        {w.toCompania}
-      </BtnLink>
+      <Prueba
+        c={c}
+        tests={v.tests}
+        extra={
+          c.preview_url && v.previewLabel ? (
+            <a className="cor-btn link pan-link" href={c.preview_url} target="_blank" rel="noreferrer" data-control="verlo">
+              <PlayIcon aria-hidden className="size-3.5" />
+              {v.previewLabel}
+            </a>
+          ) : null
+        }
+      />
+      <Acts
+        id={c.id}
+        acts={v.acts}
+        extra={
+          <BtnLink kind="link" className="pan-link" to={linkTo({ slug: c.project, ver: { kind: "entrega", id: c.id } })} data-control="en-compania">
+            {w.toCompania}
+          </BtnLink>
+        }
+      />
     </article>
   );
 };
@@ -266,30 +300,29 @@ const BorrarForm = ({ id, name, code, ask, act: label }: { id: string; name: str
       <div className="pan-borrar-fields">
         <label>
           <span>{w.borrarName}</span>
-          <input className="cor-input" value={typed.name} onChange={(e) => setTyped({ ...typed, name: e.target.value })} autoComplete="off" data-control="borrar-nombre" />
+          <input className="cor-input" value={typed.name} aria-invalid={run.isError || undefined} onChange={(e) => setTyped({ ...typed, name: e.target.value })} autoComplete="off" data-control="borrar-nombre" />
         </label>
         <label>
           <span>{w.borrarCode}</span>
-          <input className="cor-input pan-code-input" value={typed.code} onChange={(e) => setTyped({ ...typed, code: e.target.value })} autoComplete="off" autoCapitalize="characters" maxLength={8} data-control="borrar-codigo" />
+          <input className="cor-input pan-code-input" value={typed.code} aria-invalid={run.isError || undefined} onChange={(e) => setTyped({ ...typed, code: e.target.value })} autoComplete="off" autoCapitalize="characters" maxLength={8} data-control="borrar-codigo" />
+          {run.isError && (
+            <span className="pan-bad" role="alert">
+              {w.borrarWrong}
+            </span>
+          )}
         </label>
       </div>
       <div className="pan-acts">
-        <Btn kind="amber" className="pan-solid-amber" type="submit" disabled={!ok || run.isPending} data-control="borrar">
+        <Btn kind="amber" className="pan-borrar" type="submit" disabled={!ok || run.isPending} data-control="borrar">
           {label}
         </Btn>
-        <span className="pan-muted small">{w.borrarNoUndo}</span>
+        <span className="pan-warn-text small">{w.borrarNoUndo}</span>
       </div>
-      {run.isError && <p className="pan-bad" role="alert">{w.borrarWrong}</p>}
     </form>
   );
 };
 
-const Why = ({ text }: { text: string }) => (
-  <p className="pan-why">
-    <LockIcon aria-hidden />
-    {text}
-  </p>
-);
+const Why = ({ text }: { text: string }) => <p className="pan-why">{text}</p>;
 
 const SiempreCard = ({ c }: { c: Narrow<"siempre"> }) => {
   const v = siempreCard(c);
@@ -317,28 +350,23 @@ const PublicarCard = ({ c }: { c: Narrow<"publicar"> }) => {
       <div className="pan-whys">
         <Why text={w.fixedWhy.releases} />
       </div>
-      <ul className="pan-facts">
-        <li>
-          <UploadIcon aria-hidden />
-          {v.steps}
-        </li>
-        {v.dbWarning && (
-          <li className="warn" data-db-warning>
-            <DatabaseIcon aria-hidden />
-            {v.dbWarning}
-          </li>
-        )}
-        <li className={v.canUndo ? "ok" : "bad"} data-undo={v.canUndo ? "si" : "no"}>
-          <UndoIcon aria-hidden />
-          {v.undo}
-        </li>
-      </ul>
-      <div className="pan-acts spread">
+      <p className="pan-text">{v.steps}</p>
+      {v.dbWarning && (
+        <p className="pan-notice amber" data-db-warning>
+          <DatabaseIcon aria-hidden />
+          <span>{v.dbWarning}</span>
+        </p>
+      )}
+      <p className={v.canUndo ? "pan-muted-text" : "pan-warn-text"} data-undo={v.canUndo ? "si" : "no"}>
+        {v.undo}
+      </p>
+      <div className="pan-acts">
         {/* Compañía's own Publicar sheet: the backup, the SQL review and the migration hold all live there. */}
-        <BtnLink kind="amber" className="pan-solid-amber" to={`/ceo?hoja=${encodeURIComponent(`publicar:${c.project}`)}`} data-control="publicar">
+        <BtnLink kind="primary" to={`/ceo?hoja=${encodeURIComponent(`publicar:${c.project}`)}`} data-control="publicar">
+          <UploadIcon aria-hidden className="size-4" />
           {v.act}
         </BtnLink>
-        <BtnLink kind="link" to="/ceo" data-control="en-compania">
+        <BtnLink kind="link" className="pan-link" to="/ceo" data-control="en-compania">
           {w.toCompania}
         </BtnLink>
       </div>
@@ -353,10 +381,11 @@ const DeshacerCard = ({ c, now }: { c: Narrow<"deshacer">; now: number }) => {
   return (
     <article className="cor-card pan-card" data-card="deshacer">
       <Head c={c} title={v.title} />
-      <p className="pan-lead">{v.lead}</p>
-      <p className="pan-ok">{v.undo}</p>
+      <p className="pan-text">{v.lead}</p>
+      <p className="pan-muted-text">{v.undo}</p>
       <div className="pan-acts">
         <BtnLink kind="secondary" to={to} data-control="deshacer">
+          <UndoIcon aria-hidden className="size-4" />
           {v.act}
         </BtnLink>
       </div>
@@ -379,7 +408,7 @@ const PreguntaCard = ({ c }: { c: ScreenQuestionCard }) => {
           {v.options.length > 0 && (
             <div className="pan-options">
               {v.options.map((o) => (
-                <Btn key={o.n} kind="secondary" small disabled={answer.isPending} onClick={() => answer.mutate(o.n)} data-control="opcion">
+                <Btn key={o.n} kind="secondary" disabled={answer.isPending} onClick={() => answer.mutate(o.n)} data-control="opcion">
                   {o.label}
                 </Btn>
               ))}
@@ -394,7 +423,7 @@ const PreguntaCard = ({ c }: { c: ScreenQuestionCard }) => {
           >
             <textarea className="cor-textarea" value={text} onChange={(e) => setText(e.target.value)} placeholder={v.placeholder} aria-label={v.placeholder} maxLength={2000} rows={2} data-control="respuesta" />
             <div className="pan-acts">
-              <Btn kind="secondary" small type="submit" disabled={!text.trim() || answer.isPending} data-control="responder">
+              <Btn kind="secondary" type="submit" disabled={!text.trim() || answer.isPending} data-control="responder">
                 {v.send}
               </Btn>
             </div>
@@ -416,11 +445,15 @@ const PlanCard = ({ c }: { c: Narrow<"plan"> }) => {
     <article className="cor-card pan-card" data-card="plan">
       <Head c={c} title={v.title} />
       <p className="pan-lead">{v.lead}</p>
-      {v.understood && <p className="pan-behaviour-text">{v.understood}</p>}
-      <ol className="pan-behaviours" data-plan-steps>
+      {v.understood && (
+        <div className="pan-box">
+          <p className="pan-understood">{v.understood}</p>
+        </div>
+      )}
+      <ol className="pan-steps" data-plan-steps>
         {v.steps.map((x, i) => (
-          <li key={i} className="pan-behaviour pan-plan-step">
-            <p className="pan-behaviour-text">{x.title}</p>
+          <li key={i} className="pan-plan-step">
+            <p className="pan-step-title">{x.title}</p>
             <p className="pan-plan-note">{x.doneWhen}</p>
           </li>
         ))}
@@ -430,10 +463,10 @@ const PlanCard = ({ c }: { c: Narrow<"plan"> }) => {
         <Done />
       ) : (
         <div className="pan-acts">
-          <Btn kind="secondary" small className="pan-yes" disabled={decide.isPending} onClick={() => decide.mutate("empezar")} data-control="plan-empezar">
+          <Btn kind="primary" disabled={decide.isPending} onClick={() => decide.mutate("empezar")} data-control="plan-empezar">
             {v.start}
           </Btn>
-          <Btn kind="quiet" small className="pan-no" disabled={decide.isPending} onClick={() => decide.mutate("cancelar")} data-control="plan-asi-no">
+          <Btn kind="secondary" disabled={decide.isPending} onClick={() => decide.mutate("cancelar")} data-control="plan-asi-no">
             {v.no}
           </Btn>
         </div>
@@ -464,15 +497,27 @@ const CardView = ({ c, now }: { c: CardFacts; now: number }) => {
 
 // ---- the piles
 
+/** A closed card's chip colour: sketches are work in progress (violet), a preview is blue, what always asks and a
+ *  question wait on him (amber); the rest are plain. Never red: «Parar todo» is the only red on these pages. */
+const peekTone = (c: CardFacts): "violet" | "blue" | "amber" | "plain" => {
+  if (c.kind === "antes") return c.round.status === "open" && c.round.sketches.some((x) => x.status === "done") ? "violet" : "plain";
+  if (c.kind === "listo") return c.preview_url ? "blue" : "plain";
+  if (c.kind === "siempre" || c.kind === "publicar" || c.kind === "pregunta") return "amber";
+  return "plain";
+};
+
 const Peek = ({ c, onOpen }: { c: CardFacts; onOpen: () => void }) => {
   const w = words(PANTALLA_WORDS);
   const p = peekOf(c);
   return (
-    <button type="button" className="cor-card pan-peek" onClick={onOpen} aria-label={w.openCard(p.title)} data-peek={c.id} data-control="abrir">
-      <ProjectMark slug={c.project} name={c.project_title} className="size-4 rounded-[4px]" />
+    <button type="button" className="pan-peek" onClick={onOpen} aria-label={w.openCard(p.title)} data-peek={c.id} data-control="abrir">
+      <span className="pan-peek-top">
+        <ProjectMark slug={c.project} name={c.project_title} className="pan-peek-mark size-[22px] rounded-[6px]" />
+        <span className="pan-peek-project">{p.project}</span>
+        <ChevronRightIcon aria-hidden className="pan-peek-go" />
+      </span>
       <span className="pan-peek-title">{p.title}</span>
-      {p.tag && <span className={`pan-peek-tag ${placeOf(c)}`}>{p.tag}</span>}
-      <ChevronRightIcon aria-hidden className="pan-peek-go" />
+      {p.tag && <span className={`pan-chip ${peekTone(c)}`}>{p.tag}</span>}
     </button>
   );
 };
@@ -489,11 +534,11 @@ const Pile = ({ place, cards, now }: { place: Place; cards: CardFacts[]; now: nu
       <div className="pan-pile-head">
         <h2 id={`pile-${place}`}>
           {w.kinds[place]}
-          <span className={`pan-count ${place}`} aria-label={w.teTocaCount(shown.length)}>
+          <span className={`pan-count ${place} ${shown.length ? "" : "zero"}`} aria-label={w.teTocaCount(shown.length)}>
             {shown.length}
           </span>
         </h2>
-        <span className="pan-pile-hint">{w.kindHints[place]}</span>
+        <p className="pan-pile-hint">{w.kindHints[place]}</p>
       </div>
       <div className="pan-pile-body">
         {top ? <CardView key={top.id} c={top} now={now} /> : <p className="pan-pile-empty">{w.pileEmpty}</p>}
@@ -505,15 +550,9 @@ const Pile = ({ place, cards, now }: { place: Place; cards: CardFacts[]; now: nu
   );
 };
 
-/** The current: three stations and the app at its end. Decorative; it freezes while everything is stopped. */
-const Current = () => (
-  <div className="pan-current" aria-hidden>
-    <span className="pan-station antes" />
-    <span className="pan-station listo" />
-    <span className="pan-station siempre" />
-    <span className="pan-station app" />
-  </div>
-);
+// The empty state's line in two parts: its first sentence as the title, the rest under it.
+const firstSentence = (s: string) => s.split(/(?<=\.)\s/)[0] ?? s;
+const restSentences = (s: string) => s.split(/(?<=\.)\s/).slice(1).join(" ");
 
 export const TeTocaPlace = ({ read }: { read: ScreenRead }) => {
   const w = words(PANTALLA_WORDS);
@@ -521,7 +560,11 @@ export const TeTocaPlace = ({ read }: { read: ScreenRead }) => {
   if (!read.cards.length)
     return (
       <div className="cor-card pan-empty" data-te-toca-empty>
-        <p className="pan-lead">{w.teTocaEmpty}</p>
+        <span className="pan-empty-mark" aria-hidden>
+          <CheckIcon />
+        </span>
+        <p className="pan-empty-title">{firstSentence(w.teTocaEmpty)}</p>
+        {restSentences(w.teTocaEmpty) && <p className="pan-empty-text">{restSentences(w.teTocaEmpty)}</p>}
         {read.elsewhere > 0 && (
           <BtnLink kind="link" to="/ceo" data-control="en-compania">
             {w.toCompania}
@@ -531,7 +574,6 @@ export const TeTocaPlace = ({ read }: { read: ScreenRead }) => {
     );
   return (
     <div className="pan-tetoca" data-te-toca>
-      <Current />
       <div className="pan-piles">
         {(["antes", "listo", "siempre"] as const).map((place) => (
           <Pile key={place} place={place} cards={read.cards.filter((c) => placeOf(c) === place)} now={now} />
