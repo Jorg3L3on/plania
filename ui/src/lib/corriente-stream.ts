@@ -113,7 +113,8 @@ export type LaneAgent = { agent: string; seat: string; key: string | null; doing
  * Something that waits on the owner in a lane: a pending decision, or (PLA-368, decision null) a thing of the
  * project's Te toca with no decision behind it, named by its key, its title and the lever that moves it.
  */
-export type LaneYou = { id: string; title: string; col: Column; verb: string; decision: Decision | null; key: string | null; lever: Palanca["kind"] | null };
+// since: when it started waiting on him (the decision's time, or the thing's), null when nobody can tell.
+export type LaneYou = { id: string; title: string; col: Column; verb: string; decision: Decision | null; key: string | null; lever: Palanca["kind"] | null; since?: string | null };
 export type Lane = {
   slug: string;
   title: string;
@@ -210,7 +211,7 @@ export function laneOf(p: OrgProject, summary: StreamSummary | undefined, decisi
             : d.kind === "question"
               ? ((d.ref ? where.get(d.ref) : undefined) ?? "plan")
               : ((d.ref ? where.get(d.ref) : undefined) ?? "construccion");
-      return { id: d.id, title: d.title, col, verb: youVerb(d, language), decision: d, key: d.ref ?? null, lever: null };
+      return { id: d.id, title: d.title, col, verb: youVerb(d, language), decision: d, key: d.ref ?? null, lever: null, since: d.at };
     });
   you.push(...ownerThingsOf(p, decisions, companyPaused, language));
   // Te toca already speaks for a project that waits on the owner.
@@ -259,6 +260,7 @@ export function ownerThingsOf(p: OrgProject, decisions: Decision[], companyPause
       decision: null,
       key: c.key === "jugada" ? null : c.key,
       lever: c.palanca?.kind ?? null,
+      since: c.since,
     }));
 }
 
