@@ -1067,3 +1067,6 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 /* MovilBrief (empty, off, unread, loading): on the phone the cauce's placeholder follows the hand's card in the page
    instead of lying behind the headline. */
 @media (max-width: 639px) { .cor.cn .cor-bf-delta:has(> .cn-bf-place, > .cn-bf-skel) { position: static; inset: auto; overflow: visible; } }
+/* ProyectosDetenida, joined with the sheets' night look: their banner button rule (.cor-notice.amber[data-banner]
+   .cor-btn.amber) reaches the company's stopped banner too; the company keeps the canvas's lighter button. */
+.cor.cn .cor-notice.amber[data-banner] .cor-btn.amber.small { padding: 0 12px; border-color: rgba(255, 196, 107, 0.4); color: var(--cn-amber-2); font-weight: 500; }
