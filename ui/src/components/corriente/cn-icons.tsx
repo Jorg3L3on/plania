@@ -20,6 +20,7 @@ const PATHS = {
       <path d="M5 12h14" />
     </>
   ),
+  play: <path d="M8 5.2v13.6L18.5 12z" fill="currentColor" />,
   pause: (
     <>
       <path d="M9 5v14" />
@@ -123,13 +124,6 @@ export const CnIcon = ({ name, size = 16, className }: { name: CnIconName; size?
   <svg className={className ? `cn-i ${className}` : "cn-i"} aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     {PATHS[name]}
   </svg>
-);
-
-/** The company's own mark: a white tile with «P», the way a project's mark opens its own bar. */
-export const CnMark = ({ letter = "P", size = 28 }: { letter?: string; size?: number }) => (
-  <span className="cn-mark" aria-hidden="true" style={{ width: size, height: size, borderRadius: Math.round(size * 0.29), fontSize: Math.round(size / 2) }}>
-    {letter}
-  </span>
 );
 
 /** The amber rhombus of what waits on the owner, flat (the bar, a row). */

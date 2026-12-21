@@ -18,6 +18,26 @@ has no control that writes it any more, so it stays at whatever the owner last c
 
 Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned this one on, from the «…» menu.
 
+## Todos (PLA-I120)
+
+`/ceo` with no project is Todos: every project on one page. The header says each thing once: the places, the live light
+and the clock. It has no page name, no «N te esperan» and no Pedir (the bar at the foot is the one).
+
+- **Rows** (`ui/src/lib/todos.ts`, pure): one per project, one card per thing (`cosasOf`, the project list's own rule)
+  on the stage where it stands. The kinds are `you` (amber, its one action), `agent` (violet), `late` (red), `ready`
+  (a play that starts exactly that step, or puts it first) and `wait`. Things whose paths do not touch share a line. A
+  busy row says «Ver N más», and never hides what waits on the owner or is being worked on.
+- **The path**: a check per stage it went through, a ring per one it skipped: left out by its route, or passed with no
+  stage doc (`stagesSkipped`, `src/api/stream-read.ts`). Work that came from no idea starts at Lista.
+- **One count**: `todosOf().waiting` is every pending decision, plus every thing and missing goal with none. The headline,
+  the header's «Te toca» and that page (`/ceo?v=tetoca`) read it. The app bar's Te toca (`/te-toca`, below) has its own.
+- **Hecho hoy**: the server sends what landed in the last 26 h and the screen keeps the owner's own day.
+- **Answers in place** (`responder.tsx`, `ancla.tsx`): a panel under the card, a sheet on a phone, with the calls Te toca
+  makes. Deliveries still open where they are reviewed.
+- **Stopped**: the headline and one «Reanudar la compañía»; nothing can be started, questions can be answered.
+
+Styles: `ui/src/todos.css` (`tds-*`; `td-*` is the project's own list). Tests: `test/i120-todos.test.ts`.
+
 ## Te toca
 
 `GET /api/screen` (`src/screen/read.ts`, `screenRead`) builds everything the owner must act on, across projects, every

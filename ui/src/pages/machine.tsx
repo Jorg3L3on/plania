@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlumbingMissing } from "@/components/compania/plumbing";
 import { Head } from "@/components/corriente/header";
+import { listedProjects } from "@/lib/proyectos-visibles";
+import { todosOf } from "@/lib/todos";
 import { Plomeria, PlomeriaError, PlomeriaLeyendo } from "@/components/corriente/plomeria";
 import { Btn } from "@/components/corriente/parts";
-import { hrefOf, linkTo } from "@/lib/corriente";
-import { pending } from "@/lib/v2";
 import { ClockIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -347,6 +347,8 @@ export function MachinePage() {
 
   // PLA-I62-8: Plomería in La corriente's look (board D3); what runs on the machine stays below, behind «Ver qué corre».
   const company = useQuery({ queryKey: ["company"], queryFn: api.company, staleTime: 10_000, refetchInterval: 20_000 });
+  // PLA-I120-1: the same count as Todos' headline.
+  const waiting = useMemo(() => (company.data ? todosOf({ projects: listedProjects(company.data.projects), summaries: undefined, decisions: company.data.decisions, companyPaused: company.data.company.paused, now: nowMs }).waiting : 0), [company.data, nowMs]);
   const [inventory, setInventory] = useState(() => params.has("tab"));
   const t = machine.data?.totals;
   const macLine = t ? w.macLine(t.servers, t.databases, formatKb(t.worktree_kb), machine.data?.backup?.at ? ago(machine.data.backup.at, nowMs) : null) : "…";
@@ -355,11 +357,9 @@ export function MachinePage() {
       <div className={`cor cn ${inventory ? "grow" : ""}`} data-corriente="plomeria">
         <Head
           view="plomeria"
-          waiting={(company.data?.decisions ?? []).filter(pending).length}
+          waiting={waiting}
           asistenteUnread={company.data?.asistente.unread ?? 0}
           now={nowMs}
-          pedirTo={hrefOf({ view: "pedir" })}
-          tocaTo={linkTo({ view: "tetoca" })}
         />
         <div className="cor-main">
           {machine.data?.plumbing ? (

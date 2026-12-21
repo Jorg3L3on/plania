@@ -90,7 +90,6 @@
 .cor-muted { color: var(--cor-muted); }
 .cor-body { color: var(--cor-body); }
 .cor-amber { color: var(--cor-amber); }
-.cor-h1 { font-size: clamp(34px, 4vw, 54px); line-height: 1.02; font-weight: 500; letter-spacing: -0.035em; }
 .cor-h2 { font-size: 24px; line-height: 1.15; font-weight: 500; letter-spacing: -0.025em; }
 .cor-h3 { font-size: 18px; line-height: 1.25; font-weight: 500; letter-spacing: -0.02em; }
 .cor-figure { font-size: 28px; line-height: 1; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -174,13 +173,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-logo.md { width: 26px; height: 26px; }
 
 /* The stream track: hairline, moving light, travelling sparks. */
-.cor-track { position: relative; flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background-image: linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px); background-size: calc(100% / 7) 100%; }
-.cor-track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: linear-gradient(90deg, rgba(139, 92, 246, 0.1), rgba(139, 92, 246, 0.34)); }
-.cor-track::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1px; background: linear-gradient(90deg, transparent, rgba(196, 181, 253, 0.95), transparent) no-repeat; background-size: 22% 100%; filter: blur(0.4px) drop-shadow(0 0 8px rgba(139, 92, 246, 0.9)); animation: cor-flow var(--cor-speed, 7s) linear infinite; animation-delay: var(--cor-delay, 0s); opacity: var(--cor-glow, 1); pointer-events: none; }
-.cor-track.still::after { animation-duration: 16s; opacity: 0.3; }
-.cor-track.off::before { background: rgba(255, 255, 255, 0.06); }
-.cor-track.off::after { display: none; }
-.cor-spark { position: absolute; top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: var(--cor-violet-4); box-shadow: 0 0 6px 1px rgba(167, 139, 250, 0.9); animation: cor-travel 11s linear infinite; pointer-events: none; }
 
 @keyframes cor-flow { from { background-position: -30% 0; } to { background-position: 130% 0; } }
 @keyframes cor-travel { 0% { left: 0; opacity: 0; } 8% { opacity: 1; } 92% { opacity: 1; } 100% { left: 100%; opacity: 0; } }
@@ -189,8 +181,7 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 @keyframes cor-warm { 0%, 100% { box-shadow: 0 0 22px 5px rgba(255, 180, 84, 0.55); } 50% { box-shadow: 0 0 34px 10px rgba(255, 180, 84, 0.35); } }
 @keyframes cor-breathe { 0%, 100% { opacity: 0.75; transform: scale(1); } 50% { opacity: 1; transform: scale(1.06); } }
 @media (prefers-reduced-motion: reduce) {
-  .cor .cor-track::after, .cor .cor-agent, .cor .cor-you, .cor .cor-live, .cor .cor-aura, .cor .cor-bar-fill { animation: none; }
-  .cor .cor-spark { display: none; }
+  .cor .cor-agent, .cor .cor-you, .cor .cor-live, .cor .cor-aura, .cor .cor-bar-fill { animation: none; }
   .cor * { transition: none !important; }
 }
 
@@ -224,33 +215,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-main { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* PLA-I62-2: the stream (board A1). */
-.cor-hero { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 22px 32px 18px; }
-.cor-totals { display: flex; gap: 36px; }
-.cor-totals dd { margin-top: 6px; }
-.cor-stream { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 32px; }
-.cor-cols { display: flex; align-items: center; height: 34px; flex: none; border-top: 1px solid var(--cor-line); border-bottom: 1px solid var(--cor-line); }
-.cor-cols > span { width: 208px; flex: none; }
-.cor-cols > div { flex: 1; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font-family: var(--cor-mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--cor-muted); text-align: center; }
-.cor-cols > div > .on { color: var(--cor-violet-3); }
-.cor-lanes { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
-.cor-lane { position: relative; flex: 1 0 60px; max-height: 96px; display: flex; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
-.cor-lane-name { width: 208px; flex: none; display: flex; align-items: center; gap: 12px; padding-right: 10px; border-radius: 8px; min-height: 44px; }
-.cor-lane-name:hover { background: rgba(255, 255, 255, 0.03); }
-.cor-lane-name:hover .cor-lane-title { color: #fff; }
-.cor-lane-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.cor-lane-title { font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cor-lane[data-paused] .cor-lane-name { opacity: 0.6; }
-.cor-cell { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; padding: 0 8px; }
-.cor-cell-n { display: inline-flex; align-items: center; gap: 6px; padding: 0 5px; font-family: var(--cor-mono); font-size: 11px; color: var(--cor-muted); background: var(--cor-bg); }
-.cor-cell-more { font-family: var(--cor-mono); font-size: 10.5px; color: var(--cor-violet-3); background: var(--cor-bg); padding: 0 3px; }
-.cor-tag-link { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; max-width: 100%; border-radius: 8px; }
-.cor-tag-link:hover .cor-tag b { color: #fff; }
-.cor-tag { display: flex; flex-direction: column; gap: 2px; min-width: 0; background: var(--cor-bg); padding: 2px 6px; border-radius: 6px; line-height: 1.15; }
-.cor-tag b { font-weight: 500; font-size: 12.5px; color: var(--cor-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cor-tag > span { font-family: var(--cor-mono); font-size: 10.5px; color: #a9a9b6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cor-tag.amber b { color: var(--cor-amber); }
-.cor-lane-over { position: absolute; z-index: 2; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 0 16px; background: rgba(5, 5, 7, 0.72); font-size: 13.5px; }
-.cor-lane[data-paused] .cor-track > .cor-cell { opacity: 0.35; }
 
 .cor-pedir { position: relative; flex: none; padding: 14px 32px; border-top: 1px solid var(--cor-line); background: rgba(5, 5, 7, 0.9); }
 /* PLA-I3-6 «Un solo Pedir»: one 56 px container holding the modes, the input, the links, the key hint and send. */
@@ -278,8 +242,6 @@ button.cor-row { width: 100%; text-align: left; background: transparent; border-
 .cor-inline { color: var(--cor-violet-3); text-decoration: underline; text-underline-offset: 3px; }
 .cor-inline:hover { color: var(--cor-violet-4); }
 @media (max-width: 1100px) {
-  .cor-stream { overflow-x: auto; }
-  .cor-cols, .cor-lanes { min-width: 1040px; }
   .cor-pedir-shell { flex-wrap: wrap; }
   .cor-pedir-field { flex: 1 1 100%; order: 1; }
   .cor-pedir-modes { border-right: 0; }
@@ -955,7 +917,6 @@ a.cor-prrow:hover { background: rgba(255, 255, 255, 0.03); }
 .cor-hoja-block { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255, 180, 84, 0.4); color: var(--cor-amber); font-size: 13.5px; }
 .cor-reel { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .cor-reel .fc-recorte { border-radius: 8px; border: 1px solid var(--cor-line); }
-.cor-newproj { display: flex; align-items: center; min-height: 44px; }
 .cor-hoja-doc { max-height: 60svh; overflow-y: auto; padding-right: 8px; }
 
 /* PLA-I64: a project from the inside (PLA-IDEA28 boards A1-A4). One row per thing: name 290px, thread 660px, what it
@@ -2966,7 +2927,6 @@ select.cor-mando-input { min-width: 0; flex: 1 1 auto; }
 .cor-pensar-skel { height: 120px; }
 
 /* PLA-I88-8: the live run's activity under the lane's seat line, two lines at most. */
-.cor-lane-doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--cor-violet-4); }
 
 /* PLA-296, PLA-297: what waits on the owner, answered inside the thing's ficha (components/corriente/aqui.tsx). It
    takes what it needs above the panel, up to about half the screen, and scrolls inside past that. */

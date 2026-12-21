@@ -69,8 +69,10 @@ const Recorte = ({ f, pins, onPick }: { f: Foto; pins: FotoPin[]; onPick?: (x: n
 /** PLA-I109-3: a small preview of one photo, framed on its part (the summary's strip, Te toca's card). */
 export const FotoMini = ({ f }: { f: Foto }) => <Recorte f={f} pins={[]} />;
 
+/** Publicar's sheet: the large view can step through several photos (arrows, and ← → on the keyboard). */
+export type GrandeNav = { at: string; prev: string; next: string; onPrev: () => void; onNext: () => void };
 /** The large view: the whole page, scrolled to the part, the part outlined. */
-const Grande = ({ f, pins, onClose }: { f: Foto; pins: FotoPin[]; onClose: () => void }) => {
+export const Grande = ({ f, pins, onClose, nav, caption }: { f: Foto; pins: FotoPin[]; onClose: () => void; nav?: GrandeNav; caption?: string | null }) => {
   const w = fotosCambioWords();
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
@@ -98,13 +100,26 @@ const Grande = ({ f, pins, onClose }: { f: Foto; pins: FotoPin[]; onClose: () =>
             e.stopPropagation();
             onClose();
           }
+          if (nav && e.key === "ArrowLeft") nav.onPrev();
+          if (nav && e.key === "ArrowRight") nav.onNext();
         }}
         onClick={(e) => e.target === e.currentTarget && onClose()}
         data-lightbox
       >
         <div className="cor-lightbox-bar">
-          <b>{f.label}</b>
+          {nav && <span className="fc-grande-at">{nav.at}</span>}
+          <b>{nav ? (f.step?.title ?? f.label) : f.label}</b>
           <span className="cor-cap">{f.part ? w.whole : sizeWord(f.viewport === "phone" ? "phone" : "desktop")}</span>
+          {nav && (
+            <span className="fc-grande-nav">
+              <Btn kind="secondary" small onClick={nav.onPrev} aria-label={nav.prev} data-control="fotos-anterior">
+                ‹
+              </Btn>
+              <Btn kind="secondary" small onClick={nav.onNext} aria-label={nav.next} data-control="fotos-siguiente">
+                ›
+              </Btn>
+            </span>
+          )}
           <Btn kind="secondary" small onClick={onClose} data-control="fotos-cerrar">
             {w.cerrar}
           </Btn>
@@ -120,6 +135,7 @@ const Grande = ({ f, pins, onClose }: { f: Foto; pins: FotoPin[]; onClose: () =>
             ))}
           </div>
         </div>
+        {caption && <p className="fc-grande-caption">{caption}</p>}
       </div>
     </div>,
     document.body,

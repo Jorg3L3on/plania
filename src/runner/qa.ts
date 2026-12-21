@@ -26,6 +26,7 @@
 //   - A lane with no working copy, or one that cannot reach the PR's commit, is the machine's failure: it goes back to
 //     the queue and tries again LANE_RETRY_MS later (qa.retry, the machine's own log), and only after the last try does
 //     it end in error.
+import { testsOf } from "./qa-tests.js";
 import { knownSecrets, scrubText } from "../lib/scan/delivery.js";
 import { spawn } from "node:child_process";
 import { killTree, shellCommand } from "../lib/proc-tree.js";
@@ -1044,17 +1045,7 @@ export function qaSummary(
   ].join(" · ");
 }
 
-export function testsOf(verify: QaVerifyItem[]): { pass: number; total: number } {
-  let pass = 0;
-  let total = 0;
-  for (const v of verify) {
-    if (v.pass === null && v.fail === null) continue;
-    // PLA-308: a flaky step counts as passed (it is ok), so its failures do not hold Aceptar as the change's.
-    pass += (v.pass ?? 0) + (v.flaky ? (v.fail ?? 0) : 0);
-    total += (v.pass ?? 0) + (v.fail ?? 0);
-  }
-  return { pass, total };
-}
+export { testsOf };
 
 /** PLA-308: whether two lanes' failed steps failed differently: other steps failed, or the same step's failing tests
  * differ (src/runner/verify.ts sameFailures). Two lanes that failed the same way point at the change. */

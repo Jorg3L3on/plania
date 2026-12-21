@@ -14,9 +14,7 @@ export const HEADER_WORDS = defineWords({
     unread: (n: number) => `${n} sin leer`,
     live: "En vivo",
     stopped: "Detenida",
-    waiting: (n: number) => (n === 1 ? "1 te espera" : `${n} te esperan`),
     close: "Cerrar",
-    pedir: "Pedir",
   },
   en: {
     company: "Projects",
@@ -28,8 +26,6 @@ export const HEADER_WORDS = defineWords({
     unread: (n: number) => `${n} unread`,
     live: "Live",
     stopped: "Stopped",
-    waiting: (n: number) => `${n} waiting on you`,
     close: "Close",
-    pedir: "Ask",
   },
 });
