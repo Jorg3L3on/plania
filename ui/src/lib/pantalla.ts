@@ -19,13 +19,13 @@ export const isNewScreen = (s: Screen | null | undefined): boolean => s === "nue
 export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", compania: "/ceo" } as const;
 
 /**
- * The nav for a setting: null with Compañía (the shell keeps its own nav, untouched), else Te toca, Pedir and
- * Compañía one click away.
+ * The nav for a setting: null with Compañía (the shell keeps its own nav, untouched), else Proyectos, Te toca and
+ * Pedir one click away (PLA-372: the projects first, and Compañía named Proyectos in this nav).
  */
 export function screenNav(screen: Screen | null | undefined, language?: Language): { to: string; label: string; place: "teToca" | "pedir" | "compania" }[] | null {
   if (!isNewScreen(screen)) return null;
   const w = W(language);
-  return (["teToca", "pedir", "compania"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
+  return (["compania", "teToca", "pedir"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
 }
 
 // ---- the owner's words, clean

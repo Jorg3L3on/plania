@@ -8,10 +8,10 @@ export type FixedKindWord = "payments" | "deleting_data" | "sign_in" | "releases
 export const PANTALLA_WORDS = defineWords({
   es: {
     // the nav
-    nav: { teToca: "Te toca", pedir: "Pedir", compania: "Compañía" },
+    nav: { teToca: "Te toca", pedir: "Pedir", compania: "Proyectos" },
     navAria: "Pantalla",
     switchLabel: "Pantalla nueva",
-    switchHint: "Te toca y Pedir arriba. Inicio y Compañía siguen a un clic.",
+    switchHint: "Proyectos, Te toca y Pedir arriba. Inicio sigue a un clic.",
     // the header: Parar todo
     stop: "Parar todo",
     stopping: "Parando…",
@@ -128,7 +128,7 @@ export const PANTALLA_WORDS = defineWords({
     loading: "Cargando…",
     done: "Hecho",
     failed: "No salió. Vuelve a intentarlo.",
-    toCompania: "Abrir en Compañía",
+    toCompania: "Abrir en Proyectos",
     // PLA-I86-11 (mockup pass 1): the three piles' hints, a peek row's tag, the cards' small lines
     kindHints: { antes: "lo que decides antes de que empiecen", listo: "terminado: míralo y decide", siempre: "lo que nunca entra solo" },
     tagSketches: (n: number) => (n === 1 ? "un borrador" : `${n} borradores`),
@@ -150,10 +150,10 @@ export const PANTALLA_WORDS = defineWords({
     close: "Cerrar",
   },
   en: {
-    nav: { teToca: "Your turn", pedir: "Ask", compania: "Company" },
+    nav: { teToca: "Your turn", pedir: "Ask", compania: "Projects" },
     navAria: "Screen",
     switchLabel: "New screen",
-    switchHint: "Your turn and Ask on top. Home and Company stay one click away.",
+    switchHint: "Projects, Your turn and Ask on top. Home stays one click away.",
     stop: "Stop everything",
     stopping: "Stopping…",
     stopAsk: "Stop everything?",
@@ -258,7 +258,7 @@ export const PANTALLA_WORDS = defineWords({
     loading: "Loading…",
     done: "Done",
     failed: "It did not work. Try again.",
-    toCompania: "Open in Company",
+    toCompania: "Open in Projects",
     kindHints: { antes: "what you decide before they start", listo: "finished: look and decide", siempre: "what never lands by itself" },
     tagSketches: (n: number) => (n === 1 ? "one sketch" : `${n} sketches`),
     tagWhatHappens: "what will happen",
