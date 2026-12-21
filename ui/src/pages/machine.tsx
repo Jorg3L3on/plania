@@ -352,7 +352,7 @@ export function MachinePage() {
   const macLine = t ? w.macLine(t.servers, t.databases, formatKb(t.worktree_kb), machine.data?.backup?.at ? ago(machine.data.backup.at, nowMs) : null) : "…";
   return (
     <div className="grid">
-      <div className={`cor ${inventory ? "grow" : ""}`} data-corriente="plomeria">
+      <div className={`cor cn ${inventory ? "grow" : ""}`} data-corriente="plomeria">
         <Head
           view="plomeria"
           waiting={(company.data?.decisions ?? []).filter(pending).length}
