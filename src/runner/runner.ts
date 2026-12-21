@@ -1475,7 +1475,7 @@ export function userPrompt(input: {
     lines.push(`Only the frames this time: export them from the existing canvas under ${canvasesRoot()}/${input.task!.key}/ and attach them with attach_frames. Nothing else.`);
   } else if (idea && input.role === "artist") {
     lines.push(
-      `Draw the canvas under ${canvasesRoot()}/${input.task!.key}/, export one PNG per frame, and put them on the idea with attach_frames (key ${input.task!.key}): each frame's id (T, A1, B3), name, group, what it does (hace) and why (porque), in order. The owner sees the design only through those frames, then deliver the Design stage with deliver_stage as usual.`,
+      `Draw the canvas under ${canvasesRoot()}/${input.task!.key}/, export one PNG per frame, and put them on the idea with attach_frames (key ${input.task!.key}): each frame's id (A1, B3), name, group (its option's letter: A, B, C), what it does (hace) and why (porque), in order. The owner sees the design only through those frames and picks among your options, then deliver the Design stage with deliver_stage with options, recommended and, after his notes, answers.`,
     );
   }
   return personalize(lines.join("\n")); // PLA-I2-14: "the owner" reads as the display name
