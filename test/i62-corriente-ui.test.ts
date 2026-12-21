@@ -515,7 +515,7 @@ test("PLA-368: every orbit Te toca thing is in the lane, by its decisions or as 
   const viaDecision = new Set(l.you.filter((y: { decision: unknown }) => y.decision).map((y: { id: string }) => y.id));
   const viaThing = new Set(l.you.filter((y: { decision: unknown }) => !y.decision).map((y: { key: string }) => y.key));
   for (const c of toca) assert.ok(c.decisions.some((id: string) => viaDecision.has(id)) || viaThing.has(c.key), `${c.key} reaches the lane`);
-  assert.deepEqual([...viaThing].sort((a, b) => a.localeCompare(b)), ["MIA-50", "MIA-IDEA7", "MIA-IDEA9"]);
+  assert.deepEqual(([...viaThing] as string[]).sort((a, b) => a.localeCompare(b)), ["MIA-50", "MIA-IDEA7", "MIA-IDEA9"]);
   assert.equal(toca.length, l.you.length, "one thing each: no decision is counted twice");
   // Nothing from another project.
   assert.ok(!l.you.some((y: { id: string }) => y.id === "d9"));
