@@ -68,15 +68,16 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   assert.match(out, /aria-pressed="true" class="cor-opt"/);
   for (const c of ["cor-dot", "cor-agent", "cor-you", "cor-flowline", "cor-logo"]) assert.match(out, new RegExp(`class="([^"]* )?${c}[ "]`), c);
   assert.equal((out.match(/cor-btn primary/g) ?? []).length, 1);
-  const head = html(h(header.Head, { view: "corriente", waiting: 2, asistenteUnread: 1, now: Date.parse("2026-11-17T21:06:00Z"), timeZone: "America/Mexico_City", pedirTo: "/ceo", tocaTo: "/corriente?v=tetoca" }));
+  const head = html(h(header.Head, { view: "corriente", waiting: 2, asistenteUnread: 1, now: Date.parse("2026-11-17T21:06:00Z") }));
   // PLA-I81-1: the view of every project is «Proyectos»; «Panel» is each project's entry.
   assert.match(head, /aria-current="page"[^>]*>Todos</);
-  assert.match(head, /2 te esperan/);
-  assert.match(head, /class="cor-btn secondary" data-pedir="true" href="\/ceo"[^>]*>(?:<svg[^]*?<\/svg>)?Pedir</);
+  // PLA-I120-2: what waits is the count on «Te toca»; the header repeats no page name, no pill and no Pedir.
+  assert.match(head, /data-place="tetoca"[^>]*>Te toca<span class="cor-count amber">2<\/span>/);
+  assert.ok(!/te esperan|Pedir|>Proyectos</.test(head), "nothing said twice");
   assert.match(head, /href="\/machine"[^>]*>Plomería</);
   assert.ok(!/Plania/.test(head), "the interface never says Plania");
-  const none = html(h(header.Head, { view: "tetoca", waiting: 0, now: 0, pedirTo: "/x", tocaTo: "/y" }));
-  assert.ok(!none.includes("te esperan"));
+  const none = html(h(header.Head, { view: "tetoca", waiting: 0, now: 0 }));
+  assert.ok(!none.includes("cor-count"));
   assert.match(html(h(parts.NotYet, { what: "Te toca", to: "/ceo?edificio" })), /href="\/ceo\?edificio"/);
 });
 
@@ -89,14 +90,13 @@ test("I62-1: the tokens are scoped under .cor, buttons are 44px with radius 10, 
   assert.ok(!/border-radius: 999px/.test(readFileSync(new URL("../ui/src/camino.css", import.meta.url), "utf8")), "no pills in camino.css");
   assert.ok(!/Bricolage|Instrument Serif/.test(css));
   const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
-  for (const c of ["cor-track::after", "cor-agent", "cor-you", "cor-live", "cor-aura"]) assert.ok(reduced.includes(c), c);
+  for (const c of ["cor-agent", "cor-you", "cor-live", "cor-aura"]) assert.ok(reduced.includes(c), c);
   // Nothing global is redefined.
   assert.ok(!/^:root|^\.dark \{|^body/m.test(css));
 });
 
 // ---- PLA-I62-2: the stream
 const stream = await load("lib/corriente-stream.ts");
-const streamUi = await load("components/corriente/stream.tsx");
 const member = (agent: string, role: string, state = "idle", now: { ticket: string | null; title?: string } | null = null) => ({ agent, role, template: role, state, now: now ? { ...now, since: "2026-11-17T20:00:00Z" } : null, last: null, produced: null, waiting: null });
 const etapa = (e: string) => ({ etapa: e, qa: null, holder: null, live: false, since: null, ci: null, reason: null });
 const tk = (key: string, e: string) => ({ key, title: `Paso ${key}`, status: "x", phase: 1, parent_key: "FIL-I1", etapa: etapa(e) });
@@ -145,8 +145,6 @@ test("PLA-I88-8: Compañía's lane says what Taller is doing when the step's sta
   const l = stream.laneOf(p, summary("filmia", []), [], false, "es");
   assert.equal(l.agents[0].activity, "Corriendo las pruebas (2.º intento)");
   assert.equal(stream.laneOf(p, summary("filmia", []), [], false, "en").agents[0].activity, "Running the tests (attempt 2)");
-  const src = readFileSync(new URL("../ui/src/components/corriente/stream.tsx", import.meta.url), "utf8");
-  assert.match(src, /data-actividad=\{lane\.slug\}>\s*\{lane\.agents\[0\]\.activity\}/);
 });
 
 test("I62-2: with no board the status places the pasos; a paused project is off with no agents; why nobody works", () => {
@@ -175,22 +173,6 @@ test("I62-2: the headline counts the agents and what waits; the three totals com
   // Lanes stay by name; paused last.
   const order = stream.lanesOf([project("zigzag", { paused: true }), project("workia"), project("filmia")], [], []).map((l: { slug: string }) => l.slug);
   assert.deepEqual(order, ["filmia", "workia", "zigzag"]);
-});
-
-test("I62-2: the stream draws lanes, agents, rhombi, counts, the paused lane's Reanudar and the reason with its action", () => {
-  const p = project("filmia", { team: [member("taller-filmia", "taller", "running", { ticket: "FIL-42", title: "Pruebas" })], tablero: { initiatives: [{ key: "FIL-I1", title: "x", status: "Active", done: 0, total: 9, tickets: [tk("FIL-42", "construyendo"), tk("FIL-35", "te_toca"), tk("L1", "lista"), tk("L2", "lista"), tk("L3", "lista"), tk("L4", "lista"), tk("L5", "lista")] }], loose: [], loose_done: 0 } });
-  const lanes = [stream.laneOf(p, summary("filmia", []), [decision("d1", "filmia", "deliverable", "FIL-35")]), stream.laneOf(project("zigzag", { paused: true }), undefined, []), stream.laneOf(project("workia", { light: "quiet", light_reason: { text: "Sin paso listo.", action: { label: "Arma el plan", href: "/ceo?piso=workia" } } }), undefined, [])];
-  const links = { project: (s: string) => `/p/${s}`, agent: (s: string, a: string) => `/a/${s}/${a}`, you: (s: string, d: { id: string }) => `/y/${s}/${d.id}`, thing: (s: string) => `/p/${s}`, reason: (_s: string, h: string) => h };
-  const out = html(h(streamUi.Stream, { headline: { now: "Un agente trabajando.", you: "Una entrega te espera." }, totals: { revision: 20, open: 119, done: 1140 }, lanes, links, onResume: () => {}, resuming: null, pedir: null }));
-  assert.match(out, /Un agente trabajando\.<br\/><span class="cor-amber">Una entrega te espera\.<\/span>/);
-  assert.match(out, /1,140/);
-  assert.match(out, /href="\/a\/filmia\/taller-filmia"[^>]*><span aria-hidden="true" class="cor-agent"><\/span><span class="cor-tag"><b>Taller<\/b><span>FIL-42 · Pruebas<\/span>/);
-  assert.match(out, /href="\/y\/filmia\/d1"[^>]*><span aria-hidden="true" class="cor-you"><\/span><span class="cor-tag amber"><b>Aceptar FIL-35<\/b><span>1 en revisión<\/span>/);
-  assert.match(out, /aria-label="5 en Lista"/, "many dots become a count");
-  assert.match(out, /data-resume="zigzag"[\s\S]*?Reanudar/);
-  assert.match(out, /data-idle="workia"[\s\S]*?Sin paso listo\.[\s\S]*?href="\/ceo\?piso=workia"[^>]*>[\s\S]*?Arma el plan/);
-  for (const c of ["IDEA", "INVESTIGACIÓN", "DISEÑO", "PLAN", "LISTA", "CONSTRUCCIÓN", "REVISIÓN"]) assert.ok(out.toUpperCase().includes(c), c);
-  assert.ok(!/Plania/.test(out));
 });
 
 // ---- PLA-I62-3: the project view
@@ -498,10 +480,6 @@ test("PLA-368: a request ready for «Constrúyelo» waits on the owner in the la
   // A decision and a thing: both count once each.
   const l2 = stream.laneOf(p, summary("mianovia", []), [decision("d1", "mianovia", "deliverable", "MIA-3")], false, "es");
   assert.equal(stream.headlineOf([l2], [decision("d1", "mianovia", "deliverable", "MIA-3")], false, "es").you, "Dos cosas te esperan.");
-  // The stream links a thing to its project.
-  const links = { project: (s: string) => `/p/${s}`, agent: () => "", you: () => "/y", thing: (s: string, k: string) => `/t/${s}/${k}`, reason: (_s: string, h: string) => h };
-  const out = html(h(streamUi.Stream, { headline: { now: "x", you: "y" }, totals: { revision: 0, open: 0, done: 0 }, lanes: [l], links, onResume: () => {}, resuming: null, pedir: null }));
-  assert.match(out, /href="\/t\/mianovia\/MIA-IDEA9"[^>]*><span aria-hidden="true" class="cor-you"><\/span><span class="cor-tag amber"><b>Constrúyelo<\/b><span>Ficha MIA-IDEA9<\/span>/);
 });
 
 test("PLA-368: every orbit Te toca thing is in the lane, by its decisions or as a thing of its own", () => {

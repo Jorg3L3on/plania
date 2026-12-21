@@ -79,25 +79,17 @@ export const CnLoading = ({ view, label }: { view: View; label: string }) => {
     );
   return (
     <div className="cn-load cn-load-pr" role="status" aria-busy="true" aria-label={label}>
-      <div className="cn-load-hero">
-        <div className="cn-load-col">
-          <Sk w={520} h={44} />
-          <Sk w={380} h={44} />
-        </div>
-        <div className="cn-load-totals">
-          <Sk w={70} h={44} />
-          <Sk w={70} h={44} />
-          <Sk w={70} h={44} />
-        </div>
-      </div>
-      <div className="cn-load-lanes">
+      <Sk w={620} h={46} />
+      <Sk w={110} h={18} />
+      <div className="cn-load-panel">
         {[0, 1, 2].map((i) => (
-          <span key={i} className="cn-load-card cn-load-lane">
-            <Sk w={32} h={32} />
+          <span key={i} className="cn-load-row">
+            <Sk w={34} h={34} />
             <span className="cn-load-col" style={{ gap: 8 }}>
-              <Sk w={120} h={12} />
-              <Sk w={160} h={8} />
+              <Sk w={96} h={12} />
+              <Sk w={64} h={8} />
             </span>
+            <Sk w={286} h={52} r={14} />
           </span>
         ))}
       </div>

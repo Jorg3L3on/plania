@@ -16,10 +16,11 @@ test("PLA-I92-10 F-4: the header clock is the browser's local time on every load
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const at = Date.parse("2026-12-07T23:30:00Z");
   assert.equal(corriente.browserTimeZone(), local);
-  assert.equal(corriente.headerClock(at), corriente.clockLine(at, local));
+  // PLA-I120-2: the same clock, in sentence case.
+  assert.equal(corriente.headerClock(at), corriente.clockLine(at, local).toLowerCase().replace(" · ", ", "));
   // The same instant, whatever the server's zone is: the header never takes one.
   assert.equal(corriente.headerClock(at), corriente.headerClock(at));
-  assert.match(corriente.headerClock(at), /^[A-ZÁÉÍÓÚ]{2,4} \d{1,2} [A-ZÁÉÍÓÚ]{3,4} · \d{2}:\d{2}$/);
+  assert.match(corriente.headerClock(at), /^[a-záéíóú]{2,4} \d{1,2} [a-záéíóú]{3,4}, \d{2}:\d{2}$/);
   const head = read("components/corriente/header.tsx");
   assert.match(head, /\{headerClock\(now\)\}/);
   assert.doesNotMatch(head, /timeZone/, "the header has no time zone prop to be handed the server's");

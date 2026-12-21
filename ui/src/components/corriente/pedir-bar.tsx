@@ -158,6 +158,7 @@ export const PedirBar = ({
   pickLabel,
   slot,
   tools,
+  offHint,
 }: {
   projects: OrgProject[];
   /** PLA-I64-5: the bar at the foot of one project: no project picker. */
@@ -177,6 +178,8 @@ export const PedirBar = ({
   slot?: ReactNode;
   /** The new screen's Pedir: controls at the start of the bar's foot (Añadir captura). */
   tools?: ReactNode;
+  /** PLA-I120-2: what the field says while nothing can be asked (the company is stopped). */
+  offHint?: string;
 }) => {
   const w = words(PEDIR);
   const pw = pedirPickerWords();
@@ -198,6 +201,8 @@ export const PedirBar = ({
   const input = useRef<HTMLInputElement>(null);
   const project = live.find((p) => p.slug === slug) ?? null;
   const off = disabled || !project;
+  // PLA-I120-3: on a phone the mode's line does not fit the field beside the picker.
+  const short = !fixed && typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
 
   // `/` moves focus to the input when no field has focus and no sheet is open.
   useEffect(() => {
@@ -269,7 +274,7 @@ export const PedirBar = ({
   const line = MODES.find((m) => m.id === mode)?.line ?? "";
   return (
     <form className="cor-pedir" onSubmit={(e) => void submit(e)} aria-label={fixed ? w.pedirA(fixed.title) : w.pedir} data-pedir-bar>
-      <div className={`cor-pedir-shell ${focused ? "focused" : ""}`}>
+      <div className={`cor-pedir-shell ${focused ? "focused" : ""}${text ? " writing" : ""}`}>
         {!fixed && (
           <>
             <label className={pickLabel ? "cor-pedir-picklabel" : "sr-only"} htmlFor="cor-pedir-p">
@@ -307,7 +312,7 @@ export const PedirBar = ({
             className="cor-pedir-text"
             value={text}
             maxLength={ASK_MAX}
-            placeholder={shown ? "" : pedirPlaceholder(mode)}
+            placeholder={shown ? "" : (offHint ?? (short && project ? w.placeholderFor(project.title) : pedirPlaceholder(mode)))}
             onChange={(e) => {
               setText(e.target.value);
               setSaid(null);

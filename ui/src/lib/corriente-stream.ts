@@ -84,8 +84,8 @@ export const STREAM_WORDS = defineWords({
 export const COLUMN_NAME: Record<Column, string> = STREAM_WORDS.es.columns;
 export const columnName = (col: Column, language: Language = getLanguage()): string => words(STREAM_WORDS, language).columns[col];
 
-const STAGE_COL: Record<string, Column> = { idea: "idea", research: "investigacion", design: "diseno", planning: "plan", ready: "lista" };
-const ETAPA_COL: Record<string, Column | null> = {
+export const STAGE_COL: Record<string, Column> = { idea: "idea", research: "investigacion", design: "diseno", planning: "plan", ready: "lista" };
+export const ETAPA_COL: Record<string, Column | null> = {
   lista: "lista",
   en_espera: "lista",
   bloqueado: "lista",
@@ -230,7 +230,7 @@ export function laneOf(p: OrgProject, summary: StreamSummary | undefined, decisi
 }
 
 /** Where a thing's thread stands, as a column of the stream. */
-const PARADA_COL: Record<Parada, Column> = {
+export const PARADA_COL: Record<Parada, Column> = {
   buzon: "idea",
   entendido: "idea",
   investigacion: "investigacion",

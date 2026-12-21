@@ -1725,7 +1725,7 @@
   "ui/src/pages/corriente.tsx": {
     "eslint(no-unused-vars)": 1,
     "typescript(no-floating-promises)": 8,
-    "typescript(no-misused-promises)": 13
+    "typescript(no-misused-promises)": 10
   },
   "ui/src/pages/login.tsx": {
     "typescript(no-floating-promises)": 1
