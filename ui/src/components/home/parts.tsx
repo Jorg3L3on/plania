@@ -1,7 +1,7 @@
 // Inicio's pieces around the city, in the night look (board Inicio): La máquina as a card of labelled rows beside the
 // city, and the projects as a row of glass tiles under it. Styles: barra-inicio.css (in-).
 import { AnimatePresence, motion, useReducedMotion, type TargetAndTransition } from "motion/react";
-import type { CSSProperties, ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Ico } from "@/components/noche-ico";
 import { ProjectMark, projectGradient } from "@/components/plania-mark";
@@ -156,11 +156,14 @@ export function LaMaquina({ machine, servers, cifras, nowMs }: { machine: Machin
           <dd>
             {servers.length === 0
               ? w.noPorts
-              : servers.map((s, n) => (
-                  <span key={`${s.owner}/${s.port}`} className="whitespace-nowrap">
+              : // PLA-371: the comma sits outside the no-wrap span, so the list wraps between ports and stays in the card.
+                servers.map((s, n) => (
+                  <Fragment key={`${s.owner}/${s.port}`}>
                     {n > 0 ? ", " : ""}
-                    <span className="tabular-nums">{s.port}</span> · {s.owner}{s.up ? ` · ${s.up}` : ""}
-                  </span>
+                    <span className="whitespace-nowrap">
+                      <span className="tabular-nums">{s.port}</span> · {s.owner}{s.up ? ` · ${s.up}` : ""}
+                    </span>
+                  </Fragment>
                 ))}
           </dd>
         </div>
