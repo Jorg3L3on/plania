@@ -579,8 +579,9 @@ export type PedidoTrailItem = {
 // PLA-I61 (La idea abierta).
 export type IdeaVerdict = "ok" | "deshacer" | "cambios" | "opcion" | "corregir";
 export type IdeaNote = { frame: string; x: number; y: number; text: string };
-export type IdeaAnswerInput = { stop: PedidoStop; verdict: IdeaVerdict; text?: string; option?: number; notes?: IdeaNote[] };
-export type IdeaAnswer = { verdict: Exclude<IdeaVerdict, "deshacer">; text: string | null; option: number | null; notes: IdeaNote[]; at: string };
+// PLA-I119: group is the Diseño option he picks (A, B, C).
+export type IdeaAnswerInput = { stop: PedidoStop; verdict: IdeaVerdict; text?: string; option?: number; group?: string; notes?: IdeaNote[] };
+export type IdeaAnswer = { verdict: Exclude<IdeaVerdict, "deshacer">; text: string | null; option: number | null; group?: string | null; notes: IdeaNote[]; at: string };
 export type IdeaStop = {
   stop: PedidoStop;
   state: "done" | "here" | "todo";
@@ -601,7 +602,9 @@ export type IdeaDecisionInput = { decision: number; option: number; question?: s
 // PLA-I82-12: the server sends the whole step (src/mcp/stage-docs.ts PlanStep); files says whether it migrates.
 // PLA-I111-3: cambio (or the older se_ve) says what kind of change the step is; prueba, how to check a se_comporta one.
 export type IdeaPlanStep = { title: string; done_when: string; try_it: string; work_type: string; files?: string[]; esqueleto?: boolean; se_ve?: boolean; cambio?: "se_ve" | "se_comporta" | "no_se_ve"; prueba?: string };
-export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null };
+export type IdeaFrame = { id: string; frame: string; name: string; group: string | null; hace: string | null; porque: string | null; url: string; width: number | null; height: number | null; ronda?: number };
+// PLA-I119-1: every round of Artist's frames, with the answer that closed it (null while it waits, or after «Me gusta»).
+export type DesignRound = { ronda: number; at: string | null; frames: IdeaFrame[]; answer: IdeaAnswer | null };
 export type IdeaDetail = OrgPedido & IdeaTools & {
   // PLA-I92-6: whether the machine is slow (and cached_at: this is the last good ficha, the new read is late).
   load?: MachineLoadView;
@@ -622,6 +625,8 @@ export type IdeaDetail = OrgPedido & IdeaTools & {
   plan?: { steps: IdeaPlanStep[]; risks: string[]; size: string | null } | null;
   decisions?: IdeaDecision[];
   frames: IdeaFrame[];
+  // PLA-I119-1: every round, oldest first; frames is the latest one. Older servers send none.
+  rounds?: DesignRound[];
   // PLA-I88-5: designed before Plania kept frames, and whether «Traer los marcos» was pressed (older servers: absent).
   frames_old?: boolean;
   frames_asked?: boolean;

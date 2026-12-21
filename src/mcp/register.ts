@@ -908,9 +908,9 @@ export function createMcpServer(db: Db, opts: ServerOptions = {}): McpServer {
     {
       description: [
         "Artist: put the design's frames on an idea so the owner sees them on the screen (the idea's Diseño stop and its review table).",
-        "One image per frame (PNG, JPEG or WebP, 5 MB each, up to 40), each with a short id (T, A1, B3), a name, an optional group, what it does (hace) and why (porque), in the order to show them.",
+        "One image per frame (PNG, JPEG or WebP, 5 MB each, up to 40), each with a short id (T, A1, B3), a name, its group (the option it belongs to: A, B, C), what it does (hace) and why (porque), in the order to show them.",
         "path is a file inside the canvases folder on this machine (PLANIA_CANVASES_ROOT, by default ~/plania/canvases); anything else is FRAME_INVALID.",
-        "A new call replaces the idea's whole set. Deliver the design stage itself with deliver_stage (approach, scope, out_of_scope), which writes the Design doc.",
+        "Frames are kept per round (PLA-I119): a call after the owner answered Diseño with changes or an option starts the next round and the earlier rounds stay on his screen; otherwise the call replaces the latest round. The reply says which round (ronda). Deliver the design stage itself with deliver_stage (approach, scope, out_of_scope, and options, recommended and answers), which writes the Design doc.",
       ].join(" "),
       inputSchema: {
         project,

@@ -82,8 +82,8 @@ test("PLA-I117-7: what an idea opens wears the idea's design: its portals carry 
   // Acciones, «Ampliar» and the frame viewer render outside the frame, so they take the class from the context.
   const portals: [string, string][] = [
     ["components/corriente/mando.tsx", "cor-portal cor-mando"],
-    ["components/corriente/ficha.tsx", "cor-portal"],
-    ["components/corriente/ficha-paradas-idea.tsx", "cor-portal"],
+    // PLA-I119-3: «Ampliar» on Diseño is the review's own (ficha-diseno.tsx).
+    ["components/corriente/ficha-diseno.tsx", "cor-portal"],
   ];
   for (const [p, cls] of portals) {
     const s = src(p);

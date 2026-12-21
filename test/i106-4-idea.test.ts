@@ -177,21 +177,18 @@ test("I106-4: an open idea changes its decisions in its own block; the page does
   assert.doesNotMatch(closed, /idea-decision-confirmar|idea-decision-cambiar/);
 });
 
-test("I106-4: the frames he can pin notes on come once, in a card, with the frame's name whole", () => {
+test("I106-4 / PLA-I119-3: the frames he can pin notes on come once, with the frame's name whole", () => {
   const frame = (n: number, name: string) => ({ id: `f${n}`, frame: String(n), name, url: `/f${n}.png`, width: 480, height: 300, hace: "Muestra el reloj", porque: "Se ve de lejos" });
   const out = ficha(idea("diseno", { frames: [frame(1, "El reloj bajo el bote con la cuenta en grande"), frame(2, "Aviso")] }), "diseno");
-  assert.match(out, /class="fp-card fi-pins" data-marcos-notas="2"/);
+  assert.match(out, /class="dz" data-diseno="review"/);
   assert.match(out, /data-control="ficha-ampliar"/);
-  const pins = main(out).slice(main(out).indexOf("fi-pins"));
-  assert.equal((pins.match(/data-control="ficha-marco"/g) ?? []).length, 2);
-  assert.ok(pins.includes("El reloj bajo el bote con la cuenta en grande"));
-  assert.doesNotMatch(pins, /title="/, "no tooltip stands in for a cut name");
-  // The page's own tiles of the same frames step aside while the pin block is there (ficha-mesa.css).
-  const css = readFileSync(new URL("../ui/src/ficha-mesa.css", import.meta.url), "utf8");
-  assert.match(css, /\.fi-main:has\(> \.fi-own \.fi-pins\) > \.fp-body > \.fp-frames[^{]*\{ display: none; \}/);
-  // Answered or closed, there is nothing to pin: the page's frames are the only ones.
+  assert.equal((main(out).match(/data-control="ficha-marco"/g) ?? []).length, 2, "the strip is the only set of frames");
+  assert.ok(out.includes("El reloj bajo el bote con la cuenta en grande"));
+  assert.doesNotMatch(main(out), /fi-pins|fp-frames/, "no second set of frames");
+  // Answered or closed, there is nothing to pin: the frames are read only.
   const closed = ficha(idea("diseno", { frames: [frame(1, "Aviso")], status: "Cancelled" }), "diseno");
-  assert.doesNotMatch(closed, /fi-pins/);
+  assert.match(closed, /data-diseno="closed"/);
+  assert.doesNotMatch(closed, /data-pin="on"/);
 });
 
 test("I106-4: the idea's styles keep the frame's sizes: no text under 11px, nothing clamped", () => {
