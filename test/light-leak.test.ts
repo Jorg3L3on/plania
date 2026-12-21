@@ -90,6 +90,9 @@ before(async () => {
   await createTask(db, { project: "filmia", title: "Migración aditiva", scope: "s", checks: ["c"], parent_key: "FIL-I1", status: "Ready" }, ctx); // FIL-I1-1
   await createTask(db, { project: "filmia", title: "Arreglar el login", scope: "s", checks: ["c"], status: "Ready" }, ctx); // FIL-01
   await createTask(db, { project: "micasa", kind: "idea", title: "Una idea", scope: "s" }, ctx); // MIC-IDEA1
+  // PLA-368: the owner's own request with its plan ready: it waits for «Constrúyelo» on the orbits, and on Light.
+  await createTask(db, { project: "micasa", kind: "idea", title: "Ficha con foto grande", scope: "s" }, ctx); // MIC-IDEA2
+  await raw.query("update tasks set origin = 'owner', stage = 'ready' where key = 'MIC-IDEA2'");
   await raw.query("update tasks set pr_url = $1 where key = 'FIL-I1'", ["https://github.com/o/filmia/pull/7"]);
   const fil = (await raw.query("select id from projects where slug = 'filmia'")).rows[0].id as string;
   const agent = (await raw.query("insert into agents (slug, name, role, kind, project_id) values ('taller-fil', 'Taller', 'taller', 'coder', $1) returning id", [fil])).rows[0].id as string;
@@ -212,6 +215,11 @@ test("light: the snapshot of a plain plan carries every part (running, Te toca, 
   assert.equal(fil.data.rail.columns.build.in_progress, true);
   assert.ok(snap.activity.length >= 1);
   assert.ok(snap.projects.find((p) => p.slug === "micasa")!.data.ideas.some((i) => i.key === "MIC-IDEA1"));
+  // PLA-368: a request ready for «Constrúyelo» is Te toca on Light too (it had no decision, so Light never saw it).
+  const mic = snap.projects.find((p) => p.slug === "micasa")!.data.te_toca;
+  assert.deepEqual(mic.items.map((i) => [i.kind, i.title, i.column]), [["plan", "Ficha con foto grande", "list"]]);
+  assert.equal(mic.count, 1);
+  assert.match(snap.headline.waiting, /te espera/);
   for (const p of snap.projects) for (const i of [...p.data.initiatives, ...p.data.ideas]) assert.match(i.key, PLANIA_KEY);
 });
 

@@ -7,12 +7,15 @@
 //              merged-not-published → Revisión. Published and done leave the stream; postponed ones are not drawn.
 //              A paso that waits on a teammate or on publication is a grey dot.
 //   agents     a teammate whose run is live (state running), on the column of what it works on.
-//   te toca    each pending decision of the project, on the column of what it is about.
+//   te toca    each pending decision of the project, on the column of what it is about, plus (PLA-368) every other
+//              thing the project's orbits put in Te toca with no decision behind it (a request ready for
+//              «Constrúyelo», a stuck «Constrúyelo», a plan nobody started, a request nobody took, Cerrar…), from
+//              the same rule (cosasOf), so the orbits, this stream and Plania Light agree on what waits on the owner.
 import type { Decision, OrgMember, OrgProject, ProjectTicket } from "./api";
 import type { StreamSummary, StreamTask } from "./types";
 import { pending } from "./v2";
 import { seatName } from "./corriente";
-import { doingWords } from "./cosas";
+import { cosasOf, doingWords, type Parada, type Palanca } from "./cosas";
 import { defineWords, getLanguage, words, type Language } from "./i18n.js";
 
 export const COLUMNS = ["idea", "investigacion", "diseno", "plan", "lista", "construccion", "revision"] as const;
@@ -39,6 +42,7 @@ export const STREAM_WORDS = defineWords({
     reviewFile: "Revisar el archivo",
     doStep: "Hacer un paso",
     publish: "Publicar",
+    lever: { construir: "Constrúyelo", empezar: "Empezar", despertar: "Despertar", reenviar: "Reenviar", cerrar: "Cerrar", entregar: "Entregar", responder: "Responder", jugada: "Dar el paso" } as Partial<Record<Palanca["kind"], string>>,
     companyStopped: "La compañía está detenida.",
     nobodyWorks: "Nadie trabaja ahora.",
     // Masculine (agente) and feminine (entrega, cosa) number words, 0 to 10.
@@ -67,6 +71,7 @@ export const STREAM_WORDS = defineWords({
     reviewFile: "Review the file",
     doStep: "Do a step",
     publish: "Publish",
+    lever: { construir: "Build it", empezar: "Start", despertar: "Wake it", reenviar: "Resend", cerrar: "Close", entregar: "Deliver", responder: "Answer", jugada: "Take the step" },
     companyStopped: "The company is stopped.",
     nobodyWorks: "Nobody is working now.",
     num: ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"],
@@ -104,7 +109,11 @@ export const CLOSED = new Set(["Done", "Released", "Merged", "Won't do", "Cancel
 export type Work = { key: string; title: string; grey: boolean };
 // activity (PLA-I88-8): what the run is doing now (tests, the PR…), when the step's stage says it; else null.
 export type LaneAgent = { agent: string; seat: string; key: string | null; doing: string; col: Column; activity: string | null };
-export type LaneYou = { decision: Decision; col: Column; verb: string };
+/**
+ * Something that waits on the owner in a lane: a pending decision, or (PLA-368, decision null) a thing of the
+ * project's Te toca with no decision behind it, named by its key, its title and the lever that moves it.
+ */
+export type LaneYou = { id: string; title: string; col: Column; verb: string; decision: Decision | null; key: string | null; lever: Palanca["kind"] | null };
 export type Lane = {
   slug: string;
   title: string;
@@ -201,8 +210,9 @@ export function laneOf(p: OrgProject, summary: StreamSummary | undefined, decisi
             : d.kind === "question"
               ? ((d.ref ? where.get(d.ref) : undefined) ?? "plan")
               : ((d.ref ? where.get(d.ref) : undefined) ?? "construccion");
-      return { decision: d, col, verb: youVerb(d, language) };
+      return { id: d.id, title: d.title, col, verb: youVerb(d, language), decision: d, key: d.ref ?? null, lever: null };
     });
+  you.push(...ownerThingsOf(p, decisions, companyPaused, language));
   // Te toca already speaks for a project that waits on the owner.
   const idle = live && agents.length === 0 && p.light_reason && p.light !== "ok" && p.light !== "needs_owner" && !you.length ? p.light_reason : null;
   return {
@@ -216,6 +226,40 @@ export function laneOf(p: OrgProject, summary: StreamSummary | undefined, decisi
     idle,
     pace: !live ? "off" : agents.length ? "live" : "still",
   };
+}
+
+/** Where a thing's thread stands, as a column of the stream. */
+const PARADA_COL: Record<Parada, Column> = {
+  buzon: "idea",
+  entendido: "idea",
+  investigacion: "investigacion",
+  diseno: "diseno",
+  plan: "plan",
+  lista: "lista",
+  valvula: "lista",
+  construccion: "construccion",
+  publicado: "revision",
+};
+
+/**
+ * PLA-368: what the project's orbits put in Te toca (cosasOf, the same rule) that no pending decision stands for. The
+ * decisions are already in the lane; Publicar rides on the release decision. Without the project's ficha read the
+ * owner's own requests stand in for its ideas, as on the orbits while that read loads.
+ */
+export function ownerThingsOf(p: OrgProject, decisions: Decision[], companyPaused = false, language: Language = getLanguage()): LaneYou[] {
+  const w = words(STREAM_WORDS, language);
+  const toca = cosasOf({ p, decisions, ficha: null, companyPaused }, language).grupos.find((g) => g.grupo === "toca")?.cosas ?? [];
+  return toca
+    .filter((c) => c.decisions.length === 0 && c.tipo !== "publicar")
+    .map((c) => ({
+      id: `${p.slug}:${c.key}`,
+      title: c.title,
+      col: PARADA_COL[c.hilo.at] ?? "construccion",
+      verb: (c.palanca && w.lever[c.palanca.kind]) || w.doStep,
+      decision: null,
+      key: c.key === "jugada" ? null : c.key,
+      lever: c.palanca?.kind ?? null,
+    }));
 }
 
 export type Totals = { revision: number; open: number; done: number };
@@ -242,9 +286,11 @@ export function headlineOf(lanes: Lane[], decisions: Decision[], companyPaused: 
   const working = lanes.reduce((n, l) => n + l.agents.length, 0);
   const now = companyPaused ? w.companyStopped : working === 0 ? w.nobodyWorks : w.agentsWorking(word(working, false), working);
   const waiting = decisions.filter(pending);
-  if (!waiting.length) return { now, you: null };
+  // PLA-368: and what waits on him with no decision behind it (a request ready for «Constrúyelo»…).
+  const things = lanes.reduce((n, l) => n + l.you.filter((y) => !y.decision).length, 0);
+  const n = waiting.length + things;
+  if (!n) return { now, you: null };
   const deliveries = waiting.filter((d) => d.kind === "deliverable" || d.kind === "pr").length;
-  const n = waiting.length;
   if (deliveries === n) return { now, you: w.deliveriesWait(word(n, true), n) };
   return { now, you: w.thingsWait(word(n, true), n) };
 }

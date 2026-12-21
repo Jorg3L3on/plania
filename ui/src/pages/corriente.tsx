@@ -251,6 +251,8 @@ export const CorrientePage = () => {
         : isBuilt({ view: "tetoca" })
           ? hrefOf({ view: "tetoca", extra: { decision: d.id } })
           : legacyHref({ slug, ver: { kind: "entrega", id: d.id } }),
+    // PLA-368: a thing with no decision opens its project, whose orbits carry its lever in Te toca.
+    thing: (slug) => linkTo({ slug }),
     // The server's in-page anchors: «#te-toca» is Te toca, «#publicar» and the rest the project.
     reason: (slug, href) => (href === "#te-toca" ? linkTo({ view: "tetoca" }) : href.startsWith("#") ? linkTo({ slug }) : href),
   };
