@@ -3,7 +3,8 @@ import { defineWords } from "./i18n.js";
 
 export const HEADER_WORDS = defineWords({
   es: {
-    company: "Compañía",
+    // PLA-372: the page's title is Proyectos, as the nav calls it.
+    company: "Proyectos",
     // PLA-I81-1: «Panel» is each project's entry now; the view of every project is «Proyectos».
     corriente: "Proyectos",
     tetoca: "Te toca",
@@ -18,7 +19,7 @@ export const HEADER_WORDS = defineWords({
     pedir: "Pedir",
   },
   en: {
-    company: "Company",
+    company: "Projects",
     corriente: "Projects",
     tetoca: "Your turn",
     asistente: "Asistente",
