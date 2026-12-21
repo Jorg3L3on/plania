@@ -290,10 +290,10 @@ body:not(:has(.ad-page.aj)) .cor-hoja.hn .aj-btn.red:not(:disabled):hover { back
 }
 
 /* ---- the toasts (board AvisoToasts), a fallback like the banner's: every page that draws its own toasts (Panel, Todo,
-   and the .ad-page / .nv-page tabs) keeps them; this look shows where none does yet (the step and delivery pages, the
-   company views). A 44px navy pill sized to what it says; a check in green for what went right, a warning triangle in
-   red and a red edge for what did not, the words staying white. */
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast] {
+   the .ad-page / .nv-page tabs, the step and delivery pages) keeps them, and so do the toasts with a class of their own
+   (.bi-toast, .bp-toast); this look shows where none does (the company views). A 44px navy pill sized to what it says;
+   a check in green for what went right, a warning triangle in red and a red edge for what did not, the words white. */
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast) {
   --normal-bg: #1a253f; --normal-text: #f4f7fc; --normal-border: rgba(255, 255, 255, 0.16);
   border-radius: 999px !important; border: 1px solid rgba(255, 255, 255, 0.16) !important;
   background: linear-gradient(180deg, #1f2c48, #131c32) !important; color: #f4f7fc !important;
@@ -301,31 +301,31 @@ body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast] {
   font-family: "Geist Variable", Geist, system-ui, sans-serif; font-size: 13.5px; min-height: 44px; padding: 8px 18px !important; gap: 12px;
   left: 0 !important; right: 0 !important; margin-inline: auto; width: fit-content !important; max-width: 100%;
 }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast][data-type="error"] { border-color: rgba(255, 154, 154, 0.4) !important; }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast] [data-icon] { margin: 0; color: #7fe0a8; }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast][data-type="error"] [data-icon] { color: #ff9a9a; }
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast)[data-type="error"] { border-color: rgba(255, 154, 154, 0.4) !important; }
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast) [data-icon] { margin: 0; color: #7fe0a8; }
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast)[data-type="error"] [data-icon] { color: #ff9a9a; }
 /* a plain toast has no icon of its own: the board gives it the same check */
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast]:not([data-type="error"], [data-type="success"], [data-type="warning"], [data-type="info"], [data-type="loading"]) [data-content]::before {
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast):not([data-type="error"], [data-type="success"], [data-type="warning"], [data-type="info"], [data-type="loading"]) [data-content]::before {
   content: ""; display: inline-block; width: 16px; height: 16px; margin-right: 12px; vertical-align: -3px; background: #7fe0a8;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast]:not([data-type="error"], [data-type="success"], [data-type="warning"], [data-type="info"], [data-type="loading"]) [data-content] { flex-direction: row; flex-wrap: wrap; align-items: center; }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast]:not([data-type="error"], [data-type="success"], [data-type="warning"], [data-type="info"], [data-type="loading"]) [data-content] > [data-description] { flex-basis: 100%; padding-left: 28px; }
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast):not([data-type="error"], [data-type="success"], [data-type="warning"], [data-type="info"], [data-type="loading"]) [data-content] { flex-direction: row; flex-wrap: wrap; align-items: center; }
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast):not([data-type="error"], [data-type="success"], [data-type="warning"], [data-type="info"], [data-type="loading"]) [data-content] > [data-description] { flex-basis: 100%; padding-left: 28px; }
 /* the success's ringed check reads as the board's plain one, the error's octagon as its triangle */
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast]:is([data-type="success"], [data-type="error"]) [data-icon] svg { display: none; }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast][data-type="success"] [data-icon]::before {
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast):is([data-type="success"], [data-type="error"]) [data-icon] svg { display: none; }
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast)[data-type="success"] [data-icon]::before {
   content: ""; width: 16px; height: 16px; background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast][data-type="error"] [data-icon]::before {
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast)[data-type="error"] [data-icon]::before {
   content: ""; width: 16px; height: 16px; background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toast] [data-button] { height: 36px; padding: 0 14px !important; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.12) !important; background: rgba(255, 255, 255, 0.04) !important; color: #f4f7fc !important; font-size: 13px; font-weight: 500; }
+body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toast]:not(.bi-toast, .bp-toast) [data-button] { height: 36px; padding: 0 14px !important; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.12) !important; background: rgba(255, 255, 255, 0.04) !important; color: #f4f7fc !important; font-size: 13px; font-weight: 500; }
 /* the row sits at the foot's middle, as on the board */
 @media (min-width: 640px) {
-  body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page)) [data-sonner-toaster] { --width: min(640px, calc(100vw - 340px)); left: 50% !important; right: auto !important; translate: -50% 0; }
+  body:not(:has(.ob-panel, .td-page, .ad-page, .nv-page, .cor :is(.fu-ficha, .fd-ficha, .cor-entrega, .pe-prs-page, .cor-aqui-vista))) [data-sonner-toaster]:not(:has(.bi-toast, .bp-toast)) { --width: min(640px, calc(100vw - 340px)); left: 50% !important; right: auto !important; translate: -50% 0; }
 }
