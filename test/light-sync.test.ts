@@ -196,7 +196,7 @@ test("light-sync: the gap is 30 s while busy and grows 15, 30, 60 minutes while 
 
 test("light-sync: every snapshot says by when the next send goes out (contract v2); alone it promises the longest gap", async () => {
   const { db } = makeDb();
-  assert.equal(SCHEMA_VERSION, 2);
+  assert.ok(SCHEMA_VERSION >= 2, "next_beat_by came in v2");
   const light = fakeLight(() => ok());
   await syncLight(db, deps(light.fetch), { heartbeat: true, gapMs: 30_000 });
   await syncLight(db, deps(light.fetch));
