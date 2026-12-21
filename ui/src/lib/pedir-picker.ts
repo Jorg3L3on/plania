@@ -53,14 +53,3 @@ export function firstPick<T extends Pickable>(entries: { project: T; paused: boo
   return (entries.find((x) => !x.paused) ?? entries[0])?.project.slug ?? "";
 }
 
-/** PLA-I92-10 (F-5): the line under the Pedir form while it cannot send yet (null: it can). The form is always drawn. */
-export function pedirFormLine(
-  q: { loading: boolean; failed: boolean; count: number },
-  language: Language = getLanguage(),
-): { state: "loading" | "failed" | "empty"; text: string; retry: string } | null {
-  const w = words(PEDIR_PICKER_WORDS, language);
-  if (q.count > 0) return null;
-  if (q.loading) return { state: "loading", text: w.loading, retry: w.retry };
-  if (q.failed) return { state: "failed", text: w.failed, retry: w.retry };
-  return { state: "empty", text: w.none, retry: w.retry };
-}

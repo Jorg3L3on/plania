@@ -103,12 +103,12 @@ after(async () => {
   await raw?.end();
 });
 
-test("I86-11: the migration runs twice; the setting is Compañía by default and only the owner's screen reads or switches it", async () => {
+test("I86-11, PLA-374: the migration runs twice; the setting is «nueva» by default and only the owner's screen reads or switches it", async () => {
   // The test DB was built from the migrations; a second run of the file changes nothing and fails nothing.
   await raw.query(readFileSync(new URL("../drizzle/migrations/0091_owner_screen.sql", import.meta.url), "utf8"));
   await raw.query(`insert into owner_profile (id, screen) values (1, null) on conflict (id) do update set screen = null`);
   await assert.rejects(raw.query(`update owner_profile set screen = 'otra' where id = 1`), /owner_profile_screen_check/);
-  assert.deepEqual(await get("/api/screen/setting"), { screen: "compania" });
+  assert.deepEqual(await get("/api/screen/setting"), { screen: "nueva" });
   // The name the owner gave stays: the switch writes only the screen.
   await raw.query(`update owner_profile set display_name = 'Ana' where id = 1`);
   assert.equal((await setting("nueva")).status, 200);

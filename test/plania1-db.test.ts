@@ -158,7 +158,7 @@ test("PLA-I93-5: El mundo's tables and the removed parts' own are gone, and no p
   assert.doesNotMatch(check, /scenario\./);
 });
 
-test("PLA-I86-9: El resto's tables start empty, its new columns read as defaults, and the screen setting is Compañía", async () => {
+test("PLA-I86-9: El resto's tables start empty, its new columns read as defaults, and the screen setting reads «nueva» (PLA-374)", async () => {
   for (const t of RESTO_TABLES) assert.equal((await raw.query(`select count(*)::int as n from "${t}"`)).rows[0].n, 0, t);
   assert.equal((await raw.query(`select count(*)::int as n from agent_runs where "function" is not null`)).rows[0].n, 0, "no run has a function");
   assert.ok((await raw.query(`select count(*)::int as n from agent_runs`)).rows[0].n > 0, "main's runs are there");
@@ -166,7 +166,7 @@ test("PLA-I86-9: El resto's tables start empty, its new columns read as defaults
   assert.equal((await raw.query(`select count(*)::int as n from projects where settings ? 'crew' or settings ? 'asking'`)).rows[0].n, 0, "no project on the functions or the asking levels");
   const r = await get("/api/screen/setting");
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { screen: "compania" });
+  assert.deepEqual(await r.json(), { screen: "nueva" });
 });
 
 test("PLA-I83-8: the screen reads main's data", async () => {

@@ -1923,7 +1923,7 @@ export const ownerProfile = pgTable(
   {
     id: integer("id").primaryKey().default(1),
     displayName: text("display_name"),
-    // PLA-I86-11 (migration 0091): which screen the owner uses; null is Compañía (src/screen/setting.ts).
+    // PLA-I86-11 (migration 0091): which screen the owner uses; null is «nueva» since PLA-374 (src/screen/setting.ts).
     screen: text("screen").$type<"compania" | "nueva">(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

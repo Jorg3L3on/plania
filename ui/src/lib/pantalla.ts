@@ -10,22 +10,19 @@ import { PANTALLA_WORDS, type FixedKindWord } from "./pantalla-words.js";
 import { sketchTitle, whatHappensSections, type RoundRead, type WhatHappensRead } from "./borradores.js";
 const W = (language: Language = getLanguage()) => words(PANTALLA_WORDS, language);
 
-// ---- the setting and the nav
+// ---- the nav
 
-export type Screen = "compania" | "nueva";
-export const isNewScreen = (s: Screen | null | undefined): boolean => s === "nueva";
-
-/** The paths of the new screen. The home stays Inicio (the logo); Te toca has a page of its own. */
+/** The paths of the screen. The home stays Inicio (the logo); Te toca has a page of its own. */
+// PLA-373: pedir is kept only so its old address redirects (App.tsx); the page is gone.
 export const SCREEN_PATHS = { teToca: "/te-toca", pedir: "/pedir", compania: "/ceo" } as const;
 
 /**
- * The nav for a setting: null with Compañía (the shell keeps its own nav, untouched), else Te toca, Pedir and
- * Compañía one click away.
+ * The header's nav: Proyectos, then Te toca (PLA-372: the projects first, Compañía named Proyectos; PLA-373: no Pedir page since
+ * Proyectos has its own Pedir, and no switch: this is the only screen).
  */
-export function screenNav(screen: Screen | null | undefined, language?: Language): { to: string; label: string; place: "teToca" | "pedir" | "compania" }[] | null {
-  if (!isNewScreen(screen)) return null;
+export function screenNav(language?: Language): { to: string; label: string; place: "teToca" | "compania" }[] {
   const w = W(language);
-  return (["teToca", "pedir", "compania"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
+  return (["compania", "teToca"] as const).map((place) => ({ to: SCREEN_PATHS[place], label: w.nav[place], place }));
 }
 
 // ---- the owner's words, clean
@@ -326,29 +323,3 @@ export function peekOf(c: CardFacts, language?: Language): { title: string; proj
   }
 }
 
-// ---- Pedir: pins on a screenshot
-
-export const PINS_MAX = 6;
-export const PIN_NOTE_MAX = 140;
-export type Pin = { x: number; y: number; note: string };
-
-/** A tap on the picture as a pin: its place in whole percent of the picture, inside it. */
-export function pinAt(clientX: number, clientY: number, box: { left: number; top: number; width: number; height: number }): { x: number; y: number } {
-  const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)));
-  return { x: clamp(((clientX - box.left) / Math.max(1, box.width)) * 100), y: clamp(((clientY - box.top) / Math.max(1, box.height)) * 100) };
-}
-
-/** The pins as lines that travel in the request's own words, so whoever reads it sees each mark and its note. */
-export function pinsText(pins: Pin[], language?: Language): string {
-  if (!pins.length) return "";
-  const w = W(language);
-  return [w.pinsHead, ...pins.slice(0, PINS_MAX).map((p, i) => w.pinLine(i + 1, p.x, p.y, p.note.trim().slice(0, PIN_NOTE_MAX) || w.pinNoNote))].join("\n");
-}
-
-/** The request as it is sent: the owner's words, then the pins, within the ask limit (the words are cut, never the pins). */
-export function requestWithPins(text: string, pins: Pin[], max: number, language?: Language): string {
-  const block = pinsText(pins, language);
-  if (!block) return text.slice(0, max);
-  const room = Math.max(0, max - block.length - 2);
-  return `${text.trim().slice(0, room)}\n\n${block}`;
-}

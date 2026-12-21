@@ -1236,7 +1236,7 @@ export const deletePedidoImage = (slug: string, key: string, id: string) =>
 // PLA-I86-11: the owner's new screen (src/api/screen.ts): the switch, Te toca's read, «Parar todo», Borrar's check, and
 // the existing route its cards act through (a sketch round's keep).
 export type ScreenRead = {
-  screen: import("./pantalla").Screen;
+  screen: "compania" | "nueva"; // the stored server setting; the screen no longer switches on it (PLA-373)
   now: string;
   stopped: import("./pantalla").StoppedFacts;
   plan: import("./pantalla").PlanFacts;
@@ -1248,8 +1248,6 @@ export type ScreenRead = {
 export type ScreenQuestionCard = Extract<import("./pantalla").CardFacts, { kind: "pregunta" }>;
 export type StopAllResult = { paused: true; already: boolean; stopped: import("./pantalla").StoppedItem[]; lines: string[] };
 export const screenApi = {
-  setting: () => request<{ screen: import("./pantalla").Screen }>("GET", "/screen/setting"),
-  setSetting: (screen: import("./pantalla").Screen) => request<{ screen: import("./pantalla").Screen }>("PUT", "/screen/setting", { screen }),
   read: () => request<ScreenRead>("GET", "/screen"),
   stopAll: () => request<StopAllResult>("POST", "/screen/stop", {}),
   confirmDelete: (id: string, input: { name: string; code: string }) => request<DecisionResult>("POST", `/screen/delete/${encodeURIComponent(id)}`, input),
