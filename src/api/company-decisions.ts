@@ -50,6 +50,7 @@ import { verificationGate } from "../runner/verification-hold.js";
 import { verificationOf } from "../runner/verification.js";
 import { stackHold } from "../runner/stack.js";
 import { releaseReel, type ReelItem } from "../captures/probador.js";
+import { releaseSteps, type ReleaseStep } from "../captures/release-steps.js";
 import { photoHoldOf } from "../runner/review-run.js";
 import { finalFotos, finalCards, type CloseCard, type FinalCard } from "./module-review.js";
 import type { FotosDelCambio } from "../captures/fotos-cambio.js";
@@ -258,6 +259,8 @@ export type DecisionRelease = {
   open_checks: number;
   before: number;
   reel?: ReelItem[];
+  // Publicar (big sheet): each step's sentence, screens, whether it shows, and its tests (src/captures/release-steps.ts).
+  steps?: ReleaseStep[];
   // PLA-82 (F-32): the migrations it carries and who runs them on the app's database.
   migrations?: string[];
   migrate?: "auto" | "manual" | null;
@@ -907,6 +910,7 @@ async function pasoRows(db: Db, all: Project[], inbox: Map<string, InboxItem[]>,
             before: plan.before.length,
             ...(plan.alerts ? { alerts: plan.alerts } : {}),
             ...(await releaseReel(db, p.id, p.slug, plan.tickets).then((reel) => (reel.length ? { reel } : {}))),
+            ...(await releaseSteps(db, p.id, plan.tickets).then((steps) => (steps.length ? { steps } : {}))),
           },
         });
       }
