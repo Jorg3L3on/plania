@@ -48,6 +48,7 @@
 @import "./entrada.css"; /* the pages outside the app bar: login, first start, Falta, Novedades, no connection */
 @import "./barra-inicio.css"; /* the outer bar, the palette and Inicio in the night look */
 @import "./compania-night.css"; /* the company views at /ceo in the canvas «Compañía redesign» */
+@import "./paso-night.css"; /* the step sheet, the question, the delivery, the proposals and Aquí in the canvas «El paso y la entrega» */
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));

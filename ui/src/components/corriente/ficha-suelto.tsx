@@ -136,7 +136,11 @@ export const Eximir = ({ slug, k, n }: { slug: string; k: string; n: number }) =
     );
   return (
     <form onSubmit={submit} className="fu-eximir-form">
-      <input className="cor-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={w.waivePlaceholder} aria-label={w.waiveReason} autoFocus />
+      {/* Canvas «El paso y la entrega», PasoEximir: the field says what it asks above the line. */}
+      <label className="fu-eximir-l" htmlFor={`eximir-${k}-${n}`}>
+        {w.waivePlaceholder}
+      </label>
+      <input id={`eximir-${k}-${n}`} className="cor-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={w.waivePlaceholder} aria-label={w.waiveReason} autoFocus />
       <button type="submit" className="fi-btn" disabled={!reason.trim() || waive.isPending} data-control="paso-eximir">
         {w.waive}
       </button>
