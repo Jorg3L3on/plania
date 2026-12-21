@@ -8,6 +8,7 @@ import { Link, NavLink } from "react-router";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { Cifra } from "@/components/home/cifra";
 import { Ico, type IcoName } from "@/components/noche-ico";
+import { PlaniaMark } from "@/components/plania-mark";
 import { navItems } from "@/lib/compania";
 import { screenNav } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
@@ -48,7 +49,8 @@ const Badge = ({ to, counts, tab }: { to: string; counts: NavCounts; tab?: boole
 
 export const Logo = () => (
   <Link to="/" aria-label={words(SHELL).home} className="bi-logo" data-nav="logo">
-    <span aria-hidden className="bi-p">P</span>
+    {/* PLA-370: the real mark, not the board's placeholder «P» tile. */}
+    <PlaniaMark className="bi-p" />
     <b>Plania</b>
   </Link>
 );

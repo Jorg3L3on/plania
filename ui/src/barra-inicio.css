@@ -32,7 +32,7 @@
 .bi-bar-in { display: flex; align-items: center; gap: 10px; height: 48px; box-sizing: border-box; padding: 0 max(24px, env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left)); }
 .bi-logo { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 36px; border-radius: 10px; text-decoration: none; color: var(--bi-ink); }
 .bi-logo > b { font-size: 14px; font-weight: 600; letter-spacing: 0; }
-.bi-p { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #ffffff; color: var(--bi-bg); font-size: 11px; font-weight: 700; line-height: 1; }
+.bi-p { flex: none; width: 22px; height: 22px; }
 .bi-nav { align-items: center; gap: 2px; }
 .bi-pill { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid transparent; background: transparent; color: var(--bi-mute); font-size: 13px; font-weight: 500; line-height: 1; white-space: nowrap; text-decoration: none; transition: background-color 0.15s, color 0.15s; }
 .bi-pill:hover { color: var(--bi-ink); background: rgba(255, 255, 255, 0.04); }
@@ -66,7 +66,7 @@
 /* ---- the phone: 52px bar, the dot alone, Pedir and «…» as 44px circles; the tab bar floats over the page */
 @media (max-width: 639px) {
   .bi-bar-in { height: 52px; gap: 10px; padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
-  .bi-p { width: 24px; height: 24px; border-radius: 7px; font-size: 12px; }
+  .bi-p { width: 24px; height: 24px; }
   .bi-logo { min-height: 44px; }
   .bi-logo > b { font-size: 15px; font-weight: 700; }
   .bi-live { padding: 0; min-height: 0; }

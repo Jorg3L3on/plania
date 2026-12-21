@@ -108,6 +108,11 @@ const CROSS: Brand = {
   ),
 };
 
+/** Plania's own built-in mark, with no logo lookup: the app bar uses it (PLA-370). */
+export function PlaniaMark({ className }: { className?: string }) {
+  return <BrandMark brand={PLANIA} className={cn("shrink-0", className)} />;
+}
+
 export function CrossMark({ className }: { className?: string }) {
   return <BrandMark brand={CROSS} className={cn("shrink-0", className)} />;
 }
