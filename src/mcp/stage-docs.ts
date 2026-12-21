@@ -4,7 +4,9 @@
 //   idea      problem, who, why_now, decisions (0 to 6 closed questions, each with the option the PO recommends),
 //             title (PLA-I92-10: a short name in the owner's plain words; it renames the idea, his words stay in owner_words)
 //   research  learned, options (2 to 4), recommendation {option, why}, unknowns
-//   design    approach, scope, out_of_scope (at least one thing)
+//   design    approach, scope, out_of_scope (at least one thing); PLA-I119-1: options [{group, name, line}] (every
+//             option the frames show, by their group), recommended (a group), answers [{note, done, text}] (Artist's
+//             answer to each of the owner's notes on the previous round)
 //   planning  steps (1 to 6: title, done_when, try_it, work_type; PLA-I73: esqueleto, depends_on, files, effort, muestra), risks, size
 // Every index in the data is 0-based (decisions[].recommended, recommendation.option), as propose's `suggested` is.
 // A decision is an assumption until the owner picks on his screen (src/api/company-idea.ts, event `idea.decision`):
@@ -66,7 +68,13 @@ export type IdeaData = { problem: string; who: string; why_now: string; decision
 export const IDEA_TITLE_MAX = 80;
 export const IDEA_TITLE_WORDS = 8;
 export type ResearchData = { learned: string[]; options: { title: string; text: string }[]; recommendation: { option: number; why: string }; unknowns: string[]; assumptions?: StageAssumption[]; sources?: StageSource[] };
-export type DesignData = { approach: string; scope: string[]; out_of_scope: string[]; assumptions?: StageAssumption[]; sources?: StageSource[] };
+// PLA-I119-1: the options Artist shows (round 1 shows every one), the one it recommends, and its answer to each of the
+// owner's notes on the previous round (note: the note's 1-based number in his answer).
+export type DesignOption = { group: string; name: string; line: string };
+export type NoteAnswer = { note: number; done: boolean; text: string };
+export const MAX_DESIGN_OPTIONS = 4;
+export const MAX_NOTE_ANSWERS = 20;
+export type DesignData = { approach: string; scope: string[]; out_of_scope: string[]; options?: DesignOption[]; recommended?: string; answers?: NoteAnswer[]; assumptions?: StageAssumption[]; sources?: StageSource[] };
 export type PlanStep = {
   title: string;
   done_when: string;
@@ -155,7 +163,18 @@ const SHAPES: Record<DeliverStage, z.ZodType> = {
       sources: sourcesShape,
     })
     .strict(),
-  design: z.object({ approach: text(LIM.approach).optional(), scope: list(12, LIM.item).optional(), out_of_scope: list(12, LIM.item).optional(), assumptions: assumptionsShape, sources: sourcesShape }).strict(),
+  design: z
+    .object({
+      approach: text(LIM.approach).optional(),
+      scope: list(12, LIM.item).optional(),
+      out_of_scope: list(12, LIM.item).optional(),
+      options: z.array(z.object({ group: text(16).optional(), name: text(120).optional(), line: text(LIM.item).optional() }).strict()).max(MAX_DESIGN_OPTIONS).optional(),
+      recommended: text(16).optional(),
+      answers: z.array(z.object({ note: z.number().int().min(1).max(MAX_NOTE_ANSWERS).optional(), done: z.boolean().optional(), text: text(LIM.item).optional() }).strict()).max(MAX_NOTE_ANSWERS).optional(),
+      assumptions: assumptionsShape,
+      sources: sourcesShape,
+    })
+    .strict(),
   planning: z
     .object({
       steps: z
@@ -196,7 +215,7 @@ const SOURCES_HINT = `sources?: [{kind: pedido|app|web|diseno, line, url? (http 
 const SHAPE_HINT: Record<DeliverStage, string> = {
   idea: "data is {title, problem, who, why_now, decisions: [{question, options: [2 to 4 short labels], recommended: 0-based index, why, importance?: low|high, evidence?: low|high}], touches?: screen|behaviour|internal, route?: {research?: {needed, why?}, design?: {needed, why?}}} with 0 to 6 decisions; title is a short name (8 words at most); a stop with needed false needs why",
   research: `data is {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option: 0-based index, why}, unknowns: [..], ${ASSUMPTIONS_HINT}, ${SOURCES_HINT}}`,
-  design: `data is {approach, scope: [..], out_of_scope: [at least one thing], ${ASSUMPTIONS_HINT}, ${SOURCES_HINT}}`,
+  design: `data is {approach, scope: [..], out_of_scope: [at least one thing], options?: [{group (the frames' group: A, B, C), name, line}] (2 to ${MAX_DESIGN_OPTIONS}), recommended? (one of the options' groups), answers?: [{note (1-based number of the owner's note), done, text}], ${ASSUMPTIONS_HINT}, ${SOURCES_HINT}}`,
   planning: `data is {steps: [{title, done_when, try_it, work_type?, cambio (code, bug and debt steps: se_ve | se_comporta | no_se_ve; the older se_ve true/false is still read), prueba? (required when cambio is se_comporta), esqueleto?, depends_on?: [earlier 0-based indexes], files?: [globs], effort?: low|medium|high, muestra? (required when cambio is se_ve, absent when no_se_ve, optional when se_comporta)}] (1 to 6), risks: [..], size?, ${ASSUMPTIONS_HINT}}`,
 };
 
@@ -351,7 +370,48 @@ function checkDesign(raw: Partial<DesignData>, miss: (field: string, hint: strin
   const out = (raw.out_of_scope ?? []).map(tidy);
   if (!out.length) miss("out_of_scope", HINTS.out);
   out.forEach((x, i) => isPlaceholder(x) && miss(`out_of_scope[${i}]`, HINTS.out));
-  return { approach: para(raw.approach), scope, out_of_scope: out, ...checkAssumptions("design", raw.assumptions, miss), ...checkSources("design", raw.sources, miss) };
+  return { approach: para(raw.approach), scope, out_of_scope: out, ...checkDesignOptions(raw, miss), ...checkAssumptions("design", raw.assumptions, miss), ...checkSources("design", raw.sources, miss) };
+}
+
+/** PLA-I119-1: the design's options, its recommendation and its answers to the owner's notes; absent stays absent. */
+function checkDesignOptions(raw: Partial<DesignData>, miss: (field: string, hint: string) => void): Pick<DesignData, "options" | "recommended" | "answers"> {
+  const out: Pick<DesignData, "options" | "recommended" | "answers"> = {};
+  if (raw.options !== undefined) {
+    const options = raw.options.map((o, i) => {
+      const group = tidy(o.group).toUpperCase();
+      if (!group) miss(`options[${i}].group`, "the group its frames carry (A, B, C)");
+      if (isPlaceholder(o.name)) miss(`options[${i}].name`, "a short name for the option");
+      if (thin(o.line, 3)) miss(`options[${i}].line`, "what the option is and what it gives up, in a sentence");
+      return { group, name: tidy(o.name).replace(/[.:]+$/, ""), line: tidy(o.line) };
+    });
+    if (options.length === 1) miss("options", "2 or more options, or none");
+    if (new Set(options.map((o) => o.group)).size !== options.length) throw malformed("design", "options", "each option has its own group");
+    if (options.length) out.options = options;
+  }
+  if (raw.recommended !== undefined) {
+    const rec = tidy(raw.recommended).toUpperCase();
+    if (!out.options?.some((o) => o.group === rec)) throw malformed("design", "recommended", "the group of one of the options you send");
+    out.recommended = rec;
+  } else if (out.options) miss("recommended", "the group of the option you recommend");
+  if (raw.answers !== undefined) {
+    const answers = raw.answers.map((a, i) => {
+      if (a.note === undefined) miss(`answers[${i}].note`, "the 1-based number of the owner's note");
+      if (a.done === undefined) miss(`answers[${i}].done`, "true when you did what the note asks");
+      if (thin(a.text, 2)) miss(`answers[${i}].text`, "what you changed, or why not, in a sentence");
+      return { note: a.note ?? 0, done: a.done ?? false, text: tidy(a.text) };
+    });
+    if (new Set(answers.map((a) => a.note)).size !== answers.length) throw malformed("design", "answers", "one answer per note");
+    if (answers.length) out.answers = answers;
+  }
+  return out;
+}
+
+// PLA-I119-1: the options and the answers to the owner's notes, in the Design doc after its three sections.
+function designExtras(d: DesignData): [string, string][] {
+  const out: [string, string][] = [];
+  if (d.options?.length) out.push(["Options", d.options.map((o) => `- **${o.group} · ${o.name}${o.group === d.recommended ? " (recommended)" : ""}.** ${o.line}`).join("\n")]);
+  if (d.answers?.length) out.push(["Notes answered", d.answers.map((a) => `${a.note}. ${a.done ? "Changed" : "Not changed"}: ${a.text}`).join("\n")]);
+  return out;
 }
 
 function checkPlanning(raw: Partial<PlanningData>, miss: (field: string, hint: string) => void): PlanningData {
@@ -580,6 +640,7 @@ export function renderStageDoc<S extends DeliverStage>(stage: S, data: StageData
             ["Approach", d.approach],
             ["Scope", bullets(d.scope)],
             ["Out of scope", bullets(d.out_of_scope)],
+            ...designExtras(d),
           ],
           d.assumptions,
         ),
@@ -782,7 +843,7 @@ export const registerStageTools = (
         "Deliver an idea's stage as data. Plania checks it, writes the stage doc for you (same title and headings as before, so do not also attach_doc it) and keeps the data for the owner's screen. Then move the idea with set_task stage.",
         "stage idea: data {title, problem, who, why_now, decisions}. title: the idea's short name in the owner's plain words and language (8 words at most, no keys); it renames the idea (his own words are kept). decisions are the open questions you would otherwise ask (0 to 6): each {question, options (2 to 4 short labels), recommended (0-based index), why}. Nothing waits: your recommended option is assumed, the owner can change it on their screen, and a change sends the idea back to you with his note. Mark each decision importance (low|high: how much the idea depends on it) and evidence (low|high: whether anything backs it). PLA-I111-2, the route: touches (screen|behaviour|internal: what the change touches) and route {research: {needed, why}, design: {needed, why}}: the stops this idea needs. Plania proposes one from the idea's words and the owner's pictures (the reply's route_proposed when you send none); without a route the idea keeps the full path. A stop with needed false needs why, in the owner's words: it is shown on his screen as the reason the stop was skipped. Skipping design with touches screen is ROUTE_CONTRADICTS, and so is skipping it on an idea Plania reads as a screen unless why names the code you read (files or paths). The reply's next names the next stage on the route.",
         "stage research: data {learned: [..], options: [{title, text}] (2 to 4), recommendation: {option (0-based index), why}, unknowns: [..] (may be empty)}.",
-        "stage design: data {approach, scope: [..], out_of_scope: [at least one thing it will not do]}.",
+        "stage design: data {approach, scope: [..], out_of_scope: [at least one thing it will not do]}. PLA-I119: the first round shows the owner every option you drew: options [{group (the group its frames carry in attach_frames: A, B, C), name, line (what it is and what it gives up)}] and recommended (the group you recommend); approach, scope and out_of_scope describe the recommended one. The owner picks an option (maybe with notes on frames of any option) or likes the recommended one. A later round draws only the option he picked and answers each of his notes: answers [{note (the 1-based number in his note), done (true when you did it), text (what changed, or why not)}].",
         `stage planning: data {steps (1 to ${MAX_STEPS}): [{title, done_when, try_it, work_type code|ops|research|bug|debt, esqueleto? (first step only: the module's tables, names, sample data and empty screens), depends_on? (earlier steps, 0-based), files? (globs it touches), effort? low|medium|high, cambio (code, bug and debt steps, required: se_ve when the owner sees something change on a screen after this step; se_comporta when the app does something new with no screen of its own, a mail, an export, a nightly job, with prueba: how to check it in plain words; no_se_ve for logic, data, rules or a skeleton that shows nothing new; the older se_ve true/false is still read as se_ve/no_se_ve), muestra? (its «Pruébalo» as finish's muestra: required when cambio is se_ve, every view with scroll, the CSS selector of the part that changes; absent when no_se_ve; optional when se_comporta)}], risks: [..], size (optional, one line)}. Only se_ve steps ask the owner to look at photos; a no_se_ve step lands on green checks. Steps that depend only on the skeleton and share no files run at the same time; the ticket of each step gets its blocked_by and areas from the plan when the PO files none, and its muestra at finish when Taller passes none. done_when states something a person can see or check; try_it says what someone can try once that step lands.`,
         `research, design and planning also take assumptions (optional, at most ${MAX_ASSUMPTIONS}): [{question, answer, decision?}], each assumption your stage relies on and the answer you take; decision is the 1-based number of the idea stage's decision it restates (a number the idea lacks is ASSUMPTION_DECISION_UNKNOWN). Restate every idea decision your stage relies on with the answer you actually use; when you change one, say the new answer here: the owner's screen shows where the stages disagree.`,
         `research and design also take sources (optional, at most ${MAX_SOURCES}): [{kind pedido|app|web|diseno, line (what it is and says, one line), url? (http or https), secondhand? (true when the page only reports what someone else said), parts? (problem|who|proposal|inout|look: the parts of the idea it supports)}]; the owner sees them numbered beside the idea.`,

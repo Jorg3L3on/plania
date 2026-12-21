@@ -211,17 +211,7 @@ export function designScope(d: Pick<IdeaDetail, "stops">): { scope: string[]; ou
   const data = stopOf(d, "diseno")?.data ?? null;
   return { scope: strs(data?.scope), out: strs(data?.out_of_scope) };
 }
-export type FramesLayout = { cols: number; shown: number; more: number; hint: boolean; rows: number };
-/** Two rows of frames at most (six across, five at 1280×720). A tile asks to tap when there is room; more frames
- *  than fit end in a «+N más» tile that opens the lightbox on the first one left out. */
-export function framesLayout(n: number, compact: boolean): FramesLayout {
-  const cols = compact ? 5 : 6;
-  const cap = cols * 2;
-  if (n <= 0) return { cols, shown: 0, more: 0, hint: false, rows: 0 };
-  if (n < cap) return { cols, shown: n, more: 0, hint: true, rows: Math.ceil((n + 1) / cols) };
-  if (n === cap) return { cols, shown: n, more: 0, hint: false, rows: 2 };
-  return { cols, shown: cap - 1, more: n - (cap - 1), hint: false, rows: 2 };
-}
+// PLA-I119-3: the frames are the Diseño review now (lib/diseno.ts); the tile grid and its layout are gone.
 export type Changed = { kind: "answer"; text: string | null } | { kind: "decision"; question: string; option: string };
 const CHANGES = ["cambios", "corregir", "opcion"];
 /** «Cambió en el camino»: the plan carries something the frames do not show. That is so when, after Diseño was

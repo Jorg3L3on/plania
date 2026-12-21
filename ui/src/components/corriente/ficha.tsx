@@ -8,8 +8,6 @@
 // the one that waits) and Publicado (when, and the evidence). Calls: GET …/ideas/:key (PLA-I65-1) and the
 // building's writes (acts.ts).
 import { Enlazado } from "./ficha-texto";
-import { keepFocusIn } from "@/lib/foco";
-import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Markdown from "react-markdown";
@@ -110,31 +108,7 @@ export const stuckOf = (p: Pick<OrgProject, "paused" | "team">, d: Pick<IdeaDeta
 /** When he said «Constrúyelo» (the newest one), from the trail. */
 export const orderedAt = (d: Pick<IdeaDetail, "trail">) => [...(d.trail ?? [])].reverse().find((t) => t.kind === "construir")?.at ?? null;
 
-// PLA-90: the lightbox takes the focus when it opens, and only then. An inline ref callback is a new function on every
-// render, so React called it on each keystroke and pulled the focus out of the pin's note field.
-const focusOnOpen = (el: HTMLElement | null) => {
-  if (el && !el.contains(document.activeElement)) el.focus();
-};
-// PLA-90: the Diseño preview box (CSS .cor-ficha-frame-big); the frame is fitted inside it whole, so a pin's
-// percentages are of the frame itself, not of the letterbox around it.
-// PLA-I106-4: 360×203 in the frame (it was 220×124: the page scrolls now, so the frame he pins notes on can be read).
-const PREVIEW_W = 360;
-const PREVIEW_H = 203;
-export const fitIn = (w: number | null, h: number | null, boxW: number, boxH: number): { width: number; height: number } => {
-  const fw = w && w > 0 ? w : 16;
-  const fh = h && h > 0 ? h : 10;
-  const k = Math.min(boxW / fw, boxH / fh);
-  return { width: Math.round(fw * k), height: Math.round(fh * k) };
-};
-/** PLA-114 (guided test PLA-86, F-10): a phone frame (563×1562) fitted whole into 220×124 was a 45 px strip. A frame
- * much taller than the box fills the box's width at its own height and the box scrolls; pins keep their place, since
- * they are fractions of the whole frame. Anything else is fitted whole, as before. */
-export const previewOf = (w: number | null, h: number | null, boxW: number, boxH: number): { size: { width: number; height: number }; tall: boolean } => {
-  const fw = w && w > 0 ? w : 16;
-  const fh = h && h > 0 ? h : 10;
-  if (fh / fw > (boxH / boxW) * 2) return { size: { width: boxW, height: Math.round((boxW * fh) / fw) }, tall: true };
-  return { size: fitIn(w, h, boxW, boxH), tall: false };
-};
+// PLA-I119-3: the Diseño preview, its lightbox and their focus rules (PLA-90, PLA-114) moved to ficha-diseno.tsx.
 const initialUi = (d: IdeaDetail, page: PageId | null = null): Ui => ({ page: page ?? firstPage(), sel: selOf(d), sub: "entrega", frame: 0, pins: [], text: "", asking: false, pick: null, note: "", answer: "", dec: {}, why: {}, grande: false, decided: false });
 export type FichaLinks = { doc: (id: string) => string; paso: (key: string) => string; entrega: (d: Decision) => string; pedir: string };
 
@@ -300,8 +274,6 @@ export const Informe = ({ r }: { r: RunReport | undefined }) => {
 
 const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: IdeaDetail; m: RioModel; ui: Ui; set: (p: Partial<Ui>) => void; links: FichaLinks; now: number; timeZone?: string; acts: CorrienteActs; slug: string }) => {
   const w = say();
-  // PLA-I117: «Ampliar» opened from an idea's page wears that page's design.
-  const hoja = useContext(EnHoja);
   const b = d.built ?? null;
   if (ui.sel === "construccion") {
     if (!b)
@@ -500,169 +472,8 @@ const Delivery = ({ d, m, ui, set, links, now, timeZone, acts, slug }: { d: Idea
         </Btn>
       </p>
     ) : null;
-  // The frames to pin notes on, while he can still answer the design; answered or closed, the page's frames are enough.
-  if (!(isOpen(d) && !s.answer)) return null;
-  const i = Math.min(ui.frame, d.frames.length - 1);
-  const f = d.frames[i]!;
-  const canPin = isOpen(d) && !s.answer;
-  const pins = ui.pins.map((p, n) => ({ ...p, n: n + 1 })).filter((p) => p.frame === f.frame);
-  const pinAt = (e: { clientX: number; clientY: number; currentTarget: Element }) => {
-    if (!canPin) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    set({ pins: [...ui.pins, { frame: f.frame, x: Math.round(((e.clientX - r.left) / r.width) * 1000) / 10, y: Math.round(((e.clientY - r.top) / r.height) * 1000) / 10, text: "" }] });
-  };
-  const pinMarks = pins.map((p) => (
-    <i key={p.n} className="cor-pin" style={{ left: `${p.x}%`, top: `${p.y}%` }} aria-hidden>
-      {p.n}
-    </i>
-  ));
-  const go = (n: number) => set({ frame: (n + d.frames.length) % d.frames.length });
-  // PLA-I106-6: closing the large frame gives the focus back to «Ampliar», the control that opened it.
-  const closeBig = () => {
-    set({ grande: false });
-    setTimeout(() => document.querySelector<HTMLElement>("[data-control='ficha-ampliar']")?.focus(), 0);
-  };
-  return (
-    <>
-      {/* PLA-72 (F-14): the frame in the ficha is 124 px tall, too small to judge a design; Ampliar opens it large,
-          one click deep, with the same pins and arrows between frames. */}
-      {ui.grande &&
-        createPortal(
-        <div className={`cor-portal${hoja ? " fh-pop" : ""}`}>
-        <div
-          className="cor-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label={w.frameNamed(f.frame, f.name)}
-          tabIndex={-1}
-          ref={focusOnOpen}
-          onKeyDown={(e) => {
-            // PLA-I106-6: Tab stays inside the open lightbox.
-            if (keepFocusIn(e.currentTarget, e)) return;
-            if (e.key === "Escape") closeBig();
-            if (e.key === "ArrowRight") go(i + 1);
-            if (e.key === "ArrowLeft") go(i - 1);
-          }}
-          data-lightbox
-        >
-          <div className="cor-lightbox-bar">
-            <b>
-              {f.frame} · {f.name}
-            </b>
-            <span className="cor-cap">{w.frameOf(i + 1, d.frames.length, canPin)}</span>
-            <Btn kind="quiet" small aria-label={w.prevFrame} onClick={() => go(i - 1)}>
-              ‹
-            </Btn>
-            <Btn kind="quiet" small aria-label={w.nextFrame} onClick={() => go(i + 1)}>
-              ›
-            </Btn>
-            <Btn kind="secondary" small onClick={closeBig} data-control="ficha-cerrar-grande">
-              {w.close}
-            </Btn>
-          </div>
-          <div className="cor-lightbox-stage">
-            <div className="cor-lightbox-frame" style={{ aspectRatio: `${f.width || 16} / ${f.height || 10}`, width: `min(100%, calc((100svh - 96px) * ${f.width || 16} / ${f.height || 10}))` } as CSSProperties} onClick={pinAt} data-control="ficha-clavar-grande">
-              <img src={f.url} alt={w.frameNamed(f.frame, f.name)} draggable={false} />
-              {pinMarks}
-            </div>
-          </div>
-          {/* PLA-90 (PLA-86 F-11): a pin placed here is written here, not after closing the lightbox. */}
-          {pins.length > 0 && (
-            <ol className="cor-marcas cor-lightbox-notes" aria-label={w.notesOnFrame(f.frame)}>
-              {pins.map((p) => (
-                <li key={p.n}>
-                  <b aria-hidden>{p.n}</b>
-                  <input
-                    className="cor-input"
-                    value={p.text}
-                    maxLength={600}
-                    placeholder={w.pinPlaceholder}
-                    aria-label={w.pinLabel(p.n, p.frame)}
-                    autoFocus={p.n === ui.pins.length && !p.text}
-                    onKeyDown={(e) => e.stopPropagation()}
-                    onChange={(e) => set({ pins: ui.pins.map((x, j) => (j === p.n - 1 ? { ...x, text: e.target.value } : x)) })}
-                  />
-                  <Btn kind="quiet" small aria-label={w.removePin(p.n)} onClick={() => set({ pins: ui.pins.filter((_, j) => j !== p.n - 1) })}>
-                    ×
-                  </Btn>
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-        </div>,
-          document.body,
-        )}
-      <section className="fp-card fi-pins" data-marcos-notas={d.frames.length}>
-      <h4 className="fi-mono fp-cap">{w.pinsCap}</h4>
-      <div className="cor-ficha-frames">
-        <div className="cor-ficha-frame-big" data-tall={previewOf(f.width, f.height, PREVIEW_W, PREVIEW_H).tall || undefined}>
-          <div
-            className="cor-ficha-frame-fit"
-            role={canPin ? "button" : undefined}
-            tabIndex={canPin ? 0 : undefined}
-            aria-label={canPin ? w.frameTap(f.frame) : w.frame(f.frame)}
-            style={previewOf(f.width, f.height, PREVIEW_W, PREVIEW_H).size}
-            onClick={pinAt}
-            data-control="ficha-clavar"
-          >
-            <img src={f.url} alt={w.frameNamed(f.frame, f.name)} draggable={false} />
-            {pinMarks}
-          </div>
-          <button
-            type="button"
-            className="cor-ficha-ampliar"
-            onClick={(e) => {
-              e.stopPropagation();
-              set({ grande: true });
-            }}
-            data-control="ficha-ampliar"
-          >
-            {w.enlarge}
-          </button>
-        </div>
-        <div className="cor-ficha-thumbs" role="group" aria-label={w.framesLabel}>
-          {d.frames.map((x, n) => (
-            <button key={x.id} type="button" className="cor-ficha-thumb" aria-pressed={n === i} onClick={() => set({ frame: n })} data-control="ficha-marco">
-              <img src={x.url} alt="" draggable={false} />
-              <span>
-                {x.frame} · {x.name}
-                {ui.pins.some((p) => p.frame === x.frame) && <small>{` · ${ui.pins.filter((p) => p.frame === x.frame).length}`}</small>}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="cor-ficha-why">
-          {ui.pins.length > 0 ? (
-            <ol className="cor-marcas">
-              {ui.pins.map((p, n) => (
-                <li key={n}>
-                  <b aria-hidden>{n + 1}</b>
-                  <input className="cor-input" value={p.text} maxLength={600} placeholder={w.pinPlaceholder} aria-label={w.pinLabel(n + 1, p.frame)} onChange={(e) => set({ pins: ui.pins.map((x, j) => (j === n ? { ...x, text: e.target.value } : x)) })} />
-                  <Btn kind="quiet" small aria-label={w.removePin(n + 1)} onClick={() => set({ pins: ui.pins.filter((_, j) => j !== n) })}>
-                    ×
-                  </Btn>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <dl>
-              <div>
-                <dt className="cor-label">{w.whatItDoes(f.frame)}</dt>
-                <dd>{f.hace ?? f.name}</dd>
-              </div>
-              <div>
-                <dt className="cor-label">{w.why}</dt>
-                <dd>{f.porque ?? "—"}</dd>
-              </div>
-              {canPin && <dd className="fi-pins-hint">{w.tapHint}</dd>}
-            </dl>
-          )}
-        </div>
-      </div>
-      </section>
-    </>
-  );
+  // PLA-I119-3: the frames, his notes and his answer are the Diseño page's own review (ficha-diseno.tsx).
+  return null;
 };
 
 const Trail = ({ d, now, timeZone, set }: { d: IdeaDetail; now: number; timeZone?: string; set: (p: Partial<Ui>) => void }) => {
@@ -1092,27 +903,13 @@ const Ahora = ({ p, d, m, ui, set, acts, decisions, links }: { p: OrgProject; d:
         </Bar>
       );
     }
-    if (s.stop === "diseno" && d.frames.length) {
-      const ready = ui.pins.filter((x) => x.text.trim());
+    // PLA-I119-3: his notes and the button that sends them are at the foot of the notes, under the frames.
+    if (s.stop === "diseno" && d.frames.length)
       return (
-        <Bar
-          tone={bar.tone}
-          label={bar.label}
-          side={
-            <>
-              <Btn kind="secondary" disabled={busy("respuesta") || ready.length === 0} onClick={() => send("diseno", { verdict: "cambios", notes: ready })} data-control="ficha-notas">
-                {ready.length ? w.sendNotes(ready.length) : w.askChanges}
-              </Btn>
-              <Btn kind="primary" disabled={busy("respuesta")} onClick={() => send("diseno", { verdict: "ok" })} data-control="ficha-ok">
-                {w.like}
-              </Btn>
-            </>
-          }
-        >
-          {w.artistLeft(d.frames.length)} <span>{w.likeLine}</span>
+        <Bar tone={bar.tone} label={bar.label}>
+          {w.artistLeft(d.frames.length)} <span>{w.reviewBelow}</span>
         </Bar>
       );
-    }
     return (
       <Bar
         tone={bar.tone}

@@ -824,6 +824,8 @@ const Answer = z
     verdict: z.enum(["ok", "deshacer", "cambios", "opcion", "corregir"]),
     text: z.string().trim().max(1000).optional(),
     option: z.number().int().min(1).max(20).optional(),
+    // PLA-I119-1: the design option he picks (Diseño «opcion»).
+    group: z.string().trim().min(1).max(16).optional(),
     notes: z.array(z.object({ frame: z.string().min(1).max(16), x: z.number(), y: z.number(), text: z.string().max(600) }).strict()).max(30).optional(),
   })
   .strict();
