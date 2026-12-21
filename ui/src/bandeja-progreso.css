@@ -3,7 +3,7 @@
    ProgresoTicket, ProgresoNoCuenta, MovilProgreso). Every rule is scoped to .bp-page (the root both pages carry) or to
    the pieces' own bp- classes. These rules are not inside a layer, so they win over the Tailwind utilities of the
    shared parts the inbox still draws (the Delegada badge, the bot switch, Hecho, the release step). */
-.bp-page, .bp-toast {
+.bp-page, .bp-toast, body:has(.bp-bandeja) [data-slot="sheet-content"] {
   --bp-bg: #0b1222; --bp-ink: #f4f7fc; --bp-read: #dfe6f2; --bp-soft: #c6cfdf; --bp-mute: #a9b4c8; --bp-cap: #8b97ad;
   --bp-blue: #8fd0ff; --bp-amber: #ffc46b; --bp-amber-ink: #ffdca6; --bp-violet: #a78bfa; --bp-green: #7fe0a8; --bp-red: #ff9a9a;
   --bp-line: rgba(255, 255, 255, 0.1); --bp-line2: rgba(255, 255, 255, 0.08); --bp-row: rgba(255, 255, 255, 0.06);
@@ -265,6 +265,35 @@ a.bp-share:hover .bp-share-who { color: var(--bp-blue); }
 [data-sonner-toast].bp-toast { display: flex; align-items: center; gap: 14px; width: auto; padding: 8px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: linear-gradient(180deg, #1f2c48, #131c32); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); font-family: var(--bp-font); font-size: 13.5px; color: var(--bp-ink); }
 [data-sonner-toast].bp-toast [data-icon] { color: var(--bp-green); }
 
+/* The Lanzar confirm sheet (release-step.tsx ShipButton) is portalled out of the page. While Bandeja is open it floats
+   as the night sheet (radius 28) over a dimmed page; its words and controls stay the app's. */
+body:has(.bp-bandeja) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); backdrop-filter: none; }
+body:has(.bp-bandeja) [data-slot="sheet-content"] {
+  inset: auto 16px 16px; width: auto; max-width: 576px; margin: 0 auto; gap: 14px; padding: 10px 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 28px;
+  background: linear-gradient(180deg, rgba(31, 44, 72, 0.99), rgba(19, 28, 50, 1));
+  box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  font-family: var(--bp-font); font-size: 14px; line-height: 1.5; color: var(--bp-read);
+}
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-header"] { gap: 6px; padding: 16px 56px 4px 16px; }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-description"] { font-family: var(--bp-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--bp-blue); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-title"] { font-family: var(--bp-font); font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: var(--bp-ink); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] .font-mono { font-family: var(--bp-mono); color: var(--bp-soft); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] .text-muted-foreground { color: var(--bp-cap); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] :is([data-publish-unreviewed], [data-publish-alerts]) { gap: 8px; padding: 12px 14px; border-radius: 14px; border-color: rgba(255, 196, 107, 0.4); background: rgba(255, 196, 107, 0.07); color: var(--bp-amber-ink); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] label:has(input[type="checkbox"]) { min-height: 32px; color: var(--bp-ink); cursor: pointer; }
+body:has(.bp-bandeja) [data-slot="sheet-content"] input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--bp-amber); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] .text-ink-now { color: var(--bp-amber-ink); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-footer"] { gap: 8px; padding: 8px 6px 4px; }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-footer"] [data-slot="button"] { height: 40px; padding: 0 18px; border-radius: 999px; font-family: var(--bp-font); font-size: 14px; font-weight: 500; }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-footer"] [data-slot="button"][data-variant="outline"] { border: 1px solid var(--bp-line); background: rgba(255, 255, 255, 0.05); color: var(--bp-read); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-footer"] [data-slot="button"][data-variant="outline"]:hover { background: rgba(255, 255, 255, 0.09); color: var(--bp-ink); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-footer"] [data-slot="button"][data-variant="default"] { border: 0; color: var(--bp-bg); font-weight: 600; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-footer"] [data-slot="button"]:disabled { opacity: 0.45; }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-close"] { top: 18px; right: 18px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--bp-line); background: rgba(255, 255, 255, 0.05); color: var(--bp-read); opacity: 1; }
+body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-close"]:hover { color: var(--bp-ink); border-color: rgba(255, 255, 255, 0.2); }
+body:has(.bp-bandeja) [data-slot="sheet-content"] :is(button, input, a):focus-visible { outline: 2px solid var(--bp-blue); outline-offset: 2px; }
+
 /* ---- Progreso */
 .bp-block { display: block; }
 .bp-grow { flex: 1; min-width: 0; }
@@ -327,6 +356,8 @@ a.bp-pr:hover .bp-row-x { color: var(--bp-blue); }
   .bp-stats > .bp-stat { flex: 1 1 calc(33% - 14px); }
 }
 @media (max-width: 639px) {
+  body:has(.bp-bandeja) [data-slot="sheet-content"] { inset: auto 8px calc(8px + env(safe-area-inset-bottom)); }
+  body:has(.bp-bandeja) [data-slot="sheet-content"] [data-slot="sheet-footer"] [data-slot="button"] { height: 44px; }
   .bp-page { gap: 12px; margin: -4px -2px 0; padding-bottom: 24px; }
   .bp-head { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
   .bp-head-main { gap: 12px; flex-basis: 100%; }
