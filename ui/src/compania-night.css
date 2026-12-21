@@ -502,9 +502,10 @@
 .cor.cn .cor-msg > .cor-state.ok::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
 .cor.cn .cor-msg > .cor-state.bad { font-size: 13px; color: var(--cn-red); }
 /* Pedir ajuste / Responder: the field in the same message (AsistenteAjuste) */
-.cor.cn .cor-msg .cor-ajuste-row { display: flex; gap: 8px; }
-.cor.cn .cor-msg .cor-ajuste-row .cor-input { flex: 1; min-width: 0; height: 40px; }
-.cor.cn .cor-msg .cor-ajuste-row .cor-btn { height: 40px; }
+/* AsistenteAjuste: the change is written in the message: the field across the bubble, «Enviar» under it. */
+.cor.cn .cor-msg .cor-ajuste-row { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.cor.cn .cor-msg .cor-ajuste-row .cor-input { flex: none; width: 100%; min-width: 0; height: 40px; border-radius: 12px; }
+.cor.cn .cor-msg .cor-ajuste-row .cor-btn { height: 32px; padding: 0 14px; }
 /* loading and the centred states sit in the thread's place */
 .cor.cn .cn-asist-load { display: flex; flex-direction: column; gap: 12px; margin-top: auto; }
 .cor.cn .cn-asist-load .cn-skel { max-width: 100%; }
@@ -1016,3 +1017,9 @@ body:has(.cn-bs) [data-slot="sheet-overlay"] { background: rgba(5, 9, 18, 0.7); 
 /* PedirHiloSin: «Preguntar otra vez» is the thread's one way on, drawn white like the canvas. */
 .cor.cn .cor-thread [data-control="consulta-otra-vez"] { border: 0; background: linear-gradient(180deg, #ffffff 0%, #dbe9f8 100%); color: #0b1222; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 18px rgba(143, 208, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35); }
 .cor.cn .cor-thread [data-control="consulta-otra-vez"]:not(:disabled):hover { background: linear-gradient(180deg, #ffffff 0%, #e8f2fc 100%); color: #0b1222; }
+/* AsistenteHecho: what was done from the message reads as a green line with a check, not a mono stamp. */
+.cor.cn .cor-msg > [data-action-state] { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-green); }
+.cor.cn .cor-msg > [data-action-state]::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* AsistenteError (composer) and a failed action in a message: red sans with the warning mark, never a mono stamp. */
+.cor.cn :is(.cor-composer-foot .cor-cap, .cor-msg) > .cor-state.bad { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-family: var(--cn-sans); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--cn-red); }
+.cor.cn :is(.cor-composer-foot .cor-cap, .cor-msg) > .cor-state.bad::before { content: ""; flex: none; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
