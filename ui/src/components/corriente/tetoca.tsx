@@ -14,7 +14,9 @@ import { redactSecrets } from "@/lib/redact";
 import type { CorrienteActs } from "./acts";
 import { sinMeta } from "@/lib/sin-meta";
 import { Btn, Label } from "./parts";
-import { Pendiente, PendienteRow, type PendLinks } from "./pendiente";
+import { CnIcon } from "./cn-icons";
+import { CnState } from "./cn-states";
+import { isLightIdea, Pendiente, PendienteRow, type PendLinks } from "./pendiente";
 
 export function tocaHeadline(list: Decision[], language: Language = getLanguage(), goals = 0): string {
   const w = words(TETOCA_WORDS, language);
@@ -65,6 +67,11 @@ export const TeToca = ({
   // The one he just answered stays open in place; then the next one.
   const focused = decisions.find((d) => d.id === focus) ?? open[0] ?? null;
   const rest = open.filter((d) => d.id !== focused?.id);
+  // TeTocaOtras: what is settled with one button (publish, a lesson, a Plania Light idea) stays a card of its own with
+  // its buttons, in place of a «Después» row; a delivery, plan or question still opens big, one at a time.
+  const quick = (d: Decision) => d.kind === "release" || d.kind === "leccion" || isLightIdea(d);
+  const quickRest = rest.filter(quick);
+  const rowRest = rest.filter((d) => !quick(d));
   const proj = (d: Decision) => company.projects.find((p) => p.slug === d.project) ?? null;
   const live = company.projects.filter((p) => !p.paused);
   // Answers to his questions (Preguntar), newest first, from every live project.
@@ -88,33 +95,40 @@ export const TeToca = ({
         {goals.length > 0 && (
           <section aria-label={w.goalsAria} className="cor-sec" data-sin-meta={goals.length}>
             {goals.map((p) => (
-              <div key={p.slug} className="cor-card" data-meta-falta={p.slug}>
-                <p className="cor-h3">{w.goalTitle(p.title)}</p>
-                <p className="cor-text">{w.goalWhy}</p>
-                <div>
-                  <Btn kind="primary" small onClick={() => onFijar?.(p.slug)} data-action="fijar-meta">
-                    {w.goalLabel}
-                  </Btn>
+              <div key={p.slug} className="cor-card cn-goal" data-meta-falta={p.slug}>
+                <span className="cn-goal-i" aria-hidden>
+                  <CnIcon name="flag" size={18} />
+                </span>
+                <div className="cn-goal-t">
+                  <p className="cor-h3">{w.goalTitle(p.title)}</p>
+                  <p className="cor-text">{w.goalWhy}</p>
                 </div>
+                <Btn kind="primary" small onClick={() => onFijar?.(p.slug)} data-action="fijar-meta">
+                  {w.goalLabel}
+                </Btn>
               </div>
             ))}
           </section>
         )}
         {focused ? (
-          <Pendiente key={focused.id} d={focused} p={proj(focused)} acts={acts} links={links} big />
+          <>
+            <Pendiente key={focused.id} d={focused} p={proj(focused)} acts={acts} links={links} big={!quick(focused)} />
+            {quickRest.map((d) => (
+              <Pendiente key={d.id} d={d} p={proj(d)} acts={acts} links={links} />
+            ))}
+          </>
         ) : goals.length ? null : (
-          <div className="cor-card cor-empty" data-toca-empty>
-            <p className="cor-h3">{w.nothing}</p>
-            <p className="cor-text">{w.emptyHint}</p>
+          <div className="cor-card cn-toca-empty" data-toca-empty>
+            <CnState tone="green" icon="check" title={w.nothing} text={w.emptyHint} />
           </div>
         )}
-        {rest.length > 0 && (
-          <section aria-label={w.later} className="cor-sec" data-despues={rest.length}>
+        {rowRest.length > 0 && (
+          <section aria-label={w.later} className="cor-sec" data-despues={rowRest.length}>
             <Label as="h2">{w.later}</Label>
-            {rest.slice(0, 3).map((d) => (
+            {rowRest.slice(0, 3).map((d) => (
               <PendienteRow key={d.id} d={d} p={proj(d)} onOpen={() => onFocus(d.id)} />
             ))}
-            {rest.length > 3 && <p className="cor-cap">{w.more(rest.length - 3)}</p>}
+            {rowRest.length > 3 && <p className="cor-cap">{w.more(rowRest.length - 3)}</p>}
           </section>
         )}
         {absent && (

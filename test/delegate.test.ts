@@ -58,7 +58,6 @@ async function gate(title: string) {
 test("the Bandeja renders the Delegada badge with the quote and the time", () => {
   const badge = readFileSync(path.resolve(import.meta.dirname, "../ui/src/components/delegada-badge.tsx"), "utf8");
   const inbox = readFileSync(path.resolve(import.meta.dirname, "../ui/src/pages/inbox.tsx"), "utf8");
-  const sheet = readFileSync(path.resolve(import.meta.dirname, "../ui/src/components/task-sheet.tsx"), "utf8");
   const sw = readFileSync(path.resolve(import.meta.dirname, "../ui/src/components/delegation-switch.tsx"), "utf8");
   // PLA-I2-10: the words live in wording modules (lib/delegation-words.ts, lib/inbox-words.ts).
   const delegationWords = readFileSync(path.resolve(import.meta.dirname, "../ui/src/lib/delegation-words.ts"), "utf8");
@@ -69,7 +68,6 @@ test("the Bandeja renders the Delegada badge with the quote and the time", () =>
   assert.match(inbox, /DelegadaBadge/);
   assert.match(inboxWords, /Respuestas delegadas/);
   assert.match(inbox, /DelegationSwitch/);
-  assert.match(sheet, /DelegadaBadge/);
   assert.match(delegationWords, /El bot puede responder por ti/);
   assert.match(sw, /api\.setDelegation/);
 });

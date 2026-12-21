@@ -16,7 +16,7 @@ import { MoveButton, PLAN_ASK, type AhoraLinks } from "@/components/corriente/ah
 import { Entrega } from "@/components/corriente/entrega";
 import { TeToca } from "@/components/corriente/tetoca";
 import { Pedir } from "@/components/corriente/pedir";
-import { Asistente } from "@/components/corriente/asistente";
+import { Asistente, AsistenteLeyendo } from "@/components/corriente/asistente";
 import { BriefPlace, useBriefToca } from "@/components/corriente/brief";
 import { type BoardLinks } from "@/components/corriente/tablero";
 import { PasoFicha } from "@/components/corriente/paso-ficha";
@@ -42,6 +42,8 @@ import { pausaDe, pausasWords } from "@/lib/pausas";
 import { listedProjects } from "@/lib/proyectos-visibles";
 import type { PendLinks } from "@/components/corriente/pendiente";
 import { Head } from "@/components/corriente/header";
+import { CnLoading, CnReadError, CnState } from "@/components/corriente/cn-states";
+import { CnIcon } from "@/components/corriente/cn-icons";
 import { Btn, NotYet, ReadError } from "@/components/corriente/parts";
 import { PedirBar } from "@/components/corriente/pedir-bar";
 import { PedirFlota } from "@/components/corriente/pedir-flota";
@@ -73,6 +75,8 @@ import { words } from "@/lib/i18n";
 import { CORRIENTE_PAGE } from "@/lib/corriente-page-words";
 import { Mando, MandoBarra } from "@/components/corriente/mando";
 import type { Cosa, Tipo } from "@/lib/cosas";
+import { PeState } from "@/components/corriente/pe-parts";
+import { caminoWords } from "@/lib/camino";
 
 // PLA-I80-1: the rows that are one item (an idea, an initiative, a loose step) carry El mando.
 const MANDO_TIPOS: ReadonlySet<Tipo> = new Set<Tipo>(["pedido", "idea", "iniciativa", "suelto"]);
@@ -251,6 +255,8 @@ export const CorrientePage = () => {
         : isBuilt({ view: "tetoca" })
           ? hrefOf({ view: "tetoca", extra: { decision: d.id } })
           : legacyHref({ slug, ver: { kind: "entrega", id: d.id } }),
+    // PLA-368: a thing with no decision opens its project, whose orbits carry its lever in Te toca.
+    thing: (slug) => linkTo({ slug }),
     // The server's in-page anchors: «#te-toca» is Te toca, «#publicar» and the rest the project.
     reason: (slug, href) => (href === "#te-toca" ? linkTo({ view: "tetoca" }) : href.startsWith("#") ? linkTo({ slug }) : href),
   };
@@ -308,11 +314,12 @@ export const CorrientePage = () => {
       const d = decisions.find((x) => x.id === verId);
       if (!d)
         return (
-          <div className="cor-empty">
-            <p className="cor-text">{w.noLongerWaits}</p>
-            <Btn kind="secondary" onClick={() => go({ slug: p.slug, tab: home })}>
-              {home === ENTRY ? w.backToPanel : w.backToList}
-            </Btn>
+          <div className="cor-empty" data-pe>
+            <PeState tone="green" icon="check" title={w.noLongerWaits}>
+              <button data-pe-icon="back" type="button" className="pe-btn white" onClick={() => go({ slug: p.slug, tab: home })}>
+                {home === ENTRY ? w.backToPanel : w.backToList}
+              </button>
+            </PeState>
           </div>
         );
       // PLA-296: a decision that is not a delivery (a question with no thing to open) is answered here, in the project.
@@ -584,10 +591,13 @@ export const CorrientePage = () => {
       );
       const arch = { slug: p.slug, tab: "camino" as Tab };
       return (
-        <>
-          {back}
+        <div className="pe-prs-page" data-pe>
+          <div className="pe-prs-head">
+            {back}
+            <h2>{caminoWords().sections.propuestas}</h2>
+          </div>
           <Prs p={p} decisions={decisions} open={at.ver.n} links={{ pr: (n) => linkTo({ ...arch, ver: { kind: "pr", n } }), paso: (key) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "paso", key } }), entrega: (d) => linkTo({ slug: p.slug, tab: "todo", ver: { kind: "entrega", id: d.id } }) }} />
-        </>
+        </div>
       );
     }
     if (at.tab === "hecho")
@@ -672,16 +682,30 @@ export const CorrientePage = () => {
   const body = () => {
     if (at.view === "piezas") return <Piezas />;
     if (at.view === "brief") return <BriefPlace now={now} timeZone={timeZone} />;
-    if (comp.isError && !company) return <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
-    if (!company) return <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />;
+    if (comp.isError && !company) return at.slug ? <ReadError what={w.theCompany} onRetry={() => void comp.refetch()} /> : <CnReadError what={w.theCompany} onRetry={() => void comp.refetch()} />;
+    if (!company)
+      return at.slug ? (
+        <div className="cor-skel" style={{ margin: "22px 32px", flex: 1 }} role="status" aria-busy="true" aria-label={w.loadingCompany} />
+      ) : (
+        <>
+          {at.view === "asistente" ? <AsistenteLeyendo pedirTo={pedirTo(null)} /> : <CnLoading view={at.view} label={w.loadingCompany} />}
+          {at.view === "corriente" && <PedirBar projects={[]} disabled onAsk={ask} pedirTo={(slug) => pedirTo(slug)} />}
+        </>
+      );
     if (at.slug) {
       if (!project)
         return (
-          <div className="cor-empty">
-            <p className="cor-text">{w.noProject(at.slug)}</p>
-            <Btn kind="secondary" onClick={() => go({ view: "corriente" })}>
-              {w.backToStream}
-            </Btn>
+          <div className="cn-page-state" data-no-project={at.slug}>
+            <CnState
+              title={w.noProject(at.slug)}
+              text={w.noProjectWhy}
+              actions={
+                <Btn kind="primary" className="big" onClick={() => go({ view: "corriente" })}>
+                  <CnIcon name="back" size={15} />
+                  {w.backToStream}
+                </Btn>
+              }
+            />
           </div>
         );
       return (
@@ -773,10 +797,10 @@ export const CorrientePage = () => {
   ) : null;
 
   return (
-    <div className="cor" data-corriente={at.slug ? `proyecto:${at.tab}` : at.view}>
+    <div className={(at.slug && project) || at.view === "piezas" ? "cor" : "cor cn"} data-corriente={at.slug ? `proyecto:${at.tab}` : at.view}>
       <span className="cor-aura" aria-hidden />
       {bar ?? (
-        <Head view={at.slug ? null : at.view} waiting={waiting} asistenteUnread={company?.asistente.unread ?? 0} now={now} pedirTo={pedirTo(null)} tocaTo={linkTo({ view: "tetoca" })} briefToca={briefToca} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
+        <Head view={at.slug ? (company && !project ? "corriente" : null) : at.view} waiting={waiting} asistenteUnread={company?.asistente.unread ?? 0} now={now} pedirTo={pedirTo(null)} tocaTo={linkTo({ view: "tetoca" })} briefToca={briefToca} paused={paused} quiet={!company} closeTo={at.view === "pedir" ? hrefOf({ view: "corriente" }) : undefined} />
       )}
       {project && pausaDe(paused, project.paused) === "ambas" ? (
         <div className="cor-notice amber" role="status" data-banner="paused-both">

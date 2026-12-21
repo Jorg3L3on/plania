@@ -181,7 +181,11 @@ const Turno = ({ p, v, acts, decisions, copia }: { p: OrgProject; v: PasoView; a
       )}
       {open === "preguntar" && (
         <form className="fs-form fs-ask" onSubmit={(e) => void ask(e)} data-paso-form="preguntar">
-          <input className="cor-input fs-ask-in" value={text} maxLength={1000} placeholder={w.preguntaPlaceholder} aria-label={w.preguntaLabel} onChange={(e) => setText(e.target.value)} autoFocus />
+          {/* Canvas «El paso y la entrega», PasoPreguntar: the question it asks above the line. */}
+          <label className="fs-ask-l" htmlFor={`paso-pregunta-${v.key}`}>
+            {w.preguntaPlaceholder}
+          </label>
+          <input id={`paso-pregunta-${v.key}`} className="cor-input fs-ask-in" value={text} maxLength={1000} placeholder={w.preguntaPlaceholder} aria-label={w.preguntaLabel} onChange={(e) => setText(e.target.value)} autoFocus />
           <button type="submit" className="fs-b" disabled={sending || !text.trim()} data-control="paso-enviar-pregunta">
             {w.enviar}
           </button>

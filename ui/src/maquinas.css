@@ -360,7 +360,7 @@ button.mq-chip:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); col
   .mq-cajon [data-phone="hide"] { display: none; }
   .mq-cajon .mq-fig > span:first-child { white-space: normal; }
   .mq-cajon .mq-fig { justify-content: space-between; }
-  .mq-cajon, .mq-cajon.wide { position: fixed; z-index: 61; top: auto; left: 0; right: 0; bottom: calc(57px + env(safe-area-inset-bottom)); width: auto; max-width: none; max-height: calc(86vh - 57px); overflow-y: auto; border-radius: 28px 28px 0 0; animation: mq-up 0.2s ease-out; }
+  .mq-cajon, .mq-cajon.wide { position: fixed; z-index: 61; top: auto; left: 0; right: 0; bottom: calc(var(--bi-nav, 57px) + env(safe-area-inset-bottom)); width: auto; max-width: none; max-height: calc(86vh - var(--bi-nav, 57px)); overflow-y: auto; border-radius: 28px 28px 0 0; animation: mq-up 0.2s ease-out; }
   @keyframes mq-up { from { transform: translateY(24px); } }
   .mq-grip { display: block; width: 36px; height: 4px; margin: 10px auto 0; border-radius: 2px; background: rgba(255, 255, 255, 0.25); }
   .mq-ch { padding: 10px 16px 0 20px; }

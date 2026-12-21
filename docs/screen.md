@@ -38,7 +38,7 @@ Each pile opens its top card. The rest are one-line peeks (`data-control="abrir"
 - An owner's request split into steps never has a card of its own: the step's card is the delivery, and accepting the
   last step closes the request (`src/mcp/order-steps.ts`, PLA-270).
 
-The header shows two pills, the plan's usage and the watch line, plus «Parar todo». The watch line is the last turn
+The header shows the place's title, two quiet lines (the plan's usage and the watch line) and «Parar todo», the only red on these pages. A phone shows the plan's window alone in the header and the watch line at the foot of Te toca. The watch line is the last turn
 sweep (`lastTurnPass` in `src/jobs/turns.ts`): when it last looked, and what nobody is working on.
 
 ## Parar todo
@@ -52,7 +52,7 @@ stopped:
   live thinking runs (`stopThinking`). The use fails with reason `stopped`, asks the owner nothing and shows nothing.
   A run that finishes after the stop cannot turn it into a result.
 
-It does not shut app copies. While paused, a red bar replaces the header with «Reanudar», which only lifts the pause:
+It does not shut app copies. While paused, «Reanudar» (the white button) takes the place of «Parar todo» and an amber line says since when; what it stopped shows as a card under the header. Reanudar only lifts the pause:
 it restarts no stopped mission and no stopped use.
 
 ## Pedir

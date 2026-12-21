@@ -1,22 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
+import { Btn, Empty, Head, IconRetry, IconWarn, NightPage, Seg } from "@/components/bp-night";
 import { useProgressScroll } from "@/components/progress/detail-frame";
 import { LogList } from "@/components/progress/log-list";
-import { RecapEmpty } from "@/components/progress/recap-empty";
-import { RecapHero } from "@/components/progress/recap-hero";
-import { RecapRhythm } from "@/components/progress/recap-rhythm";
-import { RecapStreak } from "@/components/progress/recap-streak";
-import { RecapWin } from "@/components/progress/recap-win";
-import { RecapYear } from "@/components/progress/recap-year";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ProjectsCard, RecapEmpty, RecapNumbers, RhythmCard, WinCard, YearCard } from "@/components/progress/recap";
 import { api } from "@/lib/api";
 import { words } from "@/lib/i18n";
-import { monthSpan, parseRange } from "@/lib/progress";
+import { cosasCaption, monthSpan, parseRange } from "@/lib/progress";
 import { PROGRESS_WORDS } from "@/lib/progress-words";
 import type { ProgressLog, ProgressRange, ProgressSummary } from "@/lib/types";
-import { cn } from "@/lib/utils";
+
+// Progreso in the night look (canvas boards Progreso, ProgresoBitacora, ProgresoVacio, MovilProgreso).
 
 const RANGES: { id: ProgressRange; label: "today" | "week" | "year" }[] = [
   { id: "day", label: "today" },
@@ -32,6 +27,12 @@ const setParam = (params: URLSearchParams, key: string, value: string) => {
   if (value) copy.set(key, value);
   else copy.delete(key);
   return copy;
+};
+
+/** "SEMANA 51 · 14 DIC – 20 DIC" reads as a sentence under the title. */
+const sentence = (label: string) => {
+  const lower = label.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
 };
 
 export const ProgresoPage = () => {
@@ -58,41 +59,63 @@ export const ProgresoPage = () => {
 
   const data = summary.data;
   const empty = data ? isEmpty(data) : false;
+  const full = data && !empty;
+  const seg = <Seg label={w.rangeLabel} value={range} options={RANGES.map((r) => ({ id: r.id, label: w[r.label] }))} onChange={handleRange} />;
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-start lg:gap-10">
-      <div className="mx-auto flex w-full max-w-[440px] flex-col gap-3.5 lg:mx-0">
-        <h1 className="sr-only">{w.pageTitle}</h1>
-        <RangeSwitch range={range} onChange={handleRange} />
-        {summary.isPending && <RecapSkeleton />}
-        {summary.isError && (
-          <div className="rounded-[26px] border border-white/10 px-5 py-8 text-center">
-            <p className="font-display text-lg font-bold">{w.loadFailed}</p>
-            <Button variant="outline" className="mt-3" onClick={() => summary.refetch()}>
-              {w.retry}
-            </Button>
+    <NightPage className={`bp-progreso${full ? "" : " empty"}`}>
+      <Head
+        kicker={w.pageTitle}
+        title={full ? `${data.finished} ${cosasCaption(data.finished, 0)}` : w.pageTitle}
+        sub={full ? `${sentence(data.label)} · ${w.projectsCount(data.projects_touched)}` : undefined}
+        side={seg}
+      />
+      {summary.isPending && (
+        <div role="status" aria-busy="true" aria-label={w.pageTitle} className="bp-loading">
+          <div className="bp-stats">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <span key={i} aria-hidden className="bp-skel" style={{ flex: 1, height: 92, borderRadius: 18 }} />
+            ))}
           </div>
-        )}
-        {data && empty && <RecapEmpty />}
-        {data && !empty && (
-          <>
-            <RecapHero data={data} />
-            <RecapStreak streak={data.streak} />
-            {data.biggest_win && <RecapWin win={data.biggest_win} />}
-            <RecapRhythm data={data} />
-            <RecapYear data={data} />
-            <button
-              type="button"
-              onClick={handleSeeAll}
-              className="flex h-[54px] items-center justify-center rounded-[18px] bg-gradient-to-r from-[#ff7a2e] to-[#ff3d6e] text-[15.5px] font-black text-white shadow-[0_14px_34px_-10px_#ff4d4daa] lg:hidden"
-            >
-              {w.seeAll}
-            </button>
-          </>
-        )}
-      </div>
-      {data && !empty && <Bitacora summary={data} />}
-    </div>
+          <div className="bp-grid">
+            <span aria-hidden className="bp-skel" style={{ height: 240, borderRadius: 18 }} />
+            <span aria-hidden className="bp-skel" style={{ height: 240, borderRadius: 18 }} />
+          </div>
+        </div>
+      )}
+      {summary.isError && !data && (
+        <div className="bp-empty-wrap p30" role="alert">
+          <Empty icon={<IconWarn />} tone="red" title={w.loadFailed}>
+            <Btn tone="primary" onClick={() => void summary.refetch()}>
+              <IconRetry />
+              {w.retry}
+            </Btn>
+          </Empty>
+        </div>
+      )}
+      {data && empty && <RecapEmpty />}
+      {full && (
+        <>
+          <RecapNumbers data={data} />
+          <Btn wide className="bp-see-all" onClick={handleSeeAll}>
+            {w.seeAll}
+          </Btn>
+          <div className="bp-grid">
+            <div className="bp-cards">
+              <RhythmCard data={data} />
+              <ProjectsCard title={w.byProjectTitle} projects={data.by_project} />
+            </div>
+            {data.biggest_win && (
+              <div className="bp-cards">
+                <WinCard win={data.biggest_win} onSeeAll={handleSeeAll} />
+              </div>
+            )}
+          </div>
+          <YearCard data={data} />
+          <Bitacora summary={data} />
+        </>
+      )}
+    </NightPage>
   );
 };
 
@@ -145,12 +168,16 @@ const Bitacora = ({ summary }: { summary: ProgressSummary }) => {
   const projects = summary.year.by_project.filter((item) => item.count > 0);
 
   return (
-    <div className="mx-auto mt-8 w-full max-w-[720px] lg:mt-0">
-      {log.isPending && <Skeleton className="h-80 rounded-[26px]" />}
-      {log.isError && (
-        <div className="rounded-[26px] border border-white/10 px-5 py-8 text-center">
-          <p className="font-display text-lg font-bold">{w.logFailed}</p>
-          <Button variant="outline" className="mt-3" onClick={() => log.refetch()}>{w.retry}</Button>
+    <>
+      {log.isPending && <span aria-hidden className="bp-skel" style={{ height: 320, borderRadius: 18 }} />}
+      {log.isError && !log.data && (
+        <div className="bp-empty-wrap p30" role="alert">
+          <Empty icon={<IconWarn />} tone="red" title={w.logFailed}>
+            <Btn onClick={() => void log.refetch()}>
+              <IconRetry />
+              {w.retry}
+            </Btn>
+          </Empty>
         </div>
       )}
       {view && (
@@ -177,40 +204,6 @@ const Bitacora = ({ summary }: { summary: ProgressSummary }) => {
           }}
         />
       )}
-    </div>
+    </>
   );
 };
-
-const RangeSwitch = ({ range, onChange }: { range: ProgressRange; onChange: (range: ProgressRange) => void }) => {
-  const w = words(PROGRESS_WORDS);
-  return (
-  <div role="tablist" aria-label={w.rangeLabel} className="grid grid-cols-3 rounded-[14px] border border-white/10 bg-white/5 p-[3px]">
-    {RANGES.map((item) => {
-      const on = item.id === range;
-      return (
-        <button
-          key={item.id}
-          type="button"
-          role="tab"
-          aria-selected={on}
-          onClick={() => onChange(item.id)}
-          className={cn(
-            "rounded-[11px] py-2 text-[13px] font-bold",
-            on ? "bg-white text-black shadow-[0_4px_14px_#0008]" : "text-[#8e8e98]",
-          )}
-        >
-          {w[item.label]}
-        </button>
-      );
-    })}
-  </div>
-  );
-};
-
-const RecapSkeleton = () => (
-  <div className="flex flex-col gap-3.5" aria-hidden>
-    <Skeleton className="h-72 rounded-[32px]" />
-    <Skeleton className="h-28 rounded-[26px]" />
-    <Skeleton className="h-64 rounded-[26px]" />
-  </div>
-);
