@@ -77,6 +77,9 @@
   .bi-pedir > svg { width: 16px; height: 16px; }
   .bi-ico { width: 44px; height: 44px; }
 }
+/* Space the floating phone tabs take above the safe area: 64px bar + 12px lift. Other sheets read it as
+   var(--bi-nav, 57px) (57px was the old flush bar), so set it only while the tabs are drawn. */
+@media (max-width: 639px) { :root:has(.bi-tabs) { --bi-nav: 76px; } }
 .bi-tabs { position: fixed; z-index: 20; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); box-sizing: border-box; height: 64px; padding: 6px; border-radius: 22px; border: 1px solid var(--bi-line3); background: var(--bi-float); box-shadow: var(--bi-float-shadow); font-family: var(--bi-font); }
 .bi-tabs > ul { display: flex; align-items: stretch; height: 100%; margin: 0; padding: 0; list-style: none; }
 .bi-tabs > ul > li { flex: 1; min-width: 0; display: flex; }

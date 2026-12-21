@@ -449,5 +449,5 @@
 }
 /* On the phone a toast rises above the bar at the foot instead of sitting on it. */
 @media (max-width: 639px) {
-  body:has(.mqn) [data-sonner-toaster] { bottom: calc(57px + 24px + env(safe-area-inset-bottom)) !important; }
+  body:has(.mqn) [data-sonner-toaster] { bottom: calc(var(--bi-nav, 57px) + 24px + env(safe-area-inset-bottom)) !important; }
 }

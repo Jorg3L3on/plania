@@ -566,7 +566,7 @@
 
 /* Phone: every Equipo drawer rises as a sheet from the bottom (boards EquipoMovilFicha, EquipoMovilSumar). */
 @media (max-width: 639px) {
-  .eqn .eq-drawer, .sum.eqn .sum-side, .eqn .tda-side, .eqn .eqs-side { position: fixed; z-index: 1001; left: 0; right: 0; top: auto; bottom: calc(57px + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none; height: auto; max-height: calc(100svh - 150px); border-radius: 28px 28px 0 0; border-bottom: 0; }
+  .eqn .eq-drawer, .sum.eqn .sum-side, .eqn .tda-side, .eqn .eqs-side { position: fixed; z-index: 1001; left: 0; right: 0; top: auto; bottom: calc(var(--bi-nav, 57px) + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none; height: auto; max-height: calc(100svh - 150px); border-radius: 28px 28px 0 0; border-bottom: 0; }
   .eqn .eq-drawer::before { content: ""; flex: none; align-self: center; width: 40px; height: 4px; margin-top: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.25); }
   .eqn .eq-drawer .eq-drawer-head { padding: 10px 12px 0 20px; }
   .eqn .eq-drawer .eq-drawer-body { padding: 12px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
