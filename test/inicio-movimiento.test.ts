@@ -51,10 +51,11 @@ test("the sky's loops hold still off screen or in a hidden tab, and reduced moti
   assert.match(reduce, /\.city\[data-enciende\] \.city-bld, \.city\[data-enciende\] \.city-tower > \*, \.city-win\[data-switch\] \{ animation: none !important; \}/);
 });
 
-test("the Bandeja badge: the count rolls, the badge comes and goes once, and its count is still in the markup", () => {
+// PLA-373: the old nav and its animated Bandeja badge are gone (Bandeja's count sits in the «…» menu); the header's one
+// count is Te toca's.
+test("the Te toca count: it rolls, and nothing loops on a page open all day", () => {
   const nav = read("components/main-nav.tsx");
-  const badge = nav.slice(nav.indexOf("const Badge"), nav.indexOf("export const Logo"));
-  assert.match(badge, /<AnimatePresence initial=\{false\}>/);
+  const badge = nav.slice(nav.indexOf("const ScreenBadge"), nav.indexOf("export const ScreenHeaderNav"));
   assert.match(badge, /<Cifra value=\{n\} \/>/);
   assert.doesNotMatch(badge, /repeat|animate-ping|infinite/, "no loop on a page open all day");
 });

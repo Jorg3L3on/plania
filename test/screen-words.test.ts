@@ -24,25 +24,21 @@ const antes = (over: Partial<Antes> = {}): Antes => ({
 });
 const undo = (over: Partial<s.UndoFacts> = {}): s.UndoFacts => ({ data_changes: 0, service: null, manual_rollback: false, env: "prod", ...over });
 
-test("check 5: with the setting off there is no new nav; on, four places with Compañía one click away, none of them the home", () => {
-  assert.equal(s.screenNav("compania"), null);
-  assert.equal(s.screenNav(null), null);
-  assert.equal(s.screenNav(undefined), null);
-  assert.equal(s.isNewScreen("compania"), false);
-  const nav = s.screenNav("nueva", "es")!;
+test("check 5 (PLA-373): one screen, its nav is Proyectos then Te toca, none of them the home", () => {
+  const nav = s.screenNav("es");
   assert.deepEqual(
     nav.map((n) => n.to),
-    ["/ceo", "/te-toca", "/pedir"],
+    ["/ceo", "/te-toca"],
   );
   assert.deepEqual(
     nav.map((n) => n.label),
-    ["Proyectos", "Te toca", "Pedir"],
+    ["Proyectos", "Te toca"],
   );
-  // The home stays Inicio with the new screen on: no place of the new screen takes "/".
+  // The home stays Inicio: no place of the nav takes "/".
   assert.ok(!nav.some((n) => n.to === "/"));
   assert.deepEqual(
-    s.screenNav("nueva", "en")!.map((n) => n.place),
-    ["compania", "teToca", "pedir"],
+    s.screenNav("en").map((n) => n.place),
+    ["compania", "teToca"],
   );
 });
 
@@ -171,20 +167,6 @@ test("the header: the plan's window and week, and «Nada atascado · revisado ha
   assert.equal(s.stoppedLine({ paused: true, since: null }, "es"), PANTALLA_WORDS.es.stoppedNoClock);
 });
 
-test("Pedir: pins sit inside the picture and travel in the request's words; the words are cut, never the pins", () => {
-  assert.deepEqual(s.pinAt(150, 250, { left: 100, top: 200, width: 100, height: 200 }), { x: 50, y: 25 });
-  assert.deepEqual(s.pinAt(-50, 900, { left: 0, top: 0, width: 100, height: 100 }), { x: 0, y: 100 });
-  assert.equal(s.pinsText([], "es"), "");
-  const pins = Array.from({ length: 8 }, (_, i) => ({ x: i, y: i, note: i === 1 ? "" : `nota ${i}` }));
-  const text = s.pinsText(pins, "es");
-  assert.equal(text.split("\n").length, 1 + s.PINS_MAX);
-  assert.ok(text.includes(PANTALLA_WORDS.es.pinNoNote));
-  const req = s.requestWithPins("x".repeat(500), pins.slice(0, 2), 200, "es");
-  assert.ok(req.length <= 200);
-  assert.ok(req.endsWith(s.pinsText(pins.slice(0, 2), "es")));
-  assert.equal(s.requestWithPins("hola", [], 200, "es"), "hola");
-});
-
 test("check 4: no ticket key or branch name reaches any word the screen builds", () => {
   const KEY = /\b[A-Z][A-Z0-9]{1,9}-(?:IDEA|I)?\d+(?:-\d+)*\b/;
   const BRANCHES = ["jl/pla-i3-17", "plania/mic-12", "borrador/mic-12-1", "feat/login", "plania2", "sandbox"];
@@ -222,7 +204,7 @@ test("check 4: no ticket key or branch name reaches any word the screen builds",
       ),
     );
     outputs.push(s.watchLine({ checked_at: "2026-12-03T10:00:00Z", nobody: [{ project: "Micasa", title: dirty, who: "Taller PLA-1" }] }, Date.parse("2026-12-03T10:01:00Z"), lang));
-    outputs.push(s.screenNav("nueva", lang), s.planLine({ five_hour_pct: 1, seven_day_pct: 2, resets_at: null, state: "warn" }, lang));
+    outputs.push(s.screenNav(lang), s.planLine({ five_hour_pct: 1, seven_day_pct: 2, resets_at: null, state: "warn" }, lang));
   }
   // The strings come out of the views: drop object keys (ids and actions are not words) and urls.
   const strings: string[] = [];

@@ -1,19 +1,22 @@
-# The new screen («Pantalla nueva»)
+# The screen (once «Pantalla nueva»)
 
 PLA-I86-11, from PLA-I86-6's plan and mockup pass 1. Decision record: [ADR 0019](adr/0019-the-new-screen-is-a-switch-over-the-same-data.md).
 
-## The switch
+## One screen (PLA-373)
 
-`owner_profile.screen` (migration 0091): `null` or `'compania'` keeps today's screen, `'nueva'` turns the new one on.
-The owner flips it in the header's «…» menu (`ScreenSwitch`, `data-control="pantalla-nueva"`). Only his cookie may:
-`GET|PUT /api/screen/setting` answers 401 with no session and 403 to a Bearer.
+PLA-373 made the new screen the only one and removed the switch from the header's «…» menu, along with the old nav
+(Compañía · Bandeja · Progreso · Máquina) and the old phone tab bar. The screen no longer reads the setting:
 
-With it on:
+- the header nav is Proyectos (the Compañía page, `/ceo`, whose own title is Proyectos too) · Te toca (with its count)
+  (`ScreenHeaderNav`, `ScreenTabBar` on the phone); the palette button (⌘K) stays;
+- Bandeja, Progreso and Máquina live in «…» (`data-menu`);
+- `/te-toca` is always there. The Pedir page is gone: `/pedir` redirects to Proyectos' own Pedir (`/ceo?v=pedir`).
 
-- the header nav is Te toca (with its count) · Pedir (⌘K) · Compañía (`ScreenHeaderNav`, `ScreenTabBar` on
-  the phone); the palette button hides, since Pedir carries ⌘K and the shortcut still opens the palette;
-- Bandeja, Progreso and Máquina move into «…» (`data-menu`);
-- `/te-toca` and `/pedir` exist (PLA-I93 removed `/producto`, which now goes home). With it off they redirect to `/`, and the shell is unchanged.
+The server still keeps `owner_profile.screen` (migration 0091) and `GET|PUT /api/screen/setting`: auto-accept reads
+it (`src/api/auto-accept.ts`, a delivery at «al final» gets the product bot's verdict when it is `'nueva'`). The screen
+has no control that writes it any more, so it stays at whatever the owner last chose.
+
+Before PLA-373: `null` or `'compania'` kept the old screen and `'nueva'` turned this one on, from the «…» menu.
 
 ## Te toca
 

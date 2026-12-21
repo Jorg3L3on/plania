@@ -1,6 +1,5 @@
-// PLA-I86-11 (fork PLA-I3-17): the owner's new screen, three places under one header (docs/screen.md). Reached only with
-// the switch on (lib/pantalla SCREEN_PATHS); with it off these routes go home and every other page is unchanged. The
-// home is Inicio with either screen.
+// PLA-I86-11 (fork PLA-I3-17): Te toca, the screen's own page (docs/screen.md). PLA-373: the only screen now, with no
+// switch and no Pedir page (Proyectos has its own Pedir). The home is Inicio.
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangleIcon, RotateCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -10,7 +9,6 @@ import { teTocaHead, watchLine } from "@/lib/pantalla";
 import { PANTALLA_WORDS } from "@/lib/pantalla-words";
 import { ScreenHeader, SCREEN_QUERY } from "@/components/pantalla/header";
 import { TeTocaPlace } from "@/components/pantalla/te-toca";
-import { PedirPlace } from "@/components/pantalla/pedir";
 import { Btn } from "@/components/corriente/parts";
 
 const watchFoot = (read: { watch: Parameters<typeof watchLine>[0] }, now: number) => {
@@ -61,12 +59,3 @@ export function TeTocaPage() {
   );
 }
 
-export function PedirPage() {
-  const w = words(PANTALLA_WORDS);
-  const q = useScreenRead();
-  return (
-    <Frame place="pedir" title={w.pedirTitle} sub={w.pedirIntro}>
-      <PedirPlace paused={!!q.data?.stopped.paused} />
-    </Frame>
-  );
-}

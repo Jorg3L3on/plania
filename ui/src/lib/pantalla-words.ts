@@ -8,10 +8,8 @@ export type FixedKindWord = "payments" | "deleting_data" | "sign_in" | "releases
 export const PANTALLA_WORDS = defineWords({
   es: {
     // the nav
-    nav: { teToca: "Te toca", pedir: "Pedir", compania: "Proyectos" },
+    nav: { teToca: "Te toca", compania: "Proyectos" },
     navAria: "Pantalla",
-    switchLabel: "Pantalla nueva",
-    switchHint: "Proyectos, Te toca y Pedir arriba. Inicio sigue a un clic.",
     // the header: Parar todo
     stop: "Parar todo",
     stopping: "Parando…",
@@ -49,8 +47,6 @@ export const PANTALLA_WORDS = defineWords({
     minutes: (n: number) => `${n} min`,
     hours: (n: number) => `${n} h`,
     // Pedir
-    pedirTitle: "Pedir",
-    pedirIntro: "Escribe lo que quieres. Pídelo para que el equipo lo haga, o pregúntalo para entender antes.",
     shot: "Añadir captura",
     shotHint: "Toca la captura para poner una marca; cada marca lleva su nota.",
     shotRemove: "Quitar la captura",
@@ -61,9 +57,6 @@ export const PANTALLA_WORDS = defineWords({
     shotQuestion: "La captura viaja con un pedido, no con una pregunta.",
     shotSent: "La captura y sus marcas van con el pedido.",
     shotFailed: "El pedido salió, pero la captura no se pudo subir. Súbela desde Lo pedido.",
-    pinsHead: "Marcas en la captura (de izquierda a derecha y de arriba abajo, en %):",
-    pinLine: (n: number, x: number, y: number, note: string) => `${n}. (${x}%, ${y}%) ${note}`,
-    pinNoNote: "sin nota",
     // Te toca
     teTocaTitle: "Te toca",
     teTocaEmpty: "Nada te espera. Cuando algo necesite tu decisión, aparece aquí.",
@@ -150,10 +143,8 @@ export const PANTALLA_WORDS = defineWords({
     close: "Cerrar",
   },
   en: {
-    nav: { teToca: "Your turn", pedir: "Ask", compania: "Projects" },
+    nav: { teToca: "Your turn", compania: "Projects" },
     navAria: "Screen",
-    switchLabel: "New screen",
-    switchHint: "Projects, Your turn and Ask on top. Home stays one click away.",
     stop: "Stop everything",
     stopping: "Stopping…",
     stopAsk: "Stop everything?",
@@ -187,8 +178,6 @@ export const PANTALLA_WORDS = defineWords({
     seconds: (n: number) => `${n} s`,
     minutes: (n: number) => `${n} min`,
     hours: (n: number) => `${n} h`,
-    pedirTitle: "Ask",
-    pedirIntro: "Write what you want. Ask for it so the team does it, or ask a question to understand first.",
     shot: "Add screenshot",
     shotHint: "Tap the screenshot to place a pin; each pin carries its note.",
     shotRemove: "Remove the screenshot",
@@ -199,9 +188,6 @@ export const PANTALLA_WORDS = defineWords({
     shotQuestion: "The screenshot travels with a request, not with a question.",
     shotSent: "The screenshot and its pins go with the request.",
     shotFailed: "The request went out, but the screenshot could not be uploaded. Upload it from What you asked.",
-    pinsHead: "Pins on the screenshot (left to right and top to bottom, in %):",
-    pinLine: (n: number, x: number, y: number, note: string) => `${n}. (${x}%, ${y}%) ${note}`,
-    pinNoNote: "no note",
     teTocaTitle: "Your turn",
     teTocaEmpty: "Nothing waits on you. When something needs your decision, it shows here.",
     teTocaCount: (n: number) => (n === 1 ? "One thing waits for your decision." : `${n} things wait for your decision.`),

@@ -63,8 +63,7 @@ El bucle manda must be in first (the sections below). Every step is the owner's.
       tender seats; back to «Los diez puestos» gives the work to the role seats again.
    3. The tender's cadence (Equipo, on the four functions) and simulated users (from the owner's routes): upkeep that
       proposes, never lands.
-   4. «Pantalla nueva» (the header's «…» menu), at any time: the same data, a second screen; Compañía stays one click
-      away.
+   4. «Pantalla nueva»: since PLA-373 it is the only screen and has no switch; nothing to turn on.
 
    «Tres borradores» and «Pensarlo mejor» have no switch: the owner starts each one for one idea or one step.
 
