@@ -340,7 +340,7 @@
   /* Pedir on a phone: the modes stay in view (no chip), the words get room, the foot is two big buttons. */
   .cor-card.pan-pedir-bar { padding: 0; border: 0; background: none; }
   .pan-pedir-bar .cor-pedir-shell { flex-wrap: wrap; gap: 12px 6px; }
-  .cor.pan .pan-pedir-bar .cor-pedir-shell > .cor-pedir-pick { flex: 0 1 auto; min-height: 44px; height: 44px; }
+  .cor.pan .pan-pedir-bar .cor-pedir-pick { flex: 0 1 auto; min-height: 44px; height: 44px; }
   .pan-pedir-bar .cor-pedir-modes { display: inline-flex; flex: 1 1 100%; margin-left: 0; }
   .cor.pan .pan-pedir-bar .cor-pedir-modes .cor-opt { min-height: 44px; }
   .pan-pedir-bar .cor-pedir-chip-box { display: none; }
