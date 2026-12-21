@@ -1353,7 +1353,7 @@
     "typescript(no-misused-promises)": 6
   },
   "ui/src/components/brief/brief-settings.tsx": {
-    "eslint(no-unused-vars)": 6
+    "eslint(no-unused-vars)": 1
   },
   "ui/src/components/compania/plumbing.tsx": {
     "knip(exports)": 1
@@ -1451,9 +1451,6 @@
   },
   "ui/src/components/home/ciudad.tsx": {
     "knip(exports)": 1
-  },
-  "ui/src/components/home/parts.tsx": {
-    "eslint(no-unused-vars)": 3
   },
   "ui/src/components/paleta/paleta.tsx": {
     "typescript(no-floating-promises)": 1
@@ -1761,13 +1758,6 @@
     "typescript(no-floating-promises)": 8,
     "typescript(no-misused-promises)": 13
   },
-  "ui/src/pages/falta.tsx": {
-    "typescript(no-misused-promises)": 1
-  },
-  "ui/src/pages/inbox.tsx": {
-    "eslint(no-unused-vars)": 1,
-    "typescript(no-misused-promises)": 1
-  },
   "ui/src/pages/login.tsx": {
     "typescript(no-floating-promises)": 1
   },
@@ -1775,6 +1765,6 @@
     "typescript(no-floating-promises)": 1
   },
   "ui/src/pages/progreso.tsx": {
-    "typescript(no-misused-promises)": 3
+    "typescript(no-misused-promises)": 1
   }
 }
