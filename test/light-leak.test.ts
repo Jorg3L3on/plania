@@ -212,6 +212,13 @@ test("light: the snapshot of a plain plan carries every part (running, Te toca, 
   assert.deepEqual(fil.data.initiatives.map((i) => [i.key, i.pr?.number ?? null]), [["FIL-I1", 7]]);
   assert.deepEqual(fil.data.running.map((r) => [r.agent, r.task_key]), [["Taller", "FIL-01"]]);
   assert.ok(fil.data.te_toca.count >= 1, "the question is Te toca");
+  // v3: each thing names the work it belongs to and since when it waits.
+  for (const i of fil.data.te_toca.items) {
+    if (i.key !== null) assert.match(i.key, PLANIA_KEY);
+    assert.ok(i.since === null || !Number.isNaN(Date.parse(i.since)));
+    assert.notEqual(i.about, i.title);
+  }
+  assert.ok(fil.data.te_toca.items.some((i) => i.key !== null && i.since !== null), "a question names its ticket and its time");
   assert.equal(fil.data.rail.columns.build.in_progress, true);
   assert.ok(snap.activity.length >= 1);
   assert.ok(snap.projects.find((p) => p.slug === "micasa")!.data.ideas.some((i) => i.key === "MIC-IDEA1"));

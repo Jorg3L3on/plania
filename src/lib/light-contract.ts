@@ -9,8 +9,8 @@
  */
 import { z } from "zod";
 
-// PLA-366: v2 adds next_beat_by.
-export const SCHEMA_VERSION = 2;
+// PLA-366: v2 adds next_beat_by. v3 adds key, since and about to each Te toca item.
+export const SCHEMA_VERSION = 3;
 
 const TITLE_MAX = 200;
 const LINE_MAX = 200;
@@ -82,6 +82,13 @@ export const teTocaSchema = z
           kind: z.enum(["question", "plan", "delivery", "step"]),
           title,
           column: z.enum(RAIL_COLUMNS),
+          // v3: the ticket or step it belongs to (FIL-57), when there is one.
+          key: planiaKey.nullable(),
+          // v3: since when it waits on the owner.
+          since: isoDate.nullable(),
+          // v3: that ticket's or step's own title, when it says something the item's title does not (a step's title
+          // is the instruction an agent wrote; this is what the work is called).
+          about: title.nullable(),
         })
         .strict(),
     ),
