@@ -4,9 +4,15 @@
    The narrow profile is the board's 540px wide (Equipo's other drawers keep 460). */
 
 /* ---- the board's width for the profile (not the wide reading view) */
-.eqn .eq-drawer.agt:not(.wide) { width: 540px; }
 @media (min-width: 640px) {
+  .eqn .eq-drawer.agt:not(.wide) { width: 540px; }
   .eq.eqn.has-panel:has(.eq-drawer.agt:not(.wide)) .eq-main { margin-right: 540px; }
+}
+/* On a phone the profile is Equipo's bottom sheet, full width. With the outer shell's floating tabs
+   (barra-inicio.css .bi-tabs: 12 px up, 64 px tall, 76 px taken, painted above the page) it runs to the screen's foot,
+   as the sheets do (hojas-night.css), keeps the tabs' 76 px as inner padding and stops 11 px under the 53 px header. */
+@media (max-width: 639px) {
+  body:has(.bi-tabs) .eqn .eq-drawer.agt { bottom: 0; max-height: calc(100svh - 64px - env(safe-area-inset-top, 0px)); padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* ---- the tabs: flat pills, the open one in blue glass, the count in bold */
