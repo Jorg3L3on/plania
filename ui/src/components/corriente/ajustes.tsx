@@ -5,7 +5,7 @@
 // approval keeps the options route. After a save the readiness list and the floor read again.
 // Wording and checks: @/lib/ajustes. Token fields are never shown here: they stay MCP-only, as variable names.
 // PLA-135: the three context notes became «Docs del proyecto» (docs-proyecto.tsx), with the project's library beside
-// them now that Archivo is gone; the old project page (?pagina) is reached from the header here.
+// them now that Archivo is gone.
 // Ajustes redesign (canvas «Ajustes y Despliegue», boards Main, Aj*, AjMovil*): the door is a rail of sections, each
 // with its value and the amber count of what is left there, and the open section beside it; on the phone, the list and
 // then one section with a way back. PLA-I2-6: the open section is the address's hash (#ajustes-<section>), so the
@@ -26,7 +26,6 @@ import { ajustesRailWords, cuentasPorSeccion, resumenArranque, resumenAvanzado, 
 import { Arranque, Avanzado } from "./ajustes-avanzado";
 import { DocsProyecto, type Seat } from "./docs-proyecto";
 import { CuandoPregunta } from "./cuando-pregunta";
-import { docsWords } from "@/lib/docs-proyecto";
 
 const errorOf = (e: unknown) => (e instanceof ApiError ? ajustesError(e.code, e.detail) : ajustesError(null));
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
@@ -396,16 +395,12 @@ export const Ajustes = ({ p, borrarTo, docTo, despliegueTo }: { p: { slug: strin
     if (s === "avanzado") return <Avanzado key={a.version} a={a} onSinGuardar={setSinGuardar} />;
     return borrarTo ? <AjustesBorrar title={p.title} to={`${borrarTo}#ajustes-borrar`} /> : null;
   };
-  const pagina = `/p/${encodeURIComponent(p.slug)}?pagina`;
   return (
     <div ref={root} className="ad-page aj" data-ajustes-de={p.slug} data-elegida={elegida ? "1" : "0"}>
       <header className="aj-head">
         <h2 className="aj-title">{w.title(p.title)}</h2>
         <p className="aj-lead">
-          {w.lead}{" "}
-          <a className="aj-link aj-pagina" href={`/p/${encodeURIComponent(p.slug)}?pagina`} data-control="pagina">
-            {docsWords().paginaVieja}
-          </a>
+          {w.lead}
         </p>
       </header>
       {!a ? (
@@ -428,9 +423,6 @@ export const Ajustes = ({ p, borrarTo, docTo, despliegueTo }: { p: { slug: strin
               </Link>
             ))}
           </nav>
-          <a className="aj-link aj-pagina-movil" href={pagina} data-control="pagina-movil">
-            {docsWords().paginaVieja}
-          </a>
           <div className="aj-main">
             <Link to={hash("")} className="aj-volver" data-control="volver-ajustes">
               {BACK}

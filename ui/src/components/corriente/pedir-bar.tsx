@@ -8,7 +8,7 @@
 // PLA-I3-7: on a phone (corriente.css) the bar is the mode as one chip, the input and a 44 px send button with an
 // arrow; the chip's menu holds the three modes, the picture button and «Lo pedido». Above 639 px nothing changes.
 // Words and keys: @/lib/corriente.
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, type AskResult, type OrgProject } from "@/lib/api";
 import { ASK_MAX, modesOf, nextMode, pedirChipAria, pedirError, pedirHeld, pedirKeyHint, pedirMenu, pedirPast, pedirPicture, pedirPlaceholder, pedirSendLabel, slashFocuses, type AskInput, type AskMode } from "@/lib/corriente";
@@ -17,7 +17,8 @@ import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
 import { PEDIR } from "@/lib/pedir-words";
 import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/pedir-picker";
-import { Btn, Opt } from "./parts";
+import { Btn, Logo, Opt } from "./parts";
+import { CnIcon } from "./cn-icons";
 
 // PLA-I2-10: the ask modes in the screen's language (fixed for the page load).
 const MODES = modesOf();
@@ -154,6 +155,9 @@ export const PedirBar = ({
   fixed,
   primary = true,
   onText,
+  pickLabel,
+  slot,
+  tools,
 }: {
   projects: OrgProject[];
   /** PLA-I64-5: the bar at the foot of one project: no project picker. */
@@ -167,6 +171,12 @@ export const PedirBar = ({
   pedirTo: (slug: string) => string;
   /** PLA-I86-11: the new screen's Pedir shows what reaches the team as it is written. */
   onText?: (text: string) => void;
+  /** The new screen's Pedir (night look): the project picker's label shown («Para»), not only read aloud. */
+  pickLabel?: string;
+  /** The new screen's Pedir: what goes under the words inside the bar (the screenshot and its pins). */
+  slot?: ReactNode;
+  /** The new screen's Pedir: controls at the start of the bar's foot (Añadir captura). */
+  tools?: ReactNode;
 }) => {
   const w = words(PEDIR);
   const pw = pedirPickerWords();
@@ -262,16 +272,21 @@ export const PedirBar = ({
       <div className={`cor-pedir-shell ${focused ? "focused" : ""}`}>
         {!fixed && (
           <>
-            <label className="sr-only" htmlFor="cor-pedir-p">
-              {w.project}
+            <label className={pickLabel ? "cor-pedir-picklabel" : "sr-only"} htmlFor="cor-pedir-p">
+              {pickLabel ?? w.project}
             </label>
-            <select id="cor-pedir-p" className="cor-select cor-pedir-pick" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={disabled || !live.length}>
-              {entries.map(({ project: p, paused: off }) => (
-                <option key={p.slug} value={p.slug} data-paused={off ? "" : undefined}>
-                  {pw.option(p.title, off)}
-                </option>
-              ))}
-            </select>
+            {/* The night look: the picked project's mark sits inside the pill, the chevron at its end. */}
+            <span className="cn-pick">
+              {project && <Logo slug={project.slug} title={project.title} />}
+              <select id="cor-pedir-p" className="cor-select cor-pedir-pick" value={slug} onChange={(e) => setSlug(e.target.value)} disabled={disabled || !live.length}>
+                {entries.map(({ project: p, paused: off }) => (
+                  <option key={p.slug} value={p.slug} data-paused={off ? "" : undefined}>
+                    {pw.option(p.title, off)}
+                  </option>
+                ))}
+              </select>
+              <CnIcon name="down" size={14} />
+            </span>
           </>
         )}
         <span className="cor-pedir-modes" role="group" aria-label={w.howShort}>
@@ -324,6 +339,8 @@ export const PedirBar = ({
               ))}
           </span>
         </span>
+        {slot}
+        {tools}
         <PedirLinks to={pedirTo(project?.slug ?? slug)} />
         <kbd className="cor-pedir-key" aria-hidden data-pedir-key>
           {pedirKeyHint(focused)}

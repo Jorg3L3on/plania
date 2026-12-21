@@ -161,6 +161,28 @@ export type BriefViewProps = {
   phone?: boolean;
 };
 
+/** The keys line as the board draws it: each key in its cap, then its word («J K mover · ← → proyecto · …»). */
+const KEY = /^(?:[A-Z]|Enter|Esc|[←→↑↓↵])$/;
+export function FootKeys({ text }: { text: string }) {
+  return (
+    <span className="cn-keys" aria-label={text}>
+      {text.split(" · ").map((part, i) => {
+        const bits = part.split(" ");
+        const n = bits.findIndex((b) => !KEY.test(b));
+        const keys = n < 0 ? bits : bits.slice(0, n);
+        return (
+          <span key={i} className="cn-key" aria-hidden>
+            {keys.map((k) => (
+              <kbd key={k}>{k}</kbd>
+            ))}
+            {n >= 0 && bits.slice(n).join(" ")}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 export function BriefView(p: BriefViewProps) {
   const w = words(BRIEF_PAGE_WORDS);
   return (
@@ -184,7 +206,7 @@ export function BriefView(p: BriefViewProps) {
         {p.phone && p.delta}
       </div>
       <footer className="cor-bf-foot">
-        <span className="cor-bf-foot-l">{p.footLeft ?? (p.state === "brief" ? w.keys : null)}</span>
+        <span className="cor-bf-foot-l">{p.footLeft ?? (p.state === "brief" || p.state === "loading" ? <FootKeys text={w.keys} /> : null)}</span>
         {!p.footLeft || p.footRight ? <span className="cor-bf-foot-r">{p.footRight ?? (p.state === "brief" ? w.footBrief : w.footEmpty)}</span> : null}
       </footer>
     </div>
@@ -351,6 +373,7 @@ export function BriefPlace({ now, timeZone }: { now: number; timeZone: string })
   const plans = useMemo(() => new Map<string, PlanIdeaProgress>((progress.data && progress.data.brief_id === briefId ? progress.data.ideas : []).map((x) => [x.code, x])), [progress.data, briefId]);
   const list = useMemo(() => (data ? stations(data, live_, { checks: shown?.checks ?? [], sentCodes, maxItems: settings.data?.settings.max_items_per_app }) : []), [data, live_, shown?.checks, sentCodes, settings.data?.settings.max_items_per_app]);
   const [stageRef, size] = useStage();
+  const pw = words(BRIEF_PAGE_WORDS);
   // The phone wraps its rows, so its labels follow the full stage's rule (not the phone's width).
   const phone = useNarrow();
   const sw = phone ? 1440 : size.w;
@@ -518,12 +541,26 @@ export function BriefPlace({ now, timeZone }: { now: number; timeZone: string })
               <BriefDelta delta={delta} selected={selected} onPick={setPicked} inHand={!!light?.card.open} arrived={arrived} stageRef={stageRef} />
             )
           ) : (
-            <div className="cor-bf-delta" ref={stageRef} aria-hidden />
+            // BriefVacio / BriefApagado / BriefNoLeyo: the stage's dashed place; BriefLeyendo: four rows in skeleton.
+            <div className="cor-bf-delta" ref={stageRef} aria-hidden={state === "loading" || undefined}>
+              {state === "loading" ? (
+                <div className="cn-bf-skel">
+                  {[0, 1, 2, 3].map((i) => (
+                    <span key={i} className="cn-bf-skel-row">
+                      <span className="cn-skel" style={{ width: 180, height: 52, borderRadius: 14 }} />
+                      <span className="cn-skel" style={{ flex: 1, height: 2 }} />
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="cn-bf-place">{pw.stageEmpty}</p>
+              )}
+            </div>
           )
         }
         card={card}
         phone={phone}
-        footLeft={hasNotice ? notice : undefined}
+        footLeft={hasNotice ? notice : date ? <span data-brief="read-only">{t.d.readOnly}</span> : undefined}
         footRight={footRight}
       />
     </>

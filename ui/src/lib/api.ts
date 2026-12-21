@@ -11,11 +11,11 @@ import type { RefusalCause } from "./key-refusal";
 import type { Puesto, SkillCard, SkillDraft, SkillScope } from "./oficio-skills";
 import type { ImportPreview, TrialStarted, TrialView, TrialsRead, UpdateCheck } from "./oficio-trials";
 import type { LessonAction, LessonView, LessonsRead } from "./oficio-lessons";
-import type { TaskComment, RoutineRun } from "@/components/delegation/types";
+import type { RoutineRun } from "@/components/delegation/types";
 import type { TeamRoster } from "@/components/team/types";
 import type { Dashboard, WakeResult } from "@/components/dashboard/types";
 import type { Goal, GoalWrite } from "@/components/goals/model";
-import type { Usage, Company, CompanyPlan, CompanyProjectRow, CompanyRun, NewProjectResult, ProjectSheetData, RunBrief } from "@/lib/compania";
+import type { Usage, Company, CompanyPlan, CompanyProjectRow, CompanyRun, NewProjectResult, RunBrief } from "@/lib/compania";
 import type { CapturesRead, PruebaRead } from "@/lib/ventana";
 import type { Listo } from "@/lib/listo";
 import type { Preparacion } from "@/lib/preparar-codigo";
@@ -39,7 +39,7 @@ import type { CopiasRead, EntrarRead, Numeros, SobrantesRead } from "@/lib/cuart
 import type { PensarloRead } from "@/lib/pensarlo";
 
 const copiaQ = (copia?: string) => (copia ? `?copia=${encodeURIComponent(copia)}` : "");
-import type { AgentToken, Inbox, Machine, Orden, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
+import type { AgentToken, Inbox, Machine, ProgressItem, ProgressLog, ProgressRange, ProgressSummary, ProjectDetail, ProjectSummary, ShipResult, StreamSummary, TaskDetail, TaskRow } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -86,26 +86,17 @@ export const api = {
   // 2.12 Pedir: a Backlog ticket as the owner (origin owner); the reply is the new task.
   createTask: (slug: string, input: { title: string; summary?: string; priority?: string; parent_key?: string }) =>
     request<TaskDetail>("POST", `/projects/${encodeURIComponent(slug)}/tasks`, input),
-  release: (slug: string, key: string) =>
-    request<TaskDetail>("POST", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/release`),
   answer: (slug: string, questionId: string, answer: string, decisionText?: string) =>
     request<unknown>("POST", `/projects/${encodeURIComponent(slug)}/questions/${encodeURIComponent(questionId)}/answer`, {
       answer,
       ...(decisionText ? { decision_text: decisionText } : {}),
     }),
-  // The headline carries the project version on screen, like a task's.
-  patchProject: (slug: string, headline: string, version: number) =>
-    request<{ version: number }>("PATCH", `/projects/${encodeURIComponent(slug)}`, { headline, version }),
   // PLA-I86-5: «Pensarlo mejor» on a step (src/api/pensarlo.ts).
   pensarlo: (slug: string, key: string) => request<PensarloRead>("GET", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/pensarlo`),
   startPensarlo: (slug: string, key: string, body: { question: string; facts?: string[]; sides?: string[] }) =>
     request<{ id: string; status: "queued"; runs_planned: number; sides: string[] }>("POST", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/pensarlo`, body),
   waiveCheck: (slug: string, key: string, n: number, reason: string) =>
     request<TaskDetail>("POST", `/projects/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(key)}/checks/${n}/waive`, { reason }),
-  // 2.11 Orden: the last audit run, and the one-click fixes (run as the owner); the reply is the new run.
-  audit: (slug: string) => request<Orden>("GET", `/projects/${encodeURIComponent(slug)}/audit`),
-  fixAudit: (slug: string, finding: { code: string; key: string | null; id: string }) =>
-    request<Orden>("POST", `/projects/${encodeURIComponent(slug)}/audit/fix`, finding),
   inbox: (project?: string) => request<Inbox>("GET", project ? `/inbox?project=${encodeURIComponent(project)}` : "/inbox"),
   // 2.13: the owner ships the release step (merge mode): a PR from → into, merged with a merge commit.
   // PLA-I36-11: publishing carries the owner's code.
@@ -201,11 +192,6 @@ export const api = {
   entregaEstado: (slug: string) => request<{ entrega: EntregaRead | null }>("GET", `/projects/${encodeURIComponent(slug)}/entrega`),
   entregaEncender: (slug: string, key: string) => request<{ entrega: EntregaRead }>("POST", `/projects/${encodeURIComponent(slug)}/entrega/encender`, { key }),
   team: () => request<TeamRoster>("GET", "/team"),
-  comments: (slug: string, key: string) =>
-    request<{ comments: TaskComment[] }>(
-      "GET",
-      `/delegation/comments?project=${encodeURIComponent(slug)}&key=${encodeURIComponent(key)}`,
-    ),
   routines: (agent?: string, date?: string) => {
     const params = new URLSearchParams();
     if (agent) params.set("agent", agent);
@@ -317,8 +303,6 @@ export const api = {
   marcaVozBack: (slug: string, v: number) => request<VoiceRead>("POST", `/company/projects/${encodeURIComponent(slug)}/marca/voz/back`, { v }),
   // PLA-I69-6: Marca → Historial.
   marcaHistorial: (slug: string) => request<Historial>("GET", `/company/projects/${encodeURIComponent(slug)}/marca/historial`),
-  // PLA-I39-2: the clock's read.
-  companyProject: (slug: string) => request<OrgProjectDetail>("GET", `/company/projects/${encodeURIComponent(slug)}`),
   // PLA-I96-3: what a step or an initiative spent, with the runs it summed (src/api/gasto.ts).
   gasto: (slug: string, key: string) => request<Gasto>("GET", `/company/projects/${encodeURIComponent(slug)}/gasto/${encodeURIComponent(key)}`),
   companyFicha: (slug: string, all = false) => request<OrgFicha>("GET", `/company/projects/${encodeURIComponent(slug)}/ficha${all ? "?todo=1" : ""}`),
@@ -1109,7 +1093,6 @@ export type OrgTemplate = { slug: string; title: string };
 export type HireRole = OrgTemplate & { state: "free" | "taken" | "no_doc" };
 // AUDIT-3: source kit is a skill folder in the Plania repo (no doc); doc is a `Pack: <name>` doc.
 export type PackRef = { slug: string; name: string; when: string; doc_id: string | null; source?: "kit" | "doc"; sha?: string };
-export type OrgProjectDetail = ProjectSheetData & { team: OrgMember[]; thread_id: string; templates: OrgTemplate[]; hire?: HireRole[] };
 
 // PLA-I47-1: La ficha's tabs (GET /api/company/projects/:slug/ficha). Rows only; a doc's body is read on open.
 export type FichaIdea = {

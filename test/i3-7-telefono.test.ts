@@ -194,7 +194,7 @@ test("I3-7 #4: Pedir is the mode as one chip, the input and a 44 px send with an
   assert.ok(held.includes(lib.pedirHeld("Filmia")) && !/<button|<input/.test(held));
   assert.match(rule(".cor-pedir-shell.held > .cor-pedir-past"), /display: inline-flex;/);
   // It stays at the foot of the page, above the tab bar.
-  assert.match(rule(".cor-todo .cor-pedir"), /position: sticky; bottom: calc\(57px \+ env\(safe-area-inset-bottom\)\);/);
+  assert.match(rule(".cor-todo .cor-pedir"), /position: sticky; bottom: calc\(var\(--bi-nav, 57px\) \+ env\(safe-area-inset-bottom\)\);/);
 });
 
 test("I3-7: no hover tooltips on touch; every control on the phone is 44 px or more", () => {

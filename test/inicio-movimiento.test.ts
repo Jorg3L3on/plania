@@ -61,23 +61,24 @@ test("the Bandeja badge: the count rolls, the badge comes and goes once, and its
 
 test("a tile's signals crossfade or fold when they change, and not on first paint", () => {
   const parts = read("components/home/parts.tsx");
-  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("export function FechaCielo"));
+  const cambia = parts.slice(parts.indexOf("function Cambia"), parts.indexOf("function fmtKb"));
   assert.match(cambia, /<AnimatePresence initial=\{false\} mode="popLayout">/);
-  // PLA-I77-1: Inicio's sky has no headline any more; only the date stays.
+  // PLA-I77-1: Inicio's sky has no headline any more.
   assert.doesNotMatch(parts, /headline[.=}]/);
   // Signals are keyed by their kind, so «2 decisiones» → «3 decisiones» is the same line changing its words.
   assert.match(parts, /<motion\.span key=\{s\.kind\}/);
-  assert.match(parts, /className="grid text-sm leading-snug empty:hidden"/);
+  assert.match(parts, /<AnimatePresence initial=\{false\}>\s*\{signals\.map/);
 });
 
-test("PLA-I77: Inicio's sky shows the date and opens its legend from an «i», shared with the Oficina", () => {
+test("PLA-I77: Inicio's city keeps its legend in view (board Inicio); the Oficina keeps the «i»", () => {
   const ciudad = read("components/home/ciudad.tsx");
   const inicio = ciudad.slice(ciudad.indexOf("export function Ciudad("), ciudad.indexOf("export function CiudadOficina("));
-  assert.match(inicio, /<FechaCielo nowMs=\{nowMs\} \/>/);
-  assert.match(inicio, /<LegendButton id="city-legend-inicio" \/>/);
-  assert.doesNotMatch(inicio, /<Legend \/>/);
+  assert.match(inicio, /<LeyendaNoche \/>/);
+  assert.doesNotMatch(inicio, /<LegendButton/);
   assert.doesNotMatch(inicio, /headline[.=}]/);
-  const button = ciudad.slice(ciudad.indexOf("function LegendButton("), ciudad.indexOf("export function Ciudad("));
+  const oficina = ciudad.slice(ciudad.indexOf("export function CiudadOficina("));
+  assert.match(oficina, /<LegendButton id="city-legend" \/>/);
+  const button = ciudad.slice(ciudad.indexOf("function LegendButton("), ciudad.indexOf("const FLOOR_TONE"));
   assert.match(button, /aria-expanded=\{open\}/);
   assert.match(button, /aria-label=\{w\.legendButton\}/);
   assert.match(button, /e\.key !== "Escape"/);

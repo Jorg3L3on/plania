@@ -78,62 +78,50 @@ test("the guide takes the page's mode: the welcome leads with no project, a line
   assert.match(page, /<GuiaPrimeraEntrega modo=\{modo\} \/>/);
   assert.match(card, /\{modo === "bienvenida" \? \(\s*<motion\.section key="bienvenida"/);
   assert.match(card, /\) : modo === "arranque" && r\.proyecto \? \(\s*<motion\.div key="linea"/);
-  // The welcome's headline is the page's one display line; the example makes a first project in one press.
-  assert.match(card, /<h1 id="guia-titulo" className="font-display text-\[34px\] leading-\[0\.95\] font-black/);
+  // The page's greeting is its one h1 (board InicioPrimera); the guide is a card under it, the example makes a first
+  // project in one press.
+  assert.match(card, /<h2 id="guia-titulo" className="in-guia-titulo">/);
+  assert.doesNotMatch(card, /<h1/);
   assert.match(card, /mutationFn: api\.guiaEjemplo/);
   // The line is the owner's light: it waits on the owner.
-  assert.match(card, /border-status-owner\/30 bg-status-owner\/5/);
+  assert.match(card, /<div className="in-aviso ambar" role="status">/);
   // The dialog sits after the card's presence, so hiding the card never cuts the dialog's close short.
   assert.ok(card.indexOf("<GuiaWizard") > card.lastIndexOf("</AnimatePresence>"));
 });
 
-test("La máquina holds the projects, each tile with its own ports; the block keeps the plan's place", () => {
+test("La máquina is a card of labelled rows beside the city, the projects a row of tiles under them (board Inicio)", () => {
   const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("../ui/src/pages/home.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(parts, /export function (LaMac|Proyectos)\b/, "no separate machine card or projects rail");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
-  assert.match(bloque, /<TileCard t=\{x\} puertos=\{porProyecto\.get\(x\.slug\) \?\? \[\]\} \/>/);
-  // «Proyectos» is a quiet subheading under the machine's title, with the owner's classes.
-  assert.match(bloque, /<h3 id="proyectos-titulo" className="font-medium text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none \[@media\(hover:hover\)_and_\(pointer:fine\)\]:hover:text-foreground">/);
-  // The audit's warning (F + D): a quiet chip per kind with its count and colour, then the first finding, under the
-  // header; the total rides on «Ver la máquina» as an amber count. The header holds no warning and nothing opens.
-  const cabecera = bloque.slice(bloque.indexOf("<header"), bloque.indexOf("</header>"));
-  assert.doesNotMatch(cabecera, /<button|aviso/);
-  const aviso = bloque.slice(bloque.indexOf("data-aviso-maquina"), bloque.indexOf("</AnimatePresence>", bloque.indexOf("data-aviso-maquina")));
-  assert.match(aviso, /tipos\.map\(\(k\) =>/);
-  assert.match(aviso, /<Cifra value=\{k\.n\}/);
-  assert.match(aviso, /truncate/);
-  assert.doesNotMatch(aviso, /<Link|<button/);
-  assert.match(bloque, /bg-status-now" \},\s*\{ kind: "orphan"[^}]*bg-status-owner" \},\s*\{ kind: "stale"[^}]*bg-status-pending" \}/, "each kind its own colour");
+  const bloque = parts.slice(parts.indexOf("export function LaMaquina"), parts.indexOf("export function Proyectos"));
+  assert.match(bloque, /<dl className="in-filas">/);
+  assert.match(bloque, /data-fila="puertos"/);
+  // The audit's warning: one row with each kind's count, the first finding as its title; the total rides on
+  // «Ver la máquina». Nothing in the card opens on its own.
+  assert.match(bloque, /data-fila="orden" role="status" title=\{avisos\?\.primero\?\.detail\} data-aviso-maquina/);
+  assert.doesNotMatch(bloque, /<button/);
   assert.equal(bloque.match(/to="\/machine"/g)?.length, 1, "one way to the machine");
-  // In the plan's order: La máquina, then the goals (PLA-I77-4: Próximo is gone).
+  assert.match(bloque, /\{warn > 0 \? w\.seeMachineWarnings\(warn\) : w\.seeMachine\}/);
+  // Each tile carries its own ports.
+  const proyectos = parts.slice(parts.indexOf("export function Proyectos"));
+  assert.match(proyectos, /<TileCard t=\{x\} puertos=\{porProyecto\.get\(x\.slug\) \?\? \[\]\} \/>/);
+  // In the plan's order: La máquina, then the goals beside the city, then the projects (PLA-I77-4: Próximo is gone).
   assert.doesNotMatch(page, /<Proximo/);
-  const orden = ["<LaMaquina", '<Seccion show={ver.metas}'].map((t) => page.indexOf(t));
+  const orden = ["<Ciudad", "<LaMaquina", "<Seccion show={ver.metas}", "<Proyectos"].map((t) => page.indexOf(t));
   assert.ok(orden.every((n, k) => n > 0 && (k === 0 || n > orden[k - 1]!)), String(orden));
 });
 
-test("La máquina and Metas read the same way: a green kicker that is only a title, the way in at the foot in green", () => {
+test("La máquina and Metas read the same way: a title, labelled content, the way in at the foot", () => {
   const parts = readFileSync(new URL("../ui/src/components/home/parts.tsx", import.meta.url), "utf8");
   const goals = readFileSync(new URL("../ui/src/components/goals/goals-board.tsx", import.meta.url), "utf8");
-  const tarjeta = readFileSync(new URL("../ui/src/components/home/tarjeta.tsx", import.meta.url), "utf8");
-  const bloque = parts.slice(parts.indexOf("export function LaMaquina"));
-  const metas = goals.slice(goals.indexOf("export function GoalsHome"), goals.indexOf("function Barra"));
-  assert.match(bloque, /<TituloTarjeta id="la-mac-titulo" icon=\{CpuIcon\}>/);
-  assert.match(metas, /<TituloTarjeta id="metas-titulo" icon=\{TargetIcon\}>/);
-  assert.match(bloque, /<EnlaceVer to="\/machine" cuenta=\{warn\} etiqueta=\{warn > 0 \? w\.seeMachineWarnings\(warn\) : undefined\}>\{w\.seeMachine\}<\/EnlaceVer>/);
-  assert.match(bloque, /<span className="flex justify-end px-1">\s*<EnlaceVer to="\/machine"/, "the machine's way in sits at the foot's right");
-  assert.match(metas, /<EnlaceVer to="\/goals">\{w\.seeGoals\}<\/EnlaceVer>/);
-  // The title is a heading in the green kicker, never a link; the link is the same green.
-  const titulo = tarjeta.slice(tarjeta.indexOf("export function TituloTarjeta"), tarjeta.indexOf("export function EnlaceVer"));
-  assert.match(titulo, /<Kicker className="text-ink-done">/);
-  assert.doesNotMatch(titulo, /<Link/);
-  assert.match(tarjeta.slice(tarjeta.indexOf("export function EnlaceVer")), /font-semibold text-ink-done/);
-  // The amber count (La máquina's warnings) shows only when there is one, and the link then says it aloud.
-  const enlace = tarjeta.slice(tarjeta.indexOf("export function EnlaceVer"));
-  assert.match(enlace, /\{cuenta > 0 \? \(/);
-  assert.match(enlace, /aria-label=\{etiqueta\}/);
-  assert.match(enlace, /bg-status-now/);
-  // Neither card's header links anywhere on its own.
-  const cabecera = bloque.slice(bloque.indexOf("<header"), bloque.indexOf("</header>"));
-  assert.doesNotMatch(cabecera, /<Link/);
+  const bloque = parts.slice(parts.indexOf("export function LaMaquina"), parts.indexOf("export function Proyectos"));
+  const metas = goals.slice(goals.indexOf("export function GoalsHome"), goals.indexOf("function MetaPrincipal"));
+  assert.match(bloque, /<h2 id="la-mac-titulo" className="in-h3">\{w\.machine\}<\/h2>/);
+  assert.match(metas, /<h2 id="metas-titulo" className="in-h3">\{w\.goals\}<\/h2>/);
+  assert.match(bloque, /<Link to="\/machine" className="in-enlace">/);
+  assert.match(metas, /<Link to="\/goals" className="in-enlace">\{w\.seeGoals\}<\/Link>/);
+  // Neither card's title links anywhere on its own.
+  for (const src of [bloque, metas]) {
+    const cabeza = src.slice(src.indexOf("<h2"), src.indexOf("</h2>"));
+    assert.doesNotMatch(cabeza, /<Link/);
+  }
 });

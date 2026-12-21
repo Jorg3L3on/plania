@@ -638,7 +638,7 @@ button.mn-face:hover { border-color: rgba(255, 255, 255, 0.18); }
 /* Below 640 px Plania's own tab bar (57 px, fixed at the bottom) covers the page's foot: the bar and the sheets sit
    on it, and the page leaves room for both. */
 @media (max-width: 639px) {
-  .mn { --mn-nav: calc(57px + env(safe-area-inset-bottom)); padding-bottom: calc(120px + var(--mn-nav)); }
+  .mn { --mn-nav: calc(var(--bi-nav, 57px) + env(safe-area-inset-bottom)); padding-bottom: calc(120px + var(--mn-nav)); }
   .mn-phbar { padding-bottom: 12px; }
   .mn-df { padding-bottom: 16px; }
 }

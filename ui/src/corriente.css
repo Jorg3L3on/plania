@@ -3091,7 +3091,7 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 .cor-pedir-paneltread > .cor-btn.link { align-self: flex-start; }
 @media (max-width: 639px) {
   /* A round button above the app's tab bar; the panel is a sheet from the bottom. */
-  .cor-flota { right: 16px; bottom: calc(57px + 16px + env(safe-area-inset-bottom)); width: 56px; height: 56px; padding: 0; justify-content: center; border-radius: 50%; }
+  .cor-flota { right: 16px; bottom: calc(var(--bi-nav, 57px) + 16px + env(safe-area-inset-bottom)); width: 56px; height: 56px; padding: 0; justify-content: center; border-radius: 50%; }
   .cor-flota[data-pedir-flota="borrador"] { padding: 0; }
   .cor-flota-t, .cor-flota-key { display: none; }
   .cor-flota-panel, .cor-flota-back.izq .cor-flota-panel { top: calc(44px + env(safe-area-inset-top)); left: 0; right: 0; bottom: 0; width: auto; border-radius: 20px 20px 0 0; border-bottom: 0; }
@@ -3116,7 +3116,7 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
 .cor-tramos svg { flex: none; color: var(--cor-muted); }
 /* The sheet it opens, from the foot (Hoja bottom): key and «N DE M PASOS», the title, one row per step. */
 .cor-hoja-back:has(> .cor-hoja.abajo) { place-items: end stretch; padding: 0; }
-.cor-hoja.abajo { position: relative; width: 100%; max-height: calc(100svh - 49px - 57px - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); gap: 6px; padding: 14px 16px 12px; border-bottom: 0; border-radius: 18px 18px 0 0; overscroll-behavior: contain; }
+.cor-hoja.abajo { position: relative; width: 100%; max-height: calc(100svh - 49px - var(--bi-nav, 57px) - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); gap: 6px; padding: 14px 16px 12px; border-bottom: 0; border-radius: 18px 18px 0 0; overscroll-behavior: contain; }
 .cor-hoja.abajo > .cor-label { padding: 8px 52px 0 0; }
 .cor-hoja.abajo > .cor-h2 { padding-right: 8px; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
 .cor-hoja-x { position: absolute; top: 8px; right: 8px; }
@@ -3197,9 +3197,9 @@ button.fc-marco:hover, button.fc-marco:focus-visible { border-color: var(--cor-t
   .cor-palanca .cor-state.bad { text-align: left; }
   .cor-vacio-plan { flex-direction: column; align-items: flex-start; gap: 12px; }
   /* The steps' sheet stops above the app's tab bar (56 px and its line). */
-  .cor-hoja.abajo { margin-bottom: calc(57px + env(safe-area-inset-bottom)); }
+  .cor-hoja.abajo { margin-bottom: calc(var(--bi-nav, 57px) + env(safe-area-inset-bottom)); }
   /* Pedir: the mode as one chip, the input, send as an arrow; it stays at the foot, above the tab bar. */
-  .cor-todo .cor-pedir { position: sticky; bottom: calc(57px + env(safe-area-inset-bottom)); z-index: 3; padding: 10px 16px; }
+  .cor-todo .cor-pedir { position: sticky; bottom: calc(var(--bi-nav, 57px) + env(safe-area-inset-bottom)); z-index: 3; padding: 10px 16px; }
   .cor-pedir-shell { flex-wrap: nowrap; gap: 4px; }
   .cor-pedir-modes, .cor-pedir-shell > .cor-pedir-icon, .cor-pedir-shell > .cor-pedir-past, .cor-pedir-key { display: none; }
   .cor-pedir-chip-box { display: inline-flex; }

@@ -60,10 +60,6 @@ const PROJECTS: Record<string, Brand> = {
   plania: { ...PLANIA, accent: "#a58bff" },
 };
 
-export function PlaniaMark({ className }: { className?: string }) {
-  return <BrandMark brand={PLANIA} className={className} />;
-}
-
 // PLA-I51-1: the colour pairs a project without a logo takes (Inicio's accents, one per slug, stable).
 export const FALLBACK_ACCENTS: [string, string][] = [
   ["#ff5fa2", "#ffb347"],

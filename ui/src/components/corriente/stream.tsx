@@ -11,6 +11,11 @@ import { COLUMNS, columnName, type Column, type Lane, type Totals } from "@/lib/
 import { words } from "@/lib/i18n";
 import { NEW_PROJECT_CONTROL, STREAM_WORDS } from "@/lib/stream-words";
 import { Agent, Btn, Dot, Label, Logo, You } from "./parts";
+import { CnIcon } from "./cn-icons";
+import { CnState } from "./cn-states";
+
+// The night look draws the plus as an icon; the words keep their «+» for the places that still print it.
+const plusless = (s: string) => s.replace(/^\+\s*/, "");
 
 export type StreamLinks = {
   project: (slug: string) => string;
@@ -37,14 +42,6 @@ const Cell = ({ lane, col, links, revisionCount, idle }: { lane: Lane; col: Colu
   const w = words(STREAM_WORDS);
   return (
     <div className="cor-cell" data-col={col} data-n={work.length}>
-      {showDots.length > MAX_DOTS ? (
-        <span className="cor-cell-n" aria-label={w.inColumn(showDots.length, columnName(col))}>
-          <Dot />
-          {showDots.length}
-        </span>
-      ) : (
-        showDots.map((w) => <Dot key={w.key} grey={w.grey} />)
-      )}
       {agents.slice(0, 1).map((a) => (
         <Link key={a.agent} to={links.agent(lane.slug, a.agent)} className="cor-tag-link" data-agent={a.agent}>
           <Agent />
@@ -72,6 +69,15 @@ const Cell = ({ lane, col, links, revisionCount, idle }: { lane: Lane; col: Colu
           </span>
         </Link>
       ))}
+      {/* The canvas «Compañía redesign»: what works and what waits come first in the stage, the waiting work after. */}
+      {showDots.length > MAX_DOTS ? (
+        <span className="cor-cell-n" aria-label={w.inColumn(showDots.length, columnName(col))}>
+          <Dot />
+          {showDots.length}
+        </span>
+      ) : (
+        showDots.map((w) => <Dot key={w.key} grey={w.grey} />)
+      )}
     </div>
   );
 };
@@ -98,6 +104,7 @@ export const StreamLane = ({ lane, i, links, onResume, resuming }: { lane: Lane;
             </span>
           )}
         </span>
+        <CnIcon name="next" className="cn-lane-go" />
       </Link>
       <div className={`cor-track ${lane.pace === "off" ? "off" : lane.pace === "still" ? "still" : ""}`} style={style}>
         {lane.pace === "live" && (
@@ -111,13 +118,33 @@ export const StreamLane = ({ lane, i, links, onResume, resuming }: { lane: Lane;
         ))}
         {lane.paused ? (
           <div className="cor-lane-over" data-resume={lane.slug}>
-            <span className="cor-body">{w.pausedLane}</span>
-            <Btn kind="secondary" small disabled={resuming === lane.slug} onClick={() => onResume(lane.slug)}>
+            <span className="cor-body">
+              <CnIcon name="pause" size={15} />
+              {w.pausedLane}
+            </span>
+            <Btn kind="amber" small disabled={resuming === lane.slug} onClick={() => onResume(lane.slug)}>
               {resuming === lane.slug ? w.resuming : w.resume}
             </Btn>
           </div>
         ) : null}
       </div>
+      {/* A phone (compania-night.css): the seven stages as short bars, white where an agent works, amber where he
+          is waited on, and the first thing that waits on him in words. */}
+      {!lane.paused && (
+        <span className="cn-lane-bars" aria-hidden>
+          {COLUMNS.map((c) => (
+            <i key={c} className={lane.agents.some((a) => a.col === c) ? "ag" : lane.you.some((y) => y.col === c) ? "yo" : undefined} />
+          ))}
+        </span>
+      )}
+      {!lane.paused && lane.you[0] && (
+        <Link className="cn-lane-you" to={links.you(lane.slug, lane.you[0].decision)}>
+          <You flat />
+          <span className="cor-ellipsis">
+            {lane.you[0].verb} · {lane.you[0].decision.title}
+          </span>
+        </Link>
+      )}
     </div>
   );
 };
@@ -142,6 +169,26 @@ export const Stream = ({
   pedir: ReactNode;
 }) => {
   const w = words(STREAM_WORDS);
+  // ProyectosVacio: no project yet is one centred state with the page's one white button; the bar waits under it.
+  if (lanes.length === 0 && onNew)
+    return (
+      <>
+        <div className="cn-page-state cn-empty-co">
+          <CnState
+            icon="folder"
+            title={w.noProjects}
+            text={w.noProjectsWhy}
+            actions={
+              <Btn kind="primary" className="big" onClick={onNew} data-control={NEW_PROJECT_CONTROL}>
+                <CnIcon name="plus" size={15} />
+                {plusless(w.newProject)}
+              </Btn>
+            }
+          />
+        </div>
+        {pedir}
+      </>
+    );
   return (
     <>
       <section className="cor-hero" aria-label={w.now}>
@@ -195,7 +242,8 @@ export const Stream = ({
           {onNew && (
             <div className="cor-newproj">
               <Btn kind="quiet" small onClick={onNew} data-control={NEW_PROJECT_CONTROL}>
-                {w.newProject}
+                <CnIcon name="plus" size={15} />
+                {plusless(w.newProject)}
               </Btn>
             </div>
           )}
