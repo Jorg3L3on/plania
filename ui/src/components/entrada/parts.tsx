@@ -19,7 +19,7 @@ export const Sheet = ({ children, size, className, ...rest }: { children: ReactN
 );
 
 /** A whole page of its own: the ground and the sheet centred on it. */
-export const Night = ({ children }: { children: ReactNode }) => <div className="en en-night en-center">{children}</div>;
+export const Night = ({ children }: { children: ReactNode }) => <div className={cls("en", "en-night", "en-center")}>{children}</div>;
 
 /** The sheet's head: the mark, the title, one line under it. */
 export const SheetHead = ({ title, lead }: { title: string; lead: ReactNode }) => (
