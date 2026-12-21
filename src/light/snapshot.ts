@@ -4,7 +4,7 @@
 //
 // Where each part comes from:
 //   projects, initiatives, ideas, running agents, activity: this file's own reads, each naming its columns.
-//   rail, Te toca, the two home lines, totals: what the stream (/ceo) draws, from the same reads and the same pure
+//   rail, Te toca (PLA-368: decisions and the orbits' other Te toca things), the two home lines, totals: what the stream (/ceo) draws, from the same reads and the same pure
 //   functions the screen uses (companyRead, streamRead, decisionsRead, laneOf, headlineOf, totalsOf), so Light shows
 //   what Plania shows. Only the named fields of their results are copied out.
 import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
@@ -36,7 +36,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 // The stream's pure functions (ui/src/lib/corriente-stream.ts) are written for the screen's bundler (extensionless and
 // "@/" imports), so the server loads them at run time, as the tests do, with the few shapes used here written out.
 type Column = "idea" | "investigacion" | "diseno" | "plan" | "lista" | "construccion" | "revision";
-type Lane = { slug: string; paused: boolean; next: string | null; cells: Record<Column, unknown[]>; agents: { col: Column }[]; you: { decision: Decision; col: Column }[] };
+type Lane = { slug: string; paused: boolean; next: string | null; cells: Record<Column, unknown[]>; agents: { col: Column }[]; you: { title: string; decision: Decision | null; lever: string | null; col: Column }[] };
 type OrgProject = { slug: string; light_reason: { text: string } | null };
 type Stream = {
   laneOf: (p: OrgProject, summary: unknown, decisions: Decision[], companyPaused: boolean, language: Language) => Lane;
@@ -53,6 +53,10 @@ const RAIL_OF: Record<Column, RailColumn> = { idea: "idea", investigacion: "rese
 type TeTocaKind = ProjectData["te_toca"]["items"][number]["kind"];
 /** A pending decision's kind in Light's three words, plus step for what the owner does himself. */
 const TE_TOCA_KIND: Record<Decision["kind"], TeTocaKind> = { question: "question", plan: "plan", proposal: "plan", leccion: "plan", deliverable: "delivery", pr: "delivery", release: "delivery", step: "step", action: "step" };
+
+/** PLA-368: a Te toca thing with no decision behind it, by the lever that moves it. */
+const LEVER_KIND: Record<string, TeTocaKind> = { responder: "question", construir: "plan", empezar: "plan", entregar: "delivery" };
+const kindOf = (y: Lane["you"][number]): TeTocaKind => (y.decision ? TE_TOCA_KIND[y.decision.kind] : y.lever ? LEVER_KIND[y.lever] : undefined) ?? "step";
 
 export type IdeaUpdate = LightSnapshot["idea_updates"][number];
 
@@ -187,7 +191,7 @@ export async function buildLightSnapshot(db: Db, deps: SnapshotDeps = {}): Promi
             }),
       te_toca: {
         count: you.length,
-        items: you.map((y) => ({ kind: TE_TOCA_KIND[y.decision.kind] ?? ("step" as const), title: title(y.decision.title) || "…", column: RAIL_OF[y.col] })),
+        items: you.map((y) => ({ kind: kindOf(y), title: title(y.title) || "…", column: RAIL_OF[y.col] })),
       },
       rail: { columns, next_key: lane?.next && PLANIA_KEY.test(lane.next) ? lane.next : null, paused },
     };

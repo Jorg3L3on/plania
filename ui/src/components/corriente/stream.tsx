@@ -21,6 +21,8 @@ export type StreamLinks = {
   project: (slug: string) => string;
   agent: (slug: string, agent: string) => string;
   you: (slug: string, d: Decision) => string;
+  /** PLA-368: a thing that waits on the owner with no decision behind it (a request ready for «Constrúyelo»…). */
+  thing: (slug: string, key: string | null) => string;
   /** An action of the server's "why nobody works" (a path, or a #hash this screen handles). */
   reason: (slug: string, href: string) => string;
 };
@@ -59,11 +61,11 @@ const Cell = ({ lane, col, links, revisionCount, idle }: { lane: Lane; col: Colu
         </Link>
       )}
       {you.slice(0, 1).map((y) => (
-        <Link key={y.decision.id} to={links.you(lane.slug, y.decision)} className="cor-tag-link" data-you={y.decision.id}>
+        <Link key={y.id} to={y.decision ? links.you(lane.slug, y.decision) : links.thing(lane.slug, y.key)} className="cor-tag-link" data-you={y.id}>
           <You />
           <span className="cor-tag amber">
             <b>{y.verb}</b>
-            <span>{you.length > 1 ? w.more(you.length - 1) : col === "revision" ? w.inReview(revisionCount) : y.decision.title}</span>
+            <span>{you.length > 1 ? w.more(you.length - 1) : col === "revision" ? w.inReview(revisionCount) : y.title}</span>
           </span>
         </Link>
       ))}
@@ -136,10 +138,10 @@ export const StreamLane = ({ lane, i, links, onResume, resuming }: { lane: Lane;
         </span>
       )}
       {!lane.paused && lane.you[0] && (
-        <Link className="cn-lane-you" to={links.you(lane.slug, lane.you[0].decision)}>
+        <Link className="cn-lane-you" to={lane.you[0].decision ? links.you(lane.slug, lane.you[0].decision) : links.thing(lane.slug, lane.you[0].key)}>
           <You flat />
           <span className="cor-ellipsis">
-            {lane.you[0].verb} · {lane.you[0].decision.title}
+            {lane.you[0].verb} · {lane.you[0].title}
           </span>
         </Link>
       )}
