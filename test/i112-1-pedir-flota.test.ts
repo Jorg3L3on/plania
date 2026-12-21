@@ -71,6 +71,7 @@ test("I112-1 #3: the panel's form: tabs, the three modes first, pictures, what h
 test("I112-1 #4: the button sits bottom right, round above the tab bar on a phone; Pedir stays at the panel's foot", () => {
   assert.match(css, /\.cor-flota \{ position: fixed; right: 24px; bottom: 24px;/);
   assert.match(css, /\.cor-flota-back\[hidden\] \{ display: none; \}/);
-  assert.match(css, /\.cor-flota \{ right: 16px; bottom: calc\(57px \+ 16px \+ env\(safe-area-inset-bottom\)\); width: 56px; height: 56px;/);
+  // PLA-369: above the tab bar as drawn (--bi-nav: 76px under the floating tabs, 57px for the old flush bar).
+  assert.match(css, /\.cor-flota \{ right: 16px; bottom: calc\(var\(--bi-nav, 57px\) \+ 16px \+ env\(safe-area-inset-bottom\)\); width: 56px; height: 56px;/);
   assert.match(css, /\.cor-pedirpage\.panel \.cor-pedir-form > \.cor-acts \{ position: sticky; bottom: 0;/);
 });
