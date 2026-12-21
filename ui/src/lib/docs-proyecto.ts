@@ -104,7 +104,6 @@ export const DOCS_WORDS = defineWords({
     leyendo: "Leyendo el doc",
     elDoc: "el doc",
     nuevoTitulo: "Doc nuevo",
-    paginaVieja: "Abrir la página anterior del proyecto ↗",
     // Ajustes redesign: on the phone the reader's index folds under the page (canvas board AjMovilLector).
     todos: (n: number) => `Todos los docs · ${n}`,
     sobre: "Sobre este doc",
@@ -162,7 +161,6 @@ export const DOCS_WORDS = defineWords({
     leyendo: "Reading the doc",
     elDoc: "the doc",
     nuevoTitulo: "New doc",
-    paginaVieja: "Open the project's previous page ↗",
     todos: (n: number) => `All docs · ${n}`,
     sobre: "About this doc",
   },

@@ -998,9 +998,9 @@ Inbound integrations, JSON with real HTTP status codes, `Authorization: Bearer <
 ## Export
 
 `GET /api/export/<slug>.json` downloads a whole project (tasks with checks, results and questions, docs, decisions,
-env, reservations, every event). The owner's session, `MCP_BEARER_TOKEN` or `MCP_READ_TOKEN`; the project page links it.
+env, reservations, every event). The owner's session, `MCP_BEARER_TOKEN` or `MCP_READ_TOKEN`.
 `GET /api/export-all` gives every project in one file (`plania-export-all`, one `plania-export` entry per project),
-with the same access.
+with the same access; Plomería links it.
 
 ## Getting help
 
@@ -1082,23 +1082,11 @@ system themes. Times arrive as UTC and show in the browser's local time.
   show their generated line. A "Te toca a ti" strip lists Needs owner tickets across projects.
 - `/inbox` lists everything waiting on the owner: open questions, human actions, a release and footprint.
   The header shows the count. `/tokens` issues and revokes agent tokens.
-- `/p/<slug>` shows the generated headline first, with the note under it (editable, "desactualizada" when the server marked it stale), then, in order: questions agents asked (answer with one click or free text, with an optional line for
-  the decision log); the lane grid; each initiative's line of stations; a branch graph built from initiatives' `branch`
-  and `base_branch`; the pinned decisions; and Orden, the audit collapsed with its count, grouped "Lo tuyo" (one-click
-  fixes and commands to copy) and "De los agentes" (what get_next hands out as chores). "Ver la ficha completa" opens the generated resume per initiative
-  (claims, next, pinned decisions) and the decision log, reversed ones
-  struck through. A link downloads the project as JSON.
-- `?view=lista` switches to the list grouped by initiative, with status and priority filters and a toggle for
-  closed items. Rows show codes only for initiatives; the side panel header still shows a ticket's key.
-- Status and priority change from menus on each row, as the owner: any move is allowed, Done included, and leases do
-  not stop him. Each change carries the version on screen; if an agent changed the task meanwhile, nothing is
-  overwritten and a toast says so. Blocked asks for its note. Every change offers Undo for 8 seconds.
-- A ticket with a live lease shows who holds it and until when; Liberar frees it.
-- Clicking any ticket opens a side panel: scope (Markdown), Done when checks, evidence, docs, questions,
-  blockers (tasks and env conditions, each satisfied or not), branch, worktree, PR and its history. The open task is in
-  the URL (`?task=MIC-01-F2`), so it can be linked; Back and Escape close it.
+- `/p/<slug>` opens the project in La corriente (`/ceo?proyecto=<slug>`), and `?task=KEY` opens that step, idea or
+  initiative there (PLA-113). The old project page (the headline, the stage board, Orden, the list view and the ticket
+  side panel), once kept behind `?pagina`, is gone; `?pagina` lands in La corriente too.
 - **Ajustes** (NEWPROJ-6): a project's settings, a door beside Equipo and Máquinas in Compañía
-  (`/ceo?proyecto=<slug>&t=ajustes`), also linked from the readiness list and from `/p/<slug>`. It sets where the code
+  (`/ceo?proyecto=<slug>&t=ajustes`), also linked from the readiness list. It sets where the code
   is (a folder on this machine, checked with git before it is saved; a GitHub repo; or no code yet), the release step
   (`settings.release`), QA's verify list (one command per line), the preview address and plan approval, and creates
   and edits the three context docs (`Context: Glossary`, `Commands`, `Map`) from `kit/context/`. PLA-135: those three

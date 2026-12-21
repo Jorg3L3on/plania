@@ -23,6 +23,7 @@ export const STREAM_WORDS = defineWords({
     totals: { revision: "En revisión", open: "Abiertos", done: "Hechos" },
     streamAria: "Proyectos: el trabajo de cada proyecto por etapa",
     noProjects: "Todavía no hay proyectos.",
+    noProjectsWhy: "Agrega el primero: se le arma su equipo y empieza cuando fijes su meta.",
     newProject: "+ Agregar proyecto",
   },
   en: {
@@ -42,6 +43,7 @@ export const STREAM_WORDS = defineWords({
     totals: { revision: "In review", open: "Open", done: "Done" },
     streamAria: "Projects: each project's work by stage",
     noProjects: "No projects yet.",
+    noProjectsWhy: "Add the first one: it gets its team and starts once you set its goal.",
     newProject: "+ Add project",
   },
 });

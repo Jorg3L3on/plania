@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon } from "lucide-react";
 import { Link } from "react-router";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { GuiaWizard } from "@/components/home/guia-wizard";
-import { Button } from "@/components/ui/button";
+import { Ico } from "@/components/noche-ico";
 import { api } from "@/lib/api";
 import type { Modo } from "@/lib/inicio-secciones";
-import { PASOS_ASISTENTE, PASOS_DE_ASISTENTE, falloWords, pasosDe, primeraEntregaWords, tarjetaDe, type GuiaRead } from "@/lib/primera-entrega";
+import { PASOS_ASISTENTE, PASOS_DE_ASISTENTE, alcanzable, consumoLinea, falloWords, pasosDe, pedidoSugerido, primeraEntregaWords, tarjetaDe, type GuiaRead } from "@/lib/primera-entrega";
 import { cn } from "@/lib/utils";
 
+// The night look: boards InicioPrimera (bienvenida) and the canvas's amber notice (arranque). Styles: barra-inicio.css.
 // PLA-I2-16: the guide to a first delivery on Inicio, in the shape the page's mode asks for (lib/inicio-secciones.ts).
 // bienvenida, no project yet: the guide leads the page. The headline, what the three steps are for, the three steps
 // with the current one's sentence, «Empezar» that opens the wizard (guia-wizard.tsx), and the example for an owner with
@@ -42,89 +42,106 @@ export function GuiaPrimeraEntrega({ modo }: { modo: Modo }) {
   const sale = reducido
     ? { opacity: 0, transition: { duration: 0.1 } }
     : { opacity: 0, height: 0, transition: { duration: 0.2, ease: [...motionTokens.ease.standard] as [number, number, number, number] } };
+  const iniciarAlcanzable = alcanzable(PASOS_ASISTENTE.indexOf("iniciar"), pasos);
   return (
     <>
       <AnimatePresence initial={false} mode="wait">
         {modo === "bienvenida" ? (
           <motion.section key="bienvenida" className="min-w-0" exit={sale} aria-labelledby="guia-titulo" data-guia="bienvenida" data-paso-actual={t.actual?.id ?? "listo"}>
-            <div className="grid gap-8 rounded-2xl bg-card p-6 ring-1 ring-foreground/10 sm:p-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center lg:gap-14 lg:p-12">
-              <div className="grid min-w-0 content-start gap-5">
-                <h1 id="guia-titulo" className="font-display text-[34px] leading-[0.95] font-black tracking-tight text-balance sm:text-[44px]">
-                  {w.guia.titulo}
-                </h1>
-                <p className="max-w-[46ch] text-base text-pretty text-muted-foreground">{w.asistente.intro}</p>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-3 pt-1">
-                  <Button size="lg" className="transition-[background-color,scale,translate] active:scale-[0.97] motion-reduce:transition-none max-sm:w-full" onClick={() => setAbierto(true)} data-control="guia-empezar">
-                    {t.hechos === 0 ? w.tarjeta.empezar : w.tarjeta.continuar}
-                  </Button>
-                  <p className="text-sm text-muted-foreground">
-                    {w.asistente.ejemploO}{" "}
-                    <button
-                      type="button"
-                      className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                      disabled={ejemplo.isPending}
-                      onClick={() => ejemplo.mutate()}
-                      data-control="guia-ejemplo-inicio"
-                    >
-                      {w.guia.ejemplo}
-                    </button>
-                  </p>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  <Link to="/ceo?hoja=pausar" className="underline underline-offset-2 [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground">
-                    {w.guia.pausa}
-                  </Link>
-                </p>
-              </div>
-
-              {/* The three steps, joined by one hairline: done (a tick), now (the step's sentence under it), later. */}
-              <ol className="relative grid gap-6" aria-label={w.asistente.titulo}>
-                <span aria-hidden className="absolute top-4 bottom-4 left-4 w-px -translate-x-1/2 bg-border" />
+            {/* Board InicioPrimera: one card, the three steps as numbered rows, each with what it needs right there. */}
+            <div className="in-card in-guia">
+              <h2 id="guia-titulo" className="in-guia-titulo">{w.guia.titulo}</h2>
+              <p className="in-guia-intro">{w.guia.intro}</p>
+              <ol className="in-pasos" aria-label={w.asistente.titulo}>
                 {PASOS_ASISTENTE.map((id, i) => {
                   const paso = pasos.find((p) => p.id === PASOS_DE_ASISTENTE[id][0])!;
                   const hecho = t.segmentos[i]!.hecho;
-                  const ahora = t.n === i + 1;
+                  const ahora = t.n === i + 1 || (!hecho && paso.estado === "ahora");
                   return (
-                    <li key={id} className="relative grid grid-cols-[2rem_minmax(0,1fr)] gap-4" aria-current={ahora ? "step" : undefined} data-paso-bienvenida={id}>
-                      <span
-                        className={cn(
-                          "grid size-8 place-items-center rounded-full text-sm font-semibold ring-4 ring-card",
-                          ahora ? "bg-primary text-primary-foreground" : hecho ? "bg-status-done/15 text-ink-done" : "bg-muted text-muted-foreground",
-                        )}
-                      >
-                        {hecho ? <CheckIcon className="size-4" aria-hidden /> : i + 1}
+                    <li key={id} className="in-paso" aria-current={t.n === i + 1 ? "step" : undefined} data-estado={hecho ? "hecho" : t.n === i + 1 ? "ahora" : "luego"} data-paso-bienvenida={id}>
+                      <span className="in-paso-n" aria-hidden>
+                        {hecho ? <Ico name="check" size={14} /> : i + 1}
                       </span>
-                      <div className="grid min-w-0 gap-1 pt-1">
-                        <p className={cn("font-display text-lg leading-tight font-bold tracking-tight", !ahora && "text-muted-foreground")}>{paso.titulo}</p>
-                        {ahora ? <p className="text-sm text-pretty text-muted-foreground">{paso.texto}</p> : null}
+                      <div className="in-paso-cuerpo">
+                        <b className="in-paso-titulo">{paso.titulo}</b>
+                        {id === "maquina" && !hecho ? (
+                          <>
+                            <p className={cn("in-paso-texto", r.maquina === "falta" && "toca")}>{paso.texto}</p>
+                            <Link to={paso.href} className="in-b sm self-start" data-control="guia-ver-falta">
+                              {paso.boton}
+                            </Link>
+                          </>
+                        ) : null}
+                        {id === "proyecto" && !hecho ? (
+                          <>
+                            {ahora ? (
+                              <div className="in-paso-botones">
+                                <button type="button" className="in-b sm primary" onClick={() => setAbierto(true)} data-control="guia-empezar">
+                                  {t.hechos === 0 ? w.tarjeta.empezar : w.tarjeta.continuar}
+                                </button>
+                                <button type="button" className="in-b sm" disabled={ejemplo.isPending} onClick={() => ejemplo.mutate()} data-control="guia-ejemplo-inicio">
+                                  {w.guia.ejemplo}
+                                </button>
+                              </div>
+                            ) : null}
+                            <p className="in-paso-texto chico">{w.guia.ejemploTexto}</p>
+                          </>
+                        ) : null}
+                        {id === "iniciar" && !hecho ? (
+                          <>
+                            <div className="in-pedido">
+                              <p>{pedidoSugerido()}</p>
+                            </div>
+                            <div className="in-paso-botones">
+                              <button type="button" className="in-b sm" disabled={!iniciarAlcanzable} onClick={() => setAbierto(true)} data-control="guia-pedir-sugerido">
+                                {w.guia.pedirSugerido}
+                              </button>
+                              <p className="in-paso-texto chico">{consumoLinea(r.est_pct_per_run)}</p>
+                            </div>
+                          </>
+                        ) : null}
                       </div>
                     </li>
                   );
                 })}
               </ol>
+              <p className="in-guia-pausa">
+                <Link to="/ceo?hoja=pausar">{w.guia.pausa}</Link>
+              </p>
             </div>
+            {fallo ? <Fallo titulo={w.guia.falloTitulo} por={fallo.por} arregla={fallo.arregla} ver={w.maquina.boton} /> : null}
           </motion.section>
         ) : modo === "arranque" && r.proyecto ? (
           <motion.div key="linea" className="min-w-0" exit={sale} data-guia="linea" data-paso-actual={t.actual?.id ?? "listo"}>
-            {/* The owner's light: this line waits on the owner (DESIGN.md), and nothing else on it is orange. */}
-            <div className="flex items-center gap-3 rounded-xl border border-status-owner/30 bg-status-owner/5 py-2.5 pr-2.5 pl-4" role="status">
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-status-owner" />
-              <p className="min-w-0 flex-1 text-sm">{pausado && !r.iniciado ? w.tarjeta.lineaPausado(r.proyecto.title) : w.tarjeta.lineaSinTarea(r.proyecto.title)}</p>
-              <Button size="sm" className="shrink-0 transition-[background-color,scale,translate] active:scale-[0.97] motion-reduce:transition-none" onClick={() => setAbierto(true)} data-control="guia-continuar-linea">
+            {/* The owner's light: this line waits on the owner, and nothing else on it is amber. */}
+            <div className="in-aviso ambar" role="status">
+              <i aria-hidden />
+              <span className="min-w-0 flex-1">{pausado && !r.iniciado ? w.tarjeta.lineaPausado(r.proyecto.title) : w.tarjeta.lineaSinTarea(r.proyecto.title)}</span>
+              <button type="button" className="in-b sm amber" onClick={() => setAbierto(true)} data-control="guia-continuar-linea">
                 {w.tarjeta.continuar}
-              </Button>
+              </button>
             </div>
-            {fallo ? (
-              <div className="mt-2 grid gap-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm" data-guia-fallo>
-                <p className="font-medium">{w.guia.falloTitulo}</p>
-                <p>{fallo.por}.</p>
-                <p className="text-muted-foreground">{fallo.arregla}</p>
-              </div>
-            ) : null}
+            {fallo ? <Fallo titulo={w.guia.falloTitulo} por={fallo.por} arregla={fallo.arregla} ver={w.maquina.boton} /> : null}
           </motion.div>
         ) : null}
       </AnimatePresence>
       <GuiaWizard r={r} open={abierto} onOpenChange={setAbierto} />
     </>
+  );
+}
+
+/** What kept the team from starting, as the canvas's red notice: the cause, the fix under it, the way to the check. */
+function Fallo({ titulo, por, arregla, ver }: { titulo: string; por: string; arregla: string; ver: string }) {
+  return (
+    <div className="in-aviso rojo" role="status" data-guia-fallo>
+      <Ico name="warn" size={16} />
+      <span className="min-w-0 flex-1">
+        {titulo}: {por}.
+        <span className="in-aviso-sub">{arregla}</span>
+      </span>
+      <Link to="/machine/falta" className="in-enlace">
+        {ver}
+      </Link>
+    </div>
   );
 }

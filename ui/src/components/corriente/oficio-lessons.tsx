@@ -342,7 +342,7 @@ export const HistoryPanel = ({ l, onClose, now, timeZone }: { l: LessonsRead | u
         ) : (
           <ul className="ofi-history">
             {list.map((h, i) => (
-              <li key={i}>
+              <li key={i} data-kind={h.kind}>
                 <span className="cor-cap ofi-history-at">{dayLabel(h.at, now, timeZone)}</span>
                 <span>{historyLine(h)}</span>
               </li>

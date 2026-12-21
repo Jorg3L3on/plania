@@ -72,7 +72,7 @@ test("I62-1: the pieces: 44px buttons, one primary, Pedir secondary, the three l
   // PLA-I81-1: the view of every project is «Proyectos»; «Panel» is each project's entry.
   assert.match(head, /aria-current="page"[^>]*>Proyectos</);
   assert.match(head, /2 te esperan/);
-  assert.match(head, /class="cor-btn secondary" data-pedir="true" href="\/ceo"[^>]*>Pedir</);
+  assert.match(head, /class="cor-btn secondary" data-pedir="true" href="\/ceo"[^>]*>(?:<svg[^]*?<\/svg>)?Pedir</);
   assert.match(head, /href="\/machine"[^>]*>Plomería</);
   assert.ok(!/Plania/.test(head), "the interface never says Plania");
   const none = html(h(header.Head, { view: "tetoca", waiting: 0, now: 0, pedirTo: "/x", tocaTo: "/y" }));
@@ -278,7 +278,7 @@ test("I62-4: every kind draws /ceo's actions with one white button", () => {
   const del = card({ ...decision("d", "filmia", "deliverable", "FIL-35"), auto: 1 });
   one(del.out);
   assert.match(del.out, /data-action="aceptar"[^>]*>Aceptar</);
-  assert.match(del.out, /href="\/e\/d"[^>]*>Ver las fotos/);
+  assert.match(del.out, /href="\/e\/d"[^>]*>(?:<svg[^]*?<\/svg>)?Ver las fotos/);
   assert.match(del.out, /Pedir ajuste/);
   assert.match(del.out, /Aprobar sola si las pruebas pasan · apagado/);
   assert.match(del.out, /Solo lo que no se ve · apagado/);
@@ -313,7 +313,7 @@ test("I62-4: every kind draws /ceo's actions with one white button", () => {
   assert.match(fail.out, /class="cor-btn primary"[^>]*>Que Taller vuelva a probar</);
   const rel = card({ ...decision("r", "plania", "release"), release: { from: "sandbox", into: "main", env: "prod", ahead: 3, tickets: [], open_checks: 0, before: 0 } });
   one(rel.out);
-  assert.match(rel.out, /href="\/pub"[^>]*>Publicar</);
+  assert.match(rel.out, /href="\/pub"[^>]*>(?:<svg[^]*?<\/svg>)?Publicar</);
   const doneCard = card({ ...decision("d", "filmia", "deliverable"), state: { action: "aceptar", at: "x", result: {} } });
   // PLA-299: the done-line keeps its label apart from what follows, so the rest can wrap inside the card.
   assert.match(doneCard.out, /class="cor-state ok cor-done"/);
@@ -426,7 +426,7 @@ test("I62-9: each old building address opens its screen in La corriente", async 
   assert.equal(ceo.ownAddress("?p=filmia"), false);
 });
 
-test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone, the shared .sb-/.ahl-/.city- rules stay (PLA-I63-5 retired .bc-)", () => {
+test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone, the .city- rules stay (PLA-I63-5 retired .bc-; the old project page took .sb-/.ahl- with it)", () => {
   const app = readFileSync(new URL("../ui/src/App.tsx", import.meta.url), "utf8");
   const ceo = readFileSync(new URL("../ui/src/pages/ceo.tsx", import.meta.url), "utf8");
   const index = readFileSync(new URL("../ui/src/index.css", import.meta.url), "utf8");
@@ -434,7 +434,8 @@ test("I62-9: /ceo is La corriente; the building's code and .edi- rules are gone,
   assert.match(ceo, /<CorrientePage \/>/);
   assert.doesNotMatch(ceo, /edificio\//);
   assert.doesNotMatch(index, /\.edi-/);
-  for (const k of [".sb-", ".ahl", ".city-"]) assert.ok(index.includes(k), k);
+  assert.ok(index.includes(".city-"), ".city-");
+  for (const k of [".sb-", ".ahl"]) assert.ok(!index.includes(k), `${k} rules are gone`);
   assert.ok(!index.includes(".bc-"), ".bc- rules are gone");
 });
 

@@ -8,9 +8,9 @@
 // Later phases add their own checks through CHECKS below (PLA-I98-2 Plania's rules, PLA-I98-3 layers, PLA-I98-4 knip).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BASELINE = `${ROOT}config/lint-baseline.json`;
 const PATHS = ["src", "scripts", "test", "ui/src"];
 const update = process.argv.includes("--update");

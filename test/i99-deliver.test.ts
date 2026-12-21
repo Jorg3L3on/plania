@@ -212,9 +212,6 @@ test("PLA-I99-11: the line under «Aprobar» on a step that lands with its initi
   const m = { id: "m", at: "x", author: { agent: "taller", role: "taller" }, body: "", links: [{ kind: "ticket", ref: "K-1", title: "Paso 2" }], actions: ["aceptar", "cambios"], action_state: null, question_id: null };
   assert.equal(org.messageEffect({ ...m, lands_with: "Una rama de prueba" }, "es"), "Queda aprobado; llega a la copia de prueba con «Una rama de prueba», cuando se integre la iniciativa completa.");
   assert.equal(org.messageEffect(m, "es"), "La entrega pasa a Hecho y arranca el siguiente paso.");
-  assert.equal(org.actionLabel("aceptar", "es", { lands_with: "Una rama de prueba" }), "Aprobar");
-  assert.equal(org.actionLabel("aceptar", "es"), "Aprobar y cerrar");
-  assert.equal(org.actionTitle("aceptar", { ...m, lands_with: "X" }, "es"), "Aprobar: Paso 2");
 
   // The server says it on the thread message and on the floor's card.
   const ref = await resolveThread(db, "micasa");

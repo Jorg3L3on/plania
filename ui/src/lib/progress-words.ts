@@ -1,7 +1,6 @@
 // PLA-I2-10: the words of Progreso (the recap, the log and the detail pages), in both languages (lib/i18n.ts).
 // No "@/" imports: the server and node tests import wording modules directly.
-import { defineWords, getLanguage, type Language } from "./i18n.js";
-import { FALLBACK_LOCALES, LOCALE } from "./locale.js";
+import { defineWords } from "./i18n.js";
 
 const things = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
@@ -117,6 +116,14 @@ export const PROGRESS_WORDS = defineWords({
     pullRequests: "Pull requests",
     timeline: "Línea de tiempo",
     initiative: (key: string, title: string) => `Iniciativa ${key} · ${title}`,
+    // night look (canvas boards Progreso*)
+    finishedLabel: "Cosas terminadas",
+    projectsCount: (n: number) => (n === 1 ? "1 proyecto" : `${n} proyectos`),
+    byProjectTitle: "Por proyecto",
+    peakLine: (when: string, n: number) => `${when}: ${things(n, "cosa", "cosas")}`,
+    dayLabel: "Día",
+    notCountedLine: "Está marcado como [PRUEBA] o todavía no se cierra.",
+    monthsTitle: "Meses del último año",
   },
   en: {
     back: "Back",
@@ -216,16 +223,14 @@ export const PROGRESS_WORDS = defineWords({
     pullRequests: "Pull requests",
     timeline: "Timeline",
     initiative: (key: string, title: string) => `Initiative ${key} · ${title}`,
+    // night look (canvas boards Progreso*)
+    finishedLabel: "Things finished",
+    projectsCount: (n: number) => (n === 1 ? "1 project" : `${n} projects`),
+    byProjectTitle: "By project",
+    peakLine: (when: string, n: number) => `${when}: ${things(n, "thing", "things")}`,
+    dayLabel: "Day",
+    notCountedLine: "It is marked [PRUEBA] or it is not closed yet.",
+    monthsTitle: "Months of the last year",
   },
 });
 
-/**
- * A month's three-letter mark in capitals ("ENE", "JAN"), from Intl in the screen's locale. PLA-I2-10: replaces a
- * hand-written Spanish list; the first three letters of es's short month are the same marks the list had.
- */
-export function monthMark(month: number, language: Language = getLanguage(), locale: string = LOCALE): string {
-  if (!Number.isInteger(month) || month < 1 || month > 12) return "";
-  const loc = language === getLanguage() ? locale : FALLBACK_LOCALES[language];
-  const name = new Intl.DateTimeFormat(loc, { month: "short", timeZone: "UTC" }).format(Date.UTC(2000, month - 1, 1));
-  return name.replace(".", "").slice(0, 3).toUpperCase();
-}

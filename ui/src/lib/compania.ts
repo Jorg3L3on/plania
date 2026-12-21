@@ -155,18 +155,6 @@ export type Company = {
 // PLA-I33: what the plumbing blocks read. GET /api/company used to carry it; Máquina's plumbing does now.
 export type Plumbed = Pick<Company, "company" | "settings" | "week" | "projects" | "runs" | "plan">;
 
-export type ProjectSheetData = {
-  slug: string;
-  title: string;
-  goal: string | null;
-  pipeline: { stage: "idea" | "research" | "design" | "planning" | "ready"; count: number; newest: string | null }[];
-  in_progress: { key: string; title: string; status: string; owner: string | null }[];
-  blocked: { key: string; title: string; status: string; why: string }[];
-  next: { key: string; title: string; priority: string | null; yours?: boolean }[];
-  runs: RunBrief[];
-  bot_work?: number;
-};
-
 // NEWPROJ-8: what POST /company/projects returns (NewProject in src/runner/new-project.ts): the team's agent slugs too.
 export type NewProjectResult = { slug: string; key_prefix: string; paused: true; po: string; team: string[]; prompt_doc_id: string | null };
 

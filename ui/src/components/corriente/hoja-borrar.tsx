@@ -29,7 +29,7 @@ export const BorrarProyecto = ({ p, onClose, onDone }: { p: OrgProject; onClose:
   });
   const ready = canBorrar(typed, p.title, code) && !del.isPending;
   return (
-    <Hoja label={w.sheet} title={borrarTitle(p.title)} onClose={onClose}>
+    <Hoja label={w.sheet} title={borrarTitle(p.title)} onClose={onClose} tone="red">
       {/* Ajustes redesign (canvas boards AjBorrarHoja, AjBorrarHojaError): drawn by ajustes-nuevo.css from .aj-borrar. */}
       <div className="aj-borrar">
         <dl className="aj-borrar-rows">

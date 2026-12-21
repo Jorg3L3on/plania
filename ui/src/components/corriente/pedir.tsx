@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, uploadPedidoImages, type AskResult, type ConsultaView, type OrgProject } from "@/lib/api";
-import { ASK_MAX, modesOf, type AskInput, type AskMode } from "@/lib/corriente";
+import { ASK_MAX, hrefOf, modesOf, type AskInput, type AskMode } from "@/lib/corriente";
 import { askedLine } from "@/lib/edificio";
 import { onItsWayLine, restoreText } from "@/lib/pedir-envio";
 import { words } from "@/lib/i18n";
@@ -20,6 +20,7 @@ import { firstPick, pedirPicker, pedirPickerWords, resumesOnSend } from "@/lib/p
 import { pedirAquiFileName, pedirAquiText, pedirAquiWords, type PedirAqui } from "@/lib/pedir-aqui";
 import { Images } from "./images";
 import { Btn, Label, Logo } from "./parts";
+import { CnState } from "./cn-states";
 
 // PLA-I2-10: the ask modes in the screen's language (fixed for the page load).
 const MODES = modesOf();
@@ -513,6 +514,23 @@ export const Pedir = ({
         )}
       </div>
     );
+  // PedirSinProyectos: no project to ask is one centred state, with the way to Proyectos.
+  if (!entries.length && !panel)
+    return (
+      <div className="cn-page-state" data-pedir-page="" data-pedir-none>
+        <CnState
+          icon="pause"
+          tone="amber"
+          title={w.noProjects}
+          text={w.noProjectsWhy}
+          actions={
+            <Link className="cor-btn primary big" to={hrefOf({ view: "corriente" })}>
+              {w.goToProjects}
+            </Link>
+          }
+        />
+      </div>
+    );
   return (
     <div className="cor-pedirpage" data-pedir-page={slug}>
       {formEl}
@@ -561,8 +579,8 @@ export const Pedir = ({
                 <ul className="cor-brief">
                   {list.slice(0, 4).map((c) => (
                     <li key={c.id}>
-                      <button type="button" className="cor-row" style={{ border: 0, padding: 0, minHeight: 44 }} onClick={() => setOpenQ(c.id)} data-consulta-open={c.id}>
-                        <span className="cor-ellipsis" style={{ flex: 1 }}>
+                      <button type="button" className="cor-row cn-qrow" onClick={() => setOpenQ(c.id)} data-consulta-open={c.id}>
+                        <span className="cor-ellipsis">
                           {c.text}
                         </span>
                         <span className={`cor-state ${pendingQ(c) ? "live" : ""}`} data-chip={c.state === "cola" ? "cola" : c.state === "leyendo" ? "leyendo" : c.answer ? "contestada" : "sin"}>{c.state === "cola" ? w.stateQueued : c.state === "leyendo" ? w.stateReading : c.answer ? w.stateAnswered : w.stateNoAnswer}</span>
@@ -571,19 +589,21 @@ export const Pedir = ({
                   ))}
                 </ul>
               ) : consultas.isPending ? (
-                <p className="cor-text" style={{ padding: "10px 0" }} data-anteriores-cargando>
+                <p className="cor-text cn-side-note" data-anteriores-cargando>
                   {w.loadingPast}
                 </p>
               ) : (
-                <p className="cor-text" style={{ padding: "10px 0" }}>
+                <p className="cor-text cn-side-note">
                   {w.noPast}
                 </p>
               )}
             </section>
-            <p className="cor-text">{w.whichProject}</p>
-            <Link className="cor-btn link" to={asistenteTo} style={{ alignSelf: "flex-start" }}>
-              {w.tellAsistente}
-            </Link>
+            <section className="cn-pedir-asis">
+              <p className="cor-text">{w.whichProject}</p>
+              <Link className="cor-btn link" to={asistenteTo}>
+                {w.tellAsistente}
+              </Link>
+            </section>
           </>
         )}
       </aside>
